@@ -221,15 +221,18 @@ final class QuickTerminalController: NSObject, NSWindowDelegate {
   /// The live window — for tests asserting the chrome-less styling.
   var currentWindow: NSWindow? { window }
 
-  /// Hotkey semantics: ABSENT → new + show, VISIBLE → hide, HIDDEN → show.
+  /// Whether the panel has key focus. Overridable in tests: the test host's key focus moves under
+  /// their feet.
+  var holdsFocus: @MainActor (NSWindow) -> Bool = { $0.isKeyWindow }
+
+  /// Hotkey semantics: ABSENT → new + show, VISIBLE and focused → hide, VISIBLE behind another
+  /// app or window → focus where it is, HIDDEN → show.
   func toggle() {
-    if window == nil {
-      show()
-    } else if isVisible {
-      hide()
-    } else {
-      show()
-    }
+    guard let window, isVisible else { return show() }
+    if holdsFocus(window) { return hide() }
+    guard let surface = currentSurface else { return show() }
+    bringForward(window)
+    window.makeFirstResponder(surface)
   }
 
   /// Answer the views' `QuickTerminalRequest`s from now on. `center` is the app's, or a test's own.
