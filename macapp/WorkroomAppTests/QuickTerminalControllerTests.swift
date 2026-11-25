@@ -29,6 +29,7 @@ final class QuickTerminalControllerTests: XCTestCase {
     controller.sessionServiceOverride = service
     // Key focus moves under the test host's feet; only the focus test opts in.
     controller.hidesWhenUnfocused = { false }
+    controller.holdsFocus = { _ in true }
     return controller
   }
 
@@ -234,6 +235,23 @@ final class QuickTerminalControllerTests: XCTestCase {
     XCTAssertFalse(controller.isVisible)
     XCTAssertTrue(controller.hasWindow, "hidden, not destroyed")
     XCTAssertTrue(controller.currentSurface === surface, "same surface persists across hide")
+  }
+
+  /// Value: protects=the hotkey focusing a Quick Terminal that shows behind another app instead of
+  /// hiding it; fails_when=a toggle of an unfocused, visible panel slides it away; why_new=new;
+  /// seam=holdsFocus (production caller: none, tests only, like hidesWhenUnfocused);
+  /// no_claim=AppKit's key-window state or the first responder (unsettable in the test host).
+  func testToggleWhenVisibleButUnfocusedFocusesIt() {
+    let controller = makeController()
+    defer { controller.close() }
+
+    controller.toggle()  // VISIBLE
+    let surface = controller.currentSurface
+    controller.holdsFocus = { _ in false }  // another app came in front
+    controller.toggle()
+
+    XCTAssertTrue(controller.isVisible, "an unfocused panel takes focus, not hides")
+    XCTAssertTrue(controller.currentSurface === surface, "the same pane, not a fresh one")
   }
 
   func testToggleWhenHiddenShowsSameSurface() {
