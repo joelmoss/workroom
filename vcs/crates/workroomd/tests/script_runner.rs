@@ -400,7 +400,13 @@ fn the_script_still_runs_when_the_login_shell_misbehaves() {
         .map(|(index, (profile, reason))| {
             let root = scratch(&format!("misbehaves-{index}"));
             let script = printing(&root, "ran with $FROM_THE_CALLER");
-            let child = run_script(&root, profile, &script, &root)
+            let mut command = run_script(&root, profile, &script, &root);
+            // The hung profile waits out a 1 s probe rather than the real 10 s; the others keep
+            // the real one, so a slow login can't pass for a hung one.
+            if *reason == "timedOut" {
+                command.env("WORKROOMD_TEST_PROBE_TIMEOUT_MS", "1000");
+            }
+            let child = command
                 .env("FROM_THE_CALLER", "kept")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
