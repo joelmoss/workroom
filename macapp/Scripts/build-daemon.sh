@@ -164,6 +164,15 @@ OUT_ROOT="${CARGO_TARGET_DIR:-$CARGO_DIR/target}"
 # Linux ELFs, which this Mac cannot run.
 DAEMON_FEATURES="terminal-state"
 
+# A Debug build bundles the `app-debug` profile (vcs/Cargo.toml): release's optimisation, built in
+# seconds after an edit rather than half a minute per target. Every other configuration ships
+# `release`. The profile names cargo's output folder too.
+if [ "${CONFIGURATION:-Debug}" = "Debug" ]; then
+  CARGO_PROFILE=app-debug
+else
+  CARGO_PROFILE=release
+fi
+
 SLICES=()
 for target in "${TARGETS[@]}"; do
   # `terminal-state` is not optional for the app, whatever its name suggests. Without it the
@@ -174,8 +183,9 @@ for target in "${TARGETS[@]}"; do
   #
   # The library is cached per (engine sha, target) outside the repo, so only the first build of a
   # given pin pays for it; see vcs/scripts/build-ghostty-vt.sh.
-  ( cd "$CARGO_DIR" && $CARGO build --release -p workroom --features "$DAEMON_FEATURES" --target "$target" )
-  cp -f "$OUT_ROOT/$target/release/workroom" "$SLICE_DIR/${HELPER_NAME}-slice-$target"
+  ( cd "$CARGO_DIR" && $CARGO build --profile "$CARGO_PROFILE" -p workroom \
+    --features "$DAEMON_FEATURES" --target "$target" )
+  cp -f "$OUT_ROOT/$target/$CARGO_PROFILE/workroom" "$SLICE_DIR/${HELPER_NAME}-slice-$target"
   SLICES+=("$SLICE_DIR/${HELPER_NAME}-slice-$target")
 done
 
@@ -271,9 +281,9 @@ mkdir -p "$RES_DIR"
 for arch in $LINUX_ARCHES; do
   target="$arch-unknown-linux-musl"
   echo "Building $HELPER_NAME ($target) -> $RES_DIR/${HELPER_NAME}-linux-$arch"
-  ( cd "$CARGO_DIR" && PATH="$LINUX_PATH" cargo zigbuild --release -p workroom \
+  ( cd "$CARGO_DIR" && PATH="$LINUX_PATH" cargo zigbuild --profile "$CARGO_PROFILE" -p workroom \
     --features "$DAEMON_FEATURES" --target "$target" )
-  cp -f "$OUT_ROOT/$target/release/workroom" "$RES_DIR/${HELPER_NAME}-linux-$arch"
+  cp -f "$OUT_ROOT/$target/$CARGO_PROFILE/workroom" "$RES_DIR/${HELPER_NAME}-linux-$arch"
   # Their names until #681 (see "One binary" above).
   rm -f "$RES_DIR/workroomd-linux-$arch"
 done

@@ -53,3 +53,13 @@ serde = { version = "1", features = ["derive"] }
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+# The daemon a Debug app build bundles (macapp/Scripts/build-daemon.sh): release's optimisation,
+# without the one codegen unit and LTO that make each build of the workroom crate slow. An edit to
+# it rebuilt in 36s per target, and a Debug build makes three; 4.6s with this (measured 2026-11-28).
+# Release and Nightly app builds, and every archive, still use `release`.
+[profile.app-debug]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
