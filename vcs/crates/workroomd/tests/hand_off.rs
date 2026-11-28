@@ -858,8 +858,9 @@ fn an_attach_the_daemon_drops_unanswered_is_sent_again() {
 }
 
 /// The attach resend deadline the two tests below give the client
-/// (`WORKROOMD_TEST_ATTACH_RESEND_MS`), in place of its 10 s.
-const RESEND_DEADLINE: Duration = Duration::from_millis(1500);
+/// (`WORKROOMD_TEST_ATTACH_RESEND_MS`), in place of its 10 s. 3 s, the floor CODING_STANDARDS.md
+/// sets: the first connect, greeting and retry pause must all fit inside it for a second attach.
+const RESEND_DEADLINE: Duration = Duration::from_secs(3);
 
 /// A fake daemon on `socket` that greets every attach and closes it unanswered, and the count of
 /// attaches it has taken.
