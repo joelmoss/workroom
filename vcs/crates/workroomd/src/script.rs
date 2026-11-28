@@ -72,11 +72,25 @@ impl<'a> Script<'a> {
             variables,
             timeout,
             shell: crate::terminal::shell::user_shell(std::env::var_os("SHELL")),
-            probe_timeout: PROBE_TIMEOUT,
+            probe_timeout: probe_timeout(),
             kill_grace: KILL_GRACE,
             commands: None,
         }
     }
+}
+
+/// `PROBE_TIMEOUT`, but for a test, which may shorten it (`WORKROOMD_TEST_PROBE_TIMEOUT_MS`) to see
+/// a run-script outlast a login shell that hangs without waiting ten seconds. Only a build with
+/// `test-support` reads it.
+fn probe_timeout() -> Duration {
+    #[cfg(feature = "test-support")]
+    if let Some(millis) = std::env::var("WORKROOMD_TEST_PROBE_TIMEOUT_MS")
+        .ok()
+        .and_then(|millis| millis.parse().ok())
+    {
+        return Duration::from_millis(millis);
+    }
+    PROBE_TIMEOUT
 }
 
 /// The variables a local workroom's script gets (`testdata/script-env/local.txt`): a host's are
