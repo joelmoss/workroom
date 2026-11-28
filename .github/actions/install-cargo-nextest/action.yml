@@ -1,0 +1,31 @@
+name: Install cargo-nextest
+description: >-
+  Install the pinned cargo-nextest, which runs ci-rust.yml's Rust tests as `make vcs-test` runs
+  them: every test binary's tests at once, each test in its own process. The version is
+  mk/vcs.mk's VCS_NEXTEST_VERSION (scripts/ci/test_tool_pins.py).
+
+inputs:
+  version:
+    description: cargo-nextest release
+    default: "0.9.152"
+
+runs:
+  using: composite
+  steps:
+    # `cargo install` compiles cargo-nextest from source (a few minutes). The binary is all that is
+    # installed, so cache it on the pinned version. Nothing this job builds is published.
+    - name: Cache cargo-nextest
+      id: cargo-nextest
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cargo/bin/cargo-nextest
+        key: cargo-nextest-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}
+
+    # `--force`, as in install-cargo-zigbuild: a restored ~/.cargo/bin can hold another version
+    # without cargo's install record.
+    - name: Install cargo-nextest
+      if: steps.cargo-nextest.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: cargo install cargo-nextest --locked --force --version "$VERSION"

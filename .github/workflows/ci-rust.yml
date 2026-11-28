@@ -73,9 +73,14 @@ jobs:
       # differ between Darwin and Linux, and a bug that only shows up on one of them has already
       # happened once (an output pump that never noticed a closed socket, which macOS hid). It
       # also checks docs-site/: the CLI pages (commands::docs) and the site's format
-      # (tests/docs_site.rs).
+      # (tests/docs_site.rs). With cargo-nextest, as `make vcs-test` runs it: every test binary's
+      # tests at once rather than one binary after another. The workspace has no doctests, which
+      # nextest does not run.
+      - name: Install cargo-nextest
+        uses: ./.github/actions/install-cargo-nextest
+
       - name: Test
-        run: cargo test --manifest-path vcs/Cargo.toml
+        run: cargo nextest run --manifest-path vcs/Cargo.toml
 
       # The site's Nightly markers again, now required to compare with a stable tag (the checkout
       # fetched them). A step of its own: WORKROOM_DOCS_NIGHTLY_CHECK set for `Test` would reach
@@ -138,10 +143,13 @@ jobs:
       # WORKROOMD_HAS_TERMINAL_STATE tells the integration tests the daemon under test was built
       # with the feature, so the repaint and scrollback assertions run instead of skipping. Without
       # it they would pass by skipping and this job would prove nothing.
+      - name: Install cargo-nextest
+        uses: ./.github/actions/install-cargo-nextest
+
       - name: Test
         env:
           WORKROOMD_HAS_TERMINAL_STATE: "1"
-        run: cargo test --manifest-path vcs/Cargo.toml -p workroom --features terminal-state
+        run: cargo nextest run --manifest-path vcs/Cargo.toml -p workroom --features terminal-state
 
   # The Linux daemons Workroom.app ships for remote hosts (issue #227), built the way the app bundle
   # builds them (cargo-zigbuild, static musl, terminal-state) and then RUN. The Mac-side check in

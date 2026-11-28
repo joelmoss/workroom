@@ -31,7 +31,8 @@ vcs-lint: ## Lint the Rust workspace: rustfmt, clippy and rustdoc, each with and
 # cargo-nextest and to `cargo test`, whichever runs.
 VCS_TEST_FLAGS ?=
 
-# The cargo-nextest vcs-test was measured with. Any 0.9 runs it; this is the one to install.
+# The cargo-nextest vcs-test was measured with, and the one ci-rust.yml installs (the
+# install-cargo-nextest composite; scripts/ci/test_tool_pins.py). Any 0.9 runs it.
 VCS_NEXTEST_VERSION := 0.9.152
 
 # ci-rust.yml's two Rust test steps, on its pinned toolchain: the whole workspace (`rust`), then workroomd

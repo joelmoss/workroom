@@ -1,8 +1,9 @@
 """The toolchain pins agree wherever they are written.
 
-Zig, cargo-zigbuild, cargo-about and Rust are each pinned once, with copies a bump has to find: Zig
-in the install-zig composite and in the libghostty-vt build script, cargo-zigbuild in its
-composite, cargo-about in mk/notices.mk and its composite, and Rust in mk/vcs.mk (read through
+Zig, cargo-zigbuild, cargo-about, cargo-nextest and Rust are each pinned once, with copies a bump
+has to find: Zig in the install-zig composite and in the libghostty-vt build script, cargo-zigbuild
+in its composite, cargo-about in mk/notices.mk and its composite, cargo-nextest in mk/vcs.mk and
+its composite, and Rust in mk/vcs.mk (read through
 make) and in ci-rust.yml's three install steps. A caller can also
 pass a composite another version. Any copy that disagrees fails here rather than on the next run.
 """
@@ -83,6 +84,14 @@ class ToolPinTests(unittest.TestCase):
         self.assertRegex(pin, r"^\d+\.\d+\.\d+$")
         self.assertEqual(input_default("install-cargo-about", "version"), pin)
         for where, version in passed_inputs("install-cargo-about", "version"):
+            with self.subTest(where=where):
+                self.assertEqual(version, pin)
+
+    def test_cargo_nextest_is_the_version_vcs_test_names(self):
+        pin = make_value("VCS_NEXTEST_VERSION")
+        self.assertRegex(pin, r"^\d+\.\d+\.\d+$")
+        self.assertEqual(input_default("install-cargo-nextest", "version"), pin)
+        for where, version in passed_inputs("install-cargo-nextest", "version"):
             with self.subTest(where=where):
                 self.assertEqual(version, pin)
 

@@ -53,9 +53,11 @@ zig_version="$(sed -n 's/^ZIG_VERSION="\([^"]*\)"/\1/p' "$ROOT/vcs/scripts/build
 # Different workrooms can build different Dockerfiles at the same Rust version.
 image_hash="$( { shasum -a 256 "$ROOT/vcs/scripts/linux-lint/Dockerfile" 2>/dev/null \
   || sha256sum "$ROOT/vcs/scripts/linux-lint/Dockerfile"; } | cut -c1-12)"
-image="workroom-linux-lint:$RUST_VERSION-$zig_version-$image_hash"
+nextest_version="$(sed -n 's/^VCS_NEXTEST_VERSION := *//p' "$ROOT/mk/vcs.mk")"
+image="workroom-linux-lint:$RUST_VERSION-$zig_version-$nextest_version-$image_hash"
 "$runtime" build --build-arg "RUST_VERSION=$RUST_VERSION" \
-  --build-arg "ZIG_VERSION=$zig_version" --tag "$image" "$ROOT/vcs/scripts/linux-lint"
+  --build-arg "ZIG_VERSION=$zig_version" --build-arg "NEXTEST_VERSION=$nextest_version" \
+  --tag "$image" "$ROOT/vcs/scripts/linux-lint"
 
 # Linux caches stay separate from native Cargo output and personal Cargo credentials. Cargo's
 # registry, the home and libghostty-vt are shared by every checkout; the target dir is this
@@ -91,9 +93,10 @@ if [ "$TARGET" = vcs-test ]; then
   # relay and terminal API tests in two full runs (5 failures; each passes alone). Both are capped
   # at 4, as CI's Linux runners have, to fit the fixed --memory rather than this machine's CPUs,
   # at the cost of a slower run; raising --memory instead would depend on each Docker VM's size.
+  # cargo-nextest reads NEXTEST_TEST_THREADS, not RUST_TEST_THREADS, so both are set.
   jobs="${VCS_TEST_LINUX_JOBS:-4}"
   tests=(--volume "$passwd:/etc/passwd:ro" --env "CARGO_BUILD_JOBS=$jobs"
-    --env "RUST_TEST_THREADS=$jobs")
+    --env "RUST_TEST_THREADS=$jobs" --env "NEXTEST_TEST_THREADS=$jobs")
 fi
 echo "$label: $runtime, Rust $RUST_VERSION, Zig $zig_version; cache $cache, target-$checkout for $ROOT"
 # A linked checkout's .git points outside this mount. Fetches from a build script must
