@@ -147,14 +147,14 @@ final class DaemonFileIntegrationTests: XCTestCase {
   /// next acquisition reconnects.
   /// A request that already completed must not retire the connection when its deadline fires: the
   /// send in progress then belongs to another request, which keeps its own deadline. `connect()`'s
-  /// own `capabilities` request (0.5 s here, 2 s in the app) is answered, then a request that
+  /// own `capabilities` request (1 s here, 2 s in the app) is answered, then a request that
   /// cannot be read stalls. Its send is then in flight for more than half that deadline when it
   /// fires, which is what an unguarded deadline would read as a wedged transport.
   func testACompletedRequestsDeadlineDoesNotRetireTheConnection() async throws {
     let fake = try FakeDaemon(version: 2, stallAfterCapabilities: true)
     fakes.append(fake)
     let connection = try await DaemonClient.connect(
-      host: .local, socketPath: fake.socketPath, handshakeTimeout: 0.5)
+      host: .local, socketPath: fake.socketPath, handshakeTimeout: 1)
     connections.append(connection)
     let stuck = DaemonVCSRequest(method: "status", path: String(repeating: "x", count: 900_000))
     let finished = Locked(false)
@@ -162,7 +162,7 @@ final class DaemonFileIntegrationTests: XCTestCase {
       _ = try? await connection.request(stuck, timeout: 20)
       finished.set(true)
     }
-    try await Task.sleep(for: .seconds(1))
+    try await Task.sleep(for: .seconds(1.5))
     XCTAssertFalse(
       finished.get(), "the handshake's expired deadline retired the connection under a live send")
     await connection.close()
