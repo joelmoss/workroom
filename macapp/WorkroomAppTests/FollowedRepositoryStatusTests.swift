@@ -208,8 +208,8 @@ class FollowedRepositoryStatusTestCase: XCTestCase {
   }
 }
 
-/// The first half of the tests on `FollowedRepositoryStatusTestCase`'s scaffold;
-/// `FollowedRepositoryWatchTests` has the rest, so the two run on separate parallel workers.
+/// The first of the tests on `FollowedRepositoryStatusTestCase`'s scaffold; the
+/// `FollowedRepositoryWatch…Tests` classes have the rest, so they run on separate parallel workers.
 @MainActor
 final class FollowedRepositoryStatusTests: FollowedRepositoryStatusTestCase {
   // MARK: Changes and Pull Request
