@@ -165,7 +165,9 @@ final class ReverseForwardTests: XCTestCase {
   @MainActor
   private func makeRegistry(
     _ current: Current, updates: AsyncStream<HostConnectionManager.Snapshot>,
-    target: @escaping @Sendable () -> UInt16, reopenRetry: Duration = .seconds(5)
+    target: @escaping @Sendable () -> UInt16, reopenRetry: Duration = .seconds(5),
+    bindRetries: Int = ReverseForwardRegistry.bindRetries,
+    bindRetryDelay: Duration = ReverseForwardRegistry.bindRetryDelay
   ) -> ReverseForwardRegistry {
     ReverseForwardRegistry(
       transport: .init(
@@ -175,7 +177,8 @@ final class ReverseForwardTests: XCTestCase {
         },
         updates: { _ in updates }),
       port: { CredentialRelay.port(for: $0) }, target: target,
-      failure: { HostDriverError.provisioning($0) }, reopenRetry: reopenRetry)
+      failure: { HostDriverError.provisioning($0) }, reopenRetry: reopenRetry,
+      bindRetries: bindRetries, bindRetryDelay: bindRetryDelay)
   }
 
   /// The listener goes with its connection, and the next connection to the host gets it back on the
@@ -248,7 +251,8 @@ final class ReverseForwardTests: XCTestCase {
       lease: .init(host: host, generation: UUID()), connection: try await connection(to: daemon))
     let (updates, announce) = AsyncStream.makeStream(of: HostConnectionManager.Snapshot.self)
     let registry = makeRegistry(
-      current, updates: updates, target: { target.port }, reopenRetry: .milliseconds(300))
+      current, updates: updates, target: { target.port }, reopenRetry: .milliseconds(300),
+      bindRetries: 2, bindRetryDelay: .milliseconds(50))
     let workroom = UUID()
     try await registry.open(workroom: workroom, host: host)
 
@@ -274,8 +278,9 @@ final class ReverseForwardTests: XCTestCase {
     let second = HostConnectionManager.Lease(host: host, generation: UUID())
     current.set(second, try await connection(to: daemon))
     announce.yield(.init(lease: second, status: .connected))
-    // Longer than the bind retries (10 × 200 ms), so only the registry's own retry can recover.
-    try await Task.sleep(for: .seconds(3))
+    // Longer than the bind retries (2 × 50 ms here) and a reopen after them (300 ms), so only the
+    // registry's own retry can recover.
+    try await Task.sleep(for: .milliseconds(600))
     XCTAssertFalse(registry.isOpen(workroom, on: second), "the port was never contended")
 
     held?.stop()

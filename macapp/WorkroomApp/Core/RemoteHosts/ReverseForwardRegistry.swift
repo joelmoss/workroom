@@ -44,6 +44,8 @@ final class ReverseForwardRegistry {
   /// The error a listener the daemon refuses becomes, from the daemon's reason.
   private let failure: @Sendable (String) -> Error
   private let reopenRetry: Duration
+  private let bindRetries: Int
+  private let bindRetryDelay: Duration
   private let log = Logger(subsystem: "com.developwithstyle.workroom", category: "reverse-forward")
 
   private struct Entry {
@@ -63,13 +65,17 @@ final class ReverseForwardRegistry {
   init(
     transport: Transport = .live, port: @escaping @Sendable (UUID) -> UInt16,
     target: @escaping @Sendable () async -> UInt16,
-    failure: @escaping @Sendable (String) -> Error, reopenRetry: Duration = .seconds(5)
+    failure: @escaping @Sendable (String) -> Error, reopenRetry: Duration = .seconds(5),
+    bindRetries: Int = ReverseForwardRegistry.bindRetries,
+    bindRetryDelay: Duration = ReverseForwardRegistry.bindRetryDelay
   ) {
     self.transport = transport
     self.port = port
     self.target = target
     self.failure = failure
     self.reopenRetry = reopenRetry
+    self.bindRetries = bindRetries
+    self.bindRetryDelay = bindRetryDelay
   }
 
   /// Open the listener for `workroom` on `host` and keep it open on every later connection. Throws
@@ -134,10 +140,10 @@ final class ReverseForwardRegistry {
     var attempt = 0
     var outcome = await listen(service, port: port(workroom), to: target, workroom, lease)
     while case .failure(let refusal) = outcome, refusal.detail.hasPrefix("bind:"),
-      attempt < Self.bindRetries
+      attempt < bindRetries
     {
       attempt += 1
-      try await Task.sleep(for: Self.bindRetryDelay)
+      try await Task.sleep(for: bindRetryDelay)
       outcome = await listen(service, port: port(workroom), to: target, workroom, lease)
     }
     let forward: ReverseForward
