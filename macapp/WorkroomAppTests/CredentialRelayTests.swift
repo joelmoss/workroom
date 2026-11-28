@@ -374,7 +374,7 @@ final class CredentialRelayTests: XCTestCase {
       XCTAssertThrowsError(
         try CredentialRelay.run(
           URL(fileURLWithPath: "/bin/sh"), ["-c", script], input: nil, environment: [:],
-          name: "gh", deadline: 1),
+          name: "gh", deadline: 0.3),
         script)
       XCTAssertLessThan(Date().timeIntervalSince(start), 5, script)
     }
