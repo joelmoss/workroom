@@ -167,8 +167,16 @@ DAEMON_FEATURES="terminal-state"
 # A Debug build bundles the `app-debug` profile (vcs/Cargo.toml): release's optimisation, built in
 # seconds after an edit rather than half a minute per target. Every other configuration ships
 # `release`. The profile names cargo's output folder too.
+#
+# A Debug build also compiles through sccache when it is installed and nothing else wraps rustc:
+# every checkout has its own target dir, so a new workroom compiled every third-party crate three
+# times (once per target). sccache shares those across checkouts; the workspace's own crates still
+# compile, since their keys hold the checkout's path.
 if [ "${CONFIGURATION:-Debug}" = "Debug" ]; then
   CARGO_PROFILE=app-debug
+  if [ -z "${RUSTC_WRAPPER:-}" ] && command -v sccache >/dev/null 2>&1; then
+    export RUSTC_WRAPPER=sccache
+  fi
 else
   CARGO_PROFILE=release
 fi
