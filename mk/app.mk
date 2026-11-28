@@ -263,7 +263,9 @@ app-bench-highlighting: ## Benchmark syntax highlighting (release build of the p
 # the sandbox off there.
 # The packages test concurrently: `swift test` spends 7-15s per package on SPM's own startup and
 # build check against <1s of tests in most of them, which serially added up to ~90s. Each package's
-# output goes to a log printed when it ends, so the runs don't interleave.
+# output goes to a log printed when it ends, so the runs don't interleave. Within a package,
+# `--parallel` runs its test classes in worker processes: serially HostDrivers' tests took 51.5s and
+# WorkroomGit's 30s, which bounded the whole target at 55s (measured 2026-11-28).
 app-package-test: ## Run the local Swift packages' tests (swift test, no app host or GUI lock)
 	@logs="$$(mktemp -d "$${TMPDIR:-/tmp}/app-package-test.XXXXXX")"; pids=; \
 	for pkg in macapp/Packages/*/; do \
@@ -272,7 +274,7 @@ app-package-test: ## Run the local Swift packages' tests (swift test, no app hos
 	      if [ "$$attempt" -ge 3 ]; then echo "SPM resolve of $$pkg failed 3 times" >&2; exit 1; fi; \
 	      echo "SPM resolve of $$pkg failed; retrying in 15s" >&2; attempt=$$((attempt + 1)); sleep 15; \
 	    done; \
-	    echo "swift test --package-path $$pkg"; swift test --package-path "$$pkg"; \
+	    echo "swift test --parallel --package-path $$pkg"; swift test --parallel --package-path "$$pkg"; \
 	  } > "$$logs/$$(basename "$$pkg")" 2>&1 & pids="$$pids $$!"; \
 	done; \
 	rc=0; set -- $$pids; for pkg in macapp/Packages/*/; do \
