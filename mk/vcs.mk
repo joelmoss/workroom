@@ -26,26 +26,46 @@ vcs-lint: ## Lint the Rust workspace: rustfmt, clippy and rustdoc, each with and
 	RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path vcs/Cargo.toml --workspace --no-deps && \
 	RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path vcs/Cargo.toml -p workroom --features terminal-state --no-deps
 
-# Extra `cargo test` arguments for vcs-test, given to both runs: a package, a test target or a name
-# filter, e.g. `make vcs-test VCS_TEST_FLAGS="-p workroom --test attach_survives_detach"`.
+# Extra arguments for vcs-test, given to both runs: a package, a test target or a name filter, e.g.
+# `make vcs-test VCS_TEST_FLAGS="-p workroom --test attach_survives_detach"`. They mean the same to
+# cargo-nextest and to `cargo test`, whichever runs.
 VCS_TEST_FLAGS ?=
+
+# The cargo-nextest vcs-test was measured with. Any 0.9 runs it; this is the one to install.
+VCS_NEXTEST_VERSION := 0.9.152
 
 # ci-rust.yml's two Rust test steps, on its pinned toolchain: the whole workspace (`rust`), then workroomd
 # with terminal-state (`daemon-terminal-state`). WORKROOMD_HAS_TERMINAL_STATE makes the repaint and
 # scrollback tests run instead of skipping. The second run needs Zig, which build-ghostty-vt.sh
 # gets from mise.
 #
+# cargo-nextest runs every test binary's tests at once, each test in its own process; `cargo test`
+# runs the binaries one after another. 245s against about 80s for the two runs, the same 2750 tests
+# (measured 2026-11-28, 18 cores; 5 of 5 runs passed). Both runs run every test they build: the
+# terminal-state build is the one the app and the standalone CLI ship. Without cargo-nextest (a
+# contributor without it, vcs-test-linux's container) the recipe says so and runs `cargo test`.
+# `--no-tests=pass`: a VCS_TEST_FLAGS narrowed to another crate's tests leaves the second run empty.
+#
 # The feature build gets its own target dir (one extra full build the first time, cached after):
 # in the shared one the feature flip rebuilt workroomd in place on every run, 286s against 109s
 # (measured 2026-10-18). Not concurrently, as CI's two jobs run: on one machine the doubled load
 # failed tests that wait a fixed time for a shell or checker (2 of 6 runs, 0 of 3 serially). It sits
 # under CARGO_TARGET_DIR when one is set (vcs-test-linux's container, whose checkout is read-only).
-vcs-test: ## Test the Rust workspace, then workroomd with terminal-state, as CI does (VCS_TEST_FLAGS=)
+vcs-test: ## Test the Rust workspace, then workroomd with terminal-state, with cargo-nextest (VCS_TEST_FLAGS=)
 	@cargo_bin="$$(rustup which --toolchain $(VCS_RUST) cargo)" || { echo "vcs-test needs Rust $(VCS_RUST): rustup toolchain install $(VCS_RUST)" >&2; exit 1; }; \
 	export PATH="$$(dirname "$$cargo_bin"):$$PATH"; \
-	cargo test --manifest-path vcs/Cargo.toml $(VCS_TEST_FLAGS) && \
-	CARGO_TARGET_DIR="$${CARGO_TARGET_DIR:-vcs/target}/terminal-state" WORKROOMD_HAS_TERMINAL_STATE=1 \
-	  cargo test --manifest-path vcs/Cargo.toml -p workroom --features terminal-state $(VCS_TEST_FLAGS)
+	ts_target="$${CARGO_TARGET_DIR:-vcs/target}/terminal-state"; \
+	if cargo nextest --version >/dev/null 2>&1; then \
+	  cargo nextest run --manifest-path vcs/Cargo.toml --no-tests=pass $(VCS_TEST_FLAGS) && \
+	  CARGO_TARGET_DIR="$$ts_target" WORKROOMD_HAS_TERMINAL_STATE=1 \
+	    cargo nextest run --manifest-path vcs/Cargo.toml -p workroom --features terminal-state \
+	    --no-tests=pass $(VCS_TEST_FLAGS); \
+	else \
+	  echo "vcs-test: no cargo-nextest, so running cargo test (slower): cargo install --locked cargo-nextest@$(VCS_NEXTEST_VERSION)" >&2; \
+	  cargo test --manifest-path vcs/Cargo.toml $(VCS_TEST_FLAGS) && \
+	  CARGO_TARGET_DIR="$$ts_target" WORKROOMD_HAS_TERMINAL_STATE=1 \
+	    cargo test --manifest-path vcs/Cargo.toml -p workroom --features terminal-state $(VCS_TEST_FLAGS); \
+	fi
 
 # The CLI's black-box contract suite (vcs/crates/workroomd/tests/commands_contract.rs, #669), run
 # against this checkout's workroom, or the binary WORKROOM_BIN names (the nightly and release

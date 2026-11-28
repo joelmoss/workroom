@@ -11,7 +11,8 @@ class PinParsingTests(unittest.TestCase):
         pins = tc.parse_pins()
         self.assertEqual(pins["rust"], make_value("VCS_RUST"))
         self.assertEqual(pins["cargo-about"], make_value("CARGO_ABOUT_VERSION"))
-        for name in ("shellcheck", "jactionlint", "cargo-about"):
+        self.assertEqual(pins["cargo-nextest"], make_value("VCS_NEXTEST_VERSION"))
+        for name in ("shellcheck", "jactionlint", "cargo-about", "cargo-nextest"):
             with self.subTest(name=name):
                 self.assertRegex(pins[name], r"^\d+\.\d+\.\d+$")
         self.assertRegex(pins["xcode"], r"^\d+(\.\d+)*$")
@@ -40,6 +41,28 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(tc.compare("t", "27.2", "27.1", "h")[0], tc.MISMATCH)
         self.assertEqual(tc.compare("t", "26.9", "27.1", "h", newer_is_note=True)[0],
                          tc.MISMATCH)
+
+
+class CargoNextestTests(unittest.TestCase):
+    """vcs-test runs without cargo-nextest, so no state of it fails tools-check."""
+
+    def check(self, stdout):
+        real = tc.run
+        tc.run = lambda command: stdout
+        try:
+            return tc.check_cargo_nextest("0.9.152")[0]
+        finally:
+            tc.run = real
+
+    def test_missing_is_a_note_with_the_install_command(self):
+        status, line = self.check(None)
+        self.assertEqual(status, tc.NOTE)
+        self.assertIn("cargo install --locked cargo-nextest@0.9.152", line)
+
+    def test_pinned_is_ok_and_another_version_a_note(self):
+        self.assertEqual(self.check("cargo-nextest 0.9.152 (26ebeda79 2026-11-13)\n")[0], tc.OK)
+        self.assertEqual(self.check("cargo-nextest 0.9.100 (abc 2025-06-01)\n")[0], tc.NOTE)
+        self.assertEqual(self.check("cargo-nextest 0.9.160 (abc 2026-12-01)\n")[0], tc.NOTE)
 
 
 if __name__ == "__main__":
