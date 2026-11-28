@@ -263,9 +263,15 @@ app-bench-highlighting: ## Benchmark syntax highlighting (release build of the p
 # the sandbox off there.
 # The packages test concurrently: `swift test` spends 7-15s per package on SPM's own startup and
 # build check against <1s of tests in most of them, which serially added up to ~90s. Each package's
-# output goes to a log printed when it ends, so the runs don't interleave. Within a package,
-# `--parallel` runs its test classes in worker processes: serially HostDrivers' tests took 51.5s and
-# WorkroomGit's 30s, which bounded the whole target at 55s (measured 2026-11-28).
+# output goes to a log printed when it ends, so the runs don't interleave.
+#
+# The two packages whose tests take long run them in parallel, each with half the cores: serially
+# HostDrivers' took 51.5s and WorkroomGit's 30s, which bounded the whole target at 55s, against
+# 12.5s with `--parallel` (measured 2026-11-28, 18 cores). Only those two: `--parallel` in every
+# package started 13 packages x one worker per core at once, and on CI's macOS runner that load
+# timed out WorkroomSystem's `git init`s (10s) in two tests that pass serially (PR #842).
+APP_PACKAGE_PARALLEL := HostDrivers WorkroomGit
+APP_PACKAGE_WORKERS := $(shell n=$$(sysctl -n hw.ncpu 2>/dev/null || echo 2); echo $$(( n > 3 ? n / 2 : 2 )))
 app-package-test: ## Run the local Swift packages' tests (swift test, no app host or GUI lock)
 	@logs="$$(mktemp -d "$${TMPDIR:-/tmp}/app-package-test.XXXXXX")"; pids=; \
 	for pkg in macapp/Packages/*/; do \
@@ -274,7 +280,11 @@ app-package-test: ## Run the local Swift packages' tests (swift test, no app hos
 	      if [ "$$attempt" -ge 3 ]; then echo "SPM resolve of $$pkg failed 3 times" >&2; exit 1; fi; \
 	      echo "SPM resolve of $$pkg failed; retrying in 15s" >&2; attempt=$$((attempt + 1)); sleep 15; \
 	    done; \
-	    echo "swift test --parallel --package-path $$pkg"; swift test --parallel --package-path "$$pkg"; \
+	    case " $(APP_PACKAGE_PARALLEL) " in \
+	      *" $$(basename "$$pkg") "*) par="--parallel --num-workers $(APP_PACKAGE_WORKERS)" ;; \
+	      *) par= ;; \
+	    esac; \
+	    echo "swift test $$par --package-path $$pkg"; swift test $$par --package-path "$$pkg"; \
 	  } > "$$logs/$$(basename "$$pkg")" 2>&1 & pids="$$pids $$!"; \
 	done; \
 	rc=0; set -- $$pids; for pkg in macapp/Packages/*/; do \
