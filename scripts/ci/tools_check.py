@@ -37,6 +37,7 @@ def parse_pins():
     return {
         "rust": make_value("VCS_RUST"),
         "cargo-about": make_value("CARGO_ABOUT_VERSION"),
+        "cargo-nextest": make_value("VCS_NEXTEST_VERSION"),
         "shellcheck": first(r"^\s*SHELLCHECK_VERSION:\s*(\S+)", ci_actions,
                             "SHELLCHECK_VERSION in ci-actions.yml"),
         "jactionlint": first(r"^\s*JACTIONLINT_VERSION:\s*(\S+)", ci_actions,
@@ -112,6 +113,17 @@ def check_cargo_about(pin):
     return [compare("cargo-about", local, pin, hint)]
 
 
+def check_cargo_nextest(pin):
+    """cargo-nextest, which `make vcs-test` runs when it is there and does without (`cargo test`,
+    slower) when it is not: so a missing or other version is a note, never a failure."""
+    hint = f"cargo install --locked cargo-nextest@{pin}"
+    local = version_in(run(["cargo", "nextest", "--version"]), r"cargo-nextest (\d+\.\d+\.\d+)")
+    if local is None:
+        return [(NOTE, f"cargo-nextest: not found, so vcs-test runs cargo test (slower); {hint}")]
+    status, line = compare("cargo-nextest", local, pin, hint, newer_is_note=True)
+    return [(NOTE if status == MISMATCH else status, line)]
+
+
 def check_simple(name, pin, command):
     if not shutil.which(command[0]):
         return [(MISSING, f"{name}: not found; install {name} {pin}")]
@@ -124,6 +136,7 @@ def main():
     rows = []
     rows += check_rust(pins["rust"])
     rows += check_cargo_about(pins["cargo-about"])
+    rows += check_cargo_nextest(pins["cargo-nextest"])
     rows += check_simple("shellcheck", pins["shellcheck"], ["shellcheck", "--version"])
     rows += check_simple("jactionlint", pins["jactionlint"], ["jactionlint", "--version"])
     rows += check_xcode(pins["xcode"])

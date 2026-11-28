@@ -232,7 +232,7 @@ make docs-cli
 | `app-icon` | Regenerate the AppIcon PNGs |
 | `app-clean` | Remove `DerivedData` + the `.xcodeproj` |
 | `contract-test` | Run the CLI's black-box contract suite against this checkout's `workroom`, or `WORKROOM_BIN=<binary>` |
-| `vcs-test` | The Rust workspace's tests, then the daemon's with `terminal-state`, on CI's Rust 1.100.0 |
+| `vcs-test` | The Rust workspace's tests, then the daemon's with `terminal-state`, on CI's Rust 1.100.0, with cargo-nextest when it is installed |
 | `docs-cli` / `docs-check` | Regenerate the CLI reference pages / check `docs-site/` |
 | `vcs-lint` | rustfmt, clippy and `cargo doc -D warnings` over `vcs/`, with and without `terminal-state`, on CI's Rust 1.100.0 |
 | `vcs-lint-linux` | The same pinned lint gate on Linux, including Linux-only code; uses the first working Docker, Podman or Apple `container` runtime on macOS (`WR_LINT_RUNTIME` names one) |
@@ -246,8 +246,12 @@ make docs-cli
 checks each command's `--json` envelope, `kind`, exit code and config writes against
 `testdata/contracts`. Its Mac-only groups run only on a Mac.
 
+`make vcs-test` runs them with [cargo-nextest](https://nexte.st), which runs every test binary at
+once and takes about a third of the time (`cargo install --locked cargo-nextest@0.9.152`; `make
+tools-check` reports it). Without it, the target says so and runs `cargo test`.
+
 ```bash
-make vcs-test                                                  # everything, as CI runs it
+make vcs-test                                                  # everything
 make vcs-test VCS_TEST_FLAGS="-p workroom --test run_script"   # one test target
 make contract-test                                             # the contract suite
 ```
