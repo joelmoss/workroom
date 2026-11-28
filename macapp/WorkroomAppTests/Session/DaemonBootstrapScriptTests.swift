@@ -77,8 +77,11 @@ final class DaemonBootstrapScriptTests: XCTestCase {
   }
 
   /// A host directory (the socket's) with nothing in it, and a shell whose PATH has
-  /// `sha256sum` or not.
-  private func localHost(sha256sum: Bool = true) throws -> LocalHost {
+  /// `sha256sum` or not. `fastSleep` shims `sleep` for a test that waits out a script's give-up:
+  /// every `sleep 0.2` (the serving polls' step) becomes 0.01 s and every `sleep 5` (the probe's
+  /// watchdog) 1 s, so the real loops still run to the end and give up the same way, only sooner.
+  /// Every other length (the ticker's `sleep 10`, a stand-in's `sleep 60`) is passed through.
+  private func localHost(sha256sum: Bool = true, fastSleep: Bool = false) throws -> LocalHost {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
       "wrb-\(UUID().uuidString.prefix(8))")
     let directory = root.appendingPathComponent("host")
@@ -92,6 +95,14 @@ final class DaemonBootstrapScriptTests: XCTestCase {
         + "*) exec /usr/bin/uname \"$@\" ;; esac\n").utf8
     ).write(to: uname)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: uname.path)
+    if fastSleep {
+      let sleep = shim.appendingPathComponent("sleep")
+      try Data(
+        ("#!/bin/sh\ncase $1 in 0.2) exec /bin/sleep 0.01 ;; 5) exec /bin/sleep 1 ;; "
+          + "*) exec /bin/sleep \"$@\" ;; esac\n").utf8
+      ).write(to: sleep)
+      try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sleep.path)
+    }
     return LocalHost(
       driver: LocalShellDriver(path: shim.path + ":/usr/bin:/bin" + (sha256sum ? ":/sbin" : "")),
       directory: directory)
@@ -670,7 +681,7 @@ final class DaemonBootstrapScriptTests: XCTestCase {
   /// An installed daemon that hangs when asked its build reads as `unknown` within the probe's 5
   /// seconds, and is replaced, rather than holding the connect until the bootstrap gives up.
   func testTheRealProbeGivesUpOnAnInstalledDaemonThatHangs() async throws {
-    let host = try localHost()
+    let host = try localHost(fastSleep: true)
     try preinstall(try standIn(protocolFirst: "sleep 60"), on: host)
     let build = try standIn()
     let started = Date()
@@ -780,9 +791,9 @@ final class DaemonBootstrapScriptTests: XCTestCase {
   }
 
   /// A host with nothing to run fails the connect: an install that could not write, and one the
-  /// supervisor never started (the install waits 10s for it, so this test takes that long).
+  /// supervisor never started (the install's 50 polls of that wait run through a `sleep` shim).
   func testTheRealScriptsFailAHostLeftWithNothingToRun() async throws {
-    let host = try localHost()
+    let host = try localHost(fastSleep: true)
     let build = try standIn()
     do {
       _ = try await DaemonBootstrap.ensure(
