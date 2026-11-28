@@ -4729,19 +4729,22 @@ fn a_send_attaches_nothing_takes_no_size_and_gets_no_probes() {
 }
 
 /// A send to a program reading slowly types for as long as it reads, up to the send's own
-/// deadline, past the CLI's usual 10 s wait for an answer: the CLI waits it out rather than call
-/// the daemon gone. A hand-off meanwhile waits for it, and is refused when it can't, rather than
-/// cut it off: every byte arrives.
+/// deadline, past the CLI's usual wait for an answer (`TIMEOUT`, cut here from 10 s to
+/// `ANSWER_TIMEOUT`): the CLI waits it out rather than call the daemon gone. A hand-off meanwhile
+/// waits for it, and is refused when it can't, rather than cut it off: every byte arrives.
 #[test]
-fn a_send_to_a_slow_reader_outlasts_ten_seconds_and_a_hand_off() {
+fn a_send_to_a_slow_reader_outlasts_its_answer_timeout_and_a_hand_off() {
     const KIB: usize = 1024;
-    const CHUNKS: usize = 150;
+    // At least 9 s of reading: the hand-off starts at 3 s and is refused 2 s later
+    // (`handoff::QUIET_TIMEOUT`), with the send still typing for 4 s more.
+    const CHUNKS: usize = 90;
+    const ANSWER_TIMEOUT: Duration = Duration::from_secs(3);
     let workspace = Workspace::new("api-send-slow");
     let socket = workspace.socket();
     let _daemon = start_daemon(&socket);
     let mut target = open(&socket, OTHER, "target", "wr-1", &workspace.dir);
     listing_until(&socket, |listing| listing.len() == 1);
-    // At most 1 KiB each tenth of a second, one read each, so 15 s and more for all of it. The
+    // At most 1 KiB each tenth of a second, one read each, so 9 s and more for all of it. The
     // count is written beside its file and renamed into it, so it appears whole: a shell's `>`
     // makes the file before `wc` has written anything, and a test that saw it then read "".
     let (ready, kept, counted) = (
@@ -4772,6 +4775,10 @@ fn a_send_to_a_slow_reader_outlasts_ten_seconds_and_a_hand_off() {
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", std::env::temp_dir())
         .env("WORKROOM_DAEMON", &socket)
+        .env(
+            "WORKROOMD_TEST_ANSWER_TIMEOUT_MS",
+            ANSWER_TIMEOUT.as_millis().to_string(),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -4808,8 +4815,8 @@ fn a_send_to_a_slow_reader_outlasts_ten_seconds_and_a_hand_off() {
 
     assert_eq!(sent.code, 0, "{} {}", sent.stdout, sent.stderr);
     assert!(
-        started.elapsed() > Duration::from_secs(10),
-        "the send was answered in {:?}, before the CLI's usual wait was up",
+        started.elapsed() > ANSWER_TIMEOUT * 2,
+        "the send was answered in {:?}, before the CLI's answer timeout was twice over",
         started.elapsed()
     );
     assert_eq!(sent.envelope()["bytes"], CHUNKS * KIB);
