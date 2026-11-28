@@ -48,6 +48,20 @@ fn a_command_is_read_for_its_typing_and_its_wait() {
     assert_eq!(max_request(COMMAND), crate::daemon::rpc::MAX_REQUEST);
 }
 
+/// A send types for up to its deadline and closes its paste, so it is read for both and `TIMEOUT`
+/// more, whatever its params say; `a_send_to_a_slow_reader_outlasts_its_answer_timeout…` sees the
+/// CLI wait that out end to end.
+#[test]
+fn a_send_is_read_for_its_typing() {
+    let typing = crate::terminal::api::SEND_DEADLINE + crate::terminal::api::SEND_DEADLINE_GRACE;
+    for params in [
+        json!({"target": "x", "text": "hi"}),
+        json!({"target": "x", "text": "hi", "timeout_ms": 0}),
+    ] {
+        assert_eq!(answer_timeout(SEND, &params), Some(typing + TIMEOUT));
+    }
+}
+
 /// A prompt types as a send does, so it is read for a send's time; with `wait`, for that and its
 /// own timeout more, or with none, without a limit (#692).
 #[test]

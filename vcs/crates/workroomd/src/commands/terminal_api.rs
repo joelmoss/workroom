@@ -24,6 +24,19 @@ use wr_protocol::envelope::{
 /// How long the daemon gets to greet and to answer.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+/// `TIMEOUT`, but for a test, which may shorten it (`WORKROOMD_TEST_ANSWER_TIMEOUT_MS`) to see a
+/// send outlast it without typing for ten seconds. Only a build with `test-support` reads it.
+fn timeout() -> Duration {
+    #[cfg(feature = "test-support")]
+    if let Some(millis) = std::env::var("WORKROOMD_TEST_ANSWER_TIMEOUT_MS")
+        .ok()
+        .and_then(|millis| millis.parse().ok())
+    {
+        return Duration::from_millis(millis);
+    }
+    TIMEOUT
+}
+
 use crate::terminal::api::{DAEMON_VARIABLE, PANE_VARIABLE};
 
 /// The request's stream: one request per connection.
@@ -781,8 +794,8 @@ fn unreachable(message: String) -> CliError {
 fn connect(socket: &str) -> Result<UnixStream, CliError> {
     let mut stream = UnixStream::connect(socket)
         .map_err(|error| unreachable(format!("no daemon is listening on {socket}: {error}")))?;
-    let _ = stream.set_read_timeout(Some(TIMEOUT));
-    let _ = stream.set_write_timeout(Some(TIMEOUT));
+    let _ = stream.set_read_timeout(Some(timeout()));
+    let _ = stream.set_write_timeout(Some(timeout()));
     let version = crate::cli::handshake(&mut stream)
         .map_err(|_| unreachable(format!("the process on {socket} is not a Workroom daemon")))?;
     // An older daemon's decoder fails the whole connection on a service byte it doesn't know, so
@@ -886,16 +899,16 @@ pub(super) fn answer_timeout(method: &str, params: &Value) -> Option<Duration> {
     // A send types for up to its deadline, then closes its paste, so it gets both and `TIMEOUT`.
     let send = crate::terminal::api::SEND_DEADLINE + crate::terminal::api::SEND_DEADLINE_GRACE;
     if method == SEND {
-        return Some(send + TIMEOUT);
+        return Some(send + timeout());
     }
     // A prompt types as a send does, and with `wait` waits as a wait does, so it gets both.
     if method == PROMPT && params.get("wait") != Some(&Value::Bool(true)) {
-        return Some(send + TIMEOUT);
+        return Some(send + timeout());
     }
     let typing = match method {
         WAIT => Duration::ZERO,
         COMMAND | PROMPT => send,
-        _ => return Some(TIMEOUT),
+        _ => return Some(timeout()),
     };
     match params.get("timeout_ms") {
         None | Some(Value::Null) => None,
@@ -903,8 +916,8 @@ pub(super) fn answer_timeout(method: &str, params: &Value) -> Option<Duration> {
             // Past what a `Duration` holds is no limit, as it is on the daemon.
             Some(millis) => Duration::from_millis(millis)
                 .checked_add(typing)
-                .and_then(|waited| waited.checked_add(TIMEOUT)),
-            None => Some(TIMEOUT),
+                .and_then(|waited| waited.checked_add(timeout())),
+            None => Some(timeout()),
         },
     }
 }
