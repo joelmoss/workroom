@@ -45,23 +45,44 @@ final class SidebarBenchmarkTests: XCTestCase {
     window.contentView = hosting
     showTestWindow(window, makeKey: true)
     defer { window.close() }
-    settle(hosting)
+    settleUntilRendered(hosting, rows: 224)
     hosting.displayIfNeeded()
     XCTAssertGreaterThan(ProjectSidebar.rowEvaluations, 0, "must render actual rows")
     ProjectSidebar.rowEvaluations = 0
+    // The negative waits: a rebuild, when there is one, lands in the next update pass.
     store.vcsStatus.mergeLocalStatus(WorkroomStatus(dirty: true), into: id)
-    settle(hosting)
+    settle(hosting, seconds: 0.3)
     XCTAssertEqual(ProjectSidebar.rowEvaluations, 0, "a VCS badge change must not rebuild the tree")
     store.vcsStatus.mergeLocalStatus(WorkroomStatus(dirty: false), into: id)
-    settle(hosting)
+    settle(hosting, seconds: 0.3)
     XCTAssertEqual(ProjectSidebar.rowEvaluations, 0)
     store.notifications.recordNotice(
       targetID: TargetID.root(project: store.projectStore.projects[0].path),
       source: "fixture", title: "Needs attention", body: nil)
-    settle(hosting)
+    settle(hosting, seconds: 0.3)
     XCTAssertEqual(store.notifications.total, 1, "the notice must actually be recorded")
     XCTAssertEqual(
       ProjectSidebar.rowEvaluations, 0, "a badge update must not rebuild the sidebar row tree")
+  }
+
+  /// The native Lists under `view`, outermost first.
+  private func tables(_ view: NSView) -> [NSTableView] {
+    if let table = view as? NSTableView { return [table] }
+    return view.subviews.flatMap { tables($0) }
+  }
+
+  /// Settles until the Projects view's List has `rows` rows and no row has been evaluated since
+  /// the sample before, or for the 0.6 s these waits always took: a test that zeroes
+  /// `rowEvaluations` next must not see the initial render's late rows.
+  private func settleUntilRendered(
+    _ hosting: NSView, rows: Int, also condition: () -> Bool = { true }
+  ) {
+    var last = -1
+    settle(hosting) {
+      let now = ProjectSidebar.rowEvaluations
+      defer { last = now }
+      return condition() && tables(hosting).last?.numberOfRows == rows && now > 0 && now == last
+    }
   }
 
   private func draw(_ view: NSView) async {
@@ -112,12 +133,8 @@ final class SidebarBenchmarkTests: XCTestCase {
     showTestWindow(window, makeKey: true)
     defer { window.close() }
     await draw(hosting)
-    settle(hosting)
+    settleUntilRendered(hosting, rows: 224, also: { hover != nil })
     XCTAssertNotNil(hover, "the actual root row must register its hover binding")
-    func tables(_ view: NSView) -> [NSTableView] {
-      if let table = view as? NSTableView { return [table] }
-      return view.subviews.flatMap { tables($0) }
-    }
     // The Projects view's List, the one the switcher shows (ADR 0083).
     let list = try XCTUnwrap(tables(hosting).last, "must host the native List")
     // 32 projects × (project + root + five workrooms). The switcher sits above the List.
@@ -139,11 +156,11 @@ final class SidebarBenchmarkTests: XCTestCase {
       to: BenchmarkFixtures.reportURL(named: "sidebar-hover"))
     store.collapsedProjects.insert(store.projectStore.projects[0].path)
     await draw(hosting)
-    settle(hosting)
+    settle(hosting, until: { list.numberOfRows == 218 })
     XCTAssertEqual(list.numberOfRows, 218, "collapse removes the root and five workrooms")
     store.collapsedProjects.remove(store.projectStore.projects[0].path)
     await draw(hosting)
-    settle(hosting)
+    settle(hosting, until: { list.numberOfRows == 224 })
     XCTAssertEqual(list.numberOfRows, 224, "expand restores every row")
   }
 

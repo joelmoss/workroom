@@ -109,6 +109,20 @@ final class ThemeRepaintTests: XCTestCase {
     return rep.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB)
   }
 
+  /// Settles `view` until it draws something at `point` that two samples in a row agree on, or
+  /// `seconds` pass: the first paint has landed and nothing is still animating there.
+  private func settleUntilDrawn(_ view: NSView, at point: NSPoint, seconds: TimeInterval = 1) {
+    var last: NSColor?
+    settle(view, seconds: seconds) {
+      guard let now = pixel(view, at: point), now.alphaComponent > 0 else {
+        last = nil
+        return false
+      }
+      defer { last = now }
+      return last == now
+    }
+  }
+
   /// A store whose terminals never spawn a shell or open a background session.
   private func makeStore() -> AppStore {
     let store = AppStore()
@@ -132,14 +146,14 @@ final class ThemeRepaintTests: XCTestCase {
     let live = NSHostingView(rootView: make())
     let window = host(live, size: size)
     defer { window.close() }
-    settle(live, seconds: 1)
+    settleUntilDrawn(live, at: point)
     let before = try XCTUnwrap(pixel(live, at: point), "\(name) drew nothing to sample")
 
     try switchToTheMostDifferentFamily()
     let fresh = NSHostingView(rootView: make())
     let reference = host(fresh, size: size)
     defer { reference.close() }
-    settle(fresh, seconds: 1)
+    settleUntilDrawn(fresh, at: point)
     let expected = try XCTUnwrap(pixel(fresh, at: point), "a fresh \(name) drew nothing")
     XCTAssertFalse(
       Self.near(before, expected), "the two themes must draw \(name) differently at \(point)")
@@ -239,16 +253,18 @@ final class ThemeRepaintTests: XCTestCase {
       rootView: footer().environment(\.themeTokens, ThemeService.shared.tokens))
     let window = host(frozen, size: size)
     defer { window.close() }
-    settle(frozen, seconds: 1)
+    settleUntilDrawn(frozen, at: point)
     let before = try XCTUnwrap(pixel(frozen, at: point), "the fixture must draw the footer")
 
     try switchToTheMostDifferentFamily()
     let fresh = NSHostingView(rootView: footer().themeTokensRoot())
     let reference = host(fresh, size: size)
     defer { reference.close() }
-    settle(fresh, seconds: 1)
+    settleUntilDrawn(fresh, at: point)
     let expected = try XCTUnwrap(pixel(fresh, at: point))
-    settle(frozen, seconds: 1)
+    // A live footer repaints within a few frames of a switch (`assertRepaints`), so this is
+    // ample time for a frozen one to show it does not.
+    settle(frozen, seconds: 0.3)
 
     let drawn = pixel(frozen, at: point)
     XCTAssertFalse(Self.near(drawn, expected), "the sampler must tell the two themes apart")
