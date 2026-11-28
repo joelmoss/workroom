@@ -142,6 +142,11 @@ no target to list everything.
 The app is built with [XcodeGen](https://github.com/yonaskolb/XcodeGen): the `.xcodeproj` is
 generated from `macapp/project.yml` and **gitignored**, so you regenerate it rather than editing it.
 
+A Debug build bundles the daemon built in the `app-debug` Cargo profile, which rebuilds in seconds
+after an edit; Release and Nightly builds ship the `release` profile. Install
+[sccache](https://github.com/mozilla/sccache) (`brew install sccache`) and a Debug build compiles
+through it, so a new workroom reuses the third-party crates another checkout already built.
+
 ```bash
 # Fastest loop: generate (if needed) → build (Debug) → relaunch the dev app
 make app-run
