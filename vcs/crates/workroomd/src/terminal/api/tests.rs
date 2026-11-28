@@ -626,19 +626,27 @@ fn a_young_session_gets_a_grace_for_its_first_mark() {
         (written, waits)
     };
     let (finished, _held) = wait(marked, 20);
-    let reply = the_reply(&finished);
-    assert_eq!(reply["result"]["exit_code"], 4, "{reply}");
 
-    // Made just now, so not refused at once, but 10 s from its creation, long before the wait's
-    // 60 s timeout.
+    // Made just now, so not refused at once, but 4 s from its creation, long before the wait's
+    // 60 s timeout. Its grace runs while `marked`'s prompt is still coming.
+    const SILENT_GRACE: u64 = 4;
+    let made = std::time::Instant::now();
     let silent = sleeping(&store, 0x48);
-    let (refused, _held) = wait(silent, 10);
+    let (refused, _held_silent) = wait(silent, SILENT_GRACE);
     assert!(
         refused.replies().is_empty(),
         "a session inside its grace was refused at once"
     );
+
+    let reply = the_reply(&finished);
+    assert_eq!(reply["result"]["exit_code"], 4, "{reply}");
     let reply = the_reply(&refused);
     assert_eq!(reply["error"]["kind"], "NoShellIntegration", "{reply}");
+    assert!(
+        made.elapsed() >= std::time::Duration::from_secs(SILENT_GRACE),
+        "refused {:?} after the session was made, inside its {SILENT_GRACE} s grace",
+        made.elapsed()
+    );
     store.kill(marked);
     store.kill(silent);
 }
