@@ -14,6 +14,23 @@ use wr_protocol::envelope::{Envelope, EnvelopeDecoder, MIN_HOST_ATTACH_VERSION, 
 use wr_protocol::frame::{Frame, FrameDecoder, FrameKind};
 use wr_protocol::terminal::{AttachRequest, ClientKind, client_hostname, encode_resize};
 
+/// How long an attach the daemon closes unanswered is sent again for, a hand-off's exec being the
+/// likely cause, before the attach gives up as on any other failure.
+const RESEND_DEADLINE: Duration = Duration::from_secs(10);
+
+/// `RESEND_DEADLINE`, but for a test, which may shorten it (`WORKROOMD_TEST_ATTACH_RESEND_MS`) to
+/// see an attach give up without waiting ten seconds. Only a build with `test-support` reads it.
+fn resend_deadline() -> Duration {
+    #[cfg(feature = "test-support")]
+    if let Some(millis) = std::env::var("WORKROOMD_TEST_ATTACH_RESEND_MS")
+        .ok()
+        .and_then(|millis| millis.parse().ok())
+    {
+        return Duration::from_millis(millis);
+    }
+    RESEND_DEADLINE
+}
+
 /// What a restored pane (`--no-create`) shows when its session has ended and the daemon kept no
 /// record of it (`crate::terminal::screens`), if it cannot be given a new session instead.
 ///
@@ -473,9 +490,10 @@ pub fn run_attach(args: &[String]) -> ExitCode {
     // A daemon that closes before answering at all is most likely handing off to a new program
     // (`crate::daemon::handoff`). Its listener stays open across the exec, so the attach is sent
     // again, and the program that answers next attaches it, or creates it if it never existed. Only
-    // a close with no answer is retried, for up to 10s; a peer that stays open and silent is waited
-    // on, as an attach always has been. Whatever follows `Attached` stays in `decoder`.
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    // a close with no answer is retried, for up to `RESEND_DEADLINE`; a peer that stays open and
+    // silent is waited on, as an attach always has been. Whatever follows `Attached` stays in
+    // `decoder`.
+    let deadline = std::time::Instant::now() + resend_deadline();
     let (mut link, mut decoder) = loop {
         let mut link = match open() {
             Ok(link) => link,
@@ -714,7 +732,7 @@ fn reattach_local(
     )
     .encode();
     let mut held = writer.lock().ok()?;
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + resend_deadline();
     loop {
         let mut link = Link::socket(serve::connect(socket)?).ok()?;
         handshake(&mut link).ok()?;

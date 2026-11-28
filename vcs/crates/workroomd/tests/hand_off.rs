@@ -857,32 +857,55 @@ fn an_attach_the_daemon_drops_unanswered_is_sent_again() {
     fake.join().expect("fake daemon");
 }
 
-/// A daemon that keeps closing attaches unanswered is not retried forever: after 10s the pane gets
-/// the plain shell every other failed attach gets.
+/// The attach resend deadline the two tests below give the client
+/// (`WORKROOMD_TEST_ATTACH_RESEND_MS`), in place of its 10 s.
+const RESEND_DEADLINE: Duration = Duration::from_millis(1500);
+
+/// A fake daemon on `socket` that greets every attach and closes it unanswered, and the count of
+/// attaches it has taken.
+fn never_answering(socket: &Path) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = std::os::unix::net::UnixListener::bind(socket).expect("bind");
+    let taken = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = taken.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            counted.fetch_add(1, Ordering::SeqCst);
+            greet_an_attach(&mut stream);
+        }
+    });
+    taken
+}
+
+/// A daemon that keeps closing attaches unanswered is not retried forever: once the resend
+/// deadline is over the pane gets the plain shell every other failed attach gets.
 #[test]
 fn an_attach_the_daemon_never_answers_falls_back_to_a_shell() {
     let workspace = Workspace::new("unanswered");
     let socket = workspace.socket();
-    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            greet_an_attach(&mut stream);
-        }
-    });
+    let taken = never_answering(&socket);
 
     let started = Instant::now();
-    let mut client = attach(&socket, "4a4a4a4a-0000-4000-8000-000000000012");
+    let resend = RESEND_DEADLINE.as_millis().to_string();
+    let mut client = attach_with_env(
+        &socket,
+        "4a4a4a4a-0000-4000-8000-000000000012",
+        &[],
+        &[("WORKROOMD_TEST_ATTACH_RESEND_MS", &resend)],
+    );
     let mut reader = ClientReader::new(&mut client);
     // Buffered until the fallback shell reads it; nothing reads stdin before an attach is answered.
     type_line(&mut client, "echo \"FALLBACK\"-$WORKROOM_SESSION_FALLBACK");
     let seen = reader.read_until("FALLBACK-1", Duration::from_secs(20));
     assert!(seen.contains("FALLBACK-1"), "got {seen:?}");
     assert!(
-        started.elapsed() >= Duration::from_secs(9),
+        started.elapsed() >= RESEND_DEADLINE,
         "gave up after {:?}, before the retry deadline",
         started.elapsed()
     );
+    let taken = taken.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(taken >= 2, "the attach was sent {taken} times, never again");
 }
 
 /// The same, for a restored pane on a remote host (`--no-spawn --no-create`): no shell after the
@@ -892,19 +915,15 @@ fn an_attach_the_daemon_never_answers_falls_back_to_a_shell() {
 fn a_restored_remote_attach_the_daemon_never_answers_exits_255() {
     let workspace = Workspace::new("unanswered-restored");
     let socket = workspace.socket();
-    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { return };
-            greet_an_attach(&mut stream);
-        }
-    });
+    let taken = never_answering(&socket);
 
     let started = Instant::now();
-    let mut client = attach_with(
+    let resend = RESEND_DEADLINE.as_millis().to_string();
+    let mut client = attach_with_env(
         &socket,
         "4a4a4a4a-0000-4000-8000-000000000013",
         &["--no-spawn", "--no-create"],
+        &[("WORKROOMD_TEST_ATTACH_RESEND_MS", &resend)],
     );
     let mut reader = ClientReader::new(&mut client);
     type_line(&mut client, "echo \"FALLBACK\"-$WORKROOM_SESSION_FALLBACK");
@@ -920,10 +939,12 @@ fn a_restored_remote_attach_the_daemon_never_answers_exits_255() {
         Some(255)
     );
     assert!(
-        started.elapsed() >= Duration::from_secs(9),
+        started.elapsed() >= RESEND_DEADLINE,
         "gave up after {:?}, before the retry deadline",
         started.elapsed()
     );
+    let taken = taken.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(taken >= 2, "the attach was sent {taken} times, never again");
     reader.drain(Duration::from_millis(200));
     let seen = reader.read_until("FALLBACK-1", Duration::from_millis(100));
     assert!(
