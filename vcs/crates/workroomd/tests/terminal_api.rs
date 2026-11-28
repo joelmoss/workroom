@@ -3051,24 +3051,32 @@ fn wait_for_a_program_status_or_the_shells_command_to_finish() {
     }
 
     // `/bin/sh` sends no OSC 133 marks, so a command's end can't be seen: said once the new
-    // session's grace for its first mark is over, long before the timeout.
-    assert_eq!(
-        failed(wait(
-            &socket,
-            &["server", "--command-finished", "--timeout", "30s"]
-        )),
-        (3, "NoShellIntegration".into())
+    // session's grace for its first mark is over, long before the timeout. On a session of its
+    // own, so the grace runs while the rest goes on in `server`.
+    let _quiet = open(&socket, OTHER, "quiet", "wr-1", &workspace.dir);
+    listing_until(&socket, |listing| listing.len() == 2);
+    let unmarked = started(
+        &socket,
+        &[
+            "wait",
+            "quiet",
+            "--command-finished",
+            "--timeout",
+            "30s",
+            "--json",
+        ],
     );
+
     type_line(&mut shell, r#"printf '\033]133;A\007'; echo "MARKS""-ON""#);
     assert!(
         output
             .read_until("MARKS-ON\r\n", Duration::from_secs(20))
             .contains("MARKS-ON\r\n")
     );
-    // A command that starts and ends 4 s from now, once the wait has started.
+    // A command that starts and ends 3 s from now, once the wait has started.
     type_line(
         &mut shell,
-        r"sleep 4; printf '\033]133;C\007'; printf '\033]133;D;7\007'",
+        r"sleep 3; printf '\033]133;C\007'; printf '\033]133;D;7\007'",
     );
     let finished = met(
         &socket,
@@ -3080,10 +3088,10 @@ fn wait_for_a_program_status_or_the_shells_command_to_finish() {
     assert_eq!(finished["condition"], "command_finished");
     assert_eq!(finished["exit_code"], 7, "{finished}");
 
-    // Working now, which counts, then blocked 4 s from now.
+    // Working now, which counts, then blocked 3 s from now, once the wait for working has started.
     type_line(
         &mut shell,
-        r#"sh -c 'printf "\033]7501;state=working:app=claude\033\\"; sleep 4; printf "\033]7501;state=blocked:app=claude\033\\"; sleep 30'"#,
+        r#"sh -c 'printf "\033]7501;state=working:app=claude\033\\"; sleep 3; printf "\033]7501;state=blocked:app=claude\033\\"; sleep 30'"#,
     );
     let working = met(
         &socket,
@@ -3113,6 +3121,14 @@ fn wait_for_a_program_status_or_the_shells_command_to_finish() {
     assert_eq!(
         (human.code, human.stdout.as_str()),
         (0, "status: blocked\n")
+    );
+
+    let unmarked = self::finished(unmarked);
+    assert_eq!(
+        failed((unmarked.code, unmarked.envelope())),
+        (3, "NoShellIntegration".into()),
+        "{}",
+        unmarked.stderr
     );
 }
 
