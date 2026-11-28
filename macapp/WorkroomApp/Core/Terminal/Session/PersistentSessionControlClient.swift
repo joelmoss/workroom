@@ -19,6 +19,9 @@ enum SessionOwnership {
 /// binary has its own copy for `workroom-session list` / `kill`.
 struct PersistentSessionControlClient {
   let socketPath: String
+  /// How long a connected helper has to answer before the exchange counts as `.silent`. Only tests
+  /// pass anything shorter, to wait out a wedged fake without paying the full 2 s.
+  var replyTimeout: TimeInterval = 2
 
   func list() -> [SessionDescriptor] {
     transact(SessionFrame(kind: .list)) { frame in
@@ -145,14 +148,14 @@ struct PersistentSessionControlClient {
     }
 
     var decoder = SessionFrameDecoder()
-    let deadline = Date().addingTimeInterval(2)
+    let deadline = Date().addingTimeInterval(replyTimeout)
     var buffer = [UInt8](repeating: 0, count: 64 * 1024)
     while Date() < deadline {
       var pollfd = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
       let ready = poll(&pollfd, 1, 100)
       // This socket is blocking (never put in non-blocking mode), so `read` MUST be gated on
       // poll actually reporting the descriptor readable — otherwise a wedged or unresponsive
-      // helper on the other end makes `read` block indefinitely, bypassing the 2-second deadline
+      // helper on the other end makes `read` block indefinitely, bypassing the reply deadline
       // entirely (the deadline is only re-checked BETWEEN iterations, never inside a blocking
       // call). Callers await this from `reap()`, which now gates workroom/project deletion on it
       // completing — a hang here would silently stall deletion forever, not just this one call.

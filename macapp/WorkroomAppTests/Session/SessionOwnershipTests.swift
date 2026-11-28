@@ -50,7 +50,7 @@ final class SessionOwnershipTests: XCTestCase {
       let accepted = accept(listener, nil, nil)
       guard accepted >= 0 else { return }
       guard let reply else {
-        // Held open past the client's 2s deadline WITHOUT replying. Closing instead would be an
+        // Held open past the client's deadline (2 s by default) WITHOUT replying. Closing instead would be an
         // EOF, which is a different failure and one the old code already handled the same way.
         Thread.sleep(forTimeInterval: 4)
         close(accepted)
@@ -71,14 +71,19 @@ final class SessionOwnershipTests: XCTestCase {
   /// A helper that accepts the connection and then does not answer is indistinguishable from one
   /// that answered "no such session" if you only look at `info`. Asserting BOTH here is the point:
   /// the two calls must disagree, or `ownership` has bought nothing.
+  ///
+  /// A short reply deadline, well inside the fake's 4 s hold, so silence is still what each call
+  /// waits out; the app's own default stays 2 s.
   func testASilentHelperIsUnreachableNotNotOwned() throws {
+    XCTAssertEqual(PersistentSessionControlClient(socketPath: "").replyTimeout, 2)
     let socketPath = try fakeHelper(reply: nil)
-    let client = PersistentSessionControlClient(socketPath: socketPath)
+    let client = PersistentSessionControlClient(socketPath: socketPath, replyTimeout: 0.3)
     let id = identifier()
 
     XCTAssertNil(client.info(identifier: id), "info cannot tell this from an empty answer")
 
-    let client2 = PersistentSessionControlClient(socketPath: try fakeHelper(reply: nil))
+    let client2 = PersistentSessionControlClient(
+      socketPath: try fakeHelper(reply: nil), replyTimeout: 0.3)
     guard case .unreachable = client2.ownership(identifier: id) else {
       return XCTFail("a helper that never answered must not report notOwned")
     }
