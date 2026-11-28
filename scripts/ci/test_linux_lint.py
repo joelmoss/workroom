@@ -42,7 +42,7 @@ elif name in ("container", "docker", "podman"):
 def copy_checkout(into):
     """A checkout holding just what the launcher reads, at `into`; its launcher's path."""
     for relative in ("vcs/scripts/lint-linux.sh", "vcs/scripts/build-ghostty-vt.sh",
-                     "vcs/scripts/linux-lint/Dockerfile"):
+                     "vcs/scripts/linux-lint/Dockerfile", "mk/vcs.mk"):
         target = into / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((ROOT / relative).read_bytes())
@@ -171,11 +171,21 @@ class LinuxLintTests(unittest.TestCase):
                 run = next(call for call in calls if call[:2] == ["docker", "run"])
                 self.assertEqual(env_of(run).get("CARGO_BUILD_JOBS"), jobs)
                 self.assertEqual(env_of(run).get("RUST_TEST_THREADS"), jobs)
+                self.assertEqual(env_of(run).get("NEXTEST_TEST_THREADS"), jobs)
                 self.assertEqual(any(arg.endswith(":/etc/passwd:ro") for arg in run), jobs is not None)
         result, calls = self.run_launcher("vcs-test", VCS_TEST_LINUX_JOBS="2")
         run = next(call for call in calls if call[:2] == ["docker", "run"])
         self.assertEqual(env_of(run)["CARGO_BUILD_JOBS"], "2")
         self.assertEqual(env_of(run)["RUST_TEST_THREADS"], "2")
+        self.assertEqual(env_of(run)["NEXTEST_TEST_THREADS"], "2")
+
+    def test_the_image_installs_the_cargo_nextest_vcs_test_pins(self):
+        result, calls = self.run_launcher("vcs-test")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        build = next(call for call in calls if call[:2] == ["docker", "build"])
+        self.assertIn(f"NEXTEST_VERSION={make_value('VCS_NEXTEST_VERSION')}", build)
+        self.assertIn('cargo-nextest --version "${NEXTEST_VERSION}"',
+                      (ROOT / "vcs/scripts/linux-lint/Dockerfile").read_text())
 
     def test_the_tests_build_as_heads_commit_time(self):
         # A test pushes build 1 as an older daemon and expects it refused, which a daemon built as 1

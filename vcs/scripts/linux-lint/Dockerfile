@@ -22,3 +22,9 @@ RUN set -eu; \
     rm /tmp/zig.tar.xz
 
 ENV PATH="/opt/zig:${PATH}"
+
+# vcs-test runs the tests with cargo-nextest, as ci-rust.yml does (mk/vcs.mk's VCS_NEXTEST_VERSION,
+# passed by lint-linux.sh). Into the image's own cargo bin, which stays on PATH when the container
+# points CARGO_HOME at its cache.
+ARG NEXTEST_VERSION
+RUN cargo install --locked cargo-nextest --version "${NEXTEST_VERSION}"
