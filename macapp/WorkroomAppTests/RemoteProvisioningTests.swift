@@ -855,7 +855,9 @@ final class RemoteScriptTests: XCTestCase {
     let result = await RemoteProvisioning.runScript(
       .setup, workroom: "contract", at: checkout, hostKind: "boxd", rootScript: rootScript,
       daemonBinary: daemon, on: .local, driver: ShellHost(), judge: Self.approveAll,
-      onLine: { _ in }, timeout: 1, slack: 2)
+      // `timeout: 1` because the message prints it whole; the script exits at once, so the slack
+      // only has to cover the local connect.
+      onLine: { _ in }, timeout: 1, slack: 0.5)
     let path = "\(checkout)/scripts/workroom_setup"
     XCTAssertEqual(
       result,
