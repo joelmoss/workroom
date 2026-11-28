@@ -719,7 +719,7 @@ final class SessionRestoreTests: XCTestCase {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
     }
     poll()
-    await fulfillment(of: [restored], timeout: AppStore.hostLayoutTimeout + 3)
+    await fulfillment(of: [restored], timeout: first.hostLayoutTimeout + 3)
     XCTAssertEqual(
       first.terminals.tabCount(forTargetID: id), 4, "the copy, then the held file and one terminal")
     XCTAssertFalse(first.waitingForHostLayout.contains(id))
@@ -852,7 +852,7 @@ final class SessionRestoreTests: XCTestCase {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
     }
     poll()
-    await fulfillment(of: [restored], timeout: AppStore.hostLayoutTimeout + 3)
+    await fulfillment(of: [restored], timeout: store.hostLayoutTimeout + 3)
     XCTAssertTrue(store.hostLayouts.unanswered.contains(id))
     XCTAssertFalse(store.hostLayouts.readOnly.contains(id), "restored, not skipped")
     XCTAssertNotNil(store.hostLayouts.written[id])
@@ -894,7 +894,7 @@ final class SessionRestoreTests: XCTestCase {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
     }
     poll()
-    await fulfillment(of: [restored], timeout: AppStore.hostLayoutTimeout + 3)
+    await fulfillment(of: [restored], timeout: store.hostLayoutTimeout + 3)
     XCTAssertTrue(store.hostLayouts.unanswered.contains(id))
     XCTAssertTrue(store.hostLayouts.stale.contains(id))
 
@@ -1023,7 +1023,7 @@ final class SessionRestoreTests: XCTestCase {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
     }
     poll()
-    await fulfillment(of: [restored], timeout: AppStore.hostLayoutTimeout + 3)
+    await fulfillment(of: [restored], timeout: store.hostLayoutTimeout + 3)
     // By the name each tab shows: a named default title restores as the user's name (#694).
     let titles = store.captureWindowSession().targets.first { $0.targetID == id.encoded }?.tabs
       .compactMap { $0.terminal.map { $0.userTitle ?? $0.defaultTitle } }
@@ -1154,6 +1154,7 @@ final class SessionRestoreTests: XCTestCase {
       host: HostDescriptor(
         provisioner: RemoteWorkrooms.provisioner, id: UUID(), workroomID: UUID()))
     let store = AppStore()
+    store.hostLayoutTimeout = 0.3
     store.services.hostLayoutStore = { _ in EmptyHost() }
     store.services.hostSessions = { _ in
       try await Task.sleep(nanoseconds: 30_000_000_000)
@@ -1174,7 +1175,7 @@ final class SessionRestoreTests: XCTestCase {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
     }
     poll()
-    await fulfillment(of: [restored], timeout: AppStore.hostLayoutTimeout + 3)
+    await fulfillment(of: [restored], timeout: store.hostLayoutTimeout + 3)
     XCTAssertEqual(store.hostLayouts.revisions[id], 1, "the seed this Mac wrote was forgotten")
     XCTAssertFalse(store.hostLayouts.unanswered.contains(id))
   }
@@ -1211,7 +1212,7 @@ final class SessionRestoreTests: XCTestCase {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll)
       }
       poll()
-      await fulfillment(of: [restored], timeout: AppStore.hostLayoutTimeout + 3)
+      await fulfillment(of: [restored], timeout: store.hostLayoutTimeout + 3)
       let sessions = store.captureWindowSession().targets.first { $0.targetID == id.encoded }?.tabs
         .compactMap { $0.terminal?.sessionID }
       XCTAssertEqual(sessions, [session.uuidString], "pane first: \(paneFirst)")
