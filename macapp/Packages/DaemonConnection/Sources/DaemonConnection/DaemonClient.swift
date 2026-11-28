@@ -134,7 +134,11 @@ public final class DaemonClient: @unchecked Sendable {
 
   deinit { Darwin.close(descriptor) }
 
-  public static func connect(host: HostID, socketPath: String) async throws -> DaemonClient {
+  /// `handshakeTimeout` bounds the greeting and the `capabilities` round trip that follows it. Only
+  /// tests pass anything shorter than the 2 s a local daemon is given.
+  public static func connect(
+    host: HostID, socketPath: String, handshakeTimeout: TimeInterval = 2
+  ) async throws -> DaemonClient {
     let fd = try await runBlocking {
       let fd = socket(AF_UNIX, SOCK_STREAM, 0)
       guard fd >= 0 else { throw HostConnectionError.connectionLost }
@@ -158,7 +162,8 @@ public final class DaemonClient: @unchecked Sendable {
       }
       return fd
     }
-    return try await negotiate(host: host, descriptor: fd, carrier: nil, handshakeTimeout: 2)
+    return try await negotiate(
+      host: host, descriptor: fd, carrier: nil, handshakeTimeout: handshakeTimeout)
   }
 
   /// Over a driver's stream (`HostDriver.openStream`), which this connection now owns: its
