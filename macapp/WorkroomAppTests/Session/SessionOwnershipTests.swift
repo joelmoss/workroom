@@ -50,8 +50,9 @@ final class SessionOwnershipTests: XCTestCase {
       let accepted = accept(listener, nil, nil)
       guard accepted >= 0 else { return }
       guard let reply else {
-        // Held open past the client's deadline (2 s by default) WITHOUT replying. Closing instead would be an
-        // EOF, which is a different failure and one the old code already handled the same way.
+        // Held open past the client's deadline (2 s by default) WITHOUT replying. Closing instead
+        // would be an EOF, which is a different failure and one the old code already handled the
+        // same way.
         Thread.sleep(forTimeInterval: 4)
         close(accepted)
         return
