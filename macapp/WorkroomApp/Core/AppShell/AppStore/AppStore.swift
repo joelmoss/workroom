@@ -55,6 +55,10 @@ final class AppStore: ObservableObject {
   weak var hostWindow: NSWindow?
   /// Brings a window forward. A seam: a test host's windows never become key.
   @ObservationIgnored var raiseWindow: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
+  /// How long a remote workroom waits for its host's layout before restoring this Mac's own copy
+  /// (D4). The connect is inside it, so a host that is slow to answer never blanks the workroom.
+  /// A seam: a test that waits it out shortens it.
+  @ObservationIgnored var hostLayoutTimeout: TimeInterval = 5
   /// How a drop that makes a new terminal group gets its name: always asked, never taken unasked.
   /// A standalone terminal's row or tab let go on another standalone terminal asks first, offering
   /// the suggestion it is handed, and gets the name, or nil for Cancel or an empty one, which drops

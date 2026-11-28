@@ -80,10 +80,6 @@ final class HostLayoutOwners {
 }
 
 extension AppStore {
-  /// How long a remote workroom waits for its host's layout before restoring this Mac's own copy
-  /// (D4). The connect is inside it, so a host that is slow to answer never blanks the workroom.
-  static let hostLayoutTimeout: TimeInterval = 5
-
   /// Asks `target`'s host for its layout and sessions, unless this launch has already asked or
   /// another window keeps the workroom's layout, and says whether `target` is now waiting on that
   /// answer: if so, the caller opens no pane, and `applyHostLayout` restores what was chosen.
@@ -105,11 +101,12 @@ extension AppStore {
     let targetID = target.id
     let hostLayoutStore = services.hostLayoutStore
     let hostSessions = services.hostSessions
+    let timeout = hostLayoutTimeout
     Task { [weak self] in
       let outcome: Result<(HostLayoutResolution, [SessionDescriptor]), Error>
-      let deadline = Date().addingTimeInterval(Self.hostLayoutTimeout)
+      let deadline = Date().addingTimeInterval(timeout)
       do {
-        let resolution = try await withTimeout(seconds: Self.hostLayoutTimeout) {
+        let resolution = try await withTimeout(seconds: timeout) {
           let store = try await hostLayoutStore(.remote(host))
           return try await HostLayoutSync.resolve(
             held: held, key: key, targetID: targetID.encoded, store: store)
