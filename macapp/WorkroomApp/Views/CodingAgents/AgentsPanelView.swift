@@ -345,14 +345,17 @@ private struct AgentsPanelPreviewPane: View {
       AgentsPanelScreen(screen: screen, isStale: row.isStale)
         .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
       Hairline()
-      AgentReplyField(
-        sessionID: row.id, programName: row.program.name, isHeld: row.request != nil,
-        identifierPrefix: "agents.panel", onEscape: backToFilter
-      )
-      // One field per session: a reply half-typed for one agent never follows the selection.
-      .id(row.id)
-      .padding(.horizontal, 16)
-      .padding(.top, 10)
+      // An ended agent's terminal is back at its shell, which would run a reply as a command.
+      if row.group != .ended {
+        AgentReplyField(
+          sessionID: row.id, programName: row.program.name, isHeld: row.request != nil,
+          identifierPrefix: "agents.panel", onEscape: backToFilter
+        )
+        // One field per session: a reply half-typed for one agent never follows the selection.
+        .id(row.id)
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+      }
       actions
     }
     .accessibilityElement(children: .contain)

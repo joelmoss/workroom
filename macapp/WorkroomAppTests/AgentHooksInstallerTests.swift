@@ -314,6 +314,27 @@ final class AgentHooksInstallerTests: XCTestCase {
       "after that, the routine removal for this app")
   }
 
+  /// Install clicked while a host was connecting: its connect synced the plan it began with (a
+  /// removal), so the host syncs again by the install; one that already matches syncs once.
+  func testAConnectsSyncFollowsAnInstallClickedWhileItConnected() async {
+    lab.set(true)
+    let installer = installer()
+    let begun = installer.beginHostSync(for: hostA)
+    XCTAssertEqual(begun.policy, .remove)
+    installer.install()
+    await settle(installer)
+
+    installer.connectSynced(hostA, plan: begun, result: .done([]))
+    await waitForSyncs(1)
+    XCTAssertEqual(fakeHosts.syncs.count, 1)
+    XCTAssertEqual(fakeHosts.syncs.first?.0, hostA)
+    XCTAssertEqual(fakeHosts.syncs.first?.1, .install)
+
+    installer.connectSynced(hostB, plan: installer.beginHostSync(for: hostB), result: .done([]))
+    try? await Task.sleep(for: .milliseconds(50))
+    XCTAssertEqual(fakeHosts.syncs.count, 1, "a connect that synced the plan as it is is done")
+  }
+
   /// A Remove everywhere this Mac couldn't finish is tried again at the next launch.
   func testARemovalThatFailedHereIsTriedAgain() async {
     lab.set(true)
