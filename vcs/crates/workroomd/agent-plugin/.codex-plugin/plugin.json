@@ -1,0 +1,6 @@
+{
+  "name": "workroom-hooks",
+  "version": "1.0.0",
+  "description": "Tells Workroom what Codex is doing, and lets Workroom answer its permission requests",
+  "hooks": "./hooks/codex.json"
+}

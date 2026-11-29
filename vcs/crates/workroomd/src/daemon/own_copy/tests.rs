@@ -130,7 +130,7 @@ fn a_sweep_removes_only_another_builds_copy_that_no_daemon_holds() {
     let unheld = binary(&dir.join("workroom-bbbb"), OTHER);
     let held = binary(&dir.join("workroom-cccc"), "cccc");
     let holder = File::open(&held).unwrap();
-    assert!(lock(&holder, libc::LOCK_SH));
+    assert!(flock(&holder, libc::LOCK_SH).is_ok());
     // Named like a copy, and not one: its marker names another build, or none.
     let misnamed = binary(&dir.join("workroom-dddd"), OTHER);
     let plain = dir.join("workroom-eeee");

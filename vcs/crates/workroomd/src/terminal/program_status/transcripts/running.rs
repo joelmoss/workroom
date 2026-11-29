@@ -1,0 +1,684 @@
+//! Which of a `transcripts` reply's conversations a live program holds right now (#772): each
+//! such row's `running`, worked out for every reply (never cached).
+//!
+//! **Off the reply path.** The work reads the profiles' folders, which a hung mount can stall,
+//! and the thread that replies is the scanner's worker or its deadline timer, which must always
+//! answer. So it runs on a thread of its own, one at a time ([`annotate`]): a reply waits for it
+//! up to [`ANNOTATE_WAIT`], and goes without `running` at all when it takes longer, fails, or an
+//! earlier reply's is still running. That thread finishes on its own; the app asks again.
+//!
+//! - **Claude Code**: each running Claude writes `<profile>/sessions/<pid>.json`, naming its
+//!   `pid`, its conversation's `sessionId` and when it started (`startedAt`, ms). A file counts
+//!   when its name's pid is its `pid`, its `sessionId` is a UUID, and that pid is alive and
+//!   started no later than `startedAt` (plus [`START_SLACK_MS`]), so a pid a dead Claude left for
+//!   another process isn't taken for it. When that fails or either time is unknown, a process
+//!   named `claude` counts too: Linux's boot time moves with a stepped clock (a paused VM, an
+//!   NTP step), so an old process's start can read late, and another Claude that took the pid
+//!   rewrites its `<pid>.json` anyway. Stale files (a dead pid) are ignored; nothing in the profile is ever written.
+//! - **Codex**: the process that has a thread loaded holds `<CODEX_HOME>/thread-writer-locks/
+//!   <thread id>.lock` with an exclusive `flock`. It is probed as Codex's own sweep does
+//!   (`codex-rs/rollout/src/writer_lock.rs`), so a probe can never make a writer's acquire fail:
+//!   `.coordination.lock` is taken exclusively without waiting (a few tries over
+//!   [`COORDINATION_WAIT`]; still busy, nothing is said about that home's rows this reply), then
+//!   each thread's lock is tried shared without waiting: refused means held. Nothing is created
+//!   or removed. With Codex's managed app-server the lock's holder is that daemon, not the `codex`
+//!   the user runs, and it keeps a thread loaded for about a minute after its client quits; so a
+//!   held thread is matched to a live `codex` client: by the id a `codex resume <id>` names, else by
+//!   home and cwd, only where those hold as many held threads as clients ([`match_codex`]). One
+//!   with no client, or in a place where the counts differ, is `running: {}`. A client alone never marks a row whose lock isn't held. A
+//!   Codex too old to keep writer locks (no `thread-writer-locks`) gets no `running`.
+//! - **`session`**: the Workroom terminal session the pid runs in, by its ancestry
+//!   (`SessionStore::session_of_process`).
+
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{Roots, is_uuid};
+use crate::util::flock;
+
+/// The largest Claude sessions file read.
+pub const MAX_SESSION_FILE: u64 = 64 << 10;
+/// The most Claude sessions files read in one profile.
+pub const MAX_SESSION_FILES: usize = 512;
+/// How long after its process started a Claude may record `startedAt`: macOS gives a process's
+/// start in whole seconds, and Claude records its own a moment after it starts.
+pub const START_SLACK_MS: u64 = 5_000;
+/// The most Codex thread locks probed in one home.
+pub const MAX_LOCK_FILES: usize = 4096;
+/// How long a probe tries for Codex's `.coordination.lock` before it gives up on that home.
+pub const COORDINATION_WAIT: Duration = Duration::from_millis(200);
+const COORDINATION_TRIES: u32 = 5;
+/// The most bytes the `running` objects may add to a reply, which its rows were sized without
+/// (`MAX_REPLY` leaves this much room).
+pub const ROOM: usize = super::MAX_LIMIT * 80;
+
+/// A row's `running`: `{}` held by a process that wasn't found, `{pid}` running in it, and
+/// `{pid, session}` in this daemon's terminal session `session`. Never a `session` without a
+/// `pid`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Running {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
+/// One live-looking Claude sessions file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeSession {
+    pub pid: u32,
+    pub session_id: String,
+    /// `startedAt`, wall-clock ms, when the file has one.
+    pub started_at: Option<u64>,
+}
+
+/// `<pid>.json`'s pid: the name all digits, then `.json`.
+fn pid_of_name(name: &str) -> Option<u32> {
+    let digits = name.strip_suffix(".json")?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok().filter(|pid| *pid > 0)
+}
+
+/// The sessions file `name` holding `bytes`, when it names its own pid and a UUID conversation.
+pub fn parse_claude_session(name: &str, bytes: &[u8]) -> Option<ClaudeSession> {
+    let pid = pid_of_name(name)?;
+    if bytes.len() as u64 > MAX_SESSION_FILE {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(bytes).ok()?;
+    if value.get("pid")?.as_u64()? != u64::from(pid) {
+        return None;
+    }
+    let session_id = value.get("sessionId")?.as_str()?;
+    if !is_uuid(session_id) {
+        return None;
+    }
+    Some(ClaudeSession {
+        pid,
+        session_id: session_id.to_ascii_lowercase(),
+        started_at: value.get("startedAt").and_then(Value::as_u64),
+    })
+}
+
+/// A regular file's bytes, at most `max`: opened `O_NOFOLLOW|O_NONBLOCK`, `None` for anything
+/// else or anything longer.
+fn read_small(path: &Path, max: u64) -> Option<Vec<u8>> {
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > max {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(max + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= max).then_some(bytes)
+}
+
+/// The sessions files in Claude profile `profile` that parse ([`parse_claude_session`]).
+pub fn read_claude_sessions(profile: &Path) -> Vec<ClaudeSession> {
+    let Ok(entries) = std::fs::read_dir(profile.join("sessions")) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            pid_of_name(&name)?;
+            Some((name, entry.path()))
+        })
+        .take(MAX_SESSION_FILES)
+        .filter_map(|(name, path)| {
+            parse_claude_session(&name, &read_small(&path, MAX_SESSION_FILE)?)
+        })
+        .collect()
+}
+
+/// What is known of a live process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Alive {
+    /// When it started, wall-clock ms, when that can be had.
+    pub started_ms: Option<u64>,
+    /// Its executable is named `claude`.
+    pub named_claude: bool,
+}
+
+/// The conversations `sessions` say are running, by id, with their pid: those whose pid `alive`
+/// finds, started no later than the file's `startedAt` (plus the slack), or, with either time
+/// unknown, named `claude`.
+pub fn claude_running(
+    sessions: &[ClaudeSession],
+    alive: &dyn Fn(u32) -> Option<Alive>,
+) -> HashMap<String, u32> {
+    let mut out = HashMap::new();
+    for session in sessions {
+        let Some(process) = alive(session.pid) else {
+            continue;
+        };
+        // The time first; the name when it fails or is unknown, since a stepped clock (a paused
+        // VM, an NTP step) moves Linux's boot time and with it every old process's start. A pid
+        // another Claude took in this profile rewrites its `<pid>.json` anyway.
+        let in_time = match (process.started_ms, session.started_at) {
+            (Some(started), Some(recorded)) => started <= recorded.saturating_add(START_SLACK_MS),
+            _ => false,
+        };
+        let same = in_time || process.named_claude;
+        if same {
+            out.insert(session.session_id.clone(), session.pid);
+        }
+    }
+    out
+}
+
+/// What a probe of one Codex home's writer locks found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Locks {
+    /// Nothing can be said: the coordination lock stayed busy, or couldn't be opened.
+    Unknown,
+    /// The threads whose lock is held now (none when there is no lock folder or coordination
+    /// file).
+    Held(HashSet<String>),
+}
+
+fn open_existing(path: &Path) -> std::io::Result<File> {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+}
+
+/// The held locks in Codex home `home`'s `thread-writer-locks`.
+pub fn probe_locks(home: &Path) -> Locks {
+    probe_lock_dir(
+        &home.join("thread-writer-locks"),
+        COORDINATION_TRIES,
+        COORDINATION_WAIT / COORDINATION_TRIES,
+    )
+}
+
+/// [`probe_locks`] on folder `dir`, trying for its coordination lock `tries` times, `pause`
+/// apart.
+pub fn probe_lock_dir(dir: &Path, tries: u32, pause: Duration) -> Locks {
+    let coordination = match open_existing(&dir.join(".coordination.lock")) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Locks::Held(HashSet::new());
+        }
+        Err(_) => return Locks::Unknown,
+    };
+    if !coordination.metadata().is_ok_and(|m| m.is_file()) {
+        return Locks::Unknown;
+    }
+    let mut taken = false;
+    for attempt in 0..tries.max(1) {
+        if attempt > 0 {
+            std::thread::sleep(pause);
+        }
+        if flock(&coordination, libc::LOCK_EX | libc::LOCK_NB).is_ok() {
+            taken = true;
+            break;
+        }
+    }
+    if !taken {
+        return Locks::Unknown;
+    }
+    // Under the coordination lock no writer is acquiring, so only flock probes happen here.
+    let mut held = HashSet::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten().take(MAX_LOCK_FILES) {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let Some(id) = name.strip_suffix(".lock").filter(|id| is_uuid(id)) else {
+                continue;
+            };
+            let Ok(lock) = open_existing(&entry.path()) else {
+                continue;
+            };
+            if !lock.metadata().is_ok_and(|m| m.is_file()) {
+                continue;
+            }
+            match flock(&lock, libc::LOCK_SH | libc::LOCK_NB) {
+                Ok(()) => {
+                    let _ = flock(&lock, libc::LOCK_UN);
+                }
+                Err(error) if error.raw_os_error() == Some(libc::EWOULDBLOCK) => {
+                    held.insert(id.to_ascii_lowercase());
+                }
+                Err(_) => {}
+            }
+        }
+    }
+    let _ = flock(&coordination, libc::LOCK_UN);
+    Locks::Held(held)
+}
+
+/// A `codex` the user runs, that may have a thread loaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodexClient {
+    pub pid: u32,
+    /// Its `CODEX_HOME`, canonical where it resolves.
+    pub home: PathBuf,
+    /// The folder it works in (its `-C`, else its cwd), canonical where it resolves.
+    pub cwd: PathBuf,
+    /// The thread it resumes, when its arguments name one (`codex resume <id>`).
+    pub resumes: Option<String>,
+    /// When it started, in any unit that orders processes; zero when unknown.
+    pub started: u64,
+}
+
+/// Codex's options that take a value as the next word.
+const CODEX_VALUE_OPTIONS: &[&str] = &[
+    "-m",
+    "--model",
+    "-c",
+    "--config",
+    "-p",
+    "--profile",
+    "-C",
+    "--cd",
+    "-s",
+    "--sandbox",
+    "-a",
+    "--ask-for-approval",
+    "-i",
+    "--image",
+    "--add-dir",
+    "--enable",
+    "--disable",
+    "--local-provider",
+    "--output-schema",
+    "-o",
+    "--output-last-message",
+    "--color",
+    "--remote",
+];
+
+/// Codex's subcommands that never hold a conversation the user sees.
+const CODEX_NOT_CLIENTS: &[&str] = &[
+    "app-server",
+    "exec-server",
+    "mcp-server",
+    "mcp",
+    "login",
+    "logout",
+    "completion",
+    "apply",
+    "a",
+    "sandbox",
+    "debug",
+    "cloud",
+    "cloud-tasks",
+    "features",
+    "help",
+    "responses-api-proxy",
+    "stdio-to-uds",
+    "generate-ts",
+    "generate-json-schema",
+    "update",
+    "doctor",
+];
+
+/// What a `codex`'s arguments (the words after its program) say: `None` when it runs a
+/// subcommand that holds no conversation ([`CODEX_NOT_CLIENTS`]), else the thread `codex
+/// resume <id>` (or `codex exec resume <id>`) names, and its `-C`/`--cd` folder. A `fork`'s id
+/// is the thread it copies, not the one it runs, so it names none.
+pub fn codex_arguments(words: &[String]) -> Option<(Option<String>, Option<String>)> {
+    let mut resumes = None;
+    let mut cd = None;
+    let mut first = true;
+    let mut after_resume = false;
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        if word == "--" {
+            break;
+        }
+        if let Some((option, value)) = word.split_once('=').filter(|_| word.starts_with("--")) {
+            if option == "--cd" {
+                cd = Some(value.to_string());
+            }
+            continue;
+        }
+        if CODEX_VALUE_OPTIONS.contains(&word.as_str()) {
+            let value = words.next();
+            if word == "-C" || word == "--cd" {
+                cd = value.cloned();
+            }
+            continue;
+        }
+        if word.starts_with('-') && word.len() > 1 {
+            continue;
+        }
+        if first && CODEX_NOT_CLIENTS.contains(&word.as_str()) {
+            return None;
+        }
+        first = false;
+        if after_resume && is_uuid(word) {
+            resumes = Some(word.to_ascii_lowercase());
+        }
+        after_resume = word == "resume";
+    }
+    Some((resumes, cd))
+}
+
+/// A held Codex thread among the reply's rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodexRow {
+    /// Its index in the reply.
+    pub index: usize,
+    pub id: String,
+    /// Its home and cwd, canonical where they resolve.
+    pub home: PathBuf,
+    pub cwd: PathBuf,
+    pub updated_at: u64,
+}
+
+/// Which client each held row is running in: a client resuming a thread by id has that one, or
+/// none when it isn't held among `rows`. The rest are paired per home and cwd, newest row to
+/// newest client, only where that place has as many held rows left as clients without an id;
+/// elsewhere the rows are held by a process that wasn't found (`None`), as is any row left
+/// over. `rows` are the held ones only.
+pub fn match_codex(rows: &[CodexRow], clients: &[CodexClient]) -> HashMap<usize, Option<u32>> {
+    let mut out: HashMap<usize, Option<u32>> = rows.iter().map(|row| (row.index, None)).collect();
+    // A client that names its thread has that one or none: it never joins the cwd pool.
+    for client in clients {
+        let Some(id) = &client.resumes else { continue };
+        if let Some(row) = rows.iter().find(|row| row.id == *id)
+            && out.get(&row.index) == Some(&None)
+        {
+            out.insert(row.index, Some(client.pid));
+        }
+    }
+    type Place = (PathBuf, PathBuf);
+    let mut pools: HashMap<Place, (Vec<&CodexRow>, Vec<&CodexClient>)> = HashMap::new();
+    for row in rows.iter().filter(|row| out.get(&row.index) == Some(&None)) {
+        let place = (row.home.clone(), row.cwd.clone());
+        pools.entry(place).or_default().0.push(row);
+    }
+    for client in clients.iter().filter(|client| client.resumes.is_none()) {
+        if let Some(pool) = pools.get_mut(&(client.home.clone(), client.cwd.clone())) {
+            pool.1.push(client);
+        }
+    }
+    // Only when a place's held threads and clients are as many is the pairing safe: a thread
+    // the app-server keeps loaded after its client quit would otherwise take another's client.
+    for (mut left, mut free) in pools.into_values() {
+        if left.len() != free.len() {
+            continue;
+        }
+        left.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.index.cmp(&b.index)));
+        free.sort_by(|a, b| b.started.cmp(&a.started).then(b.pid.cmp(&a.pid)));
+        for (row, client) in left.into_iter().zip(free) {
+            out.insert(row.index, Some(client.pid));
+        }
+    }
+    out
+}
+
+/// Sets each running row's `running` in `reply`, `session` from `session_of`, adding at most
+/// `room` bytes.
+pub fn apply(
+    reply: &mut Value,
+    running: &HashMap<usize, Option<u32>>,
+    session_of: &dyn Fn(u32) -> Option<String>,
+    room: usize,
+) {
+    let Some(rows) = reply.get_mut("transcripts").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let mut indexes: Vec<&usize> = running.keys().collect();
+    indexes.sort();
+    let mut added = 0usize;
+    for index in indexes {
+        let Some(row) = rows.get_mut(*index).and_then(Value::as_object_mut) else {
+            continue;
+        };
+        let pid = running[index];
+        let value = serde_json::json!(Running {
+            pid,
+            session: pid.and_then(session_of),
+        });
+        let cost = value.to_string().len() + r#","running":"#.len();
+        if added + cost > room {
+            return;
+        }
+        added += cost;
+        row.insert("running".into(), value);
+    }
+}
+
+/// `path`, canonical where it resolves.
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// How long a reply waits for its `running` before it goes without.
+pub const ANNOTATE_WAIT: Duration = Duration::from_secs(2);
+
+/// An annotation thread is running: at most one at a time, however many replies ask.
+static ANNOTATING: AtomicBool = AtomicBool::new(false);
+
+/// Sets `running` on `reply`'s rows from this machine's live programs, under the daemon's own
+/// roots, on a thread of its own ([`off_the_reply_path`]), so a profile on a hung mount never
+/// holds the thread that replies. The reply goes without `running` when that thread is still
+/// busy with an earlier reply, takes past [`ANNOTATE_WAIT`], or fails.
+pub fn annotate(reply: &mut Value, session_of: impl Fn(u32) -> Option<String> + Send + 'static) {
+    off_the_reply_path(reply, &ANNOTATING, ANNOTATE_WAIT, move |reply| {
+        if let Some(roots) = Roots::from_env() {
+            let running = find_running(reply, &roots);
+            apply(reply, &running, &session_of, ROOM);
+        }
+    });
+}
+
+/// Runs `work` on a copy of `reply` on a new thread, unless `busy` says one already runs, and
+/// keeps its result when it ends within `wait`. Otherwise `reply` is left as it was, and the
+/// thread finishes on its own, clearing `busy` as it ends (before it hands its result over, so
+/// the next reply finds it free).
+fn off_the_reply_path(
+    reply: &mut Value,
+    busy: &'static AtomicBool,
+    wait: Duration,
+    work: impl FnOnce(&mut Value) + Send + 'static,
+) {
+    if busy
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    /// Clears the flag however the thread ends, a panic included.
+    struct Free(&'static AtomicBool);
+    impl Drop for Free {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::Release);
+        }
+    }
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let mut copy = reply.clone();
+    let spawned = std::thread::Builder::new()
+        .name("transcripts-running".into())
+        .spawn(move || {
+            let free = Free(busy);
+            let done =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut copy))).is_ok();
+            drop(free);
+            if done {
+                let _ = sender.send(copy);
+            }
+        });
+    if spawned.is_err() {
+        busy.store(false, Ordering::Release);
+        return;
+    }
+    if let Ok(annotated) = receiver.recv_timeout(wait) {
+        *reply = annotated;
+    }
+}
+
+/// The running rows of `reply`, by index: Claude's from their sessions files, Codex's from
+/// their writer locks and clients.
+fn find_running(reply: &Value, roots: &Roots) -> HashMap<usize, Option<u32>> {
+    let mut out = HashMap::new();
+    let Some(rows) = reply.get("transcripts").and_then(Value::as_array) else {
+        return out;
+    };
+    let text = |row: &Value, key: &str| row.get(key).and_then(Value::as_str).map(str::to_string);
+    let program = |row: &Value| text(row, "program");
+
+    if rows
+        .iter()
+        .any(|row| program(row).as_deref() == Some("claude"))
+    {
+        let sessions: Vec<ClaudeSession> = roots
+            .claude
+            .iter()
+            .flat_map(|(profile, _)| read_claude_sessions(profile))
+            .collect();
+        let live = claude_running(&sessions, &alive);
+        for (index, row) in rows.iter().enumerate() {
+            if program(row).as_deref() == Some("claude")
+                && let Some(pid) = text(row, "sessionId").and_then(|id| live.get(&id).copied())
+            {
+                out.insert(index, Some(pid));
+            }
+        }
+    }
+
+    let default_home = roots
+        .codex
+        .iter()
+        .find(|(_, is_default)| *is_default)
+        .map(|(path, _)| path.clone());
+    let mut probed: HashMap<PathBuf, Locks> = HashMap::new();
+    let mut held: Vec<CodexRow> = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        if program(row).as_deref() != Some("codex") {
+            continue;
+        }
+        let (Some(id), Some(cwd)) = (text(row, "sessionId"), text(row, "cwd")) else {
+            continue;
+        };
+        let Some(home) = text(row, "codexHome")
+            .map(PathBuf::from)
+            .or_else(|| default_home.clone())
+        else {
+            continue;
+        };
+        let home = canonical(&home);
+        let locks = probed
+            .entry(home.clone())
+            .or_insert_with(|| probe_locks(&home));
+        if let Locks::Held(ids) = locks
+            && ids.contains(&id)
+        {
+            held.push(CodexRow {
+                index,
+                id,
+                home,
+                cwd: canonical(Path::new(&cwd)),
+                updated_at: row.get("updatedAt").and_then(Value::as_u64).unwrap_or(0),
+            });
+        }
+    }
+    if !held.is_empty() {
+        let clients = codex_clients(default_home.as_deref());
+        out.extend(match_codex(&held, &clients));
+    }
+    out
+}
+
+/// What is known of process `pid`, when it is alive.
+fn alive(pid: u32) -> Option<Alive> {
+    crate::terminal::process::identity(pid)?;
+    let raw = i32::try_from(pid).ok()?;
+    let started_ms = wr_exec::start_time(raw).and_then(wr_exec::started_unix_ms);
+    let named_claude = crate::terminal::process::executable_name(raw).as_deref() == Some("claude");
+    Some(Alive {
+        started_ms,
+        named_claude,
+    })
+}
+
+/// The live `codex` clients on this machine: processes named `codex` running no subcommand
+/// that holds no conversation, and not started by another such `codex`. A client's home is its
+/// `CODEX_HOME`, else its `$HOME/.codex`, else `default_home`.
+fn codex_clients(default_home: Option<&Path>) -> Vec<CodexClient> {
+    use crate::terminal::process;
+    let table = wr_exec::processes();
+    let mut found: Vec<(i32, i32, CodexClient)> = Vec::new();
+    for entry in table.iter().filter(|entry| entry.name == "codex") {
+        let Some(argv) = process::arguments(entry.pid) else {
+            continue;
+        };
+        let Some(at) =
+            process::program_index(&argv, &|path| process::names_a_file(entry.pid, path))
+        else {
+            continue;
+        };
+        // The program it runs is `codex` too, not a helper started under another name.
+        if Path::new(&argv[at])
+            .file_name()
+            .and_then(|name| name.to_str())
+            != Some("codex")
+        {
+            continue;
+        }
+        let Some((resumes, cd)) = codex_arguments(&argv[at + 1..]) else {
+            continue;
+        };
+        let Some(cwd) = process::working_directory(entry.pid) else {
+            continue;
+        };
+        let cwd = match cd {
+            Some(cd) => Path::new(&cwd).join(cd),
+            None => PathBuf::from(cwd),
+        };
+        let home = process::environment_variable(entry.pid, "CODEX_HOME")
+            .filter(|home| Path::new(home).is_absolute())
+            .map(PathBuf::from)
+            .or_else(|| {
+                process::environment_variable(entry.pid, "HOME")
+                    .filter(|home| Path::new(home).is_absolute())
+                    .map(|home| Path::new(&home).join(".codex"))
+            })
+            .or_else(|| default_home.map(Path::to_path_buf));
+        let Some(home) = home else { continue };
+        let Ok(pid) = u32::try_from(entry.pid) else {
+            continue;
+        };
+        found.push((
+            entry.pid,
+            entry.parent,
+            CodexClient {
+                pid,
+                home: canonical(&home),
+                cwd: canonical(&cwd),
+                resumes,
+                started: entry.started,
+            },
+        ));
+    }
+    let pids: HashSet<i32> = found.iter().map(|(pid, _, _)| *pid).collect();
+    found
+        .into_iter()
+        .filter(|(_, parent, _)| !pids.contains(parent))
+        .map(|(_, _, client)| client)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

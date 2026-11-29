@@ -56,7 +56,8 @@ use wr_protocol::terminal::parse_session_id;
 
 /// The terminal API's revision, in every reply and in `api.describe`: raised by each release that
 /// adds a method or a field, and never lowered. A caller that needs a later addition checks it.
-pub const REVISION: u32 = 1;
+/// 2 adds `session.hook` (ADR 0084); 3 `session.hold` (#770).
+pub const REVISION: u32 = 3;
 
 /// The variable every session's shell is given its session's id in (#684), outside
 /// `WORKROOM_SESSION_*`, which a shell never sees.
@@ -210,6 +211,9 @@ enum Run {
     /// `session.close`, whose kill waits out a shell's SIGHUP grace (`lifecycle::close`), and
     /// `session.run_control`, which waits for a run's supervisor to be ready for its signal.
     Thread(fn(&Call) -> Result<Value, ApiError>),
+    /// At once, or from a thread of its own once the request it holds is answered or released,
+    /// ended with the connection: `session.hold` (`hold::start`).
+    Hold,
 }
 
 /// One request as a method sees it.
@@ -218,6 +222,32 @@ pub struct Call<'a> {
     params: &'a Value,
     /// The session the request comes from, hyphenated (`caller`), if it comes from one.
     caller: Option<String>,
+    /// The process that connected, when the transport knows it, and whether `caller` was found
+    /// from it (its ancestry), not from the request's `caller` name.
+    peer: Peer,
+}
+
+/// The process a request came from, as its connection knows it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Peer {
+    /// The connecting process, when the transport knows it.
+    pub pid: Option<i32>,
+    /// Whether the caller is the session that process runs in, found by its ancestry.
+    pub in_pane: bool,
+}
+
+impl Call<'_> {
+    /// The session the request's process runs in, found by its ancestry; none for a caller known
+    /// only by the name it sent (`WORKROOM_PANE`). What a coding agent's hook is taken from
+    /// (`session.hook`, `session.hold`): under a tmux server started in another pane, the name
+    /// a hook inherits can be that pane's, and its reports would land there.
+    fn caller_in_pane(&self) -> Option<SessionId> {
+        self.peer
+            .in_pane
+            .then_some(self.caller.as_deref())
+            .flatten()
+            .and_then(|caller| parse_session_id(std::ffi::OsStr::new(caller)))
+    }
 }
 
 /// Every method, in `api.describe`'s order.
@@ -484,6 +514,44 @@ pub const METHODS: &[Method] = &[
         params_example: lifecycle::label_params_example,
         result_example: lifecycle::label_result_example,
         run: Run::Now(|call| lifecycle::label(call).map(Answer::One)),
+    },
+    Method {
+        name: hook::NAME,
+        summary: "A coding agent's hook reports one event to the session it runs in: Claude \
+                  Code's or Codex's hook input, whole, as `workroom hook claude|codex` sends it. \
+                  The daemon keeps what it follows (the conversation, its title and last prompt, \
+                  the tool running and its subagents and todo list) beside the session's \
+                  program status, for the app; an event it doesn't follow changes nothing, and \
+                  so does another conversation's while the one kept lasts (a nested `claude -p` \
+                  or `codex exec`). Answered at once. The caller is the session the hook's \
+                  process runs in, never the one its `caller` names: a hook outside every \
+                  session's process tree is `TargetNotFound`.",
+        input: hook::input,
+        output: hook::output,
+        errors: hook::ERRORS,
+        params_example: hook::params_example,
+        result_example: hook::result_example,
+        run: Run::Now(hook::hook),
+    },
+    Method {
+        name: hold::NAME,
+        summary: "A coding agent's `PermissionRequest` hook asks Workroom to hold the request \
+                  until the app answers it: Claude Code's or Codex's hook input, whole, as \
+                  `workroom hook claude|codex` sends it. Answered once, when the hold ends, with \
+                  the decision the hook prints, or null for none, so the program's own prompt \
+                  asks: at once when no Workroom app can answer (none attached to the session \
+                  as `app`, none subscribed to its program status to answer), and when the \
+                  request is answered in the terminal, released, replaced by a newer one, its \
+                  last app goes, or `deadline_ms` passes. A request a Codex Always allow \
+                  already allows is allowed at once. The caller is the session the hook's \
+                  process runs in, never the one its `caller` names: a hook outside every \
+                  session's process tree is `TargetNotFound`.",
+        input: hold::input,
+        output: hold::output,
+        errors: hold::ERRORS,
+        params_example: hold::params_example,
+        result_example: hold::result_example,
+        run: Run::Hold,
     },
     Method {
         name: events::NAME,
@@ -922,7 +990,9 @@ pub fn session_schema() -> Value {
                 "type": ["object", "null"],
                 "description": "What its program last said through program status (OSC 7501): \
                                 the newest report waiting on the user, else the newest. Null with \
-                                none.",
+                                none. While Workroom holds its coding agent's permission request \
+                                (`session.hold`), `blocked` and waiting on the user, with the \
+                                request's summary, whatever it reports.",
                 "required": ["state", "app", "message", "waiting_on_user"],
                 "properties": {
                     "state": {
@@ -1354,7 +1424,7 @@ fn handle(sessions: &SessionStore, bytes: &[u8], peer: Option<i32>) -> Result<An
     match request.method.run {
         Run::Now(run) => run(&request.call(sessions)),
         Run::Thread(run) => run(&request.call(sessions)).map(Answer::One),
-        Run::Wait | Run::Command | Run::Events | Run::Prompt | Run::Unsubscribe => Err(
+        Run::Wait | Run::Command | Run::Events | Run::Prompt | Run::Unsubscribe | Run::Hold => Err(
             ApiError::invalid("this method needs its connection, from `dispatch`"),
         ),
     }
@@ -1365,6 +1435,7 @@ struct Request {
     method: &'static Method,
     params: Value,
     caller: Option<String>,
+    peer: Peer,
 }
 
 impl Request {
@@ -1373,6 +1444,7 @@ impl Request {
             sessions,
             params: &self.params,
             caller: self.caller.clone(),
+            peer: self.peer,
         }
     }
 }
@@ -1400,28 +1472,37 @@ fn read(sessions: &SessionStore, bytes: &[u8], peer: Option<i32>) -> Result<Requ
         Some(Value::String(caller)) => Some(caller.as_str()),
         Some(_) => return Err(ApiError::invalid("`caller` is a session's id")),
     };
+    let (caller, in_pane) = caller_of(sessions, caller, peer);
     Ok(Request {
         method,
         params,
-        caller: caller_of(sessions, caller, peer).map(|id| id.to_hyphenated()),
+        caller: caller.map(|id| id.to_hyphenated()),
+        peer: Peer { pid: peer, in_pane },
     })
 }
 
 /// The session a request comes from: the one whose shell `peer` (the connecting process) is or
-/// descends from, else the one its `caller` names, when that is one of `sessions`.
+/// descends from, else the one its `caller` names, when that is one of `sessions`; and whether it
+/// was found from the process.
 ///
 /// The process goes first because it can't be wrong about where it runs, and a variable can: a
 /// process in pane B can carry pane A's `WORKROOM_PANE`, from a shell B's was started from, or a
 /// tmux session first attached in A. The name is for a process outside every pane's tree, which
 /// the walk can't place: one under a daemonized tmux server, or re-parented to init when its
 /// parent exited. A name that is stale there, of a session this daemon no longer holds, is none.
-fn caller_of(sessions: &SessionStore, named: Option<&str>, peer: Option<i32>) -> Option<SessionId> {
-    peer.and_then(|pid| sessions.session_of_process(pid))
-        .or_else(|| {
-            named
-                .and_then(|named| parse_session_id(std::ffi::OsStr::new(named)))
-                .filter(|id| sessions.contains(*id))
-        })
+/// A coding agent's hook takes only the process's (`Call::caller_in_pane`).
+fn caller_of(
+    sessions: &SessionStore,
+    named: Option<&str>,
+    peer: Option<i32>,
+) -> (Option<SessionId>, bool) {
+    if let Some(id) = peer.and_then(|pid| sessions.session_of_process(pid)) {
+        return (Some(id), true);
+    }
+    let named = named
+        .and_then(|named| parse_session_id(std::ffi::OsStr::new(named)))
+        .filter(|id| sessions.contains(*id));
+    (named, false)
 }
 
 /// The reply on the wire: the API's `revision`, then its `result` or its `error`, and whether
@@ -1454,6 +1535,8 @@ pub struct Connection {
     waits: wait::Waits,
     /// Its event subscriptions, which end when it does.
     subscriptions: events::Subscriptions,
+    /// Its held requests, which end with no decision when it does.
+    holds: hold::Holds,
 }
 
 impl Connection {
@@ -1465,6 +1548,7 @@ impl Connection {
             partial: PartialRequests::default(),
             waits: wait::Waits::default(),
             subscriptions: events::Subscriptions::closing(closer),
+            holds: hold::Holds::default(),
         }
     }
 }
@@ -1518,6 +1602,12 @@ pub fn dispatch(
                     writer,
                     envelope.stream,
                 ),
+                Run::Hold => hold::start(
+                    &mut connection.holds,
+                    &request.call(sessions),
+                    writer,
+                    envelope.stream,
+                ),
                 Run::Unsubscribe => {
                     let result =
                         events::unsubscribe(&mut connection.subscriptions, &request.call(sessions));
@@ -1526,12 +1616,13 @@ pub fn dispatch(
                 Run::Thread(run) => {
                     let (store, shared, stream) =
                         (sessions.clone(), Arc::clone(writer), envelope.stream);
-                    let (params, caller) = (request.params, request.caller);
+                    let (params, caller, peer) = (request.params, request.caller, request.peer);
                     let answer = move || {
                         let call = Call {
                             sessions: &store,
                             params: &params,
                             caller,
+                            peer,
                         };
                         let result = run(&call);
                         self::send(&shared, stream, reply(result, false));
@@ -1590,7 +1681,14 @@ fn stream(
 
 mod command;
 mod events;
+mod hold;
+mod hook;
 mod lifecycle;
+
+/// The method a coding agent's `PermissionRequest` hook holds its request with (`workroom hook`).
+pub use hold::NAME as HOLD_METHOD;
+/// The method a coding agent's hook reports with (`workroom hook`).
+pub use hook::NAME as HOOK_METHOD;
 mod prompt;
 mod send;
 

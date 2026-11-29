@@ -67,10 +67,16 @@ pub fn executable_name(pid: i32) -> Option<String> {
 /// account a pane uses (#480). `Some("")` when it is set empty, `None` when it is unset or the
 /// environment cannot be read.
 pub fn claude_profile(pid: i32) -> Option<String> {
+    environment_variable(pid, "CLAUDE_CONFIG_DIR")
+}
+
+/// The value of `key` in a process's environment as it was started. `Some("")` when it is set
+/// empty, `None` when it is unset or the environment cannot be read (another user's process).
+pub fn environment_variable(pid: i32, key: &str) -> Option<String> {
     if pid <= 0 {
         return None;
     }
-    platform::environment_value(pid, "CLAUDE_CONFIG_DIR")
+    platform::environment_value(pid, key)
 }
 
 /// The value of `key` in a list of `KEY=value` environment entries.

@@ -207,6 +207,9 @@ const SHELL: &str = "5a1e0f7e-0d6c-4c9f-9c3e-2b7f1d0a8e11";
 const OTHER: &str = "0b9d33c1-7a44-4e1b-8f00-6c2a1d0abeef";
 const RUN: &str = "c0ffee00-1111-4222-8333-44445555beef";
 
+/// The terminal API's revision, in every reply (`terminal::api::REVISION`).
+const API_REVISION: u64 = 3;
+
 #[test]
 fn sessions_json_lists_every_field_of_every_session() {
     let workspace = Workspace::new("api-sessions");
@@ -1684,7 +1687,7 @@ fn every_method_publishes_schemas_its_replies_match() {
     let mut api = Api::connect(&socket);
     let described = api.call("api.describe", json!({}));
     // The API's number is `revision` on the wire too, not the other services' `version`.
-    assert_eq!(described["revision"], 1, "{described}");
+    assert_eq!(described["revision"], API_REVISION, "{described}");
     assert!(described.get("version").is_none(), "{described}");
     let methods = described["result"]["methods"]
         .as_array()
@@ -1755,7 +1758,7 @@ fn every_method_publishes_schemas_its_replies_match() {
     ];
     for (name, params, reply) in cases {
         assert_eq!(violation(&schema(name, "input"), &params, name), None);
-        assert_eq!(reply["revision"], 1, "{reply}");
+        assert_eq!(reply["revision"], API_REVISION, "{reply}");
         assert_eq!(
             violation(&schema(name, "output"), &reply["result"], name),
             None,
@@ -1796,7 +1799,7 @@ fn every_method_publishes_schemas_its_replies_match() {
             None,
             "{capture}"
         );
-        assert_eq!(capture["revision"], 1, "{capture}");
+        assert_eq!(capture["revision"], API_REVISION, "{capture}");
     } else {
         let capture = api.call("terminal.capture", json!({"target": RUN}));
         assert_eq!(capture["error"]["kind"], "InternalError", "{capture}");
@@ -1812,7 +1815,7 @@ fn every_method_publishes_schemas_its_replies_match() {
         None
     );
     let sent = api.call("terminal.send", params);
-    assert_eq!(sent["revision"], 1, "{sent}");
+    assert_eq!(sent["revision"], API_REVISION, "{sent}");
     assert_eq!(
         violation(&schema("terminal.send", "output"), &sent["result"], "send"),
         None,
@@ -1856,7 +1859,7 @@ fn every_method_publishes_schemas_its_replies_match() {
         "terminal.wait",
         json!({"target": OTHER, "ended": true, "timeout_ms": 0}),
     );
-    assert_eq!(timed_out["revision"], 1, "{timed_out}");
+    assert_eq!(timed_out["revision"], API_REVISION, "{timed_out}");
     assert_eq!(timed_out["more"], false, "{timed_out}");
     assert_eq!(timed_out["error"]["kind"], "WaitTimeout", "{timed_out}");
     assert_eq!(violation(&error_schema, &timed_out["error"], "error"), None);
@@ -1894,7 +1897,7 @@ fn every_method_publishes_schemas_its_replies_match() {
     );
     let output = schema("events.subscribe", "output");
     let matches = |reply: &Value| {
-        assert_eq!(reply["revision"], 1, "{reply}");
+        assert_eq!(reply["revision"], API_REVISION, "{reply}");
         assert_eq!(reply["more"], true, "{reply}");
         assert_eq!(
             violation(&output, &reply["result"], "events"),
@@ -2369,7 +2372,7 @@ fn api_list_names_every_method_the_daemon_has() {
     let _daemon = start_daemon(&socket);
 
     let envelope = api_json(&socket, &["list"]);
-    assert_eq!(envelope["revision"], 1, "{envelope}");
+    assert_eq!(envelope["revision"], API_REVISION, "{envelope}");
     let methods = envelope["methods"].as_array().expect("methods");
     let names: Vec<&str> = methods
         .iter()
@@ -2414,7 +2417,7 @@ fn api_describe_shows_one_methods_schemas_with_examples() {
     let _daemon = start_daemon(&socket);
 
     let envelope = api_json(&socket, &["describe", "session.resolve"]);
-    assert_eq!(envelope["revision"], 1, "{envelope}");
+    assert_eq!(envelope["revision"], API_REVISION, "{envelope}");
     let method = &envelope["method"];
     assert_eq!(method["name"], "session.resolve", "{envelope}");
     assert_eq!(method["input"]["required"], json!(["target"]), "{method}");
@@ -2478,7 +2481,7 @@ fn api_call_takes_params_inline_from_a_file_and_from_stdin() {
         let envelope = run.envelope();
         assert_eq!(envelope["command"], "api call", "{envelope}");
         assert_eq!(envelope["method"], "session.resolve", "{envelope}");
-        assert_eq!(envelope["revision"], 1, "{envelope}");
+        assert_eq!(envelope["revision"], API_REVISION, "{envelope}");
         envelope["result"]["session"]["id"].clone()
     };
     let call = |params: &str, stdin: Option<&str>| {
@@ -2592,6 +2595,18 @@ fn every_methods_reply_through_api_call_matches_what_api_describe_publishes() {
             "session.label",
             json!({"target": SHELL, "label": "api-call-label"}),
         ),
+        // From `first`'s pane, where it is called: a hook's caller is its process's pane.
+        (
+            "session.hook",
+            json!({"program": "codex", "event": "Stop", "payload": {"session_id": "s"}}),
+        ),
+        // Likewise; no app answers here, so it is answered no decision at once.
+        (
+            "session.hold",
+            json!({"program": "codex", "deadline_ms": 4_000_000_000_000_u64,
+                   "payload": {"session_id": "s", "tool_name": "Bash",
+                               "tool_input": {"command": "ls"}}}),
+        ),
         ("events.subscribe", json!({"all": true})),
         // From a connection of its own, which holds no subscription there: `ended` false.
         ("events.unsubscribe", json!({"stream": 1})),
@@ -2653,7 +2668,25 @@ fn every_methods_reply_through_api_call_matches_what_api_describe_publishes() {
             let _ = stream.wait();
             continue;
         }
-        let called = api_json(&socket, &["call", name, &params]);
+        let called = if name == "session.hook" || name == "session.hold" {
+            // A hook's caller is only ever the session its process runs in: from a pane.
+            let file = workspace.dir.join(format!("{name}.params"));
+            std::fs::write(&file, &params).unwrap();
+            let output = shell_output(
+                &mut first,
+                &workspace.dir,
+                &format!("{name}.out"),
+                &format!(
+                    "'{}' api call {name} \"$(cat '{}')\" --json",
+                    common::daemon_binary().display(),
+                    file.display()
+                ),
+            );
+            serde_json::from_str(&output)
+                .unwrap_or_else(|e| panic!("not an envelope ({e}): {output}"))
+        } else {
+            api_json(&socket, &["call", name, &params])
+        };
         assert_eq!(called["revision"], described["revision"], "{called}");
         assert_eq!(
             violation(&schema["output"], &called["result"], name),
@@ -6133,7 +6166,7 @@ fn prompt_wait_ignores_a_stale_done_and_waits_for_a_fresh_working() {
     let schema = prompt_schema(&socket);
     let mut api = Api::connect(&socket);
     let step = |reply: &Value, more: bool| {
-        assert_eq!(reply["revision"], 1, "{reply}");
+        assert_eq!(reply["revision"], API_REVISION, "{reply}");
         assert_eq!(reply["more"], more, "{reply}");
         assert_eq!(
             violation(&schema, &reply["result"], "prompt"),
@@ -6898,4 +6931,881 @@ fn new_then_command(handed_off: bool) {
     assert_eq!(ran.code, 0, "{} {}", ran.stdout, ran.stderr);
     assert_eq!(ran.envelope()["exit_code"], 0, "{}", ran.stdout);
     assert_eq!(ran.envelope()["output"], "integrated", "{}", ran.stdout);
+}
+
+/// A recorded hook input (`testdata/coding-agent-hooks/<program>/<name>.json`).
+fn hook_input(program: &str, name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../testdata/coding-agent-hooks")
+        .join(program)
+        .join(format!("{name}.json"));
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// `workroom hook <program>` as a hook runs it, `input` on stdin, naming `daemon` and the pane
+/// `pane` (this test runs in none), and how long it took.
+fn run_hook(
+    daemon: Option<&Path>,
+    pane: Option<&str>,
+    program: &str,
+    input: &str,
+) -> (Run, Duration) {
+    let mut command = Command::new(common::daemon_binary());
+    command
+        .args(["hook", program])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", std::env::temp_dir())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(socket) = daemon {
+        command.env("WORKROOM_DAEMON", socket);
+    }
+    if let Some(pane) = pane {
+        command.env("WORKROOM_PANE", pane);
+    }
+    let started = std::time::Instant::now();
+    let mut child = command.spawn().expect("run workroom hook");
+    let mut stdin = child.stdin.take().expect("stdin");
+    // A hook that has given up may have closed its end already.
+    let _ = stdin.write_all(input.as_bytes());
+    drop(stdin);
+    let output = child.wait_with_output().expect("run workroom hook");
+    let run = Run {
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        code: output.status.code().unwrap_or(-1),
+    };
+    (run, started.elapsed())
+}
+
+/// A ProgramStatus subscription to the daemon on `socket`, past its snapshot.
+fn subscribe_program_status(socket: &Path) -> common::RpcClient {
+    let stream = UnixStream::connect(socket).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut client = common::RpcClient::over(stream.try_clone().unwrap(), stream);
+    client.handshake();
+    let stream = client.take_stream();
+    let reply = client.request(
+        Service::ProgramStatus,
+        stream,
+        &json!({"version": 1, "method": "subscribe"}),
+    );
+    assert_eq!(reply["result"]["available"], true, "{reply}");
+    loop {
+        if program_status_event(&mut client)["event"] == "snapshot-complete" {
+            return client;
+        }
+    }
+}
+
+fn program_status_event(client: &mut common::RpcClient) -> Value {
+    let envelope = client.envelope(Service::ProgramStatus, 0, Duration::from_secs(15));
+    serde_json::from_slice(&envelope.payload[1..]).expect("an event")
+}
+
+/// The next `status` event for `session` that satisfies `done`.
+fn status_until(
+    client: &mut common::RpcClient,
+    session: &str,
+    done: impl Fn(&Value) -> bool,
+) -> Value {
+    loop {
+        let event = program_status_event(client);
+        if event["event"] == "status" && event["session"] == session && done(&event) {
+            return event;
+        }
+    }
+}
+
+/// Value: protects=Claude Code's hook reaches the app end to end: `workroom hook claude` reads
+/// its input, the daemon keeps it as the caller's `agent`, and the app's `status` event carries it
+/// (the tool and its summary, then none at Stop), with nothing printed and exit 0, a permission
+/// request included; fails_when=the hook prints, fails, or doesn't call `session.hook`, the
+/// daemon keeps it for another session, or the event leaves the agent out; why_new=the hook
+/// command and `session.hook` are new; seam=testdata/coding-agent-hooks
+#[test]
+fn a_claude_hook_report_reaches_the_app_in_the_status_event() {
+    if !has_terminal_state() {
+        eprintln!("skipped: needs a daemon built with terminal-state");
+        return;
+    }
+    let workspace = Workspace::new("api-hook");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let mut shell = open(&socket, SHELL, "agent", "wr-1", &workspace.dir);
+    listing_until(&socket, |listing| listing.len() == 1);
+    let mut app = subscribe_program_status(&socket);
+    let dir = workspace.dir.clone();
+
+    let run = pane_hook(
+        &mut shell,
+        &dir,
+        "claude",
+        &hook_input("claude", "PreToolUse"),
+    )
+    .run();
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (0, "", "")
+    );
+    let event = status_until(&mut app, SHELL, |event| !event["agent"].is_null());
+    // The daemon's own clock, which the app measures the agent's times against (#762).
+    let now = event["now"].as_u64().expect("now");
+    assert!(
+        now >= event["agent"]["reportedAt"].as_u64().unwrap(),
+        "{event}"
+    );
+    let agent = &event["agent"];
+    assert_eq!(agent["program"], "claude", "{event}");
+    assert_eq!(
+        agent["sessionId"], "4f6b1d2e-8c3a-4e5f-9a7b-1c2d3e4f5a6b",
+        "{event}"
+    );
+    assert_eq!(agent["tool"]["name"], "Bash", "{event}");
+    assert_eq!(
+        agent["tool"]["summary"], "npm test -- login.spec.ts",
+        "{event}"
+    );
+    assert!(agent["reportedAt"].as_u64().unwrap() > 0, "{event}");
+    assert!(event["changedAt"].is_u64(), "{event}");
+
+    let run = pane_hook(
+        &mut shell,
+        &dir,
+        "claude",
+        &hook_input("claude", "PermissionRequest"),
+    )
+    .run();
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (0, "", ""),
+        "a permission request prints no decision"
+    );
+    // An event the daemon doesn't follow is accepted and changes nothing.
+    let run = pane_hook(
+        &mut shell,
+        &dir,
+        "codex",
+        r#"{"session_id":"s","hook_event_name":"Notification"}"#,
+    )
+    .run();
+    assert_eq!((run.code, run.stdout.as_str()), (0, ""), "{}", run.stderr);
+    let run = pane_hook(&mut shell, &dir, "claude", &hook_input("claude", "Stop")).run();
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let stopped = status_until(&mut app, SHELL, |event| event["agent"]["tool"].is_null());
+    assert_eq!(stopped["agent"]["tool"], Value::Null, "{stopped}");
+    assert_eq!(stopped["agent"]["program"], "claude", "{stopped}");
+
+    // Through the API: from outside the pane, even naming it, a report is no session's; a
+    // program it doesn't know is refused first.
+    let mut api = Api::connect(&socket);
+    let named = api.request(&json!({
+        "method": "session.hook",
+        "params": {"program": "claude", "event": "Stop", "payload": {}},
+        "caller": SHELL,
+    }));
+    assert_eq!(named["error"]["kind"], "TargetNotFound", "{named}");
+    let refused = api.request(&json!({
+        "method": "session.hook",
+        "params": {"program": "gemini", "event": "Stop", "payload": {}},
+        "caller": SHELL,
+    }));
+    assert_eq!(refused["error"]["kind"], "InvalidRequest", "{refused}");
+}
+
+/// Value: protects=outside a Workroom session the hook does nothing and gets out of the way: no
+/// daemon, a pane the daemon doesn't hold (`TargetNotFound`), a live pane named by a hook outside
+/// its process tree (tmux), a socket that never answers, and no daemon among its parents each
+/// exit 0 with nothing printed, within its 1 s bound; fails_when=the hook prints an error, exits
+/// non-zero, waits out the client's 10 s timeout on a silent socket, or a `WORKROOM_PANE` alone
+/// lands reports in that pane; why_new=the hook runs in every Claude Code and Codex session on
+/// the machine; #765 review finding 2; seam=none
+#[test]
+fn outside_a_workroom_session_the_hook_does_nothing() {
+    let workspace = Workspace::new("api-hook-outside");
+    let input = hook_input("codex", "PreToolUse");
+    let silent = |(run, took): (Run, Duration), case: &str| {
+        assert_eq!(
+            (run.code, run.stdout.as_str(), run.stderr.as_str()),
+            (0, "", ""),
+            "{case}"
+        );
+        // The 1 s bound, and some room for a loaded machine to start the process.
+        assert!(took < Duration::from_millis(1_500), "{case} took {took:?}");
+    };
+    let nowhere = workspace.dir.join("nobody.sock");
+    silent(
+        run_hook(Some(&nowhere), Some(SHELL), "codex", &input),
+        "no daemon",
+    );
+
+    // A socket that takes the connection and never greets.
+    let mute = workspace.dir.join("mute.sock");
+    let _listener = UnixListener::bind(&mute).expect("bind");
+    silent(
+        run_hook(Some(&mute), Some(SHELL), "codex", &input),
+        "a silent socket",
+    );
+    // A permission request too, whose hold moves the bound only once a daemon has answered.
+    let permission = hook_input("codex", "PermissionRequest");
+    silent(
+        run_hook(Some(&mute), Some(SHELL), "codex", &permission),
+        "a permission request to a silent socket",
+    );
+
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let _shell = open(&socket, SHELL, "agent", "wr-1", &workspace.dir);
+    listing_until(&socket, |listing| listing.len() == 1);
+    silent(
+        run_hook(Some(&socket), Some(OTHER), "codex", &input),
+        "a pane the daemon doesn't hold",
+    );
+    silent(
+        run_hook(Some(&socket), Some(OTHER), "codex", &permission),
+        "a permission request from a pane the daemon doesn't hold",
+    );
+    silent(
+        run_hook(Some(&socket), None, "codex", &input),
+        "no pane at all",
+    );
+    silent(
+        run_hook(Some(&socket), Some(SHELL), "codex", "not json"),
+        "input that isn't JSON",
+    );
+    // A pane the daemon holds, named by a hook outside it (under a tmux server started in that
+    // pane, say): no session's, so nothing is kept there and nothing is held, though an app
+    // could answer.
+    let _app = has_terminal_state().then(|| answering_app(&socket));
+    silent(
+        run_hook(Some(&socket), Some(SHELL), "codex", &input),
+        "a live pane named from outside it",
+    );
+    silent(
+        run_hook(Some(&socket), Some(SHELL), "codex", &permission),
+        "a permission request naming a live pane from outside it",
+    );
+    if has_terminal_state() {
+        let status = snapshot_status(&socket, SHELL);
+        assert_eq!(status["agent"], Value::Null, "{status}");
+        assert_eq!(status["held"], Value::Null, "{status}");
+    }
+
+    let orphan = workroom_outside_any_daemon(&workspace.dir, &["hook", "claude"]);
+    assert_eq!(
+        (orphan.code, orphan.stdout.as_str(), orphan.stderr.as_str()),
+        (0, "", ""),
+        "no daemon among its parents"
+    );
+}
+
+/// A ProgramStatus subscription that answers held requests (`answers: true`, #770), past its
+/// snapshot.
+fn answering_app(socket: &Path) -> common::RpcClient {
+    let stream = UnixStream::connect(socket).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut client = common::RpcClient::over(stream.try_clone().unwrap(), stream);
+    client.handshake();
+    let stream = client.take_stream();
+    let reply = client.request(
+        Service::ProgramStatus,
+        stream,
+        &json!({"version": 1, "method": "subscribe", "answers": true}),
+    );
+    assert_eq!(reply["result"]["available"], true, "{reply}");
+    loop {
+        if program_status_event(&mut client)["event"] == "snapshot-complete" {
+            return client;
+        }
+    }
+}
+
+/// One ProgramStatus request on `client`'s connection, its reply.
+fn program_status_request(client: &mut common::RpcClient, request: Value) -> Value {
+    let stream = client.take_stream();
+    client.request(Service::ProgramStatus, stream, &request)
+}
+
+/// `answer` for `session`'s held request `held`.
+fn answer(client: &mut common::RpcClient, session: &str, held: &str, decision: Value) -> Value {
+    program_status_request(
+        client,
+        json!({"version": 1, "method": "answer", "session": session, "held": held,
+               "decision": decision}),
+    )
+}
+
+/// `workroom hook <program>` started as a hook runs it, `input` on stdin, naming `socket` and
+/// `workroom hook <program>` run inside `shell`'s pane, as the program's hook runs there: the
+/// daemon takes a hook's caller only from its process's ancestry. In the background, so the shell
+/// takes the next line at once: `input` from a file, its output, errors, pid and exit code to
+/// files under `dir`, each appearing whole.
+fn pane_hook(shell: &mut Spawned, dir: &Path, program: &str, input: &str) -> PaneHook {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let name = format!(
+        "hook-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    );
+    let path = |what: &str| dir.join(format!("{name}.{what}"));
+    std::fs::write(path("in"), input).expect("the hook's input");
+    let hook = PaneHook {
+        out: path("out"),
+        err: path("err"),
+        pid: path("pid"),
+        code: path("code"),
+        started: std::time::Instant::now(),
+    };
+    let shown = |path: &Path| format!("'{}'", path.display());
+    // From a script, so the line typed stays far under the tty's 1024-byte canonical limit.
+    let script = path("sh");
+    std::fs::write(
+        &script,
+        format!(
+            "'{binary}' hook {program} < {input} > {out} 2> {err} & echo $! > {pid}.p\n\
+             mv {pid}.p {pid}; wait $!; echo $? > {code}.p; mv {code}.p {code}\n",
+            binary = common::daemon_binary().display(),
+            input = shown(&path("in")),
+            out = shown(&hook.out),
+            err = shown(&hook.err),
+            pid = shown(&hook.pid),
+            code = shown(&hook.code),
+        ),
+    )
+    .expect("the hook's script");
+    type_line(shell, &format!("/bin/sh {} &", shown(&script)));
+    hook
+}
+
+/// A hook `pane_hook` started.
+struct PaneHook {
+    out: std::path::PathBuf,
+    err: std::path::PathBuf,
+    pid: std::path::PathBuf,
+    code: std::path::PathBuf,
+    started: std::time::Instant,
+}
+
+impl PaneHook {
+    /// Whether it has exited.
+    fn done(&self) -> bool {
+        self.code.exists()
+    }
+
+    /// What it printed and exited with once it has, and how long it took from being typed.
+    fn ended(self) -> (Run, Duration) {
+        assert!(
+            wait_for(Duration::from_secs(30), || self.done()),
+            "the hook never exited: pid {:?}, err {:?}",
+            std::fs::read_to_string(&self.pid),
+            std::fs::read_to_string(&self.err),
+        );
+        let took = self.started.elapsed();
+        let read = |path: &Path| std::fs::read_to_string(path).unwrap_or_default();
+        let run = Run {
+            stdout: read(&self.out),
+            stderr: read(&self.err),
+            code: read(&self.code).trim().parse().unwrap_or(-1),
+        };
+        (run, took)
+    }
+
+    /// What it printed and exited with, once it has.
+    fn run(self) -> Run {
+        self.ended().0
+    }
+
+    /// Kills it, as Claude Code kills its hook when the terminal answers No.
+    fn kill(&self) {
+        assert!(
+            wait_for(Duration::from_secs(10), || self.pid.exists()),
+            "the hook never started"
+        );
+        let pid = std::fs::read_to_string(&self.pid).expect("the hook's pid");
+        let killed = Command::new("/bin/kill")
+            .args(["-KILL", pid.trim()])
+            .status()
+            .expect("kill the hook");
+        assert!(killed.success());
+    }
+}
+
+/// The `status` event a fresh subscriber's snapshot gives `session`.
+fn snapshot_status(socket: &Path, session: &str) -> Value {
+    let stream = UnixStream::connect(socket).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut client = common::RpcClient::over(stream.try_clone().unwrap(), stream);
+    client.handshake();
+    let stream = client.take_stream();
+    let reply = client.request(
+        Service::ProgramStatus,
+        stream,
+        &json!({"version": 1, "method": "subscribe"}),
+    );
+    assert_eq!(reply["result"]["available"], true, "{reply}");
+    let mut found = Value::Null;
+    loop {
+        let event = program_status_event(&mut client);
+        if event["event"] == "snapshot-complete" {
+            return found;
+        }
+        if event["event"] == "status" && event["session"] == session {
+            found = event;
+        }
+    }
+}
+
+/// Value: protects=a coding agent's question is held and answered from Workroom end to end:
+/// `workroom hook claude` with Claude Code's recorded AskUserQuestion request holds it while an
+/// app subscribed with `answers` can answer, the app's `status` event carries it, a decision it
+/// doesn't offer is refused and leaves it held, the first answer (from a second app) wins and
+/// the next is stale, and the hook prints the decision Claude reads (the input with `answers`)
+/// and exits 0; fails_when=the hook times out, prints anything but the decision, a second app's
+/// click overrides the first, or the held request outlives its answer; why_new=#770;
+/// seam=testdata/coding-agent-hooks (spike 3's payloads)
+#[test]
+fn a_held_question_is_answered_from_the_app() {
+    if !has_terminal_state() {
+        eprintln!("skipped: needs a daemon built with terminal-state");
+        return;
+    }
+    let workspace = Workspace::new("api-hold");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let mut shell = open(&socket, SHELL, "agent", "wr-1", &workspace.dir);
+    listing_until(&socket, |listing| listing.len() == 1);
+    let mut app = answering_app(&socket);
+    let mut other = answering_app(&socket);
+
+    let input = hook_input("claude", "PermissionRequest-AskUserQuestion");
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let hook = pane_hook(&mut shell, &workspace.dir, "claude", &input);
+    let event = status_until(&mut app, SHELL, |event| !event["held"].is_null());
+    // Past the hook's 1 s bound, which a held request must not be cut short by.
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert!(!hook.done(), "the watchdog ended a held request");
+    let held = &event["held"];
+    assert_eq!(held["program"], "claude", "{event}");
+    assert_eq!(
+        held["sessionId"], "df0593bb-4fa8-4028-8746-cd8156f13c89",
+        "{event}"
+    );
+    assert_eq!(held["tool"], "AskUserQuestion", "{event}");
+    assert_eq!(held["kind"], "question", "{event}");
+    assert_eq!(
+        held["summary"], "Which colour should the button be?",
+        "{event}"
+    );
+    assert_eq!(
+        held["options"][2],
+        json!({"label": "Blue", "description": "Blue button"})
+    );
+    assert_eq!(held["answerable"], true, "{event}");
+    assert_eq!(held["alwaysLabel"], Value::Null, "{event}");
+    assert_eq!(held["alwaysScope"], Value::Null, "{event}");
+    assert_eq!(held["detail"], Value::Null, "{event}");
+    let (at, deadline) = (
+        held["at"].as_u64().unwrap(),
+        held["deadline"].as_u64().unwrap(),
+    );
+    assert!(at >= started && deadline > at, "{event}");
+    // 595 s from the hook's start, which is after `started`.
+    assert!(
+        (595_000..600_000).contains(&(deadline - started)),
+        "{event}"
+    );
+    assert!(deadline - at > 590_000, "{event}");
+    let id = held["id"].as_str().unwrap().to_string();
+
+    let refused = answer(&mut app, SHELL, &id, json!("allow"));
+    assert_eq!(refused["error"], "unsupported", "{refused}");
+    let unknown = answer(&mut app, OTHER, &id, json!({"option": 0}));
+    assert_eq!(unknown["error"], "unknown_session", "{unknown}");
+    let answered = answer(&mut other, SHELL, &id, json!({"option": 2}));
+    assert_eq!(answered["result"], json!({"ok": true}), "{answered}");
+    let late = answer(&mut app, SHELL, &id, json!({"option": 0}));
+    assert_eq!(late["error"], "stale", "{late}");
+
+    let run = hook.run();
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""), "{}", run.stdout);
+    let printed: Value = serde_json::from_str(run.stdout.trim()).expect("a decision");
+    let mut expected: Value = serde_json::from_str::<Value>(&input).unwrap()["tool_input"].clone();
+    expected["answers"] = json!({"Which colour should the button be?": "Blue"});
+    assert_eq!(
+        printed,
+        json!({"hookSpecificOutput": {
+            "hookEventName": "PermissionRequest",
+            "decision": {"behavior": "allow", "updatedInput": expected},
+        }})
+    );
+    let after = status_until(&mut app, SHELL, |event| event["held"].is_null());
+    assert_eq!(after["held"], Value::Null);
+}
+
+/// Value: protects=every way a hold ends without Workroom's answer gives the hook no decision,
+/// so the program's own prompt asks: nobody able to answer (at once, within the hook's 1 s
+/// bound), the last answering app going, an `app` client detaching, the hook's connection closing
+/// (Claude kills it when the terminal says No), the deadline, the app's `release`; and Codex's
+/// Always allow allows the same request next time without holding, with no app at all, until
+/// its conversation's `SessionEnd` or the Labs switch turning off (`release {all: true}`, which
+/// ends a held request too); fails_when=a hold waits out its 595 s with nobody to answer,
+/// outlives its hook, ignores its deadline, a Codex rule is not kept, or it outlives its
+/// conversation or Agents being turned off; why_new=#770 (review item 4);
+/// seam=testdata/coding-agent-hooks
+#[test]
+fn a_hold_ends_with_no_decision_unless_workroom_answers() {
+    if !has_terminal_state() {
+        eprintln!("skipped: needs a daemon built with terminal-state");
+        return;
+    }
+    let workspace = Workspace::new("api-hold-ends");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let mut shell = open(&socket, SHELL, "agent", "wr-1", &workspace.dir);
+    listing_until(&socket, |listing| listing.len() == 1);
+    let dir = workspace.dir.clone();
+    let bash = hook_input("claude", "PermissionRequest-Bash");
+    let silent = |run: Run, case: &str| {
+        assert_eq!(
+            (run.code, run.stdout.as_str(), run.stderr.as_str()),
+            (0, "", ""),
+            "{case}"
+        );
+    };
+
+    // Nobody can answer: no decision at once. A subscriber that doesn't answer doesn't count.
+    let mut watcher = subscribe_program_status(&socket);
+    let (run, took) = pane_hook(&mut shell, &dir, "claude", &bash).ended();
+    silent(run, "nobody to answer");
+    assert!(took < Duration::from_secs(4), "took {took:?}");
+
+    // The last answering app goes.
+    let app = answering_app(&socket);
+    let hook = pane_hook(&mut shell, &dir, "claude", &bash);
+    let held = status_until(&mut watcher, SHELL, |event| !event["held"].is_null());
+    assert_eq!(held["held"]["alwaysLabel"], "Always allow", "{held}");
+    assert_eq!(
+        held["held"]["alwaysScope"],
+        Value::Null,
+        "Claude's exact command: {held}"
+    );
+    assert_eq!(
+        held["held"]["detail"]["text"], "python3 -c 'print(41+1)'",
+        "{held}"
+    );
+    drop(app);
+    silent(hook.run(), "the answering app went");
+    status_until(&mut watcher, SHELL, |event| event["held"].is_null());
+
+    // An `app` client attached to the session can answer; detaching ends the hold.
+    let attached = attach_as_app(&socket, SHELL, "laptop", (80, 24));
+    let _ = clients_of(&socket, SHELL);
+    let hook = pane_hook(&mut shell, &dir, "claude", &bash);
+    status_until(&mut watcher, SHELL, |event| !event["held"].is_null());
+    drop(attached);
+    silent(hook.run(), "the app client detached");
+    status_until(&mut watcher, SHELL, |event| event["held"].is_null());
+
+    let mut app = answering_app(&socket);
+    // The hook's connection closes: killed, as Claude kills it when the terminal says No.
+    let hook = pane_hook(&mut shell, &dir, "claude", &bash);
+    status_until(&mut watcher, SHELL, |event| !event["held"].is_null());
+    hook.kill();
+    let _ = hook.run();
+    status_until(&mut watcher, SHELL, |event| event["held"].is_null());
+
+    // The app's release.
+    let hook = pane_hook(&mut shell, &dir, "claude", &bash);
+    status_until(&mut watcher, SHELL, |event| !event["held"].is_null());
+    let released = program_status_request(
+        &mut app,
+        json!({"version": 1, "method": "release", "session": SHELL}),
+    );
+    assert_eq!(released["result"], json!({"ok": true}), "{released}");
+    silent(hook.run(), "released");
+    status_until(&mut watcher, SHELL, |event| event["held"].is_null());
+
+    // The deadline, straight through the API from the pane (a hold's caller is only ever the
+    // session its process runs in).
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let params = dir.join("deadline.params");
+    std::fs::write(
+        &params,
+        json!({
+            "program": "claude",
+            "payload": serde_json::from_str::<Value>(&bash).unwrap(),
+            "deadline_ms": now + 2_000,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let started = std::time::Instant::now();
+    let output = shell_output(
+        &mut shell,
+        &dir,
+        "deadline",
+        &format!(
+            "'{}' api call session.hold \"$(cat '{}')\" --json",
+            common::daemon_binary().display(),
+            params.display()
+        ),
+    );
+    let timed_out: Value =
+        serde_json::from_str(&output).unwrap_or_else(|e| panic!("not an envelope ({e}): {output}"));
+    assert_eq!(
+        timed_out["result"],
+        json!({"decision": null}),
+        "{timed_out}"
+    );
+    assert!(
+        started.elapsed() >= Duration::from_millis(1_000),
+        "answered before its deadline: {:?}",
+        started.elapsed()
+    );
+
+    // Codex: Always allow keeps a rule, and the same request is allowed next time unheld, even
+    // with nobody to answer; another command still asks.
+    let codex = hook_input("codex", "PermissionRequest");
+    let hook = pane_hook(&mut shell, &dir, "codex", &codex);
+    let held = status_until(&mut watcher, SHELL, |event| {
+        event["held"]["program"] == "codex"
+    });
+    let id = held["held"]["id"].as_str().unwrap().to_string();
+    let always = answer(&mut app, SHELL, &id, json!("always"));
+    assert_eq!(always["result"], json!({"ok": true}), "{always}");
+    let run = hook.run();
+    assert_eq!(
+        serde_json::from_str::<Value>(run.stdout.trim()).unwrap()["hookSpecificOutput"]["decision"],
+        json!({"behavior": "allow"}),
+        "Codex gets a plain allow"
+    );
+    drop(app);
+    let (run, took) = pane_hook(&mut shell, &dir, "codex", &codex).ended();
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        serde_json::from_str::<Value>(run.stdout.trim()).unwrap()["hookSpecificOutput"]["decision"],
+        json!({"behavior": "allow"}),
+        "the rule allows the same request"
+    );
+    assert!(took < Duration::from_secs(4), "took {took:?}");
+    let mut other = serde_json::from_str::<Value>(&codex).unwrap();
+    other["tool_input"]["command"] = json!("rm -rf node_modules");
+    let run = pane_hook(&mut shell, &dir, "codex", &other.to_string()).run();
+    silent(run, "another command, with nobody to answer");
+
+    // The rule ends with its conversation: its `SessionEnd`, then the same request asks again.
+    let conversation = serde_json::from_str::<Value>(&codex).unwrap()["session_id"].clone();
+    let end = json!({"session_id": conversation, "transcript_path": null, "cwd": "/work/app",
+                     "hook_event_name": "SessionEnd", "reason": "exit"});
+    let run = pane_hook(&mut shell, &dir, "codex", &end.to_string()).run();
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let run = pane_hook(&mut shell, &dir, "codex", &codex).run();
+    silent(run, "the rule ended with its conversation");
+
+    // And with the Labs switch turning off: `release {all: true}`, which also ends the hold.
+    let mut app = answering_app(&socket);
+    let always_allowed = |app: &mut common::RpcClient, shell: &mut Spawned| {
+        let hook = pane_hook(shell, &dir, "codex", &codex);
+        let held = status_until(&mut *app, SHELL, |event| {
+            event["held"]["program"] == "codex"
+        });
+        assert_eq!(held["held"]["alwaysScope"], Value::Null, "{held}");
+        let id = held["held"]["id"].as_str().unwrap().to_string();
+        let always = answer(app, SHELL, &id, json!("always"));
+        assert_eq!(always["result"], json!({"ok": true}), "{always}");
+        assert_eq!(hook.run().code, 0);
+    };
+    always_allowed(&mut app, &mut shell);
+    // Another request in the same conversation, so nothing but the release ends the rule.
+    let hook = pane_hook(&mut shell, &dir, "codex", &other.to_string());
+    status_until(&mut watcher, SHELL, |event| {
+        event["held"]["summary"] == "rm -rf node_modules"
+    });
+    let released = program_status_request(
+        &mut app,
+        json!({"version": 1, "method": "release", "all": true}),
+    );
+    assert_eq!(released["result"], json!({"ok": true}), "{released}");
+    silent(hook.run(), "released by the Labs switch");
+    drop(app);
+    let run = pane_hook(&mut shell, &dir, "codex", &codex).run();
+    silent(run, "the Labs switch ended the rule");
+}
+
+/// Value: protects=Always allow says what it covers end to end: Claude Code's prefix rule
+/// (constructed from spike 3's payload shape) is held with `alwaysScope` "Bash(git commit:*)"
+/// and its command whole in `detail`, and answering Always sends that rule back for this session
+/// only; fails_when=a prefix rule is shown as plain Always allow, the held request lacks its
+/// text, or the rule is written to the user's settings; why_new=#770 review items 1 and 2;
+/// seam=testdata/coding-agent-hooks
+#[test]
+fn always_allow_shows_what_it_covers() {
+    if !has_terminal_state() {
+        eprintln!("skipped: needs a daemon built with terminal-state");
+        return;
+    }
+    let workspace = Workspace::new("api-hold-scope");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let mut shell = open(&socket, SHELL, "agent", "wr-1", &workspace.dir);
+    listing_until(&socket, |listing| listing.len() == 1);
+    let mut app = answering_app(&socket);
+
+    let input = hook_input("claude", "PermissionRequest-Bash-prefix-constructed");
+    let hook = pane_hook(&mut shell, &workspace.dir, "claude", &input);
+    let event = status_until(&mut app, SHELL, |event| !event["held"].is_null());
+    let held = &event["held"];
+    assert_eq!(held["alwaysLabel"], "Always allow", "{event}");
+    assert_eq!(held["alwaysScope"], "Bash(git commit:*)", "{event}");
+    assert_eq!(
+        held["detail"],
+        json!({"text": "git commit -m 'Fix the flaky login test'", "truncated": false}),
+        "{event}"
+    );
+    let id = held["id"].as_str().unwrap().to_string();
+    let answered = answer(&mut app, SHELL, &id, json!("always"));
+    assert_eq!(answered["result"], json!({"ok": true}), "{answered}");
+    let run = hook.run();
+    assert_eq!((run.code, run.stderr.as_str()), (0, ""), "{}", run.stdout);
+    let printed: Value = serde_json::from_str(run.stdout.trim()).expect("a decision");
+    assert_eq!(
+        printed["hookSpecificOutput"]["decision"],
+        json!({"behavior": "allow", "updatedPermissions": [{
+            "type": "addRules",
+            "rules": [{"toolName": "Bash", "ruleContent": "git commit:*"}],
+            "behavior": "allow",
+            "destination": "session",
+        }]})
+    );
+}
+
+/// Value: protects=a nested agent run reporting into the same pane end to end: an outer
+/// `claude` (a stand-in script by that name) whose Bash runs a nested `claude -p` (another);
+/// the nested conversation's reports, through `workroom hook claude` against a scratch daemon,
+/// leave the outer's agent data alone; its permission request is held carrying its own
+/// `sessionId`, answered from the app, and its decision printed by its hook; the outer program
+/// moving to another conversation (`/clear`) is followed; fails_when=the nested run's
+/// `session_id` replaces the outer's data, its request can't be held or answered, or the outer
+/// program's own new conversation is ignored; why_new=#765 review finding 1;
+/// seam=testdata/coding-agent-hooks
+#[test]
+fn a_nested_run_in_the_pane_leaves_the_outer_conversation() {
+    if !has_terminal_state() {
+        eprintln!("skipped: needs a daemon built with terminal-state");
+        return;
+    }
+    let workspace = Workspace::new("api-hook-nested");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let mut shell = open(&socket, SHELL, "agent", "wr-1", &workspace.dir);
+    listing_until(&socket, |listing| listing.len() == 1);
+    let mut app = answering_app(&socket);
+    let dir = workspace.dir.clone();
+
+    // Each conversation's reports, as its hooks get them.
+    let input = |name: &str, session: &str| -> String {
+        let mut input: Value = serde_json::from_str(&hook_input("claude", name)).unwrap();
+        input["session_id"] = json!(session);
+        input.to_string()
+    };
+    let write = |file: &str, text: String| std::fs::write(dir.join(file), text).unwrap();
+    write("outer-start.json", input("SessionStart", "outer"));
+    write("outer-tool.json", input("PreToolUse", "outer"));
+    write("nested-start.json", input("SessionStart", "nested"));
+    write("nested-prompt.json", input("UserPromptSubmit", "nested"));
+    write("nested-ask.json", input("PermissionRequest-Bash", "nested"));
+    write("cleared.json", input("SessionStart", "cleared"));
+    // The programs, named `claude` as the real one is: the hook's nearest ancestor by that name
+    // is the program it reports for. The outer runs the nested one as its Bash tool would.
+    let (outer, nested) = (dir.join("outer/claude"), dir.join("nested/claude"));
+    let binary = common::daemon_binary();
+    let hook = |file: &str, out: &str| {
+        format!(
+            "'{}' hook claude < '{}' > '{}' 2>&1",
+            binary.display(),
+            dir.join(file).display(),
+            dir.join(out).display()
+        )
+    };
+    for (path, script) in [
+        (
+            &nested,
+            format!(
+                "#!/bin/sh\n{}\n{}\n{}\n",
+                hook("nested-start.json", "nested-start.out"),
+                hook("nested-prompt.json", "nested-prompt.out"),
+                hook("nested-ask.json", "nested-ask.out"),
+            ),
+        ),
+        (
+            &outer,
+            format!(
+                "#!/bin/sh\n{}\n{}\n'{}'\nuntil [ -e '{go}' ]; do sleep 0.05; done\n{}\n\
+                 until [ -e '{done}' ]; do sleep 0.05; done\n",
+                hook("outer-start.json", "outer-start.out"),
+                hook("outer-tool.json", "outer-tool.out"),
+                nested.display(),
+                hook("cleared.json", "cleared.out"),
+                go = dir.join("go").display(),
+                done = dir.join("done").display(),
+            ),
+        ),
+    ] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, script).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // In the foreground, as an agent the user started at the prompt.
+    type_line(&mut shell, &format!("'{}'", outer.display()));
+
+    // The nested run asks: held for the app, carrying its own conversation, while the agent data
+    // is still the outer's, its tool running, none of the nested run's reports in it.
+    let event = status_until(&mut app, SHELL, |event| !event["held"].is_null());
+    assert_eq!(event["held"]["sessionId"], "nested", "{event}");
+    assert_eq!(event["held"]["program"], "claude", "{event}");
+    let agent = &event["agent"];
+    assert_eq!(agent["sessionId"], "outer", "{event}");
+    assert_eq!(agent["tool"]["name"], "Bash", "{event}");
+    assert_eq!(agent["prompt"], Value::Null, "the nested prompt: {event}");
+    let id = event["held"]["id"].as_str().unwrap().to_string();
+    let answered = answer(&mut app, SHELL, &id, json!("allow"));
+    assert_eq!(answered["result"], json!({"ok": true}), "{answered}");
+    let asked = dir.join("nested-ask.out");
+    assert!(
+        wait_for(Duration::from_secs(10), || std::fs::read_to_string(&asked)
+            .is_ok_and(|out| out.contains("allow"))),
+        "the nested hook printed no decision"
+    );
+    let printed: Value = serde_json::from_str(&std::fs::read_to_string(&asked).unwrap()).unwrap();
+    assert_eq!(
+        printed["hookSpecificOutput"]["decision"],
+        json!({"behavior": "allow"})
+    );
+    for quiet in ["outer-start", "outer-tool", "nested-start", "nested-prompt"] {
+        let out = std::fs::read_to_string(dir.join(format!("{quiet}.out"))).unwrap();
+        assert_eq!(out, "", "{quiet}");
+    }
+
+    // The outer program itself moves to another conversation (`/clear`): followed.
+    std::fs::write(dir.join("go"), "").unwrap();
+    let cleared = status_until(&mut app, SHELL, |event| {
+        event["agent"]["sessionId"] == "cleared"
+    });
+    assert_eq!(cleared["agent"]["tool"], Value::Null, "{cleared}");
+    assert_eq!(cleared["held"], Value::Null, "{cleared}");
+    std::fs::write(dir.join("done"), "").unwrap();
 }

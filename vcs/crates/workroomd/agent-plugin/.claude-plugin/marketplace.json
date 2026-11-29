@@ -1,0 +1,13 @@
+{
+  "name": "workroom",
+  "owner": {
+    "name": "Codaset"
+  },
+  "plugins": [
+    {
+      "name": "workroom-hooks",
+      "source": "./",
+      "description": "Tells Workroom what its coding agents are doing, and lets Workroom answer their permission requests"
+    }
+  ]
+}

@@ -155,21 +155,36 @@ impl Places {
         self.claude_config_dir.as_deref()
     }
 
+    /// `CODEX_HOME`, the folder Codex keeps its config in when it is set.
+    pub(super) fn codex_home(&self) -> Option<&Path> {
+        self.codex_home.as_deref()
+    }
+
     /// The places in this process's environment, or with `login`, the user's login shell's, as
     /// `skill` and `resume-hook` read them (`--login-environment`).
     pub(super) fn read(context: &Context, home: &Path, login: bool) -> Places {
         if !login {
             return Places::from_env(|name| context.env(name));
         }
-        let shell = login_shell(context.env("SHELL"), crate::terminal::shell::user_shell);
-        let environment = crate::host::environment::login_environment(
-            &shell,
-            home,
-            crate::host::environment::PROBE_TIMEOUT,
-            |_| {},
-        );
+        let environment = login_environment(context, home);
         Places::from_env(|name| environment.get(name).cloned())
     }
+}
+
+/// The user's login shell's environment in `home` (`--login-environment`), bounded as
+/// `host::environment` bounds every read of it: this process's own, with the standard PATH, when
+/// the shell doesn't answer in time.
+pub(super) fn login_environment(
+    context: &Context,
+    home: &Path,
+) -> std::collections::BTreeMap<String, String> {
+    let shell = login_shell(context.env("SHELL"), crate::terminal::shell::user_shell);
+    crate::host::environment::login_environment(
+        &shell,
+        home,
+        crate::host::environment::PROBE_TIMEOUT,
+        |_| {},
+    )
 }
 
 /// The home folder a hidden command for the app is to work in: only the `HOME` this process was
@@ -701,7 +716,7 @@ pub(super) fn write_atomically(path: &Path, bytes: &[u8], mode: Option<u32>) -> 
 }
 
 /// Now, in nanoseconds since the epoch, to make a file's name this run's own.
-fn nanos() -> u128 {
+pub(super) fn nanos() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos())

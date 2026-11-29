@@ -136,6 +136,61 @@ struct ProcessLink {
     started: u64,
 }
 
+/// A process in this user's process table, for a caller that looks programs up by name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Process {
+    pub pid: i32,
+    pub parent: i32,
+    /// When it started, in [`Descendant::started`]'s platform units; [`started_unix_ms`] turns
+    /// it into wall-clock time. Zero means unknown.
+    pub started: u64,
+    /// The kernel's short name for it (`p_comm` on macOS, `/proc/<pid>/comm`'s on Linux): at
+    /// most 15 or 16 bytes, and a process can rename itself, so only a cheap first filter.
+    pub name: String,
+}
+
+/// When `pid`'s current occupant started, in [`Process::started`]'s units. `None` when it is
+/// gone or can't be read.
+pub fn start_time(pid: i32) -> Option<u64> {
+    if pid <= 0 {
+        return None;
+    }
+    platform::start_time(pid)
+}
+
+/// Every process this user can see, read once. Empty when the table can't be read.
+pub fn processes() -> Vec<Process> {
+    platform::processes()
+}
+
+/// A [`Process::started`] as wall-clock milliseconds since the Unix epoch: seconds on macOS
+/// (whole seconds, so rounded down), clock ticks since boot on Linux, added to the boot time.
+/// `None` when unknown.
+pub fn started_unix_ms(started: u64) -> Option<u64> {
+    if started == 0 {
+        return None;
+    }
+    platform::started_unix_ms(started)
+}
+
+/// Linux's start time (`ticks` since boot) as wall-clock ms, for a boot at `boot_secs` with
+/// `ticks_per_sec` clock ticks a second.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn ticks_to_unix_ms(ticks: u64, boot_secs: u64, ticks_per_sec: u64) -> Option<u64> {
+    if ticks_per_sec == 0 {
+        return None;
+    }
+    let since_boot = u128::from(ticks) * 1000 / u128::from(ticks_per_sec);
+    u64::try_from(u128::from(boot_secs) * 1000 + since_boot).ok()
+}
+
+#[cfg(test)]
+#[test]
+fn ticks_convert_to_wall_clock_ms() {
+    assert_eq!(ticks_to_unix_ms(250, 1_000, 100), Some(1_002_500));
+    assert_eq!(ticks_to_unix_ms(1, 0, 0), None);
+}
+
 #[cfg(target_os = "macos")]
 mod platform {
     use super::ProcessLink;
@@ -167,6 +222,32 @@ mod platform {
     /// When this pid's current occupant started, for recognising pid reuse.
     pub(super) fn start_time(pid: i32) -> Option<u64> {
         bsdinfo(pid).map(|info| info.pbi_start_tvsec)
+    }
+
+    pub(super) fn processes() -> Vec<super::Process> {
+        all_pids()
+            .into_iter()
+            .filter_map(|pid| {
+                let info = bsdinfo(pid)?;
+                let comm: Vec<u8> = info
+                    .pbi_comm
+                    .iter()
+                    .take_while(|c| **c != 0)
+                    .map(|c| *c as u8)
+                    .collect();
+                Some(super::Process {
+                    pid,
+                    parent: info.pbi_ppid as i32,
+                    started: info.pbi_start_tvsec,
+                    name: String::from_utf8_lossy(&comm).into_owned(),
+                })
+            })
+            .collect()
+    }
+
+    /// `pbi_start_tvsec` is seconds since the epoch.
+    pub(super) fn started_unix_ms(started: u64) -> Option<u64> {
+        started.checked_mul(1000)
     }
 
     /// This pid's parent, from `PROC_PIDT_SHORTBSDINFO`, which a user may read for root's
@@ -283,6 +364,57 @@ mod platform {
     /// This pid's parent.
     pub(super) fn parent(pid: i32) -> Option<i32> {
         stat_fields(pid).map(|(parent, _)| parent)
+    }
+
+    pub(super) fn processes() -> Vec<super::Process> {
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(pid) = name.to_str().and_then(|n| n.parse::<i32>().ok()) else {
+                continue;
+            };
+            let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+                continue;
+            };
+            let (Some(open), Some(close)) = (stat.find('('), stat.rfind(')')) else {
+                continue;
+            };
+            if open >= close {
+                continue;
+            }
+            let fields: Vec<&str> = stat[close + 1..].split_whitespace().collect();
+            let Some(parent) = fields.get(1).and_then(|f| f.parse::<i32>().ok()) else {
+                continue;
+            };
+            let started = fields
+                .get(19)
+                .and_then(|f| f.parse::<u64>().ok())
+                .unwrap_or(0);
+            out.push(super::Process {
+                pid,
+                parent,
+                started,
+                name: stat[open + 1..close].to_string(),
+            });
+        }
+        out
+    }
+
+    /// `starttime` is clock ticks since boot: add it to `btime` from `/proc/stat`.
+    pub(super) fn started_unix_ms(started: u64) -> Option<u64> {
+        let stat = fs::read_to_string("/proc/stat").ok()?;
+        let boot = stat
+            .lines()
+            .find_map(|line| line.strip_prefix("btime "))?
+            .trim()
+            .parse::<u64>()
+            .ok()?;
+        // SAFETY: `sysconf` takes no pointers.
+        let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+        super::ticks_to_unix_ms(started, boot, u64::try_from(ticks).ok()?)
     }
 
     /// `(ppid, starttime)` from `/proc/<pid>/stat`.

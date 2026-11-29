@@ -1,0 +1,2 @@
+{"timestamp":"2026-11-21T09:30:00.000Z","type":"session_meta","payload":{"id":"77777777-7777-4777-8777-777777777777","cwd":"/work/app","source":{"subagent":{"thread_spawn":{"parent_thread_id":"66666666-6666-4666-8666-666666666666"}}}}}
+{"timestamp":"2026-11-21T09:30:01.000Z","type":"event_msg","payload":{"type":"user_message","message":"A sub-agent's task: not listed on its own"}}

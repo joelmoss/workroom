@@ -250,6 +250,8 @@ const WAIT: &str = "terminal.wait";
 
 const SEND: &str = "terminal.send";
 
+const HOLD: &str = crate::terminal::api::HOLD_METHOD;
+
 const COMMAND: &str = "terminal.command";
 
 const PROMPT: &str = "terminal.prompt";
@@ -563,8 +565,8 @@ fn turn_ended(last: &Value, reply: &Value) -> Result<Value, CliError> {
 /// `\u001b`), so it goes in chunks up to the 16 MiB the daemon reassembles (`rpc::reassemble`),
 /// and `terminal.command`, whose 1 MiB line may escape to twice that (a quote or a backslash).
 fn max_request(method: &str) -> usize {
-    // A prompt's 1 MiB of text likewise.
-    if method == SEND || method == COMMAND || method == PROMPT {
+    // A prompt's 1 MiB of text likewise, and a held request's input, which is sent uncut.
+    if method == SEND || method == COMMAND || method == PROMPT || method == HOLD {
         crate::daemon::rpc::MAX_REQUEST
     } else {
         MAX_ENVELOPE_PAYLOAD
@@ -900,6 +902,16 @@ pub(super) fn answer_timeout(method: &str, params: &Value) -> Option<Duration> {
     let send = crate::terminal::api::SEND_DEADLINE + crate::terminal::api::SEND_DEADLINE_GRACE;
     if method == SEND {
         return Some(send + timeout());
+    }
+    // A hold answers at its deadline at the latest, which is wall-clock milliseconds.
+    if method == HOLD {
+        let left = params
+            .get("deadline_ms")
+            .and_then(Value::as_u64)
+            .map_or(0, |deadline| {
+                deadline.saturating_sub(crate::util::unix_millis())
+            });
+        return Some(Duration::from_millis(left) + TIMEOUT);
     }
     // A prompt types as a send does, and with `wait` waits as a wait does, so it gets both.
     if method == PROMPT && params.get("wait") != Some(&Value::Bool(true)) {

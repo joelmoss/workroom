@@ -1,0 +1,6 @@
+{"timestamp":"2026-11-20T10:00:00.000Z","type":"session_meta","payload":{"id":"55555555-5555-4555-8555-555555555555","session_id":"55555555-5555-4555-8555-555555555555","cwd":"/work/app","source":"cli","originator":"codex_cli_rs","base_instructions":{"text":"You are Codex."},"git":{"branch":"codex-branch","commit_hash":"abc123","repository_url":"git@example.com:a/b.git"}}}
+{"timestamp":"2026-11-20T10:00:01.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>injected, not a prompt</environment_context>"}]}}
+{"timestamp":"2026-11-20T10:00:01.000Z","type":"turn_context","payload":{"cwd":"/work/app","model":"gpt-5-codex","approval_policy":"on-request"}}
+{"timestamp":"2026-11-20T10:00:02.000Z","type":"event_msg","payload":{"type":"user_message","message":"Context the TUI added\n## My request for Codex:\nAdd a health check endpoint"}}
+{"timestamp":"2026-11-20T10:00:03.000Z","type":"event_msg","payload":{"type":"agent_message","message":"Added."}}
+{"timestamp":"2026-11-20T10:00:04.000Z","type":"event_msg","payload":{"type":"user_message","message":"Thanks"}}

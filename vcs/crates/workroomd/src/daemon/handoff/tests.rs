@@ -17,8 +17,89 @@ fn blocked_status() -> crate::terminal::program_status::Store {
         },
         4242,
     );
-    status.commit();
+    // Unstamped (#762), as a daemon that predates the stamps hands it off.
+    status.commit_at(0);
     status
+}
+
+/// Value: protects=time in state and the coding agent's hook reports cross a hand-off, so the
+/// app's "for 12 min" and its Coding Agents rows don't reset when the daemon is updated;
+/// fails_when=a stamp or the agent is skipped or loses a field in the table; why_new=both are
+/// new fields of the carried store (#762, #765); seam=none
+#[test]
+fn time_in_state_and_the_agent_cross_the_table() {
+    use crate::terminal::program_status::agent::Program;
+    use crate::terminal::program_status::{Event, Kind, Report, State, Store};
+    let mut status = Store::default();
+    status.apply(Event::Probed, 4242);
+    status.report(
+        Report {
+            id: String::new(),
+            state: State::Working,
+            kind: Kind::None,
+            progress: -1,
+            app: "claude-code".into(),
+            title: String::new(),
+            message: String::new(),
+        },
+        4242,
+    );
+    status.hook(
+        Program::Claude,
+        "PreToolUse",
+        &serde_json::json!({
+            "session_id": "s-1",
+            "tool_name": "Bash",
+            "tool_input": {"command": "npm test"},
+            "tool_use_id": "t-1",
+        }),
+        1_795_780_000_000,
+    );
+    status.commit_at(1_795_780_800_000);
+    let table = Table {
+        listener: 3,
+        lock: 4,
+        boot: None,
+        sessions: vec![FrozenSession {
+            id: SessionId([7; 16]),
+            pid: 4242,
+            master: 9,
+            columns: 80,
+            rows: 24,
+            screen: Vec::new(),
+            metadata: Vec::new(),
+            program_status: status.clone(),
+            recipe: None,
+            resume: None,
+        }],
+        events: None,
+    };
+    let back = Table::decode(&table.encode()).expect("the table reads back");
+    let carried = &back.sessions[0].program_status;
+    assert_eq!(carried.changed_at(), 1_795_780_800_000);
+    let event: serde_json::Value =
+        serde_json::from_slice(&carried.event(SessionId([9; 16]), SessionId([7; 16]), 0)).unwrap();
+    assert_eq!(event["changedAt"], 1_795_780_800_000u64);
+    assert_eq!(event["records"][0]["changedAt"], 1_795_780_800_000u64);
+    let agent = carried.agent().expect("the agent crossed");
+    assert_eq!(agent.session_id, "s-1");
+    assert_eq!(
+        agent
+            .tool
+            .as_ref()
+            .map(|tool| (tool.summary.as_str(), tool.at)),
+        Some(("npm test", 1_795_780_000_000))
+    );
+    assert_eq!(event["agent"]["tool"]["summary"], "npm test");
+    // The tool's call id isn't carried, so its end is matched by name.
+    let mut next = carried.clone();
+    next.hook(
+        Program::Claude,
+        "PostToolUse",
+        &serde_json::json!({"session_id": "s-1", "tool_name": "Bash", "tool_use_id": "t-1"}),
+        1_795_780_900_000,
+    );
+    assert_eq!(next.agent().unwrap().tool, None);
 }
 
 #[test]
@@ -511,7 +592,7 @@ fn a_version_3_table_from_the_shipped_daemon_is_adopted_with_its_program_status(
     let store = &table.sessions[0].program_status;
     assert_eq!(store, &blocked_status());
     let event: serde_json::Value =
-        serde_json::from_slice(&store.event(SessionId([9; 16]), SessionId([7; 16]))).unwrap();
+        serde_json::from_slice(&store.event(SessionId([9; 16]), SessionId([7; 16]), 0)).unwrap();
     assert_eq!(event["revision"], 1);
     assert_eq!(event["records"][0]["state"], "blocked");
     assert_eq!(event["records"][0]["kind"], "permission");
@@ -519,6 +600,27 @@ fn a_version_3_table_from_the_shipped_daemon_is_adopted_with_its_program_status(
     assert_eq!(event["records"][0]["message"], "Apply?");
     assert_eq!(event["records"][0]["episode"], 1);
     assert_eq!(event["records"][0]["notify"], true);
+    // Its stamps are not known (#762) and it has no agent, until the next change stamps them.
+    assert_eq!(event["changedAt"], 0);
+    assert_eq!(event["records"][0]["changedAt"], 0);
+    assert_eq!(event["agent"], serde_json::Value::Null);
+    let mut store = store.clone();
+    store.report(
+        crate::terminal::program_status::Report {
+            id: "other".into(),
+            state: crate::terminal::program_status::State::Working,
+            kind: crate::terminal::program_status::Kind::None,
+            progress: -1,
+            app: String::new(),
+            title: String::new(),
+            message: String::new(),
+        },
+        4242,
+    );
+    store.commit_at(1_795_780_800_000);
+    let event: serde_json::Value =
+        serde_json::from_slice(&store.event(SessionId([9; 16]), SessionId([7; 16]), 0)).unwrap();
+    assert_eq!(event["records"][0]["changedAt"], 1_795_780_800_000u64);
 }
 
 /// Each refusal reads as it did when these were strings: the requester is shown this text, and

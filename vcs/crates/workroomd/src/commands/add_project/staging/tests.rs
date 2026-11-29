@@ -1,4 +1,5 @@
 use super::*;
+use std::os::fd::AsRawFd;
 
 const HOST: &str = "f00dcafe";
 

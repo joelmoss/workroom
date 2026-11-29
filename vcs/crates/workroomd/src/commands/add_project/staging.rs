@@ -28,7 +28,6 @@
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Write};
-use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -218,13 +217,9 @@ pub(super) fn lock_path(stage: &Path) -> PathBuf {
     PathBuf::from(path)
 }
 
+/// Tries `file`'s exclusive lock without waiting.
 fn flock_exclusive(file: &File) -> io::Result<()> {
-    // SAFETY: a valid descriptor this owns.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
+    crate::util::flock(file, libc::LOCK_EX | libc::LOCK_NB)
 }
 
 /// Whether `file` is still the file at `path`.

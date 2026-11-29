@@ -693,7 +693,7 @@ impl SessionStore {
             let mut shadow = lock_or_recover(shadow);
             shadow.status().and_then(|status| {
                 change(status);
-                let blocked = status.commit()?;
+                let blocked = status.commit_at(crate::util::unix_millis())?;
                 Some(super::hooks::Published::of(
                     status,
                     self.hooks.boot(),
@@ -859,7 +859,7 @@ impl SessionStore {
                 let mut shadow = lock_or_recover(&shadow);
                 shadow.status().and_then(|status| {
                     status.set_resume(record);
-                    let blocked = status.commit()?;
+                    let blocked = status.commit_at(crate::util::unix_millis())?;
                     Some(super::hooks::Published::of(
                         status,
                         self.hooks.boot(),
@@ -891,8 +891,8 @@ impl SessionStore {
             .map(|(id, shadow)| {
                 let mut shadow = lock_or_recover(&shadow);
                 let event = shadow.status().map_or_else(
-                    || Store::default().event(boot, id),
-                    |status| status.event(boot, id),
+                    || Store::default().event(boot, id, crate::util::unix_millis()),
+                    |status| status.event(boot, id, crate::util::unix_millis()),
                 );
                 (id, event)
             })
@@ -955,6 +955,32 @@ impl SessionStore {
         self.hooks.change_program_status(id, &shadow, change);
         self.program_status_changed(id);
         true
+    }
+
+    /// [`SessionStore::update_program_status`] for every live session, each under its own shadow
+    /// lock in turn, never the store's.
+    pub fn update_every_program_status(&self, change: impl Fn(&mut Store)) {
+        let ids: Vec<SessionId> = lock_or_recover(&self.sessions).keys().copied().collect();
+        for id in ids {
+            self.update_program_status(id, &change);
+        }
+    }
+
+    /// Whether a Workroom app can answer a request `id` holds (#770, ADR 0084): an `app` client
+    /// attached to it that still answers its probes, or an app subscribed to this daemon's
+    /// program status with `answers`, which shows every session, a tab open or not. False when
+    /// there is no session `id`.
+    pub fn app_can_answer(&self, id: SessionId) -> bool {
+        let Some((_, _, attached)) = self.parts(id) else {
+            return false;
+        };
+        if self.hooks.program_status.answerers() {
+            return true;
+        }
+        lock_or_recover(&attached).listed().iter().any(|client| {
+            client.identity.kind == Some(super::ClientKind::App)
+                && client.keepalive != super::KeepaliveState::Stale
+        })
     }
 }
 

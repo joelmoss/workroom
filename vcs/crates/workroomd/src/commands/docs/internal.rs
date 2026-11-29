@@ -39,6 +39,19 @@ const VCS_SOURCE: &str = include_str!("../../vcs/service.rs");
 /// The ProgramStatus service, whose events are its `Serialize` structs.
 const PROGRAM_STATUS_SOURCE: &str = include_str!("../../terminal/program_status.rs");
 
+/// The ProgramStatus service's requests: `dispatch`, and `transcripts`'s request and rows.
+const PROGRAM_STATUS_REQUESTS_SOURCE: &str = concat!(
+    include_str!("../../terminal/program_status.rs"),
+    include_str!("../../terminal/program_status/transcripts.rs"),
+    include_str!("../../terminal/program_status/transcripts/scanner.rs"),
+);
+
+/// A `status` event's `agent`, a coding agent's hook reports.
+const AGENT_SOURCE: &str = include_str!("../../terminal/program_status/agent.rs");
+
+/// A `status` event's `held`, the request a coding agent's hook holds.
+const HOLD_SOURCE: &str = include_str!("../../terminal/program_status/hold.rs");
+
 /// The File service's watches, whose events are written in `json!`.
 const WATCH_SOURCE: &str = include_str!("../../vcs/watch.rs");
 
@@ -575,9 +588,12 @@ const SERVICES: &[JsonService] = &[
         requests: &[
             Request {
                 method: "subscribe",
-                shape: "→ `{available: true}`, then the events. A daemon built without its \
-                        terminal state answers `available: false`.",
-                app: "On every daemon connection, for the tabs' status marks and alerts.",
+                shape: "optional `answers` → `{available: true}`, then the events. A daemon \
+                        built without its terminal state answers `available: false`. With \
+                        `answers: true` the app answers held requests: while it is subscribed, \
+                        every session's coding agent's permission requests are held for it.",
+                app: "On every daemon connection, for the tabs' status marks and alerts; with \
+                      `answers` while Settings ▸ Labs ▸ Agents is on.",
             },
             Request {
                 method: "unsubscribe",
@@ -595,9 +611,53 @@ const SERVICES: &[JsonService] = &[
                 shape: "`session` → drops every report.",
                 app: "Clear Status.",
             },
+            Request {
+                method: "answer",
+                shape: "Nightly only. `session`, `held` (the held request's id), `decision` (\"allow\", \
+                        \"always\", \"deny\", or {\"option\": <index>} for a question) → \
+                        `{ok: true}`, handing the coding agent's hook its decision. The first \
+                        answer wins: one for a request no longer held is `stale`, and one the \
+                        request doesn't offer (Always allow where the held table's label is \
+                        null, an option on a permission or on a question Workroom can't answer, \
+                        a plain allow on a question) is `unsupported` and leaves it held.",
+                app: "An answer button in the Agents tab, the panel, the pane's banner or a \
+                      notification.",
+            },
+            Request {
+                method: "release",
+                shape: "Nightly only. `session` → `{ok: true}`; its held request, if any, ends with no \
+                        decision, so its program's own prompt asks. `all: true`, with no \
+                        `session`, does so for every session on the daemon and drops every \
+                        Codex Always allow rule it keeps.",
+                app: "Turning Settings ▸ Labs ▸ Agents off sends `all: true`.",
+            },
+            Request {
+                method: "transcripts",
+                shape: "Nightly only. optional `cwd` (one path) or `under` (paths), optional `limit` (200 by \
+                        default, at most 1000) → `{transcripts, truncated, pending?}`: the past Claude \
+                        Code and Codex conversations in their own transcripts on the daemon's \
+                        machine whose recorded cwd is `cwd`, or is or is inside one of `under`, \
+                        or any, newest first. Each row: `program`, `sessionId`, `cwd`, `branch`, \
+                        `model`, `title`, `messages`, `messagesCapped`, `firstPrompt`, \
+                        `updatedAt` (ms), `transcriptPath`, `configDir` or `codexHome` when not \
+                        the default, `resume` `{argv, env}`, run in `cwd`, and `running` when a \
+                        live program holds the conversation now: `{pid, session?}` with the \
+                        Workroom terminal session `session` it runs in, or `{}` for a Codex \
+                        thread whose process wasn't found (absent: not known to run; worked out \
+                        for each reply, never cached, and left out of a reply whose 2 s wait for it ran out). `truncated` says \
+                        older ones may exist. A path matches as given and as it resolves \
+                        through symlinks. One scan runs at a time: a request joins its scope's, and \
+                        one not done in 20 s gets the rows found so far with `truncated` and \
+                        `pending: true` (absent otherwise), and a queued scan no request waits \
+                        for any more is dropped; with 8 scans queued it is `busy`. Malformed \
+                        fields are `unsupported`, as an \
+                        older daemon answers the method.",
+                app: "The Agents tab's Ended group, and its Refresh; a pending reply shows \
+                      Looking… and is asked again.",
+            },
         ],
         request_types: &[],
-        source: PROGRAM_STATUS_SOURCE,
+        source: PROGRAM_STATUS_REQUESTS_SOURCE,
         function: Some("dispatch"),
         scrutinees: &["request.get(\"method\").and_then(Value::as_str)"],
     },
@@ -669,10 +729,20 @@ const HIDDEN: &[(&str, &str)] = &[
         "Adding a project, and with `--clone`, cloning one from a URL first.",
     ),
     (
+        "agent-hooks",
+        "Settings ▸ Labs ▸ Agents, and each host's bootstrap, to install, remove or check the \
+         hooks plugin for Claude Code and Codex.",
+    ),
+    (
         "claim-provisioned",
         "At launch, moving the remote workrooms a build made into its own config.",
     ),
     ("delete-project", "Removing a project."),
+    (
+        "hook",
+        "Every hook entry Coding Agents installs in Claude Code and Codex (`claude` or `codex`), \
+         to report each event to the session's daemon. Experimental, behind Settings ▸ Labs.",
+    ),
     (
         "host",
         "Storing or clearing a project's or a remote workroom's host descriptor.",
@@ -750,11 +820,23 @@ fn hidden_commands() -> Vec<(String, &'static Command)> {
     out
 }
 
+/// The hidden commands no stable release has yet: their sections end with `{nightly}`.
+const NIGHTLY_HIDDEN: &[&str] = &["agent-hooks", "hook"];
+
 /// A hidden command's section at `path`, with `app` saying when the app runs it, and its
 /// subcommands' below it.
 fn hidden_section(command: &Command, path: &str, app: &str, sub: bool) -> String {
     let level = if sub { "####" } else { "###" };
-    let mut text = format!("{level} `workroom {path}`\n\n{}.", escaped(command.short));
+    // A command no stable release has yet is marked Nightly; its subcommands sit inside its mark.
+    let nightly = if !sub && NIGHTLY_HIDDEN.contains(&path) {
+        " {nightly}"
+    } else {
+        ""
+    };
+    let mut text = format!(
+        "{level} `workroom {path}`{nightly}\n\n{}.",
+        escaped(command.short)
+    );
     if !app.is_empty() {
         text += &format!(" The app runs it for: {}", escaped(app));
     }
@@ -883,6 +965,34 @@ const STREAM_EVENTS: &[StreamEvent] = &[
                  `resumeStarted` or, for a program that never started, without it. A hand-off's \
                  next program doesn't carry it.",
             ),
+            (
+                "changedAt",
+                "Nightly only. When the session's state last changed, in milliseconds since the Unix epoch: a \
+                 record's state, a record appearing or going, the command result, or a held \
+                 request starting or ending. A message or progress alone doesn't change it. 0 until the first change. Carried by a \
+                 hand-off.",
+            ),
+            (
+                "agent",
+                "Nightly only. What the session's coding agent last told its hooks, as the agent table below \
+                 says, or null until the first report. Experimental, behind Settings ▸ Labs: only \
+                 a session whose Claude Code or Codex runs Workroom's hooks has one. Carried by \
+                 a hand-off.",
+            ),
+            (
+                "held",
+                "Nightly only. The coding agent's permission request Workroom holds for an answer, as the \
+                 held table below says, or null for none. While one is held the session needs \
+                 the user, whatever its records say. Experimental, behind Settings ▸ Labs. \
+                 Never carried by a hand-off.",
+            ),
+            (
+                "now",
+                "Nightly only. The daemon's wall clock when the event was made, in milliseconds since the \
+                 Unix epoch: what the app measures `changedAt` and the agent's times against, \
+                 since a host's clock need not agree with the Mac's. Always the event's last \
+                 field.",
+            ),
         ],
     },
     StreamEvent {
@@ -911,8 +1021,154 @@ const STREAM_EVENTS: &[StreamEvent] = &[
             ),
             ("notify", "Whether the app may alert for it."),
             (
+                "changedAt",
+                "Nightly only. When its state last changed, in milliseconds since the Unix epoch: a report in \
+                 the state it was already in keeps it. 0 for not known, from a daemon that \
+                 predates it, until the session's next change.",
+            ),
+            (
                 "exitCode",
                 "Only on the shell command's record: the command's exit code.",
+            ),
+        ],
+    },
+    StreamEvent {
+        heading: "ProgramStatus `status` agent {nightly}",
+        says: "A `status` event's `agent`: what the session's coding agent last told the hooks \
+               Workroom installs in Claude Code and Codex (`workroom hook`, through the terminal \
+               API's `session.hook`). It adds detail to the records and never makes a mark. It \
+               follows the session's outermost conversation: another conversation's reports (a \
+               `claude -p` or `codex exec` the agent runs through its shell) are ignored until \
+               the kept one ends (`SessionEnd`), its program exits, or the shell's prompt comes \
+               back; then a new conversation (another `session_id` or program, or a start after \
+               an end) starts it afresh, as does the kept program moving to another \
+               conversation (`/clear`, `/new`, `/resume`). A report that changes nothing but \
+               `reportedAt` sends no event. Texts are made safe as a record's message is.",
+        read: || struct_fields(AGENT_SOURCE, "Agent"),
+        fields: &[
+            ("program", "`claude` or `codex`."),
+            ("sessionId", "The program's own id for the conversation."),
+            (
+                "transcriptPath",
+                "Where the program writes the conversation's transcript; null from Codex.",
+            ),
+            (
+                "cwd",
+                "The folder the program runs in, as its latest report said, or null: where the \
+                 app resumes the conversation once its terminal has ended.",
+            ),
+            (
+                "title",
+                "The conversation's title (Claude Code's `session_title`), or null.",
+            ),
+            (
+                "prompt",
+                "The last prompt submitted, cut to 512 bytes, or null.",
+            ),
+            (
+                "tool",
+                "The tool the agent is running, or null: `{name, summary, at}`, `summary` one \
+                 line (the `Bash` command, a search's pattern, an edit's or read's path, a \
+                 fetch's URL, else the tool's name), `at` when it started in milliseconds since \
+                 the Unix epoch. Set by `PreToolUse`, cleared by its `PostToolUse` and by `Stop`.",
+            ),
+            (
+                "subagents",
+                "The subagents running, oldest first, at most 32: `{id, type, tool?}`, `tool` as \
+                 the agent's own. `SubagentStart` adds one, `SubagentStop` removes it.",
+            ),
+            (
+                "todos",
+                "The session's todo list, or null until a todo tool keeps one: `{items: [{id?, \
+                 subject, status, activeForm?}]}`, at most 100, from `TaskCreate` and \
+                 `TaskUpdate` (with `id`), or `TodoWrite`, which replaces it whole.",
+            ),
+            (
+                "reportedAt",
+                "When the last report arrived, in milliseconds since the Unix epoch, as of the \
+                 last one that changed anything else: one that changes only this sends no \
+                 event.",
+            ),
+            ("ended", "Whether the conversation ended (`SessionEnd`)."),
+        ],
+    },
+    StreamEvent {
+        heading: "ProgramStatus `status` held {nightly}",
+        says: "A `status` event's `held`: the permission request or question a coding agent's \
+               `PermissionRequest` hook asked Workroom to hold (the terminal API's \
+               `session.hold`), until `answer` answers it or it ends with no decision. It ends \
+               when the terminal answers it (program status leaves `blocked`, or the tool's \
+               `PostToolUse` arrives), a newer request replaces it, its hook goes, no app is \
+               left to answer, `release`, or its deadline. Texts are made safe as a record's \
+               message is.",
+        read: || struct_fields(HOLD_SOURCE, "WireHeld"),
+        fields: &[
+            (
+                "id",
+                "Names this request, for `answer`; random, so one from before a hand-off never \
+                 answers the next.",
+            ),
+            ("program", "`claude` or `codex`."),
+            (
+                "sessionId",
+                "The conversation that asked (its `session_id`), or null when it named none. It \
+                 can be another than `agent`'s: a nested run (a `claude -p` or `codex exec` the \
+                 agent runs through its shell) asks in the same session, and its request is held \
+                 and answered all the same.",
+            ),
+            (
+                "tool",
+                "The tool's name, such as `Bash` or `AskUserQuestion`.",
+            ),
+            (
+                "summary",
+                "One line: the tool's summary, as the agent table's, or the question.",
+            ),
+            (
+                "kind",
+                "`permission`, or `question` for Claude Code's AskUserQuestion.",
+            ),
+            (
+                "options",
+                "A question's options, `[{label, description?}]`, which `{option: <index>}` \
+                 answers; for several questions, the first one's. Empty for a permission.",
+            ),
+            (
+                "answerable",
+                "Whether Workroom can answer it: false for several questions or a multiple \
+                 choice, which only the terminal answers.",
+            ),
+            (
+                "alwaysLabel",
+                "What the Always allow button says, or null when it isn't offered: `Always \
+                 allow` for Claude Code's rules and for Codex, `Allow all edits` for Claude \
+                 Code's switch to accepting edits. It allows for this session only.",
+            ),
+            (
+                "alwaysScope",
+                "What Always allow covers beyond this request, for the app to show with the \
+                 button, or null when it covers exactly this request (a Claude Code `Bash` rule \
+                 that is the command itself, or any Codex rule). Otherwise Claude Code's rules as \
+                 it writes them, joined with \", \" (such as `Bash(git commit:*)` or \
+                 `WebFetch(domain:example.com)`), or `every edit this session` for Allow all \
+                 edits, with `; access to <directories>` when it adds any. Rules past 2 KiB are \
+                 counted (`, and 2 more`), never left out unsaid.",
+            ),
+            (
+                "detail",
+                "The request's full text, `{text, truncated}`, or null when the summary says it \
+                 all (a question): a shell command whole; an edit's path, then what it replaces \
+                 and with what; a write's path, then its content; an `apply_patch` patch; any \
+                 other tool's input as indented JSON. Line breaks are kept; it is cut at 16 KiB \
+                 on a character boundary, `truncated` saying so.",
+            ),
+            (
+                "at",
+                "When the hold started, in milliseconds since the Unix epoch.",
+            ),
+            (
+                "deadline",
+                "When it gives up with no decision, in milliseconds since the Unix epoch.",
             ),
         ],
     },
@@ -1336,7 +1592,8 @@ mod tests {
         }
         for path in &every {
             assert!(
-                page.contains(&format!("### `workroom {path}`\n")),
+                page.contains(&format!("### `workroom {path}`\n"))
+                    || page.contains(&format!("### `workroom {path}` {{nightly}}\n")),
                 "the hidden `workroom {path}` has no section"
             );
         }
@@ -1346,7 +1603,9 @@ mod tests {
             .collect();
         for name in [
             "add-project",
+            "agent-hooks",
             "delete-project",
+            "hook",
             "host",
             "include-archive",
             "resume-hook",

@@ -168,7 +168,7 @@ impl Hooks {
             let mut shadow = lock_or_recover(shadow);
             shadow.status().and_then(|status| {
                 change(status);
-                let blocked = status.commit()?;
+                let blocked = status.commit_at(crate::util::unix_millis())?;
                 Some(Published::of(status, self.boot(), id, blocked))
             })
         };
@@ -197,7 +197,7 @@ pub(super) struct Published {
 impl Published {
     pub(super) fn of(status: &Store, boot: SessionId, id: SessionId, blocked: bool) -> Published {
         Published {
-            event: status.event(boot, id),
+            event: status.event(boot, id, crate::util::unix_millis()),
             blocked,
             agent: serde_json::json!(status.coding_agent()),
         }
