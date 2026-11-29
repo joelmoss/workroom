@@ -36,7 +36,7 @@ extension DaemonBootstrap {
       agentHooks: hooks.policy, agentHooksOwner: hooks.owner,
       onAgentHooks: { _, result in
         Task { @MainActor in
-          AgentHooksInstaller.shared.hostSynced(host, plan: hooks, result: result)
+          AgentHooksInstaller.shared.connectSynced(host, plan: hooks, result: result)
         }
       })
   }

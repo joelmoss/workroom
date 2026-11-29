@@ -92,6 +92,8 @@ final class AgentsList {
   @ObservationIgnored var directory: AgentsDirectory
   @ObservationIgnored var monitor: ProgramStatusMonitor
   @ObservationIgnored private var following = false
+  /// Each `start()`'s run: a stop ends it, so an observer from an earlier run never rebuilds.
+  @ObservationIgnored private var generation = 0
 
   init(directory: AgentsDirectory = .shared, monitor: ProgramStatusMonitor = .shared) {
     self.directory = directory
@@ -105,23 +107,27 @@ final class AgentsList {
   func start() {
     guard !following else { return }
     following = true
-    follow()
+    generation += 1
+    follow(generation)
   }
 
-  func stop() { following = false }
+  func stop() {
+    following = false
+    generation += 1
+  }
 
   /// Rebuilds every row from the directory as it is: what changes a row without changing the
   /// session, such as a tab onto it opening or closing ("no tab open") or its terminal's title.
   /// A surface calls it when its window's tabs change.
   func refresh() { update(directory.sessions) }
 
-  private func follow() {
-    guard following else { return }
+  private func follow(_ generation: Int) {
+    guard following, generation == self.generation else { return }
     endedStore?.loadIfNeeded()
     let (sessions, ended) = withObservationTracking {
       (directory.sessions, endedStore?.ended ?? [])
     } onChange: { [weak self] in
-      Task { @MainActor [weak self] in self?.follow() }
+      Task { @MainActor [weak self] in self?.follow(generation) }
     }
     update(sessions, ended: ended)
   }

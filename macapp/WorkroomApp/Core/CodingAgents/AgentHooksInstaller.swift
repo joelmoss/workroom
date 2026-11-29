@@ -728,6 +728,27 @@ final class AgentHooksInstaller {
     publishNotice()
   }
 
+  /// A connect's sync is done (`DaemonBootstrap.connect`). Its plan was taken as the connect
+  /// began, and `syncConnectedHosts` passes over a host still connecting, so an Install or Remove
+  /// clicked meanwhile syncs the host again, by the plan as it is now. A finished Remove
+  /// everywhere's routine removal after it isn't a change: it is still a removal.
+  func connectSynced(
+    _ host: HostID, plan: HostPlan, result: DaemonBootstrap.Outcome.WorkroomSkill?
+  ) {
+    hostSynced(host, plan: plan, result: result)
+    guard hosts.enabled else { return }
+    let now = hostPlan(for: host)
+    let changed =
+      now.policy != plan.policy || (now.owner == .everyone && plan.owner != .everyone)
+    guard changed, now.policy != .leave else { return }
+    let next = beginHostSync(for: host)
+    let hosts = self.hosts
+    Task { [weak self] in
+      let result = await hosts.sync(host, next.policy, next.owner)
+      self?.connectSynced(host, plan: next, result: result)
+    }
+  }
+
   /// Syncs each host connected now by its plan, all at once; the rest sync at their connect.
   @discardableResult
   func syncConnectedHosts() -> Task<Void, Never>? {
