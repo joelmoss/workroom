@@ -111,12 +111,29 @@ public enum DaemonBootstrap {
         public let path: String
         public let state: String
         public let message: String?
+        /// A removal kept this profile (its program not found while its folder is there, say), so
+        /// it may still have the hooks. The CLI writes `kept` only when true.
+        public let kept: Bool
 
-        public init(agent: String, path: String, state: String, message: String? = nil) {
+        public init(
+          agent: String, path: String, state: String, message: String? = nil, kept: Bool = false
+        ) {
           self.agent = agent
           self.path = path
           self.state = state
           self.message = message
+          self.kept = kept
+        }
+
+        private enum CodingKeys: String, CodingKey { case agent, path, state, message, kept }
+
+        public init(from decoder: any Decoder) throws {
+          let container = try decoder.container(keyedBy: CodingKeys.self)
+          agent = try container.decode(String.self, forKey: .agent)
+          path = try container.decode(String.self, forKey: .path)
+          state = try container.decode(String.self, forKey: .state)
+          message = try container.decodeIfPresent(String.self, forKey: .message)
+          kept = try container.decodeIfPresent(Bool.self, forKey: .kept) ?? false
         }
       }
 

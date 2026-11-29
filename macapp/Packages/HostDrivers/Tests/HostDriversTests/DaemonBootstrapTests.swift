@@ -254,6 +254,16 @@ final class DaemonBootstrapTests: XCTestCase {
       .failed("Error: unknown command \"agent-hooks\" for \"workroom\""))
     XCTAssertEqual(
       DaemonBootstrap.agentHooksOutcome(status: 1, output: ""), .failed("agent-hooks exited 1"))
+    // A removal says which profiles it kept, and only those.
+    XCTAssertEqual(
+      DaemonBootstrap.agentHooksOutcome(
+        status: 0,
+        output: #"{"ok":true,"profiles":[{"agent":"claude","path":"/r/.claude","state":"removed"},"#
+          + #"{"agent":"codex","path":"/r/.codex","state":"program-missing","kept":true}]}"#),
+      .done([
+        .init(agent: "claude", path: "/r/.claude", state: "removed"),
+        .init(agent: "codex", path: "/r/.codex", state: "program-missing", kept: true),
+      ]))
   }
 
   /// `connect` never waits on the skill: it connects, then syncs it in a task of its own and says
