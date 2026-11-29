@@ -20,7 +20,7 @@ Every Workroom action has a row in **Settings ▸ Shortcuts**, including the one
 - **Search** by name, by what an action does, or by its keys ("⌘T", "cmd t"). The record button beside the search field finds the shortcut that holds the keys you press.
 - **Restore Defaults** puts every shortcut back.
 
-The two **Global** shortcuts work from any app; every other shortcut works while Workroom is in front. While the Quick Terminal is in front, New Terminal, Close Tab, Split Right, Split Down, Focus Terminal Tab 1–9 and Focus Pane Left, Right, Up and Down act on its own tabs and panes. See [Terminals and tabs](../app/terminals-and-tabs.md#quick-terminal).
+The **Global** shortcuts work from any app; every other shortcut works while Workroom is in front. While the Quick Terminal is in front, New Terminal, Close Tab, Split Right, Split Down, Focus Terminal Tab 1–9 and Focus Pane Left, Right, Up and Down act on its own tabs and panes. See [Terminals and tabs](../app/terminals-and-tabs.md#quick-terminal).
 
 <!-- stable -->
 ## Global
@@ -29,6 +29,9 @@ The two **Global** shortcuts work from any app; every other shortcut works while
 | --- | --- |
 | Show/Hide Workroom | <kbd>⌘§</kbd> |
 | Quick Terminal | <kbd>⌥§</kbd> |
+| Agents Panel (Nightly only) | <kbd>⌥⌘A</kbd> |
+
+Nightly only: **Agents Panel** brings up [the Agents panel](../app/agents-view.md#the-agents-panel) over whatever app you're in. It is a third global shortcut, and exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs).
 
 <!-- stable -->
 ## Projects & Workrooms
@@ -134,6 +137,7 @@ The two **Global** shortcuts work from any app; every other shortcut works while
 | Show Sidebar | <kbd>⌃⌘S</kbd> |
 | Sidebar: Open Tabs | <kbd>⌃⌘T</kbd> |
 | Sidebar: Projects | <kbd>⌃⌘P</kbd> |
+| Sidebar: Agents (Nightly only) | <kbd>⌃⌘A</kbd> |
 | Show Inspector | <kbd>⌘B</kbd> |
 | Details | <kbd>⌥⌘I</kbd> |
 | Changes | <kbd>⌥⌘C</kbd> |
@@ -141,7 +145,7 @@ The two **Global** shortcuts work from any app; every other shortcut works while
 | Pull Request | <kbd>⌥⌘P</kbd> |
 | Files | <kbd>⌥⌘F</kbd> |
 
-**Sidebar: Open Tabs** and **Sidebar: Projects** show the sidebar's two views, from **View ▸ Sidebar**. See [Open Tabs and Projects](../app/projects.md#open-tabs-and-projects).
+**Sidebar: Open Tabs** and **Sidebar: Projects** show the sidebar's two views, from **View ▸ Sidebar**. See [Open Tabs and Projects](../app/projects.md#open-tabs-and-projects). Nightly only: **Sidebar: Agents** shows its third view, the Agents view, and exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs).
 
 <!-- stable -->
 ## Navigation & Attention
@@ -152,6 +156,9 @@ The two **Global** shortcuts work from any app; every other shortcut works while
 | Forward | <kbd>⌘]</kbd> |
 | Next Notification | <kbd>⇧⌘N</kbd> |
 | Go to Terminal That Needs You | <kbd>⇧⌘M</kbd> |
+| Agents Tab (Nightly only) | <kbd>⇧⌘A</kbd> |
+
+Nightly only: **Agents Tab** is **Go ▸ Agents**, which opens the Agents tab and the sidebar's Agents view. It exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs); with it off, the keys reach the terminal.
 
 <!-- stable -->
 ## Windows

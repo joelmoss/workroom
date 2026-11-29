@@ -17,11 +17,11 @@ To hide or show the sidebar, use **View ▸ Sidebar ▸ Show Sidebar** (<kbd>⌃
 
 ### Open Tabs and Projects
 
-The sidebar shows one of two views at a time. The bar at its top switches between them: the terminal icon is the **Open Tabs** view, and the four-squares icon is **Projects**, the project tree. Hover either for its name. The view you're on is underlined. A new window starts on **Open Tabs**, and each window remembers its view when you relaunch. **View ▸ Sidebar ▸ Open Tabs** (<kbd>⌃⌘T</kbd>) and **View ▸ Sidebar ▸ Projects** (<kbd>⌃⌘P</kbd>) switch too, and show the sidebar if it's hidden. The one showing is checked.
+The sidebar shows one of two views at a time (Nightly only: three with [the Agents view](agents-view.md#the-agents-view)). The bar at its top switches between them: the terminal icon is the **Open Tabs** view, and the four-squares icon is **Projects**, the project tree. Hover either for its name. The view you're on is underlined. A new window starts on **Open Tabs**, and each window remembers its view when you relaunch. **View ▸ Sidebar ▸ Open Tabs** (<kbd>⌃⌘T</kbd>) and **View ▸ Sidebar ▸ Projects** (<kbd>⌃⌘P</kbd>) switch too, and show the sidebar if it's hidden. The one showing is checked.
 
 A dot in the accent colour after the other view's tab means something there needs you: a workroom with unread notifications, or a terminal waiting for you.
 
-The **+** at the end of the bar works on the view you're on. In **Open Tabs** it opens a menu: **New Terminal** (<kbd>⌥⌘T</kbd>) and **New Terminal Group…**; to open a workroom, press <kbd>⌘O</kbd> (**File ▸ Open Workroom…**). In **Projects** it adds a project.
+The **+** at the end of the bar works on the view you're on. In **Open Tabs** it opens a menu: **New Terminal** (<kbd>⌥⌘T</kbd>) and **New Terminal Group…** (Nightly only: and, below them, **Quick Terminal**, with its shortcut, which slides the [Quick Terminal](terminals-and-tabs.md#quick-terminal) in); to open a workroom, press <kbd>⌘O</kbd> (**File ▸ Open Workroom…**). In **Projects** it adds a project.
 
 While you drag a terminal or a tab, rest it on the other view's tab for a moment to switch to that view, then drop it on a row there. Let a terminal go on the **Open Tabs** view's tab to make it a standalone terminal.
 
@@ -55,6 +55,10 @@ The tabs in the title bar are unchanged.
 The **Projects** view is the project tree described above. With no projects yet, while the **Open Tabs** view lists standalone terminals, it says **No projects yet** and offers **Add Project…**.
 
 The button beside its **+** is **Collapse All** while any project or any workroom's terminals are expanded: it collapses every project and every list of terminals. Then it is **Expand All**, which expands every project and shows the terminals of each workroom that has more than one. It is dimmed with no projects.
+
+### The Agents view {nightly}
+
+While **Agents** is on in [Settings ▸ Labs](settings.md#labs), the bar has a third tab after **Projects**: the **Agents** view, which lists every coding agent in every window and on every host, and opens the Agents tab. See [Agents](agents-view.md).
 
 ## Add a project
 

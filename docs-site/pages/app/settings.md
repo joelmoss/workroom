@@ -73,7 +73,9 @@ Below the windows, choose what to browse, and search by name:
 
 Each theme shows a few lines of terminal output in its own colours. Your current choice is outlined and ticked. While browsing the other appearance, such as **Light** while the appearance is Dark, a note says **Applies when the appearance is Light**: your choice is saved, and the screen keeps its theme until the appearance changes.
 
-<kbd>⇧⌘K</kbd> (**View ▸ Theme…**) opens a smaller theme picker from the toolbar, with the same **Family**, **Light** and **Dark** tabs over a search field. It opens on the tab for the appearance that is showing. <kbd>↑</kbd> and <kbd>↓</kbd> apply the theme as you move, and <kbd>Return</kbd> or <kbd>Esc</kbd> closes it.
+<kbd>⇧⌘K</kbd> (**View ▸ Theme…**) opens a smaller theme picker from the theme button in the title bar (in Nightly, the activity bar, below), with the same **Family**, **Light** and **Dark** tabs over a search field. It opens on the tab for the appearance that is showing. <kbd>↑</kbd> and <kbd>↓</kbd> apply the theme as you move, and <kbd>Return</kbd> or <kbd>Esc</kbd> closes it.
+
+Nightly only: the theme button, and the appearance button that switches between System, Light and Dark, have moved from the title bar to the activity bar at the window's right edge, just above the gear. <kbd>⇧⌘K</kbd> opens the picker from there, to the left of the bar, in every window.
 
 Your own Ghostty theme files in `~/.config/ghostty/themes` are listed too, each with a **Yours** label. Workroom puts each file with the light or dark themes by its background colour. A file with the same name as a bundled theme replaces it. A file Workroom can't read is not listed.
 
@@ -154,7 +156,7 @@ A Quick Terminal that is only hidden keeps its shells, so a new folder applies f
 
 ## Shortcuts
 
-Every Workroom shortcut, grouped by what it acts on, with the two global shortcuts first: **Show/Hide Workroom** (<kbd>⌘§</kbd>) and **Quick Terminal** (<kbd>⌥§</kbd>), which work from any app. Each row can be recorded, reset to its default or removed, and the search field finds a shortcut by its name, by what it does or by its keys. **Workroom ▸ Keyboard Shortcuts…** and **Help ▸ Keyboard Shortcuts…** open this pane. See [Keyboard shortcuts](../reference/keyboard-shortcuts.md) for the defaults and the rules for recording.
+Every Workroom shortcut, grouped by what it acts on, with the global shortcuts first: **Show/Hide Workroom** (<kbd>⌘§</kbd>) and **Quick Terminal** (<kbd>⌥§</kbd>), which work from any app. Nightly only: while **Agents** is on in [Labs](#labs), **Agents Panel** (<kbd>⌥⌘A</kbd>) joins them. Each row can be recorded, reset to its default or removed, and the search field finds a shortcut by its name, by what it does or by its keys. **Workroom ▸ Keyboard Shortcuts…** and **Help ▸ Keyboard Shortcuts…** open this pane. See [Keyboard shortcuts](../reference/keyboard-shortcuts.md) for the defaults and the rules for recording.
 
 ## AI Agents
 
@@ -202,6 +204,30 @@ A provider's page holds what Workroom creates each of its new workrooms' hosts w
 | **CPU**, **Memory**, **Disk** (exe.dev) | The size of new VMs, up to what your plan allows. exe.dev's default CPU and your plan's default disk are marked **(default)**. If Workroom can't read your plan, these are text fields. |
 
 A project can choose its own in [Projects](#projects), and one create can choose its own. See [Choose a host's image and size](../remote/overview.md#choose-a-hosts-image-and-size).
+
+## Labs {nightly}
+
+Features that are still being built. They're experimental, so they may change or be removed, and may have rough edges. Each one has its own switch, off until you turn it on, and applies to every window.
+
+| Setting | What it does |
+| --- | --- |
+| **Agents** | See every coding agent at a glance, and answer its requests. Turning it on adds [the Agents view](agents-view.md#the-agents-view) to the sidebar, the Agents tab (<kbd>⇧⌘A</kbd>) and <kbd>⌥⌘A</kbd>. It installs nothing until you ask. |
+| **Hooks** | Under the Agents switch: whether Workroom's hooks for Claude Code and Codex are installed on this Mac, with **Install** and **Remove**. See [Agent hooks](#agent-hooks). |
+
+### Agent hooks {nightly}
+
+Workroom's hooks tell the Agents tab what Claude Code and Codex are doing: the tool each one is running, its subagents and its last prompt. Once Agents is on, the Agents tab offers to install them; **Install** there, or in Settings ▸ Labs, installs them on this Mac now and on each remote host as Workroom connects to it. × dismisses the offer; it comes back only if the hooks are removed.
+
+Workroom installs one plugin with each program's own plugin commands (`claude plugin`, `codex plugin`), which record it in their own config. It never edits your Claude Code or Codex settings files. Codex asks you to review new hooks once: run `/hooks` in Codex and approve Workroom's. A Workroom update doesn't change them, so you won't be asked again.
+
+Settings ▸ Labs shows, under the Agents switch, whether each program has the hooks on this Mac: **Installed**, **Not installed**, **Not on this Mac** (the program isn't on your `PATH`, or its config folder isn't there) or **Failed**, with why.
+
+- **Remove** takes the hooks away from this Mac and every host, for every Workroom app (a stable, a Nightly and a Dev app share them). A host that isn't connected loses them the next time Workroom connects to it. It shows while the Agents switch is off too.
+- **Turning Agents off** with the hooks installed asks first. It removes this app's hooks from this Mac and every host, and any request waiting for your answer goes back to its terminal. If another Workroom app on this Mac still uses them, the confirmation names it, and they stay installed for it; **Remove** takes them away for every app. Turning Agents on again installs nothing until you ask.
+
+If a removal can't reach a profile, because Claude Code or Codex wasn't found while its config folder is still there, the hooks may still be installed in it. Labs says so under the switch, **Remove** stays, and Workroom tries again the next time it opens.
+
+A host where the hooks couldn't be installed or removed says so under the switch, naming the host; it never stops Workroom connecting to the host, and a removal is tried again at its next connect.
 
 ## About
 

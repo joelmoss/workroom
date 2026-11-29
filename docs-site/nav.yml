@@ -42,6 +42,8 @@
       page: app/notifications
     - title: Coding agents
       page: app/coding-agents
+    - title: Agents
+      page: app/agents-view
     - title: Settings
       page: app/settings
     - title: Updates and channels
