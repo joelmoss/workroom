@@ -836,6 +836,14 @@ import WorkroomVCS
       flag("WorkroomUITestKeepResumePrograms")
     }
 
+    /// Settings ▸ Labs ▸ Agents for this launch (`-WorkroomUITestAgentsLab 1`), mirrored into
+    /// `Defaults` by `applyFixtureDefaults` (a launch argument would arrive as a string and pin the
+    /// typed key off). Unset, every fixture launch pins it off, so a test that turns it on and fails
+    /// leaves the next launch as a user starts.
+    static var agentsLab: Bool {
+      flag("WorkroomUITestAgentsLab")
+    }
+
     /// Explicit starting value for `hasCompletedOnboarding`, written FROM INSIDE the app itself
     /// (`-WorkroomUITestOnboardingSeed true|false`) — the same pattern every other fixture pin already
     /// uses (`lightTheme`, `sidebarWidth`, etc: the app writes what it's about to read, no external
@@ -1462,6 +1470,14 @@ import WorkroomVCS
       // every later launch's restored panes as new shells.
       if !keepsResumePrograms { Defaults[.resumePrograms] = true }
       if let glassOpacity { Defaults[.glassOpacity] = glassOpacity }
+      // The Agents lab (#754), for the same reason: off unless the launch asks for it on.
+      Defaults[.agentsLab] = agentsLab
+      // Agents' hooks (#768), for the same reason: never offered, installed nowhere. The fixture's
+      // installer runs no CLI (`FixtureAgentHooks`), so nothing is installed for real either.
+      Defaults[.agentHooks] = .notOffered
+      Defaults[.agentHooksOnMac] = false
+      Defaults[.agentHooksHosts] = []
+      Defaults[.agentHooksRemoveEverywhere] = []
       // Pinned "already onboarded" for the same reason as `lightTheme`/`diffViewMode` above: the flag
       // PERSISTS in the real Dev `Defaults` domain, so a fresh machine with zero registered projects
       // would otherwise pop the onboarding wizard (issue #151) over e.g. `NewWorkroomDialogUITests`'

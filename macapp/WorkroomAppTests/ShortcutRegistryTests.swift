@@ -67,13 +67,14 @@ final class ShortcutRegistryTests: XCTestCase {
       XCTAssertTrue(action.group.actions.contains(action))
     }
     XCTAssertEqual(ShortcutGroup.allCases.first, .global)
-    XCTAssertEqual(ShortcutGroup.global.actions, [.showHideWorkroom, .quickTerminal])
+    XCTAssertEqual(
+      ShortcutGroup.global.actions, [.showHideWorkroom, .quickTerminal, .agentsPanel])
     XCTAssertEqual(ShortcutGroup.allCases.count, 13)
   }
 
-  func testOnlyTheTwoGlobalShortcutsAreGlobal() {
+  func testOnlyTheGlobalGroupsShortcutsAreGlobal() {
     XCTAssertEqual(
-      ShortcutAction.allCases.filter(\.isGlobal), [.showHideWorkroom, .quickTerminal])
+      ShortcutAction.allCases.filter(\.isGlobal), [.showHideWorkroom, .quickTerminal, .agentsPanel])
   }
 
   // MARK: Chords

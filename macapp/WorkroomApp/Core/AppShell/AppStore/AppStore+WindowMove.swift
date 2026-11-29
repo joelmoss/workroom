@@ -225,7 +225,8 @@ extension AppStore {
 
   /// The workroom this window draws under `screenPoint`, or nil when it is over none of them.
   private func workroom(atScreenPoint screenPoint: CGPoint) -> SidebarID? {
-    guard let window = hostWindow, let space = workroomPaneSpace, let selected = selectedTargetID
+    guard let window = hostWindow, let space = workroomPaneSpace, let selected = selectedTargetID,
+      selected != .agents  // the Agents tab draws no workroom
     else { return nil }
     // SwiftUI's global space for this window: its top-left, title bar included.
     let inWindow = window.convertPoint(fromScreen: screenPoint)

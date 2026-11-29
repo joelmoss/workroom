@@ -50,6 +50,31 @@ struct RunConfig: Codable, Hashable, Defaults.Serializable {
 /// stored-data contract (`HostOptionsTests.testStoredOptionsDecode`).
 extension HostOptions: Defaults.Serializable {}
 
+/// A host is stored as a string: `local` for this Mac, else the remote host's id
+/// (`UUID.uuidString`), the stored-data contract of the hosts keys
+/// (`AgentHooksInstallerTests.testStoredHostsRead`). A string that is neither is dropped on read.
+extension HostID: Defaults.Serializable {
+  public static let bridge = HostIDBridge()
+}
+
+public struct HostIDBridge: Defaults.Bridge, Sendable {
+  public typealias Value = HostID
+  public typealias Serializable = String
+
+  public func serialize(_ value: HostID?) -> String? {
+    switch value {
+    case .local: "local"
+    case .remote(let id): id.uuidString
+    case nil: nil
+    }
+  }
+
+  public func deserialize(_ object: String?) -> HostID? {
+    guard let object else { return nil }
+    return object == "local" ? .local : UUID(uuidString: object).map(HostID.remote)
+  }
+}
+
 /// The single source of truth for every persisted preference: each `Key` owns both the
 /// UserDefaults key string *and* the default value, so a default lives in exactly one place
 /// (no more duplicating it across an enum getter and every `@Default`/`@AppStorage` site).
@@ -129,6 +154,23 @@ extension Defaults.Keys {
   /// is gone runs again the program its record names. On by default. Read only through
   /// `ProgramResume`, the one place the app asks it.
   static let resumePrograms = Key<Bool>("resumePrograms", default: true, suite: .app)
+  /// Settings ▸ Labs ▸ Agents (#754): the experimental Agents feature, app-wide. Off by default.
+  /// Read only through `AgentsLab`, the one gate the feature checks.
+  static let agentsLab = Key<Bool>("agentsLab", default: false, suite: .app)
+  /// Whether this Mac wants Workroom's hooks for Claude Code and Codex (#768, #769): never
+  /// offered, the offer dismissed, or installed. Read and written only through
+  /// `AgentHooksInstaller`.
+  static let agentHooks = Key<AgentHooksChoice>(
+    "agentHooks", default: .notOffered, suite: .app)
+  /// Whether this app's want of the hooks may be recorded on this Mac: marked as an install is
+  /// about to start, unmarked once a removal went through (`AgentHooksInstaller`).
+  static let agentHooksOnMac = Key<Bool>("agentHooksOnMac", default: false, suite: .app)
+  /// The hosts this app's want of the hooks may be recorded on, by the same rule.
+  static let agentHooksHosts = Key<[HostID]>("agentHooksHosts", default: [], suite: .app)
+  /// Where Settings ▸ Labs ▸ Remove (`remove --all`) hasn't gone through yet: this Mac (`.local`)
+  /// and each host it hadn't reached, each dropped once its removal there went through.
+  static let agentHooksRemoveEverywhere = Key<[HostID]>(
+    "agentHooksRemoveEverywhere", default: [], suite: .app)
   /// The hosts (`WorkroomSkill.key`) Claude Code's resume hook (#828) may be on: each is marked as
   /// an install is about to start there, and unmarked once a removal there went through with
   /// `resumePrograms` off (`ClaudeResumeHook`).

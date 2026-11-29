@@ -30,6 +30,32 @@ final class FakeProgramStatusConnection: HostServiceConnection, Sendable {
     handler.withLock { $0 = onEvent }
     return availability
   }
+  func subscribeProgramStatus(
+    answers: Bool, onEvent: @escaping @Sendable (ProgramStatusEvent) -> Void
+  ) async throws -> ProgramStatusAvailability {
+    answering.withLock { $0.append("subscribe answers=\(answers)") }
+    handler.withLock { $0 = onEvent }
+    return availability
+  }
+  func resubscribeProgramStatus(answers: Bool) async throws {
+    answering.withLock { $0.append("resubscribe answers=\(answers)") }
+  }
+  func answer(session: UUID, held: String, decision: ProgramStatusDecision) async throws {
+    answering.withLock { $0.append("answer \(session) \(held) \(decision)") }
+    if let error = answerError.withLock({ $0 }) { throw error }
+  }
+  func releaseAll() async throws { answering.withLock { $0.append("release all") } }
+  func sendText(_ session: UUID, text: String, enter: Bool) async throws -> TerminalSendOutcome {
+    answering.withLock { $0.append("send \(session) \(text) enter=\(enter)") }
+    return sendOutcome.withLock { $0 }
+  }
+  /// Subscribes, answers, releases and sends, apart from `requests`.
+  private let answering = Mutex<[String]>([])
+  var answeringCalls: [String] { answering.withLock { $0 } }
+  /// What `answer` throws; nil answers it.
+  let answerError = Mutex<ProgramStatusAnswerError?>(nil)
+  /// What `sendText` answers.
+  let sendOutcome = Mutex<TerminalSendOutcome>(.sent(bytes: 1))
   func programStatusSeen(session: UUID, revision: UInt64, states: [String]?) async throws {
     recorded.withLock { $0.append("seen \(revision) \(states ?? [])") }
   }

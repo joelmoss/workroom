@@ -149,6 +149,8 @@ struct KeyboardShortcutsSettingsPane: View {
   {
     ShortcutGroup.allCases.compactMap { group in
       let actions = group.actions.filter { action in
+        // An action of a lab that is off isn't there to change (the Agents ones, #754).
+        guard table.isAvailable(action) else { return false }
         if let chord = model.searchChord {
           guard let binding = table.binding(for: action) else { return false }
           return ShortcutTable.chords(for: action, binding).contains(chord)

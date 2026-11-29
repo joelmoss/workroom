@@ -107,6 +107,11 @@ final class PaneNotifier {
   /// Whether the app is frontmost, which picks an in-app toast over a banner. A seam so a test can
   /// take the banner path (`ProgramStatusAlertsTests`).
   @ObservationIgnored var isAppActive: () -> Bool = { NSApp.isActive }
+  /// What a "needs you" banner's actions answer, read as it posts (#771): the request its
+  /// session's daemon holds then. A seam for tests.
+  @ObservationIgnored var needsYouAnswer: (String) -> NeedsYouAnswer? = {
+    NeedsYouActions.answer(forEpisode: $0)
+  }
 
   init(
     host: any PaneNotifierHost, terminals: TerminalPanes, notifications: NotificationCenterStore
@@ -278,10 +283,15 @@ final class PaneNotifier {
     } else if NotificationGate.shouldPostBanner(recorded: true, appActive: isAppActive()),
       let systemNotifier = host?.systemNotifier
     {
+      let needsYouAnswer = self.needsYouAnswer
       Task { @MainActor in
         if await systemNotifier.ensureAuthorized(), stillWanted(),
           notifications.items.contains(where: { $0.id == note.id })
         {
+          var note = note
+          // What its actions answer, read as it posts (#771): the request held now, which they
+          // name, so a later request is never answered by this banner.
+          if let episode = note.episode { note.answer = needsYouAnswer(episode) }
           systemNotifier.post(note)
         }
       }

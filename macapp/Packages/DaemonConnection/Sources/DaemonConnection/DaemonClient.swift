@@ -512,6 +512,15 @@ public final class DaemonClient: @unchecked Sendable {
   public func subscribeProgramStatus(
     onEvent: @escaping @Sendable (ProgramStatusEvent) -> Void
   ) async throws -> ProgramStatusAvailability {
+    try await subscribeProgramStatus(answers: false, onEvent: onEvent)
+  }
+
+  /// As `subscribeProgramStatus(onEvent:)`, saying with `answers` whether this app answers held
+  /// requests (#770): sent while Settings ▸ Labs ▸ Agents is on, so the daemon holds a request for
+  /// a session no tab shows. A daemon that predates it ignores it.
+  public func subscribeProgramStatus(
+    answers: Bool, onEvent: @escaping @Sendable (ProgramStatusEvent) -> Void
+  ) async throws -> ProgramStatusAvailability {
     // Against the raw greeting: an older daemon drops the envelope unanswered.
     guard helloVersion >= DaemonHandshake.minProgramStatusVersion else { return .unsupported }
     try lock.withLock {
@@ -519,7 +528,8 @@ public final class DaemonClient: @unchecked Sendable {
       programStatusHandler = onEvent
     }
     do {
-      let result = try await programStatusRequest(DaemonProgramStatusRequest(method: "subscribe"))
+      let result = try await programStatusRequest(
+        DaemonProgramStatusRequest(method: "subscribe", answers: answers ? true : nil))
       if result["available"] as? Bool == false {
         lock.withLock { programStatusHandler = nil }
         return .unavailable(result["reason"] as? String ?? "")
@@ -545,6 +555,86 @@ public final class DaemonClient: @unchecked Sendable {
   public func programStatusClear(session: UUID) async throws {
     _ = try await programStatusRequest(
       DaemonProgramStatusRequest(method: "clear", session: session))
+  }
+
+  /// Subscribes again on this connection, keeping its handler, to change `answers` (the Labs
+  /// switch moved). The daemon swaps its subscriber in one step, so a hold never sees a moment
+  /// with no app, and sends a fresh snapshot to the handler, whose sessions are already known.
+  public func resubscribeProgramStatus(answers: Bool) async throws {
+    guard lock.withLock({ programStatusHandler != nil }) else { return }
+    _ = try await programStatusRequest(
+      DaemonProgramStatusRequest(method: "subscribe", answers: answers ? true : nil))
+  }
+
+  /// Answers `session`'s held request `held` with `decision` (#770). Throws
+  /// `ProgramStatusAnswerError`: `stale` when another answer came first or the request went,
+  /// `unsupported` from a daemon with no `answer`, `unknownSession` once the session ended.
+  public func answer(session: UUID, held: String, decision: ProgramStatusDecision)
+    async throws
+  {
+    try await answerRequest(
+      DaemonProgramStatusRequest(
+        method: "answer", session: session, held: held, decision: decision))
+  }
+
+  /// Ends `session`'s held request with no decision, so its program's own prompt asks (#770).
+  public func release(session: UUID) async throws {
+    try await answerRequest(DaemonProgramStatusRequest(method: "release", session: session))
+  }
+
+  /// Ends every session's held request on this daemon with no decision, and drops every Codex
+  /// Always allow rule: Settings ▸ Labs ▸ Agents turned off (ADR 0084).
+  public func releaseAll() async throws {
+    try await answerRequest(DaemonProgramStatusRequest(method: "release", all: true))
+  }
+
+  /// The past Claude Code and Codex conversations on this host whose cwd `scope` covers, at most
+  /// `limit` of them, newest first (#772): the ProgramStatus service's `transcripts`. A daemon
+  /// that predates it, or program status, is `unsupported`. A first scan of a long history can
+  /// take a while, so the wait is longer than other requests'.
+  public func transcripts(_ scope: ProgramStatusTranscriptScope, limit: Int) async throws
+    -> ProgramStatusTranscriptsReply
+  {
+    guard helloVersion >= DaemonHandshake.minProgramStatusVersion else { return .unsupported }
+    let reply = try await request(
+      bytes: JSONEncoder().encode(DaemonProgramStatusRequest.transcripts(scope, limit: limit)),
+      timeout: 60, service: .programStatus)
+    return try ProgramStatusTranscriptsReply.decode(reply)
+  }
+
+  /// One `answer` or `release`: its refusal thrown as `ProgramStatusAnswerError`.
+  private func answerRequest(_ request: DaemonProgramStatusRequest) async throws {
+    guard helloVersion >= DaemonHandshake.minProgramStatusVersion else {
+      throw ProgramStatusAnswerError.unsupported
+    }
+    let reply = try await self.request(
+      bytes: JSONEncoder().encode(request), timeout: 15, service: .programStatus)
+    try Self.checkAnswerReply(reply)
+  }
+
+  /// Reads an `answer` or `release` reply: returns on `{"result": …}`, throws
+  /// `ProgramStatusAnswerError` for its `error`, which the daemon sends as a bare string.
+  public static func checkAnswerReply(_ reply: Data) throws {
+    let object = try JSONSerialization.jsonObject(with: reply) as? [String: Any]
+    if let error = object?["error"] {
+      throw ProgramStatusAnswerError(daemonError: error as? String ?? "\(error)")
+    }
+    guard object?["result"] != nil else {
+      throw HostConnectionError.serviceUnavailable("Program status: unreadable reply.")
+    }
+  }
+
+  /// Types `text` into terminal `session` on the host, then Return when `enter` (#754's reply in
+  /// your own words): the terminal API's `terminal.send`, as `workroom send --enter` does, with no
+  /// tab attached and no size claimed. A daemon before the terminal API is never sent it.
+  public func sendText(_ session: UUID, text: String, enter: Bool) async throws
+    -> TerminalSendOutcome
+  {
+    guard helloVersion >= DaemonHandshake.minTerminalAPIVersion else { return .unsupported }
+    let reply = try await request(
+      bytes: TerminalSendOutcome.request(session: session, text: text, enter: enter), timeout: 15,
+      service: .terminalAPI)
+    return try TerminalSendOutcome.decode(reply: reply)
   }
 
   /// One Program Status request; its `result` object, or the daemon's `error` thrown.
@@ -716,6 +806,18 @@ public final class DaemonClient: @unchecked Sendable {
       bytes: TerminalInputEvent.labelRequest(session: session, label: label), timeout: 15,
       service: .terminalAPI)
     return try TerminalLabelOutcome.decode(reply: reply)
+  }
+
+  /// Terminal `session`'s visible screen as text (`terminal.capture`), for the Agents panel's
+  /// preview (#764). One request and its one reply on the terminal API; a daemon before the
+  /// terminal API is never sent it.
+  public func captureScreen(_ session: UUID) async throws -> TerminalCaptureOutcome {
+    guard helloVersion >= DaemonHandshake.minTerminalAPIVersion else { return .unsupported }
+    let reply = try await request(
+      // The same timeout as `labelSession`'s: a shorter one would shorten the stall bound that
+      // fails the whole connection, which program status and VCS share.
+      bytes: TerminalCaptureOutcome.request(session: session), timeout: 15, service: .terminalAPI)
+    return try TerminalCaptureOutcome.decode(reply: reply)
   }
 
   /// Ends the reply stream on `stream` here: its handler is dropped, and whatever still arrives on

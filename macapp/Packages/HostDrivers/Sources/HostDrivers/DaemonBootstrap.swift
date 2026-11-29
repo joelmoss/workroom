@@ -123,6 +123,7 @@ public enum DaemonBootstrap {
       /// For the log, and tests: `claude installed, codex no-agent`, or the failure.
       public var summary: String {
         switch self {
+        case .done(let entries) where entries.isEmpty: "nothing to do"
         case .done(let entries): entries.map { "\($0.agent) \($0.state)" }.joined(separator: ", ")
         case .failed(let why): why
         }
@@ -149,6 +150,29 @@ public enum DaemonBootstrap {
     case install
     case remove
     case leave
+  }
+
+  /// Whose want of the Agents hooks plugin a sync speaks for (#768, #769). A stable, a Nightly
+  /// and a Dev app share a host's plugin, each with its own Labs setting, so the host records each
+  /// app by its bundle id: an `install` adds it, and a `remove` takes away only its own want,
+  /// uninstalling once no app wants it. `everyone` is the user's "remove everywhere"
+  /// (`remove --all`); an `install` for it records the `cli` owner.
+  public enum AgentHooksOwner: Equatable, Sendable {
+    case app(String)
+    case everyone
+
+    /// This app, by its bundle id (a bundle with none never speaks for a channel's).
+    public static var thisApp: AgentHooksOwner {
+      .app(Bundle.main.bundleIdentifier ?? "workroom-app")
+    }
+
+    /// What `workroom agent-hooks <action>` is told of it.
+    func arguments(removing: Bool) -> [String] {
+      switch self {
+      case .app(let id): ["--owner", id]
+      case .everyone: removing ? ["--all"] : []
+      }
+    }
   }
 
   public enum Error: Swift.Error, Equatable, LocalizedError {
@@ -206,11 +230,17 @@ public enum DaemonBootstrap {
   ///
   /// Claude Code's resume hook (`resumeHook`, #828) is synced the same way, after the skill:
   /// `onResumeHook` hears how it went.
+  ///
+  /// The Agents hooks plugin for Claude Code and Codex (`agentHooks`, #768, #769) is synced the
+  /// same way, last, for `agentHooksOwner` (this app, unless told otherwise): `onAgentHooks`
+  /// hears how it went.
   public static func connect(
     host: HostID, driver: any HostDriver, socket: String, daemon: (String) -> URL?,
     handOff: Bool = true, resources: URL?, scripts: ScriptLocator,
     workroomSkill: WorkroomSkillPolicy = .leave, onWorkroomSkill: WorkroomSkillCallback? = nil,
-    resumeHook: WorkroomSkillPolicy = .leave, onResumeHook: WorkroomSkillCallback? = nil
+    resumeHook: WorkroomSkillPolicy = .leave, onResumeHook: WorkroomSkillCallback? = nil,
+    agentHooks: WorkroomSkillPolicy = .leave, agentHooksOwner: AgentHooksOwner = .thisApp,
+    onAgentHooks: WorkroomSkillCallback? = nil
   ) async throws -> DaemonClient {
     let outcome = try await ensure(
       host: host, driver: driver, socket: socket, daemon: daemon, handOff: handOff,
@@ -218,7 +248,7 @@ public enum DaemonBootstrap {
     logger.notice("daemon bootstrap: \(String(describing: outcome), privacy: .public)")
     let client = try await DaemonClient.connect(
       host: host, stream: try await driver.openStream(to: host))
-    if workroomSkill != .leave || resumeHook != .leave {
+    if workroomSkill != .leave || resumeHook != .leave || agentHooks != .leave {
       let found = outcome.skillFound
       Task.detached {
         if workroomSkill != .leave {
@@ -234,6 +264,13 @@ public enum DaemonBootstrap {
           logger.notice(
             "claude resume hook: \(result?.summary ?? "nothing to do", privacy: .public)")
           onResumeHook?(resumeHook, result)
+        }
+        if agentHooks != .leave {
+          let result = await syncAgentHooks(
+            agentHooks, owner: agentHooksOwner, host: host, driver: driver, socket: socket)
+          logger.notice(
+            "agent hooks: \(result?.summary ?? "nothing to do", privacy: .public)")
+          onAgentHooks?(agentHooks, result)
         }
       }
     }
@@ -372,6 +409,67 @@ public enum DaemonBootstrap {
     guard status == 0, let envelope, envelope.ok, let profiles = envelope.profiles else {
       let said = output.trimmingCharacters(in: .whitespacesAndNewlines)
       return .failed(said.isEmpty ? "resume-hook exited \(status)" : said)
+    }
+    return .done(profiles)
+  }
+
+  /// How long an Agents hooks sync may go silent. `workroom agent-hooks` prints only once it is
+  /// done, and bounds its own whole run at 240 s (`OVERALL_TIMEOUT` in `agent_hooks.rs`: the
+  /// login-shell read, the wait for another app's run to finish, and each `claude plugin` and
+  /// `codex plugin` command, each bounded at 60 s), so this waits 300 s: the CLI's worst case and
+  /// the link's own time to spare. Change the two together. Typically a few seconds; it runs after
+  /// the connect, so it never holds one up.
+  static let agentHooksTimeout: TimeInterval = 300
+
+  /// Installs or removes the Agents hooks plugin for Claude Code and Codex (#768, #769) on the
+  /// host with the host's own binary (`workroom agent-hooks`), which writes the plugin folder and
+  /// runs each program's own plugin commands, with `PATH`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`
+  /// from the host user's login environment. The app asks for `install` on every connect while
+  /// Settings ▸ Labs ▸ Agents has the hooks installed, and `remove` while it doesn't, until that
+  /// goes through; `leave` (the default) runs nothing. Both are for `owner` (`AgentHooksOwner`): a
+  /// `remove` for this app keeps the plugin while another app on the host still wants it, and one
+  /// on a host that never had it runs nothing there and answers no entries. A failure, such as a
+  /// kept daemon from before `agent-hooks` was, is reported and never fails the connect. The
+  /// entries are `workroom skill`'s shape, one per Claude profile and Codex home, each state
+  /// `installed`, `not-installed`, `program-missing` or `failed`.
+  public static func syncAgentHooks(
+    _ policy: WorkroomSkillPolicy, owner: AgentHooksOwner = .thisApp, host: HostID,
+    driver: any HostDriver, socket: String
+  ) async -> Outcome.WorkroomSkill? {
+    let action: String
+    switch policy {
+    case .leave: return nil
+    case .remove: action = "remove"
+    case .install: action = "install"
+    }
+    let binary =
+      (driver as? any DaemonPlacingDriver)?.daemonPath(on: host)
+      ?? DaemonInstall.binary(besideSocket: socket)
+    let arguments =
+      [binary, "agent-hooks", action] + owner.arguments(removing: policy == .remove)
+      + ["--login-environment", "--json"]
+    do {
+      let stream = try await driver.exec(
+        arguments.map(PosixShell.quoted).joined(separator: " "), on: host)
+      let answer = try await stream.communicate(nil, timeout: agentHooksTimeout)
+      return agentHooksOutcome(status: answer.status, output: answer.output)
+    } catch {
+      return .failed(error.localizedDescription)
+    }
+  }
+
+  /// What `workroom agent-hooks --json` answered: each profile's state, or why it didn't run.
+  /// Anything a login's startup printed ahead of the envelope is skipped.
+  static func agentHooksOutcome(status: Int32, output: String) -> Outcome.WorkroomSkill {
+    struct Envelope: Decodable {
+      let ok: Bool
+      let profiles: [Outcome.WorkroomSkill.Entry]?
+    }
+    let envelope = output.split(whereSeparator: \.isNewline).reversed().lazy
+      .compactMap { try? JSONDecoder().decode(Envelope.self, from: Data($0.utf8)) }.first
+    guard status == 0, let envelope, envelope.ok, let profiles = envelope.profiles else {
+      let said = output.trimmingCharacters(in: .whitespacesAndNewlines)
+      return .failed(said.isEmpty ? "agent-hooks exited \(status)" : said)
     }
     return .done(profiles)
   }

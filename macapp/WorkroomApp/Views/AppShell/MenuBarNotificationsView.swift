@@ -26,6 +26,14 @@ struct MenuBarNotificationsView: View {
               onClose()
             }
           }
+          // Every coding agent, waiting or not, in the Agents panel (#764): only with Agents on
+          // in Settings ▸ Labs.
+          if AgentsLab.shared.isOn {
+            ShowAllAgentsRow {
+              onClose()
+              AgentsPanelController.shared.show()
+            }
+          }
           WaitingSectionHeader(title: "Unread notifications")
         }
         // App-wide, not a window's: it lists with no window or Quick Terminal open.
@@ -49,6 +57,38 @@ private struct WaitingSectionHeader: View {
       .padding(.top, 8)
       .padding(.bottom, 2)
       .accessibilityAddTraits(.isHeader)
+  }
+}
+
+/// Show All Agents…, at the foot of "Waiting for you": opens the Agents panel.
+private struct ShowAllAgentsRow: View {
+  let onOpen: () -> Void
+  @State private var hovered = false
+  @Environment(\.themeTokens) private var tokens
+
+  var body: some View {
+    let hint = Shortcuts.shared.table.hint(for: .agentsPanel)
+    Button(action: onOpen) {
+      HStack(spacing: 8) {
+        Image(systemName: AgentsIcon.systemImage)
+          .foregroundStyle(tokens.fgMuted)
+          .frame(width: 16)
+        Text("Show All Agents…").font(.callout)
+        Spacer(minLength: 0)
+        if let label = Shortcuts.shared.table.label(for: .agentsPanel) {
+          Text(label).font(.callout).foregroundStyle(.tertiary)
+        }
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 6)
+      .background(hovered ? tokens.hover : .clear)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .onHover { hovered = $0 }
+    .help("See every coding agent in the Agents panel, waiting or not\(hint)")
+    .accessibilityLabel("Show All Agents")
+    .accessibilityIdentifier("menuBar.showAllAgents")
   }
 }
 

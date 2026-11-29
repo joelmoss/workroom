@@ -265,7 +265,7 @@ final class DetachedPaneEnvironmentTests: XCTestCase {
     "WorkroomMenuAdapter",
     // The sidebar and activity bar.
     "ProjectSidebar", "SidebarProjectsList", "RowRunButton", "RowRunToggle", "ActivityBar",
-    "NotificationsBarButton",
+    "ActivityBarAppearanceControls", "NotificationsBarButton",
     // The sidebar's row adapters, terminal subtrees and row menus.
     "SidebarProjectRowAdapter", "SidebarRootRowAdapter", "SidebarWorkroomRowAdapter",
     "SidebarTerminalRowAdapter", "SidebarTerminalSubtree", "SidebarProjectMenu", "SidebarRunMenu",
@@ -298,7 +298,7 @@ final class DetachedPaneEnvironmentTests: XCTestCase {
     }
     // Pins the parser: these are known holders, one of them generic and holding a nested type
     // declared before its store, which a "last declaration above" rule would get wrong.
-    for known in ["RootView", "EdgeRevealSidebar", "TrailingTitlebarBar", "RunControls"] {
+    for known in ["RootView", "EdgeRevealSidebar", "ActivityBar", "RunControls"] {
       XCTAssertNotNil(holders[known], "parser regressed — \(known) holds the store")
     }
     for (type, file) in holders.sorted(by: { $0.key < $1.key }) where !mainWindowOnly.contains(type)

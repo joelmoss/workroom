@@ -34,6 +34,33 @@ extension XCUIElement {
     return revealed
   }
 
+  /// Scroll `scrollView` down, then back up, until this element exists and its centre is inside
+  /// it, and return whether it got there. For a `LazyVStack`, which builds a row only once it nears
+  /// the visible area, so a row out of view may not exist until the list scrolls towards it. A
+  /// negative `deltaY` scrolls down (`HistoryStressUITests`).
+  @discardableResult
+  func scrollIntoExistence(
+    scrolling scrollView: XCUIElement, maxScrolls: Int = 30
+  ) -> Bool {
+    // Whole sweeps one way, then the other, rather than `scrollIntoView`'s turn back whenever a
+    // scroll did not bring it nearer: a list still settling from the last scroll reads as no
+    // nearer, and the turns then cancel out.
+    func inView() -> Bool {
+      guard exists else { return false }
+      let y = frame.midY
+      return y > scrollView.frame.minY && y < scrollView.frame.maxY
+    }
+    for delta: CGFloat in [-60, 60] {
+      for _ in 0..<maxScrolls where !inView() {
+        scrollView.scroll(byDeltaX: 0, deltaY: delta)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+      }
+    }
+    let revealed = inView()
+    XCTAssertTrue(revealed, "\(self) never scrolled into view, \(maxScrolls) scrolls each way")
+    return revealed
+  }
+
   /// Click a sidebar row's trailing mark (its run control, its waiting hand) as a pointer reaches
   /// it: hover first, so the row's hover controls take the trailing column and the mark slides one
   /// slot left (`SidebarHoverTrailing`, 59cdd570), then click the mark where it settled. A bare

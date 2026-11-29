@@ -61,11 +61,23 @@ final class SidebarViewTests: XCTestCase {
   /// Value: protects=the switcher's tabs name and identify their views as the UI tests and
   /// VoiceOver read them; fails_when=an id or a name changes under them
   func testEachViewsTabNamesIt() {
-    XCTAssertEqual(SidebarView.allCases, [.open, .projects], "Open first, then Projects")
+    XCTAssertEqual(
+      SidebarView.allCases, [.open, .projects, .agents], "Open first, then Projects, then Agents")
+    XCTAssertEqual(
+      SidebarView.available(agentsLab: false), [.open, .projects], "Agents is a lab's")
     XCTAssertEqual(SidebarView.open.identifier, "sidebar.view.open")
     XCTAssertEqual(SidebarView.projects.identifier, "sidebar.view.projects")
+    XCTAssertEqual(SidebarView.agents.identifier, "sidebar.view.agents")
     XCTAssertEqual(SidebarView.open.title, "Open Tabs")
     XCTAssertEqual(SidebarView.projects.title, "Projects")
+    XCTAssertEqual(SidebarView.agents.title, "Agents")
+    // A name SF Symbols doesn't have draws nothing.
+    // One Agents glyph: the switcher's tab and the Overview row read the same one.
+    XCTAssertEqual(SidebarView.agents.systemImage, AgentsIcon.systemImage)
+    for symbol in SidebarView.allCases.map(\.systemImage) + [AgentsIcon.systemImage] {
+      XCTAssertNotNil(
+        NSImage(systemSymbolName: symbol, accessibilityDescription: nil), "\(symbol) exists")
+    }
   }
 
   // MARK: The attention dot

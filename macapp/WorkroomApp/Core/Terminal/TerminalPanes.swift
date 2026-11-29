@@ -604,7 +604,7 @@ struct TerminalState {
   /// The agent identified from the PTY foreground process (or conservatively from shell title as a
   /// fallback for multiplexed sessions). Providers repaint OSC titles while they run, so this is
   /// deliberately latched until `command_finished` instead of being derived from `liveTitle`.
-  var activeCodingAgentBackend: CodingAgentBackend?
+  var activeCodingAgentBackend: CodingAgent?
   /// The running Claude's profile as workroomd reported it, read once when the agent starts in a
   /// daemon-backed pane and cleared with `activeCodingAgentBackend` (#480). Nil until read, and never
   /// read for a remote or fallback pane.
@@ -1287,7 +1287,7 @@ final class TerminalPanes {
   }
 
   /// Includes hidden targets, background tabs, and panes popped into their own windows.
-  var activeCodingAgentBackends: Set<CodingAgentBackend> {
+  var activeCodingAgentBackends: Set<CodingAgent> {
     Set(heldTabs.compactMap(\.terminal?.activeCodingAgentBackend))
   }
 
@@ -1653,6 +1653,25 @@ final class TerminalPanes {
     let tab = makeTerminalTab(for: target, cwd: target.path, sessionID: sessionID)
     insert(tab, for: target)
     if focus { setFocused(tab.id, for: target.id) }
+    reconcileOcclusion(for: target)
+    return tab
+  }
+
+  /// A new tab, focused, whose new session runs `record` in its folder (#772): Resume on a coding
+  /// agent's ended or past conversation. The record goes to the pane's first launch alone
+  /// (`PaneSessionAttachment.launchResume`), never into the tab's saved state: the session's
+  /// daemon tells the tab its own record once the program reports one, as for any other pane.
+  /// `failed` is told once if the resume comes to nothing
+  /// (`PaneSessionAttachment.launchResumeFailed`).
+  @discardableResult
+  func addTab(
+    for target: TerminalTarget, resuming record: ResumeRecord,
+    failed: @escaping @MainActor () -> Void = {}
+  ) -> TerminalTab {
+    let tab = makeTerminalTab(
+      for: target, cwd: target.path, launchResume: record, launchResumeFailed: failed)
+    insert(tab, for: target)
+    setFocused(tab.id, for: target.id)
     reconcileOcclusion(for: target)
     return tab
   }
@@ -2986,7 +3005,8 @@ final class TerminalPanes {
     for target: TerminalTarget, cwd: String, command: String? = nil, title: String? = nil,
     commandName: CommandName? = nil,
     sessionID: UUID? = nil, runSession: Bool = false, userTitle: String? = nil,
-    syncedLabel: SyncedLabel? = nil, resume: ResumeRecord? = nil
+    syncedLabel: SyncedLabel? = nil, resume: ResumeRecord? = nil,
+    launchResume: ResumeRecord? = nil, launchResumeFailed: @escaping @MainActor () -> Void = {}
   ) -> TerminalTab {
     let count = openPanes(target.id).updateState { $0.numberNextTerminal() }
     // A remote workroom's path is a path on its host; this Mac's process starts in the home
@@ -2994,6 +3014,8 @@ final class TerminalPanes {
     let view = makeView(
       target, target.remoteHost == nil ? cwd : NSHomeDirectory(), command)
     view.isRunSession = runSession
+    view.attachment.launchResume = launchResume
+    view.attachment.launchResumeFailed = launchResumeFailed
     let inProcess = command != nil && !runSession
     let assignedSessionID =
       target.remoteHost != nil && !inProcess
@@ -3220,7 +3242,7 @@ final class TerminalPanes {
   /// it. Nil when no tab here is attached to it.
   func typingPlace(
     ofSession session: UUID
-  ) -> (target: TerminalTarget.ID, tab: Int?, agent: CodingAgentBackend?)? {
+  ) -> (target: TerminalTarget.ID, tab: Int?, agent: CodingAgent?)? {
     for targetID in targets.keys {
       for id in normalizedTabIDs(forTargetID: targetID) {
         guard let state = tabRegistry.record(id)?.terminal, state.sessionID == session else {
@@ -3243,6 +3265,14 @@ final class TerminalPanes {
     let session = UUID()
     mutateTerminalState(tabID, target: targetID) { $0.sessionID = session }
     return session
+  }
+
+  /// The UI-test fixture's seam (`UITestFixture.attachAgentPane`): `tabID` shows the fixture agent
+  /// `session`, whose records the fixture seeded, as a tab onto a coding agent's session does.
+  func attachFixtureSession(
+    _ session: UUID, tab tabID: TerminalTab.ID, target targetID: TerminalTarget.ID
+  ) {
+    mutateTerminalState(tabID, target: targetID) { $0.sessionID = session }
   }
 
   /// The UI-test fixture's seam (`UITestFixture.seedProgramStatus`): a fixture pane has no session

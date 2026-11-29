@@ -43,8 +43,22 @@ protocol HostServiceConnection: Sendable {
   func subscribeProgramStatus(
     onEvent: @escaping @Sendable (ProgramStatusEvent) -> Void
   ) async throws -> ProgramStatusAvailability
+  /// As `subscribeProgramStatus(onEvent:)`, saying whether this app answers held requests (#770).
+  func subscribeProgramStatus(
+    answers: Bool, onEvent: @escaping @Sendable (ProgramStatusEvent) -> Void
+  ) async throws -> ProgramStatusAvailability
+  /// Subscribes again with its handler kept, to change `answers` (the Labs switch moved).
+  func resubscribeProgramStatus(answers: Bool) async throws
   func programStatusSeen(session: UUID, revision: UInt64, states: [String]?) async throws
   func programStatusClear(session: UUID) async throws
+  /// Answers `session`'s held request `held` (#770); throws `ProgramStatusAnswerError`.
+  func answer(session: UUID, held: String, decision: ProgramStatusDecision) async throws
+  /// Ends `session`'s held request with no decision.
+  func release(session: UUID) async throws
+  /// Ends every session's held request on this host with no decision (Labs off).
+  func releaseAll() async throws
+  /// Types `text` into terminal `session`, then Return when `enter`: `terminal.send`.
+  func sendText(_ session: UUID, text: String, enter: Bool) async throws -> TerminalSendOutcome
   /// Who types into which session on this host (#696): the terminal API's `session.input` events.
   func subscribeTerminalInput(
     onEvent: @escaping @Sendable (TerminalInputEvent) -> Void
@@ -52,6 +66,13 @@ protocol HostServiceConnection: Sendable {
   /// Labels terminal `session` on this host, or clears its label with nil (#694): its tab was
   /// renamed. The terminal API's `session.label`.
   func labelSession(_ session: UUID, label: String?) async throws -> TerminalLabelOutcome
+  /// Terminal `session`'s visible screen on this host (#764): the terminal API's
+  /// `terminal.capture`.
+  func captureScreen(_ session: UUID) async throws -> TerminalCaptureOutcome
+  /// The past Claude Code and Codex conversations on this host that `scope` covers (#772): the
+  /// ProgramStatus service's `transcripts`.
+  func transcripts(_ scope: ProgramStatusTranscriptScope, limit: Int) async throws
+    -> ProgramStatusTranscriptsReply
   func close() async
 }
 
@@ -105,6 +126,27 @@ extension HostServiceConnection {
     throw VCSError.backendVersion("Host has no program status service.")
   }
 
+  /// A connection that predates `answers` subscribes as it always did.
+  func subscribeProgramStatus(
+    answers: Bool, onEvent: @escaping @Sendable (ProgramStatusEvent) -> Void
+  ) async throws -> ProgramStatusAvailability {
+    try await subscribeProgramStatus(onEvent: onEvent)
+  }
+
+  func resubscribeProgramStatus(answers: Bool) async throws {}
+
+  func answer(session: UUID, held: String, decision: ProgramStatusDecision) async throws {
+    throw ProgramStatusAnswerError.unsupported
+  }
+
+  func release(session: UUID) async throws { throw ProgramStatusAnswerError.unsupported }
+
+  func releaseAll() async throws { throw ProgramStatusAnswerError.unsupported }
+
+  func sendText(_ session: UUID, text: String, enter: Bool) async throws -> TerminalSendOutcome {
+    .unsupported
+  }
+
   func subscribeTerminalInput(
     onEvent: @escaping @Sendable (TerminalInputEvent) -> Void
   ) async throws -> TerminalInputAvailability {
@@ -114,6 +156,12 @@ extension HostServiceConnection {
   func labelSession(_ session: UUID, label: String?) async throws -> TerminalLabelOutcome {
     .unsupported
   }
+
+  func captureScreen(_ session: UUID) async throws -> TerminalCaptureOutcome { .unsupported }
+
+  func transcripts(_ scope: ProgramStatusTranscriptScope, limit: Int) async throws
+    -> ProgramStatusTranscriptsReply
+  { .unsupported }
 }
 
 /// App-wide ownership, shared across windows. A generation is a lease, never a reconnect recipe.
@@ -519,6 +567,32 @@ actor HostConnectionManager {
 
   private func publish(_ host: HostID) {
     for observer in observers[host]?.values ?? [:].values { observer.yield(snapshot(for: host)) }
+    guard slots[host]?.status == .connected else { return }
+    for observer in connectedObservers.values { observer.yield(host) }
+  }
+
+  private var connectedObservers: [UUID: AsyncStream<HostID>.Continuation] = [:]
+
+  /// Every host connected now, then each host as it connects (a new generation included), for
+  /// app-wide watching that follows whatever the app is connected to (#760). Never connects.
+  func connectedHosts() -> AsyncStream<HostID> {
+    let id = UUID()
+    let (stream, continuation) = AsyncStream<HostID>.makeStream()
+    connectedObservers[id] = continuation
+    for (host, slot) in slots where slot.status == .connected { continuation.yield(host) }
+    continuation.onTermination = { [weak self] _ in
+      Task { await self?.removeConnectedObserver(id) }
+    }
+    return stream
+  }
+
+  /// Every host connected now. Never connects.
+  func connectedNow() -> [HostID] {
+    slots.filter { $0.value.status == .connected }.map(\.key)
+  }
+
+  private func removeConnectedObserver(_ id: UUID) {
+    connectedObservers.removeValue(forKey: id)
   }
 
   private func removeObserver(host: HostID, id: UUID) {

@@ -402,7 +402,7 @@ extension WorkroomMenuModel {
         builtIn: group.isBuiltIn, hasStartingFolder: group.startingFolder != nil,
         title: store.target(for: sid)?.title ?? TerminalGroup.untitled,
         newTerminal: TerminalGroup.newTerminalTitle(for: group))
-    case .project, .root, .workroom, .creation: return nil
+    case .project, .root, .workroom, .creation, .agents: return nil
     }
   }
 }
@@ -503,7 +503,7 @@ struct WorkroomMenuAdapter: View {
       TerminalGroupPrompts.rename(group) { [weak store] name in
         store?.renameTerminalGroup(sid, to: name)
       }
-    case .project, .root, .workroom, .creation:
+    case .project, .root, .workroom, .creation, .agents:
       return
     }
   }

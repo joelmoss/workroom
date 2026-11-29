@@ -1638,7 +1638,7 @@ final class TerminalPanesTests: XCTestCase {
     XCTAssertNil(s.split(for: target))
   }
 
-  private func activeCodingAgent(in sessions: TerminalPanes) -> CodingAgentBackend? {
+  private func activeCodingAgent(in sessions: TerminalPanes) -> CodingAgent? {
     guard case .terminal(let state)? = sessions.tabs(for: target).first?.content else { return nil }
     return state.activeCodingAgentBackend
   }

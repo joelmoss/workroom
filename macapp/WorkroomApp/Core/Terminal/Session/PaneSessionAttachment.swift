@@ -60,6 +60,19 @@ final class PaneSessionAttachment {
   /// stale command does not resume again after the next restart. `TerminalPanes` points it at the
   /// window that holds the tab (`ProgramStatusBinding.forgetResume`).
   var forgetTabResume: @MainActor () -> Void = {}
+  /// A record this pane's new session is made with (#772): a tab opened to resume a coding agent's
+  /// conversation (`TerminalPanes.addTab(for:resuming:)`), run whatever "Resume programs after a
+  /// restart" says, since the user asked for it now; never saved. Every launch hands it again,
+  /// as a restored pane's gone session's, until the session's daemon first says anything of the
+  /// session (`sessionHeard`): a remote pane whose first attach never reached its host (ssh's 255,
+  /// a host offline or still waking) makes the session with it on the next. Once the session is
+  /// there no daemon runs it again (the local one finds the session owned, a host's makes it
+  /// only if it is gone), and once it is heard it goes, with its pane restored from then on.
+  var launchResume: ResumeRecord?
+  /// Told once when `launchResume` came to nothing (#772): the attach could never be made, the
+  /// pane closed or stopped reconnecting before its session was heard, or the daemon declined or
+  /// failed the resume. The Agents list then offers Resume again (`AgentResumesInFlight`).
+  var launchResumeFailed: @MainActor () -> Void = {}
 
   /// Where this pane's last launch stands on resuming its program (#825), by its toast's name.
   enum ResumeState: Equatable {
@@ -172,6 +185,17 @@ final class PaneSessionAttachment {
       // (`ProgramStatusBinding.seedForFixture`). One pointed at a session is restored, and attaches.
       if isPlainFixturePane, !isRestored { return nil }
     #endif
+    // A tab opened to resume a conversation (#772) has a new id no daemon holds. Until its daemon
+    // has said anything of the session, each attach goes as a restored pane's whose session is
+    // gone: asked for the session, refused, then made with the record, which runs in its folder.
+    // The pane is not marked restored until then (`sessionHeard`): a first attach that never
+    // reached a host must make the session on the next, not show it ended.
+    let resuming = isRunSession ? nil : launchResume
+    if resuming != nil {
+      service.resumesRegardless.insert(sessionID)
+      resumesRegardlessFor = sessionID
+    }
+    let restored = isRestored || resuming != nil
 
     // Ask the retired Swift helper once more, before committing to an attach, whether it still holds
     // this. It CREATES a session on attach for an id it does not hold, so a cached ownership answer
@@ -179,7 +203,7 @@ final class PaneSessionAttachment {
     // mark it as one. A lost one drops its cached owner, so the attach below re-resolves to the
     // daemon, whose `--no-create` attach shows the session ended and starts a new one in its place.
     // See `confirmBeforeAttach`.
-    service.confirmBeforeAttach(sessionID: sessionID, wasRestored: isRestored)
+    service.confirmBeforeAttach(sessionID: sessionID, wasRestored: restored)
     // A run session that is gone is never replaced (#522, D2): its tab says the run ended. Any
     // other gone session is made again, running its tab's resume record in its folder when it has
     // one (ADR 0082, #825), which the relay is handed in a file; else it is a new shell. Its
@@ -192,8 +216,8 @@ final class PaneSessionAttachment {
     forgetsRecordAfter = nil
     var resumeFile: String?
     let resumes = service.programResumeIsOn()
-    let resumeRecord = resumes ? tabResume() : nil
-    if !isRunSession, service.willReplaceRestoredSession(sessionID, wasRestored: isRestored) {
+    let resumeRecord = resuming ?? (resumes ? tabResume() : nil)
+    if !isRunSession, service.willReplaceRestoredSession(sessionID, wasRestored: restored) {
       // Once its new daemon says it has the session (`sessionHeard`): until then the app may
       // still hold what the gone daemon last said of it, which the record would be read back from.
       if !resumes, let record = tabResume() { forgetsRecordAfter = record.boot }
@@ -206,7 +230,7 @@ final class PaneSessionAttachment {
       } else {
         surface?.showPaneNotice(PaneNoticeToast.sessionReplaced)
       }
-    } else if !isRunSession, isRestored, service.isRemote(sessionID), let record = resumeRecord,
+    } else if !isRunSession, restored, service.isRemote(sessionID), let record = resumeRecord,
       let file = service.writeResumeLaunch(record, for: sessionID, savedFolder: workingDirectory)
     {
       // A remote pane's (#826): its host's daemon makes the session again with it only if it is
@@ -223,7 +247,7 @@ final class PaneSessionAttachment {
     // the owning backend has no binary, so the global check bought nothing on this path.
     guard
       let attach = service.attach(
-        forSession: sessionID, restored: isRestored, by: token)
+        forSession: sessionID, restored: restored, by: token)
     else {
       // A pane that expected a persisted session fell back to a plain login shell. Whatever the
       // helper-side session was doing is now orphaned/unreachable from this pane — worth a log
@@ -236,6 +260,8 @@ final class PaneSessionAttachment {
       // No relay will claim it.
       if let resumeFile { unlink(resumeFile) }
       endResume()
+      // Nothing can make the session a conversation's resume was waiting on.
+      dropLaunchResume()
       return nil
     }
     // A remote pane whose host's attach couldn't be built runs only a notice that says so (#826):
@@ -284,6 +310,13 @@ final class PaneSessionAttachment {
   /// and the offer stays, saying nothing: it is inert, and a word from the old daemon heard after
   /// the relaunch can't cancel the new one's. A daemon's hand-off keeps its numbering.
   func sessionHeard(boot: String?) {
+    // A conversation's resume (#772) has its session: no attach hands the record again, and every
+    // later one is to that session, as a restored pane's is.
+    if launchResume != nil {
+      launchResume = nil
+      isRestored = true
+    }
+    forgetResumesRegardless()
     // A new shell made while resume was off (#827) forgets its record once a daemon other than
     // the record's has the session: the gone one's last word would hand the record back.
     if let recorded = forgetsRecordAfter, let boot, boot != recorded {
@@ -298,6 +331,32 @@ final class PaneSessionAttachment {
   /// The boot of the record this pane forgets once another daemon has its session (#827): set when
   /// it was given a new shell with resume off.
   private var forgetsRecordAfter: String?
+
+  /// The session this pane's `launchResume` put in the service's `resumesRegardless`, so it is
+  /// taken out again whatever the tab's session reads by then (#772).
+  private var resumesRegardlessFor: UUID?
+
+  /// Out of the service's `resumesRegardless` (#772): its record was handed over, or never will be.
+  private func forgetResumesRegardless() {
+    guard let session = resumesRegardlessFor else { return }
+    resumesRegardlessFor = nil
+    service.resumesRegardless.remove(session)
+  }
+
+  /// `launchResume` will never make this pane's session (#772): no attach can be made, the pane
+  /// stopped reconnecting or closed, or it was pointed at another session.
+  private func dropLaunchResume() {
+    launchResume = nil
+    forgetResumesRegardless()
+    launchResumeCameToNothing()
+  }
+
+  /// Tells `launchResumeFailed`, once.
+  private func launchResumeCameToNothing() {
+    let told = launchResumeFailed
+    launchResumeFailed = {}
+    told()
+  }
 
   /// The pane's session's daemon said something of it, and nothing yet of its resume (#825): the
   /// fallback wait starts, once.
@@ -319,6 +378,7 @@ final class PaneSessionAttachment {
     case .unconfirmed(let program):
       resumeState = .declined(program: program, at: Date())
       forgetTabResume()
+      launchResumeCameToNothing()
     default:
       return
     }
@@ -353,6 +413,7 @@ final class PaneSessionAttachment {
     endResume()
     surface?.showPaneNotice(PaneNoticeToast.couldNotResume(program))
     forgetTabResume()
+    launchResumeCameToNothing()
   }
 
   /// Nothing said whether the resumed program started, or that its resume was declined, within
@@ -375,6 +436,7 @@ final class PaneSessionAttachment {
     resumeState = .declined(program: program, at: Date())
     surface?.showPaneNotice(PaneNoticeToast.sessionReplaced)
     forgetTabResume()
+    launchResumeCameToNothing()
   }
 
   private func confirmResume(of program: String) {
@@ -414,6 +476,7 @@ final class PaneSessionAttachment {
   /// attached to its remote host (#356), and the pane attaches to the new one.
   func sessionChanged() {
     surfaceGone()
+    dropLaunchResume()
     isRestored = true
     reattach()
   }
@@ -425,6 +488,7 @@ final class PaneSessionAttachment {
     pendingReconnect = nil
     endResume()
     forgetsRecordAfter = nil
+    dropLaunchResume()
     if let remoteLinkObserver {
       NotificationCenter.default.removeObserver(remoteLinkObserver)
       self.remoteLinkObserver = nil
@@ -459,12 +523,18 @@ final class PaneSessionAttachment {
       service.isRemote(session),
       case let ended = service.remoteLastAttach(session),
       ended == .lostLink
-        || (ended == .unrecorded && attachedByTheAppsReconnect && isRestored),
+        || (ended == .unrecorded && attachedByTheAppsReconnect && isRestored)
+    else { return }
+    guard
       let delay = backoff.next(
         attachedFor: attachedFor,
         refused: service.remoteHostRefusedLastAttach(session),
         gone: service.remoteHostIsGone(session))
-    else { return }
+    else {
+      // It stops: a conversation's resume still waiting on its session never makes it (#772).
+      dropLaunchResume()
+      return
+    }
     let wasUp = linkWasUp
     let reconnect = DispatchWorkItem { [weak self] in
       guard let self, self.surfaceIsLive, self.sessionID == session else { return }

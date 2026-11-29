@@ -1,4 +1,5 @@
 import SwiftUI
+import WorkroomDomain
 
 /// A status bar pinned to the bottom of a single pane (issue #49). Part of the pane itself, so every
 /// pane in a split carries its own — it reflects THAT pane's live working state: the cwd (a
@@ -206,7 +207,7 @@ struct TerminalStatusBar<DetachedSessions: View>: View {
 struct TerminalStatusBarModel: Equatable {
   /// The running coding agent whose usage the bar shows.
   struct Usage: Equatable {
-    let backend: CodingAgentBackend
+    let backend: CodingAgent
     let claudeProfile: PaneClaudeProfile?
   }
 

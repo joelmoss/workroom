@@ -16,7 +16,7 @@ extension Defaults.Keys {
 @MainActor
 @Observable
 final class Shortcuts {
-  static let shared = Shortcuts(publishes: true)
+  static let shared = Shortcuts(publishes: true, agentsLab: Defaults[.agentsLab])
 
   /// The bindings in effect. Views and menus read this, so they follow every change.
   private(set) var table: ShortcutTable
@@ -47,16 +47,44 @@ final class Shortcuts {
   init(
     suite: UserDefaults = .app,
     systemSettings: @escaping () -> [String: KeyChord] = { Shortcuts.readSystemSettings(.app) },
-    publishes: Bool = false
+    publishes: Bool = false,
+    agentsLab: Bool = false
   ) {
     self.suite = suite
     self.systemSettings = systemSettings
     self.publishes = publishes
+    self.agentsLab = agentsLab
     Self.migrate(suite)
     let overrides = Self.overrides(in: suite)
     self.overrides = overrides
-    self.table = ShortcutTable(overrides: overrides, systemSettings: systemSettings())
+    self.table = ShortcutTable(
+      overrides: overrides, systemSettings: systemSettings(), agentsLab: agentsLab)
     publish()
+    // The app's registry follows the Labs switch on its write, before the menu bar's body
+    // (which re-runs on the same write, `WorkroomCommands.agentsLab`) reads the keys it binds.
+    if publishes {
+      labObservation = Defaults.observe(.agentsLab, options: []) { [weak self] change in
+        let on = change.newValue
+        if Thread.isMainThread {
+          MainActor.assumeIsolated { self?.setAgentsLab(on) }
+        } else {
+          Task { @MainActor in self?.setAgentsLab(on) }
+        }
+      }
+    }
+  }
+
+  @ObservationIgnored private var labObservation: Defaults.Observation?
+
+  /// Whether Settings ▸ Labs ▸ Agents is on: its actions are bound only then
+  /// (`ShortcutAction.needsAgentsLab`).
+  private(set) var agentsLab: Bool
+
+  /// The lab was turned on or off: its shortcuts come or go in every window at once.
+  func setAgentsLab(_ on: Bool) {
+    guard on != agentsLab else { return }
+    agentsLab = on
+    rebuild()
   }
 
   // MARK: Reading off the main actor
@@ -124,7 +152,8 @@ final class Shortcuts {
   }
 
   private func rebuild() {
-    let table = ShortcutTable(overrides: overrides, systemSettings: systemSettings())
+    let table = ShortcutTable(
+      overrides: overrides, systemSettings: systemSettings(), agentsLab: agentsLab)
     guard table != self.table else { return }
     let globalsChanged =
       ShortcutAction.allCases.filter(\.isGlobal).contains {

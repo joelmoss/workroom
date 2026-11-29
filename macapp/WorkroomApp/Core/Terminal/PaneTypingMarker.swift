@@ -1,4 +1,5 @@
 import Foundation
+import WorkroomDomain
 
 /// Where a terminal sits, as the typing marker names it (#696).
 struct PaneTypingPlace: Equatable {
@@ -9,7 +10,7 @@ struct PaneTypingPlace: Equatable {
   /// a pane popped out into a window of its own, which is in no strip.
   let tab: Int?
   /// The coding agent running in it, as its tab latched it (`TerminalState`).
-  let agent: CodingAgentBackend?
+  let agent: CodingAgent?
 
   /// Where `session`'s terminal is open: in any workroom window, or the Quick Terminal. Nil when
   /// none of them has a tab attached to it.
@@ -28,7 +29,7 @@ struct PaneTypingPlace: Equatable {
 /// What a pane's typing marker shows (#696): who is typing into it, and from which tab.
 ///
 /// **The sender** is named as the app names the program in the sender's tab: its coding agent's
-/// name ("Claude", "Codex", `CodingAgentBackend.displayName`, the agent the tab latched from its
+/// name ("Claude", "Codex", `CodingAgent.displayName`, the agent the tab latched from its
 /// foreground process or title), else "Terminal" for any other program, which is never named from
 /// its title (that is the send command itself). A send from no pane is "Outside Workroom", and one
 /// from a terminal no window here has open is "Another terminal".
@@ -43,7 +44,7 @@ struct PaneTypingPlace: Equatable {
 struct PaneTypingMarker: Equatable {
   enum Icon: Equatable {
     /// The coding agent's own logo, as its tab chip shows it.
-    case agent(CodingAgentBackend)
+    case agent(CodingAgent)
     /// The `terminal` glyph a terminal's tab chip shows.
     case terminal
   }

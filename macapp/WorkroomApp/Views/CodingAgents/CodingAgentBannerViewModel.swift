@@ -1,5 +1,6 @@
 import Defaults
 import Foundation
+import WorkroomDomain
 
 /// Pure presentation of an `CodingAgentBannerState` (issue #49, T8): the text and which controls the
 /// inline-agent banner shows. Keeps `TerminalCodingAgentBanner` a dumb renderer and unit-testable.
@@ -70,7 +71,7 @@ struct CodingAgentBannerViewModel: Equatable {
       // the pick (auto falls back to it).
       showsInvestigate =
         kind == .cliNotFound
-        && CodingAgentBackend.forInvestigate(setting: investigateSetting, claudeMissing: true)
+        && CodingAgent.forInvestigate(setting: investigateSetting, claudeMissing: true)
           == .codex
       showsDismiss = true
 

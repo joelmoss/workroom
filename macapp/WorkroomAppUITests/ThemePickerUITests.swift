@@ -17,7 +17,8 @@ import XCTest
 /// engine exposes no error surface for an unresolvable `theme =`, so a bad file is indistinguishable
 /// from a good one at this level. `themes/CHECKSUMS` is what pins the bytes instead.
 ///
-/// The picker is a transient popover anchored to a toolbar button (`TrailingTitlebarBar`), not a sheet
+/// The picker is a transient popover anchored to an activity-bar button
+/// (`ActivityBarAppearanceControls`, above the Settings gear), not a sheet
 /// and not a window — so it is queried through the app's descendants, and `app.sheets` staying empty is
 /// part of what the dropdown test asserts.
 ///
@@ -225,7 +226,7 @@ final class ThemePickerUITests: XCTestCase {
   /// it changes the selected family, and the first step needs the fixture's `Workroom` row to be the
   /// one materialised.
   ///
-  /// 1. **Hangs off the toolbar button; a click away closes it.** The shape that makes a live preview
+  /// 1. **Hangs off the activity bar's theme button; a click away closes it.** The shape that makes a live preview
   ///    possible at all. It used to be a `.sheet`, which was document-modal: AppKit rendered the whole
   ///    window inactive behind it (traffic lights greyed, the sidebar's VCS dot badges orange → dull
   ///    brown), and being anchored under the title bar it covered the content whose colours you were
@@ -243,7 +244,7 @@ final class ThemePickerUITests: XCTestCase {
   ///    the host, because a popover's own cancel handling depends on a behaviour mode SwiftUI doesn't
   ///    expose.
   /// 4. **A dialog raised by KEYBOARD closes it** — the `hasModalPresentation` path in
-  ///    `TrailingTitlebarBar`. Driven with ⌘N rather than a menu click on purpose: a click anywhere
+  ///    `ActivityBarAppearanceControls`. Driven with ⌘N rather than a menu click on purpose: a click anywhere
   ///    outside would dismiss the popover natively, so a mouse-driven version would pass without the
   ///    handler existing. A keystroke sends no outside click, which is exactly why the handler has to
   ///    exist — a dropdown left hanging over a modal is both confusing and unreachable past.
@@ -265,15 +266,14 @@ final class ThemePickerUITests: XCTestCase {
     let popover = app.popovers.firstMatch
     XCTAssertFalse(popover.exists, "a popover was already open at launch")
 
-    // 1. Toolbar button → popover (not a sheet) → click away closes it.
+    // 1. Activity-bar button → popover (not a sheet) → click away closes it.
     let button = app.descendants(matching: .any)
-      .matching(identifier: "toolbar.theme").firstMatch
+      .matching(identifier: "activityBar.theme").firstMatch
     XCTAssertTrue(
-      button.waitForExistence(timeout: 5), "no theme button in the window's trailing toolbar")
+      button.waitForExistence(timeout: 5), "no theme button in the window's activity bar")
 
-    // Click the centre coordinate rather than the element: the button lives in a window-level titlebar
-    // accessory hosting tree, and an identifier query there can resolve to a container whose centre is
-    // not over the glyph.
+    // Click the centre coordinate rather than the element: an identifier query can resolve to a
+    // container whose centre is not over the glyph.
     button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
 
     // The presentation KIND is the assertion, not any particular row: a popover registers in
@@ -293,15 +293,25 @@ final class ThemePickerUITests: XCTestCase {
     // themes, scrolled to the current one, and no family row is built.
     XCTAssertTrue(
       element(app, "theme-dark-Workroom").waitForExistence(timeout: 3),
-      "the toolbar button did not open the picker on the Dark tab")
+      "the theme button did not open the picker on the Dark tab")
     XCTAssertFalse(
       element(app, "theme-family-Workroom").exists, "the Dark tab listed theme families")
 
-    // Click in the DETAIL area (0.6 across), not the leading 0.25 a previous version used: the sidebar
+    // Click in the DETAIL area (0.45 across), not the leading 0.25 a previous version used: the sidebar
     // occupies up to 360pt at the leading edge, so a click there can land on a workroom row, change the
     // selection, and close the dropdown through the explicit selection handler — passing this test via a
-    // different mechanism than the native outside-click dismissal it claims to prove.
-    app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.8)).click()
+    // different mechanism than the native outside-click dismissal it claims to prove. Not further
+    // across or lower either: the dropdown hangs leftward off the activity bar's lower buttons, and a
+    // click inside it would not be a click away.
+    let window = app.windows.firstMatch
+    let away = window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
+    XCTAssertGreaterThan(
+      away.screenPoint.x - window.frame.minX, 360,
+      "the click-away point \(away.screenPoint) could land on the sidebar in \(window.frame)")
+    XCTAssertFalse(
+      popover.frame.contains(away.screenPoint),
+      "the click-away point \(away.screenPoint) is inside the dropdown \(popover.frame)")
+    away.click()
     XCTAssertTrue(
       popover.waitForNonExistence(timeout: 5),
       "the dropdown survived a click elsewhere — it is not transient, so any other action leaves it "
@@ -315,7 +325,7 @@ final class ThemePickerUITests: XCTestCase {
     XCTAssertTrue(
       popover.waitForNonExistence(timeout: 5),
       "⌘⇧K did not close the dropdown it had just opened — if the popover now takes key focus from its "
-        + "window, the isKeyWindow guard in TrailingTitlebarBar rejects the toggle and the shortcut can "
+        + "window, the isKeyWindow guard in ActivityBarAppearanceControls rejects the toggle and the shortcut can "
         + "only ever open it")
 
     // 3. Esc closes it.

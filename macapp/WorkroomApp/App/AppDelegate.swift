@@ -31,10 +31,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
   /// step with Settings ▸ Keyboard Shortcuts (#148).
   private var showHideHotkey: GlobalHotkey?
   private var quickTerminalHotkey: GlobalHotkey?
-  /// The chords those two are registered with (nil: not registered), so a change re-registers only
+  /// The Agents panel's (#764), bound only while Agents is on in Settings ▸ Labs.
+  private var agentsPanelHotkey: GlobalHotkey?
+  /// The chords those are registered with (nil: not registered), so a change re-registers only
   /// what moved.
   private var registeredShowHide: KeyChord?
   private var registeredQuickTerminal: KeyChord?
+  private var registeredAgentsPanel: KeyChord?
   /// While a menu is open the global hotkeys are let go: macOS holds key presses until it closes
   /// and would then deliver a held one late.
   private var menuTracking = false
@@ -145,6 +148,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     // Receive notification clicks (authorization is requested lazily on first post).
     UNUserNotificationCenter.current().delegate = self
+    // The "needs you" banner's Allow and Deny (#771), before any banner posts.
+    NeedsYouActions.registerCategories()
 
     // Install the menu-bar item (issue #33). Creating it here also forces `WindowRegistry.shared`
     // into existence early, so its key-window observer is live before the first window appears.
@@ -152,6 +157,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // Alerts for terminals that need the user (#358), app-wide; their count joins the badge.
     ProgramStatusAlerts.shared.onWaitingChange = { WindowRegistry.shared.recomputeBadge() }
     ProgramStatusAlerts.shared.start()
+    // With Settings ▸ Labs ▸ Agents on (#760): every connected host watched, pane or not, and
+    // ⇧⌘M reaching sessions no tab shows; off, as before.
+    AgentsDirectory.shared.start()
+    #if DEBUG
+      // The Agents fixture's coding agents (`-WorkroomUITestAgents 1`), with no daemon.
+      UITestFixture.seedAgents()
+    #endif
+    // The sidebar's Agents view, the Agents tab and their shortcuts follow the same switch, in
+    // every window at once.
+    AppStore.followAgentsLab()
 
     // Not under test (`AppEnvironment.current.isTestProcess`): it would replace the developer's real daemon.
     if !AppEnvironment.current.isTestProcess {
@@ -178,6 +193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // Claude Code's resume hook (#828), in each Claude profile while "Resume programs after a
     // restart" is on and removed once it's off, reconciled now and at each change of it.
     MainActor.assumeIsolated { ClaudeResumeHook.shared.follow() }
+    // Agents' hooks for Claude Code and Codex (#768, #769): kept installed on this Mac while
+    // Settings ▸ Labs ▸ Agents is on and they were installed, and removed once it's off.
+    MainActor.assumeIsolated { AgentHooksInstaller.shared.follow() }
 
     // Wire shortcuts now; the optional panel render waits for the first window update. An earlier
     // reveal still prepares it on demand through `show`, so input never depends on the warmup.
@@ -228,6 +246,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         MainActor.assumeIsolated({ quickTerminal.perform(key) })
       {
         return nil
+      }
+      // The Agents panel (#764) when it is key: Close Tab closes it, its own shortcut reaches the
+      // menu item that toggles it, and every other Workroom shortcut is held back, since the menus
+      // would act on a workroom behind it. Typing and the standard keys (copy, paste, select all,
+      // Quit) go on to its filter field and the menus.
+      if (event.window ?? NSApp.keyWindow) is AgentsPanel, let match {
+        switch AgentsPanelController.keyEquivalent(match.action) {
+        case .close:
+          MainActor.assumeIsolated { AgentsPanelController.shared.close(.dismissed) }
+          return nil
+        case .pass: return event
+        case .swallow: return nil
+        }
       }
       // Close Tab on an auxiliary window (Settings, About) — a window with no AppStore (not a
       // workroom window). The menu's "Close Tab" owns its keys app-wide but is disabled there (no
@@ -402,8 +433,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // NSView), so the SwiftTerm-era NSEvent monitors that worked around its public-not-open methods
     // are gone.
 
-    // The global shortcuts (#148): Show/Hide Workroom from anywhere (issue #13), and the Quick
-    // Terminal (issue #39). Registered now, then again whenever one is rebound or unset in Settings,
+    // The global shortcuts (#148): Show/Hide Workroom from anywhere (issue #13), the Quick
+    // Terminal (issue #39) and, with the Agents lab on, the Agents panel (#764). Registered now, then again whenever one is rebound or unset in Settings,
     // a row starts or stops recording (so keys they hold can be recorded), or a menu opens or closes.
     updateGlobalShortcuts()
     globalsObservation = Task { @MainActor [weak self] in
@@ -480,8 +511,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     sigtermSource = source
   }
 
-  /// Register the global hotkeys — Show/Hide Workroom (issue #13) and the Quick Terminal (issue
-  /// #39) — as Settings ▸ Keyboard Shortcuts binds them (#148): an unset one is not registered,
+  /// Register the global hotkeys — Show/Hide Workroom (issue #13), the Quick Terminal (issue #39)
+  /// and the Agents panel (#764) — as Settings ▸ Keyboard Shortcuts binds them (#148): an unset
+  /// one is not registered,
   /// and none is while a row is recording or a menu is open. Re-registers only one whose chord
   /// changed, so it's safe to call on launch and on every change. Carbon's RegisterEventHotKey is
   /// system-wide and needs no permission.
@@ -524,6 +556,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         registeredQuickTerminal = quickTerminalHotkey == nil ? nil : quick
       }
+      // Unbound while the Agents lab is off (`ShortcutAction.needsAgentsLab`), so turning the lab
+      // off lets ⌥⌘A go, and on registers it again.
+      let agents = wanted(.agentsPanel)
+      if !same(agents, registeredAgentsPanel) {
+        agentsPanelHotkey = nil
+        agentsPanelHotkey = agents.flatMap {
+          GlobalHotkey.register($0, id: 3) {
+            MainActor.assumeIsolated { AgentsPanelController.shared.toggle() }
+          }
+        }
+        registeredAgentsPanel = agentsPanelHotkey == nil ? nil : agents
+      }
     #endif
   }
 
@@ -545,6 +589,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
     let info = response.notification.request.content.userInfo
+    // An answer action (#771) answers the request its banner showed and opens nothing: the app
+    // stays where the user left it.
+    if NeedsYouActions.decision(forAction: response.actionIdentifier) != nil {
+      let action = response.actionIdentifier
+      // `userInfo` holds only strings: copied as such to cross onto the main actor.
+      let strings = info.reduce(into: [String: String]()) { result, entry in
+        if let key = entry.key as? String, let value = entry.value as? String {
+          result[key] = value
+        }
+      }
+      Task { @MainActor in _ = NeedsYouActions.respond(action: action, userInfo: strings) }
+      completionHandler()
+      return
+    }
     if let targetID = (info["targetID"] as? String).flatMap(TargetID.init(encoded:)) {
       let tabID = (info["tabID"] as? String).flatMap(UUID.init(uuidString:))
       let notifID = (info["notifID"] as? String).flatMap(UUID.init(uuidString:))

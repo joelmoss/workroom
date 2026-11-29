@@ -1,5 +1,6 @@
 import Defaults
 import SwiftUI
+import WorkroomDomain
 
 /// One thing a usage row can show (#480): a reading, a Claude account with none, or the one-time
 /// offer to enable the Claude status-line bridge.
@@ -172,15 +173,15 @@ struct CodingAgentUsageSegment: View {
   // MARK: Presentation rules
 
   /// Resolve the bundled provider logos once per launch.
-  private static let logoTools: [CodingAgentBackend: RecognizedTool] = Dictionary(
-    uniqueKeysWithValues: CodingAgentBackend.allCases.compactMap { backend in
+  private static let logoTools: [CodingAgent: RecognizedTool] = Dictionary(
+    uniqueKeysWithValues: CodingAgent.allCases.compactMap { backend in
       ToolLogoRegistry.tool(forExecutableName: backend.executable).map { (backend, $0) }
     })
 
   /// The agent's brand logo, or its name when no logo is bundled — `ToolLogoRegistry` only vends
   /// entries whose imageset actually shipped, so this never renders a blank. No template-tinting
   /// risk: neither agent imageset declares `template-rendering-intent`.
-  @ViewBuilder static func logo(_ backend: CodingAgentBackend) -> some View {
+  @ViewBuilder static func logo(_ backend: CodingAgent) -> some View {
     if let tool = logoTools[backend] {
       Image(ToolLogoRegistry.assetName(for: tool.id))
         .resizable()
@@ -556,7 +557,7 @@ struct CodingAgentUsagePopover: View {
 /// A pane footer's usage (#480): only the coding agent running in that pane, while it runs. In a narrow
 /// pane it drops its label, then its bars, so the pane's own state is never truncated for it.
 struct PaneUsageSlot: View {
-  let backend: CodingAgentBackend
+  let backend: CodingAgent
   let claudeProfile: PaneClaudeProfile?
   @EnvironmentObject var codingAgentUsage: CodingAgentUsageMonitor
   @Default(.usageInPaneFooter) private var showsUsage
@@ -584,7 +585,7 @@ struct PaneUsageSlot: View {
   /// The pane's reading. Claude needs a profile read (a local daemon-backed pane); with cswap it
   /// picks that profile's account, without it the bridge's one reading.
   @MainActor static func item(
-    backend: CodingAgentBackend, claudeProfile: PaneClaudeProfile?,
+    backend: CodingAgent, claudeProfile: PaneClaudeProfile?,
     monitor: CodingAgentUsageMonitor
   ) -> CodingAgentUsageItem? {
     switch backend {

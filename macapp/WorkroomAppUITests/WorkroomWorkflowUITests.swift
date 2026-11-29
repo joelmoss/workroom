@@ -213,7 +213,8 @@ final class WorkroomWorkflowUITests: XCTestCase {
       "after the popover closes, typing reaches the terminal without a click")
 
     // The main window must be key again: View ▸ Theme… only opens its dropdown when it is
-    // (`TrailingTitlebarBar`'s `.showThemePicker` handler guards on `hostWindow?.isKeyWindow`).
+    // (`ActivityBarAppearanceControls`' `.showThemePicker` handler guards on
+    // `hostWindow?.isKeyWindow`).
     let view = app.menuBars.menuBarItems["View"]
     view.click()
     view.menuItems["Theme…"].click()

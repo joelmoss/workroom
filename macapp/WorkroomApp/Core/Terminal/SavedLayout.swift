@@ -382,13 +382,7 @@ struct ResumeRecord: Codable, Hashable, Sendable, CustomStringConvertible,
   }
 
   /// How a toast names the program (#825): Claude Code by its product name, any other by its own.
-  var displayName: String {
-    switch program {
-    case "claude": return "Claude Code"
-    case "codex": return "Codex"
-    default: return program
-    }
-  }
+  var displayName: String { CodingAgent(rawValue: program)?.name ?? program }
 
   /// The program alone, never its arguments.
   var description: String { "ResumeRecord(\(program))" }
@@ -588,14 +582,18 @@ struct WindowSession: Codable, Hashable, Sendable {
   /// `AppStore.sidebarView` — the view the sidebar's switcher shows (ADR 0083), as its raw value;
   /// written only when it isn't the default, Open.
   var sidebarView: String?
+  /// The window showed the Agents tab (#754); written only then. `selectedTargetID` is then the
+  /// place before it, which a launch with Agents off in Labs shows instead.
+  var agentsTab: Bool?
 
   init(
     windowKey: String, frame: String? = nil, isKey: Bool = false,
     selectedTargetID: String? = nil, targets: [TargetSession] = [],
     workroomSplits: [LayoutNode<String>] = [], expandedTargets: [String]? = nil,
     unfoldedOpenTargets: [String]? = nil, foldedSelectedTarget: String? = nil,
-    foldedOpenProjects: [String]? = nil, sidebarView: String? = nil
+    foldedOpenProjects: [String]? = nil, sidebarView: String? = nil, agentsTab: Bool? = nil
   ) {
+    self.agentsTab = agentsTab
     self.windowKey = windowKey
     self.frame = frame
     self.isKey = isKey

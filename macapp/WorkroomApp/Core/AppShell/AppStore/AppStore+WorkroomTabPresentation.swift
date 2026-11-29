@@ -15,15 +15,16 @@ extension AppStore {
       workroomName = displayName(forWorkroom: name, inProject: project)
     case .root(let project), .project(let project), .creation(let project, _):
       primaryLabel = (project as NSString).lastPathComponent
-    case .standalone, .terminalGroup:
-      // A standalone terminal's tab is its terminal's name, a group's its own (ADR 0077).
+    case .standalone, .terminalGroup, .agents:
+      // A standalone terminal's tab is its terminal's name, a group's its own (ADR 0077). The
+      // Agents tab opens no terminal, so it never has a workroom tab.
       primaryLabel = target.title
     }
     let glyph: String
     switch sid {
     case .root: glyph = "house"
     case .standalone, .terminalGroup: glyph = sid.terminalsGlyph ?? TerminalGroup.glyph
-    case .project, .workroom, .creation: glyph = target.workroomGlyph
+    case .project, .workroom, .creation, .agents: glyph = target.workroomGlyph
     }
     var standaloneTitle: TerminalTitle?
     var isPoppedOut = false

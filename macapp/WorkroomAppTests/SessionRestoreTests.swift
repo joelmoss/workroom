@@ -64,7 +64,7 @@ final class SessionRestoreTests: XCTestCase {
       XCTAssertTrue(
         sessions.activeCodingAgentBackends.isEmpty, "lost sessions must not restore usage")
       await sessions.materializeLivePersistentSessions(reattaches: Self.every) { [descriptor] }
-      let expected: Set<CodingAgentBackend> =
+      let expected: Set<CodingAgent> =
         command == "claude" ? [.claude] : command == "codex" ? [.codex] : []
       XCTAssertEqual(sessions.activeCodingAgentBackends, expected, command)
       XCTAssertFalse(sessions.isRunning(forTargetID: target.id), "recovery must not imply activity")

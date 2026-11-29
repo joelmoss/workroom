@@ -188,6 +188,7 @@ struct SettingsView: View {
     case .remoteHosts:
       RemoteHostsSettingsPane(
         host: host, open: { go(to: SettingsLocation(pane: .remoteHosts, host: $0)) })
+    case .labs: LabsSettingsPane()
     case .about: AboutSettingsPane()
     }
   }
@@ -228,6 +229,7 @@ extension SettingsPane {
     case .agent: .purple
     case .projects: .orange
     case .remoteHosts: .blue
+    case .labs: .green
     case .about: .teal
     }
   }

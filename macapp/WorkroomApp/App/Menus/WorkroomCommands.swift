@@ -73,6 +73,9 @@ struct WorkroomCommands: Commands {
   /// The saved shortcut changes (#148). Never read for its value: holding it re-runs this body when
   /// Settings saves one, which Observation of `Shortcuts.shared` alone doesn't do for `Commands`.
   @Default(.shortcutOverridesRaw) private var shortcutOverrides
+  /// Settings ▸ Labs ▸ Agents (#754): Go ▸ Agents and View ▸ Sidebar ▸ Agents exist only while it
+  /// is on. A `@Default`, so turning it off re-runs this body and takes them out at once.
+  @Default(.agentsLab) private var agentsLab
   // Go ▸ Terminal Tab and Workroom Tab list these by name (#148).
   @FocusedValue(\.terminalTabIDs) private var terminalTabIDs
   @FocusedValue(\.workroomTabTitles) private var workroomTabTitles
@@ -487,6 +490,13 @@ struct WorkroomCommands: Commands {
         Toggle(SidebarView.projects.title, isOn: sidebarViewBinding(.projects, shown: shown))
           .shortcut(.showProjectsView)
           .disabled(modalBlocked || noSidebarContent)
+        // The Agents view (#754), only while its lab is on.
+        if agentsLab {
+          Toggle(SidebarView.agents.title, isOn: sidebarViewBinding(.agents, shown: shown))
+            .shortcut(.showAgentsView)
+            .disabled(modalBlocked || noSidebarContent)
+            .help(ShortcutAction.showAgentsView.summary)
+        }
       }
     }
 
@@ -504,7 +514,8 @@ struct WorkroomCommands: Commands {
       }
 
       // Theme chooser (issue #36). A menu command can't anchor a popover, so it posts a notification
-      // that `TrailingTitlebarBar` — which owns the toolbar button the dropdown hangs off — observes.
+      // that the activity bar (`ActivityBarAppearanceControls`) — which owns the button the dropdown
+      // hangs off — observes.
       Divider()
       Button("Theme…") { NotificationCenter.default.post(name: .showThemePicker, object: nil) }
         .shortcut(.theme)
@@ -827,6 +838,21 @@ struct WorkroomCommands: Commands {
       .help(
         "Go to the terminal waiting longest for you (Next Notification goes through unread "
           + "notifications)")
+
+      // ⇧⌘A: the Agents tab, with the sidebar's Agents view (#754), only while its lab is on.
+      if agentsLab {
+        Button("Agents") { store?.showAgentsTab() }
+          .shortcut(.agentsTab)
+          .disabled(modalBlocked || detachedWindowKey || store == nil)
+          .help(ShortcutAction.agentsTab.summary)
+        // ⌥⌘A, the Agents panel (#764): global, so in Release the registered hotkey consumes it
+        // before it reaches the menu, as Quick Terminal's does, and in a Debug run this item is
+        // what answers it. Needs no window.
+        Button("Agents Panel") { AgentsPanelController.shared.toggle() }
+          .shortcut(.agentsPanel)
+          .disabled(modalBlocked)
+          .help(ShortcutAction.agentsPanel.summary)
+      }
     }
   }
 

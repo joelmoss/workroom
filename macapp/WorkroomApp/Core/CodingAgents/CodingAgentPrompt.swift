@@ -1,4 +1,5 @@
 import Foundation
+import WorkroomDomain
 
 /// The agent's structured diagnosis of a failed command (issue #49). `fixCommand` is a single shell
 /// command the user can insert (reviewed, never auto-run — and gated by `DestructiveCommandDetector`
@@ -55,7 +56,7 @@ enum CodingAgentPrompt {
   /// immediately (issue #49). Run in the pane's real cwd (unlike the neutral-dir no-tools diagnosis),
   /// so it can inspect the project.
   static func investigateCommandLine(
-    for state: CodingAgentBannerState, agent: CodingAgentBackend = .claude
+    for state: CodingAgentBannerState, agent: CodingAgent = .claude
   ) -> String {
     let (failure, diagnosis) = state.failureAndDiagnosis
     let prompt = investigatePrompt(

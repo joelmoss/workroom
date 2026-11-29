@@ -132,6 +132,11 @@ final class HostDriverRegistry: @unchecked Sendable {
     return container(holding: id)
   }
 
+  /// Every host config records, on a remote provider or in a container on this Mac.
+  var recordedHosts: [HostID] {
+    lock.withLock { keys.keys.map { HostID.remote($0) } }
+  }
+
   /// The hosts config records on a remote provider (boxd, exe.dev or SSH), not in a container on
   /// this Mac.
   var providerHosts: [HostID] {

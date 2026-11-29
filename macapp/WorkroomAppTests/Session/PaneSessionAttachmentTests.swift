@@ -465,6 +465,157 @@ final class PaneSessionAttachmentTests: XCTestCase {
     XCTAssertEqual(forgets(), 1)
   }
 
+  /// Value: protects=Resume on an ended or past coding agent conversation (#772): a new tab's
+  /// first launch handing its one-shot record to the relay as a restored pane's gone session
+  /// would (so the daemon makes the session running it), even with "Resume programs after a
+  /// restart" off, saying no "session replaced", and never handing it again; fails_when=the file
+  /// is missing, the attach says resume is off, the pane toasts a replaced session, or a later
+  /// launch carries the record again; why_new=new (#772); seam=`launchResume`
+  func testANewTabResumingAConversationHandsItsRecordToItsFirstLaunchOnly() throws {
+    let (pane, forgets) = goneSessionPanes(resumes: false)
+    let (resuming, notices) = pane(nil)
+    resuming.isRestored = false
+    resuming.launchResume = claude
+    let launch = try XCTUnwrap(
+      resuming.launch(workingDirectory: "/tmp", runCommand: nil, isRunSession: false),
+      "no daemon command in this test host")
+    let file = try XCTUnwrap(launch.environment.first { $0.key == ResumeLaunchFile.variable })
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.value))
+    XCTAssertNil(
+      launch.environment.first { $0.key == "WORKROOM_SESSION_PROGRAM_RESUME" },
+      "the user asked for this resume, whatever the setting")
+    XCTAssertEqual(notices.notices, [], "a new tab replaced no session")
+    XCTAssertFalse(resuming.isRestored, "not until its daemon has the session")
+    XCTAssertEqual(resuming.launchResume, claude, "kept until its session is heard")
+    let session = try XCTUnwrap(resuming.sessionID)
+    XCTAssertTrue(resuming.service.resumesRegardless.contains(session))
+    resuming.sessionHeard(boot: nil)
+    XCTAssertTrue(resuming.isRestored, "its later attaches are to the session it made")
+    XCTAssertNil(resuming.launchResume)
+    XCTAssertFalse(
+      resuming.service.resumesRegardless.contains(session), "its record was handed over")
+    resuming.resumeStarted()
+    XCTAssertEqual(notices.notices, ["Resumed Claude Code"])
+
+    let again = try XCTUnwrap(
+      resuming.launch(workingDirectory: "/tmp", runCommand: nil, isRunSession: false))
+    XCTAssertNil(again.environment.first { $0.key == ResumeLaunchFile.variable })
+    XCTAssertEqual(
+      again.environment.first { $0.key == "WORKROOM_SESSION_PROGRAM_RESUME" }?.value, "off",
+      "the setting holds again once the record is handed over")
+    XCTAssertEqual(forgets(), 0)
+
+    // Negative control: the setting still holds for every other pane on the same service.
+    let (other, _) = pane(nil)
+    other.isRestored = false
+    let plain = try XCTUnwrap(
+      other.launch(workingDirectory: "/tmp", runCommand: nil, isRunSession: false))
+    XCTAssertEqual(
+      plain.environment.first { $0.key == "WORKROOM_SESSION_PROGRAM_RESUME" }?.value, "off")
+    XCTAssertNil(plain.environment.first { $0.key == ResumeLaunchFile.variable })
+  }
+
+  /// Value: protects=Resume on a remote workroom whose first attach never reached its host (ssh's
+  /// 255, a host offline or a box still waking): the reconnect hands the record again, as a
+  /// restored pane's, so the host makes the session running it rather than saying it ended, and
+  /// the pane is restored and the record and its resume-on mark gone once the host has the
+  /// session; fails_when=the record goes with the first attach alone, the pane is marked restored
+  /// before its session is heard, a later attach carries the record again, or
+  /// `resumesRegardless` keeps the session; why_new=a #772 review; seam=`launchResume`
+  func testARemoteResumeWhoseFirstAttachFailsResumesOnTheReconnect() throws {
+    let folder = FileManager.default.temporaryDirectory
+      .appendingPathComponent("wr-resume-reconnect-\(UUID().uuidString.prefix(8))")
+    addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+    service.resumeLaunchDirectory = folder
+    service.programResumeIsOn = { false }
+    let pane = try remotePane(log: "", status: "255\n", provider: true)
+    let session = try XCTUnwrap(pane.sessionID)
+    pane.launchResume = ResumeRecord(
+      argv: ["claude", "--resume", "a"], cwd: "/home/w/app", reportedAt: 1, boot: "")
+    var failed = 0
+    pane.launchResumeFailed = { failed += 1 }
+    func launch() throws -> (command: String, file: String?) {
+      let launch = try XCTUnwrap(
+        pane.launch(workingDirectory: "/home/w", runCommand: nil, isRunSession: false))
+      return (
+        launch.command, launch.environment.first { $0.key == ResumeLaunchFile.variable }?.value
+      )
+    }
+
+    let first = try launch()
+    XCTAssertNotNil(first.file, "the first attach carries the record")
+    XCTAssertTrue(first.command.contains("--no-create"), "made only if gone, with the record")
+    XCTAssertFalse(first.command.contains("WORKROOM_SESSION_PROGRAM_RESUME=off"), first.command)
+    // ssh's 255 before it ever reached the host.
+    pane.childExited()
+    let reconnect = try XCTUnwrap(pane.pendingReconnect)
+    XCTAssertFalse(pane.isRestored, "nothing on the host yet")
+    reconnect.perform()
+    let second = try launch()
+    XCTAssertNotNil(second.file, "the reconnect hands the record again")
+    XCTAssertTrue(second.command.contains("--no-create"))
+    XCTAssertFalse(second.command.contains("WORKROOM_SESSION_PROGRAM_RESUME=off"))
+    XCTAssertTrue(service.resumesRegardless.contains(session))
+
+    pane.sessionHeard(boot: nil)
+    XCTAssertTrue(pane.isRestored)
+    XCTAssertNil(pane.launchResume)
+    XCTAssertFalse(service.resumesRegardless.contains(session))
+    // Negative control: once the host has the session, a reattach never runs the record again.
+    let later = try launch()
+    XCTAssertNil(later.file, "a later reattach resumed the conversation again")
+    XCTAssertTrue(later.command.contains("--no-create"), "still the session it made")
+    XCTAssertTrue(later.command.contains("WORKROOM_SESSION_PROGRAM_RESUME=off"), later.command)
+    XCTAssertEqual(failed, 0, "it was heard: nothing came to nothing")
+  }
+
+  /// Value: protects=a conversation's Resume that comes to nothing saying so once (the Agents
+  /// list offers Resume again) and leaving no resume-on mark behind: the pane closed before its
+  /// session was heard, or its daemon declined or failed the resume; and a pane that resumed
+  /// nothing telling nobody; fails_when=`resumesRegardless` keeps a closed pane's session, the
+  /// failure is told twice or never, or a plain pane's close tells it; why_new=a #772 review;
+  /// seam=`launchResumeFailed`
+  func testAResumeThatComesToNothingSaysSoOnceAndForgetsItsMark() throws {
+    let (pane, _) = goneSessionPanes(resumes: false)
+    let (closed, _) = pane(nil)
+    closed.isRestored = false
+    closed.launchResume = claude
+    var told = 0
+    closed.launchResumeFailed = { told += 1 }
+    _ = closed.launch(workingDirectory: "/tmp", runCommand: nil, isRunSession: false)
+    let session = try XCTUnwrap(closed.sessionID)
+    XCTAssertTrue(closed.service.resumesRegardless.contains(session))
+    closed.close()
+    closed.close()
+    XCTAssertEqual(told, 1)
+    XCTAssertFalse(closed.service.resumesRegardless.contains(session))
+    XCTAssertNil(closed.launchResume)
+
+    for word in ["declined", "failed"] {
+      let (resuming, _) = pane(nil)
+      resuming.isRestored = false
+      resuming.launchResume = claude
+      var said = 0
+      resuming.launchResumeFailed = { said += 1 }
+      _ = resuming.launch(workingDirectory: "/tmp", runCommand: nil, isRunSession: false)
+      resuming.sessionHeard(boot: nil)
+      if word == "declined" { resuming.resumeDeclined() } else { resuming.resumeFailed() }
+      resuming.close()
+      XCTAssertEqual(said, 1, word)
+    }
+
+    // Negative control: a heard resume that started tells nothing.
+    let (started, _) = pane(nil)
+    started.isRestored = false
+    started.launchResume = claude
+    var quiet = 0
+    started.launchResumeFailed = { quiet += 1 }
+    _ = started.launch(workingDirectory: "/tmp", runCommand: nil, isRunSession: false)
+    started.sessionHeard(boot: nil)
+    started.resumeStarted()
+    XCTAssertEqual(quiet, 0)
+  }
+
   /// Value: protects=with "Resume programs after a restart" off, a restored pane whose session is
   /// gone getting today's new shell, its daemon told to give it no resume token, and its tab
   /// forgetting the record it no longer runs; on, its daemon told nothing; fails_when=a record

@@ -110,8 +110,10 @@ final class PersistentSessionAttachGateTests: XCTestCase {
     XCTAssertTrue(
       body.contains("by: token"), "launch no longer marks the pane attached")
     // Without it a restored pane's attach creates a session it lost, rather than showing it ended.
+    // A tab opened to resume a conversation attaches as a restored pane too, until its session is
+    // heard (#772).
     XCTAssertTrue(
-      body.contains("restored: isRestored"),
+      body.contains("let restored = isRestored ||") && body.contains("restored: restored"),
       "launch no longer says whether the pane was restored")
   }
 
