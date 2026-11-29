@@ -333,6 +333,33 @@ final class AgentsWaitingSessionsTests: XCTestCase {
     XCTAssertTrue(directory.sessions.isEmpty)
   }
 
+  /// A host list that couldn't be read (its connection dropped) doesn't count its sessions as
+  /// unlisted: the next update reads it again, and the session gets its identity.
+  func testAFailedListReadIsTriedAgainAtTheNextUpdate() async {
+    let directory = AgentsDirectory()
+    directory.monitor = monitor
+    directory.holders = { [] }
+    directory.paneRecency = { [] }
+    let orphan = UUID()
+    let reads = Mutex(0)
+    directory.listSessions = { [unowned self] _ in
+      let read = reads.withLock { reads in
+        reads += 1
+        return reads
+      }
+      return read == 1 ? nil : [descriptor(orphan, title: "reviewer")]
+    }
+    directory.setActive(true)
+    monitor.seed(orphan, records: [blocked()])
+    await until(reads.withLock { $0 } == 1)
+    try? await Task.sleep(for: .milliseconds(30))
+    XCTAssertNil(directory.session(orphan)?.label, "the failed read named nothing")
+
+    monitor.seed(orphan, records: [ProgramStatusRecord(id: "", state: .working)])
+    await until(directory.session(orphan)?.label == "reviewer")
+    directory.setActive(false)
+  }
+
   /// The window lookup a new tab uses: a local session's tag is its target's encoded id.
   func testALocalSessionsTagResolvesToItsTargetInAWindow() {
     XCTAssertNil(store.agentsTarget(forSessionWorkroom: "nonsense", on: .local))

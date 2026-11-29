@@ -312,7 +312,8 @@ struct AgentReplyField: View {
   }
 
   private func send() {
-    let reply = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let typed = text
+    let reply = typed.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !isHeld, !reply.isEmpty, state != .sending,
       let session = AgentsDirectory.shared.session(sessionID)
     else { return }
@@ -321,7 +322,8 @@ struct AgentReplyField: View {
       let outcome = await AgentRepliers.shared.reply(reply, to: session)
       switch outcome {
       case .sent:
-        text = ""
+        // What was typed while it sent is the next reply, not this one: it stays.
+        if text == typed { text = "" }
         withAnimation { state = .sent }
         AccessibilityNotification.Announcement("Reply sent to \(programName)").post()
         try? await Task.sleep(for: .seconds(2))
