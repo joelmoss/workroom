@@ -226,7 +226,7 @@ Putting the bundled Linux `workroom`, with Ghostty's terminfo and shell integrat
 
 ## Coding agents
 
-Owns the Claude and Codex features: failure diagnosis, investigating a failed command, usage and banners.
+Owns the Claude and Codex features: failure diagnosis, investigating a failed command, usage and banners, the Agents view, tab and panel, and the hooks Workroom installs into them.
 
 **Coding agent**:
 Claude or Codex, the AI coding tool a user runs in a terminal and the app reads or calls.
@@ -256,6 +256,26 @@ _Avoid_: cswap account, slot (for the account itself)
 **Claude profile**:
 The config directory a running Claude Code uses, the default one or one cswap made; it decides which Claude account that Claude bills.
 _Avoid_: Config dir, session (the daemon's term)
+
+**Coding agent hooks**:
+The hooks Workroom installs into Claude Code (as a plugin) and Codex (as a hooks entry), on the Mac and every host, once the user turns on Agents in Labs and opts in to them. Turning Agents off removes them everywhere. Each is a fixed `workroom hook claude` or `workroom hook codex` command that reports what the coding agent is doing to the daemon through the terminal API, and its permission hook holds requests for Workroom to answer (ADR 0084). Not the project's setup and teardown scripts.
+_Avoid_: Hooks (alone), Workroom hooks, project hooks
+
+**Agents view**:
+The sidebar's third view, beside Open Tabs and Projects (ADR 0083's switcher; ⌃⌘A): a compact list of every coding agent, grouped by status, whose rows go to their terminals, headed by an Overview row that opens the Agents tab (#754). Shown only while Agents is on in Labs.
+_Avoid_: Coding Agents view, agents section, dock
+
+**Agents tab**:
+The window destination (⇧⌘A, Go ▸ Agents), listing every coding agent in every window and on every host, grouped by status, where requests can be answered and any terminal opened (#754). Shown only while Agents is on in Labs.
+_Avoid_: Coding Agents tab, dashboard, overview (alone)
+
+**Agents panel**:
+The floating panel summoned from any app with ⌥⌘A, showing the same coding agents as the Agents tab, keyboard first, with a live preview of the selected one's screen (#754). Its shortcut is registered only while Agents is on in Labs.
+_Avoid_: HUD, switcher (the app's window switcher), quick panel
+
+**Held request**:
+A coding agent's permission request that Workroom's permission hook is holding until a Workroom app answers it. It is held only while a Workroom app is attached to the session, and released with no decision, so the coding agent's own prompt takes over, when the last app detaches, when the request is answered in the terminal, or just before the hook's timeout. The first answer from any Mac wins (ADR 0084).
+_Avoid_: Pending permission, blocked request
 
 ## App shell
 
@@ -301,10 +321,14 @@ The keys bound to one of Workroom's own actions. The user can record another, re
 _Avoid_: Hotkey, keybinding
 
 **Global shortcut**:
-A shortcut that works from any app, not only while Workroom is in front. There are two: Show/Hide Workroom and the Quick Terminal's.
+A shortcut that works from any app, not only while Workroom is in front. There are two: Show/Hide Workroom and the Quick Terminal's, and a third, the Agents panel's, while Agents is on in Labs.
 
 **Shortcut conflict**:
 Two shortcuts bound to the same keys. Keeping the new one unsets the other.
+
+**Labs**:
+The Settings pane of experimental features, each off by default with its own switch. While a feature's switch is off, nothing of it appears in the app and nothing it would install is installed; turning it off undoes what it installed. Agents (#754) is the first.
+_Avoid_: Beta, experiments, feature flags (for the pane)
 
 **Appearance**:
 Whether Workroom is light or dark: System (follow macOS), Light or Dark.

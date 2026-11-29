@@ -43,6 +43,15 @@ something on a host: a connect, an exec, a script, a delete.
   without `skill` answers "unknown command", reported as `.failed` and its removal kept for a later
   connect; a newer one takes it; an unreachable host never gets that far. Its outcome goes to the
   setting (`WorkroomSkill.hostSynced`) and never fails the connect.
+- **Agents' hooks** (#768, #769): last in the same task, `<daemon> agent-hooks install|remove
+  --owner <bundle id> --login-environment --json` (or `remove --all` while the host is due
+  Settings ▸ Labs' Remove), bounded by 300 s of silence (`DaemonBootstrap.agentHooksTimeout`).
+  `AgentHooksInstaller.beginHostSync` decides: install while Labs is on and the hooks are
+  installed; otherwise remove this app's want, which runs nothing on a host that never had them.
+  A kept older daemon without `agent-hooks` answers "unknown command", reported as `.failed`: said
+  in Labs only where this app installed them or a Remove everywhere waits, otherwise only logged,
+  and tried again at each connect. Install, Remove and turning Labs off also sync each host
+  connected now, through its driver, the same way. Never fails the connect.
 
 ## States
 
