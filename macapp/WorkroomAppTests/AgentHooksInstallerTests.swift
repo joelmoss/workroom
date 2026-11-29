@@ -546,6 +546,30 @@ final class AgentHooksInstallerTests: XCTestCase {
     XCTAssertEqual(installer.notice, "On a remote host, Codex's hooks couldn't be installed: x")
   }
 
+  /// A host's removal that kept a profile (its program not found there) isn't done: the host
+  /// stays marked and due Remove everywhere, and Labs says why.
+  func testAHostsRemovalThatKeptAProfileIsNotDone() {
+    let installer = installer()
+    Defaults[keys.hosts] = [hostA]
+    Defaults[keys.removeEverywhere] = [hostA]
+    let everyone = AgentHooksInstaller.HostPlan(policy: .remove, owner: .everyone)
+    installer.hostSynced(
+      hostA, plan: everyone,
+      result: .done([
+        .init(agent: "codex", path: "/root/.codex", state: "program-missing", kept: true)
+      ]))
+    XCTAssertEqual(Defaults[keys.hosts], [hostA])
+    XCTAssertEqual(Defaults[keys.removeEverywhere], [hostA])
+    XCTAssertEqual(
+      installer.notice,
+      "Workroom didn't find Codex on a remote host, so its hooks may still be installed in "
+        + "/root/.codex. Workroom tries again the next time it connects, or when you click Remove.")
+
+    installer.hostSynced(hostA, plan: everyone, result: .done([]))
+    XCTAssertEqual(Defaults[keys.removeEverywhere], [], "a removal that reached it is done")
+    XCTAssertNil(installer.notice)
+  }
+
   // MARK: - A removal that couldn't reach a profile
 
   /// Remove everywhere whose CLI kept a profile it couldn't reach (Codex not found, its folder

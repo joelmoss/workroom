@@ -707,7 +707,9 @@ final class AgentHooksInstaller {
       hostNotices[host] = Self.hostNotice(failing: entries, installing: true, on: name)
     case (.install, .failed(let why)):
       hostNotices[host] = Self.couldnt(.install, on: name, why: why)
-    case (.remove, .done(let entries)) where !entries.contains(where: { $0.state == "failed" }):
+    // A profile the removal kept may still have the hooks: the host stays marked and due it.
+    case (.remove, .done(let entries))
+    where !entries.contains(where: { $0.state == "failed" || $0.kept }):
       removed = true
       hostNotices[host] = nil
     case (.remove, .done(let entries)):
@@ -775,12 +777,17 @@ final class AgentHooksInstaller {
     failing entries: [DaemonBootstrap.Outcome.WorkroomSkill.Entry], installing: Bool,
     on host: String
   ) -> String? {
-    let lines = entries.filter { $0.state == "failed" }.map { entry -> String in
+    let lines = entries.compactMap { entry -> String? in
       let name = CodingAgent(rawValue: entry.agent)?.name ?? entry.agent
-      let why = entry.message ?? "unknown error"
-      return installing
-        ? "On \(host), \(name)'s hooks couldn't be installed: \(why)"
-        : "On \(host), \(name)'s hooks couldn't be removed yet: \(why)"
+      if entry.state == "failed" {
+        let why = entry.message ?? "unknown error"
+        return installing
+          ? "On \(host), \(name)'s hooks couldn't be installed: \(why)"
+          : "On \(host), \(name)'s hooks couldn't be removed yet: \(why)"
+      }
+      guard !installing, entry.kept else { return nil }
+      return "Workroom didn't find \(name) on \(host), so its hooks may still be installed in "
+        + "\(entry.path). Workroom tries again the next time it connects, or when you click Remove."
     }
     return lines.isEmpty ? nil : lines.joined(separator: "\n")
   }
