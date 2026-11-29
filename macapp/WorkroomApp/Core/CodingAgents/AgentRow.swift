@@ -360,7 +360,8 @@ struct AgentRow: Identifiable, Equatable {
     let held = session.detail.held
     let status = Status(session)
     let group = status.group
-    let app = status.records.compactMap { $0?.app }.first { !$0.isEmpty }
+    let app =
+      status.records.compactMap { $0?.app }.first { !$0.isEmpty } ?? session.rollup.app
     let program = AgentProgram(hook: agent?.program, app: app)
     let kind: ProgramStatusKind =
       group != .needsYou

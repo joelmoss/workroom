@@ -44,6 +44,10 @@ struct ProgramStatusRollup: Equatable {
   var stale: Bool
   /// When the oldest waiting request began, as this app first saw it.
   var blockedSince: Date?
+  /// The program its latest program record names (`app`), whatever its state: a working or idle
+  /// report is the only record a program with one id (Claude Code) leaves, and the only one that
+  /// says which program it is. Nil when none names one.
+  var app: String? = nil
 }
 
 /// One session's records as the daemon last sent them.
@@ -144,7 +148,8 @@ struct ProgramStatusSession: Equatable {
       error: records.last { $0.state == .error },
       working: records.contains { $0.state == .working },
       done: records.last { $0.state == .done }, revision: revision, stale: stale,
-      blockedSince: blocked.first.flatMap { blockedSince[Self.blockedKey($0)] })
+      blockedSince: blocked.first.flatMap { blockedSince[Self.blockedKey($0)] },
+      app: records.last { $0.exitCode == nil && !$0.app.isEmpty }?.app)
   }
 }
 
