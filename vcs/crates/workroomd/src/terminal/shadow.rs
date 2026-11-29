@@ -259,7 +259,7 @@ impl Shadow {
             self.status
                 .drop_dead_owners(crate::terminal::program_status::group_alive);
         }
-        (replies, self.status.commit())
+        (replies, self.status.commit_at(crate::util::unix_millis()))
     }
 
     /// The session's program status records; `None` in a build that keeps none.

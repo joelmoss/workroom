@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::ffi::CString;
 use std::fs::File;
 use std::io::{self, Write};
-use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::fd::FromRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -681,19 +681,8 @@ impl Lock {
         }
         // SAFETY: `fd` was just opened and nothing else owns it, so the File may close it.
         let file = unsafe { File::from_raw_fd(fd) };
-        let deadline = Instant::now() + LOCK_BACKSTOP;
-        loop {
-            // SAFETY: the descriptor belongs to `file`, which is open for the call.
-            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-            if rc == 0 {
-                return Some(file);
-            }
-            let held = io::Error::last_os_error().raw_os_error() == Some(libc::EWOULDBLOCK);
-            if !held || Instant::now() >= deadline {
-                return None;
-            }
-            std::thread::sleep(LOCK_RETRY);
-        }
+        crate::util::flock_until(&file, Instant::now() + LOCK_BACKSTOP, LOCK_RETRY).ok()?;
+        Some(file)
     }
 }
 

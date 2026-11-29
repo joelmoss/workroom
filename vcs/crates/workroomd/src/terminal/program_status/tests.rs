@@ -24,6 +24,15 @@ fn fixture(name: &str) -> &'static str {
             include_str!("../../../../../../testdata/program-status/status-command.json")
         }
         "status-run" => include_str!("../../../../../../testdata/program-status/status-run.json"),
+        "status-agent" => {
+            include_str!("../../../../../../testdata/program-status/status-agent.json")
+        }
+        "status-held" => {
+            include_str!("../../../../../../testdata/program-status/status-held.json")
+        }
+        "status-held-permission" => {
+            include_str!("../../../../../../testdata/program-status/status-held-permission.json")
+        }
         _ => include_str!("../../../../../../testdata/program-status/snapshot-complete.json"),
     }
     .trim_end()
@@ -59,7 +68,7 @@ fn events_match_the_shared_fixtures() {
         reported_at_ms: 1_795_543_200_000,
     }));
     assert_eq!(store.commit(), Some(true));
-    let event = store.event(uuid(BOOT), uuid(SESSION));
+    let event = store.event(uuid(BOOT), uuid(SESSION), TEST_NOW_MS);
     assert_eq!(String::from_utf8(event).unwrap(), fixture("status"));
     assert_eq!(
         String::from_utf8(ended_event(uuid(BOOT), uuid(SESSION))).unwrap(),
@@ -73,14 +82,437 @@ fn events_match_the_shared_fixtures() {
     let mut store = Store::default();
     store.apply(command(1, limits::LONG_COMMAND), 10);
     store.commit();
-    let event = store.event(uuid(BOOT), uuid(SESSION));
+    let event = store.event(uuid(BOOT), uuid(SESSION), TEST_NOW_MS);
     assert_eq!(String::from_utf8(event).unwrap(), fixture("status-command"));
 
     let mut store = Store::default();
     store.set_run("exited 3".into());
     store.commit();
-    let event = store.event(uuid(BOOT), uuid(SESSION));
+    let event = store.event(uuid(BOOT), uuid(SESSION), TEST_NOW_MS);
     assert_eq!(String::from_utf8(event).unwrap(), fixture("status-run"));
+
+    // A coding agent's hook reports (ADR 0084): its tool, a subagent's and a todo item.
+    let mut store = Store::default();
+    store.report(
+        Report {
+            app: "claude-code".into(),
+            ..report("", State::Working)
+        },
+        10,
+    );
+    let hook = |store: &mut Store, event: &str, payload: Value, at: u64| {
+        assert!(store.hook(agent::Program::Claude, event, &payload, at));
+    };
+    let session = json!("4f6b1d2e-8c3a-4e5f-9a7b-1c2d3e4f5a6b");
+    hook(
+        &mut store,
+        "UserPromptSubmit",
+        json!({"session_id": session, "transcript_path": "/t.jsonl", "cwd": "/work/app",
+               "prompt": "Fix the login test",
+               "session_title": "Fix the flaky login test"}),
+        TEST_NOW_MS - 60_000,
+    );
+    hook(
+        &mut store,
+        "PostToolUse",
+        json!({"session_id": session, "tool_name": "TaskCreate", "tool_input": {"subject": "Reproduce it"},
+               "tool_response": {"task": {"id": "1", "subject": "Reproduce it"}}}),
+        TEST_NOW_MS - 50_000,
+    );
+    hook(
+        &mut store,
+        "SubagentStart",
+        json!({"session_id": session, "agent_id": "a1", "agent_type": "Explore"}),
+        TEST_NOW_MS - 40_000,
+    );
+    hook(
+        &mut store,
+        "PreToolUse",
+        json!({"session_id": session, "agent_id": "a1", "agent_type": "Explore", "tool_name": "Grep",
+               "tool_input": {"pattern": "waitForURL"}, "tool_use_id": "t2"}),
+        TEST_NOW_MS - 30_000,
+    );
+    hook(
+        &mut store,
+        "PreToolUse",
+        json!({"session_id": session, "tool_name": "Bash", "tool_input": {"command": "npm test"},
+               "tool_use_id": "t1"}),
+        TEST_NOW_MS - 20_000,
+    );
+    store.commit();
+    let event = store.event(uuid(BOOT), uuid(SESSION), TEST_NOW_MS);
+    assert_eq!(String::from_utf8(event).unwrap(), fixture("status-agent"));
+
+    // A question held for Workroom to answer (#770).
+    let mut store = Store::default();
+    let payload: Value = serde_json::from_str(include_str!(
+        "../../../../../../testdata/coding-agent-hooks/claude/PermissionRequest-AskUserQuestion.json"
+    ))
+    .unwrap();
+    let held = hold::request(
+        agent::Program::Claude,
+        &payload,
+        "3f9a0c1d2e4b5a67".into(),
+        TEST_NOW_MS,
+        TEST_NOW_MS + 595_000,
+    )
+    .unwrap();
+    store.hold(held);
+    store.commit();
+    let event = store.event(uuid(BOOT), uuid(SESSION), TEST_NOW_MS);
+    assert_eq!(String::from_utf8(event).unwrap(), fixture("status-held"));
+
+    // A permission whose Always allow covers more than it asks (#770): a prefix rule, from the
+    // constructed fixture.
+    let mut store = Store::default();
+    let payload: Value = serde_json::from_str(include_str!(
+        "../../../../../../testdata/coding-agent-hooks/claude/PermissionRequest-Bash-prefix-constructed.json"
+    ))
+    .unwrap();
+    let held = hold::request(
+        agent::Program::Claude,
+        &payload,
+        "5c2e8b1a9d0f4e37".into(),
+        TEST_NOW_MS,
+        TEST_NOW_MS + 595_000,
+    )
+    .unwrap();
+    store.hold(held);
+    store.commit();
+    let event = store.event(uuid(BOOT), uuid(SESSION), TEST_NOW_MS);
+    assert_eq!(
+        String::from_utf8(event).unwrap(),
+        fixture("status-held-permission")
+    );
+}
+
+/// Value: protects=time in state (#762): a record's `changed_at` is when its state last changed,
+/// kept across a message or progress change and restamped by a new state, and the session's is
+/// when any record's state, a record's coming or going, or the command result last changed;
+/// fails_when=a message-only report restamps, a removal doesn't, or a commit stamps what didn't
+/// change; why_new=the stamps are new; seam=none
+#[test]
+fn changed_at_is_when_the_state_last_changed() {
+    let mut store = Store::default();
+    let stamps = |store: &Store| -> (u64, Vec<u64>) {
+        (
+            store.changed_at,
+            store.records.iter().map(|r| r.changed_at).collect(),
+        )
+    };
+    assert_eq!(store.changed_at(), 0, "nothing changed yet");
+    store.report(report("a", State::Working), 1);
+    store.commit_at(100);
+    assert_eq!(stamps(&store), (100, vec![100]));
+
+    store.report(
+        Report {
+            message: "reading files".into(),
+            ..report("a", State::Working)
+        },
+        1,
+    );
+    store.commit_at(200);
+    assert_eq!(stamps(&store), (100, vec![100]), "a message isn't a state");
+
+    store.report(report("b", State::Working), 1);
+    store.commit_at(300);
+    assert_eq!(stamps(&store), (300, vec![100, 300]), "a new record");
+
+    store.report(report("a", State::Blocked), 1);
+    store.commit_at(400);
+    assert_eq!(stamps(&store), (400, vec![300, 400]), "a new state");
+
+    store.clear("b");
+    store.commit_at(500);
+    assert_eq!(stamps(&store), (500, vec![400]), "a record going");
+
+    store.set_run("running 7".into());
+    store.commit_at(600);
+    assert_eq!(
+        stamps(&store),
+        (500, vec![400]),
+        "a run line isn't program status"
+    );
+
+    store.apply(command(1, limits::LONG_COMMAND), 10);
+    store.commit_at(700);
+    assert_eq!(store.changed_at(), 700, "a command result");
+    assert_eq!(store.command.as_ref().unwrap().changed_at, 700);
+
+    store.hook(
+        agent::Program::Claude,
+        "Stop",
+        &json!({"session_id": "s"}),
+        800,
+    );
+    store.commit_at(800);
+    assert_eq!(
+        store.changed_at(),
+        700,
+        "a hook report adds detail, not state"
+    );
+}
+
+/// Value: protects=a hook report the agent data follows publishes an event, and one it doesn't
+/// publishes nothing; fails_when=hook reports never mark the store dirty, or every event does;
+/// why_new=`session.hook` is new; seam=none
+#[test]
+fn a_hook_report_publishes_only_what_it_follows() {
+    let mut store = Store::default();
+    assert!(!store.hook(
+        agent::Program::Codex,
+        "Notification",
+        &json!({"session_id": "s"}),
+        1
+    ));
+    assert_eq!(store.commit_at(1), None);
+    assert!(store.agent().is_none());
+    assert!(store.hook(
+        agent::Program::Codex,
+        "UserPromptSubmit",
+        &json!({"session_id": "s", "prompt": "go"}),
+        2
+    ));
+    assert_eq!(store.commit_at(2), Some(false));
+    assert_eq!(store.agent().unwrap().prompt.as_deref(), Some("go"));
+}
+
+/// Value: protects=a hook report that changes nothing but when it came publishes nothing, so a
+/// burst of hook events costs the app no event each; fails_when=every report marks the store
+/// dirty because `reportedAt` moved; why_new=#765's publish storm; seam=none
+#[test]
+fn a_report_that_changes_only_its_time_publishes_nothing() {
+    let mut store = Store::default();
+    let stop = json!({"session_id": "s"});
+    assert!(store.hook(agent::Program::Claude, "Stop", &stop, 1));
+    assert_eq!(store.commit_at(1), Some(false));
+    assert!(!store.hook(agent::Program::Claude, "Stop", &stop, 2));
+    assert_eq!(store.commit_at(2), None, "only reportedAt changed");
+    assert_eq!(store.agent().unwrap().reported_at, 2, "still kept");
+    assert!(store.hook(
+        agent::Program::Claude,
+        "UserPromptSubmit",
+        &json!({"session_id": "s", "prompt": "go"}),
+        3
+    ));
+    assert_eq!(store.commit_at(3), Some(false));
+}
+
+/// Value: protects=a nested agent run (`claude -p` or `codex exec` through the agent's shell, or
+/// a script's) reporting into the same pane leaves the outer conversation's data alone until the
+/// outer one ends (`SessionEnd`), its program's process goes, or the shell's prompt comes back;
+/// the outer program's own process moving to another conversation (`/clear`, `/new`) is
+/// followed, and an outer program not known gives way to the newest; fails_when=a nested run's
+/// report wipes the outer's todo list, or the outer data outlives its program;
+/// why_new=#765 review finding 1; seam=none
+#[test]
+fn a_nested_run_never_replaces_the_outer_conversation() {
+    const OUTER: Pid = 100;
+    const NESTED: Pid = 200;
+    let report = |store: &mut Store, session: &str, event: &str, payload: Value, from: Pid| {
+        let mut payload = payload;
+        payload["session_id"] = json!(session);
+        store.hook_from(agent::Program::Claude, event, &payload, 1, from, |pid| {
+            pid == OUTER || pid == NESTED
+        })
+    };
+    let task = json!({"tool_name": "TaskCreate", "tool_input": {"subject": "Reproduce it"},
+                      "tool_response": {"task": {"id": "1", "subject": "Reproduce it"}}});
+    let started = || {
+        let mut store = Store::default();
+        report(&mut store, "outer", "PostToolUse", task.clone(), OUTER);
+        store.commit();
+        store
+    };
+
+    let mut store = started();
+    assert!(!report(
+        &mut store,
+        "nested",
+        "SessionStart",
+        json!({"source": "startup"}),
+        NESTED
+    ));
+    assert!(!report(
+        &mut store,
+        "nested",
+        "UserPromptSubmit",
+        json!({"prompt": "summarise"}),
+        NESTED
+    ));
+    assert_eq!(store.commit(), None, "the nested run publishes nothing");
+    let kept = store.agent().unwrap();
+    assert_eq!(kept.session_id, "outer");
+    assert_eq!(kept.prompt, None);
+    // The outer's own task update still lands on its list.
+    assert!(report(
+        &mut store,
+        "outer",
+        "PostToolUse",
+        json!({"tool_name": "TaskUpdate", "tool_input": {"taskId": "1"},
+               "tool_response": {"statusChange": {"from": "pending", "to": "completed"}}}),
+        OUTER
+    ));
+    assert_eq!(
+        store.agent().unwrap().todos.as_ref().unwrap().items[0].status,
+        "completed"
+    );
+    // Its end lets the next conversation in.
+    report(
+        &mut store,
+        "outer",
+        "SessionEnd",
+        json!({"reason": "other"}),
+        OUTER,
+    );
+    assert!(report(
+        &mut store,
+        "next",
+        "SessionStart",
+        json!({}),
+        NESTED
+    ));
+    assert_eq!(store.agent().unwrap().session_id, "next");
+    assert_eq!(store.agent().unwrap().todos, None);
+
+    // Its program gone, with no end reported (killed).
+    let mut store = started();
+    assert!(store.hook_from(
+        agent::Program::Claude,
+        "SessionStart",
+        &json!({"session_id": "next"}),
+        2,
+        NESTED,
+        |pid| pid == NESTED,
+    ));
+    assert_eq!(store.agent().unwrap().session_id, "next");
+
+    // The shell's prompt came back: its program is done with the pane.
+    let mut store = started();
+    store.drop_on_prompt();
+    assert_eq!(store.commit(), None, "a release publishes nothing");
+    assert!(report(
+        &mut store,
+        "next",
+        "SessionStart",
+        json!({}),
+        NESTED
+    ));
+    assert_eq!(store.agent().unwrap().session_id, "next");
+    // And the conversation that took over holds the pane as the first did.
+    assert!(!report(
+        &mut store,
+        "third",
+        "SessionStart",
+        json!({}),
+        OUTER
+    ));
+    assert_eq!(store.agent().unwrap().session_id, "next");
+
+    // The outer program itself moved on (`/clear`, Codex's `/new`).
+    let mut store = started();
+    assert!(report(
+        &mut store,
+        "cleared",
+        "SessionStart",
+        json!({}),
+        OUTER
+    ));
+    assert_eq!(store.agent().unwrap().session_id, "cleared");
+
+    // An outer program not known (no ancestor named as the program): the newest wins.
+    let mut store = Store::default();
+    report(&mut store, "outer", "PostToolUse", task.clone(), 0);
+    assert!(report(
+        &mut store,
+        "nested",
+        "SessionStart",
+        json!({}),
+        NESTED
+    ));
+    assert_eq!(store.agent().unwrap().session_id, "nested");
+}
+
+/// Value: protects=a nested run's permission request is held and answered like the outer's,
+/// carrying its own conversation: the outer agent's blocked record doesn't end it, nor does the
+/// outer running the same tool; its own tool's PostToolUse does; fails_when=a nested request
+/// can't be held, or another conversation's report or record ends it; why_new=#765 review
+/// finding 1 (nested holds); seam=none
+#[test]
+fn a_nested_runs_request_is_held_as_its_own() {
+    let mut store = Store::default();
+    store.hook_from(
+        agent::Program::Claude,
+        "UserPromptSubmit",
+        &json!({"session_id": "outer", "prompt": "go"}),
+        1,
+        100,
+        |_| true,
+    );
+    let asked = json!({"session_id": "nested", "tool_name": "Bash",
+                       "tool_input": {"command": "rm -rf build"}});
+    let held = hold::request(agent::Program::Claude, &asked, "h1".into(), 1, 10).unwrap();
+    assert_eq!(held.session_id.as_deref(), Some("nested"));
+    store.hold(held);
+    store.commit();
+    let event: Value = serde_json::from_slice(&store.event(uuid(BOOT), uuid(SESSION), 1)).unwrap();
+    assert_eq!(event["held"]["sessionId"], "nested", "{event}");
+    assert_eq!(event["agent"]["sessionId"], "outer", "{event}");
+
+    // The outer blocks on its own prompt and is answered in the terminal: not the nested one's.
+    store.report(report("", State::Blocked), 10);
+    store.commit();
+    store.report(report("", State::Working), 10);
+    store.commit();
+    assert!(
+        store.held().is_some(),
+        "the outer's blocked record ended it"
+    );
+
+    // The outer runs the same command: not the held one.
+    let mut outer = asked.clone();
+    outer["session_id"] = json!("outer");
+    store.hook_from(
+        agent::Program::Claude,
+        "PostToolUse",
+        &outer,
+        2,
+        100,
+        |_| true,
+    );
+    assert!(store.held().is_some(), "the outer's tool ended it");
+
+    // The nested run's own tool ran: answered in the terminal.
+    store.hook_from(
+        agent::Program::Claude,
+        "PostToolUse",
+        &asked,
+        3,
+        200,
+        |_| true,
+    );
+    assert!(store.held().is_none());
+    assert_eq!(store.agent().unwrap().session_id, "outer");
+}
+
+/// Value: protects=a subscriber's sink tells two status events apart only by what they say, not
+/// by `now`, so a commit that changes nothing visible costs no write; fails_when=the stamp makes
+/// every event look new, or the cut takes more than the stamp; why_new=#762's `now`; seam=none
+#[test]
+fn two_events_that_say_the_same_differ_only_by_now() {
+    let store = Store::default();
+    let (early, late) = (
+        store.event(uuid(BOOT), uuid(SESSION), 1),
+        store.event(uuid(BOOT), uuid(SESSION), 2_000),
+    );
+    assert_ne!(early, late);
+    assert_eq!(without_now(&early), without_now(&late));
+    assert!(String::from_utf8(late).unwrap().ends_with(",\"now\":2000}"));
+    assert!(
+        String::from_utf8_lossy(without_now(&early)).ends_with("\"held\":null"),
+        "only the stamp is cut"
+    );
 }
 
 /// Value: protects=a run's state is published only when it changes, so the watcher's re-reads
@@ -409,7 +841,7 @@ fn the_result_is_sent_among_the_records_in_change_order() {
     store.commit();
     store.report(report("b", State::Done), 1);
     store.commit();
-    let event: Value = serde_json::from_slice(&store.event(uuid(BOOT), uuid(SESSION))).unwrap();
+    let event: Value = serde_json::from_slice(&store.event(uuid(BOOT), uuid(SESSION), 0)).unwrap();
     let records = event["records"].as_array().unwrap();
     let shape: Vec<_> = records
         .iter()
@@ -510,7 +942,7 @@ fn a_record_without_an_app_takes_its_nearest_ancestors() {
     store.report(with_app("eu", "terraform"), 1);
     store.report(with_app("eu/a/b", ""), 1);
     let event: Value =
-        serde_json::from_slice(&store.event(SessionId([0; 16]), SessionId([1; 16]))).unwrap();
+        serde_json::from_slice(&store.event(SessionId([0; 16]), SessionId([1; 16]), 0)).unwrap();
     let apps: Vec<&str> = event["records"]
         .as_array()
         .unwrap()

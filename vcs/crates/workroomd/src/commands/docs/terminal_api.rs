@@ -57,6 +57,8 @@ const CLI: &[(&str, Option<&str>)] = &[
     ),
     ("session.close", Some("workroom close \"dev server\"")),
     ("session.label", None),
+    ("session.hook", None),
+    ("session.hold", None),
     (
         "events.subscribe",
         Some("workroom events --type session.program_status,session.run_state"),
@@ -334,8 +336,28 @@ fn dispatch_errors() -> String {
 }
 
 /// One method's section.
+/// The methods that arrived after revision 1, with the revision each arrived in, which their
+/// sections say.
+const ADDED: &[(&str, u32)] = &[("session.hook", 2), ("session.hold", 3)];
+
+/// The methods no stable release has yet; drop one here when a release ships it.
+const NIGHTLY: &[&str] = &["session.hook", "session.hold"];
+
 fn method_section(method: &Method) -> String {
-    let mut text = format!("### `{}`\n\n{}\n\n", method.name, escaped(method.summary));
+    // A method no stable release has yet is marked Nightly, its tables inside the mark.
+    let nightly = if NIGHTLY.contains(&method.name) {
+        " {nightly}"
+    } else {
+        ""
+    };
+    let mut text = format!(
+        "### `{}`{nightly}\n\n{}\n\n",
+        method.name,
+        escaped(method.summary)
+    );
+    if let Some((_, revision)) = ADDED.iter().find(|(name, _)| *name == method.name) {
+        text += &format!("Since revision {revision}.\n\n");
+    }
     text += "**Parameters**\n\n";
     text += &fields_table(&(method.input)());
     text += "\n**Result**\n\n";
@@ -464,8 +486,8 @@ pub(super) fn page() -> String {
          The API is a stable contract: a release only ever adds methods and fields, and never \
          removes, renames or changes the meaning of one. `revision`, in every reply, counts the \
          additions, so check it when you need one. Every method and field on this page arrived \
-         in revision 1, the first. The daemon serves the same API on your Mac and on every \
-         remote host.\n\n\
+         in revision 1, the first, unless its section names a later one. The daemon serves the \
+         same API on your Mac and on every remote host.\n\n\
          To see how to use it, read [Drive terminals from agents and \
          scripts](../guides/drive-terminals-from-agents-and-scripts.md). For the kinds a failure \
          can have, read [JSON output and exit codes](json-output.md#the-terminal-apis-kinds). \
@@ -761,6 +783,16 @@ mod tests {
         ("session.run_control", LIFECYCLE_SOURCE, &["run_control"]),
         ("session.close", LIFECYCLE_SOURCE, &["close"]),
         ("session.label", LIFECYCLE_SOURCE, &["label"]),
+        (
+            "session.hook",
+            include_str!("../../terminal/api/hook.rs"),
+            &[],
+        ),
+        (
+            "session.hold",
+            include_str!("../../terminal/api/hold.rs"),
+            &[],
+        ),
         ("events.subscribe", EVENTS_SOURCE, &[]),
         ("events.unsubscribe", EVENTS_SOURCE, &["unsubscribe"]),
     ];
@@ -1032,16 +1064,24 @@ mod tests {
         }
     }
 
-    /// The page says every method and field arrived in revision 1, which is true only while the
-    /// API is at it. A release that raises the revision records, beside each addition here, the
-    /// revision it arrived in.
+    /// The page says every method and field arrived in revision 1 unless its section names a
+    /// later one, which is true only while each revision's additions are in [`ADDED`]: a release
+    /// that raises the revision records there the revision each addition arrived in.
     #[test]
-    fn every_method_arrived_in_the_first_revision() {
+    fn every_addition_says_the_revision_it_arrived_in() {
+        let latest = ADDED
+            .iter()
+            .map(|(_, revision)| *revision)
+            .max()
+            .unwrap_or(1);
         assert_eq!(
-            REVISION, 1,
-            "the terminal API's reference says every method and field arrived in revision 1: \
-             say on the page which revision each addition arrived in"
+            REVISION, latest,
+            "the terminal API's reference says which revision each addition arrived in: add \
+             this revision's to ADDED"
         );
+        for (name, _) in ADDED {
+            method(name);
+        }
     }
 
     /// The commands of the terminal API run anywhere a daemon does, as the page says.
@@ -1067,7 +1107,8 @@ mod tests {
         assert!(!page.contains("\nnightly: true\n"));
         for method in METHODS {
             assert!(
-                page.contains(&format!("\n### `{}`\n", method.name)),
+                page.contains(&format!("\n### `{}`\n", method.name))
+                    || page.contains(&format!("\n### `{}` {{nightly}}\n", method.name)),
                 "{}",
                 method.name
             );

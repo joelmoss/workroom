@@ -516,8 +516,14 @@ sleep 5"#,
                 .expect("pty");
         after.adopt(pty, frozen).expect("adopt");
 
+        // All of it but when each event was made (`now`, the daemon's clock).
+        let unstamped = |mut event: serde_json::Value| {
+            assert!(event["now"].as_u64().is_some_and(|now| now > 0), "{event}");
+            event.as_object_mut().unwrap().remove("now");
+            event
+        };
         let carried = status_of(&after, id(1));
-        assert_eq!(carried, blocked);
+        assert_eq!(unstamped(carried.clone()), unstamped(blocked.clone()));
         assert_eq!(carried["records"][0]["episode"], 1);
         assert_eq!(carried["records"][0]["notify"], true);
         before.kill_all();

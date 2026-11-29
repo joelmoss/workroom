@@ -1,0 +1,9 @@
+{
+  "name": "workroom-hooks",
+  "version": "1.0.0",
+  "description": "Tells Workroom what Claude Code is doing, and lets Workroom answer its permission requests",
+  "author": {
+    "name": "Codaset"
+  },
+  "homepage": "https://codaset.dev/workroom"
+}

@@ -213,7 +213,7 @@ fn a_probe_and_a_report_written_together_never_alert() {
     shadow.write_from_pty(b"\x1b]7501;?\x07\x1b]7501;state=blocked\x07", || Some(0));
     let id = crate::terminal::session::SessionId([0; 16]);
     let status: serde_json::Value =
-        serde_json::from_slice(&shadow.status().unwrap().event(id, id)).unwrap();
+        serde_json::from_slice(&shadow.status().unwrap().event(id, id, 0)).unwrap();
     assert_eq!(status["records"][0]["notify"], false);
 }
 
@@ -229,7 +229,7 @@ fn reports_reach_the_store_and_a_prompt_ends_them() {
     assert_eq!(changed, Some(true), "a record entered blocked");
     let event = |shadow: &mut Shadow| -> serde_json::Value {
         let id = crate::terminal::session::SessionId([0; 16]);
-        serde_json::from_slice(&shadow.status().unwrap().event(id, id)).unwrap()
+        serde_json::from_slice(&shadow.status().unwrap().event(id, id, 0)).unwrap()
     };
     let status = event(&mut shadow);
     assert_eq!(status["reporting"], true);

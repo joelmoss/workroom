@@ -31,14 +31,13 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::daemon::handoff;
-use crate::util::lock_or_recover;
+use crate::util::{flock, lock_or_recover};
 
 /// The marker file only this code writes, in a folder only it made.
 const OWNER: &str = "OWNER";
@@ -232,7 +231,7 @@ fn establish(dir: &Path, source: &Path, build: &str) -> io::Result<Kept> {
             let file = File::open(&path)?;
             // Waits out a sweep's exclusive lock, which it holds only to remove the file; the
             // name is then checked to still be this file.
-            if !lock(&file, libc::LOCK_SH) {
+            if flock(&file, libc::LOCK_SH).is_err() {
                 return Err(io::Error::last_os_error());
             }
             if same_file(&file, &path) {
@@ -404,15 +403,10 @@ fn remove_unheld_copy(path: &Path, build: &str) -> bool {
     let Ok(file) = File::open(path) else {
         return false;
     };
-    if !lock(&file, libc::LOCK_EX | libc::LOCK_NB) || !same_file(&file, path) {
+    if flock(&file, libc::LOCK_EX | libc::LOCK_NB).is_err() || !same_file(&file, path) {
         return false;
     }
     fs::remove_file(path).is_ok()
-}
-
-fn lock(file: &File, operation: libc::c_int) -> bool {
-    // SAFETY: the descriptor belongs to `file`, open for the call; flock takes integers.
-    unsafe { libc::flock(file.as_raw_fd(), operation) == 0 }
 }
 
 /// Whether `path` still names the file `file` has open.

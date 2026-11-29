@@ -659,6 +659,11 @@ struct RecordFile {
     profiles: Vec<PathBuf>,
 }
 
+/// The profiles recorded under `home`, for `agent_hooks::recorded_agent_profiles`.
+pub(super) fn recorded_profiles(home: &Path) -> Vec<PathBuf> {
+    read_record(home)
+}
+
 /// The profiles recorded under `home`; none when there is no readable record.
 fn read_record(home: &Path) -> Vec<PathBuf> {
     read_record_file::<RecordFile>(&home.join(RECORD)).profiles

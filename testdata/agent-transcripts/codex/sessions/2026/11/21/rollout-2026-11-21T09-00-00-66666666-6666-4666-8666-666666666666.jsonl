@@ -1,0 +1,4 @@
+{"timestamp":"2026-11-21T09:00:00.000Z","type":"session_meta","payload":{"id":"66666666-6666-4666-8666-666666666666","session_id":"66666666-6666-4666-8666-666666666666","cwd":"/work/other/","source":"cli","git":null}}
+{"timestamp":"2026-11-21T09:00:01.000Z","type":"turn_context","payload":{"cwd":"/work/other","model":"gpt-5.1"}}
+{"timestamp":"2026-11-21T09:00:02.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u1","content":[{"type":"text","text":"Speed up the build"}]}}}
+{"timestamp":"2026-11-21T09:00:03.000Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"a1","content":[{"type":"Text","text":"Done."}]}}}

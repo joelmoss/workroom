@@ -1,0 +1,69 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'w=\"$WORKROOM_BIN_DIR/workroom\"; [ -f \"$w\" ] && [ -x \"$w\" ] || w=workroom; o=$(\"$w\" hook codex 2>/dev/null) && printf %s \"$o\"; true'"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'w=\"$WORKROOM_BIN_DIR/workroom\"; [ -f \"$w\" ] && [ -x \"$w\" ] || w=workroom; o=$(\"$w\" hook codex 2>/dev/null) && printf %s \"$o\"; true'"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'w=\"$WORKROOM_BIN_DIR/workroom\"; [ -f \"$w\" ] && [ -x \"$w\" ] || w=workroom; o=$(\"$w\" hook codex 2>/dev/null) && printf %s \"$o\"; true'"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'w=\"$WORKROOM_BIN_DIR/workroom\"; [ -f \"$w\" ] && [ -x \"$w\" ] || w=workroom; o=$(\"$w\" hook codex 2>/dev/null) && printf %s \"$o\"; true'"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'w=\"$WORKROOM_BIN_DIR/workroom\"; [ -f \"$w\" ] && [ -x \"$w\" ] || w=workroom; o=$(\"$w\" hook codex 2>/dev/null) && printf %s \"$o\"; true'"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'w=\"$WORKROOM_BIN_DIR/workroom\"; [ -f \"$w\" ] && [ -x \"$w\" ] || w=workroom; o=$(\"$w\" hook codex 2>/dev/null) && printf %s \"$o\"; true'",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}

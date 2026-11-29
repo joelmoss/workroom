@@ -200,6 +200,8 @@ fn describe_publishes_every_method_with_both_schemas() {
             "session.run_control",
             "session.close",
             "session.label",
+            "session.hook",
+            "session.hold",
             "events.subscribe",
             "events.unsubscribe"
         ]
@@ -419,6 +421,7 @@ fn start_wait(waits: &mut wait::Waits, store: &SessionStore, params: Value, writ
         sessions: store,
         params: &params,
         caller: None,
+        peer: Peer::default(),
     };
     wait::start(waits, &call, writer, 1);
 }
@@ -983,6 +986,7 @@ fn subscribe(
         sessions: store,
         params: &params,
         caller: None,
+        peer: Peer::default(),
     };
     events::start(subscriptions, &call, writer, stream);
 }
@@ -1076,6 +1080,7 @@ fn unsubscribe(
         sessions: store,
         params: &params,
         caller: None,
+        peer: Peer::default(),
     };
     events::unsubscribe(subscriptions, &call)
 }
@@ -1276,6 +1281,7 @@ fn send_as(store: &SessionStore, caller: Option<&str>, params: Value) -> Result<
         sessions: store,
         params: &params,
         caller: caller.map(str::to_string),
+        peer: Peer::default(),
     };
     match send::send(&call)? {
         Answer::One(value) => Ok(value),

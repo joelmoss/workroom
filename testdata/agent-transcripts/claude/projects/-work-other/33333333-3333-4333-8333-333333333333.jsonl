@@ -1,0 +1,5 @@
+this line is not JSON
+{"type":"user","cwd":"/work/other","gitBranch":"feature/x","sessionId":"33333333-3333-4333-8333-333333333333","message":{"role":"user","content":"Rename ‮the‬ widget\u0007\nand ship it"}}
+{"cwd":"/elsewhere", "truncated
+{"type":"assistant","cwd":"/work/other","sessionId":"33333333-3333-4333-8333-333333333333","message":{"id":"msg_3","role":"assistant","model":"<synthetic>","content":[]}}
+{"type":"assistant","cwd":"/work/other","sessionId":"33333333-3333-4333-8333-333333333333","message":{"id":"msg_4","role":"assistant","model":"claude-haiku-4-5","content":[]}}

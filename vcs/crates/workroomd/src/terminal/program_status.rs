@@ -20,6 +20,15 @@
 //! - `seen {session, revision, states?}` — drops the session's `done`/`error` records the app has
 //!   shown (as of `revision`), its command result too; `{"ok":true}`, or `unknown_session`.
 //! - `clear {session}` — drops every record (the app's "Clear status"); the same replies.
+//! - `answer {session, held, decision}` — answers the session's held request (#770,
+//!   [`hold`]); `{"ok":true}`, `stale`, `unsupported` or `unknown_session`.
+//! - `release {session}` — ends its held request with no decision; `{"ok":true}` or
+//!   `unknown_session`. `release {all: true}` ends every session's and drops every Codex Always
+//!   allow rule (the Labs switch turning off); `{"ok":true}`.
+//! - `transcripts {cwd?, under?, limit?}` — past Claude Code and Codex conversations from their
+//!   own transcripts on this machine (#772, [`transcripts`]), scanned one at a time off the
+//!   connection's thread and answered within 20 s; `{transcripts, truncated}`, `unsupported`,
+//!   `busy` or `unavailable`. Needs no terminal state.
 //!
 //! A session also keeps one **command result** (#473): how its shell's last long command ended,
 //! from OSC 133 rather than from the program. It is sent as one more record, with an `exitCode`
@@ -31,6 +40,28 @@
 //! without them. The record is copied into the [`Store`] from the session's resume state as a
 //! report changes it or its owner's exit clears it (`Store::set_resume`), and published as any
 //! change is.
+//!
+//! **Time in state** (#762). Each record, the command result and the session as a whole carry a
+//! wall-clock `changed_at` in milliseconds: when the record's state, or the session's rolled-up
+//! state (a record's state, a record appearing or going, the command result), last changed. The
+//! store keeps no clock: a change leaves its stamp pending, and `commit_at` stamps it with the
+//! time it is given. A message or progress change keeps the stamp. 0 means not known: a record a
+//! daemon that predates the stamps handed off, until the session's next change stamps it.
+//!
+//! **The coding agent's hook reports** (#765–#767, ADR 0084) are kept beside the records as
+//! `agent` ([`agent::Agent`]), from `session.hook`, and sent whole in the `status` event; null
+//! until the first. They add detail only: the records stay the source of state. They follow the
+//! pane's outermost conversation: a nested run's reports are ignored while it lasts
+//! (`Store::hook_from`), and a report that changes nothing but when it came publishes nothing.
+//!
+//! **The daemon's clock.** Each `status` event ends with `now`, the daemon's wall clock when it
+//! was made, which the app measures every stamp against: a host's clock need not agree with the
+//! Mac's. A subscriber's sink compares events without it, so a commit that changes nothing
+//! visible still costs no write.
+
+pub mod agent;
+pub mod hold;
+pub mod transcripts;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -58,8 +89,8 @@ pub mod limits {
     #[cfg(any(test, feature = "terminal-state"))]
     pub const MAX_RECORDS: usize = 64;
     /// The most bytes of a `title` or `message` kept: a tooltip line and a notification body, with
-    /// room to spare, and 64 of them stay far under one envelope.
-    #[cfg(any(test, feature = "terminal-state"))]
+    /// room to spare, and 64 of them stay far under one envelope. A hook's prompt, tool summary
+    /// and todo text are cut to it too.
     pub const MAX_TEXT: usize = 512;
     /// How long a shell command runs before its end is a command result (#473): long enough to
     /// switch away over, and longer than the quick commands and typos that would only be noise.
@@ -80,6 +111,10 @@ const INTERRUPTED: i32 = 130;
 /// so no program's record can share it.
 const COMMAND_ID: &str = "shell command";
 
+/// The wall clock `Store::commit` stamps with in tests: 2026-11-21 12:00:00 UTC.
+#[cfg(test)]
+pub const TEST_NOW_MS: u64 = 1_795_780_800_000;
+
 /// The wire version of this service, in every reply. Separate from `PROTOCOL_VERSION`, which says
 /// whether the service exists at all.
 pub const SERVICE_VERSION: u32 = 1;
@@ -87,6 +122,9 @@ pub const SERVICE_VERSION: u32 = 1;
 /// A process group, as `tcgetpgrp` names it. 0 when the foreground could not be read, and never
 /// probed for liveness.
 pub type Group = libc::pid_t;
+
+/// A process, as `kill` names it. 0 for not known.
+pub type Pid = libc::pid_t;
 
 /// What a record says its program is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +217,11 @@ pub struct Record {
     /// starts its grace again at the next tick.
     #[serde(skip)]
     blocked_at: Option<Instant>,
+    /// When its state last changed, in wall-clock milliseconds (#762); 0 while the change is
+    /// waiting for `commit_at` to stamp it. The default reads a hand-off from a daemon that kept
+    /// none, which the next commit stamps.
+    #[serde(default)]
+    changed_at: u64,
 }
 
 /// A session's coding agent as the terminal API lists it (`Store::coding_agent`).
@@ -200,6 +243,9 @@ pub struct CommandResult {
     line: String,
     /// As `Record::updated`.
     updated: u64,
+    /// As `Record::changed_at`.
+    #[serde(default)]
+    changed_at: u64,
 }
 
 impl CommandResult {
@@ -248,6 +294,41 @@ pub struct Store {
     /// kept none. Never published: no status event says it.
     #[serde(default)]
     shell_marks: bool,
+    /// When the session's rolled-up state last changed, in wall-clock milliseconds (#762): any
+    /// record's state, a record appearing or going, the command result. 0 until the first change.
+    /// The default reads a hand-off from a daemon that kept none.
+    #[serde(default)]
+    changed_at: u64,
+    /// What the session's coding agent last told its hooks (`session.hook`), absent until the
+    /// first report. Carried by a hand-off; the default reads one from a daemon that kept none.
+    #[serde(default)]
+    agent: Option<agent::Agent>,
+    /// The process of the program whose conversation `agent` follows (the hook's nearest
+    /// ancestor named as the program is, `terminal::api::hook`), 0 for not known. While it lives,
+    /// and the conversation hasn't ended, another conversation's reports (a nested run's) are
+    /// ignored; its own process moving to another conversation (`/clear`, `/new`, `/resume`) is
+    /// followed.
+    /// Carried by a hand-off, which the program outlives; the default reads one from a daemon
+    /// that kept none, which any conversation may replace.
+    #[serde(default)]
+    agent_owner: Pid,
+    /// The shell's prompt came back, or the session's program exited, since `agent`'s
+    /// conversation was taken up: its program is done with the pane, so another conversation may
+    /// replace it. Nothing published changes. Carried by a hand-off.
+    #[serde(default)]
+    agent_released: bool,
+    /// The coding agent's permission request Workroom holds until it is answered (#770), or
+    /// none. Never carried: its hook's connection dies with the old program.
+    #[serde(skip)]
+    held: Option<hold::Held>,
+    /// What Always allow allowed for a Codex conversation in this session (`hold::Rule`), never
+    /// sent. Carried by a hand-off; the default reads one from a daemon that kept none.
+    #[serde(default)]
+    rules: Vec<hold::Rule>,
+    /// The rolled-up state changed since the last commit, which stamps `changed_at`. Never
+    /// carried, as `dirty` isn't.
+    #[serde(skip)]
+    rolled: bool,
     /// The session's resume record whole (ADR 0082, #824), copied here from its resume state
     /// (`set_resume`) so its status event carries it to the app, which saves it in the tab's
     /// saved-layout entry. Never carried: a hand-off carries the resume state itself, and the
@@ -324,8 +405,10 @@ impl Store {
             exit_code,
             line,
             updated: self.revision + 1,
+            changed_at: 0,
         });
         self.dirty = true;
+        self.rolled = true;
     }
 
     /// One read's events, in order, except that a probe counts only after the reports read with
@@ -444,6 +527,15 @@ impl Store {
         let again = previous
             .as_ref()
             .filter(|p| was_blocked && report.state == State::Blocked && p.owner == owner);
+        // Time in state: a report in the state its record was already in keeps the stamp; a new
+        // record or a new state waits for the commit's.
+        let changed_at = match &previous {
+            Some(p) if p.state == report.state => p.changed_at,
+            _ => {
+                self.rolled = true;
+                0
+            }
+        };
         let mut record = Record {
             id: report.id,
             state: report.state,
@@ -457,6 +549,7 @@ impl Store {
             episode,
             notify: self.probed == Some(owner) || again.is_some_and(|p| p.notify),
             blocked_at: again.and_then(|p| p.blocked_at),
+            changed_at,
         };
         match &previous {
             // Progress alone is not worth an event: the app shows none of it.
@@ -498,11 +591,13 @@ impl Store {
     pub fn drop_on_prompt(&mut self) {
         self.retain(|r| !(r.state.is_live() || r.state == State::Idle));
         self.end_run();
+        self.agent_released = true;
     }
 
     /// The session's program exited.
     pub fn drop_on_exit(&mut self) {
         self.retain(|r| !r.state.is_live());
+        self.agent_released = true;
     }
 
     /// Drops working and blocked records whose sender's group no longer exists, and forgets the
@@ -544,6 +639,7 @@ impl Store {
         {
             self.command = None;
             self.dirty = true;
+            self.rolled = true;
         }
     }
 
@@ -552,6 +648,21 @@ impl Store {
     /// the shell's, not a program's, so it never counts.
     pub fn coding_agent(&self) -> Option<CodingAgent> {
         let waiting = |r: &&Record| r.state == State::Blocked && r.notify;
+        // A held request needs the user whatever the records say (#770): Codex reports nothing
+        // while its hook holds one.
+        if let Some(held) = &self.held {
+            let app = self
+                .agent_record()
+                .map(|record| self.app_of(record))
+                .filter(|app| !app.is_empty())
+                .unwrap_or(held.program.name());
+            return Some(CodingAgent {
+                state: State::Blocked,
+                app: app.to_string(),
+                message: held.summary.clone(),
+                waiting_on_user: true,
+            });
+        }
         let record = self.agent_record()?;
         Some(CodingAgent {
             state: record.state,
@@ -594,6 +705,7 @@ impl Store {
         self.retain(|_| false);
         if self.command.take().is_some() {
             self.dirty = true;
+            self.rolled = true;
         }
         if self.reporting.take().is_some() {
             self.dirty = true;
@@ -654,18 +766,243 @@ impl Store {
         self.resume = resume;
     }
 
-    /// Takes the changes since the last commit as one revision. `Some(blocked)` when there is one
-    /// to publish, `blocked` when a record entered blocked, which skips the throttle.
-    pub fn commit(&mut self) -> Option<bool> {
+    /// [`Store::hook_from`] from a program whose process isn't known, which any conversation
+    /// may replace.
+    #[cfg(test)]
+    pub fn hook(
+        &mut self,
+        program: agent::Program,
+        event: &str,
+        payload: &Value,
+        now_ms: u64,
+    ) -> bool {
+        self.hook_from(program, event, payload, now_ms, 0, |_| true)
+    }
+
+    /// One hook report from the session's coding agent (`session.hook`): `event` its
+    /// `hook_event_name`, `payload` its input, `now_ms` when it arrived, `reporter` the process of
+    /// the program that sent it (0 for not known), `alive` whether a process is still there.
+    /// Whether it changed what is published: an event the agent data follows ([`agent::apply`])
+    /// that changed more than when the last report came. Any other publishes nothing.
+    ///
+    /// **The outermost conversation.** Another conversation's report ([`agent::foreign`]) is
+    /// ignored while the kept one lasts: until its `SessionEnd`, its program's process goes, or
+    /// the shell's prompt comes back (OSC 133) or the session's program exits
+    /// (`agent_released`). So a `claude -p` or `codex exec` the agent runs through its shell, or
+    /// a script's, reporting into the same pane, never wipes the outer conversation's data. The
+    /// kept program's own process reporting another conversation (`/clear`, Codex's `/new`, a
+    /// `/resume`) is followed: it is the same program, moved on. With the kept program's process
+    /// not known, any conversation replaces it, as the newest report is all there is to go on.
+    pub fn hook_from(
+        &mut self,
+        program: agent::Program,
+        event: &str,
+        payload: &Value,
+        now_ms: u64,
+        reporter: Pid,
+        alive: impl Fn(Pid) -> bool,
+    ) -> bool {
+        let foreign = agent::foreign(self.agent.as_ref(), program, payload);
+        let owner = self.agent_owner;
+        let follows =
+            !foreign || self.agent_released || owner == 0 || owner == reporter || !alive(owner);
+        let mut changed = false;
+        if follows {
+            let before = self.agent.clone();
+            if agent::apply(&mut self.agent, program, event, payload, now_ms) {
+                // A conversation taken up: another, or the same one started again after its end.
+                let fresh = match (&before, &self.agent) {
+                    (Some(before), Some(after)) => {
+                        before.program != after.program
+                            || before.session_id != after.session_id
+                            || (before.ended && !after.ended)
+                    }
+                    _ => true,
+                };
+                if fresh {
+                    self.agent_owner = reporter;
+                    self.agent_released = false;
+                    // Another conversation taken up: what Always allow allowed for the last
+                    // one ends with it.
+                    if let Some(agent) = &self.agent {
+                        hold::keep_only(&mut self.rules, &agent.session_id);
+                    }
+                } else if owner == 0 {
+                    self.agent_owner = reporter;
+                }
+                changed = !agent::same_apart_from_time(before.as_ref(), self.agent.as_ref());
+            }
+        }
+        self.dirty |= changed;
+        // A conversation's Always allow ends with it, and doesn't outlive the program that was
+        // asked: Codex sends no `SessionEnd`, so its `SessionStart` (a resume of the same
+        // conversation) ends them too. Whichever conversation it is, followed or not.
+        if matches!(event, "SessionEnd" | "SessionStart")
+            && let Some(conversation) = payload.get("session_id").and_then(Value::as_str)
+        {
+            hold::forget(&mut self.rules, conversation);
+        }
+        // The held tool ran: the terminal answered it, so the hold has nothing left to decide.
+        // Whichever conversation reported: a nested run's request is held as the outer's is.
+        if event == "PostToolUse"
+            && self
+                .held
+                .as_ref()
+                .is_some_and(|held| hold::ran(held, payload))
+        {
+            self.end_hold(None, None);
+        }
+        changed
+    }
+
+    /// Whether a Codex Always allow in this session allows `payload`'s request without holding.
+    pub fn allowed_by_rule(&self, payload: &Value) -> bool {
+        hold::allowed(&self.rules, payload)
+    }
+
+    /// Workroom stops answering (`release {all: true}`, the Labs switch turning off): the held
+    /// request ends with no decision, and every Codex Always allow goes, so none is allowed
+    /// unseen while nothing in Workroom shows it.
+    pub fn release_all(&mut self) {
+        self.end_hold(None, None);
+        self.rules.clear();
+    }
+
+    /// How many Codex Always allow rules the session keeps.
+    #[cfg(test)]
+    pub fn rule_count(&self) -> usize {
+        self.rules.len()
+    }
+
+    /// Holds `held` (#770). A request already held is released with no decision: the newer one
+    /// is the newest evidence of what the program is asking, and the older one's prompt is the
+    /// program's own again.
+    pub fn hold(&mut self, mut held: hold::Held) {
+        self.end_hold(None, None);
+        held.saw_blocked = self.records.iter().any(|r| r.state == State::Blocked);
+        // A nested run's request isn't the one the pane's records block on.
+        held.saw_blocked &= self.speaks_for(&held);
+        self.held = Some(held);
+        self.dirty = true;
+        self.rolled = true;
+        self.blocked = true;
+    }
+
+    /// Whether the pane's records speak for `held`: it is the conversation the agent data
+    /// follows, or either names none. The program that reports program status in the pane is the
+    /// outer one, so its blocked record says nothing of a nested run's request, nor its leaving
+    /// blocked that the terminal answered it.
+    fn speaks_for(&self, held: &hold::Held) -> bool {
+        match (&held.session_id, &self.agent) {
+            (Some(asked), Some(agent)) if !agent.session_id.is_empty() => {
+                *asked == agent.session_id
+            }
+            _ => true,
+        }
+    }
+
+    /// The request held now, if any.
+    pub fn held(&self) -> Option<&hold::Held> {
+        self.held.as_ref()
+    }
+
+    /// Ends the held request with `outcome` (none: no decision), if it is the one `id` names (any
+    /// with `None`). Whether this ended it: false when none is held, it is another, or it had
+    /// already ended (its hook's connection closed), which a later answer is `stale` for.
+    pub fn end_hold(&mut self, id: Option<&str>, outcome: hold::Outcome) -> bool {
+        if !self
+            .held
+            .as_ref()
+            .is_some_and(|held| id.is_none_or(|id| held.id == id))
+        {
+            return false;
+        }
+        let held = self.held.take().expect("a held request");
+        self.dirty = true;
+        self.rolled = true;
+        held.slot.finish(outcome)
+    }
+
+    /// The app's answer to the request `id` (the ProgramStatus service's `answer`): the
+    /// program's decision handed to the hook, and for a Codex Always allow a rule kept.
+    /// `stale` when `id` is no longer held; `unsupported` for an answer it doesn't offer, which
+    /// leaves it held.
+    pub fn answer(&mut self, id: &str, answer: hold::Answer) -> Result<(), &'static str> {
+        let held = self
+            .held
+            .as_ref()
+            .filter(|held| held.id == id)
+            .ok_or("stale")?;
+        let (decision, rule) = hold::decision(held, answer)?;
+        if !self.end_hold(Some(id), Some(decision)) {
+            return Err("stale");
+        }
+        if let Some(rule) = rule {
+            hold::keep(&mut self.rules, rule);
+        }
+        Ok(())
+    }
+
+    /// What the session's coding agent last told its hooks, if it has.
+    pub fn agent(&self) -> Option<&agent::Agent> {
+        self.agent.as_ref()
+    }
+
+    /// When the session's rolled-up state last changed, in wall-clock milliseconds; 0 for never.
+    pub fn changed_at(&self) -> u64 {
+        self.changed_at
+    }
+
+    /// Takes the changes since the last commit as one revision, stamping what changed state with
+    /// `now_ms`, the wall clock in milliseconds (`util::unix_millis`). `Some(blocked)` when there
+    /// is one to publish, `blocked` when a record entered blocked, which skips the throttle.
+    pub fn commit_at(&mut self, now_ms: u64) -> Option<bool> {
+        // A held request the program asks in the terminal too leaves blocked once the terminal
+        // answers it (Claude Code: blocked for the whole hold, working once answered). One held
+        // while the program was still working waits for it to block first.
+        let any_blocked = self.records.iter().any(|r| r.state == State::Blocked)
+            && self.held.as_ref().is_some_and(|held| self.speaks_for(held));
+        let answered = match &mut self.held {
+            Some(held) if any_blocked => {
+                held.saw_blocked = true;
+                false
+            }
+            Some(held) => held.saw_blocked,
+            None => false,
+        };
+        if answered {
+            self.end_hold(None, None);
+        }
         if !std::mem::take(&mut self.dirty) {
             return None;
         }
         self.revision += 1;
+        let pending = |stamp: &mut u64| {
+            if *stamp == 0 {
+                *stamp = now_ms;
+            }
+        };
+        for record in &mut self.records {
+            pending(&mut record.changed_at);
+        }
+        if let Some(command) = &mut self.command {
+            pending(&mut command.changed_at);
+        }
+        if std::mem::take(&mut self.rolled) {
+            self.changed_at = now_ms;
+        }
         Some(std::mem::take(&mut self.blocked))
     }
 
-    /// The `status` event for this store.
-    pub fn event(&self, boot: SessionId, session: SessionId) -> Vec<u8> {
+    /// [`Store::commit_at`] at a fixed time, for a test that doesn't look at the stamps.
+    #[cfg(test)]
+    pub fn commit(&mut self) -> Option<bool> {
+        self.commit_at(TEST_NOW_MS)
+    }
+
+    /// The `status` event for this store, made at `now_ms` (the daemon's wall clock, in
+    /// milliseconds).
+    pub fn event(&self, boot: SessionId, session: SessionId, now_ms: u64) -> Vec<u8> {
         let mut records: Vec<WireRecord> = self
             .records
             .iter()
@@ -679,6 +1016,7 @@ impl Store {
                 message: &r.message,
                 episode: r.episode,
                 notify: r.notify,
+                changed_at: r.changed_at,
                 exit_code: None,
             })
             .collect();
@@ -702,6 +1040,7 @@ impl Store {
                     message: &command.line,
                     episode: 0,
                     notify: false,
+                    changed_at: command.changed_at,
                     exit_code: Some(command.exit_code),
                 },
             );
@@ -722,6 +1061,10 @@ impl Store {
             resume_started: self.resume_started,
             resume_failed: self.resume_failed,
             resume_declined: self.resume_declined,
+            changed_at: self.changed_at,
+            agent: self.agent.as_ref(),
+            held: self.held.as_ref().map(hold::WireHeld::from),
+            now: now_ms,
         })
         .expect("a status event serializes")
     }
@@ -754,6 +1097,7 @@ impl Store {
         self.records.retain(keep);
         if self.records.len() != before {
             self.dirty = true;
+            self.rolled = true;
         }
     }
 
@@ -761,18 +1105,9 @@ impl Store {
     /// and line breaks folded to spaces, at most `MAX_TEXT` bytes on a character boundary.
     #[cfg(any(test, feature = "terminal-state"))]
     fn sanitized(&mut self, text: &str, kind: u8, owner: Group) -> String {
-        let mut out = String::with_capacity(text.len().min(limits::MAX_TEXT));
-        for c in text.chars().filter(|c| !invisible(*c)) {
-            let c = if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
-                ' '
-            } else {
-                c
-            };
-            if out.len() + c.len_utf8() > limits::MAX_TEXT {
-                self.log_once(kind, "a title or message over the cap was truncated", owner);
-                break;
-            }
-            out.push(c);
+        let (out, cut) = sanitize(text, limits::MAX_TEXT);
+        if cut {
+            self.log_once(kind, "a title or message over the cap was truncated", owner);
         }
         out
     }
@@ -805,9 +1140,40 @@ fn printable(text: &str) -> bool {
     text.bytes().all(|b| (0x21..=0x7E).contains(&b))
 }
 
+/// `text` safe to show outside the terminal, as a record's title and message are: invisible
+/// formatting characters dropped, controls and line breaks folded to spaces, at most `max` bytes
+/// on a character boundary. Also whether it was cut.
+pub(crate) fn sanitize(text: &str, max: usize) -> (String, bool) {
+    sanitize_keeping(text, max, false)
+}
+
+/// [`sanitize`], keeping line feeds and tabs: for a held request's `detail` (#770), a script or a
+/// patch that folded onto one line would read as something else (`echo ok` then `rm -rf ~` as
+/// one command). Every other control character, carriage return included, is still a space, and
+/// what the user cannot see still goes.
+pub(crate) fn sanitize_lines(text: &str, max: usize) -> (String, bool) {
+    sanitize_keeping(text, max, true)
+}
+
+fn sanitize_keeping(text: &str, max: usize, lines: bool) -> (String, bool) {
+    let mut out = String::with_capacity(text.len().min(max));
+    for c in text.chars().filter(|c| !invisible(*c)) {
+        let kept = lines && matches!(c, '\n' | '\t');
+        let c = if !kept && (c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+            ' '
+        } else {
+            c
+        };
+        if out.len() + c.len_utf8() > max {
+            return (out, true);
+        }
+        out.push(c);
+    }
+    (out, false)
+}
+
 /// Unicode's `Cf` (format) characters as of 15.1, which include every direction override, plus the
 /// whole tag block: text the user cannot see that can reorder or hide what they can.
-#[cfg(any(test, feature = "terminal-state"))]
 fn invisible(c: char) -> bool {
     matches!(c as u32,
         0x00AD | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891 | 0x08E2
@@ -859,6 +1225,31 @@ struct StatusEvent<'a> {
     /// ignores it.
     #[serde(rename = "resumeDeclined", skip_serializing_if = "std::ops::Not::not")]
     resume_declined: bool,
+    /// When the session's rolled-up state last changed, in wall-clock milliseconds (#762); 0 for
+    /// never, or not known. An app that predates it ignores it.
+    #[serde(rename = "changedAt")]
+    changed_at: u64,
+    /// What the session's coding agent last told its hooks (ADR 0084), null for nothing yet:
+    /// always sent, as `resume` is. An app that predates it ignores it.
+    agent: Option<&'a agent::Agent>,
+    /// The coding agent's permission request Workroom holds (#770), null for none: always sent,
+    /// as `agent` is. While one is held the session needs the user, whatever its records say. An
+    /// app that predates it ignores it.
+    held: Option<hold::WireHeld<'a>>,
+    /// The daemon's wall clock when the event was made, in milliseconds (#762): what the app
+    /// measures `changedAt` and the agent's times against, since the host's clock need not agree
+    /// with the Mac's. Always last, so a subscriber's sink can tell two events apart but for it
+    /// (`without_now`). An app that predates it ignores it.
+    now: u64,
+}
+
+/// A `status` event but for its trailing `now`: what two events that say the same thing share.
+fn without_now(event: &[u8]) -> &[u8] {
+    const NOW: &[u8] = b",\"now\":";
+    event
+        .windows(NOW.len())
+        .rposition(|window| window == NOW)
+        .map_or(event, |at| &event[..at])
 }
 
 /// A resume record on the wire (#824): the command whole, for the app to save. Only here, on the
@@ -883,6 +1274,9 @@ struct WireRecord<'a> {
     message: &'a str,
     episode: u64,
     notify: bool,
+    /// When this record's state last changed, in wall-clock milliseconds (#762); 0 for not known.
+    #[serde(rename = "changedAt")]
+    changed_at: u64,
     /// Only on the command result (#473): what tells the app the shell reported it.
     #[serde(rename = "exitCode", skip_serializing_if = "Option::is_none")]
     exit_code: Option<i32>,
@@ -1004,6 +1398,14 @@ impl Hub {
     fn unregister(&self, subscriber: &Arc<Subscriber>) {
         lock_or_recover(&self.subscribers).retain(|s| !Arc::ptr_eq(s, subscriber));
     }
+
+    /// Whether an app subscribed with `answers` (#770): one that shows held requests and can
+    /// answer them, in any session on this daemon.
+    pub fn answerers(&self) -> bool {
+        lock_or_recover(&self.subscribers)
+            .iter()
+            .any(|subscriber| subscriber.answers)
+    }
 }
 
 /// One subscribed connection's queue, drained by its sink thread.
@@ -1011,6 +1413,8 @@ impl Hub {
 struct Subscriber {
     queue: Mutex<Queue>,
     wake: Condvar,
+    /// It subscribed with `answers`: it answers held requests (#770).
+    answers: bool,
 }
 
 impl Subscriber {
@@ -1084,9 +1488,14 @@ impl Sink {
         written
     }
 
-    /// A status event, unless it is byte-identical to the one this session was last sent.
+    /// A status event, unless it says just what the one this session was last sent said: the
+    /// same bytes but for when it was made (`now`).
     fn status(&mut self, session: SessionId, event: Vec<u8>) -> bool {
-        if self.sent.get(&session) == Some(&event) {
+        if self
+            .sent
+            .get(&session)
+            .is_some_and(|sent| without_now(sent) == without_now(&event))
+        {
             return true;
         }
         let written = self.send(&event);
@@ -1171,11 +1580,22 @@ impl Connection {
     /// written after the lock is released, since a reader publishing a change waits on it and a
     /// peer slow to drain must never stall a pty; only the sink writes events, and it starts after
     /// the reply, so nothing overtakes it.
-    fn subscribe(&mut self, sessions: &SessionStore, reply: impl FnOnce(Value)) {
-        self.unsubscribe();
-        let subscriber = Arc::new(Subscriber::default());
+    ///
+    /// `answers` says the app answers held requests (#770), which a hold then waits for.
+    fn subscribe(&mut self, sessions: &SessionStore, answers: bool, reply: impl FnOnce(Value)) {
+        // The one it replaces goes once this one is registered, so a hold never sees a moment
+        // with no app to answer it.
+        let previous = self.subscriber.take();
+        let subscriber = Arc::new(Subscriber {
+            answers,
+            ..Subscriber::default()
+        });
         let mut queue = subscriber.lock();
         lock_or_recover(&self.hub.subscribers).push(Arc::clone(&subscriber));
+        if let Some(previous) = previous {
+            self.hub.unregister(&previous);
+            previous.close();
+        }
         let boot = self.hub.boot();
         let snapshot = sessions.program_status_events();
         let ids: Vec<SessionId> = snapshot.iter().map(|(id, _)| *id).collect();
@@ -1251,14 +1671,101 @@ pub fn dispatch(envelope: &Envelope, sessions: &SessionStore, connection: &mut C
             "available": false,
             "reason": "workroomd was built without terminal-state; build with --features terminal-state",
         }))),
-        Some("subscribe") => connection.subscribe(sessions, |result| reply(Ok(result))),
+        Some("subscribe") => match request.get("answers") {
+            None | Some(Value::Bool(_)) => {
+                let answers = request.get("answers") == Some(&Value::Bool(true));
+                connection.subscribe(sessions, answers, |result| reply(Ok(result)));
+            }
+            Some(_) => reply(Err("unsupported")),
+        },
         Some("unsubscribe") => {
             connection.unsubscribe();
             reply(Ok(json!({"ok": true})));
         }
         Some(method @ ("seen" | "clear")) => reply(update(method, &request, sessions)),
+        Some("answer") => reply(answer(&request, sessions)),
+        Some("release") => reply(release(&request, sessions)),
+        Some("transcripts") => {
+            let Some(parsed) = transcripts::Request::parse(&request) else {
+                return reply(Err("unsupported"));
+            };
+            // A first scan of a long history reads for a while: on the scanner's thread, one
+            // scan at a time, so this connection's other requests and events don't wait on it
+            // and a hung mount holds one thread, however many ask.
+            let writer = Arc::clone(&connection.writer);
+            let sessions = sessions.clone();
+            transcripts::SCANNER.ask(
+                parsed,
+                Box::new(move |result| {
+                    // Every reply (a scan's, a deadline's) says which rows run now, never cached,
+                    // worked out off this thread and waited for briefly.
+                    let result = result.map(|mut reply| {
+                        transcripts::running::annotate(&mut reply, move |pid| {
+                            let pid = i32::try_from(pid).ok()?;
+                            sessions
+                                .session_of_process(pid)
+                                .map(SessionId::to_hyphenated)
+                        });
+                        reply
+                    });
+                    crate::daemon::rpc::send(
+                        &writer,
+                        Service::ProgramStatus,
+                        stream,
+                        json!(Reply::<Value, &str>::new(SERVICE_VERSION, result)),
+                    );
+                }),
+            );
+        }
         _ => reply(Err("unsupported")),
     }
+}
+
+/// The `session` a request names.
+fn session_of(request: &Value) -> Result<SessionId, &'static str> {
+    request
+        .get("session")
+        .and_then(Value::as_str)
+        .and_then(|text| wr_protocol::terminal::parse_session_id(std::ffi::OsStr::new(text)))
+        .ok_or("unsupported")
+}
+
+/// `answer {session, held, decision}` (#770): the app's answer to the request `held` names.
+/// `stale` once that request is no longer held (answered first elsewhere, released, or ended);
+/// `unsupported` for a decision it doesn't offer, which leaves it held.
+fn answer(request: &Value, sessions: &SessionStore) -> Result<Value, &'static str> {
+    let session = session_of(request)?;
+    let held = request
+        .get("held")
+        .and_then(Value::as_str)
+        .ok_or("unsupported")?;
+    let decision = request
+        .get("decision")
+        .and_then(hold::Answer::parse)
+        .ok_or("unsupported")?;
+    // A daemon that keeps no program status holds nothing.
+    let mut answered = Err("stale");
+    if !sessions.update_program_status(session, |store| answered = store.answer(held, decision)) {
+        return Err("unknown_session");
+    }
+    answered.map(|()| json!({"ok": true}))
+}
+
+/// `release {session}` (#770): the session's held request, if any, ends with no decision, so its
+/// program's own prompt asks. `release {all: true}` (the Labs switch turning off, no `session`)
+/// does so for every session on the daemon and drops every session's Codex Always allow rules.
+fn release(request: &Value, sessions: &SessionStore) -> Result<Value, &'static str> {
+    if request.get("all").and_then(Value::as_bool) == Some(true) {
+        sessions.update_every_program_status(Store::release_all);
+        return Ok(json!({"ok": true}));
+    }
+    let session = session_of(request)?;
+    if !sessions.update_program_status(session, |store| {
+        store.end_hold(None, None);
+    }) {
+        return Err("unknown_session");
+    }
+    Ok(json!({"ok": true}))
 }
 
 /// `seen` or `clear` against one session's store.

@@ -161,10 +161,13 @@ JSON, one envelope per request, each answered `{"version": 1, "result" | "error"
 
 | Request | Takes and answers | When the app sends it |
 | ------- | ----------------- | --------------------- |
-| `subscribe` | → `{available: true}`, then the events. A daemon built without its terminal state answers `available: false`. | On every daemon connection, for the tabs' status marks and alerts. |
+| `subscribe` | optional `answers` → `{available: true}`, then the events. A daemon built without its terminal state answers `available: false`. With `answers: true` the app answers held requests: while it is subscribed, every session's coding agent's permission requests are held for it. | On every daemon connection, for the tabs' status marks and alerts; with `answers` while Settings ▸ Labs ▸ Agents is on. |
 | `unsubscribe` | → `{ok: true}`. | When the app stops listening. |
 | `seen` | `session`, `revision`, optional `states` → drops the `done` and `error` reports shown as of `revision`. | You looked at the pane. |
 | `clear` | `session` → drops every report. | Clear Status. |
+| `answer` | Nightly only. `session`, `held` (the held request's id), `decision` ("allow", "always", "deny", or {"option": &lt;index>} for a question) → `{ok: true}`, handing the coding agent's hook its decision. The first answer wins: one for a request no longer held is `stale`, and one the request doesn't offer (Always allow where the held table's label is null, an option on a permission or on a question Workroom can't answer, a plain allow on a question) is `unsupported` and leaves it held. | An answer button in the Agents tab, the panel, the pane's banner or a notification. |
+| `release` | Nightly only. `session` → `{ok: true}`; its held request, if any, ends with no decision, so its program's own prompt asks. `all: true`, with no `session`, does so for every session on the daemon and drops every Codex Always allow rule it keeps. | Turning Settings ▸ Labs ▸ Agents off sends `all: true`. |
+| `transcripts` | Nightly only. optional `cwd` (one path) or `under` (paths), optional `limit` (200 by default, at most 1000) → `{transcripts, truncated, pending?}`: the past Claude Code and Codex conversations in their own transcripts on the daemon's machine whose recorded cwd is `cwd`, or is or is inside one of `under`, or any, newest first. Each row: `program`, `sessionId`, `cwd`, `branch`, `model`, `title`, `messages`, `messagesCapped`, `firstPrompt`, `updatedAt` (ms), `transcriptPath`, `configDir` or `codexHome` when not the default, `resume` `{argv, env}`, run in `cwd`, and `running` when a live program holds the conversation now: `{pid, session?}` with the Workroom terminal session `session` it runs in, or `{}` for a Codex thread whose process wasn't found (absent: not known to run; worked out for each reply, never cached, and left out of a reply whose 2 s wait for it ran out). `truncated` says older ones may exist. A path matches as given and as it resolves through symlinks. One scan runs at a time: a request joins its scope's, and one not done in 20 s gets the rows found so far with `truncated` and `pending: true` (absent otherwise), and a queued scan no request waits for any more is dropped; with 8 scans queued it is `busy`. Malformed fields are `unsupported`, as an older daemon answers the method. | The Agents tab's Ended group, and its Refresh; a pending reply shows Looking… and is asked again. |
 
 ## Events on stream 0
 
@@ -189,6 +192,10 @@ A session's records, as they are now: one per session in the snapshot that follo
 | `resumeStarted` | `true`, sent only then and in every event after: the program the session was started to resume has started, its helper's report of the record accepted, so the pane says it resumed. Left out of a session that resumes nothing, or whose resume the daemon declined (`resumeDeclined`). A hand-off's next program doesn't carry it. |
 | `resumeFailed` | `true`, sent only then and in every event after: the program the session was started to resume could not start, or exited with an error within 5 s of starting, so the pane says it couldn't be resumed. It can come with `resumeStarted` or, for a program that never started, without it. A hand-off's next program doesn't carry it. |
 | `resumeDeclined` | `true`, sent only then and in every event after: the daemon declined the resume the session was started for, so the pane says it got a new shell and the tab forgets the record. Sent from the session's first event when the record's folder is gone or its shell has no Workroom hook (only zsh and bash have one); else, for a shell that never said the hook loaded in it (one that skipped `.zshenv` or `ENV`), at its first OSC 133 prompt when its helper had not reported, or 30 s after the session started for a shell whose prompt sends no OSC 133. A shell whose hook loaded is waited for as long as it runs, so a hook its startup files keep from running is never declined. The daemon claims the unused launch file first, so nothing starts the program later, and the record it seeded goes with it. A hand-off's next program doesn't carry it. |
+| `changedAt` | Nightly only. When the session's state last changed, in milliseconds since the Unix epoch: a record's state, a record appearing or going, the command result, or a held request starting or ending. A message or progress alone doesn't change it. 0 until the first change. Carried by a hand-off. |
+| `agent` | Nightly only. What the session's coding agent last told its hooks, as the agent table below says, or null until the first report. Experimental, behind Settings ▸ Labs: only a session whose Claude Code or Codex runs Workroom's hooks has one. Carried by a hand-off. |
+| `held` | Nightly only. The coding agent's permission request Workroom holds for an answer, as the held table below says, or null for none. While one is held the session needs the user, whatever its records say. Experimental, behind Settings ▸ Labs. Never carried by a hand-off. |
+| `now` | Nightly only. The daemon's wall clock when the event was made, in milliseconds since the Unix epoch: what the app measures `changedAt` and the agent's times against, since a host's clock need not agree with the Mac's. Always the event's last field. |
 
 ### ProgramStatus `status` records
 
@@ -205,7 +212,46 @@ One record of a `status` event's `records`: what one program said through OSC 75
 | `message` | Its message. |
 | `episode` | Which time this record blocked, counted across the session; 0 until it first does. |
 | `notify` | Whether the app may alert for it. |
+| `changedAt` | Nightly only. When its state last changed, in milliseconds since the Unix epoch: a report in the state it was already in keeps it. 0 for not known, from a daemon that predates it, until the session's next change. |
 | `exitCode` | Only on the shell command's record: the command's exit code. |
+
+### ProgramStatus `status` agent {nightly}
+
+A `status` event's `agent`: what the session's coding agent last told the hooks Workroom installs in Claude Code and Codex (`workroom hook`, through the terminal API's `session.hook`). It adds detail to the records and never makes a mark. It follows the session's outermost conversation: another conversation's reports (a `claude -p` or `codex exec` the agent runs through its shell) are ignored until the kept one ends (`SessionEnd`), its program exits, or the shell's prompt comes back; then a new conversation (another `session_id` or program, or a start after an end) starts it afresh, as does the kept program moving to another conversation (`/clear`, `/new`, `/resume`). A report that changes nothing but `reportedAt` sends no event. Texts are made safe as a record's message is.
+
+| Field | What it says |
+| ----- | ------------ |
+| `program` | `claude` or `codex`. |
+| `sessionId` | The program's own id for the conversation. |
+| `transcriptPath` | Where the program writes the conversation's transcript; null from Codex. |
+| `cwd` | The folder the program runs in, as its latest report said, or null: where the app resumes the conversation once its terminal has ended. |
+| `title` | The conversation's title (Claude Code's `session_title`), or null. |
+| `prompt` | The last prompt submitted, cut to 512 bytes, or null. |
+| `tool` | The tool the agent is running, or null: `{name, summary, at}`, `summary` one line (the `Bash` command, a search's pattern, an edit's or read's path, a fetch's URL, else the tool's name), `at` when it started in milliseconds since the Unix epoch. Set by `PreToolUse`, cleared by its `PostToolUse` and by `Stop`. |
+| `subagents` | The subagents running, oldest first, at most 32: `{id, type, tool?}`, `tool` as the agent's own. `SubagentStart` adds one, `SubagentStop` removes it. |
+| `todos` | The session's todo list, or null until a todo tool keeps one: `{items: [{id?, subject, status, activeForm?}]}`, at most 100, from `TaskCreate` and `TaskUpdate` (with `id`), or `TodoWrite`, which replaces it whole. |
+| `reportedAt` | When the last report arrived, in milliseconds since the Unix epoch, as of the last one that changed anything else: one that changes only this sends no event. |
+| `ended` | Whether the conversation ended (`SessionEnd`). |
+
+### ProgramStatus `status` held {nightly}
+
+A `status` event's `held`: the permission request or question a coding agent's `PermissionRequest` hook asked Workroom to hold (the terminal API's `session.hold`), until `answer` answers it or it ends with no decision. It ends when the terminal answers it (program status leaves `blocked`, or the tool's `PostToolUse` arrives), a newer request replaces it, its hook goes, no app is left to answer, `release`, or its deadline. Texts are made safe as a record's message is.
+
+| Field | What it says |
+| ----- | ------------ |
+| `id` | Names this request, for `answer`; random, so one from before a hand-off never answers the next. |
+| `program` | `claude` or `codex`. |
+| `sessionId` | The conversation that asked (its `session_id`), or null when it named none. It can be another than `agent`'s: a nested run (a `claude -p` or `codex exec` the agent runs through its shell) asks in the same session, and its request is held and answered all the same. |
+| `tool` | The tool's name, such as `Bash` or `AskUserQuestion`. |
+| `summary` | One line: the tool's summary, as the agent table's, or the question. |
+| `kind` | `permission`, or `question` for Claude Code's AskUserQuestion. |
+| `options` | A question's options, `[{label, description?}]`, which `{option: <index>}` answers; for several questions, the first one's. Empty for a permission. |
+| `answerable` | Whether Workroom can answer it: false for several questions or a multiple choice, which only the terminal answers. |
+| `alwaysLabel` | What the Always allow button says, or null when it isn't offered: `Always allow` for Claude Code's rules and for Codex, `Allow all edits` for Claude Code's switch to accepting edits. It allows for this session only. |
+| `alwaysScope` | What Always allow covers beyond this request, for the app to show with the button, or null when it covers exactly this request (a Claude Code `Bash` rule that is the command itself, or any Codex rule). Otherwise Claude Code's rules as it writes them, joined with ", " (such as `Bash(git commit:*)` or `WebFetch(domain:example.com)`), or `every edit this session` for Allow all edits, with `; access to <directories>` when it adds any. Rules past 2 KiB are counted (`, and 2 more`), never left out unsaid. |
+| `detail` | The request's full text, `{text, truncated}`, or null when the summary says it all (a question): a shell command whole; an edit's path, then what it replaces and with what; a write's path, then its content; an `apply_patch` patch; any other tool's input as indented JSON. Line breaks are kept; it is cut at 16 KiB on a character boundary, `truncated` saying so. |
+| `at` | When the hold started, in milliseconds since the Unix epoch. |
+| `deadline` | When it gives up with no decision, in milliseconds since the Unix epoch. |
 
 ### ProgramStatus `status` resume
 
@@ -367,6 +413,53 @@ workroom add-project [PATH]
 | `--clone` | yes |  | Clone this repository URL into PATH, then register it |
 | `--create` |  |  | Create and git-initialize the directory if it does not already exist |
 
+### `workroom agent-hooks` {nightly}
+
+Install, remove or report Workroom's hooks plugin for Claude Code and Codex (used by the desktop app). The app runs it for: Settings ▸ Labs ▸ Agents, and each host's bootstrap, to install, remove or check the hooks plugin for Claude Code and Codex.
+
+```text
+workroom agent-hooks install|remove|status
+```
+
+#### `workroom agent-hooks install`
+
+Install the plugin in each Claude profile and in Codex.
+
+```text
+workroom agent-hooks install
+```
+
+| Flag | Takes a value | Required | Usage |
+| ---- | ---- | ---- | ---- |
+| `--login-environment` |  |  | Read PATH, CLAUDE_CONFIG_DIR and CODEX_HOME from the login shell's environment |
+| `--owner` | yes |  | Who wants the plugin, as the app's bundle id: install adds it (cli when not given), remove takes it away and uninstalls only when no owner is left |
+
+#### `workroom agent-hooks remove`
+
+Remove the plugin from each Claude profile and Codex, then its folder, once no owner wants it.
+
+```text
+workroom agent-hooks remove
+```
+
+| Flag | Takes a value | Required | Usage |
+| ---- | ---- | ---- | ---- |
+| `--login-environment` |  |  | Read PATH, CLAUDE_CONFIG_DIR and CODEX_HOME from the login shell's environment |
+| `--owner` | yes |  | Who wants the plugin, as the app's bundle id: install adds it (cli when not given), remove takes it away and uninstalls only when no owner is left |
+| `--all` |  |  | Uninstall whoever wants it, as remove without --owner does |
+
+#### `workroom agent-hooks status`
+
+Say whether each Claude profile and Codex has the plugin, and who wants it.
+
+```text
+workroom agent-hooks status
+```
+
+| Flag | Takes a value | Required | Usage |
+| ---- | ---- | ---- | ---- |
+| `--login-environment` |  |  | Read PATH, CLAUDE_CONFIG_DIR and CODEX_HOME from the login shell's environment |
+
 ### `workroom claim-provisioned`
 
 Move the remote entries a build made from another config into this one (used by the desktop app). The app runs it for: At launch, moving the remote workrooms a build made into its own config.
@@ -451,6 +544,34 @@ workroom include-archive
 | ---- | ---- | ---- | ---- |
 | `--output` | yes | yes | The file to write the tar to |
 | `--project` | yes |  | Project directory (defaults to the current directory) |
+
+### `workroom hook` {nightly}
+
+Report a Claude Code or Codex hook event to this session's daemon (run by the hooks Workroom installs). The app runs it for: Every hook entry Coding Agents installs in Claude Code and Codex (`claude` or `codex`), to report each event to the session's daemon. Experimental, behind Settings ▸ Labs.
+
+```text
+workroom hook claude|codex
+```
+
+#### `workroom hook claude`
+
+Report a Claude Code hook event, its input on stdin.
+
+```text
+workroom hook claude
+```
+
+No flags.
+
+#### `workroom hook codex`
+
+Report a Codex hook event, its input on stdin.
+
+```text
+workroom hook codex
+```
+
+No flags.
 
 ### `workroom resume-hook`
 

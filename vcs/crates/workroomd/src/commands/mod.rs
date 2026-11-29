@@ -23,6 +23,7 @@
 //! one's included, are offered as Go offers them.
 
 mod add_project;
+pub(crate) mod agent_hooks;
 mod agents;
 mod api;
 mod base;
@@ -41,6 +42,7 @@ mod docs;
 mod envelope;
 mod events;
 mod git;
+mod hook;
 mod host;
 mod include_archive;
 mod kind;
@@ -332,6 +334,49 @@ const COMMANDS: &[Command] = &[
                 },
             ],
         )
+    },
+    Command {
+        name: "agent-hooks",
+        aliases: &[],
+        usage: "agent-hooks install|remove|status",
+        short: "Install, remove or report Workroom's hooks plugin for Claude Code and Codex (used \
+                by the desktop app)",
+        long: None,
+        // The app's, from Settings ▸ Labs ▸ Agents and each host's bootstrap (#768, #769).
+        hidden: true,
+        mac_only: false,
+        flags: &[],
+        subcommands: &[
+            subcommand(
+                AGENT_HOOKS,
+                false,
+                "install",
+                "agent-hooks install",
+                "Install the plugin in each Claude profile and in Codex",
+                agent_hooks::INSTALL_FLAGS,
+            ),
+            subcommand(
+                AGENT_HOOKS,
+                false,
+                "remove",
+                "agent-hooks remove",
+                "Remove the plugin from each Claude profile and Codex, then its folder, once no \
+                 owner wants it",
+                agent_hooks::REMOVE_FLAGS,
+            ),
+            subcommand(
+                AGENT_HOOKS,
+                false,
+                "status",
+                "agent-hooks status",
+                "Say whether each Claude profile and Codex has the plugin, and who wants it",
+                agent_hooks::STATUS_FLAGS,
+            ),
+        ],
+        // `install`, `remove` or `status`, which `agent_hooks::run` checks.
+        arity: Arity::Own,
+        operands: Operands::Nothing,
+        implementation: AGENT_HOOKS,
     },
     Command {
         name: "api",
@@ -874,6 +919,40 @@ const COMMANDS: &[Command] = &[
         implementation: sessions::run,
     },
     Command {
+        name: "hook",
+        aliases: &[],
+        usage: "hook claude|codex",
+        short: "Report a Claude Code or Codex hook event to this session's daemon (run by the \
+                hooks Workroom installs)",
+        long: None,
+        // Every hook entry the Coding Agents install writes runs it (ADR 0084); nobody types it.
+        hidden: true,
+        mac_only: false,
+        flags: &[],
+        subcommands: &[
+            subcommand(
+                HOOK,
+                false,
+                "claude",
+                "hook claude",
+                "Report a Claude Code hook event, its input on stdin",
+                &[],
+            ),
+            subcommand(
+                HOOK,
+                false,
+                "codex",
+                "hook codex",
+                "Report a Codex hook event, its input on stdin",
+                &[],
+            ),
+        ],
+        // `claude` or `codex`, which `hook::run` checks.
+        arity: Arity::Own,
+        operands: Operands::Nothing,
+        implementation: HOOK,
+    },
+    Command {
         name: "resume-hook",
         aliases: &[],
         usage: "resume-hook report|install|remove",
@@ -1039,8 +1118,10 @@ const COMMANDS: &[Command] = &[
     },
 ];
 
+const AGENT_HOOKS: Implementation = agent_hooks::run;
 const API: Implementation = api::run;
 const BASE: Implementation = base::run;
+const HOOK: Implementation = hook::run;
 const HOST: Implementation = host::run;
 const RESUME_HOOK: Implementation = resume_hook::run;
 const SKILL: Implementation = skill::run;

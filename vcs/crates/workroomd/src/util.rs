@@ -1,8 +1,60 @@
 //! Small helpers more than one context uses and none owns.
 
+use std::fs::File;
+use std::io;
+use std::os::fd::AsRawFd;
 use std::panic::Location;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, LockResult, Mutex, MutexGuard, TryLockError, TryLockResult};
+use std::time::{Duration, Instant};
+
+/// One `flock(2)` call on `file` with `operation` (`LOCK_EX`, `LOCK_SH`, `LOCK_UN`, with or
+/// without `LOCK_NB`), and the OS error it failed with. It waits only as `operation` says: never
+/// with `LOCK_NB`.
+pub(crate) fn flock(file: &File, operation: libc::c_int) -> io::Result<()> {
+    // SAFETY: the descriptor belongs to `file`, open for the call; flock takes integers.
+    if unsafe { libc::flock(file.as_raw_fd(), operation) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Why [`flock_until`] didn't take the lock.
+#[derive(Debug)]
+pub(crate) enum FlockWait {
+    /// Another holder still had it at the deadline.
+    TimedOut,
+    /// `flock` failed for a reason other than another holder.
+    Failed(io::Error),
+}
+
+/// Takes `file`'s exclusive `flock(2)` lock, trying without blocking every `pause` until
+/// `deadline`, so a stuck holder can't hold the caller forever. Tried at least once, the deadline
+/// passed or not. `EINTR` counts as held, though a `LOCK_NB` call never waits to be interrupted.
+pub(crate) fn flock_until(
+    file: &File,
+    deadline: Instant,
+    pause: Duration,
+) -> Result<(), FlockWait> {
+    loop {
+        let error = match flock(file, libc::LOCK_EX | libc::LOCK_NB) {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+        let held = matches!(
+            error.raw_os_error(),
+            Some(code) if code == libc::EWOULDBLOCK || code == libc::EINTR
+        );
+        if !held {
+            return Err(FlockWait::Failed(error));
+        }
+        if Instant::now() >= deadline {
+            return Err(FlockWait::TimedOut);
+        }
+        std::thread::sleep(pause);
+    }
+}
 
 /// This machine's hostname (`gethostname`), or none when it can't be read.
 pub(crate) fn hostname() -> Option<String> {
@@ -177,6 +229,16 @@ pub(crate) fn unix_seconds() -> Option<u64> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .map(|elapsed| elapsed.as_secs())
+}
+
+/// Milliseconds since the Unix epoch, 0 on a clock set before it: the wall-clock stamps program
+/// status carries (`changed_at`, a hook's `reported_at`), where 0 means not known.
+pub(crate) fn unix_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        })
 }
 
 /// This process's effective user id.

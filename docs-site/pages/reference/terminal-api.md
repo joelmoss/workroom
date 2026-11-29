@@ -5,9 +5,9 @@ description: "Every method of the terminal API, with its parameters, result, err
 
 <!-- Generated from the workroom binary's commands by `make docs-cli`. Don't edit by hand. -->
 
-The terminal API is the daemon's public JSON service: what the `workroom` commands that drive terminals call, and what a script or coding agent can call itself with `workroom api call`. This page is generated from the methods and schemas the daemon serves, the ones `workroom api describe` shows. It describes revision 1.
+The terminal API is the daemon's public JSON service: what the `workroom` commands that drive terminals call, and what a script or coding agent can call itself with `workroom api call`. This page is generated from the methods and schemas the daemon serves, the ones `workroom api describe` shows. It describes revision 3.
 
-The API is a stable contract: a release only ever adds methods and fields, and never removes, renames or changes the meaning of one. `revision`, in every reply, counts the additions, so check it when you need one. Every method and field on this page arrived in revision 1, the first. The daemon serves the same API on your Mac and on every remote host.
+The API is a stable contract: a release only ever adds methods and fields, and never removes, renames or changes the meaning of one. `revision`, in every reply, counts the additions, so check it when you need one. Every method and field on this page arrived in revision 1, the first, unless its section names a later one. The daemon serves the same API on your Mac and on every remote host.
 
 To see how to use it, read [Drive terminals from agents and scripts](../guides/drive-terminals-from-agents-and-scripts.md). For the kinds a failure can have, read [JSON output and exit codes](json-output.md#the-terminal-apis-kinds). The Mac app also uses [internal APIs](internal-apis.md), which carry no such promise.
 
@@ -131,7 +131,7 @@ Its `result`, with the schemas it holds left out (`…`): they are what this pag
     }
   ],
   "request": "…",
-  "revision": 1
+  "revision": 3
 }
 ```
 
@@ -763,6 +763,84 @@ Its `result`:
 }
 ```
 
+### `session.hook` {nightly}
+
+A coding agent's hook reports one event to the session it runs in: Claude Code's or Codex's hook input, whole, as `workroom hook claude|codex` sends it. The daemon keeps what it follows (the conversation, its title and last prompt, the tool running and its subagents and todo list) beside the session's program status, for the app; an event it doesn't follow changes nothing, and so does another conversation's while the one kept lasts (a nested `claude -p` or `codex exec`). Answered at once. The caller is the session the hook's process runs in, never the one its `caller` names: a hook outside every session's process tree is `TargetNotFound`.
+
+Since revision 2.
+
+**Parameters**
+
+| Field | Type | Required | Description |
+| ----- | ---- | -------- | ----------- |
+| `event` | string | yes | The hook event, as the program names it (`hook_event_name`): `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStart`, `SubagentStop`, `SessionEnd`, `PermissionRequest`. Any other is accepted and changes nothing. |
+| `payload` | object | yes | The hook's input, the JSON the program wrote to its stdin. |
+| `program` | string | yes | The program whose hook reports: Claude Code or Codex. One of `claude`, `codex`. |
+
+**Result**
+
+| Field | Type | Required | Description |
+| ----- | ---- | -------- | ----------- |
+| `ok` | boolean | yes | Always true. |
+
+**Errors**: [`TargetNotFound`](json-output.md#the-terminal-apis-kinds) (3), and [`InvalidRequest`](json-output.md#the-terminal-apis-kinds) (2), [`TooLarge`](json-output.md#the-terminal-apis-kinds) (2), [`InternalError`](json-output.md#error-kinds) (1), which any method can return.
+
+**Example**
+
+```sh
+workroom api call session.hook '{"event":"PreToolUse","payload":{"cwd":"/work/app","hook_event_name":"PreToolUse","session_id":"4f6b1d2e-8c3a-4e5f-9a7b-1c2d3e4f5a6b","tool_input":{"command":"npm test"},"tool_name":"Bash","tool_use_id":"toolu_01Bash","transcript_path":"/home/dev/.claude/projects/-work-app/4f6b1d2e-8c3a-4e5f-9a7b-1c2d3e4f5a6b.jsonl"},"program":"claude"}'
+```
+
+Its `result`:
+
+```json
+{
+  "ok": true
+}
+```
+
+### `session.hold` {nightly}
+
+A coding agent's `PermissionRequest` hook asks Workroom to hold the request until the app answers it: Claude Code's or Codex's hook input, whole, as `workroom hook claude|codex` sends it. Answered once, when the hold ends, with the decision the hook prints, or null for none, so the program's own prompt asks: at once when no Workroom app can answer (none attached to the session as `app`, none subscribed to its program status to answer), and when the request is answered in the terminal, released, replaced by a newer one, its last app goes, or `deadline_ms` passes. A request a Codex Always allow already allows is allowed at once. The caller is the session the hook's process runs in, never the one its `caller` names: a hook outside every session's process tree is `TargetNotFound`.
+
+Since revision 3.
+
+**Parameters**
+
+| Field | Type | Required | Description |
+| ----- | ---- | -------- | ----------- |
+| `deadline_ms` | integer | yes | When the hook gives up, in milliseconds since the Unix epoch: its timeout less 5 s. The hold answers no decision then. At most 600 s from now is held. At least 0. |
+| `payload` | object | yes | The hook's input, the JSON the program wrote to its stdin, whole. |
+| `program` | string | yes | The program whose `PermissionRequest` hook asks: Claude Code or Codex. One of `claude`, `codex`. |
+
+**Result**
+
+| Field | Type | Required | Description |
+| ----- | ---- | -------- | ----------- |
+| `decision` | object or null | yes | What the hook prints under `hookSpecificOutput.decision`, or null for no decision: nobody could answer, the request was answered in the terminal, released, replaced by a newer one, or ran out of time, and the program's own prompt asks. |
+| `decision.behavior` | string | yes | One of `allow`, `deny`. |
+| `decision.message` | string |  | With `deny`: what the program is told. |
+| `decision.updatedInput` | object |  | A question's answer: the tool's input with `answers`. |
+| `decision.updatedPermissions` | array of any |  | Claude Code's Always allow: its own suggestions, for this session only. |
+
+**Errors**: [`TargetNotFound`](json-output.md#the-terminal-apis-kinds) (3), and [`InvalidRequest`](json-output.md#the-terminal-apis-kinds) (2), [`TooLarge`](json-output.md#the-terminal-apis-kinds) (2), [`InternalError`](json-output.md#error-kinds) (1), which any method can return.
+
+**Example**
+
+```sh
+workroom api call session.hold '{"deadline_ms":1795781395000,"payload":{"cwd":"/work/app","hook_event_name":"PermissionRequest","permission_suggestions":[{"behavior":"allow","destination":"localSettings","rules":[{"ruleContent":"npm test","toolName":"Bash"}],"type":"addRules"}],"session_id":"4f6b1d2e-8c3a-4e5f-9a7b-1c2d3e4f5a6b","tool_input":{"command":"npm test"},"tool_name":"Bash","transcript_path":"/home/dev/.claude/projects/-work-app/4f6b1d2e-8c3a-4e5f-9a7b-1c2d3e4f5a6b.jsonl"},"program":"claude"}'
+```
+
+Its `result`:
+
+```json
+{
+  "decision": {
+    "behavior": "allow"
+  }
+}
+```
+
 ### `events.subscribe`
 
 The daemon's events, streamed: the sessions as they are (one `session` event each, then `snapshot-complete`), then each session created, ended and moved to another workroom, each change of its coding agent's program status, each run state, each client attaching and detaching, each send typed into it and each label it is given, as they happen, every one with the `boot` and `revision` a caller resumes from with `since`. By default the caller's scope's; `workroom`, `all`, `session` and `types` say whose and which. The stream goes on until the caller hangs up. A connection and the daemon each hold a few subscriptions at once, and one past them is `Busy`.
@@ -990,7 +1068,7 @@ How every reply that lists sessions gives one.
 
 | Field | Type | Required | Description |
 | ----- | ---- | -------- | ----------- |
-| `coding_agent` | object or null | yes | What its program last said through program status (OSC 7501): the newest report waiting on the user, else the newest. Null with none. |
+| `coding_agent` | object or null | yes | What its program last said through program status (OSC 7501): the newest report waiting on the user, else the newest. Null with none. While Workroom holds its coding agent's permission request (`session.hold`), `blocked` and waiting on the user, with the request's summary, whatever it reports. |
 | `coding_agent.app` | string | yes | The program, such as `claude`. |
 | `coding_agent.message` | string | yes |  |
 | `coding_agent.state` | string | yes | One of `idle`, `working`, `done`, `blocked`, `error`. |

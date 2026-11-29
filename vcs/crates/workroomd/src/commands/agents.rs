@@ -24,6 +24,7 @@ pub(super) struct Guided {
 #[cfg(test)]
 pub(super) const NOT_TERMINAL_API: &[&str] = &[
     "add-project",
+    "agent-hooks",
     "base",
     "claim-provisioned",
     "completion",
@@ -31,6 +32,7 @@ pub(super) const NOT_TERMINAL_API: &[&str] = &[
     "delete",
     "delete-project",
     "help",
+    "hook",
     "host",
     "include-archive",
     "list",

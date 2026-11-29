@@ -46,6 +46,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # The release archive `update` installs from: a gzipped tar (`tar`, below). flate2 is already in
 # the tree (gix).
 flate2 = "1"
+# Counting a transcript's message lines by their markers without parsing them (#772); already in
+# the graph through regex-automata.
+memchr = "2"
 wr-protocol = { path = "../wr-protocol" }
 # Ending child processes and their trees, draining their output, descriptor flags.
 wr-exec = { path = "../wr-exec" }

@@ -2103,6 +2103,7 @@ dependencies = [
  "flate2",
  "ghostty-vt",
  "libc",
+ "memchr",
  "notify",
  "png",
  "regex",
