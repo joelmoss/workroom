@@ -428,8 +428,8 @@ struct RootView: View {
       }
       .onDisappear { ThemeService.shared.unregisterTerminals(store.terminals) }
       .onChange(of: appearance) { _ in applyAppearance() }
-      // The theme picker is deliberately NOT here: it's a dropdown anchored to a toolbar button
-      // (`TrailingTitlebarBar`), because a sheet is the wrong shape for a live preview.
+      // The theme picker is deliberately NOT here: it's a dropdown anchored to an activity-bar button
+      // (`ActivityBarAppearanceControls`), because a sheet is the wrong shape for a live preview.
       .modifier(WhatsNewLaunchCheck(store: store, presented: $whatsNewShown))
   }
 
@@ -578,7 +578,8 @@ struct RootView: View {
   /// what's on screen: the split when a member is selected, else the lone visible workroom (a drop onto
   /// which seeds a fresh split).
   private func workroomDropLayout() -> PaneLayout<SidebarID>? {
-    guard let sid = store.selectedTargetID else { return nil }
+    // The Agents tab has no workroom pane to drop beside.
+    guard let sid = store.selectedTargetID, sid != .agents else { return nil }
     return store.visibleWorkroomLayout(for: sid)
   }
 
@@ -603,7 +604,22 @@ struct RootView: View {
 
   @ViewBuilder
   private var detailContent: some View {
-    if store.selectedTarget != nil {
+    if store.showsAgentsTab {
+      // The Agents tab (#754), a destination of its own: no terminal, so none of the workroom
+      // body's panes. Its scroll position is the window's, so Back to it lands where it was.
+      AgentsTabView()
+        .environment(\.agentsTabScrollPosition, store.agentsTabScrollPosition)
+        .environment(\.agentsTabLayout, store.agentsTabLayout)
+        .environment(\.agentsPastSessions, store.agentsPastSessions)
+        // Zero minimums, said outright: left unset, the frame passes up the tab's own minimum,
+        // which its wrapped text (the hook offer, the empty state) makes tall when measured
+        // narrow. The window's content then outgrew the window, clipping the sidebar, the tab's
+        // header and its last groups (#754).
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("agents.tab")
+        .background(ThemeFill.panel, ignoresSafeAreaEdges: [])
+    } else if store.selectedTarget != nil {
       // The focused target's terminal body — ALWAYS rendered through `WorkroomSplitView` (a no-split
       // case is just `.leaf(selected)`), so single↔split is a leaf-set change, never a structural swap
       // that would re-parent the surface and blank a pane (issue #23, the same lesson as

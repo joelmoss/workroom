@@ -32,8 +32,15 @@ final class ProgramStatusAlerts: ObservableObject {
 
   /// Every request waiting in a terminal attached in an open window, oldest first.
   @Published private(set) var waiting: [WaitingRequest] = []
+  /// The sessions ⇧⌘M goes through, waiting longest first: `waiting`'s, and with Settings ▸ Labs ▸
+  /// Agents on, every other session waiting on a host the app watches, which no tab shows (#760).
+  @Published private(set) var waitingSessions: [UUID] = []
 
   var monitor: ProgramStatusMonitor = .shared
+  /// Whether ⇧⌘M reaches sessions no tab shows: the Agents switch.
+  var reachesSessionsWithNoTab: () -> Bool = { AgentsLab.shared.isOn }
+  /// Opens a session's terminal however it can (`AgentsNavigator`), for one no tab shows.
+  var openSession: (UUID) -> Bool = { AgentsNavigator.shared.open(sessionID: $0) }
   /// Every host whose terminals raise notifications: each window's and the Quick Terminal's.
   var notifyingHosts: () -> [any NotifyingHost] = { WindowRegistry.shared.notifyingHosts }
   var isEnabled: () -> Bool = { Defaults[.notifyWhenTerminalNeedsMe] }
@@ -44,8 +51,8 @@ final class ProgramStatusAlerts: ObservableObject {
   var onWaitingChange: (() -> Void)?
 
   private var listener: UUID?
-  /// Episodes now blocked, with the session and record they belong to.
-  private var open: [String: (session: UUID, record: String)] = [:]
+  /// Episodes now waiting, by key.
+  private var open: [String: Episode] = [:]
   private var notified: Set<String> = []
   /// Episodes Workroom has alerted, or will once a cooldown ends: only these absorb the program's own
   /// notification, so one that arrives for a request Workroom never raised is still shown.
@@ -77,19 +84,79 @@ final class ProgramStatusAlerts: ObservableObject {
 
   // MARK: Episodes
 
+  /// One request a session waits on the user for, open now.
+  private struct Episode {
+    let session: UUID
+    /// The `blockedSince` key of every record it has been (`ProgramStatusSession.blockedKey`): a
+    /// blocked record's, and the held request's (#771) once one is held for it.
+    var parts: Set<String>
+    /// What it shows: the held request's record while one is held, else its blocked record.
+    var record: ProgramStatusRecord
+    var since: Date
+  }
+
+  /// A request `session` waits on now: a blocked record, the request its daemon holds (#771), or
+  /// both, which are one request.
+  private struct Request {
+    /// The key it opens as when it is new: its blocked record's episode, else the held one's.
+    let key: String
+    let parts: Set<String>
+    let record: ProgramStatusRecord
+    let since: Date
+  }
+
+  /// `current`'s requests. With Settings ▸ Labs ▸ Agents on (`ProgramStatusMonitor.answers`), the
+  /// request its daemon holds needs the user whatever its records say (Codex reports `working`
+  /// while its hook holds, and its terminal shows nothing), and is folded into the newest blocked
+  /// record when there is one: Claude Code reports `blocked` for the whole hold, and that is one
+  /// request, not two. Off, only blocked records, as before.
+  private func requests(of session: UUID, in current: ProgramStatusSession?) -> [Request] {
+    guard let current else { return [] }
+    let since = { current.blockedSince[ProgramStatusSession.blockedKey($0)] ?? .distantPast }
+    let key = { Self.episode(boot: current.boot, session: session, record: $0) }
+    var found: [Request] = []
+    for record in current.records where record.state == .blocked {
+      let part = ProgramStatusSession.blockedKey(record)
+      guard !found.contains(where: { $0.parts.contains(part) }) else { continue }
+      found.append(Request(key: key(record), parts: [part], record: record, since: since(record)))
+    }
+    guard monitor.answers, let held = current.heldRecord else { return found }
+    let part = ProgramStatusSession.blockedKey(held)
+    guard let newest = found.indices.max(by: { found[$0].since < found[$1].since }) else {
+      return [Request(key: key(held), parts: [part], record: held, since: since(held))]
+    }
+    // Its answers name the held request, so it shows the held request's text.
+    found[newest] = Request(
+      key: found[newest].key, parts: found[newest].parts.union([part]), record: held,
+      since: min(found[newest].since, since(held)))
+    return found
+  }
+
   func apply(_ change: ProgramStatusMonitor.Change) {
     for session in change.sessions {
       let current = monitor.sessions[session]
-      let blocked = (current?.records ?? []).filter { $0.state == .blocked }
-      let keys = Dictionary(
-        blocked.map { (Self.episode(boot: current?.boot ?? "", session: session, record: $0), $0) },
-        uniquingKeysWith: { first, _ in first })
-      for (key, entry) in open where entry.session == session && keys[key] == nil {
-        resolve(key)
+      // An open episode stays open while any record it has been still waits: a held request and
+      // its blocked record can come and go in separate events, in either order, and one request
+      // must never alert twice.
+      var unclaimed = open.filter { $0.value.session == session }
+      var keys: [(key: String, request: Request)] = []
+      for request in requests(of: session, in: current) {
+        let key =
+          unclaimed.first { !$0.value.parts.isDisjoint(with: request.parts) }?.key ?? request.key
+        unclaimed.removeValue(forKey: key)
+        keys.append((key, request))
       }
-      for (key, record) in keys {
-        if open[key] == nil {
-          open[key] = (session, record.id)
+      for key in unclaimed.keys { resolve(key) }
+      for (key, request) in keys {
+        let record = request.record
+        if var episode = open[key] {
+          episode.parts.formUnion(request.parts)
+          episode.record = record
+          episode.since = min(episode.since, request.since)
+          open[key] = episode
+        } else {
+          open[key] = Episode(
+            session: session, parts: request.parts, record: record, since: request.since)
           // There before the app was, or blocked while someone was looking at its terminal (the
           // rule a probed request gets from `alert`, for one the daemon promotes later): shown,
           // never alerted.
@@ -123,8 +190,9 @@ final class ProgramStatusAlerts: ObservableObject {
     }
     // A command result (#473) is the shell's, not a turn.
     let records = current.records.filter { $0.exitCode == nil }
-    // Not reporting: the program has gone, so the next one's notifications are its own.
-    if !current.reporting
+    // Not reporting: the program has gone, so the next one's notifications are its own. A request
+    // the daemon holds (#771) is a turn still going.
+    if !current.reporting || open.values.contains(where: { $0.session == session })
       || records.contains(where: { $0.state == .working || $0.state == .blocked })
     {
       finished.remove(session)
@@ -249,14 +317,9 @@ final class ProgramStatusAlerts: ObservableObject {
     guard isEnabled(), let current = monitor.sessions[session] else {
       return showNow(session, body: body, show)
     }
-    let requests = current.records
-      .filter { $0.state == .blocked }
-      .map { (key: Self.episode(boot: current.boot, session: session, record: $0), record: $0) }
-      .filter { open[$0.key] != nil }
-      .sorted {
-        let since = { current.blockedSince[ProgramStatusSession.blockedKey($0)] ?? .distantPast }
-        return since($0.record) > since($1.record)
-      }
+    let requests = open.filter { $0.value.session == session }
+      .map { (key: $0.key, record: $0.value.record, since: $0.value.since) }
+      .sorted { ($0.since, $0.key) > ($1.since, $1.key) }
     if let request = requests.first {
       if raised.contains(request.key) {
         for host in notifyingHosts() { host.mergeIntoNeedsYou(episode: request.key, body: body) }
@@ -315,21 +378,24 @@ final class ProgramStatusAlerts: ObservableObject {
 
   func recomputeWaiting() {
     let enabled = isEnabled()
-    let next = open.compactMap { key, entry -> WaitingRequest? in
-      guard let session = monitor.sessions[entry.session],
-        let record = session.records.first(where: {
-          $0.id == entry.record && $0.state == .blocked
-            && Self.episode(boot: session.boot, session: entry.session, record: $0) == key
-        }),
-        !attachments(of: entry.session).isEmpty
-      else { return nil }
-      return WaitingRequest(
-        id: key, session: entry.session, record: record,
-        since: session.blockedSince[ProgramStatusSession.blockedKey(record)] ?? .distantPast,
+    // `open` follows every change of the monitor's (`apply`), so it is what waits now.
+    let all = open.compactMap { key, entry -> (request: WaitingRequest, shown: Bool)? in
+      guard let session = monitor.sessions[entry.session] else { return nil }
+      let request = WaitingRequest(
+        id: key, session: entry.session, record: entry.record, since: entry.since,
         stale: monitor.hosts[session.host] == .stale,
-        counted: (record.notify || raised.contains(key)) && enabled)
+        counted: (entry.record.notify || raised.contains(key)) && enabled)
+      return (request, !attachments(of: entry.session).isEmpty)
     }
-    .sorted { ($0.since, $0.id) < ($1.since, $1.id) }
+    .sorted { ($0.request.since, $0.request.id) < ($1.request.since, $1.request.id) }
+    // The badge and the menu bar count only what an open tab shows, with Agents on or off.
+    let next = all.filter(\.shown).map(\.request)
+    let reachable = reachesSessionsWithNoTab() ? all.map(\.request) : next
+    var sessions: [UUID] = []
+    for request in reachable where !sessions.contains(request.session) {
+      sessions.append(request.session)
+    }
+    if sessions != waitingSessions { waitingSessions = sessions }
     guard next != waiting else { return }
     waiting = next
     onWaitingChange?()
@@ -353,16 +419,15 @@ final class ProgramStatusAlerts: ObservableObject {
   // MARK: ⇧⌘M
 
   /// Go to the terminal that has waited longest; from a waiting terminal, to the next one, wrapping.
-  /// Returns false (the caller beeps) when there is nowhere else to go.
+  /// With Agents on (#760) that includes a session no tab shows, which opens as a new tab
+  /// (`AgentsNavigator`). Returns false (the caller beeps) when there is nowhere else to go.
   @discardableResult
   func goToNextWaiting(from keyHost: (any NotifyingHost)?) -> Bool {
-    var sessions: [UUID] = []
-    for request in waiting where !sessions.contains(request.session) {
-      sessions.append(request.session)
-    }
-    guard let next = Self.next(after: keyHost?.focusedTerminalSession, in: sessions),
-      let destination = attachments(of: next).first
+    guard let next = Self.next(after: keyHost?.focusedTerminalSession, in: waitingSessions)
     else { return false }
+    guard let destination = attachments(of: next).first else {
+      return reachesSessionsWithNoTab() && openSession(next)
+    }
     WindowRegistry.shared.open(targetID: destination.target, tabID: destination.tab, notifID: nil)
     return true
   }

@@ -34,6 +34,9 @@ struct WorkroomNotification: Identifiable, Equatable {
   /// The window that raised it (its store), so closing that window drops it (ADR 0064, #573 D3).
   /// A workroom moving to another window takes its notifications along (`repoint`).
   var origin: ObjectIdentifier? = nil
+  /// For a "needs you" alert whose request Workroom can answer (#771): what its banner's actions
+  /// answer, set as the banner posts.
+  var answer: NeedsYouAnswer? = nil
 }
 
 /// The notification spine: an in-memory, session-only history that drives every surface

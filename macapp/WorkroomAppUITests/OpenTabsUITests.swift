@@ -196,15 +196,15 @@ final class OpenTabsUITests: XCTestCase {
     XCTAssertTrue(landed, "a standalone row at \(landsAt) of \(before): \(workroomRowOrder(app))")
   }
 
-  /// The switcher's "+" menu makes a terminal or a group, in the Open Tabs view; opening a workroom is
-  /// ⌘O's.
-  func testThePlusMenuOffersNewTerminalAndNewGroup() {
+  /// The switcher's "+" menu makes a terminal or a group, or opens the Quick Terminal, in the Open
+  /// Tabs view; opening a workroom is ⌘O's.
+  func testThePlusMenuOffersNewTerminalNewGroupAndQuickTerminal() {
     let app = launchedApp()
     let plus = element(app, "sidebar.add")
     XCTAssertTrue(plus.waitForExistence(timeout: 15), "the switcher's \"+\"")
 
     plus.click()
-    for title in ["New Terminal", "New Terminal Group…"] {
+    for title in ["New Terminal", "New Terminal Group…", "Quick Terminal"] {
       XCTAssertNotNil(app.waitForHittableMenuItem(titled: title), "its menu offers \(title)")
     }
     XCTAssertFalse(element(app, "sidebar.open.add.openWorkroom").exists, "not Open Workroom…")

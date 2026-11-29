@@ -11,14 +11,18 @@ extension DaemonBootstrap {
   /// the host gets Settings ▸ AI Agents' Workroom skill setting (`WorkroomSkill.hostPolicy`),
   /// unless `workroomSkill` says otherwise, and the setting hears how it went; so does Settings ▸
   /// Terminal's Claude Code resume hook (`ClaudeResumeHook.hostPolicy`, #828), unless
-  /// `resumeHook` says otherwise.
+  /// `resumeHook` says otherwise; and so does Settings ▸ Labs ▸ Agents' hooks
+  /// (`AgentHooksInstaller.beginHostSync`, #768, #769), unless `agentHooks` says otherwise. None of
+  /// them holds the connect up or fails it.
   static func connect(
     host: HostID, driver: any HostDriver, socket: String,
     daemon: (String) -> URL? = PersistentSessionPaths.linuxDaemonURL(architecture:),
     handOff: Bool = true, resources: URL? = GhosttyResources.bundledURL,
-    workroomSkill: WorkroomSkillPolicy? = nil, resumeHook: WorkroomSkillPolicy? = nil
+    workroomSkill: WorkroomSkillPolicy? = nil, resumeHook: WorkroomSkillPolicy? = nil,
+    agentHooks: AgentHooksInstaller.HostPlan? = nil
   ) async throws -> DaemonClient {
-    try await connect(
+    let hooks = agentHooks ?? AgentHooksInstaller.beginHostSync(for: host)
+    return try await connect(
       host: host, driver: driver, socket: socket, daemon: daemon, handOff: handOff,
       resources: resources, scripts: scripts,
       workroomSkill: workroomSkill ?? WorkroomSkill.beginHostSync(for: host),
@@ -28,6 +32,12 @@ extension DaemonBootstrap {
       resumeHook: resumeHook ?? ClaudeResumeHook.beginHostSync(for: host),
       onResumeHook: { policy, result in
         ClaudeResumeHook.hostSynced(host, policy: policy, result: result)
+      },
+      agentHooks: hooks.policy, agentHooksOwner: hooks.owner,
+      onAgentHooks: { _, result in
+        Task { @MainActor in
+          AgentHooksInstaller.shared.hostSynced(host, plan: hooks, result: result)
+        }
       })
   }
 

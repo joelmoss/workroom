@@ -20,7 +20,9 @@ extension AppStore {
       windowKey: sessionKey.uuidString,
       frame: hostWindow.map { NSStringFromRect($0.frame) },
       isKey: hostWindow?.isKeyWindow ?? false,
-      selectedTargetID: selectedTargetID?.targetID?.encoded,
+      // On the Agents tab, the place before it: where a launch with the lab off lands.
+      selectedTargetID: (showsAgentsTab ? placeBeforeAgentsTab : selectedTargetID)?.targetID?
+        .encoded,
       targets: captureTargetSessions(),
       workroomSplits: captureWorkroomSplits(),
       expandedTargets: expandedTerminalTargets.isEmpty
@@ -29,7 +31,8 @@ extension AppStore {
         ? nil : unfoldedOpenTargets.sorted().map(\.encoded),
       foldedSelectedTarget: foldedSelectedOpenTarget?.encoded,
       foldedOpenProjects: foldedOpenProjects.isEmpty ? nil : foldedOpenProjects.sorted(),
-      sidebarView: sidebarView == .open ? nil : sidebarView.rawValue)
+      sidebarView: sidebarView == .open ? nil : sidebarView.rawValue,
+      agentsTab: showsAgentsTab ? true : nil)
   }
 
   private static let sessionLogger = Logger(
@@ -134,8 +137,13 @@ extension AppStore {
     pendingRestoreSelection = claimed.selectedTargetID.flatMap(TargetID.init(encoded:))
     // The sidebar's view (ADR 0083) depends on nothing loading, so it comes back with the claim,
     // before the window's first restore: no flash of the Open Tabs view in a window saved on Projects.
-    // A value this build doesn't know shows Open.
-    sidebarView = claimed.sidebarView.flatMap(SidebarView.init(rawValue:)) ?? .open
+    // A value this build doesn't know shows Open, as does the Agents view with its lab off.
+    sidebarView =
+      claimed.sidebarView.flatMap(SidebarView.init(rawValue:))
+      .flatMap { $0.isAvailable(agentsLab: agentsLab.isOn) ? $0 : nil } ?? .open
+    // The Agents tab comes back once the terminals have, over the place before it; with its lab
+    // off, that place is shown instead.
+    pendingRestoreAgentsTab = claimed.agentsTab == true && agentsLab.isOn
   }
 
   /// Rehydrate the claimed session at the end of `apply(_:)`. One-shot: `apply` runs twice per
@@ -202,6 +210,13 @@ extension AppStore {
       .flatMap { $0 == selectedTargetID?.targetID ? $0 : nil }
     // Project groups folded in the Open Tabs view. A project no longer listed folds nothing.
     foldedOpenProjects = Set(session.foldedOpenProjects ?? [])
+
+    // The Agents tab, over the place before it, now that place's terminals are back: so Back
+    // from it lands there.
+    if pendingRestoreAgentsTab {
+      pendingRestoreAgentsTab = false
+      if agentsLab.isOn { selectedTargetID = .agents }
+    }
 
     refreshSelectionHasTabs()
 

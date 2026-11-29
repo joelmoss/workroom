@@ -43,6 +43,15 @@ struct NavLocation: Equatable {
     lhs.target == rhs.target && lhs.tab == rhs.tab && lhs.contentID == rhs.contentID
       && lhs.selectedPath == rhs.selectedPath
   }
+
+  /// The Agents tab (#754), the one place in the history that is no terminal. It has no tab of its
+  /// own, so it carries a fixed, well-known one no terminal ever has: `prune(removing:)` drops it
+  /// when that id is closed, which is how turning its lab off takes it out of the history.
+  static let agentsTab = NavLocation(target: .agents, tab: agentsTabID)
+  static let agentsTabID = UUID(uuidString: "A6E275AB-0D4F-4E6A-9B2C-000000000754")!
+
+  /// Whether this is the Agents tab's entry.
+  var isAgentsTab: Bool { target == .agents }
 }
 
 /// What replay needs to re-open a content pane: the whole descriptor, not just its identity.

@@ -594,6 +594,119 @@ final class ProgramStatusAlertsTests: XCTestCase {
     XCTAssertEqual(notifier.withdrawn, [episode])
   }
 
+  // MARK: Held requests (#771)
+
+  private let working = ProgramStatusRecord(id: "", state: .working)
+
+  private func held(_ id: String = "held-1", summary: String = "npm test") -> ProgramStatusDetail {
+    ProgramStatusDetail(
+      held: ProgramStatusHeld(id: id, program: "codex", tool: "Bash", summary: summary))
+  }
+
+  /// Codex reports `working` while Workroom's hook holds its request, and its terminal shows
+  /// nothing: with Agents on, the held request alone alerts once, under the held id, counts, and
+  /// goes when the hold ends.
+  /// Value: protects=a held Codex request reaches the user; fails_when=alerts read only blocked records; why_new=#771; seam=monitor.setAnswers; no_claim=the banner's actions (AgentAnsweringTests)
+  func testAHeldRequestAlertsOnceWhileItsProgramReportsWorking() {
+    monitor.setAnswers(true)
+    alerts.start()
+    let id = session(store.terminals.addTab(for: target))
+    monitor.seed(id, records: [working], detail: held())
+    XCTAssertEqual(requests.count, 1)
+    XCTAssertEqual(requests.first?.body, "Waiting for your permission: \u{201C}npm test\u{201D}")
+    XCTAssertEqual(requests.first?.episode, "fixture/\(id.uuidString.lowercased())/held:held-1/0")
+    XCTAssertEqual(alerts.countedWaiting, 1)
+    XCTAssertEqual(alerts.waitingSessions, [id])
+    XCTAssertEqual(monitor.rollup(for: id)?.blocked.count, 1, "its tab's ✋")
+
+    monitor.seed(
+      id, records: [working, ProgramStatusRecord(id: "x", state: .idle)], detail: held())
+    XCTAssertEqual(requests.count, 1, "still held: never alerted again")
+
+    monitor.seed(id, records: [working])
+    XCTAssertTrue(requests.isEmpty, "withdrawn when the hold ends")
+    XCTAssertEqual(alerts.countedWaiting, 0)
+    XCTAssertEqual(alerts.waitingSessions, [])
+    XCTAssertEqual(monitor.rollup(for: id)?.blocked, [])
+  }
+
+  /// Claude Code reports `blocked` for the whole hold: the record and the held request are one
+  /// request, in whichever order they arrive and whichever ends first.
+  /// Value: protects=one request, one notification; fails_when=the held request opens an episode of its own beside the blocked record's; why_new=#771; seam=monitor.setAnswers; no_claim=real banner withdrawal (SilentNotifier)
+  func testABlockedRecordAndItsHeldRequestAlertOnce() {
+    monitor.setAnswers(true)
+    alerts.start()
+    let first = session(store.terminals.addTab(for: target))
+    monitor.seed(first, records: [blocked()])
+    let alerted = requests.map(\.id)
+    monitor.seed(first, records: [blocked()], detail: held())
+    XCTAssertEqual(requests.map(\.id), alerted, "one alert, never raised again")
+    XCTAssertEqual(alerts.waiting.count, 1)
+    XCTAssertEqual(alerts.waiting.first?.record.message, "npm test", "it shows the held request")
+    monitor.seed(first, records: [blocked()])
+    XCTAssertEqual(
+      requests.map(\.id), alerted, "answered here, still blocked a moment: not a new request")
+    monitor.seed(first, records: [working])
+    XCTAssertTrue(requests.isEmpty)
+
+    clock += 60
+    let second = session(store.terminals.addTab(for: target))
+    monitor.seed(second, records: [working], detail: held("held-2"))
+    let heldFirst = requests.map(\.id)
+    XCTAssertEqual(heldFirst.count, 1)
+    monitor.seed(second, records: [blocked(episode: 2)], detail: held("held-2"))
+    monitor.seed(second, records: [blocked(episode: 2)])
+    XCTAssertEqual(requests.map(\.id), heldFirst, "held first, then blocked, then the hold ended")
+    XCTAssertEqual(alerts.countedWaiting, 1)
+    monitor.seed(second, records: [working])
+    XCTAssertTrue(requests.isEmpty)
+    XCTAssertTrue(alerts.waiting.isEmpty)
+  }
+
+  /// With Agents off, a held request is what it was before #771: nothing. Only blocked records
+  /// alert, count and mark.
+  func testAHeldRequestWithAgentsOffChangesNothing() {
+    alerts.start()
+    let id = session(store.terminals.addTab(for: target))
+    monitor.seed(id, records: [working], detail: held())
+    XCTAssertTrue(requests.isEmpty)
+    XCTAssertTrue(alerts.waiting.isEmpty)
+    XCTAssertEqual(alerts.waitingSessions, [])
+    XCTAssertEqual(monitor.rollup(for: id)?.blocked, [])
+
+    monitor.seed(id, records: [blocked()], detail: held())
+    XCTAssertEqual(requests.first?.body, "Waiting for your permission: \u{201C}Apply?\u{201D}")
+    XCTAssertEqual(
+      requests.first?.episode,
+      ProgramStatusAlerts.episode(boot: "fixture", session: id, record: blocked()))
+  }
+
+  /// ⇧⌘M reaches a held Codex session, waiting longest first, beside a blocked one.
+  func testGoToNextWaitingIncludesAHeldSession() {
+    monitor.setAnswers(true)
+    alerts.start()
+    let blockedSession = session(store.terminals.addTab(for: target))
+    let heldSession = session(store.terminals.addTab(for: target))
+    monitor.seed(heldSession, records: [working], detail: held())
+    clock += 5
+    monitor.seed(blockedSession, records: [blocked()])
+    XCTAssertEqual(alerts.waitingSessions, [heldSession, blockedSession])
+    XCTAssertEqual(ProgramStatusAlerts.next(after: nil, in: alerts.waitingSessions), heldSession)
+  }
+
+  /// The held request's episode names its session, so the banner gets the held request's answers.
+  func testAHeldRequestsBannerOffersItsAnswers() {
+    monitor.setAnswers(true)
+    alerts.start()
+    let id = session(store.terminals.addTab(for: target))
+    monitor.seed(id, records: [working], detail: held())
+    XCTAssertEqual(
+      NeedsYouActions.answer(
+        forEpisode: requests.first?.episode ?? "", monitor: monitor, labOn: true,
+        canAnswer: { _ in true }),
+      NeedsYouAnswer(session: id, host: .local, heldID: "held-1", offer: .permission))
+  }
+
   // MARK: Windows
 
   /// A session attached in two windows is one waiting request and one alert; its row and count

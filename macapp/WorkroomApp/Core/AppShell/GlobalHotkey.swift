@@ -9,7 +9,7 @@ final class GlobalHotkey {
   private var hotKeyRef: EventHotKeyRef?
   private var eventHandlerRef: EventHandlerRef?
   private let handler: () -> Void
-  /// This hotkey's id, unique among our registered hotkeys (⌘§ = 1, ⌥§ = 2). Each instance
+  /// This hotkey's id, unique among our registered hotkeys (⌘§ = 1, ⌥§ = 2, ⌥⌘A = 3). Each instance
   /// installs its own app-target handler that sees *every* hot-key-pressed event, so the trampoline
   /// must filter by the fired id (`matches`) — otherwise the first-installed handler returns `noErr`
   /// and swallows every press, firing the wrong action when more than one hotkey is live.
@@ -75,8 +75,9 @@ final class GlobalHotkey {
     if let eventHandlerRef { RemoveEventHandler(eventHandlerRef) }
   }
 
-  /// One of the two global shortcuts (#148): `id` 1 for Show/Hide Workroom, 2 for the Quick
-  /// Terminal, distinct so both coexist (see `matches`). Registered by the chord's key code.
+  /// One of the global shortcuts (#148): `id` 1 for Show/Hide Workroom, 2 for the Quick Terminal,
+  /// 3 for the Agents panel (#764), distinct so they coexist (see `matches`). Registered by the
+  /// chord's key code.
   static func register(
     _ chord: KeyChord, id: Int, handler: @escaping () -> Void
   ) -> GlobalHotkey? {
@@ -88,6 +89,9 @@ final class GlobalHotkey {
   /// Whether `chord` can be registered now: false when another app, or another of ours, holds it.
   /// Registers it for a moment under an id nothing else uses, then lets it go.
   static func isAvailable(_ chord: KeyChord) -> Bool {
-    register(chord, id: 3, handler: {}) != nil
+    register(chord, id: probeID, handler: {}) != nil
   }
+
+  /// The id `isAvailable` registers under for a moment: none of the global shortcuts' own.
+  static let probeID = 99
 }

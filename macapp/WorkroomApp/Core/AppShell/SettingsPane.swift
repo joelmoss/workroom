@@ -112,6 +112,8 @@ enum SettingsPane: String, CaseIterable, Identifiable, Defaults.Serializable,
   case agent
   case projects
   case remoteHosts
+  /// Features still being built, each behind its own switch (#754).
+  case labs
   case about
 
   var id: Self { self }
@@ -128,6 +130,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Defaults.Serializable,
     case .agent: return "AI Agents"
     case .projects: return "Projects"
     case .remoteHosts: return "Remote Hosts"
+    case .labs: return "Labs"
     case .about: return "About"
     }
   }
@@ -153,6 +156,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Defaults.Serializable,
     case .agent: return "sparkles"
     case .projects: return "folder"
     case .remoteHosts: return "cloud"
+    case .labs: return "flask"
     case .about: return "info.circle"
     }
   }

@@ -88,6 +88,10 @@ struct ProjectSidebar: View, Equatable {
       case .projects:
         SidebarProjectsList(drag: drag).equatable()
           .transition(.opacity)
+      case .agents:
+        // Selected only while its lab is on; turning it off shows Open (`agentsLabDidChange`).
+        SidebarAgentsView(store: store)
+          .transition(.opacity)
       }
     }
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.12), value: store.sidebarView)

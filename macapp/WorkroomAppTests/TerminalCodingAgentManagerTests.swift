@@ -1,3 +1,4 @@
+import WorkroomDomain
 import XCTest
 
 @testable import Workroom
@@ -273,11 +274,11 @@ private final class FakeCodingAgentRunner: CodingAgentRunning, @unchecked Sendab
   var codexInstalled = true
   private(set) var calls = 0
   private(set) var lastCwd: String?
-  private(set) var installedChecks: [CodingAgentBackend] = []
+  private(set) var installedChecks: [CodingAgent] = []
 
   init(outcome: CodingAgentRunOutcome) { self.outcome = outcome }
 
-  func isInstalled(_ backend: CodingAgentBackend) async -> Bool {
+  func isInstalled(_ backend: CodingAgent) async -> Bool {
     installedChecks.append(backend)
     return backend == .codex ? codexInstalled : true
   }

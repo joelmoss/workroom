@@ -81,8 +81,8 @@ private enum ThemePickerEntry: Identifiable, Equatable {
 /// ↑/↓ apply live on every tab, and the current choice is scrolled into view when the picker opens or
 /// the tab changes. On the tab for the side that isn't showing (Light while in Dark), a choice is saved
 /// without changing the appearance or repainting (`ThemeService.apply(theme:for:)`), and a note says
-/// when it applies. It's the titlebar's theme dropdown (`TrailingTitlebarBar`, ⌘⇧K), a popover that
-/// opens on the current appearance's tab; Settings ▸ Themes (`ThemesSettingsPane`) shows every theme
+/// when it applies. It's the activity bar's theme dropdown (`ActivityBarAppearanceControls`, ⌘⇧K), a
+/// popover that opens on the current appearance's tab; Settings ▸ Themes (`ThemesSettingsPane`) shows every theme
 /// in a pane of its own.
 struct ThemePicker: View {
   /// The size this picker frames itself to; its popover sizes itself from the rendered frame.

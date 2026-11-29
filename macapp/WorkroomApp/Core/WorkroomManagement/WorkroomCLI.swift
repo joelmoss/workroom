@@ -428,6 +428,20 @@ final class WorkroomCLI: WorkroomCLIProtocol {
     return try decode(ClaudeResumeHookReport.self, from: result)
   }
 
+  /// Runs `workroom agent-hooks <arguments> --json` (#768, #769) for `home`: installs, removes or
+  /// reports Workroom's hooks for Claude Code and Codex, saying what became of each profile.
+  /// `variables` are the only `CLAUDE_CONFIG_DIR` and `CODEX_HOME` it sees. The CLI bounds its own
+  /// run at 240 s, holding a lock while it works, so this waits longer than that rather than cut it
+  /// off partway.
+  func agentHooks(_ arguments: [String], home: String, variables: [String: String]) async throws
+    -> AgentHooksReport
+  {
+    let result = try await run(
+      ["agent-hooks"] + arguments + ["--json"], timeout: 300,
+      home: SkillHome(path: home, variables: variables))
+    return try decode(AgentHooksReport.self, from: result)
+  }
+
   /// Registers a remote workroom the app is about to make (#253) under a new name, with
   /// `descriptor` as its host descriptor and `hostPath` its checkout on the host. Nothing is made on
   /// this Mac.

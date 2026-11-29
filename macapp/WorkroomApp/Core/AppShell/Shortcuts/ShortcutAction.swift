@@ -61,7 +61,7 @@ enum ShortcutBinding: Codable, Hashable, Sendable {
 /// Undo through Select All) are not actions here; `StandardShortcut` holds their keys.
 enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   // Global
-  case showHideWorkroom, quickTerminal
+  case showHideWorkroom, quickTerminal, agentsPanel
   // Projects & Workrooms
   case newProject, newWorkroom, newWorkroomSplit, openWorkroom, openWorkroomSplit, openInEditor
   case revealInFinder, editLabel, removeLabel, moveWorkroomToNewWindow, deleteWorkroom
@@ -88,10 +88,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   // Version Control
   case commit, fetch, push, pullWithRebase, goToPullRequest, changeDraft
   // Sidebar & Inspector
-  case projects, showOpenView, showProjectsView, inspector, details, changes, history
-  case pullRequestPane, files
+  case projects, showOpenView, showProjectsView, showAgentsView, inspector, details, changes
+  case history, pullRequestPane, files
   // Navigation & Attention
-  case back, forward, nextNotification, goToWaitingTerminal
+  case back, forward, nextNotification, goToWaitingTerminal, agentsTab
   // Windows
   case newWindow, nextWindow, previousWindow
   // Appearance
@@ -104,7 +104,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
 
   var group: ShortcutGroup {
     switch self {
-    case .showHideWorkroom, .quickTerminal: .global
+    case .showHideWorkroom, .quickTerminal, .agentsPanel: .global
     case .newProject, .newWorkroom, .newWorkroomSplit, .openWorkroom, .openWorkroomSplit,
       .openInEditor, .revealInFinder, .editLabel, .removeLabel, .moveWorkroomToNewWindow,
       .deleteWorkroom:
@@ -126,10 +126,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .find, .findNext, .findPrevious, .scrollToTop, .scrollToBottom, .copyOnSelect: .terminal
     case .run, .restart, .stop, .goToRunTerminal: .run
     case .commit, .fetch, .push, .pullWithRebase, .goToPullRequest, .changeDraft: .versionControl
-    case .projects, .showOpenView, .showProjectsView, .inspector, .details, .changes, .history,
-      .pullRequestPane, .files:
+    case .projects, .showOpenView, .showProjectsView, .showAgentsView, .inspector, .details,
+      .changes, .history, .pullRequestPane, .files:
       .sidebar
-    case .back, .forward, .nextNotification, .goToWaitingTerminal: .navigation
+    case .back, .forward, .nextNotification, .goToWaitingTerminal, .agentsTab: .navigation
     case .newWindow, .nextWindow, .previousWindow: .windows
     case .theme, .toggleLightDark: .appearance
     case .keyboardShortcuts, .checkForUpdates, .installCommandLine, .documentation,
@@ -146,13 +146,21 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   }
 
   /// A shortcut that works from any app, registered with Carbon rather than matched in the app.
-  var isGlobal: Bool { self == .showHideWorkroom || self == .quickTerminal }
+  var isGlobal: Bool { self == .showHideWorkroom || self == .quickTerminal || self == .agentsPanel }
+
+  /// One of the Agents feature's (#754): it exists only while Agents is on in Settings ▸ Labs, so
+  /// with it off the registry binds it to nothing, keeps none of its keys from the terminal, and
+  /// Settings doesn't list it. The Agents panel's global shortcut is then not registered either.
+  var needsAgentsLab: Bool {
+    self == .agentsTab || self == .showAgentsView || self == .agentsPanel
+  }
 
   /// The row's name in Settings.
   var label: String {
     switch self {
     case .showHideWorkroom: "Show/Hide Workroom"
     case .quickTerminal: "Quick Terminal"
+    case .agentsPanel: "Agents Panel"
     case .newProject: "New Project…"
     case .newWorkroom: "New Workroom…"
     case .newWorkroomSplit: "New Workroom (split right)"
@@ -210,6 +218,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .projects: "Show Sidebar"
     case .showOpenView: "Sidebar: Open Tabs"
     case .showProjectsView: "Sidebar: Projects"
+    case .showAgentsView: "Sidebar: Agents"
     case .inspector: "Show Inspector"
     case .details: "Details"
     case .changes: "Changes"
@@ -220,6 +229,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .forward: "Forward"
     case .nextNotification: "Next Notification"
     case .goToWaitingTerminal: "Go to Terminal That Needs You"
+    case .agentsTab: "Agents Tab"
     case .newWindow: "New Window"
     case .nextWindow: "Next Window"
     case .previousWindow: "Previous Window"
@@ -238,6 +248,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     switch self {
     case .showHideWorkroom: "Bring Workroom to the front, or hide it, from any app."
     case .quickTerminal: "Slide the Quick Terminal in or out, from any app."
+    case .agentsPanel: "Show every coding agent, from any app: go to one, or answer what it asks."
     case .newProject: "Add a git repository to Workroom."
     case .newWorkroom: "Create a workroom in one of your projects."
     case .newWorkroomSplit: "Create a workroom beside the current one."
@@ -296,6 +307,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .projects: "Show or hide the Projects sidebar."
     case .showOpenView: "Show the sidebar's Open Tabs view: what this window has open."
     case .showProjectsView: "Show the sidebar's Projects view: every project and its workrooms."
+    case .showAgentsView: "Show the sidebar's Agents view: every coding agent, grouped by status."
     case .inspector: "Show or hide the inspector."
     case .details: "Show or hide the inspector's Details."
     case .changes: "Show or hide the inspector's Changes."
@@ -306,6 +318,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .forward: "Go forward again."
     case .nextNotification: "Open the oldest unread notification."
     case .goToWaitingTerminal: "Go to the terminal that has waited longest for you."
+    case .agentsTab: "Open the Agents tab: every coding agent, in every window and on every host."
     case .newWindow: "Open a new Workroom window."
     case .nextWindow: "Move focus to the next window."
     case .previousWindow: "Move focus to the previous window."
@@ -330,6 +343,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     switch self {
     case .showHideWorkroom: return key("§", .command)
     case .quickTerminal: return key("§", .option)
+    case .agentsPanel: return key("a", [.command, .option])
     case .newWorkroom: return key("n", .command)
     case .newWorkroomSplit: return key("n", [.command, .option])
     case .openWorkroom: return key("o", .command)
@@ -373,6 +387,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     // Beside ⌃⌘S, Show Sidebar: ⌘1 and ⌘2, the obvious keys, are Switch to Workroom Tab 1 and 2.
     case .showOpenView: return key("t", [.command, .control])
     case .showProjectsView: return key("p", [.command, .control])
+    case .showAgentsView: return key("a", [.command, .control])
     case .inspector: return key("b", .command)
     case .details: return key("i", [.command, .option])
     case .changes: return key("c", [.command, .option])
@@ -383,6 +398,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .forward: return key("]", .command)
     case .nextNotification: return key("n", [.command, .shift])
     case .goToWaitingTerminal: return key("m", [.command, .shift])
+    case .agentsTab: return key("a", [.command, .shift])
     case .nextWindow: return key("`", .command)
     case .previousWindow: return key("`", [.command, .shift])
     case .theme: return key("k", [.command, .shift])
@@ -429,6 +445,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     // View ▸ Sidebar's items: their labels say which submenu they are in.
     case .showOpenView: [SidebarView.open.title]
     case .showProjectsView: [SidebarView.projects.title]
+    case .showAgentsView: [SidebarView.agents.title]
+    // Go ▸ Agents.
+    case .agentsTab: ["Agents"]
     case .openInEditor: ExternalEditor.allTitles
     // The app menu names it after the app: Workroom, Workroom Dev or Workroom Nightly.
     case .showHideWorkroom: ["Show/Hide \(Self.appName)"]

@@ -30,6 +30,8 @@ struct SystemNotifier: SystemNotifying {
     let subtitle: String?
     let body: String?
     let userInfo: [String: String]
+    /// A "needs you" banner that can answer its request: its actions' category (#771).
+    var categoryIdentifier: String? = nil
   }
 
   static func payload(for n: WorkroomNotification) -> Payload {
@@ -39,15 +41,20 @@ struct SystemNotifier: SystemNotifying {
     } else {
       body = n.body
     }
+    var userInfo = [
+      "targetID": n.targetID.encoded, "tabID": n.tabID.uuidString, "notifID": n.id.uuidString,
+    ]
+    if let answer = n.answer {
+      userInfo.merge(NeedsYouActions.userInfo(answer)) { _, new in new }
+    }
     return Payload(
       // A "needs you" alert is one banner per request (#358), so resolving one withdraws only it.
       identifier: n.episode ?? n.tabID.uuidString,
       title: n.title,
       subtitle: n.source.isEmpty ? nil : n.source,
       body: body,
-      userInfo: [
-        "targetID": n.targetID.encoded, "tabID": n.tabID.uuidString, "notifID": n.id.uuidString,
-      ])
+      userInfo: userInfo,
+      categoryIdentifier: n.answer.map(NeedsYouActions.categoryIdentifier))
   }
 
   func ensureAuthorized() async -> Bool {
@@ -71,9 +78,35 @@ struct SystemNotifier: SystemNotifying {
     if let body = p.body { content.body = body }
     content.userInfo = p.userInfo
     content.sound = .default
+    if let category = p.categoryIdentifier { content.categoryIdentifier = category }
     let request = UNNotificationRequest(identifier: p.identifier, content: content, trigger: nil)
-    UNUserNotificationCenter.current().add(request)
+    let center = UNUserNotificationCenter.current()
+    // A question's options are its own category's actions: registered beside the others before
+    // its banner posts, keeping the newest few so the set never grows without end.
+    guard let answer = notification.answer,
+      let category = NeedsYouActions.questionCategoryObject(answer)
+    else {
+      center.add(request)
+      return
+    }
+    center.getNotificationCategories { existing in
+      let questions = existing.filter {
+        $0.identifier.hasPrefix(NeedsYouActions.questionCategoryPrefix)
+          && $0.identifier != category.identifier
+      }
+      let kept = existing.filter {
+        !$0.identifier.hasPrefix(NeedsYouActions.questionCategoryPrefix)
+      }
+      var all = kept.union(questions.prefix(Self.keptQuestionCategories))
+      all.insert(category)
+      all.insert(NeedsYouActions.permissionCategoryObject())
+      center.setNotificationCategories(all)
+      center.add(request)
+    }
   }
+
+  /// How many earlier questions' categories stay registered: their banners may still be up.
+  static let keptQuestionCategories = 15
 
   func withdraw(tabIDs: [TerminalTab.ID]) {
     withdraw(identifiers: tabIDs.map(\.uuidString))

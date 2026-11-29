@@ -188,6 +188,74 @@ final class DaemonBootstrapTests: XCTestCase {
       .failed("Error: unknown command"))
   }
 
+  /// The Agents hooks plugin (#768, #769) on a host: installed and removed by the host's own
+  /// binary, with the host's login environment, each Claude profile's and Codex home's state read
+  /// from `profiles`; left alone (the default), nothing runs; a daemon from before `agent-hooks`
+  /// is reported, not thrown.
+  func testTheAgentHooksAreSyncedByTheHostsOwnBinary() async throws {
+    let binary = DaemonInstall.binary(besideSocket: socket)
+    let answer = StubDriver.Answer(
+      output: "Welcome to the host\n{\"ok\":true,\"schema_version\":1,\"cli_version\":\"dev\","
+        + "\"command\":\"agent-hooks install\",\"folder\":\"/h/.local/share/workroom/agent-plugin\","
+        + "\"profiles\":[{\"agent\":\"claude\",\"path\":\"/h/.claude\",\"state\":\"installed\","
+        + "\"changed\":true},{\"agent\":\"codex\",\"path\":\"/h/.codex\","
+        + "\"state\":\"program-missing\",\"changed\":false,"
+        + "\"message\":\"`codex` isn't on PATH\"}]}\n")
+    let app = DaemonBootstrap.AgentHooksOwner.app("com.example.nightly")
+    var driver = StubDriver([answer])
+    var result = await DaemonBootstrap.syncAgentHooks(
+      .install, owner: app, host: host, driver: driver, socket: socket)
+    XCTAssertEqual(result?.summary, "claude installed, codex program-missing")
+    if case .done(let entries) = result {
+      XCTAssertEqual(entries.last?.message, "`codex` isn't on PATH")
+    } else {
+      XCTFail("expected entries, got \(String(describing: result))")
+    }
+    XCTAssertEqual(
+      driver.commands,
+      [
+        "'\(binary)' 'agent-hooks' 'install' '--owner' 'com.example.nightly'"
+          + " '--login-environment' '--json'"
+      ])
+
+    // A removal for this app takes only its own want away; nothing there answers no entries.
+    let kept = StubDriver.Answer(
+      output: "{\"ok\":true,\"command\":\"agent-hooks remove\",\"folder\":\"/h/f\","
+        + "\"profiles\":[],\"owners\":[\"com.example.stable\"]}\n")
+    driver = StubDriver([kept])
+    result = await DaemonBootstrap.syncAgentHooks(
+      .remove, owner: app, host: host, driver: driver, socket: socket)
+    XCTAssertEqual(result, .done([]))
+    XCTAssertEqual(result?.summary, "nothing to do")
+    XCTAssertEqual(
+      driver.commands,
+      [
+        "'\(binary)' 'agent-hooks' 'remove' '--owner' 'com.example.nightly'"
+          + " '--login-environment' '--json'"
+      ])
+
+    // Remove everywhere.
+    driver = StubDriver([answer])
+    result = await DaemonBootstrap.syncAgentHooks(
+      .remove, owner: .everyone, host: host, driver: driver, socket: socket)
+    XCTAssertEqual(
+      driver.commands,
+      ["'\(binary)' 'agent-hooks' 'remove' '--all' '--login-environment' '--json'"])
+
+    driver = StubDriver([])
+    result = await DaemonBootstrap.syncAgentHooks(
+      .leave, host: host, driver: driver, socket: socket)
+    XCTAssertNil(result)
+    XCTAssertEqual(driver.commands, [])
+
+    XCTAssertEqual(
+      DaemonBootstrap.agentHooksOutcome(
+        status: 2, output: "Error: unknown command \"agent-hooks\" for \"workroom\""),
+      .failed("Error: unknown command \"agent-hooks\" for \"workroom\""))
+    XCTAssertEqual(
+      DaemonBootstrap.agentHooksOutcome(status: 1, output: ""), .failed("agent-hooks exited 1"))
+  }
+
   /// `connect` never waits on the skill: it connects, then syncs it in a task of its own and says
   /// how it went. The stub's stream refuses, so a sync that ran first would show as a command
   /// before the failure.

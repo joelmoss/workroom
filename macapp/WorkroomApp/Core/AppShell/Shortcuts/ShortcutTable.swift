@@ -65,17 +65,30 @@ struct ShortcutTable: Equatable, Sendable {
 
   static let defaults = ShortcutTable(overrides: [:])
 
+  /// Whether Settings ▸ Labs ▸ Agents is on, which the Agents actions exist behind
+  /// (`ShortcutAction.needsAgentsLab`).
+  let agentsLab: Bool
+
   /// - Parameters:
   ///   - overrides: the user's changes, by action id. Ids of actions that no longer exist are
   ///     ignored.
   ///   - systemSettings: System Settings' App Shortcuts, menu title → chord.
+  ///   - agentsLab: whether Agents is on in Labs. Off, its actions are bound to nothing, so none
+  ///     of their keys is kept from the terminal or held against another action; a change the
+  ///     user saved for one stays saved for when it is back.
   init(
-    overrides: [String: ShortcutOverride], systemSettings: [String: KeyChord] = [:]
+    overrides: [String: ShortcutOverride], systemSettings: [String: KeyChord] = [:],
+    agentsLab: Bool = false
   ) {
+    self.agentsLab = agentsLab
     var resolved: [ShortcutAction: ResolvedShortcut] = [:]
     // Pass 1: the user's changes and System Settings' are fixed; everything else is a default.
     var pinned: [KeyChord: ShortcutAction] = [:]
     for action in ShortcutAction.allCases {
+      if action.needsAgentsLab, !agentsLab {
+        resolved[action] = ResolvedShortcut(action: action, binding: nil, source: .standard)
+        continue
+      }
       if case .single = action.kind,
         let chord = action.menuTitles.lazy.compactMap({ systemSettings[$0] }).first
       {
@@ -124,6 +137,9 @@ struct ShortcutTable: Equatable, Sendable {
   // MARK: Lookups
 
   func binding(for action: ShortcutAction) -> ShortcutBinding? { resolved[action]?.binding }
+
+  /// Whether `action` exists now: Settings lists only these.
+  func isAvailable(_ action: ShortcutAction) -> Bool { agentsLab || !action.needsAgentsLab }
 
   /// The shortcut a key press is, if any.
   func match(_ chord: KeyChord) -> ShortcutMatch? { index[chord] }

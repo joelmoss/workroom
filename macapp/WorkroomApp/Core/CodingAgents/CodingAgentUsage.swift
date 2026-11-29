@@ -1,6 +1,7 @@
 import Darwin
 import Defaults
 import Foundation
+import WorkroomDomain
 import WorkroomSystem
 
 enum CodingAgentQuotaWindowKind: Equatable, Sendable {
@@ -119,7 +120,7 @@ struct CodingAgentQuotaWindow: Equatable, Sendable, Identifiable {
 }
 
 struct CodingAgentQuotaSnapshot: Equatable, Sendable {
-  let backend: CodingAgentBackend
+  let backend: CodingAgent
   let windows: [CodingAgentQuotaWindow]
   let capturedAt: Date
   /// Whether age alone makes the reading stale. Off for the Claude status-line bridge, which
@@ -154,7 +155,7 @@ enum CodingAgentTitleRecognition {
   /// Shell integration reports either the actual command line or the provider's own stable title.
   /// Only the first executable token is considered; wrappers and prose containing an agent name are
   /// deliberately rejected.
-  static func backend(for title: String?) -> CodingAgentBackend? {
+  static func backend(for title: String?) -> CodingAgent? {
     guard let title else { return nil }
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
@@ -179,7 +180,7 @@ enum CodingAgentTitleRecognition {
 }
 
 enum CodingAgentProcessRecognition {
-  static func backend(forProcessName name: String?) -> CodingAgentBackend? {
+  static func backend(forProcessName name: String?) -> CodingAgent? {
     guard let name else { return nil }
     switch (name as NSString).lastPathComponent.lowercased() {
     case "claude": return .claude
@@ -432,7 +433,7 @@ enum CodingAgentUsageDecoding {
   /// Windows past their reset are kept (#480): the footer shows them at 0%, dimmed, rather than
   /// dropping the agent's usage altogether.
   private static func normalized(
-    _ backend: CodingAgentBackend, windows: [CodingAgentQuotaWindow], capturedAt: Date, now: Date
+    _ backend: CodingAgent, windows: [CodingAgentQuotaWindow], capturedAt: Date, now: Date
   ) -> CodingAgentQuotaSnapshot? {
     guard !windows.isEmpty else { return nil }
     return CodingAgentQuotaSnapshot(
@@ -504,7 +505,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   /// injected roots; nothing forces them through this.
   static let shared = CodingAgentUsageMonitor()
 
-  @Published private(set) var snapshots: [CodingAgentBackend: CodingAgentQuotaSnapshot] = [:]
+  @Published private(set) var snapshots: [CodingAgent: CodingAgentQuotaSnapshot] = [:]
   /// Every Claude account cswap manages, in slot order, or nil when cswap is not installed (or
   /// its output is unreadable) and Claude usage comes from the status-line bridge instead (#480).
   @Published private(set) var claudeAccounts: [ClaudeAccountUsage]?
@@ -517,7 +518,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   /// The last reading `codex app-server` gave; shown when it is newer than the rollouts'.
   @Published private(set) var codexServerSnapshot: CodingAgentQuotaSnapshot?
   /// Why the last cswap or Codex app-server poll gave nothing new, for the popover.
-  @Published private(set) var pollFailures: [CodingAgentBackend: String] = [:]
+  @Published private(set) var pollFailures: [CodingAgent: String] = [:]
   /// A poll is running; the popover says "Updating…" meanwhile. The footer never shows it.
   @Published private(set) var isPolling = false
   /// Polls that finished. Not `@Published`; it lets a test wait for a poll to land.
@@ -652,7 +653,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
 
   /// The newest reading for a backend from the file-based sources and, for Codex, the app server.
   /// With cswap installed, Claude's per-account readings are in `claudeAccounts` instead.
-  func snapshot(for backend: CodingAgentBackend) -> CodingAgentQuotaSnapshot? {
+  func snapshot(for backend: CodingAgent) -> CodingAgentQuotaSnapshot? {
     let candidates = [snapshots[backend], backend == .codex ? codexServerSnapshot : nil]
     return candidates.compactMap { $0 }.max { $0.capturedAt < $1.capturedAt }
   }
@@ -678,7 +679,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   }
 
   private func applyPoll(cswap: CswapUsage.Read, codex: CodexAppServerUsage.Read) {
-    var failures: [CodingAgentBackend: String] = [:]
+    var failures: [CodingAgent: String] = [:]
     switch cswap {
     case .accounts(let accounts, let activeSlot):
       if claudeAccounts != accounts { claudeAccounts = accounts }
@@ -767,8 +768,8 @@ final class CodingAgentUsageMonitor: ObservableObject {
   /// only through `unavailableReason`'s relative phrase for an EXPIRED snapshot, and holding the
   /// instant the numbers last actually changed is the more truthful answer there anyway.
   private static func displaysSame(
-    _ lhs: [CodingAgentBackend: CodingAgentQuotaSnapshot],
-    _ rhs: [CodingAgentBackend: CodingAgentQuotaSnapshot]
+    _ lhs: [CodingAgent: CodingAgentQuotaSnapshot],
+    _ rhs: [CodingAgent: CodingAgentQuotaSnapshot]
   ) -> Bool {
     lhs.count == rhs.count
       && lhs.allSatisfy { backend, snapshot in rhs[backend]?.windows == snapshot.windows }

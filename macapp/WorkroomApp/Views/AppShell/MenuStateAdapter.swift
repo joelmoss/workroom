@@ -45,7 +45,7 @@ struct MenuStateAdapter: ViewModifier {
           // event in the key monitor cannot.
           workroomSelected: terminalInteractionAvailable && !modal,
           hasNotifications: !notifications.items.isEmpty && !modal,
-          hasWaitingTerminals: !programStatusAlerts.waiting.isEmpty && !modal,
+          hasWaitingTerminals: !programStatusAlerts.waitingSessions.isEmpty && !modal,
           // `hasProjects`: "New Workroom" (⌘N) disabled with no projects (#81). Deliberately NOT
           // gated on `modal` — ⌘N/⌘O must still work while a picker is open, because raising one
           // picker replaces the other and that's the documented behaviour (issue #94).
@@ -59,7 +59,8 @@ struct MenuStateAdapter: ViewModifier {
           // workroom to split BESIDE. Deliberately NOT gated on `modal`, for the same reason
           // `hasProjects` isn't — a disabled item drops its key equivalent, and these chords must
           // keep working while a picker is up, exactly as their plain ⌘N/⌘O siblings do.
-          hasWorkroomAnchor: store.selectedTargetID != nil,
+          // The Agents tab is no workroom to split beside (#754).
+          hasWorkroomAnchor: store.selectedTargetID.map { $0 != .agents } ?? false,
           // Go-menu Back/Forward (issue #26).
           canNavigateBack: store.canGoBack && !modal,
           canNavigateForward: store.canGoForward && !modal,

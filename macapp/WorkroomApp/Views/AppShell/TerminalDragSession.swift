@@ -428,10 +428,11 @@ extension AppStore {
     return index < otherIndex
   }
 
-  /// Where the sidebar switcher's tabs are on screen now, in this window (ADR 0083).
+  /// Where the sidebar switcher's tabs are on screen now, in this window (ADR 0083). Not the Agents
+  /// tab's: a terminal has nowhere to land in the Agents view, so a drag never springs it open.
   func sidebarViewTabRects() -> [(view: SidebarView, rect: CGRect)] {
     guard let window = hostWindow else { return [] }
-    return SidebarView.allCases.compactMap { view in
+    return [SidebarView.open, .projects].compactMap { view in
       guard let marker = sidebarViewTabViews[view]?.view, marker.window === window,
         !marker.isHiddenOrHasHiddenAncestor
       else { return nil }

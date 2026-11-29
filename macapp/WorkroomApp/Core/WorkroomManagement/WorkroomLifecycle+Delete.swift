@@ -55,6 +55,9 @@ extension WorkroomLifecycle {
     // Tombstone it first so a concurrent reload's stale `list` snapshot can't resurrect it (the
     // create/delete race) — `apply` filters tombstoned workrooms until the teardown completes.
     deletingWorkrooms.insert(targetID)
+    // Its coding agents' terminals end as the delete stops them: none is kept as Ended (#772).
+    let agentsKey = workroom.target(inProject: project.path)
+    AgentsEndedStore.shared.beginDeleting(agentsKey.sessionWorkroomKey, on: agentsKey.hostID)
     window.removeWorkroomLocally(workroom, in: project)
     vcsStatus.workroomStatuses[sid] = nil
     // Out of EVERY window's split + selection, with its create's run (issue #70, OV #7).
@@ -84,6 +87,8 @@ extension WorkroomLifecycle {
     skipTeardown: Bool, keepsWhatRemains: Bool, hostGone: Bool, from window: any LifecycleWindow
   ) {
     let targetID = TargetID.workroom(project: project.path, name: workroom.name)
+    let agentsTarget = workroom.target(inProject: project.path)
+    let agentsKey = (agentsTarget.sessionWorkroomKey, agentsTarget.hostID)
     Task {
       let log = ScriptLogSession(title: "Tearing down \(workroom.name)", phase: "teardown")
       do {
@@ -108,11 +113,13 @@ extension WorkroomLifecycle {
         // must not report a delete that succeeded as an error.
         await window.load(warnings: "fast", surfaceErrors: false)
         deletingWorkrooms.remove(targetID)
+        AgentsEndedStore.shared.endDeleting(agentsKey.0, on: agentsKey.1, deleted: true)
         await runHeldHostSweep(from: window)
       } catch {
         // Teardown failed → the workroom still exists. Clear the tombstone BEFORE reloading so the
         // reload's `apply` doesn't filter it out — it must reappear in the sidebar.
         deletingWorkrooms.remove(targetID)
+        AgentsEndedStore.shared.endDeleting(agentsKey.0, on: agentsKey.1, deleted: false)
         await window.reload()
         presentTeardownFailure(workroom, in: project, error: error, log: log, from: window)
       }
@@ -317,6 +324,17 @@ extension WorkroomLifecycle {
     // Tombstone it so a reload while the teardown runs can't republish it (#287), the project-level
     // twin of `deleteWorkroom`'s. Lifted once config has dropped it, or before the failure reload.
     deletingProjects.insert(project.path)
+    // Its coding agents' terminals end as the delete stops them: none is kept as Ended (#772).
+    let agentsKeys =
+      ([projectStore.rootTarget(path: project.path, name: project.displayName)]
+      + project.workrooms.map { $0.target(inProject: project.path) })
+      .map { ($0.sessionWorkroomKey, $0.hostID) }
+    for (key, host) in agentsKeys { AgentsEndedStore.shared.beginDeleting(key, on: host) }
+    let endDeleting = { (deleted: Bool) in
+      for (key, host) in agentsKeys {
+        AgentsEndedStore.shared.endDeleting(key, on: host, deleted: deleted)
+      }
+    }
     let targetIDs = window.removeProjectLocally(project)
     // Clear the project's targets (root + each workroom) from every other window's split + selection
     // too — `removeProjectLocally` only cleaned up the asking window, which has none of them left to
@@ -383,10 +401,12 @@ extension WorkroomLifecycle {
         // Quiet: a failed `list` must not report a delete that succeeded as an error.
         await window.load(warnings: "fast", surfaceErrors: false)
         self.deletingProjects.remove(project.path)
+        endDeleting(true)
         await self.runHeldHostSweep(from: window)
       } catch {
         // Before the reload, so the project (still in config) reappears.
         self.deletingProjects.remove(project.path)
+        endDeleting(false)
         await window.reload()
         self.presentDeleteProjectFailure(
           project, scope: scope, error: error, log: log, from: window)

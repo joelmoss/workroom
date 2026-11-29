@@ -206,6 +206,9 @@ final class QuickTerminalController: NSObject, NSWindowDelegate {
   private var mouseUpWait: Timer?
   /// Makes a press in another window act at once while the panel has focus (`watchPresses`).
   private var pressMonitor: Any?
+  /// Whether the panel was up when the latest left press in the app began (`watchPresses`), before
+  /// that press could take its focus: what a window's button toggles from (`.toggleFromButton`).
+  private var visibleAtLastPress = false
 
   /// True while a window is on screen and not sliding out. False when ABSENT or HIDDEN.
   var isVisible: Bool { !hiding && (window?.isVisible ?? false) }
@@ -244,7 +247,22 @@ final class QuickTerminalController: NSObject, NSWindowDelegate {
     switch request {
     case .show: show()
     case .toggle: toggle()
+    case .toggleFromButton:
+      // Clicked: the press that ended in this mouse-up is the last one `watchPresses` saw. Not
+      // clicked (VoiceOver's press, say): no press to go by.
+      let clicked = NSApp.currentEvent?.type == .leftMouseUp
+      toggle(visibleWhenPressBegan: clicked ? visibleAtLastPress : nil)
     }
+  }
+
+  /// A window's button: slides the panel in, or out, as it was when the click began, not as it is
+  /// when the click ends. Clicking a window takes focus from the panel at the press, and that
+  /// slides it away (`focusMoved`) before the button acts, which a plain `toggle()` would read as
+  /// hidden and bring straight back. So a click that began with the panel up only ever hides it.
+  /// `visibleWhenPressBegan` nil (no click) is a plain `toggle()`.
+  func toggle(visibleWhenPressBegan: Bool?) {
+    guard visibleWhenPressBegan == true else { return toggle() }
+    if isVisible { hide() }
   }
 
   /// Button / summon semantics: never hides — create if ABSENT, then slide in + focus. Called
@@ -447,6 +465,8 @@ final class QuickTerminalController: NSObject, NSWindowDelegate {
     pressMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
       nonisolated(unsafe) let event = event
       MainActor.assumeIsolated {
+        // Before the press can move focus, for a button the press ends on (`.toggleFromButton`).
+        self?.visibleAtLastPress = self?.isVisible ?? false
         guard let self, let window = self.window, window.isKeyWindow, self.isVisible,
           let other = event.window, other !== window, other.parent !== window,
           !other.isKeyWindow, other.canBecomeKey
@@ -662,6 +682,8 @@ final class QuickTerminalController: NSObject, NSWindowDelegate {
     mouseUpWait = nil
     if let pressMonitor { NSEvent.removeMonitor(pressMonitor) }
     pressMonitor = nil
+    // No monitor till the next window, so nothing would correct a stale value.
+    visibleAtLastPress = false
     if let appHideObserver { NotificationCenter.default.removeObserver(appHideObserver) }
     appHideObserver = nil
     hiding = false
@@ -677,11 +699,14 @@ final class QuickTerminalController: NSObject, NSWindowDelegate {
 /// (`observeRequests`). Same decoupled pattern as `.showThemePicker`. The global shortcut calls the
 /// controller directly (it's registered in the delegate), so it doesn't go through this.
 enum QuickTerminalRequest: String {
-  /// Slide in and focus, never hide: the toolbar button, its sidebar row.
+  /// Slide in and focus, never hide: its sidebar row, the Open Tabs "+" menu's item.
   case show
   /// Slide in, or out while it shows: the menu item, which answers the shortcut where no global
   /// hotkey holds it (a Debug build), as the hotkey does.
   case toggle
+  /// The activity bar's button's toggle: from the panel's state when the click began, so a click that
+  /// took its focus (and slid it away) never brings it back (`toggle(visibleWhenPressBegan:)`).
+  case toggleFromButton
 
   static let notification = Notification.Name("workroom.quickTerminal")
   private static let key = "request"

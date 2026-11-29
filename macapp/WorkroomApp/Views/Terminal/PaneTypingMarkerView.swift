@@ -1,6 +1,7 @@
 import AppKit
 import DesignSystem
 import SwiftUI
+import WorkroomDomain
 
 /// The typing marker's measurements (#696), in points. Whole numbers, so the pill lands on the
 /// pixel grid at any scale it is centred at.
@@ -147,8 +148,8 @@ struct PaneTypingMarkerView: View {
 
   /// Each coding agent's bundled logo, resolved once: `ToolLogoRegistry` only vends one whose
   /// imageset shipped, so the pill never draws a blank.
-  private static let logos: [CodingAgentBackend: RecognizedTool] = Dictionary(
-    uniqueKeysWithValues: CodingAgentBackend.allCases.compactMap { agent in
+  private static let logos: [CodingAgent: RecognizedTool] = Dictionary(
+    uniqueKeysWithValues: CodingAgent.allCases.compactMap { agent in
       ToolLogoRegistry.tool(forExecutableName: agent.executable).map { (agent, $0) }
     })
 }

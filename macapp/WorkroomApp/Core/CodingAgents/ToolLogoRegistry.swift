@@ -14,7 +14,7 @@ struct ToolLogoEntry: Codable, Equatable {
   let faviconSource: String
 }
 
-/// Latched onto a running terminal tab (mirrors `CodingAgentBackend`, but data-driven and not limited to
+/// Latched onto a running terminal tab (mirrors `CodingAgent`, but data-driven and not limited to
 /// two cases). Deliberately smaller than `ToolLogoEntry` — a tab only needs to remember the match.
 struct RecognizedTool: Equatable {
   let id: String

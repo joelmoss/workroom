@@ -68,6 +68,10 @@ public final class FakeDaemon: @unchecked Sendable {
   private var execs: [String] = []
   /// The `result` of the reply to every `Service::ProgramStatus` request; nil leaves them unanswered.
   private let programStatusResult: String?
+  /// The whole reply to each program-status request, chosen from the request itself (an
+  /// `{"version":1,"error":"stale"}`), in place of `programStatusResult`; nil for one falls back
+  /// to it.
+  private let programStatusReplying: (@Sendable (String) -> String?)?
   private var programStatusRequests: [String] = []
   /// Every program-status request received, as the JSON the client sent, in arrival order.
   public var receivedProgramStatusRequests: [String] { lock.withLock { programStatusRequests } }
@@ -117,10 +121,13 @@ public final class FakeDaemon: @unchecked Sendable {
     forwardRefusals: Int = .max, forwardEpilogueOnData: Bool = false,
     capabilities: String = #"{"version":1,"result":{"version":1,"reads":9,"exec":2}}"#,
     stallAfterCapabilities: Bool = false, execResult: String? = nil,
-    programStatusResult: String? = nil, terminalAPIReplies: [String]? = nil,
+    programStatusResult: String? = nil,
+    programStatusReplying: (@Sendable (String) -> String?)? = nil,
+    terminalAPIReplies: [String]? = nil,
     terminalAPIReplying: (@Sendable (String) -> [String])? = nil, files: Bool = true
   ) throws {
     self.programStatusResult = programStatusResult
+    self.programStatusReplying = programStatusReplying
     self.terminalAPIReplies = terminalAPIReplies
     self.terminalAPIReplying = terminalAPIReplying
     self.files = files
@@ -269,6 +276,10 @@ public final class FakeDaemon: @unchecked Sendable {
         }
         if bytes[0] == 7 {
           lock.withLock { programStatusRequests.append(request) }
+          if let reply = programStatusReplying?(request) {
+            push(service: 7, stream: stream, payload: Data([1]) + Data(reply.utf8))
+            continue
+          }
           guard let programStatusResult else { continue }
           push(
             service: 7, stream: stream,

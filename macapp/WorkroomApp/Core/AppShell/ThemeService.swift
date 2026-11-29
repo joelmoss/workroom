@@ -278,7 +278,7 @@ extension Notification.Name {
   /// sites that read `ThemeService.shared.tokens` outside a SwiftUI body can refresh.
   static let themeDidChange = Notification.Name("workroom.themeDidChange")
 
-  /// Posted by the `Theme…` (⌘⇧K) command; `TrailingTitlebarBar` toggles the dropdown anchored to its
-  /// theme button (a menu command can't anchor a popover itself).
+  /// Posted by the `Theme…` (⌘⇧K) command; the activity bar (`ActivityBarAppearanceControls`) toggles
+  /// the dropdown anchored to its theme button (a menu command can't anchor a popover itself).
   static let showThemePicker = Notification.Name("workroom.showThemePicker")
 }

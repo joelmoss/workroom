@@ -69,13 +69,20 @@ struct ProgramStatusSession: Equatable {
   var resumeDeclined = false
   /// When this app first saw each waiting request, by (record id, episode).
   var blockedSince: [String: Date] = [:]
+  /// When its state last changed, its coding agent's hook reports and its held request (#762,
+  /// ADR 0084), which the Agents rows read (`AgentRow`). `now` is left out: it is the clock below.
+  var detail = ProgramStatusDetail()
+  /// Places the daemon's stamps on this Mac's clock, from the event that last changed this.
+  var clock = ProgramStatusClock()
 
-  /// Whether the two differ in anything an indicator, a notification, a toast or the saved layout
-  /// reads: `progress` alone is never shown, so a change only to it is not published.
+  /// Whether the two differ in anything an indicator, a notification, a toast, the saved layout or
+  /// an Agents row reads: `progress` alone is never shown, so a change only to it is not
+  /// published.
   func differsVisibly(from other: ProgramStatusSession) -> Bool {
     reporting != other.reporting || boot != other.boot || run != other.run
       || resume != other.resume || resumeFailed != other.resumeFailed
       || resumeStarted != other.resumeStarted || resumeDeclined != other.resumeDeclined
+      || detail != other.detail
       || records.map(Self.visible) != other.records.map(Self.visible)
   }
 
@@ -93,7 +100,26 @@ struct ProgramStatusSession: Equatable {
     "\(record.id)#\(record.episode)"
   }
 
-  func rollup(stale: Bool) -> ProgramStatusRollup {
+  /// The id of `heldRecord`'s record, which no program's own record id starts with.
+  static let heldRecordPrefix = "held:"
+
+  /// The request the daemon holds (`detail.held`, ADR 0084) as a waiting record (#771): it needs
+  /// the user whatever program status reports, and Codex reports `working` while its hook holds.
+  /// Its id is the held id's, its kind and message the held request's, and it may alert. Nil when
+  /// nothing is held.
+  var heldRecord: ProgramStatusRecord? {
+    guard let held = detail.held else { return nil }
+    return ProgramStatusRecord(
+      id: Self.heldRecordPrefix + held.id, state: .blocked,
+      kind: held.kind == .question ? .question : .permission, message: held.summary,
+      notify: true, changedAt: held.at)
+  }
+
+  /// `heldCounts` is whether a held request needs the user here: Settings ▸ Labs ▸ Agents is on
+  /// (`ProgramStatusMonitor.answers`). It then shows as a waiting record when no record of the
+  /// program's is blocked (Claude Code reports `blocked` for the whole hold), with no message:
+  /// the Agents rows show the held request themselves.
+  func rollup(stale: Bool, heldCounts: Bool = false) -> ProgramStatusRollup {
     // Between a command result (#473) and a program's finished or failed record, whichever came
     // last shows; a program's live records always stay. The daemon sends the oldest change first.
     let lastProgram = records.lastIndex { $0.exitCode == nil } ?? -1
@@ -102,12 +128,19 @@ struct ProgramStatusSession: Equatable {
       guard record.exitCode == nil else { return index > lastProgram }
       return index > lastCommand || (record.state != .done && record.state != .error)
     }.map(\.element)
-    let blocked = records.filter { $0.state == .blocked }.sorted {
+    var blocked = records.filter { $0.state == .blocked }.sorted {
       (blockedSince[Self.blockedKey($0)] ?? .distantFuture)
         < (blockedSince[Self.blockedKey($1)] ?? .distantFuture)
     }
+    let held = heldCounts ? heldRecord : nil
+    if blocked.isEmpty, let held {
+      blocked = [
+        ProgramStatusRecord(
+          id: held.id, state: .blocked, kind: held.kind, notify: true, changedAt: held.changedAt)
+      ]
+    }
     return ProgramStatusRollup(
-      reporting: reporting, blocked: blocked,
+      reporting: reporting || held != nil, blocked: blocked,
       error: records.last { $0.state == .error },
       working: records.contains { $0.state == .working },
       done: records.last { $0.state == .done }, revision: revision, stale: stale,
@@ -116,8 +149,10 @@ struct ProgramStatusSession: Equatable {
 }
 
 /// Every host's program status, app-wide (#358): one subscription per host connection, however
-/// many windows show its panes. A host is watched once a pane on it asks (`watch`), and its records
-/// are kept across a dropped link (shown stale) until the reconnect's snapshot replaces them.
+/// many windows show its panes. A host is watched once a pane on it asks (`watch`), or, with
+/// Settings ▸ Labs ▸ Agents on, once the app is connected to it (`watchEveryConnectedHost`, #760),
+/// and its records are kept across a dropped link (shown stale) until the reconnect's snapshot
+/// replaces them.
 @MainActor
 final class ProgramStatusMonitor: ObservableObject {
   static let shared = ProgramStatusMonitor()
@@ -142,6 +177,10 @@ final class ProgramStatusMonitor: ObservableObject {
     /// A subscription's snapshot: every live session on `host` is in `sessions` now, so one that
     /// is not has gone (a restored run tab's, #522).
     var isSnapshot = false
+    /// The sessions among `sessions` that ended on their host: its daemon said so, or a new
+    /// subscription's snapshot no longer has them. Never one let go any other way (a host
+    /// forgotten, a daemon too old to keep status), whose terminal may still be running (#772).
+    var ended: Set<UUID> = []
   }
 
   /// Not `@Published`: panes get it through their tab's state, by listener, and the sidebar and tab
@@ -219,15 +258,75 @@ final class ProgramStatusMonitor: ObservableObject {
     return !AppEnvironment.current.isTestProcess
   }()
 
-  /// Starts following `host`, once.
+  /// Starts following `host`, once: a pane on it asked.
   func watch(_ host: HostID) {
+    asked.insert(host)
+    follow(host)
+  }
+
+  private func follow(_ host: HostID) {
     guard watchesHosts, tasks[host] == nil else { return }
     hosts[host] = .connecting
     tasks[host] = Task { [weak self] in await self?.run(host) }
   }
 
+  /// Hosts a pane asked for (`watch`): kept when app-wide watching stops.
+  private var asked: Set<HostID> = []
+  private var everyHost: Task<Void, Never>?
+  /// Whether every connected host is watched, pane or not (`watchEveryConnectedHost`).
+  private(set) var watchesEveryHost = false
+  /// Every host connected now, then each as it connects: `HostConnectionManager`'s, which never
+  /// connects one itself. A seam for tests.
+  var connectedHosts: @Sendable () async -> AsyncStream<HostID> = {
+    await HostConnectionManager.shared.connectedHosts()
+  }
+
+  /// With Settings ▸ Labs ▸ Agents on (#760): this Mac's daemon from now, and every remote host as
+  /// the app connects to it, are watched whether or not a pane shows one of their sessions, so a
+  /// coding agent in a session no tab shows is known. A host whose link then drops keeps its
+  /// records, shown stale, as a pane's host does. Off: back to watching only the hosts panes asked
+  /// for; the others' records go.
+  func watchEveryConnectedHost(_ on: Bool) {
+    guard on != watchesEveryHost else { return }
+    watchesEveryHost = on
+    guard on else {
+      everyHost?.cancel()
+      everyHost = nil
+      for host in Array(tasks.keys) where !asked.contains(host) { forget(host) }
+      return
+    }
+    // A test process or a fixture launch with no daemon of its own follows nothing (`watchesHosts`).
+    guard watchesHosts else { return }
+    follow(.local)
+    let connectedHosts = self.connectedHosts
+    everyHost = Task { [weak self] in
+      for await host in await connectedHosts() {
+        guard !Task.isCancelled, let self, self.watchesEveryHost else { return }
+        self.follow(host)
+      }
+    }
+  }
+
+  /// Whether this app answers held requests (#770): every subscription says so with `answers`,
+  /// so a host's daemon holds a request for a session no tab shows. Follows Settings ▸ Labs ▸
+  /// Agents (`AgentsDirectory.start`).
+  private(set) var answers = false
+
+  /// Says `on` to every host followed now, on the connection it already has (the daemon swaps its
+  /// subscriber in one step and sends a fresh snapshot), and to every host followed from now. Off
+  /// is sent before app-wide watching stops, so no host's daemon is left holding requests for an
+  /// app that no longer shows them.
+  func setAnswers(_ on: Bool) {
+    guard on != answers else { return }
+    answers = on
+    for connection in connections.values {
+      Task { try? await connection.resubscribeProgramStatus(answers: on) }
+    }
+  }
+
   /// A removed host: everything about it goes now, and late events for it are ignored.
   func forget(_ host: HostID) {
+    asked.remove(host)
     tasks.removeValue(forKey: host)?.cancel()
     connections.removeValue(forKey: host)
     pendingSeen = pendingSeen.filter { $0.value.host != host }
@@ -243,21 +342,22 @@ final class ProgramStatusMonitor: ObservableObject {
     _ session: UUID, host: HostID = .local, reporting: Bool = true,
     records: [ProgramStatusRecord], stale: Bool = false, boot: String = "fixture",
     resume: ProgramResumeReport = .unknown, resumeFailed: Bool = false,
-    resumeStarted: Bool = false, resumeDeclined: Bool = false
+    resumeStarted: Bool = false, resumeDeclined: Bool = false,
+    detail: ProgramStatusDetail = .init()
   ) {
     hosts[host] = stale ? .stale : .live
     _ = store(
       ProgramStatusSession(
         host: host, boot: boot, revision: 1, reporting: reporting, records: records,
         resume: resume, resumeFailed: resumeFailed, resumeStarted: resumeStarted,
-        resumeDeclined: resumeDeclined),
+        resumeDeclined: resumeDeclined, detail: detail),
       for: session)
     notify(Change(host: host, sessions: [session], isLaunchSnapshot: false))
   }
 
   func rollup(for session: UUID) -> ProgramStatusRollup? {
     guard let record = sessions[session] else { return nil }
-    return record.rollup(stale: hosts[record.host] == .stale)
+    return record.rollup(stale: hosts[record.host] == .stale, heldCounts: answers)
   }
 
   /// A run session's state as its supervisor last wrote it (#522), or nil for a session this
@@ -322,7 +422,8 @@ final class ProgramStatusMonitor: ObservableObject {
       do {
         let connection = try await connect(host)
         let (events, continuation) = AsyncStream<ProgramStatusEvent>.makeStream()
-        let availability = try await connection.subscribeProgramStatus {
+        let answering = answers
+        let availability = try await connection.subscribeProgramStatus(answers: answering) {
           continuation.yield($0)
         }
         guard !Task.isCancelled else { return }
@@ -330,6 +431,12 @@ final class ProgramStatusMonitor: ObservableObject {
         case .available:
           backoff = ProgramStatusLimits.backoffFloor
           connections[host] = connection
+          // The switch moved while the subscribe was on its way: `setAnswers` found no connection
+          // here to tell, so this one says it now.
+          if answers != answering {
+            let now = answers
+            Task { try? await connection.resubscribeProgramStatus(answers: now) }
+          }
           var pending: [UUID: ProgramStatusSession] = [:]
           var inSnapshot = true
           for await event in events {
@@ -338,13 +445,13 @@ final class ProgramStatusMonitor: ObservableObject {
             if inSnapshot,
               case .status(
                 let boot, let session, let revision, let reporting, let records, let run,
-                let resume, let resumeFailed, let resumeStarted, let resumeDeclined) =
+                let resume, let resumeFailed, let resumeStarted, let resumeDeclined, let detail) =
                 event
             {
-              pending[session] = ProgramStatusSession(
+              pending[session] = self.session(
                 host: host, boot: boot, revision: revision, reporting: reporting, records: records,
                 run: run, resume: resume, resumeFailed: resumeFailed, resumeStarted: resumeStarted,
-                resumeDeclined: resumeDeclined)
+                resumeDeclined: resumeDeclined, detail: detail)
               continue
             }
             if inSnapshot, case .snapshotComplete = event {
@@ -406,6 +513,7 @@ final class ProgramStatusMonitor: ObservableObject {
       sessions.removeValue(forKey: id)
       changed.insert(id)
     }
+    let ended = changed
     for (id, new) in snapshot where store(new, for: id) { changed.insert(id) }
     let wasStale = hosts[host] == .stale
     hosts[host] = .live
@@ -413,7 +521,9 @@ final class ProgramStatusMonitor: ObservableObject {
       Self.logger.info("program status: \(String(describing: host), privacy: .public) is live")
       changed.formUnion(sessions.filter { $0.value.host == host }.keys)
     }
-    notify(Change(host: host, sessions: changed, isLaunchSnapshot: launch, isSnapshot: true))
+    notify(
+      Change(
+        host: host, sessions: changed, isLaunchSnapshot: launch, isSnapshot: true, ended: ended))
     for (session, seen) in pendingSeen where seen.host == host {
       pendingSeen.removeValue(forKey: session)
       guard sessions[session] != nil, let connection = connections[host] else { continue }
@@ -428,21 +538,37 @@ final class ProgramStatusMonitor: ObservableObject {
     switch event {
     case .status(
       let boot, let session, let revision, let reporting, let records, let run, let resume,
-      let resumeFailed, let resumeStarted, let resumeDeclined):
-      let new = ProgramStatusSession(
+      let resumeFailed, let resumeStarted, let resumeDeclined, let detail):
+      let new = self.session(
         host: host, boot: boot, revision: revision, reporting: reporting, records: records,
         run: run, resume: resume, resumeFailed: resumeFailed, resumeStarted: resumeStarted,
-        resumeDeclined: resumeDeclined)
+        resumeDeclined: resumeDeclined, detail: detail)
       if store(new, for: session) {
         notify(Change(host: host, sessions: [session], isLaunchSnapshot: false))
       }
     case .ended(_, let session):
       revisions.removeValue(forKey: session)
       guard sessions.removeValue(forKey: session) != nil else { return }
-      notify(Change(host: host, sessions: [session], isLaunchSnapshot: false))
+      notify(Change(host: host, sessions: [session], isLaunchSnapshot: false, ended: [session]))
     case .snapshotComplete, .lost:
       break
     }
+  }
+
+  /// A session from a `status` event received now: its clock from the event's `now`, which is
+  /// kept out of `detail` so a new `now` alone publishes nothing.
+  private func session(
+    host: HostID, boot: String, revision: UInt64, reporting: Bool, records: [ProgramStatusRecord],
+    run: String?, resume: ProgramResumeReport, resumeFailed: Bool, resumeStarted: Bool,
+    resumeDeclined: Bool, detail: ProgramStatusDetail
+  ) -> ProgramStatusSession {
+    var kept = detail
+    kept.now = nil
+    return ProgramStatusSession(
+      host: host, boot: boot, revision: revision, reporting: reporting, records: records,
+      run: run, resume: resume, resumeFailed: resumeFailed, resumeStarted: resumeStarted,
+      resumeDeclined: resumeDeclined, detail: kept,
+      clock: ProgramStatusClock(daemonNow: detail.now, receivedAt: now()))
   }
 
   /// Stores `new`, stamping when each waiting request was first seen, and says whether anything
@@ -451,7 +577,7 @@ final class ProgramStatusMonitor: ObservableObject {
     var new = new
     let old = sessions[id]
     let stamp = now()
-    for record in new.records where record.state == .blocked {
+    for record in new.records + [new.heldRecord].compactMap(\.self) where record.state == .blocked {
       let key = ProgramStatusSession.blockedKey(record)
       new.blockedSince[key] = old?.blockedSince[key] ?? stamp
     }

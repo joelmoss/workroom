@@ -12,13 +12,13 @@ enum OpenTabsItem: Hashable {
   case project(String)
 }
 
-/// The switcher's "+" in the Open Tabs view (ADR 0083): a new terminal or terminal group, each item with
-/// its shortcut. Opening a workroom is ⌘O's (File ▸ Open Workroom…).
+/// The switcher's "+" in the Open Tabs view (ADR 0083): a new terminal or terminal group, then the
+/// Quick Terminal, each item with its shortcut. Opening a workroom is ⌘O's (File ▸ Open Workroom…).
 struct SidebarOpenAddMenu: View {
   let store: AppStore
 
   var body: some View {
-    CreateRowButton(help: "New terminal or terminal group") {
+    CreateRowButton(help: "New terminal, terminal group or Quick Terminal") {
       Button {
         store.newStandaloneTerminal()
       } label: {
@@ -34,6 +34,17 @@ struct SidebarOpenAddMenu: View {
       }
       .help("Make a named group of terminals")
       .accessibilityIdentifier("sidebar.open.add.newGroup")
+      Divider()
+      // Slides the Quick Terminal in, never out (`QuickTerminalRequest.show`). The shortcut shown
+      // is the global one, as File ▸ Quick Terminal shows it.
+      Button {
+        QuickTerminalRequest.show.post()
+      } label: {
+        Label("Quick Terminal", systemImage: "macwindow.badge.plus")
+      }
+      .shortcut(.quickTerminal)
+      .help("Slide the Quick Terminal in")
+      .accessibilityIdentifier("sidebar.open.add.quickTerminal")
     }
     .accessibilityIdentifier("sidebar.add")
   }
@@ -787,7 +798,7 @@ struct SidebarOpenWorkroomRow: View, Equatable {
     case .terminalGroup:
       guard let group = store.terminalGroup(row.sid), !group.isBuiltIn else { return }
       draft = group.name ?? ""
-    case .project, .root, .workroom, .creation:
+    case .project, .root, .workroom, .creation, .agents:
       return
     }
     renaming = true

@@ -1,3 +1,4 @@
+import WorkroomDomain
 import WorkroomSystem
 import XCTest
 
@@ -62,22 +63,22 @@ final class CodingAgentRunnerTests: XCTestCase {
   // MARK: backend capabilities + selection
 
   func testOnlyClaudeSupportsInlineDiagnosis() {
-    XCTAssertTrue(CodingAgentBackend.claude.supportsInlineDiagnosis)
-    XCTAssertFalse(CodingAgentBackend.codex.supportsInlineDiagnosis)
+    XCTAssertTrue(CodingAgent.claude.supportsInlineDiagnosis)
+    XCTAssertFalse(CodingAgent.codex.supportsInlineDiagnosis)
   }
 
   func testInlineBackendRequiresClaude() {
-    XCTAssertEqual(CodingAgentBackend.inlineBackend(installed: [.claude]), .claude)
-    XCTAssertEqual(CodingAgentBackend.inlineBackend(installed: [.claude, .codex]), .claude)
-    XCTAssertNil(CodingAgentBackend.inlineBackend(installed: [.codex]))
-    XCTAssertNil(CodingAgentBackend.inlineBackend(installed: []))
+    XCTAssertEqual(CodingAgent.inlineBackend(installed: [.claude]), .claude)
+    XCTAssertEqual(CodingAgent.inlineBackend(installed: [.claude, .codex]), .claude)
+    XCTAssertNil(CodingAgent.inlineBackend(installed: [.codex]))
+    XCTAssertNil(CodingAgent.inlineBackend(installed: []))
   }
 
   func testDisplayNamesAreSeparateFromExecutables() {
-    XCTAssertEqual(CodingAgentBackend.claude.displayName, "Claude")
-    XCTAssertEqual(CodingAgentBackend.claude.executable, "claude")
-    XCTAssertEqual(CodingAgentBackend.codex.displayName, "Codex")
-    XCTAssertEqual(CodingAgentBackend.codex.executable, "codex")
+    XCTAssertEqual(CodingAgent.claude.displayName, "Claude")
+    XCTAssertEqual(CodingAgent.claude.executable, "claude")
+    XCTAssertEqual(CodingAgent.codex.displayName, "Codex")
+    XCTAssertEqual(CodingAgent.codex.executable, "codex")
   }
 
   // MARK: classify

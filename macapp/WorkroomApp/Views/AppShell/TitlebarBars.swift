@@ -1,5 +1,4 @@
 import AppKit
-import Defaults
 import SwiftUI
 
 /// Layout constants for the custom title bar. The bar is drawn as the top strip of the window's
@@ -15,8 +14,7 @@ enum WorkroomTitlebar {
   /// Leading inset so the bar's first control clears the traffic-light cluster.
   static let trafficLightInset: CGFloat = 80
   /// The accessory row's own outer inset (`RootView.accessoryBarContent`), charged against the window
-  /// edges. Shared because the trailing bar has to subtract it to line its last button up with the
-  /// activity bar below — see `TrailingTitlebarBar.trailingInset`.
+  /// edges.
   static let outerInset: CGFloat = 8
 }
 
@@ -134,140 +132,29 @@ struct LeadingTitlebarBar: View {
   }
 }
 
-/// Trailing title-bar controls: the update pill, appearance, theme picker, and quick terminal — all
-/// **window-level**, which is now the whole point. Everything workroom-scoped has left: notifications
-/// and inspector visibility moved to the activity bar, and issue #139 moved the selected target's
-/// run/open-in actions into each workroom pane's own title bar, where a co-displayed split member's
-/// are reachable too.
+/// Trailing title-bar controls: the update pill, **window-level** and shown only while an update
+/// waits. Everything else has left: notifications moved to the window footer, inspector visibility
+/// to the activity bar, and issue #139 moved the selected target's run/open-in actions into each
+/// workroom pane's own title bar, where a co-displayed split member's are reachable too. The
+/// appearance and theme controls moved to the activity bar too (`ActivityBarAppearanceControls`),
+/// above its Settings gear, and so did Quick Terminal, above those, over a divider, and Agents, at
+/// the rail's top.
 struct TrailingTitlebarBar: View {
   @EnvironmentObject var updater: Updater
-  @EnvironmentObject var store: AppStore
-  @EnvironmentObject var modals: ModalState
-
-  @Default(.appearance) private var appearance
-
-  /// The theme dropdown (issue #36), anchored to its own toolbar button.
-  ///
-  /// Window-local `@State`, like the sheets `RootView` owns: the `Theme…` command's notification is
-  /// broadcast to every window, and the key-window guard below is what decides which one opens.
-  @State private var showThemePicker = false
-
-  /// The tab the dropdown opens on: the current appearance's (#735), worked out as it opens.
-  @State private var themePickerTab: ThemePickerTab = .dark
-
-  /// Open or close the dropdown, on the current appearance's tab when opening.
-  private func toggleThemePicker() {
-    if !showThemePicker { themePickerTab = .current() }
-    showThemePicker.toggle()
-  }
-
-  /// The row's trailing inset — DERIVED, not chosen: the activity bar (always present, flush to the
-  /// window's trailing edge) is directly below this row, so the last control's well is centred on that
-  /// rail's icon column. Anything else reads as a random gap between the last button and the window
-  /// edge, which is what a hand-set 10pt gave: the button sat ~10pt inboard of the rail's centre line.
-  ///
-  /// = half the rail, less the accessory row's own outer inset and half the well's footprint. `max(0,)`
-  /// so a future narrower rail can only close the gap, never push the button off the row.
-  private static var trailingInset: CGFloat {
-    max(
-      0,
-      ActivityBar.width / 2 - WorkroomTitlebar.outerInset - ToolbarIconButtonStyle.footprint / 2)
-  }
 
   var body: some View {
     HStack(spacing: 6) {
-      // A newer version is waiting (Sparkle gentle reminder) — the accent pill leads the trailing
-      // controls. Self-hides when no update is pending; the divider matches. It lives here, not in the
-      // leading bar, because there it overran the sidebar and sat on the NavigationSplitView's
-      // sidebar/detail divider, whose full-height resize grab zone stole the cursor (and a drag
-      // resized the sidebar). At the window's trailing edge it's nowhere near that divider.
+      // A newer version is waiting (Sparkle gentle reminder). Self-hides when no update is pending.
+      // It lives here, not in the leading bar, because there it overran the sidebar and sat on the
+      // NavigationSplitView's sidebar/detail divider, whose full-height resize grab zone stole the
+      // cursor (and a drag resized the sidebar). At the window's trailing edge it's nowhere near
+      // that divider. It sits at the accessory row's own outer inset from the window's edge.
       if updater.availableVersionString != nil {
         UpdateAvailableButton()
-        TitlebarDivider()
       }
-
-      Button {
-        appearance = appearance.next
-      } label: {
-        Image(systemName: appearance.symbol)
-      }
-      .help("Appearance: \(appearance.label) — click to switch to \(appearance.next.label)")
-      .accessibilityLabel("Appearance: \(appearance.label)")
-      .accessibilityIdentifier("toolbar.appearance")
-
-      // Theme (⌘⇧K) — a dropdown anchored here rather than a sheet or a window of its own, because
-      // picking a theme is a live-preview gesture: ↑/↓ apply families as you move through them, so the
-      // app behind the dropdown IS the preview. A sheet made that impossible twice over (measured on
-      // the real build): its modality had AppKit render the whole window inactive — traffic lights
-      // greyed, the sidebar's VCS dot badges orange → dull brown — and being anchored under the title
-      // bar it sat on top of the content whose colours you were choosing, with nothing to drag.
-      //
-      // A popover is transient, so it needs no dismiss affordance and no modal bookkeeping: clicking
-      // anywhere else closes it, and anything that raises a dialog closes it too (below). It is
-      // therefore deliberately absent from `ModalState.hasModalPresentation`.
-      Button {
-        toggleThemePicker()
-      } label: {
-        Image(systemName: "paintpalette")
-      }
-      .help("Theme" + Shortcuts.shared.table.hint(for: .theme))
-      .accessibilityLabel("Theme")
-      .accessibilityIdentifier("toolbar.theme")
-      .popover(isPresented: $showThemePicker, arrowEdge: .bottom) {
-        ThemePicker(tab: themePickerTab)
-      }
-
-      // Quick Terminal (⌥§ by default) — a shell in its own slide-in window, always at the trailing
-      // edge.
-      Button {
-        QuickTerminalRequest.show.post()
-      } label: {
-        // The `.badge.plus` extends this glyph's box upward, so a plain centre sits ~0.5pt high vs the
-        // other icons; nudge it down to sit on the same line.
-        Image(systemName: "macwindow.badge.plus")
-          .offset(y: 0.5)
-      }
-      .help("Quick Terminal" + Shortcuts.shared.table.hint(for: .quickTerminal))
-      .accessibilityLabel("Quick Terminal")
-      .accessibilityIdentifier("toolbar.quickTerminal")
     }
-    .buttonStyle(ToolbarIconButtonStyle())
-    // Trailing gap, sized so the last control's well centres over the activity bar's icon column
-    // directly below it rather than floating in dead space short of the window edge.
-    .padding(.trailing, Self.trailingInset)
-    // Fill the full-height (52pt) accessory host so the HStack centres its buttons — see LeadingTitlebarBar.
+    // Fill the full-height (52pt) accessory host so the HStack centres its pill — see
+    // LeadingTitlebarBar.
     .frame(maxHeight: .infinity)
-    // The `Theme…` command (⌘⇧K) can't anchor a popover from a menu, so it posts and this bar — which
-    // owns the anchor — presents. Guarded on the key window because the post reaches every window's
-    // accessory; toggling means the shortcut closes the dropdown as well as opening it.
-    //
-    // The guard and the toggle only compose because a popover does NOT take key from the window it is
-    // attached to — measured: with the dropdown open and its search field holding first responder,
-    // ⌘⇧K still closes it, so `isKeyWindow` was still true. If that ever changed, the shortcut could
-    // open the dropdown and then never close it, which is why `ThemePickerUITests` presses ⌘⇧K twice.
-    .onReceive(NotificationCenter.default.publisher(for: .showThemePicker)) { _ in
-      guard store.hostWindow?.isKeyWindow ?? false else { return }
-      toggleThemePicker()
-    }
-    // A popover dismisses itself on a click outside, but a *keyboard* command never sends that click, so
-    // the two window-level changes a command can make close it explicitly: a dialog or sheet coming up
-    // (a dropdown hanging over a modal is confusing and unreachable past), and the selection moving
-    // (⌥⌘digit, the quick switchers), which a stale dropdown would be sitting on top of.
-    //
-    // Deliberately NOT exhaustive, so don't read it as "any keystroke closes it": ⌘⇧L (flip light/dark)
-    // and ⌘1–9 (focus a terminal tab) change neither value and leave the dropdown up. ⌘⇧L especially is
-    // the point — flipping appearance with the picker still open is how you check a family's other
-    // variant.
-    .onChange(of: modals.hasModalPresentation) { _, blocked in
-      if blocked { showThemePicker = false }
-    }
-    // Only a real navigation BETWEEN two targets closes it. Both transitions involving nil are
-    // background events that would otherwise yank away a dropdown the user just opened: `selectedTargetID`
-    // is nil until the project list resolves and is then filled from the persisted selection
-    // (`AppStore` — "a restore that loses the race to a user click"), and a reload that finds the selected
-    // workroom gone nils it back out. Neither is the user navigating.
-    .onChange(of: store.selectedTargetID) { old, new in
-      if old != nil, new != nil { showThemePicker = false }
-    }
   }
 }

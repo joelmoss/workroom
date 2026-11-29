@@ -1,4 +1,5 @@
 import Foundation
+import WorkroomDomain
 import WorkroomSystem
 
 /// Which agent CLI backs a diagnosis (issue #49). Capabilities differ per decision X1:
@@ -8,10 +9,7 @@ import WorkroomSystem
 /// - `.codex exec` has no zero-tools mode (`-s read-only` still runs read-only commands; still true
 ///   of 0.163), so it is **Investigate-only** — never the silent inline path. The "Investigate with"
 ///   setting picks which agent Investigate opens (`forInvestigate`).
-enum CodingAgentBackend: String, Sendable, CaseIterable {
-  case claude
-  case codex
-
+extension CodingAgent {
   /// The executable name, resolved on the augmented PATH by `StatusCommandRunner` via `/usr/bin/env`.
   var executable: String { rawValue }
 
@@ -19,7 +17,7 @@ enum CodingAgentBackend: String, Sendable, CaseIterable {
   /// rather than its name, so the remaining callers are the footer's SENTENCES ("Claude usage
   /// unavailable", "Loading Claude usage…"), its accessibility labels, and the fallback for an agent
   /// with no bundled logo. Separate from `executable` so a rename of either cannot silently change
-  /// the other.
+  /// the other, and shorter than `name` ("Claude Code"), which the Agents surfaces say.
   var displayName: String {
     switch self {
     case .claude: return "Claude"
@@ -32,17 +30,17 @@ enum CodingAgentBackend: String, Sendable, CaseIterable {
 
   /// The inline-diagnosis backend among those installed: claude or nothing (X1). States the rule;
   /// the diagnosis itself always runs claude and reports `.cliNotFound` without it.
-  static func inlineBackend(installed: Set<CodingAgentBackend>) -> CodingAgentBackend? {
+  static func inlineBackend(installed: Set<CodingAgent>) -> CodingAgent? {
     installed.contains(.claude) ? .claude : nil
   }
 
   /// The agent the Investigate button opens, from the "Investigate with" setting
   /// (`terminalCodingAgentBackend`: `auto`, `claude` or `codex`). Auto is claude, else codex; whether claude
   /// is missing comes from the diagnosis itself, which runs claude and ends `.cliNotFound` without it.
-  static func forInvestigate(setting: String, claudeMissing: Bool) -> CodingAgentBackend {
+  static func forInvestigate(setting: String, claudeMissing: Bool) -> CodingAgent {
     switch setting {
-    case CodingAgentBackend.claude.rawValue: return .claude
-    case CodingAgentBackend.codex.rawValue: return .codex
+    case CodingAgent.claude.rawValue: return .claude
+    case CodingAgent.codex.rawValue: return .codex
     default: return claudeMissing ? .codex : .claude
     }
   }
@@ -84,7 +82,7 @@ enum CodingAgentInvocationBuilder {
     }
     arguments.append(prompt)
     return CodingAgentInvocation(
-      executable: CodingAgentBackend.claude.executable, arguments: arguments)
+      executable: CodingAgent.claude.executable, arguments: arguments)
   }
 }
 
@@ -129,12 +127,12 @@ protocol CodingAgentRunning: Sendable {
 
   /// Whether `backend`'s CLI is on the augmented PATH the diagnosis uses. Asked only when the
   /// diagnosis found no claude, so Investigate offers codex only when it can open it.
-  func isInstalled(_ backend: CodingAgentBackend) async -> Bool
+  func isInstalled(_ backend: CodingAgent) async -> Bool
 }
 
 extension CodingAgentRunning {
   /// Fakes and the UI-test stub have every agent.
-  func isInstalled(_ backend: CodingAgentBackend) async -> Bool { true }
+  func isInstalled(_ backend: CodingAgent) async -> Bool { true }
 }
 
 /// Default `CodingAgentRunning`: builds the claude inline argv and runs it through the existing
@@ -160,7 +158,7 @@ struct CodingAgentRunner: CodingAgentRunning {
 
   /// `<agent> --version` through the same `/usr/bin/env` lookup: only "not on PATH" means missing,
   /// so a CLI that's there but fails, or is slow, still counts.
-  func isInstalled(_ backend: CodingAgentBackend) async -> Bool {
+  func isInstalled(_ backend: CodingAgent) async -> Bool {
     let result = await executor.run(
       backend.executable, ["--version"], in: NSTemporaryDirectory(), timeout: 10)
     return result.exitCode != CommandResult.commandNotFound

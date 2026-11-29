@@ -96,6 +96,22 @@ extension AppStore: TerminalsSectionHolder {
     markSessionDirty()
   }
 
+  /// Resume (#772) of a conversation no workroom holds: a new standalone terminal, placed and
+  /// selected as New Standalone Terminal places one, whose tab's new session runs `record` in its
+  /// folder. A quit brings it back. False when the row couldn't be made.
+  @discardableResult
+  func newStandaloneTerminal(
+    resuming record: ResumeRecord, failed: @escaping @MainActor () -> Void
+  ) -> Bool {
+    let id = terminalsSection.addStandalone(after: selectedTargetID?.targetID)
+    guard let sid = id.sidebarID, let target = target(for: sid) else { return false }
+    selectedTargetID = sid
+    terminals.addTab(for: target, resuming: record, failed: failed)
+    refreshSelectionHasTabs()
+    markSessionDirty()
+    return true
+  }
+
   func newStandaloneTerminal() {
     let id = terminalsSection.addStandalone(after: selectedTargetID?.targetID)
     guard let sid = id.sidebarID, let target = target(for: sid) else { return }

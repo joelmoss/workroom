@@ -35,7 +35,7 @@ final class SettingsPaneTests: XCTestCase {
       [
         .general, .notifications, .appearance, .themes, .terminal, .keyboardShortcuts, .agent,
         .projects,
-        .remoteHosts, .about,
+        .remoteHosts, .labs, .about,
       ])
   }
 

@@ -425,6 +425,50 @@ final class AppStoreSessionRestoreTests: XCTestCase {
     XCTAssertEqual(older.sidebarView, .open, "a view this build doesn't know shows Open")
   }
 
+  /// Value: protects=a window on the Agents tab and view (#754) comes back on them, and with the
+  /// lab off comes back on the place before the tab and on Open Tabs; fails_when=the capture loses
+  /// the tab or saves it as the selection, or a restore with the lab off shows it;
+  /// seam=AppStore.captureWindowSession / claimSessionIfNeeded / restorePersistedSessionIfPending
+  func testTheAgentsTabAndViewRoundTripWithTheWindowWhileTheLabIsOn() throws {
+    let suiteName = "AgentsTabRestore.\(UUID().uuidString)"
+    let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    defer { suite.removePersistentDomain(forName: suiteName) }
+    let lab = AgentsLab(key: .init("agentsLab", default: false, suite: suite))
+    lab.set(true)
+    let projects = [project("/p", workrooms: ["one"])]
+    let one = SidebarID.workroom(project: "/p", name: "one")
+
+    let window = makeStore(projects: projects, session: nil, isLaunchWindow: false)
+    window.agentsLab = lab
+    window.selectedTargetID = one
+    window.newTerminalInSelectedTarget()
+    window.showAgentsTab()
+    let saved = window.captureWindowSession()
+    XCTAssertEqual(saved.agentsTab, true)
+    XCTAssertEqual(saved.sidebarView, "agents")
+    XCTAssertEqual(saved.selectedTargetID, "wr|/p|one", "the place before the tab")
+    let decoded = try JSONDecoder().decode(WindowSession.self, from: JSONEncoder().encode(saved))
+
+    func relaunch() -> AppStore {
+      let store = makeStore(projects: projects, session: decoded)
+      store.agentsLab = lab
+      store.claimSessionIfNeeded()
+      // As `reconcileWindow` does: the selection first, then the session.
+      store.selectedTargetID = one
+      store.restorePersistedSessionIfPending(in: projects)
+      return store
+    }
+
+    let on = relaunch()
+    XCTAssertTrue(on.showsAgentsTab)
+    XCTAssertEqual(on.sidebarView, .agents)
+
+    lab.set(false)
+    let off = relaunch()
+    XCTAssertEqual(off.selectedTargetID, one)
+    XCTAssertEqual(off.sidebarView, .open, "no Agents view with the lab off")
+  }
+
   /// A group whose second workroom was deleted is not a group any more.
   func testWorkroomSplitDissolvesWhenALeafIsGone() {
     let projects = [project("/p", workrooms: ["one"])]

@@ -28,7 +28,8 @@ struct SidebarViewSwitcher: View {
     let selected = store.sidebarView
     HStack(spacing: 0) {
       HStack(spacing: Self.tabGap - 2 * Self.tabPadding) {
-        ForEach(SidebarView.allCases, id: \.self) { view in
+        // Agents only while its lab is on (#754).
+        ForEach(store.availableSidebarViews, id: \.self) { view in
           SidebarViewTab(
             view: view, store: store, selected: view == selected,
             springing: store.sidebarSpringTarget == view, underline: underline)
@@ -72,6 +73,9 @@ struct SidebarViewSwitcher: View {
           store.modals.requestAddProject = true
         }
       }
+    case .agents:
+      // Coding agents are started in terminals; the Agents view adds nothing of its own.
+      EmptyView()
     }
   }
 }
@@ -145,7 +149,7 @@ private struct SidebarViewTab: View {
     // shift by a fraction as the selection moves. The colour and the underline say which is shown.
     let weight: Font.Weight = .medium
     // Glyphs alone, each as wide as the rows' glyph column (the Open tab's sits over it).
-    Image(systemName: view == .open ? "terminal" : "square.grid.2x2")
+    Image(systemName: view.systemImage)
       .font(.system(size: 12, weight: weight))
       .frame(width: SidebarRowMetrics.caretWidth)
   }
@@ -164,7 +168,10 @@ private struct SidebarViewAttentionDot: View {
       Circle()
         .fill(tokens.accent)
         .frame(width: 6, height: 6)
-        .help("Something in \(view.title) needs you")
+        .help(
+          view == .agents
+            ? "A coding agent is waiting for you" : "Something in \(view.title) needs you"
+        )
         .accessibilityLabel("needs attention")
         .accessibilityIdentifier("\(view.identifier).attention")
     }

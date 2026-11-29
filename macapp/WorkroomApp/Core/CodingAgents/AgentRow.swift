@@ -1,0 +1,707 @@
+import DaemonConnection
+import Foundation
+import WorkroomDomain
+
+// What every Agents surface (the sidebar's Agents view, the Agents tab and the ⌥⌘A panel) shows of
+// one coding agent (#761, #762, #763): one value per session, built from what the daemon says of it
+// (`AgentSession`: its rollup, its hook reports, its held request) and where it is (`AgentPlace`).
+// Pure, so every rule is pinned by `AgentRowTests`; `AgentsList` groups, orders and filters the
+// rows, and `AgentsTicker` with `AgentDuration` says how long each has been in its state.
+
+/// The group a row is listed under, in the order the groups are shown.
+enum AgentStatusGroup: Int, CaseIterable, Comparable, Sendable {
+  /// A request waits on the user: a waiting record, or a request the daemon holds.
+  case needsYou
+  /// The program reported an error.
+  case failed
+  case working
+  /// It finished its turn and the user hasn't looked yet.
+  case finished
+  /// At its prompt, or reporting nothing.
+  case idle
+  /// Its conversation ended (`SessionEnd`), with nothing left to show.
+  case ended
+
+  static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+
+  /// The group's heading.
+  var title: String {
+    switch self {
+    case .needsYou: "Needs you"
+    case .failed: "Failed"
+    case .working: "Working"
+    case .finished: "Finished"
+    case .idle: "Idle"
+    case .ended: "Ended"
+    }
+  }
+
+  /// Idle and Ended start collapsed: they need nothing.
+  var isCollapsedByDefault: Bool { self == .idle || self == .ended }
+
+  /// The first line of a row's tooltip, and what VoiceOver says of its state.
+  func headline(kind: ProgramStatusKind) -> String {
+    switch self {
+    case .needsYou: ProgramStatusPresentation.sentence(kind)
+    case .failed: "The program reported an error"
+    case .working: "Working"
+    case .finished: ProgramStatusPresentation.turnFinished
+    case .idle: "Idle"
+    case .ended: "Conversation ended"
+    }
+  }
+}
+
+/// Which program a row's tile shows.
+enum AgentProgram: Equatable, Hashable, Sendable {
+  /// Claude Code or Codex.
+  case agent(CodingAgent)
+  /// Any other program that reports status, by the name it reports (`aider`); empty when unknown.
+  case other(String)
+
+  /// From its hooks' program (`claude`, `codex`), else the app its records name (`claude-code`).
+  init(hook: String?, app: String?) {
+    for name in [hook, app].compactMap({ $0 }) where !name.isEmpty {
+      if let agent = CodingAgent(reportedName: name) {
+        self = .agent(agent)
+        return
+      }
+    }
+    self = .other(app ?? hook ?? "")
+  }
+
+  /// The coding agent it is; nil for any other program.
+  var agent: CodingAgent? {
+    if case .agent(let agent) = self { return agent }
+    return nil
+  }
+
+  /// Its name in copy and tooltips.
+  var name: String {
+    switch self {
+    case .agent(let agent): agent.name
+    case .other(let name): name.isEmpty ? "Program" : name
+    }
+  }
+
+  /// What it calls itself in a terminal title: a title that is only one of these says nothing.
+  var bareTitles: Set<String> {
+    switch self {
+    case .agent(.claude): ["claude", "claude code", "claude-code"]
+    case .agent(.codex): ["codex"]
+    case .other(let name): [name.lowercased()]
+    }
+  }
+}
+
+/// Where a row's session is, in the names the user knows: "project / workroom · terminal".
+struct AgentPlace: Equatable, Sendable {
+  /// Its project's name; nil for a terminal in no project.
+  var project: String?
+  /// Its workroom's name, the project's for a root; nil for a terminal in no workroom.
+  var workroom: String?
+  /// The terminal's name, as its tab shows it.
+  var terminal: String
+  /// The host it runs on; nil for this Mac.
+  var host: String?
+  /// Some tab shows it now.
+  var hasTab: Bool
+
+  init(
+    project: String?, workroom: String?, terminal: String, host: String? = nil, hasTab: Bool
+  ) {
+    self.project = project
+    self.workroom = workroom
+    self.terminal = terminal
+    self.host = host
+    self.hasTab = hasTab
+  }
+
+  /// "project / workroom", or whichever of the two it has; nil for neither.
+  var workroomPath: String? {
+    switch (project, workroom) {
+    case (let project?, let workroom?): "\(project) / \(workroom)"
+    case (let project?, nil): project
+    case (nil, let workroom?): workroom
+    case (nil, nil): nil
+    }
+  }
+
+  /// The row's place line: "acme-app / vivid-wheat · Terminal 1 · boxd · no tab open".
+  var line: String {
+    var parts = [workroomPath.map { "\($0) · \(terminal)" } ?? terminal]
+    if let host { parts.append(host) }
+    if !hasTab { parts.append(AgentRow.noTabOpen) }
+    return parts.joined(separator: " · ")
+  }
+
+  /// The tooltip's last line: "Terminal 1 in vivid-wheat · on boxd · no tab open".
+  var tooltipLine: String {
+    var line = workroom.map { "\(terminal) in \($0)" } ?? terminal
+    if let host { line += " · on \(host)" }
+    if !hasTab { line += " · \(AgentRow.noTabOpen)" }
+    return line
+  }
+
+  /// What a session says of itself, with no window to ask: its workroom from a tag this Mac wrote
+  /// (`TargetID`), else the folder it runs in; its project from the path it was tagged with.
+  static func fallback(for session: AgentSession, hasTab: Bool, host: String? = nil) -> AgentPlace {
+    let target = session.host == .local ? session.workroom.flatMap(TargetID.init(encoded:)) : nil
+    var project = session.project.map(Self.lastComponent)
+    var workroom = session.workingDirectory.map(Self.lastComponent)
+    switch target {
+    case .root(let path):
+      project = Self.lastComponent(path)
+      workroom = project
+    case .workroom(let path, let name):
+      project = Self.lastComponent(path)
+      workroom = name
+    default:
+      if session.isUnscopedNew { (project, workroom) = (nil, nil) }
+    }
+    return AgentPlace(
+      project: project?.nilIfEmpty, workroom: workroom?.nilIfEmpty,
+      terminal: session.label ?? session.name ?? "Terminal", host: host, hasTab: hasTab)
+  }
+
+  private static func lastComponent(_ path: String) -> String {
+    (path as NSString).lastPathComponent
+  }
+}
+
+/// A screen-read stand-in for a working row's right-now line, for a program whose hooks say
+/// nothing of what it runs (Codex, or one not hooked): read from its terminal's screen. Nil when it
+/// has nothing, and the row says "Working".
+protocol RightNowReader {
+  func rightNow(for session: AgentSession) -> String?
+}
+
+/// Reads nothing: the default until a screen reader exists.
+struct NoRightNowReader: RightNowReader {
+  func rightNow(for session: AgentSession) -> String? { nil }
+}
+
+/// How a held request can be answered from Workroom; step 8 sends it as the ProgramStatus
+/// service's `answer` (`docs/designs/coding-agents.md`).
+enum AgentAnswerDecision: Equatable, Hashable, Sendable {
+  case allow
+  /// The held request's `alwaysLabel`: Always allow, or Allow all edits.
+  case always
+  case deny
+  /// A question's option, by its index in `ProgramStatusHeld.options`.
+  case option(Int)
+}
+
+/// One answer button on a waiting row.
+struct AgentAnswer: Equatable, Hashable, Sendable, Identifiable {
+  /// The held request it answers (`ProgramStatusHeld.id`): a late answer to one that has gone is
+  /// refused as stale.
+  let heldID: String
+  let decision: AgentAnswerDecision
+  /// The button's title, in title case for the fixed ones: "Allow", "Always Allow", "Deny".
+  let label: String
+  /// The first answer is the primary button.
+  let isPrimary: Bool
+  /// What the button says beyond its title: a question option's description, or for Always
+  /// allow what it covers beyond this request (`ProgramStatusHeld.alwaysScope`, such as
+  /// "Bash(git commit:*)"), shown with the button and in its tooltip. Nil when Always allow
+  /// covers exactly this request.
+  let detail: String?
+
+  var id: AgentAnswerDecision { decision }
+
+  /// The decision as the daemon's `answer` takes it.
+  var wire: ProgramStatusDecision {
+    switch decision {
+    case .allow: .allow
+    case .always: .always
+    case .deny: .deny
+    case .option(let index): .option(index)
+    }
+  }
+
+  /// What VoiceOver says of the button: its title, and for Always allow what it covers beyond
+  /// this request, never left unsaid ("Always Allow, covers Bash(git commit:*)").
+  var accessibilityLabel: String {
+    guard let detail, !detail.isEmpty else { return label }
+    return decision == .always ? "\(label), covers \(detail)" : "\(label), \(detail)"
+  }
+}
+
+/// The request a daemon holds for a session (ADR 0084), as every answering surface shows it: the
+/// tab's rows, the panel's preview, the pane's banner and the notification.
+struct AgentRequest: Equatable {
+  /// The held request's id, which an answer names.
+  let heldID: String
+  let kind: ProgramStatusHeldKind
+  /// "Wants to Bash: git commit -m 'Fix the flaky login test'", "Asks: Red or blue?".
+  let line: String
+  /// The request's full text (the whole command, an edit's strings), shown on demand; nil for a
+  /// question, or one the daemon gave none for.
+  let detail: ProgramStatusHeldDetail?
+  /// The answer buttons, primary first; empty when only the terminal can answer it (several
+  /// questions, a multiple choice) or its host's daemon can't be answered.
+  let answers: [AgentAnswer]
+  /// Who asks.
+  let program: AgentProgram
+
+  /// `held` as the surfaces show it; `canAnswer` false hides its answers (an old daemon).
+  init(_ held: ProgramStatusHeld, program: AgentProgram, canAnswer: Bool = true) {
+    heldID = held.id
+    kind = held.kind
+    line =
+      AgentRow.waitingLine(held)
+      ?? ProgramStatusPresentation.sentence(held.kind == .question ? .question : .permission)
+    let text = held.detail.map {
+      ProgramStatusHeldDetail(
+        text: $0.text.trimmingCharacters(in: .newlines), truncated: $0.truncated)
+    }
+    // A detail that only repeats the one-line summary has nothing more to show.
+    detail = text.flatMap { detail in
+      detail.text.isEmpty || (detail.text == held.summary && !detail.truncated) ? nil : detail
+    }
+    answers = canAnswer ? AgentRow.answers(held) : []
+    self.program = program
+  }
+
+  /// Only the terminal can answer it: Workroom offers Go to Terminal alone.
+  var isTerminalOnly: Bool { answers.isEmpty }
+
+  /// What VoiceOver reads of the request: who asks, what, and how it can be answered.
+  var accessibilityLabel: String {
+    var parts = ["\(program.name) \(kind == .question ? "asks" : "wants permission")", line]
+    if let detail { parts.append(detail.truncated ? "\(detail.text), cut short" : detail.text) }
+    if isTerminalOnly { parts.append("Answer it in the terminal") }
+    return parts.joined(separator: ". ")
+  }
+}
+
+/// One Agents row: everything a surface draws of one session, already worded.
+struct AgentRow: Identifiable, Equatable {
+  static let noTabOpen = "no tab open"
+  static let working = "Working"
+  static let atItsPrompt = "At its prompt"
+  static let finishedItsTurn = "Finished its turn"
+  static let reportedAnError = "The program reported an error"
+  static let ended = "Ended"
+
+  /// The task title, and whether it is only the workroom's name (drawn weak).
+  struct Title: Equatable {
+    var text: String
+    var isWeak = false
+  }
+
+  /// What the right-now line is about, for its glyph and tint.
+  enum RightNowTone: Equatable {
+    case waiting, failed, finished, tool, idle, ended
+  }
+
+  struct RightNow: Equatable {
+    var tone: RightNowTone
+    var text: String
+  }
+
+  /// A subagent the coding agent runs, with its current tool on one line.
+  struct Subagent: Equatable, Identifiable {
+    let id: String
+    /// Its kind: `Explore`.
+    let type: String
+    /// "Grep: waitForURL"; nil between tools.
+    let tool: String?
+  }
+
+  /// The daemon's session id.
+  let id: UUID
+  let host: HostID
+  let group: AgentStatusGroup
+  /// What a waiting row waits for (permission, question, sign-in); `.none` otherwise.
+  let waitKind: ProgramStatusKind
+  let program: AgentProgram
+  let title: Title
+  let place: AgentPlace
+  let rightNow: RightNow
+  /// The last prompt the user gave it, on one line.
+  let prompt: String?
+  let subagents: [Subagent]
+  /// When it entered its state, on this Mac's clock: what the time column counts from. Nil when
+  /// not known.
+  let since: Date?
+  /// Its host's link is down: the last known state.
+  let isStale: Bool
+  /// The answer buttons, primary first; empty when nothing can be answered from Workroom (no held
+  /// request, or one only the terminal can answer). Failed rows offer only Go to Terminal.
+  let answers: [AgentAnswer]
+  /// The request its daemon holds for an answer; nil for none. While there is one the reply field
+  /// is off: the answers are how to answer it.
+  let request: AgentRequest?
+  /// The status message in full, on one line, for the tooltip.
+  let message: String?
+  /// An Ended row's conversation, which Resume, Copy Resume Command and Copy Session ID act on
+  /// (#772); nil for every other row, and for one whose hooks named no conversation.
+  var ended: AgentEndedInfo? = nil
+
+  /// Its terminal has ended too: the app keeps it (`AgentsEndedStore`) until it is cleared, and
+  /// its id names no live session, so nothing that opens or answers one applies.
+  var isRecordedEnded: Bool { ended?.isRecorded == true }
+
+  /// It takes a reply in your own words: a live program that waits on no request. An ended one's
+  /// words would go to the shell, and a held request is answered by its answers.
+  var takesReply: Bool { group != .ended && request == nil }
+
+  // MARK: Building
+
+  /// The row for `session`, at `place`. `liveTitle` is its tab's terminal title, when a tab shows
+  /// it; `reader` stands in for a working row's tool when its hooks say nothing.
+  init(
+    session: AgentSession, place: AgentPlace, liveTitle: String? = nil,
+    reader: any RightNowReader = NoRightNowReader()
+  ) {
+    let agent = session.detail.agent
+    let held = session.detail.held
+    let status = Status(session)
+    let group = status.group
+    let app = status.records.compactMap { $0?.app }.first { !$0.isEmpty }
+    let program = AgentProgram(hook: agent?.program, app: app)
+    let kind: ProgramStatusKind =
+      group != .needsYou
+      ? .none
+      : status.blocked?.kind
+        ?? (held?.kind == .question ? .question : .permission)
+
+    id = session.id
+    host = session.host
+    self.group = group
+    waitKind = kind
+    self.program = program
+    self.place = place
+    title = Self.title(
+      agent: agent, liveTitle: liveTitle, records: status.records, program: program,
+      place: place)
+    message =
+      switch group {
+      case .needsYou:
+        // Claude Code's `approve ` and `answer: ` say only what the headline says.
+        status.line.map { Self.claudeWaiting($0)?.rest ?? $0 }
+          // A request held with no record of its own (Codex sends none): its summary.
+          ?? held.flatMap(Self.waitingLine)
+      case .failed, .finished: status.line
+      default: nil
+      }
+    rightNow = Self.rightNow(status, session: session, reader: reader)
+    prompt = agent?.prompt.flatMap(ProgramStatusPresentation.oneLine)
+    subagents = (agent?.subagents ?? []).map {
+      Subagent(id: $0.id, type: $0.type, tool: $0.tool.map(Self.toolLine))
+    }
+    since = Self.since(status, session: session)
+    isStale = session.rollup.stale
+    let request = held.map {
+      AgentRequest($0, program: program, canAnswer: session.canAnswer)
+    }
+    self.request = request
+    answers = request?.answers ?? []
+    if group == .ended, let agent, let coding = program.agent,
+      UUID(uuidString: agent.sessionId) != nil
+    {
+      ended = AgentEndedInfo(
+        conversation: AgentConversation(
+          program: coding, sessionID: agent.sessionId.lowercased(), host: session.host,
+          cwd: AgentResumeCommand.folder(reported: agent.cwd, start: session.workingDirectory),
+          transcriptPath: agent.transcriptPath,
+          profile: .of(transcript: agent.transcriptPath, program: coding)),
+        workroom: session.workroom, isRecorded: false)
+    }
+  }
+
+  /// The row of an ended session the app keeps (#772): in the Ended group, at the place it was,
+  /// since it ended, with no tab.
+  init?(ended record: EndedAgent) {
+    guard let host = record.hostID, let conversation = record.conversationValue else {
+      return nil
+    }
+    id = record.id
+    self.host = host
+    group = .ended
+    waitKind = .none
+    program = .agent(conversation.program)
+    place = AgentPlace(
+      project: record.projectName, workroom: record.workroomName, terminal: record.terminal,
+      host: record.hostName, hasTab: false)
+    title =
+      record.title.flatMap(ProgramStatusPresentation.oneLine).map { Title(text: $0) }
+      ?? Title(text: place.workroom ?? place.terminal, isWeak: true)
+    rightNow = RightNow(tone: .ended, text: Self.terminalEnded)
+    prompt = record.prompt.flatMap(ProgramStatusPresentation.oneLine)
+    subagents = []
+    since = record.endedAt
+    isStale = false
+    answers = []
+    request = nil
+    message = nil
+    ended = AgentEndedInfo(conversation: conversation, workroom: record.workroom, isRecorded: true)
+  }
+
+  static let terminalEnded = "Its terminal ended"
+
+  /// Whether `session` belongs in the Agents list at all: its coding agent has reported through
+  /// its hooks, or a program in it reports status. A shell whose only report is a command result
+  /// (#473) is not one.
+  static func isAgent(_ session: AgentSession) -> Bool {
+    let rollup = session.rollup
+    return session.detail.agent != nil || session.detail.held != nil || rollup.reporting
+      || rollup.working || !rollup.blocked.isEmpty
+      || rollup.error.map { $0.exitCode == nil } == true
+      || rollup.done.map { $0.exitCode == nil } == true
+  }
+
+  /// A session's state as its row words it: its group, and the records it was chosen from, picked
+  /// once, so the message, the right-now line and the time all word the same record.
+  private struct Status {
+    let group: AgentStatusGroup
+    /// The first waiting record.
+    let blocked: ProgramStatusRecord?
+    /// The error and the finished turn the program reported; a command's result (with an exit
+    /// code) is not one.
+    let error: ProgramStatusRecord?
+    let done: ProgramStatusRecord?
+
+    init(_ session: AgentSession) {
+      let rollup = session.rollup
+      blocked = rollup.blocked.first
+      error = rollup.error.flatMap { $0.exitCode == nil ? $0 : nil }
+      done = rollup.done.flatMap { $0.exitCode == nil ? $0 : nil }
+      group =
+        if session.detail.held != nil || !rollup.blocked.isEmpty {
+          .needsYou
+        } else if error != nil {
+          .failed
+        } else if rollup.working {
+          .working
+        } else if done != nil {
+          .finished
+        } else {
+          session.detail.agent?.ended == true ? .ended : .idle
+        }
+    }
+
+    /// All three, for what any of them may name (the title, the app).
+    var records: [ProgramStatusRecord?] { [blocked, error, done] }
+
+    /// The record its group is about: the waiting one for Needs you, the error for Failed, the
+    /// turn for Finished; nil for the rest.
+    var record: ProgramStatusRecord? {
+      switch group {
+      case .needsYou: blocked
+      case .failed: error
+      case .finished: done
+      case .working, .idle, .ended: nil
+      }
+    }
+
+    /// That record's message, on one line.
+    var line: String? { record.flatMap { ProgramStatusPresentation.oneLine($0.message) } }
+  }
+
+  /// What Claude Code writes before a waiting record's message (`docs/program-status.md`):
+  /// `approve ` for a permission, `answer: ` for a question.
+  enum ClaudeWaitingPrefix: String, CaseIterable {
+    case approve = "approve "
+    case answer = "answer: "
+  }
+
+  /// `line` without Claude Code's prefix, and which one it had; nil when it has neither.
+  static func claudeWaiting(_ line: String) -> (prefix: ClaudeWaitingPrefix, rest: String)? {
+    for prefix in ClaudeWaitingPrefix.allCases where line.hasPrefix(prefix.rawValue) {
+      return (prefix, String(line.dropFirst(prefix.rawValue.count)))
+    }
+    return nil
+  }
+
+  /// The in-progress todo item with its place in the list; else the live title, unless it only
+  /// names the program; else the workroom's name, weak.
+  static func title(
+    agent: ProgramStatusAgent?, liveTitle: String?, records: [ProgramStatusRecord?],
+    program: AgentProgram, place: AgentPlace
+  ) -> Title {
+    if let todos = agent?.todos, let index = todos.firstIndex(where: \.isInProgress),
+      let subject = ProgramStatusPresentation.oneLine(todos[index].subject)
+    {
+      return Title(text: "\(subject) (\(index + 1) of \(todos.count))")
+    }
+    let candidates = [agent?.title, liveTitle] + records.map { $0?.title }
+    for candidate in candidates {
+      guard let text = candidate.flatMap(ProgramStatusPresentation.oneLine),
+        !program.bareTitles.contains(text.lowercased())
+      else { continue }
+      return Title(text: text)
+    }
+    return Title(text: place.workroom ?? place.terminal, isWeak: true)
+  }
+
+  private static func rightNow(
+    _ status: Status, session: AgentSession, reader: any RightNowReader
+  ) -> RightNow {
+    let agent = session.detail.agent
+    switch status.group {
+    case .needsYou:
+      if let held = session.detail.held, let text = waitingLine(held) {
+        return RightNow(tone: .waiting, text: text)
+      }
+      if let text = status.blocked.flatMap({ waitingLine($0.message, kind: $0.kind) }) {
+        return RightNow(tone: .waiting, text: text)
+      }
+      let text =
+        reader.rightNow(for: session)
+        ?? ProgramStatusPresentation.sentence(status.blocked?.kind ?? .permission)
+      return RightNow(tone: .waiting, text: text)
+    case .failed:
+      return RightNow(tone: .failed, text: status.line ?? reportedAnError)
+    case .finished:
+      return RightNow(tone: .finished, text: status.line ?? finishedItsTurn)
+    case .working:
+      if let tool = agent?.tool { return RightNow(tone: .tool, text: toolLine(tool)) }
+      if let subagent = agent?.subagents.first(where: { $0.tool != nil }), let tool = subagent.tool
+      {
+        let line = toolLine(tool)
+        return RightNow(
+          tone: .tool, text: subagent.type.isEmpty ? line : "\(subagent.type): \(line)")
+      }
+      return RightNow(tone: .tool, text: reader.rightNow(for: session) ?? working)
+    case .idle:
+      return RightNow(tone: .idle, text: atItsPrompt)
+    case .ended:
+      return RightNow(tone: .ended, text: ended)
+    }
+  }
+
+  /// A held request in the row's words: "Wants to Bash: npm test", "Asks: Red or blue?".
+  static func waitingLine(_ held: ProgramStatusHeld) -> String? {
+    switch held.kind {
+    case .question:
+      return ProgramStatusPresentation.oneLine(held.summary).map { "Asks: \($0)" }
+    case .permission:
+      let summary = ProgramStatusPresentation.oneLine(held.summary)
+      let tool = held.tool.isEmpty ? nil : held.tool
+      switch (tool, summary) {
+      case (let tool?, let summary?) where summary != tool: return "Wants to \(tool): \(summary)"
+      case (let tool?, _): return "Wants to use \(tool)"
+      case (nil, let summary?): return "Wants to \(summary)"
+      case (nil, nil): return nil
+      }
+    }
+  }
+
+  /// A waiting record's message in the row's words. Claude Code writes `approve Fetch: <url>` for
+  /// a permission and `answer: <question> (Red · Blue)` for a question (`docs/program-status.md`);
+  /// any other program's message is shown as it is.
+  static func waitingLine(_ message: String, kind: ProgramStatusKind) -> String? {
+    guard let line = ProgramStatusPresentation.oneLine(message) else { return nil }
+    switch claudeWaiting(line) {
+    case (.approve, let rest)?:
+      return "Wants to " + rest
+    case (.answer, var question)?:
+      if question.hasSuffix(")"), let open = question.range(of: " (", options: .backwards) {
+        question = String(question[..<open.lowerBound])
+      }
+      return "Asks: \(question)"
+    case nil:
+      return line
+    }
+  }
+
+  /// A tool on one line: "Bash: npm test", or its name when its summary is only that.
+  static func toolLine(_ tool: ProgramStatusAgentTool) -> String {
+    guard let summary = ProgramStatusPresentation.oneLine(tool.summary), summary != tool.name
+    else { return tool.name }
+    return tool.name.isEmpty ? summary : "\(tool.name): \(summary)"
+  }
+
+  /// When the row entered its state: a waiting one when its oldest request began (the daemon's
+  /// stamp, else when the hold began, else when this app first saw it); a failed or finished one
+  /// when its record did; any other when the session's state last changed.
+  private static func since(_ status: Status, session: AgentSession) -> Date? {
+    let clock = session.clock
+    let changed = clock.date(session.detail.changedAt)
+    switch status.group {
+    case .needsYou:
+      // Every waiting record's stamp, not only the first's: the oldest request began first.
+      let stamped = session.rollup.blocked.compactMap { clock.date($0.changedAt) }.min()
+      return stamped ?? session.detail.held.flatMap { clock.date($0.at) }
+        ?? session.rollup.blockedSince ?? changed
+    case .failed, .finished: return status.record.flatMap { clock.date($0.changedAt) } ?? changed
+    case .working, .idle, .ended: return changed
+    }
+  }
+
+  static func answers(_ held: ProgramStatusHeld?) -> [AgentAnswer] {
+    guard let held, held.answerable else { return [] }
+    switch held.kind {
+    case .question:
+      return held.options.enumerated().map { index, option in
+        AgentAnswer(
+          heldID: held.id, decision: .option(index), label: option.label, isPrimary: index == 0,
+          detail: option.description)
+      }
+    case .permission:
+      var answers = [
+        AgentAnswer(heldID: held.id, decision: .allow, label: "Allow", isPrimary: true, detail: nil)
+      ]
+      if let always = held.alwaysLabel {
+        answers.append(
+          AgentAnswer(
+            heldID: held.id, decision: .always, label: always.capitalized, isPrimary: false,
+            detail: held.alwaysScope))
+      }
+      answers.append(
+        AgentAnswer(heldID: held.id, decision: .deny, label: "Deny", isPrimary: false, detail: nil))
+      return answers
+    }
+  }
+
+  // MARK: Words
+
+  /// The row's tooltip: what it is doing, the message in full, a stale link, and where it is.
+  var tooltip: String {
+    var lines = [group.headline(kind: waitKind)]
+    if let message { lines.append(message) }
+    if isStale { lines.append(ProgramStatusPresentation.staleLine) }
+    lines.append(place.tooltipLine)
+    return lines.joined(separator: "\n")
+  }
+
+  /// What VoiceOver says of the row, with how long it has been in its state as of `now`: "Claude
+  /// Code, Fix the flaky login test, waiting for your permission, Wants to Bash: npm test, for 6
+  /// minutes, acme-app / vivid-wheat · Terminal 1 · no tab open".
+  func accessibilityLabel(now: Date) -> String {
+    var parts = [program.name, title.text]
+    let state = group.headline(kind: waitKind).lowercased()
+    parts.append(state)
+    if rightNow.text.lowercased() != state { parts.append(rightNow.text) }
+    if let since { parts.append("for \(AgentDuration.spoken(from: since, to: now))") }
+    if isStale { parts.append(ProgramStatusPresentation.mayBeOutOfDate) }
+    parts.append(place.line)
+    return parts.joined(separator: ", ")
+  }
+
+  /// Everything the filter matches: title, project, workroom, terminal, program, message, the
+  /// right-now line and the last prompt.
+  var searchText: String {
+    [
+      title.text, place.project, place.workroom, place.terminal, place.host, program.name,
+      message, rightNow.text, prompt,
+    ].compactMap { $0 }.joined(separator: "\n")
+  }
+
+  /// Whether `query` matches: every word of it, anywhere, ignoring case and diacritics.
+  func matches(_ query: String) -> Bool {
+    let words = query.split(whereSeparator: \.isWhitespace)
+    guard !words.isEmpty else { return true }
+    let text = searchText
+    return words.allSatisfy {
+      text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+    }
+  }
+}
+
+extension String {
+  fileprivate var nilIfEmpty: String? { isEmpty ? nil : self }
+}

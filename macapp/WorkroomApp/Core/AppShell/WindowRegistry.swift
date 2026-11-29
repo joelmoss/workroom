@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Defaults
 import SwiftUI
+import WorkroomDomain
 
 /// The single app-level coordinator for the multi-window world (issue #70). Each window owns its own
 /// `AppStore` (per-window selection, terminals, splits, run state); this registry is the *only*
@@ -126,7 +127,7 @@ final class WindowRegistry: ObservableObject {
   /// The unread count every surface shows: the bell, the menu bar and the Dock badge (ADR 0064).
   /// `@Published` so they re-render as it changes.
   @Published private(set) var aggregateUnread = 0
-  @Published private(set) var activeCodingAgentBackends: Set<CodingAgentBackend> = []
+  @Published private(set) var activeCodingAgentBackends: Set<CodingAgent> = []
 
   init() {
     // Driven from the model, not a view: a hidden window's view misses background changes (#32).
@@ -503,7 +504,7 @@ final class WindowRegistry: ObservableObject {
   }
 
   private func recomputeActiveCodingAgents() {
-    let agents = allStores.reduce(into: Set<CodingAgentBackend>()) {
+    let agents = allStores.reduce(into: Set<CodingAgent>()) {
       $0.formUnion($1.terminals.activeCodingAgentBackends)
     }
     if agents != activeCodingAgentBackends { activeCodingAgentBackends = agents }

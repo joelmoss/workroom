@@ -185,7 +185,7 @@ final class RunCommandController: ObservableObject {
     codingAgentSetting: String = Defaults[.terminalCodingAgentBackend]
   ) -> TerminalTab {
     let cwd = surface?.lastKnownCwd ?? target.path
-    let agent = CodingAgentBackend.forInvestigate(
+    let agent = CodingAgent.forInvestigate(
       setting: codingAgentSetting, claudeMissing: bannerState.claudeMissing)
     let command = CodingAgentPrompt.investigateCommandLine(for: bannerState, agent: agent)
     // Named by its agent and the command it looks into ("claude" and "bin/dev"), not by its

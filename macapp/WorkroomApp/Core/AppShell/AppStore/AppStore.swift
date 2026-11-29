@@ -193,7 +193,9 @@ final class AppStore: ObservableObject {
       holder.revealTerminals(forTargetID: id)
       return
     }
-    if persistsSidebarPrefs {
+    // The Agents tab is no target: the cold-start fallback keeps the place before it.
+    let showsAgentsTab = selectedTargetID == .agents
+    if persistsSidebarPrefs, !showsAgentsTab {
       Defaults[.sidebarSelection] = selectedTargetID?.targetID?.encoded
     }
     // The saved session records selection PER WINDOW (issue #46); the Defaults key above is the
@@ -204,7 +206,8 @@ final class AppStore: ObservableObject {
     // for its whole body and the switcher commits through it, so a gated write would never record
     // where the switcher just took you — ⌥Tab would flip to the same place forever. Recency means
     // "where did the user end up", which is equally true of a ⌘[ replay.
-    SwitcherRecency.shared.recordWorkroom(store: self, sid: selectedTargetID)
+    SwitcherRecency.shared.recordWorkroom(
+      store: self, sid: showsAgentsTab ? nil : selectedTargetID)
     // Record the new location for back/forward (issue #26), unless we're replaying history.
     if !isNavigatingHistory { recordCurrentLocation() }
     // Freshen the newly-selected workroom's status (incl. CI) — debounced so arrow-key
@@ -220,10 +223,14 @@ final class AppStore: ObservableObject {
     // instead of lingering on the previous workroom's commits until the panel's `.task` catches
     // up. `focus` is idempotent, so the panel's later re-focus to the same root no-ops.
     if selectedTargetID != oldValue {
-      // Selecting a target unfolds its Open Tabs view row (#819).
-      foldedSelectedOpenTarget = nil
-      // And its project's group.
-      if let path = Self.projectPath(of: selectedTargetID) { foldedOpenProjects.remove(path) }
+      // Selecting a target unfolds its Open Tabs view row (#819), and its project's group. Going to
+      // the Agents tab and back to the same target is not selecting one.
+      let backFromAgents =
+        oldValue == .agents && foldedSelectedOpenTarget == selectedTargetID?.targetID
+      if !showsAgentsTab, !backFromAgents {
+        foldedSelectedOpenTarget = nil
+        if let path = Self.projectPath(of: selectedTargetID) { foldedOpenProjects.remove(path) }
+      }
       // Opening a container workroom starts its container if it was stopped (#309).
       let selected = selectedWorkroom?.reachableHost.map(HostID.remote)
       RemoteHosts.shared.reachability.select(selected, in: ObjectIdentifier(self))
@@ -452,6 +459,28 @@ final class AppStore: ObservableObject {
   /// The sidebar switcher's tabs' views, which say where each tab is on screen to a drag
   /// (`sidebarViewTabRects`).
   @ObservationIgnored var sidebarViewTabViews: [SidebarView: SidebarViewTabMarker.Box] = [:]
+  /// Settings ▸ Labs ▸ Agents (#754), which the Agents view, the Agents tab and their menu items
+  /// and shortcuts exist behind. A seam for tests, which hand a lab on a throwaway key.
+  @ObservationIgnored var agentsLab: AgentsLab = .shared
+  /// Every coding agent the app knows of, which the Agents view's attention dot reads. A seam for
+  /// tests.
+  @ObservationIgnored var agentsDirectory: AgentsDirectory = .shared
+  /// Where the Agents tab's list was scrolled to when it was last left, so going back to it lands
+  /// there again (`agentsTabScrollPosition`). Not observed: the tab reads it when it appears.
+  @ObservationIgnored var agentsTabScrollAnchor: AgentSession.ID?
+  /// How this window's Agents tab groups its rows, By status or By project, kept while the tab is
+  /// left (`agentsTabLayout`). Not observed: the tab reads it when it appears and writes it back.
+  @ObservationIgnored var agentsTabGrouping: AgentsList.Grouping = .byStatus
+  /// The Agents tab's collapsed groups, by section id, kept as its grouping is; nil until the tab
+  /// has been shown, when Idle and Ended start collapsed.
+  @ObservationIgnored var agentsTabCollapsed: Set<String>?
+  /// The Agents tab's past conversations (#772), kept while the tab is left, so coming back shows
+  /// the last read at once and reads again only quietly once it is stale
+  /// (`AgentsPastSessions.refreshIfStale`). Made the first time the tab is shown.
+  @ObservationIgnored lazy var agentsPastSessions = AgentsPastSessions()
+  /// The saved session showed the Agents tab, which comes back once its terminals have
+  /// (`restorePersistedSessionIfPending`).
+  @ObservationIgnored var pendingRestoreAgentsTab = false
   /// A PR write action (Phase 2b) is running — disables the PR actions menu so it can't double-fire.
   var prActionInFlight = false
 
@@ -574,7 +603,7 @@ final class AppStore: ObservableObject {
     let projectPath: String
     let path: String
     switch sid {
-    case .project, .creation, .standalone, .terminalGroup:
+    case .project, .creation, .standalone, .terminalGroup, .agents:
       return nil
     case .root(let p):
       projectPath = p
@@ -1574,6 +1603,8 @@ final class AppStore: ObservableObject {
       return "\(project)\(separator)New workroom"
     case .standalone, .terminalGroup:
       return sid.flatMap(target(for:))?.title ?? defaultWindowTitle
+    case .agents:
+      return "Agents"
     case .project, nil:
       return defaultWindowTitle
     }
@@ -2145,6 +2176,11 @@ final class AppStore: ObservableObject {
           if UITestFixture.programStatus {
             UITestFixture.seedProgramStatus(in: terminals, target: target)
           }
+          // Pane banner scenario (#771): the first terminal shows the fixture agent waiting on a
+          // permission request, so its pane shows the request banner.
+          if UITestFixture.agentsPane {
+            UITestFixture.attachAgentPane(in: terminals, target: target)
+          }
           // Resume scenario (#825): the first terminal's resume started, or failed, no daemon.
           if UITestFixture.resume != nil {
             UITestFixture.seedResume(in: terminals, target: target)
@@ -2412,6 +2448,8 @@ final class AppStore: ObservableObject {
     if current.isInTerminalsSection {
       return current.targetID.flatMap(terminalsSection.sidebarID(for:))
     }
+    // The Agents tab lists no project: it is there while its lab is on.
+    if current == .agents { return agentsLab.isOn ? .agents : nil }
     return Self.validatedSelection(current, in: projects)
   }
 
@@ -2421,7 +2459,7 @@ final class AppStore: ObservableObject {
       return projects.contains { $0.id == path }
     case .workroom(let path, let name):
       return projects.first { $0.id == path }?.workrooms.contains { $0.id == name } ?? false
-    case .project, .creation, .standalone, .terminalGroup:
+    case .project, .creation, .standalone, .terminalGroup, .agents:
       // A create's pane exists while its run does, which `reconcileWindow` checks itself. A
       // Terminals-section row is the section's to answer (`liveSelection`).
       return false
@@ -2625,7 +2663,10 @@ final class AppStore: ObservableObject {
     if workroomSplit(containing: pane) != nil {
       removeWorkroomSplitMember(pane)
     } else if selectedTargetID == pane {
-      selectedTargetID = previous.flatMap { target(for: $0) == nil ? nil : $0 }
+      // The Agents tab, while its lab is on, is there to go back to too.
+      selectedTargetID = previous.flatMap {
+        $0 == .agents ? (agentsLab.isOn ? $0 : nil) : (target(for: $0) == nil ? nil : $0)
+      }
     }
   }
 
@@ -3278,7 +3319,7 @@ final class AppStore: ObservableObject {
         project: project, workroom: lifecycle.creationRuns[id]?.name ?? "New workroom")
     case .standalone, .terminalGroup:
       return WorkroomLabel(project: target(for: sid)?.title ?? TerminalsSection.untitled)
-    case .project:
+    case .project, .agents:
       return WorkroomLabel(project: project)
     }
   }
@@ -3311,7 +3352,7 @@ final class AppStore: ObservableObject {
     switch id {
     case .root(let path), .workroom(let path, _), .project(let path), .creation(let path, _):
       return path
-    case .standalone, .terminalGroup, .none: return nil
+    case .standalone, .terminalGroup, .agents, .none: return nil
     }
   }
 

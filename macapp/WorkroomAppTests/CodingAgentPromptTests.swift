@@ -1,3 +1,4 @@
+import WorkroomDomain
 import XCTest
 
 @testable import Workroom
@@ -85,12 +86,12 @@ final class CodingAgentPromptTests: XCTestCase {
   /// "Investigate with": Claude and Codex are taken as set; Auto is claude, else codex.
   func testInvestigateAgentFollowsTheSetting() {
     XCTAssertEqual(
-      CodingAgentBackend.forInvestigate(setting: "claude", claudeMissing: true), .claude)
+      CodingAgent.forInvestigate(setting: "claude", claudeMissing: true), .claude)
     XCTAssertEqual(
-      CodingAgentBackend.forInvestigate(setting: "codex", claudeMissing: false), .codex)
+      CodingAgent.forInvestigate(setting: "codex", claudeMissing: false), .codex)
     XCTAssertEqual(
-      CodingAgentBackend.forInvestigate(setting: "auto", claudeMissing: false), .claude)
-    XCTAssertEqual(CodingAgentBackend.forInvestigate(setting: "auto", claudeMissing: true), .codex)
+      CodingAgent.forInvestigate(setting: "auto", claudeMissing: false), .claude)
+    XCTAssertEqual(CodingAgent.forInvestigate(setting: "auto", claudeMissing: true), .codex)
   }
 
   // MARK: parse (envelope)

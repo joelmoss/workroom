@@ -576,12 +576,20 @@ final class PersistentSessionService {
   /// Whether programs resume (#827), read as each pane attaches: `ProgramResume`'s, or a test's.
   var programResumeIsOn: () -> Bool = { ProgramResume.isOn }
 
+  /// Sessions made to resume a conversation the user chose (#772,
+  /// `PaneSessionAttachment.launchResume`): their attach says resume is on whatever the setting,
+  /// or the daemon would not run the record they are made with. Each goes once its record has
+  /// been handed over (its session heard) or never can be (the pane's `dropLaunchResume`).
+  var resumesRegardless: Set<UUID> = []
+
   /// `metadata` and what a session's attach says of the resume setting (`ProgramResume`), which
   /// the daemon that creates the session reads, on this Mac or a host.
-  private func withResumeSetting(_ metadata: [(key: String, value: String)])
+  private func withResumeSetting(_ metadata: [(key: String, value: String)], for session: UUID)
     -> [(key: String, value: String)]
   {
-    metadata + ProgramResume.sessionMetadata(isOn: programResumeIsOn())
+    metadata
+      + ProgramResume.sessionMetadata(
+        isOn: resumesRegardless.contains(session) || programResumeIsOn())
   }
 
   /// The command libghostty forks for this session, from the helper that owns it.
@@ -724,7 +732,7 @@ final class PersistentSessionService {
       do {
         let command = try remote.driver.attachCommand(
           to: remote.host, session: sessionID, workingDirectory: remote.workingDirectory,
-          restored: restored, metadata: withResumeSetting(remote.metadata),
+          restored: restored, metadata: withResumeSetting(remote.metadata, for: sessionID),
           runCommand: remote.runCommand)
         guard let pane else { return PaneAttach(command: command, reachesSession: true) }
         attachedRemote[sessionID, default: []].insert(pane)
@@ -824,7 +832,7 @@ final class PersistentSessionService {
     }
     let variables = Dictionary(
       uniqueKeysWithValues: SessionMetadataKey.environmentVariables)
-    for entry in withResumeSetting(metadata) {
+    for entry in withResumeSetting(metadata, for: sessionID) {
       guard let variable = variables[entry.key], !entry.value.isEmpty else { continue }
       entries.append((variable, entry.value))
     }

@@ -477,6 +477,39 @@ final class QuickTerminalControllerTests: XCTestCase {
     XCTAssertTrue(controller.hasWindow, "hidden, not closed")
   }
 
+  /// Value: protects=the activity bar's button hides a showing panel and never brings it back, even when
+  /// the click's own press slid it away first; fails_when=the button reads the panel as it is when
+  /// the click ends, so the press's focus-moved hide turns its toggle into a show; why_new=the
+  /// button became a toggle; seam=toggle(visibleWhenPressBegan:), which `.toggleFromButton` calls
+  /// with the state `watchPresses` saw at the press; no_claim=the real click's event order
+  func testTheButtonsToggleGoesByThePanelAsTheClickBegan() {
+    let controller = makeController()
+    defer { controller.close() }
+    controller.toggle()  // VISIBLE
+
+    // The press took focus and slid it away before the button acted.
+    controller.hidesWhenUnfocused = { true }
+    controller.focusMoved(to: nil)
+    XCTAssertFalse(controller.isVisible)
+    controller.toggle(visibleWhenPressBegan: true)
+    XCTAssertFalse(controller.isVisible, "a click that began with it up never brings it back")
+
+    // Hidden before the click: the click shows it.
+    controller.toggle(visibleWhenPressBegan: false)
+    XCTAssertTrue(controller.isVisible, "a click that began with it hidden shows it")
+
+    // Up and staying up when it loses focus: the click hides it.
+    controller.hidesWhenUnfocused = { false }
+    controller.focusMoved(to: nil)
+    XCTAssertTrue(controller.isVisible)
+    controller.toggle(visibleWhenPressBegan: true)
+    XCTAssertFalse(controller.isVisible, "a click that began with it up hides it")
+
+    // No click to go by (VoiceOver's press): a plain toggle.
+    controller.toggle(visibleWhenPressBegan: nil)
+    XCTAssertTrue(controller.isVisible, "no press: a plain toggle")
+  }
+
   func testFocusOnItsOwnPopoverKeepsItUp() throws {
     let controller = makeController()
     defer { controller.close() }
