@@ -118,13 +118,17 @@ struct AgentsLabDetail: View {
     .accessibilityIdentifier("settings.labs.agentHooks.\(program.rawValue)")
   }
 
+  /// Install is offered until it's chosen, so someone who runs the programs only on hosts (both
+  /// not found here) can still install there; once chosen, while this Mac has a program to install
+  /// for or an install failed.
   private var canInstall: Bool {
-    installer.programs.values.contains { state in
-      switch state {
-      case .notInstalled, .failed: true
-      case .checking, .installed, .notFound: false
+    installer.choice != .installed
+      || installer.programs.values.contains { state in
+        switch state {
+        case .notInstalled, .failed: true
+        case .checking, .installed, .notFound: false
+        }
       }
-    }
   }
 
   private var note: String? {

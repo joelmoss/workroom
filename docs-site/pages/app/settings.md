@@ -220,7 +220,7 @@ Workroom's hooks tell the Agents tab what Claude Code and Codex are doing: the t
 
 Workroom installs one plugin with each program's own plugin commands (`claude plugin`, `codex plugin`), which record it in their own config. It never edits your Claude Code or Codex settings files. Codex asks you to review new hooks once: run `/hooks` in Codex and approve Workroom's. A Workroom update doesn't change them, so you won't be asked again.
 
-Settings ▸ Labs shows, under the Agents switch, whether each program has the hooks on this Mac: **Installed**, **Not installed**, **Not on this Mac** (the program isn't on your `PATH`, or its config folder isn't there) or **Failed**, with why.
+Settings ▸ Labs shows, under the Agents switch, whether each program has the hooks on this Mac: **Installed**, **Not installed**, **Not on this Mac** (the program isn't on your `PATH`, or its config folder isn't there) or **Failed**, with why. **Install** is there until you've chosen it, even when neither program is on this Mac, so you can install the hooks for programs you run only on remote hosts.
 
 - **Remove** takes the hooks away from this Mac and every host, for every Workroom app (a stable, a Nightly and a Dev app share them). A host that isn't connected loses them the next time Workroom connects to it. It shows while the Agents switch is off too.
 - **Turning Agents off** with the hooks installed asks first. It removes this app's hooks from this Mac and every host, and any request waiting for your answer goes back to its terminal. If another Workroom app on this Mac still uses them, the confirmation names it, and they stay installed for it; **Remove** takes them away for every app. Turning Agents on again installs nothing until you ask.

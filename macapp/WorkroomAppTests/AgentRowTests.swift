@@ -22,7 +22,7 @@ enum AgentFixtures {
   static func session(
     id: UUID = UUID(), host: HostID = .local, blocked: [ProgramStatusRecord] = [],
     error: ProgramStatusRecord? = nil, working: Bool = false, done: ProgramStatusRecord? = nil,
-    reporting: Bool = true, stale: Bool = false, blockedSince: Date? = nil,
+    reporting: Bool = true, stale: Bool = false, blockedSince: Date? = nil, app: String? = nil,
     changedAt: Date? = nil, agent: ProgramStatusAgent? = nil, held: ProgramStatusHeld? = nil,
     workroom: String? = TargetID.workroom(project: "/src/acme-app", name: "vivid-wheat").encoded,
     project: String? = "/src/acme-app", label: String? = "Terminal 1"
@@ -31,7 +31,7 @@ enum AgentFixtures {
       id: id, host: host,
       rollup: ProgramStatusRollup(
         reporting: reporting, blocked: blocked, error: error, working: working, done: done,
-        revision: 1, stale: stale, blockedSince: blockedSince),
+        revision: 1, stale: stale, blockedSince: blockedSince, app: app),
       workroom: workroom, project: project, label: label, name: label,
       workingDirectory: "/src/acme-app/.workrooms/vivid-wheat",
       detail: ProgramStatusDetail(
@@ -97,6 +97,21 @@ final class AgentRowTests: XCTestCase {
       F.row(F.session(done: F.record(.done))).program, .agent(.claude), "claude-code")
     XCTAssertEqual(
       F.row(F.session(done: F.record(.done, app: "aider"))).program, .other("aider"))
+    XCTAssertEqual(
+      F.row(F.session(working: true, app: "claude-code")).program, .agent(.claude),
+      "a working report, with no hooks, still names Claude Code")
+  }
+
+  /// The rollup names the program its latest program record does, whatever its state; a
+  /// command's result (the shell's) names none.
+  func testTheRollupKeepsTheReportingProgramsApp() {
+    let session = ProgramStatusSession(
+      host: .local, boot: "b", revision: 1, reporting: true,
+      records: [
+        F.record(.working, app: "claude-code"),
+        F.record(.done, message: "make", app: "zsh", exitCode: 0),
+      ])
+    XCTAssertEqual(session.rollup(stale: false).app, "claude-code")
   }
 
   func testTitleIsTheInProgressTodoWithItsPlaceInTheList() {
