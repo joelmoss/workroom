@@ -60,12 +60,13 @@ final class AgentsDirectory {
   @ObservationIgnored var monitor: ProgramStatusMonitor = .shared
   /// A host's sessions as its daemon lists them: this Mac's helpers', or over the connection
   /// already there for a remote host, never a new one. A seam for tests.
-  @ObservationIgnored var listSessions: (HostID) async -> [SessionDescriptor] =
+  /// A host's session list, or nil when the read failed (the host's connection dropped, say).
+  @ObservationIgnored var listSessions: (HostID) async -> [SessionDescriptor]? =
     AgentsDirectory.hostSessions
 
-  private static func hostSessions(_ host: HostID) async -> [SessionDescriptor] {
+  private static func hostSessions(_ host: HostID) async -> [SessionDescriptor]? {
     guard host != .local else { return await PersistentSessionService.shared.liveSessions() }
-    return (try? await HostConnectionManager.shared.sessions(on: host)) ?? []
+    return try? await HostConnectionManager.shared.sessions(on: host)
   }
   /// Every holder of tabs, and the order tabs were last focused in, for `lastFocusedPane`.
   @ObservationIgnored var holders: () -> [any NotifyingHost] = {
@@ -226,7 +227,8 @@ final class AgentsDirectory {
         self.readAgain.remove(host)
         let listed = await self.listSessions(host)
         guard self.isActive else { break }
-        self.described(host, by: listed)
+        // A read that failed names no session as missing: the next update reads again.
+        if let listed { self.described(host, by: listed) }
         guard self.readAgain.contains(host) else { break }
       }
       self?.reading.remove(host)
