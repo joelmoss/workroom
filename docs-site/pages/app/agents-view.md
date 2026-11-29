@@ -1,0 +1,90 @@
+---
+title: Agents
+description: See every Claude Code and Codex agent in every window and on every host, answer its requests, reply to it, and resume its past conversations.
+nightly: true
+---
+
+While **Agents** is on in [Settings ▸ Labs](settings.md#labs), Workroom lists every coding agent it can see in one place: what each one is working on, where it runs, what it's doing right now, and anything it needs from you. [Workroom's hooks](settings.md#agent-hooks) tell it more of what Claude Code and Codex are doing, and let you answer their requests from Workroom.
+
+## The Agents view
+
+While **Agents** is on in [Settings ▸ Labs](settings.md#labs), the [sidebar's bar](projects.md#open-tabs-and-projects) has a third tab after **Projects**: the sparkles-on-stacked-cards icon is the **Agents** view, which lists every coding agent in every window and on every host. Choosing it changes only the sidebar. Its dot means a coding agent is waiting for you. **View ▸ Sidebar ▸ Agents** (<kbd>⌃⌘A</kbd>) shows it too.
+
+Its first row, **Overview**, opens the **Agents** tab in the main area, and stays highlighted while the main area shows it. **Go ▸ Agents** (<kbd>⇧⌘A</kbd>) opens the tab from anywhere and shows the Agents view with it, and so does the **Agents** button at the top of the [activity bar](inspector.md#open-the-inspector) at the window's right edge. That button stays highlighted while the tab shows, and clicking it then closes the tab and goes back to what the window showed before it. The tab is a place of its own in **Go ▸ Back** and **Forward**: <kbd>⌘[</kbd> from a terminal you went to from it takes you back to it, scrolled where you left it. A window showing it when you quit shows it again when you relaunch.
+
+Turn **Agents** off and all of it goes, in every window at once: a window on the Agents view switches to **Open Tabs**, and one showing the tab goes back to where it was before.
+
+## The Agents tab
+
+The tab's header shows how many coding agents need you, have failed, are working and have finished, then **By status** and **By project**, which group the rows, and the filter.
+
+- **By status** lists **Needs you**, **Failed**, **Working**, **Finished**, **Idle** and **Ended**, then [Running elsewhere](#running-elsewhere). The agent that has waited longest comes first in Needs you; in every other group the most recent change comes first.
+- **By project** lists a group per project, by name, with agents in no project after them, then the same **Ended** and **Running elsewhere** as By status, folded and counted the same way. An ended conversation is listed in Ended, not under its project.
+
+Idle, Ended and Running elsewhere start folded. Click a group's heading to fold or open it. **Clear All** in Finished marks every finished agent as seen, and they move to Idle. Each window keeps the tab's grouping and which groups are folded.
+
+While the pointer is over the list, its rows hold still, so a row never moves out from under a click. They take their new order when the pointer leaves.
+
+| Key | What it does |
+| --- | --- |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Select a row, in the groups that are open. |
+| <kbd>↩</kbd> | Go to the selected row's terminal. On an ended session whose terminal has closed, resume it. |
+| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> | Answer the selected row's request. |
+| <kbd>Tab</kbd> | Open the selected row's reply field. |
+| Typing | Filter the rows. <kbd>↓</kbd> goes back to the list, <kbd>↩</kbd> opens the first match and <kbd>Esc</kbd> clears the filter. |
+
+The filter looks in titles, projects, workrooms, terminals, programs, messages and prompts.
+
+## The Agents panel
+
+Press <kbd>⌥⌘A</kbd> from any app to bring up the **Agents** panel over it, near the top of the screen your pointer is on. **Go ▸ Agents Panel** opens it too, and so does **Show All Agents…** at the foot of **Waiting for you** in the menu bar's list.
+
+The filter at the top takes your typing at once, and shows how many coding agents need you, are working, have finished and have failed. On the left are the coding agents, grouped by status, the one that has waited longest first. On the right is the one you've chosen: what it's working on, where it is, what it's doing right now, and its terminal's screen, read about once a second while it's chosen. Under the screen are its answers, if it's waiting for one, and **Go to Terminal**.
+
+| Key | What it does |
+| --- | --- |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Choose a coding agent. |
+| <kbd>↩</kbd> | Bring Workroom forward to its terminal. A session no tab shows opens in a new tab. |
+| <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> | Answer it, with its first, second or third answer. Once you type in the filter, digits type there instead, until you choose again with <kbd>↑</kbd> or <kbd>↓</kbd>. |
+| <kbd>Esc</kbd> | Close the panel and go back to the app you were in. |
+
+Clicking another window closes it too. Change or remove <kbd>⌥⌘A</kbd> in [Settings ▸ Shortcuts](settings.md#shortcuts). With **Agents** off in Labs, the panel and its shortcut are gone.
+
+## Answer a coding agent's request
+
+With [Workroom's hooks](settings.md#agent-hooks) installed, a permission request or a question from Claude Code or Codex waits for your answer in Workroom, as well as in its terminal. You can answer it from four places:
+
+- **The Agents tab**: the waiting row's buttons, or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> on the selected row.
+- **The Agents panel**: the buttons under the chosen agent's screen, or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>.
+- **Its pane**: a banner over the top of the terminal shows what it asks and the same buttons. It sits at the top so the program's own prompt stays in view, and the terminal keeps its size.
+- **The notification**: the "needs you" banner offers **Allow** and **Deny**, or a question's options when it has three or fewer. A question with more offers only the banner's click, which opens its terminal. Answering from the notification doesn't bring Workroom forward.
+
+A permission offers **Allow**, **Always Allow** (or **Allow All Edits** for an edit) and **Deny**; a question offers its options. Always allow lasts for the rest of the session only and is never written to your settings. When it covers more than this one request, such as every `git commit` command, the rule shows beside the button ("covers Bash(git commit:*)"), and in its tooltip. The notification never offers it, because there's no room to show what it covers.
+
+The row and the panel show the request on one line. To read all of it, click **Show the whole request**: a small button by the request in the row and the panel, and a disclosure on the pane's banner. It shows the whole command, an edit's old and new text, or a patch. You can select and copy it. Workroom shows the first 16 KB of a very long request and says when it has cut one.
+
+The first answer wins, from any window, the notification or another Mac, and every other surface's buttons go away as it lands. Answering in the terminal instead takes them away too. A question with several parts, or several choices, is answered in its terminal: Workroom offers no answers for it, only the way there (click its row in the Agents tab, or **Go to Terminal** in the panel). A host running an older Workroom can't take answers, so its agents offer only the way to their terminal until it's updated.
+
+In the Agents tab, clicking a row, or pressing <kbd>↩</kbd> on the selected one, goes to its terminal; right-click it for **Go to Terminal** too. A row carries no button for it.
+
+## Reply in your own words
+
+In the Agents tab, press <kbd>Tab</kbd> on the selected row, or click the reply button that shows at the end of a row's first line as you point at it (or **Reply…** when you right-click it), and a reply field opens under the row. The panel has one under the chosen agent's screen. Type, then press <kbd>↩</kbd>: Workroom types your words into the agent's terminal and presses Return, as `workroom send --enter` does. It works with no tab open, and for an agent on a connected host. Replying doesn't bring the terminal forward or clear its mark; the row updates as the agent picks up your reply.
+
+While the agent waits on a request, its buttons are how to answer it: the tab's row offers no reply, and the panel's field is off and says **Answer the request first**. Keys you type in a reply stay in it, so a digit never answers a request. <kbd>Esc</kbd> closes the tab's reply field and hands the keys back to the list, or in the panel, to its filter.
+
+## Ended and past conversations
+
+When a Claude Code or Codex conversation ends, or its terminal closes, it moves to **Ended**, folded at the foot of the Agents tab and the Agents view with how many it holds. A conversation whose terminal has closed stays there, even after you relaunch Workroom, until you delete its workroom or clear it: right-click it for **Clear**, or click **Clear All** in the Ended heading. Clicking one in the Agents view opens the Agents tab, since its terminal has gone.
+
+Each offers **Resume**, which opens a new terminal in its workroom and runs the program's own resume command there (`claude --resume <id>` or `codex resume <id>`), in the folder the conversation last ran in. A conversation on this Mac from a folder that no open project or workroom covers resumes in a new [standalone terminal](terminals-and-tabs.md#terminals-with-no-project) in that folder, selected in the current window, and it comes back after a quit as any standalone terminal does. For a conversation on a host, the terminal and the command are on that host; if the host can't be reached yet (offline, or still waking), the terminal resumes it once it connects. A host's conversation needs a workroom open for its folder, since standalone terminals are this Mac's only: without one, Resume is off and its tooltip says so. Resume is off too, saying why, when the conversation's folder on this Mac is gone; **Copy Resume Command** still copies the command. While a conversation is resuming, its Resume is off in every window, so it runs once. A conversation recorded in another Claude profile or Codex home resumes in that one (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`); one from the default profile resumes with the variable unset, so a shell that exports one for another profile doesn't resume the wrong one. It works whatever **Resume programs after a restart** says, and needs zsh or bash as the terminal's shell, as that setting does.
+
+An Ended row's right-hand column says when it was last active: **just now**, **5m ago** or **3h ago** while it is recent, then **Yesterday**, the weekday within the last week, then the date (**26 Nov**, with the year when it isn't this one). Point at a row, or select an ended session with the arrow keys, and **Resume** takes that place; the time comes back as you move on. On a selected ended session whose terminal has closed, <kbd>↩</kbd> resumes it. When Resume is off it still shows there, dimmed, and its tooltip says why. Right-click for **Resume**, **Copy Resume Command** (a line that goes to the folder and runs the command, each word quoted for the shell) and **Copy Session ID**.
+
+In the Agents tab, grouped either way, Ended also lists every past Claude Code and Codex conversation, found in the programs' own transcripts on this Mac and every connected host, including ones Workroom never saw. Each row shows its title or first prompt, its folder, its workroom, branch, model and message count, and when it was last updated, newest first, with **Resume** in that place while you point at it. Right-click for **Resume**, **Copy Resume Command** and **Copy Session ID**. The filter looks in titles, folders, branches and first prompts. **Show More** lists older ones. The list keeps itself up to date: Workroom looks again quietly every 30 seconds while the tab is open. While a host is still reading its transcripts (a long history, or a slow network disk), the list says **Looking…** and fills in as more are found, checking again every few seconds. A conversation already listed above isn't listed twice. A host running an older Workroom lists none. Transcript text is shown as plain text.
+
+## Running elsewhere
+
+A past conversation that is still running isn't listed as a past one in Ended. One running in a Workroom terminal is that terminal's own row. One running in a terminal outside Workroom (another terminal app, or an ssh session on the host) is listed in **Running elsewhere**, the last group in the Agents tab, folded with how many it holds. Click its heading to open it. Each row shows what a past row in Ended does, with when the conversation was last active, but no **Resume**, since resuming it would run it twice: resume it in the terminal it is running in. Right-click offers **Copy Session ID**, but no **Copy Resume Command**. An ended session Workroom keeps whose conversation is running again outside Workroom moves from Ended to Running elsewhere too. One whose terminal is still open in Workroom stays in Ended, with **Resume** off.
+
+Running elsewhere uses Ended's filter, and is only in the Agents tab, last whether it is grouped **By status** or **By project**. Each window keeps what the last look found while you're away from the tab. While the tab is open, and when you come back to it after more than 30 seconds, Workroom looks again quietly, so a conversation that has ended since moves to Ended on its own. A host running an older Workroom doesn't say which conversations are running, so its conversations are all listed in Ended.

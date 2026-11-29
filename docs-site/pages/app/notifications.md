@@ -59,6 +59,8 @@ When a program starts waiting on you and you are not looking at its terminal, Wo
 
 In the menu bar list, requests appear under **Waiting for you** and everything else under **Unread notifications**.
 
+Nightly only: with **Agents** on in [Settings ▸ Labs](settings.md#labs) and Workroom's hooks installed, the banner for a coding agent's permission request offers **Allow** and **Deny**, and one for a question offers its options when it has three or fewer. They answer the request the banner showed without bringing Workroom forward. See [Answer a coding agent's request](agents-view.md#answer-a-coding-agents-request).
+
 One request makes one notification. Workroom folds the program's own notification for the same request into its alert, so you do not get two. Claude Code posts its own about 6 seconds after it starts waiting, and if you answer inside that time it never alerts.
 
 Codex does not ask Workroom whether it supports status. Workroom trusts it once it has stayed running in the foreground for about a second after it started waiting, so its alert comes 1 to 3 seconds in. If you switch away before then, you get the hand and the Dock count but no banner.
