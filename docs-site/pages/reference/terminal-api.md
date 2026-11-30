@@ -878,6 +878,12 @@ The daemon's events, streamed: the sessions as they are (one `session` event eac
 | `closed` | boolean |  | `session.ended`: whether `session.close` (`workroom close`) ended it, so the app closes its tab or split; false for a session that ended any other way, whose pane stays. |
 | `coding_agent` | object or null |  | `session`, `session.created` and `session.program_status`: as `session.list` gives it. |
 | `coding_agent.app` | string |  | The program, such as `claude`. |
+| `coding_agent.background_work` | array of object |  | Nightly only. Only while there is some: the background work (a shell run in the background, a background subagent) that Claude Code's finished turn left running, which will wake it with a turn of its own. An entry goes when its work ends. |
+| `coding_agent.background_work[].description` | string | yes | Nightly only. What it is, for people. |
+| `coding_agent.background_work[].id` | string | yes | Nightly only. Claude Code's id for it. |
+| `coding_agent.background_work[].kind` | string | yes | Nightly only. `shell` or `subagent`; empty when Claude Code named none. |
+| `coding_agent.background_work[].since` | integer | yes | Nightly only. When the turn that left it running finished, in milliseconds since the Unix epoch. |
+| `coding_agent.background_work[].tracked` | boolean | yes | Nightly only. Whether the daemon follows it to its end. False when Claude Code reports no record of it: it was running at `since`, and may have ended since. |
 | `coding_agent.message` | string |  |  |
 | `coding_agent.state` | string |  | One of `idle`, `working`, `done`, `blocked`, `error`. |
 | `coding_agent.waiting_on_user` | boolean |  | Whether a report is blocked on the user. |
@@ -1010,6 +1016,12 @@ Its `result`:
 | `closed` | boolean |  | `session.ended`: whether `session.close` (`workroom close`) ended it, so the app closes its tab or split; false for a session that ended any other way, whose pane stays. |
 | `coding_agent` | object or null |  | `session`, `session.created` and `session.program_status`: as `session.list` gives it. |
 | `coding_agent.app` | string |  | The program, such as `claude`. |
+| `coding_agent.background_work` | array of object |  | Nightly only. Only while there is some: the background work (a shell run in the background, a background subagent) that Claude Code's finished turn left running, which will wake it with a turn of its own. An entry goes when its work ends. |
+| `coding_agent.background_work[].description` | string | yes | Nightly only. What it is, for people. |
+| `coding_agent.background_work[].id` | string | yes | Nightly only. Claude Code's id for it. |
+| `coding_agent.background_work[].kind` | string | yes | Nightly only. `shell` or `subagent`; empty when Claude Code named none. |
+| `coding_agent.background_work[].since` | integer | yes | Nightly only. When the turn that left it running finished, in milliseconds since the Unix epoch. |
+| `coding_agent.background_work[].tracked` | boolean | yes | Nightly only. Whether the daemon follows it to its end. False when Claude Code reports no record of it: it was running at `since`, and may have ended since. |
 | `coding_agent.message` | string |  |  |
 | `coding_agent.state` | string |  | One of `idle`, `working`, `done`, `blocked`, `error`. |
 | `coding_agent.waiting_on_user` | boolean |  | Whether a report is blocked on the user. |
@@ -1068,11 +1080,17 @@ How every reply that lists sessions gives one.
 
 | Field | Type | Required | Description |
 | ----- | ---- | -------- | ----------- |
-| `coding_agent` | object or null | yes | What its program last said through program status (OSC 7501): the newest report waiting on the user, else the newest. Null with none. While Workroom holds its coding agent's permission request (`session.hold`), `blocked` and waiting on the user, with the request's summary, whatever it reports. |
+| `coding_agent` | object or null | yes | What its program last said through program status (OSC 7501): the newest report waiting on the user, else the newest. Null with none. While Workroom holds its coding agent's permission request (`session.hold`), `blocked` and waiting on the user, with the request's summary, whatever it reports. Once Claude Code's `Stop` hook ends a turn that left background work running, `done` (`idle` once the app has shown it) until its next turn starts (its next prompt, or its own next tool call), even while it still reports `working`. |
 | `coding_agent.app` | string | yes | The program, such as `claude`. |
 | `coding_agent.message` | string | yes |  |
 | `coding_agent.state` | string | yes | One of `idle`, `working`, `done`, `blocked`, `error`. |
 | `coding_agent.waiting_on_user` | boolean | yes | Whether a report is blocked on the user. |
+| `coding_agent.background_work` | array of object |  | Nightly only. Only while there is some: the background work (a shell run in the background, a background subagent) that Claude Code's finished turn left running, which will wake it with a turn of its own. An entry goes when its work ends. |
+| `coding_agent.background_work[].description` | string | yes | Nightly only. What it is, for people. |
+| `coding_agent.background_work[].id` | string | yes | Nightly only. Claude Code's id for it. |
+| `coding_agent.background_work[].kind` | string | yes | Nightly only. `shell` or `subagent`; empty when Claude Code named none. |
+| `coding_agent.background_work[].since` | integer | yes | Nightly only. When the turn that left it running finished, in milliseconds since the Unix epoch. |
+| `coding_agent.background_work[].tracked` | boolean | yes | Nightly only. Whether the daemon follows it to its end. False when Claude Code reports no record of it: it was running at `since`, and may have ended since. |
 | `cwd` | string or null | yes | The working directory of its foreground program. |
 | `id` | string | yes | The session's id, a hyphenated UUID. |
 | `label` | string or null | yes | The session's name, its tab's name in the app: the one the user gave its tab, `session.new`'s `title` or `session.label`'s, which are one name. Null when it has none. |

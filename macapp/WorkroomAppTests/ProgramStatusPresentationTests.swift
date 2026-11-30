@@ -98,6 +98,33 @@ final class ProgramStatusPresentationTests: XCTestCase {
       ["Turn finished", "All tests pass", "Reported by the program in this terminal"])
   }
 
+  /// A turn that finished with background work running names what will wake it: as running now
+  /// when the daemon follows it, as left running when it can't.
+  func testAFinishedTurnNamesTheBackgroundWorkItWaitsOn() {
+    let done = ProgramStatusRecord(id: "", state: .done)
+    func work(_ description: String, tracked: Bool = true) -> ProgramStatusBackgroundWork {
+      ProgramStatusBackgroundWork(
+        id: description, kind: "shell", description: description, since: 1, tracked: tracked)
+    }
+    var waiting = rollup(done: done)
+    waiting.backgroundWork = [work("Watch PR 847's checks")]
+    XCTAssertEqual(
+      lines(.done, waiting),
+      [
+        "Turn finished", "Waiting on 1 background task: Watch PR 847's checks",
+        "Reported by the program in this terminal",
+      ])
+    waiting.backgroundWork = [work("npm test"), work("Explore the router")]
+    XCTAssertEqual(
+      ProgramStatusPresentation.backgroundLine(waiting.backgroundWork),
+      "Waiting on 2 background tasks: npm test, Explore the router")
+    waiting.backgroundWork = [work("npm test", tracked: false)]
+    XCTAssertEqual(
+      ProgramStatusPresentation.backgroundLine(waiting.backgroundWork),
+      "When it finished, it left 1 background task running: npm test")
+    XCTAssertNil(ProgramStatusPresentation.backgroundLine([]))
+  }
+
   /// A command result (#473) says what the shell reported, and never speaks for the program.
   func testACommandResultSaysTheShellReportedItWithItsCommandLine() {
     let passed = ProgramStatusRecord(

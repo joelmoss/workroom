@@ -88,7 +88,8 @@ pub(super) const GUIDED: &[Guided] = &[
 `--json` a `sessions` array: each session's `id`, `label` (its tab's name), `title` (what its \
 program last set), `scope` (the workroom it belongs to), `run` (whether it is a run tab), `cwd` \
 and `coding_agent` (the program status a coding agent last reported: `state` idle, working, done, \
-blocked or error, `app`, `message` and `waiting_on_user`), and `caller`, the id of the pane the \
+blocked or error, `app`, `message` and `waiting_on_user`, and `background_work` when its finished \
+turn left background work running that will wake it), and `caller`, the id of the pane the \
 daemon took you for. `workroom sessions TARGET` shows the one session a target names, so you can \
 check a target before you act on it. `--clients` adds who is attached to each session: `kind` \
 (pane, app or cli), `hostname`, `attached_at_ms`, `size`, `owns_size` and `keepalive`.\n\

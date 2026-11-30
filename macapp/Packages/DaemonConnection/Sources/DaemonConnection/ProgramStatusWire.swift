@@ -134,7 +134,8 @@ public enum ProgramStatusEvent: Sendable, Equatable {
           resumeFailed: wire.resumeFailed ?? false, resumeStarted: wire.resumeStarted ?? false,
           resumeDeclined: wire.resumeDeclined ?? false,
           detail: ProgramStatusDetail(
-            changedAt: wire.changedAt ?? 0, now: wire.now, agent: wire.agent, held: wire.held)),
+            changedAt: wire.changedAt ?? 0, now: wire.now, agent: wire.agent, held: wire.held,
+            backgroundWork: wire.backgroundWork)),
         records.count - kept.count
       )
     case "ended":
@@ -180,10 +181,19 @@ public enum ProgramStatusEvent: Sendable, Equatable {
     let agent: ProgramStatusAgent?
     /// As `agent`.
     let held: ProgramStatusHeld?
+    /// Sent only while there is some; an entry this build can't read is left out alone.
+    let backgroundWork: [ProgramStatusBackgroundWork]
 
     private enum CodingKeys: String, CodingKey {
       case event, boot, session, revision, reporting, records, sessions, run, resume, resumeFailed
-      case resumeStarted, resumeDeclined, changedAt, now, agent, held
+      case resumeStarted, resumeDeclined, changedAt, now, agent, held, backgroundWork
+    }
+
+    private struct LossyBackgroundWork: Decodable {
+      let work: ProgramStatusBackgroundWork?
+      init(from decoder: Decoder) throws {
+        work = try? ProgramStatusBackgroundWork(from: decoder)
+      }
     }
 
     private struct ResumeFields: Decodable {
@@ -209,6 +219,9 @@ public enum ProgramStatusEvent: Sendable, Equatable {
       now = (try? container.decodeIfPresent(UInt64.self, forKey: .now)) ?? nil
       agent = (try? container.decodeIfPresent(ProgramStatusAgent.self, forKey: .agent)) ?? nil
       held = (try? container.decodeIfPresent(ProgramStatusHeld.self, forKey: .held)) ?? nil
+      backgroundWork =
+        ((try? container.decodeIfPresent([LossyBackgroundWork].self, forKey: .backgroundWork))
+        ?? nil)?.compactMap(\.work) ?? []
       if !container.contains(.resume) {
         resume = .unknown
       } else if try container.decodeNil(forKey: .resume) {
@@ -275,15 +288,44 @@ public struct ProgramStatusDetail: Sendable, Equatable {
   public var agent: ProgramStatusAgent?
   /// The permission request or question the daemon holds for an answer; nil for none.
   public var held: ProgramStatusHeld?
+  /// The background work the coding agent's stopped turn left running, which will wake it with a
+  /// turn of its own (`program_status/stopped.rs`); its records show that turn finished
+  /// meanwhile. Empty for none, and from a daemon that predates it.
+  public var backgroundWork: [ProgramStatusBackgroundWork]
 
   public init(
     changedAt: UInt64 = 0, now: UInt64? = nil, agent: ProgramStatusAgent? = nil,
-    held: ProgramStatusHeld? = nil
+    held: ProgramStatusHeld? = nil, backgroundWork: [ProgramStatusBackgroundWork] = []
   ) {
     self.changedAt = changedAt
     self.now = now
     self.agent = agent
     self.held = held
+    self.backgroundWork = backgroundWork
+  }
+}
+
+/// One piece of background work a coding agent's stopped turn left running (a shell run in the
+/// background, a background subagent), as the daemon follows it.
+public struct ProgramStatusBackgroundWork: Sendable, Equatable, Decodable {
+  /// The program's own id for it.
+  public var id: String
+  /// `shell` or `subagent`, as the program names it; empty when it named none.
+  public var kind: String
+  /// What it is, for people.
+  public var description: String
+  /// When the turn that left it running stopped, in the daemon's wall-clock milliseconds.
+  public var since: UInt64
+  /// The daemon follows it to its end, so it is running now. When false, the program sends no
+  /// record of it: it was running at `since`, and may have ended since.
+  public var tracked: Bool
+
+  public init(id: String, kind: String, description: String, since: UInt64, tracked: Bool) {
+    self.id = id
+    self.kind = kind
+    self.description = description
+    self.since = since
+    self.tracked = tracked
   }
 }
 

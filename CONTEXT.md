@@ -219,7 +219,7 @@ Giving the coding agent in a session a prompt in one step (`workroom prompt`): i
 _Avoid_: Spawn, create (a workroom is created; a terminal is opened)
 
 **Turn** (of a coding agent):
-What one prompt sets a coding agent doing: from the `working` it reports, to the first program status after it that isn't `working` (done, blocked, idle or error). `prompt --wait` and `wait --turn` wait for one to end, never taking the status the last turn left for this one's end (ADR 0079).
+What one prompt sets a coding agent doing: from the `working` it reports, to the first program status after it that isn't `working` (done, blocked, idle or error), or to the agent's stop as Workroom's hooks report it when that stop leaves background work running, whichever comes first. A turn can end with **background work** still running, the shells and subagents the agent left going; when that work wakes the agent, what it does is a turn of its own. `prompt --wait` and `wait --turn` wait for one to end, never taking the status the last turn left for this one's end (ADR 0079).
 
 **Bootstrap**:
 Putting the bundled Linux `workroom`, with Ghostty's terminfo and shell integration, on a host that has none or an older one, and handing a running older daemon off to it. It runs on every connect. A provider or container's supervisor starts the daemon; on an SSH host, the app starts it when nothing is listening.

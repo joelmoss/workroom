@@ -94,6 +94,46 @@ final class ProgramStatusWireTests: XCTestCase {
     XCTAssertEqual(detail.held?.deadline, 1_795_781_395_000)
   }
 
+  /// The daemon's own stopped turn with a background shell (`status-background`, pinned byte for
+  /// byte by its serializer test): the turn finished, and the shell it waits on.
+  func testDaemonBackgroundWorkFixtureDecodes() throws {
+    guard
+      case .status(_, _, _, _, let records, _, _, _, _, _, let detail) =
+        try ProgramStatusEvent.decode(fixture("status-background")).event
+    else { return XCTFail() }
+    XCTAssertEqual(records.map(\.state), [.done])
+    XCTAssertEqual(
+      detail.backgroundWork,
+      [
+        ProgramStatusBackgroundWork(
+          id: "boaggg65n", kind: "shell", description: "Sleep 20 seconds then echo slept",
+          since: 1_795_780_770_000, tracked: true)
+      ])
+  }
+
+  /// Background work this build can't read costs that entry alone; a daemon that predates it
+  /// sends none.
+  func testUnreadableBackgroundWorkIsLeftOutAlone() throws {
+    let payload = Data(
+      """
+      {"event":"status","boot":"b","session":"9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a","revision":1,
+       "reporting":true,"records":[],"backgroundWork":[{"id":"x"},
+       {"id":"y","kind":"subagent","description":"Explore","since":5,"tracked":false}]}
+      """.utf8)
+    guard
+      case .status(_, _, _, _, _, _, _, _, _, _, let detail) = try ProgramStatusEvent.decode(
+        payload
+      ).event
+    else { return XCTFail() }
+    XCTAssertEqual(detail.backgroundWork.map(\.id), ["y"])
+    guard
+      case .status(_, _, _, _, _, _, _, _, _, _, let older) = try ProgramStatusEvent.decode(
+        fixture("status")
+      ).event
+    else { return XCTFail() }
+    XCTAssertEqual(older.backgroundWork, [])
+  }
+
   /// The daemon's own held permission whose Always allow covers more than it asks
   /// (`status-held-permission`, pinned byte for byte by its serializer test): the scope to show
   /// with the button, and the request's full text.
