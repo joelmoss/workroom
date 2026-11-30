@@ -24,7 +24,13 @@ STATUS="$1"
 shift 1
 
 CHILD_PID=""
+# The latest control a trap took (restart, stop or quit), and how many it has taken: the run loop
+# acts on a control only when ASKED has passed TAKEN, and moves TAKEN up to what it acted on. A
+# control is never cleared, so one taken anywhere (before the first launch, while a child starts,
+# while a restart relaunches) waits for the loop rather than being lost (#796).
 ACTION=""
+ASKED=0
+TAKEN=0
 # Ends each outcome line ("exited <code> <launch>", "stopped <launch>"): a restart that fails at once
 # the same way is over before the daemon next reads the file, and the same line would publish nothing.
 LAUNCH=0
@@ -56,24 +62,28 @@ write_status() {  # atomic: temp + rename, so a watcher never reads a half-writt
 # long as they're in our foreground pgroup (they are — job control is off). We survive because we
 # ignore INT below. A truly forked-free leaf in another pgroup escapes; when the run ends, the daemon
 # ends whatever is left in its session (`sweep_run_session`). A child still starting when it is sent
-# may lose it (`starting`, below): wait_child_dead sends it again once the command runs.
-INT_LOST=0
-send_int() {
-  if [ -n "$CHILD_PID" ] && starting "$CHILD_PID"; then INT_LOST=1; fi
+# may lose it (`starting`, below): see_child_end sends it again once the command runs.
+#
+# The child's end is seen to in the background, not by the run loop: a trap runs between two of
+# the loop's commands, and one that runs after the child is forked but before the loop blocks in
+# `wait` (the daemon signals as soon as it reads `running`, which is logged before then) is followed
+# by a `wait` nothing interrupts. Left to the loop, an INT lost to a child still starting was never
+# sent again, and the restart, stop or quit waited for the command to exit by itself (#796).
+end_child() {
+  __lost=0
+  if [ -n "$CHILD_PID" ] && starting "$CHILD_PID"; then __lost=1; fi
   kill -INT 0 2>/dev/null
+  if [ -n "$CHILD_PID" ]; then see_child_end "$CHILD_PID" "$__lost" & fi
 }
-on_restart() {
-  ACTION=restart
-  send_int
+# A quit is final: a restart or stop after it changes nothing.
+take() {
+  [ "$ACTION" = quit ] || ACTION=$1
+  ASKED=$((ASKED + 1))
+  end_child
 }
-on_stop() {
-  ACTION=stop
-  send_int
-}
-on_quit() {
-  ACTION=quit
-  send_int
-}
+on_restart() { take restart; }
+on_stop() { take stop; }
+on_quit() { take quit; }
 trap on_restart USR1
 trap on_stop USR2
 trap on_quit TERM
@@ -109,19 +119,20 @@ starting() {
   return 1
 }
 
-# Poll until the launcher is gone; SIGKILL after ~6s for an INT-ignorer. An INT sent while the
-# child was still starting is sent again once it runs the command, which then gets its own ~6s.
-wait_child_dead() {
-  [ -z "$CHILD_PID" ] && return
+# In the background, `$1` the child and `$2` 1 when the INT it was sent was lost: polls until the
+# child is gone; SIGKILL after ~6s for an INT-ignorer. A lost INT is sent again once the child runs
+# the command, which then gets its own ~6s.
+see_child_end() {
+  __lost=$2
   __i=0
-  while kill -0 "$CHILD_PID" 2>/dev/null; do
-    if [ "$INT_LOST" = 1 ] && ! starting "$CHILD_PID"; then
-      INT_LOST=0
+  while kill -0 "$1" 2>/dev/null; do
+    if [ "$__lost" = 1 ] && ! starting "$1"; then
+      __lost=0
       kill -INT 0 2>/dev/null
       __i=0
     fi
     __i=$((__i + 1))
-    [ "$__i" -ge 60 ] && kill -KILL "$CHILD_PID" 2>/dev/null
+    [ "$__i" -ge 60 ] && kill -KILL "$1" 2>/dev/null
     sleep 0.1
   done
 }
@@ -131,7 +142,6 @@ start_child() {
   LAUNCH=$((LAUNCH + 1))
   LAUNCHER_ARGS="$1 $2 $3 $4 "
   LOGIN_ARGS="$5 $6 exec "
-  INT_LOST=0
   write_status "starting"
   # (a) job control is OFF (non-interactive /bin/sh), so `&` keeps the child in OUR pgroup = the tty
   #     foreground group (no SIGTTIN). (b) `< /dev/tty` overrides the POSIX async-stdin-from-/dev/null
@@ -140,19 +150,38 @@ start_child() {
   # session over and no daemon holds it), the shell runs as it did before the launcher: a restart
   # still runs the command, though in bash or sh a Stop then ends it only by the SIGKILL.
   if [ "${2:-} ${3:-} ${4:-}" = "run-supervisor --child --" ] && [ ! -x "$1" ]; then shift 4; fi
+  # Empty until `$!` is read, so a trap in between starts no background job, which would change it.
+  CHILD_PID=""
   "$@" </dev/tty &
   CHILD_PID=$!
+  # A control taken while this started reached no child: it ends this one.
+  if [ "$ASKED" != "$TAKEN" ]; then end_child; fi
   write_status "running $CHILD_PID"
 }
 
 while :; do
   # ---- run phase ----
-  ACTION=""
+  # A quit taken before this launch (its daemon gone as the run began) ends the run without one.
+  if [ "$ACTION" = quit ]; then
+    write_status "exited 0 $LAUNCH"
+    exit 0
+  fi
   start_child "$@"
-  wait "$CHILD_PID"  # blocks; a trapped control signal interrupts it
-  code=$?
-  wait_child_dead
-  case "$ACTION" in
+  # Until the child is gone: a trapped control signal interrupts `wait`, and its own end is seen
+  # to in the background. Its code is only read when no control was taken, so `wait` ran whole.
+  while :; do
+    wait "$CHILD_PID"
+    code=$?
+    kill -0 "$CHILD_PID" 2>/dev/null || break
+  done
+  CHILD_PID=""
+  wait  # for the background end, gone with the child
+  # ASKED before ACTION: a control taken between the two is acted on now and again later, never lost.
+  asked=$ASKED
+  action=""
+  if [ "$asked" != "$TAKEN" ]; then action=$ACTION; fi
+  TAKEN=$asked
+  case "$action" in
     restart)
       write_status "stopping"
       continue  # relaunch in place (start_child clears)
@@ -174,16 +203,21 @@ while :; do
   # the APP closes this tab when a key is pressed while stopped (GhosttySurfaceView.runStoppedAwaitingClose).
   printf '\r\nProcess exited. Press any key to close the terminal.\r\n'
   while :; do
-    # Keep a delivered action until the next run. Clearing it while parked can erase a control
-    # that arrives between the case check and sleeping.
-    case "$ACTION" in
-      restart) break ;;  # leave parked -> relaunch via the outer loop (clears)
-      quit)
-        write_status "exited 0 $LAUNCH"
-        exit 0
-        ;;
-      *) : ;;  # empty or already-stopped -> stay parked, wait for the next signal
-    esac
+    # A control taken since the run parked: a restart leaves, taken; anything else stays parked.
+    asked=$ASKED
+    if [ "$asked" != "$TAKEN" ]; then
+      case "$ACTION" in
+        restart)
+          TAKEN=$asked
+          break  # leave parked -> relaunch via the outer loop
+          ;;
+        quit)
+          write_status "exited 0 $LAUNCH"
+          exit 0
+          ;;
+        *) : ;;  # a stop while stopped -> stay parked, wait for the next signal
+      esac
+    fi
     # Bound the wait: a shell can defer a trap across entry into a blocking builtin. A foreground
     # sleep returns on its own, so a deferred Restart or Quit cannot leave this pane parked forever.
     sleep 0.2

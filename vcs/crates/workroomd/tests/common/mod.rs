@@ -147,7 +147,10 @@ impl Workspace {
         for attempt in 0u32.. {
             let dir = parent.join(format!("{stem}-{pid}-{attempt}"));
             match std::fs::create_dir(&dir) {
-                Ok(()) => return Workspace { dir },
+                Ok(()) => {
+                    made(&dir);
+                    return Workspace { dir };
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(error) => panic!("create workspace {}: {error}", dir.display()),
             }
@@ -186,9 +189,126 @@ impl serde::Serialize for Workspace {
     }
 }
 
+/// Ends the run supervisors a test's daemon started in it, and their commands, before it goes,
+/// whether the test passed, failed or panicked (#796): a supervisor outlives its daemon whenever
+/// the hang-up that should end it is lost, and a leftover one runs for good.
 impl Drop for Workspace {
     fn drop(&mut self) {
+        end_run_supervisors(&run_supervisors_under(std::slice::from_ref(&self.dir)));
         let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Every workspace this process made, which the check at its exit looks under.
+static MADE: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Notes a workspace this process made, and the first time, sets the check at its exit.
+fn made(dir: &Path) {
+    static CHECK: std::sync::Once = std::sync::Once::new();
+    MADE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(dir.to_path_buf());
+    CHECK.call_once(|| {
+        // SAFETY: `no_run_supervisor_left` is an `extern "C"` function with no arguments, as
+        // `atexit` takes, and catches every panic itself.
+        unsafe { libc::atexit(no_run_supervisor_left) };
+    });
+}
+
+/// A run supervisor still running: `run_supervisor.sh`, as `ps` lists it.
+pub struct RunSupervisor {
+    pub pid: i32,
+    pub pgid: i32,
+    pub args: String,
+}
+
+/// The run supervisors whose status file is under one of `dirs`. Only a daemon serving a socket in
+/// one of them names a status file there, and each is a directory this process made, `create_dir`
+/// failing on any that already existed: that is what makes them this process's to end. Matched by
+/// the path and by the name the supervisor runs under (`workroom-run`), never by name alone.
+pub fn run_supervisors_under(dirs: &[PathBuf]) -> Vec<RunSupervisor> {
+    let Ok(listing) = Command::new("ps")
+        .args(["-A", "-ww", "-o", "pid=", "-o", "pgid=", "-o", "args="])
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    let prefixes: Vec<String> = dirs
+        .iter()
+        .flat_map(|dir| [Some(dir.clone()), dir.canonicalize().ok()])
+        .flatten()
+        .map(|dir| format!(" {}/", dir.display()))
+        .collect();
+    String::from_utf8_lossy(&listing.stdout)
+        .lines()
+        .filter_map(|line| {
+            let (pid, rest) = line.trim_start().split_once(char::is_whitespace)?;
+            let (pgid, args) = rest.trim_start().split_once(char::is_whitespace)?;
+            Some(RunSupervisor {
+                pid: pid.parse().ok()?,
+                pgid: pgid.parse().ok()?,
+                args: args.trim_start().to_string(),
+            })
+        })
+        .filter(|process| {
+            process.args.contains(" workroom-run ")
+                && process.args.contains(" run-supervisor --child -- ")
+                && prefixes.iter().any(|prefix| process.args.contains(prefix))
+        })
+        .collect()
+}
+
+/// SIGKILLs each supervisor and its command: the supervisor leads the process group its command
+/// runs in (job control is off), so the group goes with it. Waits, briefly, until they have.
+pub fn end_run_supervisors(supervisors: &[RunSupervisor]) {
+    for supervisor in supervisors {
+        let target = if supervisor.pgid == supervisor.pid {
+            -supervisor.pid
+        } else {
+            supervisor.pid
+        };
+        // SAFETY: `kill` takes no pointers; the pid was listed just above.
+        unsafe { libc::kill(target, libc::SIGKILL) };
+    }
+    if !supervisors.is_empty() {
+        wait_for(Duration::from_secs(2), || {
+            supervisors.iter().all(|supervisor| {
+                // SAFETY: `kill` takes no pointers, and signal 0 delivers nothing.
+                unsafe { libc::kill(supervisor.pid, 0) != 0 }
+            })
+        });
+    }
+}
+
+/// At this process's exit (the end of a test binary under `cargo test`, of each test under
+/// cargo-nextest): fails it when a run supervisor from one of its workspaces is still running,
+/// after a moment for one ending on its own. The leftovers are ended once named.
+extern "C" fn no_run_supervisor_left() {
+    let leaked = std::panic::catch_unwind(|| {
+        let dirs = MADE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let mut left = Vec::new();
+        wait_for(Duration::from_secs(3), || {
+            left = run_supervisors_under(&dirs);
+            left.is_empty()
+        });
+        for supervisor in &left {
+            let at = supervisor.args.find(" workroom-run ").unwrap_or(0);
+            eprintln!(
+                "error: run supervisor {} outlived its test (#796):{}",
+                supervisor.pid,
+                &supervisor.args[at..]
+            );
+        }
+        end_run_supervisors(&left);
+        !left.is_empty()
+    });
+    if leaked.unwrap_or(false) {
+        // SAFETY: ends the process at once, as `exit` cannot be called again from inside it.
+        unsafe { libc::_exit(1) };
     }
 }
 
