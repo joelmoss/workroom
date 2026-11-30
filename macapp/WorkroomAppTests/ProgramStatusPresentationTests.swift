@@ -98,8 +98,8 @@ final class ProgramStatusPresentationTests: XCTestCase {
       ["Turn finished", "All tests pass", "Reported by the program in this terminal"])
   }
 
-  /// A turn that finished with background work running names what will wake it: as running now
-  /// when the daemon follows it, as left running when it can't.
+  /// A turn that finished with background work running names what will wake it, followed by the
+  /// daemon or not.
   func testAFinishedTurnNamesTheBackgroundWorkItWaitsOn() {
     let done = ProgramStatusRecord(id: "", state: .done)
     func work(_ description: String, tracked: Bool = true) -> ProgramStatusBackgroundWork {
@@ -111,17 +111,14 @@ final class ProgramStatusPresentationTests: XCTestCase {
     XCTAssertEqual(
       lines(.done, waiting),
       [
-        "Turn finished", "Waiting on 1 background task: Watch PR 847's checks",
+        "Turn finished",
+        "The turn finished with 1 background task still running: Watch PR 847's checks",
         "Reported by the program in this terminal",
       ])
-    waiting.backgroundWork = [work("npm test"), work("Explore the router")]
+    waiting.backgroundWork = [work("npm test"), work("Explore the router", tracked: false)]
     XCTAssertEqual(
       ProgramStatusPresentation.backgroundLine(waiting.backgroundWork),
-      "Waiting on 2 background tasks: npm test, Explore the router")
-    waiting.backgroundWork = [work("npm test", tracked: false)]
-    XCTAssertEqual(
-      ProgramStatusPresentation.backgroundLine(waiting.backgroundWork),
-      "When it finished, it left 1 background task running: npm test")
+      "The turn finished with 2 background tasks still running: npm test, Explore the router")
     XCTAssertNil(ProgramStatusPresentation.backgroundLine([]))
   }
 

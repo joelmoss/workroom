@@ -567,11 +567,19 @@ impl Store {
             Some(p) if p.same_apart_from_progress(&record) => record.updated = p.updated,
             _ => self.dirty = true,
         }
-        // A stopped turn's background work reporting: the daemon follows it to its CLEAR.
-        if let Some(stopped) = &mut self.stopped
-            && let Some(work) = stopped.background.iter_mut().find(|w| w.id == record.id)
-        {
-            work.tracked = true;
+        if let Some(stopped) = &mut self.stopped {
+            // A stopped turn's background work reporting: the daemon follows it to its CLEAR.
+            if let Some(work) = stopped.background.iter_mut().find(|w| w.id == record.id) {
+                work.tracked = true;
+            }
+            // Claude Code's own report after the `Stop` hook: the stop took. It sends one only
+            // once every `Stop` hook has let it stop, so after Workroom's own.
+            if record.id == stopped::ROOT && !stopped.confirmed {
+                stopped.confirmed = true;
+                stopped.revision = self.revision + 1;
+                self.dirty = true;
+                self.rolled = true;
+            }
         }
         if previous.is_none() && self.records.len() >= limits::MAX_RECORDS {
             self.records.remove(0);
@@ -666,6 +674,7 @@ impl Store {
         });
         // The finished turn a stop shows goes as a `done` record would.
         if let Some(stopped) = &mut self.stopped
+            && stopped.confirmed
             && !stopped.seen
             && states.contains(&State::Done)
             && stopped.revision <= revision
@@ -734,7 +743,7 @@ impl Store {
     /// published: they are listed as `background_work`, and they aren't the agent working. Any
     /// other state its program reports is published as it is.
     fn published(&self) -> Cow<'_, [Record]> {
-        let Some(stopped) = &self.stopped else {
+        let Some(stopped) = self.stopped.as_ref().filter(|stopped| stopped.confirmed) else {
             return Cow::Borrowed(&self.records);
         };
         Cow::Owned(
@@ -771,7 +780,7 @@ impl Store {
     /// The background work a stopped turn left running, as far as the daemon knows: what it
     /// follows, while its record is there, and what it can't, as the stop named it.
     fn background_work(&self) -> Vec<stopped::BackgroundWork> {
-        let Some(stopped) = &self.stopped else {
+        let Some(stopped) = self.stopped.as_ref().filter(|stopped| stopped.confirmed) else {
             return Vec::new();
         };
         stopped
@@ -971,37 +980,50 @@ impl Store {
         changed
     }
 
-    /// Claude Code's turn as its hooks report it ([`stopped`]): `Stop` stops it, naming the
-    /// background work it leaves running; a new turn of the main agent ([`stopped::reopens`])
-    /// starts again; its conversation's end forgets it. Whether that changed what is published.
+    /// Claude Code's turn as its hooks report it ([`stopped`]): a `Stop` naming background work
+    /// stops it, once Claude Code's own report confirms it (`report`); a new turn of the main
+    /// agent ([`stopped::reopens`]) starts again; its conversation's end forgets it. Whether that
+    /// changed what is published.
     fn follow_turn(&mut self, event: &str, payload: &Value, now_ms: u64) -> bool {
+        let stop = event == "Stop";
+        if !stop && event != "SessionEnd" && !stopped::reopens(event, payload) {
+            return false;
+        }
         let before = (self.published().into_owned(), self.background_work());
-        if event == "Stop" {
+        if stop {
             let mut background = stopped::background(payload);
             for work in &mut background {
-                work.tracked = self.records.iter().any(|r| r.id == work.id);
+                work.tracked = self.records.iter().any(|r| r.id == work.id)
+                    // Followed already, and gone since: it ended, which the filter shows.
+                    || self.stopped.as_ref().is_some_and(|stopped| {
+                        stopped.background.iter().any(|w| w.id == work.id && w.tracked)
+                    });
             }
             match &mut self.stopped {
-                // No background work: Claude Code reports the turn's end itself (`done`), and a
-                // `Stop` hook of the user's own may still continue the turn, which a stop here
-                // would show finished, with an alert, while it works.
+                // No background work: Claude Code reports the turn's end itself (`done`).
                 _ if background.is_empty() => self.stopped = None,
-                // The same turn stopping again (a `Stop` hook that made it go on, then its own
-                // `Stop`): what it waits on may have changed, not when it stopped.
-                Some(stopped) => stopped.background = background,
+                // The same turn stopping again (a `Stop` hook of the user's own refused the last
+                // stop, then this one): what it waits on may have changed.
+                Some(stopped) => {
+                    stopped.background = background;
+                    if !stopped.confirmed {
+                        stopped.at = now_ms;
+                    }
+                }
+                // Not shown until Claude Code's own report confirms it: a `Stop` hook of the
+                // user's own may refuse this stop, and the turn goes on.
                 None => {
                     self.stopped = Some(stopped::Stopped {
                         at: now_ms,
-                        revision: self.revision + 1,
+                        revision: 0,
+                        confirmed: false,
                         seen: false,
                         background,
                     });
                 }
             }
-        } else if event == "SessionEnd" || stopped::reopens(event, payload) {
-            self.stopped = None;
         } else {
-            return false;
+            self.stopped = None;
         }
         // Only what the app or the terminal API would see differently is a change: a stop with
         // nothing still working to show finished, or the work it waits on unchanged, is not.

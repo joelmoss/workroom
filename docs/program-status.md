@@ -178,12 +178,14 @@ two-line exact rules), not recorded.
 Claude Code keeps its root record `working` while background work it started runs: a shell run
 with `run_in_background`, or a background subagent. That work wakes it with a turn of its own when
 it ends, but until then nothing runs and its prompt is up. So a Claude Code `Stop` hook that names
-background work ends the turn (`program_status/stopped.rs`): the daemon publishes the session as
-finished, whatever Claude
-Code still reports, until a new turn of the main agent starts. That is a `UserPromptSubmit` (a
-typed prompt, or the notification of the work that woke it), or a `PreToolUse` or
-`PermissionRequest` with no `agent_id`. A `working` report doesn't end it: Claude Code sends one at
-the same moment as its `Stop`, by another path. Nor does a background subagent's own tool call, or
+background work ends the turn (`program_status/stopped.rs`), once Claude Code's own next report
+confirms it: Claude Code runs every `Stop` hook, Workroom's included, before it acts on the stop,
+and reports (`working`, "1 shell still running") only when it does stop. A `Stop` hook of your own
+that refuses the stop (exit 2) gets no report, and the turn goes on until its next `Stop`. From
+the confirmed stop the daemon publishes the session as finished, whatever Claude Code still
+reports, until a new turn of the main agent starts. That is a `UserPromptSubmit` (a typed prompt,
+or the notification of the work that woke it), or a `PreToolUse` or `PermissionRequest` with no
+`agent_id`. A `working` report doesn't end it. Nor does a background subagent's own tool call, or
 the `SubagentStop` Claude Code sends after every `Stop`. Claude Code's other states (blocked, done,
 error, idle) are published as they come. Once the app has seen the finished turn, the root is
 published `idle`: no mark, as for a seen `done`, while `sessions` still lists the agent and its
@@ -197,8 +199,9 @@ the task's id, `title` its description) until the task ends. While the turn is s
 records are not published as working; the daemon lists them instead, as `backgroundWork` in the
 `status` event and `coding_agent.background_work` in `sessions`, each gone as its record goes. A
 task with no record (a Claude Code that sends none) stays listed as the stop named it,
-`tracked: false`. The finished mark's tooltip names the work: "Waiting on 1 background task: Watch
-PR 847's checks". Without Workroom's hooks there is no `Stop`, so the mark says working until the
+`tracked: false`. The finished mark's tooltip names the work: "The turn finished with 1 background
+task still running: Watch PR 847's checks". A background subagent that needs permission waits
+without asking (no `PermissionRequest`, no `blocked`), so nothing shows until it is woken. Without Workroom's hooks there is no `Stop`, so the mark says working until the
 work wakes Claude Code and its turn ends (see Known limits).
 
 ### Past conversations from their own transcripts (#772)
@@ -534,6 +537,19 @@ background shell                                   background subagent
 24.4 s  hook Stop background_tasks=[]             22.6 s  hook Stop background_tasks=[]
 24.4 s  state=done                                22.6 s  state=done
 ```
+
+With a `Stop` hook of the user's own that refuses the first stop (exit 2, after 2 s), the same
+background shell:
+
+```text
+ 4.4 s  hook Stop background_tasks=[shell] stop_hook_active=false   no report: the stop is refused
+ 6.2 s  hook SubagentStop (an agent never started)                  the turn goes on, text alone
+ 8.2 s  hook Stop background_tasks=[shell] stop_hook_active=true
+ 8.3 s  state=working:msg=<"1 shell still running">                 the stop took
+```
+
+A background subagent that needs permission (default mode) sends no `PermissionRequest` and no
+`blocked`: it waits, and its turn's stop stands.
 
 Each hook carries a `prompt_id`; the woken turn's is new. From 3.9 s (4.2 s) to 22.3 s (21.5 s)
 Claude Code reports working while it sits at its prompt.

@@ -92,7 +92,7 @@ fn wire(store: &Store) -> Vec<(String, String)> {
 
 /// Claude Code's turn up to its stop with one background shell, as recorded: root working, the
 /// shell's own record, then the `Stop` and the `working` it re-sends, in `stop_first`'s order.
-fn shell_turn(stop_first: bool) -> Store {
+fn shell_turn() -> Store {
     let mut store = Store::default();
     osc(&mut store, "", State::Working, "", "");
     let prompt = json!({"session_id": "4f6b1d2e-8c3a-4e5f-9a7b-1c2d3e4f5a6b", "prompt": "go"});
@@ -104,30 +104,33 @@ fn shell_turn(stop_first: bool) -> Store {
         "Sleep 20 seconds then echo slept",
         "",
     );
-    let stop = recorded("Stop-background-shell");
-    if stop_first {
-        hook(&mut store, "Stop", &stop, STOPPED_AT);
-        osc(&mut store, "", State::Working, "", "1 shell still running");
-    } else {
-        osc(&mut store, "", State::Working, "", "1 shell still running");
-        hook(&mut store, "Stop", &stop, STOPPED_AT);
-    }
+    hook(
+        &mut store,
+        "Stop",
+        &recorded("Stop-background-shell"),
+        STOPPED_AT,
+    );
+    assert_eq!(
+        agent_now(&store).0,
+        Some(State::Working),
+        "a stop nothing confirmed yet"
+    );
+    osc(&mut store, "", State::Working, "", "1 shell still running");
     store
 }
 
 /// Value: protects=a turn that ended with a background shell running shows finished, listing the
-/// shell, whichever of Claude Code's `Stop` and its re-sent `working` arrives first, and nothing
-/// but a new turn shows working again; fails_when=the mark says working while Claude Code sits at
+/// shell, once Claude Code's own report after its `Stop` confirms it, and nothing but a new turn
+/// shows working again; fails_when=the mark says working while Claude Code sits at
 /// its prompt, or the re-sent `working` undoes the stop; why_new=the stuck working mark reported
 /// on 2026-11-30, from the recorded trace; seam=testdata/coding-agent-hooks
 #[test]
 fn a_stopped_turn_with_a_background_shell_is_finished_until_the_next_turn() {
-    for stop_first in [true, false] {
-        let mut store = shell_turn(stop_first);
+    {
+        let mut store = shell_turn();
         assert_eq!(
             agent_now(&store),
-            (Some(State::Done), vec![SHELL.to_string()]),
-            "stop first: {stop_first}"
+            (Some(State::Done), vec![SHELL.to_string()])
         );
         assert_eq!(wire(&store), [("".into(), "done".into())]);
         let work = &store.coding_agent().unwrap().background_work[0];
@@ -187,6 +190,7 @@ fn only_the_main_agent_reopens_a_stopped_turn() {
         &recorded("Stop-background-subagent"),
         STOPPED_AT,
     );
+    osc(&mut store, "", State::Working, "", "");
     hook(
         &mut store,
         "PreToolUse",
@@ -213,8 +217,8 @@ fn only_the_main_agent_reopens_a_stopped_turn() {
     assert_eq!(
         wire(&store),
         [
-            ("".into(), "working".into()),
-            (SUBAGENT.into(), "working".into())
+            (SUBAGENT.into(), "working".into()),
+            ("".into(), "working".into())
         ],
         "a turn going again shows its work as the program reports it"
     );
@@ -234,6 +238,7 @@ fn a_seen_stop_is_idle_and_untracked_work_stays_listed() {
         &recorded("Stop-background-shell"),
         STOPPED_AT,
     );
+    osc(&mut store, "", State::Working, "", "1 shell still running");
     let work = &store.coding_agent().unwrap().background_work;
     assert!(!work[0].tracked, "no record with its id came");
 
@@ -254,6 +259,45 @@ fn a_seen_stop_is_idle_and_untracked_work_stays_listed() {
     );
 }
 
+/// Value: protects=a stop a `Stop` hook of the user's own refuses (a "tests must pass" gate)
+/// shows nothing: Claude Code sends no report then, and goes on with the same turn, text alone,
+/// until its next `Stop`, whose report confirms it; and a shell the daemon followed, gone by
+/// then, isn't listed again; fails_when=the mark says finished, with an alert, while Claude Code
+/// works on; why_new=Codex's and /code-review's finding, from the recorded gate trace;
+/// seam=testdata/coding-agent-hooks
+#[test]
+fn a_stop_refused_by_a_users_stop_hook_shows_nothing_until_the_real_stop() {
+    let mut store = Store::default();
+    osc(&mut store, "", State::Working, "", "");
+    osc(&mut store, SHELL, State::Working, "Sleep 20 seconds", "");
+    let mut stop = recorded("Stop-background-shell");
+    hook(&mut store, "Stop", &stop, STOPPED_AT);
+    let revision = store.revision;
+    store.seen(revision, &[State::Done]);
+    store.commit();
+    assert_eq!(agent_now(&store), (Some(State::Working), vec![]));
+    assert_eq!(
+        wire(&store),
+        [
+            ("".into(), "working".into()),
+            (SHELL.into(), "working".into())
+        ]
+    );
+
+    // The continuation writes text, ends its shell's record meanwhile, and stops for real.
+    store.clear(SHELL);
+    stop["stop_hook_active"] = json!(true);
+    hook(&mut store, "Stop", &stop, STOPPED_AT + 4_000);
+    assert_eq!(agent_now(&store).0, Some(State::Working));
+    osc(&mut store, "", State::Working, "", "1 shell still running");
+    assert_eq!(agent_now(&store), (Some(State::Done), vec![]));
+    assert_eq!(
+        store.coding_agent().unwrap().state,
+        State::Done,
+        "a seen before the stop took doesn't hide it"
+    );
+}
+
 /// Value: protects=a `Stop` that names no background work changes nothing: Claude Code reports
 /// the turn's end itself, and a `Stop` hook of the user's own may continue the turn, which must
 /// not show finished (nor alert) while it works; fails_when=every `Stop` publishes `done`;
@@ -267,7 +311,7 @@ fn a_stop_without_background_work_leaves_the_turn_to_the_program() {
     assert!(store.stopped.is_none());
 
     // The same turn, continued after stopping with background work, stops again without any.
-    let mut store = shell_turn(true);
+    let mut store = shell_turn();
     store.clear(SHELL);
     hook(&mut store, "Stop", &recorded("Stop"), STOPPED_AT + 5_000);
     assert!(store.stopped.is_none());
@@ -292,7 +336,7 @@ fn a_stop_is_claude_codes_and_ends_with_its_program() {
     assert_eq!(agent_now(&store).0, Some(State::Working));
 
     let carried: Store =
-        serde_json::from_str(&serde_json::to_string(&shell_turn(true)).unwrap()).unwrap();
+        serde_json::from_str(&serde_json::to_string(&shell_turn()).unwrap()).unwrap();
     assert_eq!(agent_now(&carried).0, Some(State::Done));
 
     type Forget = fn(&mut Store);
@@ -303,13 +347,13 @@ fn a_stop_is_claude_codes_and_ends_with_its_program() {
         ("exit", Store::drop_on_exit),
     ];
     for (what, forget) in forgets {
-        let mut store = shell_turn(true);
+        let mut store = shell_turn();
         forget(&mut store);
         store.commit();
         assert!(store.stopped.is_none(), "{what}");
     }
 
-    let mut store = shell_turn(true);
+    let mut store = shell_turn();
     let mut other = recorded("PreToolUse");
     other["session_id"] = json!("another-conversation");
     other["agent_id"] = json!("a1");
@@ -351,7 +395,7 @@ fn the_stop_keeps_running_work_only() {
 /// is the cross-language contract; seam=testdata/program-status
 #[test]
 fn a_stopped_turn_matches_the_shared_fixture() {
-    let mut store = shell_turn(true);
+    let mut store = shell_turn();
     store.revision = 41;
     osc(&mut store, "", State::Working, "", "1 shell still running");
     let event = store.event(
