@@ -321,6 +321,35 @@ final class ContainerHostDriverExecTests: XCTestCase {
       everything.subtracting([abandoned, held]))
   }
 
+  // Value: protects=a create's staged daemon is never swept in the moment between its file being
+  // made and its lock being taken, so a create at the same time as another's sweep still puts the
+  // daemon in place; fails_when=the sweep can take a staged file's lock before its maker does, and
+  // the maker's rename then fails with "No such file or directory" (#841); why_new=the concurrent
+  // test failed about once in a hundred runs under load, with nothing to show why;
+  // seam=removeAbandonedDaemons, with the folder held as a create holds it while it stages;
+  // no_claim=that stageDaemon takes that hold, or the timing of real creates: the concurrent
+  // test covers both, but only by chance (about one run in a hundred without the hold)
+  /// A staged daemon is not swept while a create holds the folder to stage one, even before that
+  /// create has locked its file; once the folder is let go, an unlocked one is abandoned.
+  func testAStagedDaemonIsNotSweptBeforeItsMakerLocksIt() throws {
+    let folder = directory.appendingPathComponent("daemon")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let staging = folder.appendingPathComponent(
+      ContainerHostDriver.stagedDaemonPrefix + UUID().uuidString)
+    // A create mid-stage: the folder held, its file made, its lock not yet taken.
+    let folderLock = open(folder.path, O_RDONLY | O_DIRECTORY | O_SHLOCK)
+    XCTAssertGreaterThanOrEqual(folderLock, 0)
+    try Data("ELF".utf8).write(to: staging)
+
+    ContainerHostDriver.removeAbandonedDaemons(in: folder)
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: staging.path), "swept before its maker locked it")
+
+    close(folderLock)
+    ContainerHostDriver.removeAbandonedDaemons(in: folder)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path), "an abandoned one stays")
+  }
+
   /// A staging that fails part way leaves nothing behind in Apple's folder: here the "daemon" is
   /// a file no one can read, so the staged file is made, then can't be filled.
   func testAFailedStagingInApplesFolderLeavesNoCopy() async throws {

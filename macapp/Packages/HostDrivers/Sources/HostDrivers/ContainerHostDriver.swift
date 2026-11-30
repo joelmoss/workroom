@@ -1223,7 +1223,8 @@ public final class ContainerHostDriver: HostTerminalDriver, ProvisioningHostDriv
   }
 
   /// What a daemon staged in Apple's folder is named, before a UUID, until it is renamed into
-  /// place: a name only `stageDaemon` makes.
+  /// place: a name only `stageDaemon` makes. Anything else that makes one must hold the folder
+  /// shared until it is locked, as `stageDaemon` does, or the sweep can take it for abandoned.
   static let stagedDaemonPrefix = ".workroomd-staging-"
 
   /// `binary`'s bytes put in `folder` as its `workroomd`, staged under a name of its own and
@@ -1232,19 +1233,32 @@ public final class ContainerHostDriver: HostTerminalDriver, ProvisioningHostDriv
   /// there first. The staged file is made exclusively and locked as it is made (`O_EXLOCK`), and
   /// the lock is held until the file is renamed or removed, so a staged file whose lock can be
   /// taken is one whose maker has gone (`removeAbandonedDaemons`).
+  ///
+  /// `open` makes the file before it takes the lock, so the folder itself is held shared
+  /// (`flock(2)` on its descriptor) from just before the file is made until it is locked: a sweep,
+  /// which holds the folder exclusively, can't come between the two and take a file whose maker
+  /// is alive for one whose maker has gone (#841).
   static func stageDaemon(_ binary: URL, in folder: URL) throws {
     let target = folder.appendingPathComponent("workroomd")
-    let staged = folder.appendingPathComponent(stagedDaemonPrefix + UUID().uuidString).path
+    let name = stagedDaemonPrefix + UUID().uuidString
+    let staged = folder.appendingPathComponent(name).path
+    let folderLock = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_SHLOCK)
+    guard folderLock >= 0 else {
+      throw fileFailure("hold \(folder.path) to stage the daemon", errno)
+    }
     let file = open(staged, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC | O_EXLOCK, 0o700)
-    guard file >= 0 else { throw fileFailure("stage the daemon in \(folder.path)", errno) }
+    let made = errno  // Read before `close` below, which can set errno itself.
+    close(folderLock)  // The staged file is locked now (or wasn't made): a sweep passes it by.
+    guard file >= 0 else { throw fileFailure("make \(staged)", made) }
     defer { close(file) }  // Last, once the staged name is gone: that releases the lock.
     do {
       let source = open(binary.path, O_RDONLY | O_CLOEXEC)
       guard source >= 0 else { throw fileFailure("read \(binary.path)", errno) }
       defer { close(source) }
-      guard fcopyfile(source, file, nil, copyfile_flags_t(COPYFILE_DATA)) == 0,
-        fchmod(file, 0o755) == 0
-      else { throw fileFailure("stage the daemon in \(folder.path)", errno) }
+      guard fcopyfile(source, file, nil, copyfile_flags_t(COPYFILE_DATA)) == 0 else {
+        throw fileFailure("copy \(binary.path) to \(staged)", errno)
+      }
+      guard fchmod(file, 0o755) == 0 else { throw fileFailure("make \(staged) runnable", errno) }
       // Another create may have put these bytes in while this one copied: then the daemon a
       // container just started from is left as it is, not replaced by an identical file.
       if FileManager.default.contentsEqual(atPath: binary.path, andPath: target.path) {
@@ -1252,7 +1266,7 @@ public final class ContainerHostDriver: HostTerminalDriver, ProvisioningHostDriv
         return
       }
       guard rename(staged, target.path) == 0 else {
-        throw fileFailure("put the daemon in \(folder.path)", errno)
+        throw fileFailure("put the daemon in \(folder.path) (rename \(name) to workroomd)", errno)
       }
     } catch {
       unlink(staged)  // This call's own file, made exclusively just above and locked since.
@@ -1266,10 +1280,18 @@ public final class ContainerHostDriver: HostTerminalDriver, ProvisioningHostDriv
   /// maker that is asleep still holds it), and which is still the file at that name once locked.
   /// Opened without following a link, and without blocking on a FIFO. A `.workroomd-<UUID>` an
   /// earlier version staged, with no lock to say whether it is abandoned, is left.
+  ///
+  /// Only while the folder is held exclusively, which no create can do while it is between
+  /// making its staged file and locking it (`stageDaemon`). A create staging right now makes this
+  /// sweep wait for the next: what it would have removed is still abandoned then. A create waits
+  /// for a running sweep to let the folder go, on its pool thread, so nothing here may block.
   static func removeAbandonedDaemons(in folder: URL) {
-    guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else {
-      return
-    }
+    let folderLock = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    guard folderLock >= 0 else { return }
+    defer { close(folderLock) }
+    guard flock(folderLock, LOCK_EX | LOCK_NB) == 0,
+      let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
+    else { return }
     for name in names where name.hasPrefix(stagedDaemonPrefix) {
       let id = String(name.dropFirst(stagedDaemonPrefix.count))
       guard UUID(uuidString: id)?.uuidString == id else { continue }
