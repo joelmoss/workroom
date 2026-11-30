@@ -44,7 +44,7 @@ maintainer follows.
 
 **To develop the app** (the primary product):
 
-- **Xcode 27.1**, the version CI, Nightly and Release build with.
+- **Xcode 27.2**, the version CI, Nightly and Release build with.
 - **[XcodeGen](https://github.com/yonaskolb/XcodeGen)** (`brew install xcodegen`) — the `.xcodeproj`
   is generated from `macapp/project.yml`, not checked in.
 - **Rust 1.100.0** through rustup (`rustup toolchain install 1.100.0`, then `rustup target add

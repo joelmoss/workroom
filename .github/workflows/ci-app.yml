@@ -379,7 +379,7 @@ jobs:
       - name: Test infrastructure preflight
         run: make app-test-preflight
 
-      # The script tests run xcrun, lipo and codesign; the image's default Xcode is 27.0, not 27.1.
+      # The script tests run xcrun, lipo and codesign; the image's default Xcode is 27.1, not 27.2.
       # No Homebrew tools.
       - name: Set up the app build
         uses: ./.github/actions/setup-app-build
