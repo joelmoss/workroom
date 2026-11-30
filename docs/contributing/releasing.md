@@ -38,7 +38,7 @@ composite actions under `.github/actions/`.
   the docs-site checks (the CLI pages, and the format and Nightly markers, for which it checks out
   the tags). `make vcs-lint` runs the same format, lint and doc checks locally, plus the
   `daemon-terminal-state` job's clippy pass and a `terminal-state` doc check CI does not run.
-- **`app-packages` job** (`xcode-27`): sets up Xcode 27.1 and runs `make app-package-test`, the local
+- **`app-packages` job** (`xcode-27`): sets up Xcode 27.2 and runs `make app-package-test`, the local
   Swift packages' own `swift test` suites, beside `app` rather than ahead of its build.
 - **`app` job** (`xcode-27`): sets up Xcode 27.1, `brew install xcodegen`, runs `make app-lint`
   (swift-format `--strict`), restores the sources' mtimes to their landing times (`macapp/Scripts/restore-mtime.py`,
@@ -257,7 +257,7 @@ too, until it has an entry. Install the pinned cargo-about with
 
 ## The macOS app release pipeline
 
-The `macapp` job runs `make app-release` (`macapp/Scripts/release.sh`) on `xcode-27` with Xcode 27.1:
+The `macapp` job runs `make app-release` (`macapp/Scripts/release.sh`) on `xcode-27` with Xcode 27.2:
 
 1. `xcodegen generate`, then `xcodebuild archive` with `MARKETING_VERSION` from the tag and
    `CURRENT_PROJECT_VERSION` from the commit count (a monotonic build number for Sparkle).

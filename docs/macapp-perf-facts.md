@@ -7,7 +7,7 @@ exist already.
 
 ## Observation skips an equal whole-value set
 
-On Swift 6.2 and later (CI, nightly and release build with Xcode 27.1), the `@Observable` macro's
+On Swift 6.2 and later (CI, nightly and release build with Xcode 27.2), the `@Observable` macro's
 setter is:
 
     set {
