@@ -2176,11 +2176,6 @@ final class AppStore: ObservableObject {
           if UITestFixture.programStatus {
             UITestFixture.seedProgramStatus(in: terminals, target: target)
           }
-          // Pane banner scenario (#771): the first terminal shows the fixture agent waiting on a
-          // permission request, so its pane shows the request banner.
-          if UITestFixture.agentsPane {
-            UITestFixture.attachAgentPane(in: terminals, target: target)
-          }
           // Resume scenario (#825): the first terminal's resume started, or failed, no daemon.
           if UITestFixture.resume != nil {
             UITestFixture.seedResume(in: terminals, target: target)

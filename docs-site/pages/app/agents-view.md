@@ -52,16 +52,15 @@ Clicking another window closes it too. Change or remove <kbd>⌥⌘A</kbd> in [S
 
 ## Answer a coding agent's request
 
-With [Workroom's hooks](settings.md#agent-hooks) installed, a permission request or a question from Claude Code or Codex waits for your answer in Workroom, as well as in its terminal. You can answer it from four places:
+With [Workroom's hooks](settings.md#agent-hooks) installed, a permission request or a question from Claude Code or Codex waits for your answer in Workroom, as well as in its terminal. You can answer it from three places:
 
 - **The Agents tab**: the waiting row's buttons, or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> on the selected row.
 - **The Agents panel**: the buttons under the chosen agent's screen, or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>.
-- **Its pane**: a banner over the top of the terminal shows what it asks and the same buttons. It sits at the top so the program's own prompt stays in view, and the terminal keeps its size.
 - **The notification**: the "needs you" banner offers **Allow** and **Deny**, or a question's options when it has three or fewer. A question with more offers only the banner's click, which opens its terminal. Answering from the notification doesn't bring Workroom forward.
 
 A permission offers **Allow**, **Always Allow** (or **Allow All Edits** for an edit) and **Deny**; a question offers its options. Always allow lasts for the rest of the session only and is never written to your settings. When it covers more than this one request, such as every `git commit` command, the rule shows beside the button ("covers Bash(git commit:*)"), and in its tooltip. The notification never offers it, because there's no room to show what it covers.
 
-The row and the panel show the request on one line. To read all of it, click **Show the whole request**: a small button by the request in the row and the panel, and a disclosure on the pane's banner. It shows the whole command, an edit's old and new text, or a patch. You can select and copy it. Workroom shows the first 16 KB of a very long request and says when it has cut one.
+The row and the panel show the request on one line. To read all of it, click **Show the whole request**: a small button by the request in the row and the panel. It shows the whole command, an edit's old and new text, or a patch. You can select and copy it. Workroom shows the first 16 KB of a very long request and says when it has cut one.
 
 The first answer wins, from any window, the notification or another Mac, and every other surface's buttons go away as it lands. Answering in the terminal instead takes them away too. A question with several parts, or several choices, is answered in its terminal: Workroom offers no answers for it, only the way there (click its row in the Agents tab, or **Go to Terminal** in the panel). A host running an older Workroom can't take answers, so its agents offer only the way to their terminal until it's updated.
 

@@ -3267,14 +3267,6 @@ final class TerminalPanes {
     return session
   }
 
-  /// The UI-test fixture's seam (`UITestFixture.attachAgentPane`): `tabID` shows the fixture agent
-  /// `session`, whose records the fixture seeded, as a tab onto a coding agent's session does.
-  func attachFixtureSession(
-    _ session: UUID, tab tabID: TerminalTab.ID, target targetID: TerminalTarget.ID
-  ) {
-    mutateTerminalState(tabID, target: targetID) { $0.sessionID = session }
-  }
-
   /// The UI-test fixture's seam (`UITestFixture.seedProgramStatus`): a fixture pane has no session
   /// (`TerminalPersistentSessionPolicy`), so give it one and seed its records straight into the
   /// monitor, which then reaches the tab as a real status event would.

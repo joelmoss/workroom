@@ -124,10 +124,6 @@ final class AgentsDirectory {
 
   func session(_ id: UUID) -> AgentSession? { entries[id] }
 
-  /// `id`'s session, read so SwiftUI observes it (through `sessions`): what a view that shows
-  /// one session, such as a pane's request banner, reads.
-  func observedSession(_ id: UUID) -> AgentSession? { sessions.first { $0.id == id } }
-
   /// Hosts whose daemon refused an answer as `unsupported`: they predate answering.
   @ObservationIgnored private var cannotAnswer: Set<HostID> = []
 

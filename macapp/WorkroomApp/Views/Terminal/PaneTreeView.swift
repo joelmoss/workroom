@@ -651,15 +651,6 @@ struct PaneLeafView: View {
       .terminalBase()
       // Scrollback find bar (⌘F), pinned top-trailing over the focused pane only — search state
       // is per-surface, and only the focused pane can be searched. Nothing until active.
-      // A request its coding agent waits on (#771), over the top of the terminal so the program's
-      // own prompt at the bottom stays in view and the terminal keeps its size. An overlay, never
-      // a sibling: the surface keeps its one structural slot.
-      .overlay(alignment: .top) {
-        if !poppedOut {
-          AgentPaneRequestBannerSlot(
-            sessionID: s.sessionID, search: surface.searchModel, showsFind: focused)
-        }
-      }
       .overlay(alignment: .topTrailing) {
         if focused && !poppedOut {
           TerminalSearchBar(model: surface.searchModel)

@@ -143,7 +143,7 @@ final class AgentAnsweringTests: XCTestCase {
     XCTAssertEqual(row.answers, [])
     XCTAssertEqual(row.group, .needsYou)
     XCTAssertNotNil(row.request)
-    XCTAssertEqual(AgentPaneBanner.request(for: session, labOn: true)?.isTerminalOnly, true)
+    XCTAssertEqual(row.request?.isTerminalOnly, true)
   }
 
   /// The client against a daemon: `stale` and `unknown_session` come back typed, and an old
@@ -215,21 +215,6 @@ final class AgentAnsweringTests: XCTestCase {
   /// In a test process the switch's release reaches no daemon.
   func testTheReleaseIsOffInATestProcess() {
     XCTAssertFalse(AgentsLabTeardown.isEnabled)
-  }
-
-  // MARK: The pane banner
-
-  func testThePaneBannerShowsOnlyWhileARequestIsHeldWithTheLabOn() {
-    let held = F.session(held: permission)
-    XCTAssertNil(AgentPaneBanner.request(for: held, labOn: false), "Labs off: nothing")
-    XCTAssertNil(AgentPaneBanner.request(for: F.session(working: true), labOn: true))
-    XCTAssertNil(AgentPaneBanner.request(for: nil, labOn: true), "a pane with no session")
-    let request = AgentPaneBanner.request(for: held, labOn: true)
-    XCTAssertEqual(request?.heldID, "held-1")
-    XCTAssertEqual(request?.answers.map(\.decision), [.allow, .always, .deny])
-    XCTAssertEqual(request?.line, "Wants to Bash: git commit -m 'Fix'")
-    XCTAssertEqual(request?.detail?.truncated, true)
-    XCTAssertEqual(request?.program, .agent(.claude))
   }
 
   /// The banner's and the buttons' words say what Always allow covers, and VoiceOver reads the

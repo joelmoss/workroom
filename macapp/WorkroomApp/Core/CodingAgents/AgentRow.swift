@@ -229,7 +229,7 @@ struct AgentAnswer: Equatable, Hashable, Sendable, Identifiable {
 }
 
 /// The request a daemon holds for a session (ADR 0084), as every answering surface shows it: the
-/// tab's rows, the panel's preview, the pane's banner and the notification.
+/// tab's rows, the panel's preview and the notification.
 struct AgentRequest: Equatable {
   /// The held request's id, which an answer names.
   let heldID: String
