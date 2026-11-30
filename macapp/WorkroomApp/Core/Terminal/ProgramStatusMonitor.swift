@@ -48,6 +48,9 @@ struct ProgramStatusRollup: Equatable {
   /// report is the only record a program with one id (Claude Code) leaves, and the only one that
   /// says which program it is. Nil when none names one.
   var app: String? = nil
+  /// The background work the coding agent's finished turn left running, which will wake it
+  /// (`ProgramStatusDetail.backgroundWork`).
+  var backgroundWork: [ProgramStatusBackgroundWork] = []
 }
 
 /// One session's records as the daemon last sent them.
@@ -149,7 +152,8 @@ struct ProgramStatusSession: Equatable {
       working: records.contains { $0.state == .working },
       done: records.last { $0.state == .done }, revision: revision, stale: stale,
       blockedSince: blocked.first.flatMap { blockedSince[Self.blockedKey($0)] },
-      app: records.last { $0.exitCode == nil && !$0.app.isEmpty }?.app)
+      app: records.last { $0.exitCode == nil && !$0.app.isEmpty }?.app,
+      backgroundWork: detail.backgroundWork)
   }
 }
 

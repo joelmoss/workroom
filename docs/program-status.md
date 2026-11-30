@@ -166,11 +166,40 @@ through the agent's shell reports into the same pane, and is ignored until the o
 ends, its program's process goes, or the shell's prompt comes back; the outer program moving to
 another conversation itself (`/clear`, `/new`) is followed. A report that changes nothing but when
 it came sends no event, and every `status` event ends with `now`, the daemon's clock, which the app
-measures the stamps against. Program status stays the source of state: a hook report never makes a mark. Its texts are
+measures the stamps against. Program status stays the source of state: a hook report never makes a mark, but for one
+case, a stopped turn (below). Its texts are
 made safe and cut as a record's message is (512 bytes), and its lists are capped (32 subagents, 100
 todo items). Recorded inputs for each program and event are in `testdata/coding-agent-hooks/`; a
 file named `*-constructed.json` was built from a recording's shape (Claude's prefix, `domain:` and
 two-line exact rules), not recorded.
+
+### A stopped turn with background work
+
+Claude Code keeps its root record `working` while background work it started runs: a shell run
+with `run_in_background`, or a background subagent. That work wakes it with a turn of its own when
+it ends, but until then nothing runs and its prompt is up. So a Claude Code `Stop` hook that names
+background work ends the turn (`program_status/stopped.rs`): the daemon publishes the session as
+finished, whatever Claude
+Code still reports, until a new turn of the main agent starts. That is a `UserPromptSubmit` (a
+typed prompt, or the notification of the work that woke it), or a `PreToolUse` or
+`PermissionRequest` with no `agent_id`. A `working` report doesn't end it: Claude Code sends one at
+the same moment as its `Stop`, by another path. Nor does a background subagent's own tool call, or
+the `SubagentStop` Claude Code sends after every `Stop`. Claude Code's other states (blocked, done,
+error, idle) are published as they come. Once the app has seen the finished turn, the root is
+published `idle`: no mark, as for a seen `done`, while `sessions` still lists the agent and its
+work. The program's exit, its shell's prompt, Clear status and another conversation all forget the
+stop. A `Stop` that names no background work changes nothing: Claude Code sends `done` itself,
+and a `Stop` hook of your own (a "tests must pass" gate, a loop) may continue the turn, which
+must not show finished, nor alert, while it works. Codex's `Stop` changes nothing either.
+
+The `Stop` names the work in `background_tasks`, and Claude Code keeps one record per task (`id`
+the task's id, `title` its description) until the task ends. While the turn is stopped those
+records are not published as working; the daemon lists them instead, as `backgroundWork` in the
+`status` event and `coding_agent.background_work` in `sessions`, each gone as its record goes. A
+task with no record (a Claude Code that sends none) stays listed as the stop named it,
+`tracked: false`. The finished mark's tooltip names the work: "Waiting on 1 background task: Watch
+PR 847's checks". Without Workroom's hooks there is no `Stop`, so the mark says working until the
+work wakes Claude Code and its turn ends (see Known limits).
 
 ### Past conversations from their own transcripts (#772)
 
@@ -486,6 +515,29 @@ A question is `kind=question` with `msg` "answer: Do you prefer red or blue? (Re
 probes again whenever it redraws the whole screen, and every probe is answered. Without a reply it
 sends only OSC 9;4.
 
+A turn that leaves background work running, recorded with Claude Code 2.1.332 on 2026-11-30, the
+terminal's reports and the hooks on one clock (the evidence for the stopped turn above; the hooks'
+inputs are `testdata/coding-agent-hooks/claude/*-background-*.json`):
+
+```text
+background shell                                   background subagent
+ 0.2 s  state=working                              0.2 s  state=working
+ 0.3 s  hook UserPromptSubmit                      0.3 s  hook UserPromptSubmit
+ 2.1 s  hook PreToolUse Bash (run_in_background)   2.8 s  hook PreToolUse Agent
+ 2.2 s  state=working:id=boaggg65n:title=<task>    3.1 s  state=working:id=a121b18…:title=<task>
+ 3.9 s  hook Stop background_tasks=[shell]         4.2 s  hook Stop background_tasks=[subagent]
+ 3.9 s  state=working:msg=<"1 shell still running"> 4.2 s state=working
+ 5.0 s  hook SubagentStop (an agent never started)  4.7 s hook PreToolUse Bash (agent_id: the subagent's)
+22.2 s  state=clear:id=boaggg65n                   5.6 s  hook SubagentStop (an agent never started)
+22.2 s  state=working                             21.5 s  hook UserPromptSubmit <agent-message …>
+22.3 s  hook UserPromptSubmit <task-notification>  21.6 s state=clear:id=a121b18…
+24.4 s  hook Stop background_tasks=[]             22.6 s  hook Stop background_tasks=[]
+24.4 s  state=done                                22.6 s  state=done
+```
+
+Each hook carries a `prompt_id`; the woken turn's is new. From 3.9 s (4.2 s) to 22.3 s (21.5 s)
+Claude Code reports working while it sits at its prompt.
+
 ## Signals, in one place
 
 - The **mark** on a terminal is what the program in it reports now.
@@ -493,6 +545,10 @@ sends only OSC 9;4.
 - A finished turn alerts once, in a terminal you are not looking at (see A finished turn above).
 
 ## Known limits
+
+- **Without Workroom's hooks, a Claude Code turn that leaves background work running shows working
+  until that work wakes it** and the woken turn ends: Claude Code reports `working` throughout, and
+  only its `Stop` hook says the turn is over (A stopped turn with background work, above).
 
 - **After a finish, a session drops every program's own notification, not just the finished
   program's,** until the next turn or until the program exits. Ordinarily nothing else can write

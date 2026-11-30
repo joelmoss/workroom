@@ -992,7 +992,11 @@ pub fn session_schema() -> Value {
                                 the newest report waiting on the user, else the newest. Null with \
                                 none. While Workroom holds its coding agent's permission request \
                                 (`session.hold`), `blocked` and waiting on the user, with the \
-                                request's summary, whatever it reports.",
+                                request's summary, whatever it reports. Once Claude Code's \
+                                `Stop` hook ends a turn that left background work running, \
+                                `done` (`idle` once the app has shown it) until its next turn \
+                                starts (its next prompt, or its own next tool call), even \
+                                while it still reports `working`.",
                 "required": ["state", "app", "message", "waiting_on_user"],
                 "properties": {
                     "state": {
@@ -1004,6 +1008,48 @@ pub fn session_schema() -> Value {
                     "waiting_on_user": {
                         "type": "boolean",
                         "description": "Whether a report is blocked on the user.",
+                    },
+                    "background_work": {
+                        "type": "array",
+                        "description": "Nightly only. Only while there is some: the background \
+                                        work (a shell \
+                                        run in the background, a background subagent) that \
+                                        Claude Code's finished turn left running, which will \
+                                        wake it with a turn of its own. An entry goes when its \
+                                        work ends.",
+                        "items": {
+                            "type": "object",
+                            "required": ["id", "kind", "description", "since", "tracked"],
+                            "properties": {
+                                "id": {
+                                    "type": "string",
+                                    "description": "Nightly only. Claude Code's id for it.",
+                                },
+                                "kind": {
+                                    "type": "string",
+                                    "description": "Nightly only. `shell` or `subagent`; empty \
+                                                    when Claude Code named none.",
+                                },
+                                "description": {
+                                    "type": "string",
+                                    "description": "Nightly only. What it is, for people.",
+                                },
+                                "since": {
+                                    "type": "integer",
+                                    "description": "Nightly only. When the turn that left it running \
+                                                    finished, in milliseconds since the Unix \
+                                                    epoch.",
+                                },
+                                "tracked": {
+                                    "type": "boolean",
+                                    "description": "Nightly only. Whether the daemon follows it \
+                                                    to its end. \
+                                                    False when Claude Code reports no record of \
+                                                    it: it was running at `since`, and may have \
+                                                    ended since.",
+                                },
+                            },
+                        },
                     },
                 },
             },

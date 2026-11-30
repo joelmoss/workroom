@@ -986,6 +986,19 @@ const STREAM_EVENTS: &[StreamEvent] = &[
                  Never carried by a hand-off.",
             ),
             (
+                "backgroundWork",
+                "Nightly only. Sent only while there is some: the background work (a shell run in \
+                 the background, a background subagent) that Claude Code's finished turn left \
+                 running, which will wake it with a turn of its own. Each entry has `id`, `kind` \
+                 (`shell` or `subagent`), `description`, `since` (when the turn finished, in \
+                 milliseconds since the Unix epoch) and `tracked` (whether the daemon follows it to \
+                 its end; false when Claude Code reports no record of it). From a Claude Code \
+                 `Stop` hook that names background work until its next turn starts, its root \
+                 record's `working` is sent as `done` (`idle` once the app has seen it) and each \
+                 task's own `working` record is left out of `records`. \
+                 Experimental, behind Settings ▸ Labs. Carried by a hand-off.",
+            ),
+            (
                 "now",
                 "Nightly only. The daemon's wall clock when the event was made, in milliseconds since the \
                  Unix epoch: what the app measures `changedAt` and the agent's times against, \

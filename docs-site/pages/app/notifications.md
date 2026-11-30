@@ -69,6 +69,8 @@ Codex does not ask Workroom whether it supports status. Workroom trusts it once 
 
 When a program finishes its turn in a terminal you are not looking at, Workroom posts an ordinary notification, such as "claude ~/dev/app in fix-auth finished". It alerts once per turn, and the terminal's next finish replaces it. A session that runs turns on its own leaves one entry, not one per turn. A finish you watched happen leaves only the check mark.
 
+Nightly only: with **Agents** on in [Settings ▸ Labs](settings.md#labs) and Workroom's hooks installed, a Claude Code turn that leaves work running in the background, such as a command it ran in the background or a background subagent, shows the check mark as soon as the turn ends. Hover it to see what the turn left running, for example "Waiting on 1 background task: Watch PR 847's checks". When that work finishes and wakes Claude Code, the terminal shows working again. Without the hooks, Claude Code reports that it is still working until the background work finishes and the turn it starts ends.
+
 ### Turn the alerts off
 
 - **Settings ▸ Notifications ▸ Notify when a terminal needs me** turns off the alerts and the Dock count. The marks stay, and requests still show in the menu bar list. A program's own notifications still arrive as before.

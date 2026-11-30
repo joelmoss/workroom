@@ -61,8 +61,10 @@
 
 pub mod agent;
 pub mod hold;
+pub mod stopped;
 pub mod transcripts;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -233,6 +235,10 @@ pub struct CodingAgent {
     pub message: String,
     /// Whether a record is blocked on the user and may alert (`Record::notify`).
     pub waiting_on_user: bool,
+    /// The background work its stopped turn left running ([`stopped`]), which will wake it with
+    /// a turn of its own; absent when there is none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub background_work: Vec<stopped::BackgroundWork>,
 }
 
 /// How the shell's last long command ended (#473), kept apart from the records so no program's
@@ -317,6 +323,11 @@ pub struct Store {
     /// replace it. Nothing published changes. Carried by a hand-off.
     #[serde(default)]
     agent_released: bool,
+    /// The coding agent's turn stopped (Claude Code's `Stop` hook) and no new one has started:
+    /// published as finished whatever its program still reports ([`stopped`]). Carried by a
+    /// hand-off; the default reads one from a daemon that kept none.
+    #[serde(default)]
+    stopped: Option<stopped::Stopped>,
     /// The coding agent's permission request Workroom holds until it is answered (#770), or
     /// none. Never carried: its hook's connection dies with the old program.
     #[serde(skip)]
@@ -556,6 +567,12 @@ impl Store {
             Some(p) if p.same_apart_from_progress(&record) => record.updated = p.updated,
             _ => self.dirty = true,
         }
+        // A stopped turn's background work reporting: the daemon follows it to its CLEAR.
+        if let Some(stopped) = &mut self.stopped
+            && let Some(work) = stopped.background.iter_mut().find(|w| w.id == record.id)
+        {
+            work.tracked = true;
+        }
         if previous.is_none() && self.records.len() >= limits::MAX_RECORDS {
             self.records.remove(0);
             self.log_once(
@@ -571,6 +588,11 @@ impl Store {
     /// every record.
     #[cfg(any(test, feature = "terminal-state"))]
     pub fn clear(&mut self, id: &str) {
+        // Every record gone (Claude Code CLEARs them all as it exits, so does a reset): so is
+        // the turn it stopped.
+        if id.is_empty() {
+            self.forget_stop();
+        }
         self.retain(|r| {
             !(id.is_empty()
                 || r.id
@@ -592,12 +614,22 @@ impl Store {
         self.retain(|r| !(r.state.is_live() || r.state == State::Idle));
         self.end_run();
         self.agent_released = true;
+        self.forget_stop();
     }
 
     /// The session's program exited.
     pub fn drop_on_exit(&mut self) {
         self.retain(|r| !r.state.is_live());
         self.agent_released = true;
+        self.forget_stop();
+    }
+
+    /// The stopped turn is no longer the agent's last word: published again as its records say.
+    fn forget_stop(&mut self) {
+        if self.stopped.take().is_some() {
+            self.dirty = true;
+            self.rolled = true;
+        }
     }
 
     /// Drops working and blocked records whose sender's group no longer exists, and forgets the
@@ -632,6 +664,16 @@ impl Store {
             let seen = matches!(r.state, State::Done | State::Error) && states.contains(&r.state);
             !(seen && r.updated <= revision)
         });
+        // The finished turn a stop shows goes as a `done` record would.
+        if let Some(stopped) = &mut self.stopped
+            && !stopped.seen
+            && states.contains(&State::Done)
+            && stopped.revision <= revision
+        {
+            stopped.seen = true;
+            self.dirty = true;
+            self.rolled = true;
+        }
         if self
             .command
             .as_ref()
@@ -653,32 +695,97 @@ impl Store {
         if let Some(held) = &self.held {
             let app = self
                 .agent_record()
-                .map(|record| self.app_of(record))
+                .map(|record| self.app_of(&record).to_string())
                 .filter(|app| !app.is_empty())
-                .unwrap_or(held.program.name());
+                .unwrap_or_else(|| held.program.name().to_string());
             return Some(CodingAgent {
                 state: State::Blocked,
-                app: app.to_string(),
+                app,
                 message: held.summary.clone(),
                 waiting_on_user: true,
+                background_work: self.background_work(),
             });
         }
         let record = self.agent_record()?;
         Some(CodingAgent {
             state: record.state,
-            app: self.app_of(record).to_string(),
+            app: self.app_of(&record).to_string(),
             message: record.message.clone(),
             waiting_on_user: self.records.iter().any(|r| waiting(&r)),
+            background_work: self.background_work(),
         })
     }
 
-    /// The record `coding_agent` reports: the newest waiting on the user, else the newest.
-    fn agent_record(&self) -> Option<&Record> {
-        self.records
+    /// The record `coding_agent` reports: the newest waiting on the user, else the newest, as
+    /// published (`published`).
+    fn agent_record(&self) -> Option<Record> {
+        let records = self.published();
+        records
             .iter()
             .rev()
             .find(|r| r.state == State::Blocked && r.notify)
-            .or_else(|| self.records.last())
+            .or_else(|| records.last())
+            .cloned()
+    }
+
+    /// The records as the app and the terminal API see them. While a turn is stopped
+    /// ([`stopped`]), its program's root record still `working` is published `done` (`idle`,
+    /// once the app has seen it), and its background work's own `working` records are not
+    /// published: they are listed as `background_work`, and they aren't the agent working. Any
+    /// other state its program reports is published as it is.
+    fn published(&self) -> Cow<'_, [Record]> {
+        let Some(stopped) = &self.stopped else {
+            return Cow::Borrowed(&self.records);
+        };
+        Cow::Owned(
+            self.records
+                .iter()
+                .filter_map(|r| {
+                    if r.state != State::Working {
+                        Some(r.clone())
+                    } else if r.id == stopped::ROOT {
+                        // Seen, it is what the program is: idle at its prompt, which shows no
+                        // mark, while the terminal API still lists the agent and its work.
+                        Some(Record {
+                            state: if stopped.seen {
+                                State::Idle
+                            } else {
+                                State::Done
+                            },
+                            progress: -1,
+                            message: String::new(),
+                            updated: r.updated.max(stopped.revision),
+                            changed_at: stopped.at,
+                            ..r.clone()
+                        })
+                    } else if stopped.background.iter().any(|w| w.id == r.id) {
+                        None
+                    } else {
+                        Some(r.clone())
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    /// The background work a stopped turn left running, as far as the daemon knows: what it
+    /// follows, while its record is there, and what it can't, as the stop named it.
+    fn background_work(&self) -> Vec<stopped::BackgroundWork> {
+        let Some(stopped) = &self.stopped else {
+            return Vec::new();
+        };
+        stopped
+            .background
+            .iter()
+            .filter(|w| !w.tracked || self.records.iter().any(|r| r.id == w.id))
+            .map(|w| stopped::BackgroundWork {
+                id: w.id.clone(),
+                kind: w.kind.clone(),
+                description: w.description.clone(),
+                since: stopped.at,
+                tracked: w.tracked,
+            })
+            .collect()
     }
 
     /// The process group that sent the report `coding_agent` gives, when the foreground could be
@@ -710,6 +817,7 @@ impl Store {
         if self.reporting.take().is_some() {
             self.dirty = true;
         }
+        self.forget_stop();
     }
 
     /// A run session's state changed (#522).
@@ -831,6 +939,14 @@ impl Store {
                     self.agent_owner = reporter;
                 }
                 changed = !agent::same_apart_from_time(before.as_ref(), self.agent.as_ref());
+                if fresh {
+                    // Another conversation: the stopped turn was the last one's.
+                    changed |= self.stopped.is_some();
+                    self.forget_stop();
+                }
+            }
+            if program == agent::Program::Claude {
+                changed |= self.follow_turn(event, payload, now_ms);
             }
         }
         self.dirty |= changed;
@@ -852,6 +968,45 @@ impl Store {
         {
             self.end_hold(None, None);
         }
+        changed
+    }
+
+    /// Claude Code's turn as its hooks report it ([`stopped`]): `Stop` stops it, naming the
+    /// background work it leaves running; a new turn of the main agent ([`stopped::reopens`])
+    /// starts again; its conversation's end forgets it. Whether that changed what is published.
+    fn follow_turn(&mut self, event: &str, payload: &Value, now_ms: u64) -> bool {
+        let before = (self.published().into_owned(), self.background_work());
+        if event == "Stop" {
+            let mut background = stopped::background(payload);
+            for work in &mut background {
+                work.tracked = self.records.iter().any(|r| r.id == work.id);
+            }
+            match &mut self.stopped {
+                // No background work: Claude Code reports the turn's end itself (`done`), and a
+                // `Stop` hook of the user's own may still continue the turn, which a stop here
+                // would show finished, with an alert, while it works.
+                _ if background.is_empty() => self.stopped = None,
+                // The same turn stopping again (a `Stop` hook that made it go on, then its own
+                // `Stop`): what it waits on may have changed, not when it stopped.
+                Some(stopped) => stopped.background = background,
+                None => {
+                    self.stopped = Some(stopped::Stopped {
+                        at: now_ms,
+                        revision: self.revision + 1,
+                        seen: false,
+                        background,
+                    });
+                }
+            }
+        } else if event == "SessionEnd" || stopped::reopens(event, payload) {
+            self.stopped = None;
+        } else {
+            return false;
+        }
+        // Only what the app or the terminal API would see differently is a change: a stop with
+        // nothing still working to show finished, or the work it waits on unchanged, is not.
+        let changed = before != (self.published().into_owned(), self.background_work());
+        self.rolled |= changed;
         changed
     }
 
@@ -1003,8 +1158,8 @@ impl Store {
     /// The `status` event for this store, made at `now_ms` (the daemon's wall clock, in
     /// milliseconds).
     pub fn event(&self, boot: SessionId, session: SessionId, now_ms: u64) -> Vec<u8> {
-        let mut records: Vec<WireRecord> = self
-            .records
+        let published = self.published();
+        let mut records: Vec<WireRecord> = published
             .iter()
             .map(|r| WireRecord {
                 id: &r.id,
@@ -1023,8 +1178,7 @@ impl Store {
         // Among the records by when it changed, so the app's latest finished or failed mark is
         // the latest whichever reported it. An older app shows it as a program's record.
         if let Some(command) = &self.command {
-            let at = self
-                .records
+            let at = published
                 .iter()
                 .position(|r| r.updated > command.updated)
                 .unwrap_or(records.len());
@@ -1064,6 +1218,7 @@ impl Store {
             changed_at: self.changed_at,
             agent: self.agent.as_ref(),
             held: self.held.as_ref().map(hold::WireHeld::from),
+            background_work: self.background_work(),
             now: now_ms,
         })
         .expect("a status event serializes")
@@ -1236,6 +1391,11 @@ struct StatusEvent<'a> {
     /// as `agent` is. While one is held the session needs the user, whatever its records say. An
     /// app that predates it ignores it.
     held: Option<hold::WireHeld<'a>>,
+    /// The background work the coding agent's stopped turn left running ([`stopped`]), which
+    /// will wake it; only when there is some. Its `records` show the turn finished meanwhile. An
+    /// app that predates it ignores it.
+    #[serde(rename = "backgroundWork", skip_serializing_if = "Vec::is_empty")]
+    background_work: Vec<stopped::BackgroundWork>,
     /// The daemon's wall clock when the event was made, in milliseconds (#762): what the app
     /// measures `changedAt` and the agent's times against, since the host's clock need not agree
     /// with the Mac's. Always last, so a subscriber's sink can tell two events apart but for it
