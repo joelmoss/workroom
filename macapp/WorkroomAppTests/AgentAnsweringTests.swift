@@ -9,7 +9,7 @@ import XCTest
 
 /// Answering a coding agent's held request and replying in your own words (#770, #771): the
 /// subscription's `answers` flag, the answerer's routing and error mapping, the Labs switch's
-/// release, the pane banner, the notification's actions and the reply field's rules.
+/// release, the notification's actions and the reply field's rules.
 @MainActor
 final class AgentAnsweringTests: XCTestCase {
   typealias F = AgentFixtures
@@ -217,7 +217,7 @@ final class AgentAnsweringTests: XCTestCase {
     XCTAssertFalse(AgentsLabTeardown.isEnabled)
   }
 
-  /// The banner's and the buttons' words say what Always allow covers, and VoiceOver reads the
+  /// The request's and the buttons' words say what Always allow covers, and VoiceOver reads the
   /// request.
   func testTheRequestSaysWhatAlwaysCoversAndVoiceOverReadsIt() throws {
     let request = AgentRequest(permission, program: .agent(.claude))

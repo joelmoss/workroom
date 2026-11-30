@@ -620,8 +620,7 @@ const SERVICES: &[JsonService] = &[
                         request doesn't offer (Always allow where the held table's label is \
                         null, an option on a permission or on a question Workroom can't answer, \
                         a plain allow on a question) is `unsupported` and leaves it held.",
-                app: "An answer button in the Agents tab, the panel, the pane's banner or a \
-                      notification.",
+                app: "An answer button in the Agents tab, the panel or a notification.",
             },
             Request {
                 method: "release",

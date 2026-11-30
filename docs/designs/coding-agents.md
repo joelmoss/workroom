@@ -308,7 +308,7 @@ One commit per step, each with its tests:
 5. App: app-wide watching on every connected host and the shared open-a-session path; ⇧⌘M uses it (#760).
 6. App: the Agents switcher tab, sidebar view, destination, navigation and restore, and the tab (#761, #762, #763).
 7. App: the hook offer, Labs' install state and Remove, host install on connect (#768, #769).
-8. App: answering in the tab, the pane banner, notification actions; the reply field (#770, #771).
+8. App: answering in the tab, the pane banner (dropped 2026-11-30), notification actions; the reply field (#770, #771).
 9. App: the ⌥⌘A panel and **Show All Agents…** (#764, #771's panel half).
 10. Ended sessions and past sessions (#772).
 11. Docs: the docs-site page (marked experimental and Nightly), `docs/program-status.md`, `make docs-cli`.
