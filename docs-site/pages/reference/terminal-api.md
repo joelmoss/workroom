@@ -1080,7 +1080,7 @@ How every reply that lists sessions gives one.
 
 | Field | Type | Required | Description |
 | ----- | ---- | -------- | ----------- |
-| `coding_agent` | object or null | yes | What its program last said through program status (OSC 7501): the newest report waiting on the user, else the newest. Null with none. While Workroom holds its coding agent's permission request (`session.hold`), `blocked` and waiting on the user, with the request's summary, whatever it reports. Once Claude Code's `Stop` hook ends a turn that left background work running, `done` (`idle` once the app has shown it) until its next turn starts (its next prompt, or its own next tool call), even while it still reports `working`. |
+| `coding_agent` | object or null | yes | What its program last said through program status (OSC 7501): the newest report waiting on the user, else the newest. Null with none. While Workroom holds its coding agent's permission request (`session.hold`), `blocked` and waiting on the user, with the request's summary, whatever it reports. Nightly only: once Claude Code's `Stop` hook ends a turn that left background work running, `done` (`idle` once the app has shown it) until its next turn starts (its next prompt, or its own next tool call), even while it still reports `working`. |
 | `coding_agent.app` | string | yes | The program, such as `claude`. |
 | `coding_agent.message` | string | yes |  |
 | `coding_agent.state` | string | yes | One of `idle`, `working`, `done`, `blocked`, `error`. |

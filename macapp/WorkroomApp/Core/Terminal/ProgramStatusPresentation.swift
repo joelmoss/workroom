@@ -111,16 +111,13 @@ enum ProgramStatusPresentation {
   }
 
   /// A finished turn's line for the background work it left running, which will start a turn of
-  /// its own when it ends; nil for none. Work the daemon can't follow is what was running when the
-  /// turn finished, and says so.
+  /// its own when it ends; nil for none.
   static func backgroundLine(_ work: [ProgramStatusBackgroundWork]) -> String? {
     guard !work.isEmpty else { return nil }
     let count = work.count == 1 ? "1 background task" : "\(work.count) background tasks"
     let names = work.map { $0.description.isEmpty ? $0.kind : $0.description }
       .filter { !$0.isEmpty }.joined(separator: ", ")
-    let lead =
-      work.allSatisfy(\.tracked)
-      ? "Waiting on \(count)" : "When it finished, it left \(count) running"
+    let lead = "The turn finished with \(count) still running"
     return oneLine(names.isEmpty ? lead : "\(lead): \(names)")
   }
 

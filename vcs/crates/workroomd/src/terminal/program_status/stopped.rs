@@ -13,10 +13,12 @@
 //! the traces in `docs/program-status.md`):
 //!
 //! - At the stop: `Stop` with `background_tasks` (`id`, `type` `shell` or `subagent`, `status`,
-//!   `description`, `command` or `agent_type`). In the same 10 ms, by the terminal, a fresh
-//!   `state=working` on its root record (with `msg` "1 shell still running" for a shell). The two
-//!   reach the daemon by different paths, either first, so a `working` after a `Stop` must not
-//!   end it ([`reopens`] is a hook's call only).
+//!   `description`, `command` or `agent_type`). Then, once every `Stop` hook has let it stop, by
+//!   the terminal, a fresh `state=working` on its root record (with `msg` "1 shell still running"
+//!   for a shell), which confirms the stop ([`Stopped::confirmed`]). A `Stop` hook of the user's
+//!   own that refuses the stop (exit 2) gets no such report: the turn goes on, text alone or with
+//!   tools, until its next `Stop` (`stop_hook_active`), which does. So a `working` after the
+//!   confirmed stop must not end it ([`reopens`] is a hook's call only).
 //! - Each background task as a record of its own, `id` the task's id and `title` its
 //!   description, `working` from its start and CLEARed the moment it ends. That makes the list
 //!   live ([`Background::tracked`]).
@@ -47,8 +49,15 @@ pub const MAX_BACKGROUND: usize = 32;
 pub struct Stopped {
     /// When the `Stop` arrived, in wall-clock milliseconds.
     pub at: u64,
-    /// The revision that published it, which the app's `seen` is gated on, as a record's is.
+    /// The revision that published it, which the app's `seen` is gated on, as a record's is; 0
+    /// until confirmed.
     pub revision: u64,
+    /// Claude Code's own report came after the `Stop`: the stop took. Until then nothing of it is
+    /// published, since a `Stop` hook of the user's own may refuse it and the turn go on. Claude
+    /// Code reports nothing while it does, and runs every `Stop` hook, Workroom's included,
+    /// before it acts on the stop, so a report after Workroom's hook is the stop's own.
+    #[serde(default)]
+    pub confirmed: bool,
     /// The app has shown the finished turn: the root is published `idle`, which shows no mark as
     /// a seen `done` shows none, while the terminal API still lists the agent and its work.
     #[serde(default)]
