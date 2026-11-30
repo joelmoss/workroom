@@ -5,27 +5,25 @@ import SwiftUI
 
 // The controls every answering surface shares (#770, #771): the answer buttons, with what Always
 // allow covers beside it; the request's full text on demand; and the reply field. The tab's rows,
-// the panel's preview and the pane's banner all draw these, so the same request offers the same
+// and the panel's preview both draw these, so the same request offers the same
 // answers, worded the same, wherever it shows.
 
-/// A request's answers, the first primary: each a button with its key (1–3) where it has one.
+/// A request's answers, the first primary: each a button with its key (1–3) where it has one, as
+/// the tab and the panel answer by key.
 /// Always allow's scope, when it covers more than this request ("Bash(git commit:*)"), is drawn
 /// beside its button and said in its tooltip and to VoiceOver, never left unsaid.
 struct AgentAnswerButtons: View {
   let answers: [AgentAnswer]
   /// Who is answered, for the tooltips: "Claude Code".
   let programName: String
-  /// Whether the buttons show their 1–3 keys: the tab and the panel answer by key, the banner not.
-  var showsKeys = true
-  /// The surface's accessibility identifier prefix: `agents.row`, `agents.panel`, `pane.request`.
+  /// The surface's accessibility identifier prefix: `agents.row` or `agents.panel`.
   let identifierPrefix: String
   let answer: (AgentAnswer) -> Void
 
   var body: some View {
     HStack(spacing: Spacing.s) {
       ForEach(Array(answers.enumerated()), id: \.element.id) { index, answer in
-        let key = showsKeys ? AgentAnswerKeys.key(at: index) : nil
-        button(answer, key: key)
+        button(answer, key: AgentAnswerKeys.key(at: index))
         if answer.decision == .always, let scope = answer.detail, !scope.isEmpty {
           AgentAlwaysScope(scope: scope)
             .accessibilityIdentifier("\(identifierPrefix).alwaysScope")
@@ -139,7 +137,7 @@ struct AgentRequestDetailButton: View {
 /// daemon cut it at 16 KiB.
 struct AgentRequestDetailText: View {
   let detail: ProgramStatusHeldDetail
-  var maxHeight: CGFloat = 280
+  private static let maxHeight: CGFloat = 280
   @Environment(\.themeTokens) private var tokens
 
   var body: some View {
@@ -153,7 +151,7 @@ struct AgentRequestDetailText: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(Spacing.l)
       }
-      .frame(maxHeight: maxHeight)
+      .frame(maxHeight: Self.maxHeight)
       .fixedSize(horizontal: false, vertical: true)
       if detail.truncated {
         Hairline()
