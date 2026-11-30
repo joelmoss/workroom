@@ -199,6 +199,23 @@ struct Attached {
     /// lock the reader takes around every read, so a session with none pays one `is_empty` per
     /// read, and one added is told of every byte read after it, and no byte before.
     waiters: waits::Waiters,
+    /// The last size `apply_size` set and the one it replaced, while the shell may still write the
+    /// old one back (`attached::keep_applied_size`, #640).
+    applied: Option<Applied>,
+}
+
+/// A size `apply_size` set, kept for a moment in case the shell undoes it.
+///
+/// Readline reads the pty's size and writes the same value back each time it prepares for a
+/// prompt (`set_winsize` in its `rltty.c`), so bash does this, and on macOS `/bin/sh` too. A
+/// resize that lands between that read and that write is undone by the shell itself, and the
+/// master is never told. The reader checks for exactly that, the replaced size back, on the
+/// output that follows, which is the prompt readline was preparing.
+#[derive(Clone, Copy)]
+struct Applied {
+    size: Size,
+    replaced: Size,
+    at: Instant,
 }
 
 impl Attached {

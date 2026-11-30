@@ -379,6 +379,17 @@ impl Pty {
         Ok((size.ws_col, size.ws_row))
     }
 
+    /// The pty's whole geometry, cells and pixels, read from the kernel like `size`.
+    pub fn current(&self) -> std::io::Result<Size> {
+        let size = self.winsize()?;
+        Ok(Size {
+            columns: size.ws_col,
+            rows: size.ws_row,
+            x_pixels: size.ws_xpixel,
+            y_pixels: size.ws_ypixel,
+        })
+    }
+
     /// The pty's size in pixels, read from the kernel like `size`. It is there across a hand-off
     /// too: the master survives the exec, so the table does not carry it.
     pub fn pixels(&self) -> std::io::Result<(u16, u16)> {

@@ -1894,6 +1894,60 @@ fn a_resize_alone_makes_the_screen_changed() {
     store.kill_all();
 }
 
+/// Resizes the session to 100x30, sets `program_sets` on the pty as the program in it would,
+/// echoes a line through it, and waits until the reader has looked at the size on that output.
+/// What size the pty is left at.
+fn resize_then_program_sets(
+    store: &SessionStore,
+    session: SessionId,
+    program_sets: Option<Size>,
+) -> Size {
+    let args = [OsString::from("-c"), OsString::from("cat")];
+    let e = env();
+    store.create(spec(session, &args, &e)).expect("create");
+    let (pty, shadow, attached) = store.parts(session).expect("parts");
+    let before = pty.current().expect("size");
+    apply_size(
+        &pty,
+        &shadow,
+        &attached,
+        Some(Size::cells(100, 30)),
+        &Hooks::default(),
+    );
+    pty.resize(program_sets.unwrap_or(before))
+        .expect("set back");
+    pty.write_all(b"line\n").expect("input");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while lock_or_recover(&attached).applied.is_some() {
+        assert!(
+            Instant::now() < deadline,
+            "the reader never looked at the size"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    pty.current().expect("size")
+}
+
+/// Readline writes back the size it read as it prepares a prompt, so a resize landing in between
+/// is undone by the shell (#640). The output that follows puts it back.
+#[test]
+fn a_resize_the_shell_writes_back_over_is_set_again() {
+    let store = SessionStore::new();
+    let size = resize_then_program_sets(&store, id(0x40), None);
+    assert_eq!(size, Size::cells(100, 30), "the shell's write-back stood");
+    store.kill_all();
+}
+
+/// A size the program sets itself (`stty cols`, `resize`) is its own, and stays.
+#[test]
+fn a_size_the_program_sets_itself_after_a_resize_stays() {
+    let store = SessionStore::new();
+    let own = Size::cells(90, 20);
+    let size = resize_then_program_sets(&store, id(0x41), Some(own));
+    assert_eq!(size, own, "the daemon overrode the program's own size");
+    store.kill_all();
+}
+
 /// A session whose attachment lock stays held (a slow client's repaint) refuses a freeze
 /// within its deadline rather than holding the whole store until the lock comes free.
 #[test]

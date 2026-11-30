@@ -8,8 +8,8 @@ use super::keepalive::Keepalive;
 use super::reader::READ_CHUNK;
 use super::refusals::wall_now;
 use super::{
-    Attached, Client, ClientIdentity, Hooks, NEXT_TOKEN, SessionError, SessionId, SessionInfo,
-    SessionStore, Target,
+    Applied, Attached, Client, ClientIdentity, Hooks, NEXT_TOKEN, SessionError, SessionId,
+    SessionInfo, SessionStore, Target,
 };
 use crate::daemon::rpc::{self, SharedWriter};
 use crate::daemon::transport::{Closer, WRITE_TIMEOUT};
@@ -405,11 +405,49 @@ pub(super) fn apply_size(
         return;
     };
     let mut held = lock_or_recover(attached);
+    let replaced = pty.current().ok();
     let _ = pty.resize(size);
+    // What the kernel took, with a zero cell count already replaced by the default.
+    held.applied = match (replaced, pty.current()) {
+        (Some(replaced), Ok(size)) if replaced != size => Some(Applied {
+            size,
+            replaced,
+            at: Instant::now(),
+        }),
+        _ => None,
+    };
     lock_or_recover(shadow).resize(size);
     // A resize reflows the screen even when the program prints nothing after it.
     held.changed = true;
     hooks.screen_changed();
+}
+
+/// How long after a resize the shell's prompt can still undo it (`Applied`). Readline writes the
+/// old size back microseconds after reading it, and prints its prompt straight after, so this
+/// only has to outlast a busy machine's scheduling.
+const UNDO_WINDOW: Duration = Duration::from_secs(1);
+
+/// Sets the size `apply_size` last set again if the shell has just written back the one it
+/// replaced (`Applied`), once per resize. Any other size is a program's own (`stty`, `resize`)
+/// and is left alone, as is everything once the window has passed. The reader calls this on each
+/// read, under the attachment lock `apply_size` takes. The shadow is already at the applied size.
+pub(super) fn keep_applied_size(pty: &Pty, held: &mut Attached) {
+    let Some(applied) = held.applied else {
+        return;
+    };
+    if applied.at.elapsed() > UNDO_WINDOW {
+        held.applied = None;
+        return;
+    }
+    match pty.current() {
+        // Not undone yet: the read was output from before the prompt.
+        Ok(now) if now == applied.size => {}
+        Ok(now) if now == applied.replaced => {
+            let _ = pty.resize(applied.size);
+            held.applied = None;
+        }
+        _ => held.applied = None,
+    }
 }
 
 /// What a client attaching to a live session is shown: its screen, busy only while the program

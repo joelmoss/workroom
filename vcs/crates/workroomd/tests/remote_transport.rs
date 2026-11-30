@@ -774,10 +774,14 @@ fn a_second_client_takes_the_size_only_by_acting() {
     second.send(Service::Terminal, 1, Frame::new(FrameKind::Resize, payload));
     wait_settled(&mut second, 2);
 
+    // The shell waits in `read` for the second window's keystroke rather than at a prompt: as
+    // readline prepares a prompt it writes back the size it read a moment before, so a claim
+    // landing then was undone before `stty` ran (#640). The daemon sets it again on the prompt,
+    // but this asks what typing applies, not how quickly the daemon notices.
     first.send(
         Service::Terminal,
         1,
-        Frame::new(FrameKind::Input, b"stty size\n".to_vec()),
+        Frame::new(FrameKind::Input, b"stty size; read _; stty size\n".to_vec()),
     );
     let seen = first.read_until("24 80", SHELL_DEADLINE);
     assert!(
@@ -789,7 +793,7 @@ fn a_second_client_takes_the_size_only_by_acting() {
     second.send(
         Service::Terminal,
         1,
-        Frame::new(FrameKind::Input, b"stty size\n".to_vec()),
+        Frame::new(FrameKind::Input, b"\n".to_vec()),
     );
     let seen = second.read_until("50 200", SHELL_DEADLINE);
     assert!(

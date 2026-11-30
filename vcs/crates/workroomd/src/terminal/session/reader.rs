@@ -315,6 +315,7 @@ pub(super) fn read_session(
                     }
                     held.changed = true;
                     hooks.screen_changed();
+                    super::attached::keep_applied_size(&pty, &mut held);
                     held.clients
                         .iter_mut()
                         .map(|client| {
