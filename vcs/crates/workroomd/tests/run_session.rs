@@ -173,6 +173,156 @@ fn quit_stops_the_command_and_ends_the_session() {
     assert!(wait_for(Duration::from_secs(5), || !alive(child)));
 }
 
+/// Every transition the supervisor has logged for `session`, oldest first.
+fn transitions(socket: &Path, session: &str) -> Vec<String> {
+    let mut log = status_path(socket, session).into_os_string();
+    log.push(".log");
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split_once(' ').map(|(_, status)| status.to_string()))
+        .collect()
+}
+
+/// Starts a run of `sleep 30` whose supervisor is sent `signal` (a `kill` name) as it puts the
+/// status starting with `line` in place, which it does with `mv`: a shim `mv` first on its PATH
+/// sends it, once, to its parent. `running` is logged after the command is forked and before the
+/// supervisor blocks in `wait`, and the daemon signals as soon as it reads it, so that is where a
+/// control the daemon sends at once lands (#796). The command is still starting then, and stays so
+/// for a second: its login shell's `.profile` sleeps first, so the Ctrl-C it is sent is lost.
+fn start_run_signalled_at(
+    workspace: &Path,
+    socket: &Path,
+    line: &str,
+    signal: &str,
+) -> (common::Spawned, ClientReader) {
+    let shim = workspace.join("shim");
+    let home = workspace.join("home");
+    std::fs::create_dir(&shim).unwrap();
+    std::fs::create_dir(&home).unwrap();
+    std::fs::write(home.join(".profile"), "sleep 1\n").unwrap();
+    common::write_executable(
+        &shim.join("mv"),
+        format!(
+            "#!/bin/sh\n\
+             case \"$(cat \"$2\" 2>/dev/null)\" in\n\
+             {line}*) mkdir \"$0.sent\" 2>/dev/null && kill -{signal} \"$PPID\" ;;\n\
+             esac\n\
+             exec /bin/mv \"$@\"\n"
+        ),
+    );
+    let path = format!(
+        "{}:{}",
+        shim.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut client = attach_with_env(
+        socket,
+        SESSION,
+        &[],
+        &[
+            ("WORKROOM_SESSION_RUN", "1"),
+            ("WORKROOM_SESSION_COMMAND", "sleep 30"),
+            ("PATH", &path),
+            ("HOME", home.to_str().unwrap()),
+        ],
+    );
+    let reader = ClientReader::new(&mut client);
+    (client, reader)
+}
+
+/// A restart the supervisor takes between forking its command and blocking in `wait` restarts the
+/// run: the Ctrl-C lost to the command still starting is sent again once it runs. Before, the
+/// supervisor then waited for the command to exit by itself (#796), and the flaky run-control test
+/// timed out waiting for `stopping`.
+#[test]
+fn a_restart_taken_before_the_supervisor_waits_still_restarts_the_run() {
+    let workspace = Workspace::new("run-restart-early");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let (_client, _reader) = start_run_signalled_at(&workspace, &socket, "running", "USR1");
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            let log = transitions(&socket, SESSION);
+            let stopping = log.iter().position(|status| status == "stopping");
+            stopping.is_some_and(|at| log[at..].iter().any(|s| s.starts_with("running ")))
+        }),
+        "no restart: {:?}",
+        transitions(&socket, SESSION)
+    );
+}
+
+/// The same for a quit, as the daemon sends one when its run's tab closes: the run ends.
+#[test]
+fn a_quit_taken_before_the_supervisor_waits_still_ends_the_run() {
+    let workspace = Workspace::new("run-quit-early");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let (_client, _reader) = start_run_signalled_at(&workspace, &socket, "running", "TERM");
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            transitions(&socket, SESSION).last().map(String::as_str) == Some("exited 0 1")
+        }),
+        "the run did not end: {:?}",
+        transitions(&socket, SESSION)
+    );
+    assert!(
+        wait_for(Duration::from_secs(5), || !common::list_sessions(&socket)
+            .contains(SESSION)),
+        "the session never ended"
+    );
+}
+
+/// A hang-up the supervisor takes before its command is forked, as when its daemon dies just as
+/// the run starts, ends the run. Before, the run loop cleared it as it launched (#796), and the
+/// supervisor ran on, parked, long after its daemon.
+#[test]
+fn a_hang_up_taken_as_the_run_starts_ends_the_run() {
+    let workspace = Workspace::new("run-hup-early");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let (_client, _reader) = start_run_signalled_at(&workspace, &socket, "starting", "HUP");
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            transitions(&socket, SESSION).last().map(String::as_str) == Some("exited 0 1")
+        }),
+        "the run did not end: {:?}",
+        transitions(&socket, SESSION)
+    );
+    assert!(
+        wait_for(Duration::from_secs(5), || no_supervisor_in(&workspace)),
+        "its supervisor is still running"
+    );
+}
+
+/// Whether no run supervisor still runs for a daemon in `workspace`.
+fn no_supervisor_in(workspace: &Workspace) -> bool {
+    common::run_supervisors_under(std::slice::from_ref(&workspace.dir)).is_empty()
+}
+
+/// A daemon killed outright just as it starts a run (as each test's own daemon is when the test
+/// ends) leaves no supervisor behind: the hang-up its pty's close sends ends the run, by itself,
+/// whenever it lands. Before, one in three runs here left a supervisor parked for good (#796).
+#[test]
+fn a_run_whose_daemon_is_killed_as_it_starts_ends_by_itself() {
+    for attempt in 0..5 {
+        let workspace = Workspace::new(&format!("run-daemon-killed-{attempt}"));
+        let socket = workspace.socket();
+        let mut daemon = start_daemon(&socket);
+        let (_client, _reader) = start_run(&socket, SESSION, "sleep 30");
+        assert!(wait_for(Duration::from_secs(10), || common::list_sessions(
+            &socket
+        )
+        .contains(SESSION)));
+        let _ = daemon.kill();
+        let _ = daemon.wait();
+        assert!(
+            wait_for(Duration::from_secs(10), || no_supervisor_in(&workspace)),
+            "attempt {attempt}: a supervisor outlived its daemon"
+        );
+    }
+}
+
 /// Only a run session's supervisor can be signalled, and only with the run's own controls: a shell
 /// is never sent USR1, and an id the daemon does not hold is said to be gone, which the app reads
 /// as the run having ended rather than as a failure to reach it.
