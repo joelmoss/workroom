@@ -347,3 +347,19 @@ The theme Workroom uses while its appearance is dark. It is chosen apart from th
 **Theme family**:
 A bundled preset pairing one light theme with one dark theme, such as Catppuccin (Latte and Mocha). Choosing it sets both, and either can then be changed on its own. The user's own themes never form a family.
 _Avoid_: Theme (alone, for a family), pair, theme set
+
+## Site
+
+The public website at workroom.computer, which explains Workroom, gets it downloaded and teaches it.
+
+**Site**:
+The whole public website at workroom.computer: the landing page, the docs and the download link. It presents Workroom as a product of its own.
+_Avoid_: Website (for one part of it), Codaset page
+
+**Landing page**:
+The site's home page, `/`, which explains Workroom to someone deciding whether to download it.
+_Avoid_: Homepage (for the docs home), marketing site
+
+**Docs**:
+The user documentation under `/docs`, for people who use Workroom. Contributor documentation is not part of the docs.
+_Avoid_: Help, manual, docs site (for the whole site)
