@@ -33,22 +33,8 @@ import WorkroomWire
     /// What the permission agent's Always allow covers beyond its request, which every surface
     /// shows with the button.
     static let permissionScope = "Bash(npm test:*)"
-    /// The permission agent's request in full, which its rows' and banner's detail shows.
+    /// The permission agent's request in full, which its row's and panel's detail shows.
     static let permissionDetail = "npm test -- --watch=false\n  # then the login suite again"
-
-    /// `-WorkroomUITestAgentsPane 1` (with the agents fixture): the fixture workroom's first
-    /// terminal shows the permission agent's session, so its pane shows the request banner
-    /// (`AgentsPaneBannerUITests`).
-    static var agentsPane: Bool {
-      agents && UserDefaults.standard.bool(forKey: "WorkroomUITestAgentsPane")
-    }
-
-    /// Points the first terminal of `target` at the permission agent's session.
-    @MainActor
-    static func attachAgentPane(in terminals: TerminalPanes, target: TerminalTarget) {
-      guard let tab = terminals.tabs(for: target).first else { return }
-      terminals.attachFixtureSession(AgentID.permission, tab: tab.id, target: target.id)
-    }
 
     /// The stale agent's host: a remote id no real host has, whose link is down.
     static let agentsStaleHost = HostID.remote(

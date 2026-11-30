@@ -4,7 +4,7 @@ import OSLog
 import WorkroomDomain
 
 /// Sends a waiting row's answer (#770, #771): what every answering surface (the tab's rows, the
-/// panel's preview, the pane's banner, the notification's actions and the 1–3 keys) calls. The
+/// panel's preview, the notification's actions and the 1–3 keys) calls. The
 /// first answer from anywhere wins; the others' buttons go when the status event that follows it
 /// clears the request, so nothing here hides them by itself.
 @MainActor
