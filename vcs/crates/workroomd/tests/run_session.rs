@@ -310,10 +310,11 @@ fn a_run_whose_daemon_is_killed_as_it_starts_ends_by_itself() {
         let socket = workspace.socket();
         let mut daemon = start_daemon(&socket);
         let (_client, _reader) = start_run(&socket, SESSION, "sleep 30");
-        assert!(wait_for(Duration::from_secs(10), || common::list_sessions(
-            &socket
-        )
-        .contains(SESSION)));
+        assert!(
+            wait_for(Duration::from_secs(10), || common::list_sessions(&socket)
+                .contains(SESSION)),
+            "attempt {attempt}: the run session was never listed"
+        );
         let _ = daemon.kill();
         let _ = daemon.wait();
         assert!(
