@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import WorkroomSystem
 
 /// Where this Mac keeps its Railway hosts (ADR 0071, #629): the workspace the user picked, the
 /// `Workroom` project in it, and this Mac's own environment there. Kept in a file the app puts
@@ -226,9 +227,10 @@ public final class RailwayPlacementStore: Sendable {
   }
 
   /// A name for this Mac's environment: its own name, and a random suffix, since two Macs can
-  /// share a name. The environment is known by its id; the name is for Railway's dashboard.
+  /// share a name. The environment is known by its id; the name is for Railway's dashboard. The
+  /// name is the local hostname: `LocalHostName` says why.
   public static func environmentName(
-    computer: String = ProcessInfo.processInfo.hostName, suffix: String = randomSuffix()
+    computer: String = LocalHostName.current ?? "", suffix: String = randomSuffix()
   ) -> String {
     let base = computer.split(separator: ".").first.map(String.init) ?? computer
     let slug = String(

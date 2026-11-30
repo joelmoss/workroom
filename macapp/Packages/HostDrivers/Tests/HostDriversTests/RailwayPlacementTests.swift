@@ -1,4 +1,5 @@
 import Foundation
+import WorkroomSystem
 import XCTest
 
 @testable import HostDrivers
@@ -339,6 +340,16 @@ final class RailwayPlacementTests: XCTestCase {
       "mac-joel-s-macbook-a1b2c3")
     XCTAssertEqual(
       RailwayPlacementStore.environmentName(computer: "", suffix: "a1b2c3"), "mac-unnamed-a1b2c3")
+  }
+
+  /// Value: protects="Use This Project" names the environment without a network lookup (#839);
+  /// fails_when=the default reads `ProcessInfo.hostName`, which stalled the click for 35 s and
+  /// raised the Local Network prompt.
+  func testTheEnvironmentIsNamedForTheLocalHostnameByDefault() throws {
+    let computer = try XCTUnwrap(LocalHostName.current, "this Mac has no local hostname set")
+    XCTAssertEqual(
+      RailwayPlacementStore.environmentName(suffix: "a1b2c3"),
+      RailwayPlacementStore.environmentName(computer: computer, suffix: "a1b2c3"))
   }
 
   /// Value: protects=Railway creates work again after this Mac's environment is deleted on

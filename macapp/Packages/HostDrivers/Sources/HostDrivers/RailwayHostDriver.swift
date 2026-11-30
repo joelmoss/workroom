@@ -63,7 +63,8 @@ public final class RailwayHostDriver: HostTerminalDriver, OptionedProvisioningDr
     public init(
       environmentID: String, projectID: String?, workspaceID: String? = nil, keys: URL,
       relayHost: String = RailwayHostDriver.relay,
-      keyName: String = "Workroom on \(ProcessInfo.processInfo.hostName)",
+      // A driver is often made on the main thread: `LocalHostName` says why it names the Mac.
+      keyName: String = LocalHostName.current.map { "Workroom on \($0)" } ?? "Workroom",
       daemonSocket: String = "\(RailwayHostDriver.stateDirectory)/daemon/workroomd.sock",
       hostSetup: HostSetup, pollInterval: Duration = .seconds(2), readyTries: Int = 150,
       gitHubToken: (@Sendable () async throws -> String)? = nil

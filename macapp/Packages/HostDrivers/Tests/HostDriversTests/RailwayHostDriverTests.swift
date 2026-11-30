@@ -293,6 +293,19 @@ final class RailwayHostDriverTests: XCTestCase {
     try await driver.destroy(.remote(id))
   }
 
+  /// Value: protects=making a Railway driver does no network lookup (#839); fails_when=the key's
+  /// default name reads `ProcessInfo.hostName`, whose DNS/mDNS lookup can stall the main thread
+  /// that opens a Railway pane and raise the Local Network prompt; seam=the name Railway is sent
+  /// for the Mac's key.
+  func testTheMacsKeyIsNamedForTheLocalHostname() async throws {
+    let computer = try XCTUnwrap(LocalHostName.current, "this Mac has no local hostname set")
+    let railway = railway()
+    _ = try await driver(railway, StubRelay()).create()
+
+    let key = try XCTUnwrap(variables(railway, "sshPublicKeyCreate")?["input"] as? [String: Any])
+    XCTAssertEqual(key["name"] as? String, "Workroom on \(computer)")
+  }
+
   /// Value: protects=the Mac reaches its host with a key of its own, registered once on the
   /// account and shared by Release and Nightly; fails_when=a key is made or registered on every
   /// create, or one Railway already has is registered again; seam=create over StubRailway
