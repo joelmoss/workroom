@@ -63,7 +63,7 @@ public enum RailwaySignInPage {
       <div class="tile">Railway</div>
       </div>
       <div><h1>\(title)</h1><p>\(detail)</p></div>
-      <footer>Workroom by Codaset</footer>
+      <footer>Workroom</footer>
       </body></html>
       """
   }

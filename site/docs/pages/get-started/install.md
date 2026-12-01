@@ -9,7 +9,7 @@ Install the Mac app and you have everything: the `workroom` command-line tool is
 
 You need a Mac with Apple silicon, running macOS 15 Sequoia or later.
 
-1. [Download the latest Workroom](https://codaset.dev/workroom/download). Older versions are on the
+1. [Download the latest Workroom](https://workroom.computer/download). Older versions are on the
    [Releases page](https://github.com/joelmoss/workroom/releases).
 2. Open the `.dmg` and drag **Workroom** into **Applications**.
 3. Open Workroom from Applications.

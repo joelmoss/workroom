@@ -68,7 +68,7 @@ public struct RailwayPKCE: Sendable, Equatable {
   }
 }
 
-/// Codaset's Native (Public) OAuth app on Railway (ADR 0073): the authorization request and the
+/// Workroom's Native (Public) OAuth app on Railway (ADR 0073): the authorization request and the
 /// token endpoint, as a public client with PKCE and no secret anywhere.
 public struct RailwayOAuthClient: Sendable {
   public static let authorizationEndpoint = URL(string: "https://backboard.railway.com/oauth/auth")!

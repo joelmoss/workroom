@@ -71,7 +71,7 @@ final class RailwayAccount: Sendable {
   static let placement = RailwayPlacementStore(
     file: directory.appendingPathComponent("placement.json"))
 
-  /// Codaset's Native OAuth app (`RailwayOAuthClientID` in the Info properties). Public by design.
+  /// Workroom's Native OAuth app, named "Workroom" on Railway (`RailwayOAuthClientID` in the Info properties). Public by design.
   static var clientID: String {
     Bundle.main.object(forInfoDictionaryKey: "RailwayOAuthClientID") as? String ?? ""
   }

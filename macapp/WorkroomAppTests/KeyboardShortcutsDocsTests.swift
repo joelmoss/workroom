@@ -36,7 +36,7 @@ final class KeyboardShortcutsDocsTests: XCTestCase {
     XCTAssertGreaterThan(compared, 40, "the app has fewer defaults than this, so nothing compared")
   }
 
-  /// A shortcut's table row, as site/docs/README.md writes one: a `|` in a label is escaped.
+  /// A shortcut's table row, as site/README.md writes one: a `|` in a label is escaped.
   private static func row(_ label: String, _ keys: String) -> String {
     "| \(label.replacingOccurrences(of: "|", with: #"\|"#)) | <kbd>\(keys)</kbd> |"
   }
@@ -51,7 +51,7 @@ final class KeyboardShortcutsDocsTests: XCTestCase {
         current = String(line.dropFirst(3))
         sections[current!, default: []] = []
       } else if let current, line.hasPrefix("|"), line.hasSuffix("</kbd> |") {
-        // A row new since the stable release carries a Nightly note (site/docs/README.md).
+        // A row new since the stable release carries a Nightly note (site/README.md).
         sections[current, default: []].insert(
           line.replacingOccurrences(of: " (Nightly only)", with: ""))
       }

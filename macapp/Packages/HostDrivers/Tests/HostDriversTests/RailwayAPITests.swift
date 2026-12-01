@@ -136,7 +136,7 @@ final class RailwayAPITests: XCTestCase {
         "me": [
           "workspaces": [
             ["id": "ws-1", "name": "Personal", "plan": "HOBBY"],
-            ["id": "ws-2", "name": "Codaset", "plan": "FREE"],
+            ["id": "ws-2", "name": "Acme", "plan": "FREE"],
           ]
         ]
       ])
@@ -148,7 +148,7 @@ final class RailwayAPITests: XCTestCase {
       workspaces,
       [
         RailwayWorkspace(id: "ws-1", name: "Personal", plan: .hobby),
-        RailwayWorkspace(id: "ws-2", name: "Codaset", plan: .free),
+        RailwayWorkspace(id: "ws-2", name: "Acme", plan: .free),
       ])
     let query = StubRailway.graphQLBody(railway.graphQLRequests[0])["query"] as? String ?? ""
     XCTAssertFalse(query.contains("customer"), "the listing must not depend on billing access")

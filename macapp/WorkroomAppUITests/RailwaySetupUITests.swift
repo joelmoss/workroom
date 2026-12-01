@@ -69,7 +69,7 @@ final class RailwaySetupUITests: XCTestCase {
     XCTAssertTrue(
       element(app, "railwaySetup.signedIn").waitForExistence(timeout: 15), "signed in")
     XCTAssertTrue(radio(app, "Personal (Hobby)").waitForExistence(timeout: 5))
-    XCTAssertTrue(radio(app, "Codaset (Pro)").exists)
+    XCTAssertTrue(radio(app, "Acme (Pro)").exists)
     XCTAssertTrue(radio(app, "Side projects (Free)").exists)
     XCTAssertTrue(radio(app, "New team (Trial)").exists)
     XCTAssertFalse(element(app, "railwaySetup.planRefused").exists, "Personal is allowed")
@@ -81,7 +81,7 @@ final class RailwaySetupUITests: XCTestCase {
     radio(app, "New team (Trial)").click()
     XCTAssertTrue(text(app, containing: "on a Trial").waitForExistence(timeout: 5))
 
-    radio(app, "Codaset (Pro)").click()
+    radio(app, "Acme (Pro)").click()
     let refused = element(app, "railwaySetup.planRefused")
     XCTAssertTrue(
       XCTWaiter().wait(

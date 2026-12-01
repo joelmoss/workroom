@@ -223,7 +223,7 @@ parameters, its result and its errors, with examples, and `api call METHOD [PARA
 PARAMS a JSON object inline, `@FILE` or `-` for stdin. A method that streams prints one reply \
 per line until `more` is false. The API only ever adds fields and methods; `revision` counts the \
 additions. Every method, event and error, with an example of each method, is in the reference at \
-https://codaset.dev/workroom/docs/reference/terminal-api.",
+https://workroom.computer/docs/reference/terminal-api.",
     },
 ];
 

@@ -189,7 +189,7 @@ The product screenshot is the dominant surface. Use a 5px Workroom Yellow top ra
 
 ### Broadcast Header
 
-A sticky black masthead contains only the shared square Codaset/Workroom mark, the Workroom wordmark, and a yellow download link. The download link inverts to cyan on hover or focus. Do not add section navigation, launch-status labels, or a separate parent-brand logo.
+A sticky black masthead contains only the square Workroom mark, the Workroom wordmark, and a yellow download link. The download link inverts to cyan on hover or focus. Do not add section navigation, launch-status labels, or a separate parent-brand logo.
 
 ### Section Bars
 
