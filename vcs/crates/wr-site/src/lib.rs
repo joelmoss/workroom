@@ -6,6 +6,8 @@
 //! - [`build()`] is the one list of what a build writes. A feature adds itself there as one call
 //!   that registers its files with [`output::Output`].
 //! - [`download`] writes `/download` as a redirect to the newest installer in the release appcast.
+//! - [`delivery`] is how the site is served: `_headers` (the CSP), the sitemap, `robots.txt` and
+//!   the old Codaset URLs' redirects.
 //! - [`output`] is the single place files are registered: one path, one file, and one writer.
 //! - [`docs`] is the docs' model (`nav.yml`, pages and their front matter, images), with
 //!   [`docs::markdown`] rendering a page's Markdown and [`docs::pages`] writing the docs pages.
@@ -16,6 +18,7 @@
 
 pub mod build;
 pub mod contract;
+pub mod delivery;
 pub mod docs;
 pub mod download;
 pub mod output;

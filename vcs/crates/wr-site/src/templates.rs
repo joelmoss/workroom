@@ -28,6 +28,13 @@ impl Frame<'_> {
     }
 }
 
+/// The 404 page.
+#[derive(Template)]
+#[template(path = "not_found.html")]
+pub struct NotFound<'a> {
+    pub frame: Frame<'a>,
+}
+
 /// One of the docs home's three ways in.
 pub struct Card {
     pub url: String,
