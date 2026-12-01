@@ -3,9 +3,12 @@
 //! (the release workflow dispatches one); between rebuilds the link keeps pointing at the release
 //! it was built with.
 //!
-//! The rule is Codaset's `WorkroomRelease`, minus its fallback. Items are newest-first, and the
-//! first one on Sparkle's default channel (stable, untagged) or `pre` wins, which is the updater's
-//! `pre` floor. A `nightly` item is skipped. An item's installer is the `.dmg` in its own
+//! Items are newest-first, and the first one on Sparkle's default channel (stable, untagged) or
+//! `pre` wins: what the app's updater offers a user on the `pre` channel (the floor model in the
+//! CLI's `commands/channel.rs`). A `nightly` item, or one on a channel the site doesn't know, is
+//! skipped. `tests/download.rs` reads the channels from `testdata/channel_cases.tsv`, the fixture
+//! the release classifiers share, so a new channel fails it until this module decides whether to
+//! offer it. An item's installer is the `.dmg` in its own
 //! `<enclosure>`, never a delta patch nested under `<sparkle:deltas>`, and it must live under the
 //! repo's release downloads. A feed that is unreachable, malformed or offers nothing fails the
 //! build: a stale or invented link would be worse than a build that says why it stopped.
@@ -27,7 +30,8 @@ pub const FEED_URL: &str =
 /// Sparkle's XML namespace, which the feed's `sparkle:` prefix stands for.
 const SPARKLE: &str = "http://www.andymatuschak.org/xml-namespaces/sparkle";
 
-/// Channels the site offers. `None` is Sparkle's default (untagged) channel, i.e. stable.
+/// Channels the site offers, as the appcast names them in `<sparkle:channel>`. `None` is Sparkle's
+/// default (untagged) channel, where stable items ship.
 const OFFERED_CHANNELS: [Option<&str>; 2] = [None, Some("pre")];
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -45,12 +49,15 @@ pub enum Appcast {
 }
 
 impl Appcast {
-    /// What `--appcast` and `WR_SITE_APPCAST` name: an `https://` URL, otherwise a file path.
-    pub fn from_source(source: &str) -> Appcast {
-        if source.starts_with("https://") || source.starts_with("http://") {
-            Appcast::Url(source.to_string())
+    /// What `--appcast` and `WR_SITE_APPCAST` name: an `https://` URL, otherwise a file path. A
+    /// plain `http://` URL is refused: the feed decides where `/download` sends everyone.
+    pub fn from_source(source: &str) -> Result<Appcast, Error> {
+        if source.starts_with("https://") {
+            Ok(Appcast::Url(source.to_string()))
+        } else if source.starts_with("http://") {
+            Err(not_https(source))
         } else {
-            Appcast::File(PathBuf::from(source))
+            Ok(Appcast::File(PathBuf::from(source)))
         }
     }
 
@@ -75,7 +82,17 @@ impl Default for Appcast {
     }
 }
 
+fn not_https(url: &str) -> Error {
+    Error::new(format!(
+        "the appcast {url} is not an https URL: the feed is only fetched over https, or read from \
+         a local file"
+    ))
+}
+
 fn fetch(url: &str) -> Result<String, Error> {
+    if !url.starts_with("https://") {
+        return Err(not_https(url));
+    }
     let unreachable = |error: &dyn std::fmt::Display| {
         Error::new(format!(
             "can't fetch the appcast {url}: {error}\n\
@@ -90,7 +107,7 @@ fn fetch(url: &str) -> Result<String, Error> {
         ))
         .build();
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .https_only(url.starts_with("https://"))
+        .https_only(true)
         .timeout_global(Some(TIMEOUT))
         .tls_config(tls)
         .build()

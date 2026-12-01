@@ -25,10 +25,10 @@ pub fn build(site: &Path, settings: &Settings) -> Result<Output, Error> {
     let release = download::latest(&settings.appcast.read()?)?;
     download::add(&release, &mut output)?;
     landing::add(site, &release, &mut output)?;
-    delivery::add_old_urls(&docs, &mut output)?;
     delivery::add_headers(&mut output)?;
     delivery::add_not_found(&mut output)?;
-    // After every page: the sitemap lists what the build wrote.
+    // After every page: the sitemap lists what the build wrote, and every old URL must land on it.
     delivery::add_search_files(&mut output)?;
+    delivery::check_old_urls(&docs, &output)?;
     Ok(output)
 }

@@ -7,13 +7,13 @@
 //!   that registers its files with [`output::Output`].
 //! - [`download`] writes `/download` as a redirect to the newest installer in the release appcast.
 //! - [`delivery`] is how the site is served: `_headers` (the CSP), the sitemap, `robots.txt` and
-//!   the old Codaset URLs' redirects.
+//!   the old-URL map (each old `/workroom/...` path and its new home), which the build checks.
 //! - [`landing`] writes the landing page at `/`, naming the release `/download` offers.
 //! - [`output`] is the single place files are registered: one path, one file, and one writer.
 //! - [`docs`] is the docs' model (`nav.yml`, pages and their front matter, images), with
 //!   [`docs::markdown`] rendering a page's Markdown and [`docs::pages`] writing the docs pages.
 //! - [`templates`] holds the HTML templates (`templates/*.html`, compiled in by askama).
-//! - [`contract`] is the docs' format contract (`site/docs/README.md`) and its Nightly check,
+//! - [`contract`] is the docs' format contract (`site/README.md`) and its Nightly check,
 //!   which `make docs-check` runs.
 //! - [`preview`] serves a build locally and rebuilds it on save (`make site-preview`).
 
@@ -38,14 +38,14 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The environment's choice: `WR_SITE_APPCAST` names an appcast URL or file, for a build with
-    /// no network (`make site-preview`, a fork PR's CI).
-    pub fn from_env() -> Settings {
+    /// The environment's choice: `WR_SITE_APPCAST` names an appcast https URL or file, for a build
+    /// with no network (`make site-preview`, a fork PR's CI).
+    pub fn from_env() -> Result<Settings, Error> {
         match std::env::var("WR_SITE_APPCAST") {
-            Ok(source) if !source.is_empty() => Settings {
-                appcast: Appcast::from_source(&source),
-            },
-            _ => Settings::default(),
+            Ok(source) if !source.is_empty() => Ok(Settings {
+                appcast: Appcast::from_source(&source)?,
+            }),
+            _ => Ok(Settings::default()),
         }
     }
 }

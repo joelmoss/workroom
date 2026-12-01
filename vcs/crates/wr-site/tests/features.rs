@@ -11,17 +11,18 @@ fn fixture() -> PathBuf {
 
 /// A build of `site`, written to a folder of the test's own and read back from it.
 struct Built {
+    /// Owns the folder `dir` is in; dropping it removes only that.
+    _work: tempfile::TempDir,
     dir: PathBuf,
 }
 
 impl Built {
     fn new(site: &Path, name: &str) -> Built {
-        let parent = std::env::temp_dir();
-        let pid = std::process::id();
-        let dir = (0u32..)
-            .map(|attempt| parent.join(format!("wr-site-features-{name}-{pid}-{attempt}")))
-            .find(|dir| !dir.exists())
-            .expect("a free name");
+        let work = tempfile::Builder::new()
+            .prefix(&format!("wr-site-features-{name}-"))
+            .tempdir()
+            .expect("a work folder");
+        let dir = work.path().join("out");
         // Never the real feed: these tests run without a network.
         let settings = wr_site::Settings {
             appcast: wr_site::Appcast::File(
@@ -30,7 +31,7 @@ impl Built {
         };
         let output = wr_site::build(site, &settings).expect("the site builds");
         output.write_to(&dir).expect("the build is written");
-        Built { dir }
+        Built { _work: work, dir }
     }
 
     fn read(&self, path: &str) -> String {
@@ -40,12 +41,6 @@ impl Built {
 
     fn exists(&self, path: &str) -> bool {
         self.dir.join(path).is_file()
-    }
-}
-
-impl Drop for Built {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
@@ -215,8 +210,11 @@ fn git(dir: &Path, date: &str, args: &[&str]) {
 /// commit that only moved it. Without history there is no date, and no "Last updated".
 #[test]
 fn a_page_says_when_it_last_changed_in_git() {
-    let base = std::env::temp_dir().join(format!("wr-site-updated-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
+    let work = tempfile::Builder::new()
+        .prefix("wr-site-updated-")
+        .tempdir()
+        .expect("a work folder");
+    let base = work.path().to_path_buf();
     let site = base.join("site");
     copy_folder(&fixture(), &site);
 
@@ -276,5 +274,4 @@ fn a_page_says_when_it_last_changed_in_git() {
         headings.contains(r#"<time datetime="2026-03-04">4 March 2026</time>"#),
         "{headings}"
     );
-    let _ = std::fs::remove_dir_all(&base);
 }
