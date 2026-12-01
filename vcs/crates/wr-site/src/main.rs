@@ -1,25 +1,41 @@
 //! `wr-site`: build, check or preview the site.
 //!
 //! ```text
-//! wr-site build <site> <out>       build <site> (the repo's site/) into <out>, a new folder
-//! wr-site check <site>             check <site>/docs against its format contract
-//! wr-site preview <site> [port]    serve <site> and rebuild it on save (default port 4000)
+//! wr-site build <site> <out> [--appcast <url|file>]       build <site> (the repo's site/) into <out>, a new folder
+//! wr-site check <site>                                    check <site>/docs against its format contract
+//! wr-site preview <site> [port] [--appcast <url|file>]    serve <site> and rebuild it on save (default port 4000)
 //! ```
+//!
+//! `/download` comes from the release appcast: the real feed unless `--appcast` (or the
+//! `WR_SITE_APPCAST` environment variable) names another URL or a file, for a build with no
+//! network.
 
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: wr-site build <site> <out> | check <site> | preview <site> [port]";
+use wr_site::{Appcast, Settings};
+
+const USAGE: &str = "usage: wr-site build <site> <out> [--appcast <url|file>] | check <site> | \
+                     preview <site> [port] [--appcast <url|file>]";
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let settings = match take_appcast(&mut args) {
+        Ok(settings) => settings,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
+        }
+    };
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args.as_slice() {
-        ["build", site, out] => build(Path::new(site), Path::new(out)),
+        ["build", site, out] => build(Path::new(site), Path::new(out), &settings),
         ["check", site] => check(Path::new(site)),
-        ["preview", site] => wr_site::preview::serve(Path::new(site), 4000).map_err(|e| e.0),
+        ["preview", site] => {
+            wr_site::preview::serve(Path::new(site), 4000, &settings).map_err(|e| e.0)
+        }
         ["preview", site, port] => match port.parse() {
-            Ok(port) => wr_site::preview::serve(Path::new(site), port).map_err(|e| e.0),
+            Ok(port) => wr_site::preview::serve(Path::new(site), port, &settings).map_err(|e| e.0),
             Err(_) => Err(format!("{port} is not a port\n{USAGE}")),
         },
         _ => Err(USAGE.to_string()),
@@ -33,10 +49,23 @@ fn main() -> ExitCode {
     }
 }
 
+/// The build's settings: `--appcast <url|file>` (removed from `args`) over `WR_SITE_APPCAST`.
+fn take_appcast(args: &mut Vec<String>) -> Result<Settings, String> {
+    let mut settings = Settings::from_env();
+    if let Some(at) = args.iter().position(|arg| arg == "--appcast") {
+        let source = args
+            .get(at + 1)
+            .ok_or_else(|| format!("--appcast needs a URL or a file\n{USAGE}"))?;
+        settings.appcast = Appcast::from_source(source);
+        args.drain(at..=at + 1);
+    }
+    Ok(settings)
+}
+
 /// The contract first: a site whose docs break it isn't built.
-fn build(site: &Path, out: &Path) -> Result<(), String> {
+fn build(site: &Path, out: &Path, settings: &Settings) -> Result<(), String> {
     check(site)?;
-    let output = wr_site::build(site).map_err(|error| error.0)?;
+    let output = wr_site::build(site, settings).map_err(|error| error.0)?;
     output.write_to(out).map_err(|error| error.0)?;
     println!(
         "Built {} files into {}",

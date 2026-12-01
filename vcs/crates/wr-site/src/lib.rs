@@ -5,6 +5,7 @@
 //!
 //! - [`build()`] is the one list of what a build writes. A feature adds itself there as one call
 //!   that registers its files with [`output::Output`].
+//! - [`download`] writes `/download` as a redirect to the newest installer in the release appcast.
 //! - [`output`] is the single place files are registered: one path, one file, and one writer.
 //! - [`docs`] is the docs' model (`nav.yml`, pages and their front matter, images), with
 //!   [`docs::markdown`] rendering a page's Markdown and [`docs::pages`] writing the docs pages.
@@ -16,11 +17,33 @@
 pub mod build;
 pub mod contract;
 pub mod docs;
+pub mod download;
 pub mod output;
 pub mod preview;
 pub mod templates;
 
 pub use build::build;
+pub use download::Appcast;
+
+/// What a build reads from outside the repo.
+#[derive(Clone, Debug, Default)]
+pub struct Settings {
+    /// Where the release appcast comes from: the real feed unless told otherwise.
+    pub appcast: Appcast,
+}
+
+impl Settings {
+    /// The environment's choice: `WR_SITE_APPCAST` names an appcast URL or file, for a build with
+    /// no network (`make site-preview`, a fork PR's CI).
+    pub fn from_env() -> Settings {
+        match std::env::var("WR_SITE_APPCAST") {
+            Ok(source) if !source.is_empty() => Settings {
+                appcast: Appcast::from_source(&source),
+            },
+            _ => Settings::default(),
+        }
+    }
+}
 
 /// Why a build failed: a page the generator can't read or render, or a file it can't write.
 #[derive(Debug)]

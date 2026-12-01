@@ -35,7 +35,14 @@ impl Built {
             .map(|attempt| parent.join(format!("wr-site-{name}-{pid}-{attempt}")))
             .find(|dir| !dir.exists())
             .expect("a free name");
-        let output = wr_site::build(site).expect("the site builds");
+        // Never the real feed: these tests run without a network (`tests/download.rs` reads
+        // appcasts).
+        let settings = wr_site::Settings {
+            appcast: wr_site::Appcast::File(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/appcasts/pre-ahead.xml"),
+            ),
+        };
+        let output = wr_site::build(site, &settings).expect("the site builds");
         // `write_to` creates the folder itself, and fails if it exists.
         output.write_to(&dir).expect("the build is written");
         Built { dir }

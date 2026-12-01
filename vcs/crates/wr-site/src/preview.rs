@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use notify::{RecursiveMode, Watcher};
 
-use crate::Error;
+use crate::{Appcast, Error, Settings};
 
 /// The file a request for `url` serves from the build in `root`, as Cloudflare Pages picks it:
 /// the file itself, else `<url>.html`, else `<url>/index.html`. None for a path that leaves the
@@ -86,10 +86,15 @@ fn percent_decode(path: &str) -> Option<String> {
 
 /// Builds `site`, serves it at `http://127.0.0.1:<port>` and rebuilds on every change, until the
 /// process is stopped.
-pub fn serve(site: &Path, port: u16) -> Result<(), Error> {
+///
+/// The appcast is read once, here: a rebuild on every save must not fetch the feed each time.
+pub fn serve(site: &Path, port: u16, settings: &Settings) -> Result<(), Error> {
+    let settings = Settings {
+        appcast: Appcast::Text(settings.appcast.read()?),
+    };
     let workspace = own_temp_dir()?;
     let first = workspace.join("build-0");
-    crate::build(site)?.write_to(&first)?;
+    crate::build(site, &settings)?.write_to(&first)?;
     let current = Arc::new(Mutex::new(first));
 
     let listener = TcpListener::bind(("127.0.0.1", port))
@@ -114,7 +119,13 @@ pub fn serve(site: &Path, port: u16) -> Result<(), Error> {
     let rebuild_site = site.to_path_buf();
     let rebuild_current = Arc::clone(&current);
     std::thread::spawn(move || {
-        rebuild_on_change(&rebuild_site, &workspace, &rebuild_current, &changes)
+        rebuild_on_change(
+            &rebuild_site,
+            &settings,
+            &workspace,
+            &rebuild_current,
+            &changes,
+        )
     });
 
     for stream in listener.incoming() {
@@ -145,6 +156,7 @@ fn own_temp_dir() -> Result<PathBuf, Error> {
 
 fn rebuild_on_change(
     site: &Path,
+    settings: &Settings,
     workspace: &Path,
     current: &Mutex<PathBuf>,
     changes: &mpsc::Receiver<notify::Result<notify::Event>>,
@@ -155,7 +167,7 @@ fn rebuild_on_change(
         while changes.recv_timeout(Duration::from_millis(150)).is_ok() {}
         generation += 1;
         let next = workspace.join(format!("build-{generation}"));
-        match crate::build(site).and_then(|output| output.write_to(&next)) {
+        match crate::build(site, settings).and_then(|output| output.write_to(&next)) {
             Ok(()) => {
                 let previous = current
                     .lock()
@@ -203,6 +215,15 @@ fn respond(stream: TcpStream, root: &Path) -> std::io::Result<()> {
         );
     }
     let head_only = method == "HEAD";
+    if let Some((to, status)) = redirect_for(root, url) {
+        return stream.write_all(
+            format!(
+                "HTTP/1.1 {status} Redirect\r\nLocation: {to}\r\nContent-Length: 0\r\nCache-Control: \
+                 no-store\r\nConnection: close\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+    }
     match resolve(root, url) {
         Some(file) => {
             let body = std::fs::read(&file)?;
@@ -230,6 +251,20 @@ fn respond(stream: TcpStream, root: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Where the build's `_redirects` (`from to status` per line) sends `url`, as Cloudflare Pages
+/// would: exact paths only, which is all the generator writes.
+fn redirect_for(root: &Path, url: &str) -> Option<(String, u16)> {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    std::fs::read_to_string(root.join("_redirects"))
+        .ok()?
+        .lines()
+        .find_map(|line| {
+            let mut fields = line.split_whitespace();
+            let (from, to, status) = (fields.next()?, fields.next()?, fields.next()?);
+            (from == path).then(|| Some((to.to_string(), status.parse().ok()?)))?
+        })
+}
+
 fn write_response(
     stream: &mut TcpStream,
     status: &str,
@@ -252,6 +287,24 @@ fn write_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_previews_redirects_come_from_the_builds_file() {
+        let dir = std::env::temp_dir().join(format!("wr-site-redir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(
+            dir.join("_redirects"),
+            "/download https://x.test/a.dmg 302\n",
+        )
+        .unwrap();
+        assert_eq!(
+            redirect_for(&dir, "/download?x=1"),
+            Some(("https://x.test/a.dmg".to_string(), 302))
+        );
+        assert_eq!(redirect_for(&dir, "/docs"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn urls_resolve_as_cloudflare_pages_resolves_them() {
