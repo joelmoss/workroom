@@ -1,5 +1,5 @@
 //! `workroom completion bash|zsh|fish|powershell`: the shell completion script, which a user
-//! sources at shell start or saves into the shell's completion folder (`docs-site/pages/cli/
+//! sources at shell start or saves into the shell's completion folder (`site/docs/pages/cli/
 //! workroom-completion*.md`). Each script asks the binary on every Tab, through `__complete`
 //! (`complete`), so it never changes as commands do.
 //!

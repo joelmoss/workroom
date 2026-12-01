@@ -3,14 +3,14 @@ import XCTest
 
 @testable import Workroom
 
-/// The docs site's keyboard shortcuts page (`docs-site/pages/reference/keyboard-shortcuts.md`) lists
+/// The docs site's keyboard shortcuts page (`site/docs/pages/reference/keyboard-shortcuts.md`) lists
 /// exactly the default shortcuts Settings ▸ Keyboard Shortcuts has (#148), under the same groups'
 /// headings, so the two can't drift: a default added, changed, renamed or removed in the app fails
 /// here until the page says the same. Actions with no default shortcut have no row.
 @MainActor
 final class KeyboardShortcutsDocsTests: XCTestCase {
   private static let page = SharedFixture.repositoryRoot
-    .appendingPathComponent("docs-site/pages/reference/keyboard-shortcuts.md")
+    .appendingPathComponent("site/docs/pages/reference/keyboard-shortcuts.md")
 
   func testThePageListsExactlyTheDefaultShortcuts() throws {
     let page = try Self.pageRows()
@@ -36,7 +36,7 @@ final class KeyboardShortcutsDocsTests: XCTestCase {
     XCTAssertGreaterThan(compared, 40, "the app has fewer defaults than this, so nothing compared")
   }
 
-  /// A shortcut's table row, as docs-site/README.md writes one: a `|` in a label is escaped.
+  /// A shortcut's table row, as site/docs/README.md writes one: a `|` in a label is escaped.
   private static func row(_ label: String, _ keys: String) -> String {
     "| \(label.replacingOccurrences(of: "|", with: #"\|"#)) | <kbd>\(keys)</kbd> |"
   }
@@ -51,7 +51,7 @@ final class KeyboardShortcutsDocsTests: XCTestCase {
         current = String(line.dropFirst(3))
         sections[current!, default: []] = []
       } else if let current, line.hasPrefix("|"), line.hasSuffix("</kbd> |") {
-        // A row new since the stable release carries a Nightly note (docs-site/README.md).
+        // A row new since the stable release carries a Nightly note (site/docs/README.md).
         sections[current, default: []].insert(
           line.replacingOccurrences(of: " (Nightly only)", with: ""))
       }

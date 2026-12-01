@@ -24,5 +24,5 @@
 
 - [ ] The `--json` contract has no breaking change, or `SCHEMA_VERSION` in `vcs/crates/workroomd/src/commands/envelope.rs` is bumped.
 - [ ] Tests cover the changed behavior and any regression it fixes.
-- [ ] `docs-site/` is updated for any change users see, or none is needed.
+- [ ] `site/docs/` is updated for any change users see, or none is needed.
 - [ ] The title follows the repo's commit style, such as `fix(macapp): …`, `refactor(macapp): …` or `docs(…): …`.

@@ -72,7 +72,7 @@ jobs:
       # because the daemon's pty, /proc introspection and socket code are the parts most likely to
       # differ between Darwin and Linux, and a bug that only shows up on one of them has already
       # happened once (an output pump that never noticed a closed socket, which macOS hid). It
-      # also checks docs-site/: the CLI pages (commands::docs) and the site's format
+      # also checks site/docs/: the CLI pages (commands::docs) and the site's format
       # (tests/docs_site.rs). With cargo-nextest, as `make vcs-test` runs it: every test binary's
       # tests at once rather than one binary after another. The workspace has no doctests, which
       # nextest does not run.

@@ -1,4 +1,4 @@
-"""Tests for the check that a user-facing change brings its docs-site/ change."""
+"""Tests for the check that a user-facing change brings its site/docs/ change."""
 
 import io
 import os
@@ -18,7 +18,7 @@ class ProblemsTests(unittest.TestCase):
         self.assertEqual(problems([SETTINGS, "macapp/Other.swift"], []), [SETTINGS])
 
     def test_a_docs_site_change_satisfies_it(self):
-        self.assertEqual(problems([SETTINGS, "docs-site/pages/settings.md"], []), [])
+        self.assertEqual(problems([SETTINGS, "site/docs/pages/settings.md"], []), [])
 
     def test_the_waiver_label_satisfies_it(self):
         self.assertEqual(problems([SETTINGS], [WAIVER, "bug"]), [])

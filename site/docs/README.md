@@ -1,14 +1,14 @@
-# docs-site
+# site/docs
 
 The source of the Workroom documentation site, served by Codaset at `/workroom/docs`. The plan and
-every decision behind it are in [`docs/designs/docs-site.md`](../docs/designs/docs-site.md).
+every decision behind it are in [`docs/designs/docs-site.md`](../../docs/designs/docs-site.md).
 
 This file is the format contract. Codaset's renderer and this repo's check
 (`vcs/crates/workroomd/tests/docs_site.rs`) both implement what it says. If you change a rule here, change both.
 
 ## Preview and check
 
-- `make docs-preview` runs Codaset's dev server against this checkout's `docs-site/`, at
+- `make docs-preview` runs Codaset's dev server against this checkout's `site/docs/`, at
   `https://workroom-docs.localhost/workroom/docs`. Refresh the page to see a saved edit. It needs a
   Codaset checkout at `$CODASET_PATH`, which defaults to `~/dev/codaset`, and runs beside Codaset's own
   dev server.
@@ -18,7 +18,7 @@ This file is the format contract. Codaset's renderer and this repo's check
 ## Layout
 
 ```
-docs-site/
+site/docs/
   nav.yml          the sidebar: groups, page order, sidebar titles
   pages/           one Markdown file per page
     index.md       the docs home, at /workroom/docs

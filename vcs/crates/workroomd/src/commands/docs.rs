@@ -1,4 +1,4 @@
-//! The docs site's CLI reference, `docs-site/pages/cli`: one page per public command and
+//! The docs site's CLI reference, `site/docs/pages/cli`: one page per public command and
 //! subcommand, named after its command path (`workroom base set` is `workroom-base-set.md`), the
 //! CLI's own page (`workroom.md`) and `help agents`', all from the commands table that `--help` and
 //! shell completion read (#682). `nav.yml` lists each in its CLI group.
@@ -31,7 +31,7 @@ const HEADER: &str = "<!-- Generated from the workroom binary's commands by `mak
 const SHORT: &str = "Manage development workrooms";
 
 fn pages_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../docs-site/pages/cli")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../site/docs/pages/cli")
 }
 
 /// Whether the top-level command `name` is one of the terminal API's, the commands `help agents`
@@ -230,7 +230,7 @@ fn help_agents() -> String {
     page
 }
 
-/// The Reference pages this generator writes, by path under `docs-site/pages`: whole pages, which
+/// The Reference pages this generator writes, by path under `site/docs/pages`: whole pages, which
 /// carry [`HEADER`], and `json-output.md`, whose error kinds are a marked region (`kinds`) of a page
 /// written by hand, read from `current` (the page on disk).
 fn reference(current: &dyn Fn(&str) -> Option<String>) -> BTreeMap<&'static str, String> {
@@ -238,7 +238,7 @@ fn reference(current: &dyn Fn(&str) -> Option<String>) -> BTreeMap<&'static str,
     pages.insert(terminal_api::PAGE, terminal_api::page());
     pages.insert(internal::PAGE, internal::page());
     let json_output = current(kinds::PAGE)
-        .unwrap_or_else(|| panic!("docs-site/pages/{} is missing", kinds::PAGE));
+        .unwrap_or_else(|| panic!("site/docs/pages/{} is missing", kinds::PAGE));
     // Refused before anything is written: the caller writes only once every page is made.
     let json_output = kinds::spliced(&json_output).unwrap_or_else(|why| panic!("{why}"));
     pages.insert(kinds::PAGE, json_output);
@@ -246,7 +246,7 @@ fn reference(current: &dyn Fn(&str) -> Option<String>) -> BTreeMap<&'static str,
 }
 
 fn site_pages_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../docs-site/pages")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../site/docs/pages")
 }
 
 /// A table cell's text: Markdown escaped as [`escaped`] does, with `|` escaped so it can't end the
@@ -290,7 +290,7 @@ fn table(rows: impl Iterator<Item = (String, String)>) -> String {
         .collect()
 }
 
-/// Markdown whose prose can't be read as raw HTML (docs-site/README.md): each `<` outside a code
+/// Markdown whose prose can't be read as raw HTML (site/docs/README.md): each `<` outside a code
 /// span is written `&lt;`.
 fn escaped(prose: &str) -> String {
     prose
@@ -333,7 +333,7 @@ mod tests {
     fn on_disk() -> (BTreeMap<String, String>, Vec<String>) {
         let mut ours = BTreeMap::new();
         let mut others = Vec::new();
-        for entry in std::fs::read_dir(pages_dir()).expect("docs-site/pages/cli") {
+        for entry in std::fs::read_dir(pages_dir()).expect("site/docs/pages/cli") {
             let path = entry.expect("an entry").path();
             if path.extension().is_none_or(|extension| extension != "md") {
                 continue;
@@ -350,7 +350,7 @@ mod tests {
         (ours, others)
     }
 
-    /// Fails when docs-site/pages/cli doesn't match the commands; `WORKROOM_DOCS_UPDATE=1` (`make
+    /// Fails when site/docs/pages/cli doesn't match the commands; `WORKROOM_DOCS_UPDATE=1` (`make
     /// docs-cli`) rewrites them instead. A page without [`HEADER`] fails it either way: this
     /// generator didn't write it, so it neither removes nor overwrites it.
     #[test]
@@ -366,7 +366,7 @@ mod tests {
         let (have, others) = on_disk();
         assert!(
             others.is_empty(),
-            "docs-site/pages/cli holds pages `make docs-cli` didn't write ({others:?}): the CLI \
+            "site/docs/pages/cli holds pages `make docs-cli` didn't write ({others:?}): the CLI \
              reference is generated from the commands, so remove them or move them elsewhere"
         );
         if std::env::var_os("WORKROOM_DOCS_UPDATE").is_some_and(|value| value == "1") {
@@ -387,7 +387,7 @@ mod tests {
         stale.dedup();
         assert!(
             stale.is_empty(),
-            "docs-site/pages/cli is stale ({stale:?}); run `make docs-cli`"
+            "site/docs/pages/cli is stale ({stale:?}); run `make docs-cli`"
         );
     }
 
@@ -416,7 +416,7 @@ mod tests {
             {
                 assert!(
                     have.contains(HEADER),
-                    "docs-site/pages/{name} exists, and `make docs-cli` didn't write it: it \
+                    "site/docs/pages/{name} exists, and `make docs-cli` didn't write it: it \
                      writes that page, so move yours elsewhere"
                 );
             }
@@ -431,7 +431,7 @@ mod tests {
         }
         assert!(
             stale.is_empty(),
-            "docs-site/pages is stale ({stale:?}); run `make docs-cli`"
+            "site/docs/pages is stale ({stale:?}); run `make docs-cli`"
         );
     }
 

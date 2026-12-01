@@ -11,7 +11,7 @@ on:
 permissions: {}
 
 jobs:
-  # Publishes docs-site/ once master's CI is green: asks Codaset's CI to test the docs at this commit
+  # Publishes site/docs/ once master's CI is green: asks Codaset's CI to test the docs at this commit
   # and, if it passes, deploy them to codaset.dev/workroom/docs (docs/designs/docs-site.md, D32).
   # Every green push publishes, docs change or not: a docs change whose own run went red publishes
   # with the next green one, instead of waiting for another docs change.

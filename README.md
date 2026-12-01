@@ -40,7 +40,7 @@ Rust binary, which also runs the terminal sessions, and that part has never run 
 
 Everything else, from your first workroom to the CLI reference, is at
 **[codaset.dev/workroom/docs](https://codaset.dev/workroom/docs)**. The pages are written in
-[`docs-site/`](docs-site/), so a fix to the docs is a pull request to this repo.
+[`site/docs/`](site/docs/), so a fix to the docs is a pull request to this repo.
 
 ## Contributing
 

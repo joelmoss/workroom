@@ -56,7 +56,7 @@ Workroom's durable distinction is parallel development context: each task gets a
 
 ## Evidence on Hand
 
-- Product documentation and factual feature inventory: `docs-site/pages/` (served at
+- Product documentation and factual feature inventory: `site/docs/pages/` (served at
   https://codaset.dev/workroom/docs).
 - Native app architecture and development documentation: `/Users/joelmoss/.codex/worktrees/3f49/workroom/macapp/README.md`.
 - Current product screenshot: `/Users/joelmoss/.codex/worktrees/3f49/workroom/docs/workroom-app.png`.

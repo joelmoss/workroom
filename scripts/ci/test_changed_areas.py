@@ -136,11 +136,11 @@ class ChangedAreasTests(unittest.TestCase):
                          {"packages", "app", "scripts"})
 
     def test_docs_site_runs_the_rust_checks_and_the_shortcuts_page_the_app(self):
-        self.assertEqual(needed("docs-site/pages/guides/remote.md"), {"rust"})
-        self.assertEqual(needed("docs-site/nav.yml"), {"rust"})
-        self.assertEqual(needed("docs-site/pages/reference/keyboard-shortcuts.md"), {"rust", "app"})
+        self.assertEqual(needed("site/docs/pages/guides/remote.md"), {"rust"})
+        self.assertEqual(needed("site/docs/nav.yml"), {"rust"})
+        self.assertEqual(needed("site/docs/pages/reference/keyboard-shortcuts.md"), {"rust", "app"})
         # The CLI pages, which the Rust tests generate and check.
-        self.assertEqual(needed("docs-site/pages/cli/workroom-wait.md"), {"rust"})
+        self.assertEqual(needed("site/docs/pages/cli/workroom-wait.md"), {"rust"})
 
     def test_design_docs_run_nothing_filtered(self):
         self.assertEqual(needed("docs/designs/x.md", "README.md", "scripts/ci/watch_pr_checks.py"),
@@ -204,12 +204,12 @@ class ChangedAreasTests(unittest.TestCase):
         self.assertEqual(needed(""), set(JOBS))
 
     def test_the_union_of_every_path(self):
-        self.assertEqual(needed("docs-site/nav.yml", "macapp/Packages/A/B.swift"),
+        self.assertEqual(needed("site/docs/nav.yml", "macapp/Packages/A/B.swift"),
                          {"rust", "packages", "app", "scripts"})
 
     def test_prints_github_output_lines(self):
         out = io.StringIO()
-        with patch("sys.stdin", io.StringIO("docs-site/nav.yml\n")), redirect_stdout(out):
+        with patch("sys.stdin", io.StringIO("site/docs/nav.yml\n")), redirect_stdout(out):
             main()
         self.assertEqual(out.getvalue(), "rust=true\npackages=false\napp=false\nscripts=false\n")
 

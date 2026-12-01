@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Fails a pull request that changes what users see without touching docs-site/.
+"""Fails a pull request that changes what users see without touching site/docs/.
 
-AGENTS.md: "A PR that changes what users see or do ... updates `docs-site/` in the same PR." This is
+AGENTS.md: "A PR that changes what users see or do ... updates `site/docs/` in the same PR." This is
 the mechanical half of that rule: a change to one of the USER_FACING files below, with no change
-under docs-site/, fails, unless the pull request carries the WAIVER label (a change users can't see,
+under site/docs/, fails, unless the pull request carries the WAIVER label (a change users can't see,
 such as a refactor of SettingsView). The CLI's pages need no entry here: `make docs-check` already
 fails when they are stale.
 
@@ -23,12 +23,12 @@ USER_FACING = (
     "macapp/WorkroomApp/Core/AppShell/DefaultsKeys.swift",
     "macapp/WorkroomApp/Core/AppShell/Shortcuts/ShortcutAction.swift",
 )
-DOCS = "docs-site/"
+DOCS = "site/docs/"
 WAIVER = "no-docs"
 
 
 def problems(paths, labels):
-    """The user-facing files changed with no docs-site/ change and no waiver, in order."""
+    """The user-facing files changed with no site/docs/ change and no waiver, in order."""
     if WAIVER in labels or any(p.startswith(DOCS) for p in paths):
         return []
     return [p for p in paths if p in USER_FACING]
@@ -42,10 +42,10 @@ def main():
         print("docs-site: nothing user-facing changed without its docs.")
         return 0
     for path in found:
-        print(f"::error file={path}::{path} declares what users see, but docs-site/ is unchanged.")
+        print(f"::error file={path}::{path} declares what users see, but site/docs/ is unchanged.")
     print(
-        "Update docs-site/ in this pull request (AGENTS.md; mark a feature no stable release has "
-        f"yet as Nightly, per docs-site/README.md), or add the '{WAIVER}' label if users see no "
+        "Update site/docs/ in this pull request (AGENTS.md; mark a feature no stable release has "
+        f"yet as Nightly, per site/docs/README.md), or add the '{WAIVER}' label if users see no "
         "change."
     )
     return 1
