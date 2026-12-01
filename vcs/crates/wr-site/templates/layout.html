@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ frame.title }}</title>
+  <meta name="description" content="{{ frame.description }}">
+  <link rel="alternate" type="text/markdown" href="{{ frame.url }}.md">
+  {%- block head %}{% endblock %}
+</head>
+<body>
+  <a href="#content" class="skip-link">Skip to content</a>
+  {%- include "partials/header.html" %}
+  <div class="docs-shell">
+    {%- include "partials/sidebar.html" %}
+    {%- block content %}{% endblock %}
+  </div>
+  {%- include "partials/search_dialog.html" %}
+</body>
+</html>

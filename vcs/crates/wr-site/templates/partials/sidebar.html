@@ -1,0 +1,12 @@
+<nav id="docs-sidebar" class="docs-sidebar" aria-label="Docs" data-docs-nav-collapsed-key="docs-nav-collapsed">
+      {%- for group in frame.nav %}
+      <details open data-docs-nav-group="{{ group.title }}">
+        <summary><h2>{{ group.title }}</h2></summary>
+        <ul>
+          {%- for entry in group.entries %}
+          <li><a href="{{ frame.page_url(entry.page) }}"{% if entry.page == frame.current %} aria-current="page"{% endif %}>{{ entry.title }}</a></li>
+          {%- endfor %}
+        </ul>
+      </details>
+      {%- endfor %}
+    </nav>

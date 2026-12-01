@@ -1,17 +1,16 @@
 # site/docs
 
-The source of the Workroom documentation site, served by Codaset at `/workroom/docs`. The plan and
-every decision behind it are in [`docs/designs/docs-site.md`](../../docs/designs/docs-site.md).
+The source of the Workroom documentation, served at `/docs`. The plan and every decision behind it
+are in [`docs/designs/docs-site.md`](../../docs/designs/docs-site.md) and ADR 0085.
 
-This file is the format contract. Codaset's renderer and this repo's check
-(`vcs/crates/workroomd/tests/docs_site.rs`) both implement what it says. If you change a rule here, change both.
+This file is the format contract. The site's generator (`vcs/crates/wr-site`) renders the pages
+and checks them, both from what it says. If you change a rule here, change the generator.
 
 ## Preview and check
 
-- `make docs-preview` runs Codaset's dev server against this checkout's `site/docs/`, at
-  `https://workroom-docs.localhost/workroom/docs`. Refresh the page to see a saved edit. It needs a
-  Codaset checkout at `$CODASET_PATH`, which defaults to `~/dev/codaset`, and runs beside Codaset's own
-  dev server.
+- `make site-preview` builds the site from this checkout and serves it at
+  `http://127.0.0.1:4000/docs`. It rebuilds when you save a file under `site/`; refresh the page to
+  see the edit. `SITE_PORT=` picks another port. It needs only Rust.
 - `make docs-check` runs the checks below. CI runs them too.
 - `make docs-cli` regenerates the CLI reference after you change a command or flag.
 

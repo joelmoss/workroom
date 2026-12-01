@@ -55,7 +55,7 @@ CLI also runs `make contract-test`, and a change to a command or flag `make docs
 | --- | --- | --- |
 | `vcs/crates/workroomd/src/commands/` | The CLI's commands, its `--json` envelopes, config, channels and `update` | `joelmoss` |
 | `vcs/crates/workroomd/` | The rest of the `workroom` binary: the daemon, its terminal sessions and services | `joelmoss` |
-| `vcs/crates/workroomd/tests/docs_site.rs` | The `site/docs/` format check | `joelmoss` |
+| `vcs/crates/wr-site/` | The site's generator, and the `site/docs/` format check | `joelmoss` |
 | `vcs/crates/wr-protocol/` | The wire envelope and per-service frames | `joelmoss` |
 | `vcs/crates/wr-vcs-git/` | Daemon-side git reads | `joelmoss` |
 | `vcs/crates/wr-vcs-model/` | VCS domain types served as JSON | `joelmoss` |

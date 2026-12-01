@@ -9,6 +9,7 @@ members = [
   "crates/wr-protocol",
   "crates/wr-exec",
   "crates/ghostty-vt",
+  "crates/wr-site",
 ]
 resolver = "2"
 
