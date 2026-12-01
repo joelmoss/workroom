@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Workroom</title>
+    <item>
+      <!-- wr:nightly:3216 -->
+      <title>Workroom 3.3.0-nightly.3216</title>
+      <pubDate>Sun, 29 Nov 2026 15:44:41 +0000</pubDate>
+      <sparkle:version>3216</sparkle:version>
+      <sparkle:shortVersionString>3.3.0-nightly.3216</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <sparkle:channel>nightly</sparkle:channel>
+      <link>https://github.com/joelmoss/workroom/releases/tag/nightly</link>
+      <description><![CDATA[<p dir="auto">Rolling nightly build from the tip of master.</p>]]></description>
+      <enclosure url="https://github.com/joelmoss/workroom/releases/download/nightly/workroom-macos-app_nightly.dmg" sparkle:edSignature="c2lnbmF0dXJl" length="36812268" type="application/octet-stream" />
+    </item>
+    <item>
+      <!-- wr:pre:3201 -->
+      <title>Workroom 3.3.0-beta.1</title>
+      <pubDate>Sun, 29 Nov 2026 09:00:00 +0000</pubDate>
+      <sparkle:version>3201</sparkle:version>
+      <sparkle:shortVersionString>3.3.0-beta.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <sparkle:channel>pre</sparkle:channel>
+      <link>https://github.com/joelmoss/workroom/releases/tag/v3.3.0-beta.1</link>
+      <description><![CDATA[<p dir="auto">Release notes for 3.3.0-beta.1.</p>]]></description>
+      <enclosure url="https://github.com/joelmoss/workroom/releases/download/v3.3.0-beta.1/workroom-macos-app_3.3.0-beta.1.dmg" sparkle:edSignature="c2lnbmF0dXJl" length="36500000" type="application/octet-stream" />
+    </item>
+    <item>
+      <!-- wr:stable:3183 -->
+      <title>Workroom 3.2.0</title>
+      <pubDate>Sat, 28 Nov 2026 15:03:29 +0000</pubDate>
+      <sparkle:version>3183</sparkle:version>
+      <sparkle:shortVersionString>3.2.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <link>https://github.com/joelmoss/workroom/releases/tag/v3.2.0</link>
+      <description><![CDATA[<p dir="auto">Release notes for 3.2.0.</p>]]></description>
+      <enclosure url="https://github.com/joelmoss/workroom/releases/download/v3.2.0/workroom-macos-app_3.2.0.dmg" sparkle:edSignature="c2lnbmF0dXJl" length="35230170" type="application/octet-stream" />
+    </item>
+  </channel>
+</rss>

@@ -4,16 +4,19 @@
 
 use std::path::Path;
 
-use crate::Error;
 use crate::docs::{self, Docs};
+use crate::download;
 use crate::output::Output;
+use crate::{Error, Settings};
 
 /// Builds the site whose source is `site` (the repo's `site/` folder): its docs from `site/docs`
-/// and its static files from `site/assets`.
-pub fn build(site: &Path) -> Result<Output, Error> {
+/// and its static files from `site/assets`. `settings` says where the build reads what is not in
+/// the repo (the release appcast).
+pub fn build(site: &Path, settings: &Settings) -> Result<Output, Error> {
     let mut output = Output::default();
     let docs = Docs::load(&site.join("docs"))?;
     docs::pages::add(&docs, &mut output)?;
     output.add_folder(&site.join("assets"), "assets")?;
+    download::add(&settings.appcast, &mut output)?;
     Ok(output)
 }

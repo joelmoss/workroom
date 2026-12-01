@@ -4,6 +4,9 @@
 //! Paths are the served paths without their leading `/`. A page at an extensionless URL is
 //! written as `<url>.html` ([`Output::page`]): Cloudflare Pages serves `docs.html` at `/docs`,
 //! where `docs/index.html` would first redirect `/docs` to `/docs/`.
+//!
+//! Redirects are registered the same way ([`Output::redirect`]) and written as the one `_redirects`
+//! file Cloudflare Pages reads, which no producer writes by hand.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,6 +17,18 @@ use crate::Error;
 #[derive(Default, Debug)]
 pub struct Output {
     files: BTreeMap<String, Vec<u8>>,
+    redirects: Vec<Redirect>,
+}
+
+/// The file Cloudflare Pages reads redirect rules from.
+const REDIRECTS_FILE: &str = "_redirects";
+
+/// One redirect rule: `from` (an absolute path) goes to `to` (an absolute path or an https URL).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Redirect {
+    pub from: String,
+    pub to: String,
+    pub status: u16,
 }
 
 impl Output {
@@ -33,11 +48,59 @@ impl Output {
         {
             return Err(Error::new(format!("{path:?} is not a served path")));
         }
+        if path == REDIRECTS_FILE {
+            return Err(Error::new(format!(
+                "{path} is written from the registered redirects, not added as a file"
+            )));
+        }
         if self.files.contains_key(&path) {
             return Err(Error::new(format!("{path} is written twice")));
         }
         self.files.insert(path, content.into());
         Ok(())
+    }
+
+    /// Registers a redirect rule. A path redirected twice is a bug in the generator, so it fails
+    /// the build, as a file written twice does. Rules are written in registration order, which is
+    /// the order Cloudflare applies them in.
+    pub fn redirect(&mut self, from: &str, to: &str, status: u16) -> Result<(), Error> {
+        let plain = |text: &str| !text.chars().any(|c| c.is_whitespace() || c.is_control());
+        if !from.starts_with('/') || !plain(from) {
+            return Err(Error::new(format!("{from:?} is not a redirectable path")));
+        }
+        if !(to.starts_with('/') || to.starts_with("https://")) || !plain(to) {
+            return Err(Error::new(format!("{from} cannot redirect to {to:?}")));
+        }
+        if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+            return Err(Error::new(format!("{status} is not a redirect status")));
+        }
+        if self.redirects.iter().any(|rule| rule.from == from) {
+            return Err(Error::new(format!("{from} is redirected twice")));
+        }
+        self.redirects.push(Redirect {
+            from: from.to_string(),
+            to: to.to_string(),
+            status,
+        });
+        Ok(())
+    }
+
+    /// The redirect rules, in registration order.
+    pub fn redirects(&self) -> &[Redirect] {
+        &self.redirects
+    }
+
+    /// The `_redirects` file's text, or `None` when nothing is redirected.
+    fn redirects_file(&self) -> Option<String> {
+        if self.redirects.is_empty() {
+            return None;
+        }
+        Some(
+            self.redirects
+                .iter()
+                .map(|rule| format!("{} {} {}\n", rule.from, rule.to, rule.status))
+                .collect(),
+        )
     }
 
     /// Registers the HTML page served at `url`, an absolute, extensionless URL such as `/docs` or
@@ -86,9 +149,14 @@ impl Output {
         self.files.get(path).map(Vec::as_slice)
     }
 
-    /// Every served path, sorted.
+    /// Every served path, sorted, with `_redirects` when there are redirects.
     pub fn paths(&self) -> impl Iterator<Item = &str> {
-        self.files.keys().map(String::as_str)
+        let mut paths: Vec<&str> = self.files.keys().map(String::as_str).collect();
+        if !self.redirects.is_empty() {
+            paths.push(REDIRECTS_FILE);
+            paths.sort_unstable();
+        }
+        paths.into_iter()
     }
 
     /// Writes every file under `dir`, which must not exist yet: a build never writes into, or
@@ -105,6 +173,11 @@ impl Output {
             std::fs::write(&file, content)
                 .map_err(|error| Error::new(format!("write {}: {error}", file.display())))?;
         }
+        if let Some(redirects) = self.redirects_file() {
+            let file = dir.join(REDIRECTS_FILE);
+            std::fs::write(&file, redirects)
+                .map_err(|error| Error::new(format!("write {}: {error}", file.display())))?;
+        }
         Ok(())
     }
 }
@@ -114,5 +187,48 @@ pub fn page_path(url: &str) -> String {
     match url.trim_start_matches('/') {
         "" => "index.html".to_string(),
         path => format!("{path}.html"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redirects_are_written_in_order_to_one_file() {
+        let mut output = Output::default();
+        output.redirect("/b", "/docs", 301).unwrap();
+        output
+            .redirect("/a", "https://example.test/x", 302)
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!("wr-site-redirects-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        output.write_to(&dir).unwrap();
+        let written = std::fs::read_to_string(dir.join("_redirects")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(written, "/b /docs 301\n/a https://example.test/x 302\n");
+        assert!(output.paths().any(|path| path == "_redirects"));
+    }
+
+    #[test]
+    fn a_site_without_redirects_writes_no_file() {
+        assert!(!Output::default().paths().any(|path| path == "_redirects"));
+    }
+
+    #[test]
+    fn bad_rules_and_repeats_fail_the_build() {
+        let mut output = Output::default();
+        output.redirect("/a", "/b", 302).unwrap();
+        for (from, to, status) in [
+            ("/a", "/c", 302),
+            ("a", "/c", 302),
+            ("/x y", "/c", 302),
+            ("/x", "http://example.test", 302),
+            ("/x", "/c d", 302),
+            ("/x", "/c", 200),
+        ] {
+            assert!(output.redirect(from, to, status).is_err(), "{from} {to}");
+        }
+        assert!(output.add("_redirects", "x").is_err());
     }
 }

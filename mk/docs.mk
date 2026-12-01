@@ -32,6 +32,11 @@ docs-cli: ## Regenerate site/docs/pages/cli and the generated Reference pages fr
 # The generator builds into a folder of its own under the temp folder and serves it on 127.0.0.1;
 # an edit under site/ rebuilds it. A change to the generator itself (its templates included) needs
 # a restart. SITE_PORT picks another port, for a second checkout's preview.
+#
+# /download reads the release appcast. The preview uses the fixture appcast, so it needs no network
+# and shows no real release; WR_SITE_APPCAST=<url or file> picks another, the real feed included
+# (WR_SITE_APPCAST=https://github.com/joelmoss/workroom/releases/download/appcast/appcast.xml).
 SITE_PORT ?= 4000
-site-preview: ## Serve this checkout's site/ at http://127.0.0.1:4000 and rebuild it on save (SITE_PORT=)
-	@$(SITE_CARGO) run --quiet --manifest-path vcs/Cargo.toml -p wr-site -- preview "$(CURDIR)/site" $(SITE_PORT)
+SITE_PREVIEW_APPCAST ?= $(CURDIR)/vcs/crates/wr-site/tests/fixtures/appcasts/pre-ahead.xml
+site-preview: ## Serve this checkout's site/ at http://127.0.0.1:4000 and rebuild it on save (SITE_PORT=, WR_SITE_APPCAST=)
+	@WR_SITE_APPCAST="$${WR_SITE_APPCAST:-$(SITE_PREVIEW_APPCAST)}" $(SITE_CARGO) run --quiet --manifest-path vcs/Cargo.toml -p wr-site -- preview "$(CURDIR)/site" $(SITE_PORT)
