@@ -100,7 +100,7 @@ pub fn serve(site: &Path, port: u16, settings: &Settings) -> Result<(), Error> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .map_err(|error| Error::new(format!("listen on 127.0.0.1:{port}: {error}")))?;
     println!(
-        "The site is at http://127.0.0.1:{port}/docs (built in {})",
+        "The site is at http://127.0.0.1:{port}/ (built in {})",
         workspace.display()
     );
     println!(
@@ -162,6 +162,7 @@ fn rebuild_on_change(
     changes: &mpsc::Receiver<notify::Result<notify::Event>>,
 ) {
     let mut generation = 0u32;
+    let mut retired = None;
     while changes.recv().is_ok() {
         // An editor's save is several events; build once they settle.
         while changes.recv_timeout(Duration::from_millis(150)).is_ok() {}
@@ -174,13 +175,21 @@ fn rebuild_on_change(
                     .map(|mut root| std::mem::replace(&mut *root, next))
                     .ok();
                 println!("Rebuilt.");
-                // A build folder this loop or `serve` made in `workspace`, never anything else.
                 if let Some(previous) = previous {
-                    let _ = std::fs::remove_dir_all(previous);
+                    retire(&mut retired, previous);
                 }
             }
             Err(error) => eprintln!("The site didn't build; still serving the last build: {error}"),
         }
+    }
+}
+
+/// Keeps `previous`, the build just replaced, for one more rebuild and deletes the one before it:
+/// a request thread that took the old root may still be reading from it. Only build folders this
+/// loop or `serve` made in the workspace are passed here, never anything else.
+fn retire(retired: &mut Option<PathBuf>, previous: PathBuf) {
+    if let Some(older) = retired.replace(previous) {
+        let _ = std::fs::remove_dir_all(older);
     }
 }
 
@@ -210,12 +219,6 @@ fn respond(stream: TcpStream, root: &Path) -> std::io::Result<()> {
         );
     }
     let extra = headers_for(root, url);
-    // The landing page isn't built yet; until it is, `/` is the docs.
-    if url == "/" && resolve(root, url).is_none() {
-        return stream.write_all(
-            b"HTTP/1.1 302 Found\r\nLocation: /docs\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        );
-    }
     let head_only = method == "HEAD";
     if let Some((to, status)) = redirect_for(root, url) {
         return stream.write_all(
@@ -347,6 +350,26 @@ fn write_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replaced_build_stays_for_one_more_rebuild() {
+        let workspace = std::env::temp_dir().join(format!("wr-site-retire-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&workspace);
+        let builds: Vec<PathBuf> = (0..3)
+            .map(|n| workspace.join(format!("build-{n}")))
+            .collect();
+        for build in &builds {
+            std::fs::create_dir_all(build).unwrap();
+        }
+        let mut retired = None;
+        retire(&mut retired, builds[0].clone());
+        assert!(builds[0].is_dir(), "the replaced build is still readable");
+        retire(&mut retired, builds[1].clone());
+        assert!(!builds[0].exists(), "the one before it is gone");
+        assert!(builds[1].is_dir());
+        assert!(builds[2].is_dir(), "the live build is never touched");
+        let _ = std::fs::remove_dir_all(&workspace);
+    }
 
     #[test]
     fn the_previews_redirects_come_from_the_builds_file() {

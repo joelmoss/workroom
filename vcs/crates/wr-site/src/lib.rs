@@ -8,6 +8,7 @@
 //! - [`download`] writes `/download` as a redirect to the newest installer in the release appcast.
 //! - [`delivery`] is how the site is served: `_headers` (the CSP), the sitemap, `robots.txt` and
 //!   the old Codaset URLs' redirects.
+//! - [`landing`] writes the landing page at `/`, naming the release `/download` offers.
 //! - [`output`] is the single place files are registered: one path, one file, and one writer.
 //! - [`docs`] is the docs' model (`nav.yml`, pages and their front matter, images), with
 //!   [`docs::markdown`] rendering a page's Markdown and [`docs::pages`] writing the docs pages.
@@ -21,6 +22,7 @@ pub mod contract;
 pub mod delivery;
 pub mod docs;
 pub mod download;
+pub mod landing;
 pub mod output;
 pub mod preview;
 pub mod templates;

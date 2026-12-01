@@ -1,0 +1,306 @@
+{#- The landing page at `/`, in the site's frame with no sidebar. The swatches, the Settings
+    window and the splits' steps are baked in (landing/*.svg), drawn from the app's bundled theme
+    files. landing.js drives every scene; without it, or with reduced motion, each shows its
+    finished state. The release it names is the one /download offers. #}
+{% extends "base.html" %}
+{% block head %}
+  <link rel="stylesheet" href="/assets/css/landing.css">
+{%- endblock %}
+{% block scripts %}
+  <script type="module" src="/assets/js/landing.js"></script>
+{%- endblock %}
+{% block body %}
+<main id="content">
+  <section class="hero lit-rooms" id="top" aria-labelledby="hero-title">
+    <h1 id="hero-title" class="environment-headline" aria-label="It’s your IDE, Integrated Development Environment; your ADE, Agent Development Environment; your TDE, Terminal Development Environment; your EDE, Everything Development Environment"><span class="environment-headline-line" data-environment-headline aria-hidden="true"><span>It’s your</span> <span class="environment-acronym" data-environment-acronym>IDE</span><span class="environment-expansion"><span data-environment-descriptor>Integrated</span> Development Environment</span></span></h1>
+    <p class="lead">Workroom is an open source development environment and terminal multiplexer for the modern software builder. Fast, native, feature-rich, and persistent - it&#39;s designed to be the beating heart of all the software you create.</p>
+    <div class="hero-actions"><a data-variant-button data-variant="download" href="/download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v10l3.5-3.5 1.4 1.4-5.9 5.9-5.9-5.9 1.4-1.4L11 13V3Zm-6 15h14v3H5v-3Z"></path></svg>Download for Mac</a><a data-variant-button data-variant="quiet" href="/docs">Read the docs</a>
+    </div>
+    <p class="platform-note"><span class="requirements">For Macs with Apple silicon, on macOS 15 or later.</span> Version {{ version }}. Free and <a href="{{ repo_url }}">open source</a>.</p>
+    <figure class="product-shot" id="product">
+      <div class="proof-frame">
+        <video class="proof-video" poster="/assets/images/workroom-app.png" width="1720" height="1080" autoplay muted loop playsinline aria-label="Workroom on macOS: workrooms side by side with Claude Code and a dev server, a new workroom created on a cloud machine, an alert when an agent needs you, a side-by-side diff with pull-request checks and merge options, and the dev server back with one key after a relaunch.">
+          <source src="/assets/images/workroom-demo.av1.mp4" type="video/mp4; codecs=&quot;av01.0.08M.08&quot;">
+          <source src="/assets/images/workroom-demo.mp4" type="video/mp4"></video>
+      </div>
+      <button type="button" class="video-toggle" aria-label="Pause video" title="Pause video" data-video-toggle data-state="playing"><svg viewBox="0 0 24 24" class="icon-pause" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"></path></svg><svg viewBox="0 0 24 24" class="icon-play" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"></path></svg>
+      </button>
+    </figure>
+  </section>
+  <p class="definition">A <dfn>workroom</dfn> is your own copy of a project for one task, with its own terminals that keep running when you close the app. Open as many as you like, side by side.</p>
+  <section class="feature-detail" aria-labelledby="feature-detail-title">
+    <div class="terminal-band dark-surface">
+      <h2 id="feature-detail-title" class="band-title"><span>The terminal has always been where software gets built, and with coding agents it matters more than ever.</span> <span>So Workroom is built around it.</span></h2>
+      <div class="daemon">
+        <div>
+          <h3>Your terminals keep running, wherever they are</h3>
+          <p>Quit Workroom and everything carries on: your dev server, your tests, your agent mid-conversation. Open it again and every terminal is just as you left it. On another machine, they keep going even while your Mac is asleep.</p>
+          <ul class="daemon-survives">
+            <li>
+              <h4>Quit and come back</h4>
+              <p>Every terminal picks up where it left off.</p>
+            </li>
+            <li>
+              <h4>Close the lid</h4>
+              <p>Work on another machine carries on, and reconnects by itself when you are back.</p>
+            </li>
+            <li>
+              <h4>Change Wi-Fi</h4>
+              <p>Your terminals stay connected, or reconnect straight away.</p>
+            </li>
+            <li>
+              <h4>Switch Macs</h4>
+              <p>Leave something running on another machine, and pick it up from a different Mac.</p>
+            </li>
+          </ul>
+        </div>
+        <figure class="daemon-map">
+          <div class="daemon-app">
+            <p>Workroom on your Mac</p>
+            <p class="daemon-note">Your windows, tabs and splits</p>
+          </div>
+          <ul class="daemon-hosts">
+            <li>
+              <div>
+                <p>This Mac</p>
+                <p class="daemon-note">Right here</p>
+              </div>
+              <div class="daemon-process"><span class="daemon-helper">helper</span>
+                <ul>
+                  <li>claude</li>
+                  <li>bin/dev</li>
+                </ul>
+              </div></li>
+            <li>
+              <div>
+                <p>A container</p>
+                <p class="daemon-note">Also on this Mac</p>
+              </div>
+              <div class="daemon-process"><span class="daemon-helper">helper</span>
+                <ul>
+                  <li>codex</li>
+                </ul>
+              </div></li>
+            <li>
+              <div>
+                <p>A cloud machine</p>
+                <p class="daemon-note">Spun up for you</p>
+              </div>
+              <div class="daemon-process"><span class="daemon-helper">helper</span>
+                <ul>
+                  <li>claude</li>
+                  <li>npm run dev</li>
+                </ul>
+              </div></li>
+            <li>
+              <div>
+                <p>Your own server</p>
+                <p class="daemon-note">One you already use</p>
+              </div>
+              <div class="daemon-process"><span class="daemon-helper">helper</span>
+                <ul>
+                  <li>bin/test</li>
+                </ul>
+              </div></li>
+          </ul>
+          <figcaption class="visually-hidden">Workroom on your Mac connects to a small helper on each machine your work runs on: this Mac, a container, a cloud machine or your own server. Each helper keeps the terminals there running.</figcaption>
+        </figure>
+      </div>
+      <div class="themes" aria-labelledby="themes-title" role="group">
+        <div class="themes-stage">
+          {%- include "landing/themes-field.svg" %}
+          <div class="scene-head">
+            <h3 id="themes-title">Hundreds of themes, a keystroke away</h3>
+            <p class="visually-hidden">Choose from hundreds of themes, or bring your own, and pair a light one with a dark one to follow your Mac&#39;s appearance.</p>
+            <p class="scene-claim">Press ⌘⇧K from anywhere to try them live with ↑ and ↓, and star your favourites to see just those.</p>
+          </div>
+          <div class="themes-scene">
+            <figure class="themes-mock" role="img" aria-label="Workroom's Settings, on its Themes pane: the Catppuccin family's light and dark themes side by side, the dark one on screen, over a grid of themes, each in its own colours, Catppuccin Mocha chosen and two favourites starred. Around it, swatches of more of the 854 themes Workroom comes with.">
+              <div class="tm-shadow"></div>
+              {%- include "landing/themes-settings-wide.svg" %}
+              {%- include "landing/themes-settings-narrow.svg" %}
+              <p class="tm-count"><span class="tm-count-number">854</span><span class="tm-count-label"><span>T</span><span>h</span><span>e</span><span>m</span><span>e</span><span>s</span></span></p>
+            </figure>
+          </div>
+        </div>
+      </div>
+      <div class="feature-row">
+        <div class="feature-copy">
+          <h3>A fresh copy for every task</h3>
+          <p>Each workroom is its own copy of your project, so starting something new never means stashing, switching branches or tidying up first.</p>
+        </div>
+        <div class="feature-cue">
+          <div class="workrooms-mock" role="img" aria-label="A project's workrooms: your own checkout on main, then three workrooms, each its own copy on its own branch." data-workrooms-mock data-focus-before="session-login">
+            <p class="wm-project">acme-app</p>
+            <ul>
+              <li class="wm-row wm-root"><span class="wm-mark" aria-hidden="true"></span><span class="wm-name">Your checkout</span><span class="wm-branch">main</span></li>
+              <li class="wm-row" data-name="session-login"><span class="wm-mark" aria-hidden="true"></span><span class="wm-name">session-login</span><span class="wm-branch">workroom/session-login</span></li>
+              <li class="wm-row" data-name="rate-limiting"><span class="wm-mark" aria-hidden="true"></span><span class="wm-name">rate-limiting</span><span class="wm-branch">workroom/rate-limiting</span></li>
+              <li class="wm-row" data-name="fix-flaky-test"><span class="wm-mark" aria-hidden="true"></span><span class="wm-name">fix-flaky-test</span><span class="wm-branch">workroom/fix-flaky-test</span></li>
+              <li class="wm-row wm-added is-focus" data-name="add-dark-mode"><span class="wm-mark" aria-hidden="true"></span><span class="wm-name">add-dark-mode</span><span class="wm-branch">workroom/add-dark-mode</span></li>
+              <li class="wm-row wm-new"><span class="wm-mark" aria-hidden="true"></span><span class="wm-name">New workroom</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="splits" data-splits="[{&quot;on&quot;:[&quot;w1&quot;,&quot;w1-left&quot;,&quot;t1&quot;],&quot;focus&quot;:&quot;t1&quot;},{&quot;on&quot;:[&quot;t2&quot;],&quot;focus&quot;:&quot;t2&quot;},{&quot;on&quot;:[&quot;w2&quot;,&quot;w2-top&quot;,&quot;t3&quot;],&quot;focus&quot;:&quot;t3&quot;},{&quot;on&quot;:[&quot;w2-bottom&quot;,&quot;t4&quot;],&quot;focus&quot;:&quot;t4&quot;},{&quot;on&quot;:[&quot;t6&quot;],&quot;focus&quot;:&quot;t6&quot;},{&quot;on&quot;:[&quot;t5&quot;],&quot;focus&quot;:&quot;t5&quot;},{&quot;on&quot;:[&quot;t7&quot;],&quot;focus&quot;:&quot;t7&quot;}]">
+        <div class="splits-stage">
+          <div class="splits-layout">
+            <div class="scene-head">
+              <h3>Split anything</h3>
+              <p class="scene-quip">Splitsville! Splittastic! Splitoon!</p>
+              <p class="scene-claim">Put workrooms side by side, even from different projects, and split their terminals right or down. Each one keeps its own splits.</p>
+            </div>
+            <figure class="splits-window" role="img" aria-label="Two workrooms side by side in one window, from different projects, each with its own terminal splits. The first has its terminal split right, then down; the second has its terminal split down, then right, and right again.">
+              <div class="splits-chrome"><i></i><i></i><i></i></div>
+              <div class="splits-body">
+                <div class="splits-split splits-row">
+                  <div class="splits-slot is-on" data-slot="w1">
+                    <div class="splits-workroom">
+                      <p class="splits-workroom-name">acme-app</p>
+                      <div class="splits-workroom-body">
+                        <div class="splits-split splits-row">
+                          <div class="splits-slot is-on" data-slot="w1-left">
+                            <div class="splits-split splits-col">
+                              <div class="splits-slot is-on" data-slot="t1">
+                                <div class="splits-pane" data-pane="t1">
+                                  <div class="splits-tabs"><i></i><i></i></div>
+                                  <p class="splits-command"><span class="splits-prompt">%</span> claude</p>
+                                  <div class="splits-lines"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
+                              <div class="splits-slot is-on" data-slot="t5">
+                                <div class="splits-pane" data-pane="t5">
+                                  <div class="splits-tabs"><i></i></div>
+                                  <p class="splits-command"><span class="splits-prompt">%</span> rspec</p>
+                                  <div class="splits-lines"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div></div></div>
+                          <div class="splits-slot is-on" data-slot="t2">
+                            <div class="splits-pane" data-pane="t2">
+                              <div class="splits-tabs"><i></i></div>
+                              <p class="splits-command"><span class="splits-prompt">%</span> bin/dev</p>
+                              <div class="splits-lines"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div></div></div></div></div>
+                  <div class="splits-slot is-on" data-slot="w2">
+                    <div class="splits-workroom">
+                      <p class="splits-workroom-name">docs-site</p>
+                      <div class="splits-workroom-body">
+                        <div class="splits-split splits-col">
+                          <div class="splits-slot is-on" data-slot="w2-top">
+                            <div class="splits-split splits-row">
+                              <div class="splits-slot is-on" data-slot="t3">
+                                <div class="splits-pane" data-pane="t3">
+                                  <div class="splits-tabs"><i></i><i></i><i></i></div>
+                                  <p class="splits-command"><span class="splits-prompt">%</span> codex</p>
+                                  <div class="splits-lines"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
+                              <div class="splits-slot is-on" data-slot="t7">
+                                <div class="splits-pane is-focus" data-pane="t7">
+                                  <div class="splits-tabs"><i></i></div>
+                                  <p class="splits-command"><span class="splits-prompt">%</span> vitest</p>
+                                  <div class="splits-lines"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div></div></div>
+                          <div class="splits-slot is-on" data-slot="w2-bottom">
+                            <div class="splits-split splits-row">
+                              <div class="splits-slot is-on" data-slot="t4">
+                                <div class="splits-pane" data-pane="t4">
+                                  <div class="splits-tabs"><i></i></div>
+                                  <p class="splits-command"><span class="splits-prompt">%</span> vite</p>
+                                  <div class="splits-lines"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div>
+                              <div class="splits-slot is-on" data-slot="t6">
+                                <div class="splits-pane" data-pane="t6">
+                                  <div class="splits-tabs"><i></i><i></i></div>
+                                  <p class="splits-command"><span class="splits-prompt">%</span> git log</p>
+                                  <div class="splits-lines"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div></div></div></div></div></div></div></div></div>
+            </figure></div></div></div></div>
+    <section class="feature-rows" aria-labelledby="agents-title">
+      <h2 id="agents-title">Made for working with agents</h2>
+      <div class="feature-row">
+        <div class="feature-copy">
+          <h3>When a command fails, it tells you why</h3>
+          <p>You get a plain explanation and a fix to try. Nothing runs until you say so, risky commands are flagged, and anything that looks like a password stays out of the agent&#39;s sight.</p>
+        </div>
+        <div class="feature-cue"><span class="feature-mock" role="img" aria-label="A failed command with a one-line diagnosis and a suggested fix."><span>✕ exit 1 · bundle exec rspec</span><span class="mock-reason">Gemfile.lock moved but the gem was never installed in this workroom.</span><span class="mock-fix"><span>→ bundle install</span><span class="mock-action">[ Insert ]</span><span class="mock-action">[ Investigate ]</span></span></span></div></div>
+      <div class="feature-row">
+        <div class="feature-copy">
+          <h3>See how much agent time you have left</h3>
+          <p>What is left of your agent allowance, and when it resets, sits at the foot of the terminal, so you find out you&#39;re running low while you can still plan around it.</p>
+        </div>
+        <div class="feature-cue">
+          <div class="usage-mock" role="img" aria-label="The agent's usage above the terminal footer: 94% of this session used, 5% ahead of pace, and 26% of the week, 13% in reserve." data-usage-mock="[{&quot;key&quot;:&quot;session&quot;,&quot;title&quot;:&quot;Session&quot;,&quot;short&quot;:&quot;5h&quot;,&quot;window&quot;:300,&quot;used&quot;:[40,94],&quot;reset&quot;:[120,33]},{&quot;key&quot;:&quot;weekly&quot;,&quot;title&quot;:&quot;Weekly&quot;,&quot;short&quot;:&quot;wk&quot;,&quot;window&quot;:10080,&quot;used&quot;:[5,26],&quot;reset&quot;:[6600,6120]}]">
+            <div class="um-pop">
+              <div class="um-meter" data-meter="session" data-state="deficit">
+                <p class="um-head"><span class="um-title">Session <span class="um-used">94</span>% used</span><span class="um-reset">Resets in 33m</span></p>
+                <svg class="um-bar" viewbox="0 0 100 10" preserveaspectratio="none" aria-hidden="true">
+                  <rect class="um-track" y="2.5" width="100" height="5"></rect>
+                  <rect class="um-fill" y="2.5" width="94" height="5"></rect>
+                  <rect class="um-pace" x="88.4" width="1.2" height="10"></rect>
+                </svg>
+                <p class="um-note"><span class="um-delta">5% in deficit</span> · <span class="um-outlook">May run out before reset</span></p>
+              </div>
+              <div class="um-meter" data-meter="weekly" data-state="reserve">
+                <p class="um-head"><span class="um-title">Weekly <span class="um-used">26</span>% used</span><span class="um-reset">Resets in 4d 6h</span></p>
+                <svg class="um-bar" viewbox="0 0 100 10" preserveaspectratio="none" aria-hidden="true">
+                  <rect class="um-track" y="2.5" width="100" height="5"></rect>
+                  <rect class="um-fill" y="2.5" width="26" height="5"></rect>
+                  <rect class="um-pace" x="38.4" width="1.2" height="10"></rect>
+                </svg>
+                <p class="um-note"><span class="um-delta">13% in reserve</span> · <span class="um-outlook">Lasts until reset</span></p>
+              </div>
+            </div>
+            <p class="um-footer" aria-hidden="true">Claude · 5h <span class="um-foot-used" data-meter="session">94%</span><span class="um-foot-delta" data-meter="session"> (+5%)</span> · wk <span class="um-foot-used" data-meter="weekly">26%</span></p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </section>
+  <section class="also" aria-labelledby="also-title">
+    <h2 id="also-title">Also in the box</h2>
+    <div class="also-groups">
+      <div>
+        <h3>Review and ship</h3>
+        <ul>
+          <li>
+            <p class="also-name">See what changed</p>
+            <p>Browse the changes and the history, and compare versions side by side.</p>
+          </li>
+          <li>
+            <p class="also-name">Pull requests and checks</p>
+            <p>Open, review and merge them, and keep an eye on their checks.</p>
+          </li>
+        </ul>
+      </div>
+      <div>
+        <h3>Keep up with your agents</h3>
+        <ul>
+          <li>
+            <p class="also-name">Know when an agent needs you</p>
+            <p>Claude Code and Codex show what they are doing on every tab, and let you know when one is waiting.</p>
+          </li>
+          <li>
+            <p class="also-name">Notifications you can act on</p>
+            <p>Unread counts on the tab, the project, the Dock and the menu bar.</p>
+          </li>
+        </ul>
+      </div>
+      <div>
+        <h3>Run the project</h3>
+        <ul>
+          <li>
+            <p class="also-name">One key to run your project</p>
+            <p>Start your dev server in its own tab, and see how it ended.</p>
+          </li>
+          <li>
+            <p class="also-name">New workrooms set themselves up</p>
+            <p>Your install steps run on their own, each with its own log.</p>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+  <section class="download-close" aria-labelledby="download-title">
+    <div>
+      <h2 id="download-title">Make room for the next task.</h2>
+      <p>Free and open source. Version {{ version }} is the latest {{ release_kind }}, for Macs with Apple silicon on macOS 15 or later.</p>
+    </div>
+    <p class="next-steps">Open the download and drag Workroom into your Applications folder. It opens without any security warnings and keeps itself up to date. On a different computer? The <a href="/docs/get-started/install">workroom command-line tool</a> works on Mac and Linux.</p>
+    <div class="close-actions"><a data-variant-button data-variant="download" href="/download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v10l3.5-3.5 1.4 1.4-5.9 5.9-5.9-5.9 1.4-1.4L11 13V3Zm-6 15h14v3H5v-3Z"></path></svg>Download for Mac</a><a data-variant-button data-variant="quiet" href="/docs">Read the docs</a>
+    </div>
+  </section>
+</main>
+{%- endblock %}
+

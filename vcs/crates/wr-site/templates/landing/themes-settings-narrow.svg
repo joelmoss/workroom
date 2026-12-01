@@ -1,0 +1,135 @@
+<svg class="tm-settings tm-narrow" viewbox="0 0 360 568" aria-hidden="true">
+  <g class="tm-frame">
+    <rect width="360" height="568" rx="14" fill="#1e1e2e"></rect>
+    <rect x="0.5" y="0.5" width="359" height="567" rx="13.5" fill="none" stroke="#cdd6f4" stroke-opacity="0.14"></rect>
+    <circle cx="20" cy="20" r="5" fill="#cdd6f4" fill-opacity="0.2"></circle>
+    <circle cx="35" cy="20" r="5" fill="#cdd6f4" fill-opacity="0.2"></circle>
+    <circle cx="50" cy="20" r="5" fill="#cdd6f4" fill-opacity="0.2"></circle>
+    <text x="180" y="24" font-size="12" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.5">Settings</text>
+    <text x="16" y="54" font-size="18" font-weight="700" fill="#cdd6f4">Themes</text>
+    <rect x="16" y="70" width="328" height="190" rx="12" fill="#282839" stroke="#cdd6f4" stroke-opacity="0.1"></rect>
+    <text x="34" y="94" font-size="11" fill="#cdd6f4" fill-opacity="0.55">Theme family</text>
+    <text x="106.6" y="94" font-size="12" font-weight="600" fill="#cdd6f4">Catppuccin</text>
+    <rect x="196" y="81" width="138" height="20" rx="6" fill="#cdd6f4" fill-opacity="0.08"></rect>
+    <rect x="198.0" y="83" width="42.0" height="16" rx="5" fill="#37384a"></rect>
+    <text x="219.0" y="94.6" font-size="10" font-weight="600" text-anchor="middle" fill="#cdd6f4">System</text>
+    <text x="265.0" y="94.6" font-size="10" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.65">Light</text>
+    <text x="311.0" y="94.6" font-size="10" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.65">Dark</text>
+    <rect x="24" y="114" width="148" height="96" rx="8" fill="#eff1f5"></rect>
+    <rect x="24" y="114" width="41.440000000000005" height="96" rx="8" fill="#e6e8ed"></rect>
+    <rect x="57.44" y="114" width="8" height="96" fill="#e6e8ed"></rect>
+    <rect x="65.44" y="114" width="0.75" height="96" fill="#4c4f69" fill-opacity="0.12"></rect>
+    <rect x="34" y="132" width="12.864000000000003" height="4" rx="2" fill="#4c4f69" fill-opacity="0.18"></rect>
+    <rect x="29" y="142" width="31.440000000000005" height="14" rx="4" fill="#bacbef"></rect>
+    <rect x="34" y="147" width="17.152000000000005" height="4" rx="2" fill="#1e66f5" fill-opacity="0.7"></rect>
+    <rect x="34" y="162" width="10.720000000000002" height="4" rx="2" fill="#4c4f69" fill-opacity="0.18"></rect>
+    <rect x="34" y="177" width="15.008000000000003" height="4" rx="2" fill="#4c4f69" fill-opacity="0.18"></rect>
+    <rect x="66.19" y="114" width="105.81" height="20" fill="#e6e8ed"></rect>
+    <rect x="73.44" y="119" width="40" height="10" rx="3" fill="#eff1f5"></rect>
+    <rect x="119.44" y="122.5" width="26" height="3" rx="1.5" fill="#4c4f69" fill-opacity="0.2"></rect>
+    <defs>
+      <clipPath id="tm-preview-narrow-light">
+        <rect x="24" y="114" width="148" height="96" rx="8"></rect>
+      </clipPath>
+    </defs>
+    <g clip-path="url(#tm-preview-narrow-light)">
+      <text x="75.44" y="154" class="tm-mono" font-size="8.5"><tspan fill="#179299">~/app</tspan><tspan fill="#ea76cb"> main</tspan><tspan fill="#40a02b"> ❯ </tspan><tspan fill="#1e66f5">█</tspan></text>
+      <text x="75.44" y="168" class="tm-mono" font-size="8.5" fill="#40a02b">+ let theme = &quot;new&quot;</text>
+      <text x="75.44" y="182" class="tm-mono" font-size="8.5" fill="#d20f39">- let theme = &quot;old&quot;</text>
+    </g>
+    <rect x="24.5" y="114.5" width="147" height="95" rx="7.5" fill="none" stroke="#4c4f69" stroke-opacity="0.14"></rect>
+    <g class="tm-neutral">
+      <rect x="24" y="114" width="148" height="96" rx="8" fill="#282839"></rect>
+      <rect x="24.5" y="114.5" width="147" height="95" rx="7.5" fill="#cdd6f4" fill-opacity="0.05" stroke="#cdd6f4" stroke-opacity="0.14"></rect>
+    </g>
+    <text x="98" y="232" font-size="10.5" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.7">☀ Catppuccin Latte</text>
+    <rect x="188" y="114" width="148" height="96" rx="8" fill="#1e1e2e"></rect>
+    <rect x="188" y="114" width="41.440000000000005" height="96" rx="8" fill="#282839"></rect>
+    <rect x="221.44" y="114" width="8" height="96" fill="#282839"></rect>
+    <rect x="229.44" y="114" width="0.75" height="96" fill="#cdd6f4" fill-opacity="0.12"></rect>
+    <rect x="198" y="132" width="12.864000000000003" height="4" rx="2" fill="#cdd6f4" fill-opacity="0.18"></rect>
+    <rect x="193" y="142" width="31.440000000000005" height="14" rx="4" fill="#3d4763"></rect>
+    <rect x="198" y="147" width="17.152000000000005" height="4" rx="2" fill="#89b4fa" fill-opacity="0.7"></rect>
+    <rect x="198" y="162" width="10.720000000000002" height="4" rx="2" fill="#cdd6f4" fill-opacity="0.18"></rect>
+    <rect x="198" y="177" width="15.008000000000003" height="4" rx="2" fill="#cdd6f4" fill-opacity="0.18"></rect>
+    <rect x="230.19" y="114" width="105.81" height="20" fill="#282839"></rect>
+    <rect x="237.44" y="119" width="40" height="10" rx="3" fill="#1e1e2e"></rect>
+    <rect x="283.44" y="122.5" width="26" height="3" rx="1.5" fill="#cdd6f4" fill-opacity="0.2"></rect>
+    <defs>
+      <clipPath id="tm-preview-narrow-dark">
+        <rect x="188" y="114" width="148" height="96" rx="8"></rect>
+      </clipPath>
+    </defs>
+    <g clip-path="url(#tm-preview-narrow-dark)">
+      <text x="239.44" y="154" class="tm-mono" font-size="8.5"><tspan fill="#94e2d5">~/app</tspan><tspan fill="#f5c2e7"> main</tspan><tspan fill="#a6e3a1"> ❯ </tspan><tspan fill="#89b4fa">█</tspan></text>
+      <text x="239.44" y="168" class="tm-mono" font-size="8.5" fill="#a6e3a1">+ let theme = &quot;new&quot;</text>
+      <text x="239.44" y="182" class="tm-mono" font-size="8.5" fill="#f38ba8">- let theme = &quot;old&quot;</text>
+    </g>
+    <rect x="188.5" y="114.5" width="147" height="95" rx="7.5" fill="none" stroke="#cdd6f4" stroke-opacity="0.14"></rect>
+    <g class="tm-neutral">
+      <rect x="188" y="114" width="148" height="96" rx="8" fill="#282839"></rect>
+      <rect x="188.5" y="114.5" width="147" height="95" rx="7.5" fill="#cdd6f4" fill-opacity="0.05" stroke="#cdd6f4" stroke-opacity="0.14"></rect>
+    </g>
+    <rect x="184" y="110" width="156" height="104" rx="11" fill="none" stroke="#89b4fa" stroke-width="2"></rect>
+    <rect x="278" y="105" width="52" height="16" rx="8" fill="#89b4fa"></rect>
+    <text x="304" y="116.5" font-size="9" font-weight="600" text-anchor="middle" fill="#000000">On screen</text>
+    <text x="262" y="232" font-size="10.5" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.7">☾ Catppuccin Mocha</text>
+    <rect x="16" y="274" width="150" height="26" rx="6" fill="#cdd6f4" fill-opacity="0.08"></rect>
+    <rect x="118.0" y="276" width="46.0" height="22" rx="5" fill="#37384a"></rect>
+    <text x="41.0" y="290.96" font-size="11" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.65">Family</text>
+    <text x="91.0" y="290.96" font-size="11" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.65">Light</text>
+    <text x="141.0" y="290.96" font-size="11" font-weight="600" text-anchor="middle" fill="#cdd6f4">Dark</text>
+    <rect x="176" y="274" width="168" height="26" rx="7" fill="#cdd6f4" fill-opacity="0.08" stroke="#cdd6f4" stroke-opacity="0.12"></rect>
+    <circle cx="190" cy="285.5" r="4.5" fill="none" stroke="#cdd6f4" stroke-opacity="0.5" stroke-width="1.5"></circle>
+    <path d="M193.5 289l3.5 3.5" stroke="#cdd6f4" stroke-opacity="0.5" stroke-width="1.5" stroke-linecap="round"></path>
+    <text x="203" y="290.96" font-size="11" fill="#cdd6f4" fill-opacity="0.4">Search themes</text>
+    <polygon points="328.0,280.5 329.72,284.63 334.18,284.99 330.78,287.9 331.82,292.26 328.0,289.93 324.18,292.26 325.22,287.9 321.82,284.99 326.28,284.63" stroke-linejoin="round" fill="none" stroke="#cdd6f4" stroke-opacity="0.5" stroke-width="1.2"></polygon>
+    <text x="18" y="379" font-size="11" font-weight="600" fill="#89b4fa">Catppuccin Mocha</text>
+    <polygon points="167.0,368.5 168.59,372.32 172.71,372.65 169.57,375.33 170.53,379.35 167.0,377.2 163.47,379.35 164.43,375.33 161.29,372.65 165.41,372.32" stroke-linejoin="round" fill="#89b4fa" stroke="#89b4fa" stroke-opacity="1" stroke-width="1.2"></polygon>
+    <rect x="12" y="310" width="166" height="58" rx="9" fill="none" stroke="#89b4fa" stroke-width="2"></rect>
+    <circle cx="164" cy="324" r="7" fill="#89b4fa"></circle>
+    <path d="M160.5 324l2.5 2.5 4.5-5" fill="none" stroke="#000000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+    <text x="188" y="379" font-size="11" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Dracula</text>
+    <text x="18" y="459" font-size="11" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">TokyoNight Storm</text>
+    <polygon points="167.0,448.5 168.59,452.32 172.71,452.65 169.57,455.33 170.53,459.35 167.0,457.2 163.47,459.35 164.43,455.33 161.29,452.65 165.41,452.32" class="tm-pop" stroke-linejoin="round" fill="#89b4fa" stroke="#89b4fa" stroke-opacity="1" stroke-width="1.2"></polygon>
+    <text x="188" y="459" font-size="11" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Rose Pine</text>
+    <text x="18" y="539" font-size="11" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Nord</text>
+    <text x="188" y="539" font-size="11" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Gruvbox Dark</text>
+  </g>
+  <g class="tm-tile" data-x="95.0" data-y="339.0" data-w="158">
+    <rect x="16" y="314" width="158" height="50" rx="6" fill="#1e1e2e" stroke="#cdd6f4" stroke-opacity="0.16"></rect>
+    <text x="26" y="330" class="tm-mono" font-size="9.5"><tspan fill="#94e2d5">~/app</tspan><tspan fill="#f5c2e7"> main</tspan><tspan fill="#a6e3a1"> ❯ </tspan><tspan fill="#89b4fa">█</tspan></text>
+    <text x="26" y="344" class="tm-mono" font-size="9.5" fill="#a6e3a1">+ let theme = &quot;new&quot;</text>
+    <text x="26" y="358" class="tm-mono" font-size="9.5" fill="#f38ba8">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="265.0" data-y="339.0" data-w="158">
+    <rect x="186" y="314" width="158" height="50" rx="6" fill="#282a36" stroke="#f8f8f2" stroke-opacity="0.16"></rect>
+    <text x="196" y="330" class="tm-mono" font-size="9.5"><tspan fill="#8be9fd">~/app</tspan><tspan fill="#ff79c6"> main</tspan><tspan fill="#50fa7b"> ❯ </tspan><tspan fill="#bd93f9">█</tspan></text>
+    <text x="196" y="344" class="tm-mono" font-size="9.5" fill="#50fa7b">+ let theme = &quot;new&quot;</text>
+    <text x="196" y="358" class="tm-mono" font-size="9.5" fill="#ff5555">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="95.0" data-y="419.0" data-w="158">
+    <rect x="16" y="394" width="158" height="50" rx="6" fill="#24283b" stroke="#c0caf5" stroke-opacity="0.16"></rect>
+    <text x="26" y="410" class="tm-mono" font-size="9.5"><tspan fill="#7dcfff">~/app</tspan><tspan fill="#bb9af7"> main</tspan><tspan fill="#9ece6a"> ❯ </tspan><tspan fill="#7aa2f7">█</tspan></text>
+    <text x="26" y="424" class="tm-mono" font-size="9.5" fill="#9ece6a">+ let theme = &quot;new&quot;</text>
+    <text x="26" y="438" class="tm-mono" font-size="9.5" fill="#f7768e">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="265.0" data-y="419.0" data-w="158">
+    <rect x="186" y="394" width="158" height="50" rx="6" fill="#191724" stroke="#e0def4" stroke-opacity="0.16"></rect>
+    <text x="196" y="410" class="tm-mono" font-size="9.5"><tspan fill="#ebbcba">~/app</tspan><tspan fill="#c4a7e7"> main</tspan><tspan fill="#31748f"> ❯ </tspan><tspan fill="#9ccfd8">█</tspan></text>
+    <text x="196" y="424" class="tm-mono" font-size="9.5" fill="#31748f">+ let theme = &quot;new&quot;</text>
+    <text x="196" y="438" class="tm-mono" font-size="9.5" fill="#eb6f92">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="95.0" data-y="499.0" data-w="158">
+    <rect x="16" y="474" width="158" height="50" rx="6" fill="#2e3440" stroke="#d8dee9" stroke-opacity="0.16"></rect>
+    <text x="26" y="490" class="tm-mono" font-size="9.5"><tspan fill="#88c0d0">~/app</tspan><tspan fill="#b48ead"> main</tspan><tspan fill="#a3be8c"> ❯ </tspan><tspan fill="#81a1c1">█</tspan></text>
+    <text x="26" y="504" class="tm-mono" font-size="9.5" fill="#a3be8c">+ let theme = &quot;new&quot;</text>
+    <text x="26" y="518" class="tm-mono" font-size="9.5" fill="#bf616a">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="265.0" data-y="499.0" data-w="158">
+    <rect x="186" y="474" width="158" height="50" rx="6" fill="#282828" stroke="#ebdbb2" stroke-opacity="0.16"></rect>
+    <text x="196" y="490" class="tm-mono" font-size="9.5"><tspan fill="#689d6a">~/app</tspan><tspan fill="#b16286"> main</tspan><tspan fill="#98971a"> ❯ </tspan><tspan fill="#458588">█</tspan></text>
+    <text x="196" y="504" class="tm-mono" font-size="9.5" fill="#98971a">+ let theme = &quot;new&quot;</text>
+    <text x="196" y="518" class="tm-mono" font-size="9.5" fill="#cc241d">- let theme = &quot;old&quot;</text>
+  </g>
+</svg>
