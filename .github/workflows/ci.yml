@@ -107,7 +107,6 @@ jobs:
       && !contains(needs.*.result, 'cancelled')
       && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
     needs: [actions, rust, app]
-    permissions: {}
+    permissions:
+      actions: write
     uses: ./.github/workflows/ci-docs.yml
-    secrets:
-      CODASET_DISPATCH_TOKEN: ${{ secrets.CODASET_DISPATCH_TOKEN }}

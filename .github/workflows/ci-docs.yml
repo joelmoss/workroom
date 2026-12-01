@@ -4,32 +4,25 @@ name: CI (docs)
 # keeps a red master from publishing.
 on:
   workflow_call:
-    secrets:
-      CODASET_DISPATCH_TOKEN:
-        required: false
 
 permissions: {}
 
 jobs:
-  # Publishes site/docs/ once master's CI is green: asks Codaset's CI to test the docs at this commit
-  # and, if it passes, deploy them to codaset.dev/workroom/docs (docs/designs/docs-site.md, D32).
-  # Every green push publishes, docs change or not: a docs change whose own run went red publishes
-  # with the next green one, instead of waiting for another docs change.
+  # Asks for the site (site/, built by vcs/crates/wr-site) to be published to workroom.computer
+  # once master's CI is green (ADR 0085). It dispatches site.yml instead of deploying here: that
+  # workflow always builds master's tip, in its own queued concurrency group, so an older commit's
+  # run finishing last cannot overwrite a newer deploy, and a run replaced in that queue is
+  # cancelled there, not in this one. Every green push dispatches, site change or not: a change
+  # whose own run went red publishes with the next green one, instead of waiting for another
+  # change. site-deploy.yml says what the deploy does without the Cloudflare secrets.
   docs-deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      actions: write
     steps:
-      - name: Ask Codaset to publish the docs
+      - name: Dispatch the site deploy
         env:
-          SHA: ${{ github.sha }}
-          TOKEN: ${{ secrets.CODASET_DISPATCH_TOKEN }}
-        run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::warning::CODASET_DISPATCH_TOKEN is not set, so the docs were not published."
-            exit 0
-          fi
-          curl -fsS -X POST https://api.github.com/repos/joelmoss/codaset/dispatches \
-            -H "Authorization: Bearer $TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            -d "{\"event_type\":\"workroom-docs\",\"client_payload\":{\"sha\":\"$SHA\"}}"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run site.yml --repo "$REPO" --ref master

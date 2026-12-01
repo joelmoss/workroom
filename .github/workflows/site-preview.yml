@@ -1,0 +1,66 @@
+name: Site preview
+
+# A pull request that changes the site or its generator builds and checks the site. One from this
+# repository also uploads it as a Cloudflare Pages preview and comments the URL; a fork's has no
+# secrets, so it only builds and checks (site-deploy.yml). The comment is posted once and edited by
+# each later push.
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "site/**"
+      - "vcs/crates/wr-site/**"
+      - "vcs/Cargo.lock"
+      - ".github/workflows/site-deploy.yml"
+      - ".github/workflows/site-preview.yml"
+
+permissions: {}
+
+concurrency:
+  group: site-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/site-deploy.yml
+    with:
+      # Never the PR's own branch name: a fork's `master` would be production's branch.
+      branch: pr-${{ github.event.pull_request.number }}
+      upload: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+      # A fork's build is never uploaded, so it needs no network for the appcast.
+      appcast: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'vcs/crates/wr-site/tests/fixtures/appcasts/stable-ahead.xml' || '' }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  comment:
+    needs: preview
+    if: needs.preview.outputs.url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment the preview URL
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          URL: ${{ needs.preview.outputs.url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          marker='<!-- workroom-site-preview -->'
+          body="$marker
+          Site preview for ${SHA:0:9}: $URL"
+          # The bot's earlier comment, if any: the marker is ours, so a person quoting it is not
+          # edited, which the author check rules out.
+          id="$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\")))] | first | .id // empty" | head -n 1)"
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -f body="$body" > /dev/null
+          fi

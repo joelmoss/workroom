@@ -46,3 +46,18 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
           REPO: ${{ github.repository }}
         run: macapp/Scripts/appcast-notes.sh
+
+  # The site follows the appcast (ADR 0085), so site.yml, which builds master's tip, is dispatched
+  # once the appcast is republished. Its own job: a failed dispatch leaves the refreshed notes published.
+  site:
+    needs: [refresh]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the site deploy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run site.yml --repo "$REPO" --ref master
