@@ -1,0 +1,33 @@
+name: Site
+
+# Rebuilds and publishes workroom.computer from master's tip, every day and on demand (ADR 0085).
+# Every page is a function of master plus the Sparkle appcast, so a change outside master takes at
+# most a day to show. A green master push and each appcast republish (release.yml, nightly.yml and
+# appcast-notes.yml) dispatch this workflow to publish it sooner, and nothing else uploads to
+# production.
+#
+# It always builds master's tip, so the order the runs finish in cannot leave an older commit live.
+# The group queues: a run waiting behind the running one is replaced by a newer waiting run, which
+# is harmless because each builds the same tip, and the replaced run is cancelled here, never in
+# the workflow that dispatched it.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: site-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/site-deploy.yml
+    with:
+      ref: master
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

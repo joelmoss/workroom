@@ -1,0 +1,130 @@
+name: Site deploy
+
+# Builds the site (vcs/crates/wr-site, from site/) and uploads it to the `workroom` Cloudflare Pages
+# project, which serves workroom.computer (ADR 0085). Called, never on its own, by two workflows:
+#
+#   site.yml             production: master's tip, every day, by hand, and when ci-docs.yml,
+#                        release.yml, nightly.yml or appcast-notes.yml dispatch it
+#   site-preview.yml     a preview, for a pull request that changes the site
+#
+# The test, the contract check and the build always run. The upload is skipped with a warning
+# when the Cloudflare secrets are not set (a fork's pull request never gets them), so the site is
+# built and checked everywhere and published only from here.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to build; empty is the caller's own commit
+        type: string
+        default: ""
+      branch:
+        description: The Pages branch; master is production, any other is a preview
+        type: string
+        default: master
+      appcast:
+        description: A URL or file to read the appcast from; empty is the real feed
+        type: string
+        default: ""
+      upload:
+        description: false builds and checks only
+        type: boolean
+        default: true
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+    outputs:
+      url:
+        description: The URL of the uploaded deployment; empty when nothing was uploaded
+        value: ${{ jobs.deploy.outputs.url }}
+
+permissions: {}
+
+# No concurrency group here: a called workflow's group would cancel and queue the caller's jobs,
+# and mark the caller as cancelled. Each caller owns its own (site.yml's `site-production`
+# serialises every production upload; site-preview.yml has one per pull request).
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      url: ${{ steps.upload.outputs.url }}
+    steps:
+      # All of history, and the tags: each page's "Last updated" is its last commit, and the docs'
+      # Nightly check compares with the latest stable tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ inputs.ref }}
+
+      # The same toolchain as ci-rust.yml and mk/vcs.mk's VCS_RUST (scripts/ci/test_tool_pins.py).
+      - name: Install Rust 1.100.0
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup default 1.100.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: vcs
+
+      - name: Test the generator and the docs' contract
+        env:
+          WORKROOM_DOCS_NIGHTLY_CHECK: "1"
+        run: cargo test --locked --manifest-path vcs/Cargo.toml -p wr-site
+
+      # The site's browser scripts (site/js-tests/), on the runner's own Node.
+      - name: Test the site's scripts
+        run: make site-js-test
+
+      - name: Check the site
+        run: cargo run --locked --quiet --manifest-path vcs/Cargo.toml -p wr-site -- check site
+
+      # Outside the checkout, in a folder that does not exist yet: `build` refuses an existing one.
+      # `/download` comes from the real appcast, which a preview and every production deploy use;
+      # `appcast` names a fixture for a build that is never uploaded.
+      - name: Build the site
+        env:
+          APPCAST: ${{ inputs.appcast }}
+        shell: bash
+        run: |
+          appcast=()
+          if [ -n "$APPCAST" ]; then appcast=(--appcast "$APPCAST"); fi
+          cargo run --locked --quiet --manifest-path vcs/Cargo.toml -p wr-site -- \
+            build site "$RUNNER_TEMP/site" "${appcast[@]}"
+
+      - name: Upload to Cloudflare Pages
+        id: upload
+        env:
+          UPLOAD: ${{ inputs.upload }}
+          BRANCH: ${{ inputs.branch }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER: wrangler@4.160.1
+        shell: bash
+        run: |
+          if [ "$UPLOAD" != "true" ]; then
+            echo "The site was built and checked; this run does not upload it."
+            exit 0
+          fi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set, so the site was built and checked but not uploaded."
+            exit 0
+          fi
+          # `--branch master` is the project's production branch; any other branch is a preview.
+          log="$RUNNER_TEMP/wrangler.log"
+          npx --yes "$WRANGLER" pages deploy "$RUNNER_TEMP/site" \
+            --project-name workroom --branch "$BRANCH" --commit-hash "$(git rev-parse HEAD)" \
+            --commit-dirty=true \
+            2>&1 | tee "$log"
+          url="$(grep -Eo 'https://[A-Za-z0-9.-]+\.pages\.dev' "$log" | tail -n 1 || true)"
+          if [ -z "$url" ]; then
+            echo "::error::Wrangler did not print the deployment's URL."
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Uploaded to $url (branch $BRANCH)"

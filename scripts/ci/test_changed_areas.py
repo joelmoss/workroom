@@ -79,6 +79,11 @@ class ChangedAreasTests(unittest.TestCase):
             ".github/workflows/nightly.yml": {"scripts"},
             ".github/workflows/ci-actions.yml": set(),
             ".github/workflows/download-stats.yml": set(),
+            # The site's deploy: it builds and tests the site itself, so no filtered job reads it.
+            ".github/workflows/ci-docs.yml": set(),
+            ".github/workflows/site.yml": set(),
+            ".github/workflows/site-deploy.yml": set(),
+            ".github/workflows/site-preview.yml": set(),
         }
         for path, jobs in cases.items():
             with self.subTest(path=path):

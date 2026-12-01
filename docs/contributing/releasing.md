@@ -20,6 +20,20 @@ and every PR against either. It calls one workflow per language, each holding th
 `ci-docs.yml` (`docs-deploy`, master pushes only). Each check is named `<call> / <job>`, such as
 `app / app`.
 
+`ci-docs.yml` asks for the site to be published to workroom.computer: it dispatches `site.yml`
+(`gh workflow run site.yml --ref master`, which `actions: write` allows). Only `site.yml` uploads to
+production, and it always builds master's tip, in its own queued `site-production` concurrency
+group, so an older commit's run cannot overwrite a newer deploy, and a run replaced while it waits
+is cancelled in that workflow, never in the CI run that dispatched it. `site.yml` also runs daily
+and by hand, and `release.yml`, `nightly.yml` and `appcast-notes.yml` dispatch it once each has
+republished the appcast. It calls `site-deploy.yml`, which tests and builds the site with `wr-site`,
+then uploads it to the `workroom` Cloudflare Pages project with Wrangler. The upload needs the
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets, and without them the run warns and
+skips only the upload. `site-preview.yml` calls the same workflow for a pull request that changes
+`site/` or `wr-site`: a preview deployment on the Pages branch `pr-<number>` (never the PR's own
+branch name, which a fork could set to `master`) and one comment with its URL; a fork's pull
+request is only built and checked.
+
 A push runs every job, and skips the `changes` job. On a PR, `changes` reads the diff and skips
 the jobs it does not need, so a docs-only change runs no macOS job. The rules are in
 `scripts/ci/changed_areas.py`: each path runs the jobs whose tests or build read it, a path no rule
