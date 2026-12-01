@@ -1,0 +1,15 @@
+{#- What search engines and link previews read: the canonical URL, and Open Graph and Twitter card
+    tags with the Workroom social image. The canonical URL is the page's own, from `frame.url`;
+    the 404 page overrides this block instead (it is not indexed). #}
+  <link rel="canonical" href="https://workroom.computer{{ frame.url }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Workroom">
+  <meta property="og:url" content="https://workroom.computer{{ frame.url }}">
+  <meta property="og:title" content="{{ frame.title }}">
+  <meta property="og:description" content="{{ frame.description }}">
+  <meta property="og:image" content="https://workroom.computer/images/workroom-social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Workroom: an open source development environment and terminal multiplexer, beside a capture of two projects open side by side, a dev server running in one and Claude Code in the other.">
+  <meta name="twitter:image:alt" content="Workroom: an open source development environment and terminal multiplexer, beside a capture of two projects open side by side, a dev server running in one and Claude Code in the other.">
+  <meta name="twitter:card" content="summary_large_image">

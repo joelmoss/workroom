@@ -1,0 +1,18 @@
+{#- The 404 page: the site's frame with no sidebar. Cloudflare Pages serves it, with a 404 status,
+    for any path the site doesn't have. assets/js/not-found.js reads the missing path and, from the
+    docs' search index, suggests the nearest page. #}
+{% extends "base.html" %}
+{% block social %}
+  <meta name="robots" content="noindex">
+{%- endblock %}
+{% block body %}
+  <main id="content" class="not-found">
+    <h1>Page not found</h1>
+    <p class="lede">There is nothing at this address. It may have moved, or the link may be mistyped.</p>
+    <p class="nearest" data-nearest hidden>Did you mean <a href="/docs"></a>?</p>
+    <p><a href="/docs">Browse the docs</a>, press <kbd>⌘K</kbd> to search them, or <a href="/">go to the home page</a>.</p>
+  </main>
+{%- endblock %}
+{% block scripts %}
+  <script type="module" src="/assets/js/not-found.js"></script>
+{%- endblock %}

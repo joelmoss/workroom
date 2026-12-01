@@ -29,7 +29,12 @@ fn build_with(appcast: Appcast) -> Result<String, String> {
     output.write_to(&dir).map_err(|error| error.to_string())?;
     let redirects = std::fs::read_to_string(dir.join("_redirects")).map_err(|e| e.to_string());
     let _ = std::fs::remove_dir_all(&dir);
-    redirects
+    // Only `/download`'s own rule: the old-URL map shares the file (`tests/delivery.rs`).
+    Ok(redirects?
+        .lines()
+        .filter(|line| line.starts_with("/download "))
+        .map(|line| format!("{line}\n"))
+        .collect())
 }
 
 fn fixture_feed(name: &str) -> Appcast {
@@ -141,6 +146,10 @@ fn the_real_site_gets_its_download_redirect() {
         },
     )
     .unwrap();
-    assert_eq!(output.redirects().len(), 1);
-    assert_eq!(output.redirects()[0].from, "/download");
+    assert!(
+        output
+            .redirects()
+            .iter()
+            .any(|rule| rule.from == "/download")
+    );
 }

@@ -147,6 +147,16 @@ fn the_real_sites_pages_have_no_inline_style_or_script() {
 fn assert_no_inline_code(path: &str, html: &str, script_tag: &Regex) {
     assert!(!html.contains("<style"), "{path} has a <style>");
     assert!(!html.contains(" style="), "{path} has a style attribute");
+    // The CSP refuses inline event handlers and `javascript:` URLs as it does inline script.
+    let handler = Regex::new(r#"(?i)<[a-z][^>]*\son[a-z]+\s*="#).unwrap();
+    assert!(
+        !handler.is_match(html),
+        "{path} has an inline event handler"
+    );
+    assert!(
+        !html.contains("javascript:"),
+        "{path} has a javascript: URL"
+    );
     for tag in script_tag.find_iter(html) {
         assert!(
             tag.as_str().contains(" src="),

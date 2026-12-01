@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ frame.title }}</title>
   <meta name="description" content="{{ frame.description }}">
+  {%- block social %}{% include "partials/social.html" %}{% endblock %}
   {#- The browser's chrome takes --bg-0; js/theme.js points both at a forced theme's. #}
   <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b0b0e" media="(prefers-color-scheme: dark)">

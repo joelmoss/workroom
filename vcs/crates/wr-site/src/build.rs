@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use crate::delivery;
 use crate::docs::{self, Docs};
 use crate::download;
 use crate::output::Output;
@@ -20,5 +21,10 @@ pub fn build(site: &Path, settings: &Settings) -> Result<Output, Error> {
     docs::llms::add(&docs, &mut output)?;
     output.add_folder(&site.join("assets"), "assets")?;
     download::add(&settings.appcast, &mut output)?;
+    delivery::add_old_urls(&docs, &mut output)?;
+    delivery::add_headers(&mut output)?;
+    delivery::add_not_found(&mut output)?;
+    // After every page: the sitemap lists what the build wrote.
+    delivery::add_search_files(&mut output)?;
     Ok(output)
 }
