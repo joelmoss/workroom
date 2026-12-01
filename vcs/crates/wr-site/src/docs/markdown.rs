@@ -1,11 +1,11 @@
-//! One page's Markdown, rendered as `site/docs/README.md` says: GitHub-flavoured Markdown with
+//! One page's Markdown, rendered as `site/README.md` says: GitHub-flavoured Markdown with
 //! alerts and `<kbd>`, a ` {nightly}` marker at the end of a heading, relative `.md` links between
 //! pages, and images with an optional `.dark` twin.
 //!
-//! A port of Codaset's `WorkroomDocs::Page`, which rendered with commonmarker 2.10.1: that gem is
-//! comrak 0.56.0, so [`options`] is commonmarker's defaults with Codaset's overrides, and every
-//! heading's anchor comes out byte for byte as it did on codaset.dev. Shipped builds deep-link
-//! to those anchors (the Help menu, the host options), so they must never change.
+//! It renders with comrak 0.56.0 and the [`options`] below, which give every heading the anchor it
+//! had on the old site at codaset.dev, byte for byte. Shipped builds deep-link to those anchors
+//! (the Help menu, the host options), and the old URLs redirect here with their fragment, so the
+//! anchors must never change: `tests/build.rs` pins them.
 
 use std::sync::LazyLock;
 
@@ -13,6 +13,7 @@ use comrak::nodes::{AstNode, NodeValue};
 use comrak::{Anchorizer, Arena, Options};
 use regex::Regex;
 
+use super::highlight::Highlighter;
 use super::{BASE_PATH, Docs, NIGHTLY_TIP, NIGHTLY_URL, Page};
 use crate::contract::clean;
 
@@ -27,9 +28,9 @@ static LINK: LazyLock<Regex> = LazyLock::new(|| {
 static SCHEME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?i)[a-z][a-z0-9+.-]*:").expect("SCHEME"));
 
-/// comrak's options: commonmarker 2.10.1's defaults, with what Codaset set over them. `<kbd>` is
-/// the one raw HTML the contract allows, so raw HTML renders; the pages wrap their source lines,
-/// so a line break is no `<br>`.
+/// comrak's options, each set here rather than left to comrak's defaults, since they fix the
+/// output the anchors and the pages depend on. `<kbd>` is the one raw HTML the contract allows,
+/// so raw HTML renders; the pages wrap their source lines, so a line break is no `<br>`.
 pub fn options() -> Options<'static> {
     let mut options = Options::default();
     options.parse.smart = false;
@@ -61,12 +62,26 @@ pub struct Heading {
     pub nightly: bool,
 }
 
+/// One part of a page for the search: the text under a `##` to `####` heading, or the text before
+/// the first one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Section {
+    /// The heading's text; none for the text before the first heading.
+    pub heading: Option<String>,
+    /// The heading's anchor, so a hit opens the page there.
+    pub anchor: Option<String>,
+    /// The plain text of its blocks: no markup, code included, whitespace collapsed.
+    pub text: String,
+}
+
 /// A rendered page.
 #[derive(Debug, Clone)]
 pub struct Rendered {
     pub html: String,
     /// Every heading, in order.
     pub headings: Vec<Heading>,
+    /// The page split at each `##` to `####` heading, for search.
+    pub sections: Vec<Section>,
 }
 
 impl Rendered {
@@ -89,23 +104,51 @@ enum Target {
 
 /// Renders `page`'s Markdown to HTML.
 pub fn render(docs: &Docs, page: &Page) -> Rendered {
-    let (markdown, flags) = strip_nightly_markers(&page.body);
     let options = options();
     let arena = Arena::new();
-    let root = comrak::parse_document(&arena, &markdown, &options);
+    let root = comrak::parse_document(&arena, &page.body, &options);
+    let lines: Vec<&str> = page.body.lines().collect();
 
     // The anchors the HTML formatter gives each heading: the same anchorizer, over the same text,
     // in the same order.
     let mut anchorizer = Anchorizer::new();
     let mut headings = Vec::new();
-    let mut flags = flags.into_iter();
     let nodes: Vec<_> = root.descendants().collect();
     for node in nodes {
         let value = node.data().value.clone();
         match value {
+            NodeValue::Strikethrough => {
+                // GitHub-flavoured Markdown strikes through single tildes too, but a page's
+                // `~/dev/…` paths are text: only `~~` strikes through.
+                let start = node.data().sourcepos.start;
+                let double = lines
+                    .get(start.line.wrapping_sub(1))
+                    .and_then(|line| line.as_bytes().get(start.column.wrapping_sub(1)..))
+                    .is_some_and(|rest| rest.starts_with(b"~~"));
+                if !double {
+                    let tilde = || arena.alloc(AstNode::from(NodeValue::Text("~".into())));
+                    node.insert_before(tilde());
+                    while let Some(child) = node.first_child() {
+                        node.insert_before(child);
+                    }
+                    node.insert_before(tilde());
+                    node.detach();
+                }
+            }
             NodeValue::Heading(heading) => {
+                // The ` {nightly}` marker ends the heading's last text; it is stripped before the
+                // anchor is made, so it never reaches the anchor.
+                let nightly =
+                    node.last_child()
+                        .is_some_and(|last| match &mut last.data_mut().value {
+                            NodeValue::Text(text) if text.ends_with(NIGHTLY) => {
+                                let kept = text.len() - NIGHTLY.len();
+                                *text = text[..kept].to_string().into();
+                                true
+                            }
+                            _ => false,
+                        });
                 let text = node.collect_text();
-                let nightly = flags.next().unwrap_or(false);
                 headings.push(Heading {
                     id: anchorizer.anchorize(&text),
                     text,
@@ -113,7 +156,7 @@ pub fn render(docs: &Docs, page: &Page) -> Rendered {
                     nightly,
                 });
                 // Text the formatter doesn't count for the anchor; it lands before the heading's
-                // own anchor link, as Codaset's did.
+                // own anchor link.
                 if nightly {
                     let badge = arena.alloc(AstNode::from(NodeValue::HtmlInline(badge())));
                     node.append(badge);
@@ -139,13 +182,105 @@ pub fn render(docs: &Docs, page: &Page) -> Rendered {
         }
     }
 
+    let sections = sections(root, &headings);
+
+    let mut plugins = comrak::options::Plugins::default();
+    plugins.render.codefence_syntax_highlighter = Some(&Highlighter);
     let mut html = String::new();
-    comrak::format_html(root, &options, &mut html).expect("HTML into a String");
+    comrak::format_html_with_plugins(root, &options, &mut html, &plugins)
+        .expect("HTML into a String");
     // Wide tables scroll inside the page rather than widening it.
     let html = html
         .replace("<table>", "<div class=\"table-scroll\"><table>")
         .replace("</table>", "</table></div>");
-    Rendered { html, headings }
+    Rendered {
+        html,
+        headings,
+        sections,
+    }
+}
+
+/// The page's top-level blocks grouped under their `##` to `####` headings. A heading's anchor is
+/// the one the HTML gives it: `headings` lists every heading in document order, and a top-level
+/// heading is found in the document by that same order.
+fn sections<'a>(root: &'a AstNode<'a>, headings: &[Heading]) -> Vec<Section> {
+    let mut seen: usize = 0;
+    let mut sections = vec![Section {
+        heading: None,
+        anchor: None,
+        text: String::new(),
+    }];
+    for node in root.descendants() {
+        let is_heading = matches!(node.data().value, NodeValue::Heading(_));
+        if is_heading {
+            seen += 1;
+        }
+        let top_level = node
+            .parent()
+            .is_some_and(|parent| std::ptr::eq(parent, root));
+        if !top_level {
+            continue;
+        }
+        match (&node.data().value, headings.get(seen.wrapping_sub(1))) {
+            (NodeValue::Heading(heading), Some(found)) if (2..=4).contains(&heading.level) => {
+                sections.push(Section {
+                    heading: Some(found.text.trim().to_string()),
+                    anchor: Some(found.id.clone()),
+                    text: String::new(),
+                });
+            }
+            _ => {
+                let text = &mut sections.last_mut().expect("a first section").text;
+                plain_text(node, text);
+                text.push(' ');
+            }
+        }
+    }
+    for section in &mut sections {
+        section.text = section
+            .text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    sections.retain(|section| section.heading.is_some() || !section.text.is_empty());
+    sections
+}
+
+/// The text a reader sees in `node`, as the search indexes it: raw HTML tags dropped (`<kbd>`'s
+/// key stays), code blocks included, and a space between blocks and lines.
+fn plain_text<'a>(node: &'a AstNode<'a>, out: &mut String) {
+    match &node.data().value {
+        NodeValue::Text(text) => out.push_str(text),
+        NodeValue::Code(code) => out.push_str(&code.literal),
+        NodeValue::CodeBlock(block) => {
+            out.push_str(&block.literal);
+            out.push(' ');
+        }
+        NodeValue::SoftBreak | NodeValue::LineBreak => out.push(' '),
+        NodeValue::Alert(alert) => {
+            // The title the page shows ("Note", "Warning") is part of what a reader sees.
+            out.push_str(
+                alert
+                    .title
+                    .as_deref()
+                    .unwrap_or_else(|| alert.alert_type.default_title()),
+            );
+            out.push(' ');
+            for child in node.children() {
+                plain_text(child, out);
+            }
+        }
+        NodeValue::HtmlInline(_) | NodeValue::HtmlBlock(_) => {}
+        value => {
+            for child in node.children() {
+                plain_text(child, out);
+            }
+            if value.block() {
+                out.push(' ');
+            }
+        }
+    }
 }
 
 /// The page as Markdown, for its `.md` twin: its title as a heading, its description, then its
@@ -184,29 +319,6 @@ pub fn twin(page: &Page) -> String {
         page.description,
         body.trim()
     )
-}
-
-/// Removes each heading's ` {nightly}` marker before parsing, so it never reaches the anchor,
-/// and returns which headings had one, in document order.
-fn strip_nightly_markers(markdown: &str) -> (String, Vec<bool>) {
-    let mut flags = Vec::new();
-    let text = map_prose_lines(markdown, |line| {
-        if !ATX_HEADING.is_match(line) {
-            return line.to_string();
-        }
-        let chomped = line.strip_suffix('\n').unwrap_or(line);
-        match chomped.strip_suffix(NIGHTLY) {
-            Some(heading) => {
-                flags.push(true);
-                format!("{heading}\n")
-            }
-            None => {
-                flags.push(false);
-                line.to_string()
-            }
-        }
-    });
-    (text, flags)
 }
 
 /// The Markdown with each line outside a fenced code block replaced by `prose`'s result. Each
@@ -316,4 +428,65 @@ pub fn badge() -> String {
         "<a class=\"nightly-badge\" href=\"{NIGHTLY_URL}\"><span>Nightly</span><span \
          class=\"nightly-tip\" role=\"tooltip\">{NIGHTLY_TIP}</span></a>"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn rendered(body: &str) -> Rendered {
+        let docs = Docs {
+            root: PathBuf::new(),
+            nav: Vec::new(),
+            pages: Vec::new(),
+            images: BTreeMap::new(),
+        };
+        let page = Page {
+            name: "index".to_string(),
+            title: "T".to_string(),
+            description: "D".to_string(),
+            nightly: false,
+            body: body.to_string(),
+            last_updated: None,
+        };
+        render(&docs, &page)
+    }
+
+    #[test]
+    fn a_nightly_marker_belongs_to_its_own_heading_wherever_that_sits() {
+        let out = rendered(
+            "## Before\n\n> [!NOTE]\n> ### Inside {nightly}\n\n- ### Listed\n\n## After {nightly}\n\n## Last\n",
+        );
+        let flagged: Vec<(&str, bool)> = out
+            .headings
+            .iter()
+            .map(|heading| (heading.text.as_str(), heading.nightly))
+            .collect();
+        assert_eq!(
+            flagged,
+            [
+                ("Before", false),
+                ("Inside", true),
+                ("Listed", false),
+                ("After", true),
+                ("Last", false),
+            ]
+        );
+        assert_eq!(out.html.matches("nightly-badge").count(), 2, "{}", out.html);
+        assert!(!out.html.contains("{nightly}"), "{}", out.html);
+        assert!(out.html.contains("id=\"after\""), "{}", out.html);
+    }
+
+    #[test]
+    fn a_single_tilde_is_text_and_a_double_tilde_strikes_through() {
+        let out = rendered(
+            "such as **zsh ~/dev/workroom**, **vim ~/dev/workroom/macapp** or **zsh ~**, with \
+             your home as **~**, then ~~drop~~ it.\n",
+        );
+        assert_eq!(out.html.matches("<del>").count(), 1, "{}", out.html);
+        assert!(out.html.contains("<del>drop</del>"), "{}", out.html);
+    }
 }

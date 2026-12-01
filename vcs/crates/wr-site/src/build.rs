@@ -16,6 +16,8 @@ pub fn build(site: &Path, settings: &Settings) -> Result<Output, Error> {
     let mut output = Output::default();
     let docs = Docs::load(&site.join("docs"))?;
     docs::pages::add(&docs, &mut output)?;
+    docs::search::add(&docs, &mut output)?;
+    docs::llms::add(&docs, &mut output)?;
     output.add_folder(&site.join("assets"), "assets")?;
     download::add(&settings.appcast, &mut output)?;
     Ok(output)

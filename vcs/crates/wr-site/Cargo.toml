@@ -1,7 +1,7 @@
 # The site's generator (ADR 0085): builds `site/` into a folder of static files for workroom.computer,
-# checks the docs' format contract (`site/docs/README.md`, `make docs-check`) and serves a preview
-# that rebuilds on save (`make site-preview`). It is the only renderer of the docs: what used to be
-# Codaset's Ruby renderer and this repo's separate check are both here.
+# checks the docs' format contract (`site/README.md`, `make docs-check`) and serves a preview
+# that rebuilds on save (`make site-preview`). It is the docs' only renderer and their only
+# format check.
 #
 # Built with the repo's Rust toolchain alone: no JS toolchain, no mise, no other service.
 [package]
@@ -16,9 +16,10 @@ publish = false
 workspace = true
 
 [dependencies]
-# The Markdown renderer. Codaset rendered with commonmarker 2.10.1, which wraps comrak 0.56.0, so
-# the same comrak with the same options gives byte-identical heading anchors (`markdown.rs`).
-# `shortcodes` because commonmarker had it on (`:smile:`); no `syntect` or `cli`.
+# The Markdown renderer, pinned exactly: heading anchors must stay byte for byte what the old
+# codaset.dev pages had, since shipped builds deep-link to them (`markdown.rs`), and a new comrak
+# may derive them differently. `shortcodes` because the docs' emoji shortcodes (`:smile:`) render;
+# no `syntect` (highlighting is ours, below) or `cli`.
 comrak = { version = "=0.56.0", default-features = false, features = ["shortcodes"] }
 # Templates are HTML files under `templates/`, compiled in and checked at build time, so the
 # markup stays readable for UI work and a typo in one fails the build rather than a page.
@@ -38,3 +39,6 @@ ureq = { version = "3", default-features = false, features = [
   "platform-verifier",
 ] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Code blocks are highlighted at build time into CSS classes (`docs/highlight.rs`). The pure-Rust
+# regex engine, so the build needs no C library.
+syntect = { version = "5.3.0", default-features = false, features = ["html", "parsing", "default-syntaxes", "regex-fancy"] }

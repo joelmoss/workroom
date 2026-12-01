@@ -1,11 +1,14 @@
-//! The docs: one `site/docs` folder's nav, pages and images, as `site/docs/README.md` describes
+//! The docs: one `site/docs` folder's nav, pages and images, as `site/README.md` describes
 //! them. [`markdown`] renders a page, and [`pages`] writes every page of the site's docs.
 //!
 //! Every page and image the build writes is one the folder lists, never a path built from a link,
 //! so nothing outside the folder reaches the site.
 
+pub mod highlight;
+pub mod llms;
 pub mod markdown;
 pub mod pages;
+pub mod search;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -25,6 +28,9 @@ pub const NIGHTLY_URL: &str = "https://github.com/joelmoss/workroom/releases/tag
 /// A Nightly badge's tooltip.
 pub const NIGHTLY_TIP: &str =
     "Only in Nightly builds so far: the newest features, before they reach a release.";
+
+/// The site's own address, for the absolute URLs of `llms.txt`.
+pub const SITE_URL: &str = "https://workroom.computer";
 
 /// The URL of a page, from its name: its path under `pages/` without `.md`.
 pub fn url(name: &str) -> String {
@@ -60,6 +66,8 @@ pub struct Page {
     pub nightly: bool,
     /// The Markdown after the front matter.
     pub body: String,
+    /// The day (`YYYY-MM-DD`) the page's content last changed in git, or none without history.
+    pub last_updated: Option<String>,
 }
 
 impl Page {
@@ -197,7 +205,70 @@ fn read_page(root: &Path, name: &str) -> Result<Page, Error> {
         description: field("description")?,
         nightly: contract::scalar_at(&map, "nightly").is_some_and(|value| value.text == "true"),
         body: body.to_string(),
+        last_updated: last_updated(root, name),
     })
+}
+
+/// The day the page's file last changed in git, following it through renames. A commit that only
+/// moved it (a pure rename) isn't a change to its content, so it doesn't count. None without git
+/// or its history: a copy of the docs, or a shallow clone that never saw the page.
+fn last_updated(root: &Path, name: &str) -> Option<String> {
+    let output = std::process::Command::new("git")
+        .args([
+            "log",
+            "--follow",
+            "-1",
+            "--diff-filter=AM",
+            "--format=%cs",
+            "--",
+        ])
+        .arg(format!("pages/{name}.md"))
+        .current_dir(root)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let day = String::from_utf8(output.stdout).ok()?.trim().to_string();
+    (output.status.success() && is_day(&day)).then_some(day)
+}
+
+fn is_day(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == 10
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(at, byte)| byte.is_ascii_digit() == !matches!(at, 4 | 7))
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+}
+
+/// A `YYYY-MM-DD` day as `6 May 2026`.
+pub fn long_date(day: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let month = day[5..7].parse::<usize>().unwrap_or(0);
+    match MONTHS.get(month.wrapping_sub(1)) {
+        Some(name) => format!(
+            "{} {name} {}",
+            day[8..10].parse::<u8>().unwrap_or(0),
+            &day[..4]
+        ),
+        None => day.to_string(),
+    }
 }
 
 /// Every image file under `dir`: only the contract's image types, and never a symlink.

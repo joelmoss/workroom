@@ -52,6 +52,12 @@ pub struct PagerLink {
     pub title: String,
 }
 
+/// The day a page last changed, as a machine-readable day and as the reader sees it.
+pub struct Updated {
+    pub day: String,
+    pub long: String,
+}
+
 /// A docs page: breadcrumbs, title, the rendered Markdown, its page actions and Previous/Next,
 /// with "On this page" beside it.
 #[derive(Template)]
@@ -65,6 +71,7 @@ pub struct DocsPage<'a> {
     pub html: &'a str,
     pub markdown_url: String,
     pub edit_url: String,
+    pub last_updated: Option<Updated>,
     pub previous: Option<PagerLink>,
     pub next: Option<PagerLink>,
     pub toc: Vec<&'a Heading>,
