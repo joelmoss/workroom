@@ -8,7 +8,7 @@ use super::markdown::{self, Rendered};
 use super::{BASE_PATH, Docs, Page};
 use crate::Error;
 use crate::output::Output;
-use crate::templates::{Card, DocsHome, DocsPage, Frame, PagerLink};
+use crate::templates::{Card, DocsHome, DocsPage, Frame, PagerLink, Updated};
 
 /// The docs home's three ways in.
 const CARDS: &[(&str, &str)] = &[
@@ -102,6 +102,10 @@ fn show(docs: &Docs, page: &Page, rendered: &Rendered) -> askama::Result<String>
         html: &rendered.html,
         markdown_url: format!("{}.md", page.url()),
         edit_url: page.edit_url(),
+        last_updated: page.last_updated.as_ref().map(|day| Updated {
+            day: day.clone(),
+            long: super::long_date(day),
+        }),
         previous: pager(-1),
         next: pager(1),
         toc: rendered.toc().collect(),

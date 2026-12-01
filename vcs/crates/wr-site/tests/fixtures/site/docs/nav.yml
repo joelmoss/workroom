@@ -2,3 +2,5 @@
   pages:
     - title: Headings
       page: guides/headings
+    - title: Code
+      page: guides/code

@@ -1,4 +1,4 @@
-# --- Docs site (site/docs/; the format contract is site/docs/README.md) ---
+# --- Docs site (site/docs/; the format contract is site/README.md) ---
 
 # Rust, on CI's pinned toolchain: the docs checks and the site's generator (vcs/crates/wr-site).
 SITE_CARGO = cargo_bin="$$(rustup which --toolchain $(VCS_RUST) cargo)" || { echo "the site needs Rust $(VCS_RUST): rustup toolchain install $(VCS_RUST)" >&2; exit 1; }; \
@@ -29,6 +29,9 @@ docs-site-check: ## Fail when the branch changes a user-facing settings/defaults
 docs-cli: ## Regenerate site/docs/pages/cli and the generated Reference pages from the workroom binary
 	@export WORKROOM_DOCS_UPDATE=1; $(DOCS_CARGO) --lib commands::docs::
 
+site-js-test: ## Run the site's browser-script tests (site/js-tests/, needs node)
+	@node --test site/js-tests/*.test.js
+
 # The generator builds into a folder of its own under the temp folder and serves it on 127.0.0.1;
 # an edit under site/ rebuilds it. A change to the generator itself (its templates included) needs
 # a restart. SITE_PORT picks another port, for a second checkout's preview.
@@ -39,4 +42,4 @@ docs-cli: ## Regenerate site/docs/pages/cli and the generated Reference pages fr
 SITE_PORT ?= 4000
 SITE_PREVIEW_APPCAST ?= $(CURDIR)/vcs/crates/wr-site/tests/fixtures/appcasts/pre-ahead.xml
 site-preview: ## Serve this checkout's site/ at http://127.0.0.1:4000 and rebuild it on save (SITE_PORT=, WR_SITE_APPCAST=)
-	@WR_SITE_APPCAST="$${WR_SITE_APPCAST:-$(SITE_PREVIEW_APPCAST)}" $(SITE_CARGO) run --quiet --manifest-path vcs/Cargo.toml -p wr-site -- preview "$(CURDIR)/site" $(SITE_PORT)
+	@export WR_SITE_APPCAST="$${WR_SITE_APPCAST:-$(SITE_PREVIEW_APPCAST)}"; $(SITE_CARGO) run --quiet --manifest-path vcs/Cargo.toml -p wr-site -- preview "$(CURDIR)/site" $(SITE_PORT)
