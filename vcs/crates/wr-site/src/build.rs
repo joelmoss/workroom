@@ -7,6 +7,7 @@ use std::path::Path;
 use crate::delivery;
 use crate::docs::{self, Docs};
 use crate::download;
+use crate::landing;
 use crate::output::Output;
 use crate::{Error, Settings};
 
@@ -20,7 +21,10 @@ pub fn build(site: &Path, settings: &Settings) -> Result<Output, Error> {
     docs::search::add(&docs, &mut output)?;
     docs::llms::add(&docs, &mut output)?;
     output.add_folder(&site.join("assets"), "assets")?;
-    download::add(&settings.appcast, &mut output)?;
+    // Read once: `/download` and the landing page name the same release.
+    let release = download::latest(&settings.appcast.read()?)?;
+    download::add(&release, &mut output)?;
+    landing::add(site, &release, &mut output)?;
     delivery::add_old_urls(&docs, &mut output)?;
     delivery::add_headers(&mut output)?;
     delivery::add_not_found(&mut output)?;

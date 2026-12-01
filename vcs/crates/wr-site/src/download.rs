@@ -111,6 +111,9 @@ pub struct Release {
     pub version: String,
     /// The `.dmg`'s URL.
     pub url: String,
+    /// On the `pre` channel rather than stable. The feed states it, so the landing page needn't
+    /// guess from the version's suffix.
+    pub prerelease: bool,
 }
 
 /// The newest release in an appcast document that the site offers.
@@ -155,6 +158,7 @@ fn offer(item: &roxmltree::Node) -> Option<Release> {
     Some(Release {
         version: format!("v{}", version.trim_start_matches('v')),
         url: url.to_string(),
+        prerelease: channel == Some("pre"),
     })
 }
 
@@ -168,9 +172,8 @@ fn offerable_url(url: &str) -> bool {
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-/// Registers `/download`, a temporary redirect to the newest installer.
-pub fn add(appcast: &Appcast, output: &mut Output) -> Result<(), Error> {
-    let release = latest(&appcast.read()?)?;
+/// Registers `/download`, a temporary redirect to `release`'s installer.
+pub fn add(release: &Release, output: &mut Output) -> Result<(), Error> {
     output.redirect("/download", &release.url, 302)?;
     Ok(())
 }

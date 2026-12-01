@@ -193,7 +193,7 @@ fn docs_pages_load_the_docs_style_and_restore_the_sidebar_before_it_paints() {
 fn the_real_site_ships_every_asset_its_pages_name() {
     let Some(site) = real_site() else { return };
     let output = build(&site);
-    let in_html = Regex::new(r##"(?:src|href)="/(assets/[^"#?]+)""##).unwrap();
+    let in_html = Regex::new(r##"(?:src|href|poster)="/(assets/[^"#?]+)""##).unwrap();
     let in_css = Regex::new(r#"url\("?(\.\./[^")]+|/assets/[^")]+)"?\)"#).unwrap();
     let mut named = Vec::new();
     for path in output.paths() {
