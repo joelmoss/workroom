@@ -208,7 +208,7 @@ struct HostOptionsHeader: View {
     var text = AttributedString("Override the default options used during creation - ")
     var info = AttributedString("info")
     info.link = URL(
-      string: "https://codaset.dev/workroom/docs/remote/overview#choose-a-hosts-image-and-size")
+      string: "https://workroom.computer/docs/remote/overview#choose-a-hosts-image-and-size")
     text.append(info)
     return text
   }()
@@ -436,7 +436,7 @@ struct HostOptionsFields: View {
   private static let missingSnapshot: AttributedString = {
     var text = AttributedString("No snapshot of that name in this boxd account - ")
     var help = AttributedString("help")
-    help.link = URL(string: "https://codaset.dev/workroom/docs/remote/boxd#start-from-a-snapshot")
+    help.link = URL(string: "https://workroom.computer/docs/remote/boxd#start-from-a-snapshot")
     text.append(help)
     return text
   }()

@@ -45,7 +45,7 @@ def main():
         print(f"::error file={path}::{path} declares what users see, but site/docs/ is unchanged.")
     print(
         "Update site/docs/ in this pull request (AGENTS.md; mark a feature no stable release has "
-        f"yet as Nightly, per site/docs/README.md), or add the '{WAIVER}' label if users see no "
+        f"yet as Nightly, per site/README.md), or add the '{WAIVER}' label if users see no "
         "change."
     )
     return 1

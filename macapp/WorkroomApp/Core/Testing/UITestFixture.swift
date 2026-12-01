@@ -100,7 +100,7 @@ import WorkroomVCS
     /// `-WorkroomUITestRailway signedOut|signedIn|gone` (#627, #629): Railway's account is
     /// `RailwayStub`, with the refresh token in memory (kept from before for `signedIn` and
     /// `gone`), so the setup sheet signs in, lists workspaces and signs out with no Railway,
-    /// browser or Keychain. Its workspaces: Personal (Hobby), Codaset (Pro), Side projects (Free)
+    /// browser or Keychain. Its workspaces: Personal (Hobby), Acme (Pro), Side projects (Free)
     /// and New team (on a Trial). Personal holds one project, `my-app`, and no `Workroom` one; the
     /// setup's Use This Project makes them in the stub. `gone` is signed in, with the fixture's
     /// Railway workroom's host gone (`railwayWorkroom`). Nil otherwise.
@@ -108,7 +108,7 @@ import WorkroomVCS
       guard fixtureFlag, let scenario = text("WorkroomUITestRailway") else { return nil }
       let stub = RailwayStub(workspaces: [
         RailwayWorkspace(id: "ws-personal", name: "Personal", plan: .hobby),
-        RailwayWorkspace(id: "ws-codaset", name: "Codaset", plan: .pro),
+        RailwayWorkspace(id: "ws-acme", name: "Acme", plan: .pro),
         RailwayWorkspace(id: "ws-side", name: "Side projects", plan: .free),
         RailwayWorkspace(id: "ws-new", name: "New team", plan: .hobby),
       ])

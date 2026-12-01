@@ -13,7 +13,7 @@ use super::*;
 /// The SHA-256 of the whole plugin folder (`folder_digest`). Changing a single byte of it makes
 /// every user review Workroom's hooks again in Codex's `/hooks`, on every Mac and host, since Codex
 /// trusts a plugin's hooks by a hash of every file in it. Only change it for a change worth that.
-const FROZEN_SHA256: &str = "74812da1423f0838b2d1c3e5c0f5531bb5386e48288962cde141db69d870a150";
+const FROZEN_SHA256: &str = "7b4805b2e0ae4f71c680ff1f840ac6d2e527726ab020e7b452438e8dd0b85695";
 
 /// Every file's path and bytes, sorted by path, each followed by a NUL.
 fn folder_digest(files: &[(&str, &[u8])]) -> String {

@@ -8,16 +8,16 @@ one workroom, a coding agent in another and a test suite in a third, and none of
 others' way.
 
 <p align="center">
-  <a href="https://codaset.dev/workroom">
+  <a href="https://workroom.computer">
     <img src="docs/screenshots/app.png" width="900"
       alt="The Workroom macOS app, with a tab per workroom across the top. Two workrooms are open side by side: one runs Claude Code, which is asking to approve an edit to session_manager.rb; the other has a dev server logging requests above a terminal where the test suite passes. An inspector on the right lists the workroom's changed files, its commit history and its pull request with CI passing.">
   </a>
 </p>
 
 <p align="center">
-  <a href="https://codaset.dev/workroom/download"><strong>⬇&nbsp;&nbsp;Download for macOS</strong></a>
+  <a href="https://workroom.computer/download"><strong>⬇&nbsp;&nbsp;Download for macOS</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://codaset.dev/workroom/docs"><strong>Documentation</strong></a>
+  <a href="https://workroom.computer/docs"><strong>Documentation</strong></a>
   &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
@@ -39,7 +39,7 @@ Rust binary, which also runs the terminal sessions, and that part has never run 
 ## Documentation
 
 Everything else, from your first workroom to the CLI reference, is at
-**[codaset.dev/workroom/docs](https://codaset.dev/workroom/docs)**. The pages are written in
+**[workroom.computer/docs](https://workroom.computer/docs)**. The pages are written in
 [`site/docs/`](site/docs/), so a fix to the docs is a pull request to this repo.
 
 ## Contributing

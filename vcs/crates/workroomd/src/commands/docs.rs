@@ -290,7 +290,7 @@ fn table(rows: impl Iterator<Item = (String, String)>) -> String {
         .collect()
 }
 
-/// Markdown whose prose can't be read as raw HTML (site/docs/README.md): each `<` outside a code
+/// Markdown whose prose can't be read as raw HTML (site/README.md): each `<` outside a code
 /// span is written `&lt;`.
 fn escaped(prose: &str) -> String {
     prose

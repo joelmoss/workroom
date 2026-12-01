@@ -49,18 +49,18 @@ Workroom's durable distinction is parallel development context: each task gets a
 ## Brand Commitments
 
 - Product name: **Workroom**.
-- Parent brand: **Codaset**.
+- Workroom is a product of its own, with no parent brand (ADR 0085).
 - Confirmed product framing: a terminal-driven development environment for parallel agentic work.
-- The square blocked mark is the shared Codaset and Workroom brand symbol; do not introduce a separate Codaset logo on the Workroom site.
+- The square blocked mark is the Workroom brand symbol; the site carries no other logo.
 - Existing product terminology such as **project**, **workroom**, **worktree**, **workspace**, and **branch** should remain precise and distinct.
 
 ## Evidence on Hand
 
 - Product documentation and factual feature inventory: `site/docs/pages/` (served at
-  https://codaset.dev/workroom/docs).
+  https://workroom.computer/docs).
 - Native app architecture and development documentation: `/Users/joelmoss/.codex/worktrees/3f49/workroom/macapp/README.md`.
 - Current product screenshot: `/Users/joelmoss/.codex/worktrees/3f49/workroom/docs/workroom-app.png`.
-- Shared Codaset/Workroom square mark: no longer in this repo; the last copy is `website/assets/workroom-mark.svg` at commit 5be0428b.
+- Workroom square mark: no longer in this repo; the last copy is `website/assets/workroom-mark.svg` at commit 5be0428b.
 - Repository tests and implementation provide evidence for current workflows, terminology, keyboard use, reduced-motion handling, and accessibility labels.
 - No approved testimonials, customer logos, usage benchmarks, pricing claims, or market-leadership claims were established during init; future work must not fabricate them.
 

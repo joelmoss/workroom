@@ -11,7 +11,7 @@ import XCTest
 @MainActor
 final class RailwaySetupTests: XCTestCase {
   private let personal = RailwayWorkspace(id: "ws-personal", name: "Personal", plan: .hobby)
-  private let team = RailwayWorkspace(id: "ws-team", name: "Codaset", plan: .pro)
+  private let team = RailwayWorkspace(id: "ws-team", name: "Acme", plan: .pro)
   private let free = RailwayWorkspace(id: "ws-free", name: "Side projects", plan: .free)
 
   /// This test's own placement file, so no test sees another's picked workspace.

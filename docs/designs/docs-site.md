@@ -8,6 +8,11 @@ Later change (#378, 2026-10-25): SSH hosts were added after this design. The his
 below is unchanged; current host kinds are documented in
 [`site/docs/pages/remote/overview.md`](../../site/docs/pages/remote/overview.md).
 
+Later change (ADR 0085, #864): Codaset no longer renders or serves the docs. The site is built
+statically from this repo and served at workroom.computer, which replaces `codaset.dev/workroom`
+(the old URLs redirect). Everything below about Codaset's renderer, Hatchbox, the dispatch token
+and `make docs-preview` against a Codaset checkout is history.
+
 Later change (ADR 0085, #855): the content moved from `docs-site/` to `site/docs/`; paths below name
 the new folder, but the decisions are as made.
 
@@ -51,7 +56,7 @@ the Codaset app at `codaset.dev/workroom/docs`, with the content kept in this re
 - **D3. There is one living version, built from master.** A feature not yet in a stable release
   carries a Nightly badge. There is no version picker.
 - **D4. The docs can be read by AI.** Every page is also served as raw Markdown at `<url>.md`.
-  `/workroom/docs/llms.txt` lists every page. Each page has a "Copy page" button.
+  `/workroom/docs/llms.txt` (now `/docs/llms.txt`, ADR 0085) lists every page. Each page has a "Copy page" button.
 - **D5. Claude drafts and the owner reviews.** Every page is drafted from the code and the existing
   docs, then checked against the real app before it ships. No feature is described from memory.
 
@@ -143,6 +148,8 @@ the Codaset app at `codaset.dev/workroom/docs`, with the content kept in this re
   before every capture session, which drives the real app, or the owner takes them.
 - **D16. URLs follow the file path:** `/workroom/docs/<group>/<page>`. Adding `.md` returns the raw
   Markdown, and `/workroom/docs/llms.txt` lists every page.
+  Changed 2026-12-01 by ADR 0085: the URLs drop the `/workroom` prefix, so a page is at
+  `/docs/<group>/<page>` and the list at `/docs/llms.txt`; the old ones redirect.
 
 ### Local development
 

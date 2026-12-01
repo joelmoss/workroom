@@ -5,7 +5,7 @@ local development setup and the test/lint gates. The architecture is in
 [`docs/contributing/architecture.md`](docs/contributing/architecture.md), the release process in
 [`docs/contributing/releasing.md`](docs/contributing/releasing.md), and who owns each area in
 [`docs/contributing/ownership.md`](docs/contributing/ownership.md). For what Workroom *is* and how to
-use it, see the [user docs](https://codaset.dev/workroom/docs), written in [`site/docs/`](site/docs/).
+use it, see the [user docs](https://workroom.computer/docs), written in [`site/docs/`](site/docs/).
 
 Before opening a PR:
 

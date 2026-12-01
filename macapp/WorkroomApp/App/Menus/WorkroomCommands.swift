@@ -441,7 +441,7 @@ struct WorkroomCommands: Commands {
     // Shortcuts… has no key equivalent: the app menu's holds it.
     CommandGroup(replacing: .help) {
       Button("Workroom Documentation") {
-        NSWorkspace.shared.open(URL(string: "https://codaset.dev/workroom/docs")!)
+        NSWorkspace.shared.open(URL(string: "https://workroom.computer/docs")!)
       }
       .shortcut(.documentation)
       Button("Keyboard Shortcuts…") { showKeyboardShortcuts() }

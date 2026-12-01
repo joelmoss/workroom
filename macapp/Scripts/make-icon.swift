@@ -2,7 +2,7 @@
 //
 // make-icon.swift — generates the Workroom app icons.
 //
-// Draws the shared Codaset / Workroom square-blocked mark in signal yellow on a black macOS tile.
+// Draws the Workroom square-blocked mark in signal yellow on a black macOS tile.
 // Development and nightly variants retain the yellow mark and overlay a compact, channel-colored
 // label so side-by-side builds remain easy to distinguish. Exports every PNG the macOS AppIcon set
 // needs. Pure CoreGraphics/AppKit, no source bitmap assets.
@@ -43,7 +43,7 @@ let brandBlack = rgb(0x00, 0x00, 0x00)
 let devOrange = rgb(0xFF, 0x5A, 0x36)
 let nightlyIndigo = rgb(0x5B, 0x55, 0xE7)
 
-// The exact 36×36 geometry of the Codaset symbol.
+// The exact 36×36 geometry of the Workroom symbol.
 let markBlocks = [
     CGRect(x: 2, y: 2, width: 9, height: 9),
     CGRect(x: 14, y: 2, width: 8, height: 9),
@@ -165,7 +165,7 @@ func render(_ pixels: Int, to url: URL, label: String?) {
 
 // MARK: - Menu bar glyph
 
-// The status-bar item's icon (issue #33): the same square-blocked Codaset/Workroom mark as the
+// The status-bar item's icon (issue #33): the same square-blocked Workroom mark as the
 // app icon (`markBlocks`), filled solid on a transparent background — no tile, since the menu bar
 // is the tile. Exported as a template image (see the imageset's Contents.json), so the system
 // tints it to the menu bar's appearance and dims it when the app is inactive.

@@ -17,7 +17,7 @@ final class RailwaySessionTests: XCTestCase {
   // MARK: The authorization request
 
   /// Value: protects=sign-in asks for exactly ADR 0073's scopes, always with consent, PKCE S256
-  /// and the state, against Codaset's client; fails_when=any parameter drifts, as a missing
+  /// and the state, against Workroom's client; fails_when=any parameter drifts, as a missing
   /// `prompt=consent` would cost the refresh token; seam=RailwayOAuthClient.authorizationURL
   func testTheAuthorizationRequestCarriesADR0073sParameters() throws {
     let url = client(StubRailway()).authorizationURL(

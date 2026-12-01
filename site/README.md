@@ -1,10 +1,59 @@
-# site/docs
+# site
 
-The source of the Workroom documentation, served at `/docs`. The plan and every decision behind it
-are in [`docs/designs/docs-site.md`](../../docs/designs/docs-site.md) and ADR 0085.
+Everything the Workroom website serves at `workroom.computer`: the landing page, the docs, the
+download redirect and the styling and scripts they share. `vcs/crates/wr-site` builds it into static
+files, which Cloudflare Pages serves. The plan and every decision behind it are in
+[`docs/designs/docs-site.md`](../docs/designs/docs-site.md) and ADR 0085.
 
-This file is the format contract. The site's generator (`vcs/crates/wr-site`) renders the pages
-and checks them, both from what it says. If you change a rule here, change the generator.
+This file is the one format contract for the site: the layout below, the landing page, and the docs'
+rules. The generator renders the pages and checks them, both from what it says. If you change a rule
+here, change the generator.
+
+## Layout of the site
+
+```
+site/
+  README.md        this contract
+  DESIGN.md        the visual style: tokens, fonts, the elements, light and dark
+  docs/            the docs: nav.yml, pages/ and images/ (see "The docs" below)
+  assets/
+    css/           tokens.css, elements.css, site.css (every page), docs.css, landing.css
+    js/            browser scripts every page loads or the landing page uses (site.js, theme.js,
+                   nav.js, landing.js, copy-page.js, ...)
+    docs-page.js, docs-search*.js   the docs' own scripts
+    fonts/, images/, vendor/        self-hosted Inter, logos and scene art, the search library
+  images/          the social-card image
+  js-tests/        tests for the browser scripts (`make site-js-test`, needs node)
+```
+
+The templates and partials are not in this folder: they are
+`vcs/crates/wr-site/templates/`. `base.html` is every page's frame, `layout.html` is the docs' frame
+(base plus the sidebar), `docs_home.html` and `docs_page.html` fill it, `landing.html` is the landing
+page, `not_found.html` is the 404 page, and `partials/` holds the header, footer, sidebar, search
+dialog and social tags. Colours, fonts and shadows are design tokens in `assets/css/tokens.css`;
+`DESIGN.md` says how pages use them. A new page starts from them rather than inventing a second look.
+
+Scripts are files, never inline: the site's CSP refuses inline script. Files under `assets/`
+and `images/` are copied as they are, with the names the pages reference.
+
+## The landing page
+
+`/` is `templates/landing.html`, styled by `assets/css/landing.css` and driven by
+`assets/js/landing.js`. Its scene illustrations are SVGs in `templates/landing/`, which the template
+includes. Its copy is in the template, not in Markdown. It follows the OS into light or dark like
+every other page. `/download` is not a page: the build writes it as a redirect to the newest stable
+or `pre` build in the release appcast, and a build with nothing to offer fails.
+
+## Hosting and redirects
+
+Cloudflare Pages serves the build. Redirects the site owns are written into the build's
+`_redirects`, which can match a path but not a host. So `www.workroom.computer` redirecting to
+`workroom.computer` is not there: it is a Redirect Rule on the Cloudflare zone, and the apex is
+canonical. Old `codaset.dev/workroom...` addresses are redirected by Codaset, not here.
+
+## The docs
+
+The docs are `site/docs/`, served at `/docs`.
 
 ## Preview and check
 
@@ -14,22 +63,22 @@ and checks them, both from what it says. If you change a rule here, change the g
 - `make docs-check` runs the checks below. CI runs them too.
 - `make docs-cli` regenerates the CLI reference after you change a command or flag.
 
-## Layout
+## Docs layout
 
 ```
 site/docs/
   nav.yml          the sidebar: groups, page order, sidebar titles
   pages/           one Markdown file per page
-    index.md       the docs home, at /workroom/docs
+    index.md       the docs home, at /docs
   images/          images the pages use
 ```
 
-`index.md` holds only the home page's introduction. Codaset's home layout adds the search box, the
+`index.md` holds only the home page's introduction. The site's home layout adds the search box, the
 cards (Install, Your first workroom, Guides) and the list of every section, taken from `nav.yml`.
 
 A page's URL is its path under `pages/` without `.md`. For example,
-`pages/guides/review-and-ship.md` is served at `/workroom/docs/guides/review-and-ship`, and `pages/index.md`
-is served at `/workroom/docs`. Adding `.md` to any URL returns the page's raw Markdown.
+`pages/guides/review-and-ship.md` is served at `/docs/guides/review-and-ship`, and `pages/index.md`
+is served at `/docs`. Adding `.md` to any URL returns the page's raw Markdown.
 
 Files and folders whose names start with `.` are ignored. Other file and folder names use lowercase
 letters, digits and hyphens only. Every page apart from `index.md` sits
@@ -99,7 +148,7 @@ Every `##` to `####` heading gets an `id`, which is its anchor. The id is derive
 4. Replace each space with `-`.
 5. If an earlier heading on the page already has this id, append `-1`, then `-2`, and so on.
 
-This is the algorithm commonmarker's `header_ids` option uses, so Codaset can rely on it.
+This is the algorithm commonmarker's `header_ids` option uses, so the site can rely on it.
 
 ## Keyboard shortcuts
 
@@ -138,8 +187,8 @@ overwrites a page there that doesn't.
 
 ## Search, `.md` and `llms.txt`
 
-Codaset builds these from the pages, so nothing in this folder needs to change for them.
+The site's build generates these from the pages, so nothing in this folder needs to change for them.
 
 - The search index holds every page's title, description, headings and body text.
-- `/workroom/docs/llms.txt` lists every page in `nav.yml` order, as a Markdown link followed by its
+- `/docs/llms.txt` lists every page in `nav.yml` order, as a Markdown link followed by its
   `description`.
