@@ -1,23 +1,17 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ frame.title }}</title>
-  <meta name="description" content="{{ frame.description }}">
+{#- The docs' frame: the site's (base.html) with the docs' sidebar beside each page. #}
+{% extends "base.html" %}
+{% block head %}
   <link rel="alternate" type="text/markdown" href="{{ frame.url }}.md">
-  {%- block head %}{% endblock %}
-</head>
-<body>
-  <a href="#content" class="skip-link">Skip to content</a>
-  {%- include "partials/header.html" %}
+  <link rel="stylesheet" href="/assets/css/docs.css">
+{%- endblock %}
+{% block body %}
   <div class="docs-shell">
     {%- include "partials/sidebar.html" %}
+    {#- Closes the groups the reader collapsed before the sidebar paints. #}
+    <script src="/assets/js/nav.js"></script>
     {%- block content %}{% endblock %}
   </div>
-  {%- include "partials/search_dialog.html" %}
-  {#- Scripts are files under /assets, never inline: the CSP refuses inline script. #}
-  <script type="module" src="/assets/docs-search.js"></script>
+{%- endblock %}
+{% block scripts %}
   <script type="module" src="/assets/docs-page.js"></script>
-</body>
-</html>
+{%- endblock %}

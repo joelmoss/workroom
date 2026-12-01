@@ -1,0 +1,19 @@
+{#- The one footer, on every page: a strip of the terminal's dark surface with the lit rooms off to
+    its right, the Workroom mark, its links, and Develop with Style's wordmark. It reads no
+    variables, so any page can include it. #}
+<footer class="site-footer lit-rooms">
+    <div>
+      <a href="/" class="brand">
+        <img src="/assets/images/workroom-app-logo.png" alt="" width="22" height="22">
+        <span>Workroom</span>
+      </a>
+      <nav aria-label="Footer">
+        <a href="/docs">Docs</a>
+        <a href="https://github.com/joelmoss/workroom/releases">Changelog</a>
+        <a href="https://github.com/joelmoss/workroom">GitHub</a>
+        <a href="https://github.com/joelmoss/workroom/blob/master/MIT-LICENSE">MIT licence</a>
+      </nav>
+      {#- Develop with Style's wordmark, as its own sites' footers carry it. #}
+      <a class="dws" href="https://developwithstyle.com" aria-label="Developed with Style"><i>developed</i> { with: <em>style</em>; }</a>
+    </div>
+  </footer>
