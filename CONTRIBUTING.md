@@ -5,7 +5,7 @@ local development setup and the test/lint gates. The architecture is in
 [`docs/contributing/architecture.md`](docs/contributing/architecture.md), the release process in
 [`docs/contributing/releasing.md`](docs/contributing/releasing.md), and who owns each area in
 [`docs/contributing/ownership.md`](docs/contributing/ownership.md). For what Workroom *is* and how to
-use it, see the [user docs](https://codaset.dev/workroom/docs), written in [`docs-site/`](docs-site/).
+use it, see the [user docs](https://codaset.dev/workroom/docs), written in [`site/docs/`](site/docs/).
 
 Before opening a PR:
 
@@ -15,7 +15,7 @@ Before opening a PR:
   `make app-test`.
 - Keep the `--json` contract stable — it's the boundary between the CLI and the app. Breaking changes
   bump `SCHEMA_VERSION` (`vcs/crates/workroomd/src/commands/envelope.rs`). See
-  [the contract](docs-site/pages/reference/json-output.md).
+  [the contract](site/docs/pages/reference/json-output.md).
 - Workroom supports Git repos only, so contribute through Git.
 - Report security vulnerabilities privately, as [`SECURITY.md`](SECURITY.md) describes. Do not file
   them as public issues or PRs.
@@ -96,7 +96,7 @@ When a build or lint fails oddly, run `make tools-check`: it compares the tools 
 the versions pinned above and says what to install, however you installed them.
 
 Runtime requirements for *using* Workroom are in the docs'
-[Install page](docs-site/pages/get-started/install.md).
+[Install page](site/docs/pages/get-started/install.md).
 
 ---
 
@@ -208,7 +208,7 @@ make docs-cli
 **Where to make changes:**
 
 - A new command or flag → its entry in `COMMANDS` (`vcs/crates/workroomd/src/commands/mod.rs`) and a
-  module beside it; `--help`, shell completion and `docs-site/pages/cli/` all read the table.
+  module beside it; `--help`, shell completion and `site/docs/pages/cli/` all read the table.
 - A new error class → a `Kind` in `commands/kind.rs`, with its code and exit code, which never change
   once shipped.
 - A config field → `commands/config.rs`.
@@ -238,7 +238,7 @@ make docs-cli
 | `app-clean` | Remove `DerivedData` + the `.xcodeproj` |
 | `contract-test` | Run the CLI's black-box contract suite against this checkout's `workroom`, or `WORKROOM_BIN=<binary>` |
 | `vcs-test` | The Rust workspace's tests, then the daemon's with `terminal-state`, on CI's Rust 1.100.0, with cargo-nextest when it is installed |
-| `docs-cli` / `docs-check` | Regenerate the CLI reference pages / check `docs-site/` |
+| `docs-cli` / `docs-check` | Regenerate the CLI reference pages / check `site/docs/` |
 | `vcs-lint` | rustfmt, clippy and `cargo doc -D warnings` over `vcs/`, with and without `terminal-state`, on CI's Rust 1.100.0 |
 | `vcs-lint-linux` | The same pinned lint gate on Linux, including Linux-only code; uses the first working Docker, Podman or Apple `container` runtime on macOS (`WR_LINT_RUNTIME` names one) |
 
@@ -312,4 +312,4 @@ release artifacts, the macOS app release pipeline and the Sparkle appcast are in
 Run `make app-generate` (or `make app-clean` then `make app-build`), confirm `xcodegen` and Rust 1.100.0
 are on `PATH`, and remember adding/removing Swift files requires regenerating the project.
 
-See the docs' [Troubleshooting page](docs-site/pages/help/troubleshooting.md) for runtime issues.
+See the docs' [Troubleshooting page](site/docs/pages/help/troubleshooting.md) for runtime issues.

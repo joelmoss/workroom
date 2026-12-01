@@ -21,7 +21,7 @@ use wr_protocol::envelope::{
 };
 use wr_protocol::frame::{FrameKind, RunSignal};
 
-/// The page, under `docs-site/pages`.
+/// The page, under `site/docs/pages`.
 pub(super) const PAGE: &str = "reference/internal-apis.md";
 
 /// The binary's usage text, which lists the daemon's subcommands (`main.rs`).

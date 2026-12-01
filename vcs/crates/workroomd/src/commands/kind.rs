@@ -228,7 +228,7 @@ impl Kind {
     }
 
     /// What the docs say the kind means, and which of their tables it is in: the error kinds of
-    /// `docs-site/pages/reference/json-output.md`, which `make docs-cli` writes from this
+    /// `site/docs/pages/reference/json-output.md`, which `make docs-cli` writes from this
     /// (`commands::docs::kinds`). A match with no wildcard, so no kind can be added without them.
     #[cfg(test)]
     pub(crate) fn documented(self) -> (Table, &'static str) {

@@ -9,7 +9,7 @@ Workroom is a native macOS app. It bundles one Rust binary, `workroom` (ADR 0078
 - `macapp/WorkroomAppTests/` and `WorkroomAppUITests/` contain app tests.
 - `vcs/` is the Rust workspace. `vcs/crates/workroomd` (its folder keeps the daemon's old name) is the `workroom` crate: the CLI's commands (`src/commands/`, one table that `--help`, shell completion and the docs' CLI pages all read), the daemon (terminal sessions and its Control, VCS, File, Forward, Layout and ProgramStatus services) and the terminal API. Beside it are its git read crates. Fixtures shared across languages live in `testdata/`.
 - `docs/` contains supporting documentation.
-- `docs-site/` is the user documentation, served by Codaset at `codaset.dev/workroom/docs`. Its format contract is `docs-site/README.md`; `make docs-check` checks it.
+- `site/docs/` is the user documentation, served by Codaset at `codaset.dev/workroom/docs`. Its format contract is `site/docs/README.md`; `make docs-check` checks it.
 
 ## Build, Test, and Development Commands
 
@@ -47,7 +47,7 @@ Rust tests sit beside their code (`#[cfg(test)] mod tests`) or under a crate's `
 
 ## Commit & Pull Request Guidelines
 
-A PR that changes what users see or do (the app, the CLI, a config key, a script variable) updates `docs-site/` in the same PR. A feature no stable release has yet is marked Nightly there (`docs-site/README.md`). After changing a CLI command or flag, a terminal API method or event, a daemon request or an error kind, run `make docs-cli`.
+A PR that changes what users see or do (the app, the CLI, a config key, a script variable) updates `site/docs/` in the same PR. A feature no stable release has yet is marked Nightly there (`site/docs/README.md`). After changing a CLI command or flag, a terminal API method or event, a daemon request or an error kind, run `make docs-cli`.
 
 Use concise, descriptive commits. History commonly uses `fix(macapp): …`, `refactor(macapp): …`, and `docs(…): …`; plain imperative subjects also occur. PRs should explain behavior changes, link issues (`Fixes #177`), report validation and skipped checks, and include screenshots for visible UI changes.
 

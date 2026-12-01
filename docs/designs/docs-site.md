@@ -6,7 +6,10 @@ where the build differs.
 
 Later change (#378, 2026-10-25): SSH hosts were added after this design. The historical driver list
 below is unchanged; current host kinds are documented in
-[`docs-site/pages/remote/overview.md`](../../docs-site/pages/remote/overview.md).
+[`site/docs/pages/remote/overview.md`](../../site/docs/pages/remote/overview.md).
+
+Later change (ADR 0085, #855): the content moved from `docs-site/` to `site/docs/`; paths below name
+the new folder, but the decisions are as made.
 
 Workroom has no user documentation beyond `README.md`. This plan builds a full docs site, served by
 the Codaset app at `codaset.dev/workroom/docs`, with the content kept in this repo.
@@ -40,7 +43,7 @@ the Codaset app at `codaset.dev/workroom/docs`, with the content kept in this re
 
 ### Content and audience
 
-- **D1. The content lives in this repo**, under `docs-site/`. Codaset only renders it, so a feature
+- **D1. The content lives in this repo**, under `site/docs/`. Codaset only renders it, so a feature
   PR can carry its own docs change.
 - **D2. The docs are for people who use Workroom.** The main reader is a developer new to the Mac
   app, and power users (the CLI, remote hosts, scripts) come second. Contributor docs stay in the
@@ -154,7 +157,7 @@ the Codaset app at `codaset.dev/workroom/docs`, with the content kept in this re
   - **As built:** no live reload. The owner dropped it as not needed (2026-10-20). Development reads
     the folder fresh on every request, so refreshing the page shows a saved edit.
 - **D19. `make docs-preview` previews any worktree.** It runs Codaset's `bin/dev` with
-  `WORKROOM_DOCS_PATH` set to the current worktree's `docs-site/`. It finds Codaset at
+  `WORKROOM_DOCS_PATH` set to the current worktree's `site/docs/`. It finds Codaset at
   `$CODASET_PATH`, which defaults to `~/dev/codaset`, and fails with a clear message if Codaset is
   missing. There is no standalone previewer in this repo, because a second renderer would drift.
   - **As built:** it serves at `https://workroom-docs.localhost/workroom/docs`, with its own Caddy
@@ -162,14 +165,14 @@ the Codaset app at `codaset.dev/workroom/docs`, with the content kept in this re
     `codaset.localhost` to its new port, then exits because Codaset's own server holds the pidfile,
     which leaves that server unreachable.
 - **D20. Testing has three layers.**
-  - **(a) This repo's CI** runs a Go test over `docs-site/`. It checks that every link and `#anchor`
+  - **(a) This repo's CI** runs a Go test over `site/docs/`. It checks that every link and `#anchor`
     resolves, that every page is in the nav and every nav entry has a page, that front matter is
     valid, and that the generated CLI pages are current. It needs no Codaset.
   - **(b) Codaset** has Rails tests for the renderer, search index, `.md` and `llms.txt`, run
     against a fixture docs folder.
   - **(c) A broken deploy can't go live.** A Codaset build fails on unreadable content, and the
     deploy gate in D32 covers the rest.
-- **D21. `docs-site/nav.yml` alone sets the groups, the page order and the sidebar titles.**
+- **D21. `site/docs/nav.yml` alone sets the groups, the page order and the sidebar titles.**
 
 ### Authoring
 
@@ -186,7 +189,7 @@ the Codaset app at `codaset.dev/workroom/docs`, with the content kept in this re
   - The `curate-release` skill gains a step: when a stable release is cut, remove the badges for
     features that release includes.
 - **D24. Docs ship with the feature.** AGENTS.md gains a rule that any PR changing user-facing
-  behaviour updates `docs-site/` in the same PR. The PR template gets a "Docs updated / not needed"
+  behaviour updates `site/docs/` in the same PR. The PR template gets a "Docs updated / not needed"
   checkbox.
 - **D25. The docs home page** shows a two-line intro and a large search box. Below them are three
   cards (Install, Your first workroom, Guides), then a compact list of every section. It has the
@@ -204,7 +207,7 @@ the Codaset app at `codaset.dev/workroom/docs`, with the content kept in this re
 ### Deploy
 
 - **D29. Hatchbox pulls the docs at build time.** Codaset's Hatchbox `pre_build_script` runs a
-  sparse clone of this repo's master `docs-site/` into `$RELEASE_DIR/vendor/workroom-docs`, using
+  sparse clone of this repo's master `site/docs/` into `$RELEASE_DIR/vendor/workroom-docs`, using
   `--filter=blob:none --sparse` rather than `--depth 1`. A shallow clone would lose the history that
   D13's "Last updated" date comes from.
   `WORKROOM_DOCS_PATH` defaults to that folder in production, so the build needs no environment
@@ -219,10 +222,10 @@ the Codaset app at `codaset.dev/workroom/docs`, with the content kept in this re
      `?sha=$GITHUB_SHA`, so only the exact commit that passed ships. The Hatchbox token is stored
      only in Codaset's secrets.
   2. Codaset's `ci.yml` also starts on a `repository_dispatch` event of type `workroom-docs`. That
-     run pulls this repo's master `docs-site/` and runs the full suite, including a test that renders
+     run pulls this repo's master `site/docs/` and runs the full suite, including a test that renders
      every real docs page and builds the search index. It deploys only if all of that passes.
   3. This repo sends that dispatch only after master CI succeeds. As built, it sends it on every
-     green master push, not only when `docs-site/` changed (owner, 2026-10-20): a docs change whose
+     green master push, not only when `site/docs/` changed (owner, 2026-10-20): a docs change whose
      own run went red would otherwise wait for the next docs change to publish. It sends it
      using `CODASET_DISPATCH_TOKEN`, a fine-grained token limited to the Codaset repo, with
      Contents set to "Read and write" (read-only gets a 403). As built, it
@@ -239,7 +242,7 @@ the Codaset app at `codaset.dev/workroom/docs`, with the content kept in this re
 ### Delivery
 
 - **D28. The work ships as two PRs, one per repo, with one commit per step.**
-  - **This repo:** this design doc first, then `docs-site/` with all content, `nav.yml`, the Go checks,
+  - **This repo:** this design doc first, then `site/docs/` with all content, `nav.yml`, the Go checks,
     the cobra doc generator, `make docs-preview`, the Help menu, the AGENTS.md rule and PR template,
     the dispatch workflow and the trimmed README.
   - **Codaset:** the renderer, search, `.md` and `llms.txt`, the fixture and real-docs
@@ -286,7 +289,7 @@ The pre-build step needs no owner action: it lives in Codaset's `.hatchbox/pre-b
 - Whether Hatchbox builds a new release when asked to deploy the commit it already runs. A
   `workroom-docs` dispatch deploys Codaset's unchanged master, so if Hatchbox skips a deploy of the
   same commit, docs-only changes never publish. Check it on the first docs-only change.
-- Codaset's CI tests the docs at `client_payload.sha`, but Hatchbox pulls master's `docs-site/` when it
+- Codaset's CI tests the docs at `client_payload.sha`, but Hatchbox pulls master's `site/docs/` when it
   builds. If a second docs change merges in between, the deploy ships docs that only this repo's CI
   has checked. The window is a few minutes and the cost is one page not checked by Codaset's own
   tests. Pulling `client_payload.sha` in the build would need the SHA passed through Hatchbox, so it

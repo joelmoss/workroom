@@ -8,7 +8,7 @@
 use super::super::kind::{ALL, Table};
 use super::cell;
 
-/// The page, under `docs-site/pages`.
+/// The page, under `site/docs/pages`.
 pub(super) const PAGE: &str = "reference/json-output.md";
 
 /// The line a table's region starts after, by table.
@@ -55,7 +55,7 @@ pub(super) fn spliced(page: &str) -> Result<String, String> {
         let found: Vec<usize> = page.match_indices(begin(table)).map(|(at, _)| at).collect();
         if found.len() != 1 {
             return Err(format!(
-                "docs-site/pages/{PAGE} needs the line {:?} once, where its table goes, with \
+                "site/docs/pages/{PAGE} needs the line {:?} once, where its table goes, with \
                  {END:?} after it; it has it {} times",
                 begin(table),
                 found.len()
@@ -71,7 +71,7 @@ pub(super) fn spliced(page: &str) -> Result<String, String> {
     let have: Vec<Option<Table>> = markers.iter().map(|(_, table)| *table).collect();
     if have != want {
         return Err(format!(
-            "docs-site/pages/{PAGE}: its markers are out of order or doubled; each table's \
+            "site/docs/pages/{PAGE}: its markers are out of order or doubled; each table's \
              begin line needs one {END:?} after it, before the next table's"
         ));
     }

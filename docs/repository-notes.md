@@ -32,7 +32,7 @@ cargo build --manifest-path vcs/Cargo.toml -p workroom   # vcs/target/debug/work
 make vcs-test                       # the Rust tests, as CI runs them
 make contract-test                  # the CLI's black-box contract suite
 make vcs-lint                       # rustfmt, clippy and rustdoc on CI's Rust
-make docs-cli                       # regenerate docs-site/pages/cli after a command or flag changes
+make docs-cli                       # regenerate site/docs/pages/cli after a command or flag changes
 ```
 
 The macOS app targets (`app-build`, `app-run`, `app-test`, `app-test-scripts`, `app-format`,

@@ -55,7 +55,7 @@ CLI also runs `make contract-test`, and a change to a command or flag `make docs
 | --- | --- | --- |
 | `vcs/crates/workroomd/src/commands/` | The CLI's commands, its `--json` envelopes, config, channels and `update` | `joelmoss` |
 | `vcs/crates/workroomd/` | The rest of the `workroom` binary: the daemon, its terminal sessions and services | `joelmoss` |
-| `vcs/crates/workroomd/tests/docs_site.rs` | The `docs-site/` format check | `joelmoss` |
+| `vcs/crates/workroomd/tests/docs_site.rs` | The `site/docs/` format check | `joelmoss` |
 | `vcs/crates/wr-protocol/` | The wire envelope and per-service frames | `joelmoss` |
 | `vcs/crates/wr-vcs-git/` | Daemon-side git reads | `joelmoss` |
 | `vcs/crates/wr-vcs-model/` | VCS domain types served as JSON | `joelmoss` |
@@ -73,4 +73,4 @@ A change here can break more than one area, so it needs the gates of each area t
 | `macapp/project.yml`, `macapp/Scripts/` | The app build and its packaging | `joelmoss` |
 | `Makefile`, `mk/` | Every local gate | `joelmoss` |
 | `.github/` | CI, release and nightly workflows | `joelmoss` |
-| `docs-site/` | The user docs; read by Rust and app tests | `joelmoss` |
+| `site/docs/` | The user docs; read by Rust and app tests | `joelmoss` |

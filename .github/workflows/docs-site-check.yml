@@ -1,6 +1,6 @@
 name: Docs site
 
-# AGENTS.md: a pull request that changes what users see updates docs-site/ in the same pull request.
+# AGENTS.md: a pull request that changes what users see updates site/docs/ in the same pull request.
 # scripts/ci/docs_site_check.py fails one that changes a user-facing declaration (a setting, a
 # default, a shortcut) without it, unless it carries the `no-docs` label.
 #

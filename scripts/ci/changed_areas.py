@@ -8,7 +8,7 @@ push skips that job, and so runs every job.
 Each rule names the jobs whose tests or build read that path, which is wider than the language it
 is written in: the shared tables under `testdata/` are read by several languages' tests, the app
 bundles the daemon, the Rust tests read the daemon bootstrap scripts, and the Rust and app tests
-both read `docs-site/`. A path no rule names runs every job, as does an empty diff, so a file a new test
+both read `site/docs/`. A path no rule names runs every job, as does an empty diff, so a file a new test
 starts to read is over-tested until a rule says otherwise, never skipped; each narrow rule sits
 ahead of a catch-all for its tree (`.github/`, `testdata/`) that runs everything. Add a rule
 here when a test reads a new path outside its own tree. The master push runs everything whatever
@@ -94,8 +94,8 @@ RULES = (
     (("vcs/*",), {"rust", "app", "scripts"}),
     # KeyboardShortcutsDocsTests reads this page; the Rust docs tests (commands::docs and
     # tests/docs_site.rs) read every page.
-    (("docs-site/pages/reference/keyboard-shortcuts.md",), {"rust", "app"}),
-    (("docs-site/*",), {"rust"}),
+    (("site/docs/pages/reference/keyboard-shortcuts.md",), {"rust", "app"}),
+    (("site/docs/*",), {"rust"}),
     # Read by no job's tests. The `workflows` job, which is never filtered, covers scripts/ci/.
     (("docs/*", "*.md", ".agents/*", ".claude/*", ".out-of-scope/*", "scripts/ci/*",
       "MIT-LICENSE"), frozenset()),

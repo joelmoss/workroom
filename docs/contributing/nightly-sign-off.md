@@ -7,7 +7,7 @@ Nightly good, and before you tag a release from the commit it was built from.
 
 Each step says what to do, then what a pass looks like. Anything else is a fail: note the step and
 what you saw. Use a throwaway project with a GitHub `origin` for the steps that create or delete
-workrooms, never one you work in. The UI paths match the [user docs](../../docs-site/pages/index.md);
+workrooms, never one you work in. The UI paths match the [user docs](../../site/docs/pages/index.md);
 when the app and the docs disagree, the app's labels win, and the docs get a fix.
 
 ## 1. The Mac
@@ -141,7 +141,7 @@ reopening reattaches its terminals. Deleting the workroom removes the container:
 
 Run these from one terminal of a workroom, about the others. Name the tabs you aim at (right-click
 a tab ▸ **Rename…**) so a command can find them by name. See
-[Drive terminals from agents and scripts](../../docs-site/pages/guides/drive-terminals-from-agents-and-scripts.md).
+[Drive terminals from agents and scripts](../../site/docs/pages/guides/drive-terminals-from-agents-and-scripts.md).
 
 ### `prompt`, with real coding agents
 

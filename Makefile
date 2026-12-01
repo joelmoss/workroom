@@ -1,6 +1,6 @@
 # Repo-wide dev tasks, namespaced: `app-*` = the macOS app under macapp/ (Xcode-based), `vcs-*` =
 # the Rust workspace under vcs/, which builds the `workroom` binary (its contract suite is
-# `contract-test`), `docs-*` = the docs site under docs-site/, `actions-*` = the GitHub Actions
+# `contract-test`), `docs-*` = the docs site under site/docs/, `actions-*` = the GitHub Actions
 # under .github/, `notices*` = the third-party notices under third-party/. Run `make` with no
 # target to list them. Each area's targets live in mk/<area>.mk, included below.
 # Homebrew's dirs are a fallback for a shell that lacks them, so they go last: the caller's PATH

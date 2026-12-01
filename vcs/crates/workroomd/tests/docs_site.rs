@@ -1,5 +1,5 @@
-//! The documentation under `docs-site/`, checked against the format contract in
-//! `docs-site/README.md`: the nav, front matter, Markdown rules, links and heading anchors, and the
+//! The documentation under `site/docs/`, checked against the format contract in
+//! `site/docs/README.md`: the nav, front matter, Markdown rules, links and heading anchors, and the
 //! Nightly markers on what is new since the latest stable release. Codaset renders the pages; this
 //! test makes a broken page fail here, before it can merge (`make docs-check`).
 //!
@@ -9,7 +9,7 @@
 //! accepts Codaset's YAML reads the same.
 //!
 //! `test-linux.sh` runs the test binaries in a container that holds `vcs/` alone, so with no
-//! `docs-site/` these tests say so and pass.
+//! `site/docs/` these tests say so and pass.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -19,10 +19,10 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs-site")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../site/docs")
 }
 
-/// Whether `docs-site/` is here to check; says so when it isn't.
+/// Whether `site/docs/` is here to check; says so when it isn't.
 fn have_docs() -> bool {
     let present = root().join("nav.yml").is_file();
     if !present {
@@ -343,7 +343,7 @@ fn split_front_matter(text: &str) -> Option<(&str, &str, usize)> {
     Some((front, body, front.matches('\n').count() + 4))
 }
 
-/// A heading's id as docs-site/README.md "Heading anchors" pins it (commonmarker's
+/// A heading's id as site/docs/README.md "Heading anchors" pins it (commonmarker's
 /// `header_ids`): plain text, lowercased, disallowed characters removed, spaces to hyphens.
 fn anchor(heading: &str) -> String {
     let heading = heading.strip_suffix(" {nightly}").unwrap_or(heading);
@@ -1092,7 +1092,7 @@ fn unmarked_since(tag: &str, old: Option<&str>, current: &str) -> Vec<String> {
 
 /// Fails when a page, heading or table row added since the latest stable release has no Nightly
 /// marker. Everything on master after a stable tag ships only in Nightly until the next stable
-/// release, so docs for it are Nightly only until then (docs-site/README.md, "Nightly"). When the
+/// release, so docs for it are Nightly only until then (site/docs/README.md, "Nightly"). When the
 /// release is cut its tag becomes the new baseline and the rule relaxes on its own.
 ///
 /// It needs the tags, which a shallow checkout lacks: then it says so and passes, except where
@@ -1143,7 +1143,11 @@ fn whats_new_since_the_stable_release_is_marked_nightly() {
                 .to_string_lossy()
                 .replace('\\', "/");
             let current = std::fs::read_to_string(&path).expect("read a page");
-            let old = git(&["show", &format!("{tag}:docs-site/pages/{rel}")]).ok();
+            // The docs lived in `docs-site/` before ADR 0085, so a tag made before the move has
+            // the page there.
+            let old = git(&["show", &format!("{tag}:site/docs/pages/{rel}")])
+                .or_else(|_| git(&["show", &format!("{tag}:docs-site/pages/{rel}")]))
+                .ok();
             for problem in unmarked_since(&tag, old.as_deref(), &current) {
                 problems.push(format!("pages/{rel}: {problem}"));
             }

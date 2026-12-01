@@ -18,7 +18,7 @@ use crate::terminal::api::{
 use crate::terminal::events::name;
 use wr_protocol::envelope::MIN_TERMINAL_API_VERSION;
 
-/// The page, under `docs-site/pages`.
+/// The page, under `site/docs/pages`.
 pub(super) const PAGE: &str = "reference/terminal-api.md";
 
 /// The command a method's example shows beside `api call`, by method: the one that sends the
