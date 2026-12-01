@@ -1,0 +1,31 @@
+# The site's generator (ADR 0085): builds `site/` into a folder of static files for workroom.computer,
+# checks the docs' format contract (`site/docs/README.md`, `make docs-check`) and serves a preview
+# that rebuilds on save (`make site-preview`). It is the only renderer of the docs: what used to be
+# Codaset's Ruby renderer and this repo's separate check are both here.
+#
+# Built with the repo's Rust toolchain alone: no JS toolchain, no mise, no other service.
+[package]
+name = "wr-site"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The Markdown renderer. Codaset rendered with commonmarker 2.10.1, which wraps comrak 0.56.0, so
+# the same comrak with the same options gives byte-identical heading anchors (`markdown.rs`).
+# `shortcodes` because commonmarker had it on (`:smile:`); no `syntect` or `cli`.
+comrak = { version = "=0.56.0", default-features = false, features = ["shortcodes"] }
+# Templates are HTML files under `templates/`, compiled in and checked at build time, so the
+# markup stays readable for UI work and a typo in one fails the build rather than a page.
+askama = "0.16"
+# The format contract's line rules (`contract.rs`), as the old docs_site.rs test wrote them.
+regex = "1"
+# Double-quoted YAML scalars, which JSON reads the same (`yaml.rs`).
+serde_json = "1"
+# `make site-preview`'s rebuild on save (FSEvents on macOS, inotify on Linux); already in the tree.
+notify = "9"

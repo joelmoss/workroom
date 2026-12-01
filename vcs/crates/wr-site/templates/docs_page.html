@@ -1,0 +1,47 @@
+{% extends "layout.html" %}
+{% block content %}
+    <main id="content" class="docs-content">
+      <nav class="breadcrumbs" aria-label="Breadcrumbs">
+        <a href="/docs">Docs</a>
+        <span aria-hidden="true">/</span>
+        {%- if let Some(group) = group %}
+        <span>{{ group }}</span>
+        {%- endif %}
+      </nav>
+      <h1>{{ heading }}{% if nightly %}{{ badge|safe }}{% endif %}</h1>
+      <p class="lede">{{ frame.description }}</p>
+      {%- if nightly %}
+      <p class="nightly-note">This page describes a feature that is only in Nightly builds so far.</p>
+      {%- endif %}
+      {#- A div, not <article>: the classless styles draw an <article> as a card. #}
+      <div class="prose">{{ html|safe }}</div>
+      <footer class="page-actions">
+        <div>
+          <a href="{{ markdown_url }}">View as Markdown</a>
+          <a href="{{ edit_url }}">Edit on GitHub</a>
+        </div>
+      </footer>
+      <nav class="pager" aria-label="Previous and next">
+        {%- if let Some(link) = previous %}
+        <a href="{{ link.url }}" rel="previous"><small>Previous</small><span>{{ link.title }}</span></a>
+        {%- else %}
+        <span></span>
+        {%- endif %}
+        {%- if let Some(link) = next %}
+        <a href="{{ link.url }}" rel="next"><small>Next</small><span>{{ link.title }}</span></a>
+        {%- else %}
+        <span></span>
+        {%- endif %}
+      </nav>
+    </main>
+    {%- if !toc.is_empty() %}
+    <aside class="docs-toc" aria-label="On this page">
+      <h2>On this page</h2>
+      <ul>
+        {%- for heading in toc %}
+        <li class="level-{{ heading.level }}"><a href="#{{ heading.id }}">{{ heading.text }}</a></li>
+        {%- endfor %}
+      </ul>
+    </aside>
+    {%- endif %}
+{%- endblock %}

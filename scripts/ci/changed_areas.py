@@ -93,9 +93,10 @@ RULES = (
     # The app bundles the daemon and runs its macOS-only tests; the script tests build it.
     (("vcs/*",), {"rust", "app", "scripts"}),
     # KeyboardShortcutsDocsTests reads this page; the Rust docs tests (commands::docs and
-    # tests/docs_site.rs) read every page.
+    # wr-site's tests/contract.rs) read every page, and wr-site's tests/build.rs builds all of
+    # site/.
     (("site/docs/pages/reference/keyboard-shortcuts.md",), {"rust", "app"}),
-    (("site/docs/*",), {"rust"}),
+    (("site/*",), {"rust"}),
     # Read by no job's tests. The `workflows` job, which is never filtered, covers scripts/ci/.
     (("docs/*", "*.md", ".agents/*", ".claude/*", ".out-of-scope/*", "scripts/ci/*",
       "MIT-LICENSE"), frozenset()),

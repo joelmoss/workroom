@@ -1,15 +1,12 @@
-//! The documentation under `site/docs/`, checked against the format contract in
-//! `site/docs/README.md`: the nav, front matter, Markdown rules, links and heading anchors, and the
-//! Nightly markers on what is new since the latest stable release. Codaset renders the pages; this
-//! test makes a broken page fail here, before it can merge (`make docs-check`).
+//! The docs' format contract (`site/README.md`): the nav, front matter, Markdown rules, links
+//! and heading anchors ([`check`]), and the Nightly markers on what is new since the latest stable
+//! release ([`whats_new_since_the_stable_release`]). A broken page fails here, before it can merge
+//! (`make docs-check`).
 //!
 //! The YAML in `nav.yml` and in front matter is read by a strict subset of YAML (`yaml` below):
 //! plain, single- or double-quoted scalars, and nav's list of groups each with a list of pages.
-//! Anything outside it is a problem to fix, not a document read some other way, so what this
-//! accepts Codaset's YAML reads the same.
-//!
-//! `test-linux.sh` runs the test binaries in a container that holds `vcs/` alone, so with no
-//! `site/docs/` these tests say so and pass.
+//! Anything outside it is a problem to fix, not a document read some other way. The docs model
+//! ([`crate::docs`]) reads both through the same subset.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -17,19 +14,6 @@ use std::process::Command;
 use std::sync::LazyLock;
 
 use regex::Regex;
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../site/docs")
-}
-
-/// Whether `site/docs/` is here to check; says so when it isn't.
-fn have_docs() -> bool {
-    let present = root().join("nav.yml").is_file();
-    if !present {
-        eprintln!("no {}, so the docs aren't checked here", root().display());
-    }
-    present
-}
 
 fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a valid pattern")
@@ -55,10 +39,11 @@ static TABLE_ROW: LazyLock<Regex> = LazyLock::new(|| regex(r"^\s{0,3}\|"));
 static TABLE_SEPARATOR: LazyLock<Regex> = LazyLock::new(|| regex(r"^\s{0,3}\|[\s:|-]+$"));
 static NIGHTLY_NOTE: LazyLock<Regex> = LazyLock::new(|| regex(r"\(?Nightly only\.?\)?"));
 
-const IMAGE_TYPES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
+/// The image types the docs may use: never one, such as `.svg`, that can run script on the site.
+pub(crate) const IMAGE_TYPES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 
 /// A strict subset of YAML: what `nav.yml` and front matter are written in.
-mod yaml {
+pub(crate) mod yaml {
     use std::collections::BTreeMap;
 
     /// A value: a scalar, or a list of mappings.
@@ -78,8 +63,8 @@ mod yaml {
     }
 
     /// What YAML reads a scalar as. A quoted one is always a string; a plain one is a null, a
-    /// boolean, a number or a timestamp when it is written as one, as YAML 1.1 (Codaset's Psych)
-    /// and 1.2 read them, and a string otherwise.
+    /// boolean, a number or a timestamp when it is written as one, as YAML 1.1 and 1.2 read them,
+    /// and a string otherwise.
     #[derive(Debug, Clone, Copy, PartialEq)]
     pub enum Kind {
         Str,
@@ -288,7 +273,7 @@ mod yaml {
 }
 
 /// The scalar at `key`, if it is one.
-fn scalar_at<'a>(map: &'a yaml::Map, key: &str) -> Option<&'a yaml::Scalar> {
+pub(crate) fn scalar_at<'a>(map: &'a yaml::Map, key: &str) -> Option<&'a yaml::Scalar> {
     match map.get(key) {
         Some(yaml::Value::Scalar(value)) => Some(value),
         _ => None,
@@ -297,7 +282,7 @@ fn scalar_at<'a>(map: &'a yaml::Map, key: &str) -> Option<&'a yaml::Scalar> {
 
 /// The string at `key`: None when it is missing, or when YAML reads it as something else (a
 /// plain `true`, `~`, `3` or `2026-01-01`), which a string key can't take.
-fn text<'a>(map: &'a yaml::Map, key: &str) -> Option<&'a str> {
+pub(crate) fn text<'a>(map: &'a yaml::Map, key: &str) -> Option<&'a str> {
     scalar_at(map, key)
         .filter(|value| value.kind == yaml::Kind::Str)
         .map(|value| value.text.as_str())
@@ -337,14 +322,14 @@ struct Page {
 
 /// The front matter's source and the body after it, with the file line the body starts on; None
 /// when the page doesn't start with front matter.
-fn split_front_matter(text: &str) -> Option<(&str, &str, usize)> {
+pub(crate) fn split_front_matter(text: &str) -> Option<(&str, &str, usize)> {
     let rest = text.strip_prefix("---\n")?;
     let (front, body) = rest.split_once("\n---\n")?;
     Some((front, body, front.matches('\n').count() + 4))
 }
 
-/// A heading's id as site/docs/README.md "Heading anchors" pins it (commonmarker's
-/// `header_ids`): plain text, lowercased, disallowed characters removed, spaces to hyphens.
+/// A heading's id as site/README.md "Heading anchors" pins it (comrak's `header_ids`): plain text,
+/// lowercased, disallowed characters removed, spaces to hyphens.
 fn anchor(heading: &str) -> String {
     let heading = heading.strip_suffix(" {nightly}").unwrap_or(heading);
     let heading = HTML_TAG.replace_all(heading, "");
@@ -496,7 +481,7 @@ fn parse_page(src: &str, report: &mut dyn FnMut(String)) -> Page {
 }
 
 /// `path` with `.` and `..` resolved, as Go's `path.Join` cleans it.
-fn clean(path: &str) -> String {
+pub(crate) fn clean(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {
         match part {
@@ -514,8 +499,9 @@ fn clean(path: &str) -> String {
     parts.join("/")
 }
 
-/// Every way the docs under `dir` break the contract.
-fn check(dir: &Path) -> Vec<String> {
+/// Every way the docs under `dir` (a `site/docs` folder) break the contract, reported in full
+/// rather than stopping at the first.
+pub fn check(dir: &Path) -> Vec<String> {
     let mut problems = Vec::new();
     let pages_dir = dir.join("pages");
     let mut pages: BTreeMap<String, Page> = BTreeMap::new();
@@ -669,7 +655,8 @@ fn check(dir: &Path) -> Vec<String> {
             }
             let resolved = clean(&format!("{page_dir}/{file}"));
             if link.image {
-                // Codaset serves only these types, and never a symlink (WorkroomDocs::Site).
+                // The docs load only these image types, and never a symlink, so the build would
+                // drop anything else.
                 let extension = resolved
                     .rsplit_once('.')
                     .map(|(_, extension)| extension.to_ascii_lowercase())
@@ -714,18 +701,8 @@ fn check(dir: &Path) -> Vec<String> {
     problems
 }
 
-/// Checks every page and the nav, reporting every problem rather than the first.
 #[test]
-fn the_docs_site_keeps_its_format() {
-    if !have_docs() {
-        return;
-    }
-    let problems = check(&root());
-    assert!(problems.is_empty(), "{}", problems.join("\n"));
-}
-
-#[test]
-fn anchors_are_derived_as_commonmarker_derives_them() {
+fn anchors_are_derived_as_comrak_derives_them() {
     for (heading, want) in [
         ("Open a pull request", "open-a-pull-request"),
         ("The `workrooms_dir` key", "the-workrooms_dir-key"),
@@ -741,8 +718,10 @@ fn anchors_are_derived_as_commonmarker_derives_them() {
 
 /// A directory of the test's own, removed when it ends: `create_dir` fails on a path that already
 /// exists, so only what this call made is ever removed.
+#[cfg(test)]
 struct Scratch(PathBuf);
 
+#[cfg(test)]
 impl Scratch {
     fn new(name: &str) -> Scratch {
         let parent = std::env::temp_dir();
@@ -765,6 +744,7 @@ impl Scratch {
     }
 }
 
+#[cfg(test)]
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -937,10 +917,10 @@ fn the_yaml_subset_reads_scalars_as_yaml_does() {
 /// that row.
 const STABLE_MARKER: &str = "<!-- stable -->";
 
-fn git(args: &[&str]) -> Result<String, String> {
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let output = Command::new("git")
         .arg("-C")
-        .arg(root())
+        .arg(dir)
         .args(args)
         .output()
         .map_err(|error| format!("git {}: {error}", args[0]))?;
@@ -1090,20 +1070,18 @@ fn unmarked_since(tag: &str, old: Option<&str>, current: &str) -> Vec<String> {
     problems
 }
 
-/// Fails when a page, heading or table row added since the latest stable release has no Nightly
-/// marker. Everything on master after a stable tag ships only in Nightly until the next stable
-/// release, so docs for it are Nightly only until then (site/docs/README.md, "Nightly"). When the
-/// release is cut its tag becomes the new baseline and the rule relaxes on its own.
+/// Every page, heading or table row of the docs under `dir` added since the latest stable release
+/// without a Nightly marker. Everything on master after a stable tag ships only in Nightly until
+/// the next stable release, so docs for it are Nightly only until then (site/README.md,
+/// "Nightly"). When the release is cut its tag becomes the new baseline and the rule relaxes on
+/// its own.
 ///
-/// It needs the tags, which a shallow checkout lacks: then it says so and passes, except where
-/// `WORKROOM_DOCS_NIGHTLY_CHECK=1` says the checkout has them (CI's `rust` job, `make
-/// docs-check`), where their absence fails it.
-#[test]
-fn whats_new_since_the_stable_release_is_marked_nightly() {
-    if !have_docs() {
-        return;
-    }
-    let tag = match git(&[
+/// It needs the tags, which a shallow checkout lacks: then it is `Err` with why, and the caller
+/// decides whether that fails (`WORKROOM_DOCS_NIGHTLY_CHECK=1`: CI's `rust` job, `make
+/// docs-check`).
+pub fn whats_new_since_the_stable_release(dir: &Path) -> Result<Vec<String>, String> {
+    let git = |args: &[&str]| git(dir, args);
+    let tag = git(&[
         "describe",
         "--tags",
         "--match",
@@ -1112,24 +1090,19 @@ fn whats_new_since_the_stable_release_is_marked_nightly() {
         "*-*",
         "--abbrev=0",
         "HEAD",
-    ]) {
-        Ok(tag) => tag.trim().to_string(),
-        Err(why) => {
-            assert!(
-                std::env::var_os("WORKROOM_DOCS_NIGHTLY_CHECK").is_none_or(|value| value != "1"),
-                "no stable release tag to compare the docs with ({why}); check out with tags \
-                 (fetch-depth: 0)"
-            );
-            eprintln!("no stable release tag to compare the docs with, so not checked: {why}");
-            return;
-        }
-    };
-    let pages_dir = root().join("pages");
+    ])?
+    .trim()
+    .to_string();
+    let pages_dir = dir.join("pages");
     let mut problems = Vec::new();
     let mut walk = vec![pages_dir.clone()];
     while let Some(folder) = walk.pop() {
-        for entry in std::fs::read_dir(&folder).expect("read pages") {
-            let path = entry.expect("an entry").path();
+        let entries = std::fs::read_dir(&folder)
+            .map_err(|error| format!("read {}: {error}", folder.display()))?;
+        for entry in entries {
+            let path = entry
+                .map_err(|error| format!("read {}: {error}", folder.display()))?
+                .path();
             if path.is_dir() {
                 walk.push(path);
                 continue;
@@ -1142,7 +1115,8 @@ fn whats_new_since_the_stable_release_is_marked_nightly() {
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            let current = std::fs::read_to_string(&path).expect("read a page");
+            let current = std::fs::read_to_string(&path)
+                .map_err(|error| format!("read {}: {error}", path.display()))?;
             // The docs lived in `docs-site/` before ADR 0085, so a tag made before the move has
             // the page there.
             let old = git(&["show", &format!("{tag}:site/docs/pages/{rel}")])
@@ -1154,7 +1128,7 @@ fn whats_new_since_the_stable_release_is_marked_nightly() {
         }
     }
     problems.sort();
-    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    Ok(problems)
 }
 
 #[test]

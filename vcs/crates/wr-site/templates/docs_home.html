@@ -1,0 +1,31 @@
+{% extends "layout.html" %}
+{% block content %}
+    <main id="content" class="docs-content docs-home">
+      <h1>{{ heading }}</h1>
+      <div class="prose">{{ html|safe }}</div>
+      <button type="button" class="home-search" data-docs-search-open>
+        <span>Search the docs</span>
+        <kbd>⌘K</kbd>
+      </button>
+      <div class="cards">
+        {%- for card in cards %}
+        <a href="{{ card.url }}" class="card">
+          <h2>{{ card.title }}</h2>
+          <p>{{ card.blurb }}</p>
+        </a>
+        {%- endfor %}
+      </div>
+      <div class="sections">
+        {%- for group in frame.nav %}
+        <section>
+          <h2>{{ group.title }}</h2>
+          <ul>
+            {%- for entry in group.entries %}
+            <li><a href="{{ frame.page_url(entry.page) }}">{{ entry.title }}</a></li>
+            {%- endfor %}
+          </ul>
+        </section>
+        {%- endfor %}
+      </div>
+    </main>
+{%- endblock %}

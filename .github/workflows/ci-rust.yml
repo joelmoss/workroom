@@ -23,7 +23,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      # Tags too: the docs site's Nightly check (tests/docs_site.rs) compares the docs with the
+      # Tags too: the docs' Nightly check (wr-site's tests/contract.rs) compares the docs with the
       # latest stable tag.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,8 +72,8 @@ jobs:
       # because the daemon's pty, /proc introspection and socket code are the parts most likely to
       # differ between Darwin and Linux, and a bug that only shows up on one of them has already
       # happened once (an output pump that never noticed a closed socket, which macOS hid). It
-      # also checks site/docs/: the CLI pages (commands::docs) and the site's format
-      # (tests/docs_site.rs). With cargo-nextest, as `make vcs-test` runs it: every test binary's
+      # also checks site/: the CLI pages (commands::docs), the docs' format (wr-site's
+      # tests/contract.rs) and the site's build (wr-site's tests/build.rs). With cargo-nextest, as `make vcs-test` runs it: every test binary's
       # tests at once rather than one binary after another. The workspace has no doctests, which
       # nextest does not run.
       - name: Install cargo-nextest
@@ -88,7 +88,7 @@ jobs:
       - name: Docs site Nightly markers
         env:
           WORKROOM_DOCS_NIGHTLY_CHECK: "1"
-        run: cargo test --manifest-path vcs/Cargo.toml -p workroom --test docs_site
+        run: cargo test --manifest-path vcs/Cargo.toml -p wr-site --test contract
 
   # The shadow terminal, which is what makes a reattaching client see its screen. Separate from
   # `rust` because it is the only thing in the repo that needs a Zig toolchain and a Ghostty
