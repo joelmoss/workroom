@@ -1,6 +1,6 @@
 //! How the site is delivered, checked by what a build writes: the `_headers` file (the CSP and the
-//! Markdown content type), `404.html`, the old-URL map in `_redirects`, the canonical and Open
-//! Graph tags, `sitemap.xml` and `robots.txt`.
+//! Markdown content type), `404.html`, `_redirects`, the canonical and Open Graph tags,
+//! `sitemap.xml` and `robots.txt`, and the old-URL map the build checks against its output.
 //!
 //! The fixture site is small and always there; the real `site/` is built too, where `test-linux.sh`
 //! has it, so the old-URL map is checked against every real docs page.
@@ -11,6 +11,8 @@ use regex::Regex;
 use wr_site::output::Output;
 
 const SITE: &str = "https://workroom.computer";
+/// What the social image shows, for the Open Graph and Twitter alt tags.
+const SOCIAL_ALT: &str = "Workroom: an open source development environment and terminal multiplexer, beside a capture of two projects open side by side, a dev server running in one and Claude Code in the other.";
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/site")
@@ -44,18 +46,13 @@ fn text(output: &Output, path: &str) -> String {
 
 /// The rules of `_redirects`, from a build written to disk as a deploy would see it.
 fn redirects(output: &Output) -> Vec<(String, String, u16)> {
-    let dir = std::env::temp_dir().join(format!(
-        "wr-site-delivery-{}-{}",
-        std::process::id(),
-        std::thread::current()
-            .name()
-            .unwrap_or("t")
-            .replace("::", "-")
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+    let work = tempfile::Builder::new()
+        .prefix("wr-site-delivery-")
+        .tempdir()
+        .unwrap();
+    let dir = work.path().join("out");
     output.write_to(&dir).unwrap();
     let file = std::fs::read_to_string(dir.join("_redirects")).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
     file.lines()
         .map(|line| {
             let mut fields = line.split_whitespace();
@@ -195,12 +192,30 @@ fn every_indexable_page_has_a_canonical_url_and_open_graph_tags() {
             r#"<meta property="og:site_name" content="Workroom">"#.to_string(),
             format!(r#"<meta property="og:image" content="{SITE}/images/workroom-social.png">"#),
             r#"<meta name="twitter:card" content="summary_large_image">"#.to_string(),
+            r#"<meta property="og:image:width" content="1200">"#.to_string(),
+            r#"<meta property="og:image:height" content="630">"#.to_string(),
+            format!(r#"<meta property="og:image:alt" content="{SOCIAL_ALT}">"#),
+            format!(r#"<meta name="twitter:image:alt" content="{SOCIAL_ALT}">"#),
         ] {
             assert!(html.contains(&tag), "{path} lacks {tag}");
         }
         assert!(html.contains(r#"<meta property="og:title" content=""#));
         assert!(html.contains(r#"<meta property="og:description" content=""#));
     }
+}
+
+#[test]
+fn the_social_image_tags_state_its_real_size() {
+    let png = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../site/images/workroom-social.png"),
+    )
+    .expect("the social image");
+    // A PNG's IHDR holds its width and height, big-endian, after the 8-byte signature.
+    let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+    let html = text(&build(&fixture()), "docs.html");
+    assert!(html.contains(&format!(r#"og:image:width" content="{width}""#)));
+    assert!(html.contains(&format!(r#"og:image:height" content="{height}""#)));
 }
 
 #[test]
@@ -228,18 +243,27 @@ fn the_sitemap_lists_every_page_but_the_404_and_robots_points_at_it() {
     assert!(robots.contains(&format!("Sitemap: {SITE}/sitemap.xml")));
 }
 
+/// Codaset redirects the old URLs straight to their new address, so the site itself serves no
+/// `/workroom/...` rule: `/download` is its only redirect.
 #[test]
-fn old_workroom_urls_on_codaset_redirect_to_their_new_home() {
-    let output = build(&fixture());
-    let rules = redirects(&output);
+fn the_site_redirects_only_download() {
+    let mut sites = vec![fixture()];
+    sites.extend(real_site());
+    for site in sites {
+        let rules = redirects(&build(&site));
+        let froms: Vec<&str> = rules.iter().map(|(from, _, _)| from.as_str()).collect();
+        assert_eq!(froms, ["/download"], "{}", site.display());
+    }
+}
+
+#[test]
+fn the_old_url_map_sends_each_old_codaset_path_to_its_new_home() {
+    let docs = wr_site::docs::Docs::load(&fixture().join("docs")).unwrap();
+    let map = wr_site::delivery::old_urls(&docs);
     let to = |from: &str| -> Option<&str> {
-        rules
-            .iter()
-            .find(|(f, _, _)| f == from)
-            .map(|(_, to, status)| {
-                assert_eq!(*status, 301, "{from} moves for good");
-                to.as_str()
-            })
+        map.iter()
+            .find(|(f, _)| f == from)
+            .map(|(_, to)| to.as_str())
     };
     for (from, new) in [
         ("/workroom", "/"),
@@ -260,22 +284,25 @@ fn old_workroom_urls_on_codaset_redirect_to_their_new_home() {
     }
 }
 
-/// Every page of the real docs, and every fixed route, answers at its old URL with a redirect to a
-/// URL the build writes.
+/// Every page of the real docs, and every fixed route, has an old URL in the map, and the map
+/// sends it to a URL the build serves.
 #[test]
 fn every_real_docs_page_has_an_old_url_that_lands_on_a_built_page() {
     let Some(site) = real_site() else { return };
     let output = build(&site);
-    let rules = redirects(&output);
     let landing = |url: &str| {
         let path = url.trim_start_matches('/');
-        output.get(path).is_some()
-            || output.get(&format!("{path}.html")).is_some()
-            // The landing page and the download redirect belong to other features of the build.
-            || url == "/"
-            || url == "/download"
+        match path {
+            "" => output.get("index.html").is_some(),
+            _ => {
+                output.get(path).is_some()
+                    || output.get(&format!("{path}.html")).is_some()
+                    || output.redirects().iter().any(|rule| rule.from == url)
+            }
+        }
     };
     let docs = wr_site::docs::Docs::load(&site.join("docs")).unwrap();
+    let map = wr_site::delivery::old_urls(&docs);
     let mut old = vec!["/workroom".to_string(), "/workroom/download".to_string()];
     for fixed in ["", ".md", "/llms.txt", "/search.json"] {
         old.push(format!("/workroom/docs{fixed}"));
@@ -290,11 +317,23 @@ fn every_real_docs_page_has_an_old_url_that_lands_on_a_built_page() {
         old.push(format!("/workroom/docs/images/{image}"));
     }
     for from in old {
-        let (_, to, status) = rules
+        let (_, to) = map
             .iter()
-            .find(|(f, _, _)| *f == from)
-            .unwrap_or_else(|| panic!("{from} has no redirect"));
-        assert_eq!(*status, 301, "{from}");
+            .find(|(f, _)| *f == from)
+            .unwrap_or_else(|| panic!("{from} is not in the old-URL map"));
         assert!(landing(to), "{from} goes to {to}, which the build lacks");
     }
+}
+
+/// The build checks the map itself: an old URL whose new home the output lacks fails it.
+#[test]
+fn the_old_url_check_names_an_old_url_whose_new_home_is_missing() {
+    let docs = wr_site::docs::Docs::load(&fixture().join("docs")).unwrap();
+    let mut output = build(&fixture());
+    assert!(wr_site::delivery::check_old_urls(&docs, &output).is_ok());
+
+    output = Output::default();
+    let error = wr_site::delivery::check_old_urls(&docs, &output).unwrap_err();
+    assert!(error.0.contains("/workroom/docs/llms.txt"), "{error}");
+    assert!(error.0.contains("/workroom/download"), "{error}");
 }

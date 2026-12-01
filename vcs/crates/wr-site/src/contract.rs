@@ -716,38 +716,28 @@ fn anchors_are_derived_as_comrak_derives_them() {
     }
 }
 
-/// A directory of the test's own, removed when it ends: `create_dir` fails on a path that already
-/// exists, so only what this call made is ever removed.
+/// A directory of the test's own, created exclusively and removed (it alone) when it ends.
 #[cfg(test)]
-struct Scratch(PathBuf);
+struct Scratch(tempfile::TempDir);
 
 #[cfg(test)]
 impl Scratch {
     fn new(name: &str) -> Scratch {
-        let parent = std::env::temp_dir();
-        let pid = std::process::id();
-        for attempt in 0u32.. {
-            let dir = parent.join(format!("wr-docs-{name}-{pid}-{attempt}"));
-            match std::fs::create_dir(&dir) {
-                Ok(()) => return Scratch(dir),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => panic!("create {}: {error}", dir.display()),
-            }
-        }
-        unreachable!("u32 attempts ran out")
+        let dir = tempfile::Builder::new()
+            .prefix(&format!("wr-docs-{name}-"))
+            .tempdir()
+            .expect("a work folder");
+        Scratch(dir)
+    }
+
+    fn path(&self) -> &Path {
+        self.0.path()
     }
 
     fn write(&self, name: &str, content: &str) {
-        let path = self.0.join(name);
+        let path = self.path().join(name);
         std::fs::create_dir_all(path.parent().unwrap()).expect("create folders");
         std::fs::write(path, content).expect("write");
-    }
-}
-
-#[cfg(test)]
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -773,7 +763,7 @@ fn the_check_finds_each_kind_of_breakage() {
          ![shot](../../images/link.png)\n",
     );
     site.write("images/real.png", "x");
-    std::os::unix::fs::symlink("real.png", site.0.join("images/link.png")).expect("symlink");
+    std::os::unix::fs::symlink("real.png", site.path().join("images/link.png")).expect("symlink");
     site.write(
         "pages/guides/b.md",
         "---\ntitle: B\ndescription: B.\nweight: 3\n---\n\nText. {nightly}\n\n## Fine {nightly}\n",
@@ -795,7 +785,7 @@ fn the_check_finds_each_kind_of_breakage() {
         "---\ntitle: ~\ndescription: '2026-01-01'\nnightly: yes\n---\n",
     );
 
-    let got = check(&site.0).join("\n");
+    let got = check(site.path()).join("\n");
     for want in [
         r#"pages/index.md: link "guides/a.md#missing": pages/guides/a.md has no heading with the anchor #missing"#,
         "pages/guides/a.md: front matter needs a description",

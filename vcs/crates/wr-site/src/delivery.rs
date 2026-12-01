@@ -1,6 +1,7 @@
 //! How the built site is delivered: the `_headers` file Cloudflare Pages applies (the content
 //! security policy, and the Markdown content type), `sitemap.xml` and `robots.txt` for search
-//! engines, and the old-URL map that keeps every `codaset.com/workroom` link working.
+//! engines, and the old-URL map that keeps every `codaset.dev/workroom` and `codaset.app/workroom`
+//! link working, checked against what the build writes.
 
 use std::collections::BTreeSet;
 
@@ -94,27 +95,56 @@ pub fn add_search_files(output: &mut Output) -> Result<(), Error> {
     )
 }
 
-/// The old Workroom URLs, from when Codaset served the site at `codaset.com/workroom`. Codaset
-/// redirects them here (`/workroom/...` keeps its path, so the map is the same on both sides):
-/// the landing page, the download, and every docs page, its Markdown twin, the search index,
-/// `llms.txt` and each image. All are permanent.
-pub fn add_old_urls(docs: &Docs, output: &mut Output) -> Result<(), Error> {
+/// The old-URL map: each path the site had under `/workroom` on `codaset.dev` and `codaset.app`,
+/// with the path it has now. Those hosts redirect every old URL straight to its new one, in one
+/// permanent hop, so the site serves no rule for them; the map is data the build checks
+/// ([`check_old_urls`]). It holds the landing page, the download, and every docs page, its
+/// Markdown twin, the search index, `llms.txt` and each image.
+pub fn old_urls(docs: &Docs) -> Vec<(String, String)> {
     const OLD: &str = "/workroom";
-    let mut rule = |from: String, to: &str| output.redirect(&from, to, 301);
-    rule(OLD.to_string(), "/")?;
-    rule(format!("{OLD}/download"), "/download")?;
+    let mut map = vec![
+        (OLD.to_string(), "/".to_string()),
+        (format!("{OLD}/download"), "/download".to_string()),
+    ];
     for page in &docs.pages {
         let new = page.url();
-        rule(format!("{OLD}{new}"), &new)?;
-        rule(format!("{OLD}{new}.md"), &format!("{new}.md"))?;
+        map.push((format!("{OLD}{new}"), new.clone()));
+        map.push((format!("{OLD}{new}.md"), format!("{new}.md")));
     }
     for fixed in ["llms.txt", "search.json"] {
         let new = format!("{}/{fixed}", docs::BASE_PATH);
-        rule(format!("{OLD}{new}"), &new)?;
+        map.push((format!("{OLD}{new}"), new));
     }
     for image in docs.images.keys() {
         let new = format!("{}/images/{image}", docs::BASE_PATH);
-        rule(format!("{OLD}{new}"), &new)?;
+        map.push((format!("{OLD}{new}"), new));
     }
-    Ok(())
+    map
+}
+
+/// Fails, naming each one, when an old URL's new path is neither a file of `output` (a page is
+/// `<path>.html`, `/` is `index.html`) nor one of its redirects. It reads the output, so it runs
+/// after every page and redirect is added.
+pub fn check_old_urls(docs: &Docs, output: &Output) -> Result<(), Error> {
+    let served = |url: &str| match url.trim_start_matches('/') {
+        "" => output.get("index.html").is_some(),
+        path => {
+            output.get(path).is_some()
+                || output.get(&format!("{path}.html")).is_some()
+                || output.redirects().iter().any(|rule| rule.from == url)
+        }
+    };
+    let lost: Vec<String> = old_urls(docs)
+        .into_iter()
+        .filter(|(_, new)| !served(new))
+        .map(|(old, new)| format!("  {old} -> {new}"))
+        .collect();
+    if lost.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::new(format!(
+            "the old-URL map sends these old URLs to paths the site doesn't serve:\n{}",
+            lost.join("\n")
+        )))
+    }
 }

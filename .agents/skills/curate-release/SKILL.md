@@ -11,7 +11,7 @@ short summary. The list of changes is what the git log is for.
 
 **Before a Nightly is signed off, or a release tagged from one,** the owner runs the manual checklist in `docs/contributing/nightly-sign-off.md` (update, quit and reopen, a remote and a container workroom, the run tab, the terminal API with real agents, the Workroom skill, the coding-agent guards); point them to it rather than running it for them.
 
-**After a stable release, clear its Nightly badges in the docs.** `site/docs/` marks features no stable release has yet: `nightly: true` in a page's front matter, ` {nightly}` at the end of a heading, and `nightly` and `MAC_ONLY_IS_NIGHTLY` in `vcs/crates/workroomd/src/commands/docs.rs` for CLI pages (format: `site/docs/README.md`). For each feature the new stable tag includes, remove its marker, run `make docs-cli` and `make docs-check`, and open a docs PR. Leave the markers on features still only on master. `make docs-check` (`whats_new_since_the_stable_release_is_marked_nightly` in `vcs/crates/wr-site/tests/contract.rs`) enforces the other direction: what is new since the latest stable tag on master carries a marker or `<!-- stable -->`.
+**After a stable release, clear its Nightly badges in the docs.** `site/docs/` marks features no stable release has yet: `nightly: true` in a page's front matter, ` {nightly}` at the end of a heading, and `nightly` and `MAC_ONLY_IS_NIGHTLY` in `vcs/crates/workroomd/src/commands/docs.rs` for CLI pages (format: `site/README.md`). For each feature the new stable tag includes, remove its marker, run `make docs-cli` and `make docs-check`, and open a docs PR. Leave the markers on features still only on master. `make docs-check` (`whats_new_since_the_stable_release_is_marked_nightly` in `vcs/crates/wr-site/tests/contract.rs`) enforces the other direction: what is new since the latest stable tag on master carries a marker or `<!-- stable -->`.
 
 **Never hard-wrap paragraph or bullet text at a fixed column.** Write each paragraph and each
 bullet as one unbroken line, however long. The in-app "What's New" viewer renders a literal `\n`
@@ -39,7 +39,10 @@ updater).
 Canonical tag→channel classification is the CLI's `vcs/crates/workroomd/src/commands/channel.rs`,
 mirrored by `macapp/Scripts/channel-helper.sh`; both share `testdata/channel_cases.tsv` —
 **keep them in lockstep**. `macapp/WorkroomApp/Core/AppShell/ReleaseChannel.swift` classifies no
-tags: its channel raw names must match what `appcast.sh` writes. **Two Sparkle feeds**, both assets on the fixed `appcast` release: `appcast.xml` (stable + pre)
+tags: its channel raw names must match what `appcast.sh` writes. Nor does the site generator:
+`vcs/crates/wr-site/src/download.rs` picks `/download` from the appcast by `<sparkle:channel>`
+(stable and `pre`, never Nightly), and `wr-site`'s `tests/download.rs` reads the same fixture, so
+a new channel there fails it until `/download` decides whether to offer it. **Two Sparkle feeds**, both assets on the fixed `appcast` release: `appcast.xml` (stable + pre)
 and `appcast-nightly.xml` (one rolling item). Nightly needs its own because Sparkle offers every
 UNTAGGED item to every client whatever `allowedChannels` says — on the shared feed a Nightly
 install was offered the main DMG the moment a stable build number outran the newest nightly item,

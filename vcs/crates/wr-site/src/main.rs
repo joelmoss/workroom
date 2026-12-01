@@ -7,7 +7,7 @@
 //! ```
 //!
 //! `/download` comes from the release appcast: the real feed unless `--appcast` (or the
-//! `WR_SITE_APPCAST` environment variable) names another URL or a file, for a build with no
+//! `WR_SITE_APPCAST` environment variable) names another https URL or a file, for a build with no
 //! network.
 
 use std::path::Path;
@@ -51,15 +51,15 @@ fn main() -> ExitCode {
 
 /// The build's settings: `--appcast <url|file>` (removed from `args`) over `WR_SITE_APPCAST`.
 fn take_appcast(args: &mut Vec<String>) -> Result<Settings, String> {
-    let mut settings = Settings::from_env();
     if let Some(at) = args.iter().position(|arg| arg == "--appcast") {
         let source = args
             .get(at + 1)
-            .ok_or_else(|| format!("--appcast needs a URL or a file\n{USAGE}"))?;
-        settings.appcast = Appcast::from_source(source);
+            .ok_or_else(|| format!("--appcast needs an https URL or a file\n{USAGE}"))?;
+        let appcast = Appcast::from_source(source).map_err(|error| error.0)?;
         args.drain(at..=at + 1);
+        return Ok(Settings { appcast });
     }
-    Ok(settings)
+    Settings::from_env().map_err(|error| error.0)
 }
 
 /// The contract first: a site whose docs break it isn't built.

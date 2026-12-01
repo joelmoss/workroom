@@ -201,11 +201,13 @@ mod tests {
         output
             .redirect("/a", "https://example.test/x", 302)
             .unwrap();
-        let dir = std::env::temp_dir().join(format!("wr-site-redirects-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let work = tempfile::Builder::new()
+            .prefix("wr-site-redirects-")
+            .tempdir()
+            .unwrap();
+        let dir = work.path().join("out");
         output.write_to(&dir).unwrap();
         let written = std::fs::read_to_string(dir.join("_redirects")).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(written, "/b /docs 301\n/a https://example.test/x 302\n");
         assert!(output.paths().any(|path| path == "_redirects"));
     }

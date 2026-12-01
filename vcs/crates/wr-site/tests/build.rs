@@ -24,17 +24,18 @@ fn real_site() -> Option<PathBuf> {
 
 /// A build of `site`, written to a folder of the test's own and read back from it.
 struct Built {
+    /// Owns the folder `dir` is in; dropping it removes only that.
+    _work: tempfile::TempDir,
     dir: PathBuf,
 }
 
 impl Built {
     fn new(site: &Path, name: &str) -> Built {
-        let parent = std::env::temp_dir();
-        let pid = std::process::id();
-        let dir = (0u32..)
-            .map(|attempt| parent.join(format!("wr-site-{name}-{pid}-{attempt}")))
-            .find(|dir| !dir.exists())
-            .expect("a free name");
+        let work = tempfile::Builder::new()
+            .prefix(&format!("wr-site-{name}-"))
+            .tempdir()
+            .expect("a work folder");
+        let dir = work.path().join("out");
         // Never the real feed: these tests run without a network (`tests/download.rs` reads
         // appcasts).
         let settings = wr_site::Settings {
@@ -45,7 +46,7 @@ impl Built {
         let output = wr_site::build(site, &settings).expect("the site builds");
         // `write_to` creates the folder itself, and fails if it exists.
         output.write_to(&dir).expect("the build is written");
-        Built { dir }
+        Built { _work: work, dir }
     }
 
     fn read(&self, path: &str) -> String {
@@ -64,12 +65,6 @@ impl Built {
             .captures_iter(&self.read(path))
             .map(|found| found[1].to_string())
             .collect()
-    }
-}
-
-impl Drop for Built {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
@@ -109,11 +104,11 @@ fn every_docs_page_is_written_as_html_with_its_markdown_twin() {
     );
 }
 
-/// Shipped builds deep-link to these anchors, so each must come out exactly as Codaset's
-/// commonmarker 2.10.1 rendered it. The expected ids were rendered by Codaset's
-/// `WorkroomDocs::Page` from this fixture, not derived here.
+/// Shipped builds deep-link to these anchors through the old codaset.dev URLs, so each must come
+/// out exactly as the old site rendered it. The expected ids are that site's rendering of this
+/// fixture, not derived here.
 #[test]
-fn heading_anchors_are_byte_identical_to_codasets() {
+fn heading_anchors_are_byte_identical_to_the_old_sites() {
     let built = Built::new(&fixture(), "anchors");
     assert_eq!(
         built.heading_ids("docs/guides/headings.html"),

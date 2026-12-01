@@ -3,7 +3,9 @@
 # wr_classify_channel (shell). Both MUST agree on every row here - see the Rust
 # classify_matches_the_shared_fixture test and channel-helper_test.sh for how each side reads
 # this file. The app's ReleaseChannel classifies no tags, but ReleaseChannelTests reads this file
-# too: its raw values must be exactly the channels named here. Format:
+# too: its raw values must be exactly the channels named here. The site generator classifies no
+# tags either, but vcs/crates/wr-site/tests/download.rs reads this file: each channel named here
+# must be one /download has decided to offer (stable, pre) or skip (nightly). Format:
 # <tag><TAB><channel-or-EXCLUDED>. A row with an empty tag (a line starting with a tab) tests the
 # empty-string input.
 v1.3.0	stable

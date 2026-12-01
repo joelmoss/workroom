@@ -353,8 +353,11 @@ mod tests {
 
     #[test]
     fn a_replaced_build_stays_for_one_more_rebuild() {
-        let workspace = std::env::temp_dir().join(format!("wr-site-retire-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&workspace);
+        let work = tempfile::Builder::new()
+            .prefix("wr-site-retire-")
+            .tempdir()
+            .unwrap();
+        let workspace = work.path();
         let builds: Vec<PathBuf> = (0..3)
             .map(|n| workspace.join(format!("build-{n}")))
             .collect();
@@ -368,39 +371,41 @@ mod tests {
         assert!(!builds[0].exists(), "the one before it is gone");
         assert!(builds[1].is_dir());
         assert!(builds[2].is_dir(), "the live build is never touched");
-        let _ = std::fs::remove_dir_all(&workspace);
     }
 
     #[test]
     fn the_previews_redirects_come_from_the_builds_file() {
-        let dir = std::env::temp_dir().join(format!("wr-site-redir-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
+        let work = tempfile::Builder::new()
+            .prefix("wr-site-redir-")
+            .tempdir()
+            .unwrap();
+        let dir = work.path();
         std::fs::write(
             dir.join("_redirects"),
             "/download https://x.test/a.dmg 302\n",
         )
         .unwrap();
         assert_eq!(
-            redirect_for(&dir, "/download?x=1"),
+            redirect_for(dir, "/download?x=1"),
             Some(("https://x.test/a.dmg".to_string(), 302))
         );
-        assert_eq!(redirect_for(&dir, "/docs"), None);
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(redirect_for(dir, "/docs"), None);
     }
 
     #[test]
     fn the_previews_headers_come_from_the_builds_file() {
-        let dir = std::env::temp_dir().join(format!("wr-site-headers-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
+        let work = tempfile::Builder::new()
+            .prefix("wr-site-headers-")
+            .tempdir()
+            .unwrap();
+        let dir = work.path();
         std::fs::write(
             dir.join("_headers"),
             "/*\n  X-All: 1\n/*.md\n  Content-Type: text/markdown; charset=utf-8\n",
         )
         .unwrap();
         let names = |url| {
-            headers_for(&dir, url)
+            headers_for(dir, url)
                 .into_iter()
                 .map(|(name, _)| name)
                 .collect::<Vec<_>>()
@@ -408,16 +413,15 @@ mod tests {
         assert_eq!(names("/docs"), ["X-All"]);
         assert_eq!(names("/docs/a.md?x=1"), ["X-All", "Content-Type"]);
         assert!(glob("/*.md", "/docs.md") && !glob("/*.md", "/docs.mdx"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn urls_resolve_as_cloudflare_pages_resolves_them() {
-        let parent = std::env::temp_dir();
-        let root = (0u32..)
-            .map(|n| parent.join(format!("wr-site-resolve-{}-{n}", std::process::id())))
-            .find(|dir| std::fs::create_dir(dir).is_ok())
-            .expect("a folder");
+        let work = tempfile::Builder::new()
+            .prefix("wr-site-resolve-")
+            .tempdir()
+            .unwrap();
+        let root = work.path().to_path_buf();
         for file in [
             "docs.html",
             "docs.md",
@@ -453,6 +457,5 @@ mod tests {
             content_type(Path::new("a.md")),
             "text/markdown; charset=utf-8"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
