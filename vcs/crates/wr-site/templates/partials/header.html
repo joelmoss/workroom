@@ -1,28 +1,34 @@
-<header class="docs-header">
-    <button type="button" class="sidebar-toggle" aria-controls="docs-sidebar" aria-expanded="false" data-docs-sidebar-toggle>
-      <span class="visually-hidden">Menu</span>
+{#- The one header, on every page: the docs' sidebar toggle (phones, docs pages only), the mark
+    and wordmark, Docs, search, GitHub, the theme button and Download. It reads only
+    `frame.nav`, so a page with no sidebar passes an empty nav. Icons from Lucide (ISC) and
+    Octicons (MIT). #}
+<header class="site-header">
+    {%- if !frame.nav.is_empty() %}
+    <button type="button" class="sidebar-toggle" aria-controls="docs-sidebar" aria-expanded="false" aria-label="Menu" data-docs-sidebar-toggle>
+      <svg viewBox="0 0 24 24" class="menu-open" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
+      <svg viewBox="0 0 24 24" class="menu-close" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
     </button>
+    {%- endif %}
     <a href="/" class="brand">
-      <img src="/images/workroom-app-logo.png" alt="" width="28" height="28">
+      <img src="/assets/images/workroom-app-logo.png" alt="" width="28" height="28">
       <span>Workroom</span>
     </a>
     <a href="/docs" class="brand-docs">Docs</a>
     <button type="button" class="search-button" data-docs-search-open>
-      <span>Search the docs</span>
+      <span><span class="search-label-long">Search the docs</span><span class="search-label-short">Search</span></span>
       <kbd>⌘K</kbd>
     </button>
-    <a href="/download" class="download">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v10l3.5-3.5 1.4 1.4-5.9 5.9-5.9-5.9 1.4-1.4L11 13V3Zm-6 15h14v3H5v-3Z"/></svg>
-      <span>Download</span>
+    <a href="https://github.com/joelmoss/workroom" class="icon-button github" aria-label="GitHub" title="GitHub">
+      <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27 -.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66 -.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>
     </a>
-    <button type="button" class="icon-button" aria-label="Theme: Auto" title="Theme: Auto" data-docs-theme>
-      {#- Auto, Light and Dark, from Lucide (ISC). CSS shows the icon for the current theme. #}
+    <button type="button" class="icon-button" aria-label="Theme: Auto" title="Theme: Auto" data-site-theme>
+      {#- CSS shows the icon for the current choice. #}
       <svg viewBox="0 0 24 24" class="theme-auto" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg>
       <svg viewBox="0 0 24 24" class="theme-light" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
       <svg viewBox="0 0 24 24" class="theme-dark" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
     </button>
-    <a href="https://github.com/joelmoss/workroom" class="icon-button github" aria-label="GitHub" title="GitHub">
-      {#- GitHub's mark (Octicons' mark-github). #}
-      <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27 -.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66 -.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>
+    <a href="/download" class="download">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3h2v10l3.5-3.5 1.4 1.4-5.9 5.9-5.9-5.9 1.4-1.4L11 13V3Zm-6 15h14v3H5v-3Z"/></svg>
+      <span>Download</span>
     </a>
   </header>

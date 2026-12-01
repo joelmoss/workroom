@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ frame.title }}</title>
+  <meta name="description" content="{{ frame.description }}">
+  {#- The browser's chrome takes --bg-0; js/theme.js points both at a forced theme's. #}
+  <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0b0e" media="(prefers-color-scheme: dark)">
+  {#- Blocking, and before the stylesheets: a stored Light or Dark is on <html> before the first
+      paint. Every script is a file under /assets: the CSP refuses inline script and style. #}
+  <script src="/assets/js/theme.js"></script>
+  <link rel="preload" href="/assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/css/tokens.css">
+  <link rel="stylesheet" href="/assets/css/elements.css">
+  <link rel="stylesheet" href="/assets/css/site.css">
+  <link rel="icon" href="/assets/images/workroom-app-logo.png" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/images/workroom-app-logo.png">
+  {%- block head %}{% endblock %}
+  <script type="module" src="/assets/js/site.js"></script>
+</head>
+<body>
+  <a href="#content" class="skip-link">Skip to content</a>
+  {%- include "partials/header.html" %}
+  {%- block body %}{% endblock %}
+  {%- include "partials/footer.html" %}
+  {%- include "partials/search_dialog.html" %}
+  {#- Search (⌘K) works from every page. #}
+  <script type="module" src="/assets/docs-search.js"></script>
+  {%- block scripts %}{% endblock %}
+</body>
+</html>
