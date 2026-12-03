@@ -7454,13 +7454,14 @@ fn a_held_question_is_answered_from_the_app() {
 
 /// Value: protects=every way a hold ends without Workroom's answer gives the hook no decision,
 /// so the program's own prompt asks: nobody able to answer (at once, within the hook's 1 s
-/// bound), the last answering app going, an `app` client detaching, the hook's connection closing
-/// (Claude kills it when the terminal says No), the deadline, the app's `release`; and Codex's
-/// Always allow allows the same request next time without holding, with no app at all, until
-/// its conversation's `SessionEnd` or the Labs switch turning off (`release {all: true}`, which
-/// ends a held request too); fails_when=a hold waits out its 595 s with nobody to answer,
-/// outlives its hook, ignores its deadline, a Codex rule is not kept, or it outlives its
-/// conversation or Agents being turned off; why_new=#770 (review item 4);
+/// bound, an attached `app` client that doesn't answer included), the last answering app going,
+/// the hook's connection closing (Claude kills it when the terminal says No), the deadline, the
+/// app's `release`; and Codex's Always allow allows the same request next time without holding,
+/// with no app at all, until its conversation's `SessionEnd` or the Labs switch turning off
+/// (`release {all: true}`, which ends a held request too); fails_when=a hold waits out its 595 s
+/// with nobody to answer (an app with Agents off attached, say), outlives its hook, ignores its
+/// deadline, a Codex rule is not kept, or it outlives its conversation or Agents being turned
+/// off; why_new=#770 (review item 4), #845;
 /// seam=testdata/coding-agent-hooks
 #[test]
 fn a_hold_ends_with_no_decision_unless_workroom_answers() {
@@ -7507,14 +7508,14 @@ fn a_hold_ends_with_no_decision_unless_workroom_answers() {
     silent(hook.run(), "the answering app went");
     status_until(&mut watcher, SHELL, |event| event["held"].is_null());
 
-    // An `app` client attached to the session can answer; detaching ends the hold.
+    // An `app` client attached to the session doesn't count unless its app answers (#845): an app
+    // with Labs ▸ Agents off shows no held request, so it gets no decision at once.
     let attached = attach_as_app(&socket, SHELL, "laptop", (80, 24));
     let _ = clients_of(&socket, SHELL);
-    let hook = pane_hook(&mut shell, &dir, "claude", &bash);
-    status_until(&mut watcher, SHELL, |event| !event["held"].is_null());
+    let (run, took) = pane_hook(&mut shell, &dir, "claude", &bash).ended();
+    silent(run, "only an attached app that doesn't answer");
+    assert!(took < Duration::from_secs(4), "took {took:?}");
     drop(attached);
-    silent(hook.run(), "the app client detached");
-    status_until(&mut watcher, SHELL, |event| event["held"].is_null());
 
     let mut app = answering_app(&socket);
     // The hook's connection closes: killed, as Claude kills it when the terminal says No.

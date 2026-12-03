@@ -966,21 +966,13 @@ impl SessionStore {
         }
     }
 
-    /// Whether a Workroom app can answer a request `id` holds (#770, ADR 0084): an `app` client
-    /// attached to it that still answers its probes, or an app subscribed to this daemon's
-    /// program status with `answers`, which shows every session, a tab open or not. False when
-    /// there is no session `id`.
+    /// Whether a Workroom app can answer a request `id` holds (#770, ADR 0084): an app subscribed
+    /// to this daemon's program status with `answers`, which it does only with Settings ▸ Labs ▸
+    /// Agents on, and which shows every session, a tab open or not. An `app` client attached to
+    /// the session doesn't count by itself: with Agents off its app shows no held request (#845).
+    /// False when there is no session `id`.
     pub fn app_can_answer(&self, id: SessionId) -> bool {
-        let Some((_, _, attached)) = self.parts(id) else {
-            return false;
-        };
-        if self.hooks.program_status.answerers() {
-            return true;
-        }
-        lock_or_recover(&attached).listed().iter().any(|client| {
-            client.identity.kind == Some(super::ClientKind::App)
-                && client.keepalive != super::KeepaliveState::Stale
-        })
+        self.contains(id) && self.hooks.program_status.answerers()
     }
 }
 

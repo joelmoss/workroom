@@ -3,12 +3,12 @@
 //! hook's input; it is answered once, when the hold ends, with the decision the hook prints, or
 //! with none, so the program's own prompt asks.
 //!
-//! It holds only while a Workroom app can answer (`SessionStore::app_can_answer`): an `app`
-//! client attached to the session, or an app subscribed to program status with `answers`. With
-//! none it answers no decision at once, and a hold whose last app goes ends with none, checked
-//! every [`RECHECK`]. A request a Codex Always allow already allows is allowed at once, unheld.
-//! The rest of the rules (every way a hold ends, the decision an answer builds) are
-//! `program_status::hold`'s.
+//! It holds only while a Workroom app can answer (`SessionStore::app_can_answer`): an app
+//! subscribed to program status with `answers`, which an app with Labs ▸ Agents off never is, so
+//! an `app` client merely attached to the session doesn't count (#845). With none it answers no
+//! decision at once, and a hold whose last app goes ends with none, checked every [`RECHECK`].
+//! A request a Codex Always allow already allows is allowed at once, unheld. The rest of the
+//! rules (every way a hold ends, the decision an answer builds) are `program_status::hold`'s.
 //!
 //! The caller is the session the hook's process runs in, by its ancestry only, as for
 //! `session.hook`. Any conversation in it may be held, not only the one the agent data follows:
@@ -281,7 +281,7 @@ fn begin(call: &Call) -> Result<Start, ApiError> {
     }
     let now = crate::util::unix_millis();
     let deadline = deadline.min(now.saturating_add(MAX_HOLD.as_millis() as u64));
-    // Before the shadow lock, which the attachment lock comes before.
+    // Before the shadow lock, so the store's and the subscribers' locks are never taken under it.
     let answerable = call.sessions.app_can_answer(session);
     let place = super::Slot::acquire_from(&HOLDS, MAX_HOLDS);
     let mut started = Start::Now(Value::Null);

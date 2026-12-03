@@ -274,7 +274,7 @@ The floating panel summoned from any app with ⌥⌘A, showing the same coding a
 _Avoid_: HUD, switcher (the app's window switcher), quick panel
 
 **Held request**:
-A coding agent's permission request that Workroom's permission hook is holding until a Workroom app answers it. It is held only while a Workroom app is attached to the session, and released with no decision, so the coding agent's own prompt takes over, when the last app detaches, when the request is answered in the terminal, or just before the hook's timeout. The first answer from any Mac wins (ADR 0084).
+A coding agent's permission request that Workroom's permission hook is holding until a Workroom app answers it. It is held only while a Workroom app that answers (one with Agents on in Labs) is connected to the session's daemon, and released with no decision, so the coding agent's own prompt takes over, when the last such app goes, when the request is answered in the terminal, or just before the hook's timeout. The first answer from any Mac wins (ADR 0084).
 _Avoid_: Pending permission, blocked request
 
 ## App shell

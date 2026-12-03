@@ -54,6 +54,8 @@ the daemon, the hooks and the app, and the order of work. #755–#757 are out of
   session with no tab open has no app attached, yet the tab and panel must answer it, so an app also
   counts when it is subscribed to program status on that daemon with `answers: true` (sent only while
   the Labs switch is on). So: hold while some app can answer; release when the last one goes.
+  Since #845 only that subscription counts: an attached app with the Labs switch off shows no held
+  request, so its attachment alone no longer holds one.
 - **Spike 3 (2026-11-27, Claude Code 2.1.332, Codex 0.171.0)** settled the rest:
   - Claude's `permission_suggestions` are `addRules` with the exact Bash command, or for an edit only
     `setMode: acceptEdits` (all edits for the session), sometimes with `addDirectories`. So the third
