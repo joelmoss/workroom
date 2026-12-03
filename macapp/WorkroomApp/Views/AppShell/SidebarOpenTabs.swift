@@ -760,11 +760,15 @@ struct SidebarOpenWorkroomRow: View, Equatable {
     if underProject, case .root(let path) = row.sid {
       SidebarRootLabel(projectID: path)
     } else {
-      WorkroomTabTitle(
-        presentation: underProject ? presentation.underItsProject : presentation,
-        hasUnread: marks.hasUnread, folderFont: .subheadline
-      )
-      .font(FontRole.body)
+      HStack(spacing: 6) {
+        WorkroomTabTitle(
+          presentation: underProject ? presentation.underItsProject : presentation,
+          hasUnread: marks.hasUnread, folderFont: .subheadline
+        )
+        .font(FontRole.body)
+        // A standalone Agents tab counts the coding agents waiting on the user (#754).
+        if store.isAgentsStandalone(row.target.id) { AgentsNeedsYouBadge() }
+      }
     }
   }
 
@@ -794,11 +798,13 @@ struct SidebarOpenWorkroomRow: View, Equatable {
   private func beginRename() {
     switch row.sid {
     case .standalone:
+      // A standalone Agents tab has no name of its own to change (#754).
+      guard !store.isAgentsStandalone(row.target.id) else { return }
       draft = store.standaloneTerminal(row.sid)?.tab.terminal?.userTitle ?? ""
     case .terminalGroup:
       guard let group = store.terminalGroup(row.sid), !group.isBuiltIn else { return }
       draft = group.name ?? ""
-    case .project, .root, .workroom, .creation, .agents:
+    case .project, .root, .workroom, .creation:
       return
     }
     renaming = true
@@ -822,7 +828,7 @@ struct SidebarOpenWorkroomRow: View, Equatable {
 
   private func requestClose() {
     guard let closeName = presentation.closeName else { return }
-    store.modals.pendingWorkroomClose = PendingWorkroomClose(target: row.target, name: closeName)
+    store.requestCloseWorkroom(row.target, name: closeName)
   }
 
   private var accessibilityLabel: String {

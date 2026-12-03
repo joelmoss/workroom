@@ -511,6 +511,9 @@ private struct TerminalTabChip: View {
   private func chipAccessibilityLabel(_ title: String) -> String {
     var parts = [title]
     if isPoppedOut { parts.append(PoppedOutMark.label) }
+    // The chip is one element, so the Agents tab's badge is said here (#754).
+    let waiting = tab.content.agentsState == nil ? 0 : AgentsDirectory.shared.needsYouCount
+    if waiting > 0 { parts.append(AgentsNeedsYouBadge.help(waiting)) }
     if let tool = tab.recognizedTool { parts.append(tool.displayName) }
     if codingAgentBadge { parts.append("Diagnosis available") }
     // A run tab's value stays its run state (asserted exactly), so its OSC 9;4 ERROR goes here.
@@ -637,6 +640,10 @@ private struct TerminalTabChip: View {
           // arbitrarily wide; the full title rides in the chip's `.help` tooltip below. A short
           // title stays tight (leading alignment, Text sizes to its ideal width up to the cap).
           .frame(maxWidth: TabStripMetrics.maxChipTitle, alignment: .leading)
+      }
+      // The Agents tab counts the coding agents waiting on the user (#754), read in its own leaf.
+      if tab.content.agentsState != nil {
+        AgentsNeedsYouBadge()
       }
     }
     .padding(.horizontal, 10)
@@ -1192,9 +1199,10 @@ extension View {
       if panes.allowsDetach {
         paneWindowMenuItem(host: host, tabID: tab.id, targetID: target.id)
       }
-      // Any terminal moves anywhere (#660).
-      if case .terminal = tab.content {
-        QuickTerminalMoveToWorkroomMenu(tabID: tab.id, target: target, style: .menuItem)
+      // Any terminal moves anywhere (#660), and so does the Agents tab (#754).
+      if tab.content.moves {
+        QuickTerminalMoveToWorkroomMenu(
+          tabID: tab.id, target: target, style: .menuItem, subject: PaneMoveSubject(tab.content))
         Divider()
       } else if panes.allowsDetach {
         Divider()

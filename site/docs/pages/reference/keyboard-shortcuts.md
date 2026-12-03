@@ -158,7 +158,7 @@ Nightly only: **Agents Panel** brings up [the Agents panel](../app/agents-view.m
 | Go to Terminal That Needs You | <kbd>⇧⌘M</kbd> |
 | Agents Tab (Nightly only) | <kbd>⇧⌘A</kbd> |
 
-Nightly only: **Agents Tab** is **Go ▸ Agents**, which opens the Agents tab and the sidebar's Agents view. It exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs); with it off, the keys reach the terminal.
+Nightly only: **Agents Tab** is **Go ▸ Agents**, which goes to the window's Agents tab wherever it is, or opens one in the title bar when the window has none. It exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs); with it off, the keys reach the terminal.
 
 <!-- stable -->
 ## Windows

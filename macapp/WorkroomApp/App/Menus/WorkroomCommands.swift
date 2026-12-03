@@ -839,7 +839,8 @@ struct WorkroomCommands: Commands {
         "Go to the terminal waiting longest for you (Next Notification goes through unread "
           + "notifications)")
 
-      // ⇧⌘A: the Agents tab, with the sidebar's Agents view (#754), only while its lab is on.
+      // ⇧⌘A: the window's Agents tab, focused wherever it is, or a new one standalone (#754), only
+      // while its lab is on.
       if agentsLab {
         Button("Agents") { store?.showAgentsTab() }
           .shortcut(.agentsTab)

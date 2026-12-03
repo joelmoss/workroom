@@ -20,11 +20,6 @@ extension AppStore {
   /// a never-visited target records nothing until its first terminal exists, and the later
   /// `addTab`→`.focusChanged` records the real first entry (no `(target, nil)` ghost).
   func recordCurrentLocation() {
-    // The Agents tab is a place of its own, with no terminal in it (#754).
-    if selectedTargetID == .agents {
-      history.record(.agentsTab)
-      return
-    }
     guard let sid = selectedTargetID, let target = selectedTarget, target.opensTerminals,
       let tab = terminals.focusedTab(for: target)
     else { return }
@@ -76,13 +71,6 @@ extension AppStore {
   /// entry. `tab` is optional (an old notification may carry none / a stale id); it resolves to the
   /// requested tab when it still exists, else the target's current focused tab.
   func applyLocation(target sid: SidebarID, tab tabID: TerminalTab.ID?, recordHistory: Bool) {
-    // The Agents tab keeps the New-Workroom context project: it belongs to none (#754).
-    if sid == .agents {
-      guard agentsLab.isOn else { return }
-      withHistorySuppressed { selectedTargetID = .agents }
-      if recordHistory { history.record(.agentsTab) }
-      return
-    }
     withHistorySuppressed {
       selectedProjectID = Self.projectPath(of: sid)
       selectedTargetID = sid
@@ -229,9 +217,6 @@ extension AppStore {
   }
 
   private func isLive(_ loc: NavLocation) -> Bool {
-    // The Agents tab is there while its lab is on; restored or stepped to with it off, it is
-    // skipped as a closed tab is.
-    if loc.isAgentsTab { return agentsLab.isOn }
     guard let target = target(for: loc.target), target.opensTerminals else { return false }
     // `allTabs`: a detached pane is still reachable (its own window, ⌃⌘O), so its history entries
     // are live.

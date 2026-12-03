@@ -20,6 +20,86 @@ protocol PaneMoveDestination: AnyObject {
   func reopenDetachedPane(_ tabID: TerminalTab.ID, frame: NSRect, in target: TerminalTarget) -> Bool
 }
 
+/// What a "Move to…" moves, for its words: a terminal, or the Agents tab (#754), which moves as a
+/// terminal does but is no terminal.
+enum PaneMoveSubject: Equatable {
+  case terminal, agents
+
+  init(_ content: TabContent?) {
+    self = content?.agentsState != nil ? .agents : .terminal
+  }
+
+  /// Mid-sentence: "Move this terminal to…", "Move the Agents tab to…".
+  var noun: String {
+    switch self {
+    case .terminal: "this terminal"
+    case .agents: "the Agents tab"
+    }
+  }
+
+  /// Opening a sentence: "This terminal is here now".
+  var capitalizedNoun: String {
+    switch self {
+    case .terminal: "This terminal"
+    case .agents: "The Agents tab"
+    }
+  }
+
+  /// The title-bar button's and row menu's tooltip.
+  var moveHelp: String {
+    switch self {
+    case .terminal: "Move this terminal to a standalone terminal, a group or a workroom"
+    case .agents: "Move the Agents tab to a tab of its own, a group or a workroom"
+    }
+  }
+
+  /// "Move to…"'s accessibility label.
+  var moveLabel: String {
+    switch self {
+    case .terminal: "Move terminal to…"
+    case .agents: "Move Agents tab to…"
+    }
+  }
+
+  /// The Terminals section's first place: a standalone terminal, or the Agents tab on its own.
+  var standaloneHelp: String {
+    switch self {
+    case .terminal: "A terminal of its own, with its own row and tab"
+    case .agents: "A tab of its own, with its own row in Open Tabs"
+    }
+  }
+
+  /// The Terminals section's first place's title.
+  var standaloneTitle: String {
+    switch self {
+    case .terminal: "Standalone Terminal"
+    case .agents: "Standalone Tab"
+    }
+  }
+
+  /// The tooltip of the place it is in now.
+  var hereNow: String { "\(capitalizedNoun) is here now" }
+
+  /// A place's tooltip: where it is now, or the move there.
+  func help(isOwn: Bool, into title: String) -> String {
+    isOwn ? hereNow : "Move \(noun) to \(title)"
+  }
+
+  /// Why it can't join `title`, a remote workroom: the workroom runs on a host. A terminal on this
+  /// Mac can't run there, and the Agents tab is this Mac's, while a remote workroom keeps its tabs on
+  /// its host (`HostLayoutSync`).
+  func remoteRefusal(_ title: String) -> String {
+    switch self {
+    case .terminal: "\(title) runs on a host, so a terminal on this Mac can't move into it."
+    case .agents:
+      "\(title) runs on a host and keeps its tabs there, so the Agents tab can't move into it."
+    }
+  }
+
+  /// Pop Out's tooltip.
+  var popOutHelp: String { "Show \(noun) in a window of its own" }
+}
+
 /// A pane moving live from any target to any other: retag its session, hand the tab off, adopt it.
 /// Whichever holder either end is, a window or the Quick Terminal. Shared by every Move to… route:
 /// the title-bar button, the tab menu, the terminal's right-click menu, a standalone terminal's
@@ -39,23 +119,25 @@ enum PaneMove {
     refusal: String? = nil, quickTerminal: QuickTerminalHost? = nil
   ) -> [PaneWorkroomGroup] {
     let stuck = refusal ?? sourceRefusal(tabID, of: target, source: source)
+    let subject = PaneMoveSubject(source.tab(tabID, for: target)?.content)
     let home =
       windows.first { $0.terminals === source } ?? windows.first { $0 === front }
       ?? windows.first
     let section = home.map {
       terminalsChoices(
         tabID, of: target, source: source, notifications: notifications, in: $0,
-        quickTerminal: quickTerminal, stuck: stuck)
+        quickTerminal: quickTerminal, stuck: stuck, subject: subject)
     }
     let groups = windows.map { window in
       window.displayedWorkroomTargets().filter { !$0.sid.isInTerminalsSection }.map { workroom in
         let sid = workroom.sid
         let glyph = if case .root = sid { "house" } else { workroom.target.workroomGlyph }
         let isOwn = window.terminals === source && workroom.target.id == target.id
-        let why = stuck ?? (isOwn ? nil : window.paneMoveRefusal(sid))
+        let why = stuck ?? (isOwn ? nil : window.paneMoveRefusal(sid, subject: subject))
+        let title = window.title(for: sid, separator: WorkroomLabel.separator)
         return PaneWorkroomChoice(
-          title: window.title(for: sid, separator: WorkroomLabel.separator), glyph: glyph,
-          enabled: why == nil && !isOwn, isCurrent: isOwn, help: why,
+          title: title, glyph: glyph, enabled: why == nil && !isOwn, isCurrent: isOwn,
+          help: why ?? subject.help(isOwn: isOwn, into: title),
           move: mover(
             tabID, of: target, source: source, notifications: notifications, to: window,
             into: workroom.target.id))
@@ -74,7 +156,7 @@ enum PaneMove {
       ?? quickTerminal.map {
         [
           quickTerminalChoice(
-            tabID, of: target, source: source, notifications: notifications, $0, stuck)
+            tabID, of: target, source: source, notifications: notifications, $0, stuck, subject)
         ]
       }
     return (places.map { [PaneWorkroomGroup(header: nil, choices: $0)] } ?? []) + workrooms
@@ -86,14 +168,14 @@ enum PaneMove {
   private static func terminalsChoices(
     _ tabID: TerminalTab.ID, of target: TerminalTarget, source: TerminalPanes,
     notifications: NotificationCenterStore, in home: AppStore, quickTerminal: QuickTerminalHost?,
-    stuck: String?
+    stuck: String?, subject: PaneMoveSubject
   ) -> [PaneWorkroomChoice] {
     let isStandalone = if case .standalone = target.id { true } else { false }
     var choices = [
       PaneWorkroomChoice(
-        title: "Standalone Terminal", glyph: TerminalGroup.standaloneGlyph,
+        title: subject.standaloneTitle, glyph: TerminalGroup.standaloneGlyph,
         enabled: stuck == nil && !isStandalone, isCurrent: isStandalone,
-        help: stuck ?? (isStandalone ? nil : "A terminal of its own, with its own row and tab")
+        help: stuck ?? (isStandalone ? subject.hereNow : subject.standaloneHelp)
       ) { [weak source, weak notifications, weak home] in
         guard let source, let notifications, let home else { return }
         Task {
@@ -105,16 +187,17 @@ enum PaneMove {
     if let quickTerminal {
       choices.append(
         quickTerminalChoice(
-          tabID, of: target, source: source, notifications: notifications, quickTerminal, stuck))
+          tabID, of: target, source: source, notifications: notifications, quickTerminal, stuck,
+          subject))
     }
     for entry in home.terminalsSection.entries {
       guard case .group = entry, let into = home.target(for: entry.sidebarID) else { continue }
       let isOwn = into.id == target.id && home.terminals === source
-      let why = stuck ?? (isOwn ? nil : home.paneMoveRefusal(entry.sidebarID))
+      let why = stuck ?? (isOwn ? nil : home.paneMoveRefusal(entry.sidebarID, subject: subject))
       choices.append(
         PaneWorkroomChoice(
           title: into.title, glyph: TerminalGroup.glyph, enabled: why == nil && !isOwn,
-          isCurrent: isOwn, help: why,
+          isCurrent: isOwn, help: why ?? subject.help(isOwn: isOwn, into: into.title),
           move: mover(
             tabID, of: target, source: source, notifications: notifications, to: home,
             into: into.id)))
@@ -122,7 +205,7 @@ enum PaneMove {
     choices.append(
       PaneWorkroomChoice(
         title: "New Terminal Group…", glyph: TerminalGroup.newGlyph, enabled: stuck == nil,
-        help: stuck ?? "Name a new group and move this terminal into it"
+        help: stuck ?? "Name a new group and move \(subject.noun) into it"
       ) { [weak source, weak notifications, weak home] in
         TerminalGroupNamePrompt.present { name in
           guard let source, let notifications, let home else { return }
@@ -139,13 +222,15 @@ enum PaneMove {
   /// for a pane that can't move at all (a terminal on a host among them).
   private static func quickTerminalChoice(
     _ tabID: TerminalTab.ID, of target: TerminalTarget, source: TerminalPanes,
-    notifications: NotificationCenterStore, _ host: QuickTerminalHost, _ stuck: String?
+    notifications: NotificationCenterStore, _ host: QuickTerminalHost, _ stuck: String?,
+    _ subject: PaneMoveSubject
   ) -> PaneWorkroomChoice {
     let isOwn = host.terminals === source
     return PaneWorkroomChoice(
       title: QuickTerminalController.target(in: host.section).title,
       glyph: QuickTerminalController.glyph, enabled: stuck == nil && !isOwn, isCurrent: isOwn,
-      help: stuck ?? (isOwn ? nil : "Move this terminal into the Quick Terminal's panel"),
+      help: stuck
+        ?? (isOwn ? subject.hereNow : "Move \(subject.noun) into the Quick Terminal's panel"),
       move: mover(
         tabID, of: target, source: source, notifications: notifications, to: host,
         into: .quickTerminal))
@@ -177,7 +262,8 @@ enum PaneMove {
       return "This terminal runs on a host, so it can't move to this Mac."
     }
     if source.detachedTabIDs.contains(tabID) {
-      return "Move this terminal back to its main window first."
+      let subject = PaneMoveSubject(source.tab(tabID, for: target)?.content)
+      return "Move \(subject.noun) back to its main window first."
     }
     return nil
   }

@@ -556,7 +556,7 @@ struct PaneLeafView: View {
       }
     // A popped-out content pane renders in its own window only: its slot here shows the
     // placeholder over nothing. It has no surface, so the branch re-parents nothing.
-    case .diff, .file, .changeset:
+    case .diff, .file, .changeset, .agents:
       if poppedOut {
         Color.clear
       } else {
@@ -620,6 +620,10 @@ struct PaneLeafView: View {
       } else {
         contentPanel(detail)
       }
+    case .agents(let state):
+      // Every coding agent (#754). No chip menu over it: its rows have menus of their own, and its
+      // chip and title bar carry the tab's.
+      contentPanel(AgentsTabView(state: state, isFocused: focused))
     }
   }
 
@@ -729,10 +733,10 @@ struct PaneLeafView: View {
       // None on a popped-out pane's slot: its placeholder offers the way back.
       onPopOut: panes.allowsDetach && !poppedOut
         ? { panes.detachPane(tabID, for: target, at: NSEvent.mouseLocation) } : nil,
-      // Any terminal moves anywhere (#660).
-      moveToWorkroom: isTerminal
+      // Any terminal moves anywhere (#660), and so does the Agents tab (#754).
+      moveToWorkroom: content.moves
         ? QuickTerminalMoveToWorkroomMenu(
-          tabID: tabID, target: target, style: .toolbar) : nil,
+          tabID: tabID, target: target, style: .toolbar, subject: PaneMoveSubject(content)) : nil,
       onDragChanged: onDragChanged,
       onDragEnded: onDragEnded
     )

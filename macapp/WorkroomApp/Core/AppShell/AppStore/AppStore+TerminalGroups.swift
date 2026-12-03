@@ -160,7 +160,9 @@ extension AppStore {
   /// shows its Projects view, or doesn't draw the row in this window; the caller then shows the
   /// sheet.
   func beginSidebarRename(_ sid: SidebarID) -> Bool {
-    guard sid.isInTerminalsSection, sidebarVisible, sidebarView == .open else { return false }
+    guard sid.isInTerminalsSection, sidebarVisible, sidebarView == .open,
+      !(sid.targetID.map(isAgentsStandalone) ?? false)
+    else { return false }
     return sidebarRename.begin(sid)
   }
 

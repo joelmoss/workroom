@@ -57,6 +57,12 @@ final class AgentsDirectory {
   /// Waiting longest first, then every other session, by host and id so the order holds still.
   private(set) var sessions: [AgentSession] = []
 
+  /// How many coding agents wait on the user (Needs you: a held request or a waiting record), as
+  /// the Agents tab's badge counts them (#754).
+  var needsYouCount: Int {
+    sessions.count { $0.detail.held != nil || !$0.rollup.blocked.isEmpty }
+  }
+
   @ObservationIgnored var monitor: ProgramStatusMonitor = .shared
   /// A host's sessions as its daemon lists them: this Mac's helpers', or over the connection
   /// already there for a remote host, never a new one. A seam for tests.

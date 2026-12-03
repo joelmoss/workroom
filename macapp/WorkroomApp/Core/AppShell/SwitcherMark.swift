@@ -184,6 +184,8 @@ enum PaneMiniature: Equatable {
   case file
   /// A chain of commit dots.
   case changeset
+  /// The Agents tab's glyph (#754).
+  case agents
 
   init(content: TabContent, isRunning: Bool) {
     switch content {
@@ -191,6 +193,7 @@ enum PaneMiniature: Equatable {
     case .diff(let descriptor): self = .diff(descriptor.change)
     case .file: self = .file
     case .changeset: self = .changeset
+    case .agents: self = .agents
     }
   }
 
@@ -206,6 +209,7 @@ enum PaneMiniature: Equatable {
     case .diff(let change): change.rawValue.capitalized
     case .file: "File"
     case .changeset: "Commit"
+    case .agents: "Every coding agent"
     }
   }
 }

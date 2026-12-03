@@ -10,9 +10,24 @@ While **Agents** is on in [Settings ▸ Labs](settings.md#labs), Workroom lists 
 
 While **Agents** is on in [Settings ▸ Labs](settings.md#labs), the [sidebar's bar](projects.md#open-tabs-and-projects) has a third tab after **Projects**: the sparkles-on-stacked-cards icon is the **Agents** view, which lists every coding agent in every window and on every host. Choosing it changes only the sidebar. Its dot means a coding agent is waiting for you. **View ▸ Sidebar ▸ Agents** (<kbd>⌃⌘A</kbd>) shows it too.
 
-Its first row, **Overview**, opens the **Agents** tab in the main area, and stays highlighted while the main area shows it. **Go ▸ Agents** (<kbd>⇧⌘A</kbd>) opens the tab from anywhere and shows the Agents view with it, and so does the **Agents** button at the top of the [activity bar](inspector.md#open-the-inspector) at the window's right edge. That button stays highlighted while the tab shows, and clicking it then closes the tab and goes back to what the window showed before it. The tab is a place of its own in **Go ▸ Back** and **Forward**: <kbd>⌘[</kbd> from a terminal you went to from it takes you back to it, scrolled where you left it. A window showing it when you quit shows it again when you relaunch.
+Its first row, **Overview**, goes to the window's **Agents** tab, and stays highlighted while that tab is the one you're on. **Go ▸ Agents** (<kbd>⇧⌘A</kbd>) does the same from anywhere, and so does the **Agents** button at the top of the [activity bar](inspector.md#open-the-inspector) at the window's right edge. None of them changes the sidebar's view. When the Agents tab is already the one you're on, they do nothing.
 
-Turn **Agents** off and all of it goes, in every window at once: a window on the Agents view switches to **Open Tabs**, and one showing the tab goes back to where it was before.
+## Where the Agents tab goes
+
+The Agents tab is a tab like any other, and a window has at most one. When the window has none, <kbd>⇧⌘A</kbd> opens one as a tab of its own in the title bar, like a [standalone terminal](terminals-and-tabs.md#terminals-with-no-project), listed in the sidebar's **Open Tabs** view. When it has one, <kbd>⇧⌘A</kbd> goes to it wherever it is, and brings its window forward when it is in a window of its own.
+
+You can put it anywhere a terminal goes:
+
+- Drag it along a tab strip, or beside another pane to show the two side by side.
+- Drag it onto another workroom on this Mac, a terminal group, or the title bar, or use **Move to…** in its tab's menu. A [remote workroom](../remote/overview.md) keeps its tabs on its host, so the Agents tab can't move into one, as a terminal on this Mac can't.
+- Drag it out of the window, or use **Move to New Window**, to give it a window of its own.
+- Move it into the [Quick Terminal](terminals-and-tabs.md#quick-terminal), to see your agents from any app.
+
+Moving it into a window that already has an Agents tab closes that window's own, since both show the same list. On its own in the title bar, it groups as a standalone terminal does: <kbd>⌘D</kbd> puts a new terminal beside it in a new group, and dropping a terminal onto it asks for the group's name. It runs nothing, so closing it, or a window that holds it, never asks first. With **Show tabs in the title bar** off in [Settings](settings.md), reach it from its row in **Open Tabs**, from **Overview**, or with <kbd>⇧⌘A</kbd>.
+
+Its tab shows how many coding agents need you, in the waiting colour, so you see it from another tab or workroom. It keeps its grouping, its folded groups and where it is scrolled wherever you move it, and comes back where it was when you relaunch. **Go ▸ Back** and **Forward** step to it as they step to any tab.
+
+Turn **Agents** off and all of it goes, in every window at once: a window on the Agents view switches to **Open Tabs**, and every Agents tab closes.
 
 ## The Agents tab
 
@@ -21,7 +36,7 @@ The tab's header shows how many coding agents need you, have failed, are working
 - **By status** lists **Needs you**, **Failed**, **Working**, **Finished**, **Idle** and **Ended**, then [Running elsewhere](#running-elsewhere). The agent that has waited longest comes first in Needs you; in every other group the most recent change comes first.
 - **By project** lists a group per project, by name, with agents in no project after them, then the same **Ended** and **Running elsewhere** as By status, folded and counted the same way. An ended conversation is listed in Ended, not under its project.
 
-Idle, Ended and Running elsewhere start folded. Click a group's heading to fold or open it. **Clear All** in Finished marks every finished agent as seen, and they move to Idle. Each window keeps the tab's grouping and which groups are folded.
+Idle, Ended and Running elsewhere start folded. Click a group's heading to fold or open it. **Clear All** in Finished marks every finished agent as seen, and they move to Idle. The tab keeps its grouping and which groups are folded.
 
 While the pointer is over the list, its rows hold still, so a row never moves out from under a click. They take their new order when the pointer leaves.
 
@@ -88,4 +103,4 @@ In the Agents tab, grouped either way, Ended also lists every past Claude Code a
 
 A past conversation that is still running can't be resumed again. One running in a Workroom terminal is that terminal's own row. One running in a terminal outside Workroom (another terminal app, or an ssh session on the host) is listed in **Running elsewhere**, the last group in the Agents tab, folded with how many it holds. Click its heading to open it. Each row shows what a past row in Ended does, with when the conversation was last active, but no **Resume**, since resuming it would run it twice: resume it in the terminal it is running in. Right-click offers **Copy Session ID**, but no **Copy Resume Command**. An ended session Workroom keeps whose conversation is running again outside Workroom moves from Ended to Running elsewhere too. A past conversation or a kept session running again in a Workroom terminal leaves Ended once that terminal's own row lists it. Until then (without the agent hooks, a terminal has no row until its agent first reports what it is doing), it stays in Ended with **Resume** off, and its tooltip says it is running again in a Workroom terminal. An ended conversation whose terminal is still open stays in Ended, with **Resume** off while the conversation runs in another terminal. The Agents view in the sidebar leaves out the same rows as the tab, as of the tab's last look.
 
-Running elsewhere uses Ended's filter, and is only in the Agents tab, last whether it is grouped **By status** or **By project**. Each window keeps what the last look found while you're away from the tab. While the tab is open, and when you come back to it after more than 30 seconds, Workroom looks again quietly, so a conversation that has ended since moves to Ended on its own. A host running an older Workroom doesn't say which conversations are running, so its conversations are all listed in Ended.
+Running elsewhere uses Ended's filter, and is only in the Agents tab, last whether it is grouped **By status** or **By project**. The tab keeps what its last look found while you're away from it. While the tab is open, and when you come back to it after more than 30 seconds, Workroom looks again quietly, so a conversation that has ended since moves to Ended on its own. A host running an older Workroom doesn't say which conversations are running, so its conversations are all listed in Ended.

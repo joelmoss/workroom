@@ -646,7 +646,7 @@ private struct WorkroomTabChip: View {
   /// Close every terminal of this tab, as the menu's Close does: it asks first.
   private func requestClose() {
     guard let closeName else { return }
-    store.modals.pendingWorkroomClose = PendingWorkroomClose(target: target, name: closeName)
+    store.requestCloseWorkroom(target, name: closeName)
   }
 
   // The chip is deliberately built in three stages — `contentRow` (the icons + title), `pill` (its
@@ -736,6 +736,8 @@ private struct WorkroomTabChip: View {
       // last run FAILED (#79 — distinct glyph, not just a red tint, for colourblind safety); hidden
       // once it has a run tab but is cleanly stopped.
       if let run = marks.run { WorkroomRunMark(run: run) }
+      // A standalone Agents tab counts the coding agents waiting on the user (#754).
+      if store.isAgentsStandalone(target.id) { AgentsNeedsYouBadge() }
     }
   }
 

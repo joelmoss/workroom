@@ -193,9 +193,7 @@ final class AppStore: ObservableObject {
       holder.revealTerminals(forTargetID: id)
       return
     }
-    // The Agents tab is no target: the cold-start fallback keeps the place before it.
-    let showsAgentsTab = selectedTargetID == .agents
-    if persistsSidebarPrefs, !showsAgentsTab {
+    if persistsSidebarPrefs {
       Defaults[.sidebarSelection] = selectedTargetID?.targetID?.encoded
     }
     // The saved session records selection PER WINDOW (issue #46); the Defaults key above is the
@@ -206,8 +204,7 @@ final class AppStore: ObservableObject {
     // for its whole body and the switcher commits through it, so a gated write would never record
     // where the switcher just took you — ⌥Tab would flip to the same place forever. Recency means
     // "where did the user end up", which is equally true of a ⌘[ replay.
-    SwitcherRecency.shared.recordWorkroom(
-      store: self, sid: showsAgentsTab ? nil : selectedTargetID)
+    SwitcherRecency.shared.recordWorkroom(store: self, sid: selectedTargetID)
     // Record the new location for back/forward (issue #26), unless we're replaying history.
     if !isNavigatingHistory { recordCurrentLocation() }
     // Freshen the newly-selected workroom's status (incl. CI) — debounced so arrow-key
@@ -223,14 +220,9 @@ final class AppStore: ObservableObject {
     // instead of lingering on the previous workroom's commits until the panel's `.task` catches
     // up. `focus` is idempotent, so the panel's later re-focus to the same root no-ops.
     if selectedTargetID != oldValue {
-      // Selecting a target unfolds its Open Tabs view row (#819), and its project's group. Going to
-      // the Agents tab and back to the same target is not selecting one.
-      let backFromAgents =
-        oldValue == .agents && foldedSelectedOpenTarget == selectedTargetID?.targetID
-      if !showsAgentsTab, !backFromAgents {
-        foldedSelectedOpenTarget = nil
-        if let path = Self.projectPath(of: selectedTargetID) { foldedOpenProjects.remove(path) }
-      }
+      // Selecting a target unfolds its Open Tabs view row (#819), and its project's group.
+      foldedSelectedOpenTarget = nil
+      if let path = Self.projectPath(of: selectedTargetID) { foldedOpenProjects.remove(path) }
       // Opening a container workroom starts its container if it was stopped (#309).
       let selected = selectedWorkroom?.reachableHost.map(HostID.remote)
       RemoteHosts.shared.reachability.select(selected, in: ObjectIdentifier(self))
@@ -465,22 +457,21 @@ final class AppStore: ObservableObject {
   /// Every coding agent the app knows of, which the Agents view's attention dot reads. A seam for
   /// tests.
   @ObservationIgnored var agentsDirectory: AgentsDirectory = .shared
-  /// Where the Agents tab's list was scrolled to when it was last left, so going back to it lands
-  /// there again (`agentsTabScrollPosition`). Not observed: the tab reads it when it appears.
-  @ObservationIgnored var agentsTabScrollAnchor: AgentSession.ID?
-  /// How this window's Agents tab groups its rows, By status or By project, kept while the tab is
-  /// left (`agentsTabLayout`). Not observed: the tab reads it when it appears and writes it back.
-  @ObservationIgnored var agentsTabGrouping: AgentsList.Grouping = .byStatus
-  /// The Agents tab's collapsed groups, by section id, kept as its grouping is; nil until the tab
-  /// has been shown, when Idle and Ended start collapsed.
-  @ObservationIgnored var agentsTabCollapsed: Set<String>?
-  /// The Agents tab's past conversations (#772), kept while the tab is left, so coming back shows
-  /// the last read at once and reads again only quietly once it is stale
-  /// (`AgentsPastSessions.refreshIfStale`). Made the first time the tab is shown.
-  @ObservationIgnored lazy var agentsPastSessions = AgentsPastSessions()
-  /// The saved session showed the Agents tab, which comes back once its terminals have
-  /// (`restorePersistedSessionIfPending`).
+  /// The past conversations (#772) the sidebar's Agents list reads which conversations run again
+  /// from while this window holds no Agents tab: none are read then. With one, it reads the tab's.
+  @ObservationIgnored private lazy var unreadAgentsPast = AgentsPastSessions()
+  /// The saved session, from an older build, showed its Agents page, which comes back as an Agents
+  /// tab once its terminals have (`restorePersistedSessionIfPending`).
   @ObservationIgnored var pendingRestoreAgentsTab = false
+
+  /// The past conversations of this window's Agents tab, as it last read them (#772); none read
+  /// while it holds no Agents tab.
+  var agentsPastSessions: AgentsPastSessions {
+    guard let held = terminals.agentsTab, let target = terminalTarget(forID: held.targetID),
+      let state = terminals.tab(held.tabID, for: target)?.content.agentsState
+    else { return unreadAgentsPast }
+    return state.past
+  }
   /// A PR write action (Phase 2b) is running — disables the PR actions menu so it can't double-fire.
   var prActionInFlight = false
 
@@ -603,7 +594,7 @@ final class AppStore: ObservableObject {
     let projectPath: String
     let path: String
     switch sid {
-    case .project, .creation, .standalone, .terminalGroup, .agents:
+    case .project, .creation, .standalone, .terminalGroup:
       return nil
     case .root(let p):
       projectPath = p
@@ -1099,6 +1090,9 @@ final class AppStore: ObservableObject {
   /// `.remoteCloseFailed` arrives later, from the remote close's own task.
   private func handleTerminalEvent(_ event: TerminalPanes.Event) {
     switch event {
+    // A window holds one Agents tab (#754): the one that just moved in is kept.
+    case .agentsTabArrived(let tabID):
+      closeAgentsTabs(keeping: tabID)
     // Route each terminal's activity (OSC/bell) through the notification spine, gated on
     // focus, and raise a native banner only when the app is backgrounded.
     case .activity(let targetID, let tabID, let activity):
@@ -1603,8 +1597,6 @@ final class AppStore: ObservableObject {
       return "\(project)\(separator)New workroom"
     case .standalone, .terminalGroup:
       return sid.flatMap(target(for:))?.title ?? defaultWindowTitle
-    case .agents:
-      return "Agents"
     case .project, nil:
       return defaultWindowTitle
     }
@@ -2443,8 +2435,6 @@ final class AppStore: ObservableObject {
     if current.isInTerminalsSection {
       return current.targetID.flatMap(terminalsSection.sidebarID(for:))
     }
-    // The Agents tab lists no project: it is there while its lab is on.
-    if current == .agents { return agentsLab.isOn ? .agents : nil }
     return Self.validatedSelection(current, in: projects)
   }
 
@@ -2454,7 +2444,7 @@ final class AppStore: ObservableObject {
       return projects.contains { $0.id == path }
     case .workroom(let path, let name):
       return projects.first { $0.id == path }?.workrooms.contains { $0.id == name } ?? false
-    case .project, .creation, .standalone, .terminalGroup, .agents:
+    case .project, .creation, .standalone, .terminalGroup:
       // A create's pane exists while its run does, which `reconcileWindow` checks itself. A
       // Terminals-section row is the section's to answer (`liveSelection`).
       return false
@@ -2658,10 +2648,7 @@ final class AppStore: ObservableObject {
     if workroomSplit(containing: pane) != nil {
       removeWorkroomSplitMember(pane)
     } else if selectedTargetID == pane {
-      // The Agents tab, while its lab is on, is there to go back to too.
-      selectedTargetID = previous.flatMap {
-        $0 == .agents ? (agentsLab.isOn ? $0 : nil) : (target(for: $0) == nil ? nil : $0)
-      }
+      selectedTargetID = previous.flatMap { target(for: $0) == nil ? nil : $0 }
     }
   }
 
@@ -2842,6 +2829,18 @@ final class AppStore: ObservableObject {
     closeFlow.requestCloseAll(for: target)
   }
 
+  /// The title-bar tab's Close (its ✕, its menu, its Open Tabs row): asks first through
+  /// `pendingWorkroomClose`, except when all it would close is the Agents tab, which runs nothing
+  /// (#754), and closes at once.
+  func requestCloseWorkroom(_ target: TerminalTarget, name: String) {
+    let tabs = terminals.allTabs(for: target)
+    if !tabs.isEmpty, tabs.allSatisfy({ $0.content.agentsState != nil }) {
+      closeWorkroom(for: target)
+    } else {
+      modals.pendingWorkroomClose = PendingWorkroomClose(target: target, name: name)
+    }
+  }
+
   /// Close a workroom (or root) and all its terminal tabs — the tab bar's "Close" context-menu item,
   /// confirmed first via `pendingWorkroomClose`. Skips the per-tab `closeNeedsConfirm` prompt (the
   /// close-the-whole-workroom confirmation already covered it), then tears every tab down through the
@@ -2949,6 +2948,7 @@ final class AppStore: ObservableObject {
     switch tab.content {
     case .terminal: focusedSurface?.startSearch()
     case .file, .diff, .changeset: contentFind.open()
+    case .agents(let state): state.requestFind()
     }
   }
 
@@ -2970,7 +2970,7 @@ final class AppStore: ObservableObject {
         guard contentFind.isOpen, contentFind.hasMatches else { break }
         forward ? contentFind.next() : contentFind.previous()
         return true
-      case .terminal:
+      case .terminal, .agents:
         break
       }
     }
@@ -3314,7 +3314,7 @@ final class AppStore: ObservableObject {
         project: project, workroom: lifecycle.creationRuns[id]?.name ?? "New workroom")
     case .standalone, .terminalGroup:
       return WorkroomLabel(project: target(for: sid)?.title ?? TerminalsSection.untitled)
-    case .project, .agents:
+    case .project:
       return WorkroomLabel(project: project)
     }
   }
@@ -3347,7 +3347,7 @@ final class AppStore: ObservableObject {
     switch id {
     case .root(let path), .workroom(let path, _), .project(let path), .creation(let path, _):
       return path
-    case .standalone, .terminalGroup, .agents, .none: return nil
+    case .standalone, .terminalGroup, .none: return nil
     }
   }
 

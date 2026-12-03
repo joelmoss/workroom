@@ -88,6 +88,11 @@ final class QuickTerminalHost: PaneHost, PaneNotifierHost, PaneDropZoneHost {
     // Find is tied to the focused content pane: a focus change ends it.
     case .focusChanged:
       if contentFind.isOpen { contentFind.close() }
+    // The panel holds one Agents tab, as a window does (#754): the one that moved in is kept.
+    case .agentsTabArrived(let kept):
+      for held in terminals.agentsTabs where held.tabID != kept && held.targetID == target.id {
+        terminals.closeTab(held.tabID, for: target)
+      }
     case .tabsRemoved(let targetID, let ids):
       // A popped-out pane's window goes with it (idempotent when its dock already closed it).
       for id in ids { detachedPanes.close(tabID: id) }
@@ -151,6 +156,14 @@ final class QuickTerminalHost: PaneHost, PaneNotifierHost, PaneDropZoneHost {
   func ensureInitialTerminal(for target: TerminalTarget) {}
 
   func newTerminal(in target: TerminalTarget) { _ = terminals.addTab(for: target) }
+
+  /// Settings ▸ Labs ▸ Agents went off: the panel's Agents tab, if it holds one, closes (#754).
+  func agentsLabDidChange(_ on: Bool) {
+    guard !on else { return }
+    for held in terminals.agentsTabs where held.targetID == target.id {
+      terminals.closeTab(held.tabID, for: target)
+    }
+  }
 
   /// No host layout to wait for.
   func whenHostLayoutRestored(

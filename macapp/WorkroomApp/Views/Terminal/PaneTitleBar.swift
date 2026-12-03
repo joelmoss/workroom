@@ -69,8 +69,9 @@ enum PaneToolbarPresentation {
       let markdown = PlainFileViewer.isMarkdown(descriptor.path)
       return Controls(diffMode: false, openFile: false, markdownMode: markdown)
     // A terminal has no per-file actions; a changeset's own `DiffViewer` header carries the switch for
-    // whichever file is selected inside it, so a second one on the pane would fight it.
-    case .terminal, .changeset:
+    // whichever file is selected inside it, so a second one on the pane would fight it. The Agents
+    // tab's own header carries its controls.
+    case .terminal, .changeset, .agents:
       return Controls(diffMode: false, openFile: false, markdownMode: false)
     }
   }

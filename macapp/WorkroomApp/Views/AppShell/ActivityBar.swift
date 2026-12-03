@@ -33,17 +33,15 @@ struct ActivityBar: View {
       // that row's glyph, first on the rail. Only while Settings ▸ Labs ▸ Agents is on —
       // `AgentsLab` is observable, so flipping the switch shows or hides it in every window at
       // once. A section button's look (`RailTabButton`), selected while the main area shows the
-      // tab; the two are independent, so it and a section can both look selected. A toggle, as a
-      // section button is: a click while the tab shows goes back to the place before it. Its
-      // tooltip names the action, so only Show carries ⇧⌘A, which only shows.
+      // tab is the focused tab; the two are independent, so it and a section can both look
+      // selected. As ⇧⌘A does, it focuses the window's Agents tab wherever it is, opening one
+      // when there is none, and does nothing while it is already focused.
       if agents {
         let shows = store.showsAgentsTab
-        RailTabButton(active: shows, action: { store.toggleAgentsTab() }) {
+        RailTabButton(active: shows, action: { store.showAgentsTab() }) {
           Image(systemName: AgentsIcon.systemImage)
         }
-        .help(
-          shows ? "Hide Agents" : "Show Agents" + Shortcuts.shared.table.hint(for: .agentsTab)
-        )
+        .help("Show Agents" + Shortcuts.shared.table.hint(for: .agentsTab))
         .accessibilityLabel("Agents")
         .accessibilityIdentifier("activityBar.agents")
       }

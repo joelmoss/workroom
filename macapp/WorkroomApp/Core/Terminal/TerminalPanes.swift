@@ -71,7 +71,7 @@ struct TerminalTab: Identifiable {
     case .diff(let d): return d.isPreview
     case .file(let f): return f.isPreview
     case .changeset(let c): return c.isPreview
-    case .terminal: return false
+    case .terminal, .agents: return false
     }
   }
 
@@ -186,6 +186,28 @@ enum TabContent {
   case diff(DiffDescriptor)
   case file(FileDescriptor)
   case changeset(ChangesetDescriptor)
+  /// The Agents tab (#754): every coding agent, in every window and on every host. A window holds
+  /// at most one; it goes anywhere a terminal tab goes.
+  case agents(AgentsTabState)
+
+  /// The Agents tab's title, which its chip, title bar and rows name it by.
+  static let agentsTitle = "Agents"
+
+  /// The Agents tab's state; nil for any other content.
+  var agentsState: AgentsTabState? {
+    if case .agents(let state) = self { return state }
+    return nil
+  }
+
+  /// Whether a tab of this content moves to another place (Move to…, a drag onto another
+  /// workroom, group or window): a terminal and the Agents tab do; a diff, a file or a changeset
+  /// stays its repository's.
+  var moves: Bool {
+    switch self {
+    case .terminal, .agents: return true
+    case .diff, .file, .changeset: return false
+    }
+  }
 
   /// A terminal's live/idle title, or a content tab's own (a diff's filename): `TerminalTab.title`.
   var title: String {
@@ -194,6 +216,7 @@ enum TabContent {
     case .diff(let d): return (d.path as NSString).lastPathComponent
     case .file(let f): return (f.path as NSString).lastPathComponent
     case .changeset(let c): return c.title
+    case .agents: return Self.agentsTitle
     }
   }
 
@@ -245,7 +268,7 @@ enum TabContent {
     case .file(let f): return f.path
     // A terminal's footer shows its cwd instead; a changeset's in-pane `DiffViewer` header already
     // names the selected file (`showsFileHeader`), so a footer path would just duplicate it.
-    case .terminal, .changeset: return nil
+    case .terminal, .changeset, .agents: return nil
     }
   }
 
@@ -255,7 +278,7 @@ enum TabContent {
     switch self {
     case .diff(let d): return d.repositoryRoot
     case .file(let f): return f.root
-    case .terminal, .changeset: return nil
+    case .terminal, .changeset, .agents: return nil
     }
   }
 
@@ -271,6 +294,7 @@ enum TabContent {
     case .diff: return "plusminus"
     case .file: return "doc"
     case .changeset: return "clock"
+    case .agents: return AgentsIcon.systemImage
     }
   }
 }
@@ -291,7 +315,8 @@ extension NavPayload {
   /// can see it; a second copy in here would let dedup read one value while replay applied the other.
   init?(_ content: TabContent) {
     switch content {
-    case .terminal:
+    // The Agents tab, like a terminal, is no content to re-open: replay focuses the tab itself.
+    case .terminal, .agents:
       return nil
     case .diff(var d):
       d.isPreview = false
@@ -346,7 +371,7 @@ extension FocusedTabSelection {
       self = .diff(
         path: descriptor.path, source: descriptor.source, root: descriptor.repositoryRoot)
     case .file(let descriptor): self = .file(path: descriptor.path, root: descriptor.root)
-    case .terminal: return nil
+    case .terminal, .agents: return nil
     }
   }
 }
@@ -370,7 +395,7 @@ extension TabSession {
   /// session. Identified by the tab's own launch (`TerminalLaunch.isSaved`), not by
   /// `RunCommandController.runStates`, so a tab whose run bookkeeping has already moved on is still
   /// saved as what it is.
-  init?(key: String, tab: TerminalTab) {
+  @MainActor init?(key: String, tab: TerminalTab) {
     switch tab.content {
     case .terminal(let state):
       guard state.launch.isSaved else { return nil }
@@ -404,6 +429,12 @@ extension TabSession {
           commitID: descriptor.commitID, title: descriptor.title,
           isPreview: descriptor.isPreview, selectedPath: descriptor.selectedPath,
           repositoryRoot: descriptor.repositoryRoot))
+    case .agents(let state):
+      self.init(
+        key: key, kind: Self.agentsKind,
+        agents: AgentsPayload(
+          grouping: state.grouping == .byStatus ? nil : state.grouping.rawValue,
+          collapsed: state.collapsed.map { $0.sorted() }))
     }
   }
 
@@ -412,7 +443,7 @@ extension TabSession {
   ///
   /// Deliberately lenient where the capture direction above is exhaustive: an unknown kind is a tab
   /// written by a NEWER build, and dropping it is the whole point of the lossy schema.
-  var restoredContent: TabContent? {
+  @MainActor var restoredContent: TabContent? {
     switch kind {
     case Self.diffKind:
       guard let payload = diff, let source = payload.source.source,
@@ -432,6 +463,12 @@ extension TabSession {
         ChangesetDescriptor(
           commitID: payload.commitID, title: payload.title, isPreview: payload.isPreview,
           selectedPath: payload.selectedPath, repositoryRoot: payload.repositoryRoot))
+    case Self.agentsKind:
+      guard let payload = agents else { return nil }
+      return .agents(
+        AgentsTabState(
+          grouping: payload.grouping.flatMap(AgentsList.Grouping.init(rawValue:)) ?? .byStatus,
+          collapsed: payload.collapsed.map(Set.init)))
     default:
       return nil
     }
@@ -919,6 +956,9 @@ final class TerminalPanes {
     /// The tabs just removed by a `closeTab` or `reap`, so navigation history
     /// can prune their now-dead entries (issue #26 — honest back/forward enablement).
     case tabsRemoved(TerminalTarget.ID, [TerminalTab.ID])
+    /// An Agents tab moved in while these panes already held one (#754): the holder keeps the one
+    /// that arrived and closes the other, so it holds one.
+    case agentsTabArrived(TerminalTab.ID)
     /// A surface in this target became first responder (a click into its
     /// terminal), or a tab in it was *deliberately* selected (`select` — a chip tap / ⌘1–9). Routes focus
     /// up to the *workroom* selection in a workroom split (issue #23 follow-up), so ⌘T/Run/notifications
@@ -1266,8 +1306,11 @@ final class TerminalPanes {
   }
 
   /// `terminalNames(forTargetID:)` in their parts, for a view that fades a default title's folder.
+  /// The Agents tab is one of them (#754): it stands alone and groups as a terminal does, so a
+  /// standalone entry and a group count it, and a standalone Agents tab is titled by it.
   func terminalTitles(forTargetID id: TerminalTarget.ID) -> [TerminalTitle] {
-    heldTabs(id).filter { $0.terminal != nil }.map(\.content.titleParts)
+    heldTabs(id).filter { $0.terminal != nil || $0.content.agentsState != nil }
+      .map(\.content.titleParts)
   }
 
   /// Whether any target owns the tab `id`. Tab ids are unique across windows, so `WindowRegistry`
@@ -1641,6 +1684,34 @@ final class TerminalPanes {
       isDirectory.boolValue
     else { return fallback }
     return cwd
+  }
+
+  // MARK: Agents tab (#754)
+
+  /// This holder's Agents tab, docked or popped out: a window, or the Quick Terminal's panel,
+  /// holds at most one. Nil when it holds none.
+  var agentsTab: (targetID: TerminalTarget.ID, tabID: TerminalTab.ID)? {
+    agentsTabs.first
+  }
+
+  /// Every Agents tab this holder holds, strip by strip: one, but for the moment a move or a
+  /// restore lands a second (`closeExtraAgentsTabs`).
+  var agentsTabs: [(targetID: TerminalTarget.ID, tabID: TerminalTab.ID)] {
+    targets.keys.sorted().flatMap { id in
+      heldTabs(id).filter { $0.content.agentsState != nil }.map { (id, $0.id) }
+    }
+  }
+
+  /// A new Agents tab at the end of `target`'s strip, focused.
+  @discardableResult
+  func addAgentsTab(for target: TerminalTarget, state: AgentsTabState = AgentsTabState())
+    -> TerminalTab
+  {
+    let tab = TerminalTab(content: .agents(state))
+    insert(tab, for: target)
+    setFocused(tab.id, for: target.id)
+    reconcileOcclusion(for: target)
+    return tab
   }
 
   /// Open a new solo terminal at the end of the strip and focus it (⌘T). Does not touch the split.
@@ -2587,6 +2658,12 @@ final class TerminalPanes {
     reopenDetachedWindows(
       ids.compactMap { id in handOff.detached[id].map { (id, $0) } }, reopen: reopen)
     reconcileOcclusion(for: target)
+    // An Agents tab came in: a holder keeps one, so the one it had closes (#754).
+    if let arrived = ids.first(where: { tabRegistry.record($0)?.content.agentsState != nil }),
+      agentsTabs.count > 1
+    {
+      onEvent?(.agentsTabArrived(arrived))
+    }
   }
 
   /// Pull a tab out of its group so it's a solo terminal again (drag a chip clear of the group). The

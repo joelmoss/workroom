@@ -164,6 +164,24 @@ final class TerminalsSection {
     return unheld
   }
 
+  // MARK: Agents tabs (#754)
+
+  /// Whether `id` is a standalone Agents tab's row: a standalone entry whose tab, in some window,
+  /// is an Agents tab. Each window's standalone Agents tab is an entry of its own, which only that
+  /// window's Open Tabs view and title bar list, so a window shows one Agents row.
+  func isAgentsStandalone(_ id: TargetID) -> Bool {
+    guard case .standalone = id else { return false }
+    return allHolders.contains { holder in
+      holder.terminals.agentsTabs.contains { $0.targetID == id }
+    }
+  }
+
+  /// Where a new standalone Agents tab is listed: just after the other windows' Agents rows, so
+  /// they stay together, else first, just after the Quick Terminal.
+  var agentsAnchor: TargetID {
+    entries.last(where: { isAgentsStandalone($0.targetID) })?.targetID ?? .quickTerminal
+  }
+
   // MARK: Rows
 
   /// Changes the rows in place and saves them once: how the groups' own edits (`+Groups`) write.
