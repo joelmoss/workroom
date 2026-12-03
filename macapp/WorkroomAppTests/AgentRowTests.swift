@@ -262,6 +262,16 @@ final class AgentRowTests: XCTestCase {
       AgentPlace.fallback(for: root, hasTab: true).workroomPath, "codaset / codaset")
   }
 
+  func testTheSidebarTitleNamesProjectAndWorkroomInPlaceOfAWeakTitle() {
+    let codex = ProgramStatusAgent(program: "codex")
+    XCTAssertEqual(F.row(F.session(agent: codex)).sidebarTitle, "acme-app / vivid-wheat")
+    let root = F.session(
+      agent: codex, workroom: TargetID.root(project: "/src/codaset").encoded)
+    XCTAssertEqual(F.row(root).sidebarTitle, "codaset", "a root's workroom is its project")
+    let titled = ProgramStatusAgent(program: "claude", title: "Fix the login test")
+    XCTAssertEqual(F.row(F.session(agent: titled)).sidebarTitle, "Fix the login test")
+  }
+
   func testAnswersComeFromTheHeldRequestOnlyWhenItCanBeAnsweredHere() {
     let permission = ProgramStatusHeld(id: "h", tool: "Bash", alwaysLabel: "Always allow")
     XCTAssertEqual(
