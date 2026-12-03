@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use workroom::testing::{
     HostOrigin, KEEPALIVE_PROBE, KEEPALIVE_VARIABLE, Screens, SessionId, SessionStore,
-    handle_connection,
+    handle_connection, retry_ptmx_race,
 };
 use wr_protocol::envelope::Service;
 use wr_protocol::frame::{Frame, FrameKind};
@@ -472,18 +472,26 @@ fn pty(rows: u16, columns: u16) -> (OwnedFd, OwnedFd) {
         ws_xpixel: 0,
         ws_ypixel: 0,
     };
-    // SAFETY: every pointer is to a live local; openpty writes the two descriptors.
-    let rc = unsafe {
-        libc::openpty(
-            &mut primary,
-            &mut secondary,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            // A raw pointer: Linux's openpty takes the size `*const`, macOS's `*mut`.
-            &raw mut size,
-        )
-    };
-    assert_eq!(rc, 0, "openpty: {}", std::io::Error::last_os_error());
+    // Tried again on macOS's lost `/dev/ptmx` race, which the other suites' ptys can cause (#643).
+    retry_ptmx_race(|| {
+        // SAFETY: every pointer is to a live local; openpty writes the two descriptors.
+        let rc = unsafe {
+            libc::openpty(
+                &mut primary,
+                &mut secondary,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                // A raw pointer: Linux's openpty takes the size `*const`, macOS's `*mut`.
+                &raw mut size,
+            )
+        };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    })
+    .expect("openpty");
     // SAFETY: openpty succeeded, so both are open descriptors this test now owns.
     unsafe {
         (

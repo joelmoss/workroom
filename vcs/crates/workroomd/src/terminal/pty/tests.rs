@@ -740,3 +740,85 @@ fn rejects_an_interior_nul_rather_than_truncating() {
         Err(PtyError::InteriorNul("program"))
     ));
 }
+
+/// What macOS's `/dev/ptmx` open fails with when it loses its kernel race (#643).
+fn lost_race() -> std::io::Error {
+    std::io::Error::from_raw_os_error(-6)
+}
+
+#[test]
+fn a_lost_ptmx_race_is_tried_again() {
+    let mut calls = 0;
+    let made = retry_ptmx_race(|| {
+        calls += 1;
+        if calls <= 2 {
+            Err(lost_race())
+        } else {
+            Ok(calls)
+        }
+    });
+    assert_eq!(made.expect("the third attempt succeeds"), 3);
+    assert_eq!(calls, 3);
+}
+
+#[test]
+fn any_other_error_is_not_tried_again() {
+    let mut calls = 0;
+    let failed = retry_ptmx_race(|| -> std::io::Result<()> {
+        calls += 1;
+        Err(std::io::Error::from_raw_os_error(libc::EAGAIN))
+    });
+    assert_eq!(failed.unwrap_err().raw_os_error(), Some(libc::EAGAIN));
+    assert_eq!(calls, 1);
+}
+
+#[test]
+fn a_race_lost_every_time_gives_up_at_the_bound() {
+    let mut calls = 0;
+    let failed = retry_ptmx_race(|| -> std::io::Result<()> {
+        calls += 1;
+        Err(lost_race())
+    });
+    assert_eq!(failed.unwrap_err().raw_os_error(), Some(-6));
+    assert_eq!(calls, 5);
+}
+
+/// The race `retry_ptmx_race` exists for, end to end: 32 threads spawning at once lost about 1
+/// `forkpty` in 600 to it before (#643). Ignored because it forks thousands of children; run it
+/// with `--ignored` after touching how a pty is made.
+#[cfg(target_vendor = "apple")]
+#[test]
+#[ignore = "forks 6,400 children"]
+fn spawns_at_once_never_lose_the_ptmx_race() {
+    const THREADS: usize = 32;
+    const SPAWNS: usize = 200;
+    let start = std::sync::Arc::new(std::sync::Barrier::new(THREADS));
+    let threads: Vec<_> = (0..THREADS)
+        .map(|_| {
+            let start = start.clone();
+            std::thread::spawn(move || {
+                start.wait();
+                let mut lost = Vec::new();
+                for _ in 0..SPAWNS {
+                    match spawn(OsStr::new("/usr/bin/true"), &[], &env(), None, 80, 24) {
+                        Ok(pty) => {
+                            pty.wait();
+                        }
+                        Err(err) => lost.push(err.to_string()),
+                    }
+                }
+                lost
+            })
+        })
+        .collect();
+    let lost: Vec<String> = threads
+        .into_iter()
+        .flat_map(|thread| thread.join().expect("a spawning thread panicked"))
+        .collect();
+    assert!(
+        lost.is_empty(),
+        "{} of {} spawns failed: {lost:?}",
+        lost.len(),
+        THREADS * SPAWNS
+    );
+}
