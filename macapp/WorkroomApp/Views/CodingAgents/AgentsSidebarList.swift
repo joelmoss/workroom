@@ -6,10 +6,13 @@ import SwiftUI
 /// title and time in state on one line, and what it is doing right now under it, grouped by status
 /// under small headings, Idle and Ended folded. A click goes to its terminal. Laid out on the
 /// sidebar's columns: the marks under the Overview glyph, the titles under its name, the times
-/// under its shortcut. It reads `AgentsDirectory.shared` itself, so it takes nothing; the window
-/// says which session its focused terminal shows (`\.agentsFocusedSession`), whose row wears the
-/// selection.
+/// under its shortcut. It reads `AgentsDirectory.shared` itself; the window says which session its
+/// focused terminal shows (`\.agentsFocusedSession`), whose row wears the selection.
 struct AgentsSidebarList: View {
+  /// The window's past conversations, as its Agents tab last read them: which conversations run
+  /// again, so a kept Ended row the tab leaves out is left out here too (#844). Only the tab
+  /// reads them.
+  let past: AgentsPastSessions
   @State private var list = AgentsList()
   @State private var follower: AgentsTabsFollower?
   @Environment(\.agentsFocusedSession) private var focusedSession
@@ -40,11 +43,15 @@ struct AgentsSidebarList: View {
         if !section.isCollapsed {
           ForEach(section.rows) { row in
             SidebarHoverRegion { hovered in
-              AgentsSidebarRow(row: row, hovered: hovered).equatable()
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(
-                  SidebarOpenRowBackground(hovered: hovered, selected: row.id == focusedSession))
+              AgentsSidebarRow(
+                row: row, hovered: hovered,
+                isRunningAgain: AgentsList.runningPlace(of: row, in: list.running) != nil
+              )
+              .equatable()
+              .listRowInsets(EdgeInsets())
+              .listRowSeparator(.hidden)
+              .listRowBackground(
+                SidebarOpenRowBackground(hovered: hovered, selected: row.id == focusedSession))
             }
             .id(row.id)
           }
@@ -55,6 +62,7 @@ struct AgentsSidebarList: View {
     .background(SidebarOverlayScrollers())
     .animation(rowAnimation, value: list.sections)
     .onHover { list.isPointerInside = $0 }
+    .onChange(of: past.running, initial: true) { _, running in list.running = running }
     .onAppear {
       // Ended lists the sessions whose terminal ended too (#772), folded with its count; the
       // past conversations are the tab's alone.
@@ -139,12 +147,15 @@ struct AgentsSidebarHeading: View {
 struct AgentsSidebarRow: View, Equatable {
   let row: AgentRow
   let hovered: Bool
+  /// An ended row's conversation runs again in another terminal (`AgentsList.runningPlace`), so
+  /// the Agents tab offers no Resume for it.
+  var isRunningAgain = false
   @Environment(\.themeTokens) private var tokens
 
   private typealias M = AgentsSidebarMetrics
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.row == rhs.row && lhs.hovered == rhs.hovered
+    lhs.row == rhs.row && lhs.hovered == rhs.hovered && lhs.isRunningAgain == rhs.isRunningAgain
   }
 
   var body: some View {
@@ -170,17 +181,22 @@ struct AgentsSidebarRow: View, Equatable {
     .padding(.trailing, M.trailing)
     .contentShape(Rectangle())
     .onTapGesture(perform: activate)
-    .help(row.isRecordedEnded ? row.tooltip + "\n" + Self.endedHint : row.tooltip)
+    .help(row.isRecordedEnded ? row.tooltip + "\n" + endedHint : row.tooltip)
     .accessibilityElement(children: .ignore)
     .agentRowAccessibility(row)
     .accessibilityAddTraits(.isButton)
-    .accessibilityHint(row.isRecordedEnded ? Self.endedHint : "Goes to its terminal")
+    .accessibilityHint(row.isRecordedEnded ? endedHint : "Goes to its terminal")
     .accessibilityAction { activate() }
     .accessibilityIdentifier("sidebar.agents.row.\(row.id.uuidString)")
   }
 
   static let endedHint =
     "Its terminal has ended. Click to open the Agents tab, where you can resume it."
+  /// An ended row's hint while its conversation runs again in another terminal (#844).
+  static let runningAgainHint =
+    "Its terminal has ended, and its conversation is running again in another terminal."
+
+  private var endedHint: String { isRunningAgain ? Self.runningAgainHint : Self.endedHint }
 
   /// Goes to its terminal; for an ended session whose terminal has gone (#772), opens the
   /// Agents tab, where it can be resumed: a click here never starts a program.

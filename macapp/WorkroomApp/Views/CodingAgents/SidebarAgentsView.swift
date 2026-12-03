@@ -12,7 +12,7 @@ struct SidebarAgentsView: View {
     VStack(spacing: 0) {
       SidebarAgentsOverviewRow(store: store)
         .padding(.bottom, Spacing.xs)
-      AgentsSidebarList()
+      AgentsSidebarList(past: store.agentsPastSessions)
         .environment(
           \.agentsFocusedSession, store.showsAgentsTab ? nil : store.focusedTerminalSession
         )

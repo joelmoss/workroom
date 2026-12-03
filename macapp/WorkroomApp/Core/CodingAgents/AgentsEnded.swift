@@ -167,7 +167,8 @@ extension AgentConversation {
 /// conversation, app-wide: from the click until a session reports the conversation running, its
 /// resume comes to nothing (`PaneSessionAttachment.launchResumeFailed`), or `timeout` passes.
 /// Meanwhile every list in every window offers no Resume for it, so a second click can't run the
-/// conversation twice.
+/// conversation twice. One whose wait lapsed with nothing heard (no hooks report it) stays off
+/// until a read of the past conversations newer than the lapse says whether it runs (#844).
 @MainActor
 @Observable
 final class AgentResumesInFlight {
@@ -177,8 +178,13 @@ final class AgentResumesInFlight {
   nonisolated static let timeout: TimeInterval = 30
   /// This instance's: a test seam.
   @ObservationIgnored var timeout = AgentResumesInFlight.timeout
+  /// The clock a lapse is recorded on, the one `AgentsPastSessions.loadedAt` is read on. A seam
+  /// for tests.
+  @ObservationIgnored var now: () -> Date = { Date() }
 
   private(set) var keys: Set<String> = []
+  /// When each Resume whose wait lapsed with nothing heard of it lapsed, by `key`.
+  private(set) var lapsed: [String: Date] = [:]
   /// Each Resume's own, so a late word from an earlier one ends nothing a later one began.
   @ObservationIgnored private var tokens: [String: UUID] = [:]
 
@@ -197,26 +203,41 @@ final class AgentResumesInFlight {
     let token = UUID()
     keys.insert(key)
     tokens[key] = token
+    if lapsed[key] != nil { lapsed[key] = nil }
     DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
-      self?.end(key, token: token)
+      self?.end(key, token: token, lapsed: true)
     }
-    return { [weak self] in self?.end(key, token: token) }
+    return { [weak self] in self?.end(key, token: token, lapsed: false) }
+  }
+
+  /// A Resume of `conversation` lapsed with nothing heard of it at or after `readAt`, when the
+  /// past conversations were last read: until a newer read says whether it runs, it may be
+  /// starting still, so it isn't offered again.
+  func awaitsRead(_ conversation: AgentConversation, readAt: Date) -> Bool {
+    guard let lapse = lapsed[Self.key(conversation.program, sessionID: conversation.sessionID)]
+    else { return false }
+    return readAt <= lapse
   }
 
   /// A session's coding agent reported conversation `sessionID` of `program` (a hook's names)
   /// running: a Resume of it is no longer under way.
   func reported(program: String, sessionID: String) {
-    guard !keys.isEmpty, let agent = AgentProgram(hook: program, app: nil).agent else { return }
+    guard !keys.isEmpty || !lapsed.isEmpty, let agent = AgentProgram(hook: program, app: nil).agent
+    else { return }
     let key = Self.key(agent, sessionID: sessionID)
+    if lapsed[key] != nil { lapsed[key] = nil }
     guard keys.contains(key) else { return }
     keys.remove(key)
     tokens[key] = nil
   }
 
-  private func end(_ key: String, token: UUID) {
+  /// Ends the Resume `token` began, unless a later one began since: when its wait `lapsed`, it is
+  /// held until a newer read (`awaitsRead`); when it came to nothing, it is offered again at once.
+  private func end(_ key: String, token: UUID, lapsed: Bool) {
     guard tokens[key] == token else { return }
     tokens[key] = nil
     keys.remove(key)
+    if lapsed { self.lapsed[key] = now() }
   }
 }
 

@@ -143,24 +143,28 @@ final class AgentsList {
       AgentRow(session: $0, place: place($0), liveTitle: liveTitle($0), reader: reader)
     }
     let kept = (ended ?? endedStore?.ended ?? [])
-    update(
-      rows: live + Self.endedRows(kept, live: sessions, runningElsewhere: runningElsewhere))
+    update(rows: live + Self.endedRows(kept, live: sessions, running: running))
   }
 
-  /// The conversations a host's daemon found running (`AgentsPastSessions.runningKeys`), by
-  /// `AgentConversation.key`: a kept ended session for one of them isn't listed, since it is
-  /// running again, and the tab's Running elsewhere or its Workroom terminal's row shows it.
-  var runningElsewhere: Set<String> = [] {
-    didSet { if runningElsewhere != oldValue { update(directory.sessions) } }
+  /// The conversations a host's daemon found running, and where (`AgentsPastSessions.running`),
+  /// by `AgentConversation.key`: a kept ended session for one of them is running again, so it
+  /// isn't listed once another row shows it (`endedRows`), and never resumes meanwhile.
+  var running: [String: AgentRunningPlace] = [:] {
+    didSet { if running != oldValue { update(directory.sessions) } }
   }
 
   /// The kept ended sessions' rows: one per conversation, none for a session still live, a
   /// conversation a live session has taken up again (Resume), which its own row shows, or one
-  /// a host's daemon found running again (`runningElsewhere`).
+  /// a host's daemon found running again (`running`) where a row shows it: outside Workroom,
+  /// which Running elsewhere lists, or in a Workroom terminal with an agent row of its own. Until
+  /// that terminal's row is listed (no hooks, and its agent hasn't reported yet), the kept row
+  /// stays, its Resume off (`runningPlace`), so the conversation is never missing.
   nonisolated static func endedRows(
-    _ ended: [EndedAgent], live sessions: [AgentSession], runningElsewhere: Set<String> = []
+    _ ended: [EndedAgent], live sessions: [AgentSession],
+    running: [String: AgentRunningPlace] = [:]
   ) -> [AgentRow] {
     let liveIDs = Set(sessions.map(\.id))
+    let agentIDs = Set(sessions.filter(AgentRow.isAgent).map(\.id))
     let liveConversations = Set(
       sessions.compactMap { session -> String? in
         guard let agent = session.detail.agent, !agent.sessionId.isEmpty,
@@ -174,8 +178,25 @@ final class AgentsList {
     return ended.compactMap(AgentRow.init(ended:)).filter { row in
       guard !liveIDs.contains(row.id) else { return false }
       guard let key = row.ended?.conversation.key else { return true }
-      return !liveConversations.contains(key) && !runningElsewhere.contains(key)
+      guard !liveConversations.contains(key) else { return false }
+      switch running[key] {
+      case nil: return true
+      case .elsewhere: return false
+      case .workroom(let session): return session.map { !agentIDs.contains($0) } ?? true
+      }
     }
+  }
+
+  /// Where `row`'s conversation runs again, when a host's daemon found it running (`running`),
+  /// so its Resume is off: nil for a row with no conversation, one not running, or one the daemon
+  /// still finds in the row's own terminal, which it hasn't seen leave yet.
+  nonisolated static func runningPlace(
+    of row: AgentRow, in running: [String: AgentRunningPlace]
+  ) -> AgentRunningPlace? {
+    guard let key = row.ended?.conversation.key, let place = running[key],
+      place != .workroom(session: row.id)
+    else { return nil }
+    return place
   }
 
   /// Every conversation a row lists, by `AgentConversation.key`: what the past sessions leave
