@@ -9,9 +9,9 @@
 //!
 //! **One way out.** A hold ends exactly once, through `Store::end_hold`, under the session's
 //! shadow lock: an answer, a release (the app's, the terminal's answer seen in program status or
-//! the tool's `PostToolUse` or `PostToolUseFailure`, a newer request, nobody left to answer, the hook's connection
-//! closing) and the deadline alike. The first to end it decides; any later answer is `stale`.
-//! The hold's [`Slot`] carries the outcome to the thread answering the hook.
+//! the tool's `PostToolUse` or `PostToolUseFailure`, a newer request, nobody left to answer, the
+//! hook's connection closing) and the deadline alike. The first to end it decides; any later
+//! answer is `stale`. The hold's [`Slot`] carries the outcome to the thread answering the hook.
 //!
 //! **Always allow never says it covers less than it does** (`docs/designs/coding-agents.md`).
 //! For Claude Code it sends Claude's own `permission_suggestions` back with `destination:
@@ -685,12 +685,12 @@ pub fn decision(held: &Held, answer: Answer) -> Result<(Value, Option<Rule>), &'
     }
 }
 
-/// Whether a `PostToolUse` or `PostToolUseFailure` input is the held tool's: the same conversation, when both name one,
-/// the same tool, and an input holding every field of the held one, as the hook cut it
-/// ([`cut_strings`]), compared by digest ([`Fingerprint`]). A question's `PostToolUse` adds
-/// `answers` to its input; a `PermissionRequest` carries no `tool_use_id` to match by. The
-/// conversation, so the outer agent running the same command as a nested run's held one doesn't
-/// end that hold.
+/// Whether a `PostToolUse` or `PostToolUseFailure` input is the held tool's: the same
+/// conversation, when both name one, the same tool, and an input holding every field of the held
+/// one, as the hook cut it ([`cut_strings`]), compared by digest ([`Fingerprint`]). A question's
+/// `PostToolUse` adds `answers` to its input; a `PermissionRequest` carries no `tool_use_id` to
+/// match by. The conversation, so the outer agent running the same command as a nested run's held
+/// one doesn't end that hold.
 pub fn ran(held: &Held, payload: &Value) -> bool {
     if payload.get("tool_name").and_then(Value::as_str) != Some(held.tool.as_str()) {
         return false;

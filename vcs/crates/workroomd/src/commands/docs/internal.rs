@@ -1111,9 +1111,9 @@ const STREAM_EVENTS: &[StreamEvent] = &[
                `PermissionRequest` hook asked Workroom to hold (the terminal API's \
                `session.hold`), until `answer` answers it or it ends with no decision. It ends \
                when the terminal answers it (program status leaves `blocked`, or the tool's \
-               `PostToolUse` or `PostToolUseFailure` arrives), a newer request replaces it, its hook goes, no app is \
-               left to answer, `release`, or its deadline. Texts are made safe as a record's \
-               message is.",
+               `PostToolUse` or `PostToolUseFailure` arrives), a newer request replaces it, its \
+               hook goes, no app is left to answer, `release`, or its deadline. Texts are made \
+               safe as a record's message is.",
         read: || struct_fields(HOLD_SOURCE, "WireHeld"),
         fields: &[
             (
