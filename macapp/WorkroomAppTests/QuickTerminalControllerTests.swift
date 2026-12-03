@@ -671,7 +671,7 @@ final class QuickTerminalControllerTests: XCTestCase {
     let behind = try XCTUnwrap(host.terminals.allTabs(for: target).first { $0.id != tab.id })
     host.terminals.onEvent?(
       .activity(target.id, behind.id, .osc(title: "Build done", body: nil)))
-    XCTAssertTrue(registry.notifications.items.contains { $0.title == "Build done" })
+    XCTAssertTrue(registry.notifications.items.contains { $0.body == "Build done" })
 
     // It asks for permission: a "needs you" alert, waiting.
     monitor.seed(

@@ -23,8 +23,9 @@ func resolvedNotificationSource(_ item: WorkroomNotification, projects: [Project
 private func resolvedNotificationSource(_ item: WorkroomNotification, live: () -> String)
   -> String
 {
-  // A "needs you" alert's title names its place, so its source is only what the title leaves out.
-  if item.episode != nil { return item.source }
+  // A "needs you" alert's title names its place, as a finish's and a program's own notification's
+  // do (#875), so its source is only what the title leaves out.
+  if item.episode != nil || item.titleNamesPlace { return item.source }
   let resolved = live()
   return resolved.isEmpty ? item.source : resolved
 }

@@ -85,7 +85,15 @@ finish of a program that never answered the probe (Codex): its own notification 
 After a finish, the program's own notification is dropped until its next turn starts: Claude
 Code's "Claude is waiting for your input", a minute after the turn, says the same thing again. A
 notification the program writes just before its finish is folded into the alert.
-**Settings ▸ Notifications ▸ Notify when a terminal finishes** turns both off.
+**Settings ▸ Notifications ▸ Notify when a terminal finishes** turns the alert off, and the
+program's own notification stays dropped (#875): off means no word of the finish but the ✓, not
+a vaguer one a minute later. A program that never answered the probe (Codex) is not followed to
+its finish, so its own notification still arrives.
+
+A program's own notification that is shown is titled with its terminal ("Terminal 2 in
+fix-auth"), as Workroom's alerts are, with the program's text below, led by the program's title
+when the text doesn't name it ("Codex: Approval requested"). Each terminal keeps only its newest
+one in the list (#875).
 
 A tab with a ✋, or a program's ✓, shows no unread dot: the mark already says it. A shell
 command's ✓ carries no notification, so the dot still shows beside it.

@@ -161,9 +161,13 @@ final class PaneNotifier {
     let show = { [weak self] () -> (() -> Void)? in
       guard let self, outcome.record, let host = self.host,
         let note = self.notifications.record(
-          targetID: targetID, tabID: tabID, source: host.notificationSource(forTargetID: targetID),
-          activity: activity, focused: false, origin: self.origin)
+          targetID: targetID, tabID: tabID, source: host.placeSource(targetID: targetID),
+          activity: Self.titledWithPlace(
+            activity, place: host.terminalPlace(targetID: targetID, tabID: tabID)),
+          focused: false, origin: self.origin, titleNamesPlace: true)
       else { return nil }
+      // One row per terminal: its newest notification (#875).
+      self.replaceLatest(.programNotification, with: note)
       self.surface(note)
       return { [weak self] in self?.withdrawNotification(note) }
     }
@@ -177,6 +181,15 @@ final class PaneNotifier {
       return
     }
     _ = show()
+  }
+
+  /// A program's own notification as the list shows it (#875): titled with its terminal, as
+  /// Workroom's alerts are ("Terminal 2 in fix-auth"), never the title the program sent, which
+  /// leads the text only when the text doesn't name the program already.
+  static func titledWithPlace(_ activity: TerminalActivity, place: String) -> TerminalActivity {
+    guard case .osc(let title, let body) = activity else { return activity }
+    return .osc(
+      title: place, body: ProgramStatusPresentation.ownNotificationBody(title: title, body: body))
   }
 
   /// A program's own notification that a "needs you" alert replaces (#481): its toast, its entry
@@ -233,15 +246,23 @@ final class PaneNotifier {
         targetID: targetID, tabID: tabID, source: host.placeSource(targetID: targetID),
         activity: .osc(
           title: "\(host.terminalPlace(targetID: targetID, tabID: tabID)) finished", body: body),
-        focused: false, origin: origin)
+        focused: false, origin: origin, titleNamesPlace: true)
     else { return }
-    if let earlier = notifications.replaceFinish(of: tabID, with: note.id) {
-      notifications.dismiss(notifID: earlier)
-      toasts.removeAll { $0.id == earlier }
-      // Its banner too: this finish may surface as a toast, which never replaces a banner.
-      host.systemNotifier.withdraw(tabIDs: [tabID])
-    }
+    replaceLatest(.finish, with: note)
     surface(note)
+  }
+
+  /// Make `note` its tab's newest `kind`, dismissing the one it replaces: its entry, its toast and
+  /// its banner, since `note` may surface as a toast, which never replaces a banner.
+  private func replaceLatest(
+    _ kind: NotificationCenterStore.Latest, with note: WorkroomNotification
+  ) {
+    guard let earlier = notifications.replaceLatest(kind, of: note.tabID, with: note.id) else {
+      return
+    }
+    notifications.dismiss(notifID: earlier)
+    toasts.removeAll { $0.id == earlier }
+    host?.systemNotifier.withdraw(tabIDs: [note.tabID])
   }
 
   /// The program's own text for a request already raised (see `ProgramStatusAlerts.programNotified`).

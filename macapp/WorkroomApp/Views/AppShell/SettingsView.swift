@@ -445,7 +445,7 @@ private struct NotificationsSettingsPane: View {
         Text("Notify when a terminal finishes")
         Text(
           "When a program finishes its turn in a terminal you are not looking at. Replaces the "
-            + "program's own notification after its turn.")
+            + "program's own notification after its turn; off, neither arrives.")
       }
       .help("Alert you when a program in a terminal you are not looking at finishes its turn.")
       .accessibilityIdentifier("settings.control.notifyWhenTurnFinishes")

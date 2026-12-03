@@ -206,7 +206,7 @@ final class ProgramStatusAlertsTests: XCTestCase {
   }
 
   /// After a finish, the program's own notification (Claude Code's "waiting for your input" a
-  /// minute later) is dropped, also once the finish was seen; with the setting off it shows.
+  /// minute later) is dropped, also once the finish was seen.
   func testTheProgramsOwnNotificationAfterAFinishIsDropped() {
     alerts.start()
     let id = session(store.terminals.addTab(for: target))
@@ -216,12 +216,74 @@ final class ProgramStatusAlertsTests: XCTestCase {
     clock += 60
     programNotified(id, "Claude is waiting for your input again", title: "Claude Code")
     XCTAssertEqual(shown, [])
+  }
 
+  /// Value: protects=turning finish alerts off silences the finish, not swaps it for the program's
+  /// vaguer "waiting for your input" a minute later (#875); fails_when=the drop after a finish
+  /// checks the setting again; why_new=the drop was only tested with the setting on;
+  /// seam=programNotified; no_claim=what Claude Code sends.
+  func testWithFinishAlertsOffTheProgramsOwnNotificationAfterAFinishIsStillDropped() async {
     finishEnabled = false
-    clock += 60
-    monitor.seed(id, reporting: false, records: [])  // not held: shown at once
+    alerts.sleep = { _ in }  // a held notification would show at once
+    alerts.start()
+    let id = session(store.terminals.addTab(for: target))
+    monitor.seed(id, records: [ProgramStatusRecord(id: "", state: .working)])
+    monitor.seed(id, records: [done()])
     programNotified(id, "Claude is waiting for your input", title: "Claude Code")
-    XCTAssertEqual(shown, ["Claude is waiting for your input"])
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertEqual(shown, [])
+    XCTAssertTrue(finishes.isEmpty, "the setting still silences the finish alert")
+
+    // A program that never probed (Codex) has only its own notification to say it finished.
+    let codex = session(store.terminals.addTab(for: target))
+    monitor.seed(codex, records: [done(notify: false)])
+    monitor.seed(codex, reporting: false, records: [])
+    programNotified(codex, "Turn complete")
+    XCTAssertEqual(shown, ["Turn complete"])
+  }
+
+  /// Value: protects=a notification a probed program writes just before its finish goes with the
+  /// finish when finish alerts are off (#875); fails_when=followFinish leaves the held entry to
+  /// show after its hold; why_new=the held fold was only tested with the setting on;
+  /// seam=programNotified + apply; no_claim=the hold's length.
+  func testWithFinishAlertsOffAHeldNotificationGoesWithTheFinish() async {
+    finishEnabled = false
+    alerts.sleep = { _ in }
+    alerts.start()
+    let id = session(store.terminals.addTab(for: target))
+    monitor.seed(id, records: [ProgramStatusRecord(id: "", state: .working)])
+    programNotified(id, "Done: tests pass")
+    monitor.seed(id, records: [done()])
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertEqual(shown, [])
+  }
+
+  /// Value: protects=a program's own notification names the terminal it came from and keeps one
+  /// row per terminal, the newest (#875); fails_when=it keeps the program's title, or stacks a row
+  /// per notification; why_new=only Workroom's finish alert replaced per tab; seam=the activity
+  /// event into the notification list; no_claim=banner presentation.
+  func testAProgramsOwnNotificationNamesItsTerminalAndKeepsOneRowPerTerminal() {
+    let first = store.terminals.addTab(for: target)
+    let second = store.terminals.addTab(for: target)
+    let place = "\(TerminalState.shellName) /tmp"
+    store.terminals.onEvent?(
+      .activity(target.id, first.id, .osc(title: "Claude Code", body: "Claude is waiting")))
+    XCTAssertEqual(store.notifications.items.map(\.title), [place])
+    XCTAssertEqual(store.notifications.items.map(\.body), ["Claude is waiting"])
+    XCTAssertEqual(
+      store.notifications.items.map(\.titleNamesPlace), [true],
+      "its source line won't name the workroom the title names")
+
+    store.terminals.onEvent?(
+      .activity(target.id, first.id, .osc(title: "Codex", body: "Approval requested")))
+    store.terminals.onEvent?(.activity(target.id, second.id, .osc(title: "Build done", body: nil)))
+    XCTAssertEqual(
+      store.notifications.items.map(\.body), ["Codex: Approval requested", "Build done"],
+      "the first terminal's newer notification replaced its older one")
+    XCTAssertEqual(store.notifications.items.map(\.tabID), [first.id, second.id])
+    XCTAssertEqual(store.notifications.count(tab: first.id), 1, "the replaced row left no count")
+    XCTAssertEqual(store.notifications.total, 2)
+    XCTAssertEqual(notifier.withdrawnTabs, [first.id], "the replaced one's banner goes too")
   }
 
   /// A finish in the terminal the user is looking at only shows the mark; once they look away, the
