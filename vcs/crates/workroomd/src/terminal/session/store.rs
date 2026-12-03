@@ -186,7 +186,8 @@ impl SessionStore {
     /// Creates a session, or fails if the id is taken.
     ///
     /// Taking the lock across the spawn is deliberate: two clients racing to create the same id
-    /// must not both fork a shell, and the window is a single `forkpty`.
+    /// must not both fork a shell, and the window is one pty's creation: a single `forkpty`, or a
+    /// few when another process's pty wins macOS's `/dev/ptmx` race (`retry_ptmx_race`).
     #[cfg(any(test, feature = "test-support"))]
     pub fn create(&self, spec: SessionSpec<'_>) -> Result<SessionInfo, SessionError> {
         self.create_then(spec, Ok)
