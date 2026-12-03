@@ -21,7 +21,7 @@ final class HostReachability: @unchecked Sendable {
   /// whether it starts a stopped container first.
   private var connecting: [HostID: (task: Task<Void, Error>, starts: Bool)] = [:]
   /// When each host's last attempt failed, which answers for it for `retryAfter`, and whether it
-  /// failed for an older layout (#525), which the backoff keeps saying.
+  /// failed for an older layout (a container from before #308), which the backoff keeps saying.
   private var failedAt: [HostID: (at: ContinuousClock.Instant, olderLayout: Bool)] = [:]
   /// The hosts their provider last said are gone, which the backoff keeps saying, so the status
   /// shows gone (with Remove Workroom) rather than unreachable (#629).

@@ -15,8 +15,8 @@ public enum RepositoryRoutingError: Error, Equatable, Sendable, LocalizedError,
   /// A provider host whose provider Workroom isn't signed in to any more (a Railway sign-in
   /// revoked or expired, #629): a background read leaves it be until the user signs in again.
   case signedOut(HostID)
-  /// A host an older Nightly made, which this build can't open and has to be made again: one from
-  /// before the daemon was renamed (#525), or a container from before #308, reached over ssh.
+  /// A host an older Nightly made, which this build can't open and has to be made again: a
+  /// container from before #308, reached over ssh.
   case olderLayout(HostID)
   case registrationRequired
 

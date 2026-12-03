@@ -188,7 +188,7 @@ final class SSHTransportShellTests: XCTestCase {
   // wrapper stops recording the client's status, or shows the notice for a stop; why_new=the
   // wrapper now wraps the Mac's client rather than ssh (#628); seam=the pane's attach command
   /// The wrapper records the client's status and says the pane keeps trying for a 255, and only
-  /// for that: a host's stop (1, the former layout) is the session's end, not a lost link.
+  /// for that: a host's stop (1) is the session's end, not a lost link.
   func testThePaneRecordsTheClientsStatusAndSaysItKeepsTryingOnlyForALostLink() throws {
     for (status, lastAttach) in [(Int32(255), LastAttach.lostLink), (1, .finished), (0, .finished)]
     {
