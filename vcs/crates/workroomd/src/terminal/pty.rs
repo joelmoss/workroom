@@ -211,19 +211,31 @@ impl Pty {
         let descriptor_limit = unsafe { libc::getdtablesize() };
         crate::util::ready_to_fork();
         let mut master: libc::c_int = -1;
-        // SAFETY: `master` is a live int forkpty writes the master descriptor to; null name and
-        // termios are allowed; `size` is a live winsize forkpty only reads.
-        let pid = unsafe { forkpty(&mut master, std::ptr::null_mut(), std::ptr::null(), &size) };
-
-        if pid < 0 {
-            let err = std::io::Error::last_os_error();
-            // SAFETY: both ends are this function's own pipe, and nothing else ever sees them.
-            unsafe {
-                libc::close(err_read);
-                libc::close(err_write);
+        // A forked child returns from the closure and from `retry_ptmx_race` with `Ok(0)`: neither
+        // allocates or locks on that path. Only a failed `forkpty`, which forked nothing, reads
+        // errno and tries again.
+        let forked = retry_ptmx_race(|| {
+            // SAFETY: `master` is a live int forkpty writes the master descriptor to; null name
+            // and termios are allowed; `size` is a live winsize forkpty only reads.
+            let pid =
+                unsafe { forkpty(&mut master, std::ptr::null_mut(), std::ptr::null(), &size) };
+            if pid < 0 {
+                Err(std::io::Error::last_os_error())
+            } else {
+                Ok(pid)
             }
-            return Err(PtyError::ForkPty(err));
-        }
+        });
+        let pid = match forked {
+            Ok(pid) => pid,
+            Err(err) => {
+                // SAFETY: both ends are this function's own pipe, and nothing else ever sees them.
+                unsafe {
+                    libc::close(err_read);
+                    libc::close(err_write);
+                }
+                return Err(PtyError::ForkPty(err));
+            }
+        };
 
         if pid == 0 {
             // Child. Everything from here to execve must be async-signal-safe: this is a forked
@@ -796,6 +808,35 @@ impl Drop for Pty {
         if self.master >= 0 {
             // SAFETY: the `Pty` owns `master`, and this is its only close.
             unsafe { libc::close(self.master) };
+        }
+    }
+}
+
+/// How many times `retry_ptmx_race` makes its attempt. Measured, a lost race succeeded on the
+/// first retry 134 times in 135 and on the second once.
+const PTMX_ATTEMPTS: u32 = 5;
+
+/// The errno a lost `/dev/ptmx` race sets: negative, so no real errno.
+const LOST_PTMX_RACE: i32 = -6;
+
+/// Makes `attempt`, a pty's creation, and makes it again when macOS's `/dev/ptmx` open lost its
+/// kernel race (#643).
+///
+/// When processes or threads open ptys at once, `posix_openpt` (inside `openpty` and `forkpty`)
+/// can fail with errno `-6`, which is no real errno: measured, 1 call in about 600 under 32-way
+/// concurrency. The race spans processes, so no lock of ours can prevent it, and a daemon
+/// restoring several sessions at once would lose one with a meaningless error. The open fails
+/// before `forkpty` forks, so trying again creates no second child. Any other error is returned
+/// at once, and the last one is returned when every attempt lost.
+pub fn retry_ptmx_race<T>(mut attempt: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut attempts = 1;
+    loop {
+        match attempt() {
+            Err(err) if err.raw_os_error() == Some(LOST_PTMX_RACE) && attempts < PTMX_ATTEMPTS => {
+                attempts += 1;
+                std::thread::yield_now();
+            }
+            made => return made,
         }
     }
 }

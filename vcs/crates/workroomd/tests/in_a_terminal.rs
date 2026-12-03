@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use workroom::testing::retry_ptmx_race;
+
 /// The digest of `#!/bin/sh\necho stopping\n`, the teardown each project here has.
 const STOPPING_SHA256: &str = "46afe9251fa214a976ea23e0094166dceb1f79f39ef879bd4cc3d59b26808059";
 /// The digest of `#!/bin/sh\necho installing\n`, a create's setup script here.
@@ -242,18 +244,26 @@ impl Drop for Home {
 /// (the side the test types into, the side the binary's stdin is).
 fn pty() -> (OwnedFd, OwnedFd) {
     let (mut primary, mut secondary) = (-1, -1);
-    // SAFETY: both pointers are to live locals; openpty writes the two descriptors, and the null
-    // name, termios and size are documented as "none".
-    let rc = unsafe {
-        libc::openpty(
-            &mut primary,
-            &mut secondary,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
-    assert_eq!(rc, 0, "openpty: {}", std::io::Error::last_os_error());
+    // Tried again on macOS's lost `/dev/ptmx` race, which the other suites' ptys can cause (#643).
+    retry_ptmx_race(|| {
+        // SAFETY: both pointers are to live locals; openpty writes the two descriptors, and the
+        // null name, termios and size are documented as "none".
+        let rc = unsafe {
+            libc::openpty(
+                &mut primary,
+                &mut secondary,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    })
+    .expect("openpty");
     // SAFETY: openpty succeeded, so both are open descriptors this test now owns.
     unsafe {
         (

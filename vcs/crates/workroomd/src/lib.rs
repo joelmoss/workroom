@@ -50,7 +50,7 @@ pub mod testing {
     pub use crate::host::forward::{MAX_LISTENERS, MAX_PENDING, PENDING_TIMEOUT};
     pub use crate::terminal::host_session::HostOrigin;
     pub use crate::terminal::program_status::{Connection, dispatch};
-    pub use crate::terminal::pty::{Pty, Size};
+    pub use crate::terminal::pty::{Pty, Size, retry_ptmx_race};
     pub use crate::terminal::screens::Screens;
     pub use crate::terminal::session::{
         KEEPALIVE_PROBE, KEEPALIVE_VARIABLE, READ_CHUNK, SessionId, SessionSpec, SessionStore,
