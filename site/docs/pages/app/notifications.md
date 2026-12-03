@@ -13,6 +13,8 @@ Workroom keeps one list of notifications for all your windows and the Quick Term
 
 Click the bell to open the list. Each entry shows the notification's title and text, the workroom it came from and how long ago. A repeat from the same terminal is counted as `×N`. Click an entry to go straight to that terminal. That is whichever window has it, and if the terminal has closed, its workroom opens in the window in front. Right-click an entry for **Delete Notification**, or click **Clear All** at the bottom of the list.
 
+Nightly only: a notification a program sends itself, such as Claude Code's or a build's, is titled with the terminal it came from, such as "zsh ~/dev/app in fix-auth". Its text is the program's, led by the program's name when the text doesn't already name it, such as "Codex: Approval requested". Each terminal keeps only its newest one, so a program that notifies after every turn leaves one entry, not one per turn.
+
 <kbd>⌘</kbd>-click the bell, or press <kbd>⇧⌘N</kbd> (**Go ▸ Next Notification**), to jump to the oldest pending one. Opening it dismisses it, so pressing the key again walks through the backlog from oldest to newest. The bell is off when there are none.
 
 When a terminal in the background posts a notification, its tab and its project in the sidebar show an unread dot. If Workroom is the app in front, a toast pops up. The toast shows in the window in front, whichever window the terminal is in. If Workroom is not in front, you get a desktop banner. Click the toast or the banner to jump to the terminal.
@@ -74,7 +76,7 @@ Nightly only: with **Agents** on in [Settings ▸ Labs](settings.md#labs) and Wo
 ### Turn the alerts off
 
 - **Settings ▸ Notifications ▸ Notify when a terminal needs me** turns off the alerts and the Dock count. The marks stay, and requests still show in the menu bar list. A program's own notifications still arrive as before.
-- **Settings ▸ Notifications ▸ Notify when a terminal finishes** turns off the finished-turn alerts. The program's own notification after its turn is then no longer replaced.
+- **Settings ▸ Notifications ▸ Notify when a terminal finishes** turns off the finished-turn alerts. The terminal's check mark still shows. Nightly only: the program's own notification after its turn, such as Claude Code's "Claude is waiting for your input" a minute later, stays off too. A program that doesn't report its status to Workroom, such as Codex, still sends its own, since that is the only word that its turn ended.
 
 ### Clear a stuck mark
 

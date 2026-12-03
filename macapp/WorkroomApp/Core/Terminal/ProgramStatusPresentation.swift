@@ -22,6 +22,21 @@ enum ProgramStatusPresentation {
     return exitCode == 0 ? "Command finished" : "Command failed (exit \(exitCode))"
   }
 
+  /// The text of a program's own notification, under a title that names its terminal (#875): its
+  /// body, led by the program's title only when the body doesn't already name the program. Claude
+  /// Code's "Claude is waiting for your input" stays as it is; Codex's "Approval requested" reads
+  /// "Codex: Approval requested". Nil when the program sent neither.
+  static func ownNotificationBody(title: String, body: String?) -> String? {
+    let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    let body = body?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    guard !title.isEmpty else { return body.isEmpty ? nil : body }
+    guard !body.isEmpty else { return title }
+    // Words split alike on both sides, so "[Codex]" or "Claude-Code" still finds the name.
+    let words = { (text: String) in text.lowercased().split { !$0.isLetter && !$0.isNumber } }
+    guard let named = words(title).first else { return "\(title): \(body)" }
+    return words(body).contains(named) ? body : "\(title): \(body)"
+  }
+
   /// The program's message, kept to one tooltip line.
   static let messageLimit = 120
 

@@ -66,7 +66,7 @@ final class ProgramStatusAlerts: ObservableObject {
   /// The program's own notification last shown per session, until a request's alert replaces it.
   private var shown: [UUID: (date: Date, body: String?, withdraw: () -> Void)] = [:]
   /// Sessions whose program finished its turn and has not started another: one alert per finish,
-  /// and the program's own notification after it is dropped.
+  /// and the program's own notification after it is dropped, whether finish alerts are on or not.
   private var finished: Set<UUID> = []
 
   /// Records and surfaces a program's own notification as an ordinary one, and returns how to
@@ -200,8 +200,14 @@ final class ProgramStatusAlerts: ObservableObject {
     }
     // Only a program that answered the probe: a `printf` of a report never alerts.
     guard let done = records.last(where: { $0.state == .done && $0.notify }),
-      finished.insert(session).inserted, !isLaunchSnapshot, isFinishEnabled()
+      finished.insert(session).inserted, !isLaunchSnapshot
     else { return }
+    // With finish alerts off, the finish says nothing: a notification its program wrote just
+    // before it goes with it (#875).
+    guard isFinishEnabled() else {
+      _ = takeHeldEntry(session)
+      return
+    }
     let attachments = attachments(of: session)
     guard let destination = attachments.first, !attachments.contains(where: \.focused) else {
       return
@@ -311,8 +317,9 @@ final class ProgramStatusAlerts: ObservableObject {
     }
     lastOSC[session] = (title, body, date)
     // After a finished turn, the program's own notification (Claude Code's "waiting for your
-    // input", a minute later) only says it again: Workroom alerted the finish, or it was watched.
-    if isFinishEnabled(), finished.contains(session) { return }
+    // input", a minute later) only says it again: Workroom alerted the finish, it was watched, or
+    // finish alerts are off and the ✓ says it (#875).
+    if finished.contains(session) { return }
     // With alerts off, the program's own notification is all the user gets, as before.
     guard isEnabled(), let current = monitor.sessions[session] else {
       return showNow(session, body: body, show)

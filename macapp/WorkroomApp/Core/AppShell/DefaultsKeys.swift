@@ -356,7 +356,8 @@ extension Defaults.Keys {
     "notifyWhenTerminalNeedsMe", default: true, suite: .app)
 
   /// Alert when a program in a terminal nobody is looking at finishes its turn. On, it replaces
-  /// the program's own notification after the turn (Claude Code's "waiting for your input").
+  /// the program's own notification after the turn (Claude Code's "waiting for your input"); off,
+  /// that notification is dropped all the same, since the ✓ says it (#875).
   static let notifyWhenTurnFinishes = Key<Bool>(
     "notifyWhenTurnFinishes", default: true, suite: .app)
 

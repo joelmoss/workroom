@@ -205,4 +205,24 @@ final class ProgramStatusPresentationTests: XCTestCase {
     XCTAssertEqual(
       ProgramStatusPresentation.waitingTooltip(count: 2), "2 terminals waiting for you")
   }
+
+  /// Value: protects=a program's own notification, now titled with its terminal, keeps the
+  /// program's name only where it adds something (#875); fails_when=the name is always or never
+  /// kept; why_new=the title used to be the program's; seam=the pure wording; no_claim=which
+  /// programs send what.
+  func testAProgramsOwnNotificationSaysTheProgramOnlyWhenTheTextDoesNot() {
+    let body = ProgramStatusPresentation.ownNotificationBody
+    XCTAssertEqual(
+      body("Claude Code", "Claude is waiting for your input"), "Claude is waiting for your input")
+    XCTAssertEqual(
+      body("Claude Code", "Claude Code needs your permission"),
+      "Claude Code needs your permission")
+    XCTAssertEqual(body("Codex", "Approval requested"), "Codex: Approval requested")
+    XCTAssertEqual(body("[Codex]", "Codex needs approval"), "Codex needs approval")
+    XCTAssertEqual(body("Claude-Code", "Claude is waiting"), "Claude is waiting")
+    XCTAssertEqual(body("Build done", nil), "Build done")
+    XCTAssertEqual(body("zsh", ""), "zsh")
+    XCTAssertEqual(body("", "Tests pass"), "Tests pass")
+    XCTAssertNil(body("", nil))
+  }
 }

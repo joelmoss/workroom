@@ -37,6 +37,9 @@ struct WorkroomNotification: Identifiable, Equatable {
   /// For a "needs you" alert whose request Workroom can answer (#771): what its banner's actions
   /// answer, set as the banner posts.
   var answer: NeedsYouAnswer? = nil
+  /// Its title already names its terminal and workroom ("Terminal 2 in fix-auth finished", a
+  /// program's own notification since #875), so `source` keeps only what the title leaves out.
+  var titleNamesPlace = false
 }
 
 /// The notification spine: an in-memory, session-only history that drives every surface
@@ -115,7 +118,8 @@ final class NotificationCenterStore: ObservableObject {
   @discardableResult
   func record(
     targetID: TerminalTarget.ID, tabID: TerminalTab.ID, source: String = "",
-    activity: TerminalActivity, focused: Bool, origin: ObjectIdentifier? = nil
+    activity: TerminalActivity, focused: Bool, origin: ObjectIdentifier? = nil,
+    titleNamesPlace: Bool = false
   ) -> WorkroomNotification? {
     guard !focused else { return nil }
     guard case .osc(let title, let body) = activity else { return nil }
@@ -125,7 +129,8 @@ final class NotificationCenterStore: ObservableObject {
     return append(
       WorkroomNotification(
         id: UUID(), targetID: targetID, tabID: tabID, source: source,
-        title: title, body: body, date: now(), count: 1, origin: origin))
+        title: title, body: body, date: now(), count: 1, origin: origin,
+        titleNamesPlace: titleNamesPlace))
   }
 
   /// Record a notice from the app itself, about `targetID` rather than one of its terminals. Its tab
@@ -253,12 +258,20 @@ final class NotificationCenterStore: ObservableObject {
     }
   }
 
-  /// Each tab's latest "finished" notification, which the tab's next finish replaces.
-  private var lastFinish: [TerminalTab.ID: UUID] = [:]
+  /// The kinds of notification a tab keeps only its newest of.
+  enum Latest: Hashable {
+    /// Workroom's "finished" alert, which the tab's next finish replaces.
+    case finish
+    /// The program's own notification, which its next one replaces (#875).
+    case programNotification
+  }
 
-  /// Make `notif` the latest finish of `tab`, returning the one it replaces.
-  func replaceFinish(of tab: TerminalTab.ID, with notif: UUID) -> UUID? {
-    lastFinish.updateValue(notif, forKey: tab)
+  /// Each tab's newest notification of each `Latest` kind.
+  private var latest: [Latest: [TerminalTab.ID: UUID]] = [:]
+
+  /// Make `notif` the newest `kind` of `tab`, returning the one it replaces.
+  func replaceLatest(_ kind: Latest, of tab: TerminalTab.ID, with notif: UUID) -> UUID? {
+    latest[kind, default: [:]].updateValue(notif, forKey: tab)
   }
 
   // MARK: Test seam

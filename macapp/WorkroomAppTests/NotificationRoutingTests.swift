@@ -45,6 +45,22 @@ final class NotificationRoutingTests: XCTestCase {
     XCTAssertFalse(NotificationGate.shouldPresentInApp(recorded: false, appActive: true))
   }
 
+  /// Value: protects=a notification titled with its terminal's place ("zsh ~/dev/app in foo")
+  /// keeps the source it was recorded with, so the list and toasts don't name the workroom twice
+  /// (#875); fails_when=the list resolves the live "a / foo" for it; why_new=only "needs you"
+  /// alerts kept their source; seam=resolvedNotificationSource; no_claim=how the title is built.
+  func testANotificationTitledWithItsPlaceKeepsItsRecordedSource() {
+    let w = Workroom(name: "foo", path: "/a/foo", vcsName: "git", warnings: [])
+    let p = Project(path: "/a", vcs: "git", workrooms: [w])
+    var n = WorkroomNotification(
+      id: UUID(), targetID: .workroom(project: "/a", name: "foo"), tabID: UUID(), source: "a",
+      title: "zsh /tmp in foo", body: "Claude is waiting", date: Date(), count: 1)
+    XCTAssertEqual(
+      resolvedNotificationSource(n, projects: [p]), "a / foo", "control: resolved live")
+    n.titleNamesPlace = true
+    XCTAssertEqual(resolvedNotificationSource(n, projects: [p]), "a")
+  }
+
   // MARK: Native request mapping (SystemNotifier.payload)
 
   func testPayloadIdentifierIsTabAndCarriesIDs() {
