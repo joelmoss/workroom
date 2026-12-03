@@ -167,6 +167,11 @@ final class AgentsPastSessions {
 
   /// The rows, newest first.
   private(set) var rows: [AgentPastRow] = []
+  /// Every conversation a host's daemon found running, by `AgentConversation.key`: outside
+  /// Workroom, and in a Workroom terminal too, which `rows` leave out. An ended session the app
+  /// keeps for one of them is running again, so it isn't listed as ended and never resumes, even
+  /// when its terminal reports no session id, as without the hooks (#844).
+  private(set) var runningKeys: Set<String> = []
   private(set) var phase: Phase = .idle
   /// Some host said older conversations may exist past the limit: Show More asks for more.
   private(set) var canShowMore = false
@@ -292,12 +297,6 @@ final class AgentsPastSessions {
   /// a terminal outside Workroom.
   func visibleRunningElsewhere(filter: String, excluding shown: Set<String>) -> [AgentPastRow] {
     visible(.runningElsewhere, filter: filter, excluding: shown)
-  }
-
-  /// Every conversation running in a terminal outside Workroom, by `AgentConversation.key`: an
-  /// ended session the app keeps for one of them is running again, so it isn't listed as ended.
-  var runningElsewhereKeys: Set<String> {
-    Set(rows.filter { $0.placement == .runningElsewhere }.map(\.id))
   }
 
   private func visible(
@@ -433,19 +432,21 @@ final class AgentsPastSessions {
   ) {
     var seen = Set<String>()
     var next: [AgentPastRow] = []
+    var running = Set<String>()
     for (host, transcripts) in found {
       let name = host == .local ? nil : hostName(host)
       for transcript in transcripts {
         guard
           let row = AgentPastRow(
-            transcript, host: host, hostName: name, match: match(host, transcript.cwd)),
-          // One a Workroom terminal runs is that terminal's row, never a past one.
-          row.placement != .inWorkroom,
-          seen.insert(row.id).inserted
+            transcript, host: host, hostName: name, match: match(host, transcript.cwd))
         else { continue }
+        if row.placement != .ended { running.insert(row.id) }
+        // One a Workroom terminal runs is that terminal's row, never a past one.
+        guard row.placement != .inWorkroom, seen.insert(row.id).inserted else { continue }
         next.append(row)
       }
     }
+    if running != runningKeys { runningKeys = running }
     next.sort { lhs, rhs in
       switch (lhs.updatedAt, rhs.updatedAt) {
       case (let left?, let right?) where left != right: return left > right

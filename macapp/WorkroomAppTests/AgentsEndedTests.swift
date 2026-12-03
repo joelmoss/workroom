@@ -853,10 +853,31 @@ final class AgentsEndedTests: XCTestCase {
     XCTAssertEqual(
       past.visibleRunningElsewhere(filter: "rename", excluding: []).map(\.heading), ["Row 3"])
     XCTAssertTrue(past.visibleRunningElsewhere(filter: "readme", excluding: []).isEmpty)
-    XCTAssertEqual(past.runningElsewhereKeys, Set([past.rows[0].id, past.rows[1].id]))
     let shown = Set([past.rows[0].id])
     XCTAssertEqual(
       past.visibleRunningElsewhere(filter: "", excluding: shown).map(\.heading), ["Row 2"])
+  }
+
+  /// Every conversation the host's daemon finds running is known to be running, in a Workroom
+  /// terminal too, though that one lists no past row: a kept ended session for it is hidden and
+  /// can't be resumed again, even when its terminal reports no session id, as without the hooks
+  /// (#844).
+  func testAConversationRunningInAWorkroomTerminalIsKnownToBeRunning() async throws {
+    let ended = Self.transcript(1)
+    var elsewhere = Self.transcript(2)
+    elsewhere.running = ProgramStatusTranscriptRunning(pid: 39363)
+    var inWorkroom = Self.transcript(3)
+    inWorkroom.running = ProgramStatusTranscriptRunning(
+      pid: 25961, session: "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b")
+    let past = try await loaded([ended, elsewhere, inWorkroom])
+
+    XCTAssertEqual(past.rows.map(\.heading), ["Row 2", "Row 1"])
+    XCTAssertEqual(
+      past.runningKeys,
+      [
+        "local|Claude Code|00000000-0000-4000-8000-000000000002",
+        "local|Claude Code|00000000-0000-4000-8000-000000000003",
+      ])
   }
 
   /// While the tab is shown, the rows are read again quietly every 30 s, however recent the last
