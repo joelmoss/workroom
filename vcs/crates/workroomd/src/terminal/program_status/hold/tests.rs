@@ -41,6 +41,11 @@ fn input(name: &str) -> Value {
         "exact" => include_str!(
             "../../../../../../../testdata/coding-agent-hooks/claude/PermissionRequest-Bash-exact-constructed.json"
         ),
+        // `bash`'s command as Claude Code reports it failing: Claude Code's documented
+        // `PostToolUseFailure` input (`tool_input`, `tool_use_id`, `error`, `is_interrupt`).
+        "bash-failed" => include_str!(
+            "../../../../../../../testdata/coding-agent-hooks/claude/PostToolUseFailure-Bash-constructed.json"
+        ),
         _ => unreachable!("no fixture {name}"),
     };
     serde_json::from_str(text).expect("a fixture")
@@ -527,8 +532,8 @@ fn an_answer_racing_the_deadline_has_one_winner() {
 
 /// Value: protects=the release paths the store sees: the terminal's answer (status leaves blocked
 /// after the hold started, but a hold started while the program was still working waits for it to
-/// block), the held tool's PostToolUse (a question's carries `answers`; another tool's or another
-/// input's doesn't release), a newer request replacing it, the app's release and Clear Status;
+/// block), the held tool's PostToolUse or PostToolUseFailure (a question's carries `answers`;
+/// another tool's or another input's doesn't release), a newer request replacing it, the app's release and Clear Status;
 /// fails_when=a hold started under working is released at once, or one answered in the terminal
 /// keeps its buttons; why_new=#770; seam=testdata/coding-agent-hooks
 #[test]
@@ -575,6 +580,24 @@ fn the_terminal_answering_releases_the_hold() {
     assert!(store.held().is_some(), "another question's end");
     store.hook(Program::Claude, "PostToolUse", &input("question-ran"), NOW);
     assert!(store.held().is_none());
+    assert_eq!(slot.outcome(), Some(None));
+
+    // The held tool ran and failed: Claude Code sends `PostToolUseFailure` in place of
+    // `PostToolUse` (#846).
+    let request = held(Program::Claude, "bash");
+    let slot = Arc::clone(&request.slot);
+    store.hold(request);
+    let mut other = input("bash-failed");
+    other["tool_input"]["command"] = json!("ls");
+    store.hook(Program::Claude, "PostToolUseFailure", &other, NOW);
+    assert!(store.held().is_some(), "another command's failure");
+    store.hook(
+        Program::Claude,
+        "PostToolUseFailure",
+        &input("bash-failed"),
+        NOW,
+    );
+    assert!(store.held().is_none(), "the held command's failure");
     assert_eq!(slot.outcome(), Some(None));
 
     // A newer request replaces it, the older given no decision.

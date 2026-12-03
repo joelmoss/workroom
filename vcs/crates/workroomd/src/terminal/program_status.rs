@@ -967,9 +967,10 @@ impl Store {
         {
             hold::forget(&mut self.rules, conversation);
         }
-        // The held tool ran: the terminal answered it, so the hold has nothing left to decide.
-        // Whichever conversation reported: a nested run's request is held as the outer's is.
-        if event == "PostToolUse"
+        // The held tool ran, or ran and failed: the terminal answered it, so the hold has nothing
+        // left to decide. Whichever conversation reported: a nested run's request is held as the
+        // outer's is.
+        if matches!(event, "PostToolUse" | "PostToolUseFailure")
             && self
                 .held
                 .as_ref()

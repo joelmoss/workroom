@@ -22,6 +22,17 @@
         ]
       }
     ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'w=\"$WORKROOM_BIN_DIR/workroom\"; [ -f \"$w\" ] && [ -x \"$w\" ] || w=workroom; o=$(\"$w\" hook claude 2>/dev/null) && printf %s \"$o\"; true'"
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

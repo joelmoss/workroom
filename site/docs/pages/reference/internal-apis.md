@@ -228,7 +228,7 @@ A `status` event's `agent`: what the session's coding agent last told the hooks 
 | `cwd` | The folder the program runs in, as its latest report said, or null: where the app resumes the conversation once its terminal has ended. |
 | `title` | The conversation's title (Claude Code's `session_title`), or null. |
 | `prompt` | The last prompt submitted, cut to 512 bytes, or null. |
-| `tool` | The tool the agent is running, or null: `{name, summary, at}`, `summary` one line (the `Bash` command, a search's pattern, an edit's or read's path, a fetch's URL, else the tool's name), `at` when it started in milliseconds since the Unix epoch. Set by `PreToolUse`, cleared by its `PostToolUse` and by `Stop`. |
+| `tool` | The tool the agent is running, or null: `{name, summary, at}`, `summary` one line (the `Bash` command, a search's pattern, an edit's or read's path, a fetch's URL, else the tool's name), `at` when it started in milliseconds since the Unix epoch. Set by `PreToolUse`, cleared by its `PostToolUse` or `PostToolUseFailure` and by `Stop`. |
 | `subagents` | The subagents running, oldest first, at most 32: `{id, type, tool?}`, `tool` as the agent's own. `SubagentStart` adds one, `SubagentStop` removes it. |
 | `todos` | The session's todo list, or null until a todo tool keeps one: `{items: [{id?, subject, status, activeForm?}]}`, at most 100, from `TaskCreate` and `TaskUpdate` (with `id`), or `TodoWrite`, which replaces it whole. |
 | `reportedAt` | When the last report arrived, in milliseconds since the Unix epoch, as of the last one that changed anything else: one that changes only this sends no event. |
@@ -236,7 +236,7 @@ A `status` event's `agent`: what the session's coding agent last told the hooks 
 
 ### ProgramStatus `status` held {nightly}
 
-A `status` event's `held`: the permission request or question a coding agent's `PermissionRequest` hook asked Workroom to hold (the terminal API's `session.hold`), until `answer` answers it or it ends with no decision. It ends when the terminal answers it (program status leaves `blocked`, or the tool's `PostToolUse` arrives), a newer request replaces it, its hook goes, no app is left to answer, `release`, or its deadline. Texts are made safe as a record's message is.
+A `status` event's `held`: the permission request or question a coding agent's `PermissionRequest` hook asked Workroom to hold (the terminal API's `session.hold`), until `answer` answers it or it ends with no decision. It ends when the terminal answers it (program status leaves `blocked`, or the tool's `PostToolUse` or `PostToolUseFailure` arrives), a newer request replaces it, its hook goes, no app is left to answer, `release`, or its deadline. Texts are made safe as a record's message is.
 
 | Field | What it says |
 | ----- | ------------ |

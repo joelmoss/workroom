@@ -167,7 +167,7 @@ Two new methods, added to `METHODS` (so `api.describe` serves them) and bumping 
   are the pane's, not the conversation's, so `session.hold` holds any conversation's request, and
   `held` carries its own `sessionId` and `program` for the app to tell it from `agent`'s. The one
   slot stays (a newer request replaces the older). Only the held conversation's own `PostToolUse`
-  ends it, and program status leaving `blocked` ends it only when the held conversation is the one
+  or `PostToolUseFailure` ends it, and program status leaving `blocked` ends it only when the held conversation is the one
   `agent` follows: the program reporting OSC 7501 in the pane is the outer one.
 - A report that changes nothing but `reported_at` publishes no event.
 - `session.hold` `{program, payload, deadline_ms}` for `PermissionRequest` (terminal API revision
@@ -198,7 +198,7 @@ hook's connection dies with the old daemon, and the hook treats that end of stre
 - `agent` (from hooks, absent until the first report): `program`, `session_id`, `transcript_path`,
   `title` (Claude's `session_title`), `prompt` (last `UserPromptSubmit`, cut to 512 bytes,
   sanitised as program status messages are), `tool` `{name, summary, at}` (set on `PreToolUse`,
-  cleared on its `PostToolUse` or `Stop`), `subagents` `[{id, type, tool?}]` (`SubagentStart` adds,
+  cleared on its `PostToolUse`, `PostToolUseFailure` or `Stop`), `subagents` `[{id, type, tool?}]` (`SubagentStart` adds,
   `SubagentStop` removes; a tool event with `agent_id` sets that subagent's tool), `todos`
   `{items: [{id?, subject, status, active_form?}]}` (from `TaskCreate`/`TaskUpdate` and
   `TodoWrite`, as #766 says), `reported_at`, and `ended: bool` (`SessionEnd`).
@@ -249,7 +249,7 @@ host's clock need not agree with the Mac's. An app that predates them ignores th
 
 A held request is released with no decision when: the last `app` client detaches from the session or
 its link drops; program status leaves `blocked` after the hold started; the held tool's
-`PostToolUse` arrives; the hold's connection closes; or its deadline passes.
+`PostToolUse` or `PostToolUseFailure` arrives; the hold's connection closes; or its deadline passes.
 
 ### Install
 
