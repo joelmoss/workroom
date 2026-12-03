@@ -315,18 +315,6 @@ final class DaemonBootstrapTests: XCTestCase {
     .init(output: "WRB host Linux aarch64\nWRB installed \(installed)\nWRB hand-off \(handOff)\n")
   }
 
-  /// Where a pre-#525 host kept its daemon: `agent/wr-agent` on a provider host, whose new layout
-  /// has `daemon/`, and beside the socket in a container.
-  func testTheFormerBinaryIsWhereAnOlderBuildInstalledIt() {
-    XCTAssertEqual(
-      DaemonInstall.formerBinary(
-        besideSocket: "/home/boxd/.local/state/workroom/daemon/workroomd.sock"),
-      "/home/boxd/.local/state/workroom/agent/wr-agent")
-    XCTAssertEqual(
-      DaemonInstall.formerBinary(besideSocket: "/run/workroom/workroomd.sock"),
-      "/run/workroom/wr-agent")
-  }
-
   /// A container holding another build (#308): its driver stages this one, placed.sh checks it
   /// runs and hands off to it, and only then is it moved into place; the probe looked at the
   /// entrypoint, and nothing crossed the exec.
@@ -395,11 +383,10 @@ final class DaemonBootstrapTests: XCTestCase {
     XCTAssertEqual(outcome, .init(architecture: "aarch64", pushed: true, daemon: .installed))
     XCTAssertEqual(driver.commands.count, 2)
     // The probe carries the bundled digest per architecture, `-` for one this build lacks, and
-    // where the Ghostty resource set goes, then where a pre-#525 host has its daemon.
+    // where the Ghostty resource set goes.
     XCTAssertTrue(driver.commands[0].contains("'probe' '/run/workroom/workroomd' "))
     XCTAssertTrue(
-      driver.commands[0].hasSuffix(
-        "'1' '\(digest)' '-' '/run/workroom/ghostty' '/run/workroom/wr-agent'"),
+      driver.commands[0].hasSuffix("'1' '\(digest)' '-' '/run/workroom/ghostty'"),
       driver.commands[0])
     // The install carries the digest, for the host to check what arrived against.
     XCTAssertTrue(driver.commands[1].contains("'install' '/run/workroom/workroomd' "))
@@ -456,7 +443,7 @@ final class DaemonBootstrapTests: XCTestCase {
     XCTAssertEqual(outcome.startedPID, 43)
     XCTAssertTrue(outcome.pushed)
     XCTAssertEqual(driver.commands.count, 4)
-    XCTAssertTrue(driver.commands[0].hasSuffix("'/run/workroom/wr-agent' '1'"))
+    XCTAssertTrue(driver.commands[0].hasSuffix("'/run/workroom/ghostty' '1'"))
     XCTAssertTrue(driver.commands[1].hasSuffix("'1' '\(digest)' '1'"))
   }
 
@@ -899,7 +886,7 @@ final class DaemonBootstrapTests: XCTestCase {
     XCTAssertEqual(kept.resources, .current)
     XCTAssertEqual(current.commands.count, 1)
     XCTAssertTrue(
-      current.commands[0].hasSuffix(" '-' '/run/workroom/ghostty' '/run/workroom/wr-agent'"),
+      current.commands[0].hasSuffix(" '-' '/run/workroom/ghostty'"),
       current.commands[0])
 
     let empty = StubDriver([

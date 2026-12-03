@@ -5,9 +5,8 @@
 #
 # - history that keeps the names of its time: docs/designs/, docs/recently-done.md and the OQ19
 #   measurement spike (vcs/scripts/oq19/), and ADR 0057, which records the rename;
-# - the code that still has to know the old name, until #526 retires it: finding a v2.1.0 daemon
-#   on agent.sock, refusing a host an older Nightly made (its `wr-agent`), the protocol test that
-#   reads older release tags, and the tests and fixture of those;
+# - the protocol test that reads older release tags, and the dev scripts that stop and sweep a
+#   dev build's daemon from before the rename;
 # - a quoted issue title (`- #470: "wr-agent: …"`), which says what the issue says;
 # - this file.
 #
@@ -28,18 +27,7 @@ hits="$(git -C "$ROOT" grep --no-color -n -I -E 'wr-agen|wr_agen|WR_AGEN|WR-AGEN
   ':!macapp/Scripts/stop-dev-app.sh' \
   ':!macapp/Scripts/stop-dev-app_test.sh' \
   ':!macapp/Scripts/sweep-dev-orphans.sh' \
-  ':!macapp/Scripts/sweep-dev-orphans_test.sh' \
-  ':!macapp/Packages/HostDrivers/Sources/HostDrivers/DaemonBootstrap.swift' \
-  ':!macapp/Packages/HostDrivers/Sources/HostDrivers/DaemonInstall.swift' \
-  ':!macapp/Packages/HostDrivers/Sources/HostDrivers/SSHTransport.swift' \
-  ':!macapp/Packages/HostDrivers/Tests/HostDriversTests/DaemonBootstrapTests.swift' \
-  ':!macapp/Resources/daemon-bootstrap/probe.sh' \
-  ':!macapp/WorkroomApp/Core/Terminal/Session/PersistentSessionPaths.swift' \
-  ':!macapp/WorkroomApp/Core/Terminal/Session/SessionBackend.swift' \
-  ':!macapp/WorkroomAppTests/HostStreamTests.swift' \
-  ':!macapp/WorkroomAppTests/Session/DaemonBootstrapScriptTests.swift' \
-  ':!macapp/WorkroomAppTests/Session/DaemonUpdateCompatibilityTests.swift' \
-  ':!macapp/WorkroomAppTests/Fixtures/wr-agent-v2.1.0' |
+  ':!macapp/Scripts/sweep-dev-orphans_test.sh' |
   grep -v -E '^[^:]+:[0-9]+:- #[0-9]+: "')"
 
 if [ -n "$hits" ]; then

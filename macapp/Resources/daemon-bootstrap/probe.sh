@@ -3,18 +3,15 @@
 # host over the driver's transport before any service connects):
 #
 #   sh -c "$(cat probe.sh)" probe <binary> <socket> <hand-off 0|1> <sha256 aarch64> <sha256 x86_64> \
-#     <resources> [<former binary>] [<app starts daemon 0|1>]
+#     <resources> [<app starts daemon 0|1>]
 #
 # A sha256 is `-` for an architecture the app bundles no daemon for (it never equals a hash).
 # <resources> is where Ghostty's terminfo and shell integration go (resources.sh, issue #239).
-# <former binary> is where a host made before the daemon was renamed (#525) has it, `wr-agent`.
 #
-# It answers eight questions, one line each on stdout, every line prefixed `WRB ` so the app can
+# It answers seven questions, one line each on stdout, every line prefixed `WRB ` so the app can
 # tell them from whatever a shell startup file on the host prints ahead of them:
 #
 #   WRB host <uname -s> <uname -m>
-#   WRB former yes (no daemon here, but the pre-#525 `wr-agent` is: an older Nightly's host,
-#                  whose supervisor only starts that name; the probe stops here) | no
 #   WRB skill yes (Workroom recorded a skill it installed for a coding agent here, #697) | no
 #   WRB installed <sha256 of the binary beside the socket> | unknown (no sha256sum) | none
 #   WRB build <the installed daemon's build-number> | unknown (it states none, or would not run)
@@ -39,17 +36,10 @@ handoff=$3
 sha_aarch64=$4
 sha_x86_64=$5
 resources=$6
-former=${7:-}
-starts=${8:-0}
+starts=${7:-0}
 
 arch=$(uname -m)
 echo "WRB host $(uname -s) $arch"
-# First, so the app can refuse such a host before it asks anything else of it.
-if [ ! -e "$binary" ] && [ -n "$former" ] && [ -x "$former" ]; then
-  echo "WRB former yes"
-  exit 0
-fi
-echo "WRB former no"
 
 # Whether the app has a Workroom skill to remove here once its setting is turned off (#697): the
 # record of the coding agents' skill folders it installed into (`commands/skill.rs`'s RECORD) names

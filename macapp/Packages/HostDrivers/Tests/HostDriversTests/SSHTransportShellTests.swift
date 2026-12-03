@@ -271,11 +271,10 @@ final class SSHTransportShellTests: XCTestCase {
   }
 
   // Value: protects=the statuses the Mac's client turns into retry or stop; fails_when=a host
-  // with no daemon yet stops the pane, a former-layout host is retried forever, or the relay is
-  // not what runs; why_new=the host side is now a guard in front of `relay` (#628); seam=the
-  // command a pane's ssh runs on the host
-  /// No daemon yet exits 255 (retry); only the daemon's former layout (ADR 0057) exits 1 with its reason on
-  /// stderr (stop); an installed daemon's `relay` replaces the shell, on the pane's socket.
+  // with no daemon yet stops the pane, or the relay is not what runs; why_new=the host side is
+  // now a guard in front of `relay` (#628); seam=the command a pane's ssh runs on the host
+  /// No daemon yet exits 255 (retry); an installed daemon's `relay` replaces the shell, on the
+  /// pane's socket.
   func testTheHostSideRelaysToTheInstalledDaemonOrSaysWhyNot() throws {
     let root = "/private/tmp/host-relay-\(UUID().uuidString)"
     defer { try? FileManager.default.removeItem(atPath: root) }
@@ -285,15 +284,6 @@ final class SSHTransportShellTests: XCTestCase {
     let missing = try runOnHost(root: root)
     XCTAssertEqual(missing.status, 255, missing.output)
     XCTAssertTrue(missing.output.contains("no daemon is installed"), missing.output)
-
-    let former = DaemonInstall.formerBinary(besideSocket: daemon + "/workroomd.sock")
-    try FileManager.default.createDirectory(
-      atPath: (former as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-    try "#!/bin/sh\n".write(toFile: former, atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: former)
-    let old = try runOnHost(root: root)
-    XCTAssertEqual(old.status, 1, old.output)
-    XCTAssertTrue(old.output.contains(DaemonInstall.formerLayoutMessage), old.output)
 
     let binary = DaemonInstall.binary(besideSocket: daemon + "/workroomd.sock")
     try "#!/bin/sh\necho \"$$ $*\"\nexit 7\n".write(
