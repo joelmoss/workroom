@@ -39,20 +39,29 @@ struct TabStripSplitBrackets: View {
         RoundedRectangle(cornerRadius: 7)
           .strokeBorder(tokens.border, lineWidth: 1)
           .frame(width: run.width)
+          .overlay(alignment: .bottom) { testHandle(index) }
           .offset(x: run.x)
-          // A frame XCUITest can read, so the misalignment above is testable at all — a stroked
-          // shape is otherwise invisible to it, and the arithmetic was never the faulty half. Kept
-          // OUT of the a11y tree in a normal run (`accessibilityHidden`): it's pure decoration, and
-          // VoiceOver users get the grouping from each chip's own label. Same fixture-gated handle
-          // idea as `PaneTreeView`'s single-pane `.isSelected`.
-          .accessibilityElement()
-          #if DEBUG
-            .accessibilityHidden(!AppEnvironment.current.isFixture)
-          #else
-            .accessibilityHidden(true)
-          #endif
-          .accessibilityIdentifier("\(identifierPrefix).\(index)")
       }
     }
+  }
+
+  /// A frame XCUITest can read, so the centring fault in the type's doc is testable at all — a
+  /// stroked shape is otherwise invisible to it, and the arithmetic was never the faulty half. Only
+  /// the bracket's horizontal extent matters to those tests, so the handle is a 1pt line along its
+  /// bottom edge: a full-height element lay over the group's chips and won XCUITest's hit test at
+  /// their centres, so a grouped chip read as "not hittable" (#816). Kept OUT of the a11y tree in a
+  /// normal run (`accessibilityHidden`): it's pure decoration, and VoiceOver users get the grouping
+  /// from each chip's own label. Same fixture-gated handle idea as `PaneTreeView`'s single-pane
+  /// `.isSelected`.
+  private func testHandle(_ index: Int) -> some View {
+    Color.clear
+      .frame(height: 1)
+      .accessibilityElement()
+      #if DEBUG
+        .accessibilityHidden(!AppEnvironment.current.isFixture)
+      #else
+        .accessibilityHidden(true)
+      #endif
+      .accessibilityIdentifier("\(identifierPrefix).\(index)")
   }
 }
