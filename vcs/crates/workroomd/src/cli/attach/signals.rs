@@ -68,9 +68,21 @@ pub(super) fn report() {
             while unsafe { libc::read(read, (&mut byte as *mut u8).cast(), 1) } != 1 {}
             let signal = SIGNAL.load(Ordering::SeqCst);
             let sender = SENDER.load(Ordering::SeqCst);
-            // Raw mode is on for most of an attach's life, so a line ends with "\r\n". A pane
-            // whose terminal has hung up can't show it, and the write simply fails.
-            eprint!("\r\nworkroomd: {}\r\n", describe(signal, sender, parent));
+            let line = describe(signal, sender, parent);
+            // Written from its own thread and waited for at most a second, as the daemon's fatal
+            // signals are: a pane that stopped reading (an app that hangs) must not keep the
+            // signal from ending this process. `say` never panics, so a terminal that hung up
+            // only loses the line.
+            let (said, wait) = std::sync::mpsc::channel();
+            if std::thread::Builder::new()
+                .spawn(move || {
+                    super::say(&line);
+                    let _ = said.send(());
+                })
+                .is_ok()
+            {
+                let _ = wait.recv_timeout(std::time::Duration::from_secs(1));
+            }
             // SAFETY: plain integers; the default action for every watched signal ends the
             // process.
             unsafe {

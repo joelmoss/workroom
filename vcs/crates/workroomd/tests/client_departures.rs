@@ -72,7 +72,9 @@ fn the_daemon_logs_a_client_that_leaves_with_its_session_pid_and_reason() {
     client.wait().expect("reap the client");
 
     let log_path = socket.with_extension("log");
-    let line = format!("(pid {pid}) detached: it closed its connection");
+    // Either reason is right: the daemon's read sees the connection end, or a write of the shell's
+    // output to the dead client fails first, depending on what the shell was still printing.
+    let line = format!("(pid {pid}) detached: ");
     let logged = wait_for(Duration::from_secs(5), || {
         std::fs::read_to_string(&log_path).is_ok_and(|log| log.contains(&line))
     });
@@ -84,6 +86,11 @@ fn the_daemon_logs_a_client_that_leaves_with_its_session_pid_and_reason() {
         .expect("the line");
     assert!(
         departure.contains(&format!("session {SESSION}: ")),
+        "{departure}"
+    );
+    assert!(
+        departure.contains("detached: its connection ended")
+            || departure.contains("detached: a write to it failed"),
         "{departure}"
     );
 }
@@ -110,6 +117,29 @@ fn an_attach_ended_by_a_signal_names_it_and_its_sender_and_still_dies_of_it() {
     );
 }
 
+/// The line is best effort: a pane whose terminal has hung up can't take it, and the signal must
+/// still end the attach. An `eprint!` there panicked the reporter, swallowed the signal and left a
+/// ghost client holding the session.
+#[test]
+fn an_attach_whose_stderr_is_gone_still_dies_of_the_signal() {
+    let workspace = Workspace::new("departs-hangup");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let (mut client, _reader) = attached_client(&socket, "HANGUP-MARKER");
+    // Nobody reads its stderr any more, so writing the line fails (EPIPE).
+    drop(client.stderr.take());
+
+    // SAFETY: a plain kill of the child this test spawned.
+    unsafe { libc::kill(client.id() as i32, libc::SIGHUP) };
+    let mut status = None;
+    wait_for(Duration::from_secs(5), || {
+        status = client.try_wait().expect("wait");
+        status.is_some()
+    });
+    let status = status.expect("the attach outlived SIGHUP");
+    assert_eq!(status.signal(), Some(libc::SIGHUP), "{status:?}");
+}
+
 #[test]
 fn an_attach_whose_daemon_is_gone_says_so() {
     let workspace = Workspace::new("departs-daemon");
@@ -128,11 +158,14 @@ fn an_attach_whose_daemon_is_gone_says_so() {
     });
     let said = stderr_of(&mut client);
     assert!(status.is_some(), "the attach outlived its daemon: {said}");
+    // A daemon killed outright ends the connection or resets it, depending on what was in flight.
     assert!(
-        said.contains(
-            "workroomd: the session daemon closed this terminal's connection, and attaching \
-             again failed: nothing is listening on"
-        ),
+        said.contains("workroomd: the session daemon closed this terminal's connection")
+            || said.contains("workroomd: reading from the session daemon failed"),
+        "{said}"
+    );
+    assert!(
+        said.contains(", and attaching again failed: nothing is listening on"),
         "{said}"
     );
 }

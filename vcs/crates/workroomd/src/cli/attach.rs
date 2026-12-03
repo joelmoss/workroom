@@ -16,6 +16,18 @@ use wr_protocol::terminal::{AttachRequest, ClientKind, client_hostname, encode_r
 
 mod signals;
 
+/// Tells the pane, on its own line, why this attach is letting go of its session:
+/// `workroomd: <message>`. Each line starts and ends with "\r\n", since raw mode is on for most of
+/// an attach's life. Best effort and never a panic, as `eprintln!` would be: the pane it writes to
+/// is often the one that just failed, and a failed write only loses the line.
+fn say(message: &str) {
+    let line = format!("\r\nworkroomd: {message}\r\n");
+    let _ = std::io::stderr().write_all(line.as_bytes());
+}
+
+/// How a `say` ends when this attach lets go of a session that is still running.
+const LET_GO: &str = "so it has let go of its session, which runs on";
+
 /// How long an attach the daemon closes unanswered is sent again for, a hand-off's exec being the
 /// likely cause, before the attach gives up as on any other failure.
 const RESEND_DEADLINE: Duration = Duration::from_secs(10);
@@ -447,7 +459,9 @@ pub fn run_attach(args: &[String]) -> ExitCode {
         let mut link = match Link::socket(stream) {
             Ok(link) => link,
             Err(error) => {
-                eprintln!("workroomd: could not use the session daemon's connection: {error}\r");
+                say(&format!(
+                    "could not use the session daemon's connection: {error}"
+                ));
                 return Err(Unopened::Exit(ExitCode::from(DAEMON_UNAVAILABLE)));
             }
         };
@@ -600,11 +614,10 @@ pub fn run_attach(args: &[String]) -> ExitCode {
                                         // Most likely unseen: the pane that stopped taking output
                                         // is where it goes. Said all the same, for a pane that
                                         // still shows it.
-                                        eprintln!(
-                                            "\r\nworkroomd: this terminal stopped taking output \
-                                             ({error}), so it has let go of its session, which \
-                                             runs on\r"
-                                        );
+                                        say(&format!(
+                                            "this terminal stopped taking output ({error}), \
+                                             {LET_GO}"
+                                        ));
                                         return ExitCode::SUCCESS;
                                     }
                                     let _ = stdout.flush();
@@ -674,10 +687,7 @@ pub fn run_attach(args: &[String]) -> ExitCode {
                                     return hold();
                                 }
                                 FrameKind::Failure => {
-                                    eprintln!(
-                                        "workroomd: {}",
-                                        String::from_utf8_lossy(&frame.payload)
-                                    );
+                                    say(&String::from_utf8_lossy(&frame.payload));
                                     return ExitCode::FAILURE;
                                 }
                                 _ => {}
@@ -686,10 +696,10 @@ pub fn run_attach(args: &[String]) -> ExitCode {
                     }
                     Ok(None) => break,
                     Err(error) => {
-                        eprintln!(
-                            "\r\nworkroomd: the session daemon sent what this terminal can't \
-                             read ({error:?}), so it has let go of its session, which runs on\r"
-                        );
+                        say(&format!(
+                            "the session daemon sent what this terminal can't read ({error:?}), \
+                             {LET_GO}"
+                        ));
                         return ExitCode::FAILURE;
                     }
                 }
@@ -713,11 +723,10 @@ pub fn run_attach(args: &[String]) -> ExitCode {
         // Locally this process attaches again itself (#681): a hand-off the app's launch retried after
         // a refusal lands while panes are attached, and each would otherwise end with its shell still
         // running. A daemon that died has no listener, so the pane ends as it always has, as if its
-        // shell had.
-        // A pane that ends here would otherwise show only the terminal's "Process exited", with
-        // its session running on in the daemon: say why, so it is not taken for a daemon crash.
+        // shell had, but says why first: it would otherwise show only the terminal's "Process
+        // exited", with its session running on, and read as a daemon crash.
         let Some(socket) = socket.as_deref() else {
-            eprintln!("\r\nworkroomd: {lost}\r");
+            say(&lost);
             return ExitCode::SUCCESS;
         };
         match reattach_local(socket, &request, &link.writer, &mut buffer) {
@@ -726,7 +735,7 @@ pub fn run_attach(args: &[String]) -> ExitCode {
                 decoder = next;
             }
             Err(why) => {
-                eprintln!("\r\nworkroomd: {lost}, and attaching again failed: {why}\r");
+                say(&format!("{lost}, and attaching again failed: {why}"));
                 return ExitCode::SUCCESS;
             }
         }

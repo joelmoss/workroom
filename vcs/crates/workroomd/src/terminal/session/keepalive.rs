@@ -310,28 +310,34 @@ fn tick(sessions: &Mutex<HashMap<SessionId, Session>>, hooks: &Hooks) {
         })
         .collect();
     for (id, pty, shadow, attached) in parts {
-        let (probing, size, closing) = {
+        let (probing, size, closing, named) = {
             let mut held = lock_or_recover(&attached);
             let mut probing = false;
             let mut gone_stale = Vec::new();
             let mut closing = Vec::new();
+            // Each by name, so its departure line, which follows once its connection is closed,
+            // can be matched to this one.
+            let mut named = Vec::new();
             for client in &mut held.clients {
+                let describe = client.describe();
                 if let Some(keepalive) = client.keepalive.as_mut() {
                     probing = true;
                     if keepalive.tick() {
                         gone_stale.push(client.token);
                         closing.push(Arc::clone(&keepalive.close));
+                        named.push(describe);
                     }
                 }
             }
-            if !gone_stale.is_empty() {
-                crate::note!(
-                    "session {}: a client stopped answering; closing its connection",
-                    id.to_hyphenated()
-                );
-            }
-            (probing, held.release_from(&gone_stale), closing)
+            (probing, held.release_from(&gone_stale), closing, named)
         };
+        // Logged with the lock released, as a departure is (`attached::remove`).
+        for client in named {
+            crate::note!(
+                "session {}: {client} stopped answering; closing its connection",
+                id.to_hyphenated()
+            );
+        }
         apply_size(&pty, &shadow, &attached, size, hooks);
         // Its connection's read returns, and the teardown detaches it (`Attachment::end`).
         for close in closing {

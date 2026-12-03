@@ -647,7 +647,9 @@ pub fn handle_connection_with<T: Transport>(
             }
         }
         match reader.read(&mut buffer) {
-            Ok(0) => break "it closed its connection".into(),
+            // "Ended", not "it closed": the daemon closes a connection itself too, for a client
+            // that stopped answering its keepalive, which says so in a line of its own just before.
+            Ok(0) => break "its connection ended".into(),
             Ok(n) => {
                 services.deadline.heard();
                 decoder.push(&buffer[..n]);
