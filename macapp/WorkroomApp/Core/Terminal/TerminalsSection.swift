@@ -171,9 +171,7 @@ final class TerminalsSection {
   /// window's Open Tabs view and title bar list, so a window shows one Agents row.
   func isAgentsStandalone(_ id: TargetID) -> Bool {
     guard case .standalone = id else { return false }
-    return allHolders.contains { holder in
-      holder.terminals.agentsTabs.contains { $0.targetID == id }
-    }
+    return allHolders.contains { $0.terminals.holdsAgentsTab(id) }
   }
 
   /// Where a new standalone Agents tab is listed: just after the other windows' Agents rows, so

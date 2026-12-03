@@ -445,8 +445,14 @@ final class QuickTerminalController: NSObject, NSWindowDelegate {
     host.terminals.restore(saved, for: target) {
       host.reopenDetachedPane($0, frame: $1, in: target)
     }
+    // An Agents tab saved while the lab was on stays closed with it off: the lab's own launch
+    // check ran before this panel existed (#754).
+    host.agentsLabDidChange(agentsLab.isOn)
     await recoverSessions(host.terminals) { id in id == .quickTerminal && reattaches }
   }
+
+  /// Settings ▸ Labs ▸ Agents, which `restore` checks a saved Agents tab against. A seam for tests.
+  lazy var agentsLab: AgentsLab = .shared
 
   /// How long `restore`'s stat of the panel's folder may take before its panes start fresh.
   var restoreStatTimeout: TimeInterval = 3

@@ -227,6 +227,40 @@ final class AgentsTabTests: XCTestCase {
     XCTAssertNotNil(store.modals.pendingWorkroomClose, "a terminal is there, so it asks")
   }
 
+  /// Value: protects=the sidebar's Agents list keeps the past conversations the window's Agents tab
+  /// last read once the tab closes, and a new tab starts from them; fails_when=closing the tab
+  /// resets the list, so rows it found running come back in Ended; seam=AppStore.agentsPastSessions
+  func testThePastConversationsOutliveTheTab() throws {
+    let store = store()
+    store.showAgentsTab()
+    let past = store.agentsPastSessions
+    XCTAssertTrue(
+      past
+        === store.terminals.tab(
+          try agentsTab(store).tabID,
+          for: try XCTUnwrap(store.terminalTarget(forID: try agentsTab(store).targetID))
+        )?.content.agentsState?.past)
+
+    store.closeCurrentTerminalTab()
+    XCTAssertNil(store.terminals.agentsTab)
+    XCTAssertTrue(store.agentsPastSessions === past, "kept once the tab closes")
+
+    store.showAgentsTab()
+    XCTAssertTrue(store.agentsPastSessions === past, "a new tab starts from them")
+  }
+
+  /// The Open picker (⌘O) lists a standalone Agents tab with the Agents glyph, not a terminal's.
+  func testTheOpenPickerListsItWithTheAgentsGlyph() throws {
+    let store = store()
+    store.newStandaloneTerminal()
+    store.showAgentsTab()
+    let rows = OpenPickerModel.targets(from: projects.projects, terminals: section)
+      .filter(\.isTerminal)
+    XCTAssertEqual(rows.filter { $0.glyph == AgentsIcon.systemImage }.map(\.title), ["Agents"])
+    XCTAssertEqual(
+      rows.filter { $0.glyph == TerminalGroup.standaloneGlyph }.count, 1, "the terminal keeps its")
+  }
+
   // MARK: Moving it
 
   /// Value: protects=the Agents tab moves as a terminal does, where a diff or a file stays its
