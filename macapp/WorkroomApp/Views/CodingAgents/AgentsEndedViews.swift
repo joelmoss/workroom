@@ -174,7 +174,7 @@ struct AgentsPastRowView: View, Equatable {
   private var canResume: Bool { row.offersResume && offer.isAvailable }
 
   /// Running elsewhere's: no Resume at all, and a terminal for its mark.
-  private var isRunning: Bool { row.placement == .runningElsewhere }
+  private var isRunningElsewhere: Bool { row.placement == .runningElsewhere }
 
   /// Ended's while its conversation runs in a Workroom terminal with no row of its own yet
   /// (#871): Resume is there, but off, saying where it runs.
@@ -200,7 +200,7 @@ struct AgentsPastRowView: View, Equatable {
 
   var body: some View {
     HStack(alignment: .top, spacing: M.columnGap) {
-      Image(systemName: isRunning ? "terminal" : "clock.arrow.circlepath")
+      Image(systemName: isRunningElsewhere ? "terminal" : "clock.arrow.circlepath")
         .font(.system(size: 12.5, weight: .medium))
         .foregroundStyle(tokens.fgDim)
         .frame(width: M.markColumn, height: M.firstLine)
@@ -246,9 +246,10 @@ struct AgentsPastRowView: View, Equatable {
       .frame(maxWidth: .infinity, alignment: .leading)
       // Resume takes the time's place while the pointer is on the row; a running one has none.
       AgentsEndedTimeColumn(
-        date: row.updatedAt, now: now, isRunning: isRunning, showsResume: hovered && !isRunning
+        date: row.updatedAt, now: now, isRunning: isRunningElsewhere,
+        showsResume: hovered && !isRunningElsewhere
       ) {
-        if !isRunning {
+        if !isRunningElsewhere {
           AgentsResumeButton(
             program: row.program, offer: offer, isRemote: row.conversation.host != .local,
             running: runningInWorkroom, identifier: "agents.past.resume", action: resume)
@@ -264,7 +265,7 @@ struct AgentsPastRowView: View, Equatable {
     .contentShape(RoundedRectangle(cornerRadius: M.rowRadius, style: .continuous))
     .onHover { hovered = $0 }
     .contextMenu {
-      if !isRunning {
+      if !isRunningElsewhere {
         Button(action: resume) {
           Label("Resume", systemImage: "arrow.counterclockwise")
         }
@@ -277,39 +278,41 @@ struct AgentsPastRowView: View, Equatable {
     .help(tooltip)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(accessibilityLabel)
-    .modifier(AgentsPastResumeAction(offered: !isRunning, canResume: canResume, resume: resume))
+    .modifier(
+      AgentsPastResumeAction(offered: !isRunningElsewhere, canResume: canResume, resume: resume)
+    )
     .accessibilityIdentifier(
-      isRunning
+      isRunningElsewhere
         ? "agents.running.row.\(row.conversation.sessionID)"
         : "agents.past.row.\(row.conversation.sessionID)")
   }
 
+  /// What the row says of itself, first in its tooltip and in its accessibility label.
+  private var state: (tooltip: String, label: String) {
+    switch row.placement {
+    case .ended:
+      ("\(row.program.name) conversation, ended", "past conversation")
+    case .runningElsewhere:
+      (Self.runningElsewhereHelp, "running in a terminal outside Workroom")
+    case .inWorkroom:
+      (Self.runningInWorkroomHelp, "running again in a Workroom terminal")
+    }
+  }
+
   private var tooltip: String {
-    let first =
-      isRunning
-      ? Self.runningElsewhereHelp
-      : runningInWorkroom != nil
-        ? Self.runningInWorkroomHelp : "\(row.program.name) conversation, ended"
-    var lines = [first, row.heading, row.cwdLine]
+    var lines = [state.tooltip, row.heading, row.cwdLine]
     if let updated = row.updatedAt {
       lines.append(
-        "\(isRunning ? "Last active" : "Last updated") \(AgentLastActive.full(updated))")
+        "\(isRunningElsewhere ? "Last active" : "Last updated") \(AgentLastActive.full(updated))")
     }
     return lines.joined(separator: "\n")
   }
 
   private var accessibilityLabel: String {
-    var parts = [
-      row.program.name, row.heading,
-      isRunning
-        ? "running in a terminal outside Workroom"
-        : runningInWorkroom != nil ? "running again in a Workroom terminal" : "past conversation",
-      row.cwdLine,
-      row.metaLine,
-    ]
+    var parts = [row.program.name, row.heading, state.label, row.cwdLine, row.metaLine]
     if let updated = row.updatedAt {
-      parts.append(
-        "\(isRunning ? "last active" : "last updated") \(AgentLastActive.words(updated, now: now))")
+      let words = AgentLastActive.words(updated, now: now)
+      parts.append("\(isRunningElsewhere ? "last active" : "last updated") \(words)")
     }
     return parts.joined(separator: ", ")
   }

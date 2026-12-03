@@ -188,9 +188,9 @@ final class AgentsPastSessions {
   /// The rows, newest first.
   private(set) var rows: [AgentPastRow] = []
   /// Every conversation a host's daemon found running, by `AgentConversation.key`, and where:
-  /// outside Workroom, or in a Workroom terminal. An ended session the app keeps for one of them is running again, so it never resumes, even when its terminal reports
-  /// no conversation id, as without the hooks (#844); `AgentsList.endedRows` says when it is
-  /// listed.
+  /// outside Workroom, or in a Workroom terminal. An ended session the app keeps for one of them
+  /// is running again, so it never resumes, even when its terminal reports no conversation id, as
+  /// without the hooks (#844); `AgentsList.endedRows` says when it is listed.
   private(set) var running: [String: AgentRunningPlace] = [:]
   private(set) var phase: Phase = .idle
   /// Some host said older conversations may exist past the limit: Show More asks for more.
