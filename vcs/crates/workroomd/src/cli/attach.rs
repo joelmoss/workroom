@@ -14,6 +14,8 @@ use wr_protocol::envelope::{Envelope, EnvelopeDecoder, MIN_HOST_ATTACH_VERSION, 
 use wr_protocol::frame::{Frame, FrameDecoder, FrameKind};
 use wr_protocol::terminal::{AttachRequest, ClientKind, client_hostname, encode_resize};
 
+mod signals;
+
 /// How long an attach the daemon closes unanswered is sent again for, a hand-off's exec being the
 /// likely cause, before the attach gives up as on any other failure.
 const RESEND_DEADLINE: Duration = Duration::from_secs(10);
@@ -317,6 +319,9 @@ pub fn run_attach(args: &[String]) -> ExitCode {
     // shell: `fall_back_to_shell` reads the shell, cwd and resources the app exported, and those
     // arrive in the same environment.
     let mut request = request_from_env();
+    // After the environment is written above, since it starts a thread: from here on a signal that
+    // ends this process says so in the pane first, and who sent it.
+    signals::report();
     // `--no-create`: attach only if the session exists (see `AttachRequest::existing_only`).
     request.existing_only = args.iter().any(|arg| arg == "--no-create");
     // The tab's resume record (#825), sent only if the session is gone and made again: claimed
@@ -439,8 +444,12 @@ pub fn run_attach(args: &[String]) -> ExitCode {
                 }
             }
         };
-        let Ok(mut link) = Link::socket(stream) else {
-            return Err(Unopened::Exit(ExitCode::from(DAEMON_UNAVAILABLE)));
+        let mut link = match Link::socket(stream) {
+            Ok(link) => link,
+            Err(error) => {
+                eprintln!("workroomd: could not use the session daemon's connection: {error}\r");
+                return Err(Unopened::Exit(ExitCode::from(DAEMON_UNAVAILABLE)));
+            }
         };
         let Ok(version) = handshake(&mut link) else {
             return Err(Unopened::Broken(
@@ -576,7 +585,8 @@ pub fn run_attach(args: &[String]) -> ExitCode {
 
     let mut stdout = std::io::stdout();
     loop {
-        loop {
+        // How the daemon's connection was lost, for the line the pane is left with.
+        let lost: String = loop {
             // What is already decoded first: `await_attached` may have left the repaint in `decoder`.
             loop {
                 match decoder.next_envelope() {
@@ -586,7 +596,15 @@ pub fn run_attach(args: &[String]) -> ExitCode {
                         while let Ok(Some(frame)) = frames.next_frame() {
                             match frame.kind {
                                 FrameKind::Output => {
-                                    if stdout.write_all(&frame.payload).is_err() {
+                                    if let Err(error) = stdout.write_all(&frame.payload) {
+                                        // Most likely unseen: the pane that stopped taking output
+                                        // is where it goes. Said all the same, for a pane that
+                                        // still shows it.
+                                        eprintln!(
+                                            "\r\nworkroomd: this terminal stopped taking output \
+                                             ({error}), so it has let go of its session, which \
+                                             runs on\r"
+                                        );
                                         return ExitCode::SUCCESS;
                                     }
                                     let _ = stdout.flush();
@@ -667,14 +685,21 @@ pub fn run_attach(args: &[String]) -> ExitCode {
                         }
                     }
                     Ok(None) => break,
-                    Err(_) => return ExitCode::FAILURE,
+                    Err(error) => {
+                        eprintln!(
+                            "\r\nworkroomd: the session daemon sent what this terminal can't \
+                             read ({error:?}), so it has let go of its session, which runs on\r"
+                        );
+                        return ExitCode::FAILURE;
+                    }
                 }
             }
             match link.reader.read(&mut buffer) {
-                Ok(0) | Err(_) => break,
+                Ok(0) => break "the session daemon closed this terminal's connection".into(),
+                Err(error) => break format!("reading from the session daemon failed: {error}"),
                 Ok(n) => decoder.push(&buffer[..n]),
             }
-        }
+        };
         // The daemon went away without saying the shell had ended: it handed off to a new program
         // (#230; the exec closes every connection and the session carries on) or it died. On a remote
         // host this status is ssh's, and 255 is what the app reads as a dropped link, which it answers
@@ -689,15 +714,22 @@ pub fn run_attach(args: &[String]) -> ExitCode {
         // a refusal lands while panes are attached, and each would otherwise end with its shell still
         // running. A daemon that died has no listener, so the pane ends as it always has, as if its
         // shell had.
+        // A pane that ends here would otherwise show only the terminal's "Process exited", with
+        // its session running on in the daemon: say why, so it is not taken for a daemon crash.
         let Some(socket) = socket.as_deref() else {
+            eprintln!("\r\nworkroomd: {lost}\r");
             return ExitCode::SUCCESS;
         };
-        let Some((reader, next)) = reattach_local(socket, &request, &link.writer, &mut buffer)
-        else {
-            return ExitCode::SUCCESS;
-        };
-        link.reader = reader;
-        decoder = next;
+        match reattach_local(socket, &request, &link.writer, &mut buffer) {
+            Ok((reader, next)) => {
+                link.reader = reader;
+                decoder = next;
+            }
+            Err(why) => {
+                eprintln!("\r\nworkroomd: {lost}, and attaching again failed: {why}\r");
+                return ExitCode::SUCCESS;
+            }
+        }
     }
 }
 
@@ -706,16 +738,17 @@ pub fn run_attach(args: &[String]) -> ExitCode {
 /// `writer`, which the input and resize threads keep writing to. The new program repaints the
 /// pane from an erase, so its screen and history are the session's again.
 ///
-/// None when nothing listens on the socket (the daemon died), the session is gone (it ended in the
-/// hand-off's gap), or no program answers within 10s. Only a connection that closes before an
-/// answer, the old program on its way out, is tried again. `writer` is held meanwhile, so input
-/// typed during the attach waits for the new connection rather than going to the old one.
+/// An error saying why when nothing listens on the socket (the daemon died), the session is gone
+/// (it ended in the hand-off's gap), or no program answers within 10s. Only a connection that
+/// closes before an answer, the old program on its way out, is tried again. `writer` is held
+/// meanwhile, so input typed during the attach waits for the new connection rather than going to
+/// the old one.
 fn reattach_local(
     socket: &std::path::Path,
     request: &AttachRequest,
     writer: &SharedWriter,
     buffer: &mut [u8],
-) -> Option<(Box<dyn Read + Send>, EnvelopeDecoder)> {
+) -> Result<(Box<dyn Read + Send>, EnvelopeDecoder), String> {
     let size = terminal_size();
     let request = AttachRequest {
         existing_only: true,
@@ -731,11 +764,20 @@ fn reattach_local(
         Frame::new(FrameKind::Attach, request.encode()).encode(),
     )
     .encode();
-    let mut held = writer.lock().ok()?;
+    let poisoned = || "this terminal's connection lock was poisoned".to_string();
+    let mut held = writer.lock().map_err(|_| poisoned())?;
     let deadline = std::time::Instant::now() + resend_deadline();
     loop {
-        let mut link = Link::socket(serve::connect(socket)?).ok()?;
-        handshake(&mut link).ok()?;
+        let stream = serve::connect(socket).ok_or_else(|| {
+            format!(
+                "nothing is listening on {}, so the session daemon is gone",
+                socket.display()
+            )
+        })?;
+        let mut link = Link::socket(stream)
+            .map_err(|error| format!("could not use its connection: {error}"))?;
+        handshake(&mut link)
+            .map_err(|_| "could not agree a protocol with the session daemon".to_string())?;
         let mut decoder = EnvelopeDecoder::new();
         let answer = if link.send(&attach) {
             await_attached(&mut link.reader, &mut decoder, buffer)
@@ -744,16 +786,24 @@ fn reattach_local(
         };
         match answer {
             Answer::Attached => {
-                let stream =
-                    std::mem::replace(&mut *link.writer.lock().ok()?, Box::new(std::io::sink()));
+                let stream = std::mem::replace(
+                    &mut *link.writer.lock().map_err(|_| poisoned())?,
+                    Box::new(std::io::sink()),
+                );
                 *held = stream;
                 let reader = std::mem::replace(&mut link.reader, Box::new(std::io::empty()));
-                return Some((reader, decoder));
+                return Ok((reader, decoder));
             }
             Answer::Closed if std::time::Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(100));
             }
-            Answer::Closed | Answer::Refused(_) => return None,
+            Answer::Closed => {
+                return Err(format!(
+                    "the session daemon did not answer within {:?}",
+                    resend_deadline()
+                ));
+            }
+            Answer::Refused(reason) => return Err(String::from_utf8_lossy(&reason).into_owned()),
         }
     }
 }

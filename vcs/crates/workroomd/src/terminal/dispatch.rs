@@ -54,9 +54,11 @@ impl Attachment {
     /// The connection has ended. The session keeps its reader; only the client goes. There is
     /// nothing to stop and nothing to join — which is also why a detached session keeps draining
     /// its pty instead of wedging the shell behind a full output queue.
-    pub(crate) fn end(self, sessions: &SessionStore) {
+    ///
+    /// `reason` is why it ended, for the log line the client's leaving writes.
+    pub(crate) fn end(self, sessions: &SessionStore, reason: &str) {
         if let Some(id) = self.id {
-            sessions.detach(id, self.token);
+            sessions.detach(id, self.token, reason);
         }
     }
 }
@@ -127,6 +129,7 @@ pub(crate) fn dispatch(
                     ClientIdentity {
                         kind: request.client,
                         hostname: request.hostname.clone(),
+                        peer: Some(peer.to_string()),
                     },
                 )
             };

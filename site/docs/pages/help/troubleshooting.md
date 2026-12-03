@@ -121,6 +121,15 @@ Voice input from a program in a Workroom terminal, such as Claude Code's voice m
 2. Close every terminal, quit Workroom, wait about 30 seconds, and open it again. Terminals, new ones included, keep running under a helper the previous version started until it exits.
 3. If voice still never prompts, open System Settings, then Privacy & Security, then Microphone, and check that Workroom is listed and on.
 
+## A terminal says "Process exited" but its program was still running {nightly}
+
+Each pane shows a terminal session that the session daemon runs. When the pane loses its link to the session, the pane ends but the session keeps running. The line just above "Process exited" says why the link ended, for example:
+
+- `workroomd: killed by signal 15 (SIGTERM) from pid 83981 (pkill)`: another program sent the signal. Here a `pkill` matched the pane's processes.
+- `workroomd: the session daemon closed this terminal's connection, and attaching again failed: …`: the daemon dropped the pane, or it is gone.
+
+The daemon also writes a line for every client that leaves a session, with the session id, the client's process id and the reason. Look in `workroomd.log`, in `~/Library/Application Support/com.developwithstyle.workroom/sessions/` (`com.developwithstyle.workroom.nightly` for Nightly). Run `workroom sessions --all` to see the sessions that are still running.
+
 ## A remote workroom's host can't be reached
 
 Opening a workroom starts its container again if your Mac stopped it. If Workroom still can't connect, the host may have been removed by its provider. `workroom list` marks such a workroom with the `HostDestroyed` warning.

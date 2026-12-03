@@ -91,6 +91,8 @@ struct Client {
     /// What it said it is, and when it attached, in milliseconds since the epoch (#688).
     identity: ClientIdentity,
     attached_at: u64,
+    /// The session it is attached to, which the log line written when it leaves names.
+    session: SessionId,
 }
 
 /// Who an attaching client said it is (#688), as its attach request put it: what kind of client,
@@ -99,6 +101,28 @@ struct Client {
 pub struct ClientIdentity {
     pub kind: Option<ClientKind>,
     pub hostname: Option<String>,
+    /// Not something it said: who the transport says is on the other end of its connection
+    /// (`Transport::peer`, such as `pid 96128`), for the log line written when it leaves. The
+    /// terminal API does not list it.
+    pub peer: Option<String>,
+}
+
+/// A client as the daemon's log names it: `pane client 12 on mac-a (pid 96128)`, with each part
+/// it has.
+fn describe_client(token: u64, identity: &ClientIdentity) -> String {
+    let kind = identity.kind.map_or("client", |kind| kind.name());
+    let mut text = if identity.kind.is_some() {
+        format!("{kind} client {token}")
+    } else {
+        format!("client {token}")
+    };
+    if let Some(hostname) = &identity.hostname {
+        text.push_str(&format!(" on {hostname}"));
+    }
+    if let Some(peer) = &identity.peer {
+        text.push_str(&format!(" ({peer})"));
+    }
+    text
 }
 
 pub use wr_protocol::terminal::ClientKind;
@@ -163,6 +187,11 @@ impl Client {
                 .as_ref()
                 .map_or(KeepaliveState::Off, keepalive::Keepalive::state),
         }
+    }
+
+    /// This client as the daemon's log names it (`describe_client`).
+    fn describe(&self) -> String {
+        describe_client(self.token, &self.identity)
     }
 
     /// Whether it has stopped answering its probes, and so no longer counts as attached.

@@ -2034,7 +2034,7 @@ fn a_session_survives_detach_and_reattach() {
     assert!(before.contains("ready"), "got {before:?}");
 
     let pid_before = store.with_pty(id(3), |pty| pty.child_pid()).expect("pty");
-    store.detach(id(3), token);
+    store.detach(id(3), token, "test");
     assert!(store.contains(id(3)), "detaching must not end the session");
     assert!(!store.list()[0].attached);
 
@@ -2068,7 +2068,7 @@ fn input_survives_a_detach() {
         .with_pty(id(4), |pty| pty.write_all(b"sentinel\n"))
         .expect("session")
         .expect("write");
-    store.detach(id(4), token);
+    store.detach(id(4), token, "test");
     std::thread::sleep(Duration::from_millis(400));
     let (second, _) = attach_capture(&store, id(4));
 
@@ -2435,7 +2435,7 @@ fn the_last_client_standing_takes_the_size_immediately() {
     let (_second, second) = attach_sized(&store, id(25), 120, 40);
     assert_eq!(store.size_owner(id(25)), Some(first));
 
-    store.detach(id(25), first);
+    store.detach(id(25), first, "test");
     assert_eq!(store.size_owner(id(25)), Some(second));
     assert_eq!(pty_size(&store, id(25)), (120, 40));
     store.kill_all();
@@ -2451,7 +2451,7 @@ fn the_size_is_unowned_when_the_owner_leaves_a_crowd() {
     let (_second, second) = attach_sized(&store, id(26), 120, 40);
     let (_third, third) = attach_sized(&store, id(26), 140, 45);
 
-    store.detach(id(26), first);
+    store.detach(id(26), first, "test");
     assert_eq!(store.size_owner(id(26)), None);
     assert_eq!(
         pty_size(&store, id(26)),
@@ -2475,7 +2475,7 @@ fn a_resize_claims_an_unowned_size() {
     let (_first, first) = attach_sized(&store, id(27), 100, 30);
     let (_second, second) = attach_sized(&store, id(27), 0, 0);
     let (_third, _) = attach_sized(&store, id(27), 0, 0);
-    store.detach(id(27), first);
+    store.detach(id(27), first, "test");
     assert_eq!(store.size_owner(id(27)), None);
 
     store.resize(id(27), second, Size::cells(90, 20));
@@ -3011,7 +3011,7 @@ fn a_stale_client_left_on_its_own_is_not_handed_the_size() {
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    store.detach(session, other);
+    store.detach(session, other, "test");
     assert_eq!(
         store.size_owner(session),
         None,
@@ -3047,6 +3047,7 @@ fn a_sessions_clients_are_listed_with_who_they_are_their_size_and_keepalive() {
             ClientIdentity {
                 kind: Some(ClientKind::Pane),
                 hostname: Some("mac-a".into()),
+                peer: Some("pid 4242".into()),
             },
         )
         .expect("attach the pane");
@@ -3063,6 +3064,7 @@ fn a_sessions_clients_are_listed_with_who_they_are_their_size_and_keepalive() {
         ClientIdentity {
             kind: Some(ClientKind::Pane),
             hostname: Some("mac-a".into()),
+            peer: Some("pid 4242".into()),
         }
     );
     assert!((before..=after).contains(&first.attached_at), "{first:?}");
@@ -3090,7 +3092,7 @@ fn a_sessions_clients_are_listed_with_who_they_are_their_size_and_keepalive() {
         "typing took the size"
     );
     assert!(!listed[0].owns_size);
-    store.detach(session, pane);
+    store.detach(session, pane, "test");
     let listed = clients(&store);
     assert_eq!(
         listed.iter().map(|client| client.id).collect::<Vec<_>>(),
