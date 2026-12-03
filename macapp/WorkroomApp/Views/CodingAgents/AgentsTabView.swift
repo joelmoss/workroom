@@ -84,9 +84,9 @@ struct AgentsTabView: View {
     past.visibleRunningElsewhere(filter: list.filter, excluding: list.conversationKeys)
   }
 
-  /// The kept ended sessions Ended leaves out: those running again outside Workroom, which
-  /// Running elsewhere lists instead.
-  private var hiddenEnded: Set<String> { past.runningElsewhereKeys }
+  /// The kept ended sessions Ended leaves out: those running again, outside Workroom, which
+  /// Running elsewhere lists instead, or in a Workroom terminal, whose own row shows it.
+  private var hiddenEnded: Set<String> { past.runningKeys }
 
   private var endedCollapsed: Bool {
     list.collapsed.contains(AgentsList.sectionID(.ended))
@@ -206,11 +206,11 @@ struct AgentsTabView: View {
     if let conversation = row.ended?.conversation {
       row.ended?.conversation = past.resolved(conversation)
     }
-    // One whose conversation runs again outside Workroom (a pane still open on it) never resumes:
-    // that would run it twice.
+    // One whose conversation runs again (a pane still open on it) never resumes: that would run it
+    // twice.
     let isRunningElsewhere =
       row.ended.map {
-        past.runningElsewhereKeys.contains($0.conversation.key)
+        past.runningKeys.contains($0.conversation.key)
       } ?? false
     let resumeOffer = row.ended.map {
       AgentsNavigator.shared.resumeOffer($0.conversation, workroom: $0.workroom)
@@ -375,7 +375,7 @@ struct AgentsTabView: View {
     else { return open(id) }
     selected = id
     let conversation = past.resolved(ended.conversation)
-    guard !past.runningElsewhereKeys.contains(conversation.key),
+    guard !past.runningKeys.contains(conversation.key),
       AgentsNavigator.shared.resume(conversation, workroom: ended.workroom)
     else { return NSSound.beep() }
   }

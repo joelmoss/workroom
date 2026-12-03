@@ -147,16 +147,16 @@ final class AgentsList {
       rows: live + Self.endedRows(kept, live: sessions, runningElsewhere: runningElsewhere))
   }
 
-  /// The conversations running in a terminal outside Workroom (`AgentsPastSessions`), by
+  /// The conversations a host's daemon found running (`AgentsPastSessions.runningKeys`), by
   /// `AgentConversation.key`: a kept ended session for one of them isn't listed, since it is
-  /// running again and the tab's Running elsewhere lists it.
+  /// running again, and the tab's Running elsewhere or its Workroom terminal's row shows it.
   var runningElsewhere: Set<String> = [] {
     didSet { if runningElsewhere != oldValue { update(directory.sessions) } }
   }
 
   /// The kept ended sessions' rows: one per conversation, none for a session still live, a
   /// conversation a live session has taken up again (Resume), which its own row shows, or one
-  /// running again in a terminal outside Workroom (`runningElsewhere`).
+  /// a host's daemon found running again (`runningElsewhere`).
   nonisolated static func endedRows(
     _ ended: [EndedAgent], live sessions: [AgentSession], runningElsewhere: Set<String> = []
   ) -> [AgentRow] {
