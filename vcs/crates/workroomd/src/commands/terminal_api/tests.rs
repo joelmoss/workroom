@@ -147,8 +147,7 @@ fn anything_but_a_daemon_serving_a_socket_names_none() {
 
 /// `new`'s daemon on a Mac is where the app keeps it (`PersistentSessionPaths.daemonSocket`):
 /// Application Support's `<bundle>/sessions/workroomd`, or the app's `/tmp` folder when that is
-/// past `sun_path`. Never a path past `sun_path`, and never the name before #525, `agent.sock`
-/// (#526).
+/// past `sun_path`, and the name before #525 under either. Never a path past `sun_path`.
 #[test]
 fn new_finds_the_macs_daemon_where_the_app_keeps_it() {
     let short = mac_daemon_socket("/Users/me", "com.developwithstyle.workroom.dev", 501);
@@ -163,6 +162,10 @@ fn new_finds_the_macs_daemon_where_the_app_keeps_it() {
                  sessions/workroomd"
                     .into(),
                 "/tmp/workroom-501-com.developwithstyle.workroom.dev/workroomd".into(),
+                "/Users/me/Library/Application Support/com.developwithstyle.workroom.dev/\
+                 sessions/agent.sock"
+                    .into(),
+                "/tmp/workroom-501-com.developwithstyle.workroom.dev/agent.sock".into(),
             ],
         }
     );

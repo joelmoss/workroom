@@ -252,9 +252,9 @@ public enum SSHTransport {
   /// What a pane's ssh runs on the host (ADR 0074): the installed daemon's `relay`, once the
   /// install is checked, in sh (`loginShellCommand`).
   ///
-  /// A host with no daemon installed yet (rebooted from tmpfs, or never bootstrapped) exits 255, which the client reports
-  /// as a lost link, so the pane attaches again with backoff: by then the bootstrap, which nothing
-  /// orders panes after, has installed it.
+  /// A host with no daemon installed yet (rebooted from tmpfs, or never bootstrapped) exits 255,
+  /// which the client reports as a lost link, so the pane attaches again with backoff: by then the
+  /// bootstrap, which nothing orders panes after, has installed it.
   public static func hostRelayCommand(socket: String) -> String {
     let binary = DaemonInstall.binary(besideSocket: socket)
     return "test -x \(shellQuoted(binary)) || { echo "

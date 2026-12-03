@@ -88,7 +88,7 @@ public enum VCSStatusFailure: Equatable, Sendable {
   case busy  // the repository refused the read as busy (lock contention)
   case staleWorkingCopy  // the working tree changed while it was being read; a retry settles it
   case asleep  // a boxd box its provider put to sleep; a probe leaves it be (#356)
-  case olderLayout  // a host an older Nightly made, this build can't open (#525, #308)
+  case olderLayout  // a host an older Nightly made, this build can't open (#308)
   case signedOut  // a Railway host while Workroom's Railway sign-in has ended (#629)
   case gone  // a host its provider no longer has: removing the workroom is all that's left (#629)
 }

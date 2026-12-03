@@ -30,7 +30,7 @@ final class SessionBackendTests: XCTestCase {
     XCTAssertEqual(SessionBackend.legacySessionHelper.binaryName, "workroom-session")
   }
 
-  // MARK: - Finding the daemon's socket
+  // MARK: - Finding the daemon under either socket name (#525)
 
   private static let support = "/Users/me/Library/Application Support/id/sessions"
   private static let fallback = "/tmp/workroom-501-id"
@@ -41,6 +41,19 @@ final class SessionBackendTests: XCTestCase {
       preferredDirectory: Self.support, fallbackDirectory: Self.fallback, answers: { _ in false })
     XCTAssertNil(socket.live)
     XCTAssertEqual(socket.path, Self.support + "/workroomd")
+  }
+
+  // Value: protects=a daemon already running in the /tmp fallback is used there, even when
+  // Application Support's path fits; fails_when=the fallback candidate under the new name is
+  // dropped and a second daemon starts in Application Support; why_new=#526 review: only the
+  // old name's fallback was covered; seam=PersistentSessionPaths.daemonSocket
+  func testADaemonInTheFallbackIsUsedThereWhenApplicationSupportFits() {
+    let running = Self.fallback + "/workroomd"
+    let socket = PersistentSessionPaths.daemonSocket(
+      preferredDirectory: Self.support, fallbackDirectory: Self.fallback,
+      answers: { $0 == running })
+    XCTAssertEqual(socket.live, running)
+    XCTAssertEqual(socket.path, running)
   }
 
   /// A /tmp fallback that can't be made private (another user on the Mac owns its name) doesn't
@@ -80,20 +93,74 @@ final class SessionBackendTests: XCTestCase {
     }
   }
 
-  /// The name the daemon had before #525, `agent.sock`, is no longer looked for (#526): a daemon
-  /// answering there is not adopted, and the daemon starts on its own name.
-  // Value: protects=the app finds the daemon only under `workroomd`; fails_when=a lookup under
-  // `agent.sock` comes back; why_new=#526; seam=PersistentSessionPaths.daemonSocket
-  func testADaemonOnTheOldNameIsNotAdopted() {
-    let old = [Self.support + "/agent.sock", Self.fallback + "/agent.sock"]
+  /// A stable user's daemon, started by v2.1.0, is found on `agent.sock` and used as it is: its
+  /// terminals live there until it exits.
+  func testADaemonOnTheOldNameIsUsedWhereItIs() {
+    let old = Self.support + "/agent.sock"
     let socket = PersistentSessionPaths.daemonSocket(
-      preferredDirectory: Self.support, fallbackDirectory: Self.fallback,
-      answers: { old.contains($0) })
-    XCTAssertNil(socket.live)
+      preferredDirectory: Self.support, fallbackDirectory: Self.fallback, answers: { $0 == old })
+    XCTAssertEqual(socket.live, old)
+    XCTAssertEqual(socket.path, old)
+  }
+
+  /// The new name wins when both answer: a daemon started after the update is the current one.
+  func testTheNewNameWinsWhenBothAnswer() {
+    let socket = PersistentSessionPaths.daemonSocket(
+      preferredDirectory: Self.support, fallbackDirectory: Self.fallback, answers: { _ in true })
     XCTAssertEqual(socket.path, Self.support + "/workroomd")
   }
 
-  /// An Application Support folder that can't be made falls back to /tmp, so a daemon already there is found and a new one can start.
+  /// The new name is a byte shorter than the old, so a v2.1.0 daemon whose `agent.sock` didn't fit
+  /// in Application Support is in the `/tmp` fallback while the new name fits here. It must still be
+  /// found there, and with nothing running a new daemon starts in Application Support.
+  func testAnOldDaemonInTmpIsFoundWhenTheNewNameFitsInApplicationSupport() {
+    let long =
+      "/Users/" + String(repeating: "u", count: 47) + "/Library/Application Support/x/sessions"
+    XCTAssertGreaterThanOrEqual(
+      (long + "/agent.sock").utf8.count, PersistentSessionPaths.sunPathLimit)
+    XCTAssertLessThan((long + "/workroomd").utf8.count, PersistentSessionPaths.sunPathLimit)
+    let old = Self.fallback + "/agent.sock"
+
+    let running = PersistentSessionPaths.daemonSocket(
+      preferredDirectory: long, fallbackDirectory: Self.fallback, answers: { $0 == old })
+    XCTAssertEqual(running.live, old)
+
+    let none = PersistentSessionPaths.daemonSocket(
+      preferredDirectory: long, fallbackDirectory: Self.fallback, answers: { _ in false })
+    XCTAssertEqual(none.path, long + "/workroomd")
+  }
+
+  /// A daemon too busy to accept (a full backlog refuses a connect) still holds its lock, and counts
+  /// as live: taken for gone, a second daemon would start under the other name beside it.
+  func testADaemonHoldingItsLockIsLiveEvenWhenItsSocketRefuses() throws {
+    let directory = URL(fileURLWithPath: "/tmp/wr-lock-\(UUID().uuidString.prefix(8))")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let socket = directory.appendingPathComponent("agent.sock").path
+    let lock = directory.appendingPathComponent("agent.lock").path
+    XCTAssertTrue(FileManager.default.createFile(atPath: lock, contents: nil))
+    XCTAssertFalse(PersistentSessionPaths.isLive(socket), "an unheld lock and no listener")
+
+    let held = open(lock, O_RDWR)
+    XCTAssertGreaterThanOrEqual(held, 0)
+    XCTAssertEqual(flock(held, LOCK_EX | LOCK_NB), 0)
+    XCTAssertFalse(PersistentSessionPaths.answers(socket), "nothing accepts")
+    XCTAssertTrue(PersistentSessionPaths.isLive(socket), "but the lock is held")
+    close(held)
+    XCTAssertFalse(PersistentSessionPaths.isLive(socket), "released with its holder")
+
+    // Not under the new name: a daemon starting there must never find the app's probe on its lock.
+    let current = directory.appendingPathComponent("workroomd").path
+    let currentLock = open(
+      directory.appendingPathComponent("workroomd.lock").path, O_RDWR | O_CREAT, 0o600)
+    defer { close(currentLock) }
+    XCTAssertEqual(flock(currentLock, LOCK_EX | LOCK_NB), 0)
+    XCTAssertTrue(PersistentSessionPaths.holdsLock(current))
+    XCTAssertFalse(PersistentSessionPaths.isLive(current), "the new name goes by its socket alone")
+  }
+
+  /// An Application Support folder that can't be made falls back to /tmp, as v2.1.0's resolver did,
+  /// so a daemon already there is found and a new one can start.
   func testAnApplicationSupportThatCannotBeMadeFallsBackToTmp() throws {
     final class NoApplicationSupport: FileManager {
       override func url(
@@ -105,12 +172,13 @@ final class SessionBackendTests: XCTestCase {
     XCTAssertTrue(socket.path.hasPrefix("/tmp/workroom-"), socket.path)
   }
 
-  /// Liveness, not existence: a socket file a crash or reboot left behind is not a daemon.
+  /// Liveness, not existence: a socket file a crash or reboot left behind is not a daemon, or the
+  /// next one would start on the old name and it would never go away.
   func testASocketFileNothingListensOnDoesNotAnswer() throws {
     let directory = URL(fileURLWithPath: "/tmp/wr-answers-\(UUID().uuidString.prefix(8))")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let path = directory.appendingPathComponent("workroomd").path
+    let path = directory.appendingPathComponent("agent.sock").path
 
     let descriptor = try UnixSocketListener.listen(at: path)
     XCTAssertTrue(PersistentSessionPaths.answers(path), "a listening daemon answers")
