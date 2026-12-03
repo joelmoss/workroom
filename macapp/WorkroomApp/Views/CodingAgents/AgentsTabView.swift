@@ -15,7 +15,7 @@ import WorkroomDomain
 struct AgentsTabView: View {
   let state: AgentsTabState
   /// Its pane is the focused one.
-  var isFocused = true
+  let isFocused: Bool
   @State private var list = AgentsList()
   @State private var follower: AgentsTabsFollower?
   /// Set once the rows are in, so the scroll view's first layout already has the row its saved
@@ -33,9 +33,16 @@ struct AgentsTabView: View {
   /// the tab's, which outlive its view.
   private var past: AgentsPastSessions { state.past }
   private var layout: AgentsTabLayout { state.layout }
-  /// Where the list is scrolled to: the id of the coding agent at its top.
-  private var scrollPosition: Binding<AgentSession.ID?> {
-    Binding(get: { state.scrollAnchor }, set: { state.scrollAnchor = $0 })
+  /// Where the list is scrolled to: the id of the coding agent at its top, from the tab's `state`
+  /// and written back to it. Its own `@State`, so `.scrollPosition` gets the same binding on every
+  /// render: a fresh one each render (the pointer entering the list re-renders it) snapped the list
+  /// back to that row's top, moving a heading out from under a click (#754).
+  @State private var scrollID: AgentSession.ID?
+
+  init(state: AgentsTabState, isFocused: Bool = true) {
+    self.state = state
+    self.isFocused = isFocused
+    _scrollID = State(initialValue: state.scrollAnchor)
   }
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.themeTokens) private var tokens
@@ -206,7 +213,8 @@ struct AgentsTabView: View {
         .padding(.bottom, AgentsTabMetrics.listBottomInset)
         .animation(rowAnimation, value: list.sections)
       }
-      .scrollPosition(id: scrollPosition, anchor: .top)
+      .scrollPosition(id: $scrollID, anchor: .top)
+      .onChange(of: scrollID) { _, id in state.scrollAnchor = id }
       .onHover { list.isPointerInside = $0 }
       .focusable()
       .focused($focus, equals: .list)
