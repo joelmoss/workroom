@@ -533,9 +533,10 @@ fn an_answer_racing_the_deadline_has_one_winner() {
 /// Value: protects=the release paths the store sees: the terminal's answer (status leaves blocked
 /// after the hold started, but a hold started while the program was still working waits for it to
 /// block), the held tool's PostToolUse or PostToolUseFailure (a question's carries `answers`;
-/// another tool's or another input's doesn't release), a newer request replacing it, the app's release and Clear Status;
-/// fails_when=a hold started under working is released at once, or one answered in the terminal
-/// keeps its buttons; why_new=#770; seam=testdata/coding-agent-hooks
+/// another tool's or another input's doesn't release), a newer request replacing it, the app's
+/// release and Clear Status; fails_when=a hold started under working is released at once, or one
+/// answered in the terminal keeps its buttons; why_new=#770, #846 (a failed run);
+/// seam=testdata/coding-agent-hooks
 #[test]
 fn the_terminal_answering_releases_the_hold() {
     // Held while the program still reports working (spike 3: blocked comes 60–90 ms later).

@@ -420,8 +420,9 @@ that asked, and the outer agent's own blocked record or tool run never ends it.
   a hand-off. Rules are never sent.
 - **Every other end is no decision**, so the program's own prompt takes over: the terminal answered
   it (program status leaves `blocked` after the hold started, or the held tool's `PostToolUse`
-  or `PostToolUseFailure` arrives, matched by tool name and a digest of each field of the held input as the hook cuts it,
-  made when the hold starts, since a `PermissionRequest` has no `tool_use_id`); the
+  or `PostToolUseFailure` arrives, matched by tool name and a digest of each field of the held
+  input as the hook cuts it, made when the hold starts, since a `PermissionRequest` has no
+  `tool_use_id`); the
   hook's connection closed (Claude Code kills its hook when the terminal says No); a newer request
   in the same session (it replaces the held one, the newest evidence of what the program asks); no
   app left to answer (checked every 200 ms); `release`; or the deadline. A hold is never carried by
