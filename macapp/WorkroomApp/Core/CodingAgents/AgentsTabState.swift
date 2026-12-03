@@ -14,14 +14,19 @@ final class AgentsTabState {
   @ObservationIgnored var collapsed: Set<String>?
   /// The id of the coding agent at the top of the list.
   @ObservationIgnored var scrollAnchor: AgentSession.ID?
-  /// The past conversations Ended lists, read once the tab first shows them.
-  @ObservationIgnored private(set) lazy var past = AgentsPastSessions()
+  /// The past conversations Ended lists, read once the tab first shows them: given, the ones its
+  /// window last read (`AppStore.agentsPastSessions`), so a new tab starts from them.
+  @ObservationIgnored let past: AgentsPastSessions
   /// Counts ⌘F in the tab's pane, which the tab's view answers by focusing its filter.
   private(set) var findRequests = 0
 
-  init(grouping: AgentsList.Grouping = .byStatus, collapsed: Set<String>? = nil) {
+  init(
+    grouping: AgentsList.Grouping = .byStatus, collapsed: Set<String>? = nil,
+    past: AgentsPastSessions? = nil
+  ) {
     self.grouping = grouping
     self.collapsed = collapsed
+    self.past = past ?? AgentsPastSessions()
   }
 
   /// ⌘F (Edit ▸ Find) in the tab's pane.

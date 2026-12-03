@@ -1695,11 +1695,17 @@ final class TerminalPanes {
   }
 
   /// Every Agents tab this holder holds, strip by strip: one, but for the moment a move or a
-  /// restore lands a second (`closeExtraAgentsTabs`).
+  /// restore lands a second (`AppStore.closeAgentsTabs(keeping:)`).
   var agentsTabs: [(targetID: TerminalTarget.ID, tabID: TerminalTab.ID)] {
     targets.keys.sorted().flatMap { id in
       heldTabs(id).filter { $0.content.agentsState != nil }.map { (id, $0.id) }
     }
+  }
+
+  /// Whether `targetID`'s strip here holds an Agents tab. Reads that one target, so a row or a
+  /// chip asking it redraws on its own target's tabs, never on every target's.
+  func holdsAgentsTab(_ targetID: TerminalTarget.ID) -> Bool {
+    heldTabs(targetID).contains { $0.content.agentsState != nil }
   }
 
   /// A new Agents tab at the end of `target`'s strip, focused.

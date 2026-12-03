@@ -19,7 +19,7 @@ extension AppStore {
   /// Agents tab in.
   func isAgentsStandalone(_ targetID: TargetID) -> Bool {
     guard case .standalone = targetID else { return false }
-    return terminals.agentsTabs.contains { $0.targetID == targetID }
+    return terminals.holdsAgentsTab(targetID)
   }
 
   /// ⇧⌘A, Go ▸ Agents, the rail's Agents button, the Agents view's Overview row and the sidebar's
@@ -38,7 +38,8 @@ extension AppStore {
     let id = terminalsSection.addStandalone(after: terminalsSection.agentsAnchor)
     guard let sid = id.sidebarID, let target = target(for: sid) else { return }
     selectedTargetID = sid
-    terminals.addAgentsTab(for: target)
+    // From the past conversations the window's last Agents tab read, which its sidebar still shows.
+    terminals.addAgentsTab(for: target, state: AgentsTabState(past: agentsPastSessions))
     refreshSelectionHasTabs()
     markSessionDirty()
   }

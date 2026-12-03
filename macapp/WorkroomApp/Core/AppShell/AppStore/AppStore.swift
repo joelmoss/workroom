@@ -457,19 +457,21 @@ final class AppStore: ObservableObject {
   /// Every coding agent the app knows of, which the Agents view's attention dot reads. A seam for
   /// tests.
   @ObservationIgnored var agentsDirectory: AgentsDirectory = .shared
-  /// The past conversations (#772) the sidebar's Agents list reads which conversations run again
-  /// from while this window holds no Agents tab: none are read then. With one, it reads the tab's.
-  @ObservationIgnored private lazy var unreadAgentsPast = AgentsPastSessions()
+  /// The past conversations (#772) this window's Agents tab last read, kept once the tab closes or
+  /// moves away, so the sidebar's Agents list still leaves out what it last found running (#844),
+  /// and a new Agents tab here starts from them. None read before the window's first tab.
+  @ObservationIgnored private lazy var lastAgentsPast = AgentsPastSessions()
   /// The saved session, from an older build, showed its Agents page, which comes back as an Agents
   /// tab once its terminals have (`restorePersistedSessionIfPending`).
   @ObservationIgnored var pendingRestoreAgentsTab = false
 
-  /// The past conversations of this window's Agents tab, as it last read them (#772); none read
-  /// while it holds no Agents tab.
+  /// The past conversations of this window's Agents tab, as it last read them (#772); while it
+  /// holds none, those its last Agents tab read.
   var agentsPastSessions: AgentsPastSessions {
     guard let held = terminals.agentsTab, let target = terminalTarget(forID: held.targetID),
       let state = terminals.tab(held.tabID, for: target)?.content.agentsState
-    else { return unreadAgentsPast }
+    else { return lastAgentsPast }
+    if lastAgentsPast !== state.past { lastAgentsPast = state.past }
     return state.past
   }
   /// A PR write action (Phase 2b) is running — disables the PR actions menu so it can't double-fire.

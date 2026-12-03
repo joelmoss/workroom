@@ -27,11 +27,16 @@ struct OpenTarget: Identifiable, Hashable {
 
   /// A standalone terminal's or a terminal group's row: no project behind it, so it sits under the
   /// Terminals heading.
-  init(terminal sid: SidebarID, title: String, path: String) {
+  init(terminal sid: SidebarID, title: String, path: String, isAgents: Bool = false) {
     self.init(
       sid: sid, title: title, name: title, projectName: Self.terminalsHeading, projectPath: "",
       path: path, isRoot: false)
+    self.isAgents = isAgents
   }
+
+  /// Whether this is a standalone Agents tab's row (#754), which wears the Agents glyph, not a
+  /// terminal's.
+  private(set) var isAgents = false
 
   init(
     sid: SidebarID, title: String, name: String, projectName: String, projectPath: String,
@@ -50,9 +55,11 @@ struct OpenTarget: Identifiable, Hashable {
   var isTerminal: Bool { sid.isInTerminalsSection }
 
   /// The row's leading symbol, matching the sidebar's: a house for a root, a cube for a workroom, a
-  /// terminal for a standalone terminal, stacked terminals for a group.
+  /// terminal for a standalone terminal, stacked terminals for a group, the Agents glyph for a
+  /// standalone Agents tab.
   var glyph: String {
-    sid.terminalsGlyph ?? (isRoot ? "house" : "cube")
+    if isAgents { return AgentsIcon.systemImage }
+    return sid.terminalsGlyph ?? (isRoot ? "house" : "cube")
   }
 
   /// What the query matches against: the project name **then** the title, so a fuzzy subsequence can
@@ -97,7 +104,9 @@ enum OpenPickerModel {
     // need nothing but this Mac, so none is ever missing.
     let terminalRows = terminals.entries.compactMap { entry -> OpenTarget? in
       guard let target = terminals.target(for: entry.sidebarID) else { return nil }
-      return OpenTarget(terminal: entry.sidebarID, title: target.title, path: target.path)
+      return OpenTarget(
+        terminal: entry.sidebarID, title: target.title, path: target.path,
+        isAgents: terminals.isAgentsStandalone(entry.targetID))
     }
     return terminalRows + projectTargets(from: projects)
   }

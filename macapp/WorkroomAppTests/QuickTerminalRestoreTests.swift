@@ -88,6 +88,32 @@ final class QuickTerminalRestoreTests: XCTestCase {
     XCTAssertEqual(file.quickTerminal?.sessionIDs, Set(sessions))
   }
 
+  /// Value: protects=an Agents tab saved in the panel stays closed when the lab is off at launch,
+  /// and comes back with it on (#754); fails_when=the panel restores it with the lab off, since
+  /// the lab's launch check runs before the panel exists; seam=QuickTerminalController.restore
+  func testItsAgentsTabComesBackOnlyWithTheLab() async throws {
+    let before = makeController()
+    before.toggle()
+    let host = try XCTUnwrap(before.host)
+    host.terminals.addAgentsTab(for: host.target)
+    let saved = before.captureSession()
+    before.close()
+    let suiteName = "QuickTerminalRestoreTests.\(UUID().uuidString)"
+    let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    defer { suite.removePersistentDomain(forName: suiteName) }
+    let lab = AgentsLab(key: .init("agentsLab", default: false, suite: suite))
+
+    for on in [false, true] {
+      lab.set(on)
+      let after = makeController()
+      defer { after.close() }
+      after.agentsLab = lab
+      await after.restore(saved)
+      let restored = try XCTUnwrap(after.host)
+      XCTAssertEqual(restored.terminals.agentsTabs.count, on ? 1 : 0, "lab on: \(on)")
+    }
+  }
+
   /// Value: protects=the panel's layout (terminals, split, focus) coming back at launch, hidden,
   /// with the same sessions to reattach to (story 44); fails_when=its entry isn't written or read,
   /// a terminal or the split drops, or it shows itself; why_new=#661; seam=quit-and-restore over
