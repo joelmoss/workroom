@@ -171,9 +171,16 @@ struct AgentsPastRowView: View, Equatable {
     lhs.row == rhs.row && lhs.offer == rhs.offer && lhs.now == rhs.now
   }
 
-  private var canResume: Bool { !isRunning && offer.isAvailable }
+  private var canResume: Bool { row.offersResume && offer.isAvailable }
 
-  private var isRunning: Bool { !row.offersResume }
+  /// Running elsewhere's: no Resume at all, and a terminal for its mark.
+  private var isRunning: Bool { row.placement == .runningElsewhere }
+
+  /// Ended's while its conversation runs in a Workroom terminal with no row of its own yet
+  /// (#871): Resume is there, but off, saying where it runs.
+  private var runningInWorkroom: AgentRunningPlace? {
+    row.placement == .inWorkroom ? row.runningPlace : nil
+  }
 
   /// What Running elsewhere's rows say of themselves in their tooltip, and an Ended row's Resume
   /// says while its conversation runs elsewhere.
@@ -244,7 +251,7 @@ struct AgentsPastRowView: View, Equatable {
         if !isRunning {
           AgentsResumeButton(
             program: row.program, offer: offer, isRemote: row.conversation.host != .local,
-            identifier: "agents.past.resume", action: resume)
+            running: runningInWorkroom, identifier: "agents.past.resume", action: resume)
         }
       }
     }
@@ -265,7 +272,7 @@ struct AgentsPastRowView: View, Equatable {
         Divider()
       }
       AgentsConversationMenuItems(
-        conversation: row.conversation, fallbackCWD: nil, offersResume: !isRunning)
+        conversation: row.conversation, fallbackCWD: nil, offersResume: row.offersResume)
     }
     .help(tooltip)
     .accessibilityElement(children: .contain)
@@ -278,10 +285,12 @@ struct AgentsPastRowView: View, Equatable {
   }
 
   private var tooltip: String {
-    var lines =
+    let first =
       isRunning
-      ? [Self.runningElsewhereHelp, row.heading, row.cwdLine]
-      : ["\(row.program.name) conversation, ended", row.heading, row.cwdLine]
+      ? Self.runningElsewhereHelp
+      : runningInWorkroom != nil
+        ? Self.runningInWorkroomHelp : "\(row.program.name) conversation, ended"
+    var lines = [first, row.heading, row.cwdLine]
     if let updated = row.updatedAt {
       lines.append(
         "\(isRunning ? "Last active" : "Last updated") \(AgentLastActive.full(updated))")
@@ -292,7 +301,10 @@ struct AgentsPastRowView: View, Equatable {
   private var accessibilityLabel: String {
     var parts = [
       row.program.name, row.heading,
-      isRunning ? "running in a terminal outside Workroom" : "past conversation", row.cwdLine,
+      isRunning
+        ? "running in a terminal outside Workroom"
+        : runningInWorkroom != nil ? "running again in a Workroom terminal" : "past conversation",
+      row.cwdLine,
       row.metaLine,
     ]
     if let updated = row.updatedAt {

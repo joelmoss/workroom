@@ -130,7 +130,7 @@ final class AgentsEndedUITests: XCTestCase {
 
   /// Running elsewhere sits last, after Ended, folded with its count; open, it lists the
   /// conversation running outside Workroom with no action line (no Resume, no transcript) and
-  /// when it was last active. The one a Workroom terminal runs is listed in neither group.
+  /// when it was last active. The one a Workroom terminal with no row runs stays in Ended.
   func testRunningElsewhereIsFoldedAndOffersNoResume() {
     openEnded()
     let heading = element("agents.section.past.runningElsewhere")
@@ -161,9 +161,14 @@ final class AgentsEndedUITests: XCTestCase {
     XCTAssertFalse(
       pastRow(Past.runningElsewhere).exists, "a running conversation isn't listed as ended")
 
-    // The fixture workroom's past rows are built now: the in-session one is in neither group.
+    // The fixture workroom's past rows are built now. The one a Workroom terminal runs stays in
+    // Ended, saying where it runs, since that terminal has no row of its own to list it (#871).
     XCTAssertTrue(reveal(pastRow(Past.workroom)))
-    XCTAssertFalse(pastRow(Past.runningInSession).exists)
+    let inSession = pastRow(Past.runningInSession)
+    XCTAssertTrue(reveal(inSession), "its terminal has no row, so Ended keeps it")
+    XCTAssertTrue(
+      inSession.label.contains("running again in a Workroom terminal"),
+      "it says where it runs: \(inSession.label)")
     XCTAssertFalse(element("agents.running.row.\(Past.runningInSession)").exists)
   }
 

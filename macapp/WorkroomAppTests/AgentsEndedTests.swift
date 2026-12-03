@@ -901,8 +901,8 @@ final class AgentsEndedTests: XCTestCase {
   }
 
   /// A conversation with no `running` is Ended's; `{}` and a pid alone run outside Workroom, so
-  /// Running elsewhere lists them; one with a Workroom terminal session is that terminal's row,
-  /// listed in neither. The filter covers Running elsewhere as it does Ended.
+  /// Running elsewhere lists them; one with a Workroom terminal session is Ended's, Resume off,
+  /// until that terminal's own row lists it. The filter covers Running elsewhere as it does Ended.
   func testPastRowsArePartitionedByWhereTheyRun() async throws {
     var ended = Self.transcript(1)
     ended.firstPrompt = "Tidy the README"
@@ -916,27 +916,27 @@ final class AgentsEndedTests: XCTestCase {
       pid: 25961, session: "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b")
     let past = try await loaded([ended, unknown, process, inWorkroom])
 
-    XCTAssertEqual(past.rows.map(\.heading), ["Row 3", "Row 2", "Row 1"])
+    XCTAssertEqual(past.rows.map(\.heading), ["Row 4", "Row 3", "Row 2", "Row 1"])
     XCTAssertEqual(
-      past.rows.map(\.placement), [.runningElsewhere, .runningElsewhere, .ended])
+      past.rows.map(\.placement), [.inWorkroom, .runningElsewhere, .runningElsewhere, .ended])
     XCTAssertEqual(
-      past.rows.map(\.offersResume), [false, false, true],
+      past.rows.map(\.offersResume), [false, false, false, true],
       "only one not known to be running offers Resume")
-    XCTAssertEqual(past.visible(filter: "", excluding: []).map(\.heading), ["Row 1"])
+    XCTAssertEqual(past.visible(filter: "", excluding: []).map(\.heading), ["Row 4", "Row 1"])
     XCTAssertEqual(
       past.visibleRunningElsewhere(filter: "", excluding: []).map(\.heading), ["Row 3", "Row 2"])
     XCTAssertEqual(
       past.visibleRunningElsewhere(filter: "rename", excluding: []).map(\.heading), ["Row 3"])
     XCTAssertTrue(past.visibleRunningElsewhere(filter: "readme", excluding: []).isEmpty)
-    let shown = Set([past.rows[0].id])
+    let shown = Set([past.rows[1].id])
     XCTAssertEqual(
       past.visibleRunningElsewhere(filter: "", excluding: shown).map(\.heading), ["Row 2"])
   }
 
   /// Every conversation the host's daemon finds running is known to be running, and where: outside
-  /// Workroom, or in a Workroom terminal, by its session, though that one lists no past row. So a
-  /// kept ended session for it can't be resumed again, even when its terminal reports no
-  /// conversation id, as without the hooks (#844).
+  /// Workroom, or in a Workroom terminal, by its session. So a kept ended session for it can't be
+  /// resumed again, even when its terminal reports no conversation id, as without the hooks
+  /// (#844).
   func testAConversationRunningInAWorkroomTerminalIsKnownToBeRunning() async throws {
     let ended = Self.transcript(1)
     var elsewhere = Self.transcript(2)
@@ -946,7 +946,7 @@ final class AgentsEndedTests: XCTestCase {
       pid: 25961, session: "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b")
     let past = try await loaded([ended, elsewhere, inWorkroom])
 
-    XCTAssertEqual(past.rows.map(\.heading), ["Row 2", "Row 1"])
+    XCTAssertEqual(past.rows.map(\.heading), ["Row 3", "Row 2", "Row 1"])
     XCTAssertEqual(
       past.running,
       [
@@ -954,6 +954,39 @@ final class AgentsEndedTests: XCTestCase {
         "local|Claude Code|00000000-0000-4000-8000-000000000003": .workroom(
           session: UUID(uuidString: "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b")!),
       ])
+  }
+
+  /// Value: protects=a past conversation resumed in a Workroom terminal stays listed (#871): Ended
+  /// keeps its row, Resume off, until that terminal's own agent row lists it, then lets it go;
+  /// fails_when=it leaves Ended while no row shows it (no hooks, its agent hasn't reported), or
+  /// stays beside its terminal's row; why_new=#871; seam=`AgentsPastSessions.visible` with the
+  /// sessions that have an agent row, as `AgentsList.endedRows` takes them for kept rows
+  func testAPastConversationRunningInAWorkroomTerminalStaysInEndedUntilItsRowListsIt()
+    async throws
+  {
+    let terminal = UUID(uuidString: "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b")!
+    var inWorkroom = Self.transcript(1)
+    inWorkroom.running = ProgramStatusTranscriptRunning(
+      pid: 25961, session: terminal.uuidString.lowercased())
+    var elsewhere = Self.transcript(2)
+    elsewhere.running = ProgramStatusTranscriptRunning(pid: 39363)
+    let past = try await loaded([inWorkroom, elsewhere])
+    let row = try XCTUnwrap(past.rows.first { $0.heading == "Row 1" })
+    XCTAssertEqual(row.runningPlace, .workroom(session: terminal))
+    XCTAssertFalse(row.offersResume, "running, it never resumes")
+
+    XCTAssertEqual(
+      past.visible(filter: "", excluding: [], agents: []).map(\.heading), ["Row 1"],
+      "no row shows it yet")
+    XCTAssertEqual(
+      past.visible(filter: "", excluding: [], agents: [UUID()]).map(\.heading), ["Row 1"],
+      "another terminal's row doesn't")
+    XCTAssertTrue(
+      past.visible(filter: "", excluding: [], agents: [terminal]).isEmpty,
+      "its terminal's row shows it")
+    XCTAssertEqual(
+      past.visibleRunningElsewhere(filter: "", excluding: []).map(\.heading), ["Row 2"],
+      "Running elsewhere lists only one outside Workroom")
   }
 
   /// While the tab is shown, the rows are read again quietly every 30 s, however recent the last

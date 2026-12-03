@@ -182,7 +182,7 @@ import WorkroomWire
       /// Running elsewhere, with no Resume.
       static let runningElsewhere = "77200000-0000-4000-8000-000000000006"
       /// Claude Code in the fixture workroom, still running in a Workroom terminal session that no
-      /// fixture row shows: listed in neither Ended nor Running elsewhere.
+      /// fixture row shows: listed in Ended, Resume off, until that terminal has a row (#871).
       static let runningInSession = "77200000-0000-4000-8000-000000000007"
     }
 

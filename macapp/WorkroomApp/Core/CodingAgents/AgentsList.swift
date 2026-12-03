@@ -179,12 +179,24 @@ final class AgentsList {
       guard !liveIDs.contains(row.id) else { return false }
       guard let key = row.ended?.conversation.key else { return true }
       guard !liveConversations.contains(key) else { return false }
-      switch running[key] {
-      case nil: return true
-      case .elsewhere: return false
-      case .workroom(let session): return session.map { !agentIDs.contains($0) } ?? true
-      }
+      return running[key].map { !rowLists($0, agents: agentIDs) } ?? true
     }
+  }
+
+  /// Whether another row lists a conversation a host's daemon found running at `place`: Running
+  /// elsewhere, for one outside Workroom; for one in a Workroom terminal, that terminal's own agent
+  /// row, when `agents` (the sessions with one, `AgentRow.isAgent`) holds it. Until then, an Ended
+  /// row for it stays, its Resume off, so the conversation is never missing (#844, #871).
+  nonisolated static func rowLists(_ place: AgentRunningPlace, agents: Set<UUID>) -> Bool {
+    switch place {
+    case .elsewhere: true
+    case .workroom(let session): session.map(agents.contains) ?? false
+    }
+  }
+
+  /// The sessions with a row of their own (`AgentRow.isAgent`): what `rowLists` takes as `agents`.
+  var agentSessionIDs: Set<UUID> {
+    Set(directory.sessions.filter(AgentRow.isAgent).map(\.id))
   }
 
   /// Where `row`'s conversation runs again, when a host's daemon found it running (`running`),
