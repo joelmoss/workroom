@@ -73,10 +73,12 @@ struct AgentsTabView: View {
 
   // MARK: Ended and past conversations (#772)
 
-  /// The past conversations to draw: matching the filter, none a row already shows. Both
+  /// The past conversations to draw: matching the filter, none a row already shows, with one
+  /// running in a Workroom terminal until that terminal's own row lists it (#871). Both
   /// groupings list them, in Ended and Running elsewhere after the other groups (2026-11-28).
   private var pastRows: [AgentPastRow] {
-    past.visible(filter: list.filter, excluding: list.conversationKeys)
+    past.visible(
+      filter: list.filter, excluding: list.conversationKeys, agents: list.agentSessionIDs)
   }
 
   /// The conversations running in a terminal outside Workroom to draw, as `pastRows` are.
@@ -233,8 +235,8 @@ struct AgentsTabView: View {
     return Date(timeIntervalSince1970: (now / 60).rounded(.down) * 60)
   }
 
-  /// A past row: Ended's with Resume; Running elsewhere's with none, since resuming one would run
-  /// it twice.
+  /// A past row: Ended's with Resume, off while its conversation runs in a Workroom terminal;
+  /// Running elsewhere's with none, since resuming one would run it twice.
   private func pastRowView(_ row: AgentPastRow) -> some View {
     let workroom = row.match?.workroomKey
     let resumable = row.offersResume

@@ -19,7 +19,8 @@ enum AgentPastPlacement: Equatable, Sendable {
   /// Running in a terminal outside Workroom: Running elsewhere, with no Resume, since resuming it
   /// would run it twice.
   case runningElsewhere
-  /// Running in a Workroom terminal: listed in neither, as that terminal's own row shows it.
+  /// Running in a Workroom terminal: Ended, with Resume off, until that terminal's own row lists
+  /// it (`AgentsPastSessions.visible`); then in neither (#871).
   case inWorkroom
 }
 
@@ -86,12 +87,16 @@ struct AgentPastRow: Identifiable, Equatable, Sendable {
 
   var program: AgentProgram { .agent(conversation.program) }
 
-  /// Which group lists it: Ended, Running elsewhere, or neither, for one a Workroom terminal runs,
-  /// whose own row shows it.
+  /// Which group lists it: Ended, Running elsewhere, or, for one a Workroom terminal runs, Ended
+  /// until that terminal's own row shows it.
   var placement: AgentPastPlacement {
     guard let running else { return .ended }
     return running.isInWorkroom ? .inWorkroom : .runningElsewhere
   }
+
+  /// Where it runs, when the host's daemon found it running: outside Workroom, or in the Workroom
+  /// terminal of its session.
+  var runningPlace: AgentRunningPlace? { running.map(AgentRunningPlace.init) }
 
   /// Whether it offers Resume and Copy Resume Command: only one not known to be running, since
   /// resuming a running one would run it twice.
@@ -170,9 +175,9 @@ struct AgentPastRow: Identifiable, Equatable, Sendable {
 /// Newest first, without the conversations a row already shows. Read when the tab is first shown,
 /// quietly when it is shown again after `staleAfter`, and quietly every `refreshInterval` while it
 /// stays shown (`refreshWhileShown`), so Running elsewhere stays current; a reply a newer read
-/// overtook is dropped. A conversation still running is not Ended's: one running outside Workroom
-/// is listed in the tab's Running elsewhere, and one a Workroom terminal runs in neither
-/// (`AgentPastPlacement`).
+/// overtook is dropped. A conversation still running doesn't resume: one running outside Workroom
+/// is listed in the tab's Running elsewhere, and one a Workroom terminal runs stays in Ended, its
+/// Resume off, until that terminal's own row lists it (`AgentPastPlacement`).
 @MainActor
 @Observable
 final class AgentsPastSessions {
@@ -183,8 +188,7 @@ final class AgentsPastSessions {
   /// The rows, newest first.
   private(set) var rows: [AgentPastRow] = []
   /// Every conversation a host's daemon found running, by `AgentConversation.key`, and where:
-  /// outside Workroom, or in a Workroom terminal, which `rows` leave out. An ended session the app
-  /// keeps for one of them is running again, so it never resumes, even when its terminal reports
+  /// outside Workroom, or in a Workroom terminal. An ended session the app keeps for one of them is running again, so it never resumes, even when its terminal reports
   /// no conversation id, as without the hooks (#844); `AgentsList.endedRows` says when it is
   /// listed.
   private(set) var running: [String: AgentRunningPlace] = [:]
@@ -304,23 +308,24 @@ final class AgentsPastSessions {
   }
 
   /// Ended's rows for `filter`, without any conversation in `shown` (rows the list already has):
-  /// those not known to be running.
-  func visible(filter: String, excluding shown: Set<String>) -> [AgentPastRow] {
-    visible(.ended, filter: filter, excluding: shown)
+  /// those not known to be running, and those running in a Workroom terminal that has no agent row
+  /// yet (`agents`, the sessions with one: `AgentsList.agentSessionIDs`), as without the hooks
+  /// until its agent first reports, so the conversation is never missing (#871).
+  func visible(filter: String, excluding shown: Set<String>, agents: Set<UUID> = [])
+    -> [AgentPastRow]
+  {
+    rows.filter { row in
+      guard !shown.contains(row.id), row.matches(filter) else { return false }
+      return row.runningPlace.map { !AgentsList.rowLists($0, agents: agents) } ?? true
+    }
   }
 
   /// Running elsewhere's rows for `filter`, without any conversation in `shown`: those running in
   /// a terminal outside Workroom.
   func visibleRunningElsewhere(filter: String, excluding shown: Set<String>) -> [AgentPastRow] {
-    visible(.runningElsewhere, filter: filter, excluding: shown)
-  }
-
-  private func visible(
-    _ placement: AgentPastPlacement, filter: String, excluding shown: Set<String>
-  )
-    -> [AgentPastRow]
-  {
-    rows.filter { $0.placement == placement && !shown.contains($0.id) && $0.matches(filter) }
+    rows.filter {
+      $0.placement == .runningElsewhere && !shown.contains($0.id) && $0.matches(filter)
+    }
   }
 
   /// `conversation` as its host's daemon read it, when it lists it: the profile it ran in and its
@@ -456,9 +461,8 @@ final class AgentsPastSessions {
           let row = AgentPastRow(
             transcript, host: host, hostName: name, match: match(host, transcript.cwd))
         else { continue }
-        if let place = row.running.map(AgentRunningPlace.init) { running[row.id] = place }
-        // One a Workroom terminal runs is that terminal's row, never a past one.
-        guard row.placement != .inWorkroom, seen.insert(row.id).inserted else { continue }
+        if let place = row.runningPlace { running[row.id] = place }
+        guard seen.insert(row.id).inserted else { continue }
         next.append(row)
       }
     }
