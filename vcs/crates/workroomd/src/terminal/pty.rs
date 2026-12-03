@@ -824,8 +824,10 @@ const LOST_PTMX_RACE: i32 = -6;
 ///
 /// When processes or threads open ptys at once, `posix_openpt` (inside `openpty` and `forkpty`)
 /// can fail with errno `-6`, which is no real errno: measured, 1 call in about 600 under 32-way
-/// concurrency. The race spans processes, so no lock of ours can prevent it, and a daemon
-/// restoring several sessions at once would lose one with a meaningless error. The open fails
+/// concurrency. The store already makes one daemon's spawns one at a time, but the race spans
+/// processes: the app, terminals, ssh or another test suite opening a pty can make a spawn lose
+/// it, and no lock of ours reaches them. Without this the session failed with a meaningless
+/// error. The open fails
 /// before `forkpty` forks, so trying again creates no second child. Any other error is returned
 /// at once, and the last one is returned when every attempt lost.
 pub fn retry_ptmx_race<T>(mut attempt: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
