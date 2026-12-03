@@ -65,6 +65,9 @@ impl SessionStore {
         // Whether the repaint reached the client WHOLE. A client that only got part of one is not
         // registered below — see `SessionError::RepaintFailed`.
         let mut painted = true;
+        // Why it was not, for the log.
+        let mut unpainted = String::new();
+        let describe = super::describe_client(token, &identity);
         let size = {
             let mut attached = lock_or_recover(&attached);
             let mut replay = live_replay(&pty, &shadow);
@@ -124,22 +127,24 @@ impl SessionStore {
                     // So: `WRITE_TIMEOUT` of slack, plus the time the payload needs at a floor
                     // throughput. Still bounded — that is what keeps the lock hold finite — but the
                     // bound is one a working peer cannot trip.
-                    let deadline = Instant::now() + repaint_budget(replay.len());
+                    let budget = repaint_budget(replay.len());
+                    let deadline = Instant::now() + budget;
                     for chunk in replay.chunks(READ_CHUNK) {
                         if Instant::now() >= deadline {
                             painted = false;
+                            unpainted = format!(
+                                "it did not take its {}-byte repaint within {budget:?}",
+                                replay.len()
+                            );
                             break;
                         }
                         let bytes = terminal_envelope(
                             stream,
                             Frame::new(FrameKind::Output, chunk.to_vec()),
                         );
-                        if writer
-                            .write_all(&bytes)
-                            .and_then(|()| writer.flush())
-                            .is_err()
-                        {
+                        if let Err(error) = writer.write_all(&bytes).and_then(|()| writer.flush()) {
                             painted = false;
+                            unpainted = write_failure(&error);
                             break;
                         }
                     }
@@ -164,6 +169,7 @@ impl SessionStore {
                     // The connection is gone (`rpc::with_writer`): nothing was painted, so do not
                     // register.
                     painted = false;
+                    unpainted = "its connection had already gone".into();
                 }
             }
             if painted {
@@ -181,6 +187,7 @@ impl SessionStore {
                     keepalive: keepalive.map(Keepalive::new),
                     identity,
                     attached_at: u64::try_from(wall_now().as_millis()).unwrap_or(u64::MAX),
+                    session: id,
                 });
                 // Under the lock that registered it, so the events' clients change in the order
                 // `Attached::clients` does: a client dropped at once (`deliver`) is told leaving
@@ -207,6 +214,10 @@ impl SessionStore {
         // Checked after the lock is released, so the early `return None` above leaves nothing
         // registered and nothing half-owned.
         if !painted {
+            crate::note!(
+                "session {}: {describe} was not attached: {unpainted}",
+                id.to_hyphenated()
+            );
             return Err(SessionError::RepaintFailed(id.to_hyphenated()));
         }
         apply_size(&pty, &shadow, &attached, size, &self.hooks);
@@ -231,13 +242,15 @@ impl SessionStore {
     /// claimed. Closing one laptop must not strand the terminal at the geometry of the window that
     /// just went away. Unless it has stopped answering its probes (#593): that one's window is on
     /// a Mac nobody is at, so the size stays free for the next client to fill.
-    pub fn detach(&self, id: SessionId, token: u64) {
+    ///
+    /// `reason` is why its connection ended, for the log line its leaving writes.
+    pub fn detach(&self, id: SessionId, token: u64, reason: &str) {
         let Some((pty, shadow, attached)) = self.parts(id) else {
             return;
         };
         let size = {
             let mut attached = lock_or_recover(&attached);
-            remove(&mut attached, token, &self.hooks);
+            remove(&mut attached, token, &self.hooks, reason);
             attached.claim_for_sole_survivor()
         };
         apply_size(&pty, &shadow, &attached, size, &self.hooks);
@@ -365,28 +378,54 @@ pub(super) fn deliver(
     bytes: &[u8],
     hooks: &Hooks,
 ) -> Option<Size> {
-    let delivered = rpc::write(&target.writer, bytes);
-    if delivered {
-        return None;
-    }
+    let written = rpc::with_writer(&target.writer, |out| {
+        out.write_all(bytes).and_then(|()| out.flush())
+    });
+    let reason = match written {
+        Some(Ok(())) => return None,
+        Some(Err(error)) => write_failure(&error),
+        None => "its connection had already gone".into(),
+    };
     let mut attached = lock_or_recover(attached);
-    remove(&mut attached, target.token, hooks);
+    remove(&mut attached, target.token, hooks, &reason);
     attached.claim_for_sole_survivor()
+}
+
+/// Why a write to a client failed, as the log says it. A write that made no progress for
+/// `WRITE_TIMEOUT` is a client that stopped reading: the transport reports that as `TimedOut`
+/// (`FdStream`) or `WouldBlock` (a socket's `SO_SNDTIMEO`).
+fn write_failure(error: &std::io::Error) -> String {
+    match error.kind() {
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => {
+            format!("it stopped reading: a write to it made no progress for {WRITE_TIMEOUT:?}")
+        }
+        _ => format!("a write to it failed: {error}"),
+    }
 }
 
 /// Takes the client holding `token` off the session, and the size from it if it had it. Told to
 /// the events (#688) only when it was still there, so a client dropped for not reading, whose
 /// connection then ends, leaves once; under the lock that removed it, as `attach` tells one
-/// arriving.
-fn remove(attached: &mut Attached, token: u64, hooks: &Hooks) {
-    let before = attached.clients.len();
-    attached.clients.retain(|client| client.token != token);
+/// arriving. Logged once too, with `reason`, so the daemon's log says when and why each client
+/// left: a pane that showed "Process exited" while its session lived on is otherwise a mystery.
+fn remove(attached: &mut Attached, token: u64, hooks: &Hooks, reason: &str) {
+    let Some(index) = attached
+        .clients
+        .iter()
+        .position(|client| client.token == token)
+    else {
+        return;
+    };
+    let client = attached.clients.remove(index);
     if attached.owner == Some(token) {
         attached.owner = None;
     }
-    if attached.clients.len() < before {
-        hooks.client_detached(token);
-    }
+    hooks.client_detached(token);
+    crate::note!(
+        "session {}: {} detached: {reason}",
+        client.session.to_hyphenated(),
+        client.describe()
+    );
 }
 
 /// Resizes the pty and the shadow together, if there is a size to apply.

@@ -621,7 +621,8 @@ pub fn handle_connection_with<T: Transport>(
     // session never notices, because the eviction that would clean it up only happens on a failed
     // delivery.
     let mut failure = None;
-    'outer: loop {
+    // Why the connection ended, for the log line an attached client's leaving writes.
+    let ended: String = 'outer: loop {
         loop {
             match decoder.next_envelope() {
                 Ok(Some(envelope)) => {
@@ -634,27 +635,28 @@ pub fn handle_connection_with<T: Transport>(
                         &send,
                     ) && !send(&reply.encode())
                     {
-                        break 'outer;
+                        break 'outer "a reply to it could not be written".into();
                     }
                 }
                 Ok(None) => break,
                 Err(e) => {
+                    let reason = format!("it sent what the daemon could not read ({e:?})");
                     failure = Some(e);
-                    break 'outer;
+                    break 'outer reason;
                 }
             }
         }
         match reader.read(&mut buffer) {
-            Ok(0) => break,
+            Ok(0) => break "it closed its connection".into(),
             Ok(n) => {
                 services.deadline.heard();
                 decoder.push(&buffer[..n]);
             }
-            Err(_) => break,
+            Err(e) => break format!("reading from its connection failed: {e}"),
         }
-    }
+    };
 
-    attachment.end(&sessions);
+    attachment.end(&sessions, &ended);
     match failure {
         Some(e) => Err(e),
         None => Ok(()),

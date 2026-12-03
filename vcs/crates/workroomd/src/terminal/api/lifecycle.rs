@@ -778,6 +778,7 @@ mod tests {
             identity: ClientIdentity {
                 kind,
                 hostname: host.map(str::to_string),
+                peer: None,
             },
             attached_at: at,
             columns: 80,
