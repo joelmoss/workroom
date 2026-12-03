@@ -128,7 +128,7 @@ Each pane shows a terminal session that the session daemon runs. When the pane l
 - `workroomd: killed by signal 15 (SIGTERM) from pid 83981 (pkill)`: another program sent the signal. Here a `pkill` matched the pane's processes.
 - `workroomd: the session daemon closed this terminal's connection, and attaching again failed: …`: the daemon dropped the pane, or it is gone.
 
-The daemon also writes a line for every client that leaves a session, with the session id, the client's process id and the reason. Look in `workroomd.log`, in `~/Library/Application Support/com.developwithstyle.workroom/sessions/` (`com.developwithstyle.workroom.nightly` for Nightly). Run `workroom sessions --all` to see the sessions that are still running.
+The daemon also writes a line for every client that leaves a session, with the session id, the client's process id and the reason. Look in `workroomd.log`, beside the daemon's socket. In a Workroom terminal, that is `$WORKROOM_DAEMON.log`. The socket is usually in `~/Library/Application Support/com.developwithstyle.workroom/sessions/` (`com.developwithstyle.workroom.nightly` for Nightly). When that path is too long for a socket, it is in `/tmp/workroom-<uid>-<bundle>` instead. Run `workroom sessions --all` to see the sessions that are still running.
 
 ## A remote workroom's host can't be reached
 

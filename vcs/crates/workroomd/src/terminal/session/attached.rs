@@ -169,7 +169,7 @@ impl SessionStore {
                     // The connection is gone (`rpc::with_writer`): nothing was painted, so do not
                     // register.
                     painted = false;
-                    unpainted = "its connection had already gone".into();
+                    unpainted = CONNECTION_GONE.into();
                 }
             }
             if painted {
@@ -248,11 +248,12 @@ impl SessionStore {
         let Some((pty, shadow, attached)) = self.parts(id) else {
             return;
         };
-        let size = {
+        let (size, departure) = {
             let mut attached = lock_or_recover(&attached);
-            remove(&mut attached, token, &self.hooks, reason);
-            attached.claim_for_sole_survivor()
+            let departure = remove(&mut attached, token, &self.hooks, reason);
+            (attached.claim_for_sole_survivor(), departure)
         };
+        log_departure(departure);
         apply_size(&pty, &shadow, &attached, size, &self.hooks);
     }
 
@@ -384,12 +385,19 @@ pub(super) fn deliver(
     let reason = match written {
         Some(Ok(())) => return None,
         Some(Err(error)) => write_failure(&error),
-        None => "its connection had already gone".into(),
+        None => CONNECTION_GONE.into(),
     };
-    let mut attached = lock_or_recover(attached);
-    remove(&mut attached, target.token, hooks, &reason);
-    attached.claim_for_sole_survivor()
+    let (size, departure) = {
+        let mut attached = lock_or_recover(attached);
+        let departure = remove(&mut attached, target.token, hooks, &reason);
+        (attached.claim_for_sole_survivor(), departure)
+    };
+    log_departure(departure);
+    size
 }
+
+/// Why a client whose connection was already closed was dropped, or never attached.
+const CONNECTION_GONE: &str = "its connection had already gone";
 
 /// Why a write to a client failed, as the log says it. A write that made no progress for
 /// `WRITE_TIMEOUT` is a client that stopped reading: the transport reports that as `TimedOut`
@@ -406,26 +414,35 @@ fn write_failure(error: &std::io::Error) -> String {
 /// Takes the client holding `token` off the session, and the size from it if it had it. Told to
 /// the events (#688) only when it was still there, so a client dropped for not reading, whose
 /// connection then ends, leaves once; under the lock that removed it, as `attach` tells one
-/// arriving. Logged once too, with `reason`, so the daemon's log says when and why each client
-/// left: a pane that showed "Process exited" while its session lived on is otherwise a mystery.
-fn remove(attached: &mut Attached, token: u64, hooks: &Hooks, reason: &str) {
-    let Some(index) = attached
+/// arriving.
+///
+/// Returns the line that says when and why it left, for `log_departure` once the caller has let
+/// go of the lock: a pane that showed "Process exited" while its session lived on is otherwise a
+/// mystery. Not logged here, under the lock: a log write that blocks (a supervisor's stderr pipe
+/// nobody drains) would stall the session's output, attaches and resizes with it.
+fn remove(attached: &mut Attached, token: u64, hooks: &Hooks, reason: &str) -> Option<String> {
+    let index = attached
         .clients
         .iter()
-        .position(|client| client.token == token)
-    else {
-        return;
-    };
+        .position(|client| client.token == token)?;
     let client = attached.clients.remove(index);
     if attached.owner == Some(token) {
         attached.owner = None;
     }
     hooks.client_detached(token);
-    crate::note!(
+    Some(format!(
         "session {}: {} detached: {reason}",
         client.session.to_hyphenated(),
         client.describe()
-    );
+    ))
+}
+
+/// Logs the line `remove` returned, if it removed anyone. Call it with the attachment lock
+/// released.
+fn log_departure(departure: Option<String>) {
+    if let Some(line) = departure {
+        crate::note!("{line}");
+    }
 }
 
 /// Resizes the pty and the shadow together, if there is a size to apply.
