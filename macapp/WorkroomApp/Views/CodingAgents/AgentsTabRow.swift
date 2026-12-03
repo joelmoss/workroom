@@ -41,9 +41,9 @@ struct AgentsTabRow: View, Equatable {
   let canOpenInNewWindow: Bool
   /// What an Ended row's Resume would do, or why it can't (`AgentsNavigator.resumeOffer`).
   var resumeOffer: AgentResumeOffer = .unavailable(.noCommand)
-  /// An Ended row's conversation is running again in a terminal outside Workroom: Resume is off,
-  /// and says why.
-  var isRunningElsewhere = false
+  /// Where an Ended row's conversation runs again, if it does (`AgentsList.runningPlace`): Resume
+  /// is off, and says where.
+  var running: AgentRunningPlace?
   /// When the tab last read the past conversations: an Ended row says when it was last active as
   /// of this, so it is drawn again with each read rather than ticking. nil: as of now.
   var now: Date?
@@ -55,11 +55,11 @@ struct AgentsTabRow: View, Equatable {
     lhs.row == rhs.row && lhs.workroomRow == rhs.workroomRow && lhs.isSelected == rhs.isSelected
       && lhs.listHasFocus == rhs.listHasFocus && lhs.isReplyOpen == rhs.isReplyOpen
       && lhs.canOpenInNewWindow == rhs.canOpenInNewWindow && lhs.resumeOffer == rhs.resumeOffer
-      && lhs.isRunningElsewhere == rhs.isRunningElsewhere && lhs.now == rhs.now
+      && lhs.running == rhs.running && lhs.now == rhs.now
   }
 
   /// An Ended row's conversation can be resumed now.
-  private var canResume: Bool { !isRunningElsewhere && resumeOffer.isAvailable }
+  private var canResume: Bool { running == nil && resumeOffer.isAvailable }
 
   /// The time column: a live row's time in its state, ticking; an ended one's when it was last
   /// active as of `now` (`AgentLastActive`), with Resume in its place while the row is hovered or
@@ -72,7 +72,7 @@ struct AgentsTabRow: View, Equatable {
       ) {
         AgentsResumeButton(
           program: row.program, offer: resumeOffer, isRemote: row.host != .local,
-          isRunningElsewhere: isRunningElsewhere, identifier: "agents.row.resume",
+          running: running, identifier: "agents.row.resume",
           action: actions.resume)
       }
     } else {

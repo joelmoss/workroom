@@ -68,7 +68,7 @@ struct AgentsTabView: View {
     .onChange(of: runningElsewhereCollapsed) { _, collapsed in
       if !collapsed { past.loadIfNeeded() }
     }
-    .onChange(of: hiddenEnded, initial: true) { _, keys in list.runningElsewhere = keys }
+    .onChange(of: past.running, initial: true) { _, running in list.running = running }
   }
 
   // MARK: Ended and past conversations (#772)
@@ -84,9 +84,9 @@ struct AgentsTabView: View {
     past.visibleRunningElsewhere(filter: list.filter, excluding: list.conversationKeys)
   }
 
-  /// The kept ended sessions Ended leaves out: those running again, outside Workroom, which
-  /// Running elsewhere lists instead, or in a Workroom terminal, whose own row shows it.
-  private var hiddenEnded: Set<String> { past.runningKeys }
+  /// When the past conversations were last read: a Resume whose wait lapsed after it is still
+  /// taken as under way (`AgentResumesInFlight.awaitsRead`), never read as long ago as can be.
+  private var readAt: Date { past.loadedAt ?? .distantPast }
 
   private var endedCollapsed: Bool {
     list.collapsed.contains(AgentsList.sectionID(.ended))
@@ -206,14 +206,11 @@ struct AgentsTabView: View {
     if let conversation = row.ended?.conversation {
       row.ended?.conversation = past.resolved(conversation)
     }
-    // One whose conversation runs again (a pane still open on it) never resumes: that would run it
+    // One whose conversation runs again in another terminal never resumes: that would run it
     // twice.
-    let isRunningElsewhere =
-      row.ended.map {
-        past.runningKeys.contains($0.conversation.key)
-      } ?? false
+    let running = AgentsList.runningPlace(of: row, in: past.running)
     let resumeOffer = row.ended.map {
-      AgentsNavigator.shared.resumeOffer($0.conversation, workroom: $0.workroom)
+      AgentsNavigator.shared.resumeOffer($0.conversation, workroom: $0.workroom, readAt: readAt)
     }
     return AgentsTabRow(
       row: row, workroomRow: session.flatMap(AgentChanges.workroomRow(of:)),
@@ -221,7 +218,7 @@ struct AgentsTabView: View {
       isReplyOpen: replyOpen == row.id,
       canOpenInNewWindow: session.map(AgentsNavigator.shared.canOpenInNewWindow) ?? false,
       resumeOffer: resumeOffer ?? .unavailable(.noCommand),
-      isRunningElsewhere: isRunningElsewhere, now: row.ended == nil ? nil : endedNow,
+      running: running, now: row.ended == nil ? nil : endedNow,
       actions: actions(for: row)
     )
     .equatable()
@@ -243,11 +240,14 @@ struct AgentsTabView: View {
     let resumable = row.offersResume
     return AgentsPastRowView(
       row: row,
-      offer: AgentsNavigator.shared.resumeOffer(row.conversation, workroom: workroom),
+      offer: AgentsNavigator.shared.resumeOffer(
+        row.conversation, workroom: workroom, readAt: readAt),
       now: endedNow,
       resume: {
         guard resumable else { return }
-        if !AgentsNavigator.shared.resume(row.conversation, workroom: workroom) { NSSound.beep() }
+        if !AgentsNavigator.shared.resume(row.conversation, workroom: workroom, readAt: readAt) {
+          NSSound.beep()
+        }
       }
     )
     .equatable()
@@ -294,10 +294,10 @@ struct AgentsTabView: View {
         if wasReplying { focusList() }
       },
       resume: {
-        guard let ended else { return }
-        if !AgentsNavigator.shared.resume(ended.conversation, workroom: ended.workroom) {
-          NSSound.beep()
-        }
+        guard let ended, AgentsList.runningPlace(of: row, in: past.running) == nil,
+          AgentsNavigator.shared.resume(
+            ended.conversation, workroom: ended.workroom, readAt: readAt)
+        else { return NSSound.beep() }
       },
       clear: { list.clearEnded(row) })
   }
@@ -374,9 +374,9 @@ struct AgentsTabView: View {
       let ended = row.ended
     else { return open(id) }
     selected = id
-    let conversation = past.resolved(ended.conversation)
-    guard !past.runningKeys.contains(conversation.key),
-      AgentsNavigator.shared.resume(conversation, workroom: ended.workroom)
+    guard AgentsList.runningPlace(of: row, in: past.running) == nil,
+      AgentsNavigator.shared.resume(
+        past.resolved(ended.conversation), workroom: ended.workroom, readAt: readAt)
     else { return NSSound.beep() }
   }
 

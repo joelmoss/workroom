@@ -18,8 +18,9 @@ struct AgentsResumeButton: View {
   let program: AgentProgram
   let offer: AgentResumeOffer
   let isRemote: Bool
-  /// Running again in a terminal outside Workroom: off, since resuming it would run it twice.
-  var isRunningElsewhere = false
+  /// Where its conversation runs again, if it does (`AgentsList.runningPlace`): off, since resuming
+  /// it would run it twice, saying where.
+  var running: AgentRunningPlace?
   let identifier: String
   let action: () -> Void
 
@@ -32,10 +33,9 @@ struct AgentsResumeButton: View {
     }
     // Compact: it takes a row's time column, as tall as the row's first line.
     .buttonStyle(AgentActionButtonStyle(kind: .secondary, compact: true))
-    .disabled(isRunningElsewhere || !offer.isAvailable)
+    .disabled(running != nil || !offer.isAvailable)
     .help(
-      isRunningElsewhere
-        ? AgentsPastRowView.runningElsewhereHelp : offer.help(program: program, isRemote: isRemote)
+      running.map(AgentsPastRowView.runningHelp) ?? offer.help(program: program, isRemote: isRemote)
     )
     .accessibilityIdentifier(identifier)
   }
@@ -178,6 +178,18 @@ struct AgentsPastRowView: View, Equatable {
   /// What Running elsewhere's rows say of themselves in their tooltip, and an Ended row's Resume
   /// says while its conversation runs elsewhere.
   static let runningElsewhereHelp = "Running in a terminal outside Workroom. Resume it there."
+
+  /// What an Ended row's Resume says while its conversation runs again in another Workroom
+  /// terminal (#844).
+  static let runningInWorkroomHelp = "Running again in a Workroom terminal. Resume it there."
+
+  /// What an Ended row's Resume says while its conversation runs again at `place`.
+  static func runningHelp(_ place: AgentRunningPlace) -> String {
+    switch place {
+    case .elsewhere: runningElsewhereHelp
+    case .workroom: runningInWorkroomHelp
+    }
+  }
 
   var body: some View {
     HStack(alignment: .top, spacing: M.columnGap) {

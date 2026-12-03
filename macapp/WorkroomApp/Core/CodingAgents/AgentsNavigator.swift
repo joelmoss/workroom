@@ -214,9 +214,13 @@ final class AgentsNavigator {
   /// What Resume would do with `conversation` now, or why it can't (`AgentResumeOffer`): a new
   /// tab in a workroom a window lists for it; else, on this Mac, a new standalone terminal in its
   /// folder (ADR 0077), since a terminal needs no project. A host's conversation needs a
-  /// workroom, as standalone terminals are this Mac's only.
-  func resumeOffer(_ conversation: AgentConversation, workroom: String?) -> AgentResumeOffer {
-    resumePlan(conversation, workroom: workroom).offer
+  /// workroom, as standalone terminals are this Mac's only. `readAt`, when the list last read the
+  /// past conversations: a Resume whose wait lapsed after it is still taken as under way
+  /// (`AgentResumesInFlight.awaitsRead`); nil holds none up that way.
+  func resumeOffer(_ conversation: AgentConversation, workroom: String?, readAt: Date? = nil)
+    -> AgentResumeOffer
+  {
+    resumePlan(conversation, workroom: workroom, readAt: readAt).offer
   }
 
   /// Whether `resume` can open `conversation` (`resumeOffer`).
@@ -239,8 +243,14 @@ final class AgentsNavigator {
     }
   }
 
-  private func resumePlan(_ conversation: AgentConversation, workroom: String?) -> ResumePlan {
-    if resumesInFlight.contains(conversation) { return .unavailable(.resuming) }
+  private func resumePlan(_ conversation: AgentConversation, workroom: String?, readAt: Date?)
+    -> ResumePlan
+  {
+    if resumesInFlight.contains(conversation)
+      || readAt.map({ resumesInFlight.awaitsRead(conversation, readAt: $0) }) == true
+    {
+      return .unavailable(.resuming)
+    }
     let plan: ResumePlan
     if let (store, target) = resumeTarget(
       on: conversation.host, workroom: workroom, cwd: conversation.cwd)
@@ -276,10 +286,11 @@ final class AgentsNavigator {
   /// Resume: a new tab whose new session runs the program's resume command in the conversation's
   /// folder, on its host (ADR 0082's resume launch): in its workroom when a window lists one,
   /// else in a new standalone terminal in the current window, placed and selected as New
-  /// Standalone Terminal places one. False when it can't (`resumeOffer` says why).
+  /// Standalone Terminal places one. False when it can't (`resumeOffer`, with the same `readAt`,
+  /// says why).
   @discardableResult
-  func resume(_ conversation: AgentConversation, workroom: String?) -> Bool {
-    switch resumePlan(conversation, workroom: workroom) {
+  func resume(_ conversation: AgentConversation, workroom: String?, readAt: Date? = nil) -> Bool {
+    switch resumePlan(conversation, workroom: workroom, readAt: readAt) {
     case .unavailable:
       return false
     case .workroom(let store, let target, let command):

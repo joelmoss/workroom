@@ -23,6 +23,21 @@ enum AgentPastPlacement: Equatable, Sendable {
   case inWorkroom
 }
 
+/// Where a conversation a host's daemon found running runs (`AgentsPastSessions.running`).
+enum AgentRunningPlace: Equatable, Sendable {
+  /// In a terminal outside Workroom: Running elsewhere lists it.
+  case elsewhere
+  /// In the Workroom terminal whose daemon session is `session`; nil when the daemon named none
+  /// that is a UUID.
+  case workroom(session: UUID?)
+
+  init(_ running: ProgramStatusTranscriptRunning) {
+    self =
+      running.isInWorkroom
+      ? .workroom(session: running.session.flatMap(UUID.init(uuidString:))) : .elsewhere
+  }
+}
+
 /// One past conversation in the Ended group (#772): what the program recorded of it, read by the
 /// host's daemon. Every text came from the transcript, so it is shown as plain text only.
 struct AgentPastRow: Identifiable, Equatable, Sendable {
@@ -167,11 +182,12 @@ final class AgentsPastSessions {
 
   /// The rows, newest first.
   private(set) var rows: [AgentPastRow] = []
-  /// Every conversation a host's daemon found running, by `AgentConversation.key`: outside
-  /// Workroom, and in a Workroom terminal too, which `rows` leave out. An ended session the app
-  /// keeps for one of them is running again, so it isn't listed as ended and never resumes, even
-  /// when its terminal reports no session id, as without the hooks (#844).
-  private(set) var runningKeys: Set<String> = []
+  /// Every conversation a host's daemon found running, by `AgentConversation.key`, and where:
+  /// outside Workroom, or in a Workroom terminal, which `rows` leave out. An ended session the app
+  /// keeps for one of them is running again, so it never resumes, even when its terminal reports
+  /// no conversation id, as without the hooks (#844); `AgentsList.endedRows` says when it is
+  /// listed.
+  private(set) var running: [String: AgentRunningPlace] = [:]
   private(set) var phase: Phase = .idle
   /// Some host said older conversations may exist past the limit: Show More asks for more.
   private(set) var canShowMore = false
@@ -432,7 +448,7 @@ final class AgentsPastSessions {
   ) {
     var seen = Set<String>()
     var next: [AgentPastRow] = []
-    var running = Set<String>()
+    var running: [String: AgentRunningPlace] = [:]
     for (host, transcripts) in found {
       let name = host == .local ? nil : hostName(host)
       for transcript in transcripts {
@@ -440,13 +456,13 @@ final class AgentsPastSessions {
           let row = AgentPastRow(
             transcript, host: host, hostName: name, match: match(host, transcript.cwd))
         else { continue }
-        if row.placement != .ended { running.insert(row.id) }
+        if let place = row.running.map(AgentRunningPlace.init) { running[row.id] = place }
         // One a Workroom terminal runs is that terminal's row, never a past one.
         guard row.placement != .inWorkroom, seen.insert(row.id).inserted else { continue }
         next.append(row)
       }
     }
-    if running != runningKeys { runningKeys = running }
+    if running != self.running { self.running = running }
     next.sort { lhs, rhs in
       switch (lhs.updatedAt, rhs.updatedAt) {
       case (let left?, let right?) where left != right: return left > right

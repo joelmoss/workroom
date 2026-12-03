@@ -378,6 +378,44 @@ final class AgentsEndedTests: XCTestCase {
     XCTAssertFalse(resumes.contains(claude), "nothing heard of it within the timeout")
   }
 
+  /// Value: protects=no second Resume when its 30 s wait ran out before a read of the past
+  /// conversations could see it running (#844): Resume stays off until a read newer than the
+  /// lapse, and comes back at once when the Resume came to nothing or a session reported the
+  /// conversation; fails_when=Resume is offered again the moment the wait lapses, or a failed
+  /// Resume keeps it off; why_new=the #844 review; seam=`timeout` and `now`
+  func testALapsedResumeWaitsForAReadNewerThanItsLapse() async {
+    let resumes = AgentResumesInFlight()
+    let lapse = Date(timeIntervalSince1970: 1_800_000_000)
+    resumes.now = { lapse }
+    resumes.timeout = 0.05
+    let claude = conversation()
+    let navigator = AgentsNavigator()
+    navigator.resumesInFlight = resumes
+    navigator.stores = { [] }
+    navigator.currentStore = { nil }
+
+    _ = resumes.begin(claude)
+    try? await Task.sleep(for: .milliseconds(200))
+    XCTAssertFalse(resumes.contains(claude), "its wait lapsed")
+    XCTAssertTrue(resumes.awaitsRead(claude, readAt: lapse.addingTimeInterval(-29)))
+    XCTAssertTrue(resumes.awaitsRead(claude, readAt: lapse))
+    XCTAssertEqual(
+      navigator.resumeOffer(claude, workroom: nil, readAt: lapse), .unavailable(.resuming))
+    XCTAssertFalse(navigator.resume(claude, workroom: nil, readAt: lapse))
+    XCTAssertFalse(
+      resumes.awaitsRead(claude, readAt: lapse.addingTimeInterval(1)), "a newer read decides")
+    XCTAssertFalse(
+      resumes.awaitsRead(conversation(.codex), readAt: lapse), "another program's conversation")
+
+    resumes.reported(program: "claude", sessionID: id)
+    XCTAssertFalse(resumes.awaitsRead(claude, readAt: lapse), "its session reported it")
+
+    resumes.timeout = 3600
+    let failed = resumes.begin(claude)
+    failed()
+    XCTAssertFalse(resumes.awaitsRead(claude, readAt: lapse), "it came to nothing")
+  }
+
   /// Value: protects=Resume offered on no surface, and doing nothing, while one of the same
   /// conversation is under way; fails_when=`canResume` or `resume` ignores the Resume under way;
   /// why_new=a #772 review; seam=the navigator's `resumesInFlight` and `stores`
@@ -608,10 +646,47 @@ final class AgentsEndedTests: XCTestCase {
     XCTAssertEqual(
       AgentsList.endedRows([kept], live: [elsewhere]).count, 1,
       "the same id on another host is another conversation")
+    let key = try XCTUnwrap(row.ended?.conversation.key)
     XCTAssertTrue(
-      AgentsList.endedRows([kept], live: [], runningElsewhere: [row.ended!.conversation.key])
-        .isEmpty,
+      AgentsList.endedRows([kept], live: [], running: [key: .elsewhere]).isEmpty,
       "a kept conversation running again outside Workroom isn't ended")
+  }
+
+  /// Value: protects=a kept conversation resumed in a Workroom terminal shown once (#844): its
+  /// Ended row goes once that terminal's own agent row lists it, and stays, with Resume off,
+  /// until then, so it is never missing from the tab; fails_when=the Ended row stays beside the
+  /// terminal's row, or goes while no row shows the conversation; why_new=the #844 review;
+  /// seam=`AgentsList.endedRows` and `AgentsList.runningPlace`
+  func testAConversationRunningInAWorkroomTerminalLeavesEndedOnceItsRowListsIt() throws {
+    let kept = ended(conversation: id)
+    let row = try XCTUnwrap(AgentRow(ended: kept))
+    let key = try XCTUnwrap(row.ended?.conversation.key)
+    // Without hooks, the terminal's agent reports its state but no conversation id.
+    let reporting = F.session(working: true)
+    let quiet = F.session(reporting: false)
+    XCTAssertTrue(AgentRow.isAgent(reporting))
+    XCTAssertFalse(AgentRow.isAgent(quiet))
+
+    XCTAssertTrue(
+      AgentsList.endedRows(
+        [kept], live: [reporting], running: [key: .workroom(session: reporting.id)]
+      ).isEmpty, "its terminal's row shows it")
+    XCTAssertEqual(
+      AgentsList.endedRows([kept], live: [quiet], running: [key: .workroom(session: quiet.id)])
+        .map(\.id), [kept.id], "no row shows it yet")
+    XCTAssertEqual(
+      AgentsList.endedRows(
+        [kept], live: [reporting], running: [key: .workroom(session: UUID())]
+      ).map(\.id), [kept.id], "another terminal's row doesn't")
+
+    XCTAssertEqual(
+      AgentsList.runningPlace(of: row, in: [key: .workroom(session: quiet.id)]),
+      .workroom(session: quiet.id), "listed, its Resume is off")
+    XCTAssertNil(AgentsList.runningPlace(of: row, in: [:]))
+    let own = AgentRow(ended: ended(quiet.id, conversation: id))
+    XCTAssertNil(
+      own.flatMap { AgentsList.runningPlace(of: $0, in: [key: .workroom(session: quiet.id)]) },
+      "its own terminal, which the daemon hasn't seen it leave yet, holds nothing up")
   }
 
   /// A live session whose conversation ended offers Resume with its own conversation; Clear All on
@@ -858,10 +933,10 @@ final class AgentsEndedTests: XCTestCase {
       past.visibleRunningElsewhere(filter: "", excluding: shown).map(\.heading), ["Row 2"])
   }
 
-  /// Every conversation the host's daemon finds running is known to be running, in a Workroom
-  /// terminal too, though that one lists no past row: a kept ended session for it is hidden and
-  /// can't be resumed again, even when its terminal reports no session id, as without the hooks
-  /// (#844).
+  /// Every conversation the host's daemon finds running is known to be running, and where: outside
+  /// Workroom, or in a Workroom terminal, by its session, though that one lists no past row. So a
+  /// kept ended session for it can't be resumed again, even when its terminal reports no
+  /// conversation id, as without the hooks (#844).
   func testAConversationRunningInAWorkroomTerminalIsKnownToBeRunning() async throws {
     let ended = Self.transcript(1)
     var elsewhere = Self.transcript(2)
@@ -873,10 +948,11 @@ final class AgentsEndedTests: XCTestCase {
 
     XCTAssertEqual(past.rows.map(\.heading), ["Row 2", "Row 1"])
     XCTAssertEqual(
-      past.runningKeys,
+      past.running,
       [
-        "local|Claude Code|00000000-0000-4000-8000-000000000002",
-        "local|Claude Code|00000000-0000-4000-8000-000000000003",
+        "local|Claude Code|00000000-0000-4000-8000-000000000002": .elsewhere,
+        "local|Claude Code|00000000-0000-4000-8000-000000000003": .workroom(
+          session: UUID(uuidString: "6f1c2a8e-3b4d-4e5f-8a9b-0c1d2e3f4a5b")!),
       ])
   }
 
