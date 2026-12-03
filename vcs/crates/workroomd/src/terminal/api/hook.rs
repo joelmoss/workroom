@@ -41,9 +41,9 @@ pub fn input() -> Value {
                 "type": "string",
                 "description": "The hook event, as the program names it (`hook_event_name`): \
                                 `SessionStart`, `UserPromptSubmit`, `PreToolUse`, \
-                                `PostToolUse`, `Stop`, `SubagentStart`, `SubagentStop`, \
-                                `SessionEnd`, `PermissionRequest`. Any other is accepted and \
-                                changes nothing.",
+                                `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStart`, \
+                                `SubagentStop`, `SessionEnd`, `PermissionRequest`. Any other is \
+                                accepted and changes nothing.",
             },
             "payload": {
                 "type": "object",

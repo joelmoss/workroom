@@ -773,7 +773,7 @@ Since revision 2.
 
 | Field | Type | Required | Description |
 | ----- | ---- | -------- | ----------- |
-| `event` | string | yes | The hook event, as the program names it (`hook_event_name`): `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStart`, `SubagentStop`, `SessionEnd`, `PermissionRequest`. Any other is accepted and changes nothing. |
+| `event` | string | yes | The hook event, as the program names it (`hook_event_name`): `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStart`, `SubagentStop`, `SessionEnd`, `PermissionRequest`. Any other is accepted and changes nothing. |
 | `payload` | object | yes | The hook's input, the JSON the program wrote to its stdin. |
 | `program` | string | yes | The program whose hook reports: Claude Code or Codex. One of `claude`, `codex`. |
 

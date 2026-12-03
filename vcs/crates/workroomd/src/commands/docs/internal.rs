@@ -1082,7 +1082,8 @@ const STREAM_EVENTS: &[StreamEvent] = &[
                 "The tool the agent is running, or null: `{name, summary, at}`, `summary` one \
                  line (the `Bash` command, a search's pattern, an edit's or read's path, a \
                  fetch's URL, else the tool's name), `at` when it started in milliseconds since \
-                 the Unix epoch. Set by `PreToolUse`, cleared by its `PostToolUse` and by `Stop`.",
+                 the Unix epoch. Set by `PreToolUse`, cleared by its `PostToolUse` or \
+                 `PostToolUseFailure` and by `Stop`.",
             ),
             (
                 "subagents",
@@ -1110,7 +1111,7 @@ const STREAM_EVENTS: &[StreamEvent] = &[
                `PermissionRequest` hook asked Workroom to hold (the terminal API's \
                `session.hold`), until `answer` answers it or it ends with no decision. It ends \
                when the terminal answers it (program status leaves `blocked`, or the tool's \
-               `PostToolUse` arrives), a newer request replaces it, its hook goes, no app is \
+               `PostToolUse` or `PostToolUseFailure` arrives), a newer request replaces it, its hook goes, no app is \
                left to answer, `release`, or its deadline. Texts are made safe as a record's \
                message is.",
         read: || struct_fields(HOLD_SOURCE, "WireHeld"),
