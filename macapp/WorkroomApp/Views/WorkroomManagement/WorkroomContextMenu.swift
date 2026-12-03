@@ -113,6 +113,9 @@ struct WorkroomMenuModel: Equatable {
   /// what its sidebar row's does in place of Run, Restart and Stop.
   enum SectionTarget: Equatable {
     case standalone
+    /// A standalone Agents tab (#754): it moves and pops out as a standalone terminal does, but
+    /// has no name of its own to change.
+    case agents
     /// The Quick Terminal's group is `builtIn`: it has no rename or delete. `title` is its label,
     /// `newTerminal` its New Terminal item's (`TerminalGroup.newTerminalTitle`).
     case group(builtIn: Bool, hasStartingFolder: Bool, title: String, newTerminal: String)
@@ -191,6 +194,8 @@ struct WorkroomMenuModel: Equatable {
     case .standalone:
       own.append(
         style == .openRow ? [.rename, .moveTo, .popOut(enabled: !isPoppedOut)] : [.rename])
+    case .agents:
+      if style == .openRow { own.append([.moveTo, .popOut(enabled: !isPoppedOut)]) }
     case .group(let builtIn, let hasStartingFolder, _, let newTerminal):
       if style == .openRow, let openRowFold { own.append([.fold(openRowFold)]) }
       let new = Entry.newTerminalInGroup(title: newTerminal)
@@ -205,7 +210,9 @@ struct WorkroomMenuModel: Equatable {
       if removableFromSplit { top.append(.removeFromSplit) }
     }
     // A standalone terminal's Open row pops its terminal out instead.
-    if showsMoveToNewWindow, !(style == .openRow && section == .standalone) {
+    if showsMoveToNewWindow,
+      !(style == .openRow && (section == .standalone || section == .agents))
+    {
       top.append(.moveToNewWindow(enabled: canMoveWorkroom))
     }
     var sections = own + [top]
@@ -242,6 +249,8 @@ struct WorkroomMenuActions {
   var deleteGroup: () -> Void = {}
   /// A standalone terminal's Move to… choices, read as its menu opens.
   var moveChoices: () -> [PaneWorkroomGroup] = { [] }
+  /// What Move to… and Pop Out move, for their tooltips: a terminal, or the Agents tab.
+  var moveSubject: PaneMoveSubject = .terminal
   var popOut: () -> Void = {}
   /// A group's Open row's Expand or Collapse.
   var fold: () -> Void = {}
@@ -348,13 +357,13 @@ struct WorkroomMenuItems: View {
           Image(nsImage: .moveTerminal)
         }
       }
-      .help("Move this terminal into a group or a workroom")
+      .help(actions.moveSubject.moveHelp)
     case .popOut(let enabled):
       Button(action: actions.popOut) {
         Label("Pop Out", systemImage: "macwindow.badge.plus")
       }
       .disabled(!enabled)
-      .help("Show this terminal in a window of its own")
+      .help(actions.moveSubject.popOutHelp)
     case .fold(let item):
       Button(item.title, action: actions.fold).help(item.help)
     }
@@ -395,14 +404,15 @@ extension WorkroomMenuModel {
   @MainActor
   static func section(of sid: SidebarID, in store: AppStore) -> SectionTarget? {
     switch sid {
-    case .standalone: return .standalone
+    case .standalone:
+      return sid.targetID.map(store.isAgentsStandalone) == true ? .agents : .standalone
     case .terminalGroup:
       guard let group = store.terminalGroup(sid) else { return nil }
       return .group(
         builtIn: group.isBuiltIn, hasStartingFolder: group.startingFolder != nil,
         title: store.target(for: sid)?.title ?? TerminalGroup.untitled,
         newTerminal: TerminalGroup.newTerminalTitle(for: group))
-    case .project, .root, .workroom, .creation, .agents: return nil
+    case .project, .root, .workroom, .creation: return nil
     }
   }
 }
@@ -446,7 +456,7 @@ struct WorkroomMenuAdapter: View {
       stop: { [store, target] in target.map { store.stopRunCommand(for: $0) } },
       close: { [store, target, closeName] in
         guard let target, let closeName else { return }
-        store.modals.pendingWorkroomClose = PendingWorkroomClose(target: target, name: closeName)
+        store.requestCloseWorkroom(target, name: closeName)
       },
       openInSplit: { [store, sid] in store.openExistingAsSplit(sid) },
       removeFromSplit: { [onRemoveFromSplit] in onRemoveFromSplit?() },
@@ -481,6 +491,7 @@ struct WorkroomMenuAdapter: View {
         guard let (holder, target, tab) = store.standaloneTerminal(sid) else { return [] }
         return holder.paneMoveChoices(tab.id, of: target, windows: WindowRegistry.shared.allStores)
       },
+      moveSubject: sid.targetID.map { store.isAgentsStandalone($0) } == true ? .agents : .terminal,
       popOut: { [store, sid] in
         guard let (holder, target, tab) = store.standaloneTerminal(sid) else { return }
         holder.togglePaneWindow(tab.id, targetID: target.id)
@@ -503,7 +514,7 @@ struct WorkroomMenuAdapter: View {
       TerminalGroupPrompts.rename(group) { [weak store] name in
         store?.renameTerminalGroup(sid, to: name)
       }
-    case .project, .root, .workroom, .creation, .agents:
+    case .project, .root, .workroom, .creation:
       return
     }
   }
@@ -669,10 +680,17 @@ struct QuickTerminalMoveToWorkroomMenu: View {
   @State private var windows = WindowRegistry.shared.allStores
   @State private var hovering = false
 
-  init(tabID: TerminalTab.ID, target: TerminalTarget, style: Style) {
+  /// What it moves, for its tooltip: a terminal, or the Agents tab.
+  let subject: PaneMoveSubject
+
+  init(
+    tabID: TerminalTab.ID, target: TerminalTarget, style: Style,
+    subject: PaneMoveSubject = .terminal
+  ) {
     self.tabID = tabID
     self.target = target
     self.style = style
+    self.subject = subject
   }
 
   var body: some View {
@@ -697,8 +715,8 @@ struct QuickTerminalMoveToWorkroomMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .onHover { hovering = $0 }
-        .help("Move this terminal to a standalone terminal, a group or a workroom")
-        .accessibilityLabel("Move terminal to…")
+        .help(subject.moveHelp)
+        .accessibilityLabel(subject.moveLabel)
         .accessibilityIdentifier("pane.toolbar.moveToWorkroom")
       }
     }

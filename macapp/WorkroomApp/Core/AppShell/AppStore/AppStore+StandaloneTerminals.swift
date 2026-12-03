@@ -50,9 +50,12 @@ extension AppStore: TerminalsSectionHolder {
   }
 
   /// What closing this window asks first (ADR 0077): it holds a standalone terminal, which ends
-  /// with it. nil when it holds none.
+  /// with it. nil when it holds none. A standalone Agents tab runs nothing, so it isn't asked
+  /// about (#754).
   var windowClosePrompt: WindowClosePrompt? {
-    let held = terminals.activeTargetIDs.filter { $0.isStandaloneTerminal }
+    let held = terminals.activeTargetIDs.filter {
+      $0.isStandaloneTerminal && !isAgentsStandalone($0)
+    }
     guard !held.isEmpty else { return nil }
     return WindowClosePrompt(
       title: "Close this window?",

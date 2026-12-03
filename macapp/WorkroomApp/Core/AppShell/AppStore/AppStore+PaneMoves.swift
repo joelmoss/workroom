@@ -111,13 +111,14 @@ extension AppStore {
   }
 
   /// Why this window's tab `tabID` in `target` (or, given `source`, the Quick Terminal panel's)
-  /// can't move at all, or nil when it can: only a terminal moves, and a workroom's run tab stays
-  /// its run's, beside `PaneMove.sourceRefusal`'s reasons.
+  /// can't move at all, or nil when it can: only a terminal and the Agents tab move (a diff or a
+  /// file is its repository's), and a workroom's run tab stays its run's, beside
+  /// `PaneMove.sourceRefusal`'s reasons.
   func paneMoveRefusal(
     ofTab tabID: TerminalTab.ID, in target: TerminalTarget, source: PaneDropSource? = nil
   ) -> String? {
     let panes = source?.terminals ?? terminals
-    guard case .terminal = panes.tab(tabID, for: target)?.content else {
+    guard panes.tab(tabID, for: target)?.content.moves == true else {
       return "Only a terminal moves."
     }
     if source == nil, runTabID(for: target.id) == tabID {

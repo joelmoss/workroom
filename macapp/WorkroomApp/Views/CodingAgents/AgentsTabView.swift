@@ -3,16 +3,19 @@ import DesignSystem
 import SwiftUI
 import WorkroomDomain
 
-/// The Agents tab (#754, #761): the window destination listing every coding agent, shown in the
-/// main area while the window's selection is `SidebarID.agents`. A sticky header (the title, the
-/// status counts, By status / By project and the filter) over the groups of rows. It reads
-/// `AgentsDirectory.shared` itself, so it takes nothing; what the window keeps of it comes through
-/// the environment: its scroll position (`\.agentsTabScrollPosition`), so ⌘[ back to it lands where
-/// it was, and its grouping and collapsed groups (`\.agentsTabLayout`).
+/// The Agents tab (#754, #761): a pane listing every coding agent (`TabContent.agents`). A sticky
+/// header (the title, the status counts, By status / By project and the filter) over the groups of
+/// rows. It reads `AgentsDirectory.shared` itself; what the tab keeps of itself (its grouping,
+/// collapsed groups, scroll position and past conversations) is its `state`, which goes wherever
+/// the tab goes, so coming back to it lands where it was.
 ///
 /// Keys (`AgentsKeyboard`): ↑↓ select, ↩ opens the selected row's terminal, 1–3 answer it, and
-/// typing filters. The rows hold still while the pointer is over them (`AgentsList`).
+/// typing filters. The rows hold still while the pointer is over them (`AgentsList`). It takes the
+/// keys only while its pane is the focused one, so a terminal beside it in a split keeps them.
 struct AgentsTabView: View {
+  let state: AgentsTabState
+  /// Its pane is the focused one.
+  var isFocused = true
   @State private var list = AgentsList()
   @State private var follower: AgentsTabsFollower?
   /// Set once the rows are in, so the scroll view's first layout already has the row its saved
@@ -27,12 +30,13 @@ struct AgentsTabView: View {
   @State private var replyOpen: UUID?
   @FocusState private var focus: AgentsTabFocus?
   /// The past conversations Ended lists under its ended sessions, and Running elsewhere (#772):
-  /// the window's (`\.agentsPastSessions`), which outlives the tab, else the tab's own.
-  private var past: AgentsPastSessions { windowPast ?? ownPast }
-  @State private var ownPast = AgentsPastSessions()
-  @Environment(\.agentsPastSessions) private var windowPast
-  @Environment(\.agentsTabScrollPosition) private var scrollPosition
-  @Environment(\.agentsTabLayout) private var layout
+  /// the tab's, which outlive its view.
+  private var past: AgentsPastSessions { state.past }
+  private var layout: AgentsTabLayout { state.layout }
+  /// Where the list is scrolled to: the id of the coding agent at its top.
+  private var scrollPosition: Binding<AgentSession.ID?> {
+    Binding(get: { state.scrollAnchor }, set: { state.scrollAnchor = $0 })
+  }
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.themeTokens) private var tokens
 
@@ -52,6 +56,13 @@ struct AgentsTabView: View {
       content
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+    // Zero minimums, said outright: left unset, the frame passes up the tab's own minimum, which
+    // its wrapped text (the hook offer, the empty state) makes tall when measured narrow, and the
+    // pane outgrew its slot, clipping the tab's header and its last groups (#754).
+    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+    .background(ThemeFill.panel, ignoresSafeAreaEdges: [])
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("agents.tab")
     .onAppear(perform: appear)
     .onDisappear(perform: disappear)
     // While the tab is shown, its past conversations are read again quietly now and then, so a
@@ -64,6 +75,13 @@ struct AgentsTabView: View {
       repairReplying(shown: ids)
     }
     .onChange(of: focus) { repairReplying() }
+    // Its pane became the focused one (a click on its chip, ⌘1–9, a move): the list takes the
+    // keys. Leaving it, they go with the pane that took focus.
+    .onChange(of: isFocused) { _, focused in
+      if focused { takeKeys() } else { focus = nil }
+    }
+    // ⌘F in the tab's pane: its filter.
+    .onChange(of: state.findRequests) { focus = .filter }
     .onChange(of: endedCollapsed) { _, collapsed in if !collapsed { past.loadIfNeeded() } }
     .onChange(of: runningElsewhereCollapsed) { _, collapsed in
       if !collapsed { past.loadIfNeeded() }
@@ -325,8 +343,14 @@ struct AgentsTabView: View {
     // Running elsewhere to Ended.
     past.refreshIfStale()
     started = true
-    // The list takes the keys once it is on screen; a turn later, when it can.
-    DispatchQueue.main.async { if focus == nil { focus = .list } }
+    takeKeys()
+  }
+
+  /// The list takes the keys once it is on screen and its pane is the focused one; a turn later,
+  /// when it can.
+  private func takeKeys() {
+    guard isFocused else { return }
+    DispatchQueue.main.async { if isFocused, focus == nil { focus = .list } }
   }
 
   private func disappear() {

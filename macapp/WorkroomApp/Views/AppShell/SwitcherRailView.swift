@@ -501,6 +501,10 @@ private struct MiniatureWell: View {
     case .diff(let change): diff(change)
     case .file: file
     case .changeset: changeset
+    case .agents:
+      Image(systemName: AgentsIcon.systemImage)
+        .font(.system(size: 15, weight: .medium))
+        .foregroundStyle(palette.name)
     }
   }
 

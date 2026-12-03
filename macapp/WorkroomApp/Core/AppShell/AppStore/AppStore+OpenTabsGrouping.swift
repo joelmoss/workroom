@@ -164,7 +164,7 @@ extension AppStore {
     let presentation = row.model.presentation
     switch (grouping, row.sid) {
     case (.workroom, _), (.projectWorkroom, _), (.project, .standalone),
-      (.project, .terminalGroup), (_, .project), (_, .agents):
+      (.project, .terminalGroup), (_, .project):
       return nil
     case (.ungrouped, .standalone), (.ungrouped, .terminalGroup):
       return OpenTabsTabContext(project: nil, name: .text(presentation.primaryLabel))

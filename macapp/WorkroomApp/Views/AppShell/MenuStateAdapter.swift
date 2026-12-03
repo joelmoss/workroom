@@ -59,8 +59,7 @@ struct MenuStateAdapter: ViewModifier {
           // workroom to split BESIDE. Deliberately NOT gated on `modal`, for the same reason
           // `hasProjects` isn't — a disabled item drops its key equivalent, and these chords must
           // keep working while a picker is up, exactly as their plain ⌘N/⌘O siblings do.
-          // The Agents tab is no workroom to split beside (#754).
-          hasWorkroomAnchor: store.selectedTargetID.map { $0 != .agents } ?? false,
+          hasWorkroomAnchor: store.selectedTargetID != nil,
           // Go-menu Back/Forward (issue #26).
           canNavigateBack: store.canGoBack && !modal,
           canNavigateForward: store.canGoForward && !modal,

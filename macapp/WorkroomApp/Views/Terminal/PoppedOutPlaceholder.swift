@@ -19,6 +19,8 @@ struct PoppedOutPlaceholder: View {
   /// Focus this slot, as a click into the pane's body does.
   let onActivate: () -> Void
 
+  private var subject: PaneMoveSubject { PaneMoveSubject(content) }
+
   var body: some View {
     VStack(spacing: Spacing.l) {
       Image(systemName: "macwindow.on.rectangle")
@@ -36,10 +38,10 @@ struct PoppedOutPlaceholder: View {
       }
       HStack(spacing: Spacing.m) {
         Button("Go to Window", action: onGoToWindow)
-          .help("Bring the window this terminal is open in to the front")
+          .help("Bring the window \(subject.noun) is open in to the front")
           .accessibilityIdentifier("pane.poppedOut.goToWindow.\(tabID)")
         pullBackButton
-          .help("Move this terminal back into this pane")
+          .help("Move \(subject.noun) back into this pane")
           .accessibilityIdentifier("pane.poppedOut.pullBack.\(tabID)")
       }
       .controlSize(.regular)

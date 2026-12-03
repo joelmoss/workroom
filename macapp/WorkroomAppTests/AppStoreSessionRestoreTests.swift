@@ -425,11 +425,11 @@ final class AppStoreSessionRestoreTests: XCTestCase {
     XCTAssertEqual(older.sidebarView, .open, "a view this build doesn't know shows Open")
   }
 
-  /// Value: protects=a window on the Agents tab and view (#754) comes back on them, and with the
-  /// lab off comes back on the place before the tab and on Open Tabs; fails_when=the capture loses
-  /// the tab or saves it as the selection, or a restore with the lab off shows it;
-  /// seam=AppStore.captureWindowSession / claimSessionIfNeeded / restorePersistedSessionIfPending
-  func testTheAgentsTabAndViewRoundTripWithTheWindowWhileTheLabIsOn() throws {
+  /// Value: protects=a window an older build saved on its Agents page (#754, `agentsTab`) comes
+  /// back with an Agents tab and the Agents view, and with the lab off on the place it was on and
+  /// on Open Tabs; fails_when=the page is lost, or a restore with the lab off shows a tab;
+  /// seam=AppStore.claimSessionIfNeeded / restorePersistedSessionIfPending
+  func testAnOlderBuildsAgentsPageComesBackAsAnAgentsTab() throws {
     let suiteName = "AgentsTabRestore.\(UUID().uuidString)"
     let suite = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     defer { suite.removePersistentDomain(forName: suiteName) }
@@ -442,11 +442,10 @@ final class AppStoreSessionRestoreTests: XCTestCase {
     window.agentsLab = lab
     window.selectedTargetID = one
     window.newTerminalInSelectedTarget()
-    window.showAgentsTab()
-    let saved = window.captureWindowSession()
-    XCTAssertEqual(saved.agentsTab, true)
-    XCTAssertEqual(saved.sidebarView, "agents")
-    XCTAssertEqual(saved.selectedTargetID, "wr|/p|one", "the place before the tab")
+    window.showSidebarView(.agents)
+    var saved = window.captureWindowSession()
+    XCTAssertNil(saved.agentsTab, "never written")
+    saved.agentsTab = true
     let decoded = try JSONDecoder().decode(WindowSession.self, from: JSONEncoder().encode(saved))
 
     func relaunch() -> AppStore {
@@ -461,11 +460,13 @@ final class AppStoreSessionRestoreTests: XCTestCase {
 
     let on = relaunch()
     XCTAssertTrue(on.showsAgentsTab)
+    XCTAssertNotNil(on.terminals.agentsTab)
     XCTAssertEqual(on.sidebarView, .agents)
 
     lab.set(false)
     let off = relaunch()
     XCTAssertEqual(off.selectedTargetID, one)
+    XCTAssertNil(off.terminals.agentsTab)
     XCTAssertEqual(off.sidebarView, .open, "no Agents view with the lab off")
   }
 

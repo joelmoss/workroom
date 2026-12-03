@@ -266,7 +266,7 @@ The sidebar's third view, beside Open Tabs and Projects (ADR 0083's switcher; �
 _Avoid_: Coding Agents view, agents section, dock
 
 **Agents tab**:
-The window destination (⇧⌘A, Go ▸ Agents), listing every coding agent in every window and on every host, grouped by status, where requests can be answered and any terminal opened (#754). Shown only while Agents is on in Labs.
+A tab like any other (⇧⌘A, Go ▸ Agents; at most one per window or Quick Terminal panel, standalone when opened, movable anywhere a terminal moves; ADR 0077), listing every coding agent in every window and on every host, grouped by status, where requests can be answered and any terminal opened (#754). Shown only while Agents is on in Labs.
 _Avoid_: Coding Agents tab, dashboard, overview (alone)
 
 **Agents panel**:

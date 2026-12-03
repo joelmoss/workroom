@@ -21,9 +21,9 @@ struct SidebarAgentsView: View {
   }
 }
 
-/// The Agents view's first row, Overview (⇧⌘A): it opens the Agents tab in the main area, and
-/// wears the selection while the main area shows it. Laid out as the Open and Projects views' rows
-/// are, its glyph over the switcher's.
+/// The Agents view's first row, Overview (⇧⌘A): it focuses the window's Agents tab wherever it is,
+/// opening one standalone when there is none, and wears the selection while that tab is the
+/// focused one. Laid out as the Open and Projects views' rows are, its glyph over the switcher's.
 struct SidebarAgentsOverviewRow: View {
   let store: AppStore
   @State private var hovered = false
@@ -54,7 +54,15 @@ struct SidebarAgentsOverviewRow: View {
       .padding(.leading, SidebarRowMetrics.listContentInset + ProjectSidebar.rowInsets.leading)
       .padding(.trailing, SidebarRowMetrics.listContentInset)
       .contentShape(Rectangle())
-      .background(SidebarRowBackground(store: store, id: .agents, hovered: hovered))
+      .background {
+        if selected {
+          SidebarSelectedRowFill()
+        } else {
+          RowHighlight(
+            selected: false, hovered: hovered,
+            horizontalPadding: SidebarRowMetrics.listContentInset)
+        }
+      }
     }
     .buttonStyle(.plain)
     .sidebarRowHover($hovered)

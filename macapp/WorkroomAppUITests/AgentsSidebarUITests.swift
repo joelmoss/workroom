@@ -1,8 +1,8 @@
 import XCTest
 
 /// With Settings ▸ Labs ▸ Agents on (#754, #761), the sidebar's switcher has a third tab, Agents.
-/// Its view's Overview row opens the Agents tab in the main area, and ⌘[ from it goes back to the
-/// terminal the window showed before. Run in a VM (`make app-uitest-vm`).
+/// Its view's Overview row opens the Agents tab (standalone, with none open), and ⌘[ from it goes
+/// back to the terminal the window showed before. Run in a VM (`make app-uitest-vm`).
 final class AgentsSidebarUITests: XCTestCase {
   private var app: XCUIApplication!
 
@@ -52,12 +52,18 @@ final class AgentsSidebarUITests: XCTestCase {
     XCTAssertFalse(element("agents.tab").exists)
   }
 
-  /// ⇧⌘A opens the tab and shows the sidebar's Agents view from anywhere.
-  func testShiftCommandAOpensTheAgentsTab() {
+  /// ⇧⌘A opens the tab from anywhere and leaves the sidebar on its view; Overview, in the Agents
+  /// view, wears the selection while the tab is focused.
+  func testShiftCommandAOpensTheAgentsTabAndLeavesTheSidebar() {
     app.activate()
     XCTAssertTrue(surface.waitForExistence(timeout: 20))
     app.typeKey("a", modifierFlags: [.command, .shift])
     XCTAssertTrue(element("agents.tab").waitForExistence(timeout: 5))
-    XCTAssertTrue(element("sidebar.agents.overview").waitForExistence(timeout: 5))
+    XCTAssertFalse(element("sidebar.agents.overview").exists, "the sidebar keeps its view")
+
+    element("sidebar.view.agents").click()
+    let overview = element("sidebar.agents.overview")
+    XCTAssertTrue(overview.waitForExistence(timeout: 5))
+    XCTAssertTrue(overview.isSelected, "the Agents tab is the focused tab")
   }
 }

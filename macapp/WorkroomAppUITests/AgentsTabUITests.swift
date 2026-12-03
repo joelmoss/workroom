@@ -53,9 +53,9 @@ final class AgentsTabUITests: XCTestCase {
     XCTAssertTrue(element("terminal.surface").waitForExistence(timeout: 20))
   }
 
-  /// The activity bar's Agents button, first on the rail, opens the tab, and a second click closes
-  /// it, back on the fixture's terminal.
-  func testTheActivityBarsAgentsButtonOpensAndClosesTheTab() {
+  /// The activity bar's Agents button, first on the rail, opens the tab standalone in the title
+  /// bar, and a second click leaves it there: it shows, it never hides.
+  func testTheActivityBarsAgentsButtonOpensTheTabStandalone() {
     launch()
     XCTAssertFalse(element("agents.tab").exists, "the fixture starts on its terminal")
     let button = element("activityBar.agents")
@@ -63,11 +63,29 @@ final class AgentsTabUITests: XCTestCase {
     button.click()
     XCTAssertTrue(
       element("agents.tab").waitForExistence(timeout: 5), "the Agents button opens the tab")
+    XCTAssertTrue(
+      standaloneTitleBarTab.waitForExistence(timeout: 5), "a title-bar tab of its own")
     button.click()
-    XCTAssertTrue(
-      element("agents.tab").waitForNonExistence(timeout: 5), "a second click closes the tab")
-    XCTAssertTrue(
-      element("terminal.surface").waitForExistence(timeout: 5), "back on the terminal before it")
+    XCTAssertTrue(element("agents.tab").exists, "a second click leaves it where it is")
+  }
+
+  /// ⌘W closes the Agents tab as it closes any tab, its title-bar tab with it, and ⇧⌘A opens a
+  /// new one.
+  func testCommandWClosesItAndShiftCommandAOpensItAgain() {
+    openTab()
+    XCTAssertTrue(standaloneTitleBarTab.waitForExistence(timeout: 5))
+    app.typeKey("w", modifierFlags: .command)
+    XCTAssertTrue(element("agents.tab").waitForNonExistence(timeout: 5), "⌘W closes it")
+    XCTAssertTrue(standaloneTitleBarTab.waitForNonExistence(timeout: 5), "its title-bar tab too")
+    app.typeKey("a", modifierFlags: [.command, .shift])
+    XCTAssertTrue(element("agents.tab").waitForExistence(timeout: 5), "⇧⌘A opens a new one")
+  }
+
+  /// A standalone tab's title-bar tab: the fixture has no other standalone terminal.
+  private var standaloneTitleBarTab: XCUIElement {
+    app.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier BEGINSWITH %@", "workroom.tab.standalone:")
+    ).firstMatch
   }
 
   /// The tab sits inside its window: it once outgrew it, clipping the header and the last groups.
@@ -287,6 +305,7 @@ final class AgentsTabUITests: XCTestCase {
   /// The sidebar's Agents view lists them compactly, grouped by status, Idle folded.
   func testTheSidebarListsTheAgentsByStatus() {
     openTab()
+    element("sidebar.view.agents").click()
     XCTAssertTrue(element("sidebar.agents.overview").waitForExistence(timeout: 5))
     let permission = element("sidebar.agents.row.\(Agent.permission)")
     XCTAssertTrue(permission.waitForExistence(timeout: 5))

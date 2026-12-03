@@ -455,6 +455,15 @@ struct ChangesetPayload: Codable, Hashable, Sendable {
   var repositoryRoot: String? = nil
 }
 
+/// The Agents tab (#754): how it groups its rows and which groups are folded. Its rows are read
+/// again on restore; nothing else of it is kept.
+struct AgentsPayload: Codable, Hashable, Sendable {
+  /// `AgentsList.Grouping`'s raw value; an unknown one restores as By status.
+  var grouping: String? = nil
+  /// The folded groups' ids; nil keeps the list's own defaults (Idle and Ended folded).
+  var collapsed: [String]? = nil
+}
+
 /// One pane. Flat with optional payloads rather than an enum-with-associated-values on purpose: an
 /// unknown `kind`, or a kind missing its required payload, drops THAT tab and keeps its siblings,
 /// where a synthesised enum decoder would throw and take the whole target with it.
@@ -474,6 +483,7 @@ struct TabSession: Codable, Hashable, Sendable {
   var diff: DiffPayload?
   var file: FilePayload?
   var changeset: ChangesetPayload?
+  var agents: AgentsPayload?
   /// `NSStringFromRect` of this pane's own window when it was detached (issue #172), nil when docked
   /// — so a popped-out pane comes back popped out, where the user left it.
   ///
@@ -486,6 +496,7 @@ struct TabSession: Codable, Hashable, Sendable {
   static let diffKind = "diff"
   static let fileKind = "file"
   static let changesetKind = "changeset"
+  static let agentsKind = "agents"
 
   /// Whether this tab carries the payload its kind requires. An unknown kind, or a `.diff` with no
   /// diff payload, is dropped at materialise.
@@ -495,6 +506,7 @@ struct TabSession: Codable, Hashable, Sendable {
     case Self.diffKind: return diff != nil
     case Self.fileKind: return file != nil
     case Self.changesetKind: return changeset != nil
+    case Self.agentsKind: return agents != nil
     default: return false
     }
   }
@@ -582,8 +594,9 @@ struct WindowSession: Codable, Hashable, Sendable {
   /// `AppStore.sidebarView` — the view the sidebar's switcher shows (ADR 0083), as its raw value;
   /// written only when it isn't the default, Open.
   var sidebarView: String?
-  /// The window showed the Agents tab (#754); written only then. `selectedTargetID` is then the
-  /// place before it, which a launch with Agents off in Labs shows instead.
+  /// **Legacy, read-only.** An older build's window showed its Agents page (#754), which was no
+  /// tab; such a window comes back with an Agents tab. Never written: the Agents tab is saved as
+  /// any tab is (`TabSession.agentsKind`).
   var agentsTab: Bool?
 
   init(

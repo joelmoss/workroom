@@ -116,7 +116,7 @@ extension SidebarID {
     case .creation(_, let id): return .creation(id)
     case .standalone(let id): return .standalone(id)
     case .terminalGroup(let id): return .terminalGroup(id)
-    case .project, .agents: return nil
+    case .project: return nil
     }
   }
 }

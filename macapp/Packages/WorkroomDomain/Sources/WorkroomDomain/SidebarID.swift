@@ -13,9 +13,6 @@ public enum SidebarID: Hashable, Sendable {
   case standalone(UUID)
   /// A terminal group's row in the Terminals section (ADR 0077).
   case terminalGroup(UUID)
-  /// The Agents tab (#754), a window destination that opens no terminal, selected from the
-  /// sidebar's Agents view's Overview row. Exists only while Agents is on in Settings ▸ Labs.
-  case agents
 
   /// Whether this id is scoped to the given project path — its row, its root, or one of its
   /// workrooms. Used to clear selection when a whole project is deleted.
@@ -24,7 +21,7 @@ public enum SidebarID: Hashable, Sendable {
     case .project(let p), .root(project: let p), .workroom(project: let p, name: _),
       .creation(project: let p, id: _):
       return p == path
-    case .standalone, .terminalGroup, .agents:
+    case .standalone, .terminalGroup:
       return false
     }
   }
@@ -35,7 +32,7 @@ public enum SidebarID: Hashable, Sendable {
   public var isInTerminalsSection: Bool {
     switch self {
     case .standalone, .terminalGroup: return true
-    case .project, .root, .workroom, .creation, .agents: return false
+    case .project, .root, .workroom, .creation: return false
     }
   }
 

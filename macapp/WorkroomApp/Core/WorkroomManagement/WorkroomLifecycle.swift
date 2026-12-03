@@ -158,7 +158,7 @@ final class WorkroomLifecycle: ObservableObject {
       return TerminalTarget(
         id: TargetID.creation(id), title: run.project.displayName, path: path,
         unavailability: .creating)
-    case .project, .standalone, .terminalGroup, .agents:
+    case .project, .standalone, .terminalGroup:
       // A standalone terminal or a group is the Terminals section's (`AppStore.target(for:)`).
       // The Agents tab opens no terminal.
       return nil

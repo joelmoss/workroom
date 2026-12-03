@@ -195,13 +195,13 @@ extension AppStore {
   /// Why a pane can't move into `sid`'s target, for a disabled "Move to…" item's tooltip; nil when
   /// it can. A shell on this Mac can't join a remote workroom, one still being created, or a
   /// standalone terminal that already has its one terminal.
-  func paneMoveRefusal(_ sid: SidebarID) -> String? {
+  func paneMoveRefusal(_ sid: SidebarID, subject: PaneMoveSubject = .terminal) -> String? {
     // The Quick Terminal's group is its panel's: a pane joins it through that panel.
     if sid.targetID == .quickTerminal {
       return "The Quick Terminal's terminals are in its own panel."
     }
     guard let target = target(for: sid) else { return "It is no longer open." }
-    if let why = terminalJoinRefusal(target) { return why }
+    if let why = terminalJoinRefusal(target, subject: subject) { return why }
     if case .standalone = sid, !terminalsSection.terminalNames(of: target.id).isEmpty {
       return "\(target.title) is a standalone terminal: it holds one terminal."
     }
@@ -211,10 +211,11 @@ extension AppStore {
   /// Why a terminal on this Mac can't join `target` at all, or nil when it can: it runs on a host,
   /// is still being created, or opens no terminals. Moving a pane in and grouping onto a
   /// standalone terminal both ask this.
-  func terminalJoinRefusal(_ target: TerminalTarget) -> String? {
+  func terminalJoinRefusal(
+    _ target: TerminalTarget, subject: PaneMoveSubject = .terminal
+  ) -> String? {
     if target.remoteHost != nil || target.isRemoteWorkroom {
-      return
-        "\(target.title) runs on a host, so a terminal on this Mac can't move into it."
+      return subject.remoteRefusal(target.title)
     }
     if lifecycle.isCreationBlocking(target.id) || target.unavailability == .creating {
       return "\(target.title) is still being created."
@@ -225,8 +226,7 @@ extension AppStore {
 
   /// The workroom this window draws under `screenPoint`, or nil when it is over none of them.
   private func workroom(atScreenPoint screenPoint: CGPoint) -> SidebarID? {
-    guard let window = hostWindow, let space = workroomPaneSpace, let selected = selectedTargetID,
-      selected != .agents  // the Agents tab draws no workroom
+    guard let window = hostWindow, let space = workroomPaneSpace, let selected = selectedTargetID
     else { return nil }
     // SwiftUI's global space for this window: its top-left, title bar included.
     let inWindow = window.convertPoint(fromScreen: screenPoint)

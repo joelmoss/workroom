@@ -20,9 +20,7 @@ extension AppStore {
       windowKey: sessionKey.uuidString,
       frame: hostWindow.map { NSStringFromRect($0.frame) },
       isKey: hostWindow?.isKeyWindow ?? false,
-      // On the Agents tab, the place before it: where a launch with the lab off lands.
-      selectedTargetID: (showsAgentsTab ? placeBeforeAgentsTab : selectedTargetID)?.targetID?
-        .encoded,
+      selectedTargetID: selectedTargetID?.targetID?.encoded,
       targets: captureTargetSessions(),
       workroomSplits: captureWorkroomSplits(),
       expandedTargets: expandedTerminalTargets.isEmpty
@@ -31,8 +29,7 @@ extension AppStore {
         ? nil : unfoldedOpenTargets.sorted().map(\.encoded),
       foldedSelectedTarget: foldedSelectedOpenTarget?.encoded,
       foldedOpenProjects: foldedOpenProjects.isEmpty ? nil : foldedOpenProjects.sorted(),
-      sidebarView: sidebarView == .open ? nil : sidebarView.rawValue,
-      agentsTab: showsAgentsTab ? true : nil)
+      sidebarView: sidebarView == .open ? nil : sidebarView.rawValue)
   }
 
   private static let sessionLogger = Logger(
@@ -141,8 +138,8 @@ extension AppStore {
     sidebarView =
       claimed.sidebarView.flatMap(SidebarView.init(rawValue:))
       .flatMap { $0.isAvailable(agentsLab: agentsLab.isOn) ? $0 : nil } ?? .open
-    // The Agents tab comes back once the terminals have, over the place before it; with its lab
-    // off, that place is shown instead.
+    // A window an older build saved on its Agents page (`agentsTab`) comes back with an Agents
+    // tab, once the terminals have; with its lab off, without one.
     pendingRestoreAgentsTab = claimed.agentsTab == true && agentsLab.isOn
   }
 
@@ -211,11 +208,18 @@ extension AppStore {
     // Project groups folded in the Open Tabs view. A project no longer listed folds nothing.
     foldedOpenProjects = Set(session.foldedOpenProjects ?? [])
 
-    // The Agents tab, over the place before it, now that place's terminals are back: so Back
-    // from it lands there.
+    // Agents tabs come back as any tab does, but only while their lab is on, and one to a window:
+    // a host's layout another Mac wrote may have brought a second (#754).
+    if agentsLab.isOn {
+      closeAgentsTabs(keeping: terminals.agentsTab?.tabID)
+    } else {
+      closeAgentsTabs(keeping: nil)
+    }
+    // An older build's Agents page, as an Agents tab, now that the terminals are back: one this
+    // window already restored is focused instead.
     if pendingRestoreAgentsTab {
       pendingRestoreAgentsTab = false
-      if agentsLab.isOn { selectedTargetID = .agents }
+      showAgentsTab()
     }
 
     refreshSelectionHasTabs()
