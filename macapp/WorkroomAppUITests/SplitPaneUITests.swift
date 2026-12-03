@@ -494,8 +494,7 @@ final class SplitPaneUITests: XCTestCase {
   private func rename(_ app: XCUIApplication, _ id: String, to name: String) {
     let chip = app.descendants(matching: .any).matching(identifier: "terminal.tab.\(id)").firstMatch
     XCTAssertTrue(chip.waitForExistence(timeout: 6), "\(id)'s chip")
-    // By coordinate: a chip under its group's bracket isn't hittable to XCUITest.
-    chip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).rightClick()
+    chip.rightClick()
     let item = app.waitForHittableMenuItem(titled: "Rename…")
     XCTAssertNotNil(item, "\(id)'s menu offers Rename…")
     item?.click()

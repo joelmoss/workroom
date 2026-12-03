@@ -70,12 +70,10 @@ final class EngineBumpSmokeUITests: XCTestCase {
       app.typeKey("d", modifierFlags: down ? [.command, .shift] : .command)
       assertCount(panes(app), reaches: 2, "round \(round): the split opened")
       if round % 4 >= 2 {
-        // Focus the original pane, so ⌘W closes it and the new one survives. By coordinate: in a
-        // fixture run the group's bracket is an accessibility element over its chips, so XCUITest
-        // calls a grouped chip "not hittable" (see `SplitPaneUITests.rename`). The selection check
-        // proves the pointer reached the chip.
+        // Focus the original pane, so ⌘W closes it and the new one survives. The chip's own element:
+        // a grouped chip is hittable, its bracket's test handle lies outside it (#816).
         let original = tabs(app).element(boundBy: 0)
-        original.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        original.click()
         XCTAssertTrue(
           poll(timeout: 5) { original.isSelected }, "round \(round): the original pane is focused")
       }
