@@ -94,7 +94,7 @@ enum PersistentSessionPaths {
     #if DEBUG
       if let directory = UITestFixture.liveDaemonDirectory {
         let path = directory + "/" + SessionBackend.daemon.socketFileName
-        return DaemonSocket(live: isLive(path) ? path : nil, path: path)
+        return DaemonSocket(live: answers(path) ? path : nil, path: path)
       }
     #endif
     // Either directory may be unusable, as `resolveSocketPath` has always allowed: Application
@@ -114,58 +114,23 @@ enum PersistentSessionPaths {
       fallback = nil
     }
     return daemonSocket(
-      preferredDirectory: preferred, fallbackDirectory: fallback, answers: isLive)
+      preferredDirectory: preferred, fallbackDirectory: fallback, answers: answers)
   }
 
-  /// The daemon was `wr-agent` on `agent.sock` until #525, and a stable user's running daemon keeps
-  /// that name until it exits: a hand-off keeps its argv, lock and log, so nothing renames it in
-  /// place (eng review D4). So the daemon is looked for under both names, in both directories (a
-  /// longer name can push the Application Support path past `sun_path`, which moves a NEW daemon to
-  /// the fallback while the running one stays put), and found by whether it answers, not whether
-  /// its file exists: a crash or reboot leaves the file behind, and starting on a dead old name
-  /// would keep that name forever. With nothing answering, a new daemon starts on the new name, in
-  /// the directory `resolveSocketPath` has always picked. At least one directory is given (the
-  /// caller throws otherwise). The old name goes with #526.
+  /// The daemon's socket, looked for in both directories and found by whether it answers, not
+  /// whether its file exists: a crash or reboot leaves the file behind. With nothing answering, a
+  /// new daemon starts in the directory `resolveSocketPath` has always picked; the daemon's own
+  /// lock keeps a second one out. At least one directory is given (the caller throws otherwise).
   static func daemonSocket(
     preferredDirectory: String?, fallbackDirectory: String?, answers: (String) -> Bool
   ) -> DaemonSocket {
     func fits(_ path: String) -> Bool { path.utf8.count < sunPathLimit }
     let name = SessionBackend.daemon.socketFileName
-    let newPreferred = preferredDirectory.map { $0 + "/" + name }
-    let newFallback = fallbackDirectory.map { $0 + "/" + name }
-    let standard =
-      newPreferred.flatMap { fits($0) ? $0 : nil } ?? newFallback ?? newPreferred ?? name
-    let candidates =
-      [standard] + [newFallback].compactMap { $0 }
-      + [preferredDirectory, fallbackDirectory].compactMap { $0 }
-      .map { $0 + "/" + SessionBackend.formerDaemonSocket }
-    let live = candidates.filter(fits).first(where: answers)
+    let preferred = preferredDirectory.map { $0 + "/" + name }
+    let fallback = fallbackDirectory.map { $0 + "/" + name }
+    let standard = preferred.flatMap { fits($0) ? $0 : nil } ?? fallback ?? preferred ?? name
+    let live = ([standard] + [fallback].compactMap { $0 }).filter(fits).first(where: answers)
     return DaemonSocket(live: live, path: live ?? standard)
-  }
-
-  /// Whether a daemon is on `path`: it answers, or, under the old name, it holds its single-instance
-  /// lock (`serve.rs`). The lock covers a v2.1.0 daemon too busy to accept: a full backlog refuses a
-  /// connect, and taking that for "gone" would start a second daemon under the new name beside one
-  /// holding terminals. Only the old name, which this build starts a daemon on only when one already
-  /// holds it (and that start exits on the held lock), so the probe's moment on the lock can't make
-  /// a real start give up. Under the new name the daemon's own lock already keeps a second one out.
-  static func isLive(_ path: String) -> Bool {
-    answers(path)
-      || ((path as NSString).lastPathComponent == SessionBackend.formerDaemonSocket
-        && holdsLock(path))
-  }
-
-  /// Whether a daemon holds the lock beside `path` (`<name>.lock`, the daemon's
-  /// `socket.with_extension("lock")`), which it keeps for as long as it runs. A shared lock tried
-  /// and given straight back: it never blocks, and refused means an exclusive holder.
-  static func holdsLock(_ path: String) -> Bool {
-    let lock = (path as NSString).deletingPathExtension + ".lock"
-    let descriptor = open(lock, O_RDONLY | O_CLOEXEC)
-    guard descriptor >= 0 else { return false }
-    defer { close(descriptor) }
-    guard flock(descriptor, LOCK_SH | LOCK_NB) == 0 else { return errno == EWOULDBLOCK }
-    flock(descriptor, LOCK_UN)
-    return false
   }
 
   /// Whether a daemon is listening on `path`: a unix `connect` succeeds. A socket file nothing

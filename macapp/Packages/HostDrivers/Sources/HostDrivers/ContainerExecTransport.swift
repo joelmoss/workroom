@@ -89,7 +89,7 @@ public enum ContainerExecTransport {
 
   /// The command a pane runs to attach to `session` in `target`: the runtime's `exec -it`, which
   /// gives the attach a terminal and passes the pane's resizes on, around the ssh hosts' own
-  /// in-container attach (the old-layout check, the terminfo choice, the "no daemon yet" exit 255),
+  /// in-container attach (the terminfo choice, the "no daemon yet" exit 255),
   /// inside `attachWrapper`, keeping the runtime's own messages in `hostDirectory`.
   public static func attachCommand(
     on target: Target, in hostDirectory: URL, session: UUID, workingDirectory: String,

@@ -101,7 +101,7 @@ final class HostReachabilityTests: XCTestCase {
     XCTAssertEqual(connects.calls, 2)
   }
 
-  /// A host an older Nightly made before the daemon was renamed (#525) is refused by the bootstrap,
+  /// A container an older Nightly made before #308 is refused by its driver,
   /// and the refusal keeps its words through the connect, so the workroom says to recreate it
   /// rather than "Repository service unavailable" (eng review D3), and the status sweep's reads
   /// inside the backoff keep saying so rather than flip to "unavailable" between probes.
@@ -109,7 +109,7 @@ final class HostReachabilityTests: XCTestCase {
     let host = HostID.remote(UUID())
     let instant = ContinuousClock.now
     let remote = RemoteHosts(
-      connectHost: { _ in throw DaemonBootstrap.Error.olderLayout }, isConnected: { _ in false },
+      connectHost: { _ in throw HostDriverError.olderContainer }, isConnected: { _ in false },
       startHost: { _ in }, now: { instant }
     ).reachability
     for attempt in ["the probe", "a read inside the backoff"] {
@@ -119,7 +119,7 @@ final class HostReachabilityTests: XCTestCase {
       } catch {
         XCTAssertEqual(error as? RepositoryRoutingError, .olderLayout(host), attempt)
         XCTAssertEqual(
-          (error as? LocalizedError)?.errorDescription, DaemonInstall.formerLayoutMessage, attempt)
+          (error as? LocalizedError)?.errorDescription, HostID.olderLayoutMessage, attempt)
       }
     }
   }

@@ -47,17 +47,13 @@ enum SessionBackend: String, CaseIterable, Sendable {
   var socketFileName: String {
     switch self {
     case .legacySessionHelper: return "session.sock"
-    // No longer than `agent.sock`, so no path that fit before the rename (#525) is pushed past
-    // `sun_path` into /tmp, where macOS's cleaner deletes files nobody touches for three days (the
-    // daemon keeps its own lock and log fresh there since #528, but an older one may not).
+    // Short, so a long home's Application Support path is pushed past `sun_path` into /tmp as
+    // rarely as can be: macOS's cleaner deletes files nobody touches there for three days (the
+    // daemon keeps its own lock and log fresh there since #528).
     // Its lock and log are `workroomd.lock` and `workroomd.log`. A host's socket is `workroomd.sock`.
     case .daemon: return "workroomd"
     }
   }
-
-  /// The daemon's socket name before #525 (`wr-agent` on `agent.sock`), which a daemon an older
-  /// build started keeps until it exits (`PersistentSessionPaths.daemonSocket`). Retired by #526.
-  static let formerDaemonSocket = "agent.sock"
 
   /// The backend a NEW session should be created in, or **nil when none can take one**.
   ///

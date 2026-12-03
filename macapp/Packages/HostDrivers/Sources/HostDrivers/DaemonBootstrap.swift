@@ -205,10 +205,6 @@ public enum DaemonBootstrap {
     case installFailed(String)
     /// This build is missing a script: a packaging bug, never a host's condition.
     case missingScript(String)
-    /// The host was made by an older Nightly or Dev build, before the daemon was renamed (#525):
-    /// its supervisor only starts `wr-agent`, which this build can't change, so the workroom has
-    /// to be made again (eng review D3).
-    case olderLayout
 
     public var errorDescription: String? {
       switch self {
@@ -218,7 +214,6 @@ public enum DaemonBootstrap {
       case .transportFailed(let detail): return "Could not reach the host's daemon: \(detail)"
       case .installFailed(let detail): return "Could not install the daemon: \(detail)"
       case .missingScript(let name): return "This build has no daemon-bootstrap/\(name).sh."
-      case .olderLayout: return DaemonInstall.formerLayoutMessage
       }
     }
   }
@@ -517,13 +512,10 @@ public enum DaemonBootstrap {
     let probe = try await run(
       script: "probe", in: scripts, on: host, driver: driver, input: nil,
       arguments: [binary, socket, handOff ? "1" : "0"]
-        + architectures.map { bundled[$0]?.digest ?? "-" } + [
-          DaemonInstall.resources(besideSocket: socket),
-          DaemonInstall.formerBinary(besideSocket: socket),
-        ] + (driver.startsDaemon ? ["1"] : []))
+        + architectures.map { bundled[$0]?.digest ?? "-" }
+        + [DaemonInstall.resources(besideSocket: socket)] + (driver.startsDaemon ? ["1"] : []))
     let report = try parseProbe(probe.output)
     skillFound = report.workroomSkill
-    if report.former { throw Error.olderLayout }
     // A probe cut off part way (its hand-off is the long step) would read as "not asked".
     guard probe.status == 0 else {
       throw Error.transportFailed("the probe did not finish (exit \(probe.status))")
@@ -819,14 +811,12 @@ public enum DaemonBootstrap {
     /// The installed daemon's daemon build (`protocol`'s `daemon-build`, #680), or nil when it
     /// states none or would not run.
     var daemonBuild: String? = nil
-    /// No daemon there, but a pre-#525 `wr-agent` is: an older Nightly's host (`olderLayout`).
-    var former = false
     /// A Workroom skill's marker is in the host's `~/.claude` or `~/.codex` (#697), so a removal
     /// has something to look at. The binary judges what is Workroom's; this only saves the exec.
     var workroomSkill = false
   }
 
-  /// The probe's eight lines. Anything not prefixed `WRB ` is whatever the host's shell startup
+  /// The probe's seven lines. Anything not prefixed `WRB ` is whatever the host's shell startup
   /// printed, and skipped.
   static func parseProbe(_ output: String) throws -> ProbeReport {
     let fields = reports(in: output)
@@ -858,7 +848,6 @@ public enum DaemonBootstrap {
       daemonBuild: fields["daemon-build"]?.first.flatMap {
         ["none", "unknown"].contains($0) ? nil : $0
       },
-      former: fields["former"]?.first == "yes",
       workroomSkill: fields["skill"]?.first == "yes")
   }
 

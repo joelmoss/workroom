@@ -387,28 +387,20 @@ pub(super) struct MacDaemonSocket {
 
 /// [`MacDaemonSocket`] for the app `bundle` of the user `uid` whose home is `home`: Application
 /// Support's `<bundle>/sessions/workroomd`, or, when that is past `sun_path`, the app's fallback
-/// folder `/tmp/workroom-<uid>-<bundle>`; and under either the name the daemon had before #525,
-/// `agent.sock`, which a daemon an older build started keeps.
+/// folder `/tmp/workroom-<uid>-<bundle>`.
 pub(super) fn mac_daemon_socket(home: &str, bundle: &str, uid: u32) -> MacDaemonSocket {
-    let preferred = format!("{home}/Library/Application Support/{bundle}/sessions");
-    let fallback = format!("/tmp/workroom-{uid}-{bundle}");
+    let preferred = format!("{home}/Library/Application Support/{bundle}/sessions/workroomd");
+    let fallback = format!("/tmp/workroom-{uid}-{bundle}/workroomd");
     let fits = |path: &String| path.len() < SUN_PATH_LIMIT;
-    let new_preferred = format!("{preferred}/workroomd");
-    let new_fallback = format!("{fallback}/workroomd");
-    let standard = if fits(&new_preferred) {
-        new_preferred.clone()
+    let standard = if fits(&preferred) {
+        preferred
     } else {
-        new_fallback.clone()
+        fallback.clone()
     };
-    let candidates = [
-        standard.clone(),
-        new_fallback,
-        format!("{preferred}/agent.sock"),
-        format!("{fallback}/agent.sock"),
-    ]
-    .into_iter()
-    .filter(fits)
-    .collect();
+    let candidates = [standard.clone(), fallback]
+        .into_iter()
+        .filter(fits)
+        .collect();
     MacDaemonSocket {
         standard,
         candidates,

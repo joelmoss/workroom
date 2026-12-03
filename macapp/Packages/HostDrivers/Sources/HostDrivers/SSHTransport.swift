@@ -252,18 +252,12 @@ public enum SSHTransport {
   /// What a pane's ssh runs on the host (ADR 0074): the installed daemon's `relay`, once the
   /// install is checked, in sh (`loginShellCommand`).
   ///
-  /// A host an older Nightly made before the rename (#525) has only `wr-agent`, and its supervisor
-  /// starts only that, so attaching again could never succeed: it says so on stderr, which reaches
-  /// the pane, and exits 1, which the Mac's client passes on as a stop (D3). A host with no daemon
-  /// installed yet (rebooted from tmpfs, or never bootstrapped) exits 255, which the client reports
+  /// A host with no daemon installed yet (rebooted from tmpfs, or never bootstrapped) exits 255, which the client reports
   /// as a lost link, so the pane attaches again with backoff: by then the bootstrap, which nothing
   /// orders panes after, has installed it.
   public static func hostRelayCommand(socket: String) -> String {
     let binary = DaemonInstall.binary(besideSocket: socket)
-    let former = DaemonInstall.formerBinary(besideSocket: socket)
-    return "if ! test -e \(shellQuoted(binary)) && test -x \(shellQuoted(former)); then echo "
-      + shellQuoted("workroom: " + DaemonInstall.formerLayoutMessage) + " >&2; exit 1; fi; "
-      + "test -x \(shellQuoted(binary)) || { echo "
+    return "test -x \(shellQuoted(binary)) || { echo "
       + shellQuoted("workroom: no daemon is installed at \(binary) yet") + " >&2; exit 255; }; "
       + "exec " + relayCommand(binary: binary, socket: socket)
   }
@@ -441,12 +435,7 @@ public enum SSHTransport {
       + metadata.compactMap { entry in
         names[entry.key].flatMap { entry.value.isEmpty ? nil : "\($0)=\(entry.value)" }
       }
-    // A host an older Nightly made before the rename (#525) has only `wr-agent`, and its supervisor
-    // starts only that, so attaching again could never succeed: it says so and ends (D3).
-    let former = DaemonInstall.formerBinary(besideSocket: socket)
-    return "if ! test -e \(shellQuoted(binary)) && test -x \(shellQuoted(former)); then echo "
-      + shellQuoted("workroom: " + DaemonInstall.formerLayoutMessage) + " >&2; exit 1; fi; "
-      + "test -x \(shellQuoted(binary)) || { echo "
+    return "test -x \(shellQuoted(binary)) || { echo "
       + shellQuoted("workroom: no daemon is installed at \(binary) yet") + " >&2; exit 255; }; "
       + "if test -r \(shellQuoted(resources + "/terminfo/x/xterm-ghostty")); then set -- "
       + integrated.map(shellQuoted).joined(separator: " ")
