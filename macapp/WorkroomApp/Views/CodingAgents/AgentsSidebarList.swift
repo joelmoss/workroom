@@ -164,11 +164,11 @@ struct AgentsSidebarRow: View, Equatable {
         .frame(width: M.markColumn, height: M.firstLine)
       VStack(alignment: .leading, spacing: 1) {
         HStack(spacing: Spacing.m) {
-          Text(row.title.text)
+          Text(row.sidebarTitle)
             .font(.system(size: 12.5, weight: row.title.isWeak ? .regular : .medium))
             .foregroundStyle(titleColor)
             .lineLimit(1)
-            .truncationMode(.tail)
+            .truncationMode(row.title.isWeak ? .middle : .tail)
           Spacer(minLength: 0)
           AgentTimeLabel(since: row.since, font: .system(size: 10.5))
         }

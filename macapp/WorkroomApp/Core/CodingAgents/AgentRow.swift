@@ -127,6 +127,10 @@ struct AgentPlace: Equatable, Sendable {
     }
   }
 
+  /// `workroomPath`, but only the project for a root, whose workroom has the project's name:
+  /// "acme-app / vivid-wheat", "acme-app".
+  var shortPath: String? { project != nil && project == workroom ? project : workroomPath }
+
   /// The row's place line: "acme-app / vivid-wheat · Terminal 1 · boxd · no tab open".
   var line: String {
     var parts = [workroomPath.map { "\($0) · \(terminal)" } ?? terminal]
@@ -659,6 +663,12 @@ struct AgentRow: Identifiable, Equatable {
   }
 
   // MARK: Words
+
+  /// The title in the sidebar's Agents list, which has no place line: a weak title (only the
+  /// workroom's name) says where the terminal is instead, "acme-app / vivid-wheat".
+  var sidebarTitle: String {
+    title.isWeak ? place.shortPath ?? title.text : title.text
+  }
 
   /// The row's tooltip: what it is doing, the message in full, a stale link, and where it is.
   var tooltip: String {
