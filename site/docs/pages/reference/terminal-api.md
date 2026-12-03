@@ -801,7 +801,7 @@ Its `result`:
 
 ### `session.hold` {nightly}
 
-A coding agent's `PermissionRequest` hook asks Workroom to hold the request until the app answers it: Claude Code's or Codex's hook input, whole, as `workroom hook claude|codex` sends it. Answered once, when the hold ends, with the decision the hook prints, or null for none, so the program's own prompt asks: at once when no Workroom app can answer (none attached to the session as `app`, none subscribed to its program status to answer), and when the request is answered in the terminal, released, replaced by a newer one, its last app goes, or `deadline_ms` passes. A request a Codex Always allow already allows is allowed at once. The caller is the session the hook's process runs in, never the one its `caller` names: a hook outside every session's process tree is `TargetNotFound`.
+A coding agent's `PermissionRequest` hook asks Workroom to hold the request until the app answers it: Claude Code's or Codex's hook input, whole, as `workroom hook claude|codex` sends it. Answered once, when the hold ends, with the decision the hook prints, or null for none, so the program's own prompt asks: at once when no Workroom app can answer (none subscribed to its program status to answer, which an app does only with Agents on in Settings ▸ Labs; an app merely attached doesn't count), and when the request is answered in the terminal, released, replaced by a newer one, its last app goes, or `deadline_ms` passes. A request a Codex Always allow already allows is allowed at once. The caller is the session the hook's process runs in, never the one its `caller` names: a hook outside every session's process tree is `TargetNotFound`.
 
 Since revision 3.
 

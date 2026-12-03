@@ -62,6 +62,8 @@ A permission offers **Allow**, **Always Allow** (or **Allow All Edits** for an e
 
 The row and the panel show the request on one line. To read all of it, click **Show the whole request**: a small button by the request in the row and the panel. It shows the whole command, an edit's old and new text, or a patch. You can select and copy it. Workroom shows the first 16 KB of a very long request and says when it has cut one.
 
+A request waits in Workroom only while a Workroom app with **Agents** on in Labs is connected to the agent's host. With none, such as when only an app with Agents off has the terminal open, the agent's own prompt asks at once.
+
 The first answer wins, from any window, the notification or another Mac, and every other surface's buttons go away as it lands. Answering in the terminal instead takes them away too. A question with several parts, or several choices, is answered in its terminal: Workroom offers no answers for it, only the way there (click its row in the Agents tab, or **Go to Terminal** in the panel). A host running an older Workroom can't take answers, so its agents offer only the way to their terminal until it's updated.
 
 In the Agents tab, clicking a row, or pressing <kbd>↩</kbd> on the selected one, goes to its terminal; right-click it for **Go to Terminal** too. A row carries no button for it.

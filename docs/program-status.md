@@ -368,11 +368,11 @@ and exits 0. A daemon that hangs up (a hand-off) is no decision. A nested run's 
 `claude -p` the agent runs) is held as the outer one's is; `held.sessionId` names the conversation
 that asked, and the outer agent's own blocked record or tool run never ends it.
 
-- **Held only while an app can answer:** an `app` client attached to the session (ADR 0079; the
-  app's panes attach as `pane`, so today this is a client built for it), or an app subscribed to
-  this daemon's program status with `answers: true`, which the app sends while Settings ▸ Labs ▸
-  Agents is on and which covers every session, a tab open or not. With neither, the hook is
-  answered no decision at once and the program's own prompt asks.
+- **Held only while an app can answer:** an app subscribed to this daemon's program status with
+  `answers: true`, which the app sends while Settings ▸ Labs ▸ Agents is on and which covers every
+  session, a tab open or not. An `app` client attached to the session doesn't count by itself
+  (#845): an app with Agents off shows no held request. With none, the hook is answered no
+  decision at once and the program's own prompt asks.
 - **While held**, the `status` event carries `held` (null otherwise): `{id, program, sessionId,
   tool, summary, kind: permission|question, options: [{label, description?}], answerable,
   alwaysLabel, alwaysScope, detail, at, deadline}`, and the session counts as needing the user (the
