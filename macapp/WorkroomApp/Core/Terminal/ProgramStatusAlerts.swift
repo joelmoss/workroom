@@ -202,6 +202,10 @@ final class ProgramStatusAlerts: ObservableObject {
     guard let done = records.last(where: { $0.state == .done && $0.notify }),
       finished.insert(session).inserted, !isLaunchSnapshot
     else { return }
+    // A turn that left background work running (a background subagent or shell) is only marked:
+    // that work wakes the agent with a turn of its own, and the turn that ends with none left
+    // alerts. Otherwise each subagent's end alerts as the turn it wakes ends.
+    guard current.detail.backgroundWork.isEmpty else { return }
     // With finish alerts off, the finish says nothing: a notification its program wrote just
     // before it goes with it (#875).
     guard isFinishEnabled() else {
