@@ -152,11 +152,12 @@ final class ProgramStatusAlertsTests: XCTestCase {
     XCTAssertEqual(alerts.countedWaiting, 1)
   }
 
-  private func done(message: String = "", notify: Bool = true, exitCode: Int32? = nil)
-    -> ProgramStatusRecord
-  {
+  private func done(
+    message: String = "", notify: Bool = true, exitCode: Int32? = nil, changedAt: UInt64 = 0
+  ) -> ProgramStatusRecord {
     ProgramStatusRecord(
-      id: "", state: .done, message: message, notify: notify, exitCode: exitCode)
+      id: "", state: .done, message: message, notify: notify, exitCode: exitCode,
+      changedAt: changedAt)
   }
 
   private var finishes: [WorkroomNotification] {
@@ -206,9 +207,9 @@ final class ProgramStatusAlertsTests: XCTestCase {
   }
 
   /// A Claude Code turn that leaves background subagents running stops, and each subagent's end
-  /// wakes it with a turn of its own: only the turn that ends with no background work left alerts.
+  /// wakes it with a turn of its own: only the turn that ends with no subagent left alerts.
   /// Value: protects=one alert for a turn with parallel subagents, not one per subagent;
-  /// fails_when=a finish with `backgroundWork` alerts; why_new=every subagent's end alerted;
+  /// fails_when=a finish with a background subagent alerts; why_new=every subagent's end alerted;
   /// seam=monitor.seed's detail; no_claim=how the daemon derives the stop (stopped/tests.rs).
   func testAFinishWithBackgroundWorkStillRunningOnlyShowsTheMark() {
     alerts.start()
@@ -261,12 +262,73 @@ final class ProgramStatusAlertsTests: XCTestCase {
     XCTAssertTrue(finishes.isEmpty)
   }
 
-  private func waitingOn(_ ids: String...) -> ProgramStatusDetail {
-    ProgramStatusDetail(
-      backgroundWork: ids.map {
-        ProgramStatusBackgroundWork(
-          id: $0, kind: "subagent", description: "Review \($0)", since: 0, tracked: true)
-      })
+  /// A background shell alone alerts its finish, as before: a dev server or a watcher may never
+  /// end, so no woken turn may ever come. With a subagent beside it, the finish is quiet, and the
+  /// turn the subagent wakes alerts though the shell still runs.
+  /// Value: protects=a turn that leaves a dev server running still says it finished;
+  /// fails_when=any background work quiets the finish; why_new=review finding: a shell that never
+  /// ends left no alert at all; seam=monitor.seed's detail; no_claim=the daemon's list.
+  func testAFinishWithOnlyABackgroundShellStillAlerts() {
+    alerts.start()
+    let id = session(store.terminals.addTab(for: target))
+    let working = ProgramStatusRecord(id: "", state: .working)
+    monitor.seed(id, records: [working])
+    monitor.seed(id, records: [done(message: "Server's up")], detail: waitingOn(shell: "s1"))
+    XCTAssertEqual(finishes.map(\.body), ["Turn finished: \u{201C}Server's up\u{201D}"])
+
+    monitor.seed(id, records: [working])
+    monitor.seed(id, records: [done()], detail: waitingOn("a1", shell: "s1"))
+    XCTAssertEqual(finishes.count, 1, "a subagent will wake it: quiet")
+    monitor.seed(id, records: [working])  // a1's end woke it
+    monitor.seed(id, records: [done(message: "Reviewed")], detail: waitingOn(shell: "s1"))
+    XCTAssertEqual(finishes.map(\.body), ["Turn finished: \u{201C}Reviewed\u{201D}"])
+  }
+
+  /// A remote link that drops after a quiet finish can come back with the woken turn already
+  /// over: its finish follows the quiet one with no `working` between, and alerts, since it changed
+  /// at another time. The same stop's list emptying is not a new finish.
+  /// Value: protects=the one alert of a turn with subagents survives a dropped remote link;
+  /// fails_when=the quiet finish counts as the next turn's too; why_new=review finding (Codex);
+  /// seam=monitor.seed; no_claim=the reconnect itself.
+  func testAFinishAfterAQuietOneWithNoWorkingBetweenAlerts() {
+    alerts.start()
+    let id = session(store.terminals.addTab(for: target))
+    monitor.seed(id, records: [ProgramStatusRecord(id: "", state: .working)])
+    monitor.seed(id, records: [done(changedAt: 100)], detail: waitingOn("a1"))
+    monitor.seed(id, records: [done(changedAt: 100)])  // a1 ended; not woken yet
+    XCTAssertTrue(finishes.isEmpty, "the same stop: no new finish")
+
+    monitor.seed(id, records: [done(message: "Reviewed", changedAt: 200)])  // the reconnect
+    XCTAssertEqual(finishes.map(\.body), ["Turn finished: \u{201C}Reviewed\u{201D}"])
+  }
+
+  /// A notification the program wrote just before a quiet finish goes with it, as with finish
+  /// alerts off (#875), rather than showing alone once its hold ends.
+  /// Value: protects=a quiet finish says nothing at all; fails_when=the quiet finish leaves the
+  /// held notification to show by itself; why_new=review finding; seam=programNotified;
+  /// no_claim=what Claude Code sends.
+  func testAHeldNotificationGoesWithAQuietFinish() async {
+    alerts.sleep = { _ in }
+    alerts.start()
+    let id = session(store.terminals.addTab(for: target))
+    monitor.seed(id, records: [ProgramStatusRecord(id: "", state: .working)])
+    programNotified(id, "Claude is waiting for your input", title: "Claude Code")
+    monitor.seed(id, records: [done()], detail: waitingOn("a1"))
+    for _ in 0..<10 { await Task.yield() }
+    XCTAssertEqual(shown, [])
+    XCTAssertTrue(finishes.isEmpty)
+  }
+
+  private func waitingOn(_ subagents: String..., shell: String? = nil) -> ProgramStatusDetail {
+    let work = { (id: String, kind: String) in
+      ProgramStatusBackgroundWork(
+        id: id, kind: kind, description: "Run \(id)", since: 0, tracked: true)
+    }
+    return ProgramStatusDetail(
+      backgroundWork: subagents.map { work($0, "subagent") }
+        + [shell].compactMap {
+          $0.map { work($0, "shell") }
+        })
   }
 
   /// After a finish, the program's own notification (Claude Code's "waiting for your input" a

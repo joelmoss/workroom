@@ -68,6 +68,10 @@ final class ProgramStatusAlerts: ObservableObject {
   /// Sessions whose program finished its turn and has not started another: one alert per finish,
   /// and the program's own notification after it is dropped, whether finish alerts are on or not.
   private var finished: Set<UUID> = []
+  /// Sessions whose finish was quiet because a background subagent will wake its agent, with when
+  /// that finish changed: a finish that changed at another time is a new turn's, even with no
+  /// `working` seen between them (a remote link down meanwhile), and alerts.
+  private var quietFinish: [UUID: UInt64] = [:]
 
   /// Records and surfaces a program's own notification as an ordinary one, and returns how to
   /// withdraw it; nil when nothing was shown (its pane is the one being looked at).
@@ -185,7 +189,7 @@ final class ProgramStatusAlerts: ObservableObject {
   private func followFinish(_ session: UUID, current: ProgramStatusSession?, isLaunchSnapshot: Bool)
   {
     guard let current else {
-      finished.remove(session)
+      forgetFinish(session)
       return
     }
     // A command result (#473) is the shell's, not a turn.
@@ -195,17 +199,23 @@ final class ProgramStatusAlerts: ObservableObject {
     if !current.reporting || open.values.contains(where: { $0.session == session })
       || records.contains(where: { $0.state == .working || $0.state == .blocked })
     {
-      finished.remove(session)
+      forgetFinish(session)
       return
     }
     // Only a program that answered the probe: a `printf` of a report never alerts.
-    guard let done = records.last(where: { $0.state == .done && $0.notify }),
-      finished.insert(session).inserted, !isLaunchSnapshot
-    else { return }
-    // A turn that left background work running (a background subagent or shell) is only marked:
-    // that work wakes the agent with a turn of its own, and the turn that ends with none left
-    // alerts. Otherwise each subagent's end alerts as the turn it wakes ends.
-    guard current.detail.backgroundWork.isEmpty else { return }
+    guard let done = records.last(where: { $0.state == .done && $0.notify }) else { return }
+    if let quietAt = quietFinish[session], quietAt != done.changedAt { forgetFinish(session) }
+    guard finished.insert(session).inserted, !isLaunchSnapshot else { return }
+    // A turn that left a background subagent running is only marked: the subagent's end wakes
+    // the agent with a turn of its own, and the turn that ends with none left alerts. Otherwise
+    // each subagent's end alerts as the turn it wakes ends. A background shell alone alerts: a dev
+    // server or a watcher may never end, and nothing would ever alert. A notification the program
+    // wrote just before goes with the quiet finish, as with finish alerts off.
+    if current.detail.backgroundWork.contains(where: { $0.kind == "subagent" }) {
+      quietFinish[session] = done.changedAt
+      _ = takeHeldEntry(session)
+      return
+    }
     // With finish alerts off, the finish says nothing: a notification its program wrote just
     // before it goes with it (#875).
     guard isFinishEnabled() else {
@@ -220,6 +230,12 @@ final class ProgramStatusAlerts: ObservableObject {
     let held = takeHeldEntry(session)
     destination.host.raiseFinished(
       targetID: destination.target, tabID: destination.tab, record: done, detail: held?.body)
+  }
+
+  /// The session's program is no longer at a finish: its next finish is a new one.
+  private func forgetFinish(_ session: UUID) {
+    finished.remove(session)
+    quietFinish.removeValue(forKey: session)
   }
 
   /// A pane stopped showing `session` (Detached sessions › Active tab) while it still runs: once
