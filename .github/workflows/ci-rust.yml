@@ -39,23 +39,35 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
           rustup default 1.100.0
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # mbx (jdx/mr-boxington) in place of rust-cache: it restores the target/ a run of this job
+      # saved, rustc's incremental state included, and routes the builds below through its cache.
+      # Every compiling step runs as `mbx <subcommand>`, since the action puts no wrapper in front
+      # of plain cargo, and a plain cargo build would meet target/ files mbx marks read-only. Each
+      # job has its own cache generation, so no job restores another's target/. A pull request's
+      # run saves too, scoped to that pull request, so its next run starts warm.
+      - uses: jdx/mr-boxington-action@135272c4f3b4a44642b52dab5df66a49403b8dd9 # v1.8.0
         with:
-          workspaces: vcs
+          version: "2.0.0"
+          working-directory: vcs
+          cache-generation: rust-v1
+          save-on-pull-request: true
 
-      # Ordered cheapest-first so a formatting nit doesn't wait on the crate graph.
+      # Ordered cheapest-first so a formatting nit doesn't wait on the crate graph. rustfmt
+      # compiles nothing, so it stays plain cargo.
       - name: Format
         run: cargo fmt --manifest-path vcs/Cargo.toml --all -- --check
 
       - name: Clippy
-        run: cargo clippy --manifest-path vcs/Cargo.toml --workspace --all-targets -- -D warnings
+        working-directory: vcs
+        run: mbx clippy --workspace --all-targets -- -D warnings
 
       # rustdoc's warnings as errors, chiefly a public doc linking to a private or moved item.
       # `make vcs-lint` runs the same check, plus its terminal-state half, which needs Zig.
       - name: Docs
+        working-directory: vcs
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --manifest-path vcs/Cargo.toml --workspace --no-deps
+        run: mbx doc --workspace --no-deps
 
       # The third-party notices the binary embeds and the app bundles (#714): fails when either is
       # stale against Cargo.lock or components.json's pins, or a shipped crate's licence is not on
@@ -80,15 +92,17 @@ jobs:
         uses: ./.github/actions/install-cargo-nextest
 
       - name: Test
-        run: cargo nextest run --manifest-path vcs/Cargo.toml
+        working-directory: vcs
+        run: mbx nextest run
 
       # The site's Nightly markers again, now required to compare with a stable tag (the checkout
       # fetched them). A step of its own: WORKROOM_DOCS_NIGHTLY_CHECK set for `Test` would reach
       # the daemons the integration tests start, and every session's shell they spawn.
       - name: Docs site Nightly markers
+        working-directory: vcs
         env:
           WORKROOM_DOCS_NIGHTLY_CHECK: "1"
-        run: cargo test --manifest-path vcs/Cargo.toml -p wr-site --test contract
+        run: mbx test -p wr-site --test contract
 
   # The shadow terminal, which is what makes a reattaching client see its screen. Separate from
   # `rust` because it is the only thing in the repo that needs a Zig toolchain and a Ghostty
@@ -126,14 +140,17 @@ jobs:
           path: ~/.cache/workroom/ghostty-vt
           key: ghostty-vt-${{ runner.os }}-${{ hashFiles('vcs/scripts/build-ghostty-vt.sh') }}
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # mbx, as in `rust`, under this job's own cache generation.
+      - uses: jdx/mr-boxington-action@135272c4f3b4a44642b52dab5df66a49403b8dd9 # v1.8.0
         with:
-          workspaces: vcs
+          version: "2.0.0"
+          working-directory: vcs
+          cache-generation: terminal-state-v1
+          save-on-pull-request: true
 
       - name: Clippy
-        run: |
-          cargo clippy --manifest-path vcs/Cargo.toml -p workroom \
-            --features terminal-state --all-targets -- -D warnings
+        working-directory: vcs
+        run: mbx clippy -p workroom --features terminal-state --all-targets -- -D warnings
 
       # `workroom command` is tested in real bash, zsh and fish with the bundled integration
       # (#691), each skipped where it isn't installed; the runner image has bash alone.
@@ -147,9 +164,10 @@ jobs:
         uses: ./.github/actions/install-cargo-nextest
 
       - name: Test
+        working-directory: vcs
         env:
           WORKROOMD_HAS_TERMINAL_STATE: "1"
-        run: cargo nextest run --manifest-path vcs/Cargo.toml -p workroom --features terminal-state
+        run: mbx nextest run -p workroom --features terminal-state
 
   # The Linux daemons Workroom.app ships for remote hosts (issue #227), built the way the app bundle
   # builds them (cargo-zigbuild, static musl, terminal-state) and then RUN. The Mac-side check in
@@ -193,10 +211,13 @@ jobs:
           path: ~/.cache/workroom/ghostty-vt
           key: ghostty-vt-${{ runner.os }}-${{ env.TARGET }}-${{ hashFiles('vcs/scripts/build-ghostty-vt.sh') }}
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # mbx, as in `rust`, under a cache generation of each target's own.
+      - uses: jdx/mr-boxington-action@135272c4f3b4a44642b52dab5df66a49403b8dd9 # v1.8.0
         with:
-          workspaces: vcs
-          key: ${{ env.TARGET }}
+          version: "2.0.0"
+          working-directory: vcs
+          cache-generation: daemon-${{ env.TARGET }}-v1
+          save-on-pull-request: true
 
       # The version the app's daemon build uses, cached on it.
       - name: Install cargo-zigbuild
@@ -209,9 +230,8 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user
 
       - name: Build
-        run: |
-          cargo zigbuild --manifest-path vcs/Cargo.toml --release -p workroom \
-            --features terminal-state --target "$TARGET"
+        working-directory: vcs
+        run: mbx zigbuild --release -p workroom --features terminal-state --target "$TARGET"
 
       - name: Check
         run: |
