@@ -205,6 +205,36 @@ final class ProgramStatusAlertsTests: XCTestCase {
     XCTAssertTrue(finishes.isEmpty)
   }
 
+  /// A Claude Code turn that leaves background subagents running stops, and each subagent's end
+  /// wakes it with a turn of its own: only the turn that ends with no background work left alerts.
+  /// Value: protects=one alert for a turn with parallel subagents, not one per subagent;
+  /// fails_when=a finish with `backgroundWork` alerts; why_new=every subagent's end alerted;
+  /// seam=monitor.seed's detail; no_claim=how the daemon derives the stop (stopped/tests.rs).
+  func testAFinishWithBackgroundWorkStillRunningOnlyShowsTheMark() {
+    alerts.start()
+    let id = session(store.terminals.addTab(for: target))
+    let working = ProgramStatusRecord(id: "", state: .working)
+    func waitingOn(_ ids: String...) -> ProgramStatusDetail {
+      ProgramStatusDetail(
+        backgroundWork: ids.map {
+          ProgramStatusBackgroundWork(
+            id: $0, kind: "subagent", description: "Review \($0)", since: 0, tracked: true)
+        })
+    }
+    monitor.seed(id, records: [working])
+    monitor.seed(id, records: [done()], detail: waitingOn("a1", "a2"))
+    programNotified(id, "Claude is waiting for your input", title: "Claude Code")
+    monitor.seed(id, records: [done()], detail: waitingOn("a2"))  // a1 ended
+    monitor.seed(id, records: [working])  // a1's end woke it
+    monitor.seed(id, records: [done(message: "Waiting on a2")], detail: waitingOn("a2"))
+    XCTAssertTrue(finishes.isEmpty, "background work will wake it: nothing to alert yet")
+    XCTAssertEqual(shown, [], "its own notification after the stop is still dropped")
+
+    monitor.seed(id, records: [working])  // a2's end woke it
+    monitor.seed(id, records: [done(message: "Both reviews are in")])
+    XCTAssertEqual(finishes.map(\.body), ["Turn finished: \u{201C}Both reviews are in\u{201D}"])
+  }
+
   /// After a finish, the program's own notification (Claude Code's "waiting for your input" a
   /// minute later) is dropped, also once the finish was seen.
   func testTheProgramsOwnNotificationAfterAFinishIsDropped() {

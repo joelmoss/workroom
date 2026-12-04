@@ -81,6 +81,8 @@ once per turn, focusing the terminal reads it, and the terminal's next finish re
 session running turns on its own (`/loop`) leaves one entry and one count, not one per turn. A finish you watched, one already there at
 launch, and a shell command's result (see Long shell commands below) only show the ✓. So does the
 finish of a program that never answered the probe (Codex): its own notification arrives as before.
+So does a Claude Code turn that left background work running, which will wake it (A stopped turn
+with background work, below).
 
 After a finish, the program's own notification is dropped until its next turn starts: Claude
 Code's "Claude is waiting for your input", a minute after the turn, says the same thing again. A
@@ -208,7 +210,11 @@ records are not published as working; the daemon lists them instead, as `backgro
 `status` event and `coding_agent.background_work` in `sessions`, each gone as its record goes. A
 task with no record (a Claude Code that sends none) stays listed as the stop named it,
 `tracked: false`. The finished mark's tooltip names the work: "The turn finished with 1 background
-task still running: Watch PR 847's checks". A background subagent that needs permission waits
+task still running: Watch PR 847's checks". Such a finish only shows the mark: the work wakes the
+agent with a turn of its own, so the app alerts only the finish whose `backgroundWork` is empty,
+the turn that ends with no background work left (`ProgramStatusAlerts.followFinish`), and a turn
+with three parallel subagents alerts once, not once per subagent. The program's own notification
+after it is dropped as after any finish. A background subagent that needs permission waits
 without asking (no `PermissionRequest`, no `blocked`), so nothing shows until it is woken. Without Workroom's hooks there is no `Stop`, so the mark says working until the
 work wakes Claude Code and its turn ends (see Known limits).
 
