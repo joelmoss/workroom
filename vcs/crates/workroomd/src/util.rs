@@ -1,5 +1,8 @@
 //! Small helpers more than one context uses and none owns.
 
+// ci/mbx-trial: a one-file change to the workroom crate, so mbx's third trial run measures a
+// realistic pull request. Not for merging.
+
 use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd;
