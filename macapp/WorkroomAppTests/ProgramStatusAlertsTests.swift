@@ -214,13 +214,6 @@ final class ProgramStatusAlertsTests: XCTestCase {
     alerts.start()
     let id = session(store.terminals.addTab(for: target))
     let working = ProgramStatusRecord(id: "", state: .working)
-    func waitingOn(_ ids: String...) -> ProgramStatusDetail {
-      ProgramStatusDetail(
-        backgroundWork: ids.map {
-          ProgramStatusBackgroundWork(
-            id: $0, kind: "subagent", description: "Review \($0)", since: 0, tracked: true)
-        })
-    }
     monitor.seed(id, records: [working])
     monitor.seed(id, records: [done()], detail: waitingOn("a1", "a2"))
     programNotified(id, "Claude is waiting for your input", title: "Claude Code")
@@ -233,6 +226,47 @@ final class ProgramStatusAlertsTests: XCTestCase {
     monitor.seed(id, records: [working])  // a2's end woke it
     monitor.seed(id, records: [done(message: "Both reviews are in")])
     XCTAssertEqual(finishes.map(\.body), ["Turn finished: \u{201C}Both reviews are in\u{201D}"])
+  }
+
+  /// A background subagent that asks permission while its turn is stopped needs the user: held
+  /// by Workroom's hook (Agents on), or asked in its terminal, where Claude Code blocks its root
+  /// record (recorded with 2.1.336). Either alerts at once, though the finish with background
+  /// work said nothing, and the stop that stands once it is answered still says nothing.
+  /// Value: protects=a background subagent waiting for permission never stays silent;
+  /// fails_when=the stopped turn's quiet finish swallows its request; why_new=a waiting
+  /// subagent was thought to send nothing; seam=monitor.seed's detail; no_claim=the daemon's
+  /// side (stopped/tests.rs).
+  func testABackgroundSubagentsPermissionRequestAlertsWhileItsTurnIsStopped() {
+    monitor.setAnswers(true)
+    alerts.start()
+    let id = session(store.terminals.addTab(for: target))
+    let working = ProgramStatusRecord(id: "", state: .working)
+    var asked = waitingOn("a1")
+    asked.held = held(summary: "python3 -c 'print(6*7)'").held
+    monitor.seed(id, records: [working])
+    monitor.seed(id, records: [done()], detail: waitingOn("a1"))
+    monitor.seed(id, records: [done()], detail: asked)
+    XCTAssertEqual(
+      requests.map(\.body), ["Waiting for your permission: \u{201C}python3 -c 'print(6*7)'\u{201D}"]
+    )
+
+    // Nobody answered in Workroom: Claude Code asks in its terminal instead.
+    monitor.seed(
+      id, records: [blocked(episode: 2, message: "approve Bash")], detail: waitingOn("a1"))
+    XCTAssertEqual(alerts.waiting.count, 1)
+
+    // Answered: the stop stands, and still says nothing.
+    monitor.seed(id, records: [done()], detail: waitingOn("a1"))
+    XCTAssertTrue(alerts.waiting.isEmpty)
+    XCTAssertTrue(finishes.isEmpty)
+  }
+
+  private func waitingOn(_ ids: String...) -> ProgramStatusDetail {
+    ProgramStatusDetail(
+      backgroundWork: ids.map {
+        ProgramStatusBackgroundWork(
+          id: $0, kind: "subagent", description: "Review \($0)", since: 0, tracked: true)
+      })
   }
 
   /// After a finish, the program's own notification (Claude Code's "waiting for your input" a

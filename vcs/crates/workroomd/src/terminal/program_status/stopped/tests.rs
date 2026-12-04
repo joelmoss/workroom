@@ -25,6 +25,12 @@ fn recorded(name: &str) -> Value {
         "SubagentStop-after-stop" => include_str!(
             "../../../../../../../testdata/coding-agent-hooks/claude/SubagentStop-after-stop.json"
         ),
+        "PermissionRequest-background-subagent" => include_str!(
+            "../../../../../../../testdata/coding-agent-hooks/claude/PermissionRequest-background-subagent.json"
+        ),
+        "PostToolUse-background-subagent" => include_str!(
+            "../../../../../../../testdata/coding-agent-hooks/claude/PostToolUse-background-subagent.json"
+        ),
         "PreToolUse" => {
             include_str!("../../../../../../../testdata/coding-agent-hooks/claude/PreToolUse.json")
         }
@@ -221,6 +227,81 @@ fn only_the_main_agent_reopens_a_stopped_turn() {
             ("".into(), "working".into())
         ],
         "a turn going again shows its work as the program reports it"
+    );
+}
+
+/// Value: protects=a background subagent asking permission while its turn is stopped needs the
+/// user, whether Workroom holds the request or Claude Code asks in its terminal (it reports its
+/// root `blocked`, recorded with 2.1.336), and the stop stands once it is answered;
+/// fails_when=the stop masks the request, or the subagent's tool events reopen the turn;
+/// why_new=a background subagent waiting for permission was thought to send nothing;
+/// seam=testdata/coding-agent-hooks
+#[test]
+fn a_background_subagents_permission_request_needs_the_user_while_the_turn_is_stopped() {
+    let mut store = Store::default();
+    // Claude Code probes as it starts, so its requests may alert.
+    store.apply(Event::Probed, 10);
+    osc(&mut store, "", State::Working, "", "");
+    osc(&mut store, SUBAGENT, State::Working, "Sleep 15 seconds", "");
+    hook(
+        &mut store,
+        "Stop",
+        &recorded("Stop-background-subagent"),
+        STOPPED_AT,
+    );
+    osc(&mut store, "", State::Working, "", "");
+    assert_eq!(
+        agent_now(&store),
+        (Some(State::Done), vec![SUBAGENT.to_string()])
+    );
+
+    // Workroom's hook holds it (an app answers): Claude Code waits on the hook, reporting nothing.
+    let asked = recorded("PermissionRequest-background-subagent");
+    hook(&mut store, "PermissionRequest", &asked, STOPPED_AT + 400);
+    store.hold(hold::request(agent::Program::Claude, &asked, "h1".into(), 1, 10).unwrap());
+    store.commit();
+    let agent = store.coding_agent().unwrap();
+    assert_eq!(
+        (agent.state, agent.waiting_on_user, agent.message.as_str()),
+        (State::Blocked, true, "python3 -c 'print(6*7)'")
+    );
+    assert_eq!(
+        agent.background_work.len(),
+        1,
+        "the work it waits on stays listed"
+    );
+
+    // Nobody answered in Workroom: the hook gives no decision, and Claude Code asks in its
+    // terminal, blocking its root record.
+    store.end_hold(None, None);
+    store.report(
+        Report {
+            id: String::new(),
+            state: State::Blocked,
+            kind: Kind::Permission,
+            progress: -1,
+            app: "claude-code".into(),
+            title: String::new(),
+            message: "approve Bash: python3 -c 'print(6*7)'".into(),
+        },
+        10,
+    );
+    store.commit();
+    let agent = store.coding_agent().unwrap();
+    assert_eq!((agent.state, agent.waiting_on_user), (State::Blocked, true));
+    assert_eq!(wire(&store), [("".into(), "blocked".into())]);
+
+    // Answered in the terminal: the subagent's tool runs, and the turn is still stopped.
+    osc(&mut store, "", State::Working, "", "");
+    hook(
+        &mut store,
+        "PostToolUse",
+        &recorded("PostToolUse-background-subagent"),
+        STOPPED_AT + 9_000,
+    );
+    assert_eq!(
+        agent_now(&store),
+        (Some(State::Done), vec![SUBAGENT.to_string()])
     );
 }
 
