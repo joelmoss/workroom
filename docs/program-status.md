@@ -214,8 +214,12 @@ task still running: Watch PR 847's checks". Such a finish only shows the mark: t
 agent with a turn of its own, so the app alerts only the finish whose `backgroundWork` is empty,
 the turn that ends with no background work left (`ProgramStatusAlerts.followFinish`), and a turn
 with three parallel subagents alerts once, not once per subagent. The program's own notification
-after it is dropped as after any finish. A background subagent that needs permission waits
-without asking (no `PermissionRequest`, no `blocked`), so nothing shows until it is woken. Without Workroom's hooks there is no `Stop`, so the mark says working until the
+after it is dropped as after any finish. A background subagent that needs permission is never
+silent, though the stop stands: Claude Code (2.1.336) sends its `PermissionRequest`, which
+Workroom's hook holds while an app answers, and otherwise blocks its root record, so it alerts as
+any request does (the traces below). Two subagents asking at once are one held request and one
+asked in the terminal: a newer hold releases the older, which Claude Code then asks itself. As
+recorded with 2.1.332, Claude Code asked nothing, so its subagent waited unseen. Without Workroom's hooks there is no `Stop`, so the mark says working until the
 work wakes Claude Code and its turn ends (see Known limits).
 
 ### Past conversations from their own transcripts (#772)
@@ -563,8 +567,28 @@ background shell:
  8.3 s  state=working:msg=<"1 shell still running">                 the stop took
 ```
 
-A background subagent that needs permission (default mode) sends no `PermissionRequest` and no
-`blocked`: it waits, and its turn's stop stands.
+A background subagent that needs permission (default mode), recorded with Claude Code 2.1.336 on
+2026-12-04 with no other hooks installed (the inputs are
+`testdata/coding-agent-hooks/claude/*-background-subagent.json`). The hooks and the terminal were
+logged on two clocks, aligned on `UserPromptSubmit` and the `working` it starts, and timed from
+the `Stop`. The 2026-11-30 notes, from 2.1.332, record neither the `PermissionRequest` nor the
+`blocked`; the versions between were not recorded.
+
+```text
+not answered                                       a hook allows it
+ 0.0 s  hook Stop background_tasks=[subagent]       0.0 s  hook Stop background_tasks=[subagent]
+ 0.0 s  state=working                               0.1 s  hook PreToolUse Bash (agent_id)
+ 0.2 s  hook PreToolUse Bash (agent_id)             0.1 s  hook PermissionRequest Bash (agent_id)
+ 0.2 s  hook PermissionRequest Bash (agent_id)      0.3 s  hook PostToolUse Bash (agent_id)
+ 0.2 s  state=blocked:kind=permission:msg=<"approve Bash: python3 -c 'print(6*7)'">
+ 6.3 s  hook Notification permission_prompt         1.1 s  hook SubagentStop, UserPromptSubmit
+ 6.3 s  ESC]777;notify;Claude Code;Claude needs your permission
+```
+
+The `blocked` is the root record's (no id), while the subagent's own record stays `working`, and
+its turn's stop stands. With Workroom's hook installed and an app answering, the hook holds the
+request instead, and Claude Code waits on the hook: no `blocked` until the hold ends with no
+decision.
 
 Each hook carries a `prompt_id`; the woken turn's is new. From 3.9 s (4.2 s) to 22.3 s (21.5 s)
 Claude Code reports working while it sits at its prompt.
@@ -580,6 +604,10 @@ Claude Code reports working while it sits at its prompt.
 - **Without Workroom's hooks, a Claude Code turn that leaves background work running shows working
   until that work wakes it** and the woken turn ends: Claude Code reports `working` throughout, and
   only its `Stop` hook says the turn is over (A stopped turn with background work, above).
+
+- **A background subagent waiting for permission shows nothing under a Claude Code that doesn't
+  ask for it**: 2.1.332 neither blocked nor sent a `PermissionRequest` for it (2.1.336 does both),
+  so it waited unseen until you opened Claude Code's background agents (↓).
 
 - **After a finish, a session drops every program's own notification, not just the finished
   program's,** until the next turn or until the program exits. Ordinarily nothing else can write
