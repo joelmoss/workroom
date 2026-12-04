@@ -81,8 +81,8 @@ once per turn, focusing the terminal reads it, and the terminal's next finish re
 session running turns on its own (`/loop`) leaves one entry and one count, not one per turn. A finish you watched, one already there at
 launch, and a shell command's result (see Long shell commands below) only show the ✓. So does the
 finish of a program that never answered the probe (Codex): its own notification arrives as before.
-So does a Claude Code turn that left background work running, which will wake it (A stopped turn
-with background work, below).
+So does a Claude Code turn that left a background subagent running, which will wake it (A stopped
+turn with background work, below).
 
 After a finish, the program's own notification is dropped until its next turn starts: Claude
 Code's "Claude is waiting for your input", a minute after the turn, says the same thing again. A
@@ -210,11 +210,16 @@ records are not published as working; the daemon lists them instead, as `backgro
 `status` event and `coding_agent.background_work` in `sessions`, each gone as its record goes. A
 task with no record (a Claude Code that sends none) stays listed as the stop named it,
 `tracked: false`. The finished mark's tooltip names the work: "The turn finished with 1 background
-task still running: Watch PR 847's checks". Such a finish only shows the mark: the work wakes the
-agent with a turn of its own, so the app alerts only the finish whose `backgroundWork` is empty,
-the turn that ends with no background work left (`ProgramStatusAlerts.followFinish`), and a turn
-with three parallel subagents alerts once, not once per subagent. The program's own notification
-after it is dropped as after any finish. A background subagent that needs permission is never
+task still running: Watch PR 847's checks". A finish whose work includes a subagent (`kind`
+`subagent`) only shows the mark: the subagent's end wakes the agent with a turn of its own, so the
+app alerts the turn that ends with no subagent left (`ProgramStatusAlerts.followFinish`), and a
+turn with three parallel subagents alerts once, not once per subagent. A finish that left only
+shells alerts as any finish does: a dev server or a watcher may never end, and nothing else would
+alert. A finish is the quiet one's for as long as its `changedAt` is: one that changed at another
+time is a new turn's, and alerts, even with no `working` seen since (a remote link down while the
+woken turn ran). A notification the program wrote just before a quiet finish goes with it, and
+its own notification after it is dropped as after any finish. A background subagent that needs
+permission is never
 silent, though the stop stands: Claude Code (2.1.336) sends its `PermissionRequest`, which
 Workroom's hook holds while an app answers, and otherwise blocks its root record, so it alerts as
 any request does (the traces below). Two subagents asking at once are one held request and one
