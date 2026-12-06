@@ -18,11 +18,11 @@ site/
   docs/            the docs: nav.yml, pages/ and images/ (see "The docs" below)
   assets/
     css/           tokens.css, elements.css, site.css (every page), docs.css, landing.css
-    js/            browser scripts every page loads or the landing page uses (site.js, theme.js,
-                   nav.js, landing.js, copy-page.js, ...)
+    js/            browser scripts every page loads (site.js, theme.js, nav.js, copy-page.js, ...),
+                   and landing/, the landing page's
     docs-page.js, docs-search*.js   the docs' own scripts
     fonts/, images/, vendor/        self-hosted Inter, logos and scene art, the search library
-  images/          the social-card image
+  images/          the social-card images (every page's, and the landing page's own)
   js-tests/        tests for the browser scripts (`make site-js-test`, needs node)
 ```
 
@@ -38,9 +38,13 @@ and `images/` are copied as they are, with the names the pages reference.
 
 ## The landing page
 
-`/` is `templates/landing.html`, styled by `assets/css/landing.css` and driven by
-`assets/js/landing.js`. Its scene illustrations are SVGs in `templates/landing/`, which the template
-includes. Its copy is in the template, not in Markdown. It follows the OS into light or dark like
+`/` is `templates/landing.html`, styled by `assets/css/landing.css`, with its scripts in
+`assets/js/landing/`. It was designed in `landing/pages/homepage/design.html`. Its app windows are
+built in HTML; each one's markup is its finished state, and the script loaded right after it
+rewinds it before the first paint and plays it once when it comes into view (the kit,
+`kit.js`, loads in the head). The themes interlude's swatches and Settings window are SVGs in
+`templates/landing/`, which the template includes. Its copy is in the template, not in Markdown,
+and its header adds links to its sections. It follows the OS into light or dark like
 every other page. `/download` is not a page: the build writes it as a redirect to the newest stable
 or `pre` build in the release appcast, and a build with nothing to offer fails.
 

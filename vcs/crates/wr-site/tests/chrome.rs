@@ -158,6 +158,10 @@ fn assert_no_inline_code(path: &str, html: &str, script_tag: &Regex) {
         "{path} has a javascript: URL"
     );
     for tag in script_tag.find_iter(html) {
+        // Structured data is data, not code: the CSP doesn't apply to it.
+        if tag.as_str() == r#"<script type="application/ld+json">"# {
+            continue;
+        }
         assert!(
             tag.as_str().contains(" src="),
             "{path} has an inline {}",

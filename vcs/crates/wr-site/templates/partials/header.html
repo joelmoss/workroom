@@ -1,7 +1,7 @@
 {#- The one header, on every page: the docs' sidebar toggle (phones, docs pages only), the mark
-    and wordmark, Docs, search, GitHub, the theme button and Download. It reads only
-    `frame.nav`, so a page with no sidebar passes an empty nav. Icons from Lucide (ISC) and
-    Octicons (MIT). #}
+    and wordmark, the page's own section links (the landing page's), Docs, search, GitHub, the
+    theme button and Download. It reads only `frame.nav` and `frame.links`, so a page with no
+    sidebar passes an empty nav. Icons from Lucide (ISC) and Octicons (MIT). #}
 <header class="site-header">
     {%- if !frame.nav.is_empty() %}
     <button type="button" class="sidebar-toggle" aria-controls="docs-sidebar" aria-expanded="false" aria-label="Menu" data-docs-sidebar-toggle>
@@ -13,6 +13,9 @@
       <img src="/assets/images/workroom-app-logo.png" alt="" width="28" height="28">
       <span>Workroom</span>
     </a>
+    {%- for (href, label) in frame.links %}
+    <a href="{{ href }}" class="brand-docs page-link">{{ label }}</a>
+    {%- endfor %}
     <a href="/docs" class="brand-docs">Docs</a>
     <button type="button" class="search-button" data-docs-search-open>
       <span><span class="search-label-long">Search the docs</span><span class="search-label-short">Search</span></span>

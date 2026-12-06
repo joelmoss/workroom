@@ -11,7 +11,7 @@ The style's sources:
 - `assets/css/site.css`: what every page shares. That's the header, the footer, the theme button,
   the lit rooms, the dark surface and the search dialog the header opens.
 - `assets/css/docs.css`: the docs.
-- `assets/css/landing.css` and `assets/js/landing.js`: the landing page at `/`, and its scenes.
+- `assets/css/landing.css` and `assets/js/landing/`: the landing page at `/`, and its visuals.
 - `assets/js/theme.js`: the light/dark choice.
 
 The generator's templates are in `vcs/crates/wr-site/templates/`. `base.html` is every page's frame,
@@ -21,9 +21,11 @@ The generator's templates are in `vcs/crates/wr-site/templates/`. `base.html` is
 ## Rules
 
 - **Colour comes only from tokens.** Hex and rgb literals live in `tokens.css` and nowhere else.
-  There are three exceptions: the two `theme-color` metas in `base.html`, because the browser reads
-  them before any CSS; the vendored SVG icons; and the landing page's theme swatches and Settings
-  window (`templates/landing/*.svg`), which show real terminal themes in their own colours.
+  There are four exceptions: the two `theme-color` metas in `base.html`, because the browser reads
+  them before any CSS; the vendored SVG icons; the landing page's theme swatches and Settings
+  window (`templates/landing/*.svg`), which show real terminal themes in their own colours; and
+  the landing page's app windows (`--app-*` in `landing.css`), which wear the app's GitHub Dark
+  Default theme in either page theme.
   - Every colour is defined with `light-dark()`, so `color-scheme` picks the value. `:root` is
     `light dark`, and `data-theme="light|dark"` on `<html>` forces one.
   - Surfaces run from `--bg-0` (the page) to `--bg-4`. Hairlines run from `--line-1` to `--line-3`.
@@ -42,8 +44,9 @@ The generator's templates are in `vcs/crates/wr-site/templates/`. `base.html` is
 - **Type** is Inter Variable (`--font-sans`), self-hosted from `assets/fonts/` under the OFL
   (`assets/fonts/LICENSE.txt`). Code uses `--font-mono`, the platform's monospace.
   - The root is 13px (81.25%), so rem sizes are the chrome's sizes. Reading text is 1.15rem (about
-    15px): `.docs-content` sets it, and sizes inside it are in em. The landing page sets the same
-    on its `main`, so the shared header and footer keep their sizes.
+    15px): `.docs-content` sets it, and sizes inside it are in em. The landing page sets 15px on
+    its `main`, so the shared header and footer keep their sizes; it was designed on a 16px root,
+    so its stylesheet is in px, and inside its `main` it undoes `elements.css`.
 - **Shape**: `--radius` (6px), `--space` (1rem) and `--measure` (65ch). Shadows are
   `--shadow-card`, `--shadow-dropdown` and `--shadow-button`. Each resolves per theme.
 - **Elements are classless.** `elements.css` styles plain HTML by element selector. A variation is

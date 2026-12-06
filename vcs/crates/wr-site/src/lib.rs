@@ -67,6 +67,3 @@ impl Error {
         Error(message.into())
     }
 }
-
-/// The GitHub repository the site, its "Edit on GitHub" links and its Nightly badges point at.
-pub const REPO_URL: &str = "https://github.com/joelmoss/workroom";

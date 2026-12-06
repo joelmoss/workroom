@@ -61,6 +61,7 @@ fn frame<'a>(docs: &'a Docs, page: &'a Page, title: String) -> Frame<'a> {
         url: page.url(),
         nav: &docs.nav,
         current: &page.name,
+        links: &[],
     }
 }
 
