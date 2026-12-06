@@ -1,0 +1,68 @@
+<!doctype html>
+<!-- Share image B (split): a shorter form of the H1 (the meta description's words) on the left,
+     the top-left corner of the hero's app window off the right and bottom edges.
+     hero-window-light.png is the hero window of design.html (.hero-visual-win, ?at=999999),
+     captured at 3x. Render with lp-share-image's scripts/render.mjs. -->
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    @font-face {
+      font-family: "Inter Variable";
+      font-weight: 100 900;
+      font-display: block;
+      src: url(../../../brand/InterVariable.woff2) format("woff2");
+    }
+    :root {
+      --field: #f6f5f1;   /* background */
+      --ink: #1a1813;     /* ink */
+      --muted: #5b574d;   /* muted */
+      --font: "Inter Variable", sans-serif;
+    }
+
+    html, body { margin: 0; padding: 0; }
+    body {
+      width: 1200px; height: 630px; overflow: hidden; position: relative;
+      background: var(--field); color: var(--ink);
+      font-family: var(--font);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .logo { display: flex; align-items: center; gap: 12px; height: 40px; }
+    .logo img { width: 40px; height: 40px; border-radius: 9px; display: block; }
+    .logo__word { font-weight: 650; font-size: 26px; letter-spacing: -0.01em; }
+
+    h1 {
+      margin: 0; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05;
+      text-wrap: balance;
+    }
+    .sub { margin: 0; font-size: 25px; font-weight: 500; line-height: 1.35; color: var(--muted); }
+
+    .copy {
+      position: absolute; left: 80px; top: 0; bottom: 0; width: 540px;
+      display: flex; flex-direction: column; justify-content: center; gap: 28px;
+    }
+    h1 { font-size: 66px; }
+
+    /* The window: shown at its size on the page, cropped to its top-left corner
+       (the tabs, the raised hand on vivid-wheat and Claude Code's pane). */
+    .visual {
+      position: absolute; left: 624px; top: 104px; width: 632px; height: 600px;
+      border-radius: 15px 0 0 0; overflow: hidden;
+      box-shadow: 0 1px 2px rgba(20, 18, 12, 0.06), 0 24px 60px rgba(20, 18, 12, 0.12);
+    }
+    .visual img { width: 1024px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="copy">
+    <div class="logo">
+      <img src="../../../brand/workroom-app-logo.png" alt="">
+      <span class="logo__word">Workroom</span>
+    </div>
+    <h1 data-headline>Every task gets its own worktree.</h1>
+    <p class="sub">Free and open source. No account.</p>
+  </div>
+  <div class="visual" data-bleed><img src="hero-window-light.png" alt=""></div>
+</body>
+</html>

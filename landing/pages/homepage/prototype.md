@@ -36,7 +36,7 @@ Based on: brief.md, product.md, features.md, story.md, research/icp.md, proof/pr
 <!-- Layout: centered -->
 
 **Headline:** "The terminal that gives every task its own worktree."
-**Subhead:** "Run several Claude Code and Codex agents at once, each in its own workroom with its own branch and checkout, on your Mac or a remote machine. The tabs show you which agent is waiting on you, and every terminal is still running when you come back."
+**Subhead:** "Workroom is a Mac terminal for developers who run several Claude Code and Codex agents at once. Each agent works in its own workroom, with its own branch and checkout, on your Mac or a remote machine. The tabs show you which agent is waiting on you, and every terminal is still running when you come back."
 **Checklist:**
 - ✓ Uses the repo you already have
 - ✓ Built on libghostty, and tmux still runs inside it
@@ -256,8 +256,11 @@ No. Add the repository you already have. Only the pull request and CI features u
 ### What does the app send?
 Crash reports to Sentry, and checks for updates. Nothing else. Crash reports can't be turned off yet.
 
-### Which Macs does it run on? Is there a Linux or Windows version?
-Macs with Apple silicon, on macOS 15 or later. The app is Mac only. The `workroom` command-line tool runs on Mac and Linux; there is no Windows version.
+### Which Macs does it run on?
+Macs with Apple silicon, on macOS 15 or later.
+
+### Is there a Linux or Windows version?
+The app is Mac only. The `workroom` command-line tool runs on Mac and Linux; there is no Windows version.
 
 ### Who pays for remote machines?
 The provider. Workroom is free; a boxd, exe.dev or Railway machine is billed by that provider, and your own server over SSH costs what it already costs you.

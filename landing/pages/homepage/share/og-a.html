@@ -1,0 +1,64 @@
+<!doctype html>
+<!-- Share image A (peek): the H1 on the paper, the hero's app window rising from the bottom edge.
+     hero-window-light.png is the hero window of design.html (.hero-visual-win, ?at=999999),
+     captured at 3x. Render with lp-share-image's scripts/render.mjs. -->
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    @font-face {
+      font-family: "Inter Variable";
+      font-weight: 100 900;
+      font-display: block;
+      src: url(../../../brand/InterVariable.woff2) format("woff2");
+    }
+    :root {
+      --field: #f6f5f1;   /* background */
+      --ink: #1a1813;     /* ink */
+      --muted: #5b574d;   /* muted */
+      --font: "Inter Variable", sans-serif;
+    }
+
+    html, body { margin: 0; padding: 0; }
+    body {
+      width: 1200px; height: 630px; overflow: hidden; position: relative;
+      background: var(--field); color: var(--ink);
+      font-family: var(--font);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .logo { display: flex; align-items: center; gap: 12px; height: 40px; }
+    .logo img { width: 40px; height: 40px; border-radius: 9px; display: block; }
+    .logo__word { font-weight: 650; font-size: 26px; letter-spacing: -0.01em; }
+
+    h1 {
+      margin: 0; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05;
+      text-wrap: balance;
+    }
+
+    .wrap {
+      position: absolute; left: 0; right: 0; top: 0; padding: 66px 100px 0;
+      display: flex; flex-direction: column; align-items: center; gap: 26px; text-align: center;
+    }
+    h1 { font-size: 60px; max-width: 1000px; }
+
+    /* The window: shown at 1.05x its size on the page, its top edge rising from the bottom. */
+    .peek {
+      position: absolute; left: 64px; top: 300px; width: 1072px; height: 360px;
+      border-radius: 16px 16px 0 0; overflow: hidden;
+      box-shadow: 0 1px 2px rgba(20, 18, 12, 0.06), 0 24px 60px rgba(20, 18, 12, 0.12);
+    }
+    .peek img { width: 1072px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="logo">
+      <img src="../../../brand/workroom-app-logo.png" alt="">
+      <span class="logo__word">Workroom</span>
+    </div>
+    <h1 data-headline>The terminal that gives every task its own worktree.</h1>
+  </div>
+  <div class="peek" data-bleed><img src="hero-window-light.png" alt=""></div>
+</body>
+</html>
