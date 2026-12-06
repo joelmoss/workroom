@@ -6,14 +6,133 @@
   <script>document.documentElement.classList.add("js-motion");</script>
   <title>Workroom: the terminal with a worktree for every task</title>
   <meta name="description" content="A Mac terminal for running several Claude Code and Codex agents at once. Every task gets its own worktree and terminals that keep running. Free and MIT." />
-  <!-- The brand's font is self-hosted Inter (no Google Fonts link): landing/brand/InterVariable.woff2. -->
+  <link rel="canonical" href="https://workroom.computer/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://workroom.computer/" />
+  <meta property="og:title" content="Workroom: the terminal with a worktree for every task" />
+  <meta property="og:description" content="A Mac terminal for running several Claude Code and Codex agents at once. Every task gets its own worktree and terminals that keep running. Free and MIT." />
+  <meta property="og:image" content="https://workroom.computer/og-homepage.jpg" />
+  <meta property="og:image:width" content="2400" />
+  <meta property="og:image:height" content="1260" />
+  <meta property="og:image:alt" content="The terminal that gives every task its own worktree." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://workroom.computer/og-homepage.jpg" />
+  <link rel="icon" href="../../brand/workroom-app-logo.png" type="image/png" />
+  <link rel="apple-touch-icon" href="../../brand/workroom-app-logo.png" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://workroom.computer/#organization",
+      "name": "Workroom",
+      "url": "https://workroom.computer/",
+      "sameAs": [
+        "https://github.com/joelmoss/workroom"
+      ]
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://workroom.computer/#app",
+      "name": "Workroom",
+      "url": "https://workroom.computer/",
+      "description": "Workroom is a Mac terminal for developers who run several Claude Code and Codex agents at once.",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "macOS 15 or later, on Macs with Apple silicon",
+      "downloadUrl": "https://workroom.computer/download",
+      "license": "https://github.com/joelmoss/workroom/blob/master/MIT-LICENSE",
+      "isAccessibleForFree": true,
+      "publisher": {
+        "@id": "https://workroom.computer/#organization"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "url": "https://workroom.computer/download"
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://workroom.computer/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Does each workroom get its own ports?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No, not yet. Workroom doesn't isolate ports between local workrooms, so two dev servers that want the same port will clash. Give each workroom its own port, for example from your setup script. Container and SSH workrooms forward their ports to your Mac."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I keep using tmux?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Workroom is a real terminal built on libghostty, and tmux runs inside it. The docs have a page for people coming from tmux or git worktree."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do I need a GitHub account?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Add the repository you already have. Only the pull request and CI features use the GitHub CLI (gh)."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What does the app send?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Crash reports to Sentry, and checks for updates. Nothing else. Crash reports can't be turned off yet."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which Macs does it run on?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Macs with Apple silicon, on macOS 15 or later."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is there a Linux or Windows version?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The app is Mac only. The workroom command-line tool runs on Mac and Linux; there is no Windows version."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Who pays for remote machines?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The provider. Workroom is free; a boxd, exe.dev or Railway machine is billed by that provider, and your own server over SSH costs what it already costs you."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is there a code editor?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Files open read-only, with syntax highlighting, and ⌘-click opens a file in your own editor. Workroom is built around the terminal and the agents in it."
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+  <!-- The brand's font is self-hosted Inter (no Google Fonts link): landing/brand/InterVariable-latin.woff2, a Latin-only copy of InterVariable.woff2. -->
   <style>
 /* ===== Brand: the :root block of the CSS starter in landing/brand.md ===== */
 @font-face {
   font-family: "Inter Variable";
   font-weight: 100 900;
   font-display: swap;
-  src: local("Inter Variable"), url(../../brand/InterVariable.woff2) format("woff2");
+  src: local("Inter Variable"), url(../../brand/InterVariable-latin.woff2) format("woff2");
 }
 
 :root {
@@ -155,11 +274,21 @@
   --motion-step: 80ms;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .js-motion .lp [data-reveal]:not(.in), .js-motion .lp [data-reveal-row] > :not(.in) { opacity: 0; transform: translateY(var(--motion-dist)); }
+  .js-motion .lp [data-reveal]:not(.in), .js-motion .lp [data-reveal-row]:not([data-reveal-load]) > :not(.in) { opacity: 0; transform: translateY(var(--motion-dist)); }
   .js-motion .lp [data-reveal].in, .js-motion .lp [data-reveal-row] > .in {
     transition: opacity var(--motion-dur) var(--motion-ease), transform var(--motion-dur) var(--motion-ease);
     transition-delay: calc(var(--reveal-i, 0) * var(--motion-step));
   }
+  /* The hero's load effect runs in CSS from the first paint, so its words never wait for the
+     end-of-page script (they are the first screen's largest text). */
+  .js-motion .lp [data-reveal-load] > * { animation: reveal-in var(--motion-dur) var(--motion-ease) backwards; }
+  .js-motion .lp [data-reveal-load] > :nth-child(2) { animation-delay: calc(1 * var(--motion-step)); }
+  .js-motion .lp [data-reveal-load] > :nth-child(3) { animation-delay: calc(2 * var(--motion-step)); }
+  .js-motion .lp [data-reveal-load] > :nth-child(4) { animation-delay: calc(3 * var(--motion-step)); }
+  .js-motion .lp [data-reveal-load] > :nth-child(5) { animation-delay: calc(4 * var(--motion-step)); }
+}
+@keyframes reveal-in { from { opacity: 0; transform: translateY(var(--motion-dist)); } }
+@media (prefers-reduced-motion: no-preference) {
 }
 .lp .btn { transition: background 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out; }
 
@@ -796,7 +925,7 @@
 .lp .features-ch { padding-top: clamp(1.75rem, 3vw, 2.5rem); border-top: 1px solid var(--line-2); }
 .lp .features-ch + .features-ch { margin-top: clamp(4.5rem, 9vw, 7rem); }
 .lp .features-head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(1.25rem, 5vw, 5rem); align-items: start; }
-.lp .features-head h3 { font-size: clamp(1.5em, 2.6vw, 2em); letter-spacing: -0.02em; line-height: 1.15; text-wrap: balance; }
+.lp .features-head h2 { font-size: clamp(1.5em, 2.6vw, 2em); letter-spacing: -0.02em; line-height: 1.15; text-wrap: balance; }
 /* The chapter's number leads its title, quieter than the words, so the label above holds only the
    feature's name. */
 .lp .features-num { color: var(--text-3); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1346,7 +1475,7 @@ const VisPlay = (() => {
       <div class="hero-main rooms">
         <div class="hero-copy" data-reveal-row data-reveal-load>
           <h1>The terminal that gives every task its own worktree.</h1>
-          <p class="lede">Run several Claude Code and Codex agents at once, each in its own workroom with its own branch and checkout, on your Mac or a remote machine. The tabs show you which agent is waiting on you, and every terminal is still running when you come back.</p>
+          <p class="lede">Workroom is a Mac terminal for developers who run several Claude Code and Codex agents at once. Each agent works in its own workroom, with its own branch and checkout, on your Mac or a remote machine. The tabs show you which agent is waiting on you, and every terminal is still running when you come back.</p>
           <ul class="checks">
             <li>Uses the repo you already have</li>
             <li>Built on libghostty, and tmux still runs inside it</li>
@@ -2055,7 +2184,7 @@ const HeroApp = (() => {
           <div class="features-head" data-reveal>
             <div>
               <span class="label">Workrooms</span>
-              <h3><span class="features-num">01 ·</span> Start the next task without stashing anything</h3>
+              <h2><span class="features-num">01 ·</span> Start the next task without stashing anything</h2>
             </div>
             <div class="features-body">
               <p class="features-sub">Each workroom is a git worktree on its own branch, so two agents never share a checkout. Your setup script makes every new one ready to run, and copies the gitignored files a worktree usually arrives without.</p>
@@ -2136,7 +2265,7 @@ const HeroApp = (() => {
           <div class="features-head" data-reveal>
             <div>
               <span class="label">Agent status and alerts</span>
-              <h3><span class="features-num">02 ·</span> The agent that's been waiting on you, found in a second</h3>
+              <h2><span class="features-num">02 ·</span> The agent that's been waiting on you, found in a second</h2>
             </div>
             <div class="features-body">
               <p class="features-sub">Claude Code and Codex show working, waiting or finished on every tab. When one stops for you, the menu bar, the Dock and a banner say so, so it doesn't sit in a tab called <code>zsh 2</code> for forty minutes.</p>
@@ -2227,7 +2356,7 @@ const HeroApp = (() => {
           <div class="features-head" data-reveal>
             <div>
               <span class="label">Persistent terminals</span>
-              <h3><span class="features-num">03 ·</span> Close the lid. The work carries on.</h3>
+              <h2><span class="features-num">03 ·</span> Close the lid. The work carries on.</h2>
             </div>
             <div class="features-body">
               <p class="features-sub">Quit the app or switch workrooms, and every terminal keeps running. Workrooms on another machine keep going while your Mac sleeps, and reconnect by themselves when it wakes or the Wi-Fi changes.</p>
@@ -2348,7 +2477,7 @@ const HeroApp = (() => {
           <div class="features-head" data-reveal>
             <div>
               <span class="label">Splits and windows</span>
-              <h3><span class="features-num">04 ·</span> Two projects, six terminals, one window</h3>
+              <h2><span class="features-num">04 ·</span> Two projects, six terminals, one window</h2>
             </div>
             <div class="features-body">
               <p class="features-sub">Put workrooms from different projects side by side, split their terminals right or down, or pop a pane out into its own window. Each workroom keeps its own splits.</p>
@@ -2464,7 +2593,7 @@ const HeroApp = (() => {
           <div class="features-head" data-reveal>
             <div>
               <span class="label">Commit, push and pull requests</span>
-              <h3><span class="features-num">05 ·</span> Review it and merge it where it was written</h3>
+              <h2><span class="features-num">05 ·</span> Review it and merge it where it was written</h2>
             </div>
             <div class="features-body">
               <p class="features-sub">Read each agent's change as a side-by-side diff, then commit, push, open the pull request, follow its CI checks and merge, beside the terminal that made it.</p>
@@ -3015,19 +3144,25 @@ const HeroApp = (() => {
           </li>
           <li>
             <details class="faq-item">
-              <summary><span class="faq-num" aria-hidden="true">05</span>Which Macs does it run on? Is there a Linux or Windows version?<span class="faq-tog" aria-hidden="true"></span></summary>
-              <p>Macs with Apple silicon, on macOS 15 or later. The app is Mac only. The <code>workroom</code> command-line tool runs on Mac and Linux; there is no Windows version.</p>
+              <summary><span class="faq-num" aria-hidden="true">05</span>Which Macs does it run on?<span class="faq-tog" aria-hidden="true"></span></summary>
+              <p>Macs with Apple silicon, on macOS 15 or later.</p>
             </details>
           </li>
           <li>
             <details class="faq-item">
-              <summary><span class="faq-num" aria-hidden="true">06</span>Who pays for remote machines?<span class="faq-tog" aria-hidden="true"></span></summary>
+              <summary><span class="faq-num" aria-hidden="true">06</span>Is there a Linux or Windows version?<span class="faq-tog" aria-hidden="true"></span></summary>
+              <p>The app is Mac only. The <code>workroom</code> command-line tool runs on Mac and Linux; there is no Windows version.</p>
+            </details>
+          </li>
+          <li>
+            <details class="faq-item">
+              <summary><span class="faq-num" aria-hidden="true">07</span>Who pays for remote machines?<span class="faq-tog" aria-hidden="true"></span></summary>
               <p>The provider. Workroom is free; a boxd, exe.dev or Railway machine is billed by that provider, and your own server over SSH costs what it already costs you.</p>
             </details>
           </li>
           <li>
             <details class="faq-item">
-              <summary><span class="faq-num" aria-hidden="true">07</span>Is there a code editor?<span class="faq-tog" aria-hidden="true"></span></summary>
+              <summary><span class="faq-num" aria-hidden="true">08</span>Is there a code editor?<span class="faq-tog" aria-hidden="true"></span></summary>
               <p>No. Files open read-only, with syntax highlighting, and ⌘-click opens a file in your own editor. Workroom is built around the terminal and the agents in it.</p>
             </details>
           </li>
@@ -3145,7 +3280,7 @@ const HeroApp = (() => {
   </footer>
   <script>
   /* Motion: mark each data-reveal element, and each item of a data-reveal-row, as in once it comes
-     into view, then stop watching it. The hero copy comes in on load. Without the observer, or with
+     into view, then stop watching it. The hero copy comes in on load, in CSS. Without the observer, or with
      reduced motion, everything is in at once. */
   (() => {
     const root = document.documentElement;
@@ -3156,7 +3291,6 @@ const HeroApp = (() => {
     const show = (el) => el.classList.add("in");
     if (matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) { targets.forEach(show); return; }
     const load = [...document.querySelectorAll("[data-reveal-load]")].flatMap((row) => [...row.children]);
-    requestAnimationFrame(() => requestAnimationFrame(() => load.forEach(show)));
     const io = new IntersectionObserver((entries) => {
       entries.forEach((e) => { if (e.isIntersecting || e.boundingClientRect.top < 0) { show(e.target); io.unobserve(e.target); } });
     }, { threshold: 0 });
