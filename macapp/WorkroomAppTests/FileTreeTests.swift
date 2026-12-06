@@ -271,7 +271,7 @@ final class FileTreeTests: XCTestCase {
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: dir) }
     let busy = await FileTreeModel.listFailure(VCSError.lockContention, path: dir)
-    XCTAssertEqual(busy, .transient("The repository is busy. Reload to try again."))
+    XCTAssertEqual(busy, .transient("The repository is busy."))
     let io = await FileTreeModel.listFailure(FileServiceError.failed("spawn failed"), path: dir)
     XCTAssertEqual(io, .transient("spawn failed"))
   }

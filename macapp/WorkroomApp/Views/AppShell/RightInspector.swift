@@ -171,8 +171,11 @@ struct RightInspector: View {
         ) {
           HStack(spacing: 0) {
             FilesCollapseAllButton(model: store.fileTree)
-            InspectorHeaderButton(systemImage: "arrow.clockwise", help: "Refresh files") {
-              store.fileTree.reload()
+            // A local tree is watched and re-lists itself; nothing watches a remote workroom's.
+            if store.inspectorTarget?.remoteLocation != nil {
+              InspectorHeaderButton(systemImage: "arrow.clockwise", help: "Refresh files") {
+                store.fileTree.reload()
+              }
             }
           }
         }

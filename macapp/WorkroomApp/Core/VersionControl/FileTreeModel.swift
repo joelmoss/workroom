@@ -23,7 +23,9 @@ final class FileTreeModel: ObservableObject {
     case loaded
     /// Not a git repo, or the tool is missing — nothing to list.
     case unavailable
-    case failed(String)
+    /// No listing, and why. `retryable` when listing again could succeed (a busy repository, an
+    /// interrupted listing, a host that didn't answer); the panel offers Try Again for those.
+    case failed(String, retryable: Bool)
   }
 
   /// The sorted root nodes of the current target's tree.
@@ -490,10 +492,11 @@ final class FileTreeModel: ObservableObject {
       break
     case .failed(let error):
       forgetTree()
-      state = .failed(error.localizedDescription)
+      state = .failed(error.localizedDescription, retryable: true)
     case .tooLarge:
       forgetTree()
-      state = .failed(FileServiceError.listingTruncated.localizedDescription)
+      // Listing again lists the same too-large tree.
+      state = .failed(FileServiceError.listingTruncated.localizedDescription, retryable: false)
     case .unavailable:
       forgetTree()
       state = .unavailable
@@ -503,12 +506,20 @@ final class FileTreeModel: ObservableObject {
       // function already promises while a listing is in flight) rather than blanking it. With nothing
       // showing yet there is nothing to keep, and staying `.loading` would spin for good.
       if state == .loading {
-        state = .failed("The file listing was interrupted. Reload to try again.")
+        state = .failed("The file listing was interrupted.", retryable: true)
       }
     case .transient(let message):
       // As `.interrupted`: the service said no this time, which says nothing about the tree.
-      if state == .loading { state = .failed(message) }
+      if state == .loading { state = .failed(message, retryable: true) }
     }
+  }
+
+  /// List again after a failure that may not recur: the panel's Try Again. Shows the loader while
+  /// it lists, so the click is seen to do something; a failure again shows its message again.
+  func retry() {
+    guard case .failed(_, retryable: true) = state, currentLocation != nil else { return }
+    state = .loading
+    reload()
   }
 
   /// Expand/collapse a directory row. No-op for files. A disk-read directory is read again each
@@ -930,7 +941,7 @@ final class FileTreeModel: ObservableObject {
     }
     if gone { return .unavailable }
     if case VCSError.lockContention = error {
-      return .transient("The repository is busy. Reload to try again.")
+      return .transient("The repository is busy.")
     }
     return .transient(error.localizedDescription)
   }
