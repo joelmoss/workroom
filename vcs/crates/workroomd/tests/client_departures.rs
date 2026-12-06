@@ -72,8 +72,10 @@ fn the_daemon_logs_a_client_that_leaves_with_its_session_pid_and_reason() {
     client.wait().expect("reap the client");
 
     let log_path = socket.with_extension("log");
-    // Either reason is right: the daemon's read sees the connection end, or a write of the shell's
-    // output to the dead client fails first, depending on what the shell was still printing.
+    // Any of three reasons is right, depending on what the shell was still printing: the daemon's
+    // read sees the connection end; a write of the shell's output to the dead client fails first;
+    // or that write left output unread in the killed client's socket, so the kernel resets the
+    // connection and the daemon's read fails with "Connection reset by peer" (seen on Linux CI).
     let line = format!("(pid {pid}) detached: ");
     let logged = wait_for(Duration::from_secs(5), || {
         std::fs::read_to_string(&log_path).is_ok_and(|log| log.contains(&line))
@@ -90,7 +92,9 @@ fn the_daemon_logs_a_client_that_leaves_with_its_session_pid_and_reason() {
     );
     assert!(
         departure.contains("detached: its connection ended")
-            || departure.contains("detached: a write to it failed"),
+            || departure.contains("detached: a write to it failed")
+            || departure
+                .contains("detached: reading from its connection failed: Connection reset by peer"),
         "{departure}"
     );
 }
