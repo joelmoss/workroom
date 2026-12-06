@@ -66,6 +66,12 @@ class ShardFlags(unittest.TestCase):
             ["WorkroomAppUITests/B/testOne", "WorkroomAppUITests/B/testTwo"],
         )
 
+    def test_the_target_alone_shares_out_every_class(self):
+        flags = ["-only-testing:WorkroomAppUITests", "-skip-testing:WorkroomAppUITests/E"]
+        seen = [t for s in (1, 2) for t in only(shard_flags(s, 2, flags, CLASSES))]
+        self.assertEqual(sorted(seen), [f"WorkroomAppUITests/{c}" for c in "ABCD"])
+        self.assertIn("-skip-testing:WorkroomAppUITests/E", shard_flags(2, 2, flags, CLASSES))
+
     def test_a_shard_with_no_class_gets_no_flags(self):
         flags = ["-only-testing:WorkroomAppUITests/A", "-test-timeouts-enabled", "YES"]
         self.assertEqual(shard_flags(2, 3, flags, CLASSES), [])
