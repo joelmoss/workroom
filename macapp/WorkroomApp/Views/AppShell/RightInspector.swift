@@ -476,17 +476,14 @@ private struct PRNumberBadge: View {
   }
 }
 
-/// A compact section-header action button matching the sidebar row-button convention: an SF
-/// Symbol with a subtle rounded hover fill. `destructive` tints red on hover (like the row
-/// delete button); neutral uses a faint primary fill (like the new-workroom button). `compact` is
-/// the smaller form for an action inside a body row (a copy button beside a value), not a header.
 /// The Files header's Collapse All, with the sidebar's Collapse All glyph: folds every open folder
-/// in the tree. Disabled while none is open. A view of its own, so only it observes the tree.
+/// in the tree. Disabled while none it shows is open. A view of its own, so only it observes the
+/// tree.
 private struct FilesCollapseAllButton: View {
   @ObservedObject var model: FileTreeModel
 
   var body: some View {
-    let nothingOpen = model.expanded.isEmpty
+    let nothingOpen = !model.showsOpenFolder
     InspectorHeaderButton(
       systemImage: "rectangle.compress.vertical",
       help: nothingOpen ? "Nothing to collapse" : "Collapse All", disabled: nothingOpen
@@ -498,6 +495,10 @@ private struct FilesCollapseAllButton: View {
   }
 }
 
+/// A compact section-header action button matching the sidebar row-button convention: an SF
+/// Symbol with a subtle rounded hover fill. `destructive` tints red on hover (like the row
+/// delete button); neutral uses a faint primary fill (like the new-workroom button). `compact` is
+/// the smaller form for an action inside a body row (a copy button beside a value), not a header.
 struct InspectorHeaderButton: View {
   let systemImage: String
   let help: String

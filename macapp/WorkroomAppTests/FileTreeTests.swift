@@ -460,6 +460,30 @@ final class FileTreeModelPerfTests: XCTestCase {
     await waitUntil { model.roots.count == 3 }
   }
 
+  /// Value: protects=a shown tree whose re-list failed for a reason of the moment catching up by
+  /// itself, with no Refresh on a local tree; fails_when=an interrupted re-list leaves the old
+  /// tree until another file changes; why_new=Refresh hidden for local trees; seam=FileTreeModel
+  /// with a canned runner; no_claim=the daemon's busy refusal (same path, `.transient`)
+  func testAnInterruptedReListOfAShownTreeRetriesByItself() async throws {
+    let dir = try checkout("retry")
+    let runner = ListingRunner(["retry": "a.txt\0"])
+    let model = FileTreeModel(runner: runner, retryDelay: .milliseconds(50))
+    model.activate(location: try await RepositoryLocation.local(dir))
+    defer { model.activate(location: nil) }
+    await waitUntil { model.state == .loaded && model.roots.count == 1 }
+
+    // The checkout's own writes reach the watch late, and would re-list on their own.
+    try await Task.sleep(for: .seconds(1.5))
+    let before = runner.calls
+
+    runner.set("retry", "a.txt\0b.txt\0")
+    runner.killNext()
+    model.reload()
+    await waitUntil { runner.calls >= before + 2 }
+    await waitUntil { model.roots.count == 2 }
+    XCTAssertEqual(model.state, .loaded, "the tree stayed shown throughout")
+  }
+
   /// Value: measures how long a 50k-file listing holds the main actor (F1); fails_when=parse and
   /// build run on the main actor again; why_new=#812 perf; seam=FileTreeModel with a canned
   /// runner; no_claim=git's own time
@@ -621,6 +645,12 @@ final class FileTreeModelPerfTests: XCTestCase {
     XCTAssertEqual(verdict("/w/r/src/deep/a.swift", repo, exists: false), .reload, "a removal")
     XCTAssertEqual(verdict("/w/r/new/b/f.swift", repo), .reload, "a folder git didn't list")
     XCTAssertEqual(verdict("/w/r/.git/index", repo), .ignore)
+    var awaiting = repo
+    awaiting.awaitsRepository = true
+    XCTAssertEqual(
+      verdict("/w/r/.git/HEAD", awaiting), .reload, "a git init in a folder that isn't a repository"
+    )
+    XCTAssertEqual(verdict("/w/r/sub/.git/HEAD", awaiting), .ignore, "only the folder's own .git")
     XCTAssertEqual(verdict("/private/w/r/README.md", repo), .reload)
     XCTAssertEqual(
       FileTreeModel.watchVerdict([], overflow: true, scope: repo, exists: { _ in true }), .reload)
@@ -720,12 +750,23 @@ private final class ListingRunner: StatusCommandRunning, Sendable {
 
   init(_ outputs: [String: String]) { self.outputs = Mutex(outputs) }
 
+  private let kill = Mutex(false)
+
   func set(_ name: String, _ output: String) { outputs.withLock { $0[name] = output } }
+
+  /// The next run is killed by a signal, as an external kill would leave it.
+  func killNext() { kill.withLock { $0 = true } }
 
   func run(_ executable: String, _ args: [String], in directory: String, timeout: TimeInterval)
     async -> CommandResult
   {
     started.withLock { $0 += 1 }
+    if kill.withLock({
+      defer { $0 = false }
+      return $0
+    }) {
+      return CommandResult(stdout: "", stderr: "", exitCode: 9, timedOut: false, signaled: true)
+    }
     let output = outputs.withLock { $0[(directory as NSString).lastPathComponent] } ?? ""
     return CommandResult(stdout: output, stderr: "", exitCode: 0, timedOut: false)
   }
