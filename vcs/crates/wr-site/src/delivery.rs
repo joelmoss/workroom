@@ -22,13 +22,18 @@ pub const SOCIAL_IMAGE: &str = "/images/workroom-social.png";
 /// - Scripts, styles, fonts and images, which include the SVGs the stylesheets use as CSS masks,
 ///   come from the site itself. Images may also be `data:` URIs.
 /// - Cloudflare Web Analytics injects its beacon into every HTML page and reports from it, so its
-///   two origins are allowed for scripts and for connections, and nothing else is.
+///   two origins are allowed for scripts and for connections.
+/// - The landing page loads PostHog (`assets/js/landing/posthog.js`): its scripts come from its
+///   assets host, and it reports to its ingestion host and fetches its config from both. Nothing
+///   else is allowed. One policy covers every path: Cloudflare Pages joins the headers of every
+///   rule that matches, and two policies would both apply, each refusing what the other allows.
 const CSP: &str = "default-src 'self'; \
-    script-src 'self' https://static.cloudflareinsights.com; \
+    script-src 'self' https://static.cloudflareinsights.com https://us-assets.i.posthog.com; \
     style-src 'self'; \
     img-src 'self' data:; \
     font-src 'self'; \
-    connect-src 'self' https://cloudflareinsights.com; \
+    connect-src 'self' https://cloudflareinsights.com https://us.i.posthog.com \
+    https://us-assets.i.posthog.com; \
     object-src 'none'; \
     base-uri 'self'; \
     form-action 'self'; \
@@ -62,6 +67,7 @@ pub fn add_not_found(output: &mut Output) -> Result<(), Error> {
             url: "/404".to_string(),
             nav: &[],
             current: "",
+            links: &[],
         },
     }
     .render()

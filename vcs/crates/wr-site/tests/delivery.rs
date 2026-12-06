@@ -103,14 +103,23 @@ fn headers_carry_a_csp_with_no_inline_allowance() {
     assert!(!csp.contains("unsafe-inline"), "{csp}");
     assert!(!csp.contains("unsafe-eval"), "{csp}");
     assert_eq!(directive(&csp, "default-src"), ["'self'"]);
-    // The site's own scripts, and Cloudflare Web Analytics' beacon.
+    // The site's own scripts, Cloudflare Web Analytics' beacon, and the landing page's PostHog.
     assert_eq!(
         directive(&csp, "script-src"),
-        ["'self'", "https://static.cloudflareinsights.com"]
+        [
+            "'self'",
+            "https://static.cloudflareinsights.com",
+            "https://us-assets.i.posthog.com"
+        ]
     );
     assert_eq!(
         directive(&csp, "connect-src"),
-        ["'self'", "https://cloudflareinsights.com"]
+        [
+            "'self'",
+            "https://cloudflareinsights.com",
+            "https://us.i.posthog.com",
+            "https://us-assets.i.posthog.com"
+        ]
     );
     // Fonts, and the SVG masks (CSS `url()` images), from the site itself.
     assert_eq!(directive(&csp, "font-src"), ["'self'"]);

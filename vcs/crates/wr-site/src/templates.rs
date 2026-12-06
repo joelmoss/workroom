@@ -19,6 +19,9 @@ pub struct Frame<'a> {
     pub nav: &'a [NavGroup],
     /// The name of the page the sidebar marks as current.
     pub current: &'a str,
+    /// Links to the page's own sections (`href`, label), in the header before Docs on a wide
+    /// screen: the landing page's.
+    pub links: &'a [(&'a str, &'a str)],
 }
 
 impl Frame<'_> {
@@ -53,16 +56,11 @@ pub struct DocsHome<'a> {
     pub cards: Vec<Card>,
 }
 
-/// The landing page at `/`: the site's frame with no sidebar, and the release `/download` offers.
+/// The landing page at `/`: the site's frame with no sidebar.
 #[derive(Template)]
 #[template(path = "landing.html")]
 pub struct Landing<'a> {
     pub frame: Frame<'a>,
-    pub repo_url: &'a str,
-    /// `3.2.0`: in a sentence, "Version 3.2.0" reads better than "v3.2.0".
-    pub version: &'a str,
-    /// `release` or `prerelease`.
-    pub release_kind: &'a str,
 }
 
 /// A link to the page before or after this one.

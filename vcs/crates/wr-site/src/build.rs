@@ -21,10 +21,9 @@ pub fn build(site: &Path, settings: &Settings) -> Result<Output, Error> {
     docs::search::add(&docs, &mut output)?;
     docs::llms::add(&docs, &mut output)?;
     output.add_folder(&site.join("assets"), "assets")?;
-    // Read once: `/download` and the landing page name the same release.
     let release = download::latest(&settings.appcast.read()?)?;
     download::add(&release, &mut output)?;
-    landing::add(site, &release, &mut output)?;
+    landing::add(site, &mut output)?;
     delivery::add_headers(&mut output)?;
     delivery::add_not_found(&mut output)?;
     // After every page: the sitemap lists what the build wrote, and every old URL must land on it.

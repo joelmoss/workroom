@@ -238,6 +238,28 @@ body > :is(main, .docs-shell) {
     }
   }
 
+  /* A page's own section links (the landing page's), before Docs: only where the header has
+     room for them beside the long search label. Without them the hairline goes before Docs. */
+  @media (max-width: 64rem) {
+    .page-link {
+      display: none;
+    }
+
+    .page-link ~ .brand-docs:not(.page-link) {
+      position: relative;
+      margin-left: 0.5rem;
+
+      &::before {
+        position: absolute;
+        top: 0.35rem;
+        bottom: 0.35rem;
+        left: -0.6rem;
+        border-left: 1px solid var(--line-3);
+        content: "";
+      }
+    }
+  }
+
   .search-button {
     margin-left: auto;
   }

@@ -1,1548 +1,1316 @@
-/* The landing page at / (templates/landing.html), in the site's style (site/DESIGN.md):
-   classless elements from elements.css and colour only from tokens.css, in light and dark. The
-   header, the footer, the skip link and the focus ring are site.css's. Workroom's yellow is only
-   ever a fill, with --on-workroom-yellow on it. */
+/* The landing page (templates/landing.html), from landing/pages/homepage/design.html. The
+   site's root is 13px and the design's was 16px, so its rem sizes are written in px here. */
 
-:root {
-  --page-max: 72rem;
-  --gutter: clamp(1rem, 4vw, 2.5rem);
-  --section: clamp(3.5rem, 8vw, 6.5rem);
+/* The design was built on the browser's own defaults, so the site's classless base
+   (elements.css: margins on sections and paragraphs, bordered articles, list spacing) is undone
+   inside the page. Type selectors only, so it outranks elements.css's (at most two types) and
+   not the page's own (every one has .lp). Not in SVG: `all` would override its presentation
+   attributes. */
+html body main :where(:not(svg, svg *)) { all: revert; }
+
+/* The landing page's own measures, beside the site's tokens (tokens.css): its radius in px (the
+   site's is in rem), and its card shadow the same in both themes, as it was designed. */
+.lp {
+  --radius: 6px;
+  --shadow-card: 0 0 0 0.5px rgba(20, 18, 12, 0.04), 0 1px 0 rgba(20, 18, 12, 0.02) inset;
+  --radius-md: 9px;
+  --radius-lg: 15px;
+  --page-max: 1152px;
+  --gutter: clamp(16px, 4vw, 40px);
+  --section: clamp(56px, 8vw, 104px);
 }
 
-/* The page column. About 15px, the docs' reading size: sizes below are in em, from this, since
-   the root (and so rem) stays at 13px. On main, not body, so the shared header and footer keep
-   the sizes they have on every other page. */
-main {
-  width: 100%;
-  max-width: calc(var(--page-max) + var(--gutter) * 2);
-  margin-inline: auto;
-  padding-inline: var(--gutter);
-  box-sizing: border-box;
-  font-size: 1.15rem;
-  line-height: 1.55;
+/* ===== Base: what all sections share. Each selector starts with .lp ===== */
+.lp {
+  /* The lit rooms: the field of squares, and the four lit ones (brand/lit-rooms*.svg), inlined as
+     data URIs because a mask loaded by url() from a file fails in Chrome on file://. */
+  --rooms-grid: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 384 256%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221%22%3E %3Crect x=%228%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%2272%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22200%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%228%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%2272%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22200%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%228%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%2272%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22200%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%228%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%2272%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22200%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3C/svg%3E");
+  --rooms-lit: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 384 256%22 fill=%22black%22%3E %3Crect x=%2272%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3C/svg%3E");
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3.5 7.2l2.3 2.3 4.7-5' fill='none' stroke='%23050505' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
+  margin: 0; background: var(--bg-0); color: var(--text-1);
+  font: 400 15px/1.55 var(--font-sans); -webkit-font-smoothing: antialiased;
+}
+main.lp { padding: 0; overflow-x: clip; }
+.lp *, .lp *::before, .lp *::after { box-sizing: border-box; }
+.lp ::selection { background: var(--accent-soft); }
+.lp a { color: var(--link); }
+.lp a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.lp h1 { margin: 0; font-size: clamp(2.2em, 6.5vw, 4.6em); font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; text-wrap: balance; }
+.lp h2 { margin: 0; font-size: clamp(1.5em, 3vw, 2.1em); font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; text-wrap: balance; }
+.lp h3 { margin: 0; font-size: clamp(1.2em, 1.5vw, 1.4em); font-weight: 650; letter-spacing: -0.015em; line-height: 1.25; }
+.lp p { margin: 0; }
+
+/* The terminal's surface: dark in either page theme. */
+.lp .lp-dark-surface { color-scheme: dark; background: var(--bg-1); color: var(--text-1); }
+
+/* Width of the content, and the space between sections. */
+.lp .wrap { max-width: calc(var(--page-max) + var(--gutter) * 2); margin: 0 auto; padding-inline: var(--gutter); }
+.lp .band { padding-block: var(--section); }
+
+/* Section header: label, headline, subhead. Centred by default; .head-left for a left-aligned one. */
+.lp .head { max-width: 736px; margin: 0 auto clamp(40px, 5vw, 56px); text-align: center; }
+.lp .head-left { margin-inline: 0; text-align: left; }
+.lp .head .sub { margin-top: 16px; color: var(--text-2); font-size: clamp(1.05em, 1.3vw, 1.15em); line-height: 1.5; text-wrap: pretty; }
+.lp .label { display: block; margin-bottom: 12px; color: var(--text-3); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* Buttons: the yellow main button, the quiet secondary, and the line next to them. */
+.lp .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 16px; border-radius: var(--radius); border: 1px solid transparent; font: 600 15px/1.3 var(--font-sans); text-decoration: none; transition: background 0.12s ease-out; }
+.lp .btn svg { width: 1.1em; height: 1.1em; fill: currentColor; flex: none; }
+.lp .btn-main { background: var(--workroom-yellow); color: var(--on-workroom-yellow); box-shadow: var(--shadow-button); }
+.lp .btn-main:hover { background: color-mix(in srgb, var(--workroom-yellow) 88%, var(--on-workroom-yellow)); }
+.lp .btn-quiet { background: transparent; color: var(--text-1); border-color: var(--line-3); }
+.lp .btn-quiet:hover { background: var(--bg-3); }
+.lp .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.lp .next-to { color: var(--text-2); font-size: 0.9em; }
+.lp .lede { color: var(--text-2); font-size: clamp(1.1em, 1.6vw, 1.25em); line-height: 1.5; text-wrap: pretty; }
+
+/* The ✓ checklist, with the yellow squares. */
+.lp .checks { margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: 0.95em; }
+.lp .checks li { display: flex; align-items: flex-start; gap: 7px; text-align: left; text-wrap: pretty; }
+.lp .checks li::before { content: ""; width: 14px; height: 14px; margin-top: calc((1.55em - 14px) / 2); flex: none; border-radius: 4px; background: var(--workroom-yellow) var(--check) center / 14px no-repeat; }
+
+/* Card and badge. */
+.lp .card { background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius-md); box-shadow: var(--shadow-card); padding: clamp(20px, 2vw, 24px); }
+.lp .card p { color: var(--text-2); }
+.lp .card h3 + p { margin-top: 8px; }
+.lp .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius); background: var(--bg-3); color: var(--text-1); font-size: 12px; font-weight: 600; line-height: 1.5; }
+.lp .badge-nightly { background: var(--workroom-yellow); color: var(--on-workroom-yellow); }
+
+/* Inline code, in any section's copy. */
+.lp code {
+  font: 0.88em/1 var(--font-mono); padding: 2px 5px; border-radius: 4px;
+  background: var(--bg-3); border: 1px solid var(--line-1); color: var(--text-1);
 }
 
-h1,
-h2,
-h3 {
-  color: var(--text-1);
-  text-wrap: balance;
+/* A small line icon (24 × 24 viewBox, drawn in strokes of the text color). */
+.lp .pr-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* The frame of a screenshot: 9px corners and a hairline (the hero's app window uses 15px). */
+.lp .shot img { display: block; width: 100%; height: auto; border-radius: var(--radius-md); border: 1px solid var(--line-3); box-shadow: 0 1px 2px rgba(20, 18, 12, 0.06), 0 24px 60px rgba(20, 18, 12, 0.12); }
+
+/* The lit rooms behind a block: set --rooms-across and --rooms-down on it. */
+.lp .rooms { position: relative; isolation: isolate; }
+.lp .rooms::before, .lp .rooms::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  mask-size: 384px 256px, 100% 100%, 100% 100%; mask-repeat: repeat, no-repeat, no-repeat; mask-composite: intersect;
 }
+.lp .rooms::before { background: var(--line-2); mask-image: var(--rooms-grid), var(--rooms-across), var(--rooms-down); }
+.lp .rooms::after { background: color-mix(in srgb, var(--workroom-yellow) 18%, transparent); mask-image: var(--rooms-lit), var(--rooms-across), var(--rooms-down); }
 
-p {
-  text-wrap: pretty;
-}
-
-/* The page's primary action: a solid fill of Workroom's yellow. */
-a[data-variant-button][data-variant="download"] {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--on-workroom-yellow);
-  background: var(--workroom-yellow);
-  border-color: transparent;
-
-  &:hover {
-    color: var(--on-workroom-yellow);
-    background: color-mix(in srgb, var(--workroom-yellow) 88%, var(--on-workroom-yellow));
-  }
-
-  svg {
-    width: 1.1em;
-    height: 1.1em;
-    fill: currentColor;
-  }
-}
-
-/* --- Hero --- */
-
-.hero {
-  padding-block: clamp(3rem, 8vw, 6rem) clamp(2rem, 4vw, 3rem);
-  text-align: center;
-
-  /* The lit rooms (site.css's .lit-rooms), full-bleed behind the hero, kept off the centred
-     text column and faded out toward the hero's foot, so they never sit behind the copy. */
-  --rooms-across: linear-gradient(to right, black, transparent 30%, transparent 70%, black);
-  --rooms-down: linear-gradient(to bottom, black 45%, transparent);
-
-  &::before,
-  &::after {
-    inset: 0 calc(50% - 50vw);
-  }
-
-  .lead {
-    max-width: 40rem;
-    margin: 0 auto calc(var(--space) * 1.75);
-    color: var(--text-2);
-    font-size: clamp(1.1em, 1.6vw, 1.3em);
-  }
-}
-
-.environment-headline {
-  margin: 0 0 calc(var(--space) * 1.25);
-  font-size: clamp(2.2em, 6.5vw, 4.6em);
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.05;
-}
-
-.environment-headline-line {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: center;
-  gap: 0 0.28em;
-
-  > span {
-    display: inline-block;
-  }
-}
-
-/* The acronym the headline rotates through, on the yellow. */
-.environment-acronym {
-  padding: 0 0.16em;
-  color: var(--on-workroom-yellow);
-  background: var(--workroom-yellow);
-  border-radius: calc(var(--radius) * 1.5);
-}
-
-.environment-expansion {
-  flex-basis: 100%;
-  margin-top: 0.35em;
-  color: var(--text-2);
-  /* Never smaller than the body text: at phone width 0.4em of the headline fell to 13px. */
-  font-size: max(0.4em, 1.15rem);
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.75rem;
-
-  a[data-variant-button] {
-    /* At least 44px everywhere, not only on touch screens: rem is 13px here. */
-    min-height: max(2.75rem, 44px);
-    padding-inline: 1.25rem;
-    font-size: 1em;
-  }
-}
-
-/* The requirement a visitor must check, at full size right under the buttons. */
-/* One line under the buttons: the requirement first and strongest, the details after it. */
-.platform-note {
-  max-width: 44rem;
-  margin: var(--space) auto 0;
-  color: var(--text-2);
-  font-size: 0.9em;
-
-  .requirements {
-    color: var(--text-1);
-    font-weight: 550;
-  }
-
-  /* --link, not elements.css's --accent, which is too faint to read on the light page. */
-  a {
-    color: var(--link);
-  }
-}
-
-/* Wider than the text column, so the app in the capture is big enough to read: up to 92rem,
-   centred on the column, never past the gutters. */
-.product-shot {
-  --shot-width: min(calc(100vw - var(--gutter) * 2), 92rem);
-
-  position: relative;
-  width: var(--shot-width);
-  margin: clamp(2.5rem, 6vw, 4rem) 0 0 calc(50% - var(--shot-width) / 2);
-  padding: clamp(0.35rem, 0.8vw, 0.6rem);
-  background: var(--bg-2);
-  border: 1px solid var(--line-2);
-  border-radius: calc(var(--radius) * 2.5);
-  box-shadow: var(--shadow-dropdown);
-}
-
-/* The capture has a band of desktop wallpaper round the app window: scaling the video up
-   inside a clipped frame trims most of it, so the window fills more of the width. */
-.proof-frame {
-  overflow: hidden;
-  border-radius: calc(var(--radius) * 1.5);
-
-  video {
-    display: block;
-    width: 100%;
-    height: auto;
-    transform: scale(1.08);
-  }
-}
-
-/* Pause and play for the hero video: always visible, a full 44px target, on the video's own
-   corner. It shows the mark for what a press will do. */
-.video-toggle {
-  position: absolute;
-  right: calc(var(--space) * 1.25);
-  bottom: calc(var(--space) * 1.25);
-  display: inline-grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  min-height: 0;
-  padding: 0;
-  color: var(--text-1);
-  background: color-mix(in srgb, var(--bg-2) 82%, transparent);
-  border: 1px solid var(--line-2);
-  border-radius: 50%;
-  box-shadow: var(--shadow-card);
-
-  &:hover {
-    background: var(--bg-2);
-  }
-
-  svg {
-    width: 18px;
-    height: 18px;
-    fill: currentColor;
-  }
-
-  &[data-state="playing"] .icon-play,
-  &[data-state="paused"] .icon-pause {
-    display: none;
-  }
-}
-
-/* --- Definition --- */
-
-/* Closes the hero: the one word the page leans on, defined before anything uses it. */
-.definition {
-  max-width: 40rem;
-  margin: 0 auto;
-  padding-bottom: clamp(1.5rem, 4vw, 2.5rem);
-  color: var(--text-2);
-  font-size: clamp(1.05em, 1.5vw, 1.2em);
-  text-align: center;
-
-  dfn {
-    color: var(--text-1);
-    font-style: normal;
-    font-weight: 650;
-  }
-}
-
-/* --- What you get --- */
-
-.feature-detail {
-  padding-bottom: var(--section);
-}
-
-.feature-row {
-  display: grid;
-  align-items: center;
-  /* minmax(0, …) rather than 1fr: the cues hold nowrap text and an image with its own
-     intrinsic width, either of which would otherwise widen the track past the viewport. */
-  grid-template-columns: minmax(0, 1fr) minmax(16rem, 46%);
-  gap: clamp(1.5rem, 4vw, 3.5rem);
-  padding-block: clamp(1.75rem, 4vw, 3rem);
-  border-top: 1px solid var(--line-2);
-
-  /* No cue to show (an asset that isn't in place yet): one column, not an empty gap. */
-  &:has(> .feature-cue:empty) {
-    grid-template-columns: 1fr;
-  }
-
-  /* Sides alternate from the second row, so the first row still reads text-first. */
-  &:nth-of-type(even) .feature-cue {
-    order: -1;
-  }
-
-  h3 {
-    margin: 0 0 0.6rem;
-    font-size: clamp(1.25em, 2.4vw, 1.6em);
-    letter-spacing: -0.015em;
-    line-height: 1.2;
-  }
-
-  p {
-    margin-bottom: 0;
-    color: var(--text-2);
-  }
-
-  .feature-copy p {
-    max-width: 46ch;
-  }
-}
-
-/* Features 05 and 06: a full-width band of the dark surface (site.css's .dark-surface, which
-   sets its colours and lifts it on the dark page), the terminal's surface in either page theme.
-   The negative margin and matching padding take it to the viewport's edges while its content
-   stays on the page column (body clips overflow-x). */
-.terminal-band {
-  /* The band's padding, and the gap that sets its full-width scenes apart from the rows. */
-  --band-pad: clamp(2.5rem, 6vw, 4.5rem);
-  --band-gap: clamp(2.5rem, 7vw, 6rem);
-  /* The themes field and its burst reach past the screen's sides: clip them here, as the body's
-     clip does not hold for them, while they still bleed up and down the band. */
-  overflow-x: clip;
-  margin: var(--space) calc(50% - 50vw) 0;
-  padding: var(--band-pad) calc(50vw - 50%);
-  /* Width and style only: .dark-surface owns the colour. */
-  border-block-width: 1px;
-  border-block-style: solid;
-
-  /* The band's own edge separates it from row 04; its first row needs no rule of its own. */
-  > .feature-row:first-child {
-    padding-top: 0;
-    border-top: 0;
-  }
-
-  > .feature-row:last-child {
-    padding-bottom: 0;
-  }
-
-  /* A new run of rows: alternate from here, as the light rows do. */
-  > .feature-row:nth-of-type(even) .feature-cue {
-    order: 0;
-  }
-
-  /* The helper map's block runs long, so the row after it gets more room on both sides of
-     its rule, to read as a section of its own. */
-  > .daemon + :is(.feature-row, .themes) {
-    margin-top: clamp(1rem, 3vw, 2rem);
-    padding-block: clamp(2.75rem, 6vw, 4.5rem);
-  }
-
-  /* The fresh-copy row, between the two full-width scenes: room on both sides of it, and a rule
-     under it like the one over it, in the rhythm of the gap under the themes scene. */
-  > .themes + .feature-row {
-    margin-bottom: var(--band-gap);
-    padding-block: var(--band-gap);
-    border-bottom: 1px solid var(--line-2);
-  }
-}
-
-/* When the band ends on the splits, room under them before it does, in the rhythm of the
-   other gaps between its rows; the pinned track releases into it. */
-.terminal-band:has(> .splits:last-child) {
-  padding-bottom: calc(var(--band-pad) + var(--band-gap));
-}
-
-/* On the dark page the band's own surface is nearly the page's (#111116 on #0b0b0e), so the
-   section it sets apart would rest on a hairline: lift it, and give it a firmer edge. */
-
-/* The band's heading is the philosophy, at display size: the claim in grey, the punchline in
-   the band's own white, so the helper map below reads as its evidence. */
-.band-title {
-  max-width: 34em;
-  margin: 0 0 clamp(2.5rem, 6vw, 4rem);
-  font-size: clamp(1.4em, 3vw, 2.1em);
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  line-height: 1.25;
-  text-wrap: balance;
-
-  span:first-child {
-    color: var(--text-2);
-  }
-
-  span + span {
-    display: block;
-    margin-top: 0.5em;
-    color: var(--text-1);
-  }
-}
-
-/* The band's lead: terminals that outlive the app, held by workroomd on every host. Copy and
-   a "what survives" list beside a map of the mechanism. */
-.daemon {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-  align-items: start;
-  gap: clamp(2rem, 5vw, 4rem);
-  padding-bottom: clamp(2.5rem, 5vw, 4rem);
-
-  h3 {
-    margin: 0 0 0.8rem;
-    font-size: clamp(1.5em, 3vw, 2.1em);
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-  }
-
-  > div > p {
-    max-width: 50ch;
-    margin: 0;
-    color: var(--text-2);
-
-    code {
-      color: var(--text-1);
-      font-size: 0.95em;
-    }
-  }
-}
-
-.daemon-survives {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.25rem 1.75rem;
-  margin: 1.75rem 0 0;
-  padding: 0;
-  list-style: none;
-
-  li {
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--line-2);
-  }
-
-  h4 {
-    margin: 0 0 0.25rem;
-    font-size: 0.95em;
-  }
-
-  p {
-    margin: 0;
-    color: var(--text-2);
-    font-size: 0.875em;
-  }
-}
-
-/* The map: the app at the top, a line down to each host, and on each host the daemon (the one
-   yellow fill) holding its sessions. Each host draws its own elbow, so the line ends at the
-   last one rather than running past it. */
-.daemon-map {
-  margin: 0;
-
-  p {
-    margin: 0;
-    color: var(--text-1);
-    font-weight: 600;
-  }
-
-  .daemon-note {
-    color: var(--text-2);
-    font-size: 0.85em;
-    font-weight: 400;
-  }
-}
-
-.daemon-app {
-  padding: 0.9rem 1.1rem;
-  background: var(--bg-3);
-  border: 1px solid var(--line-3);
-  border-radius: calc(var(--radius) * 1.5);
-}
-
-.daemon-hosts {
-  --elbow: 1.5rem;
-  --gap: 0.75rem;
-  display: grid;
-  gap: var(--gap);
-  margin: 0 0 0 var(--elbow);
-  padding: var(--gap) 0 0 var(--elbow);
-  list-style: none;
-
-  > li {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space);
-    padding: 0.75rem 1rem;
-    background: var(--bg-2);
-    border: 1px solid var(--line-2);
-    border-radius: var(--radius);
-
-    &::before {
-      position: absolute;
-      top: calc(var(--gap) * -1 - 1px);
-      left: calc(var(--elbow) * -1 - 1px);
-      width: var(--elbow);
-      height: calc(50% + var(--gap));
-      border-bottom: 1px solid var(--line-3);
-      border-left: 1px solid var(--line-3);
-      border-bottom-left-radius: var(--radius);
-      content: "";
-    }
-
-    /* The line carries on past every host but the last, to meet the next one's elbow. */
-    &:not(:last-child)::after {
-      position: absolute;
-      top: 50%;
-      bottom: calc(var(--gap) * -1);
-      left: calc(var(--elbow) * -1 - 1px);
-      border-left: 1px solid var(--line-3);
-      content: "";
-    }
-  }
-}
-
-.daemon-process {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.4rem;
-
-  > .daemon-helper {
-    padding: 0.15rem 0.45rem;
-    color: var(--on-workroom-yellow);
-    font-size: 0.8em;
-    font-weight: 600;
-    background: var(--workroom-yellow);
-    border-radius: calc(var(--radius) * 0.75);
-  }
-
-  ul {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  li {
-    padding: 0.1rem 0.45rem;
-    color: var(--text-2);
-    font-family: var(--font-mono);
-    font-size: 0.8em;
-    background: var(--bg-1);
-    border: 1px solid var(--line-2);
-    border-radius: calc(var(--radius) * 0.75);
-  }
-}
-
-/* The splits illustration (feature "Split anything"): workrooms as labelled frames, each
-   holding its own terminal splits, as skeleton panes on the terminal surface. The page
-   renders it finished, at the column's width. With JavaScript (and motion allowed) it goes
-   live: a tall, full-width scroll track whose stage sticks under the header, the window grows
-   to fill the viewport as it arrives, and the splits build up as the reader scrolls. */
-.splits {
-  padding-top: clamp(1.75rem, 4vw, 3rem);
-  border-top: 1px solid var(--line-2);
-}
-
-/* After the fresh-copy row, whose own bottom rule separates them (it stays put while the live
-   track tucks up under it). */
-.feature-row + .splits {
-  border-top: 0;
-}
-
-/* The head, centred over the window, which takes the full width under it, as the themes
-   scene does. */
-.splits-layout {
-  display: grid;
-  /* minmax(0, …): the panes' nowrap lines would otherwise widen the track past the screen. */
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: center;
-  gap: clamp(1.25rem, 3vw, 2rem);
-  width: 100%;
-}
-
-.scene-head {
-  /* Wide enough for a title on one line at desktop sizes; the claim keeps its own measure. */
-  max-width: 80rem;
-  margin-inline: auto;
-  text-align: center;
-
-  h3 {
-    margin: 0;
-    font-size: clamp(2em, 5vw, 3.6em);
-    font-weight: 700;
-    letter-spacing: -0.03em;
-    line-height: 1.05;
-    text-wrap: balance;
-  }
-
-  .scene-quip {
-    margin: 0.5em 0 0;
-    color: var(--text-2);
-    font-size: clamp(1.1em, 2.1vw, 1.55em);
-    font-weight: 500;
-    letter-spacing: -0.005em;
-  }
-
-  /* What the scene shows, in a sentence: reading size, under the display lines. */
-  .scene-claim {
-    max-width: 34em;
-    margin: 0.9em auto 0;
-    color: var(--text-2);
-    font-size: clamp(1em, 1.4vw, 1.1em);
-    line-height: 1.5;
-    text-wrap: balance;
-  }
-
-  h3 + .scene-claim {
-    margin-top: 0.75em;
-  }
-}
-
-/* On a short screen (a laptop's), a compact head over either live scene, so the window under it
-   keeps its size. */
-@media (max-height: 50rem) {
-  :is(.themes, .splits).is-live .scene-head {
-    h3 {
-      font-size: clamp(1.6em, 3.2vw, 2.4em);
-    }
-
-    .scene-quip {
-      font-size: clamp(1em, 1.6vw, 1.2em);
-    }
-
-    .scene-claim {
-      max-width: 60em;
-      margin-top: 0.5em;
-      font-size: 0.95em;
-    }
-  }
-
-  .themes.is-live .themes-stage > .scene-head {
-    margin-bottom: 0.75rem;
-  }
-}
-
-/* Live: a tall full-width scroll track, its stage held under the header, the heading and the
-   window centred on the page column. */
-.splits.is-live {
-  width: 100vw;
-  height: 220vh;
-  margin-left: calc(50% - 50vw);
-  padding-top: 0;
-  border-top: 0;
-
-  /* The stage is a screen tall with the splits centred in it, so workroom.js pulls the track
-     in (negative margins) by the empty space above and below them: they arrive right under the
-     row before, and the band ends right after them. The stage's empty top and bottom then lie
-     over their neighbours, so it lets clicks through. */
-  .splits-stage {
-    position: sticky;
-    top: var(--header);
-    display: flex;
-    align-items: center;
-    height: calc(100svh - var(--header));
-    padding-inline: var(--gutter);
-    pointer-events: none;
-  }
-
-  /* Up to 85% of the screen, at most 1120px: a little narrower than the themes window (78%, at
-     most 1320px), since its panes hold a line each, not a settings screen. Its type grows with
-     it, so it gains detail rather than empty space. */
-  .splits-layout {
-    width: min(100%, 85vw, 1120px);
-    margin-inline: auto;
-    container-type: inline-size;
-    pointer-events: auto;
-  }
-
-  /* Its chrome and panes are sized in em, so all of it grows with the window, not only the
-     frame. */
-  .splits-window {
-    font-size: clamp(1em, 100cqi / 54, 1.4em);
-    aspect-ratio: auto;
-  }
-}
-
-.splits-window {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  aspect-ratio: 16 / 10;
-  margin: 0;
-  padding: 0 0.55em 0.55em;
-  background: var(--bg-0);
-  border: 1px solid var(--line-2);
-  border-radius: calc(var(--radius) * 2);
-  box-shadow: var(--shadow-dropdown);
-}
-
-.splits-chrome {
-  display: flex;
-  flex: none;
-  gap: 0.4em;
-  align-items: center;
-  height: 1.85em;
-  padding-left: 0.27em;
-
-  i {
-    width: 0.67em;
-    height: 0.67em;
-    background: var(--bg-4);
-    border-radius: 50%;
-  }
-}
-
-.splits-body {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
-
-.splits-split {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-
-.splits-row { flex-direction: row; }
-.splits-col { flex-direction: column; }
-
-/* A slot grows from nothing to its share as a step turns it on. */
-.splits-slot {
-  display: flex;
-  flex: 0 1 0px;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  opacity: 0;
-  /* Only its share grows; the gutter is there at once. Growing the padding too would leave a
-     newly added frame or pane a gutter taller than its neighbours until it settled. */
-  transition:
-    flex-grow 0.7s cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 0.4s;
-
-  &.is-on {
-    flex-grow: 1;
-    opacity: 1;
-  }
-
-  /* Only a slot that holds a pane or a workroom gets the gutter round it, never one that holds
-     a further split: nested padding would push a nested pane's edges in past its neighbours'.
-     So every pane in a row shares its top and bottom edges, by construction. */
-  &.is-on:has(> :is(.splits-pane, .splits-workroom)) {
-    padding: 0.2em;
-  }
-}
-
-/* A workroom: its name, and a frame round its own splits. */
-.splits-workroom {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  padding: 0 0.33em 0.33em;
-  background: var(--bg-1);
-  border: 1px solid var(--line-3);
-  border-radius: calc(var(--radius) * 1.5);
-}
-
-.splits-workroom-name {
-  flex: none;
-  margin: 0;
-  padding: 0.58em 0.33em 0.42em;
-  overflow: hidden;
-  color: var(--text-1);
-  font-size: 0.8em;
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.splits-workroom-body {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-
-/* A terminal: tabs over faint lines. The focused one's first tab takes the yellow. */
-.splits-pane {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  background: var(--bg-2);
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-  transition: border-color 0.3s;
-
-  &.is-focus {
-    border-color: var(--line-3);
-
-    .splits-tabs i:first-child {
-      background: var(--workroom-yellow);
-    }
-  }
-}
-
-.splits-tabs {
-  display: flex;
-  flex: none;
-  gap: 0.27em;
-  padding: 0.47em 0.53em;
-  border-bottom: 1px solid var(--line-1);
-
-  i {
-    width: 1.73em;
-    height: 0.47em;
-    background: var(--bg-4);
-    border-radius: 0.27em;
-    transition: background 0.3s;
-  }
-}
-
-/* The pane's one real line: what it is running. Small and quiet, so the window still reads
-   as layout first; the focused pane's line brightens (its tab carries the yellow). */
-.splits-command {
-  flex: none;
-  overflow: hidden;
-  margin: 0.74em 0.93em 0.19em;
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: 0.72em;
-  line-height: 1.3;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.splits-prompt {
-  color: var(--text-3);
-  transition: color 0.3s;
-
-  .splits-pane.is-focus & {
-    color: var(--text-1);
-  }
-}
-
-/* The output under it: whatever does not fit the pane is clipped, never the command. */
-.splits-lines {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.splits-lines i {
-  display: block;
-  width: 62%;
-  height: 0.33em;
-  margin: 0.53em 0.67em;
-  background: var(--bg-4);
-  border-radius: 0.2em;
-
-  /* Enough lines to fill the one big pane of the first step; smaller panes clip them. */
-  &:nth-child(7n + 2) { width: 44%; }
-  &:nth-child(7n + 3) { width: 74%; }
-  &:nth-child(7n + 4) { width: 30%; }
-  &:nth-child(7n + 5) { width: 56%; }
-  &:nth-child(7n + 6) { width: 68%; }
-  &:nth-child(7n) { width: 38%; }
-}
-
-/* On a phone the finished window's panes are about 60px wide: the command drops its prompt and
-   most of its margin, so it still fits. */
 @media (max-width: 48rem) {
-  .splits-command {
-    margin-inline: 0.3em;
-    font-size: 0.68em;
-  }
+  .lp .rooms::before, .lp .rooms::after { display: none; }
+  .lp .btn { min-height: 44px; }
+  .lp .checks { font-size: 1em; }
+}
+/* Touch tablets too: every button is a 44px tap area. */
+@media (pointer: coarse) { .lp .btn { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .lp * { transition: none !important; } }
 
-  .splits-prompt {
-    display: none;
+/* ===== Motion: the page's calm load and scroll effects (step 12, part 2). An element with
+   data-reveal comes in once: it fades in and moves up a little. The items of a data-reveal-row come
+   in one after the other. Only with the script (html.js-motion) and without reduced motion is the
+   start state hidden; the transition sits on .in only, so nothing ever fades out. The app windows
+   (data-play, the hero's window) never take an effect: they play on their own. ===== */
+.lp {
+  --motion-dur: 500ms;
+  --motion-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --motion-dist: 16px;
+  --motion-step: 80ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .js-motion .lp [data-reveal]:not(.in), .js-motion .lp [data-reveal-row]:not([data-reveal-load]) > :not(.in) { opacity: 0; transform: translateY(var(--motion-dist)); }
+  .js-motion .lp [data-reveal].in, .js-motion .lp [data-reveal-row] > .in {
+    transition: opacity var(--motion-dur) var(--motion-ease), transform var(--motion-dur) var(--motion-ease);
+    transition-delay: calc(var(--reveal-i, 0) * var(--motion-step));
+  }
+  /* The hero's load effect runs in CSS from the first paint, so its words never wait for the
+     end-of-page script (they are the first screen's largest text). */
+  .js-motion .lp [data-reveal-load] > * { animation: reveal-in var(--motion-dur) var(--motion-ease) backwards; }
+  .js-motion .lp [data-reveal-load] > :nth-child(2) { animation-delay: calc(1 * var(--motion-step)); }
+  .js-motion .lp [data-reveal-load] > :nth-child(3) { animation-delay: calc(2 * var(--motion-step)); }
+  .js-motion .lp [data-reveal-load] > :nth-child(4) { animation-delay: calc(3 * var(--motion-step)); }
+  .js-motion .lp [data-reveal-load] > :nth-child(5) { animation-delay: calc(4 * var(--motion-step)); }
+}
+@keyframes reveal-in { from { opacity: 0; transform: translateY(var(--motion-dist)); } }
+@media (prefers-reduced-motion: no-preference) {
+}
+.lp .btn { transition: background 0.15s ease-out, border-color 0.15s ease-out, color 0.15s ease-out; }
+
+/* ===== Visuals: the kit every finished visual shares. The hero's app window set it: the real
+   window, built in HTML (.vis-win below), on the page paper with no tray around it. A window takes
+   the 15px corners at hero size and --radius-md when it is narrower (the hero's on a phone). Text in a
+   built visual is never larger than the body copy: 12px mono for a terminal, and words that do not
+   tell the message sit at the quiet opacity. Where a section crops a visual, it fades into the
+   paper. img.vis-window frames a screenshot the same way; no section shows one now, since every
+   visual is built. ===== */
+.lp {
+  --vis-radius: var(--radius-lg);
+  --vis-edge: var(--line-3);
+  --vis-shadow: 0 1px 2px rgba(20, 18, 12, 0.06), 0 24px 60px rgba(20, 18, 12, 0.12);
+  --vis-text: 12px;
+  --vis-quiet: 0.4;
+  --vis-fade: linear-gradient(to bottom, black 80%, transparent);
+}
+/* On the near-black page a shadow does not read, and the brand allows no glow, so the window parts
+   from it by its edge: a brighter hairline with a faint second line outside it. This keys off the
+   page theme only; a window on a .lp-dark-surface band in light mode needs its own edge. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lp {
+    --vis-edge: color-mix(in srgb, var(--text-1) 22%, transparent);
+    --vis-shadow: 0 0 0 1px var(--line-1);
   }
 }
+:root[data-theme="dark"] .lp {
+    --vis-edge: color-mix(in srgb, var(--text-1) 22%, transparent);
+    --vis-shadow: 0 0 0 1px var(--line-1);
+  }
 
+.lp img.vis-window {
+  display: block; width: 100%; height: auto;
+  border-radius: var(--vis-radius); border: 1px solid var(--vis-edge); box-shadow: var(--vis-shadow);
+}
+
+/* The built app window. A built visual of the app is the real Workroom window drawn in HTML, CSS
+   and SVG at its own proportions, in its own dark theme (GitHub Dark Default under Workroom's
+   chrome), true to the current Nightly. It is laid out in window points: one --u is one point of
+   the poster capture (busy-desk-poster.png, 2x; the app's 13 pt terminal font measures 11.8 of
+   them), so a window of --W by --H points fills its frame at any width. --fw and --fh are the part
+   of the window the frame shows (the whole window unless a crop sets them). The window is always
+   dark, so its --app-* tokens are fixed, not light-dark(). The status and diff colours of the app
+   (--vis-ok, --vis-wait, --vis-fail, --vis-diff-*) are product truth, used only inside a window.
+   Its markup is its end state; VisPlay (the script in the head) rewinds it and plays it once. */
+@property --u { syntax: "<length>"; inherits: true; initial-value: 0.67px; }
+
+.lp {
+  /* The status and diff colours of the app, as it draws them: product truth, used only inside a
+     built window. Green is running, passing and open; amber is waiting and CI running; red is
+     failing and removed lines. */
+  --vis-ok: #56d364;
+  --vis-ok-fill: #34c853;
+  --vis-wait: #e3b341;
+  --vis-fail: #f47067;
+  --vis-diff-add: #0d3b14;
+  --vis-diff-del: #4a1c1f;
+  /* A dark window on the light paper: a dark edge, a faint inner rim and the kit's soft shadow. */
+  --vis-win-edge: rgba(20, 18, 12, 0.42);
+  --vis-rim: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lp { --vis-win-edge: color-mix(in srgb, var(--text-1) 22%, transparent); }
+}
+:root[data-theme="dark"] .lp { --vis-win-edge: color-mix(in srgb, var(--text-1) 22%, transparent); }
+
+/* The same edge on a band of the dark surface, in either page theme. A built window on a band of
+   the dark surface, such as Final CTA's, reads these. */
+.lp .lp-dark-surface { --vis-win-edge: rgba(236, 237, 242, 0.22); --vis-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); }
+
+.lp .vis-stage { container-type: inline-size; }
+.lp .vis-win {
+  /* The app's theme, sampled from the poster: GitHub Dark Default under Workroom's chrome. Every
+     colour inside a built window is one of these (or a status token above), each defined once. */
+  --app-chrome: #161b1e;
+  --app-term: #0d1117;
+  --app-group: #1f2329;
+  --app-group-focus: #222b38;
+  --app-ins: #1c1d22;
+  --app-sec: #272a2e;
+  --app-foot: #1a1f22;
+  --app-fg: #e6edf3;
+  --app-fg-2: rgba(230, 237, 243, 0.64);
+  --app-fg-3: rgba(230, 237, 243, 0.4);
+  --app-line: rgba(230, 237, 243, 0.1);
+  --app-line-2: rgba(230, 237, 243, 0.16);
+  --app-light-off: #3b3f44;
+  --app-focus: #6f9fe8;
+  --app-accent: #58a6ff;
+  --app-claude: #d77757;
+  --app-claude-spark: #fff4ef;
+  --app-codex: #e9ebee;
+  --cc-lav: #b1b9f9;
+  --cc-user: #323538;
+  /* Syntax (Claude Code's diff), the shell prompt, and the avatars of the history. */
+  --app-syn-kw: #7fcfd3;
+  --app-syn-ty: #b3d77a;
+  --app-syn-nu: #c792ea;
+  --app-syn-st: #dcd8a0;
+  --app-sh-dir: #39c5cf;
+  --app-sh-br: #bc8cff;
+  --app-sh-ok: #3fb950;
+  --app-av-skin: #e7c4a2;
+  --app-av-shirt: #5d6670;
+  --app-av-bg: #3a3f46;
+  --app-av-ad: #a34fb9;
+  --fw: var(--W); --fh: var(--H);
+  position: relative; overflow: hidden; aspect-ratio: var(--fw) / var(--fh);
+  border-radius: var(--vis-radius); border: 1px solid var(--vis-win-edge); box-shadow: var(--vis-shadow);
+  background: var(--app-chrome); text-align: left;
+}
+.lp .vis-win::after { content: ""; position: absolute; inset: 0; z-index: 9; border-radius: inherit; box-shadow: var(--vis-rim); pointer-events: none; }
+.lp .vis-app {
+  --u: calc((100cqw - 2px) / var(--fw));
+  --app-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", "Segoe UI", sans-serif;
+  color-scheme: dark;
+  position: absolute; left: 0; top: 0; width: calc(var(--W) * var(--u)); height: calc(var(--H) * var(--u));
+  background: var(--app-chrome); color: var(--app-fg);
+  font: 400 calc(9.9 * var(--u))/1.25 var(--app-ui); letter-spacing: 0; -webkit-font-smoothing: antialiased;
+  white-space: nowrap; user-select: none;
+}
+.lp .vis-app * { box-sizing: border-box; }
+.lp .vis-app b { font-weight: 600; }
+.lp .vis-app .ic { width: calc(13 * var(--u)); height: calc(13 * var(--u)); flex: none; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; color: var(--app-fg-2); }
+.lp .vis-app .ic .f { fill: currentColor; stroke: none; }
+.lp .vis-app .ic.bright { color: var(--app-fg); }
+.lp .vis-app .ic.sm { width: calc(8 * var(--u)); height: calc(8 * var(--u)); stroke-width: 1.8; }
+.lp .vis-app .vsep { position: absolute; width: calc(1 * var(--u)); height: calc(14 * var(--u)); background: var(--app-line); }
+.lp .vis-app .d, .lp .vis-app .d2 { color: var(--app-fg-2); }
+.lp .vis-app .d3 { color: var(--app-fg-3); }
+.lp .vis-app .tt-s { color: var(--app-fg-3); }
+.lp .vis-app .hand { width: calc(12 * var(--u)); height: calc(12 * var(--u)); flex: none; fill: var(--vis-wait); }
+.lp .vis-app .mark { width: calc(11.5 * var(--u)); height: calc(11.5 * var(--u)); flex: none; }
+.lp .vis-app .mark.claude rect { fill: var(--app-claude); }
+.lp .vis-app .mark.claude path { stroke: var(--app-claude-spark); stroke-width: 1.5; stroke-linecap: round; }
+.lp .vis-app .mark.other rect { fill: var(--app-codex); }
+.lp .vis-app .mark.other circle { fill: none; stroke: var(--app-ins); stroke-width: 1.6; }
+/* A badge's knockout stroke (the + on Move to new window, the arrow on Move to workroom), drawn in
+   the colour of the bar it sits on. */
+.lp .vis-app .ic .ko { stroke: var(--app-chrome); stroke-width: 1.4; }
+
+/* Title bar: grey traffic lights (the window is not the key window), the controls, the workroom
+   tabs and the three buttons on the right. */
+.lp .vis-app .tb { position: absolute; left: 0; right: 0; top: 0; height: calc(29.5 * var(--u)); }
+.lp .vis-app .lights { position: absolute; left: calc(7 * var(--u)); top: calc(7.5 * var(--u)); display: flex; gap: calc(8 * var(--u)); }
+.lp .vis-app .lights i { width: calc(12 * var(--u)); height: calc(12 * var(--u)); border-radius: 50%; background: var(--app-light-off); box-shadow: inset 0 0 0 calc(0.5 * var(--u)) rgba(0, 0, 0, 0.3); }
+.lp .vis-app .tb-ctl { position: absolute; left: calc(88 * var(--u)); top: calc(5.5 * var(--u)); display: flex; align-items: center; height: calc(16 * var(--u)); }
+.lp .vis-app .tb-ctl .ic { width: calc(16 * var(--u)); height: calc(16 * var(--u)); }
+.lp .vis-app .tb-ctl .ic:nth-of-type(2) { margin-left: calc(28 * var(--u)); width: calc(15 * var(--u)); }
+.lp .vis-app .tb-ctl .ic:nth-of-type(3) { margin-left: calc(16 * var(--u)); width: calc(15 * var(--u)); color: var(--app-fg-3); }
+.lp .vis-app .tb-ctl .vsep { position: static; margin-left: calc(9 * var(--u)); }
+.lp .vis-app .tb-ctl .vsep:first-of-type { display: none; }
+.lp .vis-app .tb-tabs { position: absolute; left: calc(206 * var(--u)); right: calc(14 * var(--u)); top: calc(3.5 * var(--u)); height: calc(19 * var(--u)); display: flex; align-items: center; overflow: hidden; }
+.lp .vis-app .tt { position: relative; display: inline-flex; align-items: center; gap: calc(5.5 * var(--u)); height: calc(19 * var(--u)); padding: 0 calc(9 * var(--u)) 0 calc(7.5 * var(--u)); flex: none; color: var(--app-fg-2); border-radius: calc(6 * var(--u)); }
+.lp .vis-app .tt .ic { width: calc(12.5 * var(--u)); height: calc(12.5 * var(--u)); }
+.lp .vis-app .tt-p { color: var(--app-fg); opacity: 0.86; }
+.lp .vis-app .tt-r { color: var(--app-fg-2); }
+.lp .vis-app .tt-sep { width: calc(1 * var(--u)); height: calc(13 * var(--u)); flex: none; background: var(--app-line); }
+/* The selected tab is filled with the terminal's background and outlined a step stronger than a
+   hairline, as the app draws it; the same for a terminal tab below. */
+.lp .vis-app .tt.is-current { margin-left: calc(8 * var(--u)); padding: 0 calc(10 * var(--u)) 0 calc(6 * var(--u)); gap: calc(3 * var(--u)); background: var(--app-term); box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--app-fg-3); }
+.lp .vis-app .tt.is-current .hand { margin-right: calc(2.5 * var(--u)); }
+.lp .vis-app .tt.is-current .tt-p, .lp .vis-app .tt.is-current .tt-r { color: var(--app-fg); opacity: 1; }
+/* A workroom's icon takes its git status: amber while it has uncommitted changes. */
+.lp .vis-app .tt.is-dirty > .ic:first-child { color: var(--vis-wait); }
+.lp .vis-app .ul { position: absolute; border-radius: calc(1 * var(--u)); background: var(--vis-wait); }
+.lp .vis-app .tt .ul { left: calc(5 * var(--u)); right: calc(5 * var(--u)); bottom: calc(2 * var(--u)); height: calc(2 * var(--u)); }
+/* Tabs shown together in a split are bracketed by one outline, not a fill, so a grouped tab never
+   reads as selected. */
+.lp .vis-app .tt-group { display: flex; align-items: center; height: calc(26 * var(--u)); margin: calc(-3 * var(--u)) 0 0 calc(6 * var(--u)); padding: 0 calc(3.5 * var(--u)); flex: none; border-radius: calc(8 * var(--u)); box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--app-line-2); align-self: flex-start; }
+.lp .vis-app .tt-group .tt.is-current { margin-left: 0; }
+/* The run mark: green play while the workroom's run command runs. */
+.lp .vis-app .tt .runplay { margin-left: calc(1 * var(--u)); }
+.lp .vis-app .tb-more { display: flex; align-items: center; gap: calc(12 * var(--u)); margin-left: calc(25 * var(--u)); flex: none; }
+.lp .vis-app .tb-more .ic { width: calc(12 * var(--u)); height: calc(12 * var(--u)); }
+
+/* A workroom: a rounded panel with its header, its terminal tabs and its panes. The focused one
+   takes the accent's 10% wash, as the app's split group does. */
+.lp .vis-app .wr, .lp .vis-app .ins, .lp .vis-app .rail { position: absolute; top: calc(29.5 * var(--u)); bottom: calc(31.5 * var(--u)); }
+.lp .vis-app .wr { display: flex; flex-direction: column; background: var(--app-group); border-radius: calc(8 * var(--u)); box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--app-line); }
+.lp .vis-app .wr.is-focus { background: var(--app-group-focus); }
+.lp .vis-app .wr-l { left: calc(var(--lx) * var(--u)); width: calc(var(--lw) * var(--u)); }
+.lp .vis-app .wr-m { left: calc(var(--mx) * var(--u)); width: calc(var(--mw) * var(--u)); }
+.lp .vis-app .wr-h { position: relative; display: flex; align-items: center; gap: calc(4.5 * var(--u)); height: calc(24 * var(--u)); flex: none; padding-left: calc(7.5 * var(--u)); }
+.lp .vis-app .wr-h > .ic:first-child { width: calc(12.5 * var(--u)); height: calc(12.5 * var(--u)); margin-right: calc(1 * var(--u)); color: var(--app-accent); opacity: 0.8; }
+.lp .vis-app .wr-m .wr-h > .ic:first-child { color: var(--app-fg-2); opacity: 1; }
+.lp .vis-app .wr-m .wr-h .tt-p, .lp .vis-app .wr-m .wr-h .tt-r { color: var(--app-fg-2); opacity: 1; }
+.lp .vis-app .wr-h .tt-p { opacity: 0.9; }
+.lp .vis-app .wr-h .tt-r { color: var(--app-fg); opacity: 0.9; }
+.lp .vis-app .wr-h [class*="st-right-"] { position: absolute; top: calc(5.5 * var(--u)); }
+.lp .vis-app .wr-h .ic.sm { top: calc(8 * var(--u)); }
+.lp .vis-app .wr-h .vsep { top: calc(5 * var(--u)); }
+.lp .vis-app .ptabs { position: relative; display: flex; align-items: center; height: calc(26 * var(--u)); flex: none; padding: 0 calc(4.5 * var(--u)); gap: calc(3 * var(--u)); }
+.lp .vis-app .pt { position: relative; display: inline-flex; align-items: center; gap: calc(4 * var(--u)); height: calc(22.5 * var(--u)); padding: 0 calc(8 * var(--u)) 0 calc(6.5 * var(--u)); border-radius: calc(6 * var(--u)); color: var(--app-fg-3); flex: none; }
+.lp .vis-app .pt.is-current { color: var(--app-fg); background: var(--app-term); box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--app-fg-3); }
+.lp .vis-app .pt .hand { margin: 0 calc(3 * var(--u)) 0 calc(2 * var(--u)); }
+.lp .vis-app .pt-t { flex: none; }
+.lp .vis-app .pt-f { opacity: 0.7; }
+/* A tab shows its × only under the pointer, so none rests on these. Tabs shown together in a split
+   get the same outline bracket as the title bar's. */
+.lp .vis-app .pt-group { display: flex; align-items: center; gap: calc(3 * var(--u)); height: calc(24.5 * var(--u)); padding: 0 calc(1 * var(--u)); flex: none; border-radius: calc(7 * var(--u)); box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--app-line-2); }
+.lp .vis-app .pt-plus { width: calc(11 * var(--u)); height: calc(11 * var(--u)); margin-left: calc(15 * var(--u)); color: var(--app-fg-3); }
+.lp .vis-app .pt .ul { left: calc(4 * var(--u)); right: calc(6 * var(--u)); bottom: calc(1.5 * var(--u)); height: calc(1.75 * var(--u)); }
+.lp .vis-app .pt .busy { position: absolute; left: calc(4 * var(--u)); right: calc(6 * var(--u)); bottom: calc(1.5 * var(--u)); height: calc(1.75 * var(--u)); overflow: hidden; border-radius: calc(1 * var(--u)); opacity: 0; }
+.lp .vis-app .pt .busy::before { content: ""; position: absolute; inset: 0; width: 30%; border-radius: calc(1 * var(--u)); background: var(--app-fg-2); }
+.lp .vis-app .runplay { width: calc(11.5 * var(--u)); height: calc(11.5 * var(--u)); color: var(--vis-ok); }
+.lp .vis-app .runplay .on { fill: var(--app-term); stroke: none; }
+
+/* A pane: header, terminal, footer. The focused pane has the app's blue ring. */
+.lp .vis-app .pn { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-radius: calc(6 * var(--u)); box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--app-line); background: var(--app-term); }
+.lp .vis-app .wr > .pn, .lp .vis-app .stack { flex: 1; margin: 0 calc(1.5 * var(--u)) calc(1.5 * var(--u)) calc(2 * var(--u)); }
+.lp .vis-app .pn.is-focus { box-shadow: inset 0 0 0 calc(1.25 * var(--u)) var(--app-focus); }
+.lp .vis-app .stack { display: flex; flex-direction: column; gap: calc(5 * var(--u)); min-height: 0; }
+.lp .vis-app .stack .is-run { flex: 0 0 calc(var(--run-h) * var(--u)); }
+.lp .vis-app .stack .is-t9 { flex: 1; }
+.lp .vis-app .ph { position: relative; display: flex; align-items: center; height: calc(24 * var(--u)); flex: none; padding: 0 calc(9 * var(--u)); background: var(--app-chrome); border-bottom: calc(1 * var(--u)) solid var(--app-line); color: var(--app-fg); }
+.lp .vis-app .ph-t { opacity: 0.9; }
+.lp .vis-app .ph-ic { position: absolute; right: calc(7 * var(--u)); top: calc(5.5 * var(--u)); display: flex; gap: calc(8 * var(--u)); }
+.lp .vis-app .ph-ic .ic { width: calc(12.5 * var(--u)); height: calc(12.5 * var(--u)); }
+.lp .vis-app .pf { position: relative; display: flex; align-items: center; gap: calc(5 * var(--u)); height: calc(23.5 * var(--u)); flex: none; padding: 0 calc(9 * var(--u)); background: var(--app-foot); border-top: calc(1 * var(--u)) solid var(--app-line); color: var(--app-fg-3); }
+.lp .vis-app .pf .ic { width: calc(11.5 * var(--u)); height: calc(11.5 * var(--u)); color: var(--app-fg-3); }
+.lp .vis-app .pf-sep { width: calc(1 * var(--u)); height: calc(11 * var(--u)); margin: 0 calc(4 * var(--u)); background: var(--app-line); }
+.lp .vis-app .pf-run { position: absolute; right: calc(10 * var(--u)); display: flex; align-items: center; gap: calc(4 * var(--u)); color: var(--app-accent); }
+.lp .vis-app .pf-run .ic { width: calc(9 * var(--u)); height: calc(9 * var(--u)); color: var(--app-accent); }
+
+/* The terminal: the platform monospace at the poster's cell (13 pt Ghostty, scaled), one row per
+   line, as a terminal draws it. Unfocused panes sit under the app's dim scrim. */
+.lp .vis-app .tm { position: relative; flex: 1; min-height: 0; overflow: hidden; padding: calc(10 * var(--u)) calc(8.5 * var(--u)) 0; font: 400 calc(11.79 * var(--u))/calc(15.15 * var(--u)) var(--font-mono); color: var(--app-fg); }
+.lp .vis-app .tm .rows { position: relative; display: block; transition: transform 0.24s ease-out; }
+.lp .vis-app .tm.dim .rows { opacity: 0.7; }
+.lp .vis-app .r { display: block; height: calc(15.15 * var(--u)); white-space: pre; overflow: hidden; }
+.lp .vis-app .r[hidden], .lp .vis-app .r.is-off { display: none; }
+.lp .vis-app .r.is-in { animation: vis-app-in 0.16s ease-out; }
+@keyframes vis-app-in { from { opacity: 0; } }
+.lp .vis-app .r b, .lp .vis-app .r .b { font-weight: 700; color: var(--app-fg); }
+.lp .vis-app .r.pr { background: var(--cc-user); }
+.lp .vis-app .r.add { background: var(--vis-diff-add); }
+.lp .vis-app .r .ln { color: var(--app-fg-3); }
+.lp .vis-app .r.add .ln, .lp .vis-app .r.add .sg { color: var(--vis-ok); }
+.lp .vis-app .r.add .cm { color: rgba(230, 237, 243, 0.46); }
+/* A removed row, the twin of .add: the app's red wash, its line number and sign in red. */
+.lp .vis-app .r.del { background: var(--vis-diff-del); }
+.lp .vis-app .r.del .ln, .lp .vis-app .r.del .sg { color: var(--vis-fail); }
+.lp .vis-app .r .kw { color: var(--app-syn-kw); }
+.lp .vis-app .r .ty { color: var(--app-syn-ty); }
+.lp .vis-app .r .nu { color: var(--app-syn-nu); }
+.lp .vis-app .r .st { color: var(--app-syn-st); }
+.lp .vis-app .r .cm { color: var(--app-fg-3); }
+.lp .vis-app .lav { color: var(--cc-lav); }
+.lp .vis-app b.lav { color: var(--cc-lav); }
+.lp .vis-app .rule { display: block; height: 0; margin-top: calc(7.5 * var(--u)); border-top: calc(1.25 * var(--u)) solid var(--cc-lav); opacity: 0.85; }
+.lp .vis-app .rule.dash { border-top: calc(1.25 * var(--u)) dashed var(--app-fg-3); opacity: 0.6; }
+.lp .vis-app .mascot { position: absolute; left: calc(-0.5 * var(--u)); top: calc(11 * var(--u)); width: calc(70 * var(--u)); height: calc(50 * var(--u)); }
+.lp .vis-app .mascot path { fill: var(--app-claude); }
+.lp .vis-app .mascot .eye { fill: var(--app-term); }
+.lp .vis-app .cc { color: var(--app-claude); }
+.lp .vis-app .cc-w { color: var(--app-claude); opacity: 0.85; }
+.lp .vis-app .cur { display: inline-block; width: 0.6em; height: 1.12em; vertical-align: -0.24em; }
+.lp .vis-app .cur.hollow { box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--app-fg-2); }
+.lp .vis-app .sh-dir { color: var(--app-sh-dir); }
+.lp .vis-app .sh-br { color: var(--app-sh-br); }
+.lp .vis-app .sh-ok { color: var(--app-sh-ok); }
+.lp .vis-app .sh-g { width: 0.9em; height: 0.9em; vertical-align: -0.1em; color: var(--app-sh-br); stroke-width: 1.6; }
+
+/* The inspector: the branch, Changes, History and the pull request with its CI checks. */
+.lp .vis-app .ins { left: calc(var(--ix) * var(--u)); width: calc(var(--iw) * var(--u)); display: flex; flex-direction: column; overflow: hidden; background: var(--app-ins); border-radius: calc(8 * var(--u)); box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--app-line); }
+.lp .vis-app .ins-h { position: relative; display: flex; align-items: center; gap: calc(4.5 * var(--u)); height: calc(34 * var(--u)); flex: none; padding-left: calc(10.5 * var(--u)); background: var(--app-group-focus); border-bottom: calc(1 * var(--u)) solid var(--app-line); font-size: calc(10.8 * var(--u)); }
+.lp .vis-app .ins-h > .ic { width: calc(13 * var(--u)); height: calc(13 * var(--u)); margin-right: calc(1 * var(--u)); }
+.lp .vis-app .ins-h .tt-p, .lp .vis-app .ins-h .tt-r { color: var(--app-fg); opacity: 0.85; }
+.lp .vis-app .ins-more, .lp .vis-app .pr-more { position: absolute; right: calc(10 * var(--u)); width: calc(13 * var(--u)); height: calc(13 * var(--u)); }
+.lp .vis-app .ins-br { display: flex; height: calc(35.5 * var(--u)); flex: none; border-bottom: calc(1 * var(--u)) solid var(--app-line); }
+.lp .vis-app .ins-br > span { display: flex; align-items: center; border-right: calc(1 * var(--u)) solid var(--app-line); }
+.lp .vis-app .ins-b1 { flex: 0 0 calc(var(--ib1) * var(--u)); gap: calc(6 * var(--u)); padding-left: calc(8.5 * var(--u)); }
+.lp .vis-app .ins-b1 > span { display: flex; flex-direction: column; gap: calc(1 * var(--u)); }
+.lp .vis-app .ins-b1 small { font-size: calc(9 * var(--u)); color: var(--app-fg-3); }
+.lp .vis-app .ins-b1 b { font-size: calc(9.9 * var(--u)); color: var(--app-fg); }
+.lp .vis-app .ins-b2 { flex: 1; padding-left: calc(11 * var(--u)); font-size: calc(9.4 * var(--u)); color: var(--app-fg-3); overflow: hidden; }
+.lp .vis-app .ins-b3 { flex: 0 0 calc(27.5 * var(--u)); justify-content: center; border-right: 0 !important; }
+.lp .vis-app .sec { position: relative; display: flex; align-items: center; gap: calc(5 * var(--u)); height: calc(31 * var(--u)); flex: none; padding-left: calc(11 * var(--u)); background: var(--app-sec); }
+.lp .vis-app .sec > .ic:first-child { width: calc(10 * var(--u)); height: calc(10 * var(--u)); stroke-width: 1.8; }
+.lp .vis-app .sec b { margin-left: calc(1.5 * var(--u)); color: var(--app-fg); }
+.lp .vis-app .sec .n { display: inline-grid; place-items: center; min-width: calc(13 * var(--u)); height: calc(13 * var(--u)); margin-left: calc(2 * var(--u)); border-radius: calc(6.5 * var(--u)); background: rgba(230, 237, 243, 0.14); font-size: calc(8.6 * var(--u)); color: var(--app-fg-2); }
+.lp .vis-app .sec .plus { color: var(--vis-ok); font-size: calc(9.4 * var(--u)); }
+.lp .vis-app .sec .minus { color: var(--vis-fail); font-size: calc(9.4 * var(--u)); margin-left: calc(-1 * var(--u)); }
+.lp .vis-app .sec-ic { position: absolute; right: calc(10 * var(--u)); display: flex; gap: calc(12 * var(--u)); }
+.lp .vis-app .files { height: calc(var(--files-h) * var(--u)); flex: none; padding: calc(10.5 * var(--u)) 0 0 calc(13 * var(--u)); }
+.lp .vis-app .fl { display: flex; align-items: center; height: calc(21 * var(--u)); font-size: calc(10.3 * var(--u)); color: var(--app-fg); }
+.lp .vis-app .fl b { width: calc(15 * var(--u)); font-weight: 500; font-size: calc(9.9 * var(--u)); }
+.lp .vis-app .fl .mod { color: var(--vis-wait); }
+.lp .vis-app .fl .unt { color: var(--app-fg-3); }
+.lp .vis-app .fl small { margin-left: calc(6 * var(--u)); font: calc(9 * var(--u)) var(--font-mono); color: var(--app-fg-3); }
+.lp .vis-app .hist { height: calc(var(--hist-h) * var(--u)); flex: none; padding: calc(4 * var(--u)) calc(8 * var(--u)) 0; overflow: hidden; }
+.lp .vis-app .cmt { display: flex; flex-direction: column; gap: calc(3 * var(--u)); height: calc(41 * var(--u)); padding-top: calc(3.5 * var(--u)); }
+.lp .vis-app .cmt-t { font-size: calc(10.1 * var(--u)); color: var(--app-fg); overflow: hidden; text-overflow: ellipsis; }
+.lp .vis-app .cmt-m { display: flex; align-items: center; gap: calc(5 * var(--u)); font-size: calc(9 * var(--u)); color: var(--app-fg-3); }
+.lp .vis-app .sha { font: calc(9 * var(--u)) var(--font-mono); color: var(--app-accent); opacity: 0.8; margin-right: calc(3 * var(--u)); }
+.lp .vis-app .av { display: inline-grid; place-items: center; width: calc(12 * var(--u)); height: calc(12 * var(--u)); border-radius: 50%; flex: none; font: 600 calc(5.6 * var(--u))/1 var(--app-ui); font-style: normal; color: #ffffff; }
+.lp .vis-app .av.face { background: radial-gradient(circle at 50% 42%, var(--app-av-skin) 0 34%, transparent 35%), radial-gradient(circle at 50% 118%, var(--app-av-shirt) 0 52%, var(--app-av-bg) 53%); }
+.lp .vis-app .av.ad { background: var(--app-av-ad); }
+.lp .vis-app .ago { margin-right: calc(2 * var(--u)); }
+.lp .vis-app .chip { padding: calc(1 * var(--u)) calc(4.5 * var(--u)); border-radius: calc(4.5 * var(--u)); background: rgba(230, 237, 243, 0.14); color: var(--app-fg); font-size: calc(8.8 * var(--u)); }
+.lp .vis-app .prn { margin-left: auto; margin-right: calc(34 * var(--u)); padding: calc(1 * var(--u)) calc(5 * var(--u)); border-radius: calc(5 * var(--u)); background: rgba(86, 211, 100, 0.18); color: var(--vis-ok); font-size: calc(9.4 * var(--u)); font-weight: 600; }
+.lp .vis-app .prb { display: flex; flex-direction: column; align-items: flex-start; padding: calc(11 * var(--u)) 0 0 calc(11 * var(--u)); }
+.lp .vis-app .merge { display: inline-flex; align-items: center; height: calc(16.5 * var(--u)); padding: 0 calc(4 * var(--u)) 0 calc(8 * var(--u)); border-radius: calc(4 * var(--u)); background: var(--vis-ok-fill); color: #ffffff; font-size: calc(9 * var(--u)); font-weight: 500; }
+.lp .vis-app .merge i { width: calc(1 * var(--u)); height: calc(10 * var(--u)); margin: 0 calc(4 * var(--u)) 0 calc(7.5 * var(--u)); background: rgba(255, 255, 255, 0.4); }
+.lp .vis-app .merge .ic { width: calc(8 * var(--u)); height: calc(8 * var(--u)); color: #ffffff; stroke-width: 2; }
+.lp .vis-app .pr-t { margin-top: calc(7.5 * var(--u)); font-size: calc(10.1 * var(--u)); color: var(--app-fg); }
+.lp .vis-app .ci, .lp .vis-app .ck { display: flex; align-items: center; gap: calc(6 * var(--u)); height: calc(20 * var(--u)); }
+.lp .vis-app .ci { margin-top: calc(3 * var(--u)); font-size: calc(10.2 * var(--u)); color: var(--app-fg-2); }
+.lp .vis-app .ci > .ic { width: calc(10 * var(--u)); height: calc(10 * var(--u)); }
+.lp .vis-app .ck { font-size: calc(9 * var(--u)); color: var(--app-fg); }
+.lp .vis-app .ci-ic { display: grid; width: calc(13 * var(--u)); height: calc(13 * var(--u)); }
+.lp .vis-app .ci-ic .ic { grid-area: 1 / 1; width: calc(13 * var(--u)); height: calc(13 * var(--u)); transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
+.lp .vis-app .ci-ic .st-ok { color: var(--vis-ok); }
+.lp .vis-app .ci-ic .st-ok .on { fill: none; stroke: var(--app-term); stroke-width: 1.7; }
+.lp .vis-app .ci-ic .st-wait { color: var(--vis-wait); stroke-width: 1.5; }
+.lp .vis-app .ci-l { display: grid; }
+.lp .vis-app .ci-l > span { grid-area: 1 / 1; transition: opacity 0.2s ease-out; }
+.lp .vis-app [data-ci="run"] .st-ok, .lp .vis-app [data-ci="pass"] .st-wait { opacity: 0; transform: scale(0.6); }
+.lp .vis-app [data-ci="run"] .ci-pass, .lp .vis-app [data-ci="pass"] .ci-run { opacity: 0; }
+
+/* The rail and the status bar with the agents' usage meters. */
+.lp .vis-app .rail { left: calc(var(--rx) * var(--u)); width: calc(44 * var(--u)); }
+.lp .vis-app .rl { position: absolute; left: calc(11.5 * var(--u)); display: grid; place-items: center; width: calc(30 * var(--u)); height: calc(30 * var(--u)); border-radius: calc(7 * var(--u)); }
+.lp .vis-app .rl .ic { width: calc(15 * var(--u)); height: calc(15 * var(--u)); }
+.lp .vis-app .rl:nth-child(1) { top: calc(5.5 * var(--u)); }
+.lp .vis-app .rl:nth-child(1) .ic { width: calc(17 * var(--u)); height: calc(17 * var(--u)); }
+.lp .vis-app .rl:nth-child(2) { top: calc(43 * var(--u)); background: var(--app-group-focus); }
+.lp .vis-app .rl:nth-child(2) .ic { color: var(--app-fg); }
+.lp .vis-app .rl:nth-child(2)::before { content: ""; position: absolute; left: calc(-9 * var(--u)); top: calc(4 * var(--u)); width: calc(2.5 * var(--u)); height: calc(22 * var(--u)); border-radius: calc(1.5 * var(--u)); background: var(--app-focus); }
+.lp .vis-app .rl-dot { position: absolute; left: calc(6 * var(--u)); bottom: calc(6 * var(--u)); width: calc(6 * var(--u)); height: calc(6 * var(--u)); border-radius: 50%; background: var(--vis-wait); }
+.lp .vis-app .rl:nth-child(3) { top: calc(81 * var(--u)); }
+/* At the rail's foot: Quick Terminal over a divider, then appearance, theme and Settings (they were
+   the title bar's). The notifications bell sits under them, in the status bar. */
+.lp .vis-app .rl-gear { bottom: calc(1.5 * var(--u)); }
+.lp .vis-app .rl-pal { bottom: calc(26 * var(--u)); }
+.lp .vis-app .rl-moon { bottom: calc(50.5 * var(--u)); }
+.lp .vis-app .rl-moon .ic { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
+.lp .vis-app .rl-div { position: absolute; left: calc(6 * var(--u)); right: calc(6 * var(--u)); bottom: calc(83 * var(--u)); height: calc(1 * var(--u)); background: var(--app-line); }
+.lp .vis-app .rl-qt { bottom: calc(86 * var(--u)); }
+.lp .vis-app .sb { position: absolute; left: 0; right: 0; bottom: 0; height: calc(31.5 * var(--u)); display: flex; align-items: center; gap: calc(19 * var(--u)); padding-left: calc(7.5 * var(--u)); font-size: calc(9.9 * var(--u)); }
+.lp .vis-app .sb-i { display: flex; align-items: center; gap: calc(6 * var(--u)); }
+.lp .vis-app .sb-i .mark { width: calc(11 * var(--u)); height: calc(11 * var(--u)); margin-right: calc(-0.5 * var(--u)); }
+.lp .vis-app .mt { position: relative; width: calc(38 * var(--u)); height: calc(5.5 * var(--u)); margin-left: calc(2 * var(--u)); border-radius: calc(3 * var(--u)); background: rgba(230, 237, 243, 0.1); }
+.lp .vis-app .mt-f { position: absolute; left: 0; top: 0; bottom: 0; border-radius: calc(3 * var(--u)); background: var(--vis-ok); }
+.lp .vis-app .mt-f.warn { background: var(--vis-wait); }
+.lp .vis-app .mt-t { position: absolute; top: calc(-2.5 * var(--u)); width: calc(1 * var(--u)); height: calc(10.5 * var(--u)); background: rgba(230, 237, 243, 0.5); }
+.lp .vis-app .sb-bell { position: absolute; right: calc(12 * var(--u)); top: calc(8 * var(--u)); }
+.lp .vis-app .sb-bell .ic { width: calc(14 * var(--u)); height: calc(14 * var(--u)); color: var(--app-fg-3); }
+
+/* The marks a working or waiting terminal shows. Waiting is the markup's own (end) state;
+   data-state="working" puts the moving line under the tab and hides the hand. */
+.lp .vis-app [data-wait] .ul { transition: opacity 0.2s ease-out; }
+.lp .vis-app [data-wait] .hand { animation: vis-app-hand 0.28s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.lp .vis-app [data-state="working"] .hand { display: none; }
+.lp .vis-app [data-state="working"] .ul { opacity: 0; }
+.lp .vis-app [data-state="working"] .busy { opacity: 1; }
+.lp .vis-app [data-state="working"] .busy::before { animation: vis-app-busy 1.15s ease-in-out infinite; }
+@keyframes vis-app-busy { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@keyframes vis-app-hand { from { opacity: 0; transform: scale(0.3) rotate(-14deg); } }
+
+/* Added with Features: pieces any built window can use.
+   A window that lays out to its frame's width at a fixed point size: .row sets the sidebar, the
+   workrooms, the inspector and the rail left to right under the title bar, each workroom
+   --across terminals wide (the app shares the width by terminals across); .col stacks workrooms,
+   each --down terminals tall; .split sets a workroom's panes side by side, a .stack in it holding
+   the ones split down. */
+.lp .vis-app .row { position: absolute; left: calc(3.5 * var(--u)); right: 0; top: calc(29.5 * var(--u)); bottom: calc(31.5 * var(--u)); display: flex; gap: calc(5 * var(--u)); }
+.lp .vis-app .row > *, .lp .vis-app .col > * { position: relative; inset: auto; width: auto; min-width: 0; min-height: 0; }
+.lp .vis-app .row > .wr, .lp .vis-app .row > .col { flex: var(--across, 1) 1 0; }
+.lp .vis-app .col { display: flex; flex-direction: column; gap: calc(5 * var(--u)); }
+.lp .vis-app .col > .wr { flex: var(--down, 1) 1 0; }
+.lp .vis-app .row > .ins { flex: 0 0 calc(270 * var(--u)); margin-left: calc(1 * var(--u)); }
+.lp .vis-app .row > .rail { flex: 0 0 calc(44 * var(--u)); margin-left: calc(-5 * var(--u)); }
+.lp .vis-app .split { display: flex; flex: 1; gap: calc(5 * var(--u)); min-height: 0; margin: 0 calc(1.5 * var(--u)) calc(1.5 * var(--u)) calc(2 * var(--u)); }
+.lp .vis-app .split > .pn, .lp .vis-app .split > .stack { flex: 1 1 0; min-width: 0; margin: 0; }
+.lp .vis-app .split .stack > .pn { flex: 1 1 0; }
+/* The button clusters of a workroom's header and a pane's header, each one <symbol> of a sprite
+   (Features keeps it at its top), drawn at the hero's places. */
+.lp .vis-app .acts { position: absolute; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; color: var(--app-fg-2); }
+.lp .vis-app .wr-h .acts { right: 0; top: calc(5 * var(--u)); width: calc(200 * var(--u)); height: calc(14 * var(--u)); }
+.lp .vis-app .ph .acts { right: calc(7 * var(--u)); top: calc(5.75 * var(--u)); width: calc(94.5 * var(--u)); height: calc(12.5 * var(--u)); }
+/* The sidebar in its Projects view: the view switcher (the Open Tabs glyph, then "Projects" over
+   the app's accent underline, its fold-all and + on the right), then each project's row and its
+   root's and workrooms' rows, the selected one in a rounded well, each mark in a trailing column. */
+.lp .vis-app .sd { flex: 0 0 calc(var(--sd-w, 196) * var(--u)); display: flex; flex-direction: column; overflow: hidden; background: var(--app-ins); border-radius: calc(8 * var(--u)); box-shadow: inset 0 0 0 calc(1 * var(--u)) var(--app-line); }
+.lp .vis-app .sd-h { display: flex; align-items: stretch; gap: calc(12 * var(--u)); height: calc(30 * var(--u)); flex: none; padding: 0 calc(10 * var(--u)) 0 calc(12 * var(--u)); border-bottom: calc(0.75 * var(--u)) solid var(--app-line); }
+.lp .vis-app .sd-v { position: relative; display: flex; align-items: center; color: var(--app-fg-3); }
+.lp .vis-app .sd-v.is-on { color: var(--app-fg); font-weight: 600; }
+.lp .vis-app .sd-v.is-on::after { content: ""; position: absolute; left: 0; right: 0; bottom: calc(-0.75 * var(--u)); height: calc(2 * var(--u)); border-radius: calc(1 * var(--u)); background: var(--app-accent); }
+.lp .vis-app .sd-tools { display: flex; align-items: center; gap: calc(10 * var(--u)); margin-left: auto; }
+.lp .vis-app .sd-h .ic { width: calc(12.5 * var(--u)); height: calc(12.5 * var(--u)); color: var(--app-fg-3); }
+.lp .vis-app .sd-list { display: flex; flex-direction: column; padding: calc(6 * var(--u)) calc(6 * var(--u)) 0; }
+.lp .vis-app .sd-r { display: flex; align-items: center; gap: calc(6 * var(--u)); height: calc(23 * var(--u)); flex: none; padding: 0 calc(6 * var(--u)) 0 calc(8 * var(--u)); border-radius: calc(6 * var(--u)); color: var(--app-fg); }
+.lp .vis-app .sd-r .ic { width: calc(12.5 * var(--u)); height: calc(12.5 * var(--u)); }
+.lp .vis-app .sd-r.proj { margin-top: calc(5 * var(--u)); color: var(--app-fg-2); }
+.lp .vis-app .sd-r.sub { padding-left: calc(20 * var(--u)); }
+.lp .vis-app .sd-r.is-sel { background: var(--app-group-focus); }
+.lp .vis-app .sd-r.is-dirty > .ic:first-child { color: var(--vis-wait); }
+.lp .vis-app .sd-m { display: grid; margin-left: auto; }
+.lp .vis-app .sd-m .ic { grid-area: 1 / 1; width: calc(11.5 * var(--u)); height: calc(11.5 * var(--u)); }
+/* A toast: the window's (bottom right) and a pane's (top right of its terminal), on the app's
+   raised material with its hairline and soft shadow, as the app draws them. */
+.lp .vis-app .toast { position: absolute; z-index: 5; display: flex; align-items: flex-start; gap: calc(9 * var(--u)); padding: calc(9 * var(--u)) calc(12 * var(--u)); border-radius: calc(10 * var(--u)); background: var(--app-sec); box-shadow: inset 0 0 0 calc(0.75 * var(--u)) var(--app-line-2), 0 calc(8 * var(--u)) calc(18 * var(--u)) rgba(0, 0, 0, 0.3); font: 400 calc(10 * var(--u))/1.35 var(--app-ui); color: var(--app-fg); white-space: normal; }
+.lp .vis-app .toast .ic { margin-top: calc(1 * var(--u)); }
+.lp .vis-app .toast b { display: block; font-weight: 600; }
+.lp .vis-app .toast small { display: block; font-size: calc(9 * var(--u)); color: var(--app-fg-3); }
+/* A finished turn's mark on a tab (the app's green check), and the run mark while its run is
+   stopped (grey). */
+.lp .vis-app .done { width: calc(11.5 * var(--u)); height: calc(11.5 * var(--u)); flex: none; color: var(--vis-ok); }
+.lp .vis-app .runplay.stopped { color: var(--app-fg-3); }
+
+/* Jumping to a moment (a replay, a screenshot) skips every transition. */
+.lp .vis-instant, .lp .vis-instant * { transition: none !important; animation: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  .splits-slot,
-  .splits-pane,
-  .splits-tabs i {
-    transition: none;
-  }
+  .lp .vis-app * { transition: none !important; animation: none !important; }
 }
 
-/* The themes row (feature "Hundreds of themes, a keystroke away"): the first beat of the
-   themes video, rebuilt. Real themes' swatches burst out while a count runs up; a dozen land as
-   the tiles of the Settings ▸ Themes window, which resolves around them, and the rest settle
-   into a field scattered behind it, reaching under the rows above and below. The scene stands
-   alone, centred on the band, under a head like the splits'. The page renders it
-   finished; with JavaScript (and motion allowed) the row becomes a short scroll track whose
-   stage holds under the header while the scroll scrubs the burst, forwards and back. */
-.themes {
-  /* Extra room below, so the field fades out in the gap before the next row starts. */
-  margin-bottom: var(--band-gap);
-  padding-block: clamp(1.75rem, 4vw, 3rem);
-  border-top: 1px solid var(--line-2);
+/* ===== hero ===== */
+.lp .hero-main { padding: clamp(48px, 8vw, 96px) var(--gutter) 0; text-align: center; --rooms-across: linear-gradient(to right, black, transparent 30%, transparent 70%, black); --rooms-down: linear-gradient(to bottom, black 45%, transparent 85%); }
+.lp .hero-copy { max-width: 736px; margin: 0 auto; }
+.lp .hero-copy .lede { margin: 22px auto 0; max-width: 640px; }
+.lp .hero-copy .checks { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px 22px; margin-top: 22px; }
+.lp .hero-copy .actions { justify-content: center; margin-top: 30px; }
+.lp .hero-copy .next-to { margin-top: 14px; }
+@media (max-width: 48rem) {
+  .lp .hero-copy .checks { flex-direction: column; align-items: flex-start; font-size: 1em; }
+  /* A tablet held upright gets the window's one-workroom layout, as a phone does: the full
+     three-workroom window at this width would set its terminal text near 7px. */
+  .lp #hero .hero-main .vis-stage { max-width: 640px; }
+}
+@media (max-width: 40rem) {
+  /* On a phone the two buttons share the row, and when they wrap each takes the full width. */
+  .lp .hero-copy .actions .btn { flex: 1 1 auto; }
 }
 
-/* The field and the window are drawn from the stage, a size container the full width of the
-   screen, so the window can grow well past the page's column. */
-.themes-stage {
-  position: relative;
-  width: 100vw;
-  margin-left: calc(50% - 50vw);
-  container: tm-stage / inline-size;
-
-  /* Over the field, like the window. */
-  > .scene-head {
-    position: relative;
-    z-index: 1;
-    margin-bottom: clamp(1.25rem, 3vw, 2rem);
-    padding-inline: var(--gutter);
-  }
+/* The hero's window (version C, picked 2026-12-05): the app in a window of 1100 x 750 points, so
+   the frame shows it at about 0.93px to a point and its terminal text at about 11px. Claude has
+   already read the file; only three things move. On a phone the window is as narrow as the phone
+   (400 points): one workroom, its terminal re-wrapped and scrolled to the question, the other
+   workrooms only as tabs. */
+.lp .hero-main .vis-stage { max-width: 1024px; margin: clamp(40px, 5vw, 56px) auto 0; }
+.lp .hero-visual-win { --W: 1100; --H: 750; }
+.lp .hero-visual-app {
+  --lx: 3.5; --lw: 400; --mx: 408.5; --mw: 371.5; --ix: 786; --iw: 270; --rx: 1056;
+  --run-h: 408; --files-h: 70; --hist-h: 172; --ib1: 120;
+}
+@container (max-width: 640px) {
+  /* Never wider than 408px, so its terminal text stays at the kit's 12px at most (a small
+     tablet, a phone held sideways) and the window stays shorter than the screen it plays on. */
+  .lp .hero-visual-win { --W: 400; --H: 640; max-width: 408px; margin-inline: auto; border-radius: var(--radius-md); }
+  .lp .hero-visual-app { --lw: 393; --u: calc((min(100cqw, 408px) - 2px) / var(--fw)); }
+  .lp .hero-visual-app .wr-m, .lp .hero-visual-app .ins, .lp .hero-visual-app .rail, .lp .hero-visual-app .tb-more,
+  .lp .hero-visual-app .ph-hide, .lp .hero-visual-app .sb-2, .lp .hero-visual-app .sb-3 { display: none; }
+  .lp .hero-visual-app .tb-tabs { right: 0; -webkit-mask-image: linear-gradient(to right, black 80%, transparent); mask-image: linear-gradient(to right, black 80%, transparent); }
+  .lp .hero-visual-app .tt.is-current { margin-left: 0; }
+  /* The terminal keeps its latest rows in view, as a terminal scrolls. */
+  .lp .hero-visual-app .claude .rows { transform: translateY(calc(var(--scroll-end) * -1 * var(--u))); }
 }
 
-/* The rows either side sit over the field, so it passes under their text, never over it. */
-.terminal-band > :is(.daemon, .themes + .feature-row) {
-  position: relative;
-  z-index: 1;
+/* ===== trust-line (inside the hero) ===== */
+/* The hero ends under the line with the same room as above it; How it works brings its own band. */
+.lp #trust-line { max-width: calc(1024px + var(--gutter) * 2); margin: 0 auto; padding: clamp(40px, 5vw, 56px) var(--gutter); }
+.lp #trust-line p { padding: 16px 0; border-block: 1px solid var(--line-2); text-align: center; color: var(--text-2); font-size: 0.95em; }
+.lp #trust-line span { white-space: nowrap; }
+.lp #trust-line b { color: var(--text-1); font-weight: 600; }
+@media (max-width: 48rem) {
+  .lp #trust-line .sep { display: none; }
+  .lp #trust-line span:not(.sep) { display: block; }
 }
 
-/* The field: the full width of the screen, and 18rem past the stage above and below, faded
-   out at every edge so it dissolves rather than ending on a line. The band's overflow-x: clip
-   keeps it from widening the page. */
-.tm-field {
-  position: absolute;
-  inset: -18rem calc((100% - 100vw) / 2);
-  z-index: 0;
-  width: 100vw;
-  /* elements.css caps every svg at its container's width. */
-  max-width: none;
-  height: calc(100% + 36rem);
-  overflow: visible;
-  pointer-events: none;
-  mask-image:
-    linear-gradient(to right, transparent, black 6%, black 94%, transparent),
-    linear-gradient(transparent, black 30%, black 70%, transparent);
+/* ===== how-it-works: five cards. Steps 1 to 4 in a 2 × 2 grid, step 5, the merge, one wide card.
+   Each screen sits in a sunk tray at the top of its card, cut off at the bottom edge. On the raised
+   paper between two hairlines, so it parts from the hero. Over its own bottom hairline, one line
+   is enough, so Promise strip drops its top one. ===== */
+.lp #how-it-works { padding-block: var(--section); background: var(--bg-1); border-block: 1px solid var(--line-1); }
+.lp #how-it-works + #promise-strip { border-top: 0; }
+.lp #how-it-works .head { max-width: 640px; }
+.lp .how-it-works-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.lp .how-it-works-card { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.lp .how-it-works-media { aspect-ratio: 16 / 9; overflow: hidden; padding: 24px 24px 0; background: var(--bg-3); border-bottom: 1px solid var(--line-2); }
+.lp .how-it-works-body { padding: 22px 24px 26px; }
+.lp .how-it-works-body .label { margin-bottom: 8px; }
+.lp .how-it-works-body p { margin-top: 8px; text-wrap: pretty; }
+.lp .how-it-works-wide { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.lp .how-it-works-wide .how-it-works-body { align-self: center; padding: 32px 24px; }
+.lp .how-it-works-wide .how-it-works-media { grid-column: 2; grid-row: 1; padding: 32px 0 0 32px; border-bottom: 0; border-left: 1px solid var(--line-2); }
+@media (max-width: 48rem) {
+  .lp .how-it-works-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .lp .how-it-works-media { padding: 16px 16px 0; }
+  .lp .how-it-works-body { padding: 18px 18px 22px; }
+  .lp .how-it-works-wide { display: flex; flex-direction: column; }
+  .lp .how-it-works-wide .how-it-works-body { padding: 18px 18px 22px; }
+  .lp .how-it-works-wide .how-it-works-media { order: -1; padding: 16px 0 0 16px; border-left: 0; border-bottom: 1px solid var(--line-2); }
+}
+/* A tablet in one column: the card is wide, so the step's text keeps a reading measure. */
+@media (min-width: 40.0625rem) and (max-width: 48rem) {
+  .lp .how-it-works-body p { max-width: 34em; }
+  .lp .how-it-works-wide .how-it-works-body { align-self: stretch; }
+}
+
+/* The five visuals: small windows of the app, built with the kit's app window (.vis-win, .vis-app
+   and its parts), so they are the same app as the hero: GitHub Dark Default, its tabs, the hand and
+   the working line, and its status colours (green done ticks, the amber hand and line, the red and
+   green diff washes). Each window is a little taller than its tray, so the tray cuts it off just
+   above the pane's footer, and the moment sits at the top of the pane. The type does not follow
+   the frame: a point (--u) is 0.93px, as in the hero, so the terminal's text is 11px (0.88px and
+   10.4px in a frame under 380px), and the window lays out to the frame's width. 9px corners, as the
+   kit gives a window narrower than the hero, and a lighter shadow for the tray. The script after
+   the cards plays steps 1 to 4 once with VisPlay; the markup is the end state. */
+.lp .how-it-works-visual { height: 100%; }
+.lp .how-it-works-visual-win {
+  --how-it-works-visual-u: 0.93px;
+  --vis-radius: var(--radius-md);
+  aspect-ratio: auto; height: calc(100% + 27 * var(--how-it-works-visual-u));
+  box-shadow: 0 1px 2px rgba(20, 18, 12, 0.06), 0 12px 32px rgba(20, 18, 12, 0.1);
+  transition: opacity 0.35s ease-out, transform 0.35s ease-out;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lp .how-it-works-visual-win { box-shadow: var(--vis-shadow); }
+}
+:root[data-theme="dark"] .lp .how-it-works-visual-win { box-shadow: var(--vis-shadow); }
+
+.lp .how-it-works-wide .how-it-works-visual-win { border-radius: var(--vis-radius) 0 0 0; border-right: 0; }
+.lp .how-it-works-visual-app { --u: var(--how-it-works-visual-u); width: 100%; height: 100%; }
+.lp .how-it-works-visual-app .tb-tabs { -webkit-mask-image: linear-gradient(to right, black calc(100% - 40px), transparent); mask-image: linear-gradient(to right, black calc(100% - 40px), transparent); }
+.lp .how-it-works-visual-app .wr { left: calc(3.5 * var(--u)); right: calc(3.5 * var(--u)); bottom: calc(1.5 * var(--u)); }
+.lp .how-it-works-visual-app .pt-t i { font-style: italic; }
+/* Claude's input box: two grey lines round the prompt and its block cursor. While the prompt types
+   itself, the cursor follows the typing. */
+.lp .how-it-works-visual-app .rule.how-it-works-visual-box { border-top-color: var(--app-line-2); opacity: 1; }
+.lp .how-it-works-visual-cur, .lp .how-it-works-visual-win[data-phase="typing"] .is-typing::after { display: inline-block; width: 0.6em; height: 1.12em; vertical-align: -0.24em; background: var(--app-fg); opacity: 0.8; }
+.lp .how-it-works-visual-win[data-phase="typing"] .is-typing::after { content: ""; }
+.lp .how-it-works-visual-win[data-phase="typing"] .how-it-works-visual-cur { visibility: hidden; }
+
+/* Step 1: the setup steps on the workroom's panel. Pending is a grey ring, running the app's
+   turning spinner, done the green tick of the hero's CI checks. */
+.lp .how-it-works-visual-setup { padding: calc(16 * var(--u)) calc(18 * var(--u)) 0; font-size: calc(11.5 * var(--u)); line-height: 1.3; }
+.lp .how-it-works-visual-title { display: block; font-size: calc(12.5 * var(--u)); font-weight: 600; }
+.lp .how-it-works-visual-sub { display: block; margin-top: calc(2 * var(--u)); color: var(--app-fg-3); }
+.lp .how-it-works-visual-steps { list-style: none; max-width: calc(330 * var(--u)); margin: calc(12 * var(--u)) 0 0; padding: 0; }
+.lp .how-it-works-visual-steps li { display: flex; align-items: center; gap: calc(8 * var(--u)); height: calc(23 * var(--u)); }
+.lp .how-it-works-visual-steps [data-step="running"] { font-weight: 600; }
+.lp .how-it-works-visual-steps [data-step="pending"] { color: var(--app-fg-3); }
+.lp .how-it-works-visual-time { margin-left: auto; font: calc(10 * var(--u)) var(--font-mono); color: var(--app-fg-3); }
+.lp .how-it-works-visual-steps :not([data-step="done"]) .how-it-works-visual-time { opacity: 0; }
+.lp .how-it-works-visual-tick .ic { opacity: 0; }
+.lp .how-it-works-visual-tick .how-it-works-visual-ring { color: var(--app-fg-3); }
+.lp .how-it-works-visual-tick .how-it-works-visual-spin { color: var(--app-fg-2); stroke-width: 1.7; }
+.lp [data-step="done"] .st-ok, .lp [data-step="running"] .how-it-works-visual-spin, .lp [data-step="pending"] .how-it-works-visual-ring { opacity: 1; }
+.lp [data-step="running"] .how-it-works-visual-spin { animation: how-it-works-visual-spin 0.8s steps(8) infinite; }
+@keyframes how-it-works-visual-spin { to { transform: rotate(360deg); } }
+
+/* Step 2 holds its end: Claude still at work, its tab's working line stopped where it is. */
+.lp .how-it-works-visual-win[data-held] .busy::before { animation-play-state: paused; }
+
+/* Step 4: the window opens, then the conversation is back, row by row. */
+.lp .how-it-works-visual-win[data-state="closed"] { opacity: 0; transform: translateY(8px) scale(0.98); }
+
+/* Step 5: the side-by-side diff under its hunk line. Removed rows take the app's red wash, added
+   rows its green (the kit's .del and .add); every row is one line high, so the two sides stay
+   level, and long lines are cut at the column's edge. */
+.lp .how-it-works-visual-hunk { display: flex; align-items: center; height: calc(20 * var(--u)); flex: none; padding: 0 calc(9 * var(--u)); background: var(--app-group); border-bottom: calc(1 * var(--u)) solid var(--app-line); font: calc(10 * var(--u)) var(--font-mono); color: var(--app-fg-3); }
+.lp .how-it-works-visual-diff { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.lp .how-it-works-visual-app .how-it-works-visual-side { padding: calc(4 * var(--u)) 0 0; }
+.lp .how-it-works-visual-side + .how-it-works-visual-side { box-shadow: inset calc(1 * var(--u)) 0 var(--app-line); }
+.lp .how-it-works-visual-side .r { color: var(--app-fg-2); }
+.lp .how-it-works-visual-side .r.add, .lp .how-it-works-visual-side .r.del { color: var(--app-fg); }
+.lp .how-it-works-visual-side .ln { display: inline-block; width: 4ch; padding-right: 1ch; text-align: right; }
+.lp .how-it-works-visual-side .sg { display: inline-block; width: 2ch; text-align: center; }
+
+/* A middle frame (two columns between about 900 and 1300px, the wide card near 800px): the tray
+   is shorter, so the rows before the moment go: step 1's first two steps, Claude's banner, the
+   prompt in step 3, and step 5's pane header and hunk line; the title bar keeps the current tab
+   clear of its fade. */
+@container (max-width: 500px) {
+  .lp .how-it-works-visual-app .how-it-works-visual-md-hide,
+  .lp .how-it-works-visual-app .tb-tabs .how-it-works-visual-sm-hide { display: none; }
+}
+/* A narrow frame (a phone, or two columns near 800px): a point is 0.88px, the title bar's controls
+   and the pane's header go, and only the current tab and the moment's rows stay. */
+@container (max-width: 380px) {
+  .lp .how-it-works-visual-win { --how-it-works-visual-u: 0.88px; }
+  .lp .how-it-works-visual-app .how-it-works-visual-sm-hide, .lp .how-it-works-visual-app .ph, .lp .how-it-works-visual-app .tb-ctl { display: none; }
+  .lp .how-it-works-visual-app .tb-tabs { left: calc(72 * var(--u)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp .how-it-works-visual-win, .lp .how-it-works-visual-win *, .lp .how-it-works-visual-win *::before, .lp .how-it-works-visual-win *::after { transition: none !important; animation: none !important; }
+}
+
+/* ===== promise-strip: five cards in one row on the sunk band, each a line icon, a title and one
+   muted line. Three over two below 1152px, and one column of icon-beside-text rows below 768px. ===== */
+.lp #promise-strip { background: var(--bg-3); border-block: 1px solid var(--line-1); padding-block: clamp(40px, 5vw, 60px); }
+.lp .promise-strip-row { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+.lp .promise-strip-card { display: flex; flex-direction: column; gap: 14px; padding: 20px 20px 22px; }
+.lp .promise-strip-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--radius); background: color-mix(in srgb, var(--workroom-yellow) 18%, transparent); border: 1px solid var(--line-1); color: var(--text-1); }
+.lp .promise-strip-card h3 { font-size: 16px; line-height: 1.3; letter-spacing: -0.01em; text-wrap: balance; }
+.lp .promise-strip-card p { font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+.lp .promise-strip-card h3 + p { margin-top: -6px; }
+@media (prefers-color-scheme: dark) {
+
+  /* In dark, the surface is darker than the sunk band; lift the cards one step instead. */
+    :root:not([data-theme="light"]) .lp .promise-strip-card { background: var(--bg-4); }
+}
+:root[data-theme="dark"] .lp .promise-strip-card { background: var(--bg-4); }
+
+@media (max-width: 72rem) {
+  /* Up to 1152px, not 1024px: five columns just above 1024px leave each line about 20 characters. */
+  .lp .promise-strip-row { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .lp .promise-strip-card { grid-column: span 2; }
+  .lp .promise-strip-card:nth-child(n + 4) { grid-column: span 3; }
+}
+@media (max-width: 48rem) {
+  /* One column below 768px, as brand.md says; three columns at 641px left about 20 characters a line. */
+  .lp .promise-strip-row { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .lp .promise-strip-card p { font-size: 15px; }
+  .lp .promise-strip-card, .lp .promise-strip-card:nth-child(n + 4) { grid-column: auto; display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 14px; row-gap: 4px; padding: 16px; }
+  .lp .promise-strip-icon { grid-row: span 2; }
+  .lp .promise-strip-card h3 + p { margin-top: 0; }
+}
+
+/* ===== features: five chapters, screen first. Each opens with a hairline, then its words in one
+   row (title on the left, subhead and points on the right), then the whole app below, capped at
+   1024px like the hero's screen. Each screen is the kit's built app window (Visuals block), the
+   fuller view of its moment, and plays that moment once (VisPlay) when it comes into view. ===== */
+.lp .features-ch { padding-top: clamp(28px, 3vw, 40px); border-top: 1px solid var(--line-2); }
+.lp .features-ch + .features-ch { margin-top: clamp(72px, 9vw, 112px); }
+.lp .features-head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(20px, 5vw, 80px); align-items: start; }
+.lp .features-head h2 { font-size: clamp(1.5em, 2.6vw, 2em); letter-spacing: -0.02em; line-height: 1.15; text-wrap: balance; }
+/* The chapter's number leads its title, quieter than the words, so the label above holds only the
+   feature's name. */
+.lp .features-num { color: var(--text-3); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lp .features-sub { color: var(--text-2); font-size: 1.05em; text-wrap: pretty; }
+.lp .features-body .checks { display: grid; gap: 8px; margin-top: 18px; }
+.lp .features-body .checks b { color: var(--text-1); font-weight: 600; }
+.lp .features-ch .vis-stage { max-width: 1024px; margin: clamp(32px, 4vw, 48px) auto 0; }
+.lp .features-end { margin-top: clamp(72px, 9vw, 112px); padding-top: clamp(28px, 3vw, 40px); border-top: 1px solid var(--line-2); display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+@media (max-width: 48rem) {
+  .lp .features-head { grid-template-columns: minmax(0, 1fr); row-gap: 20px; }
+  /* One column: the words keep a reading measure of about 70 characters. */
+  .lp .features-body { max-width: 36em; }
+}
+@media (max-width: 40rem) {
+  /* The points read at body size on a phone. */
+  .lp .features-body .checks { font-size: 1em; }
+}
+
+/* The five windows. Wider than How it works' trays, so each shows the whole window: title bar,
+   sidebar or workrooms, inspector, rail and status bar. A point (--u) follows the frame up to the
+   hero's 0.93px and never drops under 0.88px, so terminal text stays 10.4 to 11px; under 1100
+   points of frame the window lays out to its width with the kit's .row, and drops the inspector
+   (under 992px) or all but the moment (under 640px). Each window is --H points tall (--H-ph on a
+   phone). The icons are <use>s of the sprite at the top of the section. */
+.lp .features-visual-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.lp .features-visual-win {
+  --features-visual-u: clamp(0.88px, (100cqw - 2px) / 1100, 0.93px);
+  --W: 1100; aspect-ratio: auto; height: calc(var(--H) * var(--features-visual-u) + 2px);
+}
+.lp .features-visual-app { --u: var(--features-visual-u); width: 100%; height: 100%; }
+.lp .features-visual-app .tb-tabs { -webkit-mask-image: linear-gradient(to right, black calc(100% - 40px), transparent); mask-image: linear-gradient(to right, black calc(100% - 40px), transparent); }
+.lp .features-visual-app .ptabs { overflow: hidden; }
+.lp .features-visual-app .r.fold { height: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A pane's title stops short of its five buttons, and ends in "…" when the pane is narrow. */
+.lp .features-visual-app .ph-t { min-width: 0; margin-right: calc(100 * var(--u)); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lp .features-visual-app .pt-t i { font-style: italic; }
+.lp .features-visual-app .is-off { display: none !important; }
+.lp .features-visual-app .is-in { animation: vis-app-in 0.18s ease-out; }
+.lp .features-visual-app .toast.is-in { animation: features-visual-toast 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
+@keyframes features-visual-toast { from { opacity: 0; transform: translateY(6px) scale(0.97); } }
+.lp .features-visual-app [data-glyph] { display: inline-block; }
+.lp .features-visual-app .is-typing::after { content: ""; display: inline-block; width: 0.6em; height: 1.12em; vertical-align: -0.24em; background: var(--app-fg); opacity: 0.8; }
+
+/* 01: a new workroom being made. The sidebar's Projects view has it, selected, its spinner turning;
+   its panel lists the ten real steps, each from a grey ring to the app's spinner to the green
+   tick, with the recording's times (none for the last two, which it caught unfinished); then the
+   inspector's Details say where it runs. */
+.lp .features-visual-setup-win { --H: 470; --H-ph: 380; }
+.lp .features-visual-setup { padding: calc(16 * var(--u)) calc(20 * var(--u)) 0; font-size: calc(11.5 * var(--u)); line-height: 1.3; }
+.lp .features-visual-title { font-size: calc(12.5 * var(--u)); font-weight: 600; }
+.lp .features-visual-sub { margin-top: calc(2 * var(--u)); color: var(--app-fg-3); }
+.lp .features-visual-steps { list-style: none; width: 100%; max-width: calc(340 * var(--u)); margin: calc(12 * var(--u)) 0 0; padding: 0; }
+.lp .features-visual-steps li { display: flex; align-items: center; gap: calc(8 * var(--u)); height: calc(23 * var(--u)); }
+.lp .features-visual-steps [data-step="running"] { font-weight: 600; }
+.lp .features-visual-steps [data-step="pending"] { color: var(--app-fg-3); }
+.lp .features-visual-time { margin-left: auto; font: calc(10 * var(--u)) var(--font-mono); color: var(--app-fg-3); }
+.lp .features-visual-steps :not([data-step="done"]) .features-visual-time { opacity: 0; }
+.lp .features-visual-tick .ic { opacity: 0; }
+.lp .features-visual-tick .features-visual-ring { color: var(--app-fg-3); }
+.lp .features-visual-spin { color: var(--app-fg-2); stroke-width: 1.7; }
+.lp [data-step="done"] .st-ok, .lp [data-step="running"] .features-visual-spin, .lp [data-step="pending"] .features-visual-ring { opacity: 1; }
+.lp [data-step="running"] .features-visual-spin, .lp .features-visual-app [data-creating] { animation: features-visual-spin 0.8s steps(8) infinite; }
+@keyframes features-visual-spin { to { transform: rotate(360deg); } }
+.lp .features-visual-where { display: flex; flex-direction: column; padding: calc(4 * var(--u)) calc(12 * var(--u)) 0; }
+.lp .features-visual-k { margin-top: calc(11 * var(--u)); font-size: calc(9 * var(--u)); color: var(--app-fg-3); }
+.lp .features-visual-v { display: flex; align-items: center; gap: calc(6 * var(--u)); margin-top: calc(3 * var(--u)); font-size: calc(10.2 * var(--u)); }
+.lp .features-visual-v .ic { width: calc(11 * var(--u)); height: calc(11 * var(--u)); color: var(--app-fg-3); }
+.lp .features-visual-v .ic.link { color: var(--app-accent); opacity: 0.8; }
+.lp .features-visual-mono { font: calc(9.6 * var(--u)) var(--font-mono); }
+.lp .features-visual-link { color: var(--app-accent); }
+.lp .features-visual-none { padding: calc(12 * var(--u)); font-size: calc(10.2 * var(--u)); color: var(--app-fg-3); white-space: normal; }
+/* Details is the rail's chosen pane here, not Changes. */
+.lp .features-visual-rail-det .rl:nth-child(1) { background: var(--app-group-focus); }
+.lp .features-visual-rail-det .rl:nth-child(1) .ic { color: var(--app-fg); }
+.lp .features-visual-rail-det .rl:nth-child(1)::before { content: ""; position: absolute; left: calc(-9 * var(--u)); top: calc(4 * var(--u)); width: calc(2.5 * var(--u)); height: calc(22 * var(--u)); border-radius: calc(1.5 * var(--u)); background: var(--app-focus); }
+.lp .features-visual-rail-det .rl:nth-child(2) { background: none; }
+.lp .features-visual-rail-det .rl:nth-child(2) .ic { color: var(--app-fg-2); }
+.lp .features-visual-rail-det .rl:nth-child(2)::before { content: none; }
+
+/* 02: two agents at work side by side: Codex in nice-tree, where you are, and Claude in
+   vivid-wheat. Claude stops to ask, and the hand lands on its tab and its workroom's tab with the
+   amber line; then Codex finishes its turn, and its tab takes the green check. */
+.lp .features-visual-wait-win { --H: 510; --H-ph: 520; }
+.lp .features-visual-app [data-agent] .done { display: none; }
+.lp .features-visual-app [data-agent][data-state="done"] .done { display: block; animation: vis-app-hand 0.28s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.lp .features-visual-app .cx-b { color: var(--app-fg-3); }
+.lp .features-visual-app .r.cx-pr { background: var(--cc-user); }
+
+/* 03: after a restart. The window opens, every terminal comes back with its output, Claude's pane
+   says "Resumed Claude Code", and the dev server, stopped by the restart, starts with one key: the
+   workroom's Run button, the green run mark, "Running", the boot log and the window's toast. */
+.lp .features-visual-reopen-win { --H: 640; --H-ph: 600; transition: opacity 0.35s ease-out, transform 0.35s ease-out; }
+.lp .features-visual-reopen-win[data-state="closed"] { opacity: 0; transform: translateY(8px) scale(0.98); }
+.lp .features-visual-note { top: calc(8 * var(--u)); right: calc(10 * var(--u)); width: calc(176 * var(--u)); }
+.lp .features-visual-toast { right: calc(60 * var(--u)); bottom: calc(40 * var(--u)); width: calc(206 * var(--u)); }
+.lp .features-visual-press { position: absolute; top: calc(4 * var(--u)); right: calc(153.5 * var(--u)); width: calc(22 * var(--u)); height: calc(17 * var(--u)); border-radius: calc(5 * var(--u)); background: var(--app-line-2); opacity: 0; }
+.lp .features-visual-press.is-down { animation: features-visual-press 0.42s ease-out; }
+@keyframes features-visual-press { 30% { opacity: 1; } }
+.lp .features-visual-app .pf-run.is-stopped, .lp .features-visual-app .pf-run.is-stopped .ic { color: var(--app-fg-3); }
+.lp .features-visual-app .features-visual-tspin { animation: features-visual-spin 0.8s steps(8) infinite; }
+.lp .features-visual-win[data-held] .features-visual-tspin { animation-play-state: paused; }
+.lp .features-visual-pub { color: var(--app-fg); }
+.lp .features-visual-fic { width: calc(11 * var(--u)); height: calc(11 * var(--u)); margin-right: calc(7 * var(--u)); color: var(--app-fg-3); }
+
+/* Shared by 03 to 05: a terminal that keeps its latest rows in view (its rows sit on its floor and
+   overflow upwards, as a terminal scrolls), Claude's grey input box, and the focused shell's block
+   cursor. */
+.lp .features-visual-app .tm.bottom { display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: calc(6 * var(--u)); }
+.lp .features-visual-app .tm.bottom .rows { flex: none; }
+.lp .features-visual-app .rule.box { border-top-color: var(--app-line-2); opacity: 1; }
+.lp .features-visual-app .cur.solid { background: var(--app-fg); opacity: 0.8; }
+
+/* 04: two projects side by side, each workroom split into three terminals. Each split lands as
+   the app does it: the new pane takes its share at once and the focus ring with it, and the
+   workroom widens by its terminals across. */
+.lp .features-visual-split-win { --H: 580; --H-ph: 560; }
+.lp .features-visual-app .pt-group.is-solo { box-shadow: none; }
+.lp .features-visual-win[data-held] .busy::before { animation-play-state: paused; }
+
+/* 05: the side-by-side diff of the agent's change, in the app's red and green washes, under its
+   hunk line; then the pull request's checks pass and its Merge button appears, as the app shows
+   it once GitHub says the branch can merge. */
+.lp .features-visual-review-win { --H: 660; --H-ph: 560; }
+.lp .features-visual-review-app { --files-h: 70; --hist-h: 172; --ib1: 120; }
+.lp .features-visual-fsel { margin-left: calc(-6 * var(--u)); padding-left: calc(6 * var(--u)); border-radius: calc(5 * var(--u)); transition: background 0.2s ease-out; }
+.lp .features-visual-fsel.is-sel { background: var(--app-group-focus); }
+.lp .features-visual-hunk { display: flex; align-items: center; height: calc(20 * var(--u)); flex: none; padding: 0 calc(9 * var(--u)); background: var(--app-group); border-bottom: calc(1 * var(--u)) solid var(--app-line); font: calc(10 * var(--u)) var(--font-mono); color: var(--app-fg-3); }
+.lp .features-visual-diff { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.lp .features-visual-app .features-visual-side { padding: calc(4 * var(--u)) 0 0; }
+.lp .features-visual-side + .features-visual-side { box-shadow: inset calc(1 * var(--u)) 0 var(--app-line); }
+.lp .features-visual-side .r { color: var(--app-fg-2); }
+.lp .features-visual-side .r.add, .lp .features-visual-side .r.del { color: var(--app-fg); }
+.lp .features-visual-side .r.nil { background: var(--app-chrome); }
+.lp .features-visual-side .ln { display: inline-block; width: 4ch; padding-right: 1ch; text-align: right; }
+.lp .features-visual-side .sg { display: inline-block; width: 2ch; text-align: center; }
+.lp .features-visual-win[data-merge="off"] .merge { display: none; }
+.lp .features-visual-app .merge.is-in { animation: features-visual-toast 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
+
+/* A middle frame: the inspector and rail go (01, 03), so the workrooms keep their width. */
+@container (max-width: 992px) {
+  .lp .features-visual-setup-app .ins, .lp .features-visual-setup-app .rail,
+  .lp .features-visual-reopen-app .ins, .lp .features-visual-reopen-app .rail { display: none; }
+  .lp .features-visual-reopen-app .features-visual-toast { right: calc(12 * var(--u)); }
+}
+/* A phone: the window is the phone's width at 0.88px a point, the title bar keeps its lights and
+   the tabs of the moment, and the window shows only the moment. */
+@container (max-width: 640px) {
+  .lp .features-visual-win { --H: var(--H-ph); border-radius: var(--radius-md); }
+  .lp .features-visual-app .tb-ctl, .lp .features-visual-app .ph-hide, .lp .features-visual-app .sd,
+  .lp .features-visual-app .ins, .lp .features-visual-app .rail, .lp .features-visual-app .sb-2, .lp .features-visual-app .sb-3 { display: none; }
+  .lp .features-visual-app .tb-tabs { left: calc(72 * var(--u)); right: 0; }
+  .lp .features-visual-app .tt.is-current { margin-left: 0; }
+  .lp .features-visual-app .features-visual-toast { right: calc(12 * var(--u)); }
+  /* 05 on a phone: the diff above, the pull request under it, so the checks and Merge still show. */
+  .lp .features-visual-review-app .row { flex-direction: column; }
+  .lp .features-visual-review-app .row > .ins { display: flex; flex: none; margin-left: 0; padding-bottom: calc(12 * var(--u)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp .features-visual-win, .lp .features-visual-win *, .lp .features-visual-win *::before, .lp .features-visual-win *::after { transition: none !important; animation: none !important; }
+}
+
+/* ===== features, themes interlude: between chapters 04 and 05, a band of its own, the full
+   width of the screen, for the themes chapter 04 lists. The live site's themes burst, rebuilt
+   from its Settings ▸ Themes window and its field of real themes' swatches: the swatches burst out
+   of the middle while a count runs up to 854, a dozen land as the window's tiles, the window
+   resolves around them, and the rest settle into a field behind it. It plays once on a clock
+   when it comes into view (the script after its markup); the markup is the end state, so reduced
+   motion, no IntersectionObserver or ?at= shows it still. ===== */
+.lp .themes-band {
+  position: relative; margin-top: clamp(72px, 9vw, 112px); margin-inline: calc(50% - 50vw);
+  padding-block: clamp(48px, 7vw, 88px); overflow-x: clip;
+  background: var(--bg-1); border-block: 1px solid var(--line-2);
+}
+.lp .themes-band + .features-ch { margin-top: clamp(72px, 9vw, 112px); }
+.lp .themes-scene { position: relative; isolation: isolate; container: tm-scene / inline-size; }
+.lp .themes-head { position: relative; z-index: 2; max-width: 640px; margin: 0 auto clamp(24px, 3.5vw, 40px); padding-inline: var(--gutter); text-align: center; }
+.lp .themes-head h2 { font-size: clamp(1.5em, 2.6vw, 2em); }
+.lp .themes-head p { margin: 12px 0 0; color: var(--text-2); text-wrap: balance; }
+.lp .themes-head kbd { padding: 0 0.3em; border: 1px solid var(--line-3); border-radius: 4px; font-family: var(--font-sans); font-size: 0.92em; }
+/* The field: the full width of the screen and 160px past the band above and below, faded out at
+   every edge so it dissolves rather than ending on a line. */
+.lp .tm-field {
+  position: absolute; z-index: 0; inset: -160px 0; width: 100%; height: calc(100% + 320px);
+  max-width: none; overflow: visible; pointer-events: none;
+  mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent), linear-gradient(transparent, black 25%, black 75%, transparent);
   mask-composite: intersect;
 }
-
-/* The swatches' size, in one place: a scale on each, which workroom.js leaves alone. */
-.tm-fs-size {
-  scale: 0.42;
-
-  @media (min-width: 110rem) {
-    scale: 0.52;
-  }
+.lp .tm-fs-size { scale: 0.34; }
+/* The window: Settings ▸ Themes, about 70% of the column; type and tiles scale with it (one
+   viewBox: 800 wide, or 360 on a phone). */
+.lp .themes-mock { --tm-view: 800; --tm-width: min(100cqi - 2 * var(--gutter), 736px); position: relative; z-index: 1; display: grid; place-items: center; width: var(--tm-width); margin: 0 auto; }
+.lp .tm-shadow { position: absolute; inset: 0; z-index: -1; border-radius: calc(var(--tm-width) * 14 / var(--tm-view)); box-shadow: 0 1px 2px rgba(20, 18, 12, 0.08), 0 24px 60px rgba(20, 18, 12, 0.18); pointer-events: none; }
+.lp .tm-settings { display: block; width: 100%; height: auto; overflow: visible; }
+.lp .tm-settings text { font-family: var(--font-sans); }
+.lp .tm-settings .tm-mono { font-family: var(--font-mono); }
+.lp .tm-narrow { display: none; }
+.lp :is(.tm-tile, .tm-pop, .tm-frame) { transform-box: fill-box; transform-origin: center; }
+/* The wash over the stage's previews: lifted, until the burst plays the window landing. */
+.lp .tm-neutral { opacity: 0; }
+/* The count: only while the burst plays. Sized by the window it turns into. */
+.lp .tm-count { display: none; }
+.lp .themes-scene.is-live :is(.tm-fs, .tm-tile, .tm-frame, .tm-shadow, .tm-pop, .tm-count) { will-change: transform, opacity; }
+.lp .themes-scene.is-live .tm-count { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; margin: 0; text-align: center; pointer-events: none; }
+.lp .tm-count-number { display: block; color: var(--text-1); font-size: calc(var(--tm-width) * 0.3); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.04em; line-height: 1; }
+.lp .tm-count-label { display: flex; justify-content: center; margin-top: 0.35em; padding-left: 0.42em; overflow: clip; color: var(--text-2); font-size: calc(var(--tm-width) * 0.06); font-weight: 700; letter-spacing: 0.42em; line-height: 1.2; text-transform: uppercase; }
+.lp .tm-count-label span { display: inline-block; }
+/* A phone: the narrow pane (six tiles in two columns), a little under the screen's width; below
+   about 520px the wide pane's labels would fall under 9px. */
+@container tm-scene (width <= 520px) {
+  .lp .tm-wide { display: none; }
+  .lp .tm-narrow { display: block; }
+  .lp .themes-mock { --tm-view: 360; --tm-width: min(100cqi - 2 * var(--gutter), 384px); }
 }
 
-.themes-mock {
-  /* Up to 78% of the screen, at most 1320px; type and tiles scale with it (one viewBox). */
-  --tm-width: min(100cqi - 2 * var(--gutter), 78cqi, 1320px);
-  position: relative;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: var(--tm-width);
-  margin: 0 auto;
+/* ===== supported-agents: the two agents it knows as big cards, each with its command and its tab
+   states, then two quiet lines, without cards, for everything else. On the sunk paper between two
+   hairlines, as Promise strip is, so its white cards lift off it. Under its own bottom hairline,
+   one line is enough, so Open source drops its top one. ===== */
+.lp #supported-agents { background: var(--bg-3); border-block: 1px solid var(--line-1); }
+.lp #supported-agents + #open-source { border-top: 0; }
+.lp #supported-agents .head { max-width: 640px; }
+/* The inline code chip sits straight on the sunk paper here, so it takes the surface's colour. */
+.lp .supported-agents-item code { background: var(--bg-2); border-color: var(--line-2); }
+@media (prefers-color-scheme: dark) {
+
+  /* In dark, the surface is darker than the sunk band; lift the cards one step, as Promise strip does. */
+    :root:not([data-theme="light"]) .lp .supported-agents-card, :root:not([data-theme="light"]) .lp .supported-agents-item code { background: var(--bg-4); }
 }
-
-/* The window's shadow, behind it: the splits window's, and the window's corners (14 of the
-   viewBox's 800, or 360 on a phone). Its own layer, so the burst never redraws it. */
-.tm-shadow {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: calc(var(--tm-width) * 14 / var(--tm-view, 800));
-  box-shadow: var(--shadow-dropdown);
-  pointer-events: none;
-}
-
-/* Two layouts of the same pane: twelve tiles in four columns, or six in two on a phone. */
-.tm-settings {
-  display: block;
-  width: 100%;
-  height: auto;
-  overflow: visible;
-
-  text {
-    font-family: var(--font-sans);
-  }
-
-  .tm-mono {
-    font-family: var(--font-mono);
-  }
-}
-
-.tm-narrow {
-  display: none;
-}
-
-/* The tiles and the stars that pop on scale about their own middle. */
-.tm-tile,
-.tm-pop,
-.tm-frame {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-/* The wash over the stage's previews: lifted until workroom.js plays the window landing. */
-.tm-neutral {
-  opacity: 0;
-}
-
-/* The count: only while workroom.js plays the burst. */
-.tm-count {
-  display: none;
-}
-
-/* Live: a short scroll track, its stage held under the header, centred in the space below it.
-   The stage takes most of the screen, so the burst has room around the window. The head takes
-   what it needs at the top; the scene, a size container, is the rest, and the window fits it. */
-.themes.is-live {
-  --tm-stage: min(calc(100svh - var(--header) - 3rem), 1120px);
-  height: calc(var(--tm-stage) + 80svh);
-
-  .themes-stage {
-    position: sticky;
-    top: calc(var(--header) + (100svh - var(--header) - var(--tm-stage)) / 2);
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    height: var(--tm-stage);
-  }
-
-  /* Always the second row, so it keeps the room when a short screen takes the head out of the
-     grid. */
-  .themes-scene {
-    grid-row: 2;
-    container: tm-scene / size;
-  }
-
-  /* At the top of the scene, right under the head: where the width limits the window first (a
-     tablet), the spare height falls below it rather than between the two. */
-  .themes-mock {
-    --tm-width: min(100cqi - 2 * var(--gutter), 78cqi, 1320px, (100cqh - 1rem) * 4 / 3 * 0.91);
-  }
-
-  /* Too short a screen (a phone on its side, a small laptop window) for a head and a readable
-     window: the window keeps the room, and the head stays for screen readers. */
-  @media (max-height: 40rem) {
-    .themes-stage > .scene-head {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-  }
-
-  :is(.tm-fs, .tm-tile, .tm-frame, .tm-shadow, .tm-pop, .tm-count) {
-    will-change: transform, opacity;
-  }
-
-  .tm-count {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    display: grid;
-    place-content: center;
-    margin: 0;
-    text-align: center;
-    pointer-events: none;
-  }
-}
-
-/* The count is sized by the window it turns into (--tm-width), never the screen: a wide window
-   whose height caps the window would otherwise give it a number far bigger than the window. */
-.tm-count-number {
-  display: block;
-  color: var(--text-1);
-  font-size: min(18cqi, var(--tm-width) * 0.33);
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
-  line-height: 1;
-}
-
-/* Each letter rises into place through the label's clip, one after another. */
-.tm-count-label {
-  display: flex;
-  justify-content: center;
-  margin-top: 0.35em;
-  padding-left: 0.42em;
-  overflow: clip;
-  color: var(--text-2);
-  font-size: min(3.9cqi, var(--tm-width) * 0.0715);
-  font-weight: 700;
-  letter-spacing: 0.42em;
-  line-height: 1.2;
-  text-transform: uppercase;
-
-  span {
-    display: inline-block;
-  }
-}
-
-/* On a tablet's stage the wide pane takes more of the width, so its type stays readable. In px:
-   a container query's rem is the page's 13px root, not the 16px a media query uses. */
-@container tm-stage (660px < width <= 1024px) {
-  .themes-mock {
-    --tm-width: min(100cqi - 2 * var(--gutter), 90cqi);
-  }
-
-  .themes.is-live .themes-mock {
-    --tm-width: min(100cqi - 2 * var(--gutter), 90cqi, (100cqh - 1rem) * 4 / 3 * 0.91);
-  }
-}
-
-/* On a phone's stage, the narrow pane, a little under the screen's width. Keyed to the stage,
-   not the page's breakpoint, so a tablet keeps the wide one; below 660px the wide pane's
-   labels would fall under 9px. */
-@container tm-stage (width <= 660px) {
-  .tm-wide {
-    display: none;
-  }
-
-  .tm-narrow {
-    display: block;
-  }
-
-  .themes-mock {
-    --tm-width: min(100cqi - 2 * var(--gutter), 28rem);
-    --tm-view: 360;
-  }
-
-  .themes.is-live .themes-mock {
-    --tm-width: min(100cqi - 2 * var(--gutter), 28rem, (100cqh - 1rem) * 360 / 568);
-  }
-}
-
-/* The light rows after the band: the band's edge is their first rule. */
-/* Headed in the type of "Also in the box". It follows the band straight on, so the band's own
-   edge is its rule; it needs only room above it. */
-.feature-rows > h2 {
-  margin: 0;
-  padding-top: clamp(2rem, 5vw, 3rem);
-  font-size: clamp(1.25em, 2.4vw, 1.6em);
-  letter-spacing: -0.015em;
-}
-
-.feature-rows > h2 + .feature-row {
-  border-top: 0;
-}
-
-/* Room on both sides of the rule between the two rows after the splits, as after the helper
-   map, so each reads as a section of its own. */
-.feature-rows > .feature-row + .feature-row {
-  margin-top: clamp(1rem, 3vw, 2rem);
-  padding-block: clamp(2.75rem, 6vw, 4.5rem);
-}
-
-.feature-cue > * {
-  width: 100%;
-  max-width: 32rem;
-}
-
-.feature-mock,
-.workrooms-mock,
-.usage-mock {
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-}
-
-/* The agent's usage above the terminal footer, on the terminal surface: a meter each for the
-   session and the week, its bar against a pace marker (green in reserve, red in deficit), and
-   the footer's summary, whose amber "(+5%)" is the deficit. workroom.js runs time forward as
-   the reader scrolls; the bar and marker move by their SVG attributes. */
-.usage-mock {
-  color-scheme: dark;
-  overflow: hidden;
-  color: var(--text-2);
-  background: var(--bg-1);
-}
-
-.um-pop {
-  display: grid;
-  gap: 1.35rem;
-  margin: 0.75rem 0.75rem 0;
-  padding: 1.1rem 1.2rem 1.2rem;
-  background: var(--bg-2);
-  border: 1px solid var(--line-2);
-  border-radius: calc(var(--radius) * 2);
-}
-
-.um-meter {
-  display: grid;
-  gap: 0.55rem;
-
-  p {
-    margin: 0;
-  }
-}
-
-.um-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 1rem;
-}
-
-.um-title {
-  color: var(--text-1);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.um-reset,
-.um-note {
-  font-size: 0.85em;
-  font-variant-numeric: tabular-nums;
-}
-
-.um-bar {
-  display: block;
-  width: 100%;
-  height: 0.75rem;
-
-  .um-track {
-    fill: var(--bg-4);
-  }
-
-  .um-fill {
-    fill: var(--note);
-  }
-
-  .um-pace {
-    fill: var(--tip);
-  }
-}
-
-.um-meter[data-state="deficit"] .um-pace {
-  fill: var(--danger);
-}
-
-/* Its right edge lines up with the popover's content above it (the popover's margin plus its
-   padding), so the summary reads as part of the same column. */
-.usage-mock .um-footer {
-  margin: 0;
-  padding: 0.7rem calc(0.75rem + 1.2rem);
-  font-family: var(--font-mono);
-  font-size: 0.82em;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.um-foot-delta {
-  color: var(--warning);
-}
-
-/* A project and its workrooms, like Workroom's sidebar, on the terminal surface: your checkout
-   on its branch, each workroom on a branch of its own, the one in use marked with the yellow,
-   and a dashed row for the next one. */
-.workrooms-mock {
-  color-scheme: dark;
-  padding: 0.85rem 0.6rem;
-  color: var(--text-1);
-  background: var(--bg-1);
-
-  .wm-project {
-    margin: 0 0.6rem 0.5rem;
-    color: var(--text-2);
-    font-size: 0.8em;
-    font-weight: 600;
-  }
-
-  ul {
-    display: grid;
-    gap: 0.2rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-}
-
-.wm-row {
-  display: grid;
-  grid-template-columns: 0.6rem minmax(0, auto) minmax(0, 1fr);
-  align-items: center;
-  gap: 0.65rem;
-  padding: 0.55rem 0.6rem;
-  border-radius: var(--radius);
-
-  &.is-focus {
-    background: var(--bg-3);
-
-    .wm-mark {
-      background: var(--workroom-yellow);
-      border-color: transparent;
-    }
-  }
-}
-
-.wm-mark {
-  width: 0.6rem;
-  height: 0.6rem;
-  border: 1px solid var(--line-3);
-  border-radius: 2px;
-}
-
-.wm-name {
-  overflow: hidden;
-  font-weight: 550;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.wm-branch {
-  justify-self: end;
-  max-width: 100%;
-  overflow: hidden;
-  padding: 0.1rem 0.45rem;
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: 0.78em;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  background: var(--bg-0);
-  border: 1px solid var(--line-2);
-  border-radius: calc(var(--radius) * 0.75);
-}
-
-.wm-root {
-  .wm-mark {
-    background: var(--bg-4);
-  }
-
-  .wm-name {
-    color: var(--text-2);
-    font-weight: 400;
-  }
-}
-
-/* Played as the reader scrolls (workroom.js): the rows arrive one after another, the "New
-   workroom" row lights up, and the new workroom appears, rising in, and takes the yellow. */
-.wm-row.is-hidden {
-  display: none;
-}
-
-/* Only while workroom.js drives it, so a still page (no JavaScript, reduced motion) never moves. */
-.workrooms-mock.is-scrubbing .wm-added:not(.is-hidden) {
-  animation: wm-enter 0.45s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.wm-new.is-lit {
-  background: var(--bg-3);
-  border-color: var(--text-2);
-}
-
-@keyframes wm-enter {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.wm-mark {
-  transition: background 0.3s, border-color 0.3s;
-}
-
-.wm-row {
-  transition: background 0.3s, border-color 0.3s;
-}
-
-.wm-new {
-  margin-top: 0.35rem;
-  color: var(--text-2);
-  border: 1px dashed var(--line-3);
-
-  .wm-mark {
-    border-style: dashed;
-  }
-
-  .wm-name {
-    font-weight: 400;
-  }
-}
-
-/* Typeset stand-in for a feature the current screenshot cannot show: terminal output, so it
-   sits on the terminal's surface (dark tokens, as in the band) in either page theme. */
-.feature-mock {
-  color-scheme: dark;
-  display: flex;
-  min-height: 8rem;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 1.25rem 1.35rem;
-  box-sizing: border-box;
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: 0.875em;
-  line-height: 1.45;
-  background: var(--bg-1);
-
-  > span {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-
-    &:first-child {
-      color: var(--text-1);
-    }
-  }
-
-  > .mock-reason {
-    white-space: normal;
-  }
-
-  > .mock-fix {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 1.1rem;
-    overflow: visible;
-
-    span {
-      white-space: nowrap;
-    }
-  }
-
-  .mock-action:first-of-type {
-    margin-left: auto;
-  }
-}
-
-/* --- Also in the box --- */
-
-.also {
-  padding-bottom: var(--section);
-}
-
-.also > h2 {
-  margin: 0 0 calc(var(--space) * 1.5);
-  padding-top: calc(var(--space) * 1.5);
-  font-size: clamp(1.25em, 2.4vw, 1.6em);
-  letter-spacing: -0.015em;
-  border-top: 1px solid var(--line-3);
-}
-
-/* Four labelled groups, two across: twelve items read as four things. */
-.also-groups {
-  display: grid;
-  /* min() so the floor can't outgrow a narrow viewport. */
-  grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
-  gap: calc(var(--space) * 2.5) clamp(1.5rem, 4vw, 3.5rem);
-
-  /* The group leads its items: a step up in size, and its own rule under it. */
-  h3 {
-    margin: 0;
-    padding-bottom: 0.6rem;
-    font-size: 1.15em;
-    letter-spacing: -0.01em;
-    border-bottom: 1px solid var(--line-2);
-  }
-
-  ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  li {
-    padding-block: 0.9rem;
-    border-bottom: 1px solid var(--line-1);
-  }
-
-  .also-name {
-    margin: 0 0 0.2rem;
-    color: var(--text-1);
-    font-size: 0.95em;
-    font-weight: 600;
-    line-height: 1.3;
-  }
-
-  p {
-    margin: 0;
-    color: var(--text-2);
-    font-size: 0.875em;
-    line-height: 1.45;
-  }
-
-}
-
-/* --- Download --- */
-
-/* The close rhymes with the band: the terminal's surface (dark tokens) in either page theme,
-   with the yellow download on it. */
-.download-close {
-  color-scheme: dark;
-  color: var(--text-1);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space) calc(var(--space) * 2);
-  margin-bottom: var(--section);
-  padding: clamp(1.5rem, 4vw, 2.5rem);
-  background: var(--bg-1);
-  border: 1px solid var(--line-2);
-  border-radius: calc(var(--radius) * 2);
-
-  h2 {
-    margin: 0 0 0.4rem;
-    font-size: clamp(1.4em, 3vw, 1.9em);
-    letter-spacing: -0.02em;
-  }
-
-  p {
-    margin: 0;
-    color: var(--text-2);
-  }
-
-  .next-steps {
-    flex-basis: 100%;
-    max-width: 60ch;
-    font-size: 0.9em;
-
-    a {
-      color: var(--link);
-    }
-  }
-
-  .close-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-  }
-
-  a[data-variant-button] {
-    /* At least 44px everywhere, not only on touch screens: rem is 13px here. */
-    min-height: max(2.75rem, 44px);
-    padding-inline: 1.25rem;
-    font-size: 1em;
-  }
-}
-
-/* --- Small screens --- */
-
-/* The docs' breakpoint, so every page turns narrow at the same width. */
+:root[data-theme="dark"] .lp .supported-agents-card, :root[data-theme="dark"] .lp .supported-agents-item code { background: var(--bg-4); }
+
+.lp .supported-agents-known { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.lp .supported-agents-card { display: flex; flex-direction: column; padding: clamp(24px, 2.6vw, 32px); }
+.lp .supported-agents-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.lp .supported-agents-card h3 { font-size: clamp(1.35em, 2vw, 1.6em); }
+.lp .supported-agents-cmd { padding: 3px 9px; border-radius: var(--radius); font: 12.5px/1.4 var(--font-mono); white-space: nowrap; }
+.lp .supported-agents-item .supported-agents-cmd { margin-block: -1.5px; }
+.lp .supported-agents-cmd .ps, .lp .supported-agents-icon .ps { margin-right: 0.6ch; color: var(--text-3); }
+.lp .supported-agents-card p { font-size: 1.05em; max-width: 544px; text-wrap: pretty; }
+.lp .supported-agents-foot { margin-top: auto; padding-top: 24px; }
+.lp .supported-agents-states { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 16px 0 0; list-style: none; border-top: 1px solid var(--line-1); }
+.lp .supported-agents-states li { gap: 6px; font-weight: 550; }
+.lp .supported-agents-states i { display: block; flex: none; }
+.lp .supported-agents-working i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line-3); border-top-color: var(--text-2); border-right-color: var(--text-2); }
+.lp .supported-agents-waiting i { width: 9px; height: 9px; border-radius: 2px; background: var(--workroom-yellow); box-shadow: 0 0 0 0.5px rgba(20, 18, 12, 0.35); }
+.lp .supported-agents-finished i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-2); }
+.lp .supported-agents-rest { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: clamp(28px, 3vw, 36px); }
+.lp .supported-agents-item { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 16px; padding-inline: clamp(24px, 2.6vw, 32px); }
+.lp .supported-agents-icon { width: 40px; height: 40px; border-radius: var(--radius-md); border: 1px solid var(--line-2); display: grid; place-items: center; font: 14px/1 var(--font-mono); }
+.lp .supported-agents-icon .ps { margin-right: 0; color: var(--text-2); }
+.lp .supported-agents-icon img { display: block; width: 40px; height: 40px; border-radius: var(--radius-md); }
+.lp .supported-agents-icon:has(img) { border: 0; }
+.lp .supported-agents-caret { display: inline-block; width: 0.6em; height: 1.15em; margin-left: 3px; vertical-align: -0.22em; background: var(--accent); }
+.lp .supported-agents-item .supported-agents-top { justify-content: flex-start; gap: 6px 10px; margin-bottom: 0; }
+.lp .supported-agents-item h3 { font-size: 1.1em; }
+.lp .supported-agents-item p { margin-top: 6px; color: var(--text-2); text-wrap: pretty; }
 @media (max-width: 48rem) {
-  .daemon {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* Wrap rather than clip: a cut line can hide the very thing the mock-up is there to show. */
-  .feature-mock > span:not(.mock-fix) {
-    overflow: visible;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  /* A smaller field. */
-  .tm-fs-size {
-    scale: 0.3;
-  }
-
-  .daemon-hosts > li {
-    grid-template-columns: minmax(0, 1fr);
-
-    .daemon-process {
-      justify-content: flex-start;
-    }
-  }
-
-  .feature-row {
-    grid-template-columns: minmax(0, 1fr);
-
-    &:nth-of-type(even) .feature-cue {
-      order: 0;
-    }
-  }
+  .lp .supported-agents-known, .lp .supported-agents-rest { grid-template-columns: minmax(0, 1fr); }
+  .lp .supported-agents-rest { gap: 24px; }
+  .lp .supported-agents-item { padding-inline: 0; }
+  /* Stacked, the two quiet lines get the full width; keep them to the cards' measure. */
+  .lp .supported-agents-item p { max-width: 544px; }
 }
+
+/* ===== open-source: a short letter in the reading column, on the slightly lighter paper. The
+   Workroom mark on top, the first sentence set larger, and the GitHub link with the repository's
+   address and the MIT badge at the foot. ===== */
+.lp #open-source { background: var(--bg-1); border-block: 1px solid var(--line-1); }
+.lp .open-source-col { max-width: 576px; margin: 0 auto; }
+.lp .open-source-mark { display: block; width: 32px; height: 32px; border-radius: 7px; margin-bottom: 24px; }
+.lp .open-source-col h2 { max-width: 576px; }
+.lp .open-source-prose { margin-top: 28px; display: grid; gap: 16px; color: var(--text-2); font-size: 16px; line-height: 1.65; max-width: none; }
+.lp .open-source-prose .open-source-first { color: var(--text-1); font-size: clamp(1.1em, 1.6vw, 1.25em); line-height: 1.5; text-wrap: balance; }
+.lp .open-source-foot { margin-top: 32px; padding-top: 18px; border-top: 1px solid var(--line-2); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.lp .open-source-link { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; text-decoration: none; }
+.lp .open-source-link svg { width: 1.1em; height: 1.1em; fill: currentColor; flex: none; }
+.lp .open-source-link span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); transition: text-decoration-color 0.12s ease-out; }
+.lp .open-source-link i { font-style: normal; transition: transform 0.12s ease-out; }
+.lp .open-source-link:hover span { text-decoration-color: currentColor; }
+.lp .open-source-link:hover i { transform: translateX(2px); }
+.lp .open-source-repo { display: inline-flex; align-items: center; gap: 10px; color: var(--text-3); }
+.lp .open-source-repo code { line-height: 16px; }
+@media (max-width: 48rem), (pointer: coarse) {
+  .lp .open-source-link { min-height: 44px; }
+}
+@media (max-width: 40rem) {
+  .lp .open-source-foot { flex-direction: column; align-items: flex-start; }
+}
+
+/* ===== comparison: a hairline table, the moment on the left, Workroom's column lit in a soft
+   yellow wash with ticks, the old way in grey with crosses. On a phone, each moment becomes a block,
+   with the Workroom answer first in its wash. ===== */
+.lp #comparison {
+  /* A small cross, inlined as a data URI mask (a mask loaded by url() fails in Chrome on file://). */
+  --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M4.2 4.2l5.6 5.6M9.8 4.2l-5.6 5.6' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  /* The wash of the Workroom column: softer on the dark page, where 16% turns olive. */
+  --wash: light-dark(color-mix(in srgb, var(--workroom-yellow) 16%, transparent), color-mix(in srgb, var(--workroom-yellow) 9%, transparent));
+}
+.lp .comparison-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.lp .comparison-yes, .lp .comparison-no { display: flex; align-items: flex-start; gap: 10px; }
+.lp .comparison-yes::before, .lp .comparison-no::before { content: ""; width: 14px; height: 14px; margin-top: calc((1.55em - 14px) / 2); flex: none; border-radius: 4px; }
+.lp .comparison-yes::before { background: var(--workroom-yellow) var(--check) center / 14px no-repeat; }
+.lp .comparison-no::before { background: var(--text-3); mask: var(--cross) center / 14px no-repeat; -webkit-mask: var(--cross) center / 14px no-repeat; }
+.lp .comparison-grid { position: relative; display: grid; grid-template-columns: minmax(160px, 0.75fr) minmax(0, 1.15fr) minmax(0, 1fr); max-width: 1024px; margin: 0 auto; }
+.lp .comparison-row { display: contents; }
+.lp .comparison-wash { grid-column: 2; grid-row: 1 / 7; border-radius: var(--radius-md); background: var(--wash); }
+.lp .comparison-cell { position: relative; padding: 20px 24px; border-top: 1px solid var(--line-2); }
+.lp .comparison-row:last-child .comparison-cell { padding-bottom: 24px; }
+.lp .comparison-cell > span { text-wrap: pretty; }
+.lp .comparison-head .comparison-cell { border-top: 0; padding-block: 20px 14px; font-size: 14px; font-weight: 650; letter-spacing: -0.005em; }
+.lp .comparison-head .comparison-with { display: flex; align-items: center; gap: 8px; color: var(--text-1); }
+.lp .comparison-head .comparison-with img { width: 20px; height: 20px; border-radius: 5px; }
+.lp .comparison-head .comparison-without { color: var(--text-2); }
+.lp .comparison-what { font-weight: 600; color: var(--text-1); }
+.lp .comparison-with { color: var(--text-1); font-weight: 500; }
+.lp .comparison-without { color: var(--text-2); }
+.lp .comparison-grid .comparison-row:nth-child(3) .comparison-cell { border-top-color: var(--line-3); }
+/* Every cell has a set place, so the wash can sit behind the Workroom column. */
+.lp .comparison-what { grid-column: 1; }
+.lp .comparison-row .comparison-with { grid-column: 2; }
+.lp .comparison-row .comparison-without { grid-column: 3; }
+.lp .comparison-row:nth-child(2) > * { grid-row: 1; }
+.lp .comparison-row:nth-child(3) > * { grid-row: 2; }
+.lp .comparison-row:nth-child(4) > * { grid-row: 3; }
+.lp .comparison-row:nth-child(5) > * { grid-row: 4; }
+.lp .comparison-row:nth-child(6) > * { grid-row: 5; }
+.lp .comparison-row:nth-child(7) > * { grid-row: 6; }
+/* On a tablet, the moment column gives way and the cells pad less, so the answers wrap less. */
+@media (max-width: 64rem) {
+  .lp .comparison-grid { grid-template-columns: minmax(128px, 0.6fr) minmax(0, 1.15fr) minmax(0, 1fr); }
+  .lp .comparison-cell { padding-inline: 16px; }
+}
+@media (max-width: 48rem) {
+  .lp .comparison-grid { display: block; max-width: 576px; }
+  .lp .comparison-wash, .lp .comparison-grid .comparison-head { display: none; }
+  .lp .comparison-row { display: block; padding: 20px 0; border-top: 1px solid var(--line-2); }
+  .lp .comparison-row:last-child { border-bottom: 1px solid var(--line-2); }
+  .lp .comparison-cell, .lp .comparison-row:last-child .comparison-cell { border: 0; padding: 0; }
+  .lp .comparison-what { margin-bottom: 10px; }
+  .lp .comparison-grid .comparison-row .comparison-with { padding: 12px 14px; border-radius: var(--radius-md); background: var(--wash); }
+  .lp .comparison-grid .comparison-row .comparison-without { padding: 10px 14px 0; }
+}
+
+/* ===== pricing: one narrow white card, centred, on the sunk paper. The name, "Free" large, the
+   four points with the yellow check squares, then a full-width Download button with its line.
+   "Read the docs" is a quiet link under the card. ===== */
+.lp #pricing { background: var(--bg-3); border-block: 1px solid var(--line-1); }
+.lp .pricing-card { max-width: 544px; margin: 0 auto; padding: clamp(28px, 3.5vw, 44px); text-align: left; }
+/* In dark, the surface is darker than the sunk band; lift the card one step. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lp .pricing-card { background: var(--bg-4); }
+}
+:root[data-theme="dark"] .lp .pricing-card { background: var(--bg-4); }
+
+.lp .pricing-name { display: flex; align-items: center; gap: 10px; font-size: 1.15em; }
+.lp .pricing-name img { width: 26px; height: 26px; border-radius: 6px; }
+.lp .pricing-card .pricing-price { margin-top: 18px; color: var(--text-1); font-size: clamp(57.6px, 6.5vw, 4.6em); font-weight: 700; letter-spacing: -0.04em; line-height: 0.95; }
+.lp .pricing-list { display: grid; gap: 12px; margin-top: 28px; padding-top: 26px; border-top: 1px solid var(--line-2); font-size: 1em; color: var(--text-1); }
+.lp .pricing-list li { line-height: 1.55; }
+.lp .pricing-list li > span { text-wrap: balance; }
+.lp .pricing-act { display: grid; gap: 12px; margin-top: 32px; text-align: center; }
+.lp .pricing-act .btn { width: 100%; padding-block: 12px; }
+.lp .pricing-docs { margin-top: 22px; text-align: center; font-size: 0.95em; }
+.lp .pricing-docs a { font-weight: 600; text-decoration: none; }
+.lp .pricing-docs a:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 48rem) {
+  .lp .pricing-docs a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+/* A phone: one layer of side space, so the points have room for their lines. */
+@media (max-width: 40rem) {
+  .lp .pricing-card { padding: 24px 20px; }
+}
+/* A touch tablet: the docs link keeps its 44px tap area above the phone width too. */
+@media (pointer: coarse) {
+  .lp .pricing-docs a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* ===== faq: a split on the raised band. The headline holds still on the left while numbered rows
+   01–07 open on the right, each a <details> with a small square toggle whose plus folds into a
+   minus. On a phone the headline sits on top and the list follows. ===== */
+.lp #faq { background: var(--bg-1); border-block: 1px solid var(--line-2); }
+/* Under Pricing's own bottom hairline, one line is enough. */
+.lp #pricing + #faq { border-top: 0; }
+.lp #faq a { text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent); transition: text-decoration-color 0.12s ease-out; }
+.lp #faq a:hover { text-decoration-color: var(--link); }
+.lp .faq-split { display: grid; grid-template-columns: minmax(0, 304px) minmax(0, 1fr); gap: clamp(40px, 7vw, 112px); align-items: start; }
+.lp .faq-side { position: sticky; top: 88px; }
+.lp .faq-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line-2); }
+.lp .faq-list > li { border-bottom: 1px solid var(--line-2); }
+.lp .faq-item summary { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: start; gap: 0 16px; padding: 18px 0; list-style: none; cursor: pointer; font-size: 16.5px; font-weight: 600; line-height: 1.4; letter-spacing: -0.005em; color: var(--text-1); }
+.lp .faq-item summary::-webkit-details-marker { display: none; }
+.lp .faq-item summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: var(--radius); }
+.lp .faq-num { padding-top: 5px; font: 500 13px/1 var(--font-mono); color: var(--text-3); letter-spacing: 0.02em; transition: color 0.12s ease-out; }
+.lp .faq-item[open] .faq-num { color: var(--text-1); }
+.lp .faq-item p { padding: 0 56px 24px calc(40px + 16px); margin-top: -4px; max-width: calc(560px + 40px + 16px); color: var(--text-2); text-wrap: pretty; }
+/* The toggle: a small 6px-cornered square with a plus that folds into a minus when the row opens.
+   It and the number are pinned to the first line of a question that wraps. */
+.lp .faq-tog { position: relative; flex: none; width: 24px; height: 24px; margin-top: -0.5px; border-radius: var(--radius); border: 1px solid var(--line-3); color: var(--text-2); transition: border-color 0.12s ease-out, color 0.12s ease-out, background 0.12s ease-out; }
+.lp .faq-tog::before, .lp .faq-tog::after { content: ""; position: absolute; left: 50%; top: 50%; width: 10px; height: 1.5px; margin: -0.75px 0 0 -5px; border-radius: 1px; background: currentColor; transition: transform 0.15s ease-out; }
+.lp .faq-tog::after { transform: rotate(90deg); }
+.lp .faq-item[open] > summary .faq-tog::after { transform: rotate(0deg); }
+/* The open row is the current place: its toggle takes the yellow fill. */
+.lp .faq-item[open] > summary .faq-tog { background: var(--workroom-yellow); border-color: transparent; color: var(--on-workroom-yellow); }
+.lp .faq-item summary:hover .faq-tog { color: var(--text-1); border-color: color-mix(in srgb, var(--text-1) 35%, transparent); background: var(--bg-2); }
+.lp .faq-item[open] > summary:hover .faq-tog { background: color-mix(in srgb, var(--workroom-yellow) 88%, var(--on-workroom-yellow)); border-color: transparent; color: var(--on-workroom-yellow); }
+/* The answer fades in when its row opens (Chrome 131+; elsewhere it simply appears). */
+.lp .faq-item::details-content { opacity: 0; transition: opacity 0.15s ease-out, content-visibility 0.15s allow-discrete; }
+.lp .faq-item[open]::details-content { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .lp .faq-item::details-content { transition: none; }
+  .lp .faq-tog::before, .lp .faq-tog::after { transition: none; }
+}
+@media (max-width: 48rem) {
+  .lp .faq-split { grid-template-columns: 1fr; gap: 28px; }
+  .lp .faq-side { position: static; }
+  .lp .faq-item summary { grid-template-columns: 32px minmax(0, 1fr) auto; gap: 0 10px; padding-block: 16px; min-height: 56px; font-size: 16px; }
+  .lp .faq-item p { padding: 0 0 22px calc(32px + 10px); }
+}
+/* On a small tablet the split stays, but the headline column narrows and the answer runs to the
+   question's right edge, so the answers don't wrap to a thin column. */
+@media (min-width: 48.0625rem) and (max-width: 64rem) {
+  .lp .faq-split { grid-template-columns: minmax(0, clamp(200px, 30vw, 304px)) minmax(0, 1fr); }
+  .lp .faq-item p { padding-right: 40px; }
+}
+
+/* ===== final-cta: a full-width band of the dark terminal surface. The app in a 4:3 frame on the
+   left, the words and the yellow button on the right (the mirror of the FAQ's split above), and
+   the lit rooms in the strip above the app, clear of the words. The words come first in the markup,
+   so on a phone the app follows the button. ===== */
+.lp #final-cta {
+  /* The rooms sit in the strip above the app, on the left, clear of the words. */
+  --rooms-across: linear-gradient(to right, black 15%, transparent 60%);
+  /* One row of rooms, centred in the strip above the app. */
+  --rooms-down: linear-gradient(to bottom, transparent calc((var(--section) - 48px) / 2), black 0 calc((var(--section) + 48px) / 2), transparent 0);
+}
+/* A column of rooms starts on the window's left edge (rooms are 48px with an 8px inset in each 64px cell). */
+.lp #final-cta.rooms::before, .lp #final-cta.rooms::after { mask-position: calc(max(var(--gutter), (100vw - var(--page-max)) / 2) - 8px) calc((var(--section) - 48px) / 2 - 8px), 0 0, 0 0; }
+/* On the dark surface the lit rooms take a stronger wash (the live footer's 22%). */
+.lp #final-cta.rooms::after { background: color-mix(in srgb, var(--workroom-yellow) 22%, transparent); }
+/* On the dark page the band would be nearly the page's colour, so it is lifted, as on the live site. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lp #final-cta { background: color-mix(in srgb, var(--bg-1), var(--bg-3)); }
+  :root:not([data-theme="light"]) .lp #final-cta { border-top: 1px solid var(--line-3); }
+
+  /* Under the FAQ's own bottom hairline, one line is enough. */
+    :root:not([data-theme="light"]) .lp #faq + #final-cta { border-top: 0; }
+}
+:root[data-theme="dark"] .lp #final-cta { background: color-mix(in srgb, var(--bg-1), var(--bg-3)); }
+:root[data-theme="dark"] .lp #final-cta { border-top: 1px solid var(--line-3); }
+:root[data-theme="dark"] .lp #faq + #final-cta { border-top: 0; }
+
+.lp .final-cta-grid { display: grid; grid-template-columns: 13fr 11fr; gap: clamp(32px, 5vw, 72px); align-items: center; }
+.lp .final-cta-copy { min-width: 0; grid-column: 2; grid-row: 1; }
+.lp .final-cta-shot { grid-column: 1; grid-row: 1; min-width: 0; }
+.lp .final-cta-h { font-size: clamp(1.9em, 4.2vw, 3.1em); letter-spacing: -0.03em; line-height: 1.08; }
+.lp .final-cta-copy .actions { margin-top: 28px; }
+.lp .final-cta-copy .next-to { margin-top: 14px; }
+
+/* The visual: the kit's app window (.vis-win, .vis-app and its parts), the same app as the hero,
+   closer in and still. No inspector, rail or status bar: only vivid-wheat and sunny-bay, split side
+   by side, as their bracketed tabs in the title bar say. Claude in vivid-wheat asks to make the
+   edit, with the amber hand and line on both its tabs; sunny-bay's dev server (the green run mark)
+   runs over its finished tests. It is static: the markup is the moment, with no play hooks. The
+   type is fixed, as in How it works: a point is 0.93px, so terminal text is 11px (0.88px and 10.4px
+   in a frame under 400px), and the window lays out to the frame. The workroom headers keep only
+   their right-hand buttons, and a pane's title gives way to its buttons. On the band the window
+   takes the kit's dark-surface edge. */
+.lp .final-cta-visual-win { --vis-radius: var(--radius-md); aspect-ratio: 4 / 3; }
+.lp .final-cta-visual-app { --u: 0.93px; width: 100%; height: 100%; }
+.lp .final-cta-visual-app .tb-tabs { right: calc(8 * var(--u)); }
+.lp .final-cta-visual-app .wr { bottom: calc(3.5 * var(--u)); }
+.lp .final-cta-visual-app .wr-l { left: calc(3.5 * var(--u)); width: calc(50% - 6 * var(--u)); }
+.lp .final-cta-visual-app .wr-m { left: calc(50% + 2.5 * var(--u)); width: calc(50% - 6 * var(--u)); }
+.lp .final-cta-visual-app .ptabs { overflow: hidden; }
+.lp .final-cta-visual-app .ph-t { min-width: 0; margin-right: calc(94 * var(--u)); overflow: hidden; text-overflow: ellipsis; }
+/* Claude's tab gives way to the workroom's edge, its title cut short, so its outline stays whole. */
+.lp .final-cta-visual-app .pt.is-current, .lp .final-cta-visual-app .pt.is-current .pt-t { flex: 0 1 auto; min-width: 0; }
+.lp .final-cta-visual-app .pt.is-current .pt-t { overflow: hidden; text-overflow: ellipsis; }
+.lp .final-cta-visual-app .stack .is-run { flex: 2 1 0; }
+.lp .final-cta-visual-app .stack .is-t9 { flex: 3 1 0; }
+/* Each terminal keeps its newest rows in view, as a scrolled terminal does: its rows sit on its
+   floor, and where older rows run off the top they fade. Rows that carry the moment wrap as a
+   terminal wraps them, under a hanging indent (--hang); the log and the diff are cut at the edge. */
+.lp .final-cta-visual-app .tm { display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: calc(6 * var(--u)); }
+.lp .final-cta-visual-app .tm .rows { flex: none; }
+.lp .final-cta-visual-app .final-cta-visual-fade { -webkit-mask-image: linear-gradient(to bottom, transparent calc(6 * var(--u)), black calc(44 * var(--u))); mask-image: linear-gradient(to bottom, transparent calc(6 * var(--u)), black calc(44 * var(--u))); }
+.lp .final-cta-visual-app .r.final-cta-visual-wrap { height: auto; min-height: calc(15.15 * var(--u)); white-space: pre-wrap; overflow-wrap: anywhere; padding-left: var(--hang, 0ch); text-indent: calc(var(--hang, 0ch) * -1); }
+
+/* A middle frame (two columns near 1100px): the window is shorter and narrower, so the title bar's
+   controls, the first two test files and the pane footers' branches go, and `bin/test` stays in
+   view. */
+@container (max-width: 560px) {
+  .lp .final-cta-visual-app .tb-ctl, .lp .final-cta-visual-app .final-cta-visual-md-hide { display: none; }
+  .lp .final-cta-visual-app .tb-tabs { left: calc(64 * var(--u)); }
+}
+/* A narrow frame (a phone, two columns near 800 to 1060px): the frame turns square, and the header
+   buttons and the rows before the moment go. Under 400px a point is 0.88px. */
+@container (max-width: 520px) {
+  .lp .final-cta-visual-win { aspect-ratio: 1; }
+  .lp .final-cta-visual-app .tb-more, .lp .final-cta-visual-app .wr-h [class*="st-right-"],
+  .lp .final-cta-visual-app .ph-ic, .lp .final-cta-visual-app .final-cta-visual-sm-hide { display: none; }
+  .lp .final-cta-visual-app .tb-tabs { right: calc(4 * var(--u)); }
+  .lp .final-cta-visual-app .ph-t { margin-right: 0; }
+}
+@container (max-width: 400px) {
+  .lp .final-cta-visual-app { --u: 0.88px; }
+}
+@media (max-width: 48rem) {
+  .lp .final-cta-grid { grid-template-columns: 1fr; }
+  .lp .final-cta-copy, .lp .final-cta-shot { grid-column: auto; grid-row: auto; }
+}
+
+/* One block for each section, in page order, with its own media queries. */
+  
+/* ===== Inline styles: the design's style attributes, as classes (the CSP refuses style
+   attributes). The id outranks the section rules, as an inline style did. ===== */
+#content .st-scroll-end-107-7 { --scroll-end: 107.7; }
+#content .st-right-158-u { right:calc(158 * var(--u)); }
+#content .st-right-143-u { right:calc(143 * var(--u)); }
+#content .st-right-115-u { right:calc(115 * var(--u)); }
+#content .st-right-99-5-u { right:calc(99.5 * var(--u)); }
+#content .st-right-81-u { right:calc(81 * var(--u)); }
+#content .st-right-53-5-u { right:calc(53.5 * var(--u)); }
+#content .st-right-10-u { right:calc(10 * var(--u)); }
+#content .st-right-185-5-u { right:calc(185.5 * var(--u)); }
+#content .st-width-52 { width:52%; }
+#content .st-left-70 { left:70%; }
+#content .st-width-58 { width:58%; }
+#content .st-left-58 { left:58%; }
+#content .st-width-5 { width:5%; }
+#content .st-left-40 { left:40%; }
+#content .st-width-62 { width:62%; }
+#content .st-left-66 { left:66%; }
+#content .st-width-8 { width:8%; }
+#content .st-left-33 { left:33%; }
+#content .st-fill-none-stroke-app-term-stroke-width-1-7 { fill:none;stroke:var(--app-term);stroke-width:1.7; }
+#content .st-fill-app-term-stroke-none { fill:var(--app-term);stroke:none; }
+#content .st-fill-app-claude { fill:var(--app-claude); }
+#content .st-fill-none-stroke-app-claude-spark-stroke-width-1-5-stroke-linecap-round { fill:none;stroke:var(--app-claude-spark);stroke-width:1.5;stroke-linecap:round; }
+#content .st-fill-app-codex { fill:var(--app-codex); }
+#content .st-fill-none-stroke-app-ins-stroke-width-1-6 { fill:none;stroke:var(--app-ins);stroke-width:1.6; }
+#content .st-stroke-app-chrome-stroke-width-1-4 { stroke:var(--app-chrome);stroke-width:1.4; }
+#content .st-color-app-fg { color:var(--app-fg); }
+#content .st-fill-app-line-stroke-none { fill:var(--app-line);stroke:none; }
+#content .st-width-31 { width:31%; }
+#content .st-across-2 { --across: 2; }
+#content .st-down-3 { --down: 3; }
+#content .st-down-2 { --down: 2; }
+#content .st-hang-2ch { --hang:2ch; }
+#content .st-hang-1ch { --hang:1ch; }
+#content .st-hang-6ch { --hang:6ch; }
