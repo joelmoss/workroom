@@ -1,7 +1,6 @@
 ---
 title: Agents
 description: See every Claude Code and Codex agent in every window and on every host, answer its requests, reply to it, and resume its past conversations.
-nightly: true
 ---
 
 While **Agents** is on in [Settings ▸ Labs](settings.md#labs), Workroom lists every coding agent it can see in one place: what each one is working on, where it runs, what it's doing right now, and anything it needs from you. [Workroom's hooks](settings.md#agent-hooks) tell it more of what Claude Code and Codex are doing, and let you answer their requests from Workroom.

@@ -29,9 +29,9 @@ The **Global** shortcuts work from any app; every other shortcut works while Wor
 | --- | --- |
 | Show/Hide Workroom | <kbd>⌘§</kbd> |
 | Quick Terminal | <kbd>⌥§</kbd> |
-| Agents Panel (Nightly only) | <kbd>⌥⌘A</kbd> |
+| Agents Panel | <kbd>⌥⌘A</kbd> |
 
-Nightly only: **Agents Panel** brings up [the Agents panel](../app/agents-view.md#the-agents-panel) over whatever app you're in. It is a third global shortcut, and exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs).
+**Agents Panel** brings up [the Agents panel](../app/agents-view.md#the-agents-panel) over whatever app you're in. It is a third global shortcut, and exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs).
 
 <!-- stable -->
 ## Projects & Workrooms
@@ -137,7 +137,7 @@ Nightly only: **Agents Panel** brings up [the Agents panel](../app/agents-view.m
 | Show Sidebar | <kbd>⌃⌘S</kbd> |
 | Sidebar: Open Tabs | <kbd>⌃⌘T</kbd> |
 | Sidebar: Projects | <kbd>⌃⌘P</kbd> |
-| Sidebar: Agents (Nightly only) | <kbd>⌃⌘A</kbd> |
+| Sidebar: Agents | <kbd>⌃⌘A</kbd> |
 | Show Inspector | <kbd>⌘B</kbd> |
 | Details | <kbd>⌥⌘I</kbd> |
 | Changes | <kbd>⌥⌘C</kbd> |
@@ -145,7 +145,7 @@ Nightly only: **Agents Panel** brings up [the Agents panel](../app/agents-view.m
 | Pull Request | <kbd>⌥⌘P</kbd> |
 | Files | <kbd>⌥⌘F</kbd> |
 
-**Sidebar: Open Tabs** and **Sidebar: Projects** show the sidebar's two views, from **View ▸ Sidebar**. See [Open Tabs and Projects](../app/projects.md#open-tabs-and-projects). Nightly only: **Sidebar: Agents** shows its third view, the Agents view, and exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs).
+**Sidebar: Open Tabs** and **Sidebar: Projects** show the sidebar's two views, from **View ▸ Sidebar**. See [Open Tabs and Projects](../app/projects.md#open-tabs-and-projects). **Sidebar: Agents** shows its third view, the Agents view, and exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs).
 
 <!-- stable -->
 ## Navigation & Attention
@@ -156,9 +156,9 @@ Nightly only: **Agents Panel** brings up [the Agents panel](../app/agents-view.m
 | Forward | <kbd>⌘]</kbd> |
 | Next Notification | <kbd>⇧⌘N</kbd> |
 | Go to Terminal That Needs You | <kbd>⇧⌘M</kbd> |
-| Agents Tab (Nightly only) | <kbd>⇧⌘A</kbd> |
+| Agents Tab | <kbd>⇧⌘A</kbd> |
 
-Nightly only: **Agents Tab** is **Go ▸ Agents**, which goes to the window's Agents tab wherever it is, or opens one in the title bar when the window has none. It exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs); with it off, the keys reach the terminal.
+**Agents Tab** is **Go ▸ Agents**, which goes to the window's Agents tab wherever it is, or opens one in the title bar when the window has none. It exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs); with it off, the keys reach the terminal.
 
 <!-- stable -->
 ## Windows

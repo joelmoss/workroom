@@ -15,11 +15,11 @@ Press <kbd>⌘B</kbd> (**View ▸ Inspector ▸ Show Inspector**) to show or hid
 | Changes | Three sections: Changes, History and Pull Request | <kbd>⌥⌘C</kbd> |
 | Files | The workroom's file tree | <kbd>⌥⌘F</kbd> |
 
-Nightly only: while Agents is on in Settings ▸ Labs, the activity bar starts with the **Agents** button, above a divider and the panes' buttons. It opens the [Agents](agents-view.md) tab, and closes it while it shows.
+While Agents is on in Settings ▸ Labs, the activity bar starts with the **Agents** button, above a divider and the panes' buttons. It opens the [Agents](agents-view.md) tab, and closes it while it shows.
 
 **View** also has an item for each section of the Changes pane: **Changes**, **History** (<kbd>⌥⌘Y</kbd>) and **Pull Request** (<kbd>⌥⌘P</kbd>). Each opens the inspector at that section. The **Room** menu repeats these pane and section items, without the shortcuts. The sections stack in the Changes pane, and you can collapse them or drag the dividers to resize them.
 
-At the foot of the activity bar is the gear, which opens Settings. Nightly only: above it are the appearance button, which switches between System, Light and Dark, and the theme button, which opens the theme picker (<kbd>⇧⌘K</kbd>). See [Themes](settings.md#themes). Nightly only: above those, past a divider, is the **Quick Terminal** button, which slides the Quick Terminal in, or away while it shows (see [Quick Terminal](terminals-and-tabs.md#quick-terminal)). It has moved there from the title bar.
+At the foot of the activity bar is the gear, which opens Settings. Above it are the appearance button, which switches between System, Light and Dark, and the theme button, which opens the theme picker (<kbd>⇧⌘K</kbd>). See [Themes](settings.md#themes). Above those, past a divider, is the **Quick Terminal** button, which slides the Quick Terminal in, or away while it shows (see [Quick Terminal](terminals-and-tabs.md#quick-terminal)).
 
 The inspector follows the workroom you are in. In a terminal with no project it follows the terminal's folder instead. See [Terminals and the inspector](#terminals-and-the-inspector).
 

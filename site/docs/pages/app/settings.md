@@ -40,7 +40,7 @@ New workrooms start from `origin`'s copy of the base branch, otherwise the local
 | **Show notifications in the menu bar** | Shows the Workroom notifications item in the macOS menu bar. Its logo turns yellow while anything is pending. |
 | **Show unread count in the menu bar** | Shows how many notifications and requests are pending beside the menu bar logo. Off by default. |
 | **Notify when a terminal needs me** | Alerts you, and counts it on the Dock badge, when a program in a terminal waits on you. Off keeps the marks but stops Workroom's alerts. The program's own notifications still arrive. |
-| **Notify when a terminal finishes** | Alerts you when a program finishes its turn in a terminal you are not looking at. It replaces the program's own notification after its turn. Nightly only: off, neither notification arrives, and the check mark still shows. |
+| **Notify when a terminal finishes** | Alerts you when a program finishes its turn in a terminal you are not looking at. It replaces the program's own notification after its turn. Off, neither notification arrives, and the check mark still shows. |
 
 See [Notifications](notifications.md).
 
@@ -73,9 +73,9 @@ Below the windows, choose what to browse, and search by name:
 
 Each theme shows a few lines of terminal output in its own colours. Your current choice is outlined and ticked. While browsing the other appearance, such as **Light** while the appearance is Dark, a note says **Applies when the appearance is Light**: your choice is saved, and the screen keeps its theme until the appearance changes.
 
-<kbd>⇧⌘K</kbd> (**View ▸ Theme…**) opens a smaller theme picker from the theme button in the title bar (in Nightly, the activity bar, below), with the same **Family**, **Light** and **Dark** tabs over a search field. It opens on the tab for the appearance that is showing. <kbd>↑</kbd> and <kbd>↓</kbd> apply the theme as you move, and <kbd>Return</kbd> or <kbd>Esc</kbd> closes it.
+<kbd>⇧⌘K</kbd> (**View ▸ Theme…**) opens a smaller theme picker from the theme button in the activity bar, with the same **Family**, **Light** and **Dark** tabs over a search field. It opens on the tab for the appearance that is showing. <kbd>↑</kbd> and <kbd>↓</kbd> apply the theme as you move, and <kbd>Return</kbd> or <kbd>Esc</kbd> closes it.
 
-Nightly only: the theme button, and the appearance button that switches between System, Light and Dark, have moved from the title bar to the activity bar at the window's right edge, just above the gear. <kbd>⇧⌘K</kbd> opens the picker from there, to the left of the bar, in every window.
+The theme button, and the appearance button that switches between System, Light and Dark, sit in the activity bar at the window's right edge, just above the gear. <kbd>⇧⌘K</kbd> opens the picker from there, to the left of the bar, in every window.
 
 Your own Ghostty theme files in `~/.config/ghostty/themes` are listed too, each with a **Yours** label. Workroom puts each file with the light or dark themes by its background colour. A file with the same name as a bundled theme replaces it. A file Workroom can't read is not listed.
 
@@ -143,7 +143,7 @@ The **Stop Detached Terminals…** button counts the background terminals that n
 | Setting | What it does |
 | --- | --- |
 | **Slides in from** | The screen edge the Quick Terminal slides in from: **Top** (the default), **Bottom**, **Left** or **Right**. It sits centred along that edge until you drag it somewhere else. Dragging it to another edge changes this setting too. |
-| **Slide away when it loses focus** | Hides the Quick Terminal when you click another window or switch to another app. On by default. Off leaves it up until you press its shortcut. Nightly only: with it off, the shortcut brings a Quick Terminal that shows behind another app or window forward, and slides it away only once it has focus. |
+| **Slide away when it loses focus** | Hides the Quick Terminal when you click another window or switch to another app. On by default. Off leaves it up until you press its shortcut. With it off, the shortcut brings a Quick Terminal that shows behind another app or window forward, and slides it away only once it has focus. |
 | **Starting folder** | The folder the Quick Terminal's new shells start in. **Choose…** picks one, and **Use “New terminals open in”**, shown only then, goes back. Without one it follows [**New terminals open in**](#terminals-with-no-project). |
 
 A Quick Terminal that is only hidden keeps its shells, so a new folder applies from the next new tab. Its global shortcut is <kbd>⌥§</kbd> by default. Change it in [Shortcuts](#shortcuts). See [Terminals and tabs](terminals-and-tabs.md#quick-terminal).
@@ -156,7 +156,7 @@ A Quick Terminal that is only hidden keeps its shells, so a new folder applies f
 
 ## Shortcuts
 
-Every Workroom shortcut, grouped by what it acts on, with the global shortcuts first: **Show/Hide Workroom** (<kbd>⌘§</kbd>) and **Quick Terminal** (<kbd>⌥§</kbd>), which work from any app. Nightly only: while **Agents** is on in [Labs](#labs), **Agents Panel** (<kbd>⌥⌘A</kbd>) joins them. Each row can be recorded, reset to its default or removed, and the search field finds a shortcut by its name, by what it does or by its keys. **Workroom ▸ Keyboard Shortcuts…** and **Help ▸ Keyboard Shortcuts…** open this pane. See [Keyboard shortcuts](../reference/keyboard-shortcuts.md) for the defaults and the rules for recording.
+Every Workroom shortcut, grouped by what it acts on, with the global shortcuts first: **Show/Hide Workroom** (<kbd>⌘§</kbd>) and **Quick Terminal** (<kbd>⌥§</kbd>), which work from any app. While **Agents** is on in [Labs](#labs), **Agents Panel** (<kbd>⌥⌘A</kbd>) joins them. Each row can be recorded, reset to its default or removed, and the search field finds a shortcut by its name, by what it does or by its keys. **Workroom ▸ Keyboard Shortcuts…** and **Help ▸ Keyboard Shortcuts…** open this pane. See [Keyboard shortcuts](../reference/keyboard-shortcuts.md) for the defaults and the rules for recording.
 
 ## AI Agents
 
@@ -205,7 +205,7 @@ A provider's page holds what Workroom creates each of its new workrooms' hosts w
 
 A project can choose its own in [Projects](#projects), and one create can choose its own. See [Choose a host's image and size](../remote/overview.md#choose-a-hosts-image-and-size).
 
-## Labs {nightly}
+## Labs
 
 Features that are still being built. They're experimental, so they may change or be removed, and may have rough edges. Each one has its own switch, off until you turn it on, and applies to every window.
 
@@ -214,7 +214,7 @@ Features that are still being built. They're experimental, so they may change or
 | **Agents** | See every coding agent at a glance, and answer its requests. Turning it on adds [the Agents view](agents-view.md#the-agents-view) to the sidebar, the Agents tab (<kbd>⇧⌘A</kbd>) and <kbd>⌥⌘A</kbd>. It installs nothing until you ask. |
 | **Hooks** | Under the Agents switch: whether Workroom's hooks for Claude Code and Codex are installed on this Mac, with **Install** and **Remove**. See [Agent hooks](#agent-hooks). |
 
-### Agent hooks {nightly}
+### Agent hooks
 
 Workroom's hooks tell the Agents tab what Claude Code and Codex are doing: the tool each one is running, its subagents and its last prompt. Once Agents is on, the Agents tab offers to install them; **Install** there, or in Settings ▸ Labs, installs them on this Mac now and on each remote host as Workroom connects to it. × dismisses the offer; it comes back only if the hooks are removed.
 

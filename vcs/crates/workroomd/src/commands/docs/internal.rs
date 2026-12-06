@@ -613,7 +613,7 @@ const SERVICES: &[JsonService] = &[
             },
             Request {
                 method: "answer",
-                shape: "Nightly only. `session`, `held` (the held request's id), `decision` (\"allow\", \
+                shape: "`session`, `held` (the held request's id), `decision` (\"allow\", \
                         \"always\", \"deny\", or {\"option\": <index>} for a question) → \
                         `{ok: true}`, handing the coding agent's hook its decision. The first \
                         answer wins: one for a request no longer held is `stale`, and one the \
@@ -624,7 +624,7 @@ const SERVICES: &[JsonService] = &[
             },
             Request {
                 method: "release",
-                shape: "Nightly only. `session` → `{ok: true}`; its held request, if any, ends with no \
+                shape: "`session` →`{ok: true}`; its held request, if any, ends with no \
                         decision, so its program's own prompt asks. `all: true`, with no \
                         `session`, does so for every session on the daemon and drops every \
                         Codex Always allow rule it keeps.",
@@ -632,7 +632,7 @@ const SERVICES: &[JsonService] = &[
             },
             Request {
                 method: "transcripts",
-                shape: "Nightly only. optional `cwd` (one path) or `under` (paths), optional `limit` (200 by \
+                shape: "Optional `cwd` (one path) or `under` (paths), optional `limit` (200 by \
                         default, at most 1000) → `{transcripts, truncated, pending?}`: the past Claude \
                         Code and Codex conversations in their own transcripts on the daemon's \
                         machine whose recorded cwd is `cwd`, or is or is inside one of `under`, \
@@ -820,7 +820,7 @@ fn hidden_commands() -> Vec<(String, &'static Command)> {
 }
 
 /// The hidden commands no stable release has yet: their sections end with `{nightly}`.
-const NIGHTLY_HIDDEN: &[&str] = &["agent-hooks", "hook"];
+const NIGHTLY_HIDDEN: &[&str] = &[];
 
 /// A hidden command's section at `path`, with `app` saying when the app runs it, and its
 /// subcommands' below it.
@@ -966,28 +966,28 @@ const STREAM_EVENTS: &[StreamEvent] = &[
             ),
             (
                 "changedAt",
-                "Nightly only. When the session's state last changed, in milliseconds since the Unix epoch: a \
+                "When the session's state last changed, in milliseconds since the Unix epoch: a \
                  record's state, a record appearing or going, the command result, or a held \
                  request starting or ending. A message or progress alone doesn't change it. 0 until the first change. Carried by a \
                  hand-off.",
             ),
             (
                 "agent",
-                "Nightly only. What the session's coding agent last told its hooks, as the agent table below \
+                "What the session's coding agent last told its hooks, as the agent table below \
                  says, or null until the first report. Experimental, behind Settings ▸ Labs: only \
                  a session whose Claude Code or Codex runs Workroom's hooks has one. Carried by \
                  a hand-off.",
             ),
             (
                 "held",
-                "Nightly only. The coding agent's permission request Workroom holds for an answer, as the \
+                "The coding agent's permission request Workroom holds for an answer, as the \
                  held table below says, or null for none. While one is held the session needs \
                  the user, whatever its records say. Experimental, behind Settings ▸ Labs. \
                  Never carried by a hand-off.",
             ),
             (
                 "backgroundWork",
-                "Nightly only. Sent only while there is some: the background work (a shell run in \
+                "Sent only while there is some: the background work (a shell run in \
                  the background, a background subagent) that Claude Code's finished turn left \
                  running, which will wake it with a turn of its own. Each entry has `id`, `kind` \
                  (`shell` or `subagent`), `description`, `since` (when the turn finished, in \
@@ -1000,7 +1000,7 @@ const STREAM_EVENTS: &[StreamEvent] = &[
             ),
             (
                 "now",
-                "Nightly only. The daemon's wall clock when the event was made, in milliseconds since the \
+                "The daemon's wall clock when the event was made, in milliseconds since the \
                  Unix epoch: what the app measures `changedAt` and the agent's times against, \
                  since a host's clock need not agree with the Mac's. Always the event's last \
                  field.",
@@ -1034,7 +1034,7 @@ const STREAM_EVENTS: &[StreamEvent] = &[
             ("notify", "Whether the app may alert for it."),
             (
                 "changedAt",
-                "Nightly only. When its state last changed, in milliseconds since the Unix epoch: a report in \
+                "When its state last changed, in milliseconds since the Unix epoch: a report in \
                  the state it was already in keeps it. 0 for not known, from a daemon that \
                  predates it, until the session's next change.",
             ),
@@ -1045,7 +1045,7 @@ const STREAM_EVENTS: &[StreamEvent] = &[
         ],
     },
     StreamEvent {
-        heading: "ProgramStatus `status` agent {nightly}",
+        heading: "ProgramStatus `status` agent",
         says: "A `status` event's `agent`: what the session's coding agent last told the hooks \
                Workroom installs in Claude Code and Codex (`workroom hook`, through the terminal \
                API's `session.hook`). It adds detail to the records and never makes a mark. It \
@@ -1106,7 +1106,7 @@ const STREAM_EVENTS: &[StreamEvent] = &[
         ],
     },
     StreamEvent {
-        heading: "ProgramStatus `status` held {nightly}",
+        heading: "ProgramStatus `status` held",
         says: "A `status` event's `held`: the permission request or question a coding agent's \
                `PermissionRequest` hook asked Workroom to hold (the terminal API's \
                `session.hold`), until `answer` answers it or it ends with no decision. It ends \
