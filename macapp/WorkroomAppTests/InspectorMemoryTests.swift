@@ -212,10 +212,11 @@ final class InspectorMemoryTests: XCTestCase {
     await eventually { rows(store) == ["inner", "inner/file.txt"] }
   }
 
-  /// Value: protects=a workroom's tree unchanged (out of scope); fails_when=a workroom's Files
-  /// restores an expansion it never had before #810; why_new=#810; seam=FileTreeModel;
-  /// no_claim=—
-  func testAWorkroomsTreeStillStartsCollapsed() async throws {
+  /// Value: protects=a workroom's or project's Files expansion kept across a tab switch;
+  /// fails_when=switching to another workroom's tab and back collapses the tree, or one
+  /// workroom's expansion shows in another's; why_new=expansion was followed folders' only;
+  /// seam=FileTreeModel; no_claim=—
+  func testAWorkroomsTreeRestoresItsExpansionOnReturn() async throws {
     let model = FileTreeModel()
     let app = repo("app")
     let other = repo("other")
@@ -223,8 +224,39 @@ final class InspectorMemoryTests: XCTestCase {
     await eventually { model.state == .loaded }
     model.expanded = ["src"]
     model.activate(path: other)
+    XCTAssertEqual(model.expanded, [], "another workroom starts collapsed")
     model.activate(path: app)
+    XCTAssertEqual(model.expanded, ["src"])
+  }
+
+  /// Value: protects=expansion kept when the inspector passes through nothing (a tab with no
+  /// inspector between two workroom tabs); fails_when=clearing the tree forgets it;
+  /// why_new=expansion for workroom trees; seam=FileTreeModel; no_claim=—
+  func testAWorkroomsExpansionSurvivesClearingTheTree() async throws {
+    let model = FileTreeModel()
+    let app = repo("app")
+    model.activate(path: app)
+    await eventually { model.state == .loaded }
+    model.expanded = ["src", "src/lib"]
+    model.activate(path: nil)
     XCTAssertEqual(model.expanded, [])
+    model.activate(path: app)
+    XCTAssertEqual(model.expanded, ["src", "src/lib"])
+  }
+
+  /// Value: protects=a workroom's expansion kept when its terminal's followed subfolder comes and
+  /// goes at the same repository; fails_when=returning to the workroom's root collapses it;
+  /// why_new=expansion for workroom trees; seam=FileTreeModel; no_claim=—
+  func testAWorkroomsExpansionSurvivesAFollowedSubfolder() async throws {
+    let model = FileTreeModel()
+    let app = repo("app")
+    model.activate(path: app)
+    await eventually { model.state == .loaded }
+    model.expanded = ["docs"]
+    model.activate(root: .repository(root: app, subfolder: "src"))
+    XCTAssertEqual(model.expanded, [], "src starts collapsed")
+    model.activate(path: app)
+    XCTAssertEqual(model.expanded, ["docs"])
   }
 
   // MARK: Scroll
@@ -287,16 +319,19 @@ final class InspectorMemoryTests: XCTestCase {
       store.inspectorMemoryKey(for: .files), browsed, "the same folder, however reached")
   }
 
-  /// Value: protects=workroom inspectors unchanged (out of scope); fails_when=a workroom gets
-  /// per-target scroll memory; why_new=#810; seam=AppStore; no_claim=—
-  func testAWorkroomRemembersNothing() {
+  /// Value: protects=a workroom's Files scroll kept per workroom, its other sections unchanged;
+  /// fails_when=a workroom's Files has no scroll memory, or Changes gains one; why_new=Files
+  /// memory for workroom trees; seam=AppStore; no_claim=the scroll view's restore (view-level)
+  func testAWorkroomRemembersOnlyItsFilesScroll() {
     let store = makeStore()
     store.selectedTargetID = .workroom(project: "/p", name: "a")
     store.selectionStatusTask?.cancel()
     store.newTerminalInSelectedTarget()
     XCTAssertEqual(store.inspectorSubject, .target(.workroom(project: "/p", name: "a")))
     XCTAssertNil(store.inspectorMemoryKey(for: .changes))
-    XCTAssertNil(store.inspectorMemoryKey(for: .files))
+    XCTAssertNil(store.inspectorMemoryKey(for: .history))
+    XCTAssertEqual(
+      store.inspectorMemoryKey(for: .files), .targetFiles(.workroom(project: "/p", name: "a")))
   }
 
   /// Value: protects=a Changes or Pull Request pane restoring its repository's scroll when that
