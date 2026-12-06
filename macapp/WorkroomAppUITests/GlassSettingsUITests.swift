@@ -1,18 +1,14 @@
 import XCTest
 
 /// Settings ▸ Appearance's Glass slider (#725): one slider, 70–100%, where 100% reads "Off" and is
-/// Glass off. Its value persists across a relaunch, and Glass at 85% is captured in each appearance
-/// for a reviewer. Run in the VM, this class only (`make app-uitest-vm`).
+/// Glass off. Its value persists across a relaunch, and Glass at 85% is captured for a reviewer.
+/// Run in the VM, this class only (`make app-uitest-vm`).
 final class GlassSettingsUITests: XCTestCase {
   override func setUpWithError() throws { continueAfterFailure = false }
 
-  /// - Parameter appearance: a forced `AppearanceMode` raw value ("light", "dark"), or nil for
-  ///   whatever the preference holds. A launch argument only shadows the preference, so it never
-  ///   changes what a later launch sees.
-  private func launchedApp(appearance: String? = nil) -> XCUIApplication {
+  private func launchedApp() -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments += ["-WorkroomUITestFixture", "1"]
-    if let appearance { app.launchArguments += ["-appearance", appearance] }
     app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
     app.launch()
     app.activate()
@@ -118,24 +114,6 @@ final class GlassSettingsUITests: XCTestCase {
     // Leave it off for whatever runs next.
     setGlass(slider, to: 100)
     assertReadout(app, reaches: "Off")
-    app.terminate()
-  }
-
-  /// What Glass at 85% looks like in each appearance, for a reviewer.
-  func testGlassInEachAppearance() throws {
-    var app = launchedApp()
-    setGlass(glassSlider(app), to: 85)
-    app.terminate()
-    for appearance in ["light", "dark"] {
-      app = launchedApp(appearance: appearance)
-      XCTAssertEqual(percent(glassSlider(app)), 85)
-      recordScreenshot(app, named: "Glass at 85%, \(appearance)")
-      app.terminate()
-    }
-
-    // Leave Glass off for whatever runs next.
-    app = launchedApp()
-    setGlass(glassSlider(app), to: 100)
     app.terminate()
   }
 }

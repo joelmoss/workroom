@@ -126,7 +126,12 @@ final class TerminalLabelUITests: XCTestCase {
   func testALabelSetThroughTheAPIRenamesTheTab() {
     launch()
     let chip = chips.firstMatch
+    // The tab's own name, read once its shell has settled at a prompt (a first command has run),
+    // so the title the shell sets is already in it.
+    run("echo READY$((2+2))")
+    XCTAssertTrue(poll(timeout: 10) { screen.contains("READY4") })
     let unnamed = chip.label
+    XCTAssertFalse(unnamed.isEmpty)
     run(
       "\"$W\" api call session.label \"{\\\"target\\\":\\\"$WORKROOM_PANE\\\","
         + "\\\"label\\\":\\\"api-named\\\"}\" > /dev/null && echo SET$((5+6))")
@@ -142,9 +147,7 @@ final class TerminalLabelUITests: XCTestCase {
         + " > /dev/null && echo UNSET$((6+7))")
     XCTAssertTrue(poll(timeout: 10) { screen.contains("UNSET13") })
     XCTAssertTrue(
-      poll(timeout: 20) { !chip.label.contains("api-named") },
-      "a cleared label leaves the tab named: \(chip.label)")
-    XCTAssertFalse(chip.label.contains("Terminal 1"), "no number is shown: \(chip.label)")
-    XCTAssertFalse(unnamed.isEmpty)
+      poll(timeout: 20) { chip.label == unnamed },
+      "a cleared label should give the tab its own name back (\(unnamed)): \(chip.label)")
   }
 }

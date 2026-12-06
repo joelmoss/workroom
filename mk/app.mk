@@ -98,7 +98,9 @@ APP_TEST_RETRY ?= -retry-tests-on-failure -test-iterations 2
 # path) has its decision logic pinned by unit tests, in `SessionStoreTests` (`forEnvironment`); the
 # launch wiring that feeds it is covered only by the skipped `SessionRestoreUITests`. Run the full suite
 # (pre-release, or after touching any of these) with `make app-uitest APP_UITEST_FLAGS=`.
-APP_UITEST_FLAGS ?= -skip-testing:WorkroomAppUITests/SessionRestoreUITests -skip-testing:WorkroomAppUITests/HistoryStressUITests/testLargeHistoryStaysInteractive -skip-testing:WorkroomAppUITests/WindowDragUITests/testDraggingWorkroomTabReordersTwoChips
+# EngineBumpSmokeUITests (about 11 minutes, stress loops) is skipped too: it compares the app before
+# and after a libghostty bump (QA-libghostty.md §N), so it runs on a bump, not every night.
+APP_UITEST_FLAGS ?= -skip-testing:WorkroomAppUITests/SessionRestoreUITests -skip-testing:WorkroomAppUITests/HistoryStressUITests/testLargeHistoryStaysInteractive -skip-testing:WorkroomAppUITests/WindowDragUITests/testDraggingWorkroomTabReordersTwoChips -skip-testing:WorkroomAppUITests/EngineBumpSmokeUITests
 
 # Stops every running copy of THIS build's identity first (Scripts/stop-dev-app.sh), and its
 # persisted session helpers, whose panes come back empty. By bundle id, never by process name: every

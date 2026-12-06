@@ -69,12 +69,18 @@ final class TerminalAccessibilityUITests: XCTestCase {
     // never echoes `$x` back — the point is that the secret must not render ANYWHERE on screen, so
     // nothing here prints it on purpose either. `WRDONE` alone proves the prompt completed, echo was
     // restored, and the shell moved on.
+    //
+    // Both markers are arithmetic the shell expands, so only its OUTPUT holds them: the typed
+    // command line, which the terminal echoes, holds `$((…))`. Plain `WRDONE` matched that echo,
+    // so the wait returned at once and read a screen from before the secret was typed.
     let secret = "WRSECRET9f3a"
-    app.typeText("echo -n 'WRPROMPT: '; stty -echo; read x; stty echo; echo; echo WRDONE\r")
-    waitForScreen(surface, containing: "WRPROMPT:")
+    app.typeText(
+      "echo -n \"WRPROMPT$((2+3)) \"; stty -echo; read x; stty echo; echo; echo WRDONE$((3+4))\r")
+    let prompt = waitForScreen(surface, containing: "WRPROMPT5")
+    XCTAssertTrue(prompt.found, "the prompt never showed — screen was:\n\(prompt.screen)")
     app.typeText("\(secret)\r")
 
-    let done = waitForScreen(surface, containing: "WRDONE")
+    let done = waitForScreen(surface, containing: "WRDONE7")
     XCTAssertTrue(done.found, "the prompt never completed — screen was:\n\(done.screen)")
     XCTAssertFalse(
       done.screen.contains(secret),

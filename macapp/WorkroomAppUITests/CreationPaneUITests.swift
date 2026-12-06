@@ -161,18 +161,11 @@ final class CreationPaneUITests: XCTestCase {
   }
 
   // Value: protects=the reported bug, a split create (⌥⌘N) from a terminal whose checklist closes
-  // by itself hands the keyboard to the new workroom's terminal; fails_when=the dialog closes in a
-  // render of its own, whose late focus claim pulls the selection back to the workroom beside it,
-  // so keys keep going to that terminal; no_claim=a real `workroom create`, a create that waits for
-  // Done (its click selects the pane anyway)
-  func testASplitCreatesTerminalTakesTheKeyboardWhenItsChecklistClosesItself() {
-    let app = startSplitCreateFromATerminal(closesWhenDone: true)
-    assertTheChecklistClosesItselfThenTypingReachesTheNewTerminal(app)
-  }
-
-  // Value: protects=the reported bug as the app runs it, panes attached through `workroomd`;
-  // fails_when=the daemon-backed terminal that replaces a self-closing checklist never takes the
-  // keyboard; no_claim=a real `workroom create`
+  // by itself hands the keyboard to the new workroom's terminal, as the app runs it, panes attached
+  // through `workroomd`; fails_when=the dialog closes in a render of its own, whose late focus claim
+  // pulls the selection back to the workroom beside it, so keys keep going to that terminal;
+  // no_claim=a real `workroom create`, a create that waits for Done (its click selects the pane
+  // anyway). A twin without the daemon went: the app always attaches through it.
   func testASplitCreatesDaemonTerminalTakesTheKeyboardWhenItsChecklistClosesItself() {
     let app = startSplitCreateFromATerminal(closesWhenDone: true, throughTheDaemon: true)
     assertTheChecklistClosesItselfThenTypingReachesTheNewTerminal(app)
@@ -278,8 +271,14 @@ final class CreationPaneUITests: XCTestCase {
       .firstMatch
     XCTAssertTrue(surface.waitForExistence(timeout: 10), "its terminal didn't mount")
     let surfaces = app.descendants(matching: .any).matching(identifier: "terminal.surface")
-    // Let the crossfade finish and the shell print its prompt before typing.
-    RunLoop.current.run(until: Date().addingTimeInterval(2))
+    // Let the shell print its prompt, and the crossfade finish, before typing.
+    let prompted = Date().addingTimeInterval(10)
+    while Date() < prompted,
+      ((surface.value as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    {
+      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
     app.typeText("echo WRFOCUS$((40+2))")
     RunLoop.current.run(until: Date().addingTimeInterval(0.2))
     app.typeText("\r")

@@ -56,13 +56,13 @@ final class GhosttyCLIUITests: XCTestCase {
   /// `AgentResumeUITests` documents.
   @discardableResult
   private func waitForScreen(
-    _ surface: XCUIElement, containing needle: String, timeout: TimeInterval = 30
+    _ surface: XCUIElement, containing needles: String..., timeout: TimeInterval = 30
   ) -> (found: Bool, screen: String) {
     var screen = ""
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
       screen = (surface.value as? String) ?? ""
-      if screen.contains(needle) { return (true, screen) }
+      if needles.contains(where: screen.contains) { return (true, screen) }
       usleep(250_000)
     }
     return (false, screen)
@@ -104,11 +104,14 @@ final class GhosttyCLIUITests: XCTestCase {
       \(bindir.screen)
       """)
 
-    app.typeText("command -v ghostty && echo WRWHICH=yes || echo WRWHICH=no\r")
-    let which = waitForScreen(surface, containing: "WRWHICH=")
+    // Each answer is the shell's arithmetic, so only the output holds it, never the echoed command
+    // line: that holds `$((…))`, and once held both `WRWHICH=yes` and `WRWHICH=no` verbatim.
+    app.typeText(
+      "command -v ghostty >/dev/null && echo WRWHICH$((1+1)) || echo WRWHICH$((1+2))\r")
+    let which = waitForScreen(surface, containing: "WRWHICH2", "WRWHICH3")
     XCTAssertTrue(which.found, "the `command -v ghostty` probe produced no output")
     XCTAssertTrue(
-      which.screen.contains("WRWHICH=yes"),
+      which.screen.contains("WRWHICH2"),
       """
       `ghostty` did not resolve on the pane's PATH. Not fatal — shell integration calls it by \
       absolute path — but it means the PATH-shadowing note in Resources/ghostty/SOURCE.md and \
@@ -119,11 +122,13 @@ final class GhosttyCLIUITests: XCTestCase {
     // Isolated state: a test must never read or write the developer's own ssh terminfo cache.
     app.typeText(
       "XDG_STATE_HOME=$(mktemp -d) \"$GHOSTTY_BIN_DIR/ghostty\" +ssh-cache >/dev/null 2>&1; "
-        + "echo WRRC=$?\r")
-    let dispatch = waitForScreen(surface, containing: "WRRC=")
+        + "echo WRRC$((100+$?))\r")
+    // 100 plus the exit status: the echoed command line holds `WRRC$((`, never `WRRC1`, so the
+    // wait sees the output, not the command (`WRRC=` matched the command, before the answer).
+    let dispatch = waitForScreen(surface, containing: "WRRC1", "WRRC2")
     XCTAssertTrue(dispatch.found, "the +ssh-cache probe produced no output")
     XCTAssertTrue(
-      dispatch.screen.contains("WRRC=0"),
+      dispatch.screen.contains("WRRC100"),
       """
       A shell could not dispatch `+ssh-cache` through $GHOSTTY_BIN_DIR/ghostty. This is exactly \
       what Ghostty's shell integration does on every ssh, so ssh-terminfo is broken. Screen was:

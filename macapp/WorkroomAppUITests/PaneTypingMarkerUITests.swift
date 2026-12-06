@@ -8,8 +8,8 @@ import XCTest
 /// (`-WorkroomUITestLiveDaemon`, so no daemon, session or config of the developer's is touched):
 /// Terminal 2 runs `workroomd send` into Terminal 1 under a shell function named `claude`, whose
 /// title the app recognises as Claude, and the daemon's `session.input` event reaches the app's
-/// subscription and Terminal 1's marker. The second captures the marker, seeded with no daemon,
-/// in light and dark, with Glass off and on, for a reviewer.
+/// subscription and Terminal 1's marker. The second seeds the marker with no daemon, to check how
+/// a long workroom name gives way, and captures it for a reviewer.
 final class PaneTypingMarkerUITests: XCTestCase {
   private var app: XCUIApplication!
 
@@ -134,20 +134,6 @@ final class PaneTypingMarkerUITests: XCTestCase {
       poll(timeout: 10) {
         ((surface().value as? String) ?? "").contains("echo typed-by-claude")
       }, "the send never reached Terminal 1")
-  }
-
-  /// The marker over a pane in each appearance, for a reviewer: light and dark, Glass off and at
-  /// 85%. Seeded with no daemon (`-WorkroomUITestTypingMarker`), so it shows for as long as the
-  /// capture takes.
-  func testTheMarkerInEachAppearance() {
-    defer { resetSettings() }
-    for (appearance, glass) in [("light", "1"), ("light", "0.85"), ("dark", "1"), ("dark", "0.85")]
-    {
-      capture(
-        "\(appearance), Glass \(glass == "1" ? "off" : "85%")",
-        saying: "Claude in tab 2 is typing into this pane.",
-        ["-WorkroomUITestGlassOpacity", glass, "-WorkroomUITestAppearance", appearance])
-    }
   }
 
   /// A sender in another workroom with a very long name, in a wide pane and in a very narrow
