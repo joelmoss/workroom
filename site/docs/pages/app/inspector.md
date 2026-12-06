@@ -140,4 +140,4 @@ Each workroom and project keeps its own folders open in **Files**, and the list 
 
 **Collapse All** in the header closes every open folder in the tree. Nightly only.
 
-The refresh button in the header reloads the tree. A very large tree is cut off, with a line that says how many more there are.
+**Files** updates by itself as files change on your Mac. A remote workroom's tree does not, so its header has a refresh button that reloads the tree. If the list can't be read, **Files** says why, with a **Try Again** button when trying again could help. Nightly only. A very large tree is cut off, with a line that says how many more there are.

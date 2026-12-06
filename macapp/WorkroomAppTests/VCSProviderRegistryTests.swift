@@ -369,7 +369,9 @@ extension RepositoryRoutingTests {
       try await Task.sleep(for: .milliseconds(20))
     }
     XCTAssertEqual(
-      files.state, .failed(RepositoryRoutingError.unavailable(location.host).localizedDescription))
+      files.state,
+      .failed(
+        RepositoryRoutingError.unavailable(location.host).localizedDescription, retryable: true))
     do {
       _ = try await router.gitHub(for: location, resolver: WorkroomStatusResolver(runner: runner))
       XCTFail("remote GitHub service constructed")

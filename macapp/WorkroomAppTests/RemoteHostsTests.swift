@@ -327,6 +327,37 @@ final class RemoteHostsTests: XCTestCase {
     }
   }
 
+  /// A listing that failed and may not again offers Try Again: retrying shows the loader and lists
+  /// once more, and a second failure shows the message again.
+  @MainActor
+  func testTryAgainListsAFailedTreeAgain() async throws {
+    let lists = Connects()
+    lists.fail(true)
+    lists.hold(false)
+    let model = FileTreeModel(
+      router: RepositoryRouter(connectRemote: { try await lists.connect($0) }))
+    let target = Workroom(
+      name: "r", path: "/home/workroom/r", vcsName: "workroom/r", warnings: [],
+      host: HostDescriptor(provisioner: RemoteWorkrooms.provisioner, id: UUID())
+    ).target(inProject: "/proj")
+
+    model.activate(target: target)
+    for _ in 0..<500 where lists.calls < 1 { try await Task.sleep(for: .milliseconds(2)) }
+    for _ in 0..<500 where model.state == .loading { try await Task.sleep(for: .milliseconds(2)) }
+    guard case .failed(_, retryable: true) = model.state else {
+      return XCTFail("expected a retryable failure, got \(model.state)")
+    }
+
+    model.retry()
+    XCTAssertEqual(model.state, .loading, "the loader shows while it lists again")
+    for _ in 0..<500 where lists.calls < 2 { try await Task.sleep(for: .milliseconds(2)) }
+    XCTAssertEqual(lists.calls, 2)
+    for _ in 0..<500 where model.state == .loading { try await Task.sleep(for: .milliseconds(2)) }
+    guard case .failed(_, retryable: true) = model.state else {
+      return XCTFail("expected the failure again, got \(model.state)")
+    }
+  }
+
   /// A remote workroom's tree keeps its expansion across a switch to another tree, or to none, and
   /// back: it has no path on this Mac, so it is kept under its location.
   @MainActor

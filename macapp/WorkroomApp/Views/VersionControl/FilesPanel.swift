@@ -75,8 +75,17 @@ struct FilesPanel: View {
             followed ? "No open terminal" : "No workroom selected", systemImage: "folder")
         case .loading:
           listingIndicator
-        case .failed(let message):
-          InlineMessage(message, systemImage: "exclamationmark.triangle")
+        case .failed(let message, let retryable):
+          VStack(alignment: .leading, spacing: 0) {
+            InlineMessage(message, systemImage: "exclamationmark.triangle")
+            if retryable {
+              Button("Try Again") { model.retry() }
+                .controlSize(.small)
+                .help("List the files again")
+                .accessibilityIdentifier("files.tryAgain")
+                .padding(.horizontal, Spacing.m)
+            }
+          }
         case .unavailable:
           // A followed folder lists with or without a repository, so for one this means the
           // folder is gone or unreadable.
