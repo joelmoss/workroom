@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       # Empty runs the default selection (mk/app.mk's APP_UITEST_FLAGS, which skips three slow
-      # relaunch and timing cases). e.g. `-only-testing:WorkroomAppUITests/TerminalGroupUITests` for
+      # relaunch and timing cases and the libghostty bump smoke test). e.g. `-only-testing:WorkroomAppUITests/TerminalGroupUITests` for
       # one class, or `-only-testing:WorkroomAppUITests` for the whole suite, the skipped ones too.
       selection:
         description: "Test selection (xcodebuild -only-testing: or -skip-testing: flags); empty for the default"
