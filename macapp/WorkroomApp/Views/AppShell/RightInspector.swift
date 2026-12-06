@@ -169,8 +169,11 @@ struct RightInspector: View {
         SectionHeader(
           title: "Files", collapsed: nil, shortcut: Shortcuts.shared.table.label(for: .files)
         ) {
-          InspectorHeaderButton(systemImage: "arrow.clockwise", help: "Refresh files") {
-            store.fileTree.reload()
+          HStack(spacing: 0) {
+            FilesCollapseAllButton(model: store.fileTree)
+            InspectorHeaderButton(systemImage: "arrow.clockwise", help: "Refresh files") {
+              store.fileTree.reload()
+            }
           }
         }
         .environmentObject(store).environmentObject(notifications))
@@ -474,6 +477,24 @@ private struct PRNumberBadge: View {
 /// Symbol with a subtle rounded hover fill. `destructive` tints red on hover (like the row
 /// delete button); neutral uses a faint primary fill (like the new-workroom button). `compact` is
 /// the smaller form for an action inside a body row (a copy button beside a value), not a header.
+/// The Files header's Collapse All, with the sidebar's Collapse All glyph: folds every open folder
+/// in the tree. Disabled while none is open. A view of its own, so only it observes the tree.
+private struct FilesCollapseAllButton: View {
+  @ObservedObject var model: FileTreeModel
+
+  var body: some View {
+    let nothingOpen = model.expanded.isEmpty
+    InspectorHeaderButton(
+      systemImage: "rectangle.compress.vertical",
+      help: nothingOpen ? "Nothing to collapse" : "Collapse All", disabled: nothingOpen
+    ) {
+      model.collapseAll()
+    }
+    .opacity(nothingOpen ? 0.4 : 1)
+    .accessibilityIdentifier("files.collapseAll")
+  }
+}
+
 struct InspectorHeaderButton: View {
   let systemImage: String
   let help: String

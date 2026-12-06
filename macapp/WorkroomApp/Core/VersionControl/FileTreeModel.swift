@@ -529,6 +529,13 @@ final class FileTreeModel: ObservableObject {
     }
   }
 
+  /// Collapse every directory, at every level: the Files header's Collapse All. The tree's folder
+  /// then remembers no expansion.
+  func collapseAll() {
+    guard !expanded.isEmpty else { return }
+    expanded = []
+  }
+
   /// Show the part of the listed tree under `subfolder`. Where git lists nothing (an ignored or
   /// empty folder), the folder is read from disk instead, so it never reads as empty when it
   /// isn't; its paths stay relative to the repository's root.
