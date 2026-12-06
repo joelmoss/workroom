@@ -244,6 +244,23 @@ final class InspectorMemoryTests: XCTestCase {
     XCTAssertEqual(model.expanded, ["src", "src/lib"])
   }
 
+  /// Value: protects=the Files header's Collapse All folding every level, and staying folded on
+  /// return; fails_when=a nested folder stays open, or a switch away and back reopens what was
+  /// collapsed; why_new=Collapse All; seam=FileTreeModel; no_claim=the button's rendering
+  func testCollapseAllFoldsEveryLevelAndIsRemembered() async throws {
+    let model = FileTreeModel()
+    let app = repo("app")
+    let other = repo("other")
+    model.activate(path: app)
+    await eventually { model.state == .loaded }
+    model.expanded = ["docs", "src", "src/lib"]
+    model.collapseAll()
+    XCTAssertEqual(model.rows.map(\.node.path), ["docs", "src", "README.md"])
+    model.activate(path: other)
+    model.activate(path: app)
+    XCTAssertEqual(model.expanded, [])
+  }
+
   /// Value: protects=a workroom's expansion kept when its terminal's followed subfolder comes and
   /// goes at the same repository; fails_when=returning to the workroom's root collapses it;
   /// why_new=expansion for workroom trees; seam=FileTreeModel; no_claim=—
