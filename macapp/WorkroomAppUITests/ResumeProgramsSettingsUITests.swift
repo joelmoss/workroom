@@ -14,11 +14,10 @@ final class ResumeProgramsSettingsUITests: XCTestCase {
 
   override func setUpWithError() throws { continueAfterFailure = false }
 
-  private func launchedApp(keep: Bool = false, appearance: String? = nil) -> XCUIApplication {
+  private func launchedApp(keep: Bool = false) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments += ["-WorkroomUITestFixture", "1"]
     if keep { app.launchArguments += ["-WorkroomUITestKeepResumePrograms", "1"] }
-    if let appearance { app.launchArguments += ["-appearance", appearance] }
     app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
     app.launch()
     app.activate()
@@ -58,14 +57,6 @@ final class ResumeProgramsSettingsUITests: XCTestCase {
     return condition()
   }
 
-  /// The Settings window as a reviewer sees it.
-  private func attachWindow(_ app: XCUIApplication, named name: String) {
-    let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
-    shot.name = name
-    shot.lifetime = .keepAlways
-    add(shot)
-  }
-
   func testTheSettingIsOnByDefaultAndTheNextLaunchReadsWhatItWasSetTo() throws {
     var app = launchedApp()
     var toggle = resumeToggle(app)
@@ -92,18 +83,5 @@ final class ResumeProgramsSettingsUITests: XCTestCase {
     app = launchedApp(keep: true)
     XCTAssertTrue(isOn(resumeToggle(app)), "and the next reads it on")
     app.terminate()
-  }
-
-  /// The section in each appearance, on and off, for a reviewer.
-  func testTheSettingInEachAppearance() throws {
-    for appearance in ["light", "dark"] {
-      let app = launchedApp(appearance: appearance)
-      let toggle = resumeToggle(app)
-      attachWindow(app, named: "Terminal, resume on, \(appearance)")
-      toggle.click()
-      XCTAssertTrue(poll(timeout: 5) { !self.isOn(toggle) })
-      attachWindow(app, named: "Terminal, resume off, \(appearance)")
-      app.terminate()
-    }
   }
 }

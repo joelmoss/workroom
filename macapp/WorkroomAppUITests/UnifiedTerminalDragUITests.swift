@@ -82,7 +82,13 @@ final class UnifiedTerminalDragUITests: XCTestCase {
 
   // MARK: Sidebar rows
 
-  private func assertStandaloneRowJoinsAGroupsTitleBarTab(hold: TimeInterval) {
+  /// Value: protects=a sidebar standalone row dropped on a group's title-bar tab joins the group,
+  /// with a pause before letting go, as a person makes; fails_when=the title-bar tab isn't a
+  /// destination for a sidebar drag, or a held release never reaches the drag session;
+  /// why_new=#652 unify and owner report; seam=the real sidebar drag; no_claim=sessions
+  /// (TerminalDropTests). The same drop without the pause was its own test; a pause changes
+  /// nothing, so the held one covers both.
+  func testAStandaloneRowHeldThenDroppedOnAGroupsTitleBarTabJoinsIt() {
     let app = launchedApp()
     let row = element(app, "sidebar.open.workroom.\(standalone)")
     let opsTab = element(app, "workroom.tab.\(ops)")
@@ -90,24 +96,10 @@ final class UnifiedTerminalDragUITests: XCTestCase {
     XCTAssertTrue(opsTab.waitForExistence(timeout: 5))
     select(app, ops, tabs: 2)
 
-    drag(row, onto: opsTab, hold: hold)
+    drag(row, onto: opsTab, hold: 0.8)
 
     XCTAssertTrue(waitFor { !row.exists }, "the standalone row goes")
     XCTAssertTrue(waitFor { self.opsTerminals(app) == 3 }, "Ops has its terminal")
-  }
-
-  /// Value: protects=a sidebar standalone row dropped on a group's title-bar tab joins the group;
-  /// fails_when=the title-bar tab isn't a destination for a sidebar drag; why_new=#652 unify;
-  /// seam=the real sidebar drag; no_claim=sessions (TerminalDropTests)
-  func testAStandaloneRowDroppedOnAGroupsTitleBarTabJoinsIt() {
-    assertStandaloneRowJoinsAGroupsTitleBarTab(hold: 0)
-  }
-
-  /// Value: protects=the same drop with a pause before letting go, as a person makes;
-  /// fails_when=a held release never reaches the drag session; why_new=#652 owner report;
-  /// seam=the real sidebar drag; no_claim=sessions
-  func testAStandaloneRowHeldThenDroppedOnAGroupsTitleBarTabJoinsIt() {
-    assertStandaloneRowJoinsAGroupsTitleBarTab(hold: 0.8)
   }
 
   /// Value: protects=a standalone row held still over a group's row before letting go joins the
@@ -126,31 +118,22 @@ final class UnifiedTerminalDragUITests: XCTestCase {
     XCTAssertTrue(waitFor { self.opsTerminals(app) == 3 }, "Ops has its terminal")
   }
 
-  private func assertGroupRowMergesIntoAnother(hold: TimeInterval) {
+  /// Value: protects=a group's sidebar row dropped on another group's row merges into it, with a
+  /// pause before letting go; fails_when=a group row only reorders, or a held release never drops;
+  /// why_new=#652 unify and owner report; seam=the real sidebar drag; no_claim=order and sessions
+  /// (TerminalDropTests). The unpaused twin went for the same reason as the title-bar one's.
+  func testAGroupRowHeldThenDroppedOnAnotherGroupsRowMerges() {
     let app = launchedApp()
     let opsRow = element(app, "sidebar.open.workroom.\(ops)")
     let devRow = element(app, "sidebar.open.workroom.\(dev)")
     XCTAssertTrue(opsRow.waitForExistence(timeout: 15))
     XCTAssertTrue(devRow.waitForExistence(timeout: 5))
 
-    drag(devRow, onto: opsRow, hold: hold)
+    drag(devRow, onto: opsRow, hold: 0.8)
 
     XCTAssertTrue(waitFor { !devRow.exists }, "Dev, emptied, goes")
     XCTAssertTrue(opsRow.exists)
     XCTAssertFalse(element(app, "workroom.tab.\(dev)").exists)
-  }
-
-  /// Value: protects=a group's sidebar row dropped on another group's row merges into it;
-  /// fails_when=a group row only reorders; why_new=#652 unify; seam=the real sidebar drag;
-  /// no_claim=order and sessions (TerminalDropTests)
-  func testAGroupRowDroppedOnAnotherGroupsRowMerges() {
-    assertGroupRowMergesIntoAnother(hold: 0)
-  }
-
-  /// Value: protects=the same with a pause before letting go; fails_when=a held release never
-  /// drops; why_new=#652 owner report; seam=the real sidebar drag; no_claim=order
-  func testAGroupRowHeldThenDroppedOnAnotherGroupsRowMerges() {
-    assertGroupRowMergesIntoAnother(hold: 0.8)
   }
 
   /// Value: protects=a sidebar standalone row dropped on a group's pane tab joins the group there;

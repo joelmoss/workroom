@@ -34,24 +34,41 @@ extension XCUIElement {
     return revealed
   }
 
-  /// Scroll `scrollView` down, then back up, until this element exists and its centre is inside
-  /// it, and return whether it got there. For a `LazyVStack`, which builds a row only once it nears
-  /// the visible area, so a row out of view may not exist until the list scrolls towards it. A
-  /// negative `deltaY` scrolls down (`HistoryStressUITests`).
+  /// Scroll `scrollView` until this element exists and its centre is inside it, and return whether
+  /// it got there. For a `LazyVStack`, which builds a row only once it nears the visible area, so a
+  /// row out of view may not exist until the list scrolls towards it. A negative `deltaY` scrolls
+  /// down (`HistoryStressUITests`).
   @discardableResult
   func scrollIntoExistence(
     scrolling scrollView: XCUIElement, maxScrolls: Int = 30
   ) -> Bool {
-    // Whole sweeps one way, then the other, rather than `scrollIntoView`'s turn back whenever a
-    // scroll did not bring it nearer: a list still settling from the last scroll reads as no
-    // nearer, and the turns then cancel out.
+    // Every scroll costs a snapshot of the app's whole tree to see where things went, so the
+    // scrolls are few and long. Until the element is built, whole sweeps a page at a time down,
+    // then up: a page is under the view's height, so no row can pass the view between two looks.
+    // Once it is built, straight to just inside the edge it comes in from, at most a page at a
+    // time. Never to the middle: a scroll leaves the pointer at the view's centre, so a row
+    // brought there is hovered, and a hovered row can show other controls (an ended agent row
+    // shows Resume in place of its time). Whole sweeps rather than `scrollIntoView`'s turn back
+    // whenever a scroll did not bring it nearer: a list still settling from the last scroll reads
+    // as no nearer, and the turns then cancel out.
+    let view = scrollView.frame
+    let page = max(60, view.height * 0.8)
     func inView() -> Bool {
       guard exists else { return false }
       let y = frame.midY
-      return y > scrollView.frame.minY && y < scrollView.frame.maxY
+      return y > view.minY && y < view.maxY
     }
-    for delta: CGFloat in [-60, 60] {
+    for sweep: CGFloat in [-1, 1] {
       for _ in 0..<maxScrolls where !inView() {
+        var delta = sweep * page
+        if exists {
+          let row = frame
+          // Below the view scrolls down (negative), above it up, until the whole row is in.
+          let inset = min(row.height / 2 + 8, view.height / 4)
+          let below = row.midY - (view.maxY - inset)
+          let above = (view.minY + inset) - row.midY
+          delta = below > 0 ? -min(page, below) : min(page, max(1, above))
+        }
         scrollView.scroll(byDeltaX: 0, deltaY: delta)
         RunLoop.current.run(until: Date().addingTimeInterval(0.15))
       }

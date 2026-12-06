@@ -56,18 +56,7 @@ final class OpenTabsUITests: XCTestCase {
       }.map(\.identifier))
   }
 
-  /// A window opens on the Open Tabs view, with its rows, and there is no Terminals heading any more.
-  func testAWindowOpensOnTheOpenView() {
-    let app = launchedApp()
-
-    XCTAssertTrue(
-      element(app, "sidebar.view.open").waitForExistence(timeout: 15), "the switcher's Open tab")
-    XCTAssertTrue(element(app, "sidebar.view.projects").exists, "and its Projects tab")
-    XCTAssertTrue(
-      element(app, "sidebar.open.workroom.\(standalone[0])").waitForExistence(timeout: 5),
-      "the Open Tabs view's rows")
-    XCTAssertFalse(element(app, "sidebar.terminals").exists, "no Terminals heading")
-  }
+  // A window opening on the Open Tabs view, and its "+" menu, are SidebarViewSwitcherUITests'.
 
   /// A workroom's row selects its target: its title-bar tab is the selected one.
   func testClickingAWorkroomRowSelectsItsTarget() {
@@ -194,20 +183,5 @@ final class OpenTabsUITests: XCTestCase {
         && rest == before
     }
     XCTAssertTrue(landed, "a standalone row at \(landsAt) of \(before): \(workroomRowOrder(app))")
-  }
-
-  /// The switcher's "+" menu makes a terminal or a group, or opens the Quick Terminal, in the Open
-  /// Tabs view; opening a workroom is ⌘O's.
-  func testThePlusMenuOffersNewTerminalNewGroupAndQuickTerminal() {
-    let app = launchedApp()
-    let plus = element(app, "sidebar.add")
-    XCTAssertTrue(plus.waitForExistence(timeout: 15), "the switcher's \"+\"")
-
-    plus.click()
-    for title in ["New Terminal", "New Terminal Group…", "Quick Terminal"] {
-      XCTAssertNotNil(app.waitForHittableMenuItem(titled: title), "its menu offers \(title)")
-    }
-    XCTAssertFalse(element(app, "sidebar.open.add.openWorkroom").exists, "not Open Workroom…")
-    app.typeKey(.escape, modifierFlags: [])
   }
 }

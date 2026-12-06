@@ -155,10 +155,25 @@ final class CodingAgentUsageUITests: XCTestCase {
       app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"].waitForExistence(
         timeout: 15)
     )
-    app.descendants(matching: .any).matching(identifier: "terminal.tab.Terminal 2").firstMatch
-      .click()
-    XCTAssertTrue(
-      app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"].waitForExistence(
-        timeout: 5))
+    let otherTab = app.descendants(matching: .any).matching(identifier: "terminal.tab.Terminal 2")
+      .firstMatch
+    otherTab.click()
+    // The segment is already up from the agent's tab, so a bare wait for it returns before the
+    // footer redraws for this tab and passes whatever this tab shows. Wait for the switch, then
+    // for the footer to have had time to redraw, and only then look.
+    XCTAssertTrue(poll(timeout: 5) { otherTab.isSelected }, "the second tab never took focus")
+    RunLoop.current.run(until: Date().addingTimeInterval(1))
+    let usage = app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"]
+    XCTAssertTrue(usage.exists, "a non-agent tab dropped the running agent's quota")
+    XCTAssertTrue(usage.label.contains("Codex quota"), usage.label)
+  }
+
+  private func poll(timeout: TimeInterval, until condition: () -> Bool) -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if condition() { return true }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
+    return condition()
   }
 }

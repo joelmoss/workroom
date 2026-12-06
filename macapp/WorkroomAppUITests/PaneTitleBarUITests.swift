@@ -48,6 +48,18 @@ final class PaneTitleBarUITests: XCTestCase {
       "count did not reach \(n) within \(timeout)s")
   }
 
+  /// The two panes sit side by side (one row, two columns) or stacked (one column, two rows).
+  private func assertSplit(_ app: XCUIApplication, sideBySide: Bool) {
+    let frames = panes(app).allElementsBoundByIndex.map(\.frame)
+    guard frames.count == 2 else { return XCTFail("expected two panes, got \(frames)") }
+    let (a, b) = (frames[0], frames[1])
+    let sameRow = abs(a.minY - b.minY) < 2 && abs(a.minX - b.minX) > 20
+    let sameColumn = abs(a.minX - b.minX) < 2 && abs(a.minY - b.minY) > 20
+    XCTAssertTrue(
+      sideBySide ? sameRow : sameColumn,
+      "the panes should be \(sideBySide ? "side by side" : "stacked"): \(a) and \(b)")
+  }
+
   @discardableResult
   private func openWorkroom(_ app: XCUIApplication) -> XCUIElement {
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
@@ -115,6 +127,7 @@ final class PaneTitleBarUITests: XCTestCase {
     app.buttons["pane.toolbar.splitRight"].click()
     assertCount(panes(app), reaches: 2)
     assertCount(titlebars(app), reaches: 2)
+    assertSplit(app, sideBySide: true)
 
     // 3. Splitting focuses the NEW pane, so the first bar's close button belongs to the unfocused
     // one. Scoped to the first bar: with two panes the button id matches once per pane.
@@ -127,6 +140,8 @@ final class PaneTitleBarUITests: XCTestCase {
     assertCount(titlebars(app), reaches: 1)
     app.buttons["pane.toolbar.splitDown"].click()
     assertCount(panes(app), reaches: 2)
+    // The pane count alone passes a Split Down wired to Split Right: the panes must be stacked.
+    assertSplit(app, sideBySide: false)
 
     // 5. Close one pane again so the diff opens into the solo layout the original test used.
     titlebars(app).element(boundBy: 0).buttons["pane.toolbar.close"].click()

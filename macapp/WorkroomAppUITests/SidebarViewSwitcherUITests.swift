@@ -47,6 +47,7 @@ final class SidebarViewSwitcherUITests: XCTestCase {
     XCTAssertTrue(row.waitForExistence(timeout: 6), "a new window shows the Open Tabs view")
     XCTAssertFalse(project.exists, "and not the project tree")
     XCTAssertGreaterThan(row.frame.minY, open.frame.maxY - 1, "under the switcher")
+    XCTAssertFalse(element(app, "sidebar.terminals").exists, "no Terminals heading any more")
 
     projects.click()
     XCTAssertTrue(project.waitForExistence(timeout: 6), "the Projects tab shows the tree")
@@ -59,8 +60,8 @@ final class SidebarViewSwitcherUITests: XCTestCase {
     XCTAssertTrue(waitGone(project))
   }
 
-  /// The "+" is the shown view's: in Open its menu makes a terminal or group, in Projects it adds a
-  /// project.
+  /// The "+" is the shown view's: in Open its menu makes a terminal or group, or opens the Quick
+  /// Terminal, in Projects it adds a project.
   func testThePlusActsOnTheShownView() {
     let app = launchedApp()
     let add = element(app, "sidebar.add")
@@ -71,6 +72,7 @@ final class SidebarViewSwitcherUITests: XCTestCase {
     XCTAssertFalse(
       element(app, "sidebar.open.add.openWorkroom").exists, "opening a workroom is ⌘O's")
     XCTAssertTrue(element(app, "sidebar.open.add.newGroup").exists)
+    XCTAssertNotNil(app.waitForHittableMenuItem(titled: "Quick Terminal"), "and Quick Terminal")
     app.typeKey(.escape, modifierFlags: [])
     XCTAssertTrue(waitGone(newTerminal), "Escape closes the menu")
 

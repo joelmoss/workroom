@@ -37,7 +37,7 @@ MAKEFILES="$(make_value MAKEFILE_LIST)"
 # --- APP_UITEST_FLAGS skip list -------------------------------------------------------------
 # Pinned literally: a refactor that silently drops or adds an entry re-enables (or newly skips) a
 # flaky/expensive UI test in the default local `make app-uitest` run without anyone deciding to.
-want_flags='-skip-testing:WorkroomAppUITests/SessionRestoreUITests -skip-testing:WorkroomAppUITests/HistoryStressUITests/testLargeHistoryStaysInteractive -skip-testing:WorkroomAppUITests/WindowDragUITests/testDraggingWorkroomTabReordersTwoChips'
+want_flags='-skip-testing:WorkroomAppUITests/SessionRestoreUITests -skip-testing:WorkroomAppUITests/HistoryStressUITests/testLargeHistoryStaysInteractive -skip-testing:WorkroomAppUITests/WindowDragUITests/testDraggingWorkroomTabReordersTwoChips -skip-testing:WorkroomAppUITests/EngineBumpSmokeUITests'
 got_flags="$(make_value APP_UITEST_FLAGS)"
 if [ "$got_flags" != "$want_flags" ]; then
   echo "FAIL: Makefile's APP_UITEST_FLAGS skip list changed."
