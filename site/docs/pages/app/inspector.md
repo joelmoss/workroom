@@ -136,4 +136,6 @@ To check CI again right away, click the refresh button in the **Changes** header
 
 **Files** shows the workroom's working tree as a list you can expand. A click on a file opens it read-only in the main pane, in a preview tab. Click again quickly to keep it open. <kbd>⌘</kbd>-click opens it in your editor. Markdown files open as a rendered preview, with a switch to the source. A `mermaid` code block is drawn as a diagram in the preview. A diagram Workroom cannot draw shows its source instead. A diagram is drawn in your theme's colours, so a theme change recolours it at once. Files are shown with syntax highlighting.
 
+Each workroom and project keeps its own folders open in **Files**, and the list stays scrolled where you left it. Switch to another tab and back, and the tree is as you left it. Workroom forgets this when it quits. Nightly only.
+
 The refresh button in the header reloads the tree. A very large tree is cut off, with a line that says how many more there are.

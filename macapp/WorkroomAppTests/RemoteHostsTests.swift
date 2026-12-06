@@ -327,6 +327,40 @@ final class RemoteHostsTests: XCTestCase {
     }
   }
 
+  /// A remote workroom's tree keeps its expansion across a switch to another tree, or to none, and
+  /// back: it has no path on this Mac, so it is kept under its location.
+  @MainActor
+  func testARemoteTreeRestoresItsExpansionOnReturn() {
+    let lists = Connects()
+    lists.fail(true)
+    lists.hold(false)
+    let model = FileTreeModel(
+      router: RepositoryRouter(connectRemote: { try await lists.connect($0) }))
+    let host = HostDescriptor(provisioner: RemoteWorkrooms.provisioner, id: UUID())
+    func remote(_ name: String) -> TerminalTarget {
+      Workroom(
+        name: name, path: "/home/workroom/\(name)", vcsName: "workroom/\(name)", warnings: [],
+        host: host
+      ).target(inProject: "/proj")
+    }
+
+    model.activate(target: remote("a"))
+    model.expanded = ["src"]
+    model.activate(target: nil)
+    XCTAssertEqual(model.expanded, [])
+    model.activate(target: remote("a"))
+    XCTAssertEqual(model.expanded, ["src"], "kept across no tree")
+    model.activate(target: remote("b"))
+    XCTAssertEqual(model.expanded, [], "another remote tree starts collapsed")
+    model.activate(target: nil)
+    model.activate(target: remote("a"))
+    XCTAssertEqual(model.expanded, ["src"])
+    model.activate(path: NSTemporaryDirectory())
+    XCTAssertEqual(model.expanded, [], "a local tree at another path starts collapsed")
+    model.activate(target: remote("a"))
+    XCTAssertEqual(model.expanded, ["src"])
+  }
+
   /// A remote workroom this app can't reach (another build's, here) reads nothing on this Mac: its
   /// path names a directory on its host, not here.
   @MainActor

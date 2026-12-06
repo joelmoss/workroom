@@ -29,8 +29,8 @@ final class FileTreeModel: ObservableObject {
   /// The sorted root nodes of the current target's tree.
   @Published private(set) var roots: [FileNode] = []
   @Published private(set) var state: State = .idle
-  /// Expanded directory paths; the panel toggles entries. Reset on a target switch, and restored
-  /// for a followed folder the tree returns to (#810).
+  /// Expanded directory paths; the panel toggles entries. Kept per tree and folder shown, and
+  /// restored when the tree returns to one (#810).
   @Published var expanded: Set<String> = [] {
     didSet { updateWatchScope() }
   }
@@ -72,19 +72,27 @@ final class FileTreeModel: ObservableObject {
     if isPlain { return "" }
     return readsSubfolderFromDisk ? subfolder : nil
   }
-  /// Whether the tree remembers each folder's expansion (#810): a followed folder's tree only
-  /// (`activate(root:)`); a workroom's starts collapsed on every switch, as it always has.
-  private var remembersExpansion = false
-  /// Each followed folder's expanded directories, by `shownFolderKey`: the 64 most recently shown.
+  /// Each tree's expanded directories, by `shownFolderKey`: the 64 most recently shown. A
+  /// workroom's, a project's and a followed folder's alike (#810), so switching tabs and back
+  /// finds the tree as it was left. A workroom and a followed folder at its root share one.
   private var expansionMemory = RecentCache<ShownFolder, Set<String>>(capacity: 64)
-  /// The folder the tree shows, and how it is listed: what its expansion is remembered under.
+  /// The folder the tree shows, and how it is listed: what its expansion is remembered under. A
+  /// remote workroom's tree has no path on this Mac, so it is keyed by its location.
   private var shownFolderKey: ShownFolder? {
-    guard remembersExpansion, let currentPath else { return nil }
-    return ShownFolder(isPlain: isPlain, path: currentPath, subfolder: subfolder)
+    if let currentPath {
+      return ShownFolder(root: .path(currentPath), isPlain: isPlain, subfolder: subfolder)
+    }
+    guard let currentLocation, currentLocation.host != .local else { return nil }
+    return ShownFolder(
+      root: .remote(Self.treeKey(currentLocation)), isPlain: false, subfolder: "")
   }
   private struct ShownFolder: Hashable {
+    enum Root: Hashable {
+      case path(String)
+      case remote(String)
+    }
+    var root: Root
     var isPlain: Bool
-    var path: String
     var subfolder: String
   }
   /// The disk read in flight, and the directories asked for while it ran: at most one read plus
@@ -199,7 +207,6 @@ final class FileTreeModel: ObservableObject {
     forgetPath()
     subfolder = ""
     isPlain = false
-    remembersExpansion = false
     // No watcher refreshes a remote tree, so coming back to it is when it is read again. One this
     // app can't reach, or whose recorded path can't name a location, shows nothing, never that path
     // on this Mac.
@@ -217,8 +224,6 @@ final class FileTreeModel: ObservableObject {
     case .repository(let path, let subfolder):
       if isPlain { forgetPath() }
       if path == currentPath {
-        // Set first: a workroom's tree at this same path becomes a followed one here.
-        remembersExpansion = true
         guard subfolder != self.subfolder else { return }
         rememberExpansion()
         self.subfolder = subfolder
@@ -226,10 +231,10 @@ final class FileTreeModel: ObservableObject {
         rerootListed()
         return
       }
-      activate(path: path, subfolder: subfolder, plain: false, remembers: true)
+      activate(path: path, subfolder: subfolder, plain: false)
     case .folder(let path):
       if !isPlain { forgetPath() }
-      activate(path: path, subfolder: "", plain: true, remembers: true)
+      activate(path: path, subfolder: "", plain: true)
     }
   }
 
@@ -239,7 +244,7 @@ final class FileTreeModel: ObservableObject {
     expansionMemory[key] = expanded.isEmpty ? nil : expanded
   }
 
-  /// The expansion the shown folder had when the tree last left it; none for a workroom's tree.
+  /// The expansion the shown folder had when the tree last left it.
   private func recalledExpansion() -> Set<String> {
     shownFolderKey.flatMap { expansionMemory[$0] } ?? []
   }
@@ -258,9 +263,8 @@ final class FileTreeModel: ObservableObject {
     if !isPlain, !subfolder.isEmpty, path == currentPath {
       // The repository a followed subfolder showed, at its root: the same listing, re-rooted.
       rememberExpansion()
-      remembersExpansion = false
       subfolder = ""
-      expanded = []
+      expanded = recalledExpansion()
       rerootListed()
       return
     }
@@ -276,7 +280,7 @@ final class FileTreeModel: ObservableObject {
     if interest.takeStale() { reload() }
   }
 
-  private func activate(path: String?, subfolder: String, plain: Bool, remembers: Bool = false) {
+  private func activate(path: String?, subfolder: String, plain: Bool) {
     // Compared against the RAW path, never against `currentLocation.path`: `RepositoryLocation`
     // canonicalizes (resolves symlinks — `/tmp` is `/private/tmp` on macOS), so re-selecting the
     // same on-screen target would otherwise look like a fresh activation on every re-render,
@@ -289,7 +293,6 @@ final class FileTreeModel: ObservableObject {
     currentPath = path
     self.subfolder = subfolder
     isPlain = plain
-    remembersExpansion = remembers
     readsSubfolderFromDisk = false
     plainListings = [:]
     expanded = recalledExpansion()
@@ -321,6 +324,8 @@ final class FileTreeModel: ObservableObject {
     loadTask?.cancel()
     cancelListing()
     stopWatching()
+    // A remote tree is keyed by its location, so it is kept before that changes.
+    rememberExpansion()
     currentLocation = location
     plainListings = [:]
     dirty = false
