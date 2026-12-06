@@ -1,0 +1,625 @@
+<!--
+  EXPLORATION TEMPLATE, lp-explore-design
+
+  Copy this file to landing/pages/<name>/design/explore/<nn>-<section>.html.
+  The first style block is the frame around the variants. Do not change it.
+  The second style block holds the brand and the variants:
+    1. the :root block of the CSS starter in landing/brand.md
+    2. the Base block of design.html, if the page has one
+    3. the CSS of each variant, scoped as .lp .va-, .lp .vb- and .lp .vc-
+  Put the Google Fonts link of the brand in the head. An @import after other CSS does not load.
+  Each .preview has the class lp, so the brand and the Base block apply inside it and not on the frame.
+  {{ CONTEXT }} is a data URI of the last 400px of design.html at 1440px wide, so each variant shows
+  under the section above it. In round hero, remove the three .preview-context images.
+
+  Title:     How it works: three ways to draw it
+  Section:   6. How it works, layout timeline
+  Date:      2026-12-04
+
+  The section above is the Trust line, which ends with its own bottom padding of var(--section).
+  So a light variant (A, B) starts with no top padding; the dark band of C has its own padding.
+  On design.html the section is <section id="how-it-works"> (the Nav links to #how-it-works).
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How it works: three ways to draw it</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&display=swap" rel="stylesheet" />
+  <!-- The brand's font is self-hosted Inter (no Google Fonts link): landing/brand/InterVariable.woff2, in the @font-face below. -->
+  <style>
+    :root {
+      --ch-brand: #3b3a52;
+      --ch-brand-soft: #ecebf2;
+      --ch-pick: #3a7771;
+      --ch-risk: #b8341f;
+      --ch-ink: #1a1a24;
+      --ch-ink-soft: #4a4a5a;
+      --ch-ink-mute: #7a7a8a;
+      --ch-line: #e6e4dc;
+      --ch-line-soft: #efeee7;
+      --ch-paper: #ffffff;
+      --ch-bg: #f7f6f1;
+      --ch-shadow: 0 4px 24px -8px rgba(20, 16, 70, 0.08), 0 2px 4px rgba(20, 16, 70, 0.03);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--ch-bg);
+      color: var(--ch-ink);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.5;
+    }
+
+    .doc { max-width: 1440px; margin: 0 auto; padding: 64px 40px 140px; }
+
+    .doc-header { border-bottom: 1px solid var(--ch-line); padding-bottom: 36px; margin-bottom: 72px; }
+    .doc-eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--ch-brand); background: var(--ch-brand-soft);
+      padding: 6px 12px; border-radius: 999px; margin-bottom: 18px;
+    }
+    .doc-title {
+      font-family: 'Fraunces', Georgia, serif;
+      font-size: 52px; line-height: 1.05; font-weight: 500; letter-spacing: -0.02em;
+      margin: 0 0 14px; color: var(--ch-ink);
+    }
+    .doc-subtitle { font-size: 18px; color: var(--ch-ink-soft); max-width: 760px; margin: 0 0 28px; line-height: 1.45; }
+    .doc-meta { display: flex; flex-wrap: wrap; gap: 24px; font-size: 13px; color: var(--ch-ink-mute); }
+    .doc-meta b { color: var(--ch-ink-soft); font-weight: 600; margin-right: 6px; }
+
+    .variant { margin-bottom: 96px; }
+    .variant-head { display: grid; grid-template-columns: 56px 1fr; gap: 18px; align-items: start; margin-bottom: 24px; }
+    .variant-letter {
+      width: 48px; height: 48px; border-radius: 999px;
+      background: var(--ch-ink); color: #fff;
+      font-family: 'Fraunces', Georgia, serif; font-size: 22px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .variant-name { margin: 4px 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -0.015em; color: var(--ch-ink); }
+    .variant-tradeoff { font-size: 15px; color: var(--ch-ink-soft); margin: 0; max-width: 820px; }
+    .variant-tradeoff b { color: var(--ch-brand); font-weight: 600; }
+
+    .preview-frame {
+      background: var(--ch-paper); border: 1px solid var(--ch-line); border-radius: 16px;
+      box-shadow: var(--ch-shadow); overflow: hidden; position: relative;
+    }
+    .preview-context { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--ch-line); }
+    .preview-frame-bar {
+      background: #faf9f5; border-bottom: 1px solid var(--ch-line-soft);
+      padding: 13px 16px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+      color: var(--ch-ink-mute); font-weight: 600;
+    }
+
+    .variant-analysis { margin-top: 20px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+    .analysis-block { padding: 16px 18px; border: 1px solid var(--ch-line); border-radius: 10px; background: var(--ch-paper); }
+    .analysis-block h4 {
+      margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--ch-brand);
+    }
+    .analysis-block.is-risk h4 { color: var(--ch-risk); }
+    .analysis-block.is-pick h4 { color: var(--ch-pick); }
+    .analysis-block p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ch-ink-soft); }
+
+    .decision { margin-top: 110px; padding: 40px 44px; background: var(--ch-ink); color: #fff; border-radius: 20px; }
+    .decision h3 { font-family: 'Fraunces', Georgia, serif; font-size: 28px; font-weight: 500; margin: 0 0 8px; }
+    .decision-rec { color: rgba(255, 255, 255, 0.85); font-size: 16px; margin: 0 0 28px; max-width: 820px; }
+    .decision-rec b { color: #fff; }
+    .decision-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
+    .decision-cell b {
+      display: block; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.6); margin-bottom: 6px; font-weight: 600;
+    }
+    .decision-cell span { font-size: 15px; color: rgba(255, 255, 255, 0.85); line-height: 1.45; }
+
+    @media (max-width: 900px) {
+      .doc { padding: 36px 16px 80px; }
+      .doc-title { font-size: 34px; }
+      .variant-head { grid-template-columns: 44px 1fr; gap: 12px; }
+      .variant-analysis { grid-template-columns: 1fr; }
+    }
+  </style>
+  <style>
+/* ===== Brand: the :root block of the CSS starter in landing/brand.md ===== */
+@font-face {
+  font-family: "Inter Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: local("Inter Variable"), url(../../../../brand/InterVariable.woff2) format("woff2");
+}
+
+:root {
+  color-scheme: light dark;
+
+  --font-sans: "Inter Variable", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  --workroom-yellow: #ffea00;          /* primary, main-action */
+  --on-workroom-yellow: #050505;       /* on-main-action */
+
+  --bg-0: light-dark(#f6f5f1, #0b0b0e); /* background */
+  --bg-1: light-dark(#fbfaf6, #111116); /* background-raised */
+  --bg-2: light-dark(#ffffff, #15151c); /* surface */
+  --bg-3: light-dark(#f3f2ec, #1c1c25); /* surface-sunk */
+  --bg-4: light-dark(#e9e7df, #232331); /* line (opaque) */
+
+  --line-1: light-dark(rgba(20, 18, 12, 0.06), rgba(255, 255, 255, 0.06));
+  --line-2: light-dark(rgba(20, 18, 12, 0.1), rgba(255, 255, 255, 0.1));
+  --line-3: light-dark(rgba(20, 18, 12, 0.16), rgba(255, 255, 255, 0.16));
+
+  --text-1: light-dark(#1a1813, #ecedf2); /* ink, on-dark */
+  --text-2: light-dark(#5b574d, #a6a8b3); /* muted, on-dark-muted */
+  --text-3: light-dark(#8b8678, #74767f); /* label */
+
+  --accent: light-dark(#cc5a1f, #f08a4b);
+  --accent-soft: light-dark(rgba(204, 90, 31, 0.12), rgba(240, 138, 75, 0.2));
+  --link: light-dark(#a9481a, #f08a4b);
+  --accent-button: light-dark(#5b574d, #c9cad2); /* quiet-button */
+
+  --radius: 6px;        /* rounded.sm */
+  --radius-md: 9px;     /* rounded.md */
+  --radius-lg: 15px;    /* rounded.lg */
+  --page-max: 72rem;
+  --gutter: clamp(1rem, 4vw, 2.5rem);
+  --section: clamp(3.5rem, 8vw, 6.5rem);
+  --measure: 65ch;
+
+  --shadow-card: 0 0 0 0.5px rgba(20, 18, 12, 0.04), 0 1px 0 rgba(20, 18, 12, 0.02) inset;
+  --shadow-button: 0 1px 0 rgba(0, 0, 0, 0.15) inset, 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+
+/* ===== Base: what all sections share. Each selector starts with .lp ===== */
+.lp {
+  /* The lit rooms: the field of squares, and the four lit ones (brand/lit-rooms*.svg), inlined as
+     data URIs because a mask loaded by url() from a file fails in Chrome on file://. */
+  --rooms-grid: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 384 256%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221%22%3E %3Crect x=%228%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%2272%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22200%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%228%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%2272%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22200%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%228%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%2272%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22200%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%228%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%2272%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22200%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3C/svg%3E");
+  --rooms-lit: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 384 256%22 fill=%22black%22%3E %3Crect x=%2272%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3C/svg%3E");
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3.5 7.2l2.3 2.3 4.7-5' fill='none' stroke='%23050505' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+
+  margin: 0; background: var(--bg-0); color: var(--text-1);
+  font: 400 15px/1.55 var(--font-sans); -webkit-font-smoothing: antialiased;
+}
+.lp main { overflow-x: clip; }
+.lp *, .lp *::before, .lp *::after { box-sizing: border-box; }
+.lp ::selection { background: var(--accent-soft); }
+.lp a { color: var(--link); }
+.lp a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.lp h1 { margin: 0; font-size: clamp(2.2em, 6.5vw, 4.6em); font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; text-wrap: balance; }
+.lp h2 { margin: 0; font-size: clamp(1.5em, 3vw, 2.1em); font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; text-wrap: balance; }
+.lp h3 { margin: 0; font-size: clamp(1.2em, 1.5vw, 1.4em); font-weight: 650; letter-spacing: -0.015em; line-height: 1.25; }
+.lp p { margin: 0; }
+
+/* The terminal's surface: dark in either page theme. */
+.lp .dark-surface { color-scheme: dark; background: var(--bg-1); color: var(--text-1); }
+
+/* Width of the content, and the space between sections. */
+.lp .wrap { max-width: calc(var(--page-max) + var(--gutter) * 2); margin: 0 auto; padding-inline: var(--gutter); }
+.lp .band { padding-block: var(--section); }
+
+/* Section header: label, headline, subhead. Centred by default; .head-left for a left-aligned one. */
+.lp .head { max-width: 46rem; margin: 0 auto clamp(2.5rem, 5vw, 3.5rem); text-align: center; }
+.lp .head-left { margin-inline: 0; text-align: left; }
+.lp .head .sub { margin-top: 16px; color: var(--text-2); font-size: clamp(1.05em, 1.3vw, 1.15em); line-height: 1.5; text-wrap: pretty; }
+.lp .label { display: block; margin-bottom: 12px; color: var(--text-3); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* Buttons: the yellow main button, the quiet secondary, and the line next to them. */
+.lp .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 16px; border-radius: var(--radius); border: 1px solid transparent; font: 600 15px/1.3 var(--font-sans); text-decoration: none; transition: background 0.12s ease-out; }
+.lp .btn svg { width: 1.1em; height: 1.1em; fill: currentColor; flex: none; }
+.lp .btn-main { background: var(--workroom-yellow); color: var(--on-workroom-yellow); box-shadow: var(--shadow-button); }
+.lp .btn-main:hover { background: color-mix(in srgb, var(--workroom-yellow) 88%, var(--on-workroom-yellow)); }
+.lp .btn-quiet { background: transparent; color: var(--text-1); border-color: var(--line-3); }
+.lp .btn-quiet:hover { background: var(--bg-3); }
+.lp .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.lp .next-to { color: var(--text-2); font-size: 0.9em; }
+.lp .lede { color: var(--text-2); font-size: clamp(1.1em, 1.6vw, 1.25em); line-height: 1.5; text-wrap: pretty; }
+
+/* The ✓ checklist, with the yellow squares. */
+.lp .checks { margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: 0.95em; }
+.lp .checks li { display: flex; align-items: flex-start; gap: 7px; text-align: left; }
+.lp .checks li::before { content: ""; width: 14px; height: 14px; margin-top: calc((1.55em - 14px) / 2); flex: none; border-radius: 4px; background: var(--workroom-yellow) var(--check) center / 14px no-repeat; }
+
+/* Card and badge. */
+.lp .card { background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius-md); box-shadow: var(--shadow-card); padding: clamp(1.25rem, 2vw, 1.5rem); }
+.lp .card p { color: var(--text-2); }
+.lp .card h3 + p { margin-top: 8px; }
+.lp .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius); background: var(--bg-3); color: var(--text-1); font-size: 12px; font-weight: 600; line-height: 1.5; }
+.lp .badge-nightly { background: var(--workroom-yellow); color: var(--on-workroom-yellow); }
+
+/* The frame of a screenshot: 9px corners and a hairline (the hero's app window uses 15px). */
+.lp .shot img { display: block; width: 100%; height: auto; border-radius: var(--radius-md); border: 1px solid var(--line-3); box-shadow: 0 1px 2px rgba(20, 18, 12, 0.06), 0 24px 60px rgba(20, 18, 12, 0.12); }
+
+/* The lit rooms behind a block: set --rooms-across and --rooms-down on it. */
+.lp .rooms { position: relative; isolation: isolate; }
+.lp .rooms::before, .lp .rooms::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  mask-size: 384px 256px, 100% 100%, 100% 100%; mask-repeat: repeat, no-repeat, no-repeat; mask-composite: intersect;
+}
+.lp .rooms::before { background: var(--line-2); mask-image: var(--rooms-grid), var(--rooms-across), var(--rooms-down); }
+.lp .rooms::after { background: color-mix(in srgb, var(--workroom-yellow) 18%, transparent); mask-image: var(--rooms-lit), var(--rooms-across), var(--rooms-down); }
+
+@media (max-width: 48rem) {
+  .lp .rooms::before, .lp .rooms::after { display: none; }
+  .lp .btn { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .lp * { transition: none !important; } }
+
+
+/* ===== Shared by the three variants: inline code in the step text ===== */
+.lp .va-sec code, .lp .vb-sec code, .lp .vc-sec code {
+  font: 0.88em/1 var(--font-mono); padding: 2px 5px; border-radius: 4px;
+  background: var(--bg-3); border: 1px solid var(--line-1); color: var(--text-1);
+}
+
+/* ===== A: zig-zag timeline. A line down the middle, a lit room for each step, text and screen
+   on alternate sides. ===== */
+.lp .va-sec { padding-bottom: var(--section); }
+.lp .va-list { position: relative; list-style: none; margin: 0 auto; padding: 0; max-width: 66rem; }
+.lp .va-list::before {
+  content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; margin-left: -0.5px;
+  background: linear-gradient(to bottom, transparent, var(--line-3) 8%, var(--line-3) 92%, transparent);
+}
+.lp .va-step { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1fr); align-items: center; }
+.lp .va-step + .va-step { margin-top: clamp(3.5rem, 7vw, 6rem); }
+.lp .va-node {
+  grid-column: 2; grid-row: 1; justify-self: center; width: 26px; height: 26px; border-radius: var(--radius);
+  background: color-mix(in srgb, var(--workroom-yellow) 22%, var(--bg-0)); border: 1px solid var(--line-3);
+  box-shadow: 0 0 0 8px var(--bg-0);
+}
+.lp .va-text { grid-column: 1; grid-row: 1; justify-self: end; max-width: 25rem; }
+.lp .va-shot { grid-column: 3; grid-row: 1; }
+.lp .va-step:nth-child(even) .va-text { grid-column: 3; justify-self: start; }
+.lp .va-step:nth-child(even) .va-shot { grid-column: 1; }
+.lp .va-text .label { margin-bottom: 10px; }
+.lp .va-text p { margin-top: 10px; color: var(--text-2); text-wrap: pretty; }
+@media (max-width: 48rem) {
+  .lp .va-list::before { left: 13px; }
+  .lp .va-step { grid-template-columns: 26px minmax(0, 1fr); column-gap: 18px; align-items: start; }
+  .lp .va-node { grid-column: 1; margin-top: -4px; box-shadow: 0 0 0 6px var(--bg-0); }
+  .lp .va-text, .lp .va-step:nth-child(even) .va-text { grid-column: 2; grid-row: 1; justify-self: start; max-width: none; }
+  .lp .va-shot, .lp .va-step:nth-child(even) .va-shot { grid-column: 2; grid-row: 2; margin-top: 20px; }
+}
+
+/* ===== B: five cards (layout: cards). Four in a 2 × 2 grid, the fifth, the merge, wide. Each screen
+   sits in a sunk tray at the top of its card, cut off at the bottom edge. ===== */
+.lp .vb-sec { padding-bottom: var(--section); }
+.lp .vb-sec .head { max-width: 40rem; }
+.lp .vb-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.lp .vb-card { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.lp .vb-media { aspect-ratio: 16 / 9; overflow: hidden; padding: 24px 24px 0; background: var(--bg-3); border-bottom: 1px solid var(--line-2); }
+.lp .vb-media .shot img { box-shadow: 0 1px 2px rgba(20, 18, 12, 0.06), 0 12px 32px rgba(20, 18, 12, 0.1); }
+.lp .vb-body { padding: 22px 24px 26px; }
+.lp .vb-body .label { margin-bottom: 8px; }
+.lp .vb-body p { margin-top: 8px; text-wrap: pretty; }
+.lp .vb-wide { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.lp .vb-wide .vb-body { align-self: center; padding: 32px clamp(1.5rem, 3vw, 2.5rem); }
+.lp .vb-wide .vb-media { grid-column: 2; grid-row: 1; padding: 32px 0 0 32px; border-bottom: 0; border-left: 1px solid var(--line-2); }
+.lp .vb-wide .vb-media .shot img { border-radius: var(--radius-md) 0 0 0; border-right: 0; }
+@media (max-width: 48rem) {
+  .lp .vb-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .lp .vb-media { padding: 16px 16px 0; }
+  .lp .vb-body { padding: 18px 18px 22px; }
+  .lp .vb-wide { display: flex; flex-direction: column; }
+  .lp .vb-wide .vb-body { padding: 18px 18px 22px; }
+  .lp .vb-wide .vb-media { order: -1; padding: 16px 0 0 16px; border-left: 0; border-bottom: 1px solid var(--line-2); }
+}
+
+/* ===== C: a dark terminal band. The headline and a list of the five steps stay in view on the
+   left while the steps, each with its screen at full size, scroll by on the right. ===== */
+.lp .vc-sec { padding-block: var(--section); }
+.lp .vc-grid { display: grid; grid-template-columns: 19rem minmax(0, 1fr); gap: clamp(2.5rem, 6vw, 5.5rem); align-items: start; }
+.lp .vc-aside { position: sticky; top: 88px; }
+.lp .vc-aside h2 { font-size: clamp(1.5em, 2.6vw, 1.9em); }
+.lp .vc-index { list-style: none; margin: 32px 0 0; padding: 0; border-top: 1px solid var(--line-2); }
+.lp .vc-index a {
+  display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line-2);
+  color: var(--text-2); font-size: 14px; text-decoration: none; transition: color 0.12s ease-out;
+}
+.lp .vc-index a:hover { color: var(--text-1); }
+.lp .vc-num {
+  flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 5px;
+  background: var(--bg-3); border: 1px solid var(--line-2); color: var(--text-1);
+  font: 600 11px/1 var(--font-mono);
+}
+.lp .vc-index a:hover .vc-num { background: color-mix(in srgb, var(--workroom-yellow) 22%, var(--bg-3)); }
+.lp .vc-steps { list-style: none; margin: 0; padding: 0; }
+.lp .vc-step { scroll-margin-top: 88px; }
+.lp .vc-step + .vc-step { margin-top: clamp(4rem, 8vw, 6.5rem); }
+.lp .vc-step .label { margin-bottom: 10px; }
+.lp .vc-step p { margin-top: 10px; max-width: 40rem; color: var(--text-2); text-wrap: pretty; }
+.lp .vc-step .shot { margin-top: 28px; }
+.lp .vc-step .shot img { box-shadow: none; }
+/* Only in this exploration: the frame's overflow: hidden would stop the list from staying in view. */
+.preview-frame:has(.vc-sec) { overflow: clip; }
+@media (max-width: 48rem) {
+  .lp .vc-grid { grid-template-columns: minmax(0, 1fr); }
+  .lp .vc-aside { position: static; }
+  .lp .vc-index { display: none; }
+  .lp .vc-step .shot { margin-top: 20px; }
+}
+  </style>
+</head>
+<body>
+  <main class="doc">
+
+    <header class="doc-header">
+      <div class="doc-eyebrow">Step 10 · Hi-fi design</div>
+      <h1 class="doc-title">How it works: three ways to draw it</h1>
+      <p class="doc-subtitle">Five steps, from a new workroom to a merged pull request, each with its real screen. The section comes straight after the Trust line, and the Promise strip and then the Features chapters follow it. Four of its five screens come back, large, in the Features chapters.</p>
+      <div class="doc-meta">
+        <div><b>Section</b>6. How it works, layout timeline</div>
+        <div><b>Brand</b>landing/brand.md</div>
+        <div><b>Date</b>2026-12-04</div>
+      </div>
+    </header>
+
+    <section class="variant">
+      <div class="variant-head">
+        <div class="variant-letter">A</div>
+        <div>
+          <h2 class="variant-name">Zig-zag timeline</h2>
+          <p class="variant-tradeoff"><b>Best for</b> reading the five steps in order, each one next to its screen. <b>· Weak at</b> variety: the Features chapters further down also swap sides, so the page zig-zags twice.</p>
+        </div>
+      </div>
+      <div class="preview-frame">
+        <div class="preview-frame-bar">Variant A · desktop, under the section above</div>
+        <img class="preview-context" src="data:image/webp;base64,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" alt="The end of the section above" />
+        <div class="preview lp">
+          <section class="va-sec">
+            <div class="wrap">
+              <div class="head">
+                <h2>Start a task and merge its pull request without leaving the window.</h2>
+              </div>
+              <ol class="va-list">
+                <li class="va-step">
+                  <div class="va-text">
+                    <span class="label">Step 1</span>
+                    <h3>Start a workroom for the task</h3>
+                    <p>You get a new worktree on a new branch in one step. Your setup script installs dependencies and copies <code>.env</code> and other gitignored files, so the workroom is ready to run. Put it on your Mac, a boxd or exe.dev machine, a Railway sandbox, your own server over SSH, or a container built from <code>devcontainer.json</code>.</p>
+                  </div>
+                  <span class="va-node" aria-hidden="true"></span>
+                  <div class="va-shot shot" data-stand-in="A remote workroom being created, steps ticking off">
+                    <img src="../../../../proof/screenshots/setup-steps-remote-create.png" alt="A remote workroom being created, steps ticking off" loading="lazy" />
+                  </div>
+                </li>
+                <li class="va-step">
+                  <div class="va-text">
+                    <span class="label">Step 2</span>
+                    <h3>Put an agent on it</h3>
+                    <p>Run Claude Code or Codex in the workroom's terminal, as you would anywhere else. Start the next task in another workroom while it works, and put the two side by side.</p>
+                  </div>
+                  <span class="va-node" aria-hidden="true"></span>
+                  <div class="va-shot shot" data-stand-in="Claude Code at work in a remote workroom">
+                    <img src="../../../../proof/screenshots/claude-on-remote-exedev.png" alt="Claude Code at work in a remote workroom" loading="lazy" />
+                  </div>
+                </li>
+                <li class="va-step">
+                  <div class="va-text">
+                    <span class="label">Step 3</span>
+                    <h3>See which one is waiting on you</h3>
+                    <p>When an agent stops for an approval, a hand appears on its workroom and its tab. The menu bar, the Dock and a desktop banner tell you too, while you're busy in another workroom.</p>
+                  </div>
+                  <span class="va-node" aria-hidden="true"></span>
+                  <div class="va-shot shot" data-stand-in="Claude waiting for approval, a hand on its tab">
+                    <img src="../../../../proof/screenshots/agent-waiting-hand.png" alt="Claude waiting for approval, a hand on its tab" loading="lazy" />
+                  </div>
+                </li>
+                <li class="va-step">
+                  <div class="va-text">
+                    <span class="label">Step 4</span>
+                    <h3>Quit, and pick up where you left off</h3>
+                    <p>Terminals keep running when you switch workrooms or quit the app. Reopen it and every terminal is as you left it. After a restart, the Claude Code conversation comes back, and one key starts the dev server again.</p>
+                  </div>
+                  <span class="va-node" aria-hidden="true"></span>
+                  <div class="va-shot shot" data-stand-in="The app reopened, Claude's conversation back in place">
+                    <img src="../../../../proof/screenshots/restored-after-relaunch.png" alt="The app reopened, Claude's conversation back in place" loading="lazy" />
+                  </div>
+                </li>
+                <li class="va-step">
+                  <div class="va-text">
+                    <span class="label">Step 5</span>
+                    <h3>Review the diff and merge</h3>
+                    <p>Read the agent's change as a side-by-side diff. Commit, push, open the pull request, watch its CI checks and merge it from the same window. Then delete the workroom, and its teardown script cleans up.</p>
+                  </div>
+                  <span class="va-node" aria-hidden="true"></span>
+                  <div class="va-shot shot" data-stand-in="Side-by-side diff of the agent's change">
+                    <img src="../../../../proof/screenshots/side-by-side-diff.png" alt="Side-by-side diff of the agent's change" loading="lazy" />
+                  </div>
+                </li>
+              </ol>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div class="variant-analysis">
+        <div class="analysis-block"><h4>What works</h4><p>It is the approved wireframe. A thin line runs down the middle with a small lit room, the square of the logo, at each step, so the five steps read as one path from start to merge. Each screen is half the width of the page, big enough to read.</p></div>
+        <div class="analysis-block is-risk"><h4>What risks</h4><p>The Features chapters, two sections later, also put text and a big screen on alternate sides, and four of the same five screens come back there. The page can feel like one long zig-zag. It is also the longest of the three on a phone.</p></div>
+        <div class="analysis-block is-pick"><h4>Pick this if</h4><p>you want the wireframe as you approved it, and are happy for the Features chapters to change their look instead.</p></div>
+      </div>
+    </section>
+
+    <section class="variant">
+      <div class="variant-head">
+        <div class="variant-letter">B</div>
+        <div>
+          <h2 class="variant-name">Five cards (how-it-works · cards)</h2>
+          <p class="variant-tradeoff"><b>Best for</b> seeing the whole flow at a glance, in about two screens of scrolling. <b>· Weak at</b> detail: the screens are smaller and cut off at the bottom, so the hand on the tab in step 3 is small.</p>
+        </div>
+      </div>
+      <div class="preview-frame">
+        <div class="preview-frame-bar">Variant B · desktop, under the section above</div>
+        <img class="preview-context" src="data:image/webp;base64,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" alt="The end of the section above" />
+        <div class="preview lp">
+          <section class="vb-sec">
+            <div class="wrap">
+              <div class="head head-left">
+                <h2>Start a task and merge its pull request without leaving the window.</h2>
+              </div>
+              <ol class="vb-grid">
+                <li class="card vb-card">
+                  <div class="vb-media">
+                    <div class="shot" data-stand-in="A remote workroom being created, steps ticking off">
+                      <img src="../../../../proof/screenshots/setup-steps-remote-create.png" alt="A remote workroom being created, steps ticking off" loading="lazy" />
+                    </div>
+                  </div>
+                  <div class="vb-body">
+                    <span class="label">Step 1</span>
+                    <h3>Start a workroom for the task</h3>
+                    <p>You get a new worktree on a new branch in one step. Your setup script installs dependencies and copies <code>.env</code> and other gitignored files, so the workroom is ready to run. Put it on your Mac, a boxd or exe.dev machine, a Railway sandbox, your own server over SSH, or a container built from <code>devcontainer.json</code>.</p>
+                  </div>
+                </li>
+                <li class="card vb-card">
+                  <div class="vb-media">
+                    <div class="shot" data-stand-in="Claude Code at work in a remote workroom">
+                      <img src="../../../../proof/screenshots/claude-on-remote-exedev.png" alt="Claude Code at work in a remote workroom" loading="lazy" />
+                    </div>
+                  </div>
+                  <div class="vb-body">
+                    <span class="label">Step 2</span>
+                    <h3>Put an agent on it</h3>
+                    <p>Run Claude Code or Codex in the workroom's terminal, as you would anywhere else. Start the next task in another workroom while it works, and put the two side by side.</p>
+                  </div>
+                </li>
+                <li class="card vb-card">
+                  <div class="vb-media">
+                    <div class="shot" data-stand-in="Claude waiting for approval, a hand on its tab">
+                      <img src="../../../../proof/screenshots/agent-waiting-hand.png" alt="Claude waiting for approval, a hand on its tab" loading="lazy" />
+                    </div>
+                  </div>
+                  <div class="vb-body">
+                    <span class="label">Step 3</span>
+                    <h3>See which one is waiting on you</h3>
+                    <p>When an agent stops for an approval, a hand appears on its workroom and its tab. The menu bar, the Dock and a desktop banner tell you too, while you're busy in another workroom.</p>
+                  </div>
+                </li>
+                <li class="card vb-card">
+                  <div class="vb-media">
+                    <div class="shot" data-stand-in="The app reopened, Claude's conversation back in place">
+                      <img src="../../../../proof/screenshots/restored-after-relaunch.png" alt="The app reopened, Claude's conversation back in place" loading="lazy" />
+                    </div>
+                  </div>
+                  <div class="vb-body">
+                    <span class="label">Step 4</span>
+                    <h3>Quit, and pick up where you left off</h3>
+                    <p>Terminals keep running when you switch workrooms or quit the app. Reopen it and every terminal is as you left it. After a restart, the Claude Code conversation comes back, and one key starts the dev server again.</p>
+                  </div>
+                </li>
+                <li class="card vb-card vb-wide">
+                  <div class="vb-body">
+                    <span class="label">Step 5</span>
+                    <h3>Review the diff and merge</h3>
+                    <p>Read the agent's change as a side-by-side diff. Commit, push, open the pull request, watch its CI checks and merge it from the same window. Then delete the workroom, and its teardown script cleans up.</p>
+                  </div>
+                  <div class="vb-media">
+                    <div class="shot" data-stand-in="Side-by-side diff of the agent's change">
+                      <img src="../../../../proof/screenshots/side-by-side-diff.png" alt="Side-by-side diff of the agent's change" loading="lazy" />
+                    </div>
+                  </div>
+                </li>
+              </ol>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div class="variant-analysis">
+        <div class="analysis-block"><h4>What works</h4><p>It is short, and it looks nothing like the Features chapters below, so the page does not repeat itself: here the whole flow as an overview, there each part with its big screen. The last card, the merge, runs across the full width, so the flow ends on the result.</p></div>
+        <div class="analysis-block is-risk"><h4>What risks</h4><p>Each screen is about 500px wide and cut off at the bottom, so small details are hard to see. Step 1 has more text than the others, so the card next to it has some empty space at the bottom.</p></div>
+        <div class="analysis-block is-pick"><h4>Pick this if</h4><p>you want this section to be the quick overview, and leave the big screens to the Features chapters.</p></div>
+      </div>
+    </section>
+
+    <section class="variant">
+      <div class="variant-head">
+        <div class="variant-letter">C</div>
+        <div>
+          <h2 class="variant-name">Dark band with a list of the steps</h2>
+          <p class="variant-tradeoff"><b>Best for</b> a strong change of scene after the hero, with the largest screens, on the app's own dark colours. <b>· Weak at</b> calm: it is the heaviest of the three, and the Final CTA and the Footer are dark bands too.</p>
+        </div>
+      </div>
+      <div class="preview-frame">
+        <div class="preview-frame-bar">Variant C · desktop, under the section above</div>
+        <img class="preview-context" src="data:image/webp;base64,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" alt="The end of the section above" />
+        <div class="preview lp">
+          <section class="vc-sec dark-surface">
+            <div class="wrap vc-grid">
+              <div class="vc-aside">
+                <h2>Start a task and merge its pull request without leaving the window.</h2>
+                <ol class="vc-index">
+                  <li><a href="#vc-step-1"><span class="vc-num">1</span>Start a workroom for the task</a></li>
+                  <li><a href="#vc-step-2"><span class="vc-num">2</span>Put an agent on it</a></li>
+                  <li><a href="#vc-step-3"><span class="vc-num">3</span>See which one is waiting on you</a></li>
+                  <li><a href="#vc-step-4"><span class="vc-num">4</span>Quit, and pick up where you left off</a></li>
+                  <li><a href="#vc-step-5"><span class="vc-num">5</span>Review the diff and merge</a></li>
+                </ol>
+              </div>
+              <ol class="vc-steps">
+                <li class="vc-step" id="vc-step-1">
+                  <span class="label">Step 1</span>
+                  <h3>Start a workroom for the task</h3>
+                  <p>You get a new worktree on a new branch in one step. Your setup script installs dependencies and copies <code>.env</code> and other gitignored files, so the workroom is ready to run. Put it on your Mac, a boxd or exe.dev machine, a Railway sandbox, your own server over SSH, or a container built from <code>devcontainer.json</code>.</p>
+                  <div class="shot" data-stand-in="A remote workroom being created, steps ticking off">
+                    <img src="../../../../proof/screenshots/setup-steps-remote-create.png" alt="A remote workroom being created, steps ticking off" loading="lazy" />
+                  </div>
+                </li>
+                <li class="vc-step" id="vc-step-2">
+                  <span class="label">Step 2</span>
+                  <h3>Put an agent on it</h3>
+                  <p>Run Claude Code or Codex in the workroom's terminal, as you would anywhere else. Start the next task in another workroom while it works, and put the two side by side.</p>
+                  <div class="shot" data-stand-in="Claude Code at work in a remote workroom">
+                    <img src="../../../../proof/screenshots/claude-on-remote-exedev.png" alt="Claude Code at work in a remote workroom" loading="lazy" />
+                  </div>
+                </li>
+                <li class="vc-step" id="vc-step-3">
+                  <span class="label">Step 3</span>
+                  <h3>See which one is waiting on you</h3>
+                  <p>When an agent stops for an approval, a hand appears on its workroom and its tab. The menu bar, the Dock and a desktop banner tell you too, while you're busy in another workroom.</p>
+                  <div class="shot" data-stand-in="Claude waiting for approval, a hand on its tab">
+                    <img src="../../../../proof/screenshots/agent-waiting-hand.png" alt="Claude waiting for approval, a hand on its tab" loading="lazy" />
+                  </div>
+                </li>
+                <li class="vc-step" id="vc-step-4">
+                  <span class="label">Step 4</span>
+                  <h3>Quit, and pick up where you left off</h3>
+                  <p>Terminals keep running when you switch workrooms or quit the app. Reopen it and every terminal is as you left it. After a restart, the Claude Code conversation comes back, and one key starts the dev server again.</p>
+                  <div class="shot" data-stand-in="The app reopened, Claude's conversation back in place">
+                    <img src="../../../../proof/screenshots/restored-after-relaunch.png" alt="The app reopened, Claude's conversation back in place" loading="lazy" />
+                  </div>
+                </li>
+                <li class="vc-step" id="vc-step-5">
+                  <span class="label">Step 5</span>
+                  <h3>Review the diff and merge</h3>
+                  <p>Read the agent's change as a side-by-side diff. Commit, push, open the pull request, watch its CI checks and merge it from the same window. Then delete the workroom, and its teardown script cleans up.</p>
+                  <div class="shot" data-stand-in="Side-by-side diff of the agent's change">
+                    <img src="../../../../proof/screenshots/side-by-side-diff.png" alt="Side-by-side diff of the agent's change" loading="lazy" />
+                  </div>
+                </li>
+              </ol>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div class="variant-analysis">
+        <div class="analysis-block"><h4>What works</h4><p>The screens are dark, so on the dark band their edges melt away and the app looks at home. They are the largest of the three, about 750px wide. The list of steps on the left stays in view as you scroll, so you always know which step you are on, and each name jumps to its step.</p></div>
+        <div class="analysis-block is-risk"><h4>What risks</h4><p>With the Final CTA, the page gets two dark bands, so the last one is less of an event. The screens of steps 1 and 4 are light, and stand out on the dark. On a phone the list goes, and it is five big screens in a row.</p></div>
+        <div class="analysis-block is-pick"><h4>Pick this if</h4><p>you want How it works to feel like a demo of the product, and you are fine with two dark bands on the page.</p></div>
+      </div>
+    </section>
+
+    <section class="decision">
+      <h3>Which one?</h3>
+      <p class="decision-rec"><b>The designer recommends B:</b> the Features chapters that follow already show four of these five screens large, text and screen on alternate sides. B makes How it works the short overview of the whole flow, in a shape the page does not use again, so the page gets shorter and does not zig-zag twice.</p>
+      <div class="decision-grid">
+        <div class="decision-cell"><b>Pick this if</b><span>you want the wireframe as you approved it, and are happy for the Features chapters to change their look instead → A</span></div>
+        <div class="decision-cell"><b>Pick this if</b><span>you want this section to be the quick overview, and leave the big screens to the Features chapters → B</span></div>
+        <div class="decision-cell"><b>Pick this if</b><span>you want How it works to feel like a demo of the product, and you are fine with two dark bands on the page → C</span></div>
+      </div>
+    </section>
+
+  </main>
+</body>
+</html>
