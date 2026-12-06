@@ -9,8 +9,8 @@ Usage: uitest_shard.py <shard> <shards> [FLAG ...]
   FLAG ...      the run's xcodebuild selection: make's APP_UITEST_FLAGS, or a dispatch's own
 
 With -only-testing: entries among the flags, those are what the shards divide, by class, as
-macapp/Scripts/uitest-vm.sh splits them. Without, every test class the UI-test target declares,
-less a class a -skip-testing: entry skips whole. Every other flag reaches every shard. Prints
+macapp/Scripts/uitest-vm.sh splits them. Without, or with the target alone among them (the whole
+suite), every test class the UI-test target declares, less a class a -skip-testing: entry skips whole. Every other flag reaches every shard. Prints
 nothing when the shard has no class to run, which the workflow takes as nothing to do.
 
 A class's tests stay in one shard: they share its setUp and its fixture, and a test id an
@@ -43,6 +43,10 @@ def shard_flags(shard, shards, flags, classes):
         raise ValueError(f"shard {shard} is not between 1 and {shards}")
     only = [f.split(":", 1)[1] for f in flags if f.startswith("-only-testing:")]
     rest = [f for f in flags if not f.startswith("-only-testing:")]
+    # The target alone (`-only-testing:WorkroomAppUITests`, the workflow's whole-suite dispatch)
+    # selects every class, so it is shared out as if no class were named.
+    if TARGET in only:
+        only = []
     if only:
         names = sorted({class_of(t) for t in only})
         mine = set(names[shard - 1 :: shards])
