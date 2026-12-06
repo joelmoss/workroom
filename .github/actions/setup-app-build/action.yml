@@ -20,7 +20,8 @@ runs:
 
     # XcodeGen generates the (gitignored) .xcodeproj. aws/tap ships pre-tapped but untrusted on
     # the runner image, which makes every `brew install` emit a "tap trust" warning annotation
-    # unrelated to our formulae.
+    # unrelated to our formulae. Homebrew refuses a formula from a tap it doesn't trust, so each
+    # tap-qualified formula (user/tap/name) is trusted on its own first, never its whole tap.
     - name: Install Homebrew tools
       if: inputs.formulae != ''
       shell: bash
@@ -28,4 +29,9 @@ runs:
         FORMULAE: ${{ inputs.formulae }}
       run: |
         brew untap aws/tap
+        for formula in $FORMULAE; do
+          case "$formula" in
+            */*/*) brew trust --formula "$formula" ;;
+          esac
+        done
         echo "$FORMULAE" | xargs brew install

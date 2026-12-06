@@ -120,7 +120,8 @@ jobs:
       # the CLI is missing, and the warning below surfaces the degraded night on the run summary.
       - name: Install sentry-cli (optional — dSYM upload)
         run: |
-          brew install getsentry/tools/sentry-cli \
+          { brew trust --formula getsentry/tools/sentry-cli@3 \
+            && brew install getsentry/tools/sentry-cli@3; } \
             || echo "::warning::sentry-cli unavailable; nightly will ship without symbol upload"
 
       # Zig, the darwin and Linux targets, and cargo-zigbuild, downloaded and built rather than

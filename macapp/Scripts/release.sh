@@ -15,7 +15,7 @@
 #   - CI / API key: set NOTARY_KEY_PATH (App Store Connect .p8), NOTARY_KEY_ID, NOTARY_ISSUER_ID.
 #
 # Optional — Sentry dSYM upload (so release crash reports symbolicate): install sentry-cli
-# (brew install getsentry/tools/sentry-cli) and set SENTRY_AUTH_TOKEN, SENTRY_ORG, SENTRY_PROJECT.
+# (brew install getsentry/tools/sentry-cli@3) and set SENTRY_AUTH_TOKEN, SENTRY_ORG, SENTRY_PROJECT.
 # Absent any of them the upload step skips; it never blocks a release.
 #
 # Then: macapp/Scripts/release.sh
@@ -96,7 +96,7 @@ if [ -n "${SENTRY_AUTH_TOKEN:-}" ] && [ -n "${SENTRY_ORG:-}" ] && [ -n "${SENTRY
       echo "${GITHUB_ACTIONS:+::warning::}Sentry dSYM upload failed; continuing release." >&2
     fi
   else
-    echo "${GITHUB_ACTIONS:+::warning::}sentry-cli not found; skipping Sentry dSYM upload (brew install getsentry/tools/sentry-cli)." >&2
+    echo "${GITHUB_ACTIONS:+::warning::}sentry-cli not found; skipping Sentry dSYM upload (brew install getsentry/tools/sentry-cli@3)." >&2
   fi
 else
   echo "${GITHUB_ACTIONS:+::warning::}SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT unset; skipping Sentry dSYM upload." >&2

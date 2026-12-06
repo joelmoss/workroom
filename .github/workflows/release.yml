@@ -42,7 +42,7 @@ jobs:
       - name: Set up the app build
         uses: ./.github/actions/setup-app-build
         with:
-          formulae: xcodegen create-dmg getsentry/tools/sentry-cli
+          formulae: xcodegen create-dmg getsentry/tools/sentry-cli@3
 
       # Zig, the darwin and Linux targets (Homebrew rust can't cross-compile, hence rustup's), and
       # cargo-zigbuild, downloaded and built rather than restored: this job's output is published.
