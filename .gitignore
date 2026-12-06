@@ -52,3 +52,7 @@ __pycache__/
 /tmp/
 /.impeccable/
 .claude/settings.local.json
+
+# Landing-page research data (lp-research): kept local, repo is public.
+/landing/research/data/
+/landing/proof/reference/

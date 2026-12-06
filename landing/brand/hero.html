@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Workroom · Hero in the brand</title>
+  <style>
+    /* CSS starter from landing/brand.md */
+    @font-face {
+      font-family: "Inter Variable";
+      font-weight: 100 900;
+      font-display: swap;
+      src: local("Inter Variable"), url(InterVariable.woff2) format("woff2");
+    }
+    :root {
+      color-scheme: light dark;
+      --font-sans: "Inter Variable", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      --workroom-yellow: #ffea00;
+      --on-workroom-yellow: #050505;
+      --bg-0: light-dark(#f6f5f1, #0b0b0e);
+      --bg-1: light-dark(#fbfaf6, #111116);
+      --bg-2: light-dark(#ffffff, #15151c);
+      --bg-3: light-dark(#f3f2ec, #1c1c25);
+      --line-1: light-dark(rgba(20, 18, 12, 0.06), rgba(255, 255, 255, 0.06));
+      --line-2: light-dark(rgba(20, 18, 12, 0.1), rgba(255, 255, 255, 0.1));
+      --line-3: light-dark(rgba(20, 18, 12, 0.16), rgba(255, 255, 255, 0.16));
+      --text-1: light-dark(#1a1813, #ecedf2);
+      --text-2: light-dark(#5b574d, #a6a8b3);
+      --text-3: light-dark(#8b8678, #74767f);
+      --accent: light-dark(#cc5a1f, #f08a4b);
+      --accent-soft: light-dark(rgba(204, 90, 31, 0.12), rgba(240, 138, 75, 0.2));
+      --link: light-dark(#a9481a, #f08a4b);
+      --radius: 6px;
+      --radius-md: 9px;
+      --radius-lg: 15px;
+      --page-max: 72rem;
+      --gutter: clamp(1rem, 4vw, 2.5rem);
+      --section: clamp(3.5rem, 8vw, 6.5rem);
+      --shadow-button: 0 1px 0 rgba(0, 0, 0, 0.15) inset, 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+    }
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg-0); color: var(--text-1); font: 400 15px/1.55 var(--font-sans); -webkit-font-smoothing: antialiased; }
+    ::selection { background: var(--accent-soft); }
+    a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+    /* Header */
+    header { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--bg-1) 85%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line-2); }
+    .bar { max-width: calc(var(--page-max) + var(--gutter) * 2); margin: 0 auto; padding: 10px var(--gutter); display: flex; align-items: center; gap: 20px; font-size: 13px; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; color: var(--text-1); text-decoration: none; letter-spacing: -0.01em; }
+    .brand img { width: 22px; height: 22px; border-radius: 5px; }
+    .bar nav { display: flex; gap: 18px; margin-left: 12px; }
+    .bar nav a { color: var(--text-2); text-decoration: none; }
+    .bar nav a:hover { color: var(--text-1); }
+    .bar .spacer { flex: 1; }
+
+    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: var(--radius); border: 1px solid transparent; font: 600 15px/1.3 var(--font-sans); text-decoration: none; transition: background 0.12s ease-out, filter 0.12s ease-out; }
+    .btn svg { width: 1.1em; height: 1.1em; fill: currentColor; }
+    .btn-main { background: var(--workroom-yellow); color: var(--on-workroom-yellow); box-shadow: var(--shadow-button); }
+    .btn-main:hover { background: color-mix(in srgb, var(--workroom-yellow) 88%, var(--on-workroom-yellow)); }
+    .btn-quiet { background: transparent; color: var(--text-1); border-color: var(--line-3); }
+    .btn-quiet:hover { background: var(--bg-3); }
+    .bar .btn { padding: 5px 12px; font-size: 13px; }
+
+    /* Hero */
+    .hero { position: relative; isolation: isolate; padding: clamp(3rem, 8vw, 6rem) var(--gutter) 0; text-align: center; }
+    /* The lit rooms (site.css .lit-rooms, as landing.css uses them): kept to the sides, off the
+       centred text, and faded out toward the foot of the hero. */
+    .hero { --rooms-across: linear-gradient(to right, black, transparent 30%, transparent 70%, black); --rooms-down: linear-gradient(to bottom, black 45%, transparent 85%); }
+    .hero::before, .hero::after {
+      content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+      mask-size: 384px 256px, 100% 100%, 100% 100%; mask-repeat: repeat, no-repeat, no-repeat; mask-composite: intersect;
+    }
+    .hero::before { background: var(--line-2); mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 384 256%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221%22%3E %3Crect x=%228%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%2272%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22200%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%228%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%2272%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22200%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%228%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%2272%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22200%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%228%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%2272%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22200%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3C/svg%3E"), var(--rooms-across), var(--rooms-down); }
+    .hero::after { background: color-mix(in srgb, var(--workroom-yellow) 18%, transparent); mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 384 256%22 fill=%22black%22%3E %3Crect x=%2272%22 y=%228%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22264%22 y=%2272%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22136%22 y=%22200%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3Crect x=%22328%22 y=%22136%22 width=%2248%22 height=%2248%22 rx=%225%22/%3E %3C/svg%3E"), var(--rooms-across), var(--rooms-down); }
+    .hero-copy { max-width: 46rem; margin: 0 auto; }
+    h1 { margin: 0; font-size: clamp(2.2em, 6.5vw, 4.6em); font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; text-wrap: balance; }
+    .lede { margin: 22px auto 0; max-width: 40rem; color: var(--text-2); font-size: clamp(1.1em, 1.6vw, 1.25em); line-height: 1.5; text-wrap: pretty; }
+    .checks { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px 22px; margin: 22px 0 0; padding: 0; list-style: none; color: var(--text-2); font-size: 0.95em; }
+    .checks li { display: flex; align-items: center; gap: 7px; }
+    .checks li::before { content: ""; width: 14px; height: 14px; flex: none; border-radius: 4px; background: var(--workroom-yellow) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3.5 7.2l2.3 2.3 4.7-5' fill='none' stroke='%23050505' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 30px; }
+    .next-to { margin: 14px 0 0; color: var(--text-2); font-size: 0.9em; }
+
+    .shot { position: relative; max-width: 64rem; margin: clamp(2.5rem, 5vw, 3.5rem) auto 0; }
+    .shot img { display: block; width: 100%; height: auto; border-radius: var(--radius-lg); border: 1px solid var(--line-3); box-shadow: 0 1px 2px rgba(20, 18, 12, 0.06), 0 24px 60px rgba(20, 18, 12, 0.12); }
+    .stand-in { position: absolute; top: 12px; right: 12px; padding: 3px 8px; border-radius: var(--radius); background: var(--bg-2); color: var(--text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--line-2); }
+    .after { height: var(--section); }
+
+    @media (max-width: 48rem) {
+      .bar nav { display: none; }
+      .hero::before, .hero::after { display: none; }
+      .checks { flex-direction: column; align-items: flex-start; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <a class="brand" href="/"><img src="workroom-app-logo.png" alt="" />Workroom</a>
+      <nav>
+        <a href="#how-it-works">How it works</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#faq">FAQ</a>
+        <a href="/docs">Docs</a>
+        <a href="https://github.com/joelmoss/workroom">GitHub</a>
+      </nav>
+      <span class="spacer"></span>
+      <a class="btn btn-main" href="/download"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a.75.75 0 0 1 .75.75v6.69l2.22-2.22a.75.75 0 1 1 1.06 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.22 2.22V2.25A.75.75 0 0 1 8 1.5ZM2.75 13a.75.75 0 0 0 0 1.5h10.5a.75.75 0 0 0 0-1.5H2.75Z"/></svg>Download for Mac</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-copy">
+        <h1>The terminal that gives every task its own worktree.</h1>
+        <p class="lede">Run several Claude Code and Codex agents at once, each in its own workroom with its own branch and checkout, on your Mac or a remote machine. The tabs show you which agent is waiting on you, and every terminal is still running when you come back.</p>
+        <ul class="checks">
+          <li>Uses the repo you already have</li>
+          <li>Built on libghostty, and tmux still runs inside it</li>
+          <li>Diffs, commits and pull requests in the same window</li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-main" href="/download"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a.75.75 0 0 1 .75.75v6.69l2.22-2.22a.75.75 0 1 1 1.06 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.22 2.22V2.25A.75.75 0 0 1 8 1.5ZM2.75 13a.75.75 0 0 0 0 1.5h10.5a.75.75 0 0 0 0-1.5H2.75Z"/></svg>Download for Mac</a>
+          <a class="btn btn-quiet" href="/docs">Read the docs</a>
+        </div>
+        <p class="next-to">Free and open source. No account. For Macs with Apple silicon, on macOS 15 or later.</p>
+      </div>
+      <div class="shot">
+        <img src="workroom-app.png" alt="Claude, a dev server and tests in separate workrooms" />
+        <span class="stand-in">Stand-in</span>
+      </div>
+    </section>
+    <div class="after"></div>
+  </main>
+</body>
+</html>

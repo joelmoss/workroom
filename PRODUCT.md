@@ -10,7 +10,7 @@ adaptive
 
 Workroom is primarily for agentic developers coordinating several coding tasks, branches, terminals, or projects at once. They need to move between parallel streams of work without repeatedly stashing changes, switching branches, reconstructing context, or losing sight of what each task is doing.
 
-The native macOS app is the primary product. A standalone CLI is available as an addon for terminal-first use on macOS, Linux, and Windows.
+The native macOS app is the primary product. A standalone CLI is available as an addon for terminal-first use on macOS and Linux.
 
 ## Product Purpose
 
@@ -42,7 +42,7 @@ Workroom's durable distinction is parallel development context: each task gets a
 - A built-in file viewer supports browsing and reading project files with language-aware syntax highlighting; editing remains in the terminal or an external editor.
 - The app bundles a Go CLI engine and uses its JSON contract for workspace management.
 - Pull-request and CI integration depends on an installed and authenticated GitHub CLI.
-- The standalone CLI is an addon, and is the available interface on Linux and Windows.
+- The standalone CLI is an addon, and is the available interface on Linux.
 - Launch-facing product copy presents Workroom as released software and must not describe it as beta.
 - Embedded terminals stay alive while Workroom is running. Ordinary workroom shells also persist across app restarts via background sessions.
 
