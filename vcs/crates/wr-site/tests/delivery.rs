@@ -109,7 +109,7 @@ fn headers_carry_a_csp_with_no_inline_allowance() {
         [
             "'self'",
             "https://static.cloudflareinsights.com",
-            "https://us-assets.i.posthog.com"
+            "https://eu-assets.i.posthog.com"
         ]
     );
     assert_eq!(
@@ -117,8 +117,8 @@ fn headers_carry_a_csp_with_no_inline_allowance() {
         [
             "'self'",
             "https://cloudflareinsights.com",
-            "https://us.i.posthog.com",
-            "https://us-assets.i.posthog.com"
+            "https://eu.i.posthog.com",
+            "https://eu-assets.i.posthog.com"
         ]
     );
     // Fonts, and the SVG masks (CSS `url()` images), from the site itself.

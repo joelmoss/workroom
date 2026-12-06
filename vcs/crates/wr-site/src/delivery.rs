@@ -24,16 +24,17 @@ pub const SOCIAL_IMAGE: &str = "/images/workroom-social.png";
 /// - Cloudflare Web Analytics injects its beacon into every HTML page and reports from it, so its
 ///   two origins are allowed for scripts and for connections.
 /// - The landing page loads PostHog (`assets/js/landing/posthog.js`): its scripts come from its
-///   assets host, and it reports to its ingestion host and fetches its config from both. Nothing
+///   assets host, and it reports to its ingestion host and fetches its config from both. The
+///   project is in PostHog's EU cloud, so these are the EU hosts. Nothing
 ///   else is allowed. One policy covers every path: Cloudflare Pages joins the headers of every
 ///   rule that matches, and two policies would both apply, each refusing what the other allows.
 const CSP: &str = "default-src 'self'; \
-    script-src 'self' https://static.cloudflareinsights.com https://us-assets.i.posthog.com; \
+    script-src 'self' https://static.cloudflareinsights.com https://eu-assets.i.posthog.com; \
     style-src 'self'; \
     img-src 'self' data:; \
     font-src 'self'; \
-    connect-src 'self' https://cloudflareinsights.com https://us.i.posthog.com \
-    https://us-assets.i.posthog.com; \
+    connect-src 'self' https://cloudflareinsights.com https://eu.i.posthog.com \
+    https://eu-assets.i.posthog.com; \
     object-src 'none'; \
     base-uri 'self'; \
     form-action 'self'; \
