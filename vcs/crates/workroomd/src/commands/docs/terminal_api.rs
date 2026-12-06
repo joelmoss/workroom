@@ -341,7 +341,7 @@ fn dispatch_errors() -> String {
 const ADDED: &[(&str, u32)] = &[("session.hook", 2), ("session.hold", 3)];
 
 /// The methods no stable release has yet; drop one here when a release ships it.
-const NIGHTLY: &[&str] = &["session.hook", "session.hold"];
+const NIGHTLY: &[&str] = &[];
 
 fn method_section(method: &Method) -> String {
     // A method no stable release has yet is marked Nightly, its tables inside the mark.

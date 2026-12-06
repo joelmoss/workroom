@@ -9,7 +9,7 @@ Claude Code and Codex are the coding agents Workroom knows about. You run them i
 
 Start `claude` or `codex` in a workroom's terminal. Give each agent its own workroom, and they work on separate branches without getting in each other's way. Switch away and the agent keeps running. See [Run agents in parallel](../guides/run-agents-in-parallel.md).
 
-Workroom shows when an agent needs you. See [Notifications](notifications.md#when-a-terminal-needs-you). Nightly only: [Agents](agents-view.md) lists every coding agent in one place, answers their requests and resumes their past conversations.
+Workroom shows when an agent needs you. See [Notifications](notifications.md#when-a-terminal-needs-you). [Agents](agents-view.md) lists every coding agent in one place, answers their requests and resumes their past conversations.
 
 ## Let agents drive other terminals
 

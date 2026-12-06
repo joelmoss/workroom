@@ -121,7 +121,7 @@ Voice input from a program in a Workroom terminal, such as Claude Code's voice m
 2. Close every terminal, quit Workroom, wait about 30 seconds, and open it again. Terminals, new ones included, keep running under a helper the previous version started until it exits.
 3. If voice still never prompts, open System Settings, then Privacy & Security, then Microphone, and check that Workroom is listed and on.
 
-## A terminal says "Process exited" but its program was still running {nightly}
+## A terminal says "Process exited" but its program was still running
 
 Each pane shows a terminal session that the session daemon runs. When the pane loses its link to the session, the pane ends but the session keeps running. The line just above "Process exited" says why the link ended, for example:
 
