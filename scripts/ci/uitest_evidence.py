@@ -13,7 +13,8 @@ viewer (or the Read tool): the last ones show the screen at the failure.
 
 Usage: uitest_evidence.py <run-id | bundle.xcresult> [-o DIR] [--seconds N] [Class/test() ...]
   Tests default to every failed one. DIR defaults to a new directory under $TMPDIR.
-  A run id needs `gh` (authenticated) and downloads the run's `xcresult-uitests` artifact.
+  A run id needs `gh` (authenticated) and downloads the run's `xcresult-uitests-<shard>` artifacts
+  (one per shard; a run from before the shards has one, `xcresult-uitests`).
 
 xcresulttool takes a test id as `Class/test()`, without the scheme: `WorkroomAppUITests/Class/…`
 matches nothing and exports nothing, silently.
@@ -50,16 +51,22 @@ def run(*args):
     return subprocess.run(args, check=True, capture_output=True, text=True).stdout
 
 
-def bundle_for(source, out):
-    """The .xcresult for a bundle path, or for a run id after downloading its artifact into out."""
+def bundles_in(folder):
+    """The .xcresult bundles under folder, at any depth, but none inside another bundle."""
+    found = sorted(p for p in folder.rglob("*.xcresult") if p.is_dir())
+    return [p for p in found if not any(q in p.parents for q in found)]
+
+
+def bundles_for(source, out):
+    """The .xcresults for a bundle path, or for a run id after downloading its artifacts into out."""
     if source.endswith(".xcresult"):
-        return Path(source)
+        return [Path(source)]
     dest = out / "download"
-    run("gh", "run", "download", source, "-n", ARTIFACT, "-D", str(dest))
-    bundles = sorted(dest.glob("*.xcresult"))
+    run("gh", "run", "download", source, "-p", f"{ARTIFACT}*", "-D", str(dest))
+    bundles = bundles_in(dest)
     if not bundles:
-        sys.exit(f"run {source}'s {ARTIFACT} artifact holds no .xcresult")
-    return bundles[-1]
+        sys.exit(f"run {source}'s {ARTIFACT}* artifacts hold no .xcresult")
+    return bundles
 
 
 def main():
@@ -72,22 +79,31 @@ def main():
 
     out = args.out or Path(tempfile.mkdtemp(prefix="uitest-evidence-"))
     out.mkdir(parents=True, exist_ok=True)
-    bundle = bundle_for(args.source, out)
-    tree = json.loads(run("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(bundle)))
-    failed = dict(failures(tree.get("testNodes", [])))
+    bundles = bundles_for(args.source, out)
+    # Each failed test, with the bundle (the shard) that ran it.
+    failed, where = {}, {}
+    for bundle in bundles:
+        tree = json.loads(
+            run("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(bundle)))
+        for test_id, message in failures(tree.get("testNodes", [])):
+            failed[test_id] = message
+            where[test_id] = bundle
     tests = args.tests or list(failed)
     if not tests:
-        print(f"No failed tests in {bundle}.")
+        print(f"No failed tests in {', '.join(str(b) for b in bundles)}.")
         return 0
 
     for test in tests:
         test_id = test.split("/", 1)[1] if test.count("/") > 1 else test
         folder = out / test_id.replace("/", ".").rstrip("()")
         folder.mkdir(exist_ok=True)
-        run(
-            "xcrun", "xcresulttool", "export", "attachments", "--path", str(bundle),
-            "--output-path", str(folder), "--test-id", test_id,
-        )
+        # A test named on the command line that didn't fail: its attachments are in whichever
+        # bundle ran it, so each is asked in turn.
+        for bundle in [where[test_id]] if test_id in where else bundles:
+            run(
+                "xcrun", "xcresulttool", "export", "attachments", "--path", str(bundle),
+                "--output-path", str(folder), "--test-id", test_id,
+            )
         print(f"== {test_id}\n{failed.get(test_id, '(not a failed test)')}\n   files: {folder}")
         for video in sorted(folder.glob("*.mp4")):
             frames = folder / "frames"

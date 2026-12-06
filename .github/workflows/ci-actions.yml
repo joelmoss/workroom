@@ -84,6 +84,9 @@ jobs:
       - name: Test the UI-test evidence fetcher
         run: python3 scripts/ci/test_uitest_evidence.py
 
+      - name: Test the nightly UI tests' shard picker
+        run: python3 scripts/ci/test_uitest_shard.py
+
       - name: Test the toolchain pins agree
         run: python3 scripts/ci/test_tool_pins.py
 

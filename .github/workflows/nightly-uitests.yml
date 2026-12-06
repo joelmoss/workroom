@@ -10,6 +10,10 @@ name: Nightly UI tests
 # for its whole run, and a UI-test run must neither queue behind a release nor hold one up. An hour
 # before the nightly build, so a red run is on the summary by the time that night's build ships.
 #
+# The suite runs as four jobs, each taking every fourth test class (scripts/ci/uitest_shard.py).
+# Run as one job, it outgrew the two-hour limit: a cold build takes about 12 minutes and the tests
+# about 108, so every run from 2026-11-30 was cancelled with its last classes unrun.
+#
 # A failed test's evidence (message, screenshots, the recording's last seconds as PNGs):
 # `scripts/ci/uitest_evidence.py <run-id>`.
 on:
@@ -35,23 +39,44 @@ concurrency:
 
 jobs:
   uitests:
+    name: uitests (${{ matrix.shard }} of 4)
     runs-on: xcode-27
-    # A cold build (no build-dir cache: see below), then the suite: about half of it took 885 s in
-    # a 4-core VM guest (docs/designs/parallel-workroom-testing.md). The per-test allowance below
-    # stops a stalled test long before this does.
-    timeout-minutes: 120
+    # A cold build (no build-dir cache: see below), about 12 minutes, then a quarter of the suite,
+    # 26 to 28 minutes on the 2026-12-05 run's timings. The per-test allowance below stops a stalled
+    # test long before this does.
+    timeout-minutes: 75
     permissions:
       contents: read
+    strategy:
+      # Each shard's failures are its own: one red shard must not cancel the others' results.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The default selection (or the dispatch's), cut down to this shard's classes. A dispatch
+      # naming fewer classes than there are shards leaves some shards nothing to run: their
+      # remaining steps are skipped.
+      - name: Pick this shard's tests
+        id: shard
+        env:
+          SELECTION: ${{ inputs.selection }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          selection="${SELECTION:-$(make -s print-APP_UITEST_FLAGS)}"
+          flags="$(python3 scripts/ci/uitest_shard.py "$SHARD" 4 "$selection")"
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+          if [ -z "$flags" ]; then echo "No test classes for shard $SHARD."; else echo "$flags" | tr ' ' '\n'; fi
 
       # The runner boots at 1024x768, which clamps the fixture's 1450x780 windows and leaves the
       # terminal pane too narrow for any split (the VM runs at 1920x1200). Raised to the display's
       # largest mode; the step logs every mode on offer and warns rather than fails when none is
       # 1920x1080 or more, so the run still reports the tests that don't need the room.
       - name: Raise the display resolution
+        if: steps.shard.outputs.flags != ''
         # (system_profiler SPDisplaysDataType reports no resolution for the runner's virtual display;
         # the script prints the mode before and after itself.)
         run: |
@@ -62,6 +87,7 @@ jobs:
       # (3.2, no Ghostty shell integration), so the terminal tests' hermetic zsh never ran. The VM
       # user's is zsh, as on any Mac set up since 10.15.
       - name: Make zsh the login shell
+        if: steps.shard.outputs.flags != ''
         run: |
           sudo chsh -s /bin/zsh "$USER"
           dscl . -read "/Users/$USER" UserShell
@@ -71,18 +97,21 @@ jobs:
       # EngineBumpSmokeUITests.testBashExitStatusReachesTheApp, which skips without it (the VM base
       # image installs it the same way).
       - name: Set up the app build
+        if: steps.shard.outputs.flags != ''
         uses: ./.github/actions/setup-app-build
         with:
           formulae: xcodegen bash
 
       # The app bundles `workroomd`, and the Debug build bundles the Linux daemons too (#227).
       - name: Set up the daemon build
+        if: steps.shard.outputs.flags != ''
         uses: ./.github/actions/setup-daemon-build
         with:
           targets: aarch64-unknown-linux-musl x86_64-unknown-linux-musl
 
       # The same key as ci-app.yml's `app`: the engine pin alone decides what is in it.
       - name: Cache libghostty-vt and GhosttyKit
+        if: steps.shard.outputs.flags != ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/workroom/ghostty-vt
@@ -93,6 +122,7 @@ jobs:
       # source-mtime bookkeeping, and a nightly can afford the cold build.
       - name: Restore SPM packages
         id: spm
+        if: steps.shard.outputs.flags != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: macapp/DerivedData/SourcePackages
@@ -102,7 +132,7 @@ jobs:
             }}
 
       - name: Resolve SPM packages (retry on network flake)
-        if: steps.spm.outputs.cache-hit != 'true'
+        if: steps.shard.outputs.flags != '' && steps.spm.outputs.cache-hit != 'true'
         working-directory: macapp
         run: |
           xcodegen generate
@@ -121,6 +151,7 @@ jobs:
       # fails the run fast if this ever prompts instead, where the suite would hang on a prompt
       # nobody can answer ("Timed out while enabling automation mode").
       - name: Allow Automation Mode without authentication
+        if: steps.shard.outputs.flags != ''
         timeout-minutes: 2
         run: |
           sudo automationmodetool enable-automationmode-without-authentication
@@ -130,33 +161,33 @@ jobs:
       # runner and the app it launches are both built here, so nothing needs a TCC grant carried
       # over from a signed build. WR_GUI_LOCK=off: nothing else runs on this machine's screen.
       #
-      # The selection is the default (or the dispatch's) plus a per-test allowance, so a test that
-      # stalls (one sat 75 min in its Set Up in the VM) fails naming itself instead of eating the
-      # job's timeout. Diagnostics are left on (xcodebuild collects them for failures), for the
-      # uploaded bundle.
+      # The selection is this shard's plus a per-test allowance, so a test that stalls (one sat
+      # 75 min in its Set Up in the VM) fails naming itself instead of eating the job's timeout.
+      # Diagnostics are left on (xcodebuild collects them for failures), for the uploaded bundle.
       - name: Test (UI)
+        if: steps.shard.outputs.flags != ''
         env:
-          SELECTION: ${{ inputs.selection }}
+          FLAGS: ${{ steps.shard.outputs.flags }}
           WR_GUI_LOCK: "off"
         run: |
-          selection="${SELECTION:-$(make -s print-APP_UITEST_FLAGS)}"
           make app-uitest \
             APP_SIGN_FLAGS="CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM=" \
-            APP_UITEST_FLAGS="$selection -test-timeouts-enabled YES -default-test-execution-time-allowance 600"
+            APP_UITEST_FLAGS="$FLAGS -test-timeouts-enabled YES -default-test-execution-time-allowance 600"
 
       # A UI test skips when the machine lacks what it needs (an editor, Homebrew bash, a Settings
       # window that opened): green, but proving nothing. Any skip fails the job unless listed here,
       # one `Class/testMethod()` per line, with why it may skip on this runner.
       - name: Fail on unexpected skips
+        if: steps.shard.outputs.flags != ''
         env:
           ALLOWED_SKIPS: ""
         run: python3 scripts/ci/xcresult_skips.py macapp/DerivedData/Logs/Test
 
       - name: Upload test results (xcresult)
-        if: always()
+        if: always() && steps.shard.outputs.flags != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: xcresult-uitests
+          name: xcresult-uitests-${{ matrix.shard }}
           path: macapp/DerivedData/Logs/Test/*.xcresult
           retention-days: 14
           if-no-files-found: warn
