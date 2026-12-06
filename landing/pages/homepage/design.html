@@ -1098,6 +1098,59 @@
   .lp .features-visual-win, .lp .features-visual-win *, .lp .features-visual-win *::before, .lp .features-visual-win *::after { transition: none !important; animation: none !important; }
 }
 
+/* ===== features, themes interlude: between chapters 04 and 05, a band of its own, the full
+   width of the screen, for the themes chapter 04 lists. The live site's themes burst, rebuilt
+   from its Settings ▸ Themes window and its field of real themes' swatches: the swatches burst out
+   of the middle while a count runs up to 854, a dozen land as the window's tiles, the window
+   resolves around them, and the rest settle into a field behind it. It plays once on a clock
+   when it comes into view (the script after its markup); the markup is the end state, so reduced
+   motion, no IntersectionObserver or ?at= shows it still. ===== */
+.lp .themes-band {
+  position: relative; margin-top: clamp(4.5rem, 9vw, 7rem); margin-inline: calc(50% - 50vw);
+  padding-block: clamp(3rem, 7vw, 5.5rem); overflow-x: clip;
+  background: var(--bg-1); border-block: 1px solid var(--line-2);
+}
+.lp .themes-band + .features-ch { margin-top: clamp(4.5rem, 9vw, 7rem); }
+.lp .themes-scene { position: relative; isolation: isolate; container: tm-scene / inline-size; }
+.lp .themes-head { position: relative; z-index: 2; max-width: 40rem; margin: 0 auto clamp(1.5rem, 3.5vw, 2.5rem); padding-inline: var(--gutter); text-align: center; }
+.lp .themes-head h2 { font-size: clamp(1.5em, 2.6vw, 2em); }
+.lp .themes-head p { margin: 12px 0 0; color: var(--text-2); text-wrap: balance; }
+.lp .themes-head kbd { padding: 0 0.3em; border: 1px solid var(--line-3); border-radius: 4px; font-family: var(--font-sans); font-size: 0.92em; }
+/* The field: the full width of the screen and 10rem past the band above and below, faded out at
+   every edge so it dissolves rather than ending on a line. */
+.lp .tm-field {
+  position: absolute; z-index: 0; inset: -10rem 0; width: 100%; height: calc(100% + 20rem);
+  max-width: none; overflow: visible; pointer-events: none;
+  mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent), linear-gradient(transparent, black 25%, black 75%, transparent);
+  mask-composite: intersect;
+}
+.lp .tm-fs-size { scale: 0.34; }
+/* The window: Settings ▸ Themes, about 70% of the column; type and tiles scale with it (one
+   viewBox: 800 wide, or 360 on a phone). */
+.lp .themes-mock { --tm-view: 800; --tm-width: min(100cqi - 2 * var(--gutter), 46rem); position: relative; z-index: 1; display: grid; place-items: center; width: var(--tm-width); margin: 0 auto; }
+.lp .tm-shadow { position: absolute; inset: 0; z-index: -1; border-radius: calc(var(--tm-width) * 14 / var(--tm-view)); box-shadow: 0 1px 2px rgba(20, 18, 12, 0.08), 0 24px 60px rgba(20, 18, 12, 0.18); pointer-events: none; }
+.lp .tm-settings { display: block; width: 100%; height: auto; overflow: visible; }
+.lp .tm-settings text { font-family: var(--font-sans); }
+.lp .tm-settings .tm-mono { font-family: var(--font-mono); }
+.lp .tm-narrow { display: none; }
+.lp :is(.tm-tile, .tm-pop, .tm-frame) { transform-box: fill-box; transform-origin: center; }
+/* The wash over the stage's previews: lifted, until the burst plays the window landing. */
+.lp .tm-neutral { opacity: 0; }
+/* The count: only while the burst plays. Sized by the window it turns into. */
+.lp .tm-count { display: none; }
+.lp .themes-scene.is-live :is(.tm-fs, .tm-tile, .tm-frame, .tm-shadow, .tm-pop, .tm-count) { will-change: transform, opacity; }
+.lp .themes-scene.is-live .tm-count { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; margin: 0; text-align: center; pointer-events: none; }
+.lp .tm-count-number { display: block; color: var(--text-1); font-size: calc(var(--tm-width) * 0.3); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.04em; line-height: 1; }
+.lp .tm-count-label { display: flex; justify-content: center; margin-top: 0.35em; padding-left: 0.42em; overflow: clip; color: var(--text-2); font-size: calc(var(--tm-width) * 0.06); font-weight: 700; letter-spacing: 0.42em; line-height: 1.2; text-transform: uppercase; }
+.lp .tm-count-label span { display: inline-block; }
+/* A phone: the narrow pane (six tiles in two columns), a little under the screen's width; below
+   about 520px the wide pane's labels would fall under 9px. */
+@container tm-scene (width <= 520px) {
+  .lp .tm-wide { display: none; }
+  .lp .tm-narrow { display: block; }
+  .lp .themes-mock { --tm-view: 360; --tm-width: min(100cqi - 2 * var(--gutter), 24rem); }
+}
+
 /* ===== supported-agents: the two agents it knows as big cards, each with its command and its tab
    states, then two quiet lines, without cards, for everything else. On the sunk paper between two
    hairlines, as Promise strip is, so its white cards lift off it. Under its own bottom hairline,
@@ -2599,6 +2652,1048 @@ const HeroApp = (() => {
             </div>
           </div>
         </article>
+
+        <!-- Themes interlude: between chapters 04 and 05, the live site's themes burst. -->
+        <div class="themes-band" aria-labelledby="themes-title">
+          <div class="themes-scene">
+<svg class="tm-field" aria-hidden="true">
+  <defs>
+    <filter id="tm-far" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="2.2"></feGaussianBlur></filter>
+  </defs>
+  <svg x="51.7%" y="79.4%" overflow="visible">
+    <g class="tm-fs" data-i="0" data-d="0.93">
+      <g class="tm-fs-size">
+        <g transform="rotate(-22.2) scale(0.93)" opacity="0.33">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#262427" stroke="#fcfcfa" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#9deaf6"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#a392e8"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#00cde8"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#b3e03a"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#ff666d"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="96.2%" y="77.9%" overflow="visible">
+    <g class="tm-fs" data-i="2" data-d="1.16">
+      <g class="tm-fs-size">
+        <g transform="rotate(2.0) scale(1.16)" opacity="0.44">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#1a1a1a" stroke="#d0d6f0" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#90dcd0"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#c8a2f4"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#84b4f8"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#a4e09c"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#f08898"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="14.2%" y="94.1%" overflow="visible">
+    <g class="tm-fs" data-i="4" data-d="0.76">
+      <g class="tm-fs-size">
+        <g transform="rotate(-22.4) scale(0.76)" opacity="0.26">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#000000" stroke="#ffffff" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#99ffe4"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#3b82f6"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#a0a0a0"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#99ffe4"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#ff8080"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="30.7%" y="3.1%" overflow="visible">
+    <g class="tm-fs" data-i="6" data-d="0.91">
+      <g class="tm-fs-size">
+        <g transform="rotate(10.9) scale(0.91)" opacity="0.32">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#e5dbd3" stroke="#2b2119" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#036d6c"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#9935a2"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#4060a3"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#546903"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#c5031f"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="86.7%" y="19.8%" overflow="visible">
+    <g class="tm-fs" data-i="8" data-d="0.75">
+      <g class="tm-fs-size">
+        <g transform="rotate(6.8) scale(0.75)" opacity="0.25">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#1c0c28" stroke="#babab9" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#7e83cc"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#9d54a7"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#90a5bd"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#5cb1b3"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#99246e"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="54.7%" y="12.8%" overflow="visible">
+    <g class="tm-fs" data-i="10" data-d="0.55">
+      <g class="tm-fs-size">
+        <g transform="rotate(-15.2) scale(0.55)" opacity="0.16" filter="url(#tm-far)">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#55452f" stroke="#fff0d5" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#76c9c4"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#d2afc4"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#91c1d6"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#87c79e"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#ebad90"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="88.9%" y="34.7%" overflow="visible">
+    <g class="tm-fs" data-i="12" data-d="1.21">
+      <g class="tm-fs-size">
+        <g transform="rotate(-14.1) scale(1.21)" opacity="0.46">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#394122" stroke="#fff0d4" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#75d0c6"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#d79abb"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#82bdd8"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#83cb8f"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#ee9a74"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="85.4%" y="91.4%" overflow="visible">
+    <g class="tm-fs" data-i="14" data-d="1.11">
+      <g class="tm-fs-size">
+        <g transform="rotate(-6.9) scale(1.11)" opacity="0.41">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#f5deb3" stroke="#000000" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#00b8ba"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#ca30c7"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#0225c7"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#00c200"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#c91b00"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="9.5%" y="16.4%" overflow="visible">
+    <g class="tm-fs" data-i="16" data-d="0.76">
+      <g class="tm-fs-size">
+        <g transform="rotate(-18.2) scale(0.76)" opacity="0.26">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#fffaf6" stroke="#1e1e1e" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#005064"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#6f2d9b"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#1452ad"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#075523"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#9f1717"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="74.5%" y="3.5%" overflow="visible">
+    <g class="tm-fs" data-i="18" data-d="0.78">
+      <g class="tm-fs-size">
+        <g transform="rotate(-21.8) scale(0.78)" opacity="0.26">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#282c34" stroke="#bbc2cf" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#51afef"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#c678dd"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#a9a1e1"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#98be65"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#ff6c6b"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="61.8%" y="86.3%" overflow="visible">
+    <g class="tm-fs" data-i="20" data-d="0.82">
+      <g class="tm-fs-size">
+        <g transform="rotate(7.8) scale(0.82)" opacity="0.28">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#23283d" stroke="#a5b6d4" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#00e5ff"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#daa4f4"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#77abff"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#00ffc3"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#ff6c8d"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="69.4%" y="93.5%" overflow="visible">
+    <g class="tm-fs" data-i="22" data-d="0.89">
+      <g class="tm-fs-size">
+        <g transform="rotate(-6.1) scale(0.89)" opacity="0.31">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#000000" stroke="#ffffce" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#979797"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#734c4d"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#7f0e0f"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#9e744d"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#cda074"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="4.6%" y="50.3%" overflow="visible">
+    <g class="tm-fs" data-i="24" data-d="0.83">
+      <g class="tm-fs-size">
+        <g transform="rotate(-8.5) scale(0.83)" opacity="0.29">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#1d2837" stroke="#ffffff" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#1f9ee7"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#944d95"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#589df6"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#21b089"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#f9555f"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="92.9%" y="64.8%" overflow="visible">
+    <g class="tm-fs" data-i="26" data-d="0.84">
+      <g class="tm-fs-size">
+        <g transform="rotate(-0.9) scale(0.84)" opacity="0.29">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#d7b37a" stroke="#30233d" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#005058"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#632b85"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#233f88"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#145232"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#8b1838"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="13.6%" y="42.4%" overflow="visible">
+    <g class="tm-fs" data-i="28" data-d="1.26">
+      <g class="tm-fs-size">
+        <g transform="rotate(15.6) scale(1.26)" opacity="0.48">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#282828" stroke="#d4be98" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#89b482"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#d3869b"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#7daea3"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#a9b665"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#ea6962"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="87.3%" y="7.9%" overflow="visible">
+    <g class="tm-fs" data-i="30" data-d="0.94">
+      <g class="tm-fs-size">
+        <g transform="rotate(-13.1) scale(0.94)" opacity="0.34">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#100b05" stroke="#84c138" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#00a6b2"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#b200b2"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#246eb2"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#00a600"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#b6214a"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="28.6%" y="12.4%" overflow="visible">
+    <g class="tm-fs" data-i="32" data-d="0.6">
+      <g class="tm-fs-size">
+        <g transform="rotate(-1.0) scale(0.6)" opacity="0.18" filter="url(#tm-far)">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#161821" stroke="#c6c8d1" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#89b8c2"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#a093c7"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#84a0c6"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#b4be82"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#e27878"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="84.1%" y="48.0%" overflow="visible">
+    <g class="tm-fs" data-i="34" data-d="1.25">
+      <g class="tm-fs-size">
+        <g transform="rotate(-16.3) scale(1.25)" opacity="0.48">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#22262d" stroke="#c5c9c7" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#8ea4a2"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#a292a3"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#8ba4b0"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#8a9a7b"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#c4746e"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="21.4%" y="83.4%" overflow="visible">
+    <g class="tm-fs" data-i="36" data-d="0.92">
+      <g class="tm-fs-size">
+        <g transform="rotate(-1.0) scale(0.92)" opacity="0.33">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#2e2e2e" stroke="#ffffff" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#6e49cb"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#6b40a8"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#db3b21"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#3eb383"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#fc6d26"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="38.0%" y="88.2%" overflow="visible">
+    <g class="tm-fs" data-i="38" data-d="1.12">
+      <g class="tm-fs-size">
+        <g transform="rotate(14.6) scale(1.12)" opacity="0.42">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#f1f9ef" stroke="#1e3323" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#007184"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#864c82"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#046aa7"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#337545"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#860c2c"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="41.6%" y="9.0%" overflow="visible">
+    <g class="tm-fs" data-i="40" data-d="0.83">
+      <g class="tm-fs-size">
+        <g transform="rotate(-12.0) scale(0.83)" opacity="0.29">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#f9efda" stroke="#352516" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#006e81"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#87418e"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#2e5fb0"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#2d7341"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#912918"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="2.6%" y="64.2%" overflow="visible">
+    <g class="tm-fs" data-i="42" data-d="0.82">
+      <g class="tm-fs-size">
+        <g transform="rotate(-3.6) scale(0.82)" opacity="0.28">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#000000" stroke="#bbbbbb" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#67d9f0"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#fa2573"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#c48dff"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#a6e32d"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#e52222"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="12.8%" y="4.2%" overflow="visible">
+    <g class="tm-fs" data-i="44" data-d="1.12">
+      <g class="tm-fs-size">
+        <g transform="rotate(-23.0) scale(1.12)" opacity="0.42">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#ffffff" stroke="#000000" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#005e8b"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#721045"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#0031a9"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#006800"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#a60000"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="6.9%" y="80.5%" overflow="visible">
+    <g class="tm-fs" data-i="46" data-d="0.61">
+      <g class="tm-fs-size">
+        <g transform="rotate(-11.5) scale(0.61)" opacity="0.19" filter="url(#tm-far)">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#1a1a1a" stroke="#c4c5b5" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#58d1eb"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#f4005f"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#9d65ff"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#98e024"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#f4005f"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="15.8%" y="28.1%" overflow="visible">
+    <g class="tm-fs" data-i="48" data-d="1.06">
+      <g class="tm-fs-size">
+        <g transform="rotate(4.7) scale(1.06)" opacity="0.39">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#291b47" stroke="#e5e5e5" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#9aa5ed"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#ff00e0"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#00bfff"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#03eba5"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#cd0d76"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="87.5%" y="56.7%" overflow="visible">
+    <g class="tm-fs" data-i="50" data-d="0.87">
+      <g class="tm-fs-size">
+        <g transform="rotate(21.4) scale(0.87)" opacity="0.31">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#322a2d" stroke="#cbbec2" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#49d6e9"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#df769b"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#49ace9"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#49e9a6"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#e66533"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="74.1%" y="80.1%" overflow="visible">
+    <g class="tm-fs" data-i="52" data-d="0.91">
+      <g class="tm-fs-size">
+        <g transform="rotate(17.9) scale(0.91)" opacity="0.32">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#0a0a0a" stroke="#f5f5f5" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#8be9f4"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#ff8fd1"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#82aaff"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#66d98b"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#ff6b6b"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="84.8%" y="72.3%" overflow="visible">
+    <g class="tm-fs" data-i="54" data-d="0.59">
+      <g class="tm-fs-size">
+        <g transform="rotate(-6.1) scale(0.59)" opacity="0.18" filter="url(#tm-far)">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#161616" stroke="#cecece" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#00baaa"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#968ff7"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#3ba6f5"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#5bb661"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#ed756e"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="14.9%" y="57.3%" overflow="visible">
+    <g class="tm-fs" data-i="56" data-d="0.97">
+      <g class="tm-fs-size">
+        <g transform="rotate(-8.4) scale(0.97)" opacity="0.35">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#000000" stroke="#c8c8c8" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#65aaaf"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#da62dc"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#449fd0"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#89d287"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#e74669"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="97.2%" y="96.7%" overflow="visible">
+    <g class="tm-fs" data-i="58" data-d="1.25">
+      <g class="tm-fs-size">
+        <g transform="rotate(19.3) scale(1.25)" opacity="0.48">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#ffffff" stroke="#000000" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#4285f4"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#db4437"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#4285f4"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#0f9d58"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#db4437"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="56.7%" y="96.5%" overflow="visible">
+    <g class="tm-fs" data-i="60" data-d="1.19">
+      <g class="tm-fs-size">
+        <g transform="rotate(11.5) scale(1.19)" opacity="0.45">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#14131a" stroke="#e9e7f2" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#45c8c0"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#b866d6"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#3092e2"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#68c44a"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#eb413a"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="8.3%" y="71.8%" overflow="visible">
+    <g class="tm-fs" data-i="62" data-d="0.67">
+      <g class="tm-fs-size">
+        <g transform="rotate(17.2) scale(0.67)" opacity="0.21" filter="url(#tm-far)">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#fdf7e8" stroke="#2b2618" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#46c5c3"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#a678d6"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#5b7fd6"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#5f8f4f"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#c5423a"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="97.4%" y="43.5%" overflow="visible">
+    <g class="tm-fs" data-i="64" data-d="0.84">
+      <g class="tm-fs-size">
+        <g transform="rotate(6.4) scale(0.84)" opacity="0.29">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#fdf6e3" stroke="#3e3220" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#037a71"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#b52d6e"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#0d6eb2"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#5d7b00"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#cf2522"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="37.9%" y="78.5%" overflow="visible">
+    <g class="tm-fs" data-i="66" data-d="0.69">
+      <g class="tm-fs-size">
+        <g transform="rotate(-1.6) scale(0.69)" opacity="0.22" filter="url(#tm-far)">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#181818" stroke="#b9b9b9" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#3fc5b7"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#eb6eb7"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#368aeb"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#70b433"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#ed4a46"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="2.3%" y="29.0%" overflow="visible">
+    <g class="tm-fs" data-i="68" data-d="0.98">
+      <g class="tm-fs-size">
+        <g transform="rotate(-14.6) scale(0.98)" opacity="0.35">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#faf8ff" stroke="#2b2540" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#006e72"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#b40077"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#1454dc"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#1d6e46"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#c1272d"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="27.2%" y="96.6%" overflow="visible">
+    <g class="tm-fs" data-i="70" data-d="0.59">
+      <g class="tm-fs-size">
+        <g transform="rotate(-18.6) scale(0.59)" opacity="0.18" filter="url(#tm-far)">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#20242d" stroke="#b3b8c3" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#85a7a5"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#a47996"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#7d8fa4"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#87b379"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#b04b57"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="71.3%" y="13.5%" overflow="visible">
+    <g class="tm-fs" data-i="72" data-d="0.63">
+      <g class="tm-fs-size">
+        <g transform="rotate(-12.0) scale(0.63)" opacity="0.2" filter="url(#tm-far)">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#1e1b18" stroke="#e6dcc6" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#6fa39a"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#a66b86"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#6f86a8"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#7f9a6a"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#c0503f"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="96.2%" y="27.6%" overflow="visible">
+    <g class="tm-fs" data-i="74" data-d="0.78">
+      <g class="tm-fs-size">
+        <g transform="rotate(0.3) scale(0.78)" opacity="0.26">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#152528" stroke="#e6eaea" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#a1cdd8"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#ad5c7c"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#5a93aa"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#7aa4a1"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#e85c51"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="58.1%" y="3.4%" overflow="visible">
+    <g class="tm-fs" data-i="76" data-d="1.03">
+      <g class="tm-fs-size">
+        <g transform="rotate(13.2) scale(1.03)" opacity="0.38">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#2d2d2d" stroke="#cccccc" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#66cccc"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#cc99cc"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#6699cc"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#99cc99"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#f2777a"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+  <svg x="64.0%" y="93.3%" overflow="visible">
+    <g class="tm-fs" data-i="78" data-d="1.19">
+      <g class="tm-fs-size">
+        <g transform="rotate(22.9) scale(1.19)" opacity="0.45">
+          <rect x="-75" y="-46" width="150" height="92" rx="10" fill="#fbfbfa" stroke="#24292f" stroke-opacity="0.2"></rect>
+          <rect x="-63" y="-30" width="38" height="8" rx="2" fill="#0b7268"></rect>
+          <rect x="-20" y="-30" width="28" height="8" rx="2" fill="#7e3ab8"></rect>
+          <rect x="13" y="-31" width="6" height="10" fill="#1a5fb4"></rect>
+          <rect x="-63" y="-6" width="107" height="8" rx="2" fill="#18703a"></rect>
+          <rect x="-63" y="18" width="88" height="8" rx="2" fill="#cf2f36"></rect>
+        </g>
+      </g>
+    </g>
+  </svg>
+</svg>
+            <div class="themes-head" data-reveal>
+              <span class="label">Themes</span>
+              <h2 id="themes-title">854 themes, a keystroke away</h2>
+              <p>Press <kbd>⌘⇧K</kbd> from anywhere to try them live with <kbd>↑</kbd> and <kbd>↓</kbd>, and pair a light one with a dark one to follow your Mac's appearance.</p>
+            </div>
+            <figure class="themes-mock" role="img" aria-label="Workroom's Settings, on its Themes pane: the Catppuccin family's light and dark themes side by side, the dark one on screen, over a grid of themes, each in its own colours, Catppuccin Mocha chosen and two favourites starred. Around it, swatches of more of the 854 themes Workroom comes with.">
+              <div class="tm-shadow"></div>
+<svg class="tm-settings tm-wide" viewbox="0 0 800 600" aria-hidden="true">
+  <g class="tm-frame">
+    <rect width="800" height="600" rx="14" fill="#1e1e2e"></rect>
+    <rect x="0.5" y="0.5" width="799" height="599" rx="13.5" fill="none" stroke="#cdd6f4" stroke-opacity="0.14"></rect>
+    <circle cx="20" cy="20" r="5" fill="#cdd6f4" fill-opacity="0.2"></circle>
+    <circle cx="35" cy="20" r="5" fill="#cdd6f4" fill-opacity="0.2"></circle>
+    <circle cx="50" cy="20" r="5" fill="#cdd6f4" fill-opacity="0.2"></circle>
+    <text x="400" y="24" font-size="12" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.5">Settings</text>
+    <text x="24" y="60" font-size="20" font-weight="700" fill="#cdd6f4">Themes</text>
+    <rect x="24" y="76" width="752" height="206" rx="12" fill="#282839" stroke="#cdd6f4" stroke-opacity="0.1"></rect>
+    <text x="42" y="102" font-size="12" fill="#cdd6f4" fill-opacity="0.55">Theme family</text>
+    <text x="121.19999999999999" y="102" font-size="13" font-weight="600" fill="#cdd6f4">Catppuccin</text>
+    <rect x="580" y="88" width="176" height="22" rx="6" fill="#cdd6f4" fill-opacity="0.08"></rect>
+    <rect x="582.0" y="90" width="54.666666666666664" height="18" rx="5" fill="#37384a"></rect>
+    <text x="609.3333333333334" y="102.96" font-size="11" font-weight="600" text-anchor="middle" fill="#cdd6f4">System</text>
+    <text x="668.0" y="102.96" font-size="11" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.65">Light</text>
+    <text x="726.6666666666666" y="102.96" font-size="11" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.65">Dark</text>
+    <rect x="88" y="122" width="300" height="110" rx="8" fill="#eff1f5"></rect>
+    <rect x="88" y="122" width="84.00000000000001" height="110" rx="8" fill="#e6e8ed"></rect>
+    <rect x="164.0" y="122" width="8" height="110" fill="#e6e8ed"></rect>
+    <rect x="172.0" y="122" width="0.75" height="110" fill="#4c4f69" fill-opacity="0.12"></rect>
+    <rect x="98" y="140" width="38.400000000000006" height="4" rx="2" fill="#4c4f69" fill-opacity="0.18"></rect>
+    <rect x="93" y="150" width="74.00000000000001" height="14" rx="4" fill="#bacbef"></rect>
+    <rect x="98" y="155" width="51.20000000000002" height="4" rx="2" fill="#1e66f5" fill-opacity="0.7"></rect>
+    <rect x="98" y="170" width="32.00000000000001" height="4" rx="2" fill="#4c4f69" fill-opacity="0.18"></rect>
+    <rect x="98" y="185" width="44.800000000000004" height="4" rx="2" fill="#4c4f69" fill-opacity="0.18"></rect>
+    <rect x="172.75" y="122" width="215.25" height="20" fill="#e6e8ed"></rect>
+    <rect x="180.0" y="127" width="40" height="10" rx="3" fill="#eff1f5"></rect>
+    <rect x="226.0" y="130.5" width="26" height="3" rx="1.5" fill="#4c4f69" fill-opacity="0.2"></rect>
+    <defs>
+      <clipPath id="tm-preview-wide-light">
+        <rect x="88" y="122" width="300" height="110" rx="8"></rect>
+      </clipPath>
+    </defs>
+    <g clip-path="url(#tm-preview-wide-light)">
+      <text x="182.0" y="162" class="tm-mono" font-size="9.5"><tspan fill="#179299">~/app</tspan><tspan fill="#ea76cb"> main</tspan><tspan fill="#40a02b"> ❯ </tspan><tspan fill="#1e66f5">█</tspan></text>
+      <text x="182.0" y="176" class="tm-mono" font-size="9.5" fill="#40a02b">+ let theme = &quot;new&quot;</text>
+      <text x="182.0" y="190" class="tm-mono" font-size="9.5" fill="#d20f39">- let theme = &quot;old&quot;</text>
+    </g>
+    <rect x="88.5" y="122.5" width="299" height="109" rx="7.5" fill="none" stroke="#4c4f69" stroke-opacity="0.14"></rect>
+    <g class="tm-neutral">
+      <rect x="88" y="122" width="300" height="110" rx="8" fill="#282839"></rect>
+      <rect x="88.5" y="122.5" width="299" height="109" rx="7.5" fill="#cdd6f4" fill-opacity="0.05" stroke="#cdd6f4" stroke-opacity="0.14"></rect>
+    </g>
+    <text x="238" y="254" font-size="11.5" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.7">☀ Catppuccin Latte</text>
+    <rect x="412" y="122" width="300" height="110" rx="8" fill="#1e1e2e"></rect>
+    <rect x="412" y="122" width="84.00000000000001" height="110" rx="8" fill="#282839"></rect>
+    <rect x="488.0" y="122" width="8" height="110" fill="#282839"></rect>
+    <rect x="496.0" y="122" width="0.75" height="110" fill="#cdd6f4" fill-opacity="0.12"></rect>
+    <rect x="422" y="140" width="38.400000000000006" height="4" rx="2" fill="#cdd6f4" fill-opacity="0.18"></rect>
+    <rect x="417" y="150" width="74.00000000000001" height="14" rx="4" fill="#3d4763"></rect>
+    <rect x="422" y="155" width="51.20000000000002" height="4" rx="2" fill="#89b4fa" fill-opacity="0.7"></rect>
+    <rect x="422" y="170" width="32.00000000000001" height="4" rx="2" fill="#cdd6f4" fill-opacity="0.18"></rect>
+    <rect x="422" y="185" width="44.800000000000004" height="4" rx="2" fill="#cdd6f4" fill-opacity="0.18"></rect>
+    <rect x="496.75" y="122" width="215.25" height="20" fill="#282839"></rect>
+    <rect x="504.0" y="127" width="40" height="10" rx="3" fill="#1e1e2e"></rect>
+    <rect x="550.0" y="130.5" width="26" height="3" rx="1.5" fill="#cdd6f4" fill-opacity="0.2"></rect>
+    <defs>
+      <clipPath id="tm-preview-wide-dark">
+        <rect x="412" y="122" width="300" height="110" rx="8"></rect>
+      </clipPath>
+    </defs>
+    <g clip-path="url(#tm-preview-wide-dark)">
+      <text x="506.0" y="162" class="tm-mono" font-size="9.5"><tspan fill="#94e2d5">~/app</tspan><tspan fill="#f5c2e7"> main</tspan><tspan fill="#a6e3a1"> ❯ </tspan><tspan fill="#89b4fa">█</tspan></text>
+      <text x="506.0" y="176" class="tm-mono" font-size="9.5" fill="#a6e3a1">+ let theme = &quot;new&quot;</text>
+      <text x="506.0" y="190" class="tm-mono" font-size="9.5" fill="#f38ba8">- let theme = &quot;old&quot;</text>
+    </g>
+    <rect x="412.5" y="122.5" width="299" height="109" rx="7.5" fill="none" stroke="#cdd6f4" stroke-opacity="0.14"></rect>
+    <g class="tm-neutral">
+      <rect x="412" y="122" width="300" height="110" rx="8" fill="#282839"></rect>
+      <rect x="412.5" y="122.5" width="299" height="109" rx="7.5" fill="#cdd6f4" fill-opacity="0.05" stroke="#cdd6f4" stroke-opacity="0.14"></rect>
+    </g>
+    <rect x="408" y="118" width="308" height="118" rx="11" fill="none" stroke="#89b4fa" stroke-width="2"></rect>
+    <rect x="648" y="113" width="58" height="16" rx="8" fill="#89b4fa"></rect>
+    <text x="677" y="124.5" font-size="9" font-weight="600" text-anchor="middle" fill="#000000">On screen</text>
+    <text x="562" y="254" font-size="11.5" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.7">☾ Catppuccin Mocha</text>
+    <rect x="24" y="298" width="216" height="28" rx="6" fill="#cdd6f4" fill-opacity="0.08"></rect>
+    <rect x="170.0" y="300" width="68.0" height="24" rx="5" fill="#37384a"></rect>
+    <text x="60.0" y="316.32" font-size="12" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.65">Family</text>
+    <text x="132.0" y="316.32" font-size="12" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.65">Light</text>
+    <text x="204.0" y="316.32" font-size="12" font-weight="600" text-anchor="middle" fill="#cdd6f4">Dark</text>
+    <rect x="476" y="298" width="300" height="28" rx="7" fill="#cdd6f4" fill-opacity="0.08" stroke="#cdd6f4" stroke-opacity="0.12"></rect>
+    <circle cx="490" cy="310.5" r="4.5" fill="none" stroke="#cdd6f4" stroke-opacity="0.5" stroke-width="1.5"></circle>
+    <path d="M493.5 314l3.5 3.5" stroke="#cdd6f4" stroke-opacity="0.5" stroke-width="1.5" stroke-linecap="round"></path>
+    <text x="503" y="316.32" font-size="12" fill="#cdd6f4" fill-opacity="0.4">Search themes</text>
+    <polygon points="760.0,305.5 761.72,309.63 766.18,309.99 762.78,312.9 763.82,317.26 760.0,314.93 756.18,317.26 757.22,312.9 753.82,309.99 758.28,309.63" stroke-linejoin="round" fill="none" stroke="#cdd6f4" stroke-opacity="0.5" stroke-width="1.2"></polygon>
+    <text x="26" y="411" font-size="12" font-weight="600" fill="#89b4fa">Catppuccin Mocha</text>
+    <polygon points="193.0,400.5 194.59,404.32 198.71,404.65 195.57,407.33 196.53,411.35 193.0,409.2 189.47,411.35 190.43,407.33 187.29,404.65 191.41,404.32" stroke-linejoin="round" fill="#89b4fa" stroke="#89b4fa" stroke-opacity="1" stroke-width="1.2"></polygon>
+    <rect x="20" y="340" width="184" height="60" rx="9" fill="none" stroke="#89b4fa" stroke-width="2"></rect>
+    <circle cx="190" cy="354" r="7" fill="#89b4fa"></circle>
+    <path d="M186.5 354l2.5 2.5 4.5-5" fill="none" stroke="#000000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+    <text x="218" y="411" font-size="12" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Dracula</text>
+    <text x="410" y="411" font-size="12" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">TokyoNight Storm</text>
+    <polygon points="577.0,400.5 578.59,404.32 582.71,404.65 579.57,407.33 580.53,411.35 577.0,409.2 573.47,411.35 574.43,407.33 571.29,404.65 575.41,404.32" class="tm-pop" stroke-linejoin="round" fill="#89b4fa" stroke="#89b4fa" stroke-opacity="1" stroke-width="1.2"></polygon>
+    <text x="602" y="411" font-size="12" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Rose Pine</text>
+    <text x="26" y="493" font-size="12" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Nord</text>
+    <text x="218" y="493" font-size="12" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Gruvbox Dark</text>
+    <text x="410" y="493" font-size="12" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Kanagawa Wave</text>
+    <text x="602" y="493" font-size="12" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Everforest Dark Med</text>
+    <text x="26" y="575" font-size="12" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Ayu Mirage</text>
+    <text x="218" y="575" font-size="12" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">GitHub Dark Dimmed</text>
+    <text x="410" y="575" font-size="12" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Monokai Pro</text>
+    <text x="602" y="575" font-size="12" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Tomorrow Night</text>
+  </g>
+  <g class="tm-tile" data-x="112.0" data-y="370.0" data-w="176">
+    <rect x="24" y="344" width="176" height="52" rx="6" fill="#1e1e2e" stroke="#cdd6f4" stroke-opacity="0.16"></rect>
+    <text x="34" y="360" class="tm-mono" font-size="9.5"><tspan fill="#94e2d5">~/app</tspan><tspan fill="#f5c2e7"> main</tspan><tspan fill="#a6e3a1"> ❯ </tspan><tspan fill="#89b4fa">█</tspan></text>
+    <text x="34" y="374" class="tm-mono" font-size="9.5" fill="#a6e3a1">+ let theme = &quot;new&quot;</text>
+    <text x="34" y="388" class="tm-mono" font-size="9.5" fill="#f38ba8">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="304.0" data-y="370.0" data-w="176">
+    <rect x="216" y="344" width="176" height="52" rx="6" fill="#282a36" stroke="#f8f8f2" stroke-opacity="0.16"></rect>
+    <text x="226" y="360" class="tm-mono" font-size="9.5"><tspan fill="#8be9fd">~/app</tspan><tspan fill="#ff79c6"> main</tspan><tspan fill="#50fa7b"> ❯ </tspan><tspan fill="#bd93f9">█</tspan></text>
+    <text x="226" y="374" class="tm-mono" font-size="9.5" fill="#50fa7b">+ let theme = &quot;new&quot;</text>
+    <text x="226" y="388" class="tm-mono" font-size="9.5" fill="#ff5555">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="496.0" data-y="370.0" data-w="176">
+    <rect x="408" y="344" width="176" height="52" rx="6" fill="#24283b" stroke="#c0caf5" stroke-opacity="0.16"></rect>
+    <text x="418" y="360" class="tm-mono" font-size="9.5"><tspan fill="#7dcfff">~/app</tspan><tspan fill="#bb9af7"> main</tspan><tspan fill="#9ece6a"> ❯ </tspan><tspan fill="#7aa2f7">█</tspan></text>
+    <text x="418" y="374" class="tm-mono" font-size="9.5" fill="#9ece6a">+ let theme = &quot;new&quot;</text>
+    <text x="418" y="388" class="tm-mono" font-size="9.5" fill="#f7768e">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="688.0" data-y="370.0" data-w="176">
+    <rect x="600" y="344" width="176" height="52" rx="6" fill="#191724" stroke="#e0def4" stroke-opacity="0.16"></rect>
+    <text x="610" y="360" class="tm-mono" font-size="9.5"><tspan fill="#ebbcba">~/app</tspan><tspan fill="#c4a7e7"> main</tspan><tspan fill="#31748f"> ❯ </tspan><tspan fill="#9ccfd8">█</tspan></text>
+    <text x="610" y="374" class="tm-mono" font-size="9.5" fill="#31748f">+ let theme = &quot;new&quot;</text>
+    <text x="610" y="388" class="tm-mono" font-size="9.5" fill="#eb6f92">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="112.0" data-y="452.0" data-w="176">
+    <rect x="24" y="426" width="176" height="52" rx="6" fill="#2e3440" stroke="#d8dee9" stroke-opacity="0.16"></rect>
+    <text x="34" y="442" class="tm-mono" font-size="9.5"><tspan fill="#88c0d0">~/app</tspan><tspan fill="#b48ead"> main</tspan><tspan fill="#a3be8c"> ❯ </tspan><tspan fill="#81a1c1">█</tspan></text>
+    <text x="34" y="456" class="tm-mono" font-size="9.5" fill="#a3be8c">+ let theme = &quot;new&quot;</text>
+    <text x="34" y="470" class="tm-mono" font-size="9.5" fill="#bf616a">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="304.0" data-y="452.0" data-w="176">
+    <rect x="216" y="426" width="176" height="52" rx="6" fill="#282828" stroke="#ebdbb2" stroke-opacity="0.16"></rect>
+    <text x="226" y="442" class="tm-mono" font-size="9.5"><tspan fill="#689d6a">~/app</tspan><tspan fill="#b16286"> main</tspan><tspan fill="#98971a"> ❯ </tspan><tspan fill="#458588">█</tspan></text>
+    <text x="226" y="456" class="tm-mono" font-size="9.5" fill="#98971a">+ let theme = &quot;new&quot;</text>
+    <text x="226" y="470" class="tm-mono" font-size="9.5" fill="#cc241d">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="496.0" data-y="452.0" data-w="176">
+    <rect x="408" y="426" width="176" height="52" rx="6" fill="#1f1f28" stroke="#dcd7ba" stroke-opacity="0.16"></rect>
+    <text x="418" y="442" class="tm-mono" font-size="9.5"><tspan fill="#6a9589">~/app</tspan><tspan fill="#957fb8"> main</tspan><tspan fill="#76946a"> ❯ </tspan><tspan fill="#7e9cd8">█</tspan></text>
+    <text x="418" y="456" class="tm-mono" font-size="9.5" fill="#76946a">+ let theme = &quot;new&quot;</text>
+    <text x="418" y="470" class="tm-mono" font-size="9.5" fill="#c34043">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="688.0" data-y="452.0" data-w="176">
+    <rect x="600" y="426" width="176" height="52" rx="6" fill="#232a2e" stroke="#d3c6aa" stroke-opacity="0.16"></rect>
+    <text x="610" y="442" class="tm-mono" font-size="9.5"><tspan fill="#83c092">~/app</tspan><tspan fill="#d699b6"> main</tspan><tspan fill="#a7c080"> ❯ </tspan><tspan fill="#7fbbb3">█</tspan></text>
+    <text x="610" y="456" class="tm-mono" font-size="9.5" fill="#a7c080">+ let theme = &quot;new&quot;</text>
+    <text x="610" y="470" class="tm-mono" font-size="9.5" fill="#e67e80">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="112.0" data-y="534.0" data-w="176">
+    <rect x="24" y="508" width="176" height="52" rx="6" fill="#1f2430" stroke="#cccac2" stroke-opacity="0.16"></rect>
+    <text x="34" y="524" class="tm-mono" font-size="9.5"><tspan fill="#90e1c6">~/app</tspan><tspan fill="#dabafa"> main</tspan><tspan fill="#87d96c"> ❯ </tspan><tspan fill="#6dcbfa">█</tspan></text>
+    <text x="34" y="538" class="tm-mono" font-size="9.5" fill="#87d96c">+ let theme = &quot;new&quot;</text>
+    <text x="34" y="552" class="tm-mono" font-size="9.5" fill="#ed8274">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="304.0" data-y="534.0" data-w="176">
+    <rect x="216" y="508" width="176" height="52" rx="6" fill="#22272e" stroke="#adbac7" stroke-opacity="0.16"></rect>
+    <text x="226" y="524" class="tm-mono" font-size="9.5"><tspan fill="#39c5cf">~/app</tspan><tspan fill="#b083f0"> main</tspan><tspan fill="#57ab5a"> ❯ </tspan><tspan fill="#539bf5">█</tspan></text>
+    <text x="226" y="538" class="tm-mono" font-size="9.5" fill="#57ab5a">+ let theme = &quot;new&quot;</text>
+    <text x="226" y="552" class="tm-mono" font-size="9.5" fill="#f47067">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="496.0" data-y="534.0" data-w="176">
+    <rect x="408" y="508" width="176" height="52" rx="6" fill="#2d2a2e" stroke="#fcfcfa" stroke-opacity="0.16"></rect>
+    <text x="418" y="524" class="tm-mono" font-size="9.5"><tspan fill="#78dce8">~/app</tspan><tspan fill="#ab9df2"> main</tspan><tspan fill="#a9dc76"> ❯ </tspan><tspan fill="#fc9867">█</tspan></text>
+    <text x="418" y="538" class="tm-mono" font-size="9.5" fill="#a9dc76">+ let theme = &quot;new&quot;</text>
+    <text x="418" y="552" class="tm-mono" font-size="9.5" fill="#ff6188">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="688.0" data-y="534.0" data-w="176">
+    <rect x="600" y="508" width="176" height="52" rx="6" fill="#1d1f21" stroke="#c5c8c6" stroke-opacity="0.16"></rect>
+    <text x="610" y="524" class="tm-mono" font-size="9.5"><tspan fill="#8abeb7">~/app</tspan><tspan fill="#b294bb"> main</tspan><tspan fill="#b5bd68"> ❯ </tspan><tspan fill="#81a2be">█</tspan></text>
+    <text x="610" y="538" class="tm-mono" font-size="9.5" fill="#b5bd68">+ let theme = &quot;new&quot;</text>
+    <text x="610" y="552" class="tm-mono" font-size="9.5" fill="#cc6666">- let theme = &quot;old&quot;</text>
+  </g>
+</svg>
+<svg class="tm-settings tm-narrow" viewbox="0 0 360 568" aria-hidden="true">
+  <g class="tm-frame">
+    <rect width="360" height="568" rx="14" fill="#1e1e2e"></rect>
+    <rect x="0.5" y="0.5" width="359" height="567" rx="13.5" fill="none" stroke="#cdd6f4" stroke-opacity="0.14"></rect>
+    <circle cx="20" cy="20" r="5" fill="#cdd6f4" fill-opacity="0.2"></circle>
+    <circle cx="35" cy="20" r="5" fill="#cdd6f4" fill-opacity="0.2"></circle>
+    <circle cx="50" cy="20" r="5" fill="#cdd6f4" fill-opacity="0.2"></circle>
+    <text x="180" y="24" font-size="12" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.5">Settings</text>
+    <text x="16" y="54" font-size="18" font-weight="700" fill="#cdd6f4">Themes</text>
+    <rect x="16" y="70" width="328" height="190" rx="12" fill="#282839" stroke="#cdd6f4" stroke-opacity="0.1"></rect>
+    <text x="34" y="94" font-size="11" fill="#cdd6f4" fill-opacity="0.55">Theme family</text>
+    <text x="106.6" y="94" font-size="12" font-weight="600" fill="#cdd6f4">Catppuccin</text>
+    <rect x="196" y="81" width="138" height="20" rx="6" fill="#cdd6f4" fill-opacity="0.08"></rect>
+    <rect x="198.0" y="83" width="42.0" height="16" rx="5" fill="#37384a"></rect>
+    <text x="219.0" y="94.6" font-size="10" font-weight="600" text-anchor="middle" fill="#cdd6f4">System</text>
+    <text x="265.0" y="94.6" font-size="10" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.65">Light</text>
+    <text x="311.0" y="94.6" font-size="10" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.65">Dark</text>
+    <rect x="24" y="114" width="148" height="96" rx="8" fill="#eff1f5"></rect>
+    <rect x="24" y="114" width="41.440000000000005" height="96" rx="8" fill="#e6e8ed"></rect>
+    <rect x="57.44" y="114" width="8" height="96" fill="#e6e8ed"></rect>
+    <rect x="65.44" y="114" width="0.75" height="96" fill="#4c4f69" fill-opacity="0.12"></rect>
+    <rect x="34" y="132" width="12.864000000000003" height="4" rx="2" fill="#4c4f69" fill-opacity="0.18"></rect>
+    <rect x="29" y="142" width="31.440000000000005" height="14" rx="4" fill="#bacbef"></rect>
+    <rect x="34" y="147" width="17.152000000000005" height="4" rx="2" fill="#1e66f5" fill-opacity="0.7"></rect>
+    <rect x="34" y="162" width="10.720000000000002" height="4" rx="2" fill="#4c4f69" fill-opacity="0.18"></rect>
+    <rect x="34" y="177" width="15.008000000000003" height="4" rx="2" fill="#4c4f69" fill-opacity="0.18"></rect>
+    <rect x="66.19" y="114" width="105.81" height="20" fill="#e6e8ed"></rect>
+    <rect x="73.44" y="119" width="40" height="10" rx="3" fill="#eff1f5"></rect>
+    <rect x="119.44" y="122.5" width="26" height="3" rx="1.5" fill="#4c4f69" fill-opacity="0.2"></rect>
+    <defs>
+      <clipPath id="tm-preview-narrow-light">
+        <rect x="24" y="114" width="148" height="96" rx="8"></rect>
+      </clipPath>
+    </defs>
+    <g clip-path="url(#tm-preview-narrow-light)">
+      <text x="75.44" y="154" class="tm-mono" font-size="8.5"><tspan fill="#179299">~/app</tspan><tspan fill="#ea76cb"> main</tspan><tspan fill="#40a02b"> ❯ </tspan><tspan fill="#1e66f5">█</tspan></text>
+      <text x="75.44" y="168" class="tm-mono" font-size="8.5" fill="#40a02b">+ let theme = &quot;new&quot;</text>
+      <text x="75.44" y="182" class="tm-mono" font-size="8.5" fill="#d20f39">- let theme = &quot;old&quot;</text>
+    </g>
+    <rect x="24.5" y="114.5" width="147" height="95" rx="7.5" fill="none" stroke="#4c4f69" stroke-opacity="0.14"></rect>
+    <g class="tm-neutral">
+      <rect x="24" y="114" width="148" height="96" rx="8" fill="#282839"></rect>
+      <rect x="24.5" y="114.5" width="147" height="95" rx="7.5" fill="#cdd6f4" fill-opacity="0.05" stroke="#cdd6f4" stroke-opacity="0.14"></rect>
+    </g>
+    <text x="98" y="232" font-size="10.5" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.7">☀ Catppuccin Latte</text>
+    <rect x="188" y="114" width="148" height="96" rx="8" fill="#1e1e2e"></rect>
+    <rect x="188" y="114" width="41.440000000000005" height="96" rx="8" fill="#282839"></rect>
+    <rect x="221.44" y="114" width="8" height="96" fill="#282839"></rect>
+    <rect x="229.44" y="114" width="0.75" height="96" fill="#cdd6f4" fill-opacity="0.12"></rect>
+    <rect x="198" y="132" width="12.864000000000003" height="4" rx="2" fill="#cdd6f4" fill-opacity="0.18"></rect>
+    <rect x="193" y="142" width="31.440000000000005" height="14" rx="4" fill="#3d4763"></rect>
+    <rect x="198" y="147" width="17.152000000000005" height="4" rx="2" fill="#89b4fa" fill-opacity="0.7"></rect>
+    <rect x="198" y="162" width="10.720000000000002" height="4" rx="2" fill="#cdd6f4" fill-opacity="0.18"></rect>
+    <rect x="198" y="177" width="15.008000000000003" height="4" rx="2" fill="#cdd6f4" fill-opacity="0.18"></rect>
+    <rect x="230.19" y="114" width="105.81" height="20" fill="#282839"></rect>
+    <rect x="237.44" y="119" width="40" height="10" rx="3" fill="#1e1e2e"></rect>
+    <rect x="283.44" y="122.5" width="26" height="3" rx="1.5" fill="#cdd6f4" fill-opacity="0.2"></rect>
+    <defs>
+      <clipPath id="tm-preview-narrow-dark">
+        <rect x="188" y="114" width="148" height="96" rx="8"></rect>
+      </clipPath>
+    </defs>
+    <g clip-path="url(#tm-preview-narrow-dark)">
+      <text x="239.44" y="154" class="tm-mono" font-size="8.5"><tspan fill="#94e2d5">~/app</tspan><tspan fill="#f5c2e7"> main</tspan><tspan fill="#a6e3a1"> ❯ </tspan><tspan fill="#89b4fa">█</tspan></text>
+      <text x="239.44" y="168" class="tm-mono" font-size="8.5" fill="#a6e3a1">+ let theme = &quot;new&quot;</text>
+      <text x="239.44" y="182" class="tm-mono" font-size="8.5" fill="#f38ba8">- let theme = &quot;old&quot;</text>
+    </g>
+    <rect x="188.5" y="114.5" width="147" height="95" rx="7.5" fill="none" stroke="#cdd6f4" stroke-opacity="0.14"></rect>
+    <g class="tm-neutral">
+      <rect x="188" y="114" width="148" height="96" rx="8" fill="#282839"></rect>
+      <rect x="188.5" y="114.5" width="147" height="95" rx="7.5" fill="#cdd6f4" fill-opacity="0.05" stroke="#cdd6f4" stroke-opacity="0.14"></rect>
+    </g>
+    <rect x="184" y="110" width="156" height="104" rx="11" fill="none" stroke="#89b4fa" stroke-width="2"></rect>
+    <rect x="278" y="105" width="52" height="16" rx="8" fill="#89b4fa"></rect>
+    <text x="304" y="116.5" font-size="9" font-weight="600" text-anchor="middle" fill="#000000">On screen</text>
+    <text x="262" y="232" font-size="10.5" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.7">☾ Catppuccin Mocha</text>
+    <rect x="16" y="274" width="150" height="26" rx="6" fill="#cdd6f4" fill-opacity="0.08"></rect>
+    <rect x="118.0" y="276" width="46.0" height="22" rx="5" fill="#37384a"></rect>
+    <text x="41.0" y="290.96" font-size="11" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.65">Family</text>
+    <text x="91.0" y="290.96" font-size="11" text-anchor="middle" fill="#cdd6f4" fill-opacity="0.65">Light</text>
+    <text x="141.0" y="290.96" font-size="11" font-weight="600" text-anchor="middle" fill="#cdd6f4">Dark</text>
+    <rect x="176" y="274" width="168" height="26" rx="7" fill="#cdd6f4" fill-opacity="0.08" stroke="#cdd6f4" stroke-opacity="0.12"></rect>
+    <circle cx="190" cy="285.5" r="4.5" fill="none" stroke="#cdd6f4" stroke-opacity="0.5" stroke-width="1.5"></circle>
+    <path d="M193.5 289l3.5 3.5" stroke="#cdd6f4" stroke-opacity="0.5" stroke-width="1.5" stroke-linecap="round"></path>
+    <text x="203" y="290.96" font-size="11" fill="#cdd6f4" fill-opacity="0.4">Search themes</text>
+    <polygon points="328.0,280.5 329.72,284.63 334.18,284.99 330.78,287.9 331.82,292.26 328.0,289.93 324.18,292.26 325.22,287.9 321.82,284.99 326.28,284.63" stroke-linejoin="round" fill="none" stroke="#cdd6f4" stroke-opacity="0.5" stroke-width="1.2"></polygon>
+    <text x="18" y="379" font-size="11" font-weight="600" fill="#89b4fa">Catppuccin Mocha</text>
+    <polygon points="167.0,368.5 168.59,372.32 172.71,372.65 169.57,375.33 170.53,379.35 167.0,377.2 163.47,379.35 164.43,375.33 161.29,372.65 165.41,372.32" stroke-linejoin="round" fill="#89b4fa" stroke="#89b4fa" stroke-opacity="1" stroke-width="1.2"></polygon>
+    <rect x="12" y="310" width="166" height="58" rx="9" fill="none" stroke="#89b4fa" stroke-width="2"></rect>
+    <circle cx="164" cy="324" r="7" fill="#89b4fa"></circle>
+    <path d="M160.5 324l2.5 2.5 4.5-5" fill="none" stroke="#000000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+    <text x="188" y="379" font-size="11" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Dracula</text>
+    <text x="18" y="459" font-size="11" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">TokyoNight Storm</text>
+    <polygon points="167.0,448.5 168.59,452.32 172.71,452.65 169.57,455.33 170.53,459.35 167.0,457.2 163.47,459.35 164.43,455.33 161.29,452.65 165.41,452.32" class="tm-pop" stroke-linejoin="round" fill="#89b4fa" stroke="#89b4fa" stroke-opacity="1" stroke-width="1.2"></polygon>
+    <text x="188" y="459" font-size="11" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Rose Pine</text>
+    <text x="18" y="539" font-size="11" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Nord</text>
+    <text x="188" y="539" font-size="11" font-weight="500" fill="#cdd6f4" fill-opacity="0.8">Gruvbox Dark</text>
+  </g>
+  <g class="tm-tile" data-x="95.0" data-y="339.0" data-w="158">
+    <rect x="16" y="314" width="158" height="50" rx="6" fill="#1e1e2e" stroke="#cdd6f4" stroke-opacity="0.16"></rect>
+    <text x="26" y="330" class="tm-mono" font-size="9.5"><tspan fill="#94e2d5">~/app</tspan><tspan fill="#f5c2e7"> main</tspan><tspan fill="#a6e3a1"> ❯ </tspan><tspan fill="#89b4fa">█</tspan></text>
+    <text x="26" y="344" class="tm-mono" font-size="9.5" fill="#a6e3a1">+ let theme = &quot;new&quot;</text>
+    <text x="26" y="358" class="tm-mono" font-size="9.5" fill="#f38ba8">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="265.0" data-y="339.0" data-w="158">
+    <rect x="186" y="314" width="158" height="50" rx="6" fill="#282a36" stroke="#f8f8f2" stroke-opacity="0.16"></rect>
+    <text x="196" y="330" class="tm-mono" font-size="9.5"><tspan fill="#8be9fd">~/app</tspan><tspan fill="#ff79c6"> main</tspan><tspan fill="#50fa7b"> ❯ </tspan><tspan fill="#bd93f9">█</tspan></text>
+    <text x="196" y="344" class="tm-mono" font-size="9.5" fill="#50fa7b">+ let theme = &quot;new&quot;</text>
+    <text x="196" y="358" class="tm-mono" font-size="9.5" fill="#ff5555">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="95.0" data-y="419.0" data-w="158">
+    <rect x="16" y="394" width="158" height="50" rx="6" fill="#24283b" stroke="#c0caf5" stroke-opacity="0.16"></rect>
+    <text x="26" y="410" class="tm-mono" font-size="9.5"><tspan fill="#7dcfff">~/app</tspan><tspan fill="#bb9af7"> main</tspan><tspan fill="#9ece6a"> ❯ </tspan><tspan fill="#7aa2f7">█</tspan></text>
+    <text x="26" y="424" class="tm-mono" font-size="9.5" fill="#9ece6a">+ let theme = &quot;new&quot;</text>
+    <text x="26" y="438" class="tm-mono" font-size="9.5" fill="#f7768e">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="265.0" data-y="419.0" data-w="158">
+    <rect x="186" y="394" width="158" height="50" rx="6" fill="#191724" stroke="#e0def4" stroke-opacity="0.16"></rect>
+    <text x="196" y="410" class="tm-mono" font-size="9.5"><tspan fill="#ebbcba">~/app</tspan><tspan fill="#c4a7e7"> main</tspan><tspan fill="#31748f"> ❯ </tspan><tspan fill="#9ccfd8">█</tspan></text>
+    <text x="196" y="424" class="tm-mono" font-size="9.5" fill="#31748f">+ let theme = &quot;new&quot;</text>
+    <text x="196" y="438" class="tm-mono" font-size="9.5" fill="#eb6f92">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="95.0" data-y="499.0" data-w="158">
+    <rect x="16" y="474" width="158" height="50" rx="6" fill="#2e3440" stroke="#d8dee9" stroke-opacity="0.16"></rect>
+    <text x="26" y="490" class="tm-mono" font-size="9.5"><tspan fill="#88c0d0">~/app</tspan><tspan fill="#b48ead"> main</tspan><tspan fill="#a3be8c"> ❯ </tspan><tspan fill="#81a1c1">█</tspan></text>
+    <text x="26" y="504" class="tm-mono" font-size="9.5" fill="#a3be8c">+ let theme = &quot;new&quot;</text>
+    <text x="26" y="518" class="tm-mono" font-size="9.5" fill="#bf616a">- let theme = &quot;old&quot;</text>
+  </g>
+  <g class="tm-tile" data-x="265.0" data-y="499.0" data-w="158">
+    <rect x="186" y="474" width="158" height="50" rx="6" fill="#282828" stroke="#ebdbb2" stroke-opacity="0.16"></rect>
+    <text x="196" y="490" class="tm-mono" font-size="9.5"><tspan fill="#689d6a">~/app</tspan><tspan fill="#b16286"> main</tspan><tspan fill="#98971a"> ❯ </tspan><tspan fill="#458588">█</tspan></text>
+    <text x="196" y="504" class="tm-mono" font-size="9.5" fill="#98971a">+ let theme = &quot;new&quot;</text>
+    <text x="196" y="518" class="tm-mono" font-size="9.5" fill="#cc241d">- let theme = &quot;old&quot;</text>
+  </g>
+</svg>
+              <p class="tm-count" aria-hidden="true"><span class="tm-count-number">854</span><span class="tm-count-label"><span>T</span><span>h</span><span>e</span><span>m</span><span>e</span><span>s</span></span></p>
+            </figure>
+          </div>
+        </div>
+<script>
+/* The themes burst: the live site's (site/assets/js/landing.js), its scroll progress swapped for
+   a clock, so it plays once when the band comes into view, as every built visual on the page
+   does, then holds. Every frame is a function of t, seconds into the video's 2.4s first beat
+   (WorkroomThemes.swift, sceneHook), whose timings, easings and spiral it keeps. */
+(() => {
+  const scene = document.querySelector(".themes-scene");
+  if (!scene || matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) return;
+  if (new URLSearchParams(location.search).has("at")) return;
+  const TIMELINE = 2.4;
+  const clamp = (n) => Math.min(1, Math.max(0, n));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const progressOf = (t, start, length) => clamp((t - start) / length);
+  const expoOut = (x) => (x >= 1 ? 1 : 1 - 2 ** (-10 * x));
+  const expoIn = (x) => (x <= 0 ? 0 : 2 ** (10 * (x - 1)));
+  const expoInOut = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 2 ** (20 * x - 10) / 2 : (2 - 2 ** (-20 * x + 10)) / 2);
+  // A damped spring from 0 to 1 that overshoots a little; x is normalised time (1 is settled).
+  const spring = (x, bounce = 1) => (x <= 0 ? 0 : x >= 1.4 ? 1 : 1 - Math.exp(-7.5 * x) * Math.cos((10 + 6 * bounce) * x));
+  // The same scatter on every load: each swatch's delay, tilt and drift from a seeded generator.
+  const random = (seed) => {
+    let s = seed + 0x6d2b79f5;
+    return () => {
+      s = Math.imul(s ^ (s >>> 15), s | 1) + 0x6d2b79f5;
+      let r = Math.imul(s ^ (s >>> 7), s | 61) ^ s;
+      r = (r + Math.imul(r ^ (r >>> 13), r | 1)) ^ r;
+      return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+  const motion = (index) => {
+    const next = random(index + 1);
+    return { delay: next() * 0.25, tilt: (next() - 0.5) * 0.9, drift: next() - 0.5 };
+  };
+  const field = scene.querySelector(".tm-field");
+  const mock = scene.querySelector(".themes-mock");
+  const shadow = mock.querySelector(".tm-shadow");
+  const head = scene.querySelector(".themes-head");
+  const count = mock.querySelector(".tm-count");
+  const number = count.querySelector(".tm-count-number");
+  const letters = [...count.querySelectorAll(".tm-count-label span")];
+  const total = Number(number.textContent);
+  const flakes = [...field.querySelectorAll(".tm-fs")].map((el) => ({
+    el, spot: el.closest("svg"), index: Number(el.dataset.i), depth: Number(el.dataset.d), ...motion(Number(el.dataset.i)),
+  }));
+  let g;
+  // Where a swatch is in the burst at time t, from the middle, in the video's frame (1920 by
+  // 1080) scaled to the band, and how it turns.
+  const burstAt = (t, index, depth, drift, tilt) => {
+    const spread = expoOut(progressOf(t, 0, 1.1));
+    const angle = index * 2.39996 + t * 0.25 * (depth - 0.4);
+    const distance = (180 + Math.sqrt(index) * 105) * spread * depth;
+    return { x: Math.cos(angle) * distance * 1.25 * g.sx, y: Math.sin(angle) * distance * 0.8 * g.sy, rotate: tilt + t * 0.3 * drift };
+  };
+  // Layout, measured when it plays: the pane on screen (wide, or narrow on a phone) and where
+  // its middle is in the field's coordinates.
+  const measure = () => {
+    const settings = [...mock.querySelectorAll(".tm-settings")].find((svg) => svg.getClientRects().length);
+    const view = settings.viewBox.baseVal;
+    const sr = settings.getBoundingClientRect();
+    const fr = field.getBoundingClientRect();
+    const scale = sr.width / view.width;
+    const restScale = parseFloat(getComputedStyle(field.querySelector(".tm-fs-size")).scale) || 1;
+    g = {
+      sx: fr.width / 1920, sy: scene.getBoundingClientRect().height / 1080,
+      cx: sr.left + sr.width / 2 - fr.left, cy: sr.top + sr.height / 2 - fr.top,
+      scale, view, flakeScale: ((150 / 1400) * view.width * scale * 1.15) / (150 * restScale),
+      frame: settings.querySelector(".tm-frame"),
+      washes: [...settings.querySelectorAll(".tm-neutral")],
+      pops: [...settings.querySelectorAll(".tm-pop")],
+      tiles: [...settings.querySelectorAll(".tm-tile")].map((el, n) => ({
+        el, x: Number(el.dataset.x), y: Number(el.dataset.y), width: Number(el.dataset.w), index: 3 + n * 6, ...motion(1000 + n),
+      })),
+    };
+    flakes.forEach((f) => { f.restX = f.spot.x.baseVal.value; f.restY = f.spot.y.baseVal.value; });
+  };
+  const render = (t) => {
+    const { cx, cy, scale, view, flakeScale } = g;
+    // The field: out of the middle with the burst, then easing to rest.
+    const settle = expoInOut(progressOf(t, 1.0, 0.9));
+    flakes.forEach(({ el, index, depth, delay, tilt, drift, restX, restY }) => {
+      const appear = spring(progressOf(t, delay, 0.7), 0.6);
+      const b = burstAt(t, index, depth, drift, tilt);
+      const x = lerp(cx + b.x, restX, settle) - restX;
+      const y = lerp(cy + b.y, restY, settle) - restY;
+      el.style.opacity = clamp(appear * 4);
+      el.style.transform = `translate(${x}px, ${y}px) rotate(${b.rotate * (1 - settle)}rad) scale(${Math.max(0, appear * lerp(flakeScale, 1, settle))})`;
+    });
+    // The tiles: in the burst like any swatch, then to their places in the grid.
+    const land = expoInOut(progressOf(t, 1.05, 0.7));
+    g.tiles.forEach(({ el, x, y, width, index, delay, tilt, drift }) => {
+      const appear = spring(progressOf(t, delay, 0.7), 0.6);
+      const b = burstAt(t, index, 1, drift, tilt);
+      const dx = (view.width / 2 + b.x / scale - x) * (1 - land);
+      const dy = (view.height / 2 + b.y / scale - y) * (1 - land);
+      const size = lerp((150 * 1.15 * (view.width / 1400)) / width, 1, land);
+      el.style.opacity = clamp(appear * 4);
+      el.style.transform = land >= 1 ? "" : `translate(${dx}px, ${dy}px) rotate(${b.rotate * (1 - land)}rad) scale(${Math.max(0, appear * size)})`;
+    });
+    // The window resolves around the tiles as the count clears; then the previews take the
+    // theme's colours and a star pops on.
+    const frameIn = progressOf(t, 1.35, 0.7);
+    const frameScale = frameIn >= 1 ? "" : `scale(${0.94 + 0.06 * spring(frameIn, 0.5)})`;
+    g.frame.style.opacity = shadow.style.opacity = expoOut(frameIn);
+    g.frame.style.transform = shadow.style.transform = frameScale;
+    const wash = 1 - expoInOut(progressOf(t, 1.85, 0.4));
+    g.washes.forEach((el) => { el.style.opacity = wash; });
+    const pop = progressOf(t, 2.05, 0.35);
+    g.pops.forEach((el) => { el.style.opacity = clamp(pop * 4); el.style.transform = pop >= 1 ? "" : `scale(${spring(pop, 1.2)})`; });
+    // The head: once the window has formed, never over the burst or the count.
+    const headIn = progressOf(t, 1.75, 0.45);
+    head.style.opacity = expoOut(headIn);
+    head.style.transform = headIn >= 1 ? "" : `translateY(${(1 - expoOut(headIn)) * 12}px)`;
+    // The count pops in and runs up, then blows past the reader as the tiles land.
+    const leave = progressOf(t, 0.95, 0.4);
+    count.style.visibility = leave >= 1 ? "hidden" : "";
+    if (leave >= 1) return;
+    const popIn = spring(progressOf(t, 0, 0.6), 0.7);
+    number.textContent = Math.round(total * expoOut(progressOf(t, 0.05, 0.85)));
+    number.style.transform = `scale(${0.6 + 0.4 * popIn})`;
+    count.style.opacity = (1 - leave) ** 2 * clamp((t - 0.04) / 0.12);
+    count.style.transform = `scale(${1 + expoIn(leave) * 2.2})`;
+    letters.forEach((letter, i) => {
+      const p = progressOf(t - 0.3, i * 0.04, 0.55);
+      letter.style.opacity = clamp(p * 4);
+      letter.style.transform = `translateY(${(1 - spring(p, 0.35)) * 1.05}em)`;
+    });
+  };
+  // Rewound before the first paint; played once when 35% of it shows (or it fills half the screen).
+  scene.classList.add("is-live");
+  // The head plays with the burst, not the page's reveal.
+  head.removeAttribute("data-reveal");
+  measure();
+  render(0);
+  const seen = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting && (e.intersectionRatio >= 0.35 || e.intersectionRect.height >= innerHeight * 0.5))) return;
+    seen.disconnect();
+    measure();
+    let start;
+    const step = (now) => {
+      start ??= now;
+      const t = Math.min(TIMELINE, (now - start) / 1000);
+      render(t);
+      if (t < TIMELINE) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }, { threshold: [0, 0.2, 0.35, 0.6] });
+  seen.observe(scene);
+  addEventListener("resize", () => { if (g) measure(); });
+})();
+</script>
 
         <article class="features-ch">
           <div class="features-head" data-reveal>
