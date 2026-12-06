@@ -2,8 +2,8 @@ import SwiftUI
 import WorkroomDomain
 
 /// Where each inspector section was scrolled to, per repository or folder a terminal's inspector
-/// follows (#810), and where Files was per workroom or project. Not observed: a section reads it only when it switches, and a scroll writing it
-/// must not re-render anything.
+/// follows (#810), and where Files was per workroom or project. Not observed: a section reads it
+/// only when it switches, and a scroll writing it must not re-render anything.
 ///
 /// Bounded, least recently used first (#812 F7), and apart per kind, so browsing many folders in
 /// one repository never evicts other repositories' Changes and History offsets.

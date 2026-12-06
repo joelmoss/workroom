@@ -30,7 +30,10 @@ final class FileTreeModel: ObservableObject {
 
   /// The sorted root nodes of the current target's tree.
   @Published private(set) var roots: [FileNode] = []
-  @Published private(set) var state: State = .idle
+  @Published private(set) var state: State = .idle {
+    // The watch re-lists on a `git init` only while the folder lists as no repository.
+    didSet { if (oldValue == .unavailable) != (state == .unavailable) { updateWatchScope() } }
+  }
   /// Expanded directory paths; the panel toggles entries. Kept per tree and folder shown, and
   /// restored when the tree returns to one (#810).
   @Published var expanded: Set<String> = [] {
@@ -43,6 +46,12 @@ final class FileTreeModel: ObservableObject {
 
   /// The visible rows for the current tree + expansion — what the panel iterates.
   var rows: [FileTreeRow] { FileTreeBuilder.flatten(roots, expanded: expanded) }
+
+  /// Whether a folder the panel shows is open: what Collapse All has to fold. Not `expanded`
+  /// alone, which also holds folders inside a closed one and folders since deleted.
+  var showsOpenFolder: Bool {
+    rows.contains { $0.node.isDirectory && expanded.contains($0.node.path) }
+  }
 
   private var currentPath: String?
   private var currentLocation: RepositoryLocation?
@@ -125,6 +134,12 @@ final class FileTreeModel: ObservableObject {
   /// A reload arrived while `listing` was in flight for the same location: run exactly one more when
   /// it finishes, so the tree still ends up reflecting the LAST change.
   private var followUp = false
+  /// The re-list queued after a failure of the moment kept the tree shown (`scheduleRetry`), and
+  /// how many such failures came in a row.
+  private var retryTask: Task<Void, Never>?
+  private var retryAttempts = 0
+  /// How long the first of those re-lists waits. A seam for tests.
+  private let retryDelay: Duration
 
   /// Where listings are routed; tests pass one whose remote hosts connect nothing.
   private let router: RepositoryRouter
@@ -151,8 +166,10 @@ final class FileTreeModel: ObservableObject {
     readDirectories: @escaping @Sendable ([String], String) -> [String: [FileNode]] = {
       FileTreeModel.readPlain($0, under: $1)
     },
-    resolveHome: (@Sendable () -> String)? = nil
+    resolveHome: (@Sendable () -> String)? = nil,
+    retryDelay: Duration = .seconds(2)
   ) {
+    self.retryDelay = retryDelay
     self.runner = runner
     self.router = router
     self.diskReadTimeout = diskReadTimeout
@@ -168,6 +185,7 @@ final class FileTreeModel: ObservableObject {
     loadTask?.cancel()
     plainTask?.cancel()
     listing?.task.cancel()
+    retryTask?.cancel()
     // No `watcher?.stop()`: this model is the watcher's only owner, and `HostFileWatcher` stops its
     // watch in its own `deinit` (a nonisolated deinit can't reach the main-actor property anyway).
   }
@@ -329,6 +347,7 @@ final class FileTreeModel: ObservableObject {
     // A remote tree is keyed by its location, so it is kept before that changes.
     rememberExpansion()
     currentLocation = location
+    retryAttempts = 0
     plainListings = [:]
     dirty = false
     expanded = recalledExpansion()
@@ -428,6 +447,8 @@ final class FileTreeModel: ObservableObject {
   }
 
   private func cancelListing() {
+    retryTask?.cancel()
+    retryTask = nil
     plainTask?.cancel()
     plainTask = nil
     plainTaskID = nil
@@ -464,6 +485,7 @@ final class FileTreeModel: ObservableObject {
   private func apply(_ result: TreeListing, at location: RepositoryLocation) {
     switch result {
     case .unchanged:
+      retryAttempts = 0
       // The same output as the tree shown: nothing to build or publish. A folder git lists
       // nothing under is read from disk, which git's output says nothing about.
       if readsSubfolderFromDisk {
@@ -472,6 +494,7 @@ final class FileTreeModel: ObservableObject {
         state = .loaded
       }
     case .tree(let built):
+      retryAttempts = 0
       let replaced = listedRoots
       listedRoots = built.roots
       listingSignature = built.signature
@@ -482,6 +505,37 @@ final class FileTreeModel: ObservableObject {
       Self.releaseOffMain(replaced)
     case .other(let other):
       apply(other)
+      // A re-list that failed for a reason of the moment keeps the tree shown, with no Try Again
+      // and no header Refresh on a local tree, and the change that asked for it is spent: list
+      // again by itself, backing off while the failure lasts.
+      switch other {
+      case .interrupted, .transient:
+        if state == .loaded { scheduleRetry(location) }
+      default:
+        break
+      }
+    }
+  }
+
+  /// Re-list `location` after `retryDelay`, doubling per failure in a row up to 30 seconds. One
+  /// retry at a time; a switch to another tree cancels it, and a hidden Files lists on its return.
+  private func scheduleRetry(_ location: RepositoryLocation) {
+    guard retryTask == nil else { return }
+    if paused {
+      dirty = true
+      return
+    }
+    let delay = min(retryDelay * (1 << min(retryAttempts, 4)), .seconds(30))
+    retryAttempts += 1
+    retryTask = Task { [weak self] in
+      try? await Task.sleep(for: delay)
+      guard !Task.isCancelled, let self, self.currentLocation == location else { return }
+      self.retryTask = nil
+      if self.paused {
+        self.dirty = true
+        return
+      }
+      self.reload()
     }
   }
 
@@ -492,7 +546,10 @@ final class FileTreeModel: ObservableObject {
       break
     case .failed(let error):
       forgetTree()
-      state = .failed(error.localizedDescription, retryable: true)
+      // Only a host that didn't answer may answer next time. One that is asleep, gone, signed
+      // out of or made by an older build fails the same way until the user acts.
+      let retryable = if case .unavailable = error { true } else { false }
+      state = .failed(error.localizedDescription, retryable: retryable)
     case .tooLarge:
       forgetTree()
       // Listing again lists the same too-large tree.
@@ -715,7 +772,8 @@ final class FileTreeModel: ObservableObject {
     interest.set(
       WatchScope(
         root: location.path, plain: isPlain, base: isPlain ? "" : subfolder,
-        visible: Set(visibleDirectories), known: listedDirectories, home: home))
+        visible: Set(visibleDirectories), known: listedDirectories, home: home,
+        awaitsRepository: state == .unavailable))
   }
 
   /// What the watch compares a change against: the tree's folder, how it lists, the folder it
@@ -728,6 +786,8 @@ final class FileTreeModel: ObservableObject {
     var visible: Set<String>
     var known: Set<String>
     var home: String
+    /// The folder lists as no repository: a `.git` appearing at its root (a `git init`) re-lists.
+    var awaitsRepository = false
   }
 
   /// What a batch of changes means for the tree: nothing, something it doesn't show (re-listed
@@ -750,6 +810,14 @@ final class FileTreeModel: ObservableObject {
     _ changed: [String], overflow: Bool, scope: WatchScope, exists: (String) -> Bool
   ) -> WatchVerdict {
     if overflow { return .reload }
+    // git's own directory never counts, except while the folder waits to become a repository.
+    if scope.awaitsRepository, !scope.plain,
+      changed.contains(where: {
+        relativePath($0, root: scope.root).map { $0 == ".git" || $0.hasPrefix(".git/") } ?? false
+      })
+    {
+      return .reload
+    }
     if scope.plain || HostFileWatcher.isTooBroadToWatch(scope.root, home: scope.home) {
       return touchesListed(changed, root: scope.root, listed: scope.visible) ? .reload : .ignore
     }

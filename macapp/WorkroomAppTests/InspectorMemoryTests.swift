@@ -261,6 +261,23 @@ final class InspectorMemoryTests: XCTestCase {
     XCTAssertEqual(model.expanded, [])
   }
 
+  /// Value: protects=Collapse All enabled only while a folder the tree shows is open;
+  /// fails_when=it stays enabled for a folder inside a closed one, or one since deleted;
+  /// why_new=review of Collapse All; seam=FileTreeModel; no_claim=the button's rendering
+  func testCollapseAllIsOfferedOnlyForAShownOpenFolder() async throws {
+    let model = FileTreeModel()
+    let app = repo("app")
+    model.activate(path: app)
+    await eventually { model.state == .loaded }
+    XCTAssertFalse(model.showsOpenFolder)
+    model.expanded = ["src", "src/lib"]
+    XCTAssertTrue(model.showsOpenFolder)
+    model.expanded = ["src/lib"]
+    XCTAssertFalse(model.showsOpenFolder, "src/lib is inside the closed src")
+    model.expanded = ["gone"]
+    XCTAssertFalse(model.showsOpenFolder, "a folder no longer in the tree")
+  }
+
   /// Value: protects=a workroom's expansion kept when its terminal's followed subfolder comes and
   /// goes at the same repository; fails_when=returning to the workroom's root collapses it;
   /// why_new=expansion for workroom trees; seam=FileTreeModel; no_claim=—
