@@ -2016,8 +2016,8 @@ import WorkroomVCS
 
   /// The CLI under `-WorkroomUITestScriptedCreate 1` (#483): the real one for everything but a local
   /// create, which it plays out over a few seconds, as `workroom create --json` would report it: the
-  /// fetch skipped, the worktree, "created", then a short setup script. The workroom it makes is a
-  /// directory `UITestFixture.projects()` lists once it exists.
+  /// fetch skipped, the worktree, "created", then a six-second setup script. The workroom it makes
+  /// is a directory `UITestFixture.projects()` lists once it exists.
   final class ScriptedCreateCLI: WorkroomCLIProtocol {
     static let shared = ScriptedCreateCLI()
     private let base = WorkroomCLI.shared
@@ -2070,8 +2070,10 @@ import WorkroomVCS
         StreamEvent(
           type: "created", phase: nil, text: nil, name: name, path: path, setup: true, warning: ""))
       step("script", "running")
+      // Long enough that a slow CI runner still sees it mid-run: the test reads several elements
+      // after the script's row shows before it checks Done isn't offered yet.
       for line in ["Installing dependencies…", "Done."] {
-        try await Task.sleep(for: .seconds(1))
+        try await Task.sleep(for: .seconds(3))
         log(line, "script")
       }
       step("script", "done")
