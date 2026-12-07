@@ -48,7 +48,10 @@ final class TitleBarTabGroupUITests: XCTestCase {
     return false
   }
 
-  private func waitFor(_ condition: @escaping () -> Bool, timeout: TimeInterval = 6) -> Bool {
+  /// `timeout` covers the slowest condition here, `openTabRows(of:)` on a folded row: the
+  /// expectation's first poll comes after a second and clicks the row's tab to unfold it, and the
+  /// next counts its rows, each 2–3 s of queries on a CI runner. Six seconds flaked there.
+  private func waitFor(_ condition: @escaping () -> Bool, timeout: TimeInterval = 20) -> Bool {
     let met = XCTNSPredicateExpectation(
       predicate: NSPredicate { _, _ in condition() }, object: nil)
     return XCTWaiter().wait(for: [met], timeout: timeout) == .completed
