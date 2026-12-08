@@ -31,7 +31,7 @@ extension TextLineStorage {
 
   // Each iterator steps from a line's node to the next (`position(after:)`), reading the node's
   // length and height as it steps, so a line's height may change while it is walked. Adding or
-  // removing lines may not: collect the lines first, as `removeLayoutLinesIn` does. The layout
+  // removing lines may not: collect the lines first, as `TextLineStorage.rebuild` does. The layout
   // manager's own iterators look lines up by index instead, for a layout pass that may.
 
   public struct TextLineStorageYIterator: LazySequenceProtocol, IteratorProtocol {

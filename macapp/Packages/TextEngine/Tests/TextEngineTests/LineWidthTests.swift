@@ -36,6 +36,20 @@ struct LineWidthTests {
     #expect(narrower < wide * 0.6 && narrower > wide * 0.4)
   }
 
+  @Test("Shortening the widest line out of view narrows the view too")
+  func shorteningWidestLineOutOfView() {
+    let text = "\(long)\n" + (0..<200).map { "short \($0)" }.joined(separator: "\n")
+    let harness = EngineHarness(text: text, wrap: false, size: NSSize(width: 400, height: 300))
+    #expect(harness.textView.frame.width > 10_000)
+    harness.scroll(to: NSPoint(x: 0, y: harness.textView.frame.height))
+    harness.frame()
+
+    harness.textView.replaceCharacters(
+      in: NSRange(location: 10, length: 1_990), with: "", skipUpdateSelection: true)
+    harness.frame()
+    #expect(harness.textView.frame.width < 1_000)
+  }
+
   @Test("Deleting a shorter line leaves the width alone")
   func deletingShorterLine() {
     let harness = harness()
