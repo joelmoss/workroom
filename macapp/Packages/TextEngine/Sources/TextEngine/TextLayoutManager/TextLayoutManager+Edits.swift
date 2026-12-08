@@ -48,7 +48,6 @@ extension TextLayoutManager: NSTextStorageDelegate {
     insertNewLines(for: editedRange)
 
     attachments.textUpdated(atOffset: editedRange.location, delta: delta)
-    colourTable.textEdited(in: editedRange)
 
     invalidateLayoutForRange(insertedStringRange)
   }
@@ -73,11 +72,13 @@ extension TextLayoutManager: NSTextStorageDelegate {
         // Need to merge line with one after it after updating this line to remove the end of the line
         lineWidths.remove(nextLine.data)
         lineStorage.delete(lineAt: nextLine.range.location)
+        colourTable.edited(linePosition.data)
         let delta = -intersection.length + nextLine.range.length
         if delta != 0 {
           lineStorage.update(atOffset: linePosition.range.location, delta: delta, deltaHeight: 0)
         }
       } else {
+        colourTable.edited(linePosition.data)
         lineStorage.update(
           atOffset: linePosition.range.location, delta: -intersection.length, deltaHeight: 0)
       }
@@ -113,6 +114,7 @@ extension TextLayoutManager: NSTextStorageDelegate {
       if location == lineStorage.length {
         // Insert a new line at the end of the document, need to insert a new line 'cause there's nothing to
         // split. Also, append the new text to the last line.
+        if let last = lineStorage.last { colourTable.edited(last.data) }
         lineStorage.update(atOffset: location, delta: insertedString.length, deltaHeight: 0.0)
         lineStorage.insert(
           line: TextLine(),
@@ -131,14 +133,25 @@ extension TextLayoutManager: NSTextStorageDelegate {
           lineStorage.update(atOffset: location, delta: lineDelta, deltaHeight: 0.0)
         }
 
+        let tail = TextLine()
+        if location == linePosition.range.location {
+          // Split at its start: the line's whole text moves down, unchanged.
+          colourTable.moved(from: linePosition.data, to: tail)
+        } else {
+          colourTable.edited(linePosition.data)
+        }
         lineStorage.insert(
-          line: TextLine(),
+          line: tail,
           atOffset: splitLocation,
           length: splitLength,
           height: estimateLineHeight()
         )
       }
     } else {
+      // As `update` finds it: the offset just past the text is in the last line.
+      let line =
+        location == lineStorage.length ? lineStorage.last : lineStorage.getLine(atOffset: location)
+      if let line { colourTable.edited(line.data) }
       lineStorage.update(atOffset: location, delta: insertedString.length, deltaHeight: 0.0)
     }
   }
