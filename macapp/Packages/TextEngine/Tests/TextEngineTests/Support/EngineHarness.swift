@@ -48,7 +48,21 @@ final class EngineHarness {
   func scroll(to point: NSPoint) {
     scrollView.contentView.scroll(to: point)
     scrollView.reflectScrolledClipView(scrollView.contentView)
+    // The text view hears of the scroll through a notification queued on the main queue.
+    while CFRunLoopRunInMode(.defaultMode, 0, true) == .handledSource {}
     frame()
+  }
+
+  /// Draws the window's views into their layers, as a frame on screen would. Unlike `render()`,
+  /// a view draws only what AppKit asks of it.
+  func display() {
+    window.displayIfNeeded()
+    if let layer = window.contentView?.layer { Self.displayLayers(layer) }
+  }
+
+  private static func displayLayers(_ layer: CALayer) {
+    layer.displayIfNeeded()
+    for sublayer in layer.sublayers ?? [] { displayLayers(sublayer) }
   }
 
   /// The fragment views on screen now.
@@ -96,6 +110,16 @@ final class CountingFragmentView: LineFragmentView {
 
   override var needsDisplay: Bool {
     didSet { if needsDisplay { redrawRequests += 1 } }
+  }
+
+  /// The parts of the view AppKit has had it draw, in the text view's coordinates.
+  var drawn: NSRect = .null
+
+  override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+    if let textView = superview?.superview {
+      drawn = drawn.union(convert(dirtyRect.intersection(visibleRect), to: textView))
+    }
   }
 
   override func viewWillMove(toSuperview newSuperview: NSView?) {
