@@ -49,6 +49,8 @@ extension TextLayoutManager: NSTextStorageDelegate {
       if let line = applied.edited {
         colourTable.edited(line)
         line.setNeedsLayout()
+        // Its width is counted again when it is laid out, which may be only when it is in view.
+        lineWidths.remove(line)
       }
     }
 
