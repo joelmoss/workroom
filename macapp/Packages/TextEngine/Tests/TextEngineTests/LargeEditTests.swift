@@ -49,7 +49,10 @@ struct LargeEditTests {
     }
   }
 
-  static let pieces = ["a", "bc", "\n", "\n", "\r\n", "\r", "def\n", ""]
+  /// Line breaks of every kind: `getNextLine` also breaks at U+2028, U+2029 and NEL.
+  static let pieces = [
+    "a", "bc", "\n", "\n", "\r\n", "\r", "def\n", "", "\u{2028}", "\u{2029}", "\u{85}",
+  ]
 
   @Test("Random edits leave the same lines and colour either way", arguments: 0..<40)
   func randomEdits(seed: UInt64) {
@@ -131,6 +134,23 @@ struct LargeEditTests {
 
     #expect(harness.layoutManager.lineStorage.count == 251)
     #expect(harness.layoutManager.lineStorage.length == storage.length)
+  }
+
+  @Test("A replace outside an editing group still scrolls to the caret")
+  func replaceScrollsToCaret() {
+    let text = (0..<300).map { "line \($0)" }.joined(separator: "\n")
+    let harness = EngineHarness(text: text, size: NSSize(width: 400, height: 300))
+    harness.window.makeFirstResponder(harness.textView)
+    harness.textView.selectionManager.setSelectedRange(NSRange(location: 0, length: 0))
+    harness.frame()
+    harness.textView.selectionManager.updateSelectionViews()
+    harness.scroll(to: NSPoint(x: 0, y: harness.textView.frame.height))
+    harness.frame()
+    #expect(harness.textView.visibleRect.minY > 1_000)
+
+    harness.textView.replaceCharacters(in: NSRange(location: 0, length: 0), with: "x")
+    harness.frame()
+    #expect(harness.textView.visibleRect.minY < 100)
   }
 
   @Test("Through the text view, a large paste and its undo leave the lines a build would")
