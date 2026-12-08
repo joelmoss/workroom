@@ -63,6 +63,18 @@ The files one commit changes, with its message and authors. The working tree's c
 **Diff**:
 The patch for one file in a changeset.
 
+**File tab**:
+A content tab showing one working-tree file, which the user can edit and save, on this Mac or on a host. Workroom opens files only in file tabs, never in an outside editor.
+_Avoid_: File viewer, file editor, Open in Editor
+
+**Go to File**:
+Finding a file in the focused workroom by typing part of its path, and opening it in a file tab.
+_Avoid_: Quick Open, file picker
+
+**Find in Workroom**:
+Searching the text of every file in one workroom, and replacing it across them. Find on its own means searching within one tab.
+_Avoid_: Project search, global search
+
 **History**:
 The log of commits on a workroom's branch.
 _Avoid_: Navigation history (a different thing, see App shell)
