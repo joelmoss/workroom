@@ -91,9 +91,16 @@ final class CountingRenderDelegate: TextLayoutManagerRenderDelegate {
 
 final class CountingFragmentView: LineFragmentView {
   var redrawRequests = 0
+  /// Times the view was added to, moved within or taken from a view tree.
+  var treeMoves = 0
 
   override var needsDisplay: Bool {
     didSet { if needsDisplay { redrawRequests += 1 } }
+  }
+
+  override func viewWillMove(toSuperview newSuperview: NSView?) {
+    super.viewWillMove(toSuperview: newSuperview)
+    treeMoves += 1
   }
 }
 

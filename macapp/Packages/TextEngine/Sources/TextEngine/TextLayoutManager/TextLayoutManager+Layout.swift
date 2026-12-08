@@ -305,7 +305,11 @@ extension TextLayoutManager {
     view.setLineFragment(
       lineFragment.data, fragmentRange: fragmentRange, renderer: lineFragmentRenderer)
     view.frame.origin = CGPoint(x: edgeInsets.left, y: yPos)
-    layoutView?.addSubview(view, positioned: .below, relativeTo: nil)
+    // Added once, below the cursors and selections. Adding a view that is already a subview moves
+    // it, and AppKit's work for that grows with the number of subviews.
+    if let layoutView, view.superview !== layoutView {
+      layoutView.addSubview(view, positioned: .below, relativeTo: nil)
+    }
     view.needsDisplay = true
   }
 

@@ -34,6 +34,12 @@ let isEnabled: Bool = {
 struct TextEnginePerformanceTests {
   @Test(arguments: Fixtures.Kind.allCases, [true, false])
   func budgets(fixture: Fixtures.Kind, wrap: Bool) {
+    // TEXT_ENGINE_FIXTURE=swift_8mb runs one fixture, to profile it.
+    if let only = ProcessInfo.processInfo.environment["TEXT_ENGINE_FIXTURE"],
+      only != "\(fixture)"
+    {
+      return
+    }
     let bench = Bench(text: Fixtures.text(fixture), wrap: wrap)
     let label = "\(fixture) wrap \(wrap ? "on" : "off")"
     let results = bench.run()

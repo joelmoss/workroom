@@ -30,3 +30,8 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
 - With wrap off: a shadowed `maxFoundLineWidth` that kept the view from growing wider than the
   window is fixed, and a wider document no longer lays out the lines on screen again.
 - Changing the layout manager's render delegate drops the fragment views made for the old one.
+- Views exist only for the lines in view. A view not yet in a window has an empty visible rect,
+  where AppKit's would be its whole bounds and every line of the file would be laid out, leaving
+  thousands of hidden subviews. Layout adds a fragment view only when it isn't already a subview:
+  AppKit's work for adding one grows with the subview count. Together these took typing in an
+  8 MB file from 85 ms a keystroke to under 1 ms.
