@@ -101,6 +101,38 @@ struct LargeEditTests {
     #expect(layoutManager.rebuildsLines(touched: 1, inserted: 3_000))
   }
 
+  /// Undo and redo replace text inside their own editing group, so the lines aren't updated until
+  /// the group ends: a replace in the group mustn't lay them out to scroll to the caret.
+  @Test("A replace inside an editing group doesn't lay out lines the edit hasn't updated yet")
+  func replaceInsideEditingGroup() {
+    let text = (0..<300).map { "line \($0)" }.joined(separator: "\n")
+    let harness = EngineHarness(text: text, size: NSSize(width: 400, height: 300))
+    harness.window.makeFirstResponder(harness.textView)
+    harness.textView.selectionManager.setSelectedRange(NSRange(location: 0, length: 0))
+    harness.frame()
+    harness.textView.selectionManager.updateSelectionViews()
+    harness.scroll(to: NSPoint(x: 0, y: harness.textView.frame.height))
+    harness.frame()
+    #expect(
+      !harness.textView.visibleRect.contains(
+        harness.textView.selectionManager.textSelections[0].boundingRect))
+    // The lines in view wait for layout, as after a change of width.
+    harness.layoutManager.setNeedsLayout()
+
+    // Delete the lines in view, as undoing a paste there does, with the caret out of view.
+    let storage = harness.textView.textStorage!
+    let cut = (text as NSString).range(of: "line 250")
+    storage.beginEditing()
+    harness.textView.replaceCharacters(
+      in: NSRange(location: cut.location, length: storage.length - cut.location), with: "",
+      skipUpdateSelection: true)
+    storage.endEditing()
+    harness.frame()
+
+    #expect(harness.layoutManager.lineStorage.count == 251)
+    #expect(harness.layoutManager.lineStorage.length == storage.length)
+  }
+
   @Test("Through the text view, a large paste and its undo leave the lines a build would")
   func largePasteAndUndo() {
     let text = (0..<3_000).map { "line \($0)" }.joined(separator: "\n")
