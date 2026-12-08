@@ -83,6 +83,27 @@ struct GlyphDrawingTests {
     #expect(differing <= inked / 200, "\(differing) of \(inked) inked pixels differ")
   }
 
+  /// Core Text raises or lowers these marks off the baseline. The reference is `CTRunDraw`, Core
+  /// Text drawing each run: `CTLineDraw` renders Arabic vowel marks a shade differently again, and
+  /// its own `CTRunDraw` differs from it as much.
+  @Test(
+    "Marks Core Text moves off the baseline draw where it puts them",
+    arguments: ["q\u{30C}\u{301}\u{327} e\u{323}\u{302}", "بِسْمِ ٱللَّٰهِ"])
+  func marksKeepTheirOffsets(text: String) {
+    let ctLine = line(text)
+    let origin = CGPoint(x: 4, y: 24)
+    let reference = context(width: 600, height: 40)
+    reference.textPosition = origin
+    for run in CTLineGetGlyphRuns(ctLine) as! [CTRun] { CTRunDraw(run, reference, CFRange()) }
+
+    let ours = context(width: 600, height: 40)
+    GlyphDrawing(context: ours, origin: origin, clip: nil, spans: [], lineStart: 0).draw(ctLine)
+
+    let (differing, inked) = differingPixels(reference, ours)
+    #expect(inked > 50)
+    #expect(differing <= inked / 50, "\(differing) of \(inked) inked pixels differ")
+  }
+
   @Test("Glyphs outside the clip aren't drawn; those inside are")
   func cullsToClip() {
     let ctLine = line(String(repeating: "abcdefghij", count: 30))  // about 2,500 points wide
