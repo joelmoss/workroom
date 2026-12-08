@@ -815,7 +815,10 @@ fn a_folder_listing_stays_inside_the_root() {
     symlink("real", root.join("inside/alias")).unwrap();
     for path in ["out", "inside/out", "inside/alias"] {
         let reply = list_directory_request(&root, path);
-        assert_eq!(reply["error"]["Refused"], "symbolic link", "{path}: {reply}");
+        assert_eq!(
+            reply["error"]["Refused"], "symbolic link",
+            "{path}: {reply}"
+        );
     }
     // A link on the way, not at the leaf: the descriptor check catches it.
     let reply = list_directory_request(&root, "out/deeper");

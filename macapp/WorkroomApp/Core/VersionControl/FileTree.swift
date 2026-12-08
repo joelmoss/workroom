@@ -53,8 +53,24 @@ struct FileNode: Identifiable, Equatable, Sendable {
   /// Sorted children (directories first, then files; each group alpha, case-insensitive). `nil` for
   /// a file leaf.
   let children: [FileNode]?
+  /// Ignored by git (#901): shown dimmed. An ignored DIRECTORY is listed once and never walked, so
+  /// its `children` are always `[]`; what it holds is read when the tree opens it
+  /// (`FileTreeModel.ignoredFolders`).
+  var isIgnored = false
 
   var id: String { path }
+
+  /// An ignored folder, whose contents are read only when it is opened.
+  var isLazyFolder: Bool { isDirectory && isIgnored }
+}
+
+/// What the tree knows of an ignored folder's contents, read when it opens (#901).
+enum IgnoredFolder: Equatable, Sendable {
+  /// Being read for the first time: the folder's row shows a spinner.
+  case loading
+  case loaded([FileNode])
+  /// The read failed, and why: shown as a note under the folder.
+  case failed(String)
 }
 
 /// One visible row of the tree: a node plus its indent depth. Produced by flattening the tree
@@ -63,6 +79,12 @@ struct FileNode: Identifiable, Equatable, Sendable {
 struct FileTreeRow: Equatable {
   let node: FileNode
   let depth: Int
+  /// Set on a note row under an open ignored folder (`node`) that shows no entries: it is empty,
+  /// or could not be read. Nil for a node's own row.
+  var note: String? = nil
+
+  /// Unique among the rows: a note's folder has a row of its own.
+  var id: String { note == nil ? node.path : node.path + "\u{0}note" }
 }
 
 /// Pure builders for the Files panel: a flat list of repo-relative paths → a sorted `FileNode` tree,
@@ -71,40 +93,88 @@ enum FileTreeBuilder {
   /// Build the sorted tree from a flat list of repo-relative file paths (as `git ls-files` emits
   /// them). Intermediate directories are synthesised; duplicates collapse; each level is
   /// sorted directories-first then alpha (case-insensitive). Empty / `.`-only components are skipped.
-  static func build(from relativePaths: [String]) -> [FileNode] {
+  ///
+  /// `ignored` adds the ignored listing's entries (#901), marked `isIgnored`: a file, or a folder
+  /// that stays an empty, lazily read directory. A path the main listing names is not ignored, and
+  /// an entry inside an ignored folder is dropped (git can name both `a/` and `a/b.log`): the
+  /// folder's contents are read when it opens.
+  static func build(from relativePaths: [String], ignored: [IgnoredEntry] = []) -> [FileNode] {
     let root = MutableNode(name: "", path: "")
     for raw in relativePaths {
-      let components = raw.split(separator: "/").map(String.init).filter {
-        $0 != "." && !$0.isEmpty
-      }
-      guard !components.isEmpty else { continue }
-      var node = root
-      var accumulated = ""
-      for (index, component) in components.enumerated() {
-        accumulated = accumulated.isEmpty ? component : accumulated + "/" + component
-        let isLeaf = index == components.count - 1
-        if let existing = node.children[component] {
-          // A path already seen as a directory prefix wins over a later "leaf" claim (can't really
-          // happen from a flat file list, but keep directories sticky).
-          node = existing
-        } else {
-          let child = MutableNode(name: component, path: accumulated, isFileLeaf: isLeaf)
-          node.children[component] = child
-          node = child
-        }
-      }
+      insert(components(raw), into: root, isLeafDirectory: false, ignored: false)
+    }
+    // Sorted, so a folder comes before anything git also names inside it.
+    for entry in ignored.sorted(by: { $0.path < $1.path }) {
+      insert(
+        components(entry.path), into: root, isLeafDirectory: entry.isDirectory, ignored: true)
     }
     return root.sortedChildren()
   }
 
+  private static func components(_ raw: String) -> [String] {
+    raw.split(separator: "/").map(String.init).filter { $0 != "." && !$0.isEmpty }
+  }
+
+  /// Insert one path. An ignored one is only ever a new leaf: whatever the tree already holds at
+  /// that path wins, and nothing goes inside an ignored folder.
+  private static func insert(
+    _ components: [String], into root: MutableNode, isLeafDirectory: Bool, ignored: Bool
+  ) {
+    guard !components.isEmpty else { return }
+    var node = root
+    var accumulated = ""
+    for (index, component) in components.enumerated() {
+      accumulated = accumulated.isEmpty ? component : accumulated + "/" + component
+      let isLeaf = index == components.count - 1
+      if let existing = node.children[component] {
+        // A path already seen as a directory prefix wins over a later "leaf" claim (can't really
+        // happen from a flat file list, but keep directories sticky).
+        if isLeaf, ignored { return }
+        // Nothing is listed inside an ignored folder; its contents are read when it opens.
+        if existing.isIgnored { return }
+        node = existing
+      } else {
+        let child = MutableNode(
+          name: component, path: accumulated, isFileLeaf: isLeaf && !isLeafDirectory,
+          isIgnored: isLeaf && ignored)
+        node.children[component] = child
+        node = child
+      }
+    }
+  }
+
+  /// The note under an open ignored folder that holds nothing.
+  static let emptyFolderNote = "Empty folder"
+
   /// Flatten the tree into the rows currently visible, given which directory paths are expanded.
-  /// A collapsed directory contributes its own row but none of its descendants.
-  static func flatten(_ roots: [FileNode], expanded: Set<String>, depth: Int = 0) -> [FileTreeRow] {
+  /// A collapsed directory contributes its own row but none of its descendants. An open ignored
+  /// folder shows what `folders` holds for it (#901): its entries once read, a note when it is
+  /// empty or could not be read, and nothing while it is first read.
+  static func flatten(
+    _ roots: [FileNode], expanded: Set<String>, folders: [String: IgnoredFolder] = [:],
+    depth: Int = 0
+  ) -> [FileTreeRow] {
     var rows: [FileTreeRow] = []
     for node in roots {
       rows.append(FileTreeRow(node: node, depth: depth))
-      if node.isDirectory, expanded.contains(node.path), let children = node.children {
-        rows.append(contentsOf: flatten(children, expanded: expanded, depth: depth + 1))
+      guard node.isDirectory, expanded.contains(node.path) else { continue }
+      guard node.isLazyFolder else {
+        if let children = node.children {
+          rows.append(
+            contentsOf: flatten(children, expanded: expanded, folders: folders, depth: depth + 1))
+        }
+        continue
+      }
+      switch folders[node.path] {
+      case .loaded(let children) where children.isEmpty:
+        rows.append(FileTreeRow(node: node, depth: depth + 1, note: emptyFolderNote))
+      case .loaded(let children):
+        rows.append(
+          contentsOf: flatten(children, expanded: expanded, folders: folders, depth: depth + 1))
+      case .failed(let message):
+        rows.append(FileTreeRow(node: node, depth: depth + 1, note: message))
+      case .loading, nil:
+        break
       }
     }
     return rows
@@ -114,14 +184,16 @@ enum FileTreeBuilder {
   private final class MutableNode {
     let name: String
     let path: String
+    let isIgnored: Bool
     /// Starts as a file leaf only if created for the last component; gains children → becomes a dir.
     private var isFileLeaf: Bool
     var children: [String: MutableNode] = [:]
 
-    init(name: String, path: String, isFileLeaf: Bool = false) {
+    init(name: String, path: String, isFileLeaf: Bool = false, isIgnored: Bool = false) {
       self.name = name
       self.path = path
       self.isFileLeaf = isFileLeaf
+      self.isIgnored = isIgnored
     }
 
     /// A node with children is a directory regardless of how it was first created.
@@ -133,7 +205,7 @@ enum FileTreeBuilder {
           let dir = child.isDirectory
           return FileNode(
             name: child.name, path: child.path, isDirectory: dir,
-            children: dir ? child.sortedChildren() : nil)
+            children: dir ? child.sortedChildren() : nil, isIgnored: child.isIgnored)
         }
         .sorted(by: FileTreeBuilder.order)
     }
@@ -153,6 +225,12 @@ enum FileTreeBuilder {
 
 // MARK: - VCS listing (pure)
 
+/// One entry of the ignored listing: a file, or a folder git names once and never walks.
+struct IgnoredEntry: Equatable, Sendable {
+  let path: String
+  let isDirectory: Bool
+}
+
 /// Pure command construction + output parsing for the working-tree listing, so the args and the
 /// path-cleanup are unit-tested without spawning git.
 enum FileListing {
@@ -169,6 +247,26 @@ enum FileListing {
       "ls-files", "--cached", "--others", "--exclude-standard", "-z",
     ]
   )
+
+  /// The ignored listing (#901): ignored files, and each ignored folder ONCE with a trailing `/`,
+  /// never walked (`--directory`), so a big `node_modules` costs one entry. Not
+  /// `--no-empty-directory`, which also drops real ignored files inside an untracked folder.
+  /// `ignored_listing_command` in the daemon's `file.rs` is the same command.
+  static let ignoredCommand: (executable: String, args: [String]) = (
+    "git",
+    GitCommand.hardening + [
+      "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z",
+    ]
+  )
+
+  /// Parse the ignored listing's stdout: a trailing `/` marks a folder.
+  static func parseIgnored(_ stdout: String) -> [IgnoredEntry] {
+    parse(stdout).compactMap { raw in
+      let isDirectory = raw.hasSuffix("/")
+      let path = isDirectory ? String(raw.dropLast()) : raw
+      return path.isEmpty ? nil : IgnoredEntry(path: path, isDirectory: isDirectory)
+    }
+  }
 
   /// Parse a listing command's stdout into clean repo-relative paths. git output is NUL-separated
   /// (never split on newlines — a filename may legitimately contain spaces or a newline, which is

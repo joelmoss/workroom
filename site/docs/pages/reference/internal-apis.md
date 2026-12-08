@@ -130,8 +130,8 @@ JSON on the VCS service's chunked envelope, one envelope per request: `{"version
 | ------- | ----------------- | --------------------- |
 | `capabilities` | → the service's `version`, `max_read_bytes` and `max_subscriptions`. | Before the first file request on a connection. |
 | `list` | `root` → the repository's files, from a fixed `git` listing. | Listing a workroom's files. |
-| `list_ignored` | `root` → the repository's ignored files, from a fixed `git` listing in `list`'s shape, each ignored folder named once with a trailing `/` and never walked. | Listing a workroom's files, beside `list`. |
-| `list_directory` | `root`, `path` → `entries`: one level of a folder in the repository, each `{name, directory}`, read from disk. A link is never a folder and never followed; a folder of more than 20,000 entries is refused. | Opening an ignored folder in the Files tree. |
+| `list_ignored` | Nightly only. `root` → the repository's ignored files, from a fixed `git` listing in `list`'s shape, each ignored folder named once with a trailing `/` and never walked. | Listing a workroom's files, beside `list`. |
+| `list_directory` | Nightly only. `root`, `path` → `entries`: one level of a folder in the repository, each `{name, directory}`, read from disk. A link is never a folder and never followed; a folder of more than 20,000 entries is refused. | Opening an ignored folder in the Files tree. |
 | `read` | `root`, `path`, optional `max_bytes`, and `symlinks`: `follow_within_root` (the file viewer: a link is followed only to a target inside the root) or `refuse` (a diff, where a link is its target's path) → one file's bytes, base64. | Opening a file, and the files of a diff. |
 | `resolve` | `root`, `path` → the repository path a path with `..` or links names, resolved where the files are. | Opening a file path clicked in a terminal. |
 | `watch` | `root`, `subscription` → changes, sent on stream 0 until `unwatch`. | Refreshing what the app shows of a workroom when its files change. |

@@ -121,16 +121,21 @@ struct FilesPanel: View {
       store.filesFileRoot != nil || store.inspectorTarget?.isMissing == false
     let capped = Array(rows.prefix(FileTreeModel.renderCap))
     return LazyVStack(alignment: .leading, spacing: 0) {
-      ForEach(capped, id: \.node.path) { row in
-        FileTreeRowView(
-          row: row, isExpanded: model.expanded.contains(row.node.path),
-          onToggle: { model.toggle(row.node) },
-          onOpenPreview: { store.openFilePreview(path: row.node.path) },
-          onOpenPersistent: { store.openFilePersistent(path: row.node.path) },
-          onOpenInEditor: { store.openFileInEditor(path: row.node.path) },
-          canOpenInEditor: canOpenInEditor
-        )
-        .equatable()
+      ForEach(capped, id: \.id) { row in
+        if let note = row.note {
+          FileTreeNoteRow(note: note, depth: row.depth, folder: row.node.path)
+        } else {
+          FileTreeRowView(
+            row: row, isExpanded: model.expanded.contains(row.node.path),
+            isReading: row.node.isLazyFolder && model.isReadingFolder(row.node.path),
+            onToggle: { model.toggle(row.node) },
+            onOpenPreview: { store.openFilePreview(path: row.node.path) },
+            onOpenPersistent: { store.openFilePersistent(path: row.node.path) },
+            onOpenInEditor: { store.openFileInEditor(path: row.node.path) },
+            canOpenInEditor: canOpenInEditor
+          )
+          .equatable()
+        }
       }
       if rows.count > capped.count {
         Text("+\(rows.count - capped.count) more — narrow the tree or open in your editor.")
@@ -155,6 +160,8 @@ struct FilesPanel: View {
 struct FileTreeRowView: View, Equatable {
   let row: FileTreeRow
   let isExpanded: Bool
+  /// An ignored folder being read for the first time: a spinner stands in for its chevron.
+  let isReading: Bool
   let onToggle: () -> Void
   let onOpenPreview: () -> Void
   let onOpenPersistent: () -> Void
@@ -169,8 +176,33 @@ struct FileTreeRowView: View, Equatable {
   /// The closures are excluded (same reasoning as `HistoryRow.open`): `FilesPanel` builds them from
   /// `[store, row.node]`, so two rows differing only in closure identity are behaviourally identical.
   nonisolated static func == (lhs: FileTreeRowView, rhs: FileTreeRowView) -> Bool {
-    lhs.row == rhs.row && lhs.isExpanded == rhs.isExpanded
+    lhs.row == rhs.row && lhs.isExpanded == rhs.isExpanded && lhs.isReading == rhs.isReading
       && lhs.canOpenInEditor == rhs.canOpenInEditor
+  }
+
+  /// Ignored by git (#901): the name and icon take the theme's tertiary text colour, as an editor
+  /// shows ignored files, and stay readable.
+  private var isIgnored: Bool { node.isIgnored }
+
+  private var iconColor: Color {
+    if isIgnored { return tokens.fgDim }
+    return node.isDirectory ? tokens.accent : tokens.fgMuted
+  }
+
+  private var tooltip: String {
+    switch (node.isDirectory, isIgnored) {
+    case (true, true): return "\(node.path) — ignored by git"
+    case (true, false): return node.path
+    case (false, true): return "Open \(node.path) — ignored by git"
+    case (false, false): return "Open \(node.path)"
+    }
+  }
+
+  private var accessibilityText: String {
+    let ignored = isIgnored ? ", ignored" : ""
+    return node.isDirectory
+      ? "\(node.name), folder\(ignored), \(isExpanded ? "expanded" : "collapsed")"
+      : "\(node.name), file\(ignored), open"
   }
 
   #if DEBUG
@@ -185,19 +217,26 @@ struct FileTreeRowView: View, Equatable {
     #endif
     return HStack(spacing: 4) {
       Color.clear.frame(width: CGFloat(row.depth) * 13, height: 1)
-      Image(systemName: "chevron.right")
-        .font(.system(size: 9, weight: .semibold))
-        .foregroundStyle(.secondary)
-        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-        .frame(width: 10)
-        .opacity(node.isDirectory ? 1 : 0)
+      ZStack {
+        Image(systemName: "chevron.right")
+          .font(.system(size: 9, weight: .semibold))
+          .foregroundStyle(.secondary)
+          .rotationEffect(.degrees(isExpanded ? 90 : 0))
+          .opacity(node.isDirectory && !isReading ? 1 : 0)
+        if isReading {
+          ProgressView()
+            .controlSize(.mini)
+            .scaleEffect(0.7)
+        }
+      }
+      .frame(width: 10, height: 10)
       Image(systemName: node.isDirectory ? "folder" : "doc")
         .font(.system(size: 11))
-        .foregroundStyle(node.isDirectory ? tokens.accent : tokens.fgMuted)
+        .foregroundStyle(iconColor)
         .frame(width: 15, alignment: .center)
       Text(node.name)
         .font(.callout)
-        .foregroundStyle(.primary)
+        .foregroundStyle(isIgnored ? AnyShapeStyle(tokens.fgDim) : AnyShapeStyle(.primary))
         .lineLimit(1).truncationMode(.middle)
       Spacer(minLength: 0)
     }
@@ -211,7 +250,7 @@ struct FileTreeRowView: View, Equatable {
     .contentShape(Rectangle())
     .onHover { hovering = $0 }
     .onTapGesture { handleTap() }
-    .help(node.isDirectory ? node.path : "Open \(node.path)")
+    .help(tooltip)
     .contextMenu {
       if !node.isDirectory, canOpenInEditor {
         Button {
@@ -226,10 +265,8 @@ struct FileTreeRowView: View, Equatable {
     .accessibilityIdentifier(
       "files.\(node.isDirectory ? "dir" : "file").\(node.path)"
     )
-    .accessibilityLabel(
-      node.isDirectory
-        ? "\(node.name), folder, \(isExpanded ? "expanded" : "collapsed")"
-        : "\(node.name), file, open")
+    .accessibilityLabel(accessibilityText)
+    .accessibilityValue(isReading ? "Reading" : "")
   }
 
   private func handleTap() {
@@ -244,5 +281,45 @@ struct FileTreeRowView: View, Equatable {
     // Eager: the first click shows the read-only preview immediately; a double-click's second click
     // persists it (the `RepeatClick` gate the Changes panel uses).
     if RepeatClick.isCurrentRepeat { onOpenPersistent() } else { onOpenPreview() }
+  }
+}
+
+/// A note under an open ignored folder that shows no entries (#901): it is empty, or could not be
+/// read. Laid out as one of the folder's children, its text where a child's name starts.
+struct FileTreeNoteRow: View {
+  let note: String
+  let depth: Int
+  /// The folder it is a note on, repository-relative.
+  let folder: String
+  @Environment(\.themeTokens) private var tokens
+
+  private var isEmptyNote: Bool { note == FileTreeBuilder.emptyFolderNote }
+
+  var body: some View {
+    HStack(spacing: 4) {
+      Color.clear.frame(width: CGFloat(depth) * 13 + 10, height: 1)
+      Group {
+        if isEmptyNote {
+          Color.clear
+        } else {
+          Image(systemName: "exclamationmark.triangle")
+            .font(.system(size: 10))
+            .foregroundStyle(tokens.fgDim)
+        }
+      }
+      .frame(width: 15, height: 1, alignment: .center)
+      Text(note)
+        .font(.callout)
+        .italic()
+        .foregroundStyle(tokens.fgDim)
+        .lineLimit(1).truncationMode(.tail)
+      Spacer(minLength: 0)
+    }
+    .padding(.vertical, 3).padding(.horizontal, 6)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .help(isEmptyNote ? "\(folder) is empty" : "Couldn't list \(folder): \(note)")
+    .accessibilityElement(children: .ignore)
+    .accessibilityIdentifier("files.note.\(folder)")
+    .accessibilityLabel(isEmptyNote ? "Empty folder" : "Couldn't list folder: \(note)")
   }
 }

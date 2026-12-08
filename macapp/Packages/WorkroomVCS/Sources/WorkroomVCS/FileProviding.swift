@@ -26,6 +26,14 @@ public protocol FileProviding: Sendable {
   /// Throws `.listingTruncated` rather than returning a cut-off list.
   func list() async throws -> CommandResult
 
+  /// The ignored listing's raw result (#901), as `list`'s is: ignored files, and each ignored
+  /// folder once with a trailing `/`, never walked. `FileListing.parseIgnored` is its parser.
+  func listIgnored() async throws -> CommandResult
+
+  /// One level of the folder at `path` (repository-relative), read on the host that holds it: an
+  /// ignored folder's contents, as the tree opens it. A link is never a folder.
+  func listDirectory(path: String) async throws -> [FileDirectoryEntry]
+
   /// The file's bytes, verified on the host that holds them. `path` is repository-relative.
   /// `maxBytes` is a ceiling the READ enforces (`.tooLarge`), not a hint.
   func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data
