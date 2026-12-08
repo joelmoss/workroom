@@ -10,6 +10,27 @@ use serde_json::Value;
 use super::super::Scratch;
 use super::*;
 
+/// `ran` as the plugin's tests read it: what it says of Claude Code and Codex. A [`Bench`] sets up
+/// neither pi nor oh-my-pi, so each is reported `program-missing` every time, which the
+/// extension's own tests check (`a_bench_without_pi_or_oh_my_pi_reports_them_missing`).
+fn of_the_plugin(mut ran: Ran) -> Ran {
+    ran.profiles
+        .retain(|report| !matches!(report.agent, "pi" | "omp"));
+    ran
+}
+
+fn install(machine: &Machine, owner: &str) -> Ran {
+    of_the_plugin(super::install(machine, owner))
+}
+
+fn remove(machine: &Machine, who: &Who) -> Ran {
+    of_the_plugin(super::remove(machine, who))
+}
+
+fn status(machine: &Machine) -> Ran {
+    of_the_plugin(super::status(machine))
+}
+
 /// The SHA-256 of the whole plugin folder (`folder_digest`). Changing a single byte of it makes
 /// every user review Workroom's hooks again in Codex's `/hooks`, on every Mac and host, since Codex
 /// trusts a plugin's hooks by a hash of every file in it. Only change it for a change worth that.
@@ -698,7 +719,7 @@ fn a_command_that_fails_or_hangs_is_reported_and_a_failed_removal_keeps_the_fold
         [false, true],
         "the failed one is kept"
     );
-    assert!(folder_is_whole(&bench.folder()));
+    assert!(folder_is_whole(&bench.folder(), FILES));
     let record: Value =
         serde_json::from_slice(&fs::read(bench.home.join(RECORD)).unwrap()).unwrap();
     assert_eq!(record["claude"].as_array().unwrap().len(), 0);
@@ -791,7 +812,7 @@ fn a_missing_folder_is_not_installed_for_claude_until_install_puts_it_back() {
     assert_eq!(states(&reports), [State::NotInstalled, State::Installed]);
     assert_eq!(reports[1].message, None);
     // The whole folder gone: the same.
-    remove_folder(&bench.folder());
+    remove_folder(&bench.folder(), Kit::Plugin);
     assert!(!bench.folder().exists());
     let reports = status(&bench.machine()).profiles;
     assert_eq!(states(&reports), [State::NotInstalled, State::Installed]);
@@ -804,7 +825,7 @@ fn a_missing_folder_is_not_installed_for_claude_until_install_puts_it_back() {
     );
     let reports = install(&bench.machine(), CLI_OWNER).profiles;
     assert_eq!(states(&reports), [State::Installed, State::Installed]);
-    assert!(folder_is_whole(&bench.folder()));
+    assert!(folder_is_whole(&bench.folder(), FILES));
 }
 
 /// fails_when=removing the folder takes anything but Workroom's own files with their bytes, or
@@ -813,7 +834,7 @@ fn a_missing_folder_is_not_installed_for_claude_until_install_puts_it_back() {
 fn removing_the_folder_keeps_whatever_else_is_in_it() {
     let dir = Scratch::new("agent-hooks-keep");
     let folder = dir.join("agent-plugin");
-    write_folder(&folder).unwrap();
+    write_folder(&folder, FILES).unwrap();
     fs::write(folder.join("hooks/mine.json"), "{}").unwrap();
     fs::write(
         folder.join(".claude-plugin/plugin.json"),
@@ -824,7 +845,7 @@ fn removing_the_folder_keeps_whatever_else_is_in_it() {
     fs::write(&elsewhere, FILES[4].1).unwrap();
     fs::remove_file(folder.join("hooks/hooks.json")).unwrap();
     std::os::unix::fs::symlink(&elsewhere, folder.join("hooks/hooks.json")).unwrap();
-    remove_folder(&folder);
+    remove_folder(&folder, Kit::Plugin);
     let mut left = Vec::new();
     let mut folders = vec![folder.clone()];
     while let Some(next) = folders.pop() {
@@ -855,8 +876,8 @@ fn removing_the_folder_keeps_whatever_else_is_in_it() {
     assert!(!folder.join(".codex-plugin").exists());
 
     // Writing it again replaces the link and the edit, and only those.
-    write_folder(&folder).unwrap();
-    assert!(folder_is_whole(&folder));
+    write_folder(&folder, FILES).unwrap();
+    assert!(folder_is_whole(&folder, FILES));
     assert!(folder.join("hooks/mine.json").is_file());
     assert_eq!(fs::read_to_string(&elsewhere).unwrap(), FILES[4].1);
 }
@@ -907,7 +928,7 @@ fn a_removal_keeps_a_recorded_profile_it_could_not_reach_and_the_folder() {
     assert_eq!(record.claude, Vec::<PathBuf>::new());
     assert_eq!(record.codex, [bench.home.join(".codex")]);
     // Claude no longer names it, but Codex still has it, so the folder stays.
-    assert!(folder_is_whole(&bench.folder()));
+    assert!(folder_is_whole(&bench.folder(), FILES));
     assert!(bench.home.join(".codex/fake-plugin").is_file());
 
     // `codex` found again: the removal finishes, and takes the folder.
@@ -963,7 +984,7 @@ fn each_owner_keeps_the_plugin_until_the_last_one_removes_it() {
         assert_eq!(ran.owners, owners(&[nightly]));
         assert_eq!(bench.ran(), Vec::<String>::new());
     }
-    assert!(folder_is_whole(&bench.folder()));
+    assert!(folder_is_whole(&bench.folder(), FILES));
     let status = status(&bench.machine());
     assert_eq!(status.owners, owners(&[nightly]));
     assert_eq!(
@@ -1008,7 +1029,7 @@ fn a_removal_with_nothing_installed_runs_nothing() {
     assert!(!bench.home.join(".local").exists());
 
     // A folder with no record is still looked for.
-    write_folder(&bench.folder()).unwrap();
+    write_folder(&bench.folder(), FILES).unwrap();
     let ran = remove(&bench.machine(), &Who::All);
     assert_eq!(
         states(&ran.profiles),
@@ -1072,7 +1093,7 @@ fn installs_and_removals_take_turns_under_the_lock() {
     assert_eq!(record.claude, [bench.home.join(".claude")]);
     assert!(bench.home.join(".claude/fake-plugin").is_file());
     assert!(bench.home.join(".codex/fake-plugin").is_file());
-    assert!(folder_is_whole(&bench.folder()));
+    assert!(folder_is_whole(&bench.folder(), FILES));
     assert!(
         bench.home.join(LOCK).is_file(),
         "the lock file is never deleted"
@@ -1123,7 +1144,7 @@ fn a_run_ends_at_its_overall_time_and_still_writes_the_record() {
     let record = read_record(&bench.home);
     assert_eq!(record.claude, [bench.home.join(".claude")]);
     assert_eq!(record.codex, [bench.home.join(".codex")]);
-    assert!(folder_is_whole(&bench.folder()));
+    assert!(folder_is_whole(&bench.folder(), FILES));
 
     // An install out of time still records who wants it.
     machine.deadline = Instant::now();
@@ -1131,4 +1152,339 @@ fn a_run_ends_at_its_overall_time_and_still_writes_the_record() {
     assert_eq!(states(&ran.profiles), [State::Failed, State::Failed]);
     assert_eq!(bench.ran(), Vec::<String>::new());
     assert_eq!(read_record(&bench.home).owners, owners(&["late"]));
+}
+
+// MARK: - The extension, with stand-in pi and oh-my-pi
+
+/// A stand-in `pi`, as `FAKE_CLAUDE` is one for Claude: it keeps the package it was told to
+/// install in its agent folder, and lists it as pi 1.8.0 does (its source as its settings keep
+/// it, relative to the agent folder, then where it is installed).
+const FAKE_PI: &str = r#"#!/bin/sh
+p="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
+printf 'pi|%s|%s\n' "${PI_CODING_AGENT_DIR-unset}" "$*" >> "$FAKE_LOG"
+if [ -n "$FAKE_FAIL" ] && [ "$FAKE_FAIL" = "pi $*" ]; then echo "Error: boom" >&2; exit 1; fi
+case "$1" in
+  list)
+    if [ -f "$p/fake-package" ]; then
+      printf 'User packages:\n  ../../somewhere/relative\n    %s\n' "$(cat "$p/fake-package")"
+    else echo 'No packages installed.'; fi;;
+  install) printf '%s' "$2" > "$p/fake-package"; echo "Installed $2";;
+  remove)
+    if [ -f "$p/fake-package" ]; then rm -f "$p/fake-package"; echo "Removed $2"
+    else echo "No matching package found for $2" >&2; exit 1; fi;;
+  *) echo "unexpected: $*" >&2; exit 9;;
+esac
+"#;
+
+/// A stand-in `omp`, answering `plugin list --json` as oh-my-pi 19.4.8 does: a linked plugin by
+/// its package name, at the path it was linked from, on unless `fake-off` is there.
+const FAKE_OMP: &str = r#"#!/bin/sh
+p="$HOME/.omp"
+printf 'omp|%s|%s\n' "${PI_CODING_AGENT_DIR-unset}" "$*" >> "$FAKE_LOG"
+if [ -n "$FAKE_FAIL" ] && [ "$FAKE_FAIL" = "omp $*" ]; then echo "Error: boom" >&2; exit 1; fi
+case "$*" in
+  "plugin list --json")
+    if [ -f "$p/fake-plugin" ]; then
+      on=true; [ -f "$p/fake-off" ] && on=false
+      printf '{"npm":[{"name":"other","path":"/x","enabled":true},{"name":"workroom-agent-extension","version":"1.0.0","path":"%s","enabled":%s}],"marketplace":[]}\n' "$(cat "$p/fake-plugin")" "$on"
+    else echo '{"npm":[],"marketplace":[]}'; fi;;
+  "plugin install "*) printf '%s' "$3" > "$p/fake-plugin"; echo linked;;
+  "plugin uninstall workroom-agent-extension") rm -f "$p/fake-plugin";;
+  *) echo "unexpected: $*" >&2; exit 9;;
+esac
+"#;
+
+/// A [`Bench`] with pi and oh-my-pi set up too: the stand-ins on PATH and each one's default
+/// agent folder there.
+fn bench_with_pi(name: &str) -> Bench {
+    let bench = Bench::new(name);
+    fs::create_dir_all(bench.home.join(".pi/agent")).unwrap();
+    fs::create_dir_all(bench.home.join(".omp/agent")).unwrap();
+    script(&bench.bin.join("pi"), FAKE_PI);
+    script(&bench.bin.join("omp"), FAKE_OMP);
+    bench
+}
+
+/// The reports of pi and oh-my-pi alone.
+fn of_the_extension(ran: Ran) -> Vec<Report> {
+    ran.profiles
+        .into_iter()
+        .filter(|report| matches!(report.agent, "pi" | "omp"))
+        .collect()
+}
+
+/// fails_when=the extension's package stops naming pi's and oh-my-pi's entry files, a file it
+/// names isn't shipped, or the repository's folder holds a file that isn't shipped
+#[test]
+fn the_extension_package_names_an_entry_for_each_program() {
+    let file = |name: &str| {
+        EXTENSION_FILES
+            .iter()
+            .find(|(file, _)| *file == name)
+            .map(|(_, contents)| *contents)
+    };
+    let package: Value = serde_json::from_str(file("package.json").unwrap()).unwrap();
+    assert_eq!(package["name"], EXTENSION);
+    for (key, entry, program) in [("pi", "./pi.ts", "pi"), ("omp", "./omp.ts", "omp")] {
+        assert_eq!(package[key]["extensions"], serde_json::json!([entry]));
+        let source = file(entry.trim_start_matches("./")).unwrap();
+        assert!(
+            source.contains(&format!("workroom(\"{program}\")")),
+            "{entry}"
+        );
+    }
+    assert!(file("workroom.ts").unwrap().contains("[\"hook\", program]"));
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("pi-extension");
+    let found: BTreeSet<String> = fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    let listed: BTreeSet<String> = EXTENSION_FILES
+        .iter()
+        .map(|(name, _)| name.to_string())
+        .collect();
+    assert_eq!(found, listed);
+}
+
+/// fails_when=pi or oh-my-pi is run, written to or reported as anything but `program-missing`
+/// where it isn't set up, or the plugin's folder or record gains anything of theirs
+#[test]
+fn a_bench_without_pi_or_oh_my_pi_reports_them_missing() {
+    let bench = Bench::new("agent-hooks-no-pi");
+    let reports = of_the_extension(super::install(&bench.machine(), CLI_OWNER));
+    assert_eq!(
+        shapes(&reports),
+        [
+            (
+                "pi",
+                path(&bench.home.join(".pi/agent")),
+                State::ProgramMissing,
+                false
+            ),
+            (
+                "omp",
+                path(&bench.home.join(".omp/agent")),
+                State::ProgramMissing,
+                false
+            ),
+        ]
+    );
+    assert_eq!(reports[0].message.as_deref(), Some("`pi` isn't on PATH"));
+    let record = read_record(&bench.home);
+    assert!(record.pi.is_empty() && record.omp.is_empty());
+    let text = fs::read_to_string(bench.home.join(RECORD)).unwrap();
+    assert!(
+        !text.contains("\"pi\"") && !text.contains("\"omp\""),
+        "{text}"
+    );
+    assert!(!bench.home.join(".pi").exists() && !bench.home.join(".omp").exists());
+    // The removal takes both folders, the extension's too.
+    super::remove(&bench.machine(), &Who::All);
+    assert!(!bench.folder().exists());
+    assert!(!bench.home.join(EXTENSION_FOLDER).exists());
+}
+
+/// fails_when=install doesn't have pi and oh-my-pi each install the extension's folder by its
+/// path, runs that again once installed, changes the plugin's folder, or remove leaves the
+/// package, the plugin, the record or the extension's folder
+#[test]
+fn the_extension_goes_into_pi_and_oh_my_pi_once_and_remove_takes_it_and_its_folder() {
+    let bench = bench_with_pi("agent-hooks-extension");
+    let pi = path(&bench.home.join(".pi/agent"));
+    let omp = path(&bench.home.join(".omp/agent"));
+    let extension = bench.home.join(EXTENSION_FOLDER);
+    let folder = path(&extension);
+
+    let reports = of_the_extension(super::status(&bench.machine()));
+    assert_eq!(
+        shapes(&reports),
+        [
+            ("pi", pi.clone(), State::NotInstalled, false),
+            ("omp", omp.clone(), State::NotInstalled, false),
+        ]
+    );
+    bench.ran();
+
+    let reports = of_the_extension(super::install(&bench.machine(), CLI_OWNER));
+    assert_eq!(
+        shapes(&reports),
+        [
+            ("pi", pi.clone(), State::Installed, true),
+            ("omp", omp.clone(), State::Installed, true),
+        ]
+    );
+    let ran: Vec<String> = bench
+        .ran()
+        .into_iter()
+        .filter(|line| line.starts_with("pi|") || line.starts_with("omp|"))
+        .collect();
+    assert_eq!(
+        ran,
+        [
+            "pi|unset|list".to_string(),
+            format!("pi|unset|install {folder}"),
+            "omp|unset|plugin list --json".to_string(),
+            format!("omp|unset|plugin install {folder}"),
+        ]
+    );
+    for (name, contents) in EXTENSION_FILES {
+        assert_eq!(fs::read_to_string(extension.join(name)).unwrap(), *contents);
+    }
+    assert_eq!(
+        fs::read_dir(&extension).unwrap().count(),
+        EXTENSION_FILES.len()
+    );
+    // The plugin's folder holds only the plugin: nothing of the extension's changes its hash.
+    assert!(folder_is_whole(&bench.folder(), FILES));
+    assert!(!bench.folder().join("package.json").exists());
+    let record = read_record(&bench.home);
+    assert_eq!(record.pi, [PathBuf::from(&pi)]);
+    assert_eq!(record.omp, [PathBuf::from(&omp)]);
+
+    // Installed and current: only the lists.
+    let again = of_the_extension(super::install(&bench.machine(), CLI_OWNER));
+    assert_eq!(
+        shapes(&again),
+        [
+            ("pi", pi.clone(), State::Installed, false),
+            ("omp", omp.clone(), State::Installed, false),
+        ]
+    );
+    let ran = bench.ran();
+    assert!(!ran.iter().any(|line| line.contains("install")), "{ran:?}");
+    assert_eq!(
+        states(&of_the_extension(super::status(&bench.machine()))),
+        [State::Installed, State::Installed]
+    );
+
+    // Both read the folder in place: with a file of it gone, neither has the extension.
+    fs::remove_file(extension.join("workroom.ts")).unwrap();
+    let reports = of_the_extension(super::status(&bench.machine()));
+    assert_eq!(states(&reports), [State::NotInstalled, State::NotInstalled]);
+    assert!(
+        reports[1]
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("missing or changed"),
+        "{reports:?}"
+    );
+    bench.ran();
+
+    let removed = of_the_extension(super::remove(&bench.machine(), &Who::All));
+    assert_eq!(
+        shapes(&removed),
+        [
+            ("pi", pi.clone(), State::NotInstalled, true),
+            ("omp", omp.clone(), State::NotInstalled, true),
+        ]
+    );
+    let ran = bench.ran();
+    assert!(
+        ran.contains(&format!("pi|unset|remove {folder}")),
+        "{ran:?}"
+    );
+    assert!(
+        ran.contains(&"omp|unset|plugin uninstall workroom-agent-extension".to_string()),
+        "{ran:?}"
+    );
+    assert!(!bench.home.join(".pi/agent/fake-package").exists());
+    assert!(!bench.home.join(".omp/fake-plugin").exists());
+    assert!(!extension.exists());
+    assert!(!bench.folder().exists());
+    assert_eq!(read_record(&bench.home), Record::default());
+}
+
+/// fails_when=`PI_CODING_AGENT_DIR` isn't the agent folder both programs are installed into and
+/// run with, or a removal misses it once the variable no longer names it
+#[test]
+fn the_agent_folder_variable_names_both_programs_folder() {
+    let mut bench = bench_with_pi("agent-hooks-agent-dir");
+    let alt = bench.dir.join("agent-alt");
+    fs::create_dir(&alt).unwrap();
+    let shown = path(&alt);
+    bench.set("PI_CODING_AGENT_DIR", shown.clone());
+    let reports = of_the_extension(super::install(&bench.machine(), CLI_OWNER));
+    assert_eq!(
+        shapes(&reports),
+        [
+            ("pi", shown.clone(), State::Installed, true),
+            ("omp", shown.clone(), State::Installed, true),
+        ]
+    );
+    let ran = bench.ran();
+    assert!(ran.contains(&format!("pi|{shown}|list")), "{ran:?}");
+    assert!(
+        ran.contains(&format!("omp|{shown}|plugin list --json")),
+        "{ran:?}"
+    );
+    assert!(alt.join("fake-package").exists());
+
+    // The variable gone: the recorded folder is still found, and run with it named.
+    bench.env.remove("PI_CODING_AGENT_DIR");
+    let removed = of_the_extension(super::remove(&bench.machine(), &Who::All));
+    assert!(
+        shapes(&removed).contains(&("pi", shown.clone(), State::NotInstalled, true)),
+        "{removed:?}"
+    );
+    assert!(!alt.join("fake-package").exists());
+    assert_eq!(read_record(&bench.home), Record::default());
+}
+
+/// fails_when=an oh-my-pi plugin of the extension's name from somewhere else is taken for
+/// Workroom's, or one the user turned off is turned back on or reported installed
+#[test]
+fn another_plugin_of_the_extensions_name_and_one_turned_off_are_left_as_they_are() {
+    let bench = bench_with_pi("agent-hooks-omp-elsewhere");
+    fs::write(bench.home.join(".omp/fake-plugin"), "/somewhere/else").unwrap();
+    let reports = of_the_extension(super::install(&bench.machine(), CLI_OWNER));
+    assert_eq!(states(&reports), [State::Installed, State::Failed]);
+    assert!(
+        reports[1]
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("a plugin named workroom-agent-extension, from /somewhere/else"),
+        "{reports:?}"
+    );
+    let ran = bench.ran();
+    assert!(
+        !ran.iter()
+            .any(|line| line.starts_with("omp|") && line.contains("install"))
+    );
+
+    // Workroom's own, turned off in oh-my-pi.
+    fs::write(
+        bench.home.join(".omp/fake-plugin"),
+        path(&bench.home.join(EXTENSION_FOLDER)),
+    )
+    .unwrap();
+    fs::write(bench.home.join(".omp/fake-off"), "").unwrap();
+    let reports = of_the_extension(super::install(&bench.machine(), CLI_OWNER));
+    assert_eq!(states(&reports), [State::Installed, State::NotInstalled]);
+    assert_eq!(
+        reports[1].message.as_deref(),
+        Some("turned off in oh-my-pi, so Workroom leaves it off")
+    );
+}
+
+/// fails_when=a failing pi command isn't reported `failed` with why, or a removal that failed
+/// there takes away the folder pi still reads, or forgets the folder it must look in again
+#[test]
+fn a_pi_command_that_fails_is_reported_and_a_failed_removal_keeps_the_extensions_folder() {
+    let mut bench = bench_with_pi("agent-hooks-pi-failed");
+    let extension = bench.home.join(EXTENSION_FOLDER);
+    super::install(&bench.machine(), CLI_OWNER);
+    bench.set("FAKE_FAIL", format!("pi remove {}", extension.display()));
+    let reports = of_the_extension(super::remove(&bench.machine(), &Who::All));
+    assert_eq!(states(&reports), [State::Failed, State::NotInstalled]);
+    assert!(
+        reports[0].message.as_deref().unwrap().contains("boom"),
+        "{reports:?}"
+    );
+    assert!(reports[0].kept);
+    assert!(folder_is_whole(&extension, EXTENSION_FILES));
+    // The plugin's folder went: no Claude or Codex profile is left with it.
+    assert!(!bench.folder().exists());
+    assert_eq!(read_record(&bench.home).pi, [bench.home.join(".pi/agent")]);
 }

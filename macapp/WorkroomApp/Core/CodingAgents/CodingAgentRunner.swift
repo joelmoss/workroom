@@ -22,6 +22,7 @@ extension CodingAgent {
     switch self {
     case .claude: return "Claude"
     case .codex: return "Codex"
+    case .pi, .omp: return name
     }
   }
 

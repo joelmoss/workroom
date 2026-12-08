@@ -3,14 +3,15 @@ import SwiftUI
 import WorkroomDomain
 
 /// What Settings ▸ Labs shows under the Agents switch (#754, #768, #769): Workroom's hooks for
-/// Claude Code and Codex, each program's state on this Mac, Install and Remove. It shows whether
+/// Claude Code and Codex and its extension for pi and oh-my-pi (all "hooks" to the user), each
+/// program's state on this Mac, Install and Remove. It shows whether
 /// the switch is on or off, so hooks still installed after the switch went off (another
 /// Workroom app's, or a removal that didn't go through) can still be removed; with the switch off
 /// and nothing to remove, it shows nothing. Install shows only while the switch is on.
 struct AgentsLabDetail: View {
   static let hooksDescription =
-    "Workroom's hooks tell the Agents tab what Claude Code and Codex are doing, on this Mac and "
-    + "every host."
+    "Workroom's hooks tell the Agents tab what \(CodingAgent.namesWithAnd) are doing, on this "
+    + "Mac and every host."
   static let codexReviewNote =
     "Codex asks you to review new hooks once: run /hooks in Codex and approve Workroom's."
   /// Who else on this Mac uses the hooks (`otherOwners`), or nil for no one.
@@ -85,7 +86,7 @@ struct AgentsLabDetail: View {
         Button("Install") { installer.install() }
           .disabled(installer.isWorking)
           .help(
-            "Install Workroom's hooks for Claude Code and Codex on this Mac now, and on each host "
+            "Install Workroom's hooks for \(CodingAgent.namesWithAnd) on this Mac now, and on each host "
               + "as Workroom connects to it. Codex asks you to review them once."
           )
           .accessibilityIdentifier("settings.labs.agentHooks.install")
@@ -94,7 +95,7 @@ struct AgentsLabDetail: View {
         Button("Remove") { installer.removeEverywhere() }
           .disabled(installer.isWorking)
           .help(
-            "Remove Workroom's hooks for Claude Code and Codex from this Mac and every host, for "
+            "Remove Workroom's hooks for \(CodingAgent.namesWithAnd) from this Mac and every host, for "
               + "every Workroom app. A host that isn't connected loses them the next time "
               + "Workroom connects to it."
           )

@@ -1,5 +1,6 @@
 //! `workroom agent-hooks install|remove|status` (#768, #769, hidden): Workroom's hooks for Claude
-//! Code and Codex (ADR 0084), one plugin both programs install with their own plugin commands. The
+//! Code and Codex (ADR 0084), one plugin both programs install with their own plugin commands, and
+//! its extension for pi and oh-my-pi (below), one package both install with theirs. The
 //! app runs it on the Mac while Settings ▸ Labs ▸ Agents has the hooks installed, and each host's
 //! bootstrap on that host, so one implementation decides what is Workroom's everywhere.
 //!
@@ -16,6 +17,21 @@
 //! and trusts its hooks by a hash of every file in it, so the bytes never change between builds
 //! (the frozen-hash test) and nothing else is ever written into it: each file is staged beside the
 //! folder and renamed in, and a file that already holds its bytes is not written.
+//!
+//! **The extension folder.** `~/.local/share/workroom/pi-extension` (`EXTENSION_FOLDER`), a folder
+//! of its own so that nothing of it changes the plugin folder's hash. It is a pi package
+//! (`package.json`, named `workroom-agent-extension`) whose `pi.extensions` names `pi.ts` and
+//! whose `omp.extensions` names `omp.ts`; both load `workroom.ts`, which writes each of the
+//! program's events as a Claude Code hook's input and runs `workroom hook pi` or `workroom hook
+//! omp` with it, from the pane's daemon's bin folder as the hooks do. pi and oh-my-pi have no
+//! hook that decides a permission request, so none of theirs is held. Both read the folder in
+//! place, as Claude does the plugin's. pi installs it with `pi install <folder>`, which records
+//! the path in the agent folder's `settings.json`, lists it with `pi list` and removes it with
+//! `pi remove <folder>`; oh-my-pi with `omp plugin install <folder>`, which links it under its
+//! plugins folder, `omp plugin list --json` and `omp plugin uninstall workroom-agent-extension`.
+//! A profile is each one's agent folder: `PI_CODING_AGENT_DIR`'s, which both read, else
+//! `~/.pi/agent` and `~/.omp/agent`. An oh-my-pi plugin of that name from anywhere else is not
+//! Workroom's, and one the user turned off stays off. The rest of this applies to both folders.
 //!
 //! **Every hook is one fixed command** (`HOOK_COMMAND`): `/bin/sh -c`, since Codex runs a hook with
 //! the user's own shell (`$SHELL -lc`), which may not be a POSIX one. It runs `workroom hook
@@ -132,6 +148,71 @@ pub(super) const FILES: &[(&str, &str)] = &[
 /// The folders in the plugin folder, innermost first, as a removal takes them away.
 const SUBFOLDERS: &[&str] = &[".claude-plugin", ".codex-plugin", "hooks"];
 
+/// The extension's folder, under the home (module doc): a pi package, which pi and oh-my-pi each
+/// install by its path and read in place. Apart from the plugin folder, whose bytes Codex's trust
+/// freezes.
+pub(super) const EXTENSION_FOLDER: &str = ".local/share/workroom/pi-extension";
+
+/// The extension's package name (`package.json`), as oh-my-pi lists and uninstalls it.
+const EXTENSION: &str = "workroom-agent-extension";
+
+/// The extension folder's files, by their path in it; it has no folders of its own.
+pub(super) const EXTENSION_FILES: &[(&str, &str)] = &[
+    (
+        "package.json",
+        include_str!("../../pi-extension/package.json"),
+    ),
+    ("pi.ts", include_str!("../../pi-extension/pi.ts")),
+    ("omp.ts", include_str!("../../pi-extension/omp.ts")),
+    (
+        "workroom.ts",
+        include_str!("../../pi-extension/workroom.ts"),
+    ),
+];
+
+/// What a program installs from: the plugin folder Claude Code and Codex share, or the extension
+/// folder pi and oh-my-pi share.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kit {
+    Plugin,
+    Extension,
+}
+
+impl Kit {
+    const ALL: [Kit; 2] = [Kit::Plugin, Kit::Extension];
+
+    fn of(agent: Program) -> Kit {
+        if agent.extends() {
+            Kit::Extension
+        } else {
+            Kit::Plugin
+        }
+    }
+
+    /// Its folder, under the home.
+    fn folder(self) -> &'static str {
+        match self {
+            Kit::Plugin => FOLDER,
+            Kit::Extension => EXTENSION_FOLDER,
+        }
+    }
+
+    fn files(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Kit::Plugin => FILES,
+            Kit::Extension => EXTENSION_FILES,
+        }
+    }
+
+    /// The folders in its folder, innermost first.
+    fn subfolders(self) -> &'static [&'static str] {
+        match self {
+            Kit::Plugin => SUBFOLDERS,
+            Kit::Extension => &[],
+        }
+    }
+}
+
 /// Every hook's command, with the program's name for `{program}`. `sh -c` runs it whatever shell
 /// the program uses; its output is passed on only when `workroom hook` succeeds (module doc). The
 /// hooks files hold it; the tests check every entry is it.
@@ -157,7 +238,8 @@ const OUTPUT_LIMIT: usize = 4 << 20;
 /// than this process's.
 const LOGIN_ENVIRONMENT: Flag = Flag {
     name: "login-environment",
-    usage: "Read PATH, CLAUDE_CONFIG_DIR and CODEX_HOME from the login shell's environment",
+    usage: "Read PATH, CLAUDE_CONFIG_DIR, CODEX_HOME and PI_CODING_AGENT_DIR from the login \
+            shell's environment",
     hidden: true,
     ..Flag::BOOL
 };
@@ -316,9 +398,10 @@ pub(super) struct Ran {
 /// One profile of one program, in the shape `skill` and `resume-hook` report one in.
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 pub(super) struct Report {
-    /// `claude` or `codex`.
+    /// `claude`, `codex`, `pi` or `omp`.
     pub(super) agent: &'static str,
-    /// The profile's folder: a Claude config folder, or Codex's home.
+    /// The profile's folder: a Claude config folder, Codex's home, or pi's or oh-my-pi's agent
+    /// folder.
     pub(super) path: String,
     pub(super) state: State,
     /// Whether this run installed or removed it.
@@ -359,8 +442,9 @@ pub(super) struct Machine {
 }
 
 impl Machine {
-    fn folder(&self) -> PathBuf {
-        self.home.join(FOLDER)
+    /// The folder `agent` installs from (`Kit`).
+    fn folder(&self, agent: Program) -> PathBuf {
+        self.home.join(Kit::of(agent).folder())
     }
 
     fn places(&self) -> Places {
@@ -394,10 +478,18 @@ pub(super) struct Target {
 fn targets(machine: &Machine) -> Vec<Target> {
     let places = machine.places();
     let record = read_record(&machine.home);
+    // pi and oh-my-pi read the one variable, each for its own agent folder.
+    let agent_dir = machine
+        .env
+        .get(Program::Pi.variable())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute());
     let mut targets: Vec<Target> = Vec::new();
     for (agent, named, recorded) in [
         (Program::Claude, places.claude_config_dir(), &record.claude),
         (Program::Codex, places.codex_home(), &record.codex),
+        (Program::Pi, agent_dir.as_deref(), &record.pi),
+        (Program::Omp, agent_dir.as_deref(), &record.omp),
     ] {
         let default = agent.default_profile(&machine.home);
         let mut add = |profile: PathBuf, named: bool| {
@@ -414,8 +506,9 @@ fn targets(machine: &Machine) -> Vec<Target> {
         };
         match (agent, named) {
             (_, Some(named)) => add(named.to_path_buf(), true),
-            // Codex has one home: the default only when no variable moves it.
-            (Program::Codex, None) => add(default.clone(), false),
+            // Codex has one home, and pi and oh-my-pi one agent folder each: the default only
+            // when no variable moves it.
+            (Program::Codex | Program::Pi | Program::Omp, None) => add(default.clone(), false),
             (Program::Claude, None) => {}
         }
         if agent == Program::Claude {
@@ -497,11 +590,13 @@ fn ready(machine: &Machine, target: &Target) -> Result<Ready, Report> {
 /// What a profile's program says it has of Workroom's.
 #[derive(Debug, PartialEq, Eq)]
 enum Found {
-    /// No marketplace named `workroom`.
+    /// No marketplace named `workroom`; for pi and oh-my-pi, no package from the folder.
     Absent,
-    /// A marketplace named `workroom` from somewhere else, which isn't Workroom's.
+    /// A marketplace named `workroom` from somewhere else, which isn't Workroom's; for oh-my-pi,
+    /// a plugin of the extension's name from somewhere else.
     Elsewhere(String),
-    /// The marketplace is the folder; the plugin installed or not, and turned on or off.
+    /// The marketplace is the folder; the plugin installed or not, and turned on or off. For pi
+    /// and oh-my-pi, the package from the folder is installed (pi has no turning one off).
     Ours { installed: bool, enabled: bool },
 }
 
@@ -524,15 +619,68 @@ impl Ready {
 
     /// What the profile has, from the program's own lists.
     fn found(&self, agent: Program, folder: &Path) -> Result<Found, String> {
+        match agent {
+            Program::Claude | Program::Codex => self.found_plugin(agent, folder),
+            Program::Pi => self.found_pi_package(folder),
+            Program::Omp => self.found_omp_plugin(folder),
+        }
+    }
+
+    /// pi's packages (`pi list`, which has no `--json`): each is a line holding its source, then
+    /// one holding where it is installed. Installed when either is the folder.
+    fn found_pi_package(&self, folder: &Path) -> Result<Found, String> {
+        let listed = self.run(Program::Pi, &["list"])?;
+        let installed = listed.lines().any(|line| {
+            let line = line.trim();
+            let source = line.strip_suffix(" (filtered)").unwrap_or(line);
+            same_path(Path::new(source), folder)
+        });
+        Ok(if installed {
+            Found::Ours {
+                installed: true,
+                enabled: true,
+            }
+        } else {
+            Found::Absent
+        })
+    }
+
+    /// oh-my-pi's plugins (`omp plugin list --json`): `npm` lists each installed or linked one
+    /// by its package name, with the path it is at (a link to the folder) and whether it is on.
+    fn found_omp_plugin(&self, folder: &Path) -> Result<Found, String> {
+        let list = &["plugin", "list", "--json"][..];
+        let listed = parse(Program::Omp, list, &self.run(Program::Omp, list)?)?;
+        let plugins = listed
+            .get("npm")
+            .and_then(Value::as_array)
+            .ok_or_else(|| unreadable(Program::Omp, list))?;
+        let Some(ours) = plugins
+            .iter()
+            .find(|entry| entry.get("name").and_then(Value::as_str) == Some(EXTENSION))
+        else {
+            return Ok(Found::Absent);
+        };
+        let at = ours.get("path").and_then(Value::as_str).unwrap_or_default();
+        if !same_path(Path::new(at), folder) {
+            return Ok(Found::Elsewhere(at.to_string()));
+        }
+        Ok(Found::Ours {
+            installed: true,
+            enabled: ours.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+        })
+    }
+
+    /// What a Claude or Codex profile has: its marketplaces, then the plugins of Workroom's.
+    fn found_plugin(&self, agent: Program, folder: &Path) -> Result<Found, String> {
         let list = &["plugin", "marketplace", "list", "--json"][..];
         let key = match agent {
             Program::Claude => "path",
-            Program::Codex => "root",
+            _ => "root",
         };
         let listed = parse(agent, list, &self.run(agent, list)?)?;
         let marketplaces = match agent {
             Program::Claude => listed.as_array(),
-            Program::Codex => listed.get("marketplaces").and_then(Value::as_array),
+            _ => listed.get("marketplaces").and_then(Value::as_array),
         }
         .ok_or_else(|| unreadable(agent, list))?;
         let Some(ours) = marketplaces
@@ -552,12 +700,12 @@ impl Ready {
         let plugins = match agent {
             Program::Claude => &["plugin", "list", "--json"][..],
             // Named, so Codex lists only it and never asks for its remote catalogue.
-            Program::Codex => &["plugin", "list", "--marketplace", MARKETPLACE, "--json"][..],
+            _ => &["plugin", "list", "--marketplace", MARKETPLACE, "--json"][..],
         };
         let listed = parse(agent, plugins, &self.run(agent, plugins)?)?;
         let (entries, id) = match agent {
             Program::Claude => (listed.as_array(), "id"),
-            Program::Codex => (
+            _ => (
                 listed.get("installed").and_then(Value::as_array),
                 "pluginId",
             ),
@@ -603,9 +751,12 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 fn elsewhere(agent: Program, at: &str) -> String {
+    let what = match Kit::of(agent) {
+        Kit::Plugin => "a marketplace named workroom".to_string(),
+        Kit::Extension => format!("a plugin named {EXTENSION}"),
+    };
     format!(
-        "{} already has a marketplace named workroom, from {at}, which isn't Workroom's, so it \
-         was left as it is",
+        "{} already has {what}, from {at}, which isn't Workroom's, so it was left as it is",
         agent.shown()
     )
 }
@@ -640,30 +791,22 @@ pub(super) fn install(machine: &Machine, owner: &str) -> Ran {
         Ok(lock) => lock,
         Err(why) => return all_failed(machine, &why),
     };
-    let folder = machine.folder();
-    let targets = targets(machine);
-    let done: Vec<(Target, Done)> = match write_folder(&folder) {
-        Err(why) => targets
-            .into_iter()
-            .map(|target| {
-                let report = target.report(State::Failed, false, Some(why.clone()));
-                (
-                    target,
-                    Done {
-                        report,
-                        ours: false,
-                    },
-                )
-            })
-            .collect(),
-        Ok(()) => targets
-            .into_iter()
-            .map(|target| {
-                let done = install_one(machine, &target, &folder);
-                (target, done)
-            })
-            .collect(),
-    };
+    // Each kit's folder is written once, for the programs that install from it.
+    let written = Kit::ALL.map(|kit| write_folder(&machine.home.join(kit.folder()), kit.files()));
+    let done: Vec<(Target, Done)> = targets(machine)
+        .into_iter()
+        .map(|target| {
+            let kit = Kit::of(target.agent);
+            let done = match &written[kit as usize] {
+                Err(why) => Done {
+                    report: target.report(State::Failed, false, Some(why.clone())),
+                    ours: false,
+                },
+                Ok(()) => install_one(machine, &target, &machine.folder(target.agent)),
+            };
+            (target, done)
+        })
+        .collect();
     let mut record = read_record(&machine.home);
     // Wanted even where nothing could take it yet, so its removal is the one that settles it.
     record.owners.insert(owner.to_string());
@@ -699,6 +842,8 @@ fn install_one(machine: &Machine, target: &Target, folder: &Path) -> Done {
         Err(why) => return failed(why),
     };
     let shown = folder.to_string_lossy();
+    // `add` makes the folder known, `plugin` installs from it; pi and oh-my-pi install the
+    // folder itself, by its path, in the one step.
     let (add, plugin): (Vec<&str>, Vec<&str>) = match agent {
         Program::Claude => (
             vec!["plugin", "marketplace", "add", &shown, "--scope", "user"],
@@ -708,6 +853,8 @@ fn install_one(machine: &Machine, target: &Target, folder: &Path) -> Done {
             vec!["plugin", "marketplace", "add", &shown],
             vec!["plugin", "add", PLUGIN],
         ),
+        Program::Pi => (vec!["install", &shown], Vec::new()),
+        Program::Omp => (vec!["plugin", "install", &shown], Vec::new()),
     };
     let steps: Vec<&[&str]> = match found {
         Found::Elsewhere(at) => return failed(elsewhere(agent, &at)),
@@ -734,7 +881,7 @@ fn install_one(machine: &Machine, target: &Target, folder: &Path) -> Done {
         } => vec![plugin.as_slice()],
         Found::Absent => vec![add.as_slice(), plugin.as_slice()],
     };
-    for step in steps {
+    for step in steps.into_iter().filter(|step| !step.is_empty()) {
         if let Err(why) = ready.run(agent, step) {
             return Done {
                 report: target.report(State::Failed, false, Some(why)),
@@ -752,7 +899,10 @@ fn install_one(machine: &Machine, target: &Target, folder: &Path) -> Done {
 /// Whether a removal has nothing of Workroom's to find: no plugin folder (nor anything by its
 /// name), and no record or an empty one, as a removal that finished leaves.
 fn nothing_to_remove(home: &Path) -> bool {
-    fs::symlink_metadata(home.join(FOLDER)).is_err() && read_record(home) == Record::default()
+    Kit::ALL
+        .iter()
+        .all(|kit| fs::symlink_metadata(home.join(kit.folder())).is_err())
+        && read_record(home) == Record::default()
 }
 
 /// Removes `who`'s want of the plugin, under the lock, and uninstalls it when no owner is left
@@ -776,11 +926,10 @@ pub(super) fn remove(machine: &Machine, who: &Who) -> Ran {
             };
         }
     }
-    let folder = machine.folder();
     let done: Vec<(Target, Report)> = targets(machine)
         .into_iter()
         .map(|target| {
-            let report = remove_one(machine, &target, &folder);
+            let report = remove_one(machine, &target, &machine.folder(target.agent));
             (target, report)
         })
         .collect();
@@ -795,9 +944,16 @@ pub(super) fn remove(machine: &Machine, who: &Who) -> Ran {
         }
     }
     write_record(&machine.home, &left);
-    // Claude reads the folder in place, so it stays while any profile may still have it.
-    if left.claude.is_empty() && left.codex.is_empty() {
-        remove_folder(&folder);
+    // Claude reads its folder in place, as pi and oh-my-pi read theirs, so each stays while any
+    // profile that installs from it may still have it.
+    for kit in Kit::ALL {
+        if Program::ALL
+            .iter()
+            .filter(|agent| Kit::of(**agent) == kit)
+            .all(|agent| left.list(*agent).is_empty())
+        {
+            remove_folder(&machine.home.join(kit.folder()), kit);
+        }
     }
     Ran {
         profiles: done
@@ -831,12 +987,22 @@ fn remove_one(machine: &Machine, target: &Target, folder: &Path) -> Report {
         }
         Ok(Found::Ours { installed, .. }) => installed,
     };
+    let shown = folder.to_string_lossy();
     let mut steps: Vec<&[&str]> = Vec::new();
-    // Codex's marketplace removal leaves its plugins installed; Claude's takes them with it.
-    if agent == Program::Codex && installed {
-        steps.push(&["plugin", "remove", PLUGIN]);
+    let pi_remove = ["remove", &shown];
+    match agent {
+        Program::Claude | Program::Codex => {
+            // Codex's marketplace removal leaves its plugins installed; Claude's takes them
+            // with it.
+            if agent == Program::Codex && installed {
+                steps.push(&["plugin", "remove", PLUGIN]);
+            }
+            steps.push(&["plugin", "marketplace", "remove", MARKETPLACE]);
+        }
+        // By the source it was installed with, which is how pi names a package.
+        Program::Pi => steps.push(&pi_remove),
+        Program::Omp => steps.push(&["plugin", "uninstall", EXTENSION]),
     }
-    steps.push(&["plugin", "marketplace", "remove", MARKETPLACE]);
     for step in steps {
         if let Err(why) = ready.run(agent, step) {
             return target.report(State::Failed, false, Some(why));
@@ -847,12 +1013,12 @@ fn remove_one(machine: &Machine, target: &Target, folder: &Path) -> Report {
 
 /// Each profile's state, and the owners; changes nothing and takes no lock.
 pub(super) fn status(machine: &Machine) -> Ran {
-    let folder = machine.folder();
-    let whole = folder_is_whole(&folder);
     let profiles = targets(machine)
         .into_iter()
         .map(|target| {
             let agent = target.agent;
+            let folder = machine.folder(agent);
+            let whole = folder_is_whole(&folder, Kit::of(agent).files());
             let ready = match ready(machine, &target) {
                 Ok(ready) => ready,
                 Err(report) => return report,
@@ -869,8 +1035,9 @@ pub(super) fn status(machine: &Machine) -> Ran {
                 Ok(Found::Ours { enabled: false, .. }) => {
                     target.report(State::NotInstalled, false, Some(turned_off(agent)))
                 }
-                // Claude reads the folder in place; Codex runs the copy it made.
-                Ok(Found::Ours { .. }) if agent == Program::Claude && !whole => target.report(
+                // Claude reads the folder in place, as pi and oh-my-pi do; Codex runs the copy
+                // it made.
+                Ok(Found::Ours { .. }) if agent != Program::Codex && !whole => target.report(
                     State::NotInstalled,
                     false,
                     Some(format!(
@@ -923,13 +1090,13 @@ impl Lock {
 
 // MARK: - The plugin folder
 
-/// Writes each of `FILES` into `folder` that doesn't already hold its bytes, making the folders:
+/// Writes each of `files` into `folder` that doesn't already hold its bytes, making the folders:
 /// staged beside `folder`, never in it, and renamed into place, so nothing else is ever in it.
-pub(super) fn write_folder(folder: &Path) -> Result<(), String> {
+pub(super) fn write_folder(folder: &Path, files: &[(&str, &str)]) -> Result<(), String> {
     let parent = folder
         .parent()
         .ok_or_else(|| format!("{} has no folder", folder.display()))?;
-    for (name, bytes) in FILES {
+    for (name, bytes) in files {
         let path = folder.join(name);
         if holds(&path, bytes.as_bytes()) {
             continue;
@@ -951,9 +1118,9 @@ pub(super) fn write_folder(folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether every one of `FILES` is in `folder` with its bytes.
-fn folder_is_whole(folder: &Path) -> bool {
-    FILES
+/// Whether every one of `files` is in `folder` with its bytes.
+fn folder_is_whole(folder: &Path, files: &[(&str, &str)]) -> bool {
+    files
         .iter()
         .all(|(name, bytes)| holds(&folder.join(name), bytes.as_bytes()))
 }
@@ -985,16 +1152,16 @@ fn stage(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     file.sync_all()
 }
 
-/// Takes the folder away as far as it is provably Workroom's: each of `FILES` that still holds
-/// its bytes, then each folder `rmdir` can take, so a file anyone else put there keeps it.
-pub(super) fn remove_folder(folder: &Path) {
-    for (name, bytes) in FILES {
+/// Takes `kit`'s folder away as far as it is provably Workroom's: each of its files that still
+/// holds its bytes, then each folder `rmdir` can take, so a file anyone else put there keeps it.
+fn remove_folder(folder: &Path, kit: Kit) {
+    for (name, bytes) in kit.files() {
         let path = folder.join(name);
         if holds(&path, bytes.as_bytes()) {
             let _ = fs::remove_file(&path);
         }
     }
-    for name in SUBFOLDERS {
+    for name in kit.subfolders() {
         let _ = fs::remove_dir(folder.join(name));
     }
     let _ = fs::remove_dir(folder);
@@ -1093,6 +1260,13 @@ struct Record {
     claude: Vec<PathBuf>,
     #[serde(default)]
     codex: Vec<PathBuf>,
+    /// pi's agent folders the extension went into; a record from before pi has none, and writes
+    /// none while there is none, so an older `workroom` still reads it whole.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pi: Vec<PathBuf>,
+    /// oh-my-pi's, the same way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    omp: Vec<PathBuf>,
     /// Who wants the plugin (module doc); a record from before owners has none.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     owners: BTreeSet<String>,
@@ -1103,6 +1277,8 @@ impl Record {
         match agent {
             Program::Claude => &self.claude,
             Program::Codex => &self.codex,
+            Program::Pi => &self.pi,
+            Program::Omp => &self.omp,
         }
     }
 
@@ -1114,6 +1290,8 @@ impl Record {
         let list = match target.agent {
             Program::Claude => &mut self.claude,
             Program::Codex => &mut self.codex,
+            Program::Pi => &mut self.pi,
+            Program::Omp => &mut self.omp,
         };
         if !list.contains(&target.profile) {
             list.push(target.profile.clone());
@@ -1125,11 +1303,13 @@ fn read_record(home: &Path) -> Record {
     read_record_file::<Record>(&home.join(RECORD))
 }
 
-/// Profiles of Claude Code and of Codex, each list in the order found.
+/// Profiles of Claude Code, of Codex, of pi and of oh-my-pi, each list in the order found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Profiles {
     pub(crate) claude: Vec<PathBuf>,
     pub(crate) codex: Vec<PathBuf>,
+    pub(crate) pi: Vec<PathBuf>,
+    pub(crate) omp: Vec<PathBuf>,
 }
 
 /// The Claude and Codex profiles under `home` that Workroom's hooks were installed in, from the
@@ -1137,8 +1317,19 @@ pub(crate) struct Profiles {
 /// when they were installed, which the daemon's own environment need not name. For the daemon's
 /// `transcripts` (#772), which looks for past conversations in each.
 pub(crate) fn recorded_agent_profiles(home: &Path) -> Profiles {
-    let Record { claude, codex, .. } = read_record(home);
-    let mut profiles = Profiles { claude, codex };
+    let Record {
+        claude,
+        codex,
+        pi,
+        omp,
+        ..
+    } = read_record(home);
+    let mut profiles = Profiles {
+        claude,
+        codex,
+        pi,
+        omp,
+    };
     for profile in super::resume_hook::recorded_profiles(home) {
         if !profiles.claude.contains(&profile) {
             profiles.claude.push(profile);

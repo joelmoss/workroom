@@ -27,6 +27,7 @@
 //!   home and cwd, only where those hold as many held threads as clients ([`match_codex`]). One
 //!   with no client, or in a place where the counts differ, is `running: {}`. A client alone never marks a row whose lock isn't held. A
 //!   Codex too old to keep writer locks (no `thread-writer-locks`) gets no `running`.
+//! - **pi and oh-my-pi**: nothing of theirs is read for this yet, so their rows get no `running`.
 //! - **`session`**: the Workroom terminal session the pid runs in, by its ancestry
 //!   (`SessionStore::session_of_process`).
 

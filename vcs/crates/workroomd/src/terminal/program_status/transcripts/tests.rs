@@ -527,6 +527,7 @@ fn a_named_profile_is_resumed_with_its_variable_and_a_shared_tree_listed_once() 
         Profiles {
             claude: Vec::new(),
             codex: vec![alt_codex.clone()],
+            ..Profiles::default()
         },
     );
     let reply = list(&request(json!({})), &roots, &Cache::new());
@@ -552,6 +553,7 @@ fn roots_take_the_variables_defaults_and_records_once() {
         Profiles {
             claude: vec!["/p/claude".into(), "/h/.claude".into()],
             codex: vec!["/p/codex".into()],
+            ..Profiles::default()
         },
     );
     assert_eq!(
@@ -869,4 +871,227 @@ fn no_home_folder_lists_nothing() {
     );
     let reply = list(&request(json!({})), &roots, &Cache::new());
     assert_eq!(reply, json!({"transcripts": [], "truncated": false}));
+}
+
+// MARK: - pi and oh-my-pi
+
+const PI_ONE: &str = "77777777-7777-4777-8777-777777777777";
+const PI_SUB: &str = "88888888-8888-4888-8888-888888888888";
+const OMP_ONE: &str = "0196fdb1-1111-7000-8000-aaaaaaaaaaaa";
+
+/// Writes a pi or oh-my-pi session of `lines` at `<agent folder>/sessions/<folder>/<time>_<id>
+/// .jsonl`, `age` seconds old.
+fn pi_session(agent: &Path, folder: &str, id: &str, lines: &[Value], age: u64) -> PathBuf {
+    let dir = agent.join("sessions").join(folder);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("2026-12-01T10-00-00-000Z_{id}.jsonl"));
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    std::fs::write(&path, text).unwrap();
+    set_age(&path, age);
+    path
+}
+
+/// A pi session's lines in `cwd`: its header, a prompt, a reply and a tool's result.
+fn pi_lines(id: &str, cwd: &str, said: &str) -> Vec<Value> {
+    vec![
+        json!({"type": "session", "version": 3, "id": id, "timestamp": "2026-12-01T10:00:00.000Z", "cwd": cwd}),
+        json!({"type": "message", "id": "a1", "parentId": null, "message": {"role": "user", "content": said}}),
+        json!({"type": "message", "id": "a2", "parentId": "a1", "message": {"role": "assistant", "content": [{"type": "text", "text": "On it."}], "provider": "anthropic", "model": "claude-sonnet-5-5"}}),
+        json!({"type": "message", "id": "a3", "parentId": "a2", "message": {"role": "toolResult", "toolName": "bash", "content": [{"type": "text", "text": "ok"}]}}),
+    ]
+}
+
+/// A home with nothing of Claude's or Codex's: only what a test writes.
+fn empty_home(name: &str) -> (Scratch, PathBuf) {
+    let scratch = Scratch::resolved(&format!("wr-transcripts-{name}"));
+    let home = scratch.0.clone();
+    (scratch, home)
+}
+
+/// Value: protects=a pi and an oh-my-pi conversation are listed with their id, cwd, title, model,
+/// first prompt and message count, and resumed with `--session <id>` by their own program;
+/// fails_when=either program's sessions folder isn't walked, a field is read from the wrong key,
+/// a tool's result is counted as a message, a title set later doesn't win, or oh-my-pi's
+/// subagent transcripts or a file that names no session are listed; why_new=pi and oh-my-pi are
+/// new to the scanner; seam=none
+#[test]
+fn pi_and_oh_my_pi_conversations_are_listed_with_their_fields() {
+    let (_scratch, home) = empty_home("pi");
+    let pi = home.join(".pi/agent");
+    let omp = home.join(".omp/agent");
+    let mut lines = pi_lines(PI_ONE, "/work/app", "Fix the flaky login test");
+    lines.push(json!({"type": "session_info", "id": "a4", "parentId": "a3", "name": "Login test"}));
+    let pi_path = pi_session(&pi, "--work-app--", PI_ONE, &lines, 100);
+    // oh-my-pi: the title slot first, then the header, and its content as parts.
+    let omp_lines = vec![
+        json!({"type": "title", "v": 1, "title": "Tidy the parser  ", "updatedAt": "2026-12-01T10:00:00.000Z", "pad": "   "}),
+        json!({"type": "session", "id": OMP_ONE, "cwd": "/work/other/", "title": "an older title"}),
+        json!({"type": "model_change", "modelId": "gpt-6-luna"}),
+        json!({"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": "Tidy the parser"}]}}),
+        json!({"type": "message", "message": {"role": "assistant", "content": [{"type": "text", "text": "Done."}], "model": "ignored-after-the-first"}}),
+    ];
+    let omp_path = pi_session(&omp, "-work-other", OMP_ONE, &omp_lines, 200);
+    // A subagent's transcript, a folder below its conversation's, and a file that isn't a session.
+    let nested = omp
+        .join("sessions/-work-other")
+        .join(format!("2026-12-01T10-00-00-000Z_{OMP_ONE}"));
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(
+        nested.join(format!("2026-12-01T10-00-01-000Z_{PI_SUB}.jsonl")),
+        format!(
+            "{}\n",
+            json!({"type": "session", "id": PI_SUB, "cwd": "/work/other"})
+        ),
+    )
+    .unwrap();
+    std::fs::write(omp.join("sessions/-work-other/notes.jsonl"), "{}\n").unwrap();
+
+    let roots = Roots::new(&home, None, None, Profiles::default());
+    let reply = list(&request(json!({})), &roots, &Cache::new());
+    assert_eq!(ids(&reply), [PI_ONE, OMP_ONE], "{reply}");
+    assert_eq!(reply["truncated"], false);
+
+    let row_pi = row(&reply, PI_ONE);
+    assert_eq!(row_pi["program"], "pi");
+    assert_eq!(row_pi["cwd"], "/work/app");
+    assert_eq!(row_pi["title"], "Login test");
+    assert_eq!(row_pi["model"], "claude-sonnet-5-5");
+    assert_eq!(row_pi["firstPrompt"], "Fix the flaky login test");
+    assert_eq!(row_pi["messages"], 2);
+    assert_eq!(row_pi["transcriptPath"], *pi_path.to_string_lossy());
+    assert_eq!(row_pi["resume"]["argv"], json!(["pi", "--session", PI_ONE]));
+    assert_eq!(row_pi["resume"]["env"], json!({}));
+    for absent in ["agentDir", "configDir", "codexHome"] {
+        assert!(row_pi.get(absent).is_none(), "{absent}");
+    }
+
+    let row_omp = row(&reply, OMP_ONE);
+    assert_eq!(row_omp["program"], "omp");
+    assert_eq!(row_omp["cwd"], "/work/other");
+    assert_eq!(row_omp["title"], "Tidy the parser");
+    assert_eq!(row_omp["model"], "gpt-6-luna");
+    assert_eq!(row_omp["firstPrompt"], "Tidy the parser");
+    assert_eq!(row_omp["messages"], 2);
+    assert_eq!(row_omp["transcriptPath"], *omp_path.to_string_lossy());
+    assert_eq!(
+        row_omp["resume"]["argv"],
+        json!(["omp", "--session", OMP_ONE])
+    );
+}
+
+/// Value: protects=a session under the agent folder `PI_CODING_AGENT_DIR` names is found for both
+/// programs and resumed with that variable, and a recorded folder is found without it;
+/// fails_when=the variable's folder isn't a root of pi's and of oh-my-pi's, the default folder's
+/// rows carry the variable, or a relative variable is taken; why_new=pi and oh-my-pi are new to
+/// the scanner; seam=none
+#[test]
+fn the_agent_folder_variable_is_a_root_for_pi_and_oh_my_pi_and_names_the_resume() {
+    let (_scratch, home) = empty_home("pi-agent-dir");
+    let alt = home.join("agent-alt");
+    pi_session(
+        &alt,
+        "--work-app--",
+        PI_ONE,
+        &pi_lines(PI_ONE, "/work/app", "one"),
+        100,
+    );
+    let roots = Roots::new(&home, None, None, Profiles::default());
+    assert!(ids(&list(&request(json!({})), &roots, &Cache::new())).is_empty());
+    assert_eq!(roots.clone().with_agent_dir(Some("relative".into())), roots);
+
+    let named = roots.clone().with_agent_dir(Some(alt.clone()));
+    assert_eq!(named.pi[0], (alt.clone(), false));
+    assert_eq!(named.omp[0], (alt.clone(), false));
+    assert_eq!(named.pi[1], (home.join(".pi/agent"), true));
+    // Both programs read the one folder, so the session is each one's; pi's is walked first.
+    let reply = list(&request(json!({})), &named, &Cache::new());
+    let row = row(&reply, PI_ONE);
+    let shown = alt.to_string_lossy();
+    assert_eq!(row["program"], "pi");
+    assert_eq!(row["agentDir"], *shown);
+    assert_eq!(row["resume"]["env"], json!({"PI_CODING_AGENT_DIR": shown}));
+
+    let recorded = Roots::new(
+        &home,
+        None,
+        None,
+        Profiles {
+            pi: vec![alt.clone()],
+            ..Profiles::default()
+        },
+    );
+    assert_eq!(recorded.pi, [(home.join(".pi/agent"), true), (alt, false)]);
+    assert!(recorded.omp.iter().all(|(_, is_default)| *is_default));
+}
+
+/// Value: protects=a scoped request opens only the pi session folders that can hold its cwd, and
+/// still finds an oh-my-pi session whatever its folder is named; fails_when=pi's folder name
+/// isn't the cwd as pi encodes it, a path's own folder or one inside it is left out of `under`,
+/// a sibling whose name only starts alike is opened, or oh-my-pi's folders are narrowed by name;
+/// why_new=pi and oh-my-pi are new to the scanner; seam=none
+#[test]
+fn a_scoped_request_narrows_pis_folders_by_name_and_reads_every_one_of_oh_my_pis() {
+    assert_eq!(pi_folder("/work/my.app"), "--work-my.app--");
+    assert_eq!(pi_folder("/work/a:b/c"), "--work-a-b-c--");
+    let (_scratch, home) = empty_home("pi-scope");
+    let pi = home.join(".pi/agent");
+    let omp = home.join(".omp/agent");
+    pi_session(
+        &pi,
+        "--work-app--",
+        &uuid(1),
+        &pi_lines(&uuid(1), "/work/app", "one"),
+        100,
+    );
+    pi_session(
+        &pi,
+        "--work-app-sub--",
+        &uuid(2),
+        &pi_lines(&uuid(2), "/work/app/sub", "two"),
+        110,
+    );
+    pi_session(
+        &pi,
+        "--work-apple--",
+        &uuid(3),
+        &pi_lines(&uuid(3), "/work/apple", "three"),
+        120,
+    );
+    pi_session(
+        &pi,
+        "--work-other--",
+        &uuid(4),
+        &pi_lines(&uuid(4), "/work/other", "four"),
+        130,
+    );
+    pi_session(
+        &omp,
+        "anything-at-all",
+        &uuid(5),
+        &pi_lines(&uuid(5), "/work/app", "five"),
+        140,
+    );
+    pi_session(
+        &omp,
+        "-work-other",
+        &uuid(6),
+        &pi_lines(&uuid(6), "/work/other", "six"),
+        150,
+    );
+    let roots = Roots::new(&home, None, None, Profiles::default());
+
+    let cache = Cache::new();
+    let reply = list(&request(json!({"cwd": "/work/app"})), &roots, &cache);
+    assert_eq!(ids(&reply), [uuid(1), uuid(5)], "{reply}");
+    // pi's one folder, and both of oh-my-pi's, whose names say nothing.
+    assert_eq!(cache.opened(), 3);
+
+    let cache = Cache::new();
+    let reply = list(&request(json!({"under": ["/work/app"]})), &roots, &cache);
+    assert_eq!(ids(&reply), [uuid(1), uuid(2), uuid(5)], "{reply}");
+    // `--work-apple--` starts as `--work-app` does, but not as a folder inside it would.
+    assert_eq!(cache.opened(), 4);
+
+    let reply = list(&request(json!({"under": ["/"]})), &roots, &Cache::new());
+    assert_eq!(ids(&reply).len(), 6, "{reply}");
 }

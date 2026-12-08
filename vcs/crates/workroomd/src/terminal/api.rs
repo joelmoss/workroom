@@ -463,7 +463,8 @@ pub const METHODS: &[Method] = &[
         summary: "Gives the coding agent in a session a prompt in one step: `text` as a \
                   bracketed paste, then Enter, typed as `terminal.send` types (and told as \
                   `session.input`). A session whose foreground program is no coding agent \
-                  (`claude`, `codex`, or one that reported program status) is `NotAnAgent`; an \
+                  (`claude`, `codex`, `pi`, `omp`, or one that reported program status) is \
+                  `NotAnAgent`; an \
                   agent working, waiting on the user or with no prompt up is `AgentBusy`. With \
                   `wait`, replies as the prompt is typed and as its turn starts (`more`), and \
                   last when that turn has ended, with the status it ended in; a `done` left \
@@ -532,7 +533,9 @@ pub const METHODS: &[Method] = &[
     Method {
         name: hook::NAME,
         summary: "A coding agent's hook reports one event to the session it runs in: Claude \
-                  Code's or Codex's hook input, whole, as `workroom hook claude|codex` sends it. \
+                  Code's or Codex's hook input, whole, as `workroom hook claude|codex` sends it, \
+                  or a pi or oh-my-pi event written the same way, as `workroom hook pi|omp` \
+                  sends it. \
                   The daemon keeps what it follows (the conversation, its title and last prompt, \
                   the tool running and its subagents and todo list) beside the session's \
                   program status, for the app; an event it doesn't follow changes nothing, and \

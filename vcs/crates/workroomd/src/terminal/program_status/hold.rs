@@ -328,7 +328,9 @@ pub fn request(
     let input = payload.get("tool_input").cloned().unwrap_or(Value::Null);
     let rule = match program {
         Program::Codex => Rule::of(payload),
-        Program::Claude => None,
+        // pi and oh-my-pi send no `PermissionRequest` (`Program::extends`): were one to come, it
+        // is held as Claude Code's is, with no Always allow.
+        Program::Claude | Program::Pi | Program::Omp => None,
     };
     let suggestions: Vec<Value> = match (program, payload.get("permission_suggestions")) {
         (Program::Claude, Some(Value::Array(suggestions))) => suggestions.clone(),
@@ -378,7 +380,9 @@ pub fn request(
         (Kind::Question, _) => None,
         // The daemon's own rule: this conversation, tool and input exactly.
         (Kind::Permission, Program::Codex) => rule.is_some().then_some((ALWAYS_ALLOW, None)),
-        (Kind::Permission, Program::Claude) => always(&suggestions, tool, &input),
+        (Kind::Permission, Program::Claude | Program::Pi | Program::Omp) => {
+            always(&suggestions, tool, &input)
+        }
     }
     .map_or((None, None), |(label, scope)| (Some(label), scope));
     let detail = match kind {
@@ -641,7 +645,7 @@ pub fn decision(held: &Held, answer: Answer) -> Result<(Value, Option<Rule>), &'
         (_, Answer::Deny) => Ok((json!({"behavior": "deny", "message": DENIED}), None)),
         (Kind::Permission, Answer::Allow) => Ok((json!({"behavior": "allow"}), None)),
         (Kind::Permission, Answer::Always) if held.always_label.is_some() => match held.program {
-            Program::Claude => {
+            Program::Claude | Program::Pi | Program::Omp => {
                 let permissions: Vec<Value> = held
                     .suggestions
                     .iter()

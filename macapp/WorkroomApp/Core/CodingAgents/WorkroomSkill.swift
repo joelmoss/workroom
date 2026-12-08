@@ -78,8 +78,10 @@ final class WorkroomSkill: ObservableObject {
     return NSHomeDirectory()
   }
 
-  /// The variables that say where each coding agent reads its skills, from `environment`.
-  nonisolated static let variableNames = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"]
+  /// The variables that say where each coding agent keeps its config, from `environment`: where
+  /// Claude Code and Codex read their skills, and where the hooks go (`AgentHooksInstaller`),
+  /// which is all pi's and oh-my-pi's shared one is read for.
+  nonisolated static let variableNames = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "PI_CODING_AGENT_DIR"]
 
   nonisolated static func agentVariables(from environment: [String: String]) -> [String: String] {
     environment.filter { variableNames.contains($0.key) && !$0.value.isEmpty }

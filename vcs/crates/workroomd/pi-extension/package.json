@@ -1,0 +1,17 @@
+{
+  "name": "workroom-agent-extension",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Tells Workroom what pi and oh-my-pi are doing",
+  "author": {
+    "name": "Workroom"
+  },
+  "homepage": "https://workroom.computer",
+  "pi": {
+    "extensions": ["./pi.ts"]
+  },
+  "omp": {
+    "extensions": ["./omp.ts"]
+  }
+}

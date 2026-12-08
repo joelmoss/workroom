@@ -166,12 +166,11 @@ struct AgentProgramTile: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(shape.fill(Self.claude))
     case .agent(.codex):
-      let dark = tokens.colorScheme == .dark
-      Text("cx")
-        .font(.system(size: size * 9.5 / 18, weight: .bold, design: .monospaced))
-        .foregroundStyle(dark ? Color(white: 0.07) : .white)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(shape.fill(dark ? Color(white: 0.914) : Color(white: 0.106)))
+      lettered("cx", shape)
+    case .agent(.pi):
+      lettered("π", shape)
+    case .agent(.omp):
+      lettered("om", shape)
     case .other(let name):
       Text(String(name.isEmpty ? "?" : name.prefix(2)).lowercased())
         .font(.system(size: size * 9.5 / 18, weight: .bold, design: .monospaced))
@@ -180,6 +179,18 @@ struct AgentProgramTile: View {
         .background(shape.fill(tokens.surface))
         .overlay(shape.strokeBorder(tokens.border, lineWidth: 1))
     }
+  }
+}
+
+extension AgentProgramTile {
+  /// A known agent with no mark of its own drawn here: its letters on the inverse of the theme.
+  private func lettered(_ letters: String, _ shape: RoundedRectangle) -> some View {
+    let dark = tokens.colorScheme == .dark
+    return Text(letters)
+      .font(.system(size: size * 9.5 / 18, weight: .bold, design: .monospaced))
+      .foregroundStyle(dark ? Color(white: 0.07) : .white)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(shape.fill(dark ? Color(white: 0.914) : Color(white: 0.106)))
   }
 }
 

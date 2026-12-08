@@ -65,9 +65,10 @@ use crate::terminal::wait::{Condition, Met, Outcome, Turn, Waiter};
 
 pub const NAME: &str = "terminal.prompt";
 
-/// The coding agents known by their program's name: Claude Code and Codex, as their CLIs are
-/// installed (`claude`, `codex`), natively or as a script run by its interpreter.
-pub const AGENTS: [&str; 2] = ["claude", "codex"];
+/// The coding agents known by their program's name: Claude Code, Codex, pi and oh-my-pi, as their
+/// CLIs are installed (`claude`, `codex`, `pi`, `omp`), natively or as a script run by its
+/// interpreter. The same names as `Program::NAMES`.
+pub const AGENTS: [&str; 4] = ["claude", "codex", "pi", "omp"];
 
 /// How long after its paste a prompt's Enter is written: time for the agent to read the paste on
 /// its own (Claude Code drops a paste a key follows in the same read). An implementation value,

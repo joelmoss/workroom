@@ -240,11 +240,14 @@ fn end(
 /// held in the caller's program status.
 fn begin(call: &Call) -> Result<Start, ApiError> {
     let program = match call.params.get("program") {
-        Some(Value::String(name)) => Program::named(name).ok_or_else(|| {
-            ApiError::invalid(format!(
-                "{NAME}'s `program` is claude or codex, not {name:?}"
-            ))
-        })?,
+        // pi and oh-my-pi have no permission hook to hold (`Program::extends`).
+        Some(Value::String(name)) => Program::named(name)
+            .filter(|program| !program.extends())
+            .ok_or_else(|| {
+                ApiError::invalid(format!(
+                    "{NAME}'s `program` is claude or codex, not {name:?}"
+                ))
+            })?,
         _ => {
             return Err(ApiError::invalid(format!(
                 "{NAME} needs a string `program`"

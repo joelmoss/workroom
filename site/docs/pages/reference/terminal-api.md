@@ -511,7 +511,7 @@ Its `result`:
 
 ### `terminal.prompt`
 
-Gives the coding agent in a session a prompt in one step: `text` as a bracketed paste, then Enter, typed as `terminal.send` types (and told as `session.input`). A session whose foreground program is no coding agent (`claude`, `codex`, or one that reported program status) is `NotAnAgent`; an agent working, waiting on the user or with no prompt up is `AgentBusy`. With `wait`, replies as the prompt is typed and as its turn starts (`more`), and last when that turn has ended, with the status it ended in; a `done` left from the turn before never counts.
+Gives the coding agent in a session a prompt in one step: `text` as a bracketed paste, then Enter, typed as `terminal.send` types (and told as `session.input`). A session whose foreground program is no coding agent (`claude`, `codex`, `pi`, `omp`, or one that reported program status) is `NotAnAgent`; an agent working, waiting on the user or with no prompt up is `AgentBusy`. With `wait`, replies as the prompt is typed and as its turn starts (`more`), and last when that turn has ended, with the status it ended in; a `done` left from the turn before never counts.
 
 **Parameters**
 
@@ -765,7 +765,7 @@ Its `result`:
 
 ### `session.hook`
 
-A coding agent's hook reports one event to the session it runs in: Claude Code's or Codex's hook input, whole, as `workroom hook claude|codex` sends it. The daemon keeps what it follows (the conversation, its title and last prompt, the tool running and its subagents and todo list) beside the session's program status, for the app; an event it doesn't follow changes nothing, and so does another conversation's while the one kept lasts (a nested `claude -p` or `codex exec`). Answered at once. The caller is the session the hook's process runs in, never the one its `caller` names: a hook outside every session's process tree is `TargetNotFound`.
+A coding agent's hook reports one event to the session it runs in: Claude Code's or Codex's hook input, whole, as `workroom hook claude|codex` sends it, or a pi or oh-my-pi event written the same way, as `workroom hook pi|omp` sends it. The daemon keeps what it follows (the conversation, its title and last prompt, the tool running and its subagents and todo list) beside the session's program status, for the app; an event it doesn't follow changes nothing, and so does another conversation's while the one kept lasts (a nested `claude -p` or `codex exec`). Answered at once. The caller is the session the hook's process runs in, never the one its `caller` names: a hook outside every session's process tree is `TargetNotFound`.
 
 Since revision 2.
 
@@ -775,7 +775,7 @@ Since revision 2.
 | ----- | ---- | -------- | ----------- |
 | `event` | string | yes | The hook event, as the program names it (`hook_event_name`): `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStart`, `SubagentStop`, `SessionEnd`, `PermissionRequest`. Any other is accepted and changes nothing. |
 | `payload` | object | yes | The hook's input, the JSON the program wrote to its stdin. |
-| `program` | string | yes | The program whose hook reports: Claude Code or Codex. One of `claude`, `codex`. |
+| `program` | string | yes | The program whose hook reports: Claude Code, Codex, pi or oh-my-pi. One of `claude`, `codex`, `pi`, `omp`. |
 
 **Result**
 

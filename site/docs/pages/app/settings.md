@@ -237,13 +237,13 @@ Features that are still being built. They're experimental, so they may change or
 | Setting | What it does |
 | --- | --- |
 | **Agents** | See every coding agent at a glance, and answer its requests. Turning it on adds [the Agents view](agents-view.md#the-agents-view) to the sidebar, the Agents tab (<kbd>⇧⌘A</kbd>) and <kbd>⌥⌘A</kbd>. It installs nothing until you ask. |
-| **Hooks** | Under the Agents switch: whether Workroom's hooks for Claude Code and Codex are installed on this Mac, with **Install** and **Remove**. See [Agent hooks](#agent-hooks). |
+| **Hooks** | Under the Agents switch: whether Workroom's hooks for Claude Code, Codex, pi and oh-my-pi are installed on this Mac, with **Install** and **Remove**. See [Agent hooks](#agent-hooks). |
 
 ### Agent hooks
 
-Workroom's hooks tell the Agents tab what Claude Code and Codex are doing: the tool each one is running, its subagents and its last prompt. Once Agents is on, the Agents tab offers to install them; **Install** there, or in Settings ▸ Labs, installs them on this Mac now and on each remote host as Workroom connects to it. × dismisses the offer; it comes back only if the hooks are removed.
+Workroom's hooks tell the Agents tab what Claude Code, Codex, pi and oh-my-pi are doing: the tool each one is running, its subagents and its last prompt. Once Agents is on, the Agents tab offers to install them; **Install** there, or in Settings ▸ Labs, installs them on this Mac now and on each remote host as Workroom connects to it. × dismisses the offer; it comes back only if the hooks are removed.
 
-Workroom installs one plugin with each program's own plugin commands (`claude plugin`, `codex plugin`), which record it in their own config. It never edits your Claude Code or Codex settings files. Codex asks you to review new hooks once: run `/hooks` in Codex and approve Workroom's. Workroom updates rarely change them, so you're seldom asked again; when one does, Codex asks you to review them once more.
+Workroom installs one plugin with each program's own plugin commands (`claude plugin`, `codex plugin`), which record it in their own config. It never edits your Claude Code or Codex settings files. pi and oh-my-pi have no hooks plugin, so for them Workroom installs a small extension the same way, with their own commands (`pi install`, `omp plugin install`); it reports what they are doing, and can't answer their requests for you. Codex asks you to review new hooks once: run `/hooks` in Codex and approve Workroom's. Workroom updates rarely change them, so you're seldom asked again; when one does, Codex asks you to review them once more.
 
 Settings ▸ Labs shows, under the Agents switch, whether each program has the hooks on this Mac: **Installed**, **Not installed**, **Not on this Mac** (the program isn't on your `PATH`, or its config folder isn't there) or **Failed**, with why. **Install** is there until you've chosen it, even when neither program is on this Mac, so you can install the hooks for programs you run only on remote hosts.
 
