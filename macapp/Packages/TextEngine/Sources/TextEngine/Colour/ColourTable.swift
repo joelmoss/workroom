@@ -25,7 +25,9 @@ public final class ColourTable {
   /// How much of a long line one chunk of colour covers, in UTF-16 units.
   public static let chunkLength = 4096
 
-  private unowned let layoutManager: TextLayoutManager
+  /// Weak: a highlighter may keep the table, and finish a parse after its text view has gone. Then
+  /// setting or clearing colour does nothing.
+  private weak var layoutManager: TextLayoutManager?
 
   init(layoutManager: TextLayoutManager) {
     self.layoutManager = layoutManager
@@ -35,7 +37,8 @@ public final class ColourTable {
   ///
   /// `range` grows to whole lines, or to whole chunks of a line longer than ``chunkLength``, and
   /// `spans` must hold all of that grown range's colour: a chunk left without a span draws in the
-  /// text's own colour. Spans may run across lines and chunks, and needn't be sorted.
+  /// text's own colour. Spans may run across lines and chunks, and needn't be sorted, but mustn't
+  /// overlap: a highlighter flattens nested captures (a doc tag in a comment) into one colour each.
   public func setColours(_ spans: [ColourSpan], in range: NSRange) {
     let sorted = spans.filter { $0.range.length > 0 }.sorted {
       $0.range.location < $1.range.location
@@ -78,12 +81,11 @@ public final class ColourTable {
   /// Every edit clears the colour of the lines it touches. `editedRange` is in the text after the
   /// edit, and the line storage has already been brought up to date.
   func textEdited(in editedRange: NSRange) {
-    for position in layoutManager.lineStorage.linesInRange(editedRange) {
+    guard let lineStorage = layoutManager?.lineStorage else { return }
+    for position in lineStorage.linesInRange(editedRange) {
       position.data.colour = LineColour()
     }
-    if editedRange.isEmpty,
-      let position = layoutManager.lineStorage.getLine(atOffset: editedRange.location)
-    {
+    if editedRange.isEmpty, let position = lineStorage.getLine(atOffset: editedRange.location) {
       position.data.colour = LineColour()
     }
   }
@@ -95,11 +97,10 @@ public final class ColourTable {
   private func forEachChunk(
     in range: NSRange, _ body: (TextLine, Int, Int, NSRange) -> Void
   ) {
-    let length = layoutManager.lineStorage.length
-    let range = range.clamped(to: length)
-    var positions = Array(layoutManager.lineStorage.linesInRange(range))
-    if positions.isEmpty, let position = layoutManager.lineStorage.getLine(atOffset: range.location)
-    {
+    guard let lineStorage = layoutManager?.lineStorage else { return }
+    let range = range.clamped(to: lineStorage.length)
+    var positions = Array(lineStorage.linesInRange(range))
+    if positions.isEmpty, let position = lineStorage.getLine(atOffset: range.location) {
       positions = [position]
     }
     for position in positions {
@@ -141,7 +142,7 @@ public final class ColourTable {
 
   /// Asks the fragment views on screen that show any of `lineRanges` to draw again.
   private func redraw(_ lineRanges: [(TextLine, NSRange)]) {
-    guard !lineRanges.isEmpty else { return }
+    guard !lineRanges.isEmpty, let layoutManager else { return }
     for view in layoutManager.viewReuseQueue.usedViews.values {
       guard let fragment = view.lineFragment, let line = fragment.textLine else { continue }
       for (redrawnLine, range) in lineRanges where redrawnLine === line {
