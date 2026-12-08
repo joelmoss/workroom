@@ -85,7 +85,6 @@ extension TextLayoutManager {
     var didLayoutChange = false
     var newVisibleLines: Set<TextLine.ID> = []
     var yContentAdjustment: CGFloat = 0
-    var maxFoundLineWidth = maxLineWidth
 
     #if DEBUG
       var laidOutLines: Set<TextLine.ID> = []
@@ -105,8 +104,7 @@ extension TextLayoutManager {
           linePosition,
           usedFragmentIDs: &usedFragmentIDs,
           textStorage: textStorage,
-          yRange: minY..<maxY,
-          maxFoundLineWidth: &maxFoundLineWidth
+          yRange: minY..<maxY
         )
         yContentAdjustment += yAdjustment
         #if DEBUG
@@ -153,8 +151,8 @@ extension TextLayoutManager {
     layoutLock.unlock()
     CATransaction.commit()
 
-    if maxFoundLineWidth > maxLineWidth {
-      maxLineWidth = maxFoundLineWidth
+    if lineWidths.widest != maxLineWidth {
+      maxLineWidth = lineWidths.widest
     }
 
     if yContentAdjustment != 0 {
@@ -178,8 +176,7 @@ extension TextLayoutManager {
     _ linePosition: TextLineStorage<TextLine>.TextLinePosition,
     usedFragmentIDs: inout Set<LineFragment.ID>,
     textStorage: NSTextStorage,
-    yRange: Range<CGFloat>,
-    maxFoundLineWidth: inout CGFloat
+    yRange: Range<CGFloat>
   ) -> (CGFloat, wasLineHeightChanged: Bool) {
     let lineSize = layoutLineViews(
       linePosition,
@@ -190,9 +187,6 @@ extension TextLayoutManager {
     )
     let wasLineHeightChanged = lineSize.height != linePosition.height
     var yContentAdjustment: CGFloat = 0.0
-    // Upstream declared `var maxFoundLineWidth = maxFoundLineWidth` here, which hid the inout
-    // parameter: the widest line never reached `maxLineWidth`, so with wrap off the view never grew
-    // wider than the window and nobody could scroll to the end of a long line.
 
     if wasLineHeightChanged {
       lineStorage.update(
@@ -206,9 +200,7 @@ extension TextLayoutManager {
         yContentAdjustment += lineSize.height - linePosition.height
       }
     }
-    if maxFoundLineWidth < lineSize.width {
-      maxFoundLineWidth = lineSize.width
-    }
+    lineWidths.set(linePosition.data, to: lineSize.width)
 
     return (yContentAdjustment, wasLineHeightChanged)
   }
