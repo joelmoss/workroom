@@ -48,10 +48,11 @@ struct GlyphDrawing {
     CTRunGetPositions(run, CFRange(), &positions)
     CTRunGetStringIndices(run, CFRange(), &indices)
     // Glyph positions are in text space, which the renderer's text matrix flips for this flipped
-    // view: a baseline at `origin.y` in the view is `-origin.y` there. `x` is not flipped.
+    // view: a baseline at `origin.y` in the view is `-origin.y` there. A glyph's own `y` (an Arabic
+    // vowel mark, a stacked accent) is kept as an offset from that baseline. `x` is not flipped.
     for index in 0..<count {
       positions[index].x += origin.x
-      positions[index].y = -origin.y
+      positions[index].y -= origin.y
     }
 
     var lower = 0
