@@ -35,12 +35,16 @@ class DraggingTextRenderer: NSView {
       }
     }
 
-    let frame = CGRect(
-      x: layoutManager.edgeInsets.left,
-      y: minY,
-      width: layoutManager.maxLineWidth,
-      height: maxY - minY
-    )
+    // What the view shows of the lines, across: the widest line can be far wider than the view
+    // with wrap off, and an image that wide is hundreds of megabytes.
+    let textMinX = layoutManager.edgeInsets.left
+    var minX = textMinX
+    var maxX = textMinX + layoutManager.maxLineWidth
+    if let visible = layoutManager.delegate?.visibleRect, visible.width > 0 {
+      minX = max(minX, visible.minX)
+      maxX = min(maxX, visible.maxX)
+    }
+    let frame = CGRect(x: minX, y: minY, width: max(maxX - minX, 1), height: maxY - minY)
 
     super.init(frame: frame)
   }
@@ -58,11 +62,19 @@ class DraggingTextRenderer: NSView {
       return
     }
 
+    // Lines draw in their own coordinates, from the text's left edge.
+    context.translateBy(x: layoutManager.edgeInsets.left - frame.minX, y: 0)
     for range in ranges {
       for line in layoutManager.lineStorage.linesInRange(range) {
         drawLine(line, in: range, yOffset: minRect.minY, context: context)
       }
     }
+  }
+
+  /// The part of a line that is in the image, in the line's coordinates.
+  private func clip(yPos: CGFloat, height: CGFloat) -> CGRect {
+    CGRect(
+      x: frame.minX - layoutManager.edgeInsets.left, y: yPos, width: frame.width, height: height)
   }
 
   private func drawLine(
@@ -82,7 +94,8 @@ class DraggingTextRenderer: NSView {
         continue
       }
       let fragmentYPos = line.yPos + fragment.yPos - yOffset
-      renderer.draw(lineFragment: fragment.data, in: context, yPos: fragmentYPos)
+      let visible = clip(yPos: fragmentYPos, height: fragment.height)
+      renderer.draw(lineFragment: fragment.data, in: context, yPos: fragmentYPos, clip: visible)
 
       // Clear text that's not selected
       if fragmentRange.contains(selectedRange.lowerBound) {
@@ -105,7 +118,7 @@ class DraggingTextRenderer: NSView {
           CGRect(
             x: selectionXPos,
             y: fragmentYPos,
-            width: frame.width - selectionXPos,
+            width: max(visible.maxX - selectionXPos, 0),
             height: fragment.height
           ).pixelAligned
         )
