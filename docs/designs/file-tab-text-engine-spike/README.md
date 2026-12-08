@@ -1,6 +1,6 @@
 # File tab text engine spike (Q20)
 
-Run 2026-12-07/08 on an Apple M5 Pro, macOS 27.2, Xcode 27.2, release build. The spike is meant to choose the text engine for the editable file tab. Pass 5, at the end, is the result to read: CodeEditTextView with colour supplied at draw time is the only engine that comes close to every budget. `how-other-editors-do-it.md` is the survey of other editors that led to pass 5. Its pass/fail rules (`THRESHOLDS.md`) were written before any run. Typing at p99 ≤ 8 ms, scrolling at 120 fps and opening 1 MB in ≤ 50 ms come from Q19. Typing max ≤ 16 ms, jumps ≤ 16 ms and colour ≤ 4 ms are the spike's own reading of Q19, and Joel hasn't confirmed them. Passes 1 and 2 came from earlier builds of the harness and are kept only for the record.
+Run 2026-12-07/08 on an Apple M5 Pro, macOS 27.2, Xcode 27.2, release build. The spike is meant to choose the text engine for the editable file tab. Pass 5, at the end, is the result to read: CodeEditTextView with colour supplied at draw time is the only engine that comes close to every budget. `how-other-editors-do-it.md` is the survey of other editors that led to pass 5. Its pass/fail rules (`THRESHOLDS.md`) were written before any run. Typing at p99 ≤ 8 ms, scrolling at 120 fps and opening 1 MB in ≤ 50 ms come from Q19. Typing max ≤ 16 ms, jumps ≤ 16 ms and colour ≤ 4 ms are the spike's own reading of Q19; Joel confirmed them on 2026-12-08. Passes 1 and 2 came from earlier builds of the harness and are kept only for the record.
 
 ## Method
 
