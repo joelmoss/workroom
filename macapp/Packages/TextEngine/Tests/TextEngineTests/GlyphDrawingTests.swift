@@ -104,9 +104,16 @@ struct GlyphDrawingTests {
     #expect(differing <= inked / 50, "\(differing) of \(inked) inked pixels differ")
   }
 
-  @Test("Glyphs outside the clip aren't drawn; those inside are")
-  func cullsToClip() {
-    let ctLine = line(String(repeating: "abcdefghij", count: 30))  // about 2,500 points wide
+  @Test(
+    "Glyphs outside the clip aren't drawn; those inside are",
+    arguments: [
+      "abcdefghij",
+      // Right to left: Core Text lays the run's glyphs out leftwards from its end.
+      "مرحبا بالع",
+    ])
+  func cullsToClip(unit: String) {
+    let ctLine = line(String(repeating: unit, count: 30))  // over 2,000 points wide
+    #expect(CTLineGetTypographicBounds(ctLine, nil, nil, nil) > 2000)
     let ours = context(width: 2600, height: 40)
     let clip = CGRect(x: 1000, y: 0, width: 300, height: 40)
     GlyphDrawing(context: ours, origin: CGPoint(x: 0, y: 24), clip: clip, spans: [], lineStart: 0)
@@ -133,6 +140,42 @@ struct GlyphDrawingTests {
       let ink = bitmap.inkPixels(in: NSRect(x: band, y: rows.minY, width: 40, height: rows.height))
       #expect(ink > 20, "no text drawn at x \(band)")
     }
+  }
+
+  @Test("Text scrolled into view from below is drawn, with no gaps", arguments: [true, false])
+  func scrolledInFromBelowIsDrawn(wrap: Bool) {
+    let text = (0..<2_000).map { "line \($0) let value = \($0) // 日本語" }.joined(separator: "\n")
+    let harness = EngineHarness(text: text, wrap: wrap, size: NSSize(width: 400, height: 300))
+
+    harness.scroll(to: NSPoint(x: 0, y: 15_000))
+    let bitmap = harness.render()
+    // Every line in view has ink.
+    var checked = 0
+    for line in harness.layoutManager.visibleLines() {
+      let rect = NSRect(x: 0, y: line.yPos, width: 200, height: line.height)
+      guard harness.textView.visibleRect.contains(rect) else { continue }
+      #expect(bitmap.inkPixels(in: rect) > 20, "line at y \(line.yPos) is blank")
+      checked += 1
+    }
+    #expect(checked > 10)
+  }
+
+  @Test("The text view's lines get Core Text's fallback fonts for scripts its font lacks")
+  func fallbackFontsThroughTheView() {
+    let harness = EngineHarness(text: "let a = 1 // 日本語 Ελληνικά 🚀\n")
+    let fragment = harness.layoutManager.lineStorage.getLine(atIndex: 0)!.data.lineFragments
+      .first!.data
+    guard case .text(let ctLine) = fragment.contents.first!.data else {
+      Issue.record("not a text fragment")
+      return
+    }
+    let fonts = Set(
+      (CTLineGetGlyphRuns(ctLine) as! [CTRun]).map { run -> String in
+        let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont
+        return CTFontCopyPostScriptName(font) as String
+      })
+    // The code font, plus at least a Japanese and an emoji font.
+    #expect(fonts.count >= 3, "\(fonts)")
   }
 
   @Test("Marked text draws its underline, as Core Text does")
