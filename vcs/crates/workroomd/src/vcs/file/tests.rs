@@ -699,3 +699,148 @@ fn listing_outside_a_repository_reports_the_tools_own_failure() {
     let reply = execute(&serde_json::to_vec(&request).unwrap());
     assert_ne!(reply["result"]["exit_code"], 0, "{reply}");
 }
+
+fn listed_names(reply: &Value) -> Vec<String> {
+    assert_eq!(reply["result"]["exit_code"], 0, "{reply}");
+    reply["result"]["stdout"]
+        .as_str()
+        .unwrap()
+        .split('\0')
+        .filter(|name| !name.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// The ignored listing names each ignored folder once, however much it holds, and never the
+/// tracked or untracked-but-not-ignored files `list` already names (#901).
+#[test]
+fn the_ignored_listing_names_ignored_files_and_each_ignored_folder_once() {
+    let root = scratch("list-ignored");
+    git(&root, &["init", "-q", "-b", "main"]);
+    std::fs::write(
+        root.join(".gitignore"),
+        "node_modules/\n.env\n*.log\nbuild\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/main.rs"), b"a").unwrap();
+    std::fs::write(root.join("src/debug.log"), b"b").unwrap();
+    std::fs::write(root.join(".env"), b"SECRET=1").unwrap();
+    std::fs::write(root.join("untracked.txt"), b"c").unwrap();
+    // A big ignored folder, nested deep: one entry, whatever it holds.
+    for package in 0..200 {
+        let dir = root.join(format!("node_modules/pkg{package}/lib"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.js"), b"x").unwrap();
+    }
+    // An ignored folder holding a tracked file: git walks it and names its ignored parts.
+    std::fs::create_dir_all(root.join("build/out")).unwrap();
+    std::fs::write(root.join("build/keep"), b"k").unwrap();
+    std::fs::write(root.join("build/out/app"), b"o").unwrap();
+    git(&root, &["add", ".gitignore", "src/main.rs"]);
+    git(&root, &["add", "-f", "build/keep"]);
+    let request = json!({"version": 1, "method": "list_ignored", "root": root});
+    let mut names = listed_names(&execute(&serde_json::to_vec(&request).unwrap()));
+    names.sort();
+    assert_eq!(
+        names,
+        [".env", "build/out/", "node_modules/", "src/debug.log"],
+        "tracked, untracked and the insides of an ignored folder are not ignored entries"
+    );
+}
+
+#[test]
+fn the_ignored_listing_never_runs_a_repository_fsmonitor() {
+    let root = scratch("ignored-fsmonitor");
+    git(&root, &["init", "-q", "-b", "main"]);
+    let marker = root.join("ran");
+    let hook = root.join(".git/fsmonitor.sh");
+    std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    git(&root, &["config", "core.fsmonitor", hook.to_str().unwrap()]);
+    std::fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+    std::fs::write(root.join("a.log"), b"l").unwrap();
+    let request = json!({"version": 1, "method": "list_ignored", "root": root});
+    assert_eq!(
+        listed_names(&execute(&serde_json::to_vec(&request).unwrap())),
+        ["a.log"]
+    );
+    assert!(
+        !marker.exists(),
+        "a .git/config fsmonitor ran during a listing"
+    );
+}
+
+fn list_directory_request(root: &Path, path: &str) -> Value {
+    let request = json!({"version": 1, "method": "list_directory", "root": root, "path": path});
+    execute(&serde_json::to_vec(&request).unwrap())
+}
+
+#[test]
+fn a_folder_lists_one_level_with_hidden_entries_and_links_as_leaves() {
+    let root = scratch("list-directory");
+    let modules = root.join("node_modules");
+    std::fs::create_dir_all(modules.join("left-pad/lib")).unwrap();
+    std::fs::create_dir_all(modules.join(".bin")).unwrap();
+    std::fs::write(modules.join(".package-lock.json"), b"{}").unwrap();
+    std::fs::write(modules.join("left-pad/lib/index.js"), b"x").unwrap();
+    symlink("left-pad", modules.join("alias")).unwrap();
+    let reply = list_directory_request(&root, "node_modules/");
+    assert_eq!(
+        reply["result"]["entries"],
+        json!([
+            {"name": ".bin", "directory": true},
+            {"name": ".package-lock.json", "directory": false},
+            {"name": "alias", "directory": false},
+            {"name": "left-pad", "directory": true},
+        ]),
+        "{reply}"
+    );
+    let nested = list_directory_request(&root, "node_modules/left-pad/lib");
+    assert_eq!(
+        nested["result"]["entries"],
+        json!([{"name": "index.js", "directory": false}])
+    );
+}
+
+#[test]
+fn a_folder_listing_stays_inside_the_root() {
+    let root = scratch("list-directory-escape");
+    let outside = scratch("list-directory-outside");
+    std::fs::create_dir_all(root.join("inside/real")).unwrap();
+    std::fs::create_dir_all(outside.join("deeper")).unwrap();
+    std::fs::write(root.join("file"), b"f").unwrap();
+    symlink(&*outside, root.join("out")).unwrap();
+    symlink(&*outside, root.join("inside/out")).unwrap();
+    symlink("real", root.join("inside/alias")).unwrap();
+    for path in ["out", "inside/out", "inside/alias"] {
+        let reply = list_directory_request(&root, path);
+        assert_eq!(reply["error"]["Refused"], "symbolic link", "{path}: {reply}");
+    }
+    // A link on the way, not at the leaf: the descriptor check catches it.
+    let reply = list_directory_request(&root, "out/deeper");
+    assert_eq!(
+        reply["error"]["Refused"], "outside the repository root",
+        "{reply}"
+    );
+    assert!(list_directory_request(&root, "file")["error"]["Refused"].is_string());
+    assert!(list_directory_request(&root, "missing")["error"]["NotFound"].is_string());
+    for path in ["", "/etc", "../x", "inside/../inside", "./inside"] {
+        let reply = list_directory_request(&root, path);
+        assert!(reply["error"]["Unsupported"].is_string(), "{path}: {reply}");
+    }
+}
+
+#[test]
+fn a_folder_over_the_entry_cap_is_refused_rather_than_cut_short() {
+    let root = scratch("list-directory-cap");
+    std::fs::create_dir_all(root.join("many")).unwrap();
+    for index in 0..5 {
+        std::fs::write(root.join(format!("many/{index}")), b"").unwrap();
+    }
+    assert_eq!(read_directory(&root, "many", 5).unwrap().len(), 5);
+    assert!(matches!(
+        read_directory(&root, "many", 4),
+        Err(FileError::ListingTruncated(_))
+    ));
+}
