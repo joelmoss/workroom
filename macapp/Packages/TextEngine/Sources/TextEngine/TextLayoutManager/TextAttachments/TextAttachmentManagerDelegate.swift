@@ -8,6 +8,6 @@
 import Foundation
 
 public protocol TextAttachmentManagerDelegate: AnyObject {
-    func textAttachmentDidAdd(_ attachment: any TextAttachment, for range: NSRange)
-    func textAttachmentDidRemove(_ attachment: any TextAttachment, for range: NSRange)
+  func textAttachmentDidAdd(_ attachment: any TextAttachment, for range: NSRange)
+  func textAttachmentDidRemove(_ attachment: any TextAttachment, for range: NSRange)
 }

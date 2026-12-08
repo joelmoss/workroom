@@ -8,11 +8,11 @@
 import Foundation
 
 extension TextView: TextSelectionManagerDelegate {
-    public func setNeedsDisplay() {
-        self.setNeedsDisplay(frame)
-    }
+  public func setNeedsDisplay() {
+    self.setNeedsDisplay(frame)
+  }
 
-    public func estimatedLineHeight() -> CGFloat {
-        layoutManager.estimateLineHeight()
-    }
+  public func estimatedLineHeight() -> CGFloat {
+    layoutManager.estimateLineHeight()
+  }
 }

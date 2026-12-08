@@ -6,7 +6,7 @@
 //
 
 enum CursorSelectionMode {
-    case character
-    case word
-    case line
+  case character
+  case word
+  case line
 }

@@ -20,149 +20,157 @@ import AppKit
 /// query the text view's contents. Adding accessibility elements to line fragments would require hit testing them,
 /// which will cause performance degradation.
 extension TextView {
-    override open func isAccessibilityElement() -> Bool {
-        true
+  override open func isAccessibilityElement() -> Bool {
+    true
+  }
+
+  override open func isAccessibilityEnabled() -> Bool {
+    true
+  }
+
+  override open func isAccessibilityFocused() -> Bool {
+    isFirstResponder
+  }
+
+  override open func setAccessibilityFocused(_ accessibilityFocused: Bool) {
+    guard !isFirstResponder else { return }
+    window?.makeFirstResponder(self)
+  }
+
+  override open func accessibilityLabel() -> String? {
+    "Text Editor"
+  }
+
+  override open func accessibilityRole() -> NSAccessibility.Role? {
+    .textArea
+  }
+
+  override open func accessibilityValue() -> Any? {
+    string
+  }
+
+  override open func setAccessibilityValue(_ accessibilityValue: Any?) {
+    guard let string = accessibilityValue as? String else {
+      return
     }
 
-    override open func isAccessibilityEnabled() -> Bool {
-        true
+    self.string = string
+  }
+
+  override open func accessibilityString(for range: NSRange) -> String? {
+    guard documentRange.intersection(range) == range else {
+      return nil
     }
 
-    override open func isAccessibilityFocused() -> Bool {
-        isFirstResponder
+    return textStorage.substring(
+      from: textStorage.mutableString.rangeOfComposedCharacterSequences(for: range)
+    )
+  }
+
+  // MARK: Selections
+
+  override open func accessibilitySelectedText() -> String? {
+    let selectedRange = accessibilitySelectedTextRange()
+    guard selectedRange != .notFound else {
+      return nil
     }
-
-    override open func setAccessibilityFocused(_ accessibilityFocused: Bool) {
-        guard !isFirstResponder else { return }
-        window?.makeFirstResponder(self)
+    if selectedRange.isEmpty {
+      return ""
     }
+    let range = (textStorage.string as NSString).rangeOfComposedCharacterSequences(
+      for: selectedRange)
+    return textStorage.substring(from: range)
+  }
 
-    override open func accessibilityLabel() -> String? {
-        "Text Editor"
+  override open func accessibilitySelectedTextRange() -> NSRange {
+    guard
+      let selection = selectionManager
+        .textSelections
+        .sorted(by: { $0.range.lowerBound < $1.range.lowerBound })
+        .first
+    else {
+      return .notFound
     }
-
-    override open func accessibilityRole() -> NSAccessibility.Role? {
-        .textArea
+    if selection.range.isEmpty {
+      return selection.range
     }
+    return textStorage.mutableString.rangeOfComposedCharacterSequences(for: selection.range)
+  }
 
-    override open func accessibilityValue() -> Any? {
-        string
+  override open func accessibilitySelectedTextRanges() -> [NSValue]? {
+    selectionManager.textSelections.map { selection in
+      textStorage.mutableString.rangeOfComposedCharacterSequences(for: selection.range) as NSValue
     }
+  }
 
-    override open func setAccessibilityValue(_ accessibilityValue: Any?) {
-        guard let string = accessibilityValue as? String else {
-            return
-        }
-
-        self.string = string
+  override open func accessibilityInsertionPointLineNumber() -> Int {
+    let selectedRange = accessibilitySelectedTextRange()
+    guard selectedRange != .notFound,
+      let linePosition = layoutManager.textLineForOffset(selectedRange.location)
+    else {
+      return -1
     }
+    return linePosition.index
+  }
 
-    override open func accessibilityString(for range: NSRange) -> String? {
-        guard documentRange.intersection(range) == range else {
-            return nil
-        }
+  override open func setAccessibilitySelectedTextRange(_ accessibilitySelectedTextRange: NSRange) {
+    selectionManager.setSelectedRange(accessibilitySelectedTextRange)
+  }
 
-        return textStorage.substring(
-            from: textStorage.mutableString.rangeOfComposedCharacterSequences(for: range)
-        )
+  override open func setAccessibilitySelectedTextRanges(
+    _ accessibilitySelectedTextRanges: [NSValue]?
+  ) {
+    let ranges = accessibilitySelectedTextRanges?.compactMap { $0 as? NSRange } ?? []
+    selectionManager.setSelectedRanges(ranges)
+  }
+
+  // MARK: Text Ranges
+
+  override open func accessibilityNumberOfCharacters() -> Int {
+    string.count
+  }
+
+  override open func accessibilityRange(forLine line: Int) -> NSRange {
+    guard line >= 0 && layoutManager.lineStorage.count > line,
+      let linePosition = layoutManager.textLineForIndex(line)
+    else {
+      return .zero
     }
+    return linePosition.range
+  }
 
-    // MARK: Selections
+  override open func accessibilityRange(for point: NSPoint) -> NSRange {
+    guard let location = layoutManager.textOffsetAtPoint(point) else { return .zero }
+    return NSRange(location: location, length: 0)
+  }
 
-    override open func accessibilitySelectedText() -> String? {
-        let selectedRange = accessibilitySelectedTextRange()
-        guard selectedRange != .notFound else {
-            return nil
-        }
-        if selectedRange.isEmpty {
-            return ""
-        }
-        let range = (textStorage.string as NSString).rangeOfComposedCharacterSequences(for: selectedRange)
-        return textStorage.substring(from: range)
+  override open func accessibilityRange(for index: Int) -> NSRange {
+    guard index < documentRange.length else { return .notFound }
+    return textStorage.mutableString.rangeOfComposedCharacterSequence(at: index)
+  }
+
+  override open func accessibilityVisibleCharacterRange() -> NSRange {
+    visibleTextRange ?? .notFound
+  }
+
+  /// The line index for a given character offset.
+  override open func accessibilityLine(for index: Int) -> Int {
+    guard index <= textStorage.length,
+      let textLine = layoutManager.textLineForOffset(index)
+    else {
+      return -1
     }
+    return textLine.index
+  }
 
-    override open func accessibilitySelectedTextRange() -> NSRange {
-        guard let selection = selectionManager
-            .textSelections
-            .sorted(by: { $0.range.lowerBound < $1.range.lowerBound })
-            .first else {
-            return .notFound
-        }
-        if selection.range.isEmpty {
-            return selection.range
-        }
-        return textStorage.mutableString.rangeOfComposedCharacterSequences(for: selection.range)
+  override open func accessibilityFrame(for range: NSRange) -> NSRect {
+    guard documentRange.intersection(range) == range else {
+      return .zero
     }
-
-    override open func accessibilitySelectedTextRanges() -> [NSValue]? {
-        selectionManager.textSelections.map { selection in
-            textStorage.mutableString.rangeOfComposedCharacterSequences(for: selection.range) as NSValue
-        }
+    if range.isEmpty {
+      return .zero
     }
-
-    override open func accessibilityInsertionPointLineNumber() -> Int {
-        let selectedRange = accessibilitySelectedTextRange()
-        guard selectedRange != .notFound,
-              let linePosition = layoutManager.textLineForOffset(selectedRange.location) else {
-            return -1
-        }
-        return linePosition.index
-    }
-
-    override open func setAccessibilitySelectedTextRange(_ accessibilitySelectedTextRange: NSRange) {
-        selectionManager.setSelectedRange(accessibilitySelectedTextRange)
-    }
-
-    override open func setAccessibilitySelectedTextRanges(_ accessibilitySelectedTextRanges: [NSValue]?) {
-        let ranges = accessibilitySelectedTextRanges?.compactMap { $0 as? NSRange } ?? []
-        selectionManager.setSelectedRanges(ranges)
-    }
-
-    // MARK: Text Ranges
-
-    override open func accessibilityNumberOfCharacters() -> Int {
-        string.count
-    }
-
-    override open func accessibilityRange(forLine line: Int) -> NSRange {
-        guard line >= 0 && layoutManager.lineStorage.count > line,
-              let linePosition = layoutManager.textLineForIndex(line) else {
-            return .zero
-        }
-        return linePosition.range
-    }
-
-    override open func accessibilityRange(for point: NSPoint) -> NSRange {
-        guard let location = layoutManager.textOffsetAtPoint(point) else { return .zero }
-        return NSRange(location: location, length: 0)
-    }
-
-    override open func accessibilityRange(for index: Int) -> NSRange {
-        guard index < documentRange.length else { return .notFound }
-        return textStorage.mutableString.rangeOfComposedCharacterSequence(at: index)
-    }
-
-    override open func accessibilityVisibleCharacterRange() -> NSRange {
-        visibleTextRange ?? .notFound
-    }
-
-    /// The line index for a given character offset.
-    override open func accessibilityLine(for index: Int) -> Int {
-        guard index <= textStorage.length,
-              let textLine = layoutManager.textLineForOffset(index) else {
-            return -1
-        }
-        return textLine.index
-    }
-
-    override open func accessibilityFrame(for range: NSRange) -> NSRect {
-        guard documentRange.intersection(range) == range else {
-            return .zero
-        }
-        if range.isEmpty {
-            return .zero
-        }
-        let rects = layoutManager.rectsFor(range: range)
-        return rects.boundingRect()
-    }
+    let rects = layoutManager.rectsFor(range: range)
+    return rects.boundingRect()
+  }
 }

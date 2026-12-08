@@ -8,7 +8,7 @@
 import Foundation
 
 extension NSRange {
-    func translate(location: Int) -> NSRange {
-        NSRange(location: self.location + location, length: length)
-    }
+  func translate(location: Int) -> NSRange {
+    NSRange(location: self.location + location, length: length)
+  }
 }
