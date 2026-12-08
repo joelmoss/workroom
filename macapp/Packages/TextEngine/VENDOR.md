@@ -20,3 +20,13 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   Rearrange (through TextStory) for some `NSRange` and `IndexSet` helpers, and swift-collections
   for one `Deque`. `Extensions/TextMutation.swift` has our own versions, and the view reuse queue
   is an array.
+- Syntax colour is applied at draw time (ADR 0087). `ColourTable` keeps colour spans per line, on
+  the `TextLine`, in offsets from the line's start and in 4 KB chunks for long lines; every edit
+  clears the lines it touches. `GlyphDrawing` draws each fragment's glyphs with Core Text, takes
+  colour from the table, and skips glyphs outside the visible rect. Colour emoji draw as runs,
+  where Core Text puts them. Colour never enters the text storage.
+- `LazyTextStorage`, the view's own storage, fixes attributes lazily and skips the
+  paragraph-wide invalidation `NSTextStorage` runs after every edit.
+- With wrap off: a shadowed `maxFoundLineWidth` that kept the view from growing wider than the
+  window is fixed, and a wider document no longer lays out the lines on screen again.
+- Changing the layout manager's render delegate drops the fragment views made for the old one.

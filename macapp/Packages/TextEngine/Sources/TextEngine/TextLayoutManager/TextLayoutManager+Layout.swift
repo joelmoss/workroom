@@ -190,7 +190,9 @@ extension TextLayoutManager {
     )
     let wasLineHeightChanged = lineSize.height != linePosition.height
     var yContentAdjustment: CGFloat = 0.0
-    var maxFoundLineWidth = maxFoundLineWidth
+    // Upstream declared `var maxFoundLineWidth = maxFoundLineWidth` here, which hid the inout
+    // parameter: the widest line never reached `maxLineWidth`, so with wrap off the view never grew
+    // wider than the window and nobody could scroll to the end of a long line.
 
     if wasLineHeightChanged {
       lineStorage.update(

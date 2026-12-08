@@ -1,0 +1,174 @@
+import AppKit
+import Testing
+
+@testable import TextEngine
+
+/// Syntax colour kept beside the text (ADR 0087, #892).
+@Suite("Colour table")
+@MainActor
+struct ColourTableTests {
+  static let red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+  static let blue = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+
+  /// The spans the table holds for line `index`, in document offsets.
+  func spans(_ harness: EngineHarness, line index: Int) -> [NSRange] {
+    guard let position = harness.layoutManager.lineStorage.getLine(atIndex: index) else {
+      return []
+    }
+    let lineRange = NSRange(location: 0, length: position.range.length)
+    return harness.colourTable.spans(of: position.data, overlapping: lineRange).map {
+      NSRange(location: position.range.location + $0.start, length: $0.end - $0.start)
+    }
+  }
+
+  /// Every attribute run in the storage, as (range, attributes) pairs, to compare before and after.
+  func attributeRuns(_ storage: NSTextStorage) -> [String] {
+    var runs: [String] = []
+    storage.enumerateAttributes(in: NSRange(location: 0, length: storage.length)) {
+      attrs, range, _ in
+      runs.append("\(range) \(attrs.keys.map(\.rawValue).sorted())")
+      if let colour = attrs[.foregroundColor] as? NSColor { runs.append("colour \(colour)") }
+    }
+    return runs
+  }
+
+  @Test("Colour never enters the text storage, through colouring, edits and undo")
+  func colourStaysOutOfStorage() {
+    let harness = EngineHarness(text: "let a = 1\nlet b = 2\nlet c = 3\n")
+    let storage = harness.textView.textStorage!
+    let before = attributeRuns(storage)
+
+    harness.colourTable.setColours(
+      [ColourSpan(range: NSRange(location: 0, length: 3), colour: Self.red)],
+      in: NSRange(location: 0, length: storage.length))
+    #expect(attributeRuns(storage) == before)
+
+    harness.textView.replaceCharacters(in: NSRange(location: 4, length: 1), with: "alpha")
+    harness.colourTable.setColours(
+      [ColourSpan(range: NSRange(location: 4, length: 5), colour: Self.blue)],
+      in: NSRange(location: 0, length: 10))
+    harness.textView.undo(nil)
+    harness.colourTable.clearColours(in: NSRange(location: 0, length: storage.length))
+    #expect(attributeRuns(storage) == before)
+    #expect(storage.string == "let a = 1\nlet b = 2\nlet c = 3\n")
+  }
+
+  @Test("An edit clears only the lines it touches, and later lines keep their colour in place")
+  func editClearsOnlyTouchedLines() {
+    let harness = EngineHarness(text: "aaa\nbbb\nccc\n")
+    harness.colourTable.setColours(
+      [
+        ColourSpan(range: NSRange(location: 0, length: 3), colour: Self.red),
+        ColourSpan(range: NSRange(location: 4, length: 3), colour: Self.red),
+        ColourSpan(range: NSRange(location: 8, length: 3), colour: Self.blue),
+      ], in: NSRange(location: 0, length: 12))
+
+    // Typing on the first line clears it; the others shift with the text.
+    harness.textView.replaceCharacters(in: NSRange(location: 1, length: 0), with: "XY")
+    #expect(spans(harness, line: 0).isEmpty)
+    #expect(spans(harness, line: 1) == [NSRange(location: 6, length: 3)])
+    #expect(spans(harness, line: 2) == [NSRange(location: 10, length: 3)])
+
+    // A newline splits line 1: both halves are touched, line 3 (was 2) keeps its colour.
+    harness.textView.replaceCharacters(in: NSRange(location: 7, length: 0), with: "\n")
+    #expect(spans(harness, line: 1).isEmpty)
+    #expect(spans(harness, line: 2).isEmpty)
+    #expect(spans(harness, line: 3) == [NSRange(location: 11, length: 3)])
+
+    // Deleting the newline at the end of a line joins it with the next: that line is cleared.
+    harness.textView.replaceCharacters(in: NSRange(location: 10, length: 1), with: "")
+    #expect(spans(harness, line: 2).isEmpty)
+  }
+
+  @Test("Setting colour replaces whole lines and clips spans to them")
+  func setColoursReplacesWholeLines() {
+    let harness = EngineHarness(text: "one two\nthree four\n")
+    harness.colourTable.setColours(
+      [ColourSpan(range: NSRange(location: 0, length: 3), colour: Self.red)],
+      in: NSRange(location: 0, length: 19))
+    // A span across the line break is split, and the old span on line 0 is gone.
+    harness.colourTable.setColours(
+      [ColourSpan(range: NSRange(location: 4, length: 9), colour: Self.blue)],
+      in: NSRange(location: 2, length: 1))
+    #expect(spans(harness, line: 0) == [NSRange(location: 4, length: 4)])
+    // Line 1 was outside the range, so it is untouched.
+    #expect(spans(harness, line: 1).isEmpty)
+  }
+
+  @Test("A long line is coloured in 4 KB chunks, each replaced on its own")
+  func longLinesAreChunked() {
+    let chunk = ColourTable.chunkLength
+    let line = String(repeating: "x", count: chunk * 3 + 100)
+    let harness = EngineHarness(text: line + "\nshort\n", wrap: true)
+
+    // Colour only the second chunk: the range grows to that chunk's bounds.
+    harness.colourTable.setColours(
+      [ColourSpan(range: NSRange(location: chunk + 10, length: 20), colour: Self.red)],
+      in: NSRange(location: chunk + 10, length: 20))
+    #expect(spans(harness, line: 0) == [NSRange(location: chunk + 10, length: 20)])
+
+    // Colouring the first chunk leaves the second as it was.
+    harness.colourTable.setColours(
+      [ColourSpan(range: NSRange(location: 5, length: 5), colour: Self.blue)],
+      in: NSRange(location: 0, length: 1))
+    #expect(
+      spans(harness, line: 0) == [
+        NSRange(location: 5, length: 5), NSRange(location: chunk + 10, length: 20),
+      ])
+
+    // A span over a chunk boundary is split between the chunks.
+    harness.colourTable.setColours(
+      [ColourSpan(range: NSRange(location: chunk * 2 - 5, length: 10), colour: Self.red)],
+      in: NSRange(location: chunk * 2 - 5, length: 10))
+    #expect(
+      spans(harness, line: 0) == [
+        NSRange(location: 5, length: 5),
+        NSRange(location: chunk * 2 - 5, length: 5),
+        NSRange(location: chunk * 2, length: 5),
+      ])
+
+    // Clearing a chunk drops only its colour.
+    harness.colourTable.clearColours(in: NSRange(location: 0, length: 1))
+    #expect(spans(harness, line: 0).count == 2)
+  }
+
+  @Test("Recolouring one line redraws only that line's fragments, and doesn't lay out")
+  func recolourRedrawsOneLine() {
+    let text = (0..<30).map { "line \($0) let value = \($0)" }.joined(separator: "\n")
+    let counting = CountingRenderDelegate()
+    let harness = EngineHarness(text: text, renderDelegate: counting)
+    let views = harness.fragmentViews.compactMap { $0 as? CountingFragmentView }
+    #expect(views.count >= 30)
+    for view in views { view.redrawRequests = 0 }
+    counting.layouts = 0
+
+    let line5 = harness.layoutManager.lineStorage.getLine(atIndex: 5)!.range
+    harness.colourTable.setColours(
+      [ColourSpan(range: NSRange(location: line5.location, length: 4), colour: Self.red)],
+      in: line5)
+    harness.frame()
+
+    let redrawn = views.filter { $0.redrawRequests > 0 }
+    #expect(redrawn.count == 1)
+    #expect(redrawn.first.map { harness.views(ofLine: 5).contains($0) } == true)
+    #expect(counting.layouts == 0)
+  }
+
+  @Test("A span draws its glyphs in its colour, and the rest in the text's colour")
+  func spanColoursGlyphs() {
+    let harness = EngineHarness(text: "RRRR plain text\nnext line\n")
+    harness.colourTable.setColours(
+      [ColourSpan(range: NSRange(location: 0, length: 4), colour: Self.red)],
+      in: NSRange(location: 0, length: 16))
+    let bitmap = harness.render()
+    let view = harness.views(ofLine: 0).first!
+    let charWidth = view.frame.width / 15
+    let row = view.frame
+    let coloured = NSRect(x: row.minX, y: row.minY, width: charWidth * 4, height: row.height)
+    let plain = NSRect(
+      x: row.minX + charWidth * 5, y: row.minY, width: charWidth * 10, height: row.height)
+    #expect(bitmap.pixels(in: coloured, like: Self.red) > 10)
+    #expect(bitmap.pixels(in: plain, like: Self.red) == 0)
+    #expect(bitmap.inkPixels(in: plain) > 10)
+  }
+}

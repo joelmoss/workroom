@@ -48,6 +48,10 @@ public final class LineFragment: Identifiable, Equatable {
 
   public let id = UUID()
   public var documentRange: NSRange = .notFound
+  /// The line this fragment belongs to, and the fragment's range in offsets from that line's start.
+  /// Set when the line is laid out; colour is looked up by these.
+  public internal(set) weak var textLine: TextLine?
+  public internal(set) var lineRange: NSRange = .notFound
   public var contents: [FragmentContent]
   public var width: CGFloat
   public var height: CGFloat

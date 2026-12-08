@@ -1,0 +1,140 @@
+import AppKit
+import Testing
+
+@testable import TextEngine
+
+/// Drawing glyphs ourselves, colour from the table (ADR 0087, #892).
+@Suite("Glyph drawing")
+@MainActor
+struct GlyphDrawingTests {
+  static let font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+
+  /// A flipped bitmap context, as a line fragment view draws in, with the renderer's text matrix.
+  func context(width: Int, height: Int) -> CGContext {
+    // swift-format-ignore: NeverForceUnwrap
+    let context = CGContext(
+      data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 1, y: -1)
+    context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+    return context
+  }
+
+  func line(_ text: String) -> CTLine {
+    CTLineCreateWithAttributedString(
+      NSAttributedString(
+        string: text, attributes: [.font: Self.font, .foregroundColor: NSColor.black]))
+  }
+
+  /// Dark pixels per column band of `width` points.
+  func ink(_ context: CGContext, from minX: Int, to maxX: Int) -> Int {
+    // swift-format-ignore: NeverForceUnwrap
+    let image = context.makeImage()!
+    // swift-format-ignore: NeverForceUnwrap
+    let data = image.dataProvider!.data! as Data
+    var count = 0
+    for y in 0..<image.height {
+      for x in max(0, minX)..<min(image.width, maxX) {
+        let offset = y * image.bytesPerRow + x * 4
+        if Int(data[offset]) + Int(data[offset + 1]) + Int(data[offset + 2]) < 600 { count += 1 }
+      }
+    }
+    return count
+  }
+
+  /// The two contexts' ink, compared: pixels inked in one and blank in the other. Colour emoji are
+  /// resampled a shade differently by the two calls, so colours alone don't count; a glyph drawn
+  /// in the wrong place, the wrong font or not at all does.
+  func differingPixels(_ lhs: CGContext, _ rhs: CGContext) -> (differing: Int, inked: Int) {
+    // swift-format-ignore: NeverForceUnwrap
+    let left = lhs.makeImage()!.dataProvider!.data! as Data
+    // swift-format-ignore: NeverForceUnwrap
+    let right = rhs.makeImage()!.dataProvider!.data! as Data
+    func inked(_ data: Data, _ offset: Int) -> Bool {
+      Int(data[offset]) + Int(data[offset + 1]) + Int(data[offset + 2]) < 600
+    }
+    var differing = 0
+    var inkedCount = 0
+    for offset in stride(from: 0, to: min(left.count, right.count), by: 4) {
+      if inked(left, offset) != inked(right, offset) { differing += 1 }
+      if inked(left, offset) { inkedCount += 1 }
+    }
+    return (differing, inkedCount)
+  }
+
+  @Test(
+    "Non-ASCII text draws as Core Text draws it, fallback fonts and colour emoji included",
+    arguments: [
+      "let x = 42 // plain ASCII",
+      "// 日本語のコメント 🚀 émigré Ελληνικά ✅",
+      "e\u{301} n\u{303} 👩‍👩‍👧 ﷺ",
+      "مرحبا بالعالم and back to LTR",
+    ])
+  func matchesCoreText(text: String) {
+    let ctLine = line(text)
+    let origin = CGPoint(x: 4, y: 24)
+    let reference = context(width: 600, height: 40)
+    reference.textPosition = origin
+    CTLineDraw(ctLine, reference)
+
+    let ours = context(width: 600, height: 40)
+    GlyphDrawing(context: ours, origin: origin, clip: nil, spans: [], lineStart: 0).draw(ctLine)
+
+    let (differing, inked) = differingPixels(reference, ours)
+    #expect(inked > 50)
+    #expect(differing <= inked / 200, "\(differing) of \(inked) inked pixels differ")
+  }
+
+  @Test("Glyphs outside the clip aren't drawn; those inside are")
+  func cullsToClip() {
+    let ctLine = line(String(repeating: "abcdefghij", count: 30))  // about 2,500 points wide
+    let ours = context(width: 2600, height: 40)
+    let clip = CGRect(x: 1000, y: 0, width: 300, height: 40)
+    GlyphDrawing(context: ours, origin: CGPoint(x: 0, y: 24), clip: clip, spans: [], lineStart: 0)
+      .draw(ctLine)
+
+    #expect(ink(ours, from: 1000, to: 1300) > 200)
+    let margin = Int(GlyphDrawing.overhang) + 20
+    #expect(ink(ours, from: 0, to: 1000 - margin) == 0)
+    #expect(ink(ours, from: 1300 + margin, to: 2600) == 0)
+  }
+
+  @Test("With wrap off, text scrolled into view sideways is drawn, with no gaps")
+  func scrolledInTextIsDrawn() {
+    let long = (0..<40).map { "segment\($0)_" }.joined()
+    let text = (0..<10).map { _ in long }.joined(separator: "\n")
+    let harness = EngineHarness(text: text, wrap: false, size: NSSize(width: 400, height: 300))
+    #expect(harness.textView.frame.width > 1200)
+
+    harness.scroll(to: NSPoint(x: 600, y: 0))
+    let bitmap = harness.render()
+    // Every 40-point band of the visible part of the first lines has ink.
+    let rows = NSRect(x: 600, y: 0, width: 400, height: 100)
+    for band in stride(from: rows.minX, to: rows.maxX - 40, by: 40) {
+      let ink = bitmap.inkPixels(in: NSRect(x: band, y: rows.minY, width: 40, height: rows.height))
+      #expect(ink > 20, "no text drawn at x \(band)")
+    }
+  }
+
+  @Test("Marked text draws its underline, as Core Text does")
+  func underline() {
+    let text = NSMutableAttributedString(
+      string: "abc", attributes: [.font: Self.font, .foregroundColor: NSColor.black])
+    text.addAttribute(
+      .underlineStyle, value: NSUnderlineStyle.single.rawValue,
+      range: NSRange(location: 0, length: 3)
+    )
+    let ctLine = CTLineCreateWithAttributedString(text)
+    let ours = context(width: 100, height: 40)
+    GlyphDrawing(context: ours, origin: CGPoint(x: 4, y: 24), clip: nil, spans: [], lineStart: 0)
+      .draw(ctLine)
+    let plain = context(width: 100, height: 40)
+    GlyphDrawing(context: plain, origin: CGPoint(x: 4, y: 24), clip: nil, spans: [], lineStart: 0)
+      .draw(line("abc"))
+    #expect(ink(ours, from: 0, to: 100) > ink(plain, from: 0, to: 100) + 15)
+  }
+}

@@ -26,6 +26,8 @@ public final class LineFragmentRenderer {
 
   weak var textStorage: NSTextStorage?
   weak var invisibleCharacterDelegate: InvisibleCharactersDelegate?
+  /// Where syntax colour comes from while text draws; text without colour there draws in its own.
+  weak var colourTable: ColourTable?
   private var attributedStringCache: [CacheKey: CTLine] = [:]
 
   /// Create a fragment renderer.
@@ -44,7 +46,11 @@ public final class LineFragmentRenderer {
   ///   - lineFragment: The line fragment to drawn
   ///   - context: The drawing context to draw into.
   ///   - yPos: In the drawing context, what `y` position to start drawing at.
-  public func draw(lineFragment: LineFragment, in context: CGContext, yPos: CGFloat) {
+  ///   - clip: The part of the fragment to draw, in the context's coordinates; glyphs outside it
+  ///     aren't drawn. With wrap off a fragment is as wide as its whole line. `nil` draws them all.
+  public func draw(
+    lineFragment: LineFragment, in context: CGContext, yPos: CGFloat, clip: CGRect? = nil
+  ) {
     if invisibleCharacterDelegate?.invisibleStyleShouldClearCache() == true {
       attributedStringCache.removeAll(keepingCapacity: true)
     }
@@ -71,17 +77,21 @@ public final class LineFragmentRenderer {
 
     var currentPosition: CGFloat = 0.0
     var currentLocation = 0
+    let spans = colourSpans(for: lineFragment)
     for content in lineFragment.contents {
       context.saveGState()
       switch content.data {
       case .text(let ctLine):
-        context.textPosition =
-          CGPoint(
-            x: currentPosition,
-            y: yPos + lineFragment.height - lineFragment.descent
-              + (lineFragment.heightDifference / 2)
-          ).pixelAligned
-        CTLineDraw(ctLine, context)
+        let origin = CGPoint(
+          x: currentPosition,
+          y: yPos + lineFragment.height - lineFragment.descent
+            + (lineFragment.heightDifference / 2)
+        ).pixelAligned
+        GlyphDrawing(
+          context: context, origin: origin, clip: clip, spans: spans,
+          lineStart: lineFragment.lineRange.location == NSNotFound
+            ? 0 : lineFragment.lineRange.location + currentLocation
+        ).draw(ctLine)
 
         drawInvisibles(
           lineFragment: lineFragment,
@@ -106,6 +116,12 @@ public final class LineFragmentRenderer {
       currentLocation += content.length
     }
     context.restoreGState()
+  }
+
+  private func colourSpans(for fragment: LineFragment) -> [LineColour.Span] {
+    guard let colourTable, let line = fragment.textLine, fragment.lineRange.location != NSNotFound
+    else { return [] }
+    return colourTable.spans(of: line, overlapping: fragment.lineRange)
   }
 
   private func drawInvisibles(

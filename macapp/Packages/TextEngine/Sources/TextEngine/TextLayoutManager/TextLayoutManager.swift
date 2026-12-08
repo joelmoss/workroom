@@ -59,12 +59,21 @@ public class TextLayoutManager: NSObject {
     didSet {
       // Rebuild using potentially overridden behavior.
       _estimateLineHeight = nil
+      // Fragment views made for the old delegate would otherwise be reused under the new one.
+      for view in viewReuseQueue.queuedViews + Array(viewReuseQueue.usedViews.values) {
+        view.removeFromSuperview()
+      }
+      viewReuseQueue.queuedViews.removeAll()
+      viewReuseQueue.usedViews.removeAll()
       lineStorage.removeAll()
       prepareTextLines()
     }
   }
 
   public let attachments: TextAttachmentManager = TextAttachmentManager()
+
+  /// Syntax colour, looked up while lines draw; it never enters the text storage (ADR 0087).
+  public private(set) lazy var colourTable = ColourTable(layoutManager: self)
 
   public weak var invisibleCharacterDelegate: InvisibleCharactersDelegate? {
     didSet {
@@ -146,6 +155,7 @@ public class TextLayoutManager: NSObject {
     )
     self.invisibleCharacterDelegate = invisibleCharacterDelegate
     super.init()
+    lineFragmentRenderer.colourTable = colourTable
     prepareTextLines()
     attachments.layoutManager = self
   }
