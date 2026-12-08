@@ -61,10 +61,9 @@ final class EngineHarness {
     return fragmentViews.filter { $0.lineFragment?.textLine === line }
   }
 
-  /// Draws what the scroll view shows into a bitmap, at 1x.
+  /// Draws what the scroll view shows into a bitmap, at the screen's scale.
   func render() -> Bitmap {
     let view = scrollView.contentView
-    // swift-format-ignore: NeverForceUnwrap
     let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
     view.cacheDisplay(in: view.bounds, to: rep)
     return Bitmap(rep: rep, origin: view.bounds.origin)
@@ -116,7 +115,6 @@ struct Bitmap {
 
   /// The pixels of `rect` close to `target` in hue: strongly that colour, not grey ink.
   func pixels(in rect: NSRect, like target: NSColor) -> Int {
-    // swift-format-ignore: NeverForceUnwrap
     let target = target.usingColorSpace(.deviceRGB)!
     var count = 0
     forEachPixel(in: rect) { colour in

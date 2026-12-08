@@ -36,9 +36,9 @@ struct GlyphDrawing {
     guard count > 0 else { return }
     let attributes =
       CTRunGetAttributes(run) as NSDictionary as? [NSAttributedString.Key: Any] ?? [:]
-    // swift-format-ignore: NeverForceUnwrap
-    let font =
-      attributes[.font].map { $0 as! CTFont } ?? CTFontCreateUIFontForLanguage(.user, 0, nil)!
+    // Core Text gives every run the font it typeset it with.
+    guard let runFont = attributes[.font] as? NSFont else { return }
+    let font = runFont as CTFont
     let runColour = Self.colour(attributes[.foregroundColor]) ?? NSColor.textColor.cgColor
 
     var glyphs = [CGGlyph](repeating: 0, count: count)
@@ -129,11 +129,8 @@ struct GlyphDrawing {
   private static func colour(_ value: Any?) -> CGColor? {
     guard let value else { return nil }
     if let colour = value as? NSColor { return colour.cgColor }
-    if CFGetTypeID(value as CFTypeRef) == CGColor.typeID {
-      // swift-format-ignore: NeverForceUnwrap
-      return (value as! CGColor)
-    }
-    return nil
+    guard CFGetTypeID(value as CFTypeRef) == CGColor.typeID else { return nil }
+    return (value as! CGColor)
   }
 }
 

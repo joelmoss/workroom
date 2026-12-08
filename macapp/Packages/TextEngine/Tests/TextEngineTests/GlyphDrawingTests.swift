@@ -11,7 +11,6 @@ struct GlyphDrawingTests {
 
   /// A flipped bitmap context, as a line fragment view draws in, with the renderer's text matrix.
   func context(width: Int, height: Int) -> CGContext {
-    // swift-format-ignore: NeverForceUnwrap
     let context = CGContext(
       data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
       space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -30,11 +29,9 @@ struct GlyphDrawingTests {
         string: text, attributes: [.font: Self.font, .foregroundColor: NSColor.black]))
   }
 
-  /// Dark pixels per column band of `width` points.
+  /// Dark pixels between two x positions.
   func ink(_ context: CGContext, from minX: Int, to maxX: Int) -> Int {
-    // swift-format-ignore: NeverForceUnwrap
     let image = context.makeImage()!
-    // swift-format-ignore: NeverForceUnwrap
     let data = image.dataProvider!.data! as Data
     var count = 0
     for y in 0..<image.height {
@@ -46,13 +43,10 @@ struct GlyphDrawingTests {
     return count
   }
 
-  /// The two contexts' ink, compared: pixels inked in one and blank in the other. Colour emoji are
-  /// resampled a shade differently by the two calls, so colours alone don't count; a glyph drawn
-  /// in the wrong place, the wrong font or not at all does.
+  /// The two contexts' ink, compared: pixels inked in one and blank in the other. A glyph drawn in
+  /// the wrong place, in the wrong font or not at all shows up here.
   func differingPixels(_ lhs: CGContext, _ rhs: CGContext) -> (differing: Int, inked: Int) {
-    // swift-format-ignore: NeverForceUnwrap
     let left = lhs.makeImage()!.dataProvider!.data! as Data
-    // swift-format-ignore: NeverForceUnwrap
     let right = rhs.makeImage()!.dataProvider!.data! as Data
     func inked(_ data: Data, _ offset: Int) -> Bool {
       Int(data[offset]) + Int(data[offset + 1]) + Int(data[offset + 2]) < 600

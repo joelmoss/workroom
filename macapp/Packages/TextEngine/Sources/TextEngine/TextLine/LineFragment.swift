@@ -29,16 +29,15 @@ public final class LineFragment: Identifiable, Equatable {
       }
     }
 
-    #if DEBUG
-      var isText: Bool {
-        switch data {
-        case .text:
-          true
-        case .attachment:
-          false
-        }
+    /// In release builds too, so the tests build for the release-only performance run.
+    var isText: Bool {
+      switch data {
+      case .text:
+        true
+      case .attachment:
+        false
       }
-    #endif
+    }
   }
 
   public struct ContentPosition {
