@@ -40,6 +40,10 @@ extension TextView {
       var rect = scrollView.documentVisibleRect
       rect.origin.y += scrollView.contentInsets.top
       return rect.pixelAligned
+    } else if window == nil {
+      // Nothing shows yet. AppKit would give the whole bounds, and a view made before it is put in
+      // its scroll view would lay out every line of the file.
+      return .zero
     } else {
       return super.visibleRect
     }
