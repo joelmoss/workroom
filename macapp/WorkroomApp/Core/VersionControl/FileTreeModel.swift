@@ -720,8 +720,8 @@ final class FileTreeModel: ObservableObject {
       return
     }
     folderReads.insert(path)
-    // A first read, or one again after a failure, shows the spinner; a re-read keeps what shows.
-    if case .loaded = ignoredFolders[path] {} else { ignoredFolders[path] = .loading }
+    // A first read shows the spinner; a re-read keeps what shows, entries or a failure's note.
+    if ignoredFolders[path] == nil { ignoredFolders[path] = .loading }
     let generation = folderGeneration
     Task { [weak self, runner, router] in
       let read = await FileTreeModel.readFolder(

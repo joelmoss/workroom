@@ -1,3 +1,4 @@
+import DesignSystem
 import Synchronization
 import SyntaxHighlighting
 import WorkroomSystem
@@ -124,6 +125,25 @@ final class FileTreeTests: XCTestCase {
     XCTAssertEqual(node("build/out")?.isLazyFolder, true)
     XCTAssertEqual(node("newdir/deep")?.isLazyFolder, true)
     XCTAssertEqual(node("newdir/deep")?.children, [], "nothing is listed inside an ignored folder")
+  }
+
+  /// An ignored row is dimmed with the theme's tertiary text colour, name and icon; any other row
+  /// keeps its colours.
+  func testAnIgnoredRowIsDimmedWithTheTertiaryTextToken() {
+    let tokens = ThemeTokens(preview: nil)
+    let ignoredFile = FileNode(
+      name: ".env", path: ".env", isDirectory: false, children: nil, isIgnored: true)
+    let ignoredFolder = FileNode(
+      name: "node_modules", path: "node_modules", isDirectory: true, children: [], isIgnored: true)
+    let file = FileNode(name: "a.txt", path: "a.txt", isDirectory: false, children: nil)
+    let folder = FileNode(name: "src", path: "src", isDirectory: true, children: [])
+    for node in [ignoredFile, ignoredFolder] {
+      XCTAssertEqual(FileTreeRowView.nameColor(for: node, tokens: tokens), tokens.fgDim)
+      XCTAssertEqual(FileTreeRowView.iconColor(for: node, tokens: tokens), tokens.fgDim)
+    }
+    XCTAssertNil(FileTreeRowView.nameColor(for: file, tokens: tokens))
+    XCTAssertEqual(FileTreeRowView.iconColor(for: file, tokens: tokens), tokens.fgMuted)
+    XCTAssertEqual(FileTreeRowView.iconColor(for: folder, tokens: tokens), tokens.accent)
   }
 
   /// An open ignored folder shows what was read of it: nothing while it is first read, its

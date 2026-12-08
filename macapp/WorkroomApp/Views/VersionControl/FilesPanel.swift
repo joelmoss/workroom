@@ -184,9 +184,18 @@ struct FileTreeRowView: View, Equatable {
   /// shows ignored files, and stay readable.
   private var isIgnored: Bool { node.isIgnored }
 
-  private var iconColor: Color {
-    if isIgnored { return tokens.fgDim }
+  private var iconColor: Color { Self.iconColor(for: node, tokens: tokens) }
+
+  /// The row's icon colour: the theme's tertiary text colour for an ignored entry, else the accent
+  /// for a folder and secondary text for a file.
+  nonisolated static func iconColor(for node: FileNode, tokens: ThemeTokens) -> Color {
+    if node.isIgnored { return tokens.fgDim }
     return node.isDirectory ? tokens.accent : tokens.fgMuted
+  }
+
+  /// The name's colour: tertiary text for an ignored entry, nil (the primary style) otherwise.
+  nonisolated static func nameColor(for node: FileNode, tokens: ThemeTokens) -> Color? {
+    node.isIgnored ? tokens.fgDim : nil
   }
 
   private var tooltip: String {
@@ -236,7 +245,10 @@ struct FileTreeRowView: View, Equatable {
         .frame(width: 15, alignment: .center)
       Text(node.name)
         .font(.callout)
-        .foregroundStyle(isIgnored ? AnyShapeStyle(tokens.fgDim) : AnyShapeStyle(.primary))
+        .foregroundStyle(
+          Self.nameColor(for: node, tokens: tokens).map { AnyShapeStyle($0) }
+            ?? AnyShapeStyle(.primary)
+        )
         .lineLimit(1).truncationMode(.middle)
       Spacer(minLength: 0)
     }
@@ -297,7 +309,10 @@ struct FileTreeNoteRow: View {
 
   var body: some View {
     HStack(spacing: 4) {
-      Color.clear.frame(width: CGFloat(depth) * 13 + 10, height: 1)
+      // The same three slots as a file row (indent, chevron, icon), so the text lines up with
+      // its siblings' names.
+      Color.clear.frame(width: CGFloat(depth) * 13, height: 1)
+      Color.clear.frame(width: 10, height: 1)
       Group {
         if isEmptyNote {
           Color.clear
