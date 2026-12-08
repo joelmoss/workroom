@@ -137,3 +137,9 @@ To check CI again right away, click the refresh button in the **Changes** header
 **Files** shows the workroom's working tree as a list you can expand. A click on a file opens it read-only in the main pane, in a preview tab. Click again quickly to keep it open. <kbd>⌘</kbd>-click opens it in your editor. Markdown files open as a rendered preview, with a switch to the source. A `mermaid` code block is drawn as a diagram in the preview. A diagram Workroom cannot draw shows its source instead. A diagram is drawn in your theme's colours, so a theme change recolours it at once. Files are shown with syntax highlighting.
 
 A very large tree is cut off, with a line that says how many more there are.
+
+### Ignored files {nightly}
+
+**Files** also lists the files Git ignores, such as `.env`, so you can open them too. They are shown dimmed, and their tooltip says they are ignored by Git. This works the same for a workroom on a remote host.
+
+An ignored folder, such as `node_modules` or `target`, is one row. Workroom reads what is inside it only when you expand it, one level at a time, so a large ignored folder does not slow the list down. A folder is read again each time you expand it, and while it is open, each time the list refreshes. A spinner shows in place of the arrow while it is read for the first time. An empty ignored folder says **Empty folder**. A folder with more than 20,000 entries says **Too many files to list**. A symbolic link inside an ignored folder is shown as a file and is not followed.

@@ -68,6 +68,90 @@ final class FileTreeTests: XCTestCase {
       ["b@0", "sub@1", "z.txt@2", "x.txt@1", "a.txt@0"])
   }
 
+  // MARK: Ignored entries (#901)
+
+  func testParseIgnoredMarksFoldersByTheirTrailingSlash() {
+    XCTAssertEqual(
+      FileListing.parseIgnored(".env\0node_modules/\0src/debug.log\0\0"),
+      [
+        IgnoredEntry(path: ".env", isDirectory: false),
+        IgnoredEntry(path: "node_modules", isDirectory: true),
+        IgnoredEntry(path: "src/debug.log", isDirectory: false),
+      ])
+  }
+
+  func testTheIgnoredCommandNamesEachIgnoredFolderOnceWithoutWalkingIt() {
+    XCTAssertEqual(
+      FileListing.ignoredCommand.args,
+      [
+        "-c", "core.fsmonitor=", "ls-files", "--others", "--ignored", "--exclude-standard",
+        "--directory", "-z",
+      ])
+  }
+
+  /// Ignored entries join the tree marked ignored; an ignored folder is a directory with nothing
+  /// in it yet; a path the main listing names stays unignored; and what git also names inside an
+  /// ignored folder is dropped, to be read when it opens.
+  func testBuildMarksIgnoredEntriesAndKeepsIgnoredFoldersUnwalked() {
+    let roots = FileTreeBuilder.build(
+      from: ["src/main.rs", "build/keep"],
+      ignored: [
+        IgnoredEntry(path: "newdir/deep/z.log", isDirectory: false),
+        IgnoredEntry(path: "newdir/deep", isDirectory: true),
+        IgnoredEntry(path: "node_modules", isDirectory: true),
+        IgnoredEntry(path: ".env", isDirectory: false),
+        IgnoredEntry(path: "src/debug.log", isDirectory: false),
+        IgnoredEntry(path: "build/out", isDirectory: true),
+        IgnoredEntry(path: "src/main.rs", isDirectory: false),
+      ])
+    func node(_ path: String) -> FileNode? {
+      var nodes = roots
+      var found: FileNode?
+      for part in path.split(separator: "/") {
+        found = nodes.first { $0.name == part }
+        nodes = found?.children ?? []
+      }
+      return found
+    }
+    XCTAssertEqual(roots.map(\.name), ["build", "newdir", "node_modules", "src", ".env"])
+    XCTAssertEqual(node("node_modules")?.isLazyFolder, true)
+    XCTAssertEqual(node("node_modules")?.children, [])
+    XCTAssertEqual(node(".env")?.isIgnored, true)
+    XCTAssertEqual(node("src")?.isIgnored, false)
+    XCTAssertEqual(node("src/main.rs")?.isIgnored, false, "a listed path is never ignored")
+    XCTAssertEqual(node("src/debug.log")?.isIgnored, true)
+    XCTAssertEqual(node("build")?.isIgnored, false)
+    XCTAssertEqual(node("build/out")?.isLazyFolder, true)
+    XCTAssertEqual(node("newdir/deep")?.isLazyFolder, true)
+    XCTAssertEqual(node("newdir/deep")?.children, [], "nothing is listed inside an ignored folder")
+  }
+
+  /// An open ignored folder shows what was read of it: nothing while it is first read, its
+  /// entries, or a note when it is empty or could not be read.
+  func testFlattenShowsAnOpenIgnoredFolderFromWhatWasRead() {
+    let roots = FileTreeBuilder.build(
+      from: ["a.txt"], ignored: [IgnoredEntry(path: "node_modules", isDirectory: true)])
+    let child = FileNode(
+      name: "x.js", path: "node_modules/x.js", isDirectory: false, children: nil, isIgnored: true)
+    func shown(_ folder: IgnoredFolder?) -> [String] {
+      FileTreeBuilder.flatten(
+        roots, expanded: ["node_modules"],
+        folders: folder.map { ["node_modules": $0] } ?? [:]
+      ).map { "\($0.note ?? $0.node.name)@\($0.depth)" }
+    }
+    XCTAssertEqual(shown(nil), ["node_modules@0", "a.txt@0"])
+    XCTAssertEqual(shown(.loading), ["node_modules@0", "a.txt@0"])
+    XCTAssertEqual(shown(.loaded([child])), ["node_modules@0", "x.js@1", "a.txt@0"])
+    XCTAssertEqual(shown(.loaded([])), ["node_modules@0", "Empty folder@1", "a.txt@0"])
+    XCTAssertEqual(
+      shown(.failed("Too many files to list.")),
+      ["node_modules@0", "Too many files to list.@1", "a.txt@0"])
+    XCTAssertEqual(
+      FileTreeBuilder.flatten(roots, expanded: [], folders: ["node_modules": .loaded([child])])
+        .map(\.node.name),
+      ["node_modules", "a.txt"], "a closed folder shows nothing of what was read")
+  }
+
   // MARK: FileListing
 
   func testListCommands() {
@@ -359,6 +443,52 @@ final class FileTreeTests: XCTestCase {
     XCTAssertEqual(model.roots.map(\.name), ["a.txt"])
   }
 
+  // MARK: Ignored files (#901)
+
+  /// Ignored files show in the tree marked ignored (the panel dims them), and an ignored folder is
+  /// one row whose contents are read only when it opens, through the tree's own file service; a
+  /// re-list reads it again only while it is open.
+  @MainActor
+  func testIgnoredFilesShowMarkedAndAnIgnoredFolderIsReadOnlyWhenOpened() async throws {
+    let dir = NSTemporaryDirectory() + "ignored-\(UUID().uuidString)"
+    try makeGitCheckout(atPath: dir)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    let service = IgnoredFileService()
+    let router = RepositoryRouter(localFiles: { IgnoredFiles(context: $0, service: service) })
+    let model = FileTreeModel(router: router)
+    model.activate(location: try await RepositoryLocation.local(dir))
+    defer { model.activate(location: nil) }
+
+    try await waitUntil { model.state == .loaded && model.rows.count == 3 }
+    XCTAssertEqual(
+      Set(model.rows.map { "\($0.node.name):\($0.node.isIgnored)" }),
+      ["node_modules:true", ".env:true", "a.txt:false"])
+    XCTAssertEqual(service.folderReads, [], "a closed ignored folder is never read")
+
+    let modules = try XCTUnwrap(model.rows.first?.node)
+    XCTAssertEqual(modules.path, "node_modules")
+    XCTAssertTrue(modules.isLazyFolder)
+    model.toggle(modules)
+    try await waitUntil { model.rows.count == 5 }
+    XCTAssertEqual(service.folderReads, ["node_modules"])
+    XCTAssertFalse(model.isReadingFolder("node_modules"))
+    XCTAssertEqual(
+      model.rows.prefix(3).map { "\($0.node.path)@\($0.depth):\($0.node.isIgnored)" },
+      ["node_modules@0:true", "node_modules/left-pad@1:true", "node_modules/x.js@1:true"])
+    XCTAssertTrue(
+      model.rows[1].node.isLazyFolder, "a folder inside an ignored one is read when it opens")
+
+    model.reload()
+    try await waitUntil { service.folderReads.count == 2 }
+    XCTAssertEqual(service.folderReads, ["node_modules", "node_modules"])
+
+    model.toggle(modules)
+    model.reload()
+    try await waitUntil { service.listings == 3 }
+    try await Task.sleep(for: .milliseconds(150))
+    XCTAssertEqual(service.folderReads.count, 2, "a closed folder is not read on a re-list")
+  }
+
   @MainActor
   private func waitUntil(_ condition: () -> Bool) async throws {
     let deadline = Date().addingTimeInterval(5)
@@ -379,6 +509,10 @@ private final class GatedRunner: StatusCommandRunning, Sendable {
   func run(_ executable: String, _ args: [String], in directory: String, timeout: TimeInterval)
     async -> CommandResult
   {
+    // The ignored listing runs beside each listing (#901); only the listing itself is gated.
+    if args.contains("--ignored") {
+      return CommandResult(stdout: "", stderr: "", exitCode: 0, timedOut: false)
+    }
     started.withLock { $0 += 1 }
     await withCheckedContinuation { continuation in
       waiters.withLock { $0.append(continuation) }
@@ -390,6 +524,44 @@ private final class GatedRunner: StatusCommandRunning, Sendable {
     let next = waiters.withLock { $0.isEmpty ? nil : $0.removeFirst() }
     next?.resume()
   }
+}
+
+/// What `IgnoredFiles` was asked: how many listings, and which folders were read.
+private final class IgnoredFileService: Sendable {
+  private let state = Mutex<(listings: Int, folderReads: [String])>((0, []))
+  var listings: Int { state.withLock { $0.listings } }
+  var folderReads: [String] { state.withLock { $0.folderReads } }
+  func listed() { state.withLock { $0.listings += 1 } }
+  func read(_ path: String) { state.withLock { $0.folderReads.append(path) } }
+}
+
+/// A file service holding `a.txt`, an ignored `.env` and an ignored `node_modules`.
+private struct IgnoredFiles: FileProviding {
+  let context: FileContext
+  let service: IgnoredFileService
+
+  private func output(_ stdout: String) -> CommandResult {
+    CommandResult(stdout: stdout, stderr: "", exitCode: 0, timedOut: false)
+  }
+  func list() async throws -> CommandResult {
+    service.listed()
+    return output("a.txt\0")
+  }
+  func listIgnored() async throws -> CommandResult { output(".env\0node_modules/\0") }
+  func listDirectory(path: String) async throws -> [FileDirectoryEntry] {
+    service.read(path)
+    return [
+      FileDirectoryEntry(name: "x.js", directory: false),
+      FileDirectoryEntry(name: "left-pad", directory: true),
+    ]
+  }
+  func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
+    throw FileServiceError.notFound(path)
+  }
+  func resolve(path: String) async throws -> String { path }
+  func watch(root: String, onEvent: @escaping @Sendable (FileWatchEvent) -> Void) async throws
+    -> FileWatchHandle?
+  { nil }
 }
 
 /// A canned `StatusCommandRunning` for the listing tests: returns a per-executable result,
@@ -760,6 +932,10 @@ private final class ListingRunner: StatusCommandRunning, Sendable {
   func run(_ executable: String, _ args: [String], in directory: String, timeout: TimeInterval)
     async -> CommandResult
   {
+    // The ignored listing beside each listing (#901) lists nothing here, and isn't counted.
+    if args.contains("--ignored") {
+      return CommandResult(stdout: "", stderr: "", exitCode: 0, timedOut: false)
+    }
     started.withLock { $0 += 1 }
     if kill.withLock({
       defer { $0 = false }

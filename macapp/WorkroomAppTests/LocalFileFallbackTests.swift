@@ -21,6 +21,10 @@ final class LocalFileFallbackTests: XCTestCase {
     var content: Result<Data, Error> = .success(Data("daemon".utf8))
 
     func list() async throws -> CommandResult { try listing.get() }
+    func listIgnored() async throws -> CommandResult { try listing.get() }
+    func listDirectory(path: String) async throws -> [FileDirectoryEntry] {
+      [FileDirectoryEntry(name: try listing.get().stdout, directory: false)]
+    }
     func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
       try content.get()
     }
@@ -83,6 +87,31 @@ final class LocalFileFallbackTests: XCTestCase {
         XCTFail("\(answer) must propagate from resolve")
       } catch { XCTAssertEqual("\(error)", "\(answer)") }
     }
+  }
+
+  /// #901: a local daemon still running from before the ignored listing answers its methods as
+  /// unknown, and the files are this Mac's, so they are listed natively. Any other answer stands.
+  func testTheIgnoredListingAndFolderReadFallBackOnlyOnTransportOrAnUnknownMethod() async throws {
+    let fallbacks: [Error] = [
+      HostConnectionError.connectionLost,
+      FileServiceError.failed(DaemonFileProvider.unknownMethod),
+    ]
+    for failure in fallbacks {
+      let files = LocalFallbackFileProvider(
+        primary: Scripted(context: context, listing: .failure(failure)),
+        fallback: native("native"))
+      let ignored = try await files.listIgnored()
+      XCTAssertEqual(ignored.stdout, "native", "\(failure)")
+      let entries = try await files.listDirectory(path: "node_modules")
+      XCTAssertEqual(entries.map(\.name), ["native"], "\(failure)")
+    }
+    let truncated = LocalFallbackFileProvider(
+      primary: Scripted(context: context, listing: .failure(FileServiceError.listingTruncated)),
+      fallback: native("native"))
+    do {
+      _ = try await truncated.listDirectory(path: "node_modules")
+      XCTFail("a healthy daemon's answer must propagate")
+    } catch { XCTAssertEqual(error as? FileServiceError, .listingTruncated) }
   }
 
   func testAHealthyDaemonIsUsedAndCancellationPropagates() async throws {

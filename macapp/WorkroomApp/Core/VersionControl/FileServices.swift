@@ -18,6 +18,87 @@ struct NativeFileProvider: FileProviding {
     return result
   }
 
+  func listIgnored() async throws -> CommandResult {
+    let command = FileListing.ignoredCommand
+    let result = await runner.run(
+      command.executable, command.args, in: context.location.path, timeout: FileListing.timeout)
+    if result.stdoutTruncated { throw FileServiceError.listingTruncated }
+    return result
+  }
+
+  func listDirectory(path: String) async throws -> [FileDirectoryEntry] {
+    let root = context.location.path
+    return try await runBlocking { try Self.readDirectory(root: root, relative: path) }
+  }
+
+  /// The most entries a folder listing answers with: `MAX_DIRECTORY_ENTRIES` in the daemon's
+  /// `file.rs`. A folder holding more is `.listingTruncated`, never cut short.
+  static let maxDirectoryEntries = 20_000
+
+  /// One level of the folder at `relative` under `root`, sorted by name: the daemon's
+  /// `read_directory`, which this must stay in step with. The leaf is opened without following a
+  /// link and the DESCRIPTOR must lie under the root, as `readVerified` checks a file.
+  static func readDirectory(
+    root: String, relative: String, limit: Int = maxDirectoryEntries
+  ) throws -> [FileDirectoryEntry] {
+    let relative = relative.hasSuffix("/") ? String(relative.dropLast()) : relative
+    guard !relative.isEmpty, !relative.hasPrefix("/"), !relative.contains("\0"),
+      !relative.split(separator: "/", omittingEmptySubsequences: false)
+        .contains(where: { $0 == "." || $0 == ".." })
+    else { throw FileServiceError.failed("Invalid relative folder path.") }
+    guard let realRoot = realPath(root) else { throw FileServiceError.notFound(root) }
+    let path = (root as NSString).appendingPathComponent(relative)
+    let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    guard descriptor >= 0 else {
+      switch errno {
+      case ELOOP, ENOTDIR:
+        // A leaf link fails as either, depending on the flags' order of checks.
+        let isLink = (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) != nil
+        throw FileServiceError.refused(isLink ? "symbolic link" : "not a folder")
+      case ENOENT: throw FileServiceError.notFound(relative)
+      default: throw FileServiceError.failed(String(cString: strerror(errno)))
+      }
+    }
+    var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+    guard fcntl(descriptor, F_GETPATH, &buffer) != -1 else {
+      let message = String(cString: strerror(errno))
+      close(descriptor)
+      throw FileServiceError.failed(message)
+    }
+    let rootComponents = URL(fileURLWithPath: realRoot).pathComponents
+    let components = URL(fileURLWithPath: String(cString: buffer)).pathComponents
+    guard components.count > rootComponents.count,
+      Array(components.prefix(rootComponents.count)) == rootComponents
+    else {
+      close(descriptor)
+      throw FileServiceError.refused("outside the repository root")
+    }
+    // `fdopendir` takes the descriptor over; `closedir` closes it.
+    guard let stream = fdopendir(descriptor) else {
+      let message = String(cString: strerror(errno))
+      close(descriptor)
+      throw FileServiceError.failed(message)
+    }
+    defer { closedir(stream) }
+    var entries: [FileDirectoryEntry] = []
+    while let entry = readdir(stream) {
+      let name = withUnsafePointer(to: &entry.pointee.d_name) {
+        $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
+      }
+      if name == "." || name == ".." { continue }
+      var isDirectory = Int32(entry.pointee.d_type) == DT_DIR
+      if Int32(entry.pointee.d_type) == DT_UNKNOWN {
+        var info = stat()
+        isDirectory =
+          fstatat(dirfd(stream), name, &info, AT_SYMLINK_NOFOLLOW) == 0
+          && (info.st_mode & S_IFMT) == S_IFDIR
+      }
+      guard entries.count < limit else { throw FileServiceError.listingTruncated }
+      entries.append(FileDirectoryEntry(name: name, directory: isDirectory))
+    }
+    return entries.sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+  }
+
   func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
     let root = context.location.path
     return try await runBlocking {
@@ -142,6 +223,28 @@ struct LocalFallbackFileProvider: FileProviding {
     }
   }
 
+  /// Also native when a daemon still running from before #901 doesn't know the method.
+  func listIgnored() async throws -> CommandResult {
+    do {
+      return try await primary.listIgnored()
+    } catch let error where Self.isTransportOrUnknownMethod(error) {
+      return try await fallback.listIgnored()
+    }
+  }
+
+  func listDirectory(path: String) async throws -> [FileDirectoryEntry] {
+    do {
+      return try await primary.listDirectory(path: path)
+    } catch let error where Self.isTransportOrUnknownMethod(error) {
+      return try await fallback.listDirectory(path: path)
+    }
+  }
+
+  private static func isTransportOrUnknownMethod(_ error: Error) -> Bool {
+    error is HostConnectionError
+      || error as? FileServiceError == .failed(DaemonFileProvider.unknownMethod)
+  }
+
   func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
     do {
       return try await primary.read(path: path, symlinks: symlinks, maxBytes: maxBytes)
@@ -175,6 +278,8 @@ struct UnavailableFileProvider: FileProviding {
   private var failure: HostConnectionError { .serviceUnavailable(reason) }
 
   func list() async throws -> CommandResult { throw failure }
+  func listIgnored() async throws -> CommandResult { throw failure }
+  func listDirectory(path: String) async throws -> [FileDirectoryEntry] { throw failure }
   func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
     throw failure
   }
@@ -195,6 +300,12 @@ struct HostFileProvider: FileProviding {
 
   func list() async throws -> CommandResult {
     try await manager.perform(on: lease) { try await service.list() }
+  }
+  func listIgnored() async throws -> CommandResult {
+    try await manager.perform(on: lease) { try await service.listIgnored() }
+  }
+  func listDirectory(path: String) async throws -> [FileDirectoryEntry] {
+    try await manager.perform(on: lease) { try await service.listDirectory(path: path) }
   }
   func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
     try await manager.perform(on: lease) {

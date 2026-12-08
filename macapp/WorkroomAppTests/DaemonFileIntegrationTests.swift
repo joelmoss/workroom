@@ -283,6 +283,59 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertTrue(viaDaemon.stdout.contains("with\nnewline.txt"))
   }
 
+  /// #901: the ignored listing and an ignored folder's read answer the same on both paths, so a
+  /// local tree and a remote one show the same ignored files. The folder holds a hidden file and a
+  /// link, which is never a folder.
+  func testDaemonIgnoredListingAndFolderReadMatchTheNativeOnes() async throws {
+    let (connection, _) = try await connect()
+    let root = try gitRepo()
+    try "node_modules/\n.env\n".write(
+      to: root.appendingPathComponent(".gitignore"), atomically: true, encoding: .utf8)
+    let modules = root.appendingPathComponent("node_modules")
+    try FileManager.default.createDirectory(
+      at: modules.appendingPathComponent("left-pad/lib"), withIntermediateDirectories: true)
+    for name in [".env", "tracked.txt", "node_modules/.yarn-integrity", "node_modules/x.js"] {
+      try "x".write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
+    }
+    try FileManager.default.createSymbolicLink(
+      atPath: modules.appendingPathComponent("alias").path, withDestinationPath: "left-pad")
+    try run("git", ["add", ".gitignore", "tracked.txt"], at: root)
+
+    let context = try await context(root)
+    let daemon = try connection.files(context: context)
+    let native = NativeFileProvider(context: context)
+    let viaDaemon = try await daemon.listIgnored()
+    let viaNative = try await native.listIgnored()
+    XCTAssertEqual(viaDaemon.exitCode, 0)
+    XCTAssertEqual(
+      FileListing.parseIgnored(viaDaemon.stdout).sorted { $0.path < $1.path },
+      [
+        IgnoredEntry(path: ".env", isDirectory: false),
+        IgnoredEntry(path: "node_modules", isDirectory: true),
+      ])
+    XCTAssertEqual(
+      FileListing.parseIgnored(viaDaemon.stdout), FileListing.parseIgnored(viaNative.stdout))
+
+    let folderViaDaemon = try await daemon.listDirectory(path: "node_modules")
+    let folderViaNative = try await native.listDirectory(path: "node_modules")
+    XCTAssertEqual(
+      folderViaDaemon,
+      [
+        FileDirectoryEntry(name: ".yarn-integrity", directory: false),
+        FileDirectoryEntry(name: "alias", directory: false),
+        FileDirectoryEntry(name: "left-pad", directory: true),
+        FileDirectoryEntry(name: "x.js", directory: false),
+      ])
+    XCTAssertEqual(folderViaDaemon, folderViaNative)
+    for path in ["node_modules/alias", "../outside"] {
+      var daemonRefused = false
+      var nativeRefused = false
+      do { _ = try await daemon.listDirectory(path: path) } catch { daemonRefused = true }
+      do { _ = try await native.listDirectory(path: path) } catch { nativeRefused = true }
+      XCTAssertTrue(daemonRefused && nativeRefused, path)
+    }
+  }
+
   func testListingOutsideARepositoryIsTheToolsOwnFailureOnBothPaths() async throws {
     let (connection, _) = try await connect()
     let root = try root()

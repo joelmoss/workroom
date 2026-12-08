@@ -495,7 +495,14 @@ pub(crate) fn read_directory(
             Some(libc::ELOOP | libc::ENOTDIR) => {
                 let link = std::fs::symlink_metadata(&path)
                     .is_ok_and(|metadata| metadata.file_type().is_symlink());
-                FileError::Refused(if link { "symbolic link" } else { "not a folder" }.into())
+                FileError::Refused(
+                    if link {
+                        "symbolic link"
+                    } else {
+                        "not a folder"
+                    }
+                    .into(),
+                )
             }
             _ => error.into(),
         })?;

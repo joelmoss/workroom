@@ -943,6 +943,10 @@ final class TerminalLinkOpenerTests: XCTestCase {
     let inner: HostFiles
     var context: FileContext { inner.context }
     func list() async throws -> CommandResult { try await inner.list() }
+    func listIgnored() async throws -> CommandResult { try await inner.listIgnored() }
+    func listDirectory(path: String) async throws -> [FileDirectoryEntry] {
+      try await inner.listDirectory(path: path)
+    }
     func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
       if path == "slow.rb" { try await Task.sleep(for: .milliseconds(500)) }
       return try await inner.read(path: path, symlinks: symlinks, maxBytes: maxBytes)
@@ -1082,6 +1086,12 @@ struct HostFiles: FileProviding {
 
   func list() async throws -> CommandResult {
     CommandResult(stdout: "", stderr: "", exitCode: 0, timedOut: false)
+  }
+  func listIgnored() async throws -> CommandResult {
+    CommandResult(stdout: "", stderr: "", exitCode: 0, timedOut: false)
+  }
+  func listDirectory(path: String) async throws -> [FileDirectoryEntry] {
+    throw FileServiceError.notFound(path)
   }
   func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
     // The real daemon refuses these before it opens anything (`vcs::relative`).

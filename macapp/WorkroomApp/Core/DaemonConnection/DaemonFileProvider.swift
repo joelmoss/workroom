@@ -31,9 +31,25 @@ struct DaemonFileProvider: FileProviding {
   let connection: DaemonClient
 
   func list() async throws -> CommandResult {
+    try await listing(
+      DaemonFileRequest(
+        method: "list", backend: "git", root: context.location.path,
+        sharedRoot: context.sharedLocation?.path))
+  }
+
+  /// A daemon from before #901 answers `unknownMethod`, which the caller takes as no ignored files.
+  func listIgnored() async throws -> CommandResult {
+    try await listing(DaemonFileRequest(method: "list_ignored", root: context.location.path))
+  }
+
+  func listDirectory(path: String) async throws -> [FileDirectoryEntry] {
     let request = DaemonFileRequest(
-      method: "list", backend: "git", root: context.location.path,
-      sharedRoot: context.sharedLocation?.path)
+      method: "list_directory", root: context.location.path, path: path)
+    return try DaemonFileReply<DaemonFileDirectory>.decode(await connection.fileRequest(request))
+      .entries
+  }
+
+  private func listing(_ request: DaemonFileRequest) async throws -> CommandResult {
     let listing = try DaemonFileReply<DaemonFileListing>.decode(
       await connection.fileRequest(request))
     return CommandResult(
@@ -69,6 +85,10 @@ private struct DaemonFileListing: Decodable {
   let exitCode: Int32
   let timedOut: Bool
   let signaled: Bool
+}
+
+private struct DaemonFileDirectory: Decodable {
+  let entries: [FileDirectoryEntry]
 }
 
 private struct DaemonFileResolved: Decodable {

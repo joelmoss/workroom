@@ -44,8 +44,18 @@ final class FileTreeModel: ObservableObject {
   /// any overflow rather than silently truncating.
   static let renderCap = 4000
 
+  /// What has been read of each ignored folder opened in this tree (#901), by repository-relative
+  /// path. The listing names an ignored folder once and never walks it; it is read here, one level
+  /// at a time, as it opens, and read again with each re-list while it is open.
+  @Published private(set) var ignoredFolders: [String: IgnoredFolder] = [:]
+
   /// The visible rows for the current tree + expansion — what the panel iterates.
-  var rows: [FileTreeRow] { FileTreeBuilder.flatten(roots, expanded: expanded) }
+  var rows: [FileTreeRow] {
+    FileTreeBuilder.flatten(roots, expanded: expanded, folders: ignoredFolders)
+  }
+
+  /// Whether the ignored folder at `path` is being read for the first time: its row's spinner.
+  func isReadingFolder(_ path: String) -> Bool { ignoredFolders[path] == .loading }
 
   /// Whether a folder the panel shows is open: what Collapse All has to fold. Not `expanded`
   /// alone, which also holds folders inside a closed one and folders since deleted.
@@ -111,6 +121,13 @@ final class FileTreeModel: ObservableObject {
   private var plainTask: Task<Void, Never>?
   private var plainTaskID: UUID?
   private var plainPending: Set<String>?
+  /// Ignored folders being read, and those asked for again meanwhile: at most one read per folder
+  /// plus one follow-up, however many re-lists arrive.
+  private var folderReads: Set<String> = []
+  private var folderRereads: Set<String> = []
+  /// Changed whenever `ignoredFolders` is dropped, so a read begun for the tree before cannot land
+  /// in the tree after.
+  private var folderGeneration = UUID()
   private let runner: StatusCommandRunning
   private var watcher: HostFileWatcher?
   /// The folder the tree watches once its existence is confirmed, kept while paused.
@@ -297,7 +314,7 @@ final class FileTreeModel: ObservableObject {
   private func rerootListed() {
     plainListings = [:]
     reroot()
-    if interest.takeStale() { reload() }
+    if interest.takeStale() { reload() } else { readOpenIgnoredFolders(unreadOnly: true) }
   }
 
   private func activate(path: String?, subfolder: String, plain: Bool) {
@@ -315,6 +332,7 @@ final class FileTreeModel: ObservableObject {
     isPlain = plain
     readsSubfolderFromDisk = false
     plainListings = [:]
+    forgetIgnoredFolders()
     expanded = recalledExpansion()
     currentLocation = nil
     stopWatching()
@@ -349,6 +367,7 @@ final class FileTreeModel: ObservableObject {
     currentLocation = location
     retryAttempts = 0
     plainListings = [:]
+    forgetIgnoredFolders()
     dirty = false
     expanded = recalledExpansion()
     guard let location else {
@@ -407,6 +426,15 @@ final class FileTreeModel: ObservableObject {
     listingSignature = nil
     listedDirectories = []
     if !roots.isEmpty { roots = [] }
+    forgetIgnoredFolders()
+  }
+
+  /// Drop what was read of ignored folders: another tree is shown, or this one went away.
+  private func forgetIgnoredFolders() {
+    folderGeneration = UUID()
+    folderReads = []
+    folderRereads = []
+    if !ignoredFolders.isEmpty { ignoredFolders = [:] }
   }
 
   /// Drop the listed tree and forget it for a revisit: the folder stopped listing.
@@ -493,6 +521,8 @@ final class FileTreeModel: ObservableObject {
       } else if state != .loaded {
         state = .loaded
       }
+      // The listing names an ignored folder, never what is in it: open ones are read again.
+      readOpenIgnoredFolders()
     case .tree(let built):
       retryAttempts = 0
       let replaced = listedRoots
@@ -503,6 +533,7 @@ final class FileTreeModel: ObservableObject {
       if state != .loaded { state = .loaded }
       reroot()
       Self.releaseOffMain(replaced)
+      readOpenIgnoredFolders()
     case .other(let other):
       apply(other)
       // A re-list that failed for a reason of the moment keeps the tree shown, with no Try Again
@@ -589,11 +620,18 @@ final class FileTreeModel: ObservableObject {
       return
     }
     expanded.insert(node.path)
-    if diskBase != nil, let location = currentLocation {
+    if node.isLazyFolder {
+      // An ignored folder (#901) is read each time it opens, showing what was read before
+      // meanwhile.
+      readIgnoredFolder(node.path)
+    } else if diskBase != nil, let location = currentLocation {
       let inside = node.path + "/"
       listPlain(visibleDirectories.filter { $0 == node.path || $0.hasPrefix(inside) }, at: location)
     } else if interest.takeStale() {
       reload()
+    } else {
+      // An ignored folder left open inside this one shows again: read it if it never was.
+      readOpenIgnoredFolders(unreadOnly: true)
     }
   }
 
@@ -614,7 +652,8 @@ final class FileTreeModel: ObservableObject {
     for component in subfolder.split(separator: "/").map(String.init) {
       walked = walked.isEmpty ? component : walked + "/" + component
       let path = walked
-      nodes = nodes?.first { $0.isDirectory && $0.path == path }?.children
+      // An ignored folder's listed `[]` says nothing of what it holds: it is read from disk.
+      nodes = nodes?.first { $0.isDirectory && !$0.isIgnored && $0.path == path }?.children
     }
     if let nodes {
       readsSubfolderFromDisk = false
@@ -652,6 +691,90 @@ final class FileTreeModel: ObservableObject {
       parent = (parent as NSString).deletingLastPathComponent
     }
     return true
+  }
+
+  // MARK: Ignored folders (#901)
+
+  /// The ignored folders open in the rows shown now.
+  private var openIgnoredFolders: [String] {
+    rows.compactMap { row in
+      row.note == nil && row.node.isLazyFolder && expanded.contains(row.node.path)
+        ? row.node.path : nil
+    }
+  }
+
+  /// Read each ignored folder open in the tree: all of them after a re-list, or only those never
+  /// read (`unreadOnly`) when more of the tree shows.
+  private func readOpenIgnoredFolders(unreadOnly: Bool = false) {
+    for path in openIgnoredFolders where !unreadOnly || ignoredFolders[path] == nil {
+      readIgnoredFolder(path)
+    }
+  }
+
+  /// Read one level of the ignored folder at `path` where its files are, through the same File
+  /// service the listing uses. One read per folder at a time, plus one follow-up.
+  private func readIgnoredFolder(_ path: String) {
+    guard let location = currentLocation else { return }
+    if folderReads.contains(path) {
+      folderRereads.insert(path)
+      return
+    }
+    folderReads.insert(path)
+    // A first read, or one again after a failure, shows the spinner; a re-read keeps what shows.
+    if case .loaded = ignoredFolders[path] {} else { ignoredFolders[path] = .loading }
+    let generation = folderGeneration
+    Task { [weak self, runner, router] in
+      let read = await FileTreeModel.readFolder(
+        path, location: location, runner: runner, router: router)
+      self?.finishFolderRead(path, read: read, generation: generation)
+    }
+  }
+
+  private func finishFolderRead(_ path: String, read: IgnoredFolder, generation: UUID) {
+    guard generation == folderGeneration else { return }
+    folderReads.remove(path)
+    switch (read, ignoredFolders[path]) {
+    case (.failed, .loaded?):
+      // A re-read that failed keeps the entries shown.
+      break
+    default:
+      if ignoredFolders[path] != read { ignoredFolders[path] = read }
+    }
+    if folderRereads.remove(path) != nil { readIgnoredFolder(path) }
+    updateWatchScope()
+    // A folder inside it that was left open shows again.
+    readOpenIgnoredFolders(unreadOnly: true)
+  }
+
+  /// One level of the ignored folder at `path` as tree nodes, all ignored, or why it could not be
+  /// read.
+  nonisolated static func readFolder(
+    _ path: String, location: RepositoryLocation, runner: StatusCommandRunning,
+    router: RepositoryRouter
+  ) async -> IgnoredFolder {
+    do {
+      let files = try await router.files(for: location, runner: runner)
+      let entries = try await files.listDirectory(path: path)
+      return .loaded(
+        FileTreeBuilder.sorted(
+          entries.map {
+            FileNode(
+              name: $0.name, path: path + "/" + $0.name, isDirectory: $0.directory,
+              children: $0.directory ? [] : nil, isIgnored: true)
+          }))
+    } catch {
+      return .failed(error.localizedDescription)
+    }
+  }
+
+  /// The folders read from ignored folders: directories the watch knows of, so a change inside a
+  /// closed one only marks the tree stale.
+  private var readFolderDirectories: Set<String> {
+    var directories = Set<String>()
+    for case .loaded(let nodes) in ignoredFolders.values {
+      for node in nodes where node.isDirectory { directories.insert(node.path) }
+    }
+    return directories
   }
 
   // MARK: Plain folders (#809)
@@ -772,7 +895,8 @@ final class FileTreeModel: ObservableObject {
     interest.set(
       WatchScope(
         root: location.path, plain: isPlain, base: isPlain ? "" : subfolder,
-        visible: Set(visibleDirectories), known: listedDirectories, home: home,
+        visible: Set(visibleDirectories), known: listedDirectories.union(readFolderDirectories),
+        home: home,
         awaitsRepository: state == .unavailable))
   }
 
@@ -957,21 +1081,25 @@ final class FileTreeModel: ObservableObject {
     location: RepositoryLocation, runner: StatusCommandRunning,
     router: RepositoryRouter = .shared, unless previous: ListingSignature?
   ) async -> TreeListing {
-    switch await fetch(location: location, runner: runner, router: router) {
+    switch await fetch(location: location, runner: runner, router: router, ignored: true) {
     case .result(let result):
       return .other(result)
-    case .output(let output):
-      return (try? await runBlocking { build(output, unless: previous) }) ?? .other(.interrupted)
+    case .output(let output, let ignored):
+      return (try? await runBlocking { build(output, ignored: ignored, unless: previous) })
+        ?? .other(.interrupted)
     }
   }
 
-  /// The tree `output` lists, or `.unchanged` when it is the output `previous` signs.
-  nonisolated static func build(_ output: String, unless previous: ListingSignature?)
-    -> TreeListing
-  {
-    let signature = ListingSignature(output)
+  /// The tree `output` and the ignored listing's `ignored` list, or `.unchanged` when they are the
+  /// outputs `previous` signs.
+  nonisolated static func build(
+    _ output: String, ignored: String = "", unless previous: ListingSignature?
+  ) -> TreeListing {
+    // Length-prefixed, so no split of the same bytes between the two signs the same.
+    let signature = ListingSignature("\(output.utf8.count)\u{0}" + output + ignored)
     if signature == previous { return .unchanged }
-    let roots = FileTreeBuilder.build(from: FileListing.parse(output))
+    let roots = FileTreeBuilder.build(
+      from: FileListing.parse(output), ignored: FileListing.parseIgnored(ignored))
     var directories = Set<String>()
     func collect(_ nodes: [FileNode]) {
       for node in nodes where node.isDirectory {
@@ -1020,20 +1148,32 @@ final class FileTreeModel: ObservableObject {
     location: RepositoryLocation, runner: StatusCommandRunning,
     router: RepositoryRouter = .shared
   ) async -> ListResult {
-    switch await fetch(location: location, runner: runner, router: router) {
-    case .output(let output): return .listing(FileListing.parse(output))
+    switch await fetch(location: location, runner: runner, router: router, ignored: false) {
+    case .output(let output, _): return .listing(FileListing.parse(output))
     case .result(let result): return result
     }
   }
 
-  /// A listing's raw output, or why there is none.
+  /// A listing's raw output and, when asked for, the ignored listing's ("" without it), or why
+  /// there is none.
   private enum Fetched: Sendable {
-    case output(String)
+    case output(String, ignored: String)
     case result(ListResult)
   }
 
+  /// The ignored listing's output, or "" when there is none: ignored files are extra to the tree,
+  /// so a listing too large to answer, one that failed, or a host whose daemon predates it (#901)
+  /// still shows every other file.
+  private nonisolated static func ignoredOutput(_ files: FileProviding, wanted: Bool) async
+    -> String
+  {
+    guard wanted, let result = try? await files.listIgnored(), result.ok else { return "" }
+    return result.stdout
+  }
+
   private nonisolated static func fetch(
-    location: RepositoryLocation, runner: StatusCommandRunning, router: RepositoryRouter
+    location: RepositoryLocation, runner: StatusCommandRunning, router: RepositoryRouter,
+    ignored: Bool
   ) async -> Fetched {
     let onThisMac = location.host == .local
     if onThisMac {
@@ -1050,6 +1190,8 @@ final class FileTreeModel: ObservableObject {
     } catch {
       return .result(.failed(error as? RepositoryRoutingError ?? .unavailable(location.host)))
     }
+    // Beside the listing, not after it, so a re-list takes as long as the slower of the two.
+    async let ignoredListing = ignoredOutput(files, wanted: ignored)
     let result: CommandResult
     do {
       result = try await files.list()
@@ -1060,7 +1202,7 @@ final class FileTreeModel: ObservableObject {
     } catch {
       return .result(await listFailure(error, path: location.path, onThisMac: onThisMac))
     }
-    if result.ok { return .output(result.stdout) }
+    if result.ok { return .output(result.stdout, ignored: await ignoredListing) }
     // A killed probe is not evidence `path` isn't a repo. `timedOut` implies `signaled` (the
     // timeout SIGTERMs the child), and a timeout says nothing about an EXTERNAL kill —
     // `CommandResult.signaled`'s own doc says to test it first. Left as `.interrupted` it would also

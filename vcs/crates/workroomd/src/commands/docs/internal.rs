@@ -489,14 +489,16 @@ const SERVICES: &[JsonService] = &[
             },
             Request {
                 method: "list_ignored",
-                shape: "`root` → the repository's ignored files, from a fixed `git` listing in \
+                shape: "Nightly only. `root` → the repository's ignored files, from a fixed `git` \
+                        listing in \
                         `list`'s shape, each ignored folder named once with a trailing `/` and \
                         never walked.",
                 app: "Listing a workroom's files, beside `list`.",
             },
             Request {
                 method: "list_directory",
-                shape: "`root`, `path` → `entries`: one level of a folder in the repository, \
+                shape: "Nightly only. `root`, `path` → `entries`: one level of a folder in the \
+                        repository, \
                         each `{name, directory}`, read from disk. A link is never a folder and \
                         never followed; a folder of more than 20,000 entries is refused.",
                 app: "Opening an ignored folder in the Files tree.",

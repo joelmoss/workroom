@@ -8,6 +8,18 @@ public enum FileSymlinkPolicy: String, Sendable {
   case refuse
 }
 
+/// One entry of a folder read on its host (`FileProviding.listDirectory`).
+public struct FileDirectoryEntry: Equatable, Sendable, Decodable {
+  public let name: String
+  /// A folder, judged without following a link.
+  public let directory: Bool
+
+  public init(name: String, directory: Bool) {
+    self.name = name
+    self.directory = directory
+  }
+}
+
 /// Why a file-service call failed, typed so a caller can tell "too large" from "refused" from "gone".
 public enum FileServiceError: Error, Equatable, Sendable, LocalizedError {
   /// Containment refused it: a path escaping the root, a link under `.refuse`, or not a regular file.
