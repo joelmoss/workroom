@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import CodeEditTextView
+@testable import TextEngine
 
 @Suite()
 struct EmphasisManagerTests {

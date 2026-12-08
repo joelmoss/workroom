@@ -6,7 +6,6 @@
 //
 
 import AppKit
-import TextStory
 
 /// # Text View
 ///

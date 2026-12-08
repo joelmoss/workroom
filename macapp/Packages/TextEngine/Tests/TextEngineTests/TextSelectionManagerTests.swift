@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import CodeEditTextView
+@testable import TextEngine
 
 final class TextSelectionManagerTests: XCTestCase {
   var textStorage: NSTextStorage!

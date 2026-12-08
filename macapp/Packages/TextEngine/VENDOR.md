@@ -14,3 +14,9 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
 ## What we changed
 
 - Upstream's SwiftLint plugin is dropped; `make app-format` and `make app-lint` cover the code.
+- The modules are renamed `TextEngine` and `TextEngineObjC`, and upstream's `CodeEditTextView`
+  SwiftUI stub, kept only to point at CodeEditSourceEditor, is gone.
+- No dependencies. Upstream used TextStory for `TextMutation` and a few `NSTextStorage` helpers,
+  Rearrange (through TextStory) for some `NSRange` and `IndexSet` helpers, and swift-collections
+  for one `Deque`. `Extensions/TextMutation.swift` has our own versions, and the view reuse queue
+  is an array.

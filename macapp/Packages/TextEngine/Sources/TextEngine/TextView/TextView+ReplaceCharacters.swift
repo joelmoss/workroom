@@ -6,7 +6,6 @@
 //
 
 import AppKit
-import TextStory
 
 extension TextView {
   /// Replace the characters in the given ranges with the given string.

@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import CodeEditTextView
+@testable import TextEngine
 
 class LineEndingTests: XCTestCase {
   func test_lineEndingCreateUnix() {

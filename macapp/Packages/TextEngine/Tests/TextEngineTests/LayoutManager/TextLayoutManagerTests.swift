@@ -1,7 +1,7 @@
 import AppKit
 import Testing
 
-@testable import CodeEditTextView
+@testable import TextEngine
 
 extension TextLineStorage {
   /// Validate that the internal tree is intact and correct.

@@ -1,34 +1,24 @@
 // swift-tools-version: 6.0
 //
 // The text engine file tabs edit on (ADR 0087): our own fork of CodeEditTextView. VENDOR.md names
-// the upstream commit it came from and lists what we changed.
+// the upstream commit it came from and lists what we changed. It has no dependencies: upstream's
+// TextStory and swift-collections were used for one struct and one queue, which live here now.
 import PackageDescription
 
 let package = Package(
   name: "TextEngine",
   platforms: [.macOS(.v15)],
   products: [
-    .library(name: "CodeEditTextView", targets: ["CodeEditTextView"])
-  ],
-  dependencies: [
-    .package(url: "https://github.com/ChimeHQ/TextStory", from: "0.9.0"),
-    .package(url: "https://github.com/apple/swift-collections.git", .upToNextMajor(from: "1.0.0")),
+    .library(name: "TextEngine", targets: ["TextEngine"])
   ],
   targets: [
     .target(
-      name: "CodeEditTextView",
-      dependencies: [
-        "TextStory",
-        .product(name: "Collections", package: "swift-collections"),
-        "CodeEditTextViewObjC",
-      ],
-      path: "Sources/TextEngine",
+      name: "TextEngine",
+      dependencies: ["TextEngineObjC"],
       swiftSettings: [.swiftLanguageMode(.v5)]),
-    .target(
-      name: "CodeEditTextViewObjC", path: "Sources/TextEngineObjC", publicHeadersPath: "include"),
+    .target(name: "TextEngineObjC", publicHeadersPath: "include"),
     .testTarget(
-      name: "CodeEditTextViewTests", dependencies: ["CodeEditTextView"],
-      path: "Tests/TextEngineTests",
+      name: "TextEngineTests", dependencies: ["TextEngine"],
       swiftSettings: [.swiftLanguageMode(.v5)]),
   ]
 )
