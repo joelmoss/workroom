@@ -30,7 +30,7 @@ final class AgentsListTests: XCTestCase {
   // MARK: Groups and order
 
   /// Groups in order, empty ones left out; Needs you longest waiting first, every other group most
-  /// recent change first; Idle and Ended collapsed; counts per status.
+  /// recent change first; only Ended collapsed; counts per status.
   func testGroupsInOrderSortedAndCounted() {
     let oldWait = F.session(blocked: [F.record(.blocked, changedAt: at(0))])
     let newWait = F.session(blocked: [F.record(.blocked, changedAt: at(60))])
@@ -52,14 +52,14 @@ final class AgentsListTests: XCTestCase {
         [oldWait.id, newWait.id], [failed.id], [newWork.id, oldWork.id, unknown.id], [idle.id],
         [ended.id],
       ])
-    XCTAssertEqual(list.sections.map(\.isCollapsed), [false, false, false, true, true])
+    XCTAssertEqual(list.sections.map(\.isCollapsed), [false, false, false, false, true])
     XCTAssertEqual(
       list.counts, [.needsYou: 2, .failed: 1, .working: 3, .idle: 1, .ended: 1],
       "a plain shell is not an agent")
 
     list.toggleCollapsed(AgentsList.sectionID(.idle))
     list.setCollapsed(AgentsList.sectionID(.needsYou), true)
-    XCTAssertEqual(list.sections.map(\.isCollapsed), [true, false, false, false, true])
+    XCTAssertEqual(list.sections.map(\.isCollapsed), [true, false, false, true, true])
   }
 
   /// The filter narrows the sections but never the counts.

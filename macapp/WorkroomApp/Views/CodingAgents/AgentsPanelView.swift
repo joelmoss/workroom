@@ -399,6 +399,11 @@ private struct AgentsPanelPreviewPane: View {
             request: request, identifierPrefix: "agents.panel", isShowing: $showsRequestDetail)
         }
       }
+      if let shells = row.backgroundShells {
+        AgentBackgroundShellsLine(text: shells)
+          .help(row.tooltip)
+          .accessibilityIdentifier("agents.panel.preview.backgroundShells")
+      }
     }
     .padding(.top, 14)
     .padding(.horizontal, 16)

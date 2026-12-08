@@ -4,7 +4,7 @@ import SwiftUI
 /// The sidebar's Agents view's list of every coding agent (#754, #763), under its Overview row
 /// (`SidebarAgentsView`): the prototype's variant D, compact. Each row is its status mark, task
 /// title and time in state on one line, and what it is doing right now under it, grouped by status
-/// under small headings, Idle and Ended folded. A click goes to its terminal. Laid out on the
+/// under small headings, Ended folded. A click goes to its terminal. Laid out on the
 /// sidebar's columns: the marks under the Overview glyph, the titles under its name, the times
 /// under its shortcut. It reads `AgentsDirectory.shared` itself; the window says which session its
 /// focused terminal shows (`\.agentsFocusedSession`), whose row wears the selection.
@@ -174,6 +174,9 @@ struct AgentsSidebarRow: View, Equatable {
         }
         .frame(height: M.firstLine)
         AgentRightNowLine(rightNow: row.rightNow, compact: true)
+        if let shells = row.backgroundShells {
+          AgentBackgroundShellsLine(text: shells, compact: true)
+        }
       }
     }
     .padding(.vertical, 5)

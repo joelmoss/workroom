@@ -158,11 +158,11 @@ final class AgentsTabUITests: XCTestCase {
     XCTAssertTrue(row(Agent.stale).label.contains("disconnected"), "the stale row says so")
 
     reveal(row(Agent.finished))
-    XCTAssertFalse(row(Agent.idle).exists, "Idle starts collapsed")
     let idle = element("agents.section.status.idle")
     reveal(idle)
+    XCTAssertTrue(row(Agent.idle).waitForExistence(timeout: 3), "Idle starts open")
     idle.click()
-    XCTAssertTrue(row(Agent.idle).waitForExistence(timeout: 3), "its heading unfolds it")
+    XCTAssertTrue(row(Agent.idle).waitForNonExistence(timeout: 3), "its heading folds it")
   }
 
   // MARK: Keys
@@ -220,7 +220,7 @@ final class AgentsTabUITests: XCTestCase {
       XCTAssertTrue(app.menuItems[item].waitForExistence(timeout: 3), item)
     }
     app.menuItems["Clear Status"].click()
-    XCTAssertTrue(poll { !finished.exists }, "it goes Idle, which is collapsed")
+    XCTAssertTrue(poll { finished.label.contains(", idle,") }, "it goes Idle")
   }
 
   /// Clicking a row goes to its terminal: a new tab onto its session, in its workroom.
@@ -302,7 +302,7 @@ final class AgentsTabUITests: XCTestCase {
 
   // MARK: Sidebar
 
-  /// The sidebar's Agents view lists them compactly, grouped by status, Idle folded.
+  /// The sidebar's Agents view lists them compactly, grouped by status, Idle open.
   func testTheSidebarListsTheAgentsByStatus() {
     openTab()
     element("sidebar.view.agents").click()
@@ -311,6 +311,13 @@ final class AgentsTabUITests: XCTestCase {
     XCTAssertTrue(permission.waitForExistence(timeout: 5))
     XCTAssertTrue(permission.label.contains("waiting for your permission"), permission.label)
     XCTAssertTrue(element("sidebar.agents.section.status.needsYou").exists)
-    XCTAssertFalse(element("sidebar.agents.row.\(Agent.idle)").exists, "Idle starts collapsed")
+    // Overview sits above the list, not in it: find the list by its first heading.
+    let list = app.scrollViews.containing(
+      .any, identifier: "sidebar.agents.section.status.needsYou"
+    )
+    .firstMatch
+    XCTAssertTrue(
+      element("sidebar.agents.row.\(Agent.idle)").scrollIntoExistence(scrolling: list),
+      "Idle starts open")
   }
 }

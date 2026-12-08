@@ -211,7 +211,7 @@ final class ProgramStatusAlerts: ObservableObject {
     // each subagent's end alerts as the turn it wakes ends. A background shell alone alerts: a dev
     // server or a watcher may never end, and nothing would ever alert. A notification the program
     // wrote just before goes with the quiet finish, as with finish alerts off.
-    if current.detail.backgroundWork.contains(where: { $0.kind == "subagent" }) {
+    if current.detail.backgroundWork.contains(where: \.isSubagent) {
       quietFinish[session] = done.changedAt
       _ = takeHeldEntry(session)
       return

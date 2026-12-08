@@ -100,9 +100,9 @@ final class AgentsKeyboardTests: XCTestCase {
     let working = F.session(working: true)
     let idle = F.session()
     list.update([working, idle])
-    XCTAssertEqual(K.shownRows(list.sections).map(\.id), [working.id], "Idle starts collapsed")
+    XCTAssertEqual(K.shownRows(list.sections).map(\.id), [working.id, idle.id], "Idle starts open")
     list.toggleCollapsed(AgentsList.sectionID(.idle))
-    XCTAssertEqual(K.shownRows(list.sections).map(\.id), [working.id, idle.id])
+    XCTAssertEqual(K.shownRows(list.sections).map(\.id), [working.id], "a folded group is skipped")
   }
 
   /// Value: protects=By project, ↑↓ step through the projects' rows, then Ended's once it is

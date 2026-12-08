@@ -460,7 +460,7 @@ struct ChangesetPayload: Codable, Hashable, Sendable {
 struct AgentsPayload: Codable, Hashable, Sendable {
   /// `AgentsList.Grouping`'s raw value; an unknown one restores as By status.
   var grouping: String? = nil
-  /// The folded groups' ids; nil keeps the list's own defaults (Idle and Ended folded).
+  /// The folded groups' ids; nil keeps the list's own defaults (Ended folded).
   var collapsed: [String]? = nil
 }
 

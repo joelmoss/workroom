@@ -175,7 +175,7 @@ final class AgentsPanelTests: XCTestCase {
     XCTAssertEqual(opened, [permission, permission])
   }
 
-  /// Opening starts clean: an empty filter, every group open (Idle and Ended start folded in the
+  /// Opening starts clean: an empty filter, every group open (Ended starts folded in the
   /// tab), the first row chosen; closing stops the ticker and the preview.
   func testOpeningChoosesTheFirstRowAndClosingStopsEverything() async {
     let capture = SpyCapture()

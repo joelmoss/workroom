@@ -259,6 +259,32 @@ struct AgentRightNowLine: View {
   }
 }
 
+/// The background shells a row's stopped turn left running, on one line under its right-now line,
+/// in the right-now line's columns: a terminal glyph, then "2 shells running: npm run dev, …".
+struct AgentBackgroundShellsLine: View {
+  let text: String
+  /// The sidebar's smaller line.
+  var compact = false
+  @Environment(\.themeTokens) private var tokens
+
+  var body: some View {
+    HStack(spacing: compact ? 5 : Spacing.s) {
+      Image(systemName: "terminal")
+        .font(.system(size: compact ? 8 : 9, weight: .medium))
+        .frame(width: compact ? 10 : 11, height: compact ? 10 : 11)
+        .foregroundStyle(tokens.fgDim)
+      Text(text)
+        .font(.system(size: compact ? 10.5 : 11.5))
+        .foregroundStyle(tokens.fgDim)
+        .lineLimit(1)
+        .truncationMode(.tail)
+    }
+    // No `.help` of its own: the row's tooltip, which names the shells too, covers it.
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(text)
+  }
+}
+
 // MARK: Meta
 
 /// A row's running subagents: a dot each, up to three, and how many.
