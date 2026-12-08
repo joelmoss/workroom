@@ -1,0 +1,65 @@
+diff --git a/Package.swift b/Package.swift
+index 92feef6..7d4306f 100644
+--- a/Package.swift
++++ b/Package.swift
+@@ -23,11 +23,6 @@ let package = Package(
+         .package(
+             url: "https://github.com/apple/swift-collections.git",
+             .upToNextMajor(from: "1.0.0")
+-        ),
+-        // SwiftLint
+-        .package(
+-            url: "https://github.com/lukepistrol/SwiftLintPlugin",
+-            from: "0.52.2"
+         )
+     ],
+     targets: [
+@@ -38,9 +33,6 @@ let package = Package(
+                 "TextStory",
+                 .product(name: "Collections", package: "swift-collections"),
+                 "CodeEditTextViewObjC"
+-            ],
+-            plugins: [
+-                .plugin(name: "SwiftLint", package: "SwiftLintPlugin")
+             ]
+         ),
+ 
+@@ -55,9 +47,6 @@ let package = Package(
+             name: "CodeEditTextViewTests",
+             dependencies: [
+                 "CodeEditTextView"
+-            ],
+-            plugins: [
+-                .plugin(name: "SwiftLint", package: "SwiftLintPlugin")
+             ]
+         ),
+     ]
+diff --git a/Sources/CodeEditTextView/TextLayoutManager/TextLayoutManager+Layout.swift b/Sources/CodeEditTextView/TextLayoutManager/TextLayoutManager+Layout.swift
+index acf0ea0..449c82d 100644
+--- a/Sources/CodeEditTextView/TextLayoutManager/TextLayoutManager+Layout.swift
++++ b/Sources/CodeEditTextView/TextLayoutManager/TextLayoutManager+Layout.swift
+@@ -187,7 +187,8 @@ extension TextLayoutManager {
+         )
+         let wasLineHeightChanged = lineSize.height != linePosition.height
+         var yContentAdjustment: CGFloat = 0.0
+-        var maxFoundLineWidth = maxFoundLineWidth
++        // Spike fix: a local `var maxFoundLineWidth = maxFoundLineWidth` here shadowed the inout parameter, so the
++        // widest line never reached `maxLineWidth` and with wrap off the view never grew wider than the viewport.
+ 
+         if wasLineHeightChanged {
+             lineStorage.update(
+diff --git a/Sources/CodeEditTextView/TextView/TextView+Layout.swift b/Sources/CodeEditTextView/TextView/TextView+Layout.swift
+index 2fef2aa..eb62052 100644
+--- a/Sources/CodeEditTextView/TextView/TextView+Layout.swift
++++ b/Sources/CodeEditTextView/TextView/TextView+Layout.swift
+@@ -87,8 +87,9 @@ extension TextView {
+             frame.size.width = availableSize.width
+             didUpdate = true
+         } else if !wrapLines && frame.size.width != max(newWidth, availableSize.width) {
++            // Spike fix: with wrap off, line layout doesn't depend on the view's width, so a wider document
++            // (every keystroke in the widest line) needs no re-layout of the visible lines.
+             frame.size.width = max(newWidth, availableSize.width)
+-            didUpdate = true
+         }
+ 
+         if didUpdate {
