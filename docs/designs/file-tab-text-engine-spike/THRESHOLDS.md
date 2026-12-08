@@ -1,5 +1,7 @@
 # Text engine spike: pass/fail, fixed before any run (2026-12-07)
 
+Confirmed by the owner on 2026-12-08, as the budgets the text engine is held to (ADR 0087, #892).
+
 Measured: main-thread time per operation = the mutation + window layout + display + CA flush +
 draining already-queued run-loop work. Offscreen borderless window, release build, Apple M5 Pro.
 This is main-thread cost, not time-to-glass.
