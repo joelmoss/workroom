@@ -320,6 +320,11 @@ public struct ProgramStatusBackgroundWork: Sendable, Equatable, Decodable {
   /// record of it: it was running at `since`, and may have ended since.
   public var tracked: Bool
 
+  /// A background subagent: its end wakes the agent with a turn of its own.
+  public var isSubagent: Bool { kind == "subagent" }
+  /// A shell run in the background, which may never end (a dev server, a watcher).
+  public var isShell: Bool { kind == "shell" }
+
   public init(id: String, kind: String, description: String, since: UInt64, tracked: Bool) {
     self.id = id
     self.kind = kind

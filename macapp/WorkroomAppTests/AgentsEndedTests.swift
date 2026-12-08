@@ -1081,7 +1081,7 @@ final class AgentsEndedTests: XCTestCase {
     XCTAssertEqual(past.visible(filter: "", excluding: []).map(\.heading), ["Row 1"])
   }
 
-  /// Running elsewhere starts folded, as Idle and Ended do.
+  /// Running elsewhere starts folded, as Ended does.
   func testRunningElsewhereStartsFolded() {
     let list = AgentsList(directory: AgentsDirectory(), monitor: ProgramStatusMonitor())
     XCTAssertTrue(list.collapsed.contains(AgentsList.runningElsewhereID))

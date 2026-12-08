@@ -760,7 +760,7 @@ struct AgentsFilterField: View {
 // MARK: - Groups
 
 /// A group's heading: its name in capitals, how many it has, a hairline to the edge, and Clear
-/// All on Finished. Clicking it folds the group; Idle and Ended start folded.
+/// All on Finished. Clicking it folds the group; Ended starts folded.
 struct AgentsTabSectionHeading: View {
   let section: AgentsList.Section
   let isFirst: Bool

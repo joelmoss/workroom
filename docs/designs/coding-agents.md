@@ -20,7 +20,7 @@ the daemon, the hooks and the app, and the order of work. #755–#757 are out of
   shown, accent underline, and the 6 pt attention dot while it's hidden and a request waits.
   - The **Agents view** in the sidebar is a compact list, the prototype's variant D rows: mark,
     task title and time on one line, the right-now line under it, grouped by status (Needs you, Failed,
-    Working, Finished; Idle and Ended collapsed). Clicking a row goes to its terminal. Its first row,
+    Working, Finished, Idle; Ended collapsed). Clicking a row goes to its terminal. Its first row,
     **Overview** (⇧⌘A), opens the Agents tab in the main area.
   - Choosing the switcher tab shows the list and leaves the main area as it is. ⇧⌘A and
     **Go ▸ Agents** open the tab in the main area and show the sidebar's Agents view.

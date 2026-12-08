@@ -24,6 +24,7 @@ enum AgentFixtures {
     error: ProgramStatusRecord? = nil, working: Bool = false, done: ProgramStatusRecord? = nil,
     reporting: Bool = true, stale: Bool = false, blockedSince: Date? = nil, app: String? = nil,
     changedAt: Date? = nil, agent: ProgramStatusAgent? = nil, held: ProgramStatusHeld? = nil,
+    backgroundWork: [ProgramStatusBackgroundWork] = [],
     workroom: String? = TargetID.workroom(project: "/src/acme-app", name: "vivid-wheat").encoded,
     project: String? = "/src/acme-app", label: String? = "Terminal 1"
   ) -> AgentSession {
@@ -35,7 +36,13 @@ enum AgentFixtures {
       workroom: workroom, project: project, label: label, name: label,
       workingDirectory: "/src/acme-app/.workrooms/vivid-wheat",
       detail: ProgramStatusDetail(
-        changedAt: changedAt.map(ms) ?? 0, agent: agent, held: held))
+        changedAt: changedAt.map(ms) ?? 0, agent: agent, held: held,
+        backgroundWork: backgroundWork))
+  }
+
+  static func work(_ kind: String, _ description: String = "") -> ProgramStatusBackgroundWork {
+    ProgramStatusBackgroundWork(
+      id: UUID().uuidString, kind: kind, description: description, since: 0, tracked: true)
   }
 
   static func row(_ session: AgentSession, hasTab: Bool = true, liveTitle: String? = nil)
@@ -222,6 +229,66 @@ final class AgentRowTests: XCTestCase {
     let row = F.row(F.session(agent: agent))
     XCTAssertEqual(row.rightNow, AgentRow.RightNow(tone: .idle, text: "At its prompt"))
     XCTAssertEqual(row.prompt, "Fix the login test")
+  }
+
+  // MARK: Background work
+
+  /// A stopped turn's background subagent wakes the agent when it ends, so the row is Working,
+  /// finished and seen alike, and says what runs; a held request or an error still outranks it.
+  func testABackgroundSubagentKeepsTheRowWorking() {
+    let review = F.work("subagent", "Review the diff")
+    let finished = F.row(F.session(done: F.record(.done), backgroundWork: [review]))
+    XCTAssertEqual(finished.group, .working)
+    XCTAssertEqual(
+      finished.rightNow,
+      AgentRow.RightNow(tone: .tool, text: "1 subagent running: Review the diff"))
+    XCTAssertNil(finished.message, "a Working row has no message")
+    XCTAssertEqual(F.row(F.session(backgroundWork: [review])).group, .working, "seen: idle root")
+    XCTAssertEqual(
+      F.row(F.session(backgroundWork: [review, F.work("subagent", "Run the\ntests")])).rightNow
+        .text, "2 subagents running: Review the diff, Run the tests")
+    XCTAssertEqual(
+      F.row(F.session(blocked: [F.record(.blocked)], backgroundWork: [review])).group, .needsYou)
+    XCTAssertEqual(
+      F.row(F.session(error: F.record(.error), backgroundWork: [review])).group, .failed)
+  }
+
+  /// Background shells may never end (a dev server), so they leave the row Finished, then Idle,
+  /// and only name themselves on a line of its own.
+  func testBackgroundShellsLeaveTheRowIdleAndAreNamed() {
+    let server = F.work("shell", "npm run dev")
+    let watch = F.work("shell", "Watch PR 847's checks")
+    let idle = F.row(F.session(backgroundWork: [server, watch]))
+    XCTAssertEqual(idle.group, .idle)
+    XCTAssertEqual(idle.rightNow, AgentRow.RightNow(tone: .idle, text: "At its prompt"))
+    XCTAssertEqual(idle.backgroundShells, "2 shells running: npm run dev, Watch PR 847's checks")
+    XCTAssertTrue(idle.tooltip.contains("2 shells running"), idle.tooltip)
+    XCTAssertTrue(idle.accessibilityLabel(now: F.base).contains("2 shells running"))
+    XCTAssertTrue(idle.matches("watch pr"))
+
+    let finished = F.row(F.session(done: F.record(.done), backgroundWork: [server]))
+    XCTAssertEqual(finished.group, .finished)
+    XCTAssertEqual(finished.backgroundShells, "1 shell running: npm run dev")
+    XCTAssertEqual(
+      F.row(F.session(backgroundWork: [F.work("shell")])).backgroundShells, "1 shell running",
+      "one with no description is only counted")
+    XCTAssertNil(F.row(F.session()).backgroundShells)
+    XCTAssertEqual(
+      F.row(F.session(backgroundWork: [server, F.work("monitor", "Tail the log")]))
+        .backgroundShells,
+      "2 background tasks running: npm run dev, Tail the log",
+      "a kind that isn't a shell isn't called one, and doesn't make the row Working")
+
+    // A subagent the daemon doesn't follow may have ended: named, but not proof of Working.
+    var untracked = F.work("subagent", "Review the diff")
+    untracked.tracked = false
+    let unsure = F.row(F.session(backgroundWork: [untracked]))
+    XCTAssertEqual(unsure.group, .idle)
+    XCTAssertEqual(unsure.backgroundShells, "1 background task running: Review the diff")
+
+    let both = F.row(F.session(backgroundWork: [server, F.work("subagent", "Review the diff")]))
+    XCTAssertEqual(both.group, .working, "a subagent alongside makes it Working")
+    XCTAssertEqual(both.backgroundShells, "1 shell running: npm run dev")
   }
 
   // MARK: Time, place, answers

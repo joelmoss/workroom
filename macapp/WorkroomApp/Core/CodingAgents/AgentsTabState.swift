@@ -10,7 +10,7 @@ import Observation
 @Observable
 final class AgentsTabState {
   @ObservationIgnored var grouping: AgentsList.Grouping
-  /// Nil until the tab's list first sets it: the list's own defaults (Idle and Ended folded).
+  /// Nil until the tab's list first sets it: the list's own defaults (Ended folded).
   @ObservationIgnored var collapsed: Set<String>?
   /// The id of the coding agent at the top of the list.
   @ObservationIgnored var scrollAnchor: AgentSession.ID?

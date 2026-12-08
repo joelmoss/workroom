@@ -35,7 +35,9 @@ The tab's header shows how many coding agents need you, have failed, are working
 - **By status** lists **Needs you**, **Failed**, **Working**, **Finished**, **Idle** and **Ended**, then [Running elsewhere](#running-elsewhere). The agent that has waited longest comes first in Needs you; in every other group the most recent change comes first.
 - **By project** lists a group per project, by name, with agents in no project after them, then the same **Ended** and **Running elsewhere** as By status, folded and counted the same way. An ended conversation is listed in Ended, not under its project.
 
-Idle, Ended and Running elsewhere start folded. Click a group's heading to fold or open it. **Clear All** in Finished marks every finished agent as seen, and they move to Idle. The tab keeps its grouping and which groups are folded.
+A Claude Code turn that ends with a background subagent still running stays in **Working** until the subagent ends: it wakes Claude Code with a turn of its own. Background shells don't, since a dev server or a watcher may never end, so an agent that left only shells running is **Finished**, then **Idle**, and its row names them on a line of its own: "2 shells running: npm run dev, Watch PR 847's checks".
+
+Ended and Running elsewhere start folded. Click a group's heading to fold or open it. **Clear All** in Finished marks every finished agent as seen, and they move to Idle. The tab keeps its grouping and which groups are folded.
 
 While the pointer is over the list, its rows hold still, so a row never moves out from under a click. They take their new order when the pointer leaves.
 
@@ -47,7 +49,7 @@ While the pointer is over the list, its rows hold still, so a row never moves ou
 | <kbd>Tab</kbd> | Open the selected row's reply field. |
 | Typing | Filter the rows. <kbd>↓</kbd> goes back to the list, <kbd>↩</kbd> opens the first match and <kbd>Esc</kbd> clears the filter. |
 
-The filter looks in titles, projects, workrooms, terminals, programs, messages and prompts.
+The filter looks in titles, projects, workrooms, terminals, programs, messages, background shells and prompts.
 
 ## The Agents panel
 

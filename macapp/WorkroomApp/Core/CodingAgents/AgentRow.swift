@@ -36,8 +36,9 @@ enum AgentStatusGroup: Int, CaseIterable, Comparable, Sendable {
     }
   }
 
-  /// Idle and Ended start collapsed: they need nothing.
-  var isCollapsedByDefault: Bool { self == .idle || self == .ended }
+  /// Ended starts collapsed: nothing in it runs. Idle starts open, so an agent at its prompt with
+  /// a background shell still running stays in view.
+  var isCollapsedByDefault: Bool { self == .ended }
 
   /// The first line of a row's tooltip, and what VoiceOver says of its state.
   func headline(kind: ProgramStatusKind) -> String {
@@ -327,6 +328,9 @@ struct AgentRow: Identifiable, Equatable {
   /// The last prompt the user gave it, on one line.
   let prompt: String?
   let subagents: [Subagent]
+  /// The background shells a stopped turn left running, on one line: "2 shells running: npm run
+  /// dev, Watch PR 847's checks"; nil for none. Its own line on the row, under the right-now line.
+  let backgroundShells: String?
   /// When it entered its state, on this Mac's clock: what the time column counts from. Nil when
   /// not known.
   let since: Date?
@@ -397,6 +401,7 @@ struct AgentRow: Identifiable, Equatable {
     subagents = (agent?.subagents ?? []).map {
       Subagent(id: $0.id, type: $0.type, tool: $0.tool.map(Self.toolLine))
     }
+    backgroundShells = Self.shellsLine(status.backgroundShells)
     since = Self.since(status, session: session)
     isStale = session.rollup.stale
     let request = held.map {
@@ -437,6 +442,7 @@ struct AgentRow: Identifiable, Equatable {
     rightNow = RightNow(tone: .ended, text: Self.terminalEnded)
     prompt = record.prompt.flatMap(ProgramStatusPresentation.oneLine)
     subagents = []
+    backgroundShells = nil
     since = record.endedAt
     isStale = false
     answers = []
@@ -468,18 +474,30 @@ struct AgentRow: Identifiable, Equatable {
     /// code) is not one.
     let error: ProgramStatusRecord?
     let done: ProgramStatusRecord?
+    /// The background subagents a stopped turn left running. Each one's end wakes the agent with
+    /// a turn of its own, so while any runs the agent is Working, not finished or idle.
+    let backgroundSubagents: [ProgramStatusBackgroundWork]
+    /// The rest of that background work: shells, which may never end (a dev server, a watcher),
+    /// so they leave the agent at its prompt and are only named on its row. Any other kind Claude
+    /// Code names goes with them: nothing says its end wakes the agent.
+    let backgroundShells: [ProgramStatusBackgroundWork]
 
     init(_ session: AgentSession) {
       let rollup = session.rollup
       blocked = rollup.blocked.first
       error = rollup.error.flatMap { $0.exitCode == nil ? $0 : nil }
       done = rollup.done.flatMap { $0.exitCode == nil ? $0 : nil }
+      let work = session.detail.backgroundWork
+      // Only a subagent the daemon follows to its end is known to run now; one it doesn't
+      // (`tracked: false`) may have ended, so it is only named, with the shells.
+      backgroundSubagents = work.filter { $0.isSubagent && $0.tracked }
+      backgroundShells = work.filter { !($0.isSubagent && $0.tracked) }
       group =
         if session.detail.held != nil || !rollup.blocked.isEmpty {
           .needsYou
         } else if error != nil {
           .failed
-        } else if rollup.working {
+        } else if rollup.working || !backgroundSubagents.isEmpty {
           .working
         } else if done != nil {
           .finished
@@ -570,12 +588,42 @@ struct AgentRow: Identifiable, Equatable {
         return RightNow(
           tone: .tool, text: subagent.type.isEmpty ? line : "\(subagent.type): \(line)")
       }
+      // Its turn stopped with subagents running: its screen shows only its prompt.
+      if let line = subagentsLine(status.backgroundSubagents) {
+        return RightNow(tone: .tool, text: line)
+      }
       return RightNow(tone: .tool, text: reader.rightNow(for: session) ?? working)
     case .idle:
       return RightNow(tone: .idle, text: atItsPrompt)
     case .ended:
       return RightNow(tone: .ended, text: ended)
     }
+  }
+
+  /// Background subagents on one line: "1 subagent running: Review the diff", "2 subagents
+  /// running: Review the diff, Run the tests"; nil for none.
+  static func subagentsLine(_ work: [ProgramStatusBackgroundWork]) -> String? {
+    runningLine(work, noun: ("subagent", "subagents"))
+  }
+
+  /// The rest of the background work on one line: "2 shells running: npm run dev, Watch PR 847's
+  /// checks"; "background tasks" when any is not a shell (Claude Code may name other kinds); nil
+  /// for none.
+  static func shellsLine(_ work: [ProgramStatusBackgroundWork]) -> String? {
+    let noun =
+      work.allSatisfy(\.isShell) ? ("shell", "shells") : ("background task", "background tasks")
+    return runningLine(work, noun: noun)
+  }
+
+  /// "<count> <noun> running", then the work's descriptions.
+  private static func runningLine(
+    _ work: [ProgramStatusBackgroundWork], noun: (one: String, many: String)
+  ) -> String? {
+    guard !work.isEmpty else { return nil }
+    let lead = "\(work.count) \(work.count == 1 ? noun.one : noun.many) running"
+    let names = work.compactMap { ProgramStatusPresentation.oneLine($0.description) }
+      .joined(separator: ", ")
+    return names.isEmpty ? lead : "\(lead): \(names)"
   }
 
   /// A held request in the row's words: "Wants to Bash: npm test", "Asks: Red or blue?".
@@ -674,6 +722,7 @@ struct AgentRow: Identifiable, Equatable {
   var tooltip: String {
     var lines = [group.headline(kind: waitKind)]
     if let message { lines.append(message) }
+    if let backgroundShells { lines.append(backgroundShells) }
     if isStale { lines.append(ProgramStatusPresentation.staleLine) }
     lines.append(place.tooltipLine)
     return lines.joined(separator: "\n")
@@ -687,6 +736,7 @@ struct AgentRow: Identifiable, Equatable {
     let state = group.headline(kind: waitKind).lowercased()
     parts.append(state)
     if rightNow.text.lowercased() != state { parts.append(rightNow.text) }
+    if let backgroundShells { parts.append(backgroundShells) }
     if let since { parts.append("for \(AgentDuration.spoken(from: since, to: now))") }
     if isStale { parts.append(ProgramStatusPresentation.mayBeOutOfDate) }
     parts.append(place.line)
@@ -694,11 +744,11 @@ struct AgentRow: Identifiable, Equatable {
   }
 
   /// Everything the filter matches: title, project, workroom, terminal, program, message, the
-  /// right-now line and the last prompt.
+  /// right-now line, the background shells and the last prompt.
   var searchText: String {
     [
       title.text, place.project, place.workroom, place.terminal, place.host, program.name,
-      message, rightNow.text, prompt,
+      message, rightNow.text, backgroundShells, prompt,
     ].compactMap { $0 }.joined(separator: "\n")
   }
 

@@ -173,6 +173,10 @@ struct AgentsTabRow: View, Equatable {
       .frame(height: M.firstLine)
       AgentRightNowLine(rightNow: row.rightNow)
         .accessibilityIdentifier("agents.row.rightNow")
+      if let shells = row.backgroundShells {
+        AgentBackgroundShellsLine(text: shells)
+          .accessibilityIdentifier("agents.row.backgroundShells")
+      }
       if let prompt = row.prompt {
         AgentsRowPrompt(prompt: prompt)
       }

@@ -63,7 +63,8 @@ final class AgentsList {
   }
 
   /// What the filter field holds: rows match every word of it in their title, project, workroom,
-  /// terminal, program, message or prompt.
+  /// terminal, program, message, right-now line, background shells or prompt
+  /// (`AgentRow.searchText`).
   var filter = "" {
     didSet { if filter != oldValue { arrange(holding: false) } }
   }
@@ -74,7 +75,7 @@ final class AgentsList {
     didSet { if oldValue, !isPointerInside { arrange(holding: false) } }
   }
 
-  /// The sections collapsed now, by id. Idle, Ended and the Agents tab's Running elsewhere start
+  /// The sections collapsed now, by id. Ended and the Agents tab's Running elsewhere start
   /// collapsed.
   private(set) var collapsed: Set<String> = Set(
     AgentStatusGroup.allCases.filter(\.isCollapsedByDefault).map { AgentsList.sectionID($0) }
