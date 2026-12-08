@@ -56,7 +56,10 @@ extension TextView {
 
     // `scrollSelectionToVisible` is a little expensive to call every time. Instead we just check if the first
     // selection is entirely visible. `.contains` checks that all points in the rect are inside.
-    if let selection = selectionManager.textSelections.first,
+    // Inside an outer editing group (undo and redo open one), the storage hasn't processed the edit
+    // yet, so the lines are as they were before it: laying them out to scroll would read past the
+    // text. The group's owner scrolls when it ends.
+    if textStorage.editedMask.isEmpty, let selection = selectionManager.textSelections.first,
       !visibleRect.contains(selection.boundingRect)
     {
       scrollSelectionToVisible()
