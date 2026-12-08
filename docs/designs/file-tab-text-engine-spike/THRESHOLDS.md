@@ -2,6 +2,12 @@
 
 Confirmed by the owner on 2026-12-08, as the budgets the text engine is held to (ADR 0087, #892).
 
+One change for the engine's own bench (`make app-bench-text-engine`), decided by the owner on
+2026-12-08: the Core Animation commit is reported but not counted. The bench draws the views
+before the commit, so the commit holds only the hand-off to the window server. Now and then that
+hand-off stalls for 10–28 ms while the engine's work for the frame takes under 1 ms, and counting
+it failed the typing max at random.
+
 Measured: main-thread time per operation = the mutation + window layout + display + CA flush +
 draining already-queued run-loop work. Offscreen borderless window, release build, Apple M5 Pro.
 This is main-thread cost, not time-to-glass.
