@@ -43,3 +43,6 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   and dropped the colour of the line after a replaced line break. An edit across many lines builds
   the tree again in one pass: deleting all of an 8 MB file took 256 ms and takes 22 ms, pasting
   it back 410 ms and 58 ms. The line iterators step node to node, not from the root each line.
+- A replace inside an outer editing group (undo and redo open one) doesn't scroll to the caret:
+  the lines aren't updated until the group ends, and laying them out read past the text and
+  crashed. Undo and redo scroll after their group.
