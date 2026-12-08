@@ -1,5 +1,7 @@
-//! `workroom hook claude|codex` (hidden; ADR 0084, #765–#767, #770): the one command every
-//! Workroom hook entry in Claude Code and Codex runs. It reads the hook's input from stdin and
+//! `workroom hook claude|codex|pi|omp` (hidden; ADR 0084, #765–#767, #770): the one command every
+//! Workroom hook entry in Claude Code and Codex runs, and that Workroom's extension for pi and
+//! oh-my-pi runs with each of their events written as a hook's input (`pi-extension/workroom.ts`;
+//! none of theirs is a permission request, so none is held). It reads the hook's input from stdin and
 //! reports it to the daemon of the session it runs in (`session.hook`), which keeps what the app's
 //! Agents view shows. Everything that changes between versions lives here and in the daemon, so
 //! the installed entry never changes.
@@ -63,7 +65,9 @@ pub(super) fn run(context: &Context, args: &Args) -> Outcome {
         [name] => Program::named(name),
         _ => None,
     }) else {
-        return Outcome::Usage(CliError::internal("`workroom hook` takes claude or codex"));
+        return Outcome::Usage(CliError::internal(
+            "`workroom hook` takes claude, codex, pi or omp",
+        ));
     };
     let started = Instant::now();
     watchdog(started);
@@ -110,7 +114,8 @@ fn report(context: &Context, program: Program, started: Instant) -> Option<Strin
         .get("hook_event_name")
         .and_then(Value::as_str)
         .map(str::to_string)?;
-    let permission = event == "PermissionRequest";
+    // pi and oh-my-pi have no permission hook: what their extension sends is only reported.
+    let permission = event == "PermissionRequest" && !program.extends();
     let whole = permission.then(|| Value::Object(payload.clone()));
     let params = json!({
         "program": program.name(),

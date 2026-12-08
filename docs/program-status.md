@@ -262,6 +262,13 @@ host, they are the host's: its daemon lists them, and their resume command runs 
   in `env`, are there only when the profile isn't the default (`~/.claude`, `~/.codex`). They name
   the folder that was scanned, never anything a file says. `branch`, `model` and `firstPrompt` may
   be null. The resume command runs in `cwd`.
+
+  A pi row has `"program": "pi"` and an oh-my-pi row `"program": "omp"`, found under each one's
+  agent folder (`~/.pi/agent/sessions`, `~/.omp/agent/sessions`). Its `title` is the session's
+  name, or null; `branch` is null; `resume` is `pi --session <id>` or `omp --session <id>`. A row
+  found under the folder `PI_CODING_AGENT_DIR` names, which both programs read, has `agentDir` and
+  that variable in `env`, and is listed as pi's, since nothing in a session says which of the two
+  wrote it. Neither has `running` yet.
 - **`running`**: a row whose conversation a live program holds right now has `running`. It is
   worked out for every reply (the scan's, a deadline's `pending` one, each request's cut of a
   shared scan), never cached. It runs on a thread of its own, one at a time, since a profile on

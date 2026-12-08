@@ -128,6 +128,10 @@ fn the_envelope_names_the_folder_and_each_profiles_state() {
              "changed": false},
             {"agent": "codex", "path": home.join(".codex"), "state": "program-missing",
              "changed": false, "message": "`codex` isn't on PATH"},
+            {"agent": "pi", "path": home.join(".pi/agent"), "state": "program-missing",
+             "changed": false, "message": "`pi` isn't on PATH"},
+            {"agent": "omp", "path": home.join(".omp/agent"), "state": "program-missing",
+             "changed": false, "message": "`omp` isn't on PATH"},
         ])
     );
     assert!(!folder.exists(), "status writes nothing");

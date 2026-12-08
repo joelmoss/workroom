@@ -595,10 +595,10 @@ final class AgentHooksInstaller {
     let installed = CodingAgent.allCases.filter { programs[$0] == .installed }
     guard !installed.isEmpty else {
       return .failed(
-        "Workroom didn't find Claude Code or Codex on this Mac, so nothing was installed. Once "
+        "Workroom didn't find \(CodingAgent.namesWithOr) on this Mac, so nothing was installed. Once "
           + "you set one up, Workroom installs the hooks the next time it opens.")
     }
-    let names = installed.map(\.name).joined(separator: " and ")
+    let names = CodingAgent.listed(installed.map(\.name), joinedBy: "and")
     return .done("Installed for \(names).", codexReview: installed.contains(.codex))
   }
 

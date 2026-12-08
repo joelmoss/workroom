@@ -62,8 +62,9 @@ final class AgentHooksReportTests: XCTestCase {
 
   /// The program's wire name and its name in copy.
   func testTheCodingAgentsNames() throws {
-    XCTAssertEqual(CodingAgent.allCases.map(\.rawValue), ["claude", "codex"])
-    XCTAssertEqual(CodingAgent.allCases.map(\.name), ["Claude Code", "Codex"])
+    XCTAssertEqual(CodingAgent.allCases.map(\.rawValue), ["claude", "codex", "pi", "omp"])
+    XCTAssertEqual(
+      CodingAgent.allCases.map(\.name), ["Claude Code", "Codex", "pi", "oh-my-pi"])
     XCTAssertEqual(
       try JSONDecoder().decode([CodingAgent].self, from: Data(#"["codex","claude"]"#.utf8)),
       [.codex, .claude])
@@ -72,5 +73,38 @@ final class AgentHooksReportTests: XCTestCase {
     XCTAssertEqual(CodingAgent(reportedName: "codex-cli"), .codex)
     XCTAssertNil(CodingAgent(reportedName: "aider"))
     XCTAssertNil(CodingAgent(reportedName: "claudette"))
+    // pi and oh-my-pi, as their own status records name them; pi's name is matched whole.
+    XCTAssertEqual(CodingAgent(reportedName: "pi"), .pi)
+    XCTAssertEqual(CodingAgent(reportedName: "Pi"), .pi)
+    XCTAssertEqual(CodingAgent(reportedName: "omp"), .omp)
+    XCTAssertEqual(CodingAgent(reportedName: "oh-my-pi"), .omp)
+    XCTAssertNil(CodingAgent(reportedName: "pip"))
+    XCTAssertNil(CodingAgent(reportedName: "pi-hole"))
+  }
+
+  /// The agents' names as a sentence lists them, and any list of them.
+  func testTheCodingAgentsNamesAsASentenceListsThem() {
+    XCTAssertEqual(CodingAgent.namesWithAnd, "Claude Code, Codex, pi and oh-my-pi")
+    XCTAssertEqual(CodingAgent.namesWithOr, "Claude Code, Codex, pi or oh-my-pi")
+    XCTAssertEqual(CodingAgent.listed([], joinedBy: "and"), "")
+    XCTAssertEqual(CodingAgent.listed(["Codex"], joinedBy: "and"), "Codex")
+    XCTAssertEqual(
+      CodingAgent.listed(["Claude Code", "Codex"], joinedBy: "and"), "Claude Code and Codex")
+  }
+
+  /// A pi or oh-my-pi profile in the envelope is kept, as Claude Code's and Codex's are.
+  func testTheEnvelopeKeepsPiAndOhMyPiProfiles() throws {
+    let json = #"""
+      {"folder":"/f","owners":[],"profiles":[
+        {"agent":"pi","path":"/u/.pi/agent","state":"installed","changed":true},
+        {"agent":"omp","path":"/u/.omp/agent","state":"program-missing","changed":false}]}
+      """#
+    let report = try JSONDecoder().decode(AgentHooksReport.self, from: Data(json.utf8))
+    XCTAssertEqual(
+      report.profiles,
+      [
+        .init(agent: .pi, path: "/u/.pi/agent", state: .installed, changed: true),
+        .init(agent: .omp, path: "/u/.omp/agent", state: .notFound),
+      ])
   }
 }

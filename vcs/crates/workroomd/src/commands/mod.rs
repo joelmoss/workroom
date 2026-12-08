@@ -341,8 +341,8 @@ const COMMANDS: &[Command] = &[
         name: "agent-hooks",
         aliases: &[],
         usage: "agent-hooks install|remove|status",
-        short: "Install, remove or report Workroom's hooks plugin for Claude Code and Codex (used \
-                by the desktop app)",
+        short: "Install, remove or report Workroom's hooks plugin for Claude Code and Codex, and \
+                its extension for pi and oh-my-pi (used by the desktop app)",
         long: None,
         // The app's, from Settings ▸ Labs ▸ Agents and each host's bootstrap (#768, #769).
         hidden: true,
@@ -976,9 +976,9 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "hook",
         aliases: &[],
-        usage: "hook claude|codex",
-        short: "Report a Claude Code or Codex hook event to this session's daemon (run by the \
-                hooks Workroom installs)",
+        usage: "hook claude|codex|pi|omp",
+        short: "Report a Claude Code, Codex, pi or oh-my-pi event to this session's daemon (run \
+                by the hooks Workroom installs)",
         long: None,
         // Every hook entry the Coding Agents install writes runs it (ADR 0084); nobody types it.
         hidden: true,
@@ -1001,8 +1001,24 @@ const COMMANDS: &[Command] = &[
                 "Report a Codex hook event, its input on stdin",
                 &[],
             ),
+            subcommand(
+                HOOK,
+                false,
+                "pi",
+                "hook pi",
+                "Report a pi event, written as a hook's input on stdin",
+                &[],
+            ),
+            subcommand(
+                HOOK,
+                false,
+                "omp",
+                "hook omp",
+                "Report an oh-my-pi event, written as a hook's input on stdin",
+                &[],
+            ),
         ],
-        // `claude` or `codex`, which `hook::run` checks.
+        // `claude`, `codex`, `pi` or `omp`, which `hook::run` checks.
         arity: Arity::Own,
         operands: Operands::Nothing,
         implementation: HOOK,

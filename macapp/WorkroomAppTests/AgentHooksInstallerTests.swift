@@ -658,7 +658,7 @@ final class AgentHooksInstallerTests: XCTestCase {
     XCTAssertEqual(L.turnOffTitle(otherOwners: nightly), "Turn off Agents?")
     XCTAssertEqual(
       L.turnOffMessage(otherOwners: nightly),
-      "Workroom Nightly uses Workroom's hooks for Claude Code and Codex on this Mac too, so they "
+      "Workroom Nightly uses Workroom's hooks for Claude Code, Codex, pi and oh-my-pi on this Mac too, so they "
         + "stay installed here for it. On each host, they're removed unless another app still "
         + "uses them there. To remove them for every app, cancel and click Remove under Agents. "
         + "Any request waiting for your answer goes back to its terminal.")

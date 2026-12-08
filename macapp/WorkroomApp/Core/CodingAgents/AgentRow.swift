@@ -90,6 +90,8 @@ enum AgentProgram: Equatable, Hashable, Sendable {
     switch self {
     case .agent(.claude): ["claude", "claude code", "claude-code"]
     case .agent(.codex): ["codex"]
+    case .agent(.pi): ["pi", "π"]
+    case .agent(.omp): ["omp", "oh-my-pi"]
     case .other(let name): [name.lowercased()]
     }
   }

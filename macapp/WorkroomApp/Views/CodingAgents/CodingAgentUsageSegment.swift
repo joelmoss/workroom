@@ -602,6 +602,9 @@ struct PaneUsageSlot: View {
   ) -> CodingAgentUsageItem? {
     guard !monitor.usesDashboard else { return nil }
     switch backend {
+    // Workroom reads no usage for pi or oh-my-pi, which bill whichever provider they are set to.
+    case .pi, .omp:
+      return nil
     case .codex:
       return monitor.snapshot(for: .codex).map(CodingAgentUsageItem.reading)
     case .claude:

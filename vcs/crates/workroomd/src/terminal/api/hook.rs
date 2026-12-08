@@ -34,8 +34,9 @@ pub fn input() -> Value {
         "properties": {
             "program": {
                 "type": "string",
-                "enum": ["claude", "codex"],
-                "description": "The program whose hook reports: Claude Code or Codex.",
+                "enum": Program::NAMES,
+                "description": "The program whose hook reports: Claude Code, Codex, pi or \
+                                oh-my-pi.",
             },
             "event": {
                 "type": "string",
@@ -88,7 +89,8 @@ pub fn hook(call: &Call) -> Result<Answer, ApiError> {
     let program = match call.params.get("program") {
         Some(Value::String(name)) => Program::named(name).ok_or_else(|| {
             ApiError::invalid(format!(
-                "{NAME}'s `program` is claude or codex, not {name:?}"
+                "{NAME}'s `program` is {}, not {name:?}",
+                Program::NAMES_SAID
             ))
         })?,
         _ => {
@@ -127,8 +129,9 @@ pub fn hook(call: &Call) -> Result<Answer, ApiError> {
     Ok(Answer::One(result_example()))
 }
 
-/// The process of the program a hook reports for: the hook's nearest ancestor known by that
-/// program's name (`process::executable_name`, which a self-renaming CLI can't change, and which
+/// The process of the program a hook reports for (pi's and oh-my-pi's extension runs the hook
+/// from the program's own process, so it is the hook's parent): the hook's nearest ancestor known
+/// by that program's name (`process::executable_name`, which a self-renaming CLI can't change, and which
 /// sees through a script's interpreter), past any shell its entry runs it through. 0 for not
 /// known: no peer, or no such ancestor.
 fn reporter(peer: Option<i32>, program: Program) -> Pid {

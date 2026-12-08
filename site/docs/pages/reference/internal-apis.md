@@ -203,7 +203,7 @@ A session's records, as they are now: one per session in the snapshot that follo
 | `resumeFailed` | `true`, sent only then and in every event after: the program the session was started to resume could not start, or exited with an error within 5 s of starting, so the pane says it couldn't be resumed. It can come with `resumeStarted` or, for a program that never started, without it. A hand-off's next program doesn't carry it. |
 | `resumeDeclined` | `true`, sent only then and in every event after: the daemon declined the resume the session was started for, so the pane says it got a new shell and the tab forgets the record. Sent from the session's first event when the record's folder is gone or its shell has no Workroom hook (only zsh and bash have one); else, for a shell that never said the hook loaded in it (one that skipped `.zshenv` or `ENV`), at its first OSC 133 prompt when its helper had not reported, or 30 s after the session started for a shell whose prompt sends no OSC 133. A shell whose hook loaded is waited for as long as it runs, so a hook its startup files keep from running is never declined. The daemon claims the unused launch file first, so nothing starts the program later, and the record it seeded goes with it. A hand-off's next program doesn't carry it. |
 | `changedAt` | When the session's state last changed, in milliseconds since the Unix epoch: a record's state, a record appearing or going, the command result, or a held request starting or ending. A message or progress alone doesn't change it. 0 until the first change. Carried by a hand-off. |
-| `agent` | What the session's coding agent last told its hooks, as the agent table below says, or null until the first report. Experimental, behind Settings ▸ Labs: only a session whose Claude Code or Codex runs Workroom's hooks has one. Carried by a hand-off. |
+| `agent` | What the session's coding agent last told its hooks, as the agent table below says, or null until the first report. Experimental, behind Settings ▸ Labs: only a session whose Claude Code or Codex runs Workroom's hooks, or whose pi or oh-my-pi runs Workroom's extension, has one. Carried by a hand-off. |
 | `held` | The coding agent's permission request Workroom holds for an answer, as the held table below says, or null for none. While one is held the session needs the user, whatever its records say. Experimental, behind Settings ▸ Labs. Never carried by a hand-off. |
 | `backgroundWork` | Sent only while there is some: the background work (a shell run in the background, a background subagent) that Claude Code's finished turn left running, which will wake it with a turn of its own. Each entry has `id`, `kind` (`shell` or `subagent`), `description`, `since` (when the turn finished, in milliseconds since the Unix epoch) and `tracked` (whether the daemon follows it to its end; false when Claude Code reports no record of it). From a Claude Code `Stop` hook that names background work until its next turn starts, its root record's `working` is sent as `done` (`idle` once the app has seen it) and each task's own `working` record is left out of `records`. Experimental, behind Settings ▸ Labs. Carried by a hand-off. |
 | `now` | The daemon's wall clock when the event was made, in milliseconds since the Unix epoch: what the app measures `changedAt` and the agent's times against, since a host's clock need not agree with the Mac's. Always the event's last field. |
@@ -228,7 +228,7 @@ One record of a `status` event's `records`: what one program said through OSC 75
 
 ### ProgramStatus `status` agent
 
-A `status` event's `agent`: what the session's coding agent last told the hooks Workroom installs in Claude Code and Codex (`workroom hook`, through the terminal API's `session.hook`). It adds detail to the records and never makes a mark. It follows the session's outermost conversation: another conversation's reports (a `claude -p` or `codex exec` the agent runs through its shell) are ignored until the kept one ends (`SessionEnd`), its program exits, or the shell's prompt comes back; then a new conversation (another `session_id` or program, or a start after an end) starts it afresh, as does the kept program moving to another conversation (`/clear`, `/new`, `/resume`). A report that changes nothing but `reportedAt` sends no event. Texts are made safe as a record's message is.
+A `status` event's `agent`: what the session's coding agent last told the hooks Workroom installs in Claude Code and Codex, or the extension it installs in pi and oh-my-pi (`workroom hook`, through the terminal API's `session.hook`). It adds detail to the records and never makes a mark. It follows the session's outermost conversation: another conversation's reports (a `claude -p` or `codex exec` the agent runs through its shell) are ignored until the kept one ends (`SessionEnd`), its program exits, or the shell's prompt comes back; then a new conversation (another `session_id` or program, or a start after an end) starts it afresh, as does the kept program moving to another conversation (`/clear`, `/new`, `/resume`). A report that changes nothing but `reportedAt` sends no event. Texts are made safe as a record's message is.
 
 | Field | What it says |
 | ----- | ------------ |
@@ -426,7 +426,7 @@ workroom add-project [PATH]
 
 ### `workroom agent-hooks`
 
-Install, remove or report Workroom's hooks plugin for Claude Code and Codex (used by the desktop app). The app runs it for: Settings ▸ Labs ▸ Agents, and each host's bootstrap, to install, remove or check the hooks plugin for Claude Code and Codex.
+Install, remove or report Workroom's hooks plugin for Claude Code and Codex, and its extension for pi and oh-my-pi (used by the desktop app). The app runs it for: Settings ▸ Labs ▸ Agents, and each host's bootstrap, to install, remove or check the hooks plugin for Claude Code and Codex, and the extension for pi and oh-my-pi.
 
 ```text
 workroom agent-hooks install|remove|status
@@ -442,7 +442,7 @@ workroom agent-hooks install
 
 | Flag | Takes a value | Required | Usage |
 | ---- | ---- | ---- | ---- |
-| `--login-environment` |  |  | Read PATH, CLAUDE_CONFIG_DIR and CODEX_HOME from the login shell's environment |
+| `--login-environment` |  |  | Read PATH, CLAUDE_CONFIG_DIR, CODEX_HOME and PI_CODING_AGENT_DIR from the login shell's environment |
 | `--owner` | yes |  | Who wants the plugin, as the app's bundle id: install adds it (cli when not given), remove takes it away and uninstalls only when no owner is left |
 
 #### `workroom agent-hooks remove`
@@ -455,7 +455,7 @@ workroom agent-hooks remove
 
 | Flag | Takes a value | Required | Usage |
 | ---- | ---- | ---- | ---- |
-| `--login-environment` |  |  | Read PATH, CLAUDE_CONFIG_DIR and CODEX_HOME from the login shell's environment |
+| `--login-environment` |  |  | Read PATH, CLAUDE_CONFIG_DIR, CODEX_HOME and PI_CODING_AGENT_DIR from the login shell's environment |
 | `--owner` | yes |  | Who wants the plugin, as the app's bundle id: install adds it (cli when not given), remove takes it away and uninstalls only when no owner is left |
 | `--all` |  |  | Uninstall whoever wants it, as remove without --owner does |
 
@@ -469,7 +469,7 @@ workroom agent-hooks status
 
 | Flag | Takes a value | Required | Usage |
 | ---- | ---- | ---- | ---- |
-| `--login-environment` |  |  | Read PATH, CLAUDE_CONFIG_DIR and CODEX_HOME from the login shell's environment |
+| `--login-environment` |  |  | Read PATH, CLAUDE_CONFIG_DIR, CODEX_HOME and PI_CODING_AGENT_DIR from the login shell's environment |
 
 ### `workroom claim-provisioned`
 
@@ -558,10 +558,10 @@ workroom include-archive
 
 ### `workroom hook`
 
-Report a Claude Code or Codex hook event to this session's daemon (run by the hooks Workroom installs). The app runs it for: Every hook entry Coding Agents installs in Claude Code and Codex (`claude` or `codex`), to report each event to the session's daemon. Experimental, behind Settings ▸ Labs.
+Report a Claude Code, Codex, pi or oh-my-pi event to this session's daemon (run by the hooks Workroom installs). The app runs it for: Every hook entry Coding Agents installs in Claude Code and Codex (`claude` or `codex`), and the extension it installs in pi and oh-my-pi (`pi` or `omp`), to report each event to the session's daemon. Experimental, behind Settings ▸ Labs.
 
 ```text
-workroom hook claude|codex
+workroom hook claude|codex|pi|omp
 ```
 
 #### `workroom hook claude`
@@ -580,6 +580,26 @@ Report a Codex hook event, its input on stdin.
 
 ```text
 workroom hook codex
+```
+
+No flags.
+
+#### `workroom hook pi`
+
+Report a pi event, written as a hook's input on stdin.
+
+```text
+workroom hook pi
+```
+
+No flags.
+
+#### `workroom hook omp`
+
+Report an oh-my-pi event, written as a hook's input on stdin.
+
+```text
+workroom hook omp
 ```
 
 No flags.

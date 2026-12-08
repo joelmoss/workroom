@@ -182,7 +182,7 @@ struct AgentsTabView: View {
               count: section.rows.count
                 + (isEnded ? pastRows.count : isRunning ? runningRows.count : 0),
               help: isRunning
-                ? "Claude Code and Codex conversations running outside Workroom's terminals"
+                ? "Coding agent conversations running outside Workroom's terminals"
                 : nil,
               toggle: { toggle(section) },
               clearAll: { isEnded ? list.clearEnded() : list.clearFinished() })
@@ -856,7 +856,7 @@ struct AgentsTabEmptyState: View {
       MessageState(
         "No coding agents running", systemImage: AgentsIcon.systemImage,
         detail:
-          "Start Claude Code or Codex in any terminal and it shows here: what it's doing, how long "
+          "Start \(CodingAgent.namesWithOr) in any terminal and it shows here: what it's doing, how long "
           + "it's been at it, and anything it needs from you."
       )
       .fixedSize(horizontal: false, vertical: true)

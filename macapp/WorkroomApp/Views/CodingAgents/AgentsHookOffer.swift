@@ -1,5 +1,6 @@
 import DesignSystem
 import SwiftUI
+import WorkroomDomain
 
 /// The offer to install Workroom's hooks for Claude Code and Codex (#768): one line, under the
 /// Agents tab's header while it lists agents and in its empty state while it lists none. Shown
@@ -11,7 +12,7 @@ struct AgentsHookOffer: View {
   var inset = EdgeInsets()
 
   static let offerText =
-    "See what each coding agent is doing: install Workroom's Claude Code and Codex hooks."
+    "See what each coding agent is doing: install Workroom's hooks for \(CodingAgent.namesWithAnd)."
   static let codexReviewText =
     "Codex asks you to review new hooks once: run /hooks in Codex and approve Workroom's."
 
@@ -44,7 +45,7 @@ struct AgentsHookOffer: View {
           .buttonStyle(.borderedProminent)
           .controlSize(.small)
           .help(
-            "Install Workroom's hooks for Claude Code and Codex on this Mac, and on each host as "
+            "Install Workroom's hooks for \(CodingAgent.namesWithAnd) on this Mac, and on each host as "
               + "Workroom connects to it. They tell the Agents tab what each coding agent is doing. "
               + "Remove them any time in Settings ▸ Labs."
           )
@@ -57,7 +58,7 @@ struct AgentsHookOffer: View {
       card(id: "agents.hookOffer.installing") {
         ProgressView()
           .controlSize(.small)
-          .help("Installing Workroom's hooks for Claude Code and Codex on this Mac")
+          .help("Installing Workroom's hooks for \(CodingAgent.namesWithAnd) on this Mac")
         message("Installing Workroom's hooks…")
         Spacer(minLength: Spacing.m)
       }
