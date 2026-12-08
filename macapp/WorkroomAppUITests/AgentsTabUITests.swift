@@ -3,7 +3,7 @@ import XCTest
 /// The Agents tab and the sidebar's Agents list (#761, #763), over the fixture's coding agents
 /// (`-WorkroomUITestAgents 1`, `UITestFixture.agentSessions`): one waiting for permission, one
 /// asking a question, one working with subagents, one on a host whose link is down, one failed,
-/// one finished, one idle and one ended, with no daemon. Answering one does what the daemon would:
+/// one finished, two idle (one with background shells running) and one ended, with no daemon. Answering one does what the daemon would:
 /// it goes back to work. Run in a VM (`make app-uitest-vm`).
 final class AgentsTabUITests: XCTestCase {
   private var app: XCUIApplication!
@@ -17,6 +17,7 @@ final class AgentsTabUITests: XCTestCase {
     static let failed = "00000000-0000-0000-0000-000000000765"
     static let finished = "00000000-0000-0000-0000-000000000766"
     static let idle = "00000000-0000-0000-0000-000000000767"
+    static let backgroundShells = "00000000-0000-0000-0000-000000000771"
   }
 
   override func setUp() {
@@ -163,6 +164,24 @@ final class AgentsTabUITests: XCTestCase {
     XCTAssertTrue(row(Agent.idle).waitForExistence(timeout: 3), "Idle starts open")
     idle.click()
     XCTAssertTrue(row(Agent.idle).waitForNonExistence(timeout: 3), "its heading folds it")
+  }
+
+  /// An agent whose stopped turn left background shells running stays Idle, and its row names
+  /// them on a line of its own, which its label reads out too.
+  func testAnIdleRowNamesItsBackgroundShells() {
+    openTab()
+    XCTAssertTrue(row(Agent.permission).waitForExistence(timeout: 5))
+    let shells = row(Agent.backgroundShells)
+    reveal(shells)
+    let text = "2 shells running: npm run dev, Watch PR 847's checks"
+    XCTAssertTrue(shells.label.contains(", idle,"), shells.label)
+    XCTAssertTrue(shells.label.contains(text), shells.label)
+    let line = shells.descendants(matching: .any)["agents.row.backgroundShells"]
+    XCTAssertTrue(line.exists, "the row draws the shells line")
+    XCTAssertEqual(line.label, text)
+    XCTAssertFalse(
+      row(Agent.idle).descendants(matching: .any)["agents.row.backgroundShells"].exists,
+      "an idle row with no background work has no shells line")
   }
 
   // MARK: Keys

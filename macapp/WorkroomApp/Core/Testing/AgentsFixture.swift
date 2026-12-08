@@ -8,7 +8,7 @@ import WorkroomWire
 
   extension UITestFixture {
     /// `-WorkroomUITestAgents 1` (with `-WorkroomUITestAgentsLab 1`): the Agents tab and the
-    /// sidebar's Agents view list eight coding agents in the fixture project with no daemon, one in
+    /// sidebar's Agents view list nine coding agents in the fixture project with no daemon, one in
     /// each state and with the hook detail each draws (`agentSessions`). For the Agents UI tests
     /// (`AgentsTabUITests`) and for looking at the rows by eye. Answering one does what the daemon
     /// would: its request goes and it is working again.
@@ -28,6 +28,8 @@ import WorkroomWire
       static let finished = UUID(uuidString: "00000000-0000-0000-0000-000000000766")!
       static let idle = UUID(uuidString: "00000000-0000-0000-0000-000000000767")!
       static let ended = UUID(uuidString: "00000000-0000-0000-0000-000000000768")!
+      /// Idle, with the background shells its stopped turn left running.
+      static let backgroundShells = UUID(uuidString: "00000000-0000-0000-0000-000000000771")!
     }
 
     /// What the permission agent's Always allow covers beyond its request, which every surface
@@ -50,12 +52,14 @@ import WorkroomWire
       var records: [ProgramStatusRecord]
       var agent: ProgramStatusAgent
       var held: ProgramStatusHeld?
+      /// The background work its stopped turn left running.
+      var backgroundWork: [ProgramStatusBackgroundWork] = []
       var stale = false
       /// How long ago it entered its state.
       let ago: TimeInterval
     }
 
-    /// The eight agents, waiting longest first as the tab lists them.
+    /// The nine agents, waiting longest first as the tab lists them.
     @MainActor
     static func agentSessions(now: Date = Date()) -> [FixtureAgent] {
       func ms(_ ago: TimeInterval) -> UInt64 {
@@ -152,6 +156,19 @@ import WorkroomWire
           id: AgentID.idle, label: "Docs", inRoot: true,
           records: [record(.idle, ago: 1800)],
           agent: ProgramStatusAgent(program: "codex"), ago: 1800),
+        FixtureAgent(
+          id: AgentID.backgroundShells, label: "Dev server",
+          records: [record(.idle, ago: 2400)],
+          agent: ProgramStatusAgent(program: "claude", title: "Preview the billing page"),
+          backgroundWork: [
+            ProgramStatusBackgroundWork(
+              id: "fixture-shell-1", kind: "shell", description: "npm run dev",
+              since: ms(2400), tracked: true),
+            ProgramStatusBackgroundWork(
+              id: "fixture-shell-2", kind: "shell", description: "Watch PR 847's checks",
+              since: ms(2400), tracked: true),
+          ],
+          ago: 2400),
         FixtureAgent(
           id: AgentID.ended, label: "Spike",
           records: [],
@@ -325,7 +342,7 @@ import WorkroomWire
         fixture.id, host: fixture.host, records: fixture.records, stale: fixture.stale,
         detail: ProgramStatusDetail(
           changedAt: UInt64(changedAt.timeIntervalSince1970 * 1000), agent: fixture.agent,
-          held: fixture.held))
+          held: fixture.held, backgroundWork: fixture.backgroundWork))
     }
 
     /// The fixture's answerer (`AgentAnswerers.shared`): the request goes, as the daemon's answer

@@ -155,6 +155,10 @@ final class AgentsRowActionsTests: XCTestCase {
     XCTAssertEqual(list.rows.first { $0.id == ID.working }?.subagents.count, 2)
     XCTAssertEqual(list.rows.first { $0.id == ID.stale }?.isStale, true)
     XCTAssertEqual(list.rows.first { $0.id == ID.idle }?.program, .agent(.codex))
+    let shells = try XCTUnwrap(list.rows.first { $0.id == ID.backgroundShells })
+    XCTAssertEqual(shells.group, .idle)
+    XCTAssertEqual(
+      shells.backgroundShells, "2 shells running: npm run dev, Watch PR 847's checks")
 
     let session = try XCTUnwrap(directory.session(ID.permission))
     UITestFixture.AgentsAnswering(monitor: monitor)
