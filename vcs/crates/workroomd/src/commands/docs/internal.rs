@@ -488,6 +488,20 @@ const SERVICES: &[JsonService] = &[
                 app: "Listing a workroom's files.",
             },
             Request {
+                method: "list_ignored",
+                shape: "`root` → the repository's ignored files, from a fixed `git` listing in \
+                        `list`'s shape, each ignored folder named once with a trailing `/` and \
+                        never walked.",
+                app: "Listing a workroom's files, beside `list`.",
+            },
+            Request {
+                method: "list_directory",
+                shape: "`root`, `path` → `entries`: one level of a folder in the repository, \
+                        each `{name, directory}`, read from disk. A link is never a folder and \
+                        never followed; a folder of more than 20,000 entries is refused.",
+                app: "Opening an ignored folder in the Files tree.",
+            },
+            Request {
                 method: "read",
                 shape: "`root`, `path`, optional `max_bytes`, and `symlinks`: \
                         `follow_within_root` (the file viewer: a link is followed only to a \

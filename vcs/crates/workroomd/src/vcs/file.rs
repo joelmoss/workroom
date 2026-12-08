@@ -14,6 +14,10 @@
 //! - `capabilities` — this service's version and limits. Probed on THIS service and never through the
 //!   VCS `capabilities` reply, whose `reads` count is compared for equality by an older client.
 //! - `list` — run the fixed git listing command and return its raw result.
+//! - `list_ignored` — run the fixed git listing of ignored files, each ignored folder named once
+//!   (#901), and return its raw result.
+//! - `list_directory` — one level of a folder under the root, read from disk: an ignored folder's
+//!   contents, as the app's tree opens it (#901).
 //! - `read` — return one regular file's bytes, base64, under one of two symlink policies.
 //! - `resolve` — resolve a relative path that may hold `..` ON THIS HOST, through any symlink on
 //!   the way, and return the repository-relative path it names (#327).
@@ -310,6 +314,8 @@ fn handle_with(request: &Request, abandoned: &'static AtomicUsize) -> Result<Val
             "max_subscriptions": crate::vcs::watch::MAX_SUBSCRIPTIONS,
         })),
         "list" => list(request),
+        "list_ignored" => list_ignored(request),
+        "list_directory" => list_directory(request, abandoned),
         "read" => read(request, abandoned),
         "resolve" => resolve(request, abandoned),
         _ => Err(unsupported("unsupported file method")),
@@ -324,22 +330,36 @@ fn handle_with(request: &Request, abandoned: &'static AtomicUsize) -> Result<Val
 ///
 /// - git: tracked plus untracked-but-not-ignored, NUL-separated so a name with a newline survives.
 fn listing_command() -> (&'static str, Vec<String>) {
-    (
-        "git",
-        [
-            // `--others` refreshes the fsmonitor state, which runs a repository-configured
-            // `core.fsmonitor` command (measured). `.git/config` is not trusted.
-            "-c",
-            "core.fsmonitor=",
-            "ls-files",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-            "-z",
-        ]
-        .map(String::from)
-        .to_vec(),
-    )
+    git_ls_files(&["--cached", "--others", "--exclude-standard", "-z"])
+}
+
+/// The ignored listing, FIXED here like `listing_command`; `FileListing.ignoredCommand` (Swift) is
+/// the native path's copy (#901).
+///
+/// `--directory` names an ignored folder once, with a trailing `/`, and never walks into it, so a
+/// big `node_modules` or `target` costs one entry: what keeps this listing within the capture cap.
+/// Its contents are read one level at a time by `list_directory`, when the app's tree opens it.
+/// Not `--no-empty-directory`, which also drops real ignored files inside an untracked folder
+/// (measured with git 2.54).
+fn ignored_listing_command() -> (&'static str, Vec<String>) {
+    git_ls_files(&[
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--directory",
+        "-z",
+    ])
+}
+
+fn git_ls_files(options: &[&str]) -> (&'static str, Vec<String>) {
+    // `--others` refreshes the fsmonitor state, which runs a repository-configured
+    // `core.fsmonitor` command (measured). `.git/config` is not trusted.
+    let args = ["-c", "core.fsmonitor=", "ls-files"]
+        .iter()
+        .chain(options)
+        .map(|arg| String::from(*arg))
+        .collect();
+    ("git", args)
 }
 
 /// The child's environment: the host's cached login profile on a remote daemon, or the app-supplied
@@ -354,18 +374,29 @@ fn listing_environment() -> Vec<(String, String)> {
 }
 
 fn list(request: &Request) -> Result<Value, FileError> {
-    let root = root_of(request)?;
     // Required as before; only `git` deserializes (see `Backend`), so the listing never varies on it.
     request
         .backend
         .ok_or_else(|| unsupported("missing backend"))?;
-    let (executable, args) = listing_command();
+    run_listing(&root_of(request)?, listing_command())
+}
+
+/// The repository's ignored files and folders (#901), in the same reply shape as `list`. A folder
+/// is one entry ending in `/`. Takes no `backend`: no app that predates it sends it.
+fn list_ignored(request: &Request) -> Result<Value, FileError> {
+    run_listing(&root_of(request)?, ignored_listing_command())
+}
+
+fn run_listing(
+    root: &Path,
+    (executable, args): (&'static str, Vec<String>),
+) -> Result<Value, FileError> {
     let environment = listing_environment();
     let env: Vec<(&str, &str)> = environment
         .iter()
         .map(|(key, value)| (key.as_str(), value.as_str()))
         .collect();
-    let captured = exec::run_exec(&root, executable, &args, LIST_TIMEOUT, None, &env)?;
+    let captured = exec::run_exec(root, executable, &args, LIST_TIMEOUT, None, &env)?;
     if captured.stdout_truncated {
         return Err(FileError::ListingTruncated(
             "listing exceeds the 4 MiB capture cap".into(),
@@ -390,6 +421,168 @@ fn list(request: &Request) -> Result<Value, FileError> {
         "timed_out": captured.timed_out,
         "signaled": captured.signaled,
     }))
+}
+
+// MARK: Listing one folder
+
+/// The most entries `list_directory` answers with. A folder holding more is refused as
+/// `ListingTruncated`, never cut short. 20,000 names stay far below the reply ceiling, and above
+/// any folder a person scrolls through (the app's tree renders 4,000 rows).
+pub const MAX_DIRECTORY_ENTRIES: usize = 20_000;
+
+/// A folder listing that could not open and read its folder before the deadline returns this error.
+const LIST_DIRECTORY_TIMED_OUT: &str = "listing a folder timed out";
+
+/// One entry of a folder, as `list_directory` answers it.
+#[derive(Debug, PartialEq)]
+pub(crate) struct DirectoryEntry {
+    pub(crate) name: String,
+    /// A folder, judged without following a link: a link is a leaf, so the tree never walks through
+    /// one (an ignored `node_modules` is full of them).
+    pub(crate) directory: bool,
+}
+
+/// One level of a folder under the root, read from disk (#901): the contents of an ignored folder,
+/// which git's `--directory` listing names once and never walks. Everything under an ignored folder
+/// is ignored too (git cannot re-include a file inside one), so a plain read answers it exactly.
+///
+/// Containment is `read`'s: the path takes `exec::relative`'s rule, the leaf is opened with
+/// `O_NOFOLLOW`, and the DESCRIPTOR's real path must lie under the root's, which catches a folder
+/// link on the way. Like a read's open, it runs under `FILESYSTEM_TIMEOUT` and counts towards the
+/// cap on workers left behind. It takes no `ReadSlot`: it buffers at most
+/// `MAX_DIRECTORY_ENTRIES` names, and a tree restoring several open folders asks for each at once.
+fn list_directory(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, FileError> {
+    let root = root_of(request)?;
+    let relative = request
+        .path
+        .as_deref()
+        .ok_or_else(|| unsupported("missing path"))?;
+    let relative = exec::relative(relative.trim_end_matches('/'))
+        .map_err(|_| unsupported("invalid relative folder path"))?
+        .to_owned();
+    if let Some(error) = filesystem_capacity_error(abandoned, FILESYSTEM_OPERATIONS_BUSY) {
+        return Err(error);
+    }
+    let entries = with_deadline(
+        FILESYSTEM_TIMEOUT,
+        LIST_DIRECTORY_TIMED_OUT,
+        abandoned,
+        move || read_directory(&root, &relative, MAX_DIRECTORY_ENTRIES),
+    )?;
+    let entries: Vec<Value> = entries
+        .into_iter()
+        .map(|entry| json!({"name": entry.name, "directory": entry.directory}))
+        .collect();
+    Ok(json!({ "entries": entries }))
+}
+
+/// `relative`'s entries under `root`, sorted by name, without `.` and `..`. More than `limit` is
+/// `ListingTruncated`.
+pub(crate) fn read_directory(
+    root: &Path,
+    relative: &str,
+    limit: usize,
+) -> Result<Vec<DirectoryEntry>, FileError> {
+    let real_root = std::fs::canonicalize(root)?;
+    let path = root.join(relative);
+    let directory = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(&path)
+        .map_err(|error| match error.raw_os_error() {
+            // A leaf link fails as `ELOOP` or, with `O_DIRECTORY` (macOS), `ENOTDIR`. Only an
+            // answer, so a look at what it was can't let anything through.
+            Some(libc::ELOOP | libc::ENOTDIR) => {
+                let link = std::fs::symlink_metadata(&path)
+                    .is_ok_and(|metadata| metadata.file_type().is_symlink());
+                FileError::Refused(if link { "symbolic link" } else { "not a folder" }.into())
+            }
+            _ => error.into(),
+        })?;
+    let real_path = descriptor_path(directory.as_raw_fd())?;
+    let inside = real_path
+        .strip_prefix(&real_root)
+        .map_err(|_| FileError::Refused("outside the repository root".into()))?;
+    if inside.as_os_str().is_empty() {
+        return Err(FileError::Refused("the repository root itself".into()));
+    }
+    let mut entries = read_entries(directory, limit)?;
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(entries)
+}
+
+/// Read every entry of an open folder. `fdopendir` rather than `read_dir(path)`, so what is read is
+/// the folder whose descriptor was checked, not whatever the path names by now.
+fn read_entries(directory: std::fs::File, limit: usize) -> Result<Vec<DirectoryEntry>, FileError> {
+    use std::os::fd::IntoRawFd;
+    let fd = directory.into_raw_fd();
+    // SAFETY: `fd` is an open folder descriptor this function now owns; `fdopendir` takes it over
+    // and `closedir` below closes it. On failure it is still ours to close.
+    let stream = unsafe { libc::fdopendir(fd) };
+    if stream.is_null() {
+        let error = std::io::Error::last_os_error();
+        // SAFETY: `fdopendir` failed, so `fd` was not taken over.
+        unsafe { libc::close(fd) };
+        return Err(error.into());
+    }
+    struct Stream(*mut libc::DIR);
+    impl Drop for Stream {
+        fn drop(&mut self) {
+            // SAFETY: the stream came from a successful `fdopendir` and is closed once.
+            unsafe { libc::closedir(self.0) };
+        }
+    }
+    let stream = Stream(stream);
+    let mut entries = Vec::new();
+    loop {
+        // SAFETY: `readdir` on a live stream; the entry it returns is read before the next call.
+        let entry = unsafe { libc::readdir(stream.0) };
+        if entry.is_null() {
+            break;
+        }
+        // SAFETY: `d_name` is a NUL-terminated name inside the entry `readdir` just returned.
+        let (name, kind) = unsafe {
+            (
+                std::ffi::CStr::from_ptr((*entry).d_name.as_ptr()),
+                (*entry).d_type,
+            )
+        };
+        let bytes = name.to_bytes();
+        if bytes == b"." || bytes == b".." {
+            continue;
+        }
+        let directory = match kind {
+            libc::DT_DIR => true,
+            libc::DT_UNKNOWN => entry_is_directory(stream.0, name),
+            _ => false,
+        };
+        if entries.len() == limit {
+            return Err(FileError::ListingTruncated(format!(
+                "the folder holds more than {limit} entries"
+            )));
+        }
+        entries.push(DirectoryEntry {
+            name: String::from_utf8_lossy(bytes).into_owned(),
+            directory,
+        });
+    }
+    Ok(entries)
+}
+
+/// Whether `name` in the open folder `stream` is a folder, not following a link: for a filesystem
+/// whose `readdir` reports no type.
+fn entry_is_directory(stream: *mut libc::DIR, name: &std::ffi::CStr) -> bool {
+    // SAFETY: `stream` is live, `name` NUL-terminated, and `stat` is written before it is read.
+    unsafe {
+        let mut stat: libc::stat = std::mem::zeroed();
+        libc::fstatat(
+            libc::dirfd(stream),
+            name.as_ptr(),
+            &mut stat,
+            libc::AT_SYMLINK_NOFOLLOW,
+        ) == 0
+            && (stat.st_mode & libc::S_IFMT) == libc::S_IFDIR
+    }
 }
 
 // MARK: Reading
