@@ -142,6 +142,30 @@ struct GlyphDrawingTests {
     }
   }
 
+  /// A fragment view draws only `dirtyRect ∩ visibleRect` of its line, and its layer keeps what it
+  /// drew. That relies on AppKit asking it to draw what a sideways scroll brings into view, which
+  /// AppKit does (its layer contents track the part on screen): this holds the engine to it.
+  @Test("With wrap off, a sideways scroll draws the part of each long line that comes into view")
+  func sidewaysScrollDrawsWhatComesIntoView() {
+    let long = (0..<40).map { "segment\($0)_" }.joined()
+    let text = (0..<10).map { _ in long }.joined(separator: "\n")
+    let counting = CountingRenderDelegate()
+    let harness = EngineHarness(
+      text: text, wrap: false, size: NSSize(width: 400, height: 300), renderDelegate: counting)
+    harness.display()
+    let views = harness.fragmentViews.compactMap { $0 as? CountingFragmentView }
+    #expect(views.count >= 10)
+    #expect(views.allSatisfy { $0.drawn.maxX <= 400 }, "drew more than was on screen")
+
+    harness.scroll(to: NSPoint(x: 600, y: 0))
+    harness.display()
+    for view in views {
+      #expect(
+        view.drawn.minX <= 600 && view.drawn.maxX >= 1000,
+        "line at y \(view.frame.minY) drew only x \(view.drawn.minX)–\(view.drawn.maxX)")
+    }
+  }
+
   @Test("Text scrolled into view from below is drawn, with no gaps", arguments: [true, false])
   func scrolledInFromBelowIsDrawn(wrap: Bool) {
     let text = (0..<2_000).map { "line \($0) let value = \($0) // 日本語" }.joined(separator: "\n")
