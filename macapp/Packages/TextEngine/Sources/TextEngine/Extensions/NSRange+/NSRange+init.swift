@@ -7,9 +7,9 @@
 
 import Foundation
 
-public extension NSRange {
-    @inline(__always)
-    init(start: Int, end: Int) {
-        self.init(location: start, length: end - start)
-    }
+extension NSRange {
+  @inline(__always)
+  public init(start: Int, end: Int) {
+    self.init(location: start, length: end - start)
+  }
 }

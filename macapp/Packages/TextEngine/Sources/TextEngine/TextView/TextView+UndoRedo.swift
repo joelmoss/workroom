@@ -8,25 +8,25 @@
 import AppKit
 
 extension TextView {
-    public func setUndoManager(_ newManager: CEUndoManager) {
-        self._undoManager = newManager
-        self._undoManager?.setTextView(self)
-    }
+  public func setUndoManager(_ newManager: CEUndoManager) {
+    self._undoManager = newManager
+    self._undoManager?.setTextView(self)
+  }
 
-    override public var undoManager: UndoManager? {
-        _undoManager
-    }
+  override public var undoManager: UndoManager? {
+    _undoManager
+  }
 
-    @objc func undo(_ sender: AnyObject?) {
-        if allowsUndo {
-            undoManager?.undo()
-        }
+  @objc func undo(_ sender: AnyObject?) {
+    if allowsUndo {
+      undoManager?.undo()
     }
+  }
 
-    @objc func redo(_ sender: AnyObject?) {
-        if allowsUndo {
-            undoManager?.redo()
-        }
+  @objc func redo(_ sender: AnyObject?) {
+    if allowsUndo {
+      undoManager?.redo()
     }
+  }
 
 }

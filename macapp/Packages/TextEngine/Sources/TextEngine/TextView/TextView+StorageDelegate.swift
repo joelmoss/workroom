@@ -8,11 +8,11 @@
 import AppKit
 
 extension TextView {
-    public func addStorageDelegate(_ delegate: NSTextStorageDelegate) {
-        storageDelegate.addDelegate(delegate)
-    }
+  public func addStorageDelegate(_ delegate: NSTextStorageDelegate) {
+    storageDelegate.addDelegate(delegate)
+  }
 
-    public func removeStorageDelegate(_ delegate: NSTextStorageDelegate) {
-        storageDelegate.removeDelegate(delegate)
-    }
+  public func removeStorageDelegate(_ delegate: NSTextStorageDelegate) {
+    storageDelegate.removeDelegate(delegate)
+  }
 }

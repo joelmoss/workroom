@@ -7,8 +7,8 @@
 
 import Foundation
 
-public extension NSRange {
-    var isEmpty: Bool {
-        length == 0
-    }
+extension NSRange {
+  public var isEmpty: Bool {
+    length == 0
+  }
 }
