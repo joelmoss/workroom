@@ -4,9 +4,11 @@ import Testing
 @testable import TextEngine
 
 /// The budgets the text engine is held to (ADR 0087; `docs/designs/file-tab-text-engine-spike/
-/// THRESHOLDS.md`, confirmed by the owner 2026-12-08), measured as the spike measured them: the
-/// main thread's time per operation, from the change through layout, display and the Core Animation
-/// commit to any run-loop work already queued. That is not time to glass.
+/// THRESHOLDS.md`, confirmed by the owner 2026-12-08): the main thread's time per operation, from
+/// the change through layout and drawing to any run-loop work already queued. That is not time to
+/// glass. Unlike the spike, the Core Animation commit is reported but not counted (the owner,
+/// 2026-12-08): the engine's drawing is done before it, so what remains is the hand-off to the
+/// window server, which now and then stalls for 10–28 ms whatever the engine did.
 ///
 /// They only mean something in a release build on an idle Mac, so they run only from
 /// `make app-bench-text-engine` (`TEXT_ENGINE_PERF=1`, `swift test -c release`), never in
@@ -84,6 +86,7 @@ struct Results {
   var recolour: [Double] = []
   var jumps: [Double] = []
   var scroll: [Double] = []
+  var commits: [Double] = []
 
   func report(_ label: String) {
     var lines = ["\(label)"]
@@ -91,6 +94,7 @@ struct Results {
     lines.append("  recolour line: \(Summary(recolour))")
     lines.append("  jumps: \(Summary(jumps))")
     lines.append("  scroll: \(Summary(scroll))")
+    lines.append("  commit (not budgeted): \(Summary(commits))")
     print(lines.joined(separator: "\n"))
   }
 }
@@ -136,22 +140,47 @@ final class Bench {
 
   var length: Int { textView.textStorage.length }
 
-  /// One frame: layout, display, the Core Animation commit, then work already queued.
-  func frame() {
+  /// Each frame's Core Animation commit, in ms: reported beside the budgets, not counted in them.
+  var commits: [Double] = []
+
+  /// One frame: layout and drawing, the Core Animation commit, then work already queued. Returns
+  /// the time spent outside the commit.
+  @discardableResult
+  func frame() -> Double {
+    var start = DispatchTime.now().uptimeNanoseconds
     window.layoutIfNeeded()
     window.displayIfNeeded()
+    // Layer-backed views draw during the commit; draw them first, so the drawing counts as the
+    // engine's time and the commit holds only the hand-off to the window server.
+    if let layer = window.contentView?.layer { Self.drawPending(layer) }
+    var engine = Self.elapsed(since: &start)
     CATransaction.flush()
+    commits.append(Self.elapsed(since: &start))
     var drained = 0
     while CFRunLoopRunInMode(.defaultMode, 0, true) == .handledSource, drained < 1000 {
       drained += 1
     }
+    engine += Self.elapsed(since: &start)
+    return engine
   }
 
+  private static func drawPending(_ layer: CALayer) {
+    layer.displayIfNeeded()
+    for sublayer in layer.sublayers ?? [] { drawPending(sublayer) }
+  }
+
+  /// Milliseconds since `start`, which moves to now.
+  private static func elapsed(since start: inout UInt64) -> Double {
+    let now = DispatchTime.now().uptimeNanoseconds
+    defer { start = now }
+    return Double(now - start) / 1_000_000
+  }
+
+  /// The engine's time for `body` and the frame after it.
   func timed(_ body: () -> Void) -> Double {
-    let start = DispatchTime.now().uptimeNanoseconds
+    var start = DispatchTime.now().uptimeNanoseconds
     body()
-    frame()
-    return Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+    return Self.elapsed(since: &start) + frame()
   }
 
   func colourVisible() {
@@ -224,6 +253,7 @@ final class Bench {
     let (typing, recolour) = type(at: length / 2)
     results.typing.append(("middle after scrolling", typing))
     results.recolour += recolour
+    results.commits = commits
     return results
   }
 }
