@@ -65,11 +65,13 @@ extension TextLayoutManager: NSTextStorageDelegate {
       }
       if intersection == linePosition.range && linePosition.range.max != lineStorage.length {
         // Delete line
+        lineWidths.remove(linePosition.data)
         lineStorage.delete(lineAt: linePosition.range.location)
       } else if intersection.max == linePosition.range.max,
         let nextLine = lineStorage.getLine(atOffset: linePosition.range.max)
       {
         // Need to merge line with one after it after updating this line to remove the end of the line
+        lineWidths.remove(nextLine.data)
         lineStorage.delete(lineAt: nextLine.range.location)
         let delta = -intersection.length + nextLine.range.length
         if delta != 0 {

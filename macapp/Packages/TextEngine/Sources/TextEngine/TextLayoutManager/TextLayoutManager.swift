@@ -66,6 +66,7 @@ public class TextLayoutManager: NSObject {
       viewReuseQueue.queuedViews.removeAll()
       viewReuseQueue.usedViews.removeAll()
       lineStorage.removeAll()
+      lineWidths.removeAll()
       prepareTextLines()
     }
   }
@@ -105,7 +106,11 @@ public class TextLayoutManager: NSObject {
 
   weak var layoutView: NSView?
 
-  /// The calculated maximum width of all laid out lines.
+  /// The widths of the lines laid out, and of the lines they replaced, minus the lines deleted.
+  var lineWidths = LineWidths()
+
+  /// The calculated maximum width of all laid out lines: ``lineWidths``' widest, set by each layout
+  /// pass.
   /// - Note: This does not indicate *the* maximum width of the text view if all lines have not been laid out.
   ///         This will be updated if it comes across a wider line.
   var maxLineWidth: CGFloat = 0 {
@@ -195,6 +200,7 @@ public class TextLayoutManager: NSObject {
     visibleLineIds.removeAll()
     viewReuseQueue.queuedViews.removeAll()
     viewReuseQueue.usedViews.removeAll()
+    lineWidths.removeAll()
     maxLineWidth = 0
     markedTextManager.removeAll()
     lineFragmentRenderer.textStorage = textStorage

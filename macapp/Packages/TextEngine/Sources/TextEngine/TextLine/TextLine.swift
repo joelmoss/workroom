@@ -13,6 +13,8 @@ public final class TextLine: Identifiable, Equatable {
   public let id: UUID = UUID()
   private var needsLayout: Bool = true
   var maxWidth: CGFloat?
+  /// The width the layout manager's ``LineWidths`` counts this line at, once it is laid out.
+  var countedWidth: CGFloat?
   private(set) var typesetter: Typesetter = Typesetter()
   /// This line's syntax colour, kept by the ``ColourTable``. An edit to the line clears it.
   var colour = LineColour()

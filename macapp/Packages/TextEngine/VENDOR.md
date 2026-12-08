@@ -27,8 +27,10 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   where Core Text puts them. Colour never enters the text storage.
 - `LazyTextStorage`, the view's own storage, fixes attributes lazily and skips the
   paragraph-wide invalidation `NSTextStorage` runs after every edit.
-- With wrap off: a shadowed `maxFoundLineWidth` that kept the view from growing wider than the
-  window is fixed, and a wider document no longer lays out the lines on screen again.
+- With wrap off: the view grows to the widest line laid out (a shadowed `maxFoundLineWidth` kept it
+  as wide as the window) and narrows again when that line is shortened or deleted (upstream only
+  ever grew it): `LineWidths` counts the lines at each width. A wider document no longer lays out
+  the lines on screen again.
 - Changing the layout manager's render delegate drops the fragment views made for the old one.
 - Views exist only for the lines in view. A view not yet in a window has an empty visible rect,
   where AppKit's would be its whole bounds and every line of the file would be laid out, leaving
