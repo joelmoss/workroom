@@ -191,6 +191,16 @@ app-bench-file-highlight: ## Benchmark the file viewer's highlight mapping (app 
 	TEST_RUNNER_WORKROOM_BENCH=1 TEST_RUNNER_WORKROOM_BENCH_OUT="$(BENCH_OUT)" \
 	  $(MAKE) app-test APP_TEST_FLAGS="-only-testing:WorkroomAppTests/FileHighlightBenchmarkTests"
 
+# Holds the text engine to its budgets (ADR 0087; the spike's THRESHOLDS.md): typing, recolour,
+# jumps and scrolling on 1 MB and 8 MB files, ASCII and not, wrap on and off. Fails on a miss. A
+# release build, since the budgets were measured in one; run it on an idle Mac, as other work on
+# the machine shows up in the numbers. Puts a borderless window far off screen while it runs.
+# About ten minutes. TEXT_ENGINE_BENCH_FLAGS narrows it, e.g. --filter 'budgets.*swift_1mb'.
+app-bench-text-engine: ## Hold the text engine to its performance budgets (release; needs an idle Mac)
+	TEXT_ENGINE_PERF=1 swift test -c release -Xswiftc -enable-testing \
+	  --package-path macapp/Packages/TextEngine \
+	  --filter TextEnginePerformanceTests $(TEXT_ENGINE_BENCH_FLAGS)
+
 # Times the real sidebar List with five workrooms per project and 500 notifications (Debug).
 app-bench-sidebar: ## Benchmark sidebar scaling (8/16/32/64 projects) [BENCH_OUT=file.json]
 	TEST_RUNNER_WORKROOM_BENCH=1 TEST_RUNNER_WORKROOM_BENCH_OUT="$(BENCH_OUT)" \

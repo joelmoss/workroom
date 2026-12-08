@@ -433,6 +433,17 @@
       "files": ["third-party/licenses/defaults/LICENSE"]
     },
     {
+      "id": "codeedittextview",
+      "name": "CodeEditTextView",
+      "version": "0.12.1",
+      "license": "MIT",
+      "source": "https://github.com/CodeEditApp/CodeEditTextView/tree/d7ac3f11f22ec2e820187acce8f3a3fb7aa8ddec",
+      "ships": "app",
+      "note": "Workroom's text engine (macapp/Packages/TextEngine) is a modified fork of this commit (ADR 0087).",
+      "files": ["macapp/Packages/TextEngine/LICENSE"],
+      "pin": {"file": "macapp/Packages/TextEngine/VENDOR.md", "pattern": "Commit: `([^`]+)`", "value": "d7ac3f11f22ec2e820187acce8f3a3fb7aa8ddec"}
+    },
+    {
       "id": "tree-sitter",
       "name": "tree-sitter",
       "version": "v0.27.2",

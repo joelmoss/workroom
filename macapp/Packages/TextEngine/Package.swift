@@ -20,5 +20,9 @@ let package = Package(
     .testTarget(
       name: "TextEngineTests", dependencies: ["TextEngine"],
       swiftSettings: [.swiftLanguageMode(.v5)]),
+    // The performance budgets: release builds only, from `make app-bench-text-engine`.
+    .testTarget(
+      name: "TextEnginePerformanceTests", dependencies: ["TextEngine"],
+      swiftSettings: [.swiftLanguageMode(.v5)]),
   ]
 )
