@@ -24,22 +24,25 @@ struct GlyphDrawing {
     let stringStart = CTLineGetStringRange(ctLine).location
     guard let runs = CTLineGetGlyphRuns(ctLine) as? [CTRun] else { return }
     var cursor = SpanCursor(spans: spans, start: lineStart)
+    var colours = RunColours()
     // Glyph positions below are absolute; `CTFontDrawGlyphs` adds the text position to them.
     context.textPosition = .zero
     for run in runs {
-      draw(run, stringStart: stringStart, cursor: &cursor)
+      draw(run, stringStart: stringStart, cursor: &cursor, colours: &colours)
     }
   }
 
-  private func draw(_ run: CTRun, stringStart: Int, cursor: inout SpanCursor) {
+  private func draw(
+    _ run: CTRun, stringStart: Int, cursor: inout SpanCursor, colours: inout RunColours
+  ) {
     let count = CTRunGetGlyphCount(run)
     guard count > 0 else { return }
-    let attributes =
-      CTRunGetAttributes(run) as NSDictionary as? [NSAttributedString.Key: Any] ?? [:]
+    // Read as the dictionary Core Text gives: making a Swift one of it costs more than drawing.
+    let attributes = CTRunGetAttributes(run) as NSDictionary
     // Core Text gives every run the font it typeset it with.
-    guard let runFont = attributes[.font] as? NSFont else { return }
+    guard let runFont = attributes[NSAttributedString.Key.font] as? NSFont else { return }
     let font = runFont as CTFont
-    let runColour = Self.colour(attributes[.foregroundColor]) ?? NSColor.textColor.cgColor
+    let runColour = colours.resolve(attributes[NSAttributedString.Key.foregroundColor])
 
     var glyphs = [CGGlyph](repeating: 0, count: count)
     var positions = [CGPoint](repeating: .zero, count: count)
@@ -109,15 +112,17 @@ struct GlyphDrawing {
   /// Underlines a run typeset with an underline style, as `CTLineDraw` does: marked text an input
   /// method is composing carries one.
   private func drawUnderline(
-    _ run: CTRun, attributes: [NSAttributedString.Key: Any], colour: CGColor
+    _ run: CTRun, attributes: NSDictionary, colour: CGColor
   ) {
-    guard let style = attributes[.underlineStyle] as? Int, style != 0 else { return }
+    guard let style = attributes[NSAttributedString.Key.underlineStyle] as? Int, style != 0 else {
+      return
+    }
     var ascent: CGFloat = 0
     var descent: CGFloat = 0
     let width = CGFloat(CTRunGetTypographicBounds(run, CFRange(), &ascent, &descent, nil))
     var first = CGPoint.zero
     CTRunGetPositions(run, CFRange(location: 0, length: 1), &first)
-    let underlineColour = Self.colour(attributes[.underlineColor]) ?? colour
+    let underlineColour = Self.colour(attributes[NSAttributedString.Key.underlineColor]) ?? colour
     // Below the baseline by about half the descent, one point thick (two for `.thick`).
     let thickness: CGFloat = style & NSUnderlineStyle.thick.rawValue != 0 ? 2 : 1
     let rect = CGRect(
@@ -127,7 +132,7 @@ struct GlyphDrawing {
     context.fill(rect)
   }
 
-  private static func colour(_ value: Any?) -> CGColor? {
+  static func colour(_ value: Any?) -> CGColor? {
     guard let value else { return nil }
     if let colour = value as? NSColor { return colour.cgColor }
     guard CFGetTypeID(value as CFTypeRef) == CGColor.typeID else { return nil }
@@ -178,4 +183,23 @@ struct SpanCursor {
 
   private var resolvedIndex = -1
   private var resolved: CGColor?
+}
+
+/// A line's runs mostly share one text colour: it is turned into a `CGColor` once per line, not once
+/// per run. Dynamic colours resolve for the appearance drawing now, so this lives for one line only.
+struct RunColours {
+  private var last: (value: AnyObject, colour: CGColor)?
+  private var fallback: CGColor?
+
+  mutating func resolve(_ value: Any?) -> CGColor {
+    if let value, let last, (value as AnyObject) === last.value { return last.colour }
+    if let value, let colour = GlyphDrawing.colour(value) {
+      last = (value as AnyObject, colour)
+      return colour
+    }
+    if let fallback { return fallback }
+    let colour = NSColor.textColor.cgColor
+    fallback = colour
+    return colour
+  }
 }
