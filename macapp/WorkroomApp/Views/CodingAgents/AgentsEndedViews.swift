@@ -424,7 +424,7 @@ struct AgentsPastFooter: View {
       if past.phase == .loading && shownCount == 0 {
         HStack(spacing: Spacing.s) {
           ProgressView().controlSize(.small)
-          Text("Looking through Claude Code and Codex transcripts…")
+          Text("Looking through your coding agents' transcripts…")
         }
         .accessibilityIdentifier("agents.past.loading")
       } else if past.looking {
@@ -434,11 +434,11 @@ struct AgentsPastFooter: View {
           Text("Looking…")
         }
         .help(
-          "Still reading Claude Code and Codex transcripts. A slow or network disk can take a "
+          "Still reading \(CodingAgent.namesWithAnd) transcripts. A slow or network disk can take a "
             + "while. More are listed as they're found, checked every few seconds."
         )
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Still looking through Claude Code and Codex transcripts")
+        .accessibilityLabel("Still looking through your coding agents' transcripts")
         .accessibilityIdentifier("agents.past.looking")
       } else if past.phase == .loaded && shownCount == 0 {
         Text(verbatim: emptyLine)
@@ -468,6 +468,6 @@ struct AgentsPastFooter: View {
     if !filter.trimmingCharacters(in: .whitespaces).isEmpty {
       return "No past conversations match “\(filter)”."
     }
-    return "No past Claude Code or Codex conversations found."
+    return "No past \(CodingAgent.namesWithOr) conversations found."
   }
 }

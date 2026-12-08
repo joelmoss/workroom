@@ -1,7 +1,9 @@
 //! What a session's coding agent tells its hooks (ADR 0084; #765, #766, #767): the conversation,
 //! its title and last prompt, the tool running now, its subagents and its todo list. Claude Code
 //! and Codex run `workroom hook claude|codex` on each hook event, which hands the event's input to
-//! the daemon (`session.hook`); [`apply`] folds it into the session's [`Agent`], kept in its
+//! the daemon (`session.hook`); pi and oh-my-pi have no such hooks, so Workroom's extension for
+//! them (`pi-extension/workroom.ts`) writes each of their events in the same shape and runs
+//! `workroom hook pi|omp` with it; [`apply`] folds it into the session's [`Agent`], kept in its
 //! program status store beside the records, carried by a hand-off, and sent whole as `agent` in
 //! the `status` event (camelCased, as the struct serializes). Program status (OSC 7501) stays the
 //! source of state: none of this makes a mark.
@@ -55,31 +57,49 @@ const MAX_STATUS: usize = 32;
 /// The most bytes of a transcript's path: `PATH_MAX`.
 const MAX_PATH: usize = 4096;
 
-/// A coding agent Workroom works with: Claude Code or Codex. Which program's hook reported, and
-/// the program whose hooks `workroom agent-hooks` installs.
+/// A coding agent Workroom works with: Claude Code, Codex, pi or oh-my-pi. Which program's hook
+/// reported, and the program whose hooks `workroom agent-hooks` installs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Program {
     #[default]
     Claude,
     Codex,
+    /// pi (`pi`, pi.dev), which reports through Workroom's extension ([`Program::extends`]).
+    Pi,
+    /// oh-my-pi (`omp`, omp.sh), a fork of pi that loads the same extension.
+    Omp,
 }
 
 impl Program {
-    /// The program a hook names (`workroom hook claude|codex`), else `None`.
+    /// Every program, in the order they are listed.
+    pub const ALL: [Program; 4] = [Program::Claude, Program::Codex, Program::Pi, Program::Omp];
+
+    /// The names of [`Program::ALL`], as `named` reads them: for a schema's `enum`.
+    pub const NAMES: [&'static str; 4] = ["claude", "codex", "pi", "omp"];
+
+    /// The names, as an error says them: "claude, codex, pi or omp".
+    pub const NAMES_SAID: &'static str = "claude, codex, pi or omp";
+
+    /// The program a hook names (`workroom hook claude|codex|pi|omp`), else `None`.
     pub fn named(name: &str) -> Option<Program> {
         match name {
             "claude" => Some(Program::Claude),
             "codex" => Some(Program::Codex),
+            "pi" => Some(Program::Pi),
+            "omp" => Some(Program::Omp),
             _ => None,
         }
     }
 
-    /// Its name on the wire and in the CLI (`claude`, `codex`), which is also its executable's.
+    /// Its name on the wire and in the CLI (`claude`, `codex`, `pi`, `omp`), which is also its
+    /// executable's.
     pub fn name(self) -> &'static str {
         match self {
             Program::Claude => "claude",
             Program::Codex => "codex",
+            Program::Pi => "pi",
+            Program::Omp => "omp",
         }
     }
 
@@ -88,23 +108,36 @@ impl Program {
         match self {
             Program::Claude => "Claude Code",
             Program::Codex => "Codex",
+            Program::Pi => "pi",
+            Program::Omp => "oh-my-pi",
         }
     }
 
-    /// The variable that names a profile (its config folder) other than the default.
+    /// The variable that names a profile (its config folder) other than the default. pi and
+    /// oh-my-pi read the same one, each for its own agent folder.
     pub fn variable(self) -> &'static str {
         match self {
             Program::Claude => "CLAUDE_CONFIG_DIR",
             Program::Codex => "CODEX_HOME",
+            Program::Pi | Program::Omp => "PI_CODING_AGENT_DIR",
         }
     }
 
-    /// Its default profile under `home`: `~/.claude`, `~/.codex`.
+    /// Its default profile under `home`: `~/.claude`, `~/.codex`, `~/.pi/agent`, `~/.omp/agent`.
     pub fn default_profile(self, home: &Path) -> PathBuf {
         home.join(match self {
             Program::Claude => ".claude",
             Program::Codex => ".codex",
+            Program::Pi => ".pi/agent",
+            Program::Omp => ".omp/agent",
         })
+    }
+
+    /// Whether it reports through Workroom's extension (a pi package both pi and oh-my-pi load)
+    /// rather than a hooks plugin: it has no hook that decides a permission request, so none of
+    /// its requests is ever held.
+    pub fn extends(self) -> bool {
+        matches!(self, Program::Pi | Program::Omp)
     }
 }
 
@@ -454,7 +487,8 @@ pub fn summary(name: &str, input: &Value) -> String {
         _ => field("command"),
     };
     let found = match name {
-        "Bash" | "shell" | "exec_command" | "local_shell" => command(),
+        // `bash` is pi's and oh-my-pi's shell tool.
+        "Bash" | "bash" | "shell" | "exec_command" | "local_shell" => command(),
         "apply_patch" => ["input", "patch", "command"]
             .iter()
             .find_map(|key| input.get(*key).and_then(Value::as_str))

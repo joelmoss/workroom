@@ -1,6 +1,7 @@
 import AppKit
 import DesignSystem
 import SwiftUI
+import WorkroomDomain
 
 /// The Agents panel (#764), the prototype's variant C: the filter field with the status counts,
 /// the coding agents grouped by status on the left (the chosen one in the accent colour), and on
@@ -54,7 +55,7 @@ struct AgentsPanelView: View {
       MessageState(
         "No coding agents running", systemImage: AgentsIcon.systemImage,
         detail:
-          "Start Claude Code or Codex in any terminal and it shows here: what it's doing, and "
+          "Start \(CodingAgent.namesWithOr) in any terminal and it shows here: what it's doing, and "
           + "anything it needs from you."
       )
       .frame(maxWidth: 420)

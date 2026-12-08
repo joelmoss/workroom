@@ -12,9 +12,10 @@ import WorkroomDomain
 // `AgentsNavigator.resume`). Every text here came from a program or a file it wrote, so it is
 // untrusted: it is checked before it becomes a word of a command, and shown as plain text.
 
-/// Which Claude profile or Codex home a conversation was recorded in.
+/// Which Claude profile, Codex home or pi or oh-my-pi agent folder a conversation was recorded in.
 enum AgentResumeProfile: Equatable, Hashable, Sendable {
-  /// The default (`~/.claude`, `~/.codex`): resumed with the profile variable unset, so a
+  /// The default (`~/.claude`, `~/.codex`, `~/.pi/agent`, `~/.omp/agent`): resumed with the
+  /// profile variable unset, so a
   /// terminal whose shell exports one for another profile doesn't resume in the wrong one.
   case standard
   /// Another folder, which the variable names when it resumes.
@@ -24,22 +25,27 @@ enum AgentResumeProfile: Equatable, Hashable, Sendable {
 
   /// The profile a transcript at `path` was recorded in, from where the program writes them:
   /// Claude's `<profile>/projects/<dir>/<id>.jsonl`, Codex's
-  /// `<home>/sessions/YYYY/MM/DD/rollout-*.jsonl`. A profile folder named `.claude` or `.codex` is
-  /// the default one, whoever's home it is in. `unknown` for any other shape.
+  /// `<home>/sessions/YYYY/MM/DD/rollout-*.jsonl`, pi's and oh-my-pi's
+  /// `<agent folder>/sessions/<dir>/<time>_<id>.jsonl`. A profile folder named `.claude` or
+  /// `.codex`, or an agent folder `.pi/agent` or `.omp/agent`, is the default one, whoever's home
+  /// it is in. `unknown` for any other shape.
   static func of(transcript path: String?, program: CodingAgent) -> AgentResumeProfile {
     guard let path, path.hasPrefix("/"), path.hasSuffix(".jsonl") else { return .unknown }
     var parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
     let depth: Int
     let marker: String
-    let standard: String
+    // The default profile's last folders, innermost last.
+    let standard: [String]
     switch program {
-    case .claude: (depth, marker, standard) = (3, "projects", ".claude")
-    case .codex: (depth, marker, standard) = (5, "sessions", ".codex")
+    case .claude: (depth, marker, standard) = (3, "projects", [".claude"])
+    case .codex: (depth, marker, standard) = (5, "sessions", [".codex"])
+    case .pi: (depth, marker, standard) = (3, "sessions", [".pi", "agent"])
+    case .omp: (depth, marker, standard) = (3, "sessions", [".omp", "agent"])
     }
     guard parts.count > depth, parts[parts.count - depth] == marker else { return .unknown }
     parts.removeLast(depth)
     let folder = "/" + parts.joined(separator: "/")
-    return parts.last == standard ? .standard : .folder(folder)
+    return Array(parts.suffix(standard.count)) == standard ? .standard : .folder(folder)
   }
 }
 
@@ -70,11 +76,23 @@ struct AgentResumeCommand: Equatable, Sendable {
   /// Where it runs, on its host.
   let cwd: String
 
-  /// The variable each program reads its profile from.
+  /// The variable each program reads its profile from; pi and oh-my-pi read the same one.
   static func profileVariable(_ program: CodingAgent) -> String {
     switch program {
     case .claude: "CLAUDE_CONFIG_DIR"
     case .codex: "CODEX_HOME"
+    case .pi, .omp: "PI_CODING_AGENT_DIR"
+    }
+  }
+
+  /// The words that take a conversation up again by its id, as each program's CLI has them (and
+  /// as the daemon's `transcripts` builds them).
+  static func resumeWords(_ program: CodingAgent, id: String) -> [String] {
+    switch program {
+    case .claude: ["claude", "--resume", id]
+    case .codex: ["codex", "resume", id]
+    case .pi: ["pi", "--session", id]
+    case .omp: ["omp", "--session", id]
     }
   }
 
@@ -86,8 +104,7 @@ struct AgentResumeCommand: Equatable, Sendable {
     else { return nil }
     let variable = Self.profileVariable(conversation.program)
     let word = id.uuidString.lowercased()
-    let command =
-      conversation.program == .claude ? ["claude", "--resume", word] : ["codex", "resume", word]
+    let command = Self.resumeWords(conversation.program, id: word)
     var env: [String] = []
     switch conversation.profile {
     // Joined to its flag, `-uNAME`, as one word: the resume launch names the program by the first
@@ -148,14 +165,21 @@ struct AgentResumeCommand: Equatable, Sendable {
 
 extension AgentConversation {
   /// A past conversation the host's daemon listed (`transcripts`): its profile is the daemon's
-  /// word, the folder it scanned, never anything the file says. Nil for a row that isn't Claude
-  /// Code's or Codex's, or whose id isn't a UUID.
+  /// word, the folder it scanned, never anything the file says. Nil for a row that isn't a coding
+  /// agent's Workroom knows, or whose id isn't a UUID.
   init?(transcript row: ProgramStatusTranscript, host: HostID) {
     guard let program = AgentProgram(hook: row.program, app: nil).agent,
       UUID(uuidString: row.sessionId) != nil
     else { return nil }
     let variable = AgentResumeCommand.profileVariable(program)
-    let folder = row.resume.env[variable] ?? (program == .claude ? row.configDir : row.codexHome)
+    // The resume's own variable first; pi's and oh-my-pi's rows name their folder only there.
+    let named: String? =
+      switch program {
+      case .claude: row.configDir
+      case .codex: row.codexHome
+      case .pi, .omp: nil
+      }
+    let folder = row.resume.env[variable] ?? named
     self.init(
       program: program, sessionID: row.sessionId.lowercased(), host: host,
       cwd: AgentResumeCommand.checkedPath(row.cwd), transcriptPath: row.transcriptPath,

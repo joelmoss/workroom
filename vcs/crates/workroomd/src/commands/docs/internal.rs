@@ -876,7 +876,7 @@ const HIDDEN: &[(&str, &str)] = &[
     (
         "agent-hooks",
         "Settings ▸ Labs ▸ Agents, and each host's bootstrap, to install, remove or check the \
-         hooks plugin for Claude Code and Codex.",
+         hooks plugin for Claude Code and Codex, and the extension for pi and oh-my-pi.",
     ),
     (
         "claim-provisioned",
@@ -886,7 +886,8 @@ const HIDDEN: &[(&str, &str)] = &[
     (
         "hook",
         "Every hook entry Coding Agents installs in Claude Code and Codex (`claude` or `codex`), \
-         to report each event to the session's daemon. Experimental, behind Settings ▸ Labs.",
+         and the extension it installs in pi and oh-my-pi (`pi` or `omp`), to report each event \
+         to the session's daemon. Experimental, behind Settings ▸ Labs.",
     ),
     (
         "host",
@@ -1121,8 +1122,8 @@ const STREAM_EVENTS: &[StreamEvent] = &[
                 "agent",
                 "What the session's coding agent last told its hooks, as the agent table below \
                  says, or null until the first report. Experimental, behind Settings ▸ Labs: only \
-                 a session whose Claude Code or Codex runs Workroom's hooks has one. Carried by \
-                 a hand-off.",
+                 a session whose Claude Code or Codex runs Workroom's hooks, or whose pi or \
+                 oh-my-pi runs Workroom's extension, has one. Carried by a hand-off.",
             ),
             (
                 "held",
@@ -1193,8 +1194,8 @@ const STREAM_EVENTS: &[StreamEvent] = &[
     StreamEvent {
         heading: "ProgramStatus `status` agent",
         says: "A `status` event's `agent`: what the session's coding agent last told the hooks \
-               Workroom installs in Claude Code and Codex (`workroom hook`, through the terminal \
-               API's `session.hook`). It adds detail to the records and never makes a mark. It \
+               Workroom installs in Claude Code and Codex, or the extension it installs in pi \
+               and oh-my-pi (`workroom hook`, through the terminal API's `session.hook`). It adds detail to the records and never makes a mark. It \
                follows the session's outermost conversation: another conversation's reports (a \
                `claude -p` or `codex exec` the agent runs through its shell) are ignored until \
                the kept one ends (`SessionEnd`), its program exits, or the shell's prompt comes \

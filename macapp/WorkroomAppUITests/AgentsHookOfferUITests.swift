@@ -66,7 +66,8 @@ final class AgentsHookOfferUITests: XCTestCase {
     let text = offer.descendants(matching: .any)["agents.hookOffer.text"]
     XCTAssertEqual(
       words(text),
-      "See what each coding agent is doing: install Workroom's Claude Code and Codex hooks.")
+      "See what each coding agent is doing: install Workroom's hooks for Claude Code, Codex, pi and "
+        + "oh-my-pi.")
 
     element("agents.hookOffer.install").click()
     let done = element("agents.hookOffer.done")

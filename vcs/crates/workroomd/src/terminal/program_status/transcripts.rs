@@ -1,4 +1,4 @@
-//! Past Claude Code and Codex conversations, found in the programs' own transcripts on this
+//! Past Claude Code, Codex, pi and oh-my-pi conversations, found in the programs' own transcripts on this
 //! machine (#772): the ProgramStatus service's `transcripts`, which the Agents tab's Ended group
 //! lists beside the sessions Workroom saw end. On a host the transcripts are the host's, so its
 //! daemon lists them and the resume command runs there.
@@ -9,12 +9,19 @@
 //! profiles looked in ([`Roots`]) are the daemon's own variables', the defaults, and every profile
 //! Workroom's hooks were installed in (`agent_hooks::recorded_agent_profiles`), so one a variable
 //! named only in a login shell is found too. Codex's compressed rollouts (`.jsonl.zst`) and its
-//! `archived_sessions` are not read.
+//! `archived_sessions` are not read. pi and oh-my-pi write each to `<agent folder>/sessions/<cwd,
+//! encoded>/<time>_<session id>.jsonl` (default `~/.pi/agent` and `~/.omp/agent`, or the one
+//! `PI_CODING_AGENT_DIR` names, which both read); a session folder chosen some other way (pi's
+//! `--session-dir` or `sessionDir` setting) is not looked in, and oh-my-pi's subagents, kept a
+//! folder below their conversation's, are not listed. Nothing in a session says which of the two
+//! wrote it, so a folder both look in (the variable's) is walked once, as pi's.
 //!
 //! **Scoped.** A request's paths count as given and as `realpath` resolves them ([`Wanted`]). A
 //! scoped request walks only the Claude project folders whose name can be one of them encoded as
 //! Claude encodes its cwd ([`claude_folder`]), and Codex's date folders newest first, stopping
-//! once it has [`MAX_FILES`] rollouts the cache doesn't already know it doesn't want.
+//! once it has [`MAX_FILES`] rollouts the cache doesn't already know it doesn't want. pi's session
+//! folders are narrowed as Claude's are ([`pi_folder`]); oh-my-pi names its own by a scheme that
+//! isn't reproduced here, so each of them is walked and the cwd read from the file decides.
 //!
 //! **Reading, bounded.** Every candidate is stat'd first (no symlink below a root is followed, a
 //! Claude project folder is not recursed into, Codex's tree is read at its fixed depth), sorted
@@ -136,34 +143,27 @@ pub struct Roots {
     pub claude: Vec<(PathBuf, bool)>,
     /// Codex homes, each with whether it is the default (`~/.codex`).
     pub codex: Vec<(PathBuf, bool)>,
+    /// pi agent folders, each with whether it is the default (`~/.pi/agent`).
+    pub pi: Vec<(PathBuf, bool)>,
+    /// oh-my-pi agent folders, each with whether it is the default (`~/.omp/agent`).
+    pub omp: Vec<(PathBuf, bool)>,
 }
 
 impl Roots {
     /// The roots under `home`: `claude_config_dir`'s and the default, then each `recorded`, and
     /// the same for Codex, each once. A relative variable is ignored, as Claude and Codex would
-    /// read it against a cwd the daemon doesn't share.
+    /// read it against a cwd the daemon doesn't share. pi's and oh-my-pi's are their defaults and
+    /// each `recorded`; [`Roots::with_agent_dir`] adds the one their variable names.
     pub fn new(
         home: &Path,
         claude_config_dir: Option<PathBuf>,
         codex_home: Option<PathBuf>,
         recorded: Profiles,
     ) -> Roots {
-        let list = |named: Option<PathBuf>, default: PathBuf, recorded: Vec<PathBuf>| {
-            let mut out: Vec<(PathBuf, bool)> = Vec::new();
-            for path in named
-                .into_iter()
-                .chain([default.clone()])
-                .chain(recorded)
-                .filter(|path| path.is_absolute())
-            {
-                if !out.iter().any(|(seen, _)| *seen == path) {
-                    let is_default = path == default;
-                    out.push((path, is_default));
-                }
-            }
-            out
-        };
+        let list = Roots::list;
         Roots {
+            pi: list(None, Program::Pi.default_profile(home), recorded.pi),
+            omp: list(None, Program::Omp.default_profile(home), recorded.omp),
             claude: list(
                 claude_config_dir,
                 Program::Claude.default_profile(home),
@@ -177,19 +177,58 @@ impl Roots {
         }
     }
 
-    /// The roots of this process: `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, and the hooks'
-    /// records under `HOME`. None without an absolute `HOME`.
+    /// One program's roots: `named`, then `default`, then each of `recorded`, each once and only
+    /// when absolute, with whether it is `default`.
+    fn list(
+        named: Option<PathBuf>,
+        default: PathBuf,
+        recorded: Vec<PathBuf>,
+    ) -> Vec<(PathBuf, bool)> {
+        let mut out: Vec<(PathBuf, bool)> = Vec::new();
+        for path in named
+            .into_iter()
+            .chain([default.clone()])
+            .chain(recorded)
+            .filter(|path| path.is_absolute())
+        {
+            if !out.iter().any(|(seen, _)| *seen == path) {
+                let is_default = path == default;
+                out.push((path, is_default));
+            }
+        }
+        out
+    }
+
+    /// These roots with the agent folder `PI_CODING_AGENT_DIR` names put first among pi's and
+    /// oh-my-pi's, which both read that one variable; a relative one is ignored.
+    pub fn with_agent_dir(mut self, agent_dir: Option<PathBuf>) -> Roots {
+        let Some(named) = agent_dir.filter(|path| path.is_absolute()) else {
+            return self;
+        };
+        for roots in [&mut self.pi, &mut self.omp] {
+            if !roots.iter().any(|(seen, _)| *seen == named) {
+                roots.insert(0, (named.clone(), false));
+            }
+        }
+        self
+    }
+
+    /// The roots of this process: `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
+    /// `PI_CODING_AGENT_DIR`, and the hooks' records under `HOME`. None without an absolute `HOME`.
     pub fn from_env() -> Option<Roots> {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .filter(|home| home.is_absolute())?;
         let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
-        Some(Roots::new(
-            &home,
-            var(Program::Claude.variable()),
-            var(Program::Codex.variable()),
-            agent_hooks::recorded_agent_profiles(&home),
-        ))
+        Some(
+            Roots::new(
+                &home,
+                var(Program::Claude.variable()),
+                var(Program::Codex.variable()),
+                agent_hooks::recorded_agent_profiles(&home),
+            )
+            .with_agent_dir(var(Program::Pi.variable())),
+        )
     }
 }
 
@@ -275,6 +314,42 @@ impl Wanted {
                 .iter()
                 .any(|path| folder_may_hold(&name, &claude_folder(path), true))
     }
+}
+
+impl Wanted {
+    /// Whether pi's session folder named `name` can hold a conversation this wants: a superset,
+    /// since pi's encoding is lossy too and the cwd read from the file decides.
+    fn pi_folder(&self, name: &str) -> bool {
+        if self.all || self.under.iter().any(|path| path == "/") {
+            return true;
+        }
+        self.exact.iter().any(|path| name == pi_folder(path))
+            || self.under.iter().any(|path| {
+                let folder = pi_folder(path);
+                // A cwd inside `path` continues its encoding with the `-` of a `/`.
+                let inside = &folder[..folder.len() - 1];
+                name == folder || name.starts_with(inside)
+            })
+    }
+}
+
+/// The folder pi keeps a cwd's conversations in, below `<agent folder>/sessions/`: the cwd
+/// without its leading `/`, each `/`, `\` and `:` replaced by `-`, between `--` and `--`
+/// (`/work/my.app` is `--work-my.app--`), as pi's session format documents.
+fn pi_folder(cwd: &str) -> String {
+    let inner: String = cwd
+        .strip_prefix('/')
+        .unwrap_or(cwd)
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    format!("--{inner}--")
 }
 
 /// The longest project folder name Claude Code writes whole; a longer one is cut to this many
@@ -369,7 +444,7 @@ pub struct Resume {
 
 /// One past conversation, as the reply lists it, camelCased: "program", "sessionId", "cwd",
 /// "branch", "model", "title", "messages", "messagesCapped", "firstPrompt", "updatedAt",
-/// "transcriptPath", "configDir", "codexHome" and "resume" (its "argv" and "env").
+/// "transcriptPath", "configDir", "codexHome", "agentDir" and "resume" (its "argv" and "env").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Transcript {
@@ -379,6 +454,7 @@ pub struct Transcript {
     pub branch: Option<String>,
     pub model: Option<String>,
     /// Claude's title for it: the user's (`/rename`), else its own summary. Null from Codex.
+    /// pi's and oh-my-pi's name for the session, when it has one.
     pub title: Option<String>,
     /// Lines recording a user or an assistant message, as each program writes them: for Claude,
     /// tool results and each part of a reply count.
@@ -394,6 +470,9 @@ pub struct Transcript {
     pub config_dir: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub codex_home: Option<String>,
+    /// pi's or oh-my-pi's agent folder it was found under, when that isn't the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_dir: Option<String>,
     pub resume: Resume,
 }
 
@@ -411,7 +490,7 @@ struct Found {
     first_prompt: Option<String>,
     /// Claude: the first slash command run alone, the first prompt when there is no other.
     first_command: Option<String>,
-    /// Codex: the first `session_meta` was seen.
+    /// Codex: the first `session_meta` was seen. pi and oh-my-pi: the session's header was.
     meta_seen: bool,
     /// Codex: a sub-agent's thread, which isn't resumed on its own.
     subagent: bool,
@@ -506,6 +585,13 @@ struct Candidate {
     profile: Option<PathBuf>,
     /// Claude's id, from the file name.
     file_id: Option<String>,
+}
+
+/// Whether `name` is a pi or oh-my-pi session file: `<time>_<session id>.jsonl`.
+fn is_pi_session(name: &str) -> bool {
+    name.strip_suffix(".jsonl")
+        .and_then(|stem| stem.rsplit_once('_'))
+        .is_some_and(|(_, id)| is_uuid(id))
 }
 
 /// The reply to `request` over `roots`: `{transcripts: [...], truncated}`. The daemon asks
@@ -681,6 +767,37 @@ fn walk(roots: &Roots, wanted: &Wanted, cache: &Cache, files: usize) -> Walk {
             out.listed.insert(day);
         }
     }
+    // pi and oh-my-pi: one folder per cwd under `sessions`, each conversation a file in it. A
+    // conversation's subagents (oh-my-pi) are a folder further down, which is not gone into.
+    for (program, roots) in [(Program::Pi, &roots.pi), (Program::Omp, &roots.omp)] {
+        for (profile, is_default) in roots {
+            let Some(sessions) = root_of(profile, "sessions") else {
+                continue;
+            };
+            let named = (!is_default).then(|| profile.clone());
+            for folder in dirs(&sessions) {
+                // Only pi's names are known (module doc); one that isn't UTF-8 is kept.
+                if program == Program::Pi
+                    && folder
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| !wanted.pi_folder(name))
+                {
+                    continue;
+                }
+                for (path, stamp) in stat_files(&folder, is_pi_session, cache) {
+                    out.candidates.push(Candidate {
+                        program,
+                        file_id: None,
+                        path,
+                        stamp,
+                        profile: named.clone(),
+                    });
+                }
+                out.listed.insert(folder);
+            }
+        }
+    }
     out
 }
 
@@ -794,7 +911,7 @@ fn remember(cache: &Cache, candidate: &Candidate, found: &Found) {
 fn transcript(candidate: &Candidate, found: Found) -> Option<Transcript> {
     let session_id = match candidate.program {
         Program::Claude => candidate.file_id.clone()?,
-        Program::Codex => found.session_id.filter(|id| is_uuid(id))?,
+        Program::Codex | Program::Pi | Program::Omp => found.session_id.filter(|id| is_uuid(id))?,
     };
     if found.subagent || found.messages == 0 {
         return None;
@@ -807,6 +924,8 @@ fn transcript(candidate: &Candidate, found: Found) -> Option<Transcript> {
     let resume = match candidate.program {
         Program::Claude => "--resume",
         Program::Codex => "resume",
+        // Both take a session's id here; oh-my-pi reads it as it reads `--resume <id>`.
+        Program::Pi | Program::Omp => "--session",
     };
     let argv = vec![
         candidate.program.name().to_owned(),
@@ -817,9 +936,10 @@ fn transcript(candidate: &Candidate, found: Found) -> Option<Transcript> {
         .iter()
         .map(|path| (candidate.program.variable().to_owned(), path.clone()))
         .collect();
-    let (config_dir, codex_home) = match candidate.program {
-        Program::Claude => (profile, None),
-        Program::Codex => (None, profile),
+    let (config_dir, codex_home, agent_dir) = match candidate.program {
+        Program::Claude => (profile, None, None),
+        Program::Codex => (None, profile, None),
+        Program::Pi | Program::Omp => (None, None, profile),
     };
     Some(Transcript {
         program: candidate.program,
@@ -835,6 +955,7 @@ fn transcript(candidate: &Candidate, found: Found) -> Option<Transcript> {
         transcript_path: candidate.path.to_string_lossy().into_owned(),
         config_dir,
         codex_home,
+        agent_dir,
         resume: Resume { argv, env },
     })
 }
@@ -938,6 +1059,14 @@ const CODEX_MESSAGES: &[&str] = &[
     "\"type\":\"UserMessage\"",
     "\"type\":\"AgentMessage\"",
 ];
+/// pi and oh-my-pi write a message as an entry holding it, the role its own first field.
+const PI_MESSAGES: &[&str] = &["\"role\":\"user\"", "\"role\":\"assistant\""];
+/// pi's name for a session; oh-my-pi's title slot and its changes.
+const PI_TITLES: &[&str] = &[
+    "\"type\":\"session_info\"",
+    "\"type\":\"title\"",
+    "\"type\":\"title_change\"",
+];
 
 impl<'w> Reader<'w> {
     /// A reader that reads on whatever the cwd.
@@ -966,6 +1095,7 @@ impl<'w> Reader<'w> {
         let (messages, titles) = match program {
             Program::Claude => (finders(CLAUDE_MESSAGES), finders(CLAUDE_TITLES)),
             Program::Codex => (finders(CODEX_MESSAGES), Vec::new()),
+            Program::Pi | Program::Omp => (finders(PI_MESSAGES), finders(PI_TITLES)),
         };
         let longest_marker = messages
             .iter()
@@ -1052,6 +1182,7 @@ impl<'w> Reader<'w> {
             match self.program {
                 Program::Claude => self.claude_line(&value),
                 Program::Codex => self.codex_line(&value),
+                Program::Pi | Program::Omp => self.pi_line(&value),
             }
         }
         self.overlong = false;
@@ -1190,6 +1321,62 @@ impl<'w> Reader<'w> {
                         None => message,
                     })
                     .and_then(|message| prompt(&message));
+            }
+            _ => {}
+        }
+    }
+
+    /// One line of a pi or oh-my-pi session: its header (`session`: the id and cwd, and
+    /// oh-my-pi's title), a name or title (pi's `session_info`; oh-my-pi's `title` slot and
+    /// `title_change`), a model chosen (`model_change`), or a `message` entry, whose `message`
+    /// has the role, an assistant's model and a user's content.
+    fn pi_line(&mut self, value: &Value) {
+        let text = |key: &str| value.get(key).and_then(Value::as_str);
+        match text("type").unwrap_or_default() {
+            // The first is this file's own.
+            "session" if !self.found.meta_seen => {
+                self.found.meta_seen = true;
+                self.found.session_id = text("id").map(str::to_owned);
+                self.found.cwd = Some(text("cwd").and_then(usable_cwd));
+                if self.found.title.is_none() {
+                    self.found.title = text("title").and_then(short);
+                }
+            }
+            // The latest wins; an empty one takes the name away.
+            "session_info" => self.found.title = text("name").and_then(short),
+            "title" | "title_change" => {
+                if let Some(title) = text("title").and_then(short) {
+                    self.found.title = Some(title);
+                }
+            }
+            "model_change" if self.found.model.is_none() => {
+                self.found.model = text("modelId").or_else(|| text("model")).and_then(short);
+            }
+            "message" => {
+                let Some(message) = value.get("message") else {
+                    return;
+                };
+                match message.get("role").and_then(Value::as_str) {
+                    Some("assistant") if self.found.model.is_none() => {
+                        self.found.model =
+                            message.get("model").and_then(Value::as_str).and_then(short);
+                    }
+                    Some("user") if self.found.first_prompt.is_none() => {
+                        let said = match message.get("content") {
+                            Some(Value::String(said)) => Some(said.clone()),
+                            Some(Value::Array(parts)) => parts
+                                .iter()
+                                .filter(|part| {
+                                    part.get("type").and_then(Value::as_str) == Some("text")
+                                })
+                                .find_map(|part| part.get("text").and_then(Value::as_str))
+                                .map(str::to_owned),
+                            _ => None,
+                        };
+                        self.found.first_prompt = said.and_then(|said| prompt(&said));
+                    }
+                    _ => {}
+                }
             }
             _ => {}
         }

@@ -76,11 +76,7 @@ fn fixture(program: &str, name: &str) -> Value {
 /// Applies the fixture `name` of `program` at `now`, as `session.hook` does: by the event its
 /// input names.
 fn feed(agent: &mut Option<Agent>, program: Program, name: &str, now: u64) -> bool {
-    let which = match program {
-        Program::Claude => "claude",
-        Program::Codex => "codex",
-    };
-    let payload = fixture(which, name);
+    let payload = fixture(program.name(), name);
     let event = payload["hook_event_name"].as_str().unwrap().to_string();
     apply(agent, program, &event, &payload, now)
 }
@@ -620,4 +616,135 @@ fn the_agent_serializes_camelcased() {
             "ended": false,
         })
     );
+}
+
+// MARK: - pi and oh-my-pi
+
+const PI_SESSION: &str = "0196fdb1-1111-7000-8000-aaaaaaaaaaaa";
+
+/// An event as Workroom's extension for pi and oh-my-pi writes it (`pi-extension/workroom.ts`):
+/// a Claude Code hook's input, with `more` beside what every event carries.
+fn pi_event(event: &str, more: Value) -> Value {
+    let mut payload = json!({
+        "hook_event_name": event,
+        "session_id": PI_SESSION,
+        "transcript_path": "/home/dev/.pi/agent/sessions/--work-app--/2026-12-01_x.jsonl",
+        "cwd": "/work/app",
+        "session_title": "Fix the flaky login test",
+    });
+    for (key, value) in more.as_object().unwrap() {
+        payload[key] = value.clone();
+    }
+    payload
+}
+
+/// Value: protects=each event the extension sends for pi or oh-my-pi fills the field Claude
+/// Code's fills (title, prompt, the tool and its summary while it runs, cleared at its end, its
+/// failure and at Stop, ended at SessionEnd), under its own program; fails_when=pi's lowercase
+/// `bash` loses its command as the summary, a path-taking tool its path, a failed tool stays
+/// running, or the program kept is not the one that reported; why_new=pi and oh-my-pi are new
+/// programs; seam=none
+#[test]
+fn each_pi_event_keeps_what_claude_codes_does() {
+    fn send(
+        agent: &mut Option<Agent>,
+        program: Program,
+        event: &str,
+        more: serde_json::Value,
+        now: u64,
+    ) -> bool {
+        apply(agent, program, event, &pi_event(event, more), now)
+    }
+    let none = || json!({});
+    let ends = |id: &str, name: &str| json!({"tool_name": name, "tool_use_id": id});
+    for program in [Program::Pi, Program::Omp] {
+        let mut agent = None;
+        assert!(send(&mut agent, program, "SessionStart", none(), 1));
+        let prompt = json!({"prompt": "make the login test pass"});
+        assert!(send(&mut agent, program, "UserPromptSubmit", prompt, 2));
+        let bash = json!({
+            "tool_name": "bash", "tool_use_id": "call_1",
+            "tool_input": {"command": "npm test -- login"},
+        });
+        assert!(send(&mut agent, program, "PreToolUse", bash, 3));
+        let kept = agent.clone().unwrap();
+        assert_eq!(kept.program, program);
+        assert_eq!(kept.session_id, PI_SESSION);
+        assert_eq!(kept.cwd.as_deref(), Some("/work/app"));
+        assert_eq!(kept.title.as_deref(), Some("Fix the flaky login test"));
+        assert_eq!(kept.prompt.as_deref(), Some("make the login test pass"));
+        let tool = kept.tool.unwrap();
+        assert_eq!((tool.name.as_str(), tool.at), ("bash", 3));
+        assert_eq!(tool.summary, "npm test -- login");
+
+        // Another call's end leaves the running one; its own ends it.
+        send(
+            &mut agent,
+            program,
+            "PostToolUse",
+            ends("call_0", "bash"),
+            4,
+        );
+        assert!(agent.as_ref().unwrap().tool.is_some());
+        send(
+            &mut agent,
+            program,
+            "PostToolUse",
+            ends("call_1", "bash"),
+            5,
+        );
+        assert!(agent.as_ref().unwrap().tool.is_none());
+
+        let edit = json!({
+            "tool_name": "edit", "tool_use_id": "call_2",
+            "tool_input": {"path": "src/login.ts", "oldText": "a", "newText": "b"},
+        });
+        send(&mut agent, program, "PreToolUse", edit, 6);
+        assert_eq!(
+            agent.as_ref().unwrap().tool.as_ref().unwrap().summary,
+            "src/login.ts"
+        );
+        let failed = ends("call_2", "edit");
+        send(&mut agent, program, "PostToolUseFailure", failed, 7);
+        assert!(agent.as_ref().unwrap().tool.is_none());
+
+        let read = json!({"tool_name": "read", "tool_use_id": "call_3", "tool_input": {}});
+        send(&mut agent, program, "PreToolUse", read, 8);
+        send(&mut agent, program, "Stop", none(), 9);
+        assert!(agent.as_ref().unwrap().tool.is_none());
+        send(&mut agent, program, "SessionEnd", none(), 10);
+        let kept = agent.unwrap();
+        assert!(kept.ended);
+        assert_eq!(kept.reported_at, 10);
+    }
+}
+
+/// Value: protects=the four programs' names read back as themselves, on the wire and in the CLI,
+/// and only pi and oh-my-pi are the ones with no permission hook; fails_when=a program is added
+/// to the enum without its name, a name stops parsing, the wire name differs from the CLI's, or
+/// Claude Code or Codex is taken for a program whose requests are never held; why_new=pi and
+/// oh-my-pi are new programs; seam=none
+#[test]
+fn every_program_is_named_as_it_is_read() {
+    assert_eq!(Program::ALL.map(Program::name), Program::NAMES);
+    for program in Program::ALL {
+        assert_eq!(Program::named(program.name()), Some(program));
+        assert_eq!(
+            serde_json::to_value(program).unwrap(),
+            json!(program.name())
+        );
+        assert!(Program::NAMES_SAID.contains(program.name()));
+        assert_eq!(
+            program.extends(),
+            matches!(program, Program::Pi | Program::Omp)
+        );
+    }
+    assert_eq!(Program::named("Pi"), None);
+    let home = Path::new("/h");
+    assert_eq!(Program::Pi.default_profile(home), Path::new("/h/.pi/agent"));
+    assert_eq!(
+        Program::Omp.default_profile(home),
+        Path::new("/h/.omp/agent")
+    );
+    assert_eq!(Program::Pi.variable(), Program::Omp.variable());
 }

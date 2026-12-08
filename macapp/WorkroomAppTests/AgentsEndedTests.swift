@@ -48,6 +48,16 @@ final class AgentsEndedTests: XCTestCase {
 
     let unknown = try XCTUnwrap(AgentResumeCommand(conversation(profile: .unknown)))
     XCTAssertEqual(unknown.argv, ["claude", "--resume", id])
+
+    // pi and oh-my-pi take the id after `--session`, and read the one variable for their folder.
+    let pi = try XCTUnwrap(AgentResumeCommand(conversation(.pi)))
+    XCTAssertEqual(pi.argv, ["env", "-uPI_CODING_AGENT_DIR", "pi", "--session", id])
+    XCTAssertEqual(pi.launchRecord.program, "pi")
+    let omp = try XCTUnwrap(
+      AgentResumeCommand(conversation(.omp, profile: .folder("/u/agent-work"))))
+    XCTAssertEqual(
+      omp.argv, ["env", "PI_CODING_AGENT_DIR=/u/agent-work", "omp", "--session", id])
+    XCTAssertEqual(omp.launchRecord.program, "omp")
   }
 
   /// No transcript text becomes an option or a word of its own: the id must be a UUID (lowercased),
@@ -108,6 +118,22 @@ final class AgentsEndedTests: XCTestCase {
       .folder("/home/me/work-codex"))
     XCTAssertEqual(AgentResumeProfile.of(transcript: "/tmp/x.jsonl", program: .claude), .unknown)
     XCTAssertEqual(AgentResumeProfile.of(transcript: nil, program: .claude), .unknown)
+    // pi's and oh-my-pi's default is an agent folder two names deep.
+    XCTAssertEqual(
+      AgentResumeProfile.of(
+        transcript: "/Users/me/.pi/agent/sessions/--w--/2026-12-01_\(id).jsonl", program: .pi),
+      .standard)
+    XCTAssertEqual(
+      AgentResumeProfile.of(
+        transcript: "/Users/me/.omp/agent/sessions/-w/2026-12-01_\(id).jsonl", program: .omp),
+      .standard)
+    XCTAssertEqual(
+      AgentResumeProfile.of(
+        transcript: "/Users/me/work/agent/sessions/--w--/2026-12-01_\(id).jsonl", program: .pi),
+      .folder("/Users/me/work/agent"))
+    XCTAssertEqual(
+      AgentResumeProfile.of(transcript: "/Users/me/.pi/agent/\(id).jsonl", program: .pi),
+      .unknown)
   }
 
   /// A past row's profile is the daemon's word (its `env`), never anything the file says: none is

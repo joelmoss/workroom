@@ -183,6 +183,10 @@ const AGENT_FOLDERS: &[(&str, &str)] = &[
     ("/@anthropic-ai/claude-code/", "claude"),
     ("/@anthropic-ai/claude-agent-sdk/", "claude"),
     ("/@openai/codex/", "codex"),
+    // pi's npm package, under its current scope and the one it had before; oh-my-pi's.
+    ("/@earendil-works/pi-coding-agent/", "pi"),
+    ("/@mariozechner/pi-coding-agent/", "pi"),
+    ("/@oh-my-pi/pi-coding-agent/", "omp"),
 ];
 
 /// The coding agent `pid` is, as [`AGENTS`] names it: by the name `prompt` knows a session's

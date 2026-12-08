@@ -1,4 +1,5 @@
 import SwiftUI
+import WorkroomDomain
 
 /// Settings ▸ Labs (#754): features still being built, one row each, with its own switch. Every
 /// switch is app-wide and off by default.
@@ -20,13 +21,13 @@ struct LabsSettingsPane: View {
   static func turnOffMessage(otherOwners: [String]) -> String {
     let released = "Any request waiting for your answer goes back to its terminal."
     guard let (others, plural) = AgentHooksInstaller.othersPhrase(otherOwners) else {
-      return "Workroom's hooks for Claude Code and Codex are removed from this Mac and every "
+      return "Workroom's hooks for \(CodingAgent.namesWithAnd) are removed from this Mac and every "
         + "host. A host that isn't connected loses them the next time Workroom connects to it. "
         + released
     }
     let them = plural ? "them" : "it"
     return
-      "\(others.prefix(1).uppercased() + others.dropFirst()) \(plural ? "use" : "uses") Workroom's hooks for Claude Code and Codex on "
+      "\(others.prefix(1).uppercased() + others.dropFirst()) \(plural ? "use" : "uses") Workroom's hooks for \(CodingAgent.namesWithAnd) on "
       + "this Mac too, so they stay installed here for \(them). On each host, they're removed "
       + "unless another app still uses them there. To remove them for every app, cancel and click "
       + "Remove under Agents. \(released)"
