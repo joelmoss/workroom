@@ -73,17 +73,10 @@ public final class ColourTable {
     line.colour.spans(overlapping: lineRange)
   }
 
-  /// An edit changed `line`'s text: its colour is cleared until it is coloured again. The layout
-  /// manager calls this for each line whose text an edit changes, and only those: a line deleted
-  /// whole takes its colour with it, and the lines around it keep theirs.
+  /// An edit changed `line`'s text in place: its colour is cleared until it is coloured again. The
+  /// other lines an edit touches are replaced, with new lines that have no colour, and the lines it
+  /// leaves as they were keep theirs (``TextLineStorage/LineEdit``).
   func edited(_ line: TextLine) {
-    line.colour = LineColour()
-  }
-
-  /// An edit split `line` at its start, so its whole text, unchanged, moved to the new line `tail`
-  /// (lines were inserted above it): the colour moves with the text.
-  func moved(from line: TextLine, to tail: TextLine) {
-    tail.colour = line.colour
     line.colour = LineColour()
   }
 

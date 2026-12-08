@@ -109,6 +109,16 @@ public class TextLayoutManager: NSObject {
   /// The widths of the lines laid out, and of the lines they replaced, minus the lines deleted.
   var lineWidths = LineWidths()
 
+  /// How an edit brings the lines up to date. A test picks one to hold the other to it.
+  enum LineEditing {
+    /// One at a time for an edit to a few lines, by building the tree again for many.
+    case cheapest
+    case oneAtATime
+    case rebuild
+  }
+
+  var lineEditing = LineEditing.cheapest
+
   /// The calculated maximum width of all laid out lines: ``lineWidths``' widest, set by each layout
   /// pass.
   /// - Note: This does not indicate *the* maximum width of the text view if all lines have not been laid out.

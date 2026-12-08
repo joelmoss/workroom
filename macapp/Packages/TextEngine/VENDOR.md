@@ -37,3 +37,9 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   thousands of hidden subviews. Layout adds a fragment view only when it isn't already a subview:
   AppKit's work for adding one grows with the subview count. Together these took typing in an
   8 MB file from 85 ms a keystroke to under 1 ms.
+- Edits replace the lines they touch with the lines the edited text has there, as a fresh build
+  would find them, and leave every other line's `TextLine` (and its layout and colour) alone.
+  Upstream split and merged lines piece by piece, which joined a lone `\r` to the text after it
+  and dropped the colour of the line after a replaced line break. An edit across many lines builds
+  the tree again in one pass: deleting all of an 8 MB file took 256 ms and takes 22 ms, pasting
+  it back 410 ms and 58 ms. The line iterators step node to node, not from the root each line.

@@ -64,6 +64,11 @@ public enum LineEnding: String, CaseIterable {
     }
   }
 
+  /// Whether a UTF-16 unit ends a line: `\n`, or `\r`, alone or before `\n`.
+  static func isBreak(_ unit: unichar) -> Bool {
+    unit == 0x0A || unit == 0x0D
+  }
+
   /// The UTF-16 Length of the line ending.
   public var length: Int {
     rawValue.utf16.count
