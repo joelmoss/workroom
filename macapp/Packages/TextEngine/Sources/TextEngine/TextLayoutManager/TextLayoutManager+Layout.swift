@@ -62,7 +62,8 @@ extension TextLayoutManager {
   /// - Warning: This is probably not what you're looking for. If you need to invalidate layout, or update lines, this
   ///            is not the way to do so. This should only be called when macOS performs layout.
   @discardableResult
-  public func layoutLines(in rect: NSRect? = nil) -> Set<TextLine.ID> {  // swiftlint:disable:this function_body_length
+  // swiftlint:disable:next function_body_length
+  public func layoutLines(in rect: NSRect? = nil) -> Set<TextLine.ID> {
     guard let visibleRect = rect ?? delegate?.visibleRect,
       !isInTransaction,
       let textStorage
@@ -297,7 +298,8 @@ extension TextLayoutManager {
     let view = viewReuseQueue.getOrCreateView(forKey: lineFragment.data.id) {
       renderDelegate?.lineFragmentView(for: lineFragment.data) ?? LineFragmentView()
     }
-    view.translatesAutoresizingMaskIntoConstraints = true  // Small optimization for lots of subviews
+    // Small optimization for lots of subviews
+    view.translatesAutoresizingMaskIntoConstraints = true
     view.setLineFragment(
       lineFragment.data, fragmentRange: fragmentRange, renderer: lineFragmentRenderer)
     view.frame.origin = CGPoint(x: edgeInsets.left, y: yPos)

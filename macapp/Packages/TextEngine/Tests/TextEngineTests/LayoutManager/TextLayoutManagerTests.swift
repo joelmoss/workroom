@@ -57,7 +57,8 @@ struct TextLayoutManagerTests {
       ("A\r\nB\nC\rD", NSRange(location: 0, length: 0), 7),  // Insert mixed line breaks
     ]
   )
-  func insertText(_ testItem: (String, NSRange, Int)) throws {  // swiftlint:disable:this large_tuple
+  // swiftlint:disable:next large_tuple
+  func insertText(_ testItem: (String, NSRange, Int)) throws {
     let (insertText, insertRange, lineCount) = testItem
 
     textStorage.replaceCharacters(in: insertRange, with: insertText)
@@ -93,7 +94,8 @@ struct TextLayoutManagerTests {
       ("A\r\nB\nC\r", NSRange(location: 0, length: 6), 4),  // Mixed line breaks
     ]
   )
-  func replaceText(_ testItem: (String, NSRange, Int)) throws {  // swiftlint:disable:this large_tuple
+  // swiftlint:disable:next large_tuple
+  func replaceText(_ testItem: (String, NSRange, Int)) throws {
     let (replaceText, replaceRange, lineCount) = testItem
 
     textStorage.replaceCharacters(in: replaceRange, with: replaceText)

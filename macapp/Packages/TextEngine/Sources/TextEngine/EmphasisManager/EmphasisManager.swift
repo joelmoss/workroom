@@ -117,7 +117,7 @@ public final class EmphasisManager {
   /// Removes all emphases for the given group.
   /// - Parameter id: The group identifier
   public func removeEmphases(for id: String) {
-    emphasisGroups[id]?.forEach { emphasis in
+    for emphasis in emphasisGroups[id] ?? [] {
       emphasis.removeLayers()
     }
     emphasisGroups[id] = nil
@@ -127,7 +127,9 @@ public final class EmphasisManager {
 
   /// Removes all emphases for all groups.
   public func removeAllEmphases() {
-    emphasisGroups.keys.forEach { removeEmphases(for: $0) }
+    for id in emphasisGroups.keys {
+      removeEmphases(for: id)
+    }
     emphasisGroups.removeAll()
 
     // Restore original selection emphasizing

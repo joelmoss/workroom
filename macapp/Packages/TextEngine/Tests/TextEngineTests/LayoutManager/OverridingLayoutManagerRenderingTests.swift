@@ -74,7 +74,7 @@ struct OverridingLayoutManagerRenderingTests {
         attachments: []
       )
       // Update all text fragments to be height = 2.0
-      textLine.lineFragments.forEach { fragmentPosition in
+      for fragmentPosition in textLine.lineFragments {
         let idealHeight: CGFloat = 2.0
         textLine.lineFragments.update(
           atOffset: fragmentPosition.index,

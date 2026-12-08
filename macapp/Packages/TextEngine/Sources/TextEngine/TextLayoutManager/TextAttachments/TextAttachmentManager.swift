@@ -30,15 +30,17 @@ public final class TextAttachmentManager {
     // This is ugly, but if our attachment meets the end of the next line, we need to merge that line with this
     // one.
     var getNextOne = false
-    layoutManager?.lineStorage.linesInRange(range).dropFirst().forEach {
-      if $0.height != 0 {
-        layoutManager?.lineStorage.update(
-          atOffset: $0.range.location, delta: 0, deltaHeight: -$0.height)
-      }
+    if let trailingLines = layoutManager?.lineStorage.linesInRange(range).dropFirst() {
+      for line in trailingLines {
+        if line.height != 0 {
+          layoutManager?.lineStorage.update(
+            atOffset: line.range.location, delta: 0, deltaHeight: -line.height)
+        }
 
-      // Only do this if it's not the end of the document
-      if range.max == $0.range.max && range.max != layoutManager?.lineStorage.length {
-        getNextOne = true
+        // Only do this if it's not the end of the document
+        if range.max == line.range.max && range.max != layoutManager?.lineStorage.length {
+          getNextOne = true
+        }
       }
     }
 

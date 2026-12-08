@@ -24,7 +24,7 @@ public class MultiStorageDelegate: NSObject, NSTextStorageDelegate {
     range editedRange: NSRange,
     changeInLength delta: Int
   ) {
-    delegates.allObjects.forEach { delegate in
+    for delegate in delegates.allObjects {
       delegate.textStorage?(
         textStorage, didProcessEditing: editedMask, range: editedRange, changeInLength: delta)
     }
@@ -36,7 +36,7 @@ public class MultiStorageDelegate: NSObject, NSTextStorageDelegate {
     range editedRange: NSRange,
     changeInLength delta: Int
   ) {
-    delegates.allObjects.forEach { delegate in
+    for delegate in delegates.allObjects {
       delegate
         .textStorage?(
           textStorage, willProcessEditing: editedMask, range: editedRange, changeInLength: delta)

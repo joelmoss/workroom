@@ -8,6 +8,7 @@ extension CGFloat {
   }
 }
 
+// swift-format-ignore: AvoidRetroactiveConformances
 extension UUID: @retroactive Identifiable {
   public var id: UUID { self }
 }
@@ -288,7 +289,8 @@ final class TextLayoutLineStorageTests: XCTestCase {  // swiftlint:disable:this 
     }
   }
 
-  func test_transplantWithExistingLeftNodes() throws {  // swiftlint:disable:this function_body_length
+  // swiftlint:disable:next function_body_length
+  func test_transplantWithExistingLeftNodes() throws {
     typealias Storage = TextLineStorage<UUID>
     typealias Node = TextLineStorage<UUID>.Node
     // Test that when transplanting a node with no left nodes, with a node with left nodes, that

@@ -24,7 +24,7 @@ extension TextView {
       self.storageDelegate = storageDelegate
     }
 
-    subviews.forEach { view in
+    for view in subviews {
       view.removeFromSuperview()
     }
 

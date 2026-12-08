@@ -27,8 +27,8 @@ public class TextSelectionManager: NSObject {
 
   public var insertionPointColor: NSColor = NSColor.labelColor {
     didSet {
-      textSelections.compactMap({ $0.view as? CursorView }).forEach {
-        $0.color = insertionPointColor
+      for cursorView in textSelections.compactMap({ $0.view as? CursorView }) {
+        cursorView.color = insertionPointColor
       }
     }
   }
@@ -78,7 +78,9 @@ public class TextSelectionManager: NSObject {
   /// Set the selected ranges to a single range. Overrides any existing selections.
   /// - Parameter range: The range to set.
   public func setSelectedRange(_ range: NSRange) {
-    textSelections.forEach { $0.view?.removeFromSuperview() }
+    for textSelection in textSelections {
+      textSelection.view?.removeFromSuperview()
+    }
     let selection = TextSelection(range: range)
     selection.suggestedXPos = layoutManager?.rectForOffset(range.location)?.minX
     textSelections = [selection]
@@ -92,7 +94,9 @@ public class TextSelectionManager: NSObject {
   public func setSelectedRanges(_ ranges: [NSRange]) {
     let oldRanges = textSelections.map(\.range)
 
-    textSelections.forEach { $0.view?.removeFromSuperview() }
+    for textSelection in textSelections {
+      textSelection.view?.removeFromSuperview()
+    }
     // Remove duplicates, invalid ranges, update suggested X position.
     textSelections = Set(ranges)
       .filter {
