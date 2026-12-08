@@ -314,7 +314,7 @@ open class TextView: NSView, NSTextContent {
     useSystemCursor: Bool = false,
     delegate: TextViewDelegate? = nil
   ) {
-    self.textStorage = NSTextStorage(string: string)
+    self.textStorage = LazyTextStorage(text: string)
     self.delegate = delegate
     self.isEditable = isEditable
     self.isSelectable = isSelectable

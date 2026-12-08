@@ -11,7 +11,7 @@ extension TextView {
   /// Sets the text view's text to a new value.
   /// - Parameter text: The new contents of the text view.
   public func setText(_ text: String) {
-    let newStorage = NSTextStorage(string: text)
+    let newStorage = LazyTextStorage(text: text)
     self.setTextStorage(newStorage)
   }
 

@@ -89,8 +89,9 @@ extension TextView {
       frame.size.width = availableSize.width
       didUpdate = true
     } else if !wrapLines && frame.size.width != max(newWidth, availableSize.width) {
+      // With wrap off a line's layout doesn't depend on the view's width, so a wider document
+      // (every keystroke in the widest line) needs no new layout of the lines on screen.
       frame.size.width = max(newWidth, availableSize.width)
-      didUpdate = true
     }
 
     if didUpdate {

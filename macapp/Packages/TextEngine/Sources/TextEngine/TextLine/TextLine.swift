@@ -14,6 +14,8 @@ public final class TextLine: Identifiable, Equatable {
   private var needsLayout: Bool = true
   var maxWidth: CGFloat?
   private(set) var typesetter: Typesetter = Typesetter()
+  /// This line's syntax colour, kept by the ``ColourTable``. An edit to the line clears it.
+  var colour = LineColour()
 
   /// The line fragments contained by this text line.
   public var lineFragments: TextLineStorage<LineFragment> {
@@ -63,6 +65,13 @@ public final class TextLine: Identifiable, Equatable {
     )
     self.maxWidth = displayData.maxWidth
     needsLayout = false
+    // A fragment finds its colour through its line, by its offsets in the line. Those stay right
+    // until the line is edited and laid out again, unlike `documentRange`, which goes stale while
+    // an edit on an earlier line doesn't move this one's fragments on screen.
+    for position in lineFragments {
+      position.data.textLine = self
+      position.data.lineRange = position.range
+    }
   }
 
   public static func == (lhs: TextLine, rhs: TextLine) -> Bool {

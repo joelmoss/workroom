@@ -48,6 +48,7 @@ extension TextLayoutManager: NSTextStorageDelegate {
     insertNewLines(for: editedRange)
 
     attachments.textUpdated(atOffset: editedRange.location, delta: delta)
+    colourTable.textEdited(in: editedRange)
 
     invalidateLayoutForRange(insertedStringRange)
   }

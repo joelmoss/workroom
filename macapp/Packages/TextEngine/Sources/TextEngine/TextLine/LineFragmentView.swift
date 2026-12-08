@@ -87,6 +87,9 @@ open class LineFragmentView: NSView {
       return
     }
 
-    renderer?.draw(lineFragment: lineFragment, in: context, yPos: 0.0)
+    // With wrap off this view is as wide as its whole line: draw only the part on screen.
+    let visible = visibleRect
+    let clip = visible.isEmpty ? dirtyRect : dirtyRect.intersection(visible)
+    renderer?.draw(lineFragment: lineFragment, in: context, yPos: 0.0, clip: clip)
   }
 }
