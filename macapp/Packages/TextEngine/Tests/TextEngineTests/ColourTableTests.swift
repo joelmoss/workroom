@@ -80,6 +80,63 @@ struct ColourTableTests {
     #expect(spans(harness, line: 2).isEmpty)
   }
 
+  /// The lines an edit leaves as they were keep their colour, so a highlighter that recolours only
+  /// what changed leaves nothing uncoloured.
+  @Test(
+    "Lines an edit leaves as they were keep their colour",
+    arguments: [
+      // Deleting a whole line: the line after it moves up, unchanged.
+      (NSRange(location: 4, length: 4), "", 1, NSRange(location: 4, length: 3)),
+      // Pasting whole lines above a line: it moves down, unchanged.
+      (NSRange(location: 4, length: 0), "xxx\nyyy\n", 3, NSRange(location: 12, length: 3)),
+      // Return at the start of a line: the same.
+      (NSRange(location: 4, length: 0), "\n", 2, NSRange(location: 5, length: 3)),
+    ])
+  func untouchedLinesKeepColour(edit: NSRange, with text: String, line: Int, span: NSRange) {
+    let harness = EngineHarness(text: "aaa\nbbb\nccc\n")
+    harness.colourTable.setColours(
+      [
+        ColourSpan(range: NSRange(location: 0, length: 3), colour: Self.red),
+        ColourSpan(range: NSRange(location: 4, length: 3), colour: Self.blue),
+        ColourSpan(range: NSRange(location: 8, length: 3), colour: Self.red),
+      ], in: NSRange(location: 0, length: 12))
+
+    harness.textView.replaceCharacters(in: edit, with: text)
+    #expect(spans(harness, line: line) == [span])
+    // The line above is untouched too.
+    #expect(spans(harness, line: 0) == [NSRange(location: 0, length: 3)])
+  }
+
+  @Test("Typing at the start or end of a line clears that line, not its neighbour")
+  func typingAtLineEdges() {
+    let harness = EngineHarness(text: "aaa\nbbb\nccc")
+    func colourAll() {
+      harness.colourTable.setColours(
+        [
+          ColourSpan(range: NSRange(location: 0, length: 3), colour: Self.red),
+          ColourSpan(range: NSRange(location: 4, length: 3), colour: Self.blue),
+          ColourSpan(range: NSRange(location: 8, length: 3), colour: Self.red),
+        ], in: NSRange(location: 0, length: 11))
+    }
+    colourAll()
+    harness.textView.replaceCharacters(in: NSRange(location: 4, length: 0), with: "x")
+    #expect(spans(harness, line: 0) == [NSRange(location: 0, length: 3)])
+    #expect(spans(harness, line: 1).isEmpty)
+    harness.textView.replaceCharacters(in: NSRange(location: 4, length: 1), with: "")
+
+    colourAll()
+    harness.textView.replaceCharacters(in: NSRange(location: 3, length: 0), with: "x")
+    #expect(spans(harness, line: 0).isEmpty)
+    #expect(spans(harness, line: 1) == [NSRange(location: 5, length: 3)])
+    harness.textView.replaceCharacters(in: NSRange(location: 3, length: 1), with: "")
+
+    // At the end of the text, with no newline after it.
+    colourAll()
+    harness.textView.replaceCharacters(in: NSRange(location: 11, length: 0), with: "x")
+    #expect(spans(harness, line: 1) == [NSRange(location: 4, length: 3)])
+    #expect(spans(harness, line: 2).isEmpty)
+  }
+
   @Test("Setting colour replaces whole lines and clips spans to them")
   func setColoursReplacesWholeLines() {
     let harness = EngineHarness(text: "one two\nthree four\n")
