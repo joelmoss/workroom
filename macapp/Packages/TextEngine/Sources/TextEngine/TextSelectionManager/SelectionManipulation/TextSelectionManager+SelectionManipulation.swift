@@ -28,7 +28,8 @@ extension TextSelectionManager {
     var range: NSRange
     switch direction {
     case .backward:
-      guard offset > 0 else { return NSRange(location: offset, length: 0) }  // Can't go backwards beyond 0
+      // Can't go backwards beyond 0
+      guard offset > 0 else { return NSRange(location: offset, length: 0) }
       range = extendSelectionHorizontal(
         from: offset,
         destination: destination,
@@ -60,7 +61,7 @@ extension TextSelectionManager {
 
     // Extend ranges to include attachments.
     if let attachments = layoutManager?.attachments.getAttachmentsOverlapping(range) {
-      attachments.forEach { textAttachment in
+      for textAttachment in attachments {
         range.formUnion(textAttachment.range)
       }
     }

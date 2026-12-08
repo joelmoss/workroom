@@ -21,9 +21,9 @@ extension TextSelectionManager {
     destination: TextSelectionManager.Destination,
     modifySelection: Bool = false
   ) {
-    textSelections.forEach {
+    for selection in textSelections {
       moveSelection(
-        selection: $0,
+        selection: selection,
         direction: direction,
         destination: destination,
         modifySelection: modifySelection

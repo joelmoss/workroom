@@ -238,7 +238,8 @@ class TypesetterTests: XCTestCase {
     XCTAssertEqual(typesetter.lineFragments.count, 2)
 
     var fragment = try XCTUnwrap(typesetter.lineFragments.first?.data)
-    XCTAssertEqual(fragment.contents.count, 3)  // First fragment includes the attachment and characters after
+    // First fragment includes the attachment and characters after
+    XCTAssertEqual(fragment.contents.count, 3)
     XCTAssertTrue(fragment.contents[0].isText)
     XCTAssertFalse(fragment.contents[1].isText)
     XCTAssertTrue(fragment.contents[2].isText)

@@ -122,7 +122,8 @@ extension TextLayoutManager: NSTextStorageDelegate {
         guard let linePosition = lineStorage.getLine(atOffset: location) else { return }
         let splitLocation = location + insertedString.length
         let splitLength = linePosition.range.max - location
-        let lineDelta = insertedString.length - splitLength  // The difference in the line being edited
+        // The difference in the line being edited
+        let lineDelta = insertedString.length - splitLength
         if lineDelta != 0 {
           lineStorage.update(atOffset: location, delta: lineDelta, deltaHeight: 0.0)
         }

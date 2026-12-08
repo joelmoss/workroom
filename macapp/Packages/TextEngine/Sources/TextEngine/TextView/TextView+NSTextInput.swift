@@ -58,7 +58,9 @@ extension TextView: NSTextInputClient {
       replaceCharacters(in: replacementRange, with: insertString)
     }
 
-    selectionManager.textSelections.forEach { $0.suggestedXPos = nil }
+    for textSelection in selectionManager.textSelections {
+      textSelection.suggestedXPos = nil
+    }
   }
 
   /// Inserts the given string into the receiver, replacing the specified content.

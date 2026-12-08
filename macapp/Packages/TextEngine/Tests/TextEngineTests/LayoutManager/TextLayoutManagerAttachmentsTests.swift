@@ -42,7 +42,8 @@ struct TextLayoutManagerAttachmentsTests {
     layoutManager.attachments.add(DemoTextAttachment(), for: NSRange(start: 2, end: 8))
 
     // Start with the first line, should extend to the third line
-    let originalPosition = try #require(layoutManager.lineStorage.getLine(atIndex: 0))  // zero-indexed
+    // zero-indexed
+    let originalPosition = try #require(layoutManager.lineStorage.getLine(atIndex: 0))
     let newPosition = try #require(layoutManager.determineVisiblePosition(for: originalPosition))
 
     #expect(newPosition.indexRange == 0...2)
@@ -55,7 +56,8 @@ struct TextLayoutManagerAttachmentsTests {
     layoutManager.attachments.add(DemoTextAttachment(), for: NSRange(start: 2, end: 8))
 
     // Start with the third line, should extend back to the first line
-    let originalPosition = try #require(layoutManager.lineStorage.getLine(atIndex: 2))  // zero-indexed
+    // zero-indexed
+    let originalPosition = try #require(layoutManager.lineStorage.getLine(atIndex: 2))
     let newPosition = try #require(layoutManager.determineVisiblePosition(for: originalPosition))
 
     #expect(newPosition.indexRange == 0...2)
@@ -68,7 +70,8 @@ struct TextLayoutManagerAttachmentsTests {
     layoutManager.attachments.add(DemoTextAttachment(), for: NSRange(start: 2, end: 7))
     layoutManager.attachments.add(DemoTextAttachment(), for: NSRange(start: 7, end: 11))
 
-    let originalPosition = try #require(layoutManager.lineStorage.getLine(atIndex: 2))  // zero-indexed
+    // zero-indexed
+    let originalPosition = try #require(layoutManager.lineStorage.getLine(atIndex: 2))
     let newPosition = try #require(layoutManager.determineVisiblePosition(for: originalPosition))
 
     #expect(newPosition.indexRange == 0...3)
@@ -81,7 +84,8 @@ struct TextLayoutManagerAttachmentsTests {
     layoutManager.attachments.add(DemoTextAttachment(), for: NSRange(start: 2, end: 7))
     layoutManager.attachments.add(DemoTextAttachment(), for: NSRange(start: 5, end: 11))
 
-    let originalPosition = try #require(layoutManager.lineStorage.getLine(atIndex: 2))  // zero-indexed
+    // zero-indexed
+    let originalPosition = try #require(layoutManager.lineStorage.getLine(atIndex: 2))
     let newPosition = try #require(layoutManager.determineVisiblePosition(for: originalPosition))
 
     #expect(newPosition.indexRange == 0...3)
