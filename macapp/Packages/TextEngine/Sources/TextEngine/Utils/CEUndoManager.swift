@@ -6,7 +6,6 @@
 //
 
 import AppKit
-import TextStory
 
 /// Maintains a history of edits applied to the editor and allows for undo/redo actions using those edits.
 ///

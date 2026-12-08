@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import CodeEditTextView
+@testable import TextEngine
 
 extension CGFloat {
   fileprivate func approxEqual(_ value: CGFloat) -> Bool {

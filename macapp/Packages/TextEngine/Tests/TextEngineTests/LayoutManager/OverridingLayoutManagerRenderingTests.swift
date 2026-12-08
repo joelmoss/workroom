@@ -1,7 +1,7 @@
 import AppKit
 import Testing
 
-@testable import CodeEditTextView
+@testable import TextEngine
 
 class MockRenderDelegate: TextLayoutManagerRenderDelegate {
   var prepareForDisplay:

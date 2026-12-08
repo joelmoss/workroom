@@ -8,7 +8,7 @@
 import AppKit
 import Testing
 
-@testable import CodeEditTextView
+@testable import TextEngine
 
 @MainActor
 @Suite
