@@ -54,6 +54,20 @@ struct TextMutationTests {
     #expect(textView.findWordBoundary(at: 13) == NSRange(location: 12, length: 3))
   }
 
+  @Test("A word ends at an emoji, on either side")
+  func selectWordBesideEmoji() {
+    // 😀 is two UTF-16 units, 3 and 4.
+    let textView = TextView(string: "foo😀bar baz")
+    #expect(textView.findWordBoundary(at: 6) == NSRange(location: 5, length: 3))
+    #expect(textView.findWordBoundary(at: 1) == NSRange(location: 0, length: 3))
+  }
+
+  @Test("The last word of the text can be selected")
+  func selectLastWord() {
+    let textView = TextView(string: "foo bar")
+    #expect(textView.findWordBoundary(at: 5) == NSRange(location: 4, length: 3))
+  }
+
   @Test("Substrings outside the text are nil")
   func substring() {
     let storage = NSTextStorage(string: "abc")
