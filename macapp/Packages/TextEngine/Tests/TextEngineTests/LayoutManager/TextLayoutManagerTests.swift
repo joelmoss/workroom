@@ -223,14 +223,19 @@ struct TextLayoutManagerTests {
   /// This is slightly changed now. The layout manager checks if a line actually needs to be typeset again and only
   /// invalidates it if it does. Otherwise it moves lines. This test now just checks that the invalidated lines
   /// equal the expected invalidated lines.
+  ///
+  /// Ours: a line inserted above "C" leaves "C" as it was, so only the new line is typeset. Upstream
+  /// split "C" into a new line and typeset it again.
   @Test
   func editsWithNewlinesForceLayoutGoingDownScreen() {
     layoutManager.layoutLines(in: NSRect(x: 0, y: 0, width: 1000, height: 1000))
+    let lineC = layoutManager.lineStorage.getLine(atOffset: 4)?.data
     textStorage.replaceCharacters(in: NSRange(start: 4, end: 4), with: "Z\n")
 
     let expectedLineIds = Array(
-      layoutManager.lineStorage.linesInRange(NSRange(location: 4, length: 4))
+      layoutManager.lineStorage.linesInRange(NSRange(location: 4, length: 2))
     ).map { $0.data.id }
+    #expect(layoutManager.lineStorage.getLine(atOffset: 6)?.data === lineC)
 
     #expect(layoutManager.needsLayout == false)  // No forced layout for entire view
 
