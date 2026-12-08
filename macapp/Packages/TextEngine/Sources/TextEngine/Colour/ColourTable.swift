@@ -43,34 +43,29 @@ public final class ColourTable {
     let sorted = spans.filter { $0.range.length > 0 }.sorted {
       $0.range.location < $1.range.location
     }
-    var redrawn: [(TextLine, NSRange)] = []
-    forEachChunk(in: range) { line, lineStart, chunk, chunkRange in
-      let start = chunkRange.location - lineStart
+    let chunks = self.chunks(in: range)
+    for chunk in chunks {
       var lineSpans: [LineColour.Span] = []
-      var index = firstSpan(in: sorted, endingAfter: chunkRange.location)
-      while index < sorted.count, sorted[index].range.location < chunkRange.max {
+      // Spans don't overlap, so their ends are sorted too.
+      var index = sorted.partitioningIndex { $0.range.max > chunk.range.location }
+      while index < sorted.count, sorted[index].range.location < chunk.range.max {
         let span = sorted[index]
-        let lower = max(span.range.location, chunkRange.location) - lineStart
-        let upper = min(span.range.max, chunkRange.max) - lineStart
+        let lower = max(span.range.location, chunk.range.location) - chunk.lineStart
+        let upper = min(span.range.max, chunk.range.max) - chunk.lineStart
         if upper > lower { lineSpans.append(.init(start: lower, end: upper, colour: span.colour)) }
         index += 1
       }
-      line.colour.set(lineSpans, chunk: chunk)
-      redrawn.append((line, NSRange(location: start, length: chunkRange.length)))
+      chunk.line.colour.set(lineSpans, chunk: chunk.index)
     }
-    redraw(redrawn)
+    redraw(chunks)
   }
 
   /// Drops the colour of every chunk `range` touches (grown as for ``setColours(_:in:)``), so that
   /// text draws in its own colour until it is coloured again.
   public func clearColours(in range: NSRange) {
-    var redrawn: [(TextLine, NSRange)] = []
-    forEachChunk(in: range) { line, lineStart, chunk, chunkRange in
-      line.colour.clear(chunk: chunk)
-      redrawn.append(
-        (line, NSRange(location: chunkRange.location - lineStart, length: chunkRange.length)))
-    }
-    redraw(redrawn)
+    let chunks = self.chunks(in: range)
+    for chunk in chunks { chunk.line.colour.clear(chunk: chunk.index) }
+    redraw(chunks)
   }
 
   /// The spans of `line` that overlap `lineRange`, in offsets from the line's start, sorted.
@@ -94,17 +89,30 @@ public final class ColourTable {
 
   // MARK: - Chunks
 
-  /// Calls `body` with every chunk `range` touches: its line, the line's start, the chunk's index
-  /// and the chunk's document range.
-  private func forEachChunk(
-    in range: NSRange, _ body: (TextLine, Int, Int, NSRange) -> Void
-  ) {
-    guard let lineStorage = layoutManager?.lineStorage else { return }
+  /// A chunk of one line's colour.
+  private struct Chunk {
+    let line: TextLine
+    /// The line's start in the document.
+    let lineStart: Int
+    /// The chunk's index in the line.
+    let index: Int
+    /// The chunk's range in the document.
+    let range: NSRange
+
+    /// The chunk's range in its line.
+    var lineRange: NSRange { NSRange(location: range.location - lineStart, length: range.length) }
+  }
+
+  /// Every chunk `range` touches, grown to whole lines or, in a long line, to whole chunks.
+  private func chunks(in range: NSRange) -> [Chunk] {
+    guard let lineStorage = layoutManager?.lineStorage else { return [] }
     let range = range.clamped(to: lineStorage.length)
     var positions = Array(lineStorage.linesInRange(range))
     if positions.isEmpty, let position = lineStorage.getLine(atOffset: range.location) {
       positions = [position]
     }
+    var chunks: [Chunk] = []
+    chunks.reserveCapacity(positions.count)
     for position in positions {
       let lineRange = position.range
       let chunkLength = Self.chunkLength
@@ -123,38 +131,37 @@ public final class ColourTable {
         let start = lineRange.location + chunk * chunkLength
         let end =
           lineRange.length <= chunkLength ? lineRange.max : min(start + chunkLength, lineRange.max)
-        body(
-          position.data, lineRange.location, chunk, NSRange(location: start, length: end - start))
+        chunks.append(
+          Chunk(
+            line: position.data, lineStart: lineRange.location, index: chunk,
+            range: NSRange(location: start, length: end - start)))
       }
     }
-  }
-
-  private func firstSpan(in spans: [ColourSpan], endingAfter offset: Int) -> Int {
-    // Spans are sorted by start and don't overlap, so their ends are sorted too.
-    var low = 0
-    var high = spans.count
-    while low < high {
-      let mid = (low + high) / 2
-      if spans[mid].range.max <= offset { low = mid + 1 } else { high = mid }
-    }
-    return low
+    return chunks
   }
 
   // MARK: - Redraw
 
-  /// Asks the fragment views on screen that show any of `lineRanges` to draw again.
-  private func redraw(_ lineRanges: [(TextLine, NSRange)]) {
-    guard !lineRanges.isEmpty, let layoutManager else { return }
+  /// Asks the fragment views on screen that show any of `chunks` to draw again: one pass over the
+  /// chunks and one over the views, however many lines were coloured.
+  private func redraw(_ chunks: [Chunk]) {
+    guard !chunks.isEmpty, let layoutManager else { return }
+    var changed: [ObjectIdentifier: [NSRange]] = [:]
+    for chunk in chunks {
+      changed[ObjectIdentifier(chunk.line), default: []].append(chunk.lineRange)
+    }
     for view in layoutManager.viewReuseQueue.usedViews.values {
-      guard let fragment = view.lineFragment, let line = fragment.textLine else { continue }
-      for (redrawnLine, range) in lineRanges where redrawnLine === line {
-        let shown = fragment.lineRange
-        if NSIntersectionRange(shown, range).length > 0 || shown.length == 0
-          || (range.length == 0 && shown.contains(range.location))
-        {
-          view.needsDisplay = true
-          break
-        }
+      guard let fragment = view.lineFragment, let line = fragment.textLine,
+        let ranges = changed[ObjectIdentifier(line)]
+      else { continue }
+      let shown = fragment.lineRange
+      if shown.length == 0
+        || ranges.contains(where: {
+          NSIntersectionRange(shown, $0).length > 0
+            || ($0.length == 0 && shown.contains($0.location))
+        })
+      {
+        view.needsDisplay = true
       }
     }
   }

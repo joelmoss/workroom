@@ -153,8 +153,31 @@ public final class TextLineStorage<Data: Identifiable> {
   /// - Parameter position: The position to fetch for.
   /// - Returns: A  ``TextLineStorage/TextLinePosition`` struct with relevant position and line information.
   public func getLine(atPosition posY: CGFloat) -> TextLinePosition? {
+    search(forYPosition: posY).map(TextLinePosition.init(position:))
+  }
+
+  /// The line after `position`, from its node's in-order successor. Walking lines this way costs
+  /// O(1) a line, amortised, where finding each by index searches from the root, O(log n): on an
+  /// 8 MB file that was 330 ns a line.
+  func position(after position: NodePosition) -> NodePosition? {
+    var next: Node<Data>
+    if let right = position.node.right {
+      next = right
+      while let left = next.left { next = left }
+    } else {
+      var child = position.node
+      while let parent = child.parent, parent.right === child { child = parent }
+      guard let parent = child.parent else { return nil }
+      next = parent
+    }
+    return NodePosition(
+      node: next, yPos: position.yPos + position.node.height,
+      textPos: position.textPos + position.node.length, index: position.index + 1)
+  }
+
+  func search(forYPosition posY: CGFloat) -> NodePosition? {
     guard posY < height else {
-      return last
+      return lastNode
     }
 
     var currentNode = root
@@ -164,13 +187,8 @@ public final class TextLineStorage<Data: Identifiable> {
     while let node = currentNode {
       // If index is in the range [currentOffset..<currentOffset + length) it's in the line
       if posY >= currentYPosition && posY < currentYPosition + node.height {
-        return TextLinePosition(
-          data: node.data,
-          range: NSRange(location: currentOffset, length: node.length),
-          yPos: currentYPosition,
-          height: node.height,
-          index: currentIndex
-        )
+        return NodePosition(
+          node: node, yPos: currentYPosition, textPos: currentOffset, index: currentIndex)
       } else if currentYPosition > posY {
         currentNode = node.left
         currentOffset =
@@ -255,6 +273,20 @@ public final class TextLineStorage<Data: Identifiable> {
     length -= node.length
     height -= node.height
     deleteNode(node)
+  }
+
+  /// Deletes the line at `position`, by its node: unlike ``delete(lineAt:)``, it can delete the
+  /// empty last line, which no offset finds. Other positions' nodes stay valid (deletion moves
+  /// nodes, never their data), though their offsets and indexes don't.
+  func delete(_ position: NodePosition) {
+    guard count > 1 else {
+      removeAll()
+      return
+    }
+    count -= 1
+    length -= position.node.length
+    height -= position.node.height
+    deleteNode(position.node)
   }
 
   public func removeAll() {
@@ -347,7 +379,7 @@ extension TextLineStorage {
   /// Searches for the given offset.
   /// - Parameter offset: The offset to look for in the document.
   /// - Returns: A tuple containing a node if it was found, and the offset of the node in the document.
-  fileprivate func search(for offset: Int) -> NodePosition? {
+  func search(for offset: Int) -> NodePosition? {
     var currentNode = root
     var currentOffset: Int = root?.leftSubtreeOffset ?? 0
     var currentYPosition: CGFloat = root?.leftSubtreeHeight ?? 0
@@ -381,7 +413,7 @@ extension TextLineStorage {
   /// Searches for the given index.
   /// - Parameter index: The index to look for in the document.
   /// - Returns: A tuple containing a node if it was found, and the offset of the node in the document.
-  fileprivate func search(forIndex index: Int) -> NodePosition? {
+  func search(forIndex index: Int) -> NodePosition? {
     var currentNode = root
     var currentOffset: Int = root?.leftSubtreeOffset ?? 0
     var currentYPosition: CGFloat = root?.leftSubtreeHeight ?? 0

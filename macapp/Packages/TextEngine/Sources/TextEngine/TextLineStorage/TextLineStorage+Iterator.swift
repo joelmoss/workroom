@@ -29,99 +29,85 @@ extension TextLineStorage {
     TextLineStorageRangeIterator(storage: self, range: range)
   }
 
+  // Each iterator steps from a line's node to the next (`position(after:)`), reading the node's
+  // length and height as it steps, so a line's height may change while it is walked. Adding or
+  // removing lines may not: collect the lines first, as `removeLayoutLinesIn` does. The layout
+  // manager's own iterators look lines up by index instead, for a layout pass that may.
+
   public struct TextLineStorageYIterator: LazySequenceProtocol, IteratorProtocol {
     private let storage: TextLineStorage
     private let minY: CGFloat
     private let maxY: CGFloat
-    private var currentPosition: TextLinePosition?
+    private var current: NodePosition?
 
-    init(
-      storage: TextLineStorage, minY: CGFloat, maxY: CGFloat,
-      currentPosition: TextLinePosition? = nil
-    ) {
+    init(storage: TextLineStorage, minY: CGFloat, maxY: CGFloat) {
       self.storage = storage
       self.minY = minY
       self.maxY = maxY
-      self.currentPosition = currentPosition
     }
 
     public mutating func next() -> TextLinePosition? {
-      if let currentPosition {
-        guard let nextPosition = storage.getLine(atIndex: currentPosition.index + 1),
-          nextPosition.yPos < maxY
-        else {
-          return nil
-        }
-        self.currentPosition = nextPosition
-        return nextPosition
-      } else if let nextPosition = storage.getLine(atPosition: minY) {
-        self.currentPosition = nextPosition
-        return nextPosition
+      let next: NodePosition?
+      if let current {
+        next = storage.position(after: current).flatMap { $0.yPos < maxY ? $0 : nil }
       } else {
-        return nil
+        next = storage.search(forYPosition: minY)
       }
+      guard let next else { return nil }
+      current = next
+      return TextLinePosition(position: next)
     }
   }
 
   public struct TextLineStorageRangeIterator: LazySequenceProtocol, IteratorProtocol {
     private let storage: TextLineStorage
     private let range: NSRange
-    private var currentPosition: TextLinePosition?
+    private var current: NodePosition?
 
-    init(storage: TextLineStorage, range: NSRange, currentPosition: TextLinePosition? = nil) {
+    init(storage: TextLineStorage, range: NSRange) {
       self.storage = storage
       self.range = range
-      self.currentPosition = currentPosition
     }
 
     public mutating func next() -> TextLinePosition? {
-      if let currentPosition {
-        guard currentPosition.range.max < range.max,
-          let nextPosition = storage.getLine(atIndex: currentPosition.index + 1)
-        else {
-          return nil
-        }
-        self.currentPosition = nextPosition
-        return nextPosition
-      } else if let nextPosition = storage.getLine(atOffset: range.location) {
-        self.currentPosition = nextPosition
-        return nextPosition
+      let next: NodePosition?
+      if let current {
+        guard current.textPos + current.node.length < range.max else { return nil }
+        next = storage.position(after: current)
       } else {
-        return nil
+        next = storage.search(for: range.location)
       }
+      guard let next else { return nil }
+      current = next
+      return TextLinePosition(position: next)
     }
   }
 }
 
 extension TextLineStorage: LazySequenceProtocol {
   public func makeIterator() -> TextLineStorageIterator {
-    TextLineStorageIterator(storage: self, currentPosition: nil)
+    TextLineStorageIterator(storage: self)
   }
 
   public struct TextLineStorageIterator: IteratorProtocol {
     private let storage: TextLineStorage
-    private var currentPosition: TextLinePosition?
+    private var current: NodePosition?
 
-    init(storage: TextLineStorage, currentPosition: TextLinePosition? = nil) {
+    init(storage: TextLineStorage) {
       self.storage = storage
-      self.currentPosition = currentPosition
     }
 
     public mutating func next() -> TextLinePosition? {
-      if let currentPosition {
-        guard currentPosition.range.max < storage.length,
-          let nextPosition = storage.getLine(atIndex: currentPosition.index + 1)
-        else {
-          return nil
-        }
-        self.currentPosition = nextPosition
-        return nextPosition
-      } else if let nextPosition = storage.getLine(atOffset: 0) {
-        self.currentPosition = nextPosition
-        return nextPosition
+      let next: NodePosition?
+      if let current {
+        guard current.textPos + current.node.length < storage.length else { return nil }
+        next = storage.position(after: current)
       } else {
-        return nil
+        next = storage.search(for: 0)
       }
+      guard let next else { return nil }
+      current = next
+      return TextLinePosition(position: next)
     }
   }
 }

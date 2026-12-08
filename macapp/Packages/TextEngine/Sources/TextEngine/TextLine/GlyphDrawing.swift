@@ -153,15 +153,9 @@ struct SpanCursor {
     self.spans = spans
     self.start = start
     // The first span ending after the fragment's first character, so a wrapped row of a long line
-    // doesn't walk the line's spans from its beginning.
-    var low = 0
-    var high = spans.count
-    while low < high {
-      let mid = (low + high) / 2
-      if spans[mid].end <= start { low = mid + 1 } else { high = mid }
-    }
-    self.first = low
-    self.index = low
+    // doesn't walk the line's spans from its beginning. Spans don't overlap, so their ends are sorted.
+    first = spans.partitioningIndex { $0.end > start }
+    index = first
   }
 
   /// The colour of the character at string index `stringOffset`, or `nil` if no span covers it.
