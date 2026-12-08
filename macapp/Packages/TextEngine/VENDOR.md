@@ -1,0 +1,16 @@
+# TextEngine: our fork of CodeEditTextView
+
+This package began as a copy of CodeEditTextView (MIT, `LICENSE`). It is ours now (ADR 0087): we
+change it freely and don't track upstream, so there is no refresh script and no checksum. Upstream
+has been quiet since July 2025.
+
+- Upstream: https://github.com/CodeEditApp/CodeEditTextView
+- Version: `0.12.1`
+- Commit: `d7ac3f11f22ec2e820187acce8f3a3fb7aa8ddec`
+
+The first commit that adds this package holds upstream's `Sources` and `Tests` unmodified, with
+the folders renamed, so `git log -p` on this directory shows every change we made.
+
+## What we changed
+
+- Upstream's SwiftLint plugin is dropped; `make app-format` and `make app-lint` cover the code.
