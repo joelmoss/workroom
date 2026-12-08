@@ -154,6 +154,21 @@ struct ColourTableTests {
     #expect(counting.layouts == 0)
   }
 
+  @Test("A table kept after its text view has gone takes colour without crashing")
+  func outlivesItsView() {
+    var table: ColourTable?
+    autoreleasepool {
+      var textView: TextView? = TextView(string: "let a = 1\n")
+      table = textView?.layoutManager.colourTable
+      textView = nil
+    }
+    // A highlighter's parse finishing after the tab closed.
+    table?.setColours(
+      [ColourSpan(range: NSRange(location: 0, length: 3), colour: Self.red)],
+      in: NSRange(location: 0, length: 10))
+    table?.clearColours(in: NSRange(location: 0, length: 10))
+  }
+
   @Test("A span draws its glyphs in its colour, and the rest in the text's colour")
   func spanColoursGlyphs() {
     let harness = EngineHarness(text: "RRRR plain text\nnext line\n")
