@@ -54,6 +54,9 @@ struct TextEnginePerformanceTests {
     }
     let recolour = Summary(results.recolour)
     #expect(recolour.p99 <= Budget.recolourP99, "\(label): recolour \(recolour)")
+    let viewRecolour = Summary(results.viewRecolour)
+    #expect(
+      viewRecolour.p99 <= Budget.recolourP99, "\(label): recolour visible range \(viewRecolour)")
     let jumps = Summary(results.jumps)
     #expect(jumps.max <= Budget.jumpMax, "\(label): jumps \(jumps)")
     let scroll = Summary(results.scroll)
@@ -84,6 +87,7 @@ struct Summary: CustomStringConvertible {
 struct Results {
   var typing: [(String, [Double])] = []
   var recolour: [Double] = []
+  var viewRecolour: [Double] = []
   var jumps: [Double] = []
   var scroll: [Double] = []
   var commits: [Double] = []
@@ -92,6 +96,7 @@ struct Results {
     var lines = ["\(label)"]
     for (place, samples) in typing { lines.append("  typing \(place): \(Summary(samples))") }
     lines.append("  recolour line: \(Summary(recolour))")
+    lines.append("  recolour visible range: \(Summary(viewRecolour))")
     lines.append("  jumps: \(Summary(jumps))")
     lines.append("  scroll: \(Summary(scroll))")
     lines.append("  commit (not budgeted): \(Summary(commits))")
@@ -239,6 +244,9 @@ final class Bench {
           scrollView.reflectScrolledClipView(scrollView.contentView)
           colourVisible()
         })
+      // Every tenth step, colour the whole view again, as a reparse does: new spans for every
+      // visible line, each line redrawn.
+      if index % 10 == 0 { results.viewRecolour.append(timed { colourVisible() }) }
     }
     for _ in 0..<50 {
       let target = Int.random(in: 0..<length, using: &generator)

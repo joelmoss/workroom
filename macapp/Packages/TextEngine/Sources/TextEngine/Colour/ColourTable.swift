@@ -52,7 +52,7 @@ public final class ColourTable {
         if upper > lower { lineSpans.append(.init(start: lower, end: upper, colour: span.colour)) }
         index += 1
       }
-      line.colour.set(lineSpans, chunk: chunk, lineLength: chunkRange.max - lineStart + 0)
+      line.colour.set(lineSpans, chunk: chunk)
       redrawn.append((line, NSRange(location: start, length: chunkRange.length)))
     }
     redraw(redrawn)
@@ -168,9 +168,7 @@ struct LineColour {
   /// Index `k` covers `k * chunkLength ..< (k + 1) * chunkLength` of the line; `nil` is no colour.
   private var chunks: [[Span]?] = []
 
-  var isEmpty: Bool { chunks.allSatisfy { $0 == nil } }
-
-  mutating func set(_ spans: [Span], chunk: Int, lineLength: Int) {
+  mutating func set(_ spans: [Span], chunk: Int) {
     if chunks.count <= chunk {
       chunks.append(contentsOf: Array(repeating: nil, count: chunk + 1 - chunks.count))
     }
