@@ -65,12 +65,14 @@ extension TextView {
 
     guard
       let start = textStorage.findPrecedingOccurrenceOfCharacter(
-        in: characterSet.inverted, from: position),
-      let end = textStorage.findNextOccurrenceOfCharacter(in: characterSet.inverted, from: position)
+        in: characterSet.inverted, from: position)
     else {
       return NSRange(location: position, length: 0)
     }
-
+    // No boundary after the word: it runs to the end of the text.
+    let end =
+      textStorage.findNextOccurrenceOfCharacter(in: characterSet.inverted, from: position)
+      ?? textStorage.length
     return NSRange(start: start, end: end)
   }
 

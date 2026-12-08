@@ -64,9 +64,9 @@ extension NSTextStorage {
 
 extension NSString {
   fileprivate func character(at index: Int, isIn set: CharacterSet) -> Bool {
-    let unit = character(at: index)
-    // A surrogate half is never a member: only whole scalars are, as upstream's check found.
-    guard let scalar = Unicode.Scalar(unit) else { return false }
+    // A surrogate half is checked as U+FFFD, as upstream's one-unit substring decoded it: so an
+    // emoji counts as a word boundary, the replacement character not being alphanumeric.
+    let scalar = Unicode.Scalar(character(at: index)) ?? "\u{FFFD}"
     return set.contains(scalar)
   }
 }
