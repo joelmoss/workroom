@@ -196,7 +196,8 @@ app-bench-file-highlight: ## Benchmark the file viewer's highlight mapping (app 
 # release build, since the budgets were measured in one; run it on an idle Mac, as other work on
 # the machine shows up in the numbers. Puts a borderless window far off screen while it runs.
 # About a minute. TEXT_ENGINE_FIXTURE=swift_8mb (or swift_1mb, nonascii_1mb, nonascii_8mb) runs
-# one fixture, to profile it.
+# one fixture, to profile it. The fixtures are the repo's Swift sources at a pinned commit, read
+# with git, so every build is measured on the same text.
 app-bench-text-engine: ## Hold the text engine to its performance budgets (release; needs an idle Mac)
 	TEXT_ENGINE_PERF=1 swift test -c release -Xswiftc -enable-testing \
 	  --package-path macapp/Packages/TextEngine \
