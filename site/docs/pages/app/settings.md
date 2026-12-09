@@ -244,7 +244,7 @@ See [Updates and release channels](updates-and-channels.md).
 
 ### Daemon {nightly}
 
-Workroom's daemon runs your terminals and the app's repository reads in the background. **Status** says whether it is running. When none is, Workroom starts one as you open a terminal.
+Workroom's daemon runs your terminals and the app's repository reads in the background. Its row says whether it is running, with **Restart…** beside it. When none is, Workroom starts one as you open a terminal.
 
 **Restart…** restarts it, as **Workroom ▸ Restart Daemon…** does. Use it when terminals, the Changes view or the Agents view are stuck. See [Terminals or repositories are stuck](../help/troubleshooting.md#terminals-or-repositories-are-stuck).
 
