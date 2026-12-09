@@ -36,8 +36,9 @@ struct NativeFileProvider: FileProviding {
   static let maxDirectoryEntries = 20_000
 
   /// One level of the folder at `relative` under `root`, sorted by name: the daemon's
-  /// `read_directory`, which this must stay in step with. The leaf is opened without following a
-  /// link and the DESCRIPTOR must lie under the root, as `readVerified` checks a file.
+  /// `read_directory`, which this must stay in step with. Links on the way and at the leaf are
+  /// followed, and the DESCRIPTOR must lie under the root and not be the root itself, as
+  /// `readVerified` checks a file under `.followWithinRoot`. Each link entry says where it leads.
   static func readDirectory(
     root: String, relative: String, limit: Int = maxDirectoryEntries
   ) throws -> [FileDirectoryEntry] {
@@ -48,13 +49,12 @@ struct NativeFileProvider: FileProviding {
     else { throw FileServiceError.failed("Invalid relative folder path.") }
     guard let realRoot = realPath(root) else { throw FileServiceError.notFound(root) }
     let path = (root as NSString).appendingPathComponent(relative)
-    let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    let descriptor = open(path, O_RDONLY | O_DIRECTORY | O_NONBLOCK | O_CLOEXEC)
     guard descriptor >= 0 else {
       switch errno {
-      case ELOOP, ENOTDIR:
-        // A leaf link fails as either, depending on the flags' order of checks.
-        let isLink = (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) != nil
-        throw FileServiceError.refused(isLink ? "symbolic link" : "not a folder")
+      case ENOTDIR: throw FileServiceError.refused("not a folder")
+      // A loop of links.
+      case ELOOP: throw FileServiceError.refused("symbolic link")
       case ENOENT: throw FileServiceError.notFound(relative)
       default: throw FileServiceError.failed(String(cString: strerror(errno)))
       }
@@ -66,12 +66,15 @@ struct NativeFileProvider: FileProviding {
       throw FileServiceError.failed(message)
     }
     let rootComponents = URL(fileURLWithPath: realRoot).pathComponents
-    let components = URL(fileURLWithPath: String(cString: buffer)).pathComponents
-    guard components.count > rootComponents.count,
-      Array(components.prefix(rootComponents.count)) == rootComponents
-    else {
+    let folder = String(cString: buffer)
+    let components = URL(fileURLWithPath: folder).pathComponents
+    guard Array(components.prefix(rootComponents.count)) == rootComponents else {
       close(descriptor)
       throw FileServiceError.refused("outside the repository root")
+    }
+    guard components.count > rootComponents.count else {
+      close(descriptor)
+      throw FileServiceError.refused("the repository root itself")
     }
     // `fdopendir` takes the descriptor over; `closedir` closes it.
     guard let stream = fdopendir(descriptor) else {
@@ -86,17 +89,43 @@ struct NativeFileProvider: FileProviding {
         $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
       }
       if name == "." || name == ".." { continue }
-      var isDirectory = Int32(entry.pointee.d_type) == DT_DIR
-      if Int32(entry.pointee.d_type) == DT_UNKNOWN {
+      var type = Int32(entry.pointee.d_type)
+      if type == DT_UNKNOWN {
         var info = stat()
-        isDirectory =
-          fstatat(dirfd(stream), name, &info, AT_SYMLINK_NOFOLLOW) == 0
-          && (info.st_mode & S_IFMT) == S_IFDIR
+        if fstatat(dirfd(stream), name, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+          switch info.st_mode & S_IFMT {
+          case S_IFDIR: type = DT_DIR
+          case S_IFLNK: type = DT_LNK
+          default: break
+          }
+        }
       }
       guard entries.count < limit else { throw FileServiceError.listingTruncated }
-      entries.append(FileDirectoryEntry(name: name, directory: isDirectory))
+      if type == DT_LNK {
+        let (link, isDirectory) = whereLinkLeads(
+          (folder as NSString).appendingPathComponent(name), realRoot: rootComponents)
+        entries.append(FileDirectoryEntry(name: name, directory: isDirectory, link: link))
+      } else {
+        entries.append(FileDirectoryEntry(name: name, directory: type == DT_DIR))
+      }
     }
     return entries.sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+  }
+
+  /// Where the link at `path` leads, and whether it opens as a folder: the daemon's
+  /// `where_link_leads`. Only a folder inside the root, other than the root itself, does.
+  private static func whereLinkLeads(_ path: String, realRoot: [String]) -> (FileLink, Bool) {
+    let text = (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) ?? ""
+    guard let resolved = realPath(path) else {
+      return (FileLink(kind: .broken, target: text), false)
+    }
+    let components = URL(fileURLWithPath: resolved).pathComponents
+    guard components.count > realRoot.count, Array(components.prefix(realRoot.count)) == realRoot
+    else { return (FileLink(kind: .outside, target: text), false) }
+    var isDirectory: ObjCBool = false
+    let exists = FileManager.default.fileExists(atPath: resolved, isDirectory: &isDirectory)
+    let target = components.dropFirst(realRoot.count).joined(separator: "/")
+    return (FileLink(kind: .inside, target: target), exists && isDirectory.boolValue)
   }
 
   func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {

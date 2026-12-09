@@ -777,24 +777,46 @@ fn list_directory_request(root: &Path, path: &str) -> Value {
 }
 
 #[test]
-fn a_folder_lists_one_level_with_hidden_entries_and_links_as_leaves() {
+fn a_folder_lists_one_level_with_hidden_entries_and_what_each_link_leads_to() {
     let root = scratch("list-directory");
+    let outside = scratch("list-directory-elsewhere");
     let modules = root.join("node_modules");
     std::fs::create_dir_all(modules.join("left-pad/lib")).unwrap();
     std::fs::create_dir_all(modules.join(".bin")).unwrap();
     std::fs::write(modules.join(".package-lock.json"), b"{}").unwrap();
     std::fs::write(modules.join("left-pad/lib/index.js"), b"x").unwrap();
+    // pnpm's layout: a package is a link into the store beside it.
     symlink("left-pad", modules.join("alias")).unwrap();
+    symlink("left-pad/lib/index.js", modules.join("main.js")).unwrap();
+    symlink(&*outside, modules.join("linked")).unwrap();
+    symlink("gone", modules.join("dangling")).unwrap();
+    symlink("..", modules.join("app")).unwrap();
     let reply = list_directory_request(&root, "node_modules/");
     assert_eq!(
         reply["result"]["entries"],
         json!([
             {"name": ".bin", "directory": true},
             {"name": ".package-lock.json", "directory": false},
-            {"name": "alias", "directory": false},
+            {"name": "alias", "directory": true,
+             "link": {"kind": "inside", "target": "node_modules/left-pad"}},
+            {"name": "app", "directory": false,
+             "link": {"kind": "outside", "target": ".."}},
+            {"name": "dangling", "directory": false,
+             "link": {"kind": "broken", "target": "gone"}},
             {"name": "left-pad", "directory": true},
+            {"name": "linked", "directory": false,
+             "link": {"kind": "outside", "target": outside.to_str().unwrap()}},
+            {"name": "main.js", "directory": false,
+             "link": {"kind": "inside", "target": "node_modules/left-pad/lib/index.js"}},
         ]),
         "{reply}"
+    );
+    // A followed link reads what it leads to.
+    let followed = list_directory_request(&root, "node_modules/alias/lib");
+    assert_eq!(
+        followed["result"]["entries"],
+        json!([{"name": "index.js", "directory": false}]),
+        "{followed}"
     );
     let nested = list_directory_request(&root, "node_modules/left-pad/lib");
     assert_eq!(
@@ -813,13 +835,23 @@ fn a_folder_listing_stays_inside_the_root() {
     symlink(&*outside, root.join("out")).unwrap();
     symlink(&*outside, root.join("inside/out")).unwrap();
     symlink("real", root.join("inside/alias")).unwrap();
-    for path in ["out", "inside/out", "inside/alias"] {
+    symlink("..", root.join("inside/up")).unwrap();
+    for path in ["out", "inside/out"] {
         let reply = list_directory_request(&root, path);
         assert_eq!(
-            reply["error"]["Refused"], "symbolic link",
+            reply["error"]["Refused"], "outside the repository root",
             "{path}: {reply}"
         );
     }
+    // A link to the root is not followed: git lists the root.
+    let reply = list_directory_request(&root, "inside/up");
+    assert_eq!(
+        reply["error"]["Refused"], "the repository root itself",
+        "{reply}"
+    );
+    // A link that stays inside is followed.
+    let reply = list_directory_request(&root, "inside/alias");
+    assert_eq!(reply["result"]["entries"], json!([]), "{reply}");
     // A link on the way, not at the leaf: the descriptor check catches it.
     let reply = list_directory_request(&root, "out/deeper");
     assert_eq!(

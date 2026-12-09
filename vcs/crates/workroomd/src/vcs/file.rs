@@ -437,18 +437,44 @@ const LIST_DIRECTORY_TIMED_OUT: &str = "listing a folder timed out";
 #[derive(Debug, PartialEq)]
 pub(crate) struct DirectoryEntry {
     pub(crate) name: String,
-    /// A folder, judged without following a link: a link is a leaf, so the tree never walks through
-    /// one (an ignored `node_modules` is full of them).
+    /// Opens as a folder: a folder, or a link to a folder inside the root (pnpm's `node_modules`
+    /// is made of them).
     pub(crate) directory: bool,
+    /// Set when the entry is a symbolic link: where it leads.
+    pub(crate) link: Option<DirectoryLink>,
+}
+
+/// Where a link in a folder leads (#901).
+#[derive(Debug, PartialEq)]
+pub(crate) enum DirectoryLink {
+    /// To something inside the root, other than the root itself: followed. Its target is the
+    /// root-relative real path, so the app can watch it.
+    Inside(String),
+    /// Out of the root, or to the root itself: never followed. Its target is the link's own text.
+    Outside(String),
+    /// To nothing, or round a loop of links. Its target is the link's own text.
+    Broken(String),
+}
+
+impl DirectoryLink {
+    fn json(&self) -> Value {
+        let (kind, target) = match self {
+            DirectoryLink::Inside(target) => ("inside", target),
+            DirectoryLink::Outside(target) => ("outside", target),
+            DirectoryLink::Broken(target) => ("broken", target),
+        };
+        json!({"kind": kind, "target": target})
+    }
 }
 
 /// One level of a folder under the root, read from disk (#901): the contents of an ignored folder,
 /// which git's `--directory` listing names once and never walks. Everything under an ignored folder
 /// is ignored too (git cannot re-include a file inside one), so a plain read answers it exactly.
 ///
-/// Containment is `read`'s: the path takes `exec::relative`'s rule, the leaf is opened with
-/// `O_NOFOLLOW`, and the DESCRIPTOR's real path must lie under the root's, which catches a folder
-/// link on the way. Like a read's open, it runs under `FILESYSTEM_TIMEOUT` and counts towards the
+/// Containment is the file viewer's `read`: the path takes `exec::relative`'s rule, links on the
+/// way and at the leaf are followed, and the DESCRIPTOR's real path must lie under the root's and
+/// not be the root itself. So a link that stays inside the root opens (pnpm's packages), and one
+/// that leaves it is refused, whatever the path says. Each link entry says where it leads. Like a read's open, it runs under `FILESYSTEM_TIMEOUT` and counts towards the
 /// cap on workers left behind. It takes no `ReadSlot`: it buffers at most
 /// `MAX_DIRECTORY_ENTRIES` names, and a tree restoring several open folders asks for each at once.
 fn list_directory(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, FileError> {
@@ -471,7 +497,13 @@ fn list_directory(request: &Request, abandoned: &'static AtomicUsize) -> Result<
     )?;
     let entries: Vec<Value> = entries
         .into_iter()
-        .map(|entry| json!({"name": entry.name, "directory": entry.directory}))
+        .map(|entry| {
+            let mut value = json!({"name": entry.name, "directory": entry.directory});
+            if let Some(link) = &entry.link {
+                value["link"] = link.json();
+            }
+            value
+        })
         .collect();
     Ok(json!({ "entries": entries }))
 }
@@ -487,23 +519,12 @@ pub(crate) fn read_directory(
     let path = root.join(relative);
     let directory = std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NONBLOCK | libc::O_NOCTTY)
         .open(&path)
         .map_err(|error| match error.raw_os_error() {
-            // A leaf link fails as `ELOOP` or, with `O_DIRECTORY` (macOS), `ENOTDIR`. Only an
-            // answer, so a look at what it was can't let anything through.
-            Some(libc::ELOOP | libc::ENOTDIR) => {
-                let link = std::fs::symlink_metadata(&path)
-                    .is_ok_and(|metadata| metadata.file_type().is_symlink());
-                FileError::Refused(
-                    if link {
-                        "symbolic link"
-                    } else {
-                        "not a folder"
-                    }
-                    .into(),
-                )
-            }
+            Some(libc::ENOTDIR) => FileError::Refused("not a folder".into()),
+            // A loop of links.
+            Some(libc::ELOOP) => FileError::Refused("symbolic link".into()),
             _ => error.into(),
         })?;
     let real_path = descriptor_path(directory.as_raw_fd())?;
@@ -514,6 +535,13 @@ pub(crate) fn read_directory(
         return Err(FileError::Refused("the repository root itself".into()));
     }
     let mut entries = read_entries(directory, limit)?;
+    for entry in &mut entries {
+        if entry.link.is_some() {
+            let (link, directory) = where_link_leads(&real_path.join(&entry.name), &real_root);
+            entry.link = Some(link);
+            entry.directory = directory;
+        }
+    }
     entries.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(entries)
 }
@@ -558,10 +586,9 @@ fn read_entries(directory: std::fs::File, limit: usize) -> Result<Vec<DirectoryE
         if bytes == b"." || bytes == b".." {
             continue;
         }
-        let directory = match kind {
-            libc::DT_DIR => true,
-            libc::DT_UNKNOWN => entry_is_directory(stream.0, name),
-            _ => false,
+        let kind = match kind {
+            libc::DT_UNKNOWN => entry_type(stream.0, name),
+            kind => kind,
         };
         if entries.len() == limit {
             return Err(FileError::ListingTruncated(format!(
@@ -570,25 +597,54 @@ fn read_entries(directory: std::fs::File, limit: usize) -> Result<Vec<DirectoryE
         }
         entries.push(DirectoryEntry {
             name: String::from_utf8_lossy(bytes).into_owned(),
-            directory,
+            directory: kind == libc::DT_DIR,
+            // Marked here; where it leads is looked at once the folder is read.
+            link: (kind == libc::DT_LNK).then(|| DirectoryLink::Broken(String::new())),
         });
     }
     Ok(entries)
 }
 
-/// Whether `name` in the open folder `stream` is a folder, not following a link: for a filesystem
-/// whose `readdir` reports no type.
-fn entry_is_directory(stream: *mut libc::DIR, name: &std::ffi::CStr) -> bool {
+/// `name`'s type in the open folder `stream` as a `DT_` value, not following a link: for a
+/// filesystem whose `readdir` reports no type.
+fn entry_type(stream: *mut libc::DIR, name: &std::ffi::CStr) -> u8 {
     // SAFETY: `stream` is live, `name` NUL-terminated, and `stat` is written before it is read.
-    unsafe {
+    let mode = unsafe {
         let mut stat: libc::stat = std::mem::zeroed();
-        libc::fstatat(
+        if libc::fstatat(
             libc::dirfd(stream),
             name.as_ptr(),
             &mut stat,
             libc::AT_SYMLINK_NOFOLLOW,
-        ) == 0
-            && (stat.st_mode & libc::S_IFMT) == libc::S_IFDIR
+        ) != 0
+        {
+            return libc::DT_UNKNOWN;
+        }
+        stat.st_mode & libc::S_IFMT
+    };
+    match mode {
+        libc::S_IFDIR => libc::DT_DIR,
+        libc::S_IFLNK => libc::DT_LNK,
+        _ => libc::DT_REG,
+    }
+}
+
+/// Where the link at `path` leads, and whether it opens as a folder: only a folder inside
+/// `real_root` does. The tree reads one level at a time, so a link back up the tree makes a deeper
+/// path on each open, never a loop.
+fn where_link_leads(path: &Path, real_root: &Path) -> (DirectoryLink, bool) {
+    let text = std::fs::read_link(path)
+        .map(|target| target.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let Ok(resolved) = std::fs::canonicalize(path) else {
+        return (DirectoryLink::Broken(text), false);
+    };
+    match resolved.strip_prefix(real_root) {
+        Ok(inside) if !inside.as_os_str().is_empty() => (
+            DirectoryLink::Inside(inside.to_string_lossy().into_owned()),
+            resolved.is_dir(),
+        ),
+        _ => (DirectoryLink::Outside(text), false),
     }
 }
 
