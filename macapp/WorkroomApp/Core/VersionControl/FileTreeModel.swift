@@ -348,6 +348,9 @@ final class FileTreeModel: ObservableObject {
     self.subfolder = subfolder
     isPlain = plain
     readsSubfolderFromDisk = false
+    // A folder outside any repository is read plainly: never as the ignored folder left (#901).
+    readsIgnoredSubfolder = false
+    diskBaseTarget = nil
     plainListings = [:]
     forgetIgnoredFolders()
     expanded = recalledExpansion()
@@ -877,6 +880,8 @@ final class FileTreeModel: ObservableObject {
       }
       self.setRoots(self.plainTree(base))
       if self.state != .loaded { self.state = .loaded }
+      // A folder left open in an ignored one reads now it shows again.
+      if ignored { self.readOpenIgnoredFolders(unreadOnly: true) }
     }
   }
 
