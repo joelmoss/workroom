@@ -157,6 +157,16 @@ final class FollowedRepositoryRegistrationRetryTests: FollowedRepositoryPullRequ
     assertOffersWrites(store, root)
   }
 
+  /// Value: protects=the followed repository's Changes coming back after a daemon restart, which
+  /// no sweep covers; fails_when=the restart's per-window refresh skips it; seam=AppStore,
+  /// DaemonRestart.refreshWindow; no_claim=the connection refresh around it
+  func testADaemonRestartsWindowRefreshRetriesTheFollowedRepository() async throws {
+    let (_, store, _, root) = try await unregisteredRepository()
+    DaemonRestart.refreshWindow(store)
+    await settle(store)
+    assertOffersWrites(store, root)
+  }
+
   /// Value: protects=a write clicked while the registration was still resolving, which then came
   /// back empty; fails_when=it says the repository is no longer available while the terminal is
   /// still in it; why_new=lane B review L2; seam=AppStore, the registration seam held open;
