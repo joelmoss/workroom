@@ -196,11 +196,9 @@ final class DaemonRestartUITests: XCTestCase {
     let title = app.staticTexts["about.daemonRestartTitle"]
     let detail = app.staticTexts["about.daemonRestartDetail"]
     XCTAssertTrue(
-      poll(timeout: 2) {
-        self.text(status) == "Restarting…" && self.text(title) == Self.restarting
-          && !button.isEnabled
-      },
-      "it says it is restarting, with Restart… disabled: \(text(status)), \(text(title))")
+      poll(timeout: 2) { self.text(title) == Self.restarting && !button.isEnabled },
+      "it says it is restarting, with Restart… disabled: \(text(title))")
+    XCTAssertFalse(status.exists, "the restart takes the status's place in the one row")
     XCTAssertEqual(text(detail), "Handing terminals over…")
     XCTAssertTrue(app.descendants(matching: .any)["about.restartDaemonProgress"].exists)
     XCTAssertTrue(app.sheets.count == 0, "no alert: Settings shows it in its row")
@@ -211,7 +209,6 @@ final class DaemonRestartUITests: XCTestCase {
     XCTAssertEqual(text(detail), "Terminals kept.")
     let done = app.buttons["about.daemonRestartDone"]
     XCTAssertTrue(done.exists, "Done replaces Restart…")
-    XCTAssertTrue(poll(timeout: 3) { self.text(status) == "Running" })
     // Let the symbol's change settle for the screenshot.
     RunLoop.current.run(until: Date().addingTimeInterval(0.6))
     keep(app, "About after a restart")
@@ -220,6 +217,7 @@ final class DaemonRestartUITests: XCTestCase {
     XCTAssertTrue(poll(timeout: 3) { !title.exists }, "Done puts the result away")
     XCTAssertTrue(button.waitForExistence(timeout: 3))
     XCTAssertTrue(button.isEnabled)
+    XCTAssertTrue(poll(timeout: 3) { self.text(status) == "Running" }, "status: \(text(status))")
   }
 
   func testAboutAsksOnItsWindowAndCancelLeavesItAsItWas() throws {

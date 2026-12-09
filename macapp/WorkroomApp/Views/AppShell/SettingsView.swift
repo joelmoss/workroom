@@ -706,37 +706,22 @@ private struct AboutSettingsPane: View {
   }
 }
 
-/// Settings ▸ About ▸ Daemon: whether this Mac's daemon runs, and Restart…, which goes through the
-/// same restart as Workroom ▸ Restart Daemon… (`DaemonRestart`). Each row is a native
-/// `LabeledContent` with a title and a caption, as the Railway account row is, so the controls
-/// line up with the rest of the pane. While a restart runs, the Restart row shows it in place: a
-/// turning symbol, "Restarting the daemon…" and the step; then the result, with Done to put it
-/// away.
+/// Settings ▸ About ▸ Daemon: one native `LabeledContent` row, as the Railway account row is, so
+/// it lines up with the rest of the pane. On the left, whether this Mac's daemon runs (a dot and
+/// its state) over a caption; on the right, Restart…, which goes through the same restart as
+/// Workroom ▸ Restart Daemon… (`DaemonRestart`). While a restart runs, the left side shows it in
+/// place: "Restarting the daemon…" and the step, with a turning symbol beside the button; then the
+/// result, with Done in place of Restart… to put it away.
 private struct DaemonSection: View {
   @ObservedObject private var restart = DaemonRestart.shared
 
-  private static let restartCaption =
-    "Keeps your terminals when it can, and asks before ending them."
+  private static let caption =
+    "Runs your terminals and repository reads in the background. Restarting keeps your "
+    + "terminals when it can, and asks before ending them."
 
   var body: some View {
     let status = restart.status
     Section {
-      LabeledContent {
-        HStack(spacing: 6) {
-          Circle()
-            .fill(color(status))
-            .frame(width: 8, height: 8)
-            .accessibilityHidden(true)
-          Text(status.text)
-            .foregroundStyle(.secondary)
-            .accessibilityIdentifier("about.daemonStatus")
-        }
-        .help(status.help)
-      } label: {
-        Text("Status")
-        Text("Runs your terminals and repository reads in the background.")
-      }
-
       LabeledContent {
         HStack(spacing: 8) {
           if let phase = symbolPhase {
@@ -767,8 +752,16 @@ private struct DaemonSection: View {
               .accessibilityIdentifier("about.daemonRestartDetail")
           }
         } else {
-          Text("Restart")
-          Text(Self.restartCaption)
+          HStack(spacing: 6) {
+            Circle()
+              .fill(color(status))
+              .frame(width: 8, height: 8)
+              .accessibilityHidden(true)
+            Text(status.text)
+              .accessibilityIdentifier("about.daemonStatus")
+          }
+          .help(status.help)
+          Text(Self.caption)
         }
       }
       .animation(.smooth(duration: 0.25), value: restart.state)
