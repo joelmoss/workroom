@@ -781,17 +781,22 @@ final class FileTreeTests: XCTestCase {
   }
 
   /// A terminal in an ignored folder with more entries than a host answers with (a Rust
-  /// `target/debug/deps`) still lists it: the cap is the host's, and this is read here.
+  /// `target/debug/deps`) still lists it: the cap is the host's, and this is read here. (Making
+  /// 20,000 files floods the system's file events, so later tests' watches see stale ones.)
   func testAFollowedIgnoredFolderIsReadWhateverItsSize() throws {
+    XCTAssertGreaterThan(FileTreeModel.ignoredReadLimit, NativeFileProvider.maxDirectoryEntries)
     let dir = NSTemporaryDirectory() + "big-\(UUID().uuidString)"
     defer { try? FileManager.default.removeItem(atPath: dir) }
     try FileManager.default.createDirectory(
       atPath: dir + "/target/deps", withIntermediateDirectories: true)
-    for index in 0...NativeFileProvider.maxDirectoryEntries {
+    for index in 0..<3 {
       FileManager.default.createFile(atPath: dir + "/target/deps/\(index)", contents: nil)
     }
     let read = FileTreeModel.readPlain(["target/deps"], under: dir, ignored: true)
-    XCTAssertEqual(read["target/deps"]?.count, NativeFileProvider.maxDirectoryEntries + 1)
+    XCTAssertEqual(read["target/deps"]?.count, 3)
+    XCTAssertThrowsError(
+      try NativeFileProvider.readDirectory(root: dir, relative: "target/deps", limit: 2),
+      "the limit is what refuses a read")
   }
 
   /// Opening a link that leads inside reads it like any ignored folder, and the watch learns where
