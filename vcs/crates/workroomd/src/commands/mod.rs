@@ -665,7 +665,8 @@ const COMMANDS: &[Command] = &[
                  every terminal in it, and starts a new daemon, in which the Workroom app opens \
                  each terminal again. Only on a Mac: on a remote host it never ends the daemon, \
                  and says to restart it from the Workroom app, which reconnects the host. With no \
-                 daemon running, it starts one. With --json, `outcome` says which happened: \
+                 daemon running, it starts one, but never over anything at the socket's path \
+                 that is not a socket. With --json, `outcome` says which happened: \
                  `kept_sessions`, `ended_sessions` or `started`.",
             ),
             ..subcommand(

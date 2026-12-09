@@ -151,7 +151,7 @@ The commands that drive terminals (`sessions`, `capture`, `wait`, `send`, `comma
 | ------ | ---- | ------- |
 | `TargetAmbiguous` | 3 | More than one terminal matches the target, so nothing was done. |
 | `TargetNotFound` | 3 | No terminal matches the target. |
-| `DaemonUnreachable` | 7 | No daemon answers: the command ran outside a Workroom terminal, or `WORKROOM_DAEMON` names a socket nothing listens on. From `daemon restart`: the old daemon would not exit, or the new one did not answer. |
+| `DaemonUnreachable` | 7 | No daemon answers: the command ran outside a Workroom terminal, or `WORKROOM_DAEMON` names a socket nothing listens on. From `daemon restart`: the old daemon would not exit, or the new one did not answer; or a daemon holds the socket's lock but can't be reached, and which process it is can't be told; or `--socket` names something that is not a socket, which it leaves alone. |
 | `DaemonTooOld` | 7 | The daemon is older than the command needs. Run `"$WORKROOM_DAEMON.bin/path/workroom"`, the one that matches it. If that says so too, the daemon needs updating, which updating the app does. |
 | `WaitTimeout` | 8 | The `--timeout` passed before what was waited for happened. |
 | `AgentBusy` | 3 | The coding agent is working or waiting on a question, so the prompt wasn't given. `error.details` says whether the text was typed but not submitted. |
