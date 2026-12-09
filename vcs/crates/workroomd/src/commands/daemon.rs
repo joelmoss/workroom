@@ -470,11 +470,11 @@ fn end(socket: &Path, pid: i32) -> Result<(), CliError> {
         return wait_for_lock(socket);
     };
     // A command run from one of its terminals is hung up with it; it must live to start the next.
+    // Only until then: an ignored SIGHUP would pass to the daemon it starts.
     let own = std::process::id() as i32;
-    if wr_exec::ancestry(own).contains(&pid) {
-        // SAFETY: plain integers; ignoring SIGHUP replaces no handler this program relies on.
-        unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
-    }
+    let _hang_ups = wr_exec::ancestry(own)
+        .contains(&pid)
+        .then(HangUpsIgnored::new);
     let left = left_behind(pid, own);
     // SAFETY: `kill` takes no pointers; `pid` is the socket's peer and still the process recorded.
     unsafe { libc::kill(pid, libc::SIGTERM) };
@@ -492,6 +492,25 @@ fn end(socket: &Path, pid: i32) -> Result<(), CliError> {
     }
     end_left_behind(&left);
     wait_for_lock(socket)
+}
+
+/// SIGHUP ignored while this lives, then what it was before.
+struct HangUpsIgnored(libc::sighandler_t);
+
+impl HangUpsIgnored {
+    fn new() -> HangUpsIgnored {
+        // SAFETY: plain integers; the previous disposition is kept to put back.
+        HangUpsIgnored(unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) })
+    }
+}
+
+impl Drop for HangUpsIgnored {
+    fn drop(&mut self) {
+        if self.0 != libc::SIG_ERR {
+            // SAFETY: plain integers; the disposition `signal` returned in `new`.
+            unsafe { libc::signal(libc::SIGHUP, self.0) };
+        }
+    }
 }
 
 /// Whether process `pid`, which started at `start`, has gone: no such process, a zombie, or

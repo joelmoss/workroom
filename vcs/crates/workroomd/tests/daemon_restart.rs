@@ -229,6 +229,57 @@ fn a_daemon_that_refuses_is_ended_only_when_asked() {
     assert_eq!(pid_of(&kept, "pid"), new);
 }
 
+/// Run from one of the daemon's own terminals, as a person does when the daemon is stuck, the
+/// command outlives the hang-up that ending its own terminal sends it, and starts the new daemon.
+#[test]
+fn ending_sessions_from_one_of_its_terminals_still_starts_a_new_daemon() {
+    use std::io::Write;
+    let workspace = Workspace::new("restart-self");
+    let socket = workspace.socket();
+    let mut ends = Ends::default();
+    let refusing = [("WORKROOMD_TEST_REFUSE_HAND_OFF", "1")];
+    let output = restart(&socket, &[], &refusing);
+    let old = pid_of(&envelope(&output), "pid");
+    ends.add(old);
+    let session = "5b5b5b5b-0000-4000-8000-000000000004";
+    let shell = detached_session(&socket, session);
+
+    let out = workspace.dir.join("out.json");
+    let mut client = attach(&socket, session);
+    std::thread::sleep(Duration::from_millis(300));
+    let line = format!(
+        "'{}' daemon restart --end-sessions --json --socket '{}' > '{}' 2>&1\n",
+        daemon_binary().display(),
+        socket.display(),
+        out.display()
+    );
+    let stdin = client.stdin.as_mut().expect("stdin");
+    stdin.write_all(line.as_bytes()).expect("write");
+    stdin.flush().expect("flush");
+    let mut ended = serde_json::Value::Null;
+    assert!(
+        wait_for(Duration::from_secs(30), || {
+            ended = std::fs::read(&out)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or(serde_json::Value::Null);
+            !ended.is_null()
+        }),
+        "the command never finished: {:?}",
+        std::fs::read_to_string(&out)
+    );
+    assert_eq!(ended["outcome"], "ended_sessions", "{ended}");
+    let new = pid_of(&ended, "pid");
+    ends.add(new);
+    assert_eq!(pid_of(&ended, "previous_pid"), old);
+    assert!(!alive(old) && alive(new), "{ended}");
+    assert!(
+        wait_for(Duration::from_secs(5), || !alive(shell)),
+        "the terminal's shell is still running"
+    );
+    assert!(wait_listening(&socket, Duration::from_secs(1)));
+}
+
 /// A run session's server that left its supervisor's process group outlives a daemon killed by a
 /// signal, which skips the daemon's own sweep (`sweep_run_session`); `--end-sessions` ends it as
 /// that sweep would.
