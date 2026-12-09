@@ -182,8 +182,9 @@ final class DaemonRestart: ObservableObject {
       """)
     // Counted before anything attaches again: a resume that is declined forgets its record.
     let ended = result.outcome == .keptSessions ? [] : panes()
-    await refreshConnection()
+    // The panes first: their attach needs only the new daemon, which the CLI waited for.
     for pane in ended { pane.reattach() }
+    await refreshConnection()
     return Self.resultText(result.outcome, plan: DaemonRestartPlan(ended))
   }
 
@@ -324,7 +325,8 @@ extension DaemonRestart {
     for store in WindowRegistry.shared.allStores {
       store.refreshHistoryIfActive()
       store.refreshRemoteStateIfActive()
-      await store.reloadIfStale(minInterval: 0)
+      // Not awaited: a `list` per window, bounded at 5 s, needn't hold the result.
+      Task { await store.reloadIfStale(minInterval: 0) }
     }
   }
 
@@ -375,8 +377,11 @@ extension DaemonRestart {
     let alert = NSAlert()
     switch state {
     case .done(let text):
+      // "Daemon restarted." as the title, what became of the terminals under it.
       alert.alertStyle = .informational
-      alert.messageText = text
+      let (title, detail) = splitResult(text)
+      alert.messageText = title
+      alert.informativeText = detail
     case .failed(let message):
       alert.alertStyle = .warning
       alert.messageText = failureTitle
@@ -385,6 +390,12 @@ extension DaemonRestart {
       return
     }
     Task { _ = await present(alert) }
+  }
+
+  /// A result's first sentence, and the rest ("" when there is none).
+  static func splitResult(_ text: String) -> (String, String) {
+    guard let end = text.range(of: ". ") else { return (text, "") }
+    return (String(text[..<end.lowerBound]) + ".", String(text[end.upperBound...]))
   }
 
   private static func present(_ alert: NSAlert) async -> NSApplication.ModalResponse {
