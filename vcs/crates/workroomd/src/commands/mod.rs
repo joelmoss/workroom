@@ -656,8 +656,10 @@ const COMMANDS: &[Command] = &[
         subcommands: &[Command {
             long: Some(
                 "Restart the session daemon, the process that runs every terminal, as when it \
-                 stops answering. It keeps the terminals running when it can: it replaces the \
-                 daemon's program in place, and every terminal and what runs in it carries on. \
+                 stops answering. It keeps the terminals running when it can: it starts the \
+                 daemon's own program again in place, and every terminal and what runs in it \
+                 carries on. It runs this workroom binary instead only when the daemon's program \
+                 file is gone. \
                  When it can't, such as when a git command is stuck in the daemon, it says why and \
                  changes nothing, unless --end-sessions is given: then it ends the daemon and \
                  every terminal in it, and starts a new daemon, in which the Workroom app opens \

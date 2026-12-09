@@ -5,11 +5,11 @@
 //! refused every request, say), and a person had no way to replace it. This does, in order:
 //!
 //! 1. **Nothing listening** on the socket: a daemon is started there (`started`).
-//! 2. **Keep the sessions**: a forced hand-off to this binary (`crate::daemon::handoff`), which
-//!    replaces the program in place with `execve`, so the pid and every shell stay
-//!    (`kept_sessions`). A daemon newer than this binary refuses it as older, and is handed off
-//!    to its own program instead. Refusals that pass (a repository command running, a session
-//!    ending) are retried for [`RETRY_FOR`].
+//! 2. **Keep the sessions**: a forced hand-off (`crate::daemon::handoff`) to the program the
+//!    daemon already runs, or to this binary only when that file is gone ([`hand_off_binary`]),
+//!    which replaces the program in place with `execve`, so the pid and every shell stay
+//!    (`kept_sessions`). Refusals that pass (a repository command running, a session ending) are
+//!    retried for [`RETRY_FOR`].
 //! 3. **End the sessions**, only with `--end-sessions` and only when step 2 can't keep them:
 //!    SIGTERM, then SIGKILL, to the pid the socket's peer credential names, never one found by
 //!    name, then a new daemon (`ended_sessions`). Without the flag it fails with
@@ -368,8 +368,8 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Replaces daemon `pid`'s program in place, keeping every session: a forced hand-off to this
-/// binary, or to the daemon's own program when it refuses this one as older. Why not, otherwise.
+/// Replaces daemon `pid`'s program in place, keeping every session: a forced hand-off to the
+/// program it runs ([`hand_off_binary`]). Why not, otherwise.
 fn keep_sessions(socket: &Path, pid: i32, version: u16, stream: UnixStream) -> Result<(), Kept> {
     if version < MIN_HANDOFF_VERSION {
         return Err(Kept {
@@ -379,11 +379,7 @@ fn keep_sessions(socket: &Path, pid: i32, version: u16, stream: UnixStream) -> R
             ),
         });
     }
-    let ours = std::env::current_exe().map_err(|error| Kept {
-        reason: Reason::Failed,
-        detail: format!("this binary can't be found: {error}"),
-    })?;
-    let mut binary = ours.clone();
+    let binary = hand_off_binary(pid)?;
     let started = Instant::now();
     let mut backoff = FIRST_BACKOFF;
     let mut first = Some(stream);
@@ -424,19 +420,6 @@ fn keep_sessions(socket: &Path, pid: i32, version: u16, stream: UnixStream) -> R
                 });
             }
             Answer::Refused(text) => match refusal(&text) {
-                // Newer than this binary: its own program is no older than itself.
-                Refusal::Older if binary == ours => {
-                    match crate::terminal::process::executable_path(pid)
-                        .map(PathBuf::from)
-                        .filter(|own| own.is_file() && *own != ours)
-                    {
-                        Some(own) => {
-                            binary = own;
-                            continue;
-                        }
-                        None => (Reason::Failed, text),
-                    }
-                }
                 Refusal::Older => (Reason::Failed, text),
                 Refusal::Other(reason) => (reason, text),
             },
@@ -448,6 +431,24 @@ fn keep_sessions(socket: &Path, pid: i32, version: u16, stream: UnixStream) -> R
         std::thread::sleep(backoff);
         backoff = (backoff * 2).min(MAX_BACKOFF);
     }
+}
+
+/// The program daemon `pid` is handed to: the file it runs, as the kernel has it, when that is
+/// still a regular file, so a restart replaces the process and never the build. The app updates
+/// its bundle's binary in place, so that file is the app's current build; a separately installed
+/// CLI run from another terminal must not swap the app's daemon onto its own. This binary only
+/// when the daemon's file is gone (deleted or replaced on Linux, where `/proc` then names no file).
+fn hand_off_binary(pid: i32) -> Result<PathBuf, Kept> {
+    if let Some(own) = crate::terminal::process::executable_path(pid)
+        .map(PathBuf::from)
+        .filter(|own| own.is_file())
+    {
+        return Ok(own);
+    }
+    std::env::current_exe().map_err(|error| Kept {
+        reason: Reason::Failed,
+        detail: format!("neither its program nor this binary can be found: {error}"),
+    })
 }
 
 /// A new greeted connection to the daemon on `socket`, which must still be process `pid`.
