@@ -20,7 +20,7 @@ final class QuickTerminalPanesTests: XCTestCase {
     sessions.recordUnrecognizedTool = { _ in }
     sessions.recency = SwitcherRecency()
     sessions.resolveBranch = { "branch\($0)" }
-    // No real background helper: a test surface never attaches, so no session is ever opened.
+    // No real daemon: a test surface never attaches, so no session is ever opened.
     sessions.sessionService = PersistentSessionService(
       probe: { _ in backend }, ownership: { _ in .notOwned })
     if quickTerminal {

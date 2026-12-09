@@ -86,7 +86,7 @@ If a program left a request behind, for example because it crashed in the middle
 
 Marks work in terminals on remote hosts too. When Workroom loses its link to a host, there is nothing to answer, so a terminal's waiting or finished mark gives way to a grey cloud with a line through it. Hover the cloud to read that the connection was lost and Workroom is reconnecting, then what the terminal last showed. A workroom's row shows the cloud only when every terminal waiting in it is cut off: while one can still be answered, the row keeps the hand. The cloud can't be clicked. The menu bar list says how many requests are disconnected. **Clear Status** waits for the link before it clears a mark.
 
-Panes that do not run under Workroom's background helper, such as Investigate tabs, never show program status. A run tab runs under the helper, so it shows program status too.
+Panes that do not run under Workroom's daemon, such as Investigate tabs, never show program status. A run tab runs under the daemon, so it shows program status too.
 
 ### For program authors
 

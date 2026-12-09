@@ -106,7 +106,7 @@ final class GlassOtherWindowsTests: XCTestCase {
     controller.makeSurface = {
       GhosttySurfaceView(workingDirectory: $0, command: $1, spawnsSurface: false)
     }
-    // No real background helper; its first health check already answered, so the summon is now.
+    // No real daemon; its first health check already answered, so the summon is now.
     let service = PersistentSessionService(
       probe: { _ in .notBundled }, ownership: { _ in .notOwned })
     _ = service.backend

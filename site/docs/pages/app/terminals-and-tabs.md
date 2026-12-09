@@ -146,7 +146,7 @@ Log out and back in so apps you open from the Dock see the new shell, then open 
 
 ## Terminals that outlive their tabs
 
-A terminal's shell is held by a background helper, not by its tab. That is why terminals keep running when you quit Workroom, and reattach when you open it again. Closing a terminal ends it. Run commands are kept too, unless you choose to stop them when you quit (see [Quitting with a run going](#quitting-with-a-run-going)). Standalone terminals, terminal groups and the Quick Terminal's terminals are kept in the same way, and reattach when you open Workroom again.
+A terminal's shell is held by Workroom's daemon, a program that runs in the background, not by its tab. That is why terminals keep running when you quit Workroom, and reattach when you open it again. Closing a terminal ends it. Run commands are kept too, unless you choose to stop them when you quit (see [Quitting with a run going](#quitting-with-a-run-going)). Standalone terminals, terminal groups and the Quick Terminal's terminals are kept in the same way, and reattach when you open Workroom again.
 
 > [!NOTE]
 > Before Workroom 3.0 this was a setting named **Persist sessions**. It is gone, and terminals always survive a quit.
@@ -164,13 +164,13 @@ These images don't come back:
 
 ### Restoring hidden terminals
 
-When you reopen Workroom, visible panes reconnect immediately. Hidden terminal tabs reconnect gradually after the window appears, so restoring many panes leaves room for clicks and typing. Their shells and commands keep running in the background helper throughout.
+When you reopen Workroom, visible panes reconnect immediately. Hidden terminal tabs reconnect gradually after the window appears, so restoring many panes leaves room for clicks and typing. Their shells and commands keep running in the daemon throughout.
 
 ### Programs that resume after a restart
 
-A restart of your Mac, or a crash of the background helper, ends every terminal's shell. When you open Workroom again, a terminal whose program said how to start itself again gets that program back, in the folder it was in, instead of an empty shell, so a coding agent that reports itself carries on its conversation. Once the program has started, the terminal says **Resumed Claude Code**, or **Resumed** and the program's name for any other.
+A restart of your Mac, or a crash of the daemon, ends every terminal's shell. When you open Workroom again, a terminal whose program said how to start itself again gets that program back, in the folder it was in, instead of an empty shell, so a coding agent that reports itself carries on its conversation. Once the program has started, the terminal says **Resumed Claude Code**, or **Resumed** and the program's name for any other.
 
-- Only a restart or a crash brings a program back. A terminal that was stopped, or whose shell exited, while the background helper kept running opens a new shell, and Workroom forgets the program.
+- Only a restart or a crash brings a program back. A terminal that was stopped, or whose shell exited, while the daemon kept running opens a new shell, and Workroom forgets the program.
 - When you quit the resumed program, the terminal stays open at a shell prompt in that folder.
 - The resumed program runs as a job of the terminal's shell, as if you had typed it: ⌃Z suspends it to the prompt, and `fg` brings it back. Its command line never goes into your shell's history.
 - If the program can't start, or exits with an error within 5 seconds of starting, the terminal says **Couldn't resume** and the program's name, and leaves you at a shell prompt. Workroom then forgets the program, so it doesn't try again after the next restart.
@@ -206,7 +206,7 @@ Click it to see **Detached terminals**. Each row shows the terminal's title and 
 
 A remote workroom's detached sessions are the sessions on its host that no tab shows, on this Mac or on another one. The workroom's run command isn't listed. The list fills in once Workroom is connected to the host and is checked again every 30 seconds, so a session another Mac lets go shows up within half a minute. If the Mac showing a session goes to sleep or loses its network, the session shows up here within about a minute and a half. When that Mac comes back, its tab carries on with the session, unless it was stopped meanwhile. It is empty while the host is asleep, stopped or out of reach. It never wakes or starts the host.
 
-Only the host account that started a session can see it. Each account on a host has its own background helper, and only that account can reach it, so someone signed in to the host as a different user never sees your sessions and can't open or stop them. Anyone who can sign in to the host as you can see them, as they could from a shell.
+Only the host account that started a session can see it. Each account on a host has its own daemon, and only that account can reach it, so someone signed in to the host as a different user never sees your sessions and can't open or stop them. Anyone who can sign in to the host as you can see them, as they could from a shell.
 
 ### Stop all detached terminals
 
@@ -240,7 +240,7 @@ Right-click a project row in the sidebar, a workroom, or its Run terminal tab to
 
 ### Quitting with a run going
 
-A run command is held by the background helper, as a terminal is, so it can keep running after you quit. The first time you quit with a run going, Workroom asks whether to keep your dev servers running or stop them, and remembers your answer. Change it in **Settings ▸ General ▸ When quitting with dev servers running**: **Ask**, **Keep running** or **Stop**. An update always keeps them running, whatever you chose.
+A run command is held by the daemon, as a terminal is, so it can keep running after you quit. The first time you quit with a run going, Workroom asks whether to keep your dev servers running or stop them, and remembers your answer. Change it in **Settings ▸ General ▸ When quitting with dev servers running**: **Ask**, **Keep running** or **Stop**. An update always keeps them running, whatever you chose.
 
 With **Stop**, the tab of each run that quitting stops is closed and does not come back.
 
@@ -251,7 +251,7 @@ When you open Workroom again, every other run's tab comes back where you left it
 - A run that exited or failed while Workroom was closed comes back stopped, with the toast that says how it ended.
 - A run that ended because your Mac or its host restarted comes back stopped, and says so. Nothing starts by itself.
 
-If Workroom's background helper isn't running, the run tab says so and runs nothing. Press Run to try again.
+If Workroom's daemon isn't running, the run tab says so and runs nothing. Press Run to try again.
 
 ### Idle stopped runs
 
@@ -271,7 +271,7 @@ The Quick Terminal is a window of shells of its own that slides in from the top 
 - You can also open it with the Quick Terminal button in the activity bar at the window's right edge, above the appearance button, which slides it away too while it shows. **File ▸ Quick Terminal** opens it too, and while it shows, the menu item slides it away, as the shortcut does. **Quick Terminal** in the **+** menu at the top of the sidebar's **Open Tabs** view opens it as well.
 - Its tabs and panes work as a workroom's do. <kbd>⌘T</kbd> or the **+** opens a tab in the **New terminals open in** folder, and <kbd>⌘1</kbd>–<kbd>⌘9</kbd> pick one. Drag a tab along the tab bar to reorder it, or onto a pane's edge to split it there. <kbd>⌘D</kbd> splits the focused pane to the right and <kbd>⇧⌘D</kbd> below, and <kbd>⌃⌘</kbd> with an arrow key moves between panes. Each pane has its title bar, focus border and footer, with the folder its shell is in and that folder's branch. See [Splits and windows](splits-and-windows.md).
 - Its terminals' notifications work as a workroom terminal's do. They go in the notification list as "Quick Terminal", count on the bell, the menu bar and the Dock badge, and show as a toast or a banner. Programs that report status, such as Claude Code and Codex, get the "needs you" and finished-turn alerts too. Opening one slides the Quick Terminal in on that pane. While the Quick Terminal is in front, toasts show in it. Closing it removes its notifications. See [Notifications](notifications.md).
-- Its shells run in Workroom's background helper, as a workroom's do. They are kept when you quit, and come back when you open Workroom again, as a workroom's do, whatever happens to the panel. A crash doesn't end them either.
+- Its shells run in Workroom's daemon, as a workroom's do. They are kept when you quit, and come back when you open Workroom again, as a workroom's do, whatever happens to the panel. A crash doesn't end them either.
 - **Move to…** works on a Quick Terminal pane as on any terminal, and lists the Quick Terminal among the places other terminals can go. Click **Move to…** in the pane's title bar, or right-click its tab or the terminal, and pick a standalone terminal, a group or a workroom. With more than one window open, the workrooms are listed under each window. Dragging works too: drag its tab or title bar out of the panel and drop it on a window. It joins the workroom whose tab or pane you drop it on, or that window's selected one if you drop it anywhere else in the window. From then on it is that workroom's terminal. A workroom on a remote host can't take one. A pane can also pop out to a window of its own with **Move to New Window**, and **Move Back to Main Window** returns it.
 - <kbd>⌘W</kbd> closes the focused pane and ends its shell. **Confirm before closing a terminal** applies, as it does in a workroom. A pane whose shell exits stays open until you close it, also as in a workroom. Closing the last tab hides the Quick Terminal. The group outlives its terminals, so the next time you open it you get a new shell. A starting folder set on its row applies to its new terminals, as it does for any terminal group; with none set they start in **New terminals open in**.
 - **Settings ▸ Terminal ▸ Quick Terminal** chooses the edge it slides in from, whether it slides away when it loses focus and its starting folder, which otherwise follows **New terminals open in** in Settings ▸ Terminal. A new folder applies from the next new shell. See [Settings](settings.md#quick-terminal).

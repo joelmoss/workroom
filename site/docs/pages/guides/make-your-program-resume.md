@@ -3,7 +3,7 @@ title: Make your own program resume after a restart
 description: Have a program or script you run in a Workroom terminal come back where it was after your Mac restarts, by reporting how to start it again over the Program Resume Protocol (OSC 7577).
 ---
 
-When your Mac restarts, or Workroom's background helper stops unexpectedly, a terminal whose program said how to start itself again gets that program back, in its folder, instead of an empty shell. Claude Code does this through a hook Workroom installs. Any program of yours can do it too, by sending the terminal a short report over the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume) (OSC 7577).
+When your Mac restarts, or Workroom's daemon stops unexpectedly, a terminal whose program said how to start itself again gets that program back, in its folder, instead of an empty shell. Claude Code does this through a hook Workroom installs. Any program of yours can do it too, by sending the terminal a short report over the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume) (OSC 7577).
 
 This page shows how to send that report from a shell script, what it contains, and what Workroom does with it. To see which terminals resume and when, see [Programs that resume after a restart](../app/terminals-and-tabs.md#programs-that-resume-after-a-restart).
 
@@ -84,7 +84,7 @@ The whole sequence must be under 8 KiB. Newer reports from the same process repl
 
 Run `workroom sessions --json` in any terminal. A terminal with a record lists it as `resume`, with the program's name, its folder and when it reported. The command's arguments never appear there, since they can hold secrets. See [workroom sessions](../cli/workroom-sessions.md).
 
-A report that Workroom doesn't accept changes nothing. The background helper's log says why, naming the program but never its arguments.
+A report that Workroom doesn't accept changes nothing. The daemon's log says why, naming the program but never its arguments.
 
 ## Keep the token secret
 
@@ -96,7 +96,7 @@ A report that Workroom doesn't accept changes nothing. The background helper's l
 
 - Programs resume only in zsh, and in bash with Workroom's shell integration. In other shells, such as fish, and in macOS's own `/bin/bash`, the terminal opens a new shell instead.
 - A run tab never resumes. It comes back stopped, and ⌘R starts it again.
-- A background helper running as root accepts no reports, so a container whose image runs as root doesn't resume.
+- A daemon running as root accepts no reports, so a container whose image runs as root doesn't resume.
 - A record lives with the terminal's tab, so closing the tab forgets it.
 - In a remote workroom, a program resumes after its host restarts, as it does on your Mac. A hidden tab you haven't opened since waits until you open it. See [Reconnecting](../remote/reconnecting.md#programs-that-resume-after-the-host-restarts).
 - If the folder a report named is gone when the terminal comes back, it opens a new shell instead.

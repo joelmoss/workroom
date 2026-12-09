@@ -21,7 +21,7 @@ final class QuickTerminalControllerTests: XCTestCase {
     controller.makeSurface = {
       GhosttySurfaceView(workingDirectory: $0, command: $1, spawnsSurface: false)
     }
-    // No real background helper (a test surface never attaches); its first health check answered
+    // No real daemon (a test surface never attaches); its first health check answered
     // already, unless a test waits on it.
     let service = PersistentSessionService(
       probe: { _ in backend }, ownership: { _ in .notOwned })

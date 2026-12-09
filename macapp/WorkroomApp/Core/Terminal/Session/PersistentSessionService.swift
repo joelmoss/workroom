@@ -964,7 +964,7 @@ final class PersistentSessionService {
     } else {
       guard backend(forSession: sessionID) == .daemon,
         let socketPath = existingSocketPath(for: .daemon)
-      else { return .unknown("Workroom's background helper isn't running.") }
+      else { return .unknown("Workroom's daemon isn't running.") }
       let client = DaemonControlClient(socketPath: socketPath)
       reply = await Task.detached(priority: .userInitiated) {
         client.signal(session: sessionID, signal)
@@ -974,7 +974,7 @@ final class PersistentSessionService {
     case .delivered: return .delivered
     case .noSuchSession: return .gone
     case .refused(let reason): return .unknown(reason)
-    case nil: return .unknown("Workroom's background helper didn't answer.")
+    case nil: return .unknown("Workroom's daemon didn't answer.")
     }
   }
 

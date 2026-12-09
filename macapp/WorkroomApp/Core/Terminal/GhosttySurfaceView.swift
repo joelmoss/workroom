@@ -125,7 +125,7 @@ final class GhosttySurfaceView: NSView {
   private(set) var refusedRun = false
   /// What such a pane says.
   static let noRunNotice = CommandLineInstaller.shellQuoted(
-    "Workroom's background helper isn't available, so the run command can't start here. "
+    "Workroom's daemon isn't available, so the run command can't start here. "
       + "Press Run to try again.")
 
   /// The daemon session this pane attaches to, and when it attaches again. `createSurface` asks it
