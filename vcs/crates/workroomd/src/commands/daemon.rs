@@ -391,9 +391,11 @@ fn restart(context: &Context, socket: &Path, end_sessions: bool) -> Result<Resta
 /// Whether a daemon may be started on `socket`, which nothing answers on. The ownership rule,
 /// since starting one unlinks the path (`serve::bind`): this command starts a daemon only when the
 /// path is absent, or is a socket, checked with `lstat` and so never followed nor opened, AND
-/// `<socket>.lock`, the daemon's single-instance lock, is not held. A socket nothing answers on is
-/// a daemon's that is gone; its lock coming free with it is the proof that no daemon still owns
-/// the path. Anything else there is refused, untouched, with its path named: a mistyped
+/// `<socket>.lock`, the daemon's single-instance lock, is not held. A free or absent lock proves
+/// only that no Workroom daemon owns the path. A socket nothing can connect to with no daemon's
+/// lock held beside it is most often a gone daemon's, but could be another program's (a datagram
+/// socket, or one this user may not connect to); it is unlinked all the same, as `serve` always
+/// has, and that program would lose its address, not data. Anything else there is refused, untouched, with its path named: a mistyped
 /// `--socket` can name a person's file, a FIFO, a folder or a symlink, and each would be deleted.
 /// A held lock is [`Vacancy::Held`]: a daemon owns the socket, just starting or too stuck to
 /// accept, and starting another could only fail to take the lock.
@@ -616,9 +618,9 @@ fn keep_sessions(socket: &Path, pid: i32, version: u16, stream: UnixStream) -> R
 }
 
 /// The program daemon `pid` is handed to: the file it runs, as the kernel has it, when that is
-/// still a regular file, so a restart replaces the process and never the build. The app updates
-/// its bundle's binary in place, so that file is the app's current build; a separately installed
-/// CLI run from another terminal must not swap the app's daemon onto its own. This binary only
+/// still a regular file, so a restart replaces the process and not whose build it runs: a
+/// separately installed CLI run from another terminal must not swap the app's daemon onto its own
+/// build. This binary only
 /// when the daemon's file is gone (deleted or replaced on Linux, where `/proc` then names no file).
 fn hand_off_binary(pid: i32) -> Result<PathBuf, Kept> {
     if let Some(own) = crate::terminal::process::executable_path(pid)
@@ -661,7 +663,8 @@ fn end(socket: &Path, pid: i32) -> Result<Lock, CliError> {
         .contains(&pid)
         .then(HangUpsIgnored::new);
     let left = left_behind(pid, own);
-    // SAFETY: `kill` takes no pointers; `pid` is the socket's peer and still the process recorded.
+    // SAFETY: `kill` takes no pointers; `pid` is the socket's peer, or the one process serving it
+    // while its lock is held (`holder`), and still the process recorded.
     unsafe { libc::kill(pid, libc::SIGTERM) };
     if !wait(TERM_GRACE, || gone(pid, identity.start)) {
         if !gone(pid, identity.start) {
