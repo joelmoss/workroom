@@ -6,7 +6,7 @@
 //! real daemon's parent does. A daemon that was this test's child would linger as a zombie once
 //! signalled. Each one the test learns of is ended when the test ends ([`Ends`]).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
 
@@ -17,7 +17,12 @@ use common::*;
 /// Runs `workroom daemon restart --json --socket <socket>` with `flags` and `env`, in an
 /// environment that names no pane or daemon, so nothing reaches a daemon but the test's.
 fn restart(socket: &Path, flags: &[&str], env: &[(&str, &str)]) -> Output {
-    Command::new(daemon_binary())
+    restart_with(&daemon_binary(), socket, flags, env)
+}
+
+/// [`restart`], run from `binary`.
+fn restart_with(binary: &Path, socket: &Path, flags: &[&str], env: &[(&str, &str)]) -> Output {
+    Command::new(binary)
         .args(["daemon", "restart", "--json", "--socket"])
         .arg(socket)
         .args(flags)
@@ -159,6 +164,81 @@ fn a_live_daemon_keeps_its_sessions() {
     assert!(alive(pid), "the daemon's pid must survive");
     assert!(alive(shell), "the shell did not survive the restart");
     assert!(list_sessions(&socket).contains(session));
+}
+
+/// The file process `pid` runs, as the kernel has it.
+fn executable(pid: i32) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: `buffer` is writable for the length passed.
+        let length = unsafe {
+            libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32)
+        };
+        assert!(length > 0, "no path for pid {pid}");
+        buffer.truncate(length as usize);
+        PathBuf::from(String::from_utf8(buffer).expect("UTF-8 path"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        std::fs::read_link(format!("/proc/{pid}/exe")).expect("read /proc/<pid>/exe")
+    }
+}
+
+/// A copy of the binary at `<dir>/copy/workroom`, the name a daemon runs as.
+fn copied_binary(dir: &Path) -> PathBuf {
+    let folder = dir.join("copy");
+    std::fs::create_dir(&folder).expect("make the copy's folder");
+    let copy = folder.join("workroom");
+    std::fs::copy(daemon_binary(), &copy).expect("copy the binary");
+    copy
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// A restart run from another install keeps the daemon on the program it runs: a separately
+/// installed CLI must not swap the app's daemon onto its own build.
+#[test]
+fn a_restart_keeps_the_daemons_own_program() {
+    let workspace = Workspace::new("restart-own");
+    let socket = workspace.socket();
+    let mut ends = Ends::default();
+    let theirs = copied_binary(&workspace);
+    let pid = pid_of(&envelope(&restart_with(&theirs, &socket, &[], &[])), "pid");
+    ends.add(pid);
+    assert_eq!(canonical(&executable(pid)), canonical(&theirs));
+
+    let output = restart(&socket, &[], &[]);
+    assert!(output.status.success(), "{output:?}");
+    let kept = envelope(&output);
+    assert_eq!(kept["outcome"], "kept_sessions", "{kept}");
+    assert_eq!(pid_of(&kept, "pid"), pid);
+    assert_eq!(
+        canonical(&executable(pid)),
+        canonical(&theirs),
+        "the daemon was handed to the restarting binary, not its own"
+    );
+}
+
+/// A daemon whose program file is gone is handed to the restarting binary instead.
+#[test]
+fn a_daemon_whose_program_is_gone_takes_the_restarting_binary() {
+    let workspace = Workspace::new("restart-gone");
+    let socket = workspace.socket();
+    let mut ends = Ends::default();
+    let theirs = copied_binary(&workspace);
+    let pid = pid_of(&envelope(&restart_with(&theirs, &socket, &[], &[])), "pid");
+    ends.add(pid);
+    std::fs::remove_file(&theirs).expect("remove the daemon's program");
+
+    let output = restart(&socket, &[], &[]);
+    assert!(output.status.success(), "{output:?}");
+    let kept = envelope(&output);
+    assert_eq!(kept["outcome"], "kept_sessions", "{kept}");
+    assert_eq!(pid_of(&kept, "pid"), pid);
+    assert_eq!(canonical(&executable(pid)), canonical(&daemon_binary()));
 }
 
 /// A daemon that refuses every hand-off can't keep its sessions: without `--end-sessions` nothing
