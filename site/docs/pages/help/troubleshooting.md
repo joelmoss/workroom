@@ -134,7 +134,7 @@ The daemon also writes a line for every client that leaves a session, with the s
 
 Every repository on this Mac says "Host service unavailable", for example `Host service unavailable: VCS negotiation failed: lockContention`. Or the Agents view is empty while coding agents are running, or terminals stop responding. The session daemon that runs them is most likely stuck.
 
-Choose **Workroom ▸ Restart Daemon…**, or **Restart…** in [Settings ▸ About](../app/settings.md#session-daemon). Repositories and the Agents view come back without quitting Workroom. Your terminals are kept when the daemon can hand them over. When it can't, Workroom asks first, and says which coding agents will resume and which terminals will start a new shell.
+Choose **Workroom ▸ Restart Daemon…**, or **Restart…** in [Settings ▸ About](../app/settings.md#daemon). Workroom asks first, then shows the restart's progress and how it went. Repositories and the Agents view come back without quitting Workroom. Your terminals are kept when the daemon can hand them over. When it can't, Workroom asks again before ending them, and says which coding agents will resume and which terminals will start a new shell.
 
 From a shell, `workroom daemon restart` does the same. It leaves a daemon that can't keep its terminals running, unless you add `--end-sessions`.
 

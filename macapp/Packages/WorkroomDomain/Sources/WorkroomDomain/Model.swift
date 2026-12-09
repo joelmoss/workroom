@@ -516,15 +516,70 @@ public struct CLIErrorBody: Codable, Sendable {
 /// Why `workroom daemon restart` would end the daemon's terminals rather than keep them, and so
 /// asks for `--end-sessions` first: its `SessionsWouldEnd` error's `details`.
 public struct SessionsWouldEnd: Codable, Sendable, Equatable {
-  /// `repository_busy`, `filesystem_stuck`, `sessions_busy`, `hand_off_in_progress`,
-  /// `predates_hand_off`, `unresponsive` or `failed`; another is read as `failed`'s.
-  public let reason: String
+  /// Why, as the CLI names it. A name this build doesn't know is kept as `other`, never a decode
+  /// failure: the refusal still stands.
+  public enum Reason: RawRepresentable, Codable, Sendable, Equatable {
+    /// `repository_busy`: a repository command is still running, or the daemon is stuck.
+    case repositoryBusy
+    /// `filesystem_stuck`: a file lookup is stuck on a mount.
+    case filesystemStuck
+    /// `sessions_busy`: a terminal is being ended or repainted.
+    case sessionsBusy
+    /// `hand_off_in_progress`: another restart is already under way.
+    case handOffInProgress
+    /// `predates_hand_off`: the running daemon is too old to hand its terminals over.
+    case predatesHandOff
+    /// `unresponsive`: the daemon isn't answering.
+    case unresponsive
+    /// `failed`: the hand-off failed for another reason.
+    case failed
+    /// A reason this build doesn't know.
+    case other(String)
+
+    public init(rawValue: String) {
+      self =
+        switch rawValue {
+        case "repository_busy": .repositoryBusy
+        case "filesystem_stuck": .filesystemStuck
+        case "sessions_busy": .sessionsBusy
+        case "hand_off_in_progress": .handOffInProgress
+        case "predates_hand_off": .predatesHandOff
+        case "unresponsive": .unresponsive
+        case "failed": .failed
+        default: .other(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .repositoryBusy: "repository_busy"
+      case .filesystemStuck: "filesystem_stuck"
+      case .sessionsBusy: "sessions_busy"
+      case .handOffInProgress: "hand_off_in_progress"
+      case .predatesHandOff: "predates_hand_off"
+      case .unresponsive: "unresponsive"
+      case .failed: "failed"
+      case .other(let name): name
+      }
+    }
+
+    public init(from decoder: any Decoder) throws {
+      self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.singleValueContainer()
+      try container.encode(rawValue)
+    }
+  }
+
+  public let reason: Reason
   /// What the daemon said, for the log and a tooltip.
   public let detail: String
   /// The running daemon's process id.
   public let pid: Int?
 
-  public init(reason: String, detail: String, pid: Int?) {
+  public init(reason: Reason, detail: String, pid: Int?) {
     self.reason = reason
     self.detail = detail
     self.pid = pid
@@ -622,7 +677,7 @@ public enum WorkroomCLIError: LocalizedError {
       // Asked again with `--end-sessions` whatever the details say: a reason this build can't
       // read is still a refusal to end terminals unasked.
       self = .sessionsWouldEnd(
-        body.details ?? SessionsWouldEnd(reason: "failed", detail: body.message, pid: nil),
+        body.details ?? SessionsWouldEnd(reason: .failed, detail: body.message, pid: nil),
         message: body.message)
     } else if body.kind == "ScriptNotTrusted", let script = envelope.script {
       self = .scriptNotTrusted(script, message: body.message, startCommit: envelope.startCommit)

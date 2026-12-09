@@ -37,7 +37,7 @@ final class DaemonRestartEnvelopeTests: XCTestCase {
       return XCTFail("expected sessionsWouldEnd, got \(error)")
     }
     XCTAssertEqual(
-      why, SessionsWouldEnd(reason: "repository_busy", detail: "git status is running", pid: 9))
+      why, SessionsWouldEnd(reason: .repositoryBusy, detail: "git status is running", pid: 9))
   }
 
   /// A `details` of another shape, as a terminal API error's, never costs the envelope: the
@@ -49,8 +49,28 @@ final class DaemonRestartEnvelopeTests: XCTestCase {
         #"{"error":{"kind":"SessionsWouldEnd","message":"No.","details":[1,2]},"ok":false}"#))
     guard case .sessionsWouldEnd(let why, _) = try XCTUnwrap(WorkroomCLIError(envelope: envelope))
     else { return XCTFail("expected sessionsWouldEnd") }
-    XCTAssertEqual(why.reason, "failed")
+    XCTAssertEqual(why.reason, .failed)
     XCTAssertEqual(why.detail, "No.")
+  }
+
+  /// Every reason the CLI names reads as its case and back; one this build doesn't know is kept
+  /// by name as `other`, and still makes the refusal.
+  func testEachReasonReadsAsItsCaseAndAnUnknownOneAsOther() throws {
+    let known: [(String, SessionsWouldEnd.Reason)] = [
+      ("repository_busy", .repositoryBusy), ("filesystem_stuck", .filesystemStuck),
+      ("sessions_busy", .sessionsBusy), ("hand_off_in_progress", .handOffInProgress),
+      ("predates_hand_off", .predatesHandOff), ("unresponsive", .unresponsive),
+      ("failed", .failed), ("cosmic_rays", .other("cosmic_rays")),
+    ]
+    for (name, reason) in known {
+      let why = try JSONDecoder().decode(
+        SessionsWouldEnd.self, from: data(#"{"reason":"\#(name)","detail":"d","pid":null}"#))
+      XCTAssertEqual(why.reason, reason, name)
+      XCTAssertEqual(reason.rawValue, name)
+      let again = try JSONDecoder().decode(
+        SessionsWouldEnd.self, from: try JSONEncoder().encode(why))
+      XCTAssertEqual(again, why, "\(name) round-trips")
+    }
   }
 
   /// Another kind's `details` is not read as a `SessionsWouldEnd`, and the kind maps as before.
