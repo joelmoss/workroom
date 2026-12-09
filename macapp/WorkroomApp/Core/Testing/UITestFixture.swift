@@ -9,6 +9,7 @@ import WorkroomDomain
 import WorkroomGit
 import WorkroomSystem
 import WorkroomVCS
+import os
 
 // **Debug only, by construction (ADR 0022).** A Release build compiles none of this file, so it
 // reads no fixture flag and ships no fixture collaborator: the code outside that reaches in here is
@@ -842,6 +843,59 @@ import WorkroomVCS
     /// leaves the next launch as a user starts.
     static var agentsLab: Bool {
       flag("WorkroomUITestAgentsLab")
+    }
+
+    /// `-WorkroomUITestDaemonRestart kept|ended|failed`: what Workroom ▸ Restart Daemon… and
+    /// Settings ▸ About's Restart… meet, with no daemon (`DaemonRestart`). `kept` hands the
+    /// terminals over; `ended` is refused first (`SessionsWouldEnd`, a repository command still
+    /// running), then restarts once confirmed; `failed` finds no daemon. Each answer comes after a
+    /// second, so the progress shows. The terminals it counts are fixed: Claude Code resuming, two
+    /// shells and a run, none of them attached again. Unset, it fails as `failed` does.
+    static var daemonRestartScenario: String? { text("WorkroomUITestDaemonRestart") }
+
+    static let daemonRestartFailure = "Nothing is listening on the daemon's socket."
+
+    @MainActor
+    static func daemonRestart() -> DaemonRestart {
+      let scenario = daemonRestartScenario
+      let pid = OSAllocatedUnfairLock(initialState: Int32(4242))
+      let panes = [
+        DaemonRestartPane(kind: .agent("Claude Code"), reattach: {}),
+        DaemonRestartPane(kind: .shell, reattach: {}),
+        DaemonRestartPane(kind: .shell, reattach: {}),
+        DaemonRestartPane(kind: .run, reattach: {}),
+      ]
+      return DaemonRestart(
+        runner: { endSessions in
+          try await Task.sleep(for: .seconds(1))
+          let next = {
+            pid.withLock { pid -> Int32 in
+              pid += 1
+              return pid
+            }
+          }
+          switch scenario {
+          case "kept":
+            let now = next()
+            return DaemonRestartReport(
+              outcome: .keptSessions, pid: Int(now), previousPID: Int(now - 1))
+          case "ended" where endSessions:
+            let now = next()
+            return DaemonRestartReport(
+              outcome: .endedSessions, pid: Int(now), previousPID: Int(now - 1))
+          case "ended":
+            throw WorkroomCLIError.sessionsWouldEnd(
+              SessionsWouldEnd(
+                reason: "repository_busy", detail: "a repository command is running",
+                pid: Int(pid.withLock { $0 })),
+              message: "The daemon can't keep its terminals.")
+          default:
+            throw WorkroomCLIError.cli(kind: "DaemonUnavailable", message: daemonRestartFailure)
+          }
+        },
+        panes: { panes }, refreshConnection: {},
+        confirm: DaemonRestart.presentConfirmation, report: DaemonRestart.presentResult,
+        status: { scenario == "failed" || scenario == nil ? nil : pid.withLock { $0 } })
     }
 
     /// Explicit starting value for `hasCompletedOnboarding`, written FROM INSIDE the app itself

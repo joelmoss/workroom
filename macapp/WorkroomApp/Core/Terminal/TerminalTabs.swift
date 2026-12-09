@@ -42,6 +42,10 @@ final class TerminalTabs {
     records.holder(of: id) == holder ? surfaces[id] : nil
   }
 
+  /// Every terminal tab's surface in the app: every window's, detached panes' and the Quick
+  /// Terminal's. For what acts on all of this Mac's terminals at once (`DaemonRestart`).
+  var allSurfaces: [GhosttySurfaceView] { surfaces.all }
+
   /// Keep `view` as `id`'s surface, from the moment its tab is made.
   func register(_ view: GhosttySurfaceView, for id: TerminalTab.ID) {
     surfaces.register(view, for: id)

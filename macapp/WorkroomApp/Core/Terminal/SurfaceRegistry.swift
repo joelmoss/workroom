@@ -13,6 +13,9 @@ struct SurfaceRegistry {
   /// The surface of `tabID`, or nil for a content tab.
   subscript(tabID: TerminalTab.ID) -> GhosttySurfaceView? { views[tabID] }
 
+  /// Every terminal tab's surface, whichever window holds it.
+  var all: [GhosttySurfaceView] { Array(views.values) }
+
   mutating func register(_ view: GhosttySurfaceView, for tabID: TerminalTab.ID) {
     views[tabID] = view
   }

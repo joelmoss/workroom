@@ -491,12 +491,81 @@ public struct TrustStatus: Codable, Sendable {
 public struct CLIErrorBody: Codable, Sendable {
   public let kind: String
   public let message: String
+  /// What a `SessionsWouldEnd` error says of why (`daemon restart`): nil for every other kind,
+  /// and for a `details` this build can't read, which never costs the rest of the envelope.
+  public let details: SessionsWouldEnd?
 
-  public init(kind: String, message: String) {
+  public init(kind: String, message: String, details: SessionsWouldEnd? = nil) {
     self.kind = kind
     self.message = message
+    self.details = details
   }
 
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    kind = try container.decode(String.self, forKey: .kind)
+    message = try container.decode(String.self, forKey: .message)
+    details = try? container.decodeIfPresent(SessionsWouldEnd.self, forKey: .details)
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case kind, message, details
+  }
+}
+
+/// Why `workroom daemon restart` would end the daemon's terminals rather than keep them, and so
+/// asks for `--end-sessions` first: its `SessionsWouldEnd` error's `details`.
+public struct SessionsWouldEnd: Codable, Sendable, Equatable {
+  /// `repository_busy`, `filesystem_stuck`, `sessions_busy`, `hand_off_in_progress`,
+  /// `predates_hand_off`, `unresponsive` or `failed`; another is read as `failed`'s.
+  public let reason: String
+  /// What the daemon said, for the log and a tooltip.
+  public let detail: String
+  /// The running daemon's process id.
+  public let pid: Int?
+
+  public init(reason: String, detail: String, pid: Int?) {
+    self.reason = reason
+    self.detail = detail
+    self.pid = pid
+  }
+}
+
+/// `workroom daemon restart --json`'s answer: what became of the terminals, and the new daemon.
+public struct DaemonRestartReport: Decodable, Sendable, Equatable {
+  public enum Outcome: String, Decodable, Sendable {
+    /// No daemon was answering, so a new one started; no terminal was kept.
+    case started
+    /// The daemon handed its terminals to a new program: every terminal kept.
+    case keptSessions = "kept_sessions"
+    /// The daemon was stopped and a new one started: every terminal ended.
+    case endedSessions = "ended_sessions"
+  }
+
+  public let outcome: Outcome
+  public let pid: Int
+  public let previousPID: Int?
+
+  public init(outcome: Outcome, pid: Int, previousPID: Int?) {
+    self.outcome = outcome
+    self.pid = pid
+    self.previousPID = previousPID
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case outcome, pid, data
+    case previousPID = "previous_pid"
+  }
+
+  /// The CLI flattens a command's payload into its envelope; one under `data` is read too.
+  public init(from decoder: any Decoder) throws {
+    let top = try decoder.container(keyedBy: CodingKeys.self)
+    let container =
+      top.contains(.outcome) ? top : try top.nestedContainer(keyedBy: CodingKeys.self, forKey: .data)
+    outcome = try container.decode(Outcome.self, forKey: .outcome)
+    pid = try container.decode(Int.self, forKey: .pid)
+    previousPID = try container.decodeIfPresent(Int.self, forKey: .previousPID)
+  }
 }
 
 /// Errors surfaced from running the bundled `workroom` binary.
@@ -514,6 +583,9 @@ public enum WorkroomCLIError: LocalizedError {
   /// `LocalWorkLeftOut`: `create --start ask` stopped, before making anything, on work the main
   /// checkout has that the create would leave out, at the start point `startCommit`.
   case localWorkLeftOut(LocalWork, message: String, startCommit: String? = nil)
+  /// `SessionsWouldEnd` (exit 3): `daemon restart` can't keep the daemon's terminals, for the
+  /// reason its details give, and restarts only when asked again with `--end-sessions`.
+  case sessionsWouldEnd(SessionsWouldEnd, message: String)
 
   public var errorDescription: String? {
     switch self {
@@ -524,7 +596,7 @@ public enum WorkroomCLIError: LocalizedError {
     case .decodeFailed(let raw):
       return "Could not parse the workroom response: \(raw.prefix(200))"
     case .cli(_, let message), .scriptNotTrusted(_, let message, _),
-      .localWorkLeftOut(_, let message, _):
+      .localWorkLeftOut(_, let message, _), .sessionsWouldEnd(_, let message):
       return message
     case .nonzero(let code, let stderr):
       return stderr.isEmpty ? "workroom exited with code \(code)." : stderr
@@ -537,6 +609,7 @@ public enum WorkroomCLIError: LocalizedError {
     case .cli(let kind, _): kind
     case .scriptNotTrusted: "ScriptNotTrusted"
     case .localWorkLeftOut: "LocalWorkLeftOut"
+    case .sessionsWouldEnd: "SessionsWouldEnd"
     default: nil
     }
   }
@@ -544,7 +617,13 @@ public enum WorkroomCLIError: LocalizedError {
   /// The error an error envelope carries, or nil for a success.
   public init?(envelope: Envelope) {
     guard let body = envelope.error else { return nil }
-    if body.kind == "ScriptNotTrusted", let script = envelope.script {
+    if body.kind == "SessionsWouldEnd" {
+      // Asked again with `--end-sessions` whatever the details say: a reason this build can't
+      // read is still a refusal to end terminals unasked.
+      self = .sessionsWouldEnd(
+        body.details ?? SessionsWouldEnd(reason: "failed", detail: body.message, pid: nil),
+        message: body.message)
+    } else if body.kind == "ScriptNotTrusted", let script = envelope.script {
       self = .scriptNotTrusted(script, message: body.message, startCommit: envelope.startCommit)
     } else if body.kind == "LocalWorkLeftOut", let work = envelope.localWork {
       self = .localWorkLeftOut(work, message: body.message, startCommit: envelope.startCommit)
