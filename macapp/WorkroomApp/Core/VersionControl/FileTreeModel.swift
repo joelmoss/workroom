@@ -99,6 +99,9 @@ final class FileTreeModel: ObservableObject {
   /// The subfolder read from disk is in an ignored folder (#901): it is read as the tree reads an
   /// opened ignored folder, hidden entries and all, every entry ignored.
   private var readsIgnoredSubfolder = false
+  /// Where that subfolder really is, when a terminal `cd`'d into it through a link: the watch
+  /// reports changes there (#901). Nil when it is where it says.
+  private var diskBaseTarget: String?
   /// Directories read from disk, by tree-relative path ("" for a plain folder's root).
   private var plainListings: [String: [FileNode]] = [:]
   /// The directory a disk-read tree starts at: "" for a plain folder, the subfolder for an ignored
@@ -681,6 +684,8 @@ final class FileTreeModel: ObservableObject {
       if folder?.isIgnored == true { inIgnored = true }
       nodes = folder?.isIgnored == false ? folder?.children : nil
     }
+    // Where the new subfolder really is comes with its first read.
+    diskBaseTarget = nil
     if let nodes {
       readsSubfolderFromDisk = false
       readsIgnoredSubfolder = false
@@ -832,13 +837,17 @@ final class FileTreeModel: ObservableObject {
     let id = UUID()
     plainTaskID = id
     let ignored = readsIgnoredSubfolder
+    let base = diskBase ?? ""
     plainTask = Task { [weak self, readDirectories, diskReadTimeout] in
-      let listed = await GitRepositoryProbe.blockingRead(
+      let read = await GitRepositoryProbe.blockingRead(
         key + (ignored ? "\u{0}ignored" : ""), timeout: diskReadTimeout,
         {
           ignored
-            ? Self.readPlain(wanted, under: location.path, ignored: true)
-            : readDirectories(wanted, location.path)
+            ? (
+              Self.readPlain(wanted, under: location.path, ignored: true),
+              Self.realSubpath(base, under: location.path)
+            )
+            : (readDirectories(wanted, location.path), nil)
         })
       guard let self, self.plainTaskID == id else { return }
       self.plainTask = nil
@@ -848,6 +857,11 @@ final class FileTreeModel: ObservableObject {
       guard !Task.isCancelled, self.currentLocation == location, let base = self.diskBase
       else { return }
       defer { if let pending { self.readPlainDirectories(pending, at: location) } }
+      let listed = read?.0
+      if let read, self.diskBaseTarget != read.1 {
+        self.diskBaseTarget = read.1
+        self.updateWatchScope()
+      }
       guard let listed else {
         if self.plainListings[base] == nil {
           self.setRoots([])
@@ -889,8 +903,10 @@ final class FileTreeModel: ObservableObject {
     var result: [String: [FileNode]] = [:]
     if ignored {
       for directory in directories {
+        // Uncapped, as a plain folder is: the cap keeps a host's reply small, and this is read here.
         guard
-          let entries = try? NativeFileProvider.readDirectory(root: root, relative: directory)
+          let entries = try? NativeFileProvider.readDirectory(
+            root: root, relative: directory, limit: .max)
         else { continue }
         result[directory] = FileTreeBuilder.ignoredNodes(entries, in: directory)
       }
@@ -917,6 +933,26 @@ final class FileTreeModel: ObservableObject {
       result[directory] = FileTreeBuilder.sorted(nodes)
     }
     return result
+  }
+
+  /// Where `relative` under `root` really is, root-relative, when a link on its way leads
+  /// elsewhere inside the root: a terminal `cd`'d through a pnpm link (#901). Nil when it is where
+  /// it says, or leads outside.
+  nonisolated static func realSubpath(_ relative: String, under root: String) -> String? {
+    guard !relative.isEmpty,
+      let realRoot = realpath(root, nil).map({
+        defer { free($0) }
+        return String(cString: $0)
+      }),
+      let real = realpath((root as NSString).appendingPathComponent(relative), nil)
+        .map({
+          defer { free($0) }
+          return String(cString: $0)
+        }),
+      real.hasPrefix(realRoot + "/")
+    else { return nil }
+    let inside = String(real.dropFirst(realRoot.count + 1))
+    return inside == relative ? nil : inside
   }
 
   // MARK: Watching
@@ -947,13 +983,18 @@ final class FileTreeModel: ObservableObject {
         awaitsRepository: state == .unavailable, links: openLinkedFolders))
   }
 
-  /// Each open folder that is a link leading inside the workroom (#901), by where it leads.
-  private var openLinkedFolders: [String: String] {
-    var links: [String: String] = [:]
+  /// Each shown folder that is a link leading inside the workroom (#901), by where it leads: an
+  /// open one in the tree, and the folder a terminal `cd`'d into through one. pnpm can lead
+  /// several links to one package.
+  private var openLinkedFolders: [String: [String]] {
+    var links: [String: [String]] = [:]
     for row in rows where row.note == nil && row.node.isDirectory {
       if let link = row.node.link, link.kind == .inside, expanded.contains(row.node.path) {
-        links[link.target] = row.node.path
+        links[link.target, default: []].append(row.node.path)
       }
+    }
+    if readsSubfolderFromDisk, let target = diskBaseTarget {
+      links[target, default: []].append(subfolder)
     }
     return links
   }
@@ -970,9 +1011,9 @@ final class FileTreeModel: ObservableObject {
     var home: String
     /// The folder lists as no repository: a `.git` appearing at its root (a `git init`) re-lists.
     var awaitsRepository = false
-    /// Open folders that are links (#901): the repository path each leads to → the link's path.
-    /// The watch names a change by where it is, so one there counts as one in the link too.
-    var links: [String: String] = [:]
+    /// Open folders that are links (#901): the repository path each leads to → the links' paths.
+    /// The watch names a change by where it is, so one there counts as one in each link too.
+    var links: [String: [String]] = [:]
   }
 
   /// What a batch of changes means for the tree: nothing, something it doesn't show (re-listed
@@ -1046,13 +1087,13 @@ final class FileTreeModel: ObservableObject {
   }
 
   /// `relative` as each open link folder that leads to it, or above it, shows it.
-  private nonisolated static func linkedPaths(_ relative: String, links: [String: String])
+  private nonisolated static func linkedPaths(_ relative: String, links: [String: [String]])
     -> [String]
   {
-    links.compactMap { target, link in
-      if relative == target { return link }
-      guard relative.hasPrefix(target + "/") else { return nil }
-      return link + relative.dropFirst(target.count)
+    links.flatMap { target, paths -> [String] in
+      if relative == target { return paths }
+      guard relative.hasPrefix(target + "/") else { return [] }
+      return paths.map { $0 + relative.dropFirst(target.count) }
     }
   }
 

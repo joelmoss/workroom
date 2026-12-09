@@ -745,8 +745,53 @@ final class FileTreeTests: XCTestCase {
       FileTreeModel.watchVerdict([change], overflow: false, scope: scope, exists: { _ in true })
     }
     XCTAssertEqual(verdict(), .stale, "inside a closed folder")
-    scope.links = ["node_modules/.pnpm/react@18/node_modules/react": "node_modules/react"]
+    scope.links = ["node_modules/.pnpm/react@18/node_modules/react": ["node_modules/react"]]
     XCTAssertEqual(verdict(), .reload, "inside the open link's folder")
+
+    // pnpm leads two links to one package; only the second is shown open.
+    scope.visible = [
+      "", "node_modules", "node_modules/.pnpm", "node_modules/.pnpm/dom",
+      "node_modules/.pnpm/dom/node_modules", "node_modules/.pnpm/dom/node_modules/react",
+    ]
+    scope.links = [
+      "node_modules/.pnpm/react@18/node_modules/react": [
+        "node_modules/react", "node_modules/.pnpm/dom/node_modules/react",
+      ]
+    ]
+    XCTAssertEqual(verdict(), .reload, "inside either link's folder")
+  }
+
+  /// A terminal `cd`'d through a pnpm link shows the folder by the path it took; the watch
+  /// reports changes where the folder really is.
+  func testAFolderReachedThroughALinkKnowsWhereItReallyIs() throws {
+    let dir = NSTemporaryDirectory() + "linked-\(UUID().uuidString)"
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    try FileManager.default.createDirectory(
+      atPath: dir + "/node_modules/.pnpm/react@18/node_modules/react",
+      withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+      atPath: dir + "/node_modules/react",
+      withDestinationPath: ".pnpm/react@18/node_modules/react")
+    try FileManager.default.createSymbolicLink(atPath: dir + "/usr", withDestinationPath: "/usr")
+    XCTAssertEqual(
+      FileTreeModel.realSubpath("node_modules/react", under: dir),
+      "node_modules/.pnpm/react@18/node_modules/react")
+    XCTAssertNil(FileTreeModel.realSubpath("node_modules", under: dir), "where it says")
+    XCTAssertNil(FileTreeModel.realSubpath("usr", under: dir), "out of the workroom")
+  }
+
+  /// A terminal in an ignored folder with more entries than a host answers with (a Rust
+  /// `target/debug/deps`) still lists it: the cap is the host's, and this is read here.
+  func testAFollowedIgnoredFolderIsReadWhateverItsSize() throws {
+    let dir = NSTemporaryDirectory() + "big-\(UUID().uuidString)"
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    try FileManager.default.createDirectory(
+      atPath: dir + "/target/deps", withIntermediateDirectories: true)
+    for index in 0...NativeFileProvider.maxDirectoryEntries {
+      FileManager.default.createFile(atPath: dir + "/target/deps/\(index)", contents: nil)
+    }
+    let read = FileTreeModel.readPlain(["target/deps"], under: dir, ignored: true)
+    XCTAssertEqual(read["target/deps"]?.count, NativeFileProvider.maxDirectoryEntries + 1)
   }
 
   /// Opening a link that leads inside reads it like any ignored folder, and the watch learns where
