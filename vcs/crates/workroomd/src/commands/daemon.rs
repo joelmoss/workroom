@@ -400,7 +400,7 @@ fn keep_sessions(socket: &Path, pid: i32, version: u16, stream: UnixStream) -> R
             crate::daemon::handoff::APP_TIMEOUT,
         );
         drop(stream);
-        let reason = match answer {
+        let refused = match answer {
             Answer::HandedOff => return Ok(()),
             Answer::Current => {
                 return Err(Kept {
@@ -441,7 +441,7 @@ fn keep_sessions(socket: &Path, pid: i32, version: u16, stream: UnixStream) -> R
                 Refusal::Other(reason) => (reason, text),
             },
         };
-        let (reason, detail) = reason;
+        let (reason, detail) = refused;
         if !reason.passes() || started.elapsed() + backoff >= RETRY_FOR {
             return Err(Kept { reason, detail });
         }

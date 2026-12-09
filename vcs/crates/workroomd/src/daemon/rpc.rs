@@ -174,7 +174,8 @@ pub(crate) struct Quiet;
 
 impl Quiet {
     pub(crate) fn acquire(timeout: std::time::Duration) -> Option<Quiet> {
-        quiesce(&ACTIVE, timeout).then_some(Quiet)
+        // Built only on success: a `Quiet` made and dropped on timeout would run its `Drop` too.
+        quiesce(&ACTIVE, timeout).then(|| Quiet)
     }
 }
 
