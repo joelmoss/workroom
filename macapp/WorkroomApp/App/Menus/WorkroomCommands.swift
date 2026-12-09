@@ -434,9 +434,10 @@ struct WorkroomCommands: Commands {
         Task { await CommandLineInstaller.runFromMenu() }
       }
       .shortcut(.installCommandLine)
-      // App menu: restart this Mac's session daemon, for when terminals, repository reads or the
-      // Agents view are stuck on it. Keeps the terminals when it can; asks before ending them.
-      // Disabled while a restart runs. See DaemonRestart.
+      // App menu: restart this Mac's daemon, for when terminals, repository reads or the Agents
+      // view are stuck on it. Asks first, keeps the terminals when it can, and asks again before
+      // ending them; shows its progress and result in an alert. Disabled while a restart runs.
+      // See DaemonRestart.
       Button("Restart Daemon…") {
         Task { await DaemonRestart.shared.restart(from: .menu) }
       }

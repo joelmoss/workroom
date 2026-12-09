@@ -1,12 +1,15 @@
 import XCTest
 
-/// Workroom ▸ Restart Daemon… and Settings ▸ About ▸ Session daemon (`DaemonRestart`), against the
+/// Workroom ▸ Restart Daemon… and Settings ▸ About ▸ Daemon (`DaemonRestart`), against the
 /// fixture's restart (`-WorkroomUITestDaemonRestart kept|ended|failed`): no daemon is involved.
-/// The fixture counts Claude Code resuming, two shells and a run. Run in the VM, this class only
-/// (`make app-uitest-vm`).
+/// Each CLI call takes two seconds. The fixture counts Claude Code resuming, two shells and a run.
+/// Run in the VM, this class only (`make app-uitest-vm`).
 final class DaemonRestartUITests: XCTestCase {
+  private static let firstTitle = "Restart the daemon?"
+  private static let firstConfirm = "Restart Daemon"
   private static let title = "Restart the daemon and end its terminals?"
   private static let confirm = "End Terminals and Restart"
+  private static let restarting = "Restarting the daemon…"
   private static let message =
     "A repository command is still running, or the daemon is stuck.\n\n"
     + "Restarting ends every terminal on this Mac. Claude Code will resume where it was, "
@@ -69,78 +72,154 @@ final class DaemonRestartUITests: XCTestCase {
     add(shot)
   }
 
-  /// The alert the restart asks or answers with: a sheet on the key window, else a dialog.
-  private func alert(_ app: XCUIApplication, containing text: String) -> XCUIElement? {
-    for query in [app.sheets, app.dialogs] {
-      for candidate in query.allElementsBoundByIndex where candidate.staticTexts[text].exists {
-        return candidate
-      }
-    }
-    return nil
+  /// The sheet on a window that says `text`: every question and the progress are sheets.
+  private func sheet(_ app: XCUIApplication, containing text: String) -> XCUIElement? {
+    app.sheets.allElementsBoundByIndex.first { $0.staticTexts[text].exists }
   }
 
-  private func waitForAlert(_ app: XCUIApplication, containing text: String) -> XCUIElement {
+  /// A sheet or, with no window to hold it, an app-modal dialog that says `text`.
+  private func alert(_ app: XCUIApplication, containing text: String) -> XCUIElement? {
+    sheet(app, containing: text)
+      ?? app.dialogs.allElementsBoundByIndex.first { $0.staticTexts[text].exists }
+  }
+
+  private func waitForSheet(_ app: XCUIApplication, containing text: String) -> XCUIElement {
     var found: XCUIElement?
     XCTAssertTrue(
       poll(timeout: 10) {
-        found = alert(app, containing: text)
+        found = sheet(app, containing: text)
         return found != nil
-      }, "an alert saying “\(text)” should show")
+      },
+      "a sheet saying “\(text)” should show; dialogs: \(app.dialogs.count)")
     return found!
   }
 
-  func testTheMenuAsksBeforeEndingTerminalsThenSaysHowItWent() throws {
+  /// Answers the first question, which every restart asks.
+  private func confirmTheRestart(_ app: XCUIApplication) {
+    let question = waitForSheet(app, containing: Self.firstTitle)
+    XCTAssertTrue(
+      question.staticTexts[
+        "Your terminals keep running. They pause for a moment while a new daemon takes them over."
+      ].exists, "it says the terminals keep running")
+    XCTAssertTrue(question.buttons["Cancel"].exists)
+    question.buttons[Self.firstConfirm].click()
+  }
+
+  /// The menu's progress alert: restarting, with Done off; then the result, with Done on.
+  private func waitForResult(
+    _ app: XCUIApplication, title: String, detail: String, shot: String? = nil
+  ) -> XCUIElement {
+    let progress = waitForSheet(app, containing: Self.restarting)
+    XCTAssertTrue(progress.buttons["Done"].exists)
+    XCTAssertFalse(progress.buttons["Done"].isEnabled, "Done waits for the result")
+    if let shot { keep(app, shot) }
+    let result = waitForSheet(app, containing: title)
+    XCTAssertTrue(result.staticTexts[detail].exists, "it says \(detail)")
+    XCTAssertTrue(poll(timeout: 2) { result.buttons["Done"].isEnabled })
+    return result
+  }
+
+  func testTheMenuAsksShowsItsProgressAndStaysUntilDone() throws {
+    let app = launchedApp("kept")
+    appMenuItem(app, "Restart Daemon…").click()
+    keep(app, "Menu restart question")
+    confirmTheRestart(app)
+    let started = Date()
+    let result = waitForResult(
+      app, title: "Daemon restarted.", detail: "Terminals kept.", shot: "Menu restart progress")
+    XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 1.5, "shown at least 1.5 s")
+    keep(app, "Menu restart done")
+    // Nothing closes it on its own.
+    RunLoop.current.run(until: Date().addingTimeInterval(2))
+    XCTAssertTrue(result.exists, "the result stays until Done")
+    result.buttons["Done"].click()
+    XCTAssertTrue(poll(timeout: 5) { self.alert(app, containing: "Daemon restarted.") == nil })
+  }
+
+  func testTheMenuAsksAgainBeforeEndingTerminalsThenSaysHowItWent() throws {
     let app = launchedApp("ended")
     appMenuItem(app, "Restart Daemon…").click()
+    confirmTheRestart(app)
+    XCTAssertNotNil(waitForSheet(app, containing: Self.restarting))
 
-    let sheet = waitForAlert(app, containing: Self.title)
+    let question = waitForSheet(app, containing: Self.title)
     // Longer than a string query may be, so matched by predicate; NSAlert's texts carry it as
     // their value.
-    let message = sheet.staticTexts.matching(
+    let message = question.staticTexts.matching(
       NSPredicate(format: "value == %@ OR label == %@", Self.message, Self.message))
     XCTAssertTrue(
       message.firstMatch.exists,
       "it says why and what happens: "
-        + "\(sheet.staticTexts.allElementsBoundByIndex.map { "\($0.value ?? $0.label)" })")
-    XCTAssertTrue(sheet.buttons["Cancel"].exists)
+        + "\(question.staticTexts.allElementsBoundByIndex.map { "\($0.value ?? $0.label)" })")
+    XCTAssertTrue(question.buttons["Cancel"].exists)
+    XCTAssertNil(sheet(app, containing: Self.restarting), "the progress made way for it")
     keep(app, "Restart confirmation")
-    sheet.buttons[Self.confirm].click()
+    question.buttons[Self.confirm].click()
 
-    let result = waitForAlert(app, containing: "Daemon restarted.")
-    XCTAssertTrue(result.staticTexts["1 agent resuming."].exists, "what became of the terminals")
+    let result = waitForResult(app, title: "Daemon restarted.", detail: "1 agent resuming.")
     keep(app, "Restart result")
-    result.buttons.firstMatch.click()
-    XCTAssertTrue(poll(timeout: 5) { self.alert(app, containing: Self.title) == nil })
+    result.buttons["Done"].click()
+    XCTAssertTrue(poll(timeout: 5) { self.alert(app, containing: "Daemon restarted.") == nil })
   }
 
   func testTheMenuSaysWhyARestartFailed() throws {
     let app = launchedApp("failed")
     appMenuItem(app, "Restart Daemon…").click()
-    let result = waitForAlert(app, containing: "Couldn't restart the daemon")
+    confirmTheRestart(app)
+    let result = waitForResult(
+      app, title: "Couldn't restart the daemon",
+      detail: "Nothing is listening on the daemon's socket.")
+    keep(app, "Menu restart failed")
+    result.buttons["Done"].click()
     XCTAssertTrue(
-      result.staticTexts["Nothing is listening on the daemon's socket."].exists,
-      "the CLI's message")
-    result.buttons.firstMatch.click()
+      poll(timeout: 5) { self.alert(app, containing: "Couldn't restart the daemon") == nil })
   }
 
-  func testAboutRestartsKeepingTerminalsWithNoQuestion() throws {
+  func testCancelAtTheFirstQuestionRestartsNothing() throws {
+    let app = launchedApp("kept")
+    appMenuItem(app, "Restart Daemon…").click()
+    let question = waitForSheet(app, containing: Self.firstTitle)
+    question.buttons["Cancel"].click()
+    XCTAssertTrue(poll(timeout: 5) { self.alert(app, containing: Self.firstTitle) == nil })
+    RunLoop.current.run(until: Date().addingTimeInterval(1))
+    XCTAssertNil(alert(app, containing: Self.restarting), "nothing restarts")
+  }
+
+  func testAboutShowsTheRestartInItsRowUntilDone() throws {
     let app = launchedApp("kept")
     let button = aboutRestartButton(app)
     let status = app.staticTexts["about.daemonStatus"]
     XCTAssertTrue(poll(timeout: 5) { self.text(status) == "Running" }, "status: \(text(status))")
     button.click()
+    confirmTheRestart(app)
+
+    let title = app.staticTexts["about.daemonRestartTitle"]
+    let detail = app.staticTexts["about.daemonRestartDetail"]
     XCTAssertTrue(
-      poll(timeout: 2) { self.text(status) == "Restarting…" && !button.isEnabled },
-      "it says it is restarting, with Restart… disabled: \(text(status))")
+      poll(timeout: 2) {
+        self.text(status) == "Restarting…" && self.text(title) == Self.restarting
+          && !button.isEnabled
+      },
+      "it says it is restarting, with Restart… disabled: \(text(status)), \(text(title))")
+    XCTAssertEqual(text(detail), "Handing terminals over…")
+    XCTAssertTrue(app.descendants(matching: .any)["about.restartDaemonProgress"].exists)
+    XCTAssertTrue(app.sheets.count == 0, "no alert: Settings shows it in its row")
     keep(app, "About while restarting")
 
-    let result = app.staticTexts["about.daemonRestartResult"]
-    XCTAssertTrue(result.waitForExistence(timeout: 10), "the result replaces the caption")
-    XCTAssertEqual(text(result), "Daemon restarted. Terminals kept.")
-    XCTAssertNil(alert(app, containing: Self.title), "keeping terminals asks nothing")
-    XCTAssertTrue(button.isEnabled)
-    XCTAssertEqual(text(status), "Running")
+    XCTAssertTrue(
+      poll(timeout: 10) { self.text(title) == "Daemon restarted." }, "title: \(text(title))")
+    XCTAssertEqual(text(detail), "Terminals kept.")
+    let done = app.buttons["about.daemonRestartDone"]
+    XCTAssertTrue(done.exists, "Done replaces Restart…")
+    XCTAssertTrue(poll(timeout: 3) { self.text(status) == "Running" })
+    // Let the symbol's change settle for the screenshot.
+    RunLoop.current.run(until: Date().addingTimeInterval(0.6))
     keep(app, "About after a restart")
+
+    done.click()
+    XCTAssertTrue(poll(timeout: 3) { !title.exists }, "Done puts the result away")
+    XCTAssertTrue(button.waitForExistence(timeout: 3))
+    XCTAssertTrue(button.isEnabled)
   }
 
   func testAboutAsksOnItsWindowAndCancelLeavesItAsItWas() throws {
@@ -148,14 +227,15 @@ final class DaemonRestartUITests: XCTestCase {
     let button = aboutRestartButton(app)
     keep(app, "About")
     button.click()
-    let sheet = waitForAlert(app, containing: Self.title)
+    confirmTheRestart(app)
+    let question = waitForSheet(app, containing: Self.title)
     XCTAssertEqual(
       text(app.staticTexts["about.daemonStatus"]), "Running",
       "nothing restarts while the question is up")
     keep(app, "Restart confirmation in Settings")
-    sheet.buttons["Cancel"].click()
+    question.buttons["Cancel"].click()
     XCTAssertTrue(poll(timeout: 5) { self.alert(app, containing: Self.title) == nil })
-    XCTAssertFalse(app.staticTexts["about.daemonRestartResult"].exists, "nothing restarted")
+    XCTAssertFalse(app.staticTexts["about.daemonRestartTitle"].exists, "nothing restarted")
     XCTAssertTrue(button.isEnabled)
   }
 }

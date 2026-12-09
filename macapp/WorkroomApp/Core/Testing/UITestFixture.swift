@@ -846,9 +846,9 @@ import os
     }
 
     /// `-WorkroomUITestDaemonRestart kept|ended|failed`: what Workroom ▸ Restart Daemon… and
-    /// Settings ▸ About's Restart… meet, with no daemon (`DaemonRestart`). `kept` hands the
-    /// terminals over; `ended` is refused first (`SessionsWouldEnd`, a repository command still
-    /// running), then restarts once confirmed; `failed` finds no daemon. Each answer comes after two
+    /// Settings ▸ About's Restart… meet, with no daemon (`DaemonRestart`), once its first question
+    /// is answered. `kept` hands the terminals over; `ended` is refused first (`SessionsWouldEnd`, a
+    /// repository command still running), then restarts once confirmed; `failed` finds no daemon. Each answer comes after two
     /// seconds, so the progress shows. The terminals it counts are fixed: Claude Code resuming, two
     /// shells and a run, none of them attached again. Unset, it fails as `failed` does.
     static var daemonRestartScenario: String? { text("WorkroomUITestDaemonRestart") }
@@ -860,10 +860,10 @@ import os
       let scenario = daemonRestartScenario
       let pid = OSAllocatedUnfairLock(initialState: Int32(4242))
       let panes = [
-        DaemonRestartPane(kind: .agent("Claude Code"), reattach: {}),
-        DaemonRestartPane(kind: .shell, reattach: {}),
-        DaemonRestartPane(kind: .shell, reattach: {}),
-        DaemonRestartPane(kind: .run, reattach: {}),
+        DaemonRestartPane(kind: .agent("Claude Code"), reattach: { _ in }),
+        DaemonRestartPane(kind: .shell, reattach: { _ in }),
+        DaemonRestartPane(kind: .shell, reattach: { _ in }),
+        DaemonRestartPane(kind: .run, reattach: { _ in }),
       ]
       return DaemonRestart(
         runner: { endSessions in
@@ -886,7 +886,7 @@ import os
           case "ended":
             throw WorkroomCLIError.sessionsWouldEnd(
               SessionsWouldEnd(
-                reason: "repository_busy", detail: "a repository command is running",
+                reason: .repositoryBusy, detail: "a repository command is running",
                 pid: Int(pid.withLock { $0 })),
               message: "The daemon can't keep its terminals.")
           default:
@@ -894,7 +894,8 @@ import os
           }
         },
         panes: { panes }, refreshConnection: { scenario == "kept" || scenario == "ended" },
-        confirm: DaemonRestart.presentConfirmation, report: DaemonRestart.presentResult,
+        confirm: DaemonRestart.presentConfirmation, report: DaemonRestartSheet.shared.showResult,
+        progress: DaemonRestartSheet.shared.progress,
         status: { scenario == "failed" || scenario == nil ? nil : pid.withLock { $0 } })
     }
 

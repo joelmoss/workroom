@@ -22,10 +22,15 @@ struct DaemonRestartPane {
   /// Whether its process has exited. A local pane's process is its relay to the daemon, which
   /// exits only once its session or the daemon is gone: such a pane is left closed by any restart.
   let hasExited: Bool
-  /// Attach it again as a restored pane, once the new daemon runs.
-  let reattach: @MainActor () -> Void
+  /// Attach it again as a restored pane, once the new daemon runs. `sessionsEnded` is whether the
+  /// restart ended the daemon's terminals (`ended_sessions`): only then does the pane say the
+  /// restart was why (`PaneSessionAttachment.reopensAfterDaemonRestart`).
+  let reattach: @MainActor (_ sessionsEnded: Bool) -> Void
 
-  init(kind: Kind, hasExited: Bool = false, reattach: @escaping @MainActor () -> Void) {
+  init(
+    kind: Kind, hasExited: Bool = false,
+    reattach: @escaping @MainActor (_ sessionsEnded: Bool) -> Void
+  ) {
     self.kind = kind
     self.hasExited = hasExited
     self.reattach = reattach
@@ -57,16 +62,21 @@ struct DaemonRestartPlan: Equatable {
   var isEmpty: Bool { agents.isEmpty && shells == 0 && runs == 0 }
 }
 
-/// Restarts this Mac's session daemon at the user's asking: Workroom ▸ Restart Daemon… and
-/// Settings ▸ About ▸ Session daemon both come here, so one restart runs at a time.
+/// Restarts this Mac's daemon at the user's asking: Workroom ▸ Restart Daemon… and Settings ▸
+/// About ▸ Daemon both come here, so one restart runs at a time.
 ///
-/// It asks the CLI first to keep every terminal (`workroom daemon restart`), which loses nothing,
-/// so nothing is confirmed first. A daemon that can't keep them (`SessionsWouldEnd`: stuck on a
-/// repository command or a mount, too old to hand off, not answering) is restarted only once the
-/// user confirms, with what that does to the terminals open here, counted from this app's own
-/// local panes. After any restart the app's local service connection is dropped and made again,
-/// so repository reads and the Agents view recover without a relaunch. After one that ended the
-/// terminals, every local pane attaches again as a restored pane does at launch
+/// Every restart is confirmed first. Then it asks the CLI to keep every terminal (`workroom daemon
+/// restart`). A daemon that can't keep them (`SessionsWouldEnd`: stuck on a repository command or
+/// a mount, too old to hand off, not answering) is restarted only once the user confirms again,
+/// with what that does to the terminals open here, counted from this app's own local panes. While
+/// it runs, the restart shows for at least `Pacing.minimum`, so a hand-off that takes a moment
+/// still reads as one; the work itself is never slowed, only what it says is held back. The menu
+/// shows the progress in an alert on its window (`DaemonRestartSheet`), Settings in its row; each
+/// result stays until the user dismisses it with Done (`acknowledge`).
+///
+/// After any restart the app's local service connection is dropped and made again, so repository
+/// reads and the Agents view recover without a relaunch. After one that ended the terminals,
+/// every local pane attaches again as a restored pane does at launch
 /// (`PaneSessionAttachment.launch`): its session is gone, so a coding agent with a resume record
 /// resumes and any other terminal starts a new shell. Its resume launch file is written then,
 /// after the new daemon's start swept the old ones. After any other outcome, and after an
@@ -78,25 +88,92 @@ struct DaemonRestartPlan: Equatable {
 /// this Mac's daemon only.
 @MainActor
 final class DaemonRestart: ObservableObject {
-  /// Where the restart was asked for: the menu says how it went in an alert, Settings in its row.
+  /// Where the restart was asked for: the menu shows it in an alert, Settings in its row.
   enum Origin { case menu, settings }
+
+  /// What a running restart is doing, when it is known.
+  enum Step: Equatable {
+    /// Asking the daemon to hand its terminals to a new one.
+    case handingOver
+    /// Ending the daemon and its terminals (`--end-sessions`).
+    case endingTerminals
+    /// Attaching the panes it left closed again.
+    case reopening
+  }
 
   enum State: Equatable {
     case idle
-    /// The restart is being asked whether to end the terminals.
+    /// A question is up: whether to restart, or whether to end the terminals.
     case confirming
-    case restarting
-    /// It restarted: what to say, "Daemon restarted. Terminals kept.".
+    case restarting(Step)
+    /// It restarted: what to say, "Daemon restarted. Terminals kept.". Shown until `acknowledge`.
     case done(String)
-    /// It didn't: the CLI's message.
+    /// It didn't: the CLI's message. Shown until `acknowledge`.
     case failed(String)
+
+    var isRestarting: Bool {
+      if case .restarting = self { return true }
+      return false
+    }
+
+    var isFinished: Bool {
+      switch self {
+      case .done, .failed: true
+      default: false
+      }
+    }
   }
 
-  /// What the user is asked before a restart ends the daemon's terminals.
+  /// Whether this Mac's daemon runs, as Settings ▸ About ▸ Daemon says it.
+  enum Status: Equatable {
+    case checking
+    case running(Int32)
+    case notRunning
+    /// A restart runs. While a question is up the daemon is still as it was.
+    case restarting
+  }
+
+  /// What the user is asked before a restart.
   struct Confirmation: Equatable {
+    enum Kind: Equatable {
+      /// Every restart's first question.
+      case restart
+      /// The daemon can't keep its terminals: restart anyway, ending them?
+      case endTerminals
+    }
+
+    let kind: Kind
     let title: String
     let message: String
-    let plan: DaemonRestartPlan
+    /// The default button's title, which says what happens.
+    let confirmButton: String
+    /// What ending the terminals does to the ones open here; nil for the first question.
+    let plan: DaemonRestartPlan?
+
+    var isDestructive: Bool { kind == .endTerminals }
+  }
+
+  /// How long a restart shows before its result does, and how to wait.
+  struct Pacing {
+    var minimum: Duration
+    var now: @MainActor () -> ContinuousClock.Instant
+    var sleep: @MainActor (Duration) async -> Void
+
+    static let live = Pacing(
+      minimum: .milliseconds(1500), now: { ContinuousClock.now },
+      sleep: { try? await Task.sleep(for: $0) })
+    /// Never holds a result back.
+    static let none = Pacing(minimum: .zero, now: { ContinuousClock.now }, sleep: { _ in })
+  }
+
+  /// Shows a running restart, and hides it while a question is up. The menu's shows an alert
+  /// (`DaemonRestartSheet`); Settings shows it in its row and needs none.
+  struct Progress {
+    var show: @MainActor (DaemonRestart, Origin) -> Void
+    /// Returns once what `show` put up is gone, so a question can take the window.
+    var hide: @MainActor () async -> Void
+
+    static let none = Progress(show: { _, _ in }, hide: {})
   }
 
   /// Runs `workroom daemon restart`, with `--end-sessions` when `endSessions`.
@@ -109,7 +186,14 @@ final class DaemonRestart: ObservableObject {
   @Published private(set) var statusKnown = false
 
   /// Whether a restart is under way, being confirmed or run: neither entry point starts another.
-  var isBusy: Bool { state == .confirming || state == .restarting }
+  /// A result waiting for Done is not: a new restart replaces it.
+  var isBusy: Bool { state == .confirming || state.isRestarting }
+
+  var status: Status {
+    if state.isRestarting { return .restarting }
+    guard statusKnown else { return .checking }
+    return runningPID.map(Status.running) ?? .notRunning
+  }
 
   private let runner: Runner
   private let panes: @MainActor () -> [DaemonRestartPane]
@@ -117,7 +201,11 @@ final class DaemonRestart: ObservableObject {
   private let refreshConnection: @MainActor () async -> Bool
   private let confirm: @MainActor (Confirmation) async -> Bool
   private let report: @MainActor (Origin, State) -> Void
-  private let status: @Sendable () async -> Int32?
+  private let progress: Progress
+  private let pacing: Pacing
+  private let readStatus: @Sendable () async -> Int32?
+  /// When the restart now showing began to show, for `Pacing.minimum`.
+  private var shownSince: ContinuousClock.Instant?
 
   private static let logger = Logger(
     subsystem: "com.developwithstyle.workroom", category: "PersistentSession")
@@ -128,6 +216,8 @@ final class DaemonRestart: ObservableObject {
     refreshConnection: @escaping @MainActor () async -> Bool,
     confirm: @escaping @MainActor (Confirmation) async -> Bool,
     report: @escaping @MainActor (Origin, State) -> Void = { _, _ in },
+    progress: Progress = .none,
+    pacing: Pacing = .live,
     status: @escaping @Sendable () async -> Int32? = { nil }
   ) {
     self.runner = runner
@@ -135,7 +225,9 @@ final class DaemonRestart: ObservableObject {
     self.refreshConnection = refreshConnection
     self.confirm = confirm
     self.report = report
-    self.status = status
+    self.progress = progress
+    self.pacing = pacing
+    readStatus = status
   }
 
   static let shared: DaemonRestart = {
@@ -152,36 +244,66 @@ final class DaemonRestart: ObservableObject {
     #endif
     return DaemonRestart(
       runner: liveRunner, panes: livePanes, refreshConnection: refreshLiveConnection,
-      confirm: presentConfirmation, report: presentResult, status: liveStatus)
+      confirm: presentConfirmation, report: DaemonRestartSheet.shared.showResult,
+      progress: DaemonRestartSheet.shared.progress, status: liveStatus)
   }()
 
-  /// Restarts the daemon, asking first only when that ends its terminals. Returns once it has
-  /// restarted, failed, or the user said no. Does nothing while another is under way.
+  /// Asks, then restarts the daemon, asking again when that ends its terminals. Returns once it
+  /// has restarted, failed, or the user said no. Does nothing while another is under way.
   func restart(from origin: Origin) async {
     guard !isBusy else { return }
-    state = .restarting
-    guard let ended = await run() else {
+    state = .confirming
+    guard await confirm(Self.restartConfirmation) else {
       state = .idle
       return
     }
+    begin(.handingOver, from: origin)
+    guard let ended = await run(from: origin) else {
+      state = .idle
+      return
+    }
+    await holdForMinimum()
     state = ended
     report(origin, ended)
     await refreshStatus()
   }
 
+  /// Puts a result away: Done in Settings' row or the menu's alert.
+  func acknowledge() {
+    guard state.isFinished else { return }
+    state = .idle
+    Task { await progress.hide() }
+  }
+
+  private func begin(_ step: Step, from origin: Origin) {
+    state = .restarting(step)
+    shownSince = pacing.now()
+    progress.show(self, origin)
+  }
+
+  /// Waits until the restart has shown for `Pacing.minimum`, whatever it then turns into.
+  private func holdForMinimum() async {
+    guard let since = shownSince else { return }
+    shownSince = nil
+    let left = pacing.minimum - (pacing.now() - since)
+    if left > .zero { await pacing.sleep(left) }
+  }
+
   /// Runs the restart, asking first when it ends the terminals. Nil when the user said no.
-  private func run() async -> State? {
+  private func run(from origin: Origin) async -> State? {
     let result: DaemonRestartReport
     do {
       result = try await runner(false)
     } catch WorkroomCLIError.sessionsWouldEnd(let why, _) {
       Self.logger.notice(
-        "daemon restart: it can't keep its terminals (\(why.reason, privacy: .public))")
+        "daemon restart: it can't keep its terminals (\(why.reason.rawValue, privacy: .public))")
+      await holdForMinimum()
+      await progress.hide()
       state = .confirming
       guard await confirm(Self.confirmation(why, plan: DaemonRestartPlan(panes()))) else {
         return nil
       }
-      state = .restarting
+      begin(.endingTerminals, from: origin)
       do {
         result = try await runner(true)
       } catch {
@@ -202,10 +324,11 @@ final class DaemonRestart: ObservableObject {
       daemon restart: \(result.outcome.rawValue, privacy: .public), pid \(result.pid) \
       (was \(result.previousPID.map(String.init) ?? "none", privacy: .public))
       """)
+    let ended = result.outcome == .endedSessions
     // Counted before anything attaches again: a resume that is declined forgets its record.
-    let closed = Self.closedPanes(panes(), sessionsEnded: result.outcome == .endedSessions)
+    let closed = Self.closedPanes(panes(), sessionsEnded: ended)
     // The panes first: their attach needs only the new daemon, which the CLI waited for.
-    await reattach(closed)
+    await reattach(closed, sessionsEnded: ended)
     _ = await refreshConnection()
     return Self.resultText(result.outcome, plan: DaemonRestartPlan(closed))
   }
@@ -217,16 +340,19 @@ final class DaemonRestart: ObservableObject {
     let message = Self.failureMessage(error)
     guard await refreshConnection() else { return message }
     let closed = Self.closedPanes(panes(), sessionsEnded: false)
-    await reattach(closed)
+    // Whether this run ended the terminals is unknown: the panes keep the generic notice.
+    await reattach(closed, sessionsEnded: false)
     let reopened = Self.reopenedText(DaemonRestartPlan(closed))
     return reopened.isEmpty ? message : message + " " + reopened
   }
 
   /// One pane at a time, yielding between them, so many panes don't hold the main thread.
-  private func reattach(_ panes: [DaemonRestartPane]) async {
+  private func reattach(_ panes: [DaemonRestartPane], sessionsEnded: Bool) async {
+    guard !panes.isEmpty else { return }
+    state = .restarting(.reopening)
     for (index, pane) in panes.enumerated() {
       if index > 0 { await Task.yield() }
-      pane.reattach()
+      pane.reattach(sessionsEnded)
     }
   }
 
@@ -244,105 +370,11 @@ final class DaemonRestart: ObservableObject {
     return sentence(message)
   }
 
-  /// `text` as a sentence: the CLI's messages start lower case and end without a full stop, and
-  /// the reopened terminals' sentence may follow one.
-  static func sentence(_ text: String) -> String {
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let first = trimmed.first else { return trimmed }
-    let capitalized = first.uppercased() + trimmed.dropFirst()
-    guard let last = capitalized.last, !".!?".contains(last) else { return capitalized }
-    return capitalized + "."
-  }
-
   /// Reads whether a daemon answers, for Settings ▸ About.
   func refreshStatus() async {
-    runningPID = await status()
+    runningPID = await readStatus()
     statusKnown = true
   }
-
-  // MARK: Words
-
-  static let confirmationTitle = "Restart the daemon and end its terminals?"
-  static let confirmButton = "End Terminals and Restart"
-
-  static func confirmation(_ why: SessionsWouldEnd, plan: DaemonRestartPlan) -> Confirmation {
-    Confirmation(
-      title: confirmationTitle,
-      message: reasonSentence(why.reason) + "\n\n" + planSentences(plan),
-      plan: plan)
-  }
-
-  /// Why the daemon can't keep its terminals, in one plain sentence.
-  static func reasonSentence(_ reason: String) -> String {
-    switch reason {
-    case "repository_busy": "A repository command is still running, or the daemon is stuck."
-    case "filesystem_stuck": "A file lookup is stuck on a mount."
-    case "predates_hand_off": "The running daemon is too old to hand its terminals over."
-    case "unresponsive": "The daemon isn't answering."
-    default: "The daemon can't hand its terminals over to a new one right now."
-    }
-  }
-
-  /// What restarting does to the terminals open here.
-  static func planSentences(_ plan: DaemonRestartPlan) -> String {
-    let ends = "Restarting ends every terminal on this Mac."
-    guard !plan.isEmpty else { return ends + " None is open in Workroom now." }
-    var parts: [String] = []
-    if !plan.agents.isEmpty {
-      let names = plan.agents
-      if names.count <= 3, Set(names).count == names.count {
-        parts.append(
-          list(names) + " will resume where \(names.count == 1 ? "it was" : "they were")")
-      } else {
-        parts.append("\(names.count) coding agents will resume where they were")
-      }
-    }
-    if plan.shells > 0 {
-      parts.append(
-        plan.shells == 1
-          ? "1 terminal will start a new shell" : "\(plan.shells) terminals will start new shells")
-    }
-    if plan.runs > 0 {
-      parts.append(
-        plan.runs == 1 ? "1 run command will stop" : "\(plan.runs) run commands will stop")
-    }
-    let sentence = list(parts)
-    return ends + " " + sentence.prefix(1).uppercased() + sentence.dropFirst() + "."
-  }
-
-  /// "a", "a and b", "a, b, and c".
-  private static func list(_ items: [String]) -> String {
-    switch items.count {
-    case 0: ""
-    case 1: items[0]
-    case 2: "\(items[0]) and \(items[1])"
-    default: items.dropLast().joined(separator: ", ") + ", and " + items[items.count - 1]
-    }
-  }
-
-  /// What a restart that went in says. `plan` is the panes it attached again.
-  static func resultText(_ outcome: DaemonRestartReport.Outcome, plan: DaemonRestartPlan) -> String
-  {
-    let lead = outcome == .started ? "Daemon started." : "Daemon restarted."
-    let reopened = reopenedText(plan)
-    if !reopened.isEmpty { return lead + " " + reopened }
-    return outcome == .keptSessions ? lead + " Terminals kept." : lead
-  }
-
-  /// What became of the panes attached again: the agents resuming, else the terminals reopened;
-  /// "" when none was.
-  static func reopenedText(_ plan: DaemonRestartPlan) -> String {
-    if !plan.agents.isEmpty {
-      let count = plan.agents.count
-      return "\(count) \(count == 1 ? "agent" : "agents") resuming."
-    }
-    if plan.shells > 0 {
-      return plan.shells == 1 ? "1 terminal reopened." : "\(plan.shells) terminals reopened."
-    }
-    return ""
-  }
-
-  static let failureTitle = "Couldn't restart the daemon"
 }
 
 // MARK: - Live collaborators
@@ -382,12 +414,14 @@ extension DaemonRestart {
     } else {
       kind = .shell
     }
-    return DaemonRestartPane(kind: kind, hasExited: view.processHasExited) { [weak view] in
+    return DaemonRestartPane(kind: kind, hasExited: view.processHasExited) {
+      [weak view] sessionsEnded in
       // A surface not made yet (a tab never shown) makes its session when it is, as it would
       // have anyway.
       guard let view, !view.isTornDown, view.surface != nil else { return }
       view.attachment.isRestored = true
-      view.attachment.reopensAfterDaemonRestart = true
+      // Only a restart that ended the terminals says so; any other keeps the generic notice.
+      if sessionsEnded { view.attachment.reopensAfterDaemonRestart = true }
       view.attachment.reattach()
     }
   }
@@ -446,53 +480,5 @@ extension DaemonRestart {
       return nil
     }
     return pid
-  }
-
-  /// The confirmation, as a sheet on the window the restart was asked from (the main window from
-  /// the menu, Settings from its row), else an app-modal alert.
-  static func presentConfirmation(_ confirmation: Confirmation) async -> Bool {
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = confirmation.title
-    alert.informativeText = confirmation.message
-    alert.addButton(withTitle: confirmButton).hasDestructiveAction = true
-    alert.addButton(withTitle: "Cancel")
-    return await present(alert) == .alertFirstButtonReturn
-  }
-
-  /// The menu's restart says how it went; Settings says so in its row instead.
-  static func presentResult(_ origin: Origin, _ state: State) {
-    guard origin == .menu else { return }
-    let alert = NSAlert()
-    switch state {
-    case .done(let text):
-      // "Daemon restarted." as the title, what became of the terminals under it.
-      alert.alertStyle = .informational
-      let (title, detail) = splitResult(text)
-      alert.messageText = title
-      alert.informativeText = detail
-    case .failed(let message):
-      alert.alertStyle = .warning
-      alert.messageText = failureTitle
-      alert.informativeText = message
-    default:
-      return
-    }
-    Task { _ = await present(alert) }
-  }
-
-  /// A result's first sentence, and the rest ("" when there is none).
-  static func splitResult(_ text: String) -> (String, String) {
-    guard let end = text.range(of: ". ") else { return (text, "") }
-    return (String(text[..<end.lowerBound]) + ".", String(text[end.upperBound...]))
-  }
-
-  private static func present(_ alert: NSAlert) async -> NSApplication.ModalResponse {
-    guard let window = NSApp.keyWindow ?? NSApp.mainWindow, window.isVisible,
-      window.attachedSheet == nil
-    else { return alert.runModal() }
-    return await withCheckedContinuation { continuation in
-      alert.beginSheetModal(for: window) { continuation.resume(returning: $0) }
-    }
   }
 }
