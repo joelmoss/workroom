@@ -55,7 +55,15 @@ final class FileTreeModel: ObservableObject {
   }
 
   /// Whether the ignored folder at `path` is being read for the first time: its row's spinner.
-  func isReadingFolder(_ path: String) -> Bool { ignoredFolders[path] == .loading }
+  /// An open folder not read yet counts too: after a switch back to a workroom that left it
+  /// open, it is read only once the tree has been listed again.
+  func isReadingFolder(_ path: String) -> Bool {
+    switch ignoredFolders[path] {
+    case .loading: true
+    case nil: expanded.contains(path)
+    default: false
+    }
+  }
 
   /// Whether a folder the panel shows is open: what Collapse All has to fold. Not `expanded`
   /// alone, which also holds folders inside a closed one and folders since deleted.
