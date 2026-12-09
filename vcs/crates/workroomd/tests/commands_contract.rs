@@ -9135,6 +9135,7 @@ const RUST_ONLY_COMMANDS: &[&str] = &[
     "capture",
     "close",
     "command",
+    "daemon",
     "events",
     "new",
     "prompt",
