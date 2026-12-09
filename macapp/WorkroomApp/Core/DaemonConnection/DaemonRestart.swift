@@ -241,7 +241,17 @@ final class DaemonRestart: ObservableObject {
   private static func failureMessage(_ error: Error) -> String {
     let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     logger.error("daemon restart failed: \(message, privacy: .public)")
-    return message
+    return sentence(message)
+  }
+
+  /// `text` as a sentence: the CLI's messages start lower case and end without a full stop, and
+  /// the reopened terminals' sentence may follow one.
+  static func sentence(_ text: String) -> String {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let first = trimmed.first else { return trimmed }
+    let capitalized = first.uppercased() + trimmed.dropFirst()
+    guard let last = capitalized.last, !".!?".contains(last) else { return capitalized }
+    return capitalized + "."
   }
 
   /// Reads whether a daemon answers, for Settings ▸ About.

@@ -337,8 +337,10 @@ fn restart(context: &Context, socket: &Path, end_sessions: bool) -> Result<Resta
     if !end_sessions {
         return Err(sessions_would_end(pid, &kept));
     }
-    end(socket, pid)?;
-    let new = start(context, socket)?;
+    let new = match end(socket, pid)? {
+        Lock::Free => start(context, socket)?,
+        Lock::Taken(new) => new,
+    };
     Ok(Restarted::EndedSessions {
         pid: new,
         previous_pid: pid,
@@ -463,11 +465,11 @@ fn greeted(socket: &Path, pid: i32) -> Result<UnixStream, Kept> {
 
 /// Ends daemon `pid`, its sessions with it: SIGTERM, then SIGKILL, then what its sessions left
 /// running ([`left_behind`]), then waits for its single-instance lock to come free so a new
-/// daemon may take it.
-fn end(socket: &Path, pid: i32) -> Result<(), CliError> {
+/// daemon may take it, or for a new daemon that took it first.
+fn end(socket: &Path, pid: i32) -> Result<Lock, CliError> {
     let Some(identity) = crate::terminal::process::identity(pid as u32) else {
         // Already gone (or a zombie, which is gone in all but its entry).
-        return wait_for_lock(socket);
+        return wait_for_lock(socket, pid);
     };
     // A command run from one of its terminals is hung up with it; it must live to start the next.
     // Only until then: an ignored SIGHUP would pass to the daemon it starts.
@@ -491,7 +493,18 @@ fn end(socket: &Path, pid: i32) -> Result<(), CliError> {
         }
     }
     end_left_behind(&left);
-    wait_for_lock(socket)
+    wait_for_lock(socket, pid)
+}
+
+/// What became of the single-instance lock once the old daemon was gone.
+#[derive(Debug, PartialEq, Eq)]
+enum Lock {
+    /// Free: this command starts the new daemon.
+    Free,
+    /// Held by a new daemon, this pid, which already answers on the socket. Something else
+    /// started it the moment the old one was gone: the app reconnecting, or a pane's relay
+    /// opening its terminal again. Single-instance lets only one in, so it is the new daemon.
+    Taken(i32),
 }
 
 /// SIGHUP ignored while this lives, then what it was before.
@@ -578,8 +591,9 @@ fn end_left_behind(left: &[wr_exec::Descendant]) {
 }
 
 /// Waits until the single-instance lock beside `socket` (`serve::acquire_instance_lock`) is free:
-/// taken without blocking and let go at once. A lock file that isn't there is free.
-fn wait_for_lock(socket: &Path) -> Result<(), CliError> {
+/// taken without blocking and let go at once. A lock file that isn't there is free. A lock held by
+/// a daemon other than `old` that greets on `socket` is [`Lock::Taken`].
+fn wait_for_lock(socket: &Path, old: i32) -> Result<Lock, CliError> {
     use std::os::unix::io::AsRawFd;
     let path = socket.with_extension("lock");
     let free = || match std::fs::File::open(&path) {
@@ -593,8 +607,19 @@ fn wait_for_lock(socket: &Path) -> Result<(), CliError> {
         },
         Err(error) => error.kind() == ErrorKind::NotFound,
     };
-    if wait(LOCK_GRACE, free) {
-        Ok(())
+    let mut lock = None;
+    let settled = wait(LOCK_GRACE, || {
+        if free() {
+            lock = Some(Lock::Free);
+        } else if let Found::Daemon { pid, .. } = find(socket)
+            && pid != old
+        {
+            lock = Some(Lock::Taken(pid));
+        }
+        lock.is_some()
+    });
+    if let (true, Some(lock)) = (settled, lock) {
+        Ok(lock)
     } else {
         Err(unreachable(format!(
             "the old session daemon is gone, but {} is still locked, so no new one was started",
