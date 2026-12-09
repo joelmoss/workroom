@@ -891,6 +891,10 @@ final class FileTreeModel: ObservableObject {
     }
   }
 
+  /// How many entries an ignored folder read here lists: all of them, as a plain folder is (a Rust
+  /// `target/debug/deps` passes 20,000). The File service's cap keeps a host's reply small.
+  nonisolated static let ignoredReadLimit = Int.max
+
   /// Read each of `directories` under `root`; a directory that cannot be read is missing from the
   /// result. Hidden entries are left out, as `ls` and Finder leave them. A folder in an ignored
   /// one (`ignored`, repository-relative) is read as the tree reads an opened ignored folder
@@ -903,10 +907,9 @@ final class FileTreeModel: ObservableObject {
     var result: [String: [FileNode]] = [:]
     if ignored {
       for directory in directories {
-        // Uncapped, as a plain folder is: the cap keeps a host's reply small, and this is read here.
         guard
           let entries = try? NativeFileProvider.readDirectory(
-            root: root, relative: directory, limit: .max)
+            root: root, relative: directory, limit: ignoredReadLimit)
         else { continue }
         result[directory] = FileTreeBuilder.ignoredNodes(entries, in: directory)
       }
