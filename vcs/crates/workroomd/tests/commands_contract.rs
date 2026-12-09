@@ -857,9 +857,14 @@ fn daemon_restart_json_refuses_to_end_sessions_unasked() {
     assert_eq!(details["reason"], "predates_hand_off", "{envelope}");
     let pid = std::process::id();
     assert_eq!(details["pid"], pid, "{envelope}");
+    // Off a Mac the message sends the person to the app, as `--end-sessions` can't end it there.
     check_golden(
         Owner::ThisSuite,
-        "daemon-restart-sessions-would-end.json",
+        if cfg!(target_os = "macos") {
+            "daemon-restart-sessions-would-end.json"
+        } else {
+            "daemon-restart-sessions-would-end-off-mac.json"
+        },
         &normalize_version(&run.stdout)
             .replace(&format!("\"pid\":{pid}"), "\"pid\":0")
             .replace(&format!("(pid {pid})"), "(pid 0)"),

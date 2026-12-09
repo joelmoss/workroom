@@ -10,7 +10,8 @@
 //!    which replaces the program in place with `execve`, so the pid and every shell stay
 //!    (`kept_sessions`). Refusals that pass (a repository command running, a session ending) are
 //!    retried for [`RETRY_FOR`].
-//! 3. **End the sessions**, only with `--end-sessions` and only when step 2 can't keep them:
+//! 3. **End the sessions**, only with `--end-sessions`, only on a Mac ([`ENDS_SESSIONS`]) and
+//!    only when step 2 can't keep them:
 //!    SIGTERM, then SIGKILL, to the pid the socket's peer credential names, never one found by
 //!    name, then a new daemon (`ended_sessions`). Without the flag it fails with
 //!    `SessionsWouldEnd`, saying why.
@@ -176,8 +177,16 @@ pub(super) struct Kept {
     pub(super) detail: String,
 }
 
-/// `SessionsWouldEnd`, for the daemon `pid` that can't keep its sessions because of `kept`.
-pub(super) fn sessions_would_end(pid: i32, kept: &Kept) -> CliError {
+/// Whether `--end-sessions` may end a daemon here: only on a Mac. Off it the daemon is a remote
+/// host's, run under a container's entrypoint or a provider's supervisor, or started by the app
+/// over ssh with flags of its own, none of which a daemon this command starts would have; the app
+/// restarts it by reconnecting the host. Keeping the sessions with a hand-off works everywhere.
+const ENDS_SESSIONS: bool = cfg!(target_os = "macos");
+
+/// `SessionsWouldEnd`, for the daemon `pid` that can't keep its sessions because of `kept`. What it
+/// says to do next: pass `--end-sessions` where that can end it (`can_end`), else restart it from
+/// the Workroom app.
+pub(super) fn sessions_would_end(pid: i32, kept: &Kept, can_end: bool) -> CliError {
     let why = match kept.reason {
         Reason::RepositoryBusy => "a repository command or a send is still running in it",
         Reason::FilesystemStuck => "a filesystem operation is stuck on a mount",
@@ -187,11 +196,17 @@ pub(super) fn sessions_would_end(pid: i32, kept: &Kept) -> CliError {
         Reason::Unresponsive => "it does not answer",
         Reason::Failed => "handing its sessions to a new program failed",
     };
+    let next = if can_end {
+        "Pass --end-sessions to restart it and end them"
+    } else {
+        "On this host it is not ended from here, even with --end-sessions: restart it from the \
+         Workroom app, which reconnects the host"
+    };
     let mut error = CliError::new(
         Kind::SessionsWouldEnd,
         format!(
             "the session daemon (pid {pid}) can't keep its terminal sessions across a restart: \
-             {why} ({}). Pass --end-sessions to restart it and end them",
+             {why} ({}). {next}",
             kept.detail
         ),
     );
@@ -334,8 +349,8 @@ fn restart(context: &Context, socket: &Path, end_sessions: bool) -> Result<Resta
             Err(kept) => (pid, kept),
         },
     };
-    if !end_sessions {
-        return Err(sessions_would_end(pid, &kept));
+    if !end_sessions || !ENDS_SESSIONS {
+        return Err(sessions_would_end(pid, &kept, ENDS_SESSIONS));
     }
     let new = match end(socket, pid)? {
         Lock::Free => start(context, socket)?,
@@ -796,6 +811,7 @@ mod tests {
                 reason: Reason::RepositoryBusy,
                 detail: "busy".into(),
             },
+            true,
         );
         assert_eq!(error.kind, Kind::SessionsWouldEnd);
         assert_eq!(error.kind.exit_code(), 3);
@@ -812,6 +828,32 @@ mod tests {
         assert!(
             envelope.contains(r#""details":{"detail":"busy","pid":42,"reason":"repository_busy"}"#),
             "{envelope}"
+        );
+    }
+
+    /// Off a Mac `--end-sessions` can't end the daemon, so the error sends the person to the app
+    /// instead, with the same kind and details.
+    #[test]
+    fn sessions_would_end_off_a_mac_sends_to_the_app() {
+        let kept = Kept {
+            reason: Reason::Unresponsive,
+            detail: "silent".into(),
+        };
+        let error = sessions_would_end(42, &kept, false);
+        assert_eq!(error.kind, Kind::SessionsWouldEnd);
+        assert!(
+            error.message.contains("restart it from the Workroom app"),
+            "{}",
+            error.message
+        );
+        assert!(
+            !error.message.contains("Pass --end-sessions"),
+            "{}",
+            error.message
+        );
+        assert_eq!(
+            error.details.as_deref(),
+            Some(&json!({"reason": "unresponsive", "detail": "silent", "pid": 42}))
         );
     }
 

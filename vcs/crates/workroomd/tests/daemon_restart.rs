@@ -285,6 +285,24 @@ fn a_daemon_that_refuses_is_ended_only_when_asked() {
     assert!(list_sessions(&socket).contains(session));
 
     let output = restart(&socket, &["--end-sessions"], &[]);
+    if !cfg!(target_os = "macos") {
+        // A remote host's daemon is never ended from here: the app restarts it by reconnecting.
+        assert_eq!(output.status.code(), Some(3), "{output:?}");
+        let refused = envelope(&output);
+        assert_eq!(refused["error"]["kind"], "SessionsWouldEnd", "{refused}");
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("restart it from the Workroom app")),
+            "{refused}"
+        );
+        assert!(
+            alive(old) && alive(shell),
+            "a refused restart changed something"
+        );
+        assert!(list_sessions(&socket).contains(session));
+        return;
+    }
     assert!(output.status.success(), "{output:?}");
     let ended = envelope(&output);
     assert_eq!(ended["outcome"], "ended_sessions", "{ended}");
@@ -321,6 +339,7 @@ fn a_daemon_that_refuses_is_ended_only_when_asked() {
 /// reconnects, and single-instance lets that one take the lock. `--end-sessions` must take that
 /// daemon as the new one rather than wait for the lock to come free, which it never does.
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "--end-sessions ends a daemon only on a Mac")]
 fn ending_sessions_takes_a_daemon_something_else_started_first() {
     let workspace = Workspace::new("restart-race");
     let socket = workspace.socket();
@@ -367,6 +386,7 @@ fn ending_sessions_takes_a_daemon_something_else_started_first() {
 /// Run from one of the daemon's own terminals, as a person does when the daemon is stuck, the
 /// command outlives the hang-up that ending its own terminal sends it, and starts the new daemon.
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "--end-sessions ends a daemon only on a Mac")]
 fn ending_sessions_from_one_of_its_terminals_still_starts_a_new_daemon() {
     use std::io::Write;
     let workspace = Workspace::new("restart-self");
@@ -419,6 +439,7 @@ fn ending_sessions_from_one_of_its_terminals_still_starts_a_new_daemon() {
 /// signal, which skips the daemon's own sweep (`sweep_run_session`); `--end-sessions` ends it as
 /// that sweep would.
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "--end-sessions ends a daemon only on a Mac")]
 fn ending_sessions_ends_what_they_left_running() {
     let workspace = Workspace::new("restart-left");
     let socket = workspace.socket();

@@ -663,7 +663,8 @@ const COMMANDS: &[Command] = &[
                  When it can't, such as when a git command is stuck in the daemon, it says why and \
                  changes nothing, unless --end-sessions is given: then it ends the daemon and \
                  every terminal in it, and starts a new daemon, in which the Workroom app opens \
-                 each terminal again. With no \
+                 each terminal again. Only on a Mac: on a remote host it never ends the daemon, \
+                 and says to restart it from the Workroom app, which reconnects the host. With no \
                  daemon running, it starts one. With --json, `outcome` says which happened: \
                  `kept_sessions`, `ended_sessions` or `started`.",
             ),
