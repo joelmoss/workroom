@@ -4,7 +4,10 @@
 //! A daemon can get into a state only a new process cures (a request count that wrapped and
 //! refused every request, say), and a person had no way to replace it. This does, in order:
 //!
-//! 1. **Nothing listening** on the socket: a daemon is started there (`started`).
+//! 1. **Nothing listening** on the socket: a daemon is started there (`started`), but only when
+//!    the path is absent or a socket and the daemon's lock beside it is free ([`vacancy`]). Any
+//!    other entry there is refused untouched. A held lock is a daemon that can't be reached: it
+//!    goes on to step 3 when the one process serving the socket is found ([`holder`]).
 //! 2. **Keep the sessions**: a forced hand-off (`crate::daemon::handoff`) to the program the
 //!    daemon already runs, or to this binary only when that file is gone ([`hand_off_binary`]),
 //!    which replaces the program in place with `execve`, so the pid and every shell stay
@@ -12,8 +15,10 @@
 //!    retried for [`RETRY_FOR`].
 //! 3. **End the sessions**, only with `--end-sessions`, only on a Mac ([`ENDS_SESSIONS`]) and
 //!    only when step 2 can't keep them:
-//!    SIGTERM, then SIGKILL, to the pid the socket's peer credential names, never one found by
-//!    name, then a new daemon (`ended_sessions`). Without the flag it fails with
+//!    SIGTERM, then SIGKILL, to the pid the socket's peer credential names and, when that does
+//!    not greet, whose command line serves the socket; or, when nothing can connect, the one
+//!    process whose command line serves it while its lock is held. Never one found by name
+//!    alone. Then a new daemon (`ended_sessions`). Without the flag it fails with
 //!    `SessionsWouldEnd`, saying why.
 //!
 //! The daemon's own kill ends what a session left running outside its shell (`terminate`'s
@@ -268,7 +273,7 @@ fn unreachable(message: String) -> CliError {
 
 /// What a connection to the socket found.
 enum Found {
-    /// Nothing listens there.
+    /// Nothing could connect: nothing is there, or nothing accepts ([`vacancy`] tells which).
     Nobody,
     /// A daemon, which greeted: its pid and protocol version, and the connection.
     Daemon {
@@ -306,10 +311,31 @@ fn find(socket: &Path) -> Found {
 }
 
 fn restart(context: &Context, socket: &Path, end_sessions: bool) -> Result<Restarted, CliError> {
-    let (pid, kept) = match find(socket) {
+    let found = match find(socket) {
+        Found::Nobody => match vacancy(socket)? {
+            Vacancy::Free => return start(context, socket).map(|pid| Restarted::Started { pid }),
+            // A daemon takes the lock before it binds, so one just starting greets shortly.
+            Vacancy::Held => match greets_within(socket, START_TIMEOUT) {
+                Found::Nobody if vacancy(socket)? == Vacancy::Free => {
+                    return start(context, socket).map(|pid| Restarted::Started { pid });
+                }
+                found => found,
+            },
+        },
+        found => found,
+    };
+    let (pid, kept) = match found {
+        // The lock is held, and still nothing can connect: a daemon too stuck to accept.
         Found::Nobody => {
-            let pid = start(context, socket)?;
-            return Ok(Restarted::Started { pid });
+            let pid = holder(socket)?;
+            let kept = Kept {
+                reason: Reason::Unresponsive,
+                detail: format!(
+                    "it holds {} but nothing can connect to its socket",
+                    socket.with_extension("lock").display()
+                ),
+            };
+            (pid, kept)
         }
         Found::NotADaemon => {
             return Err(unreachable(format!(
@@ -360,6 +386,147 @@ fn restart(context: &Context, socket: &Path, end_sessions: bool) -> Result<Resta
         pid: new,
         previous_pid: pid,
     })
+}
+
+/// Whether a daemon may be started on `socket`, which nothing answers on. The ownership rule,
+/// since starting one unlinks the path (`serve::bind`): this command starts a daemon only when the
+/// path is absent, or is a socket, checked with `lstat` and so never followed nor opened, AND
+/// `<socket>.lock`, the daemon's single-instance lock, is not held. A socket nothing answers on is
+/// a daemon's that is gone; its lock coming free with it is the proof that no daemon still owns
+/// the path. Anything else there is refused, untouched, with its path named: a mistyped
+/// `--socket` can name a person's file, a FIFO, a folder or a symlink, and each would be deleted.
+/// A held lock is [`Vacancy::Held`]: a daemon owns the socket, just starting or too stuck to
+/// accept, and starting another could only fail to take the lock.
+fn vacancy(socket: &Path) -> Result<Vacancy, CliError> {
+    absent_or_socket(socket)?;
+    let lock = socket.with_extension("lock");
+    match lock_state(&lock) {
+        Ok(LockState::Free) => Ok(Vacancy::Free),
+        Ok(LockState::Held) => Ok(Vacancy::Held),
+        Ok(LockState::NotALock) => Err(unreachable(format!(
+            "{} is not a daemon's lock file, so it is left alone and no daemon was started on {}",
+            lock.display(),
+            socket.display()
+        ))),
+        Err(error) => Err(unreachable(format!(
+            "{} can't be looked at ({error}), so no daemon was started on {}",
+            lock.display(),
+            socket.display()
+        ))),
+    }
+}
+
+/// [`vacancy`]'s first half: `socket` is absent or a socket, by `lstat`; anything else refused.
+fn absent_or_socket(socket: &Path) -> Result<(), CliError> {
+    use std::os::unix::fs::FileTypeExt;
+    match std::fs::symlink_metadata(socket) {
+        Ok(entry) if entry.file_type().is_socket() => Ok(()),
+        Ok(entry) => {
+            let kind = entry.file_type();
+            let what = if kind.is_symlink() {
+                "a symbolic link"
+            } else if kind.is_dir() {
+                "a folder"
+            } else if kind.is_file() {
+                "a file"
+            } else if kind.is_fifo() {
+                "a FIFO"
+            } else {
+                "a device"
+            };
+            Err(unreachable(format!(
+                "{} is {what}, not a daemon's socket, so it is left alone and no daemon was \
+                 started there; check --socket",
+                socket.display()
+            )))
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(unreachable(format!(
+            "{} can't be looked at ({error}), so no daemon was started there",
+            socket.display()
+        ))),
+    }
+}
+
+/// Whether a daemon may be started on a socket nothing answers on ([`vacancy`]).
+#[derive(Debug, PartialEq, Eq)]
+enum Vacancy {
+    /// The path is absent or a socket, and its lock is free.
+    Free,
+    /// Its lock is held: a daemon owns it.
+    Held,
+}
+
+/// A daemon's single-instance lock file (`serve::acquire_instance_lock`), as seen from outside.
+enum LockState {
+    /// Not there, or there and taken and let go at once without blocking.
+    Free,
+    /// Held by another process.
+    Held,
+    /// Something other than a regular file: a symlink, a FIFO, a folder.
+    NotALock,
+}
+
+/// What `lock` is. Opened without following a symlink nor blocking on a FIFO, read-only, so it is
+/// never made nor changed.
+fn lock_state(lock: &Path) -> std::io::Result<LockState> {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::AsRawFd;
+    let file = match std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(lock)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(LockState::Free),
+        Err(error) if error.raw_os_error() == Some(libc::ELOOP) => return Ok(LockState::NotALock),
+        Err(error) => return Err(error),
+    };
+    if !file.metadata()?.is_file() {
+        return Ok(LockState::NotALock);
+    }
+    // SAFETY: the descriptor belongs to `file`, open for both calls; flock takes integers.
+    let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0 };
+    if taken {
+        // SAFETY: as above.
+        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
+        Ok(LockState::Free)
+    } else {
+        Ok(LockState::Held)
+    }
+}
+
+/// [`find`] polled until something answers on `socket`, for up to `timeout`; [`Found::Nobody`]
+/// when nothing did.
+fn greets_within(socket: &Path, timeout: Duration) -> Found {
+    let mut found = Found::Nobody;
+    wait(timeout, || {
+        found = find(socket);
+        !matches!(found, Found::Nobody)
+    });
+    found
+}
+
+/// The daemon that holds `socket`'s lock while nothing can connect to it. With no connection
+/// there is no peer credential, so the proof is the one process whose command line serves this
+/// socket ([`serves`]) while the lock is held; none or several can't be told apart, and nothing
+/// is ended.
+fn holder(socket: &Path) -> Result<i32, CliError> {
+    let own = std::process::id() as i32;
+    let serving: Vec<i32> = wr_exec::processes()
+        .iter()
+        .map(|process| process.pid)
+        .filter(|&pid| pid > 0 && pid != own && serves(pid, socket))
+        .collect();
+    match serving[..] {
+        [pid] => Ok(pid),
+        _ => Err(unreachable(format!(
+            "nothing can connect to {}, yet {} is held: a daemon owns it that can't be reached, \
+             and which process it is can't be told, so it is left alone",
+            socket.display(),
+            socket.with_extension("lock").display()
+        ))),
+    }
 }
 
 /// Whether process `pid`'s command line says it serves `socket` (`<daemon> serve --socket <it>`).
@@ -610,19 +777,8 @@ fn end_left_behind(left: &[wr_exec::Descendant]) {
 /// taken without blocking and let go at once. A lock file that isn't there is free. A lock held by
 /// a daemon other than `old` that greets on `socket` is [`Lock::Taken`].
 fn wait_for_lock(socket: &Path, old: i32) -> Result<Lock, CliError> {
-    use std::os::unix::io::AsRawFd;
     let path = socket.with_extension("lock");
-    let free = || match std::fs::File::open(&path) {
-        // SAFETY: the descriptor belongs to `file`, open for both calls; flock takes integers.
-        Ok(file) => unsafe {
-            let taken = libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0;
-            if taken {
-                libc::flock(file.as_raw_fd(), libc::LOCK_UN);
-            }
-            taken
-        },
-        Err(error) => error.kind() == ErrorKind::NotFound,
-    };
+    let free = || matches!(lock_state(&path), Ok(LockState::Free));
     let mut lock = None;
     let settled = wait(LOCK_GRACE, || {
         if free() {
@@ -646,6 +802,8 @@ fn wait_for_lock(socket: &Path, old: i32) -> Result<Lock, CliError> {
 
 /// Starts a daemon on `socket`, as the app does, and returns its pid once it greets.
 fn start(context: &Context, socket: &Path) -> Result<i32, CliError> {
+    // The daemon unlinks what is at the path before it binds: only ever a socket ([`vacancy`]).
+    absent_or_socket(socket)?;
     // A daemon given a longer path can't bind it, and would only fail out of sight.
     if socket.as_os_str().len() >= SUN_PATH_LIMIT {
         return Err(unreachable(format!(

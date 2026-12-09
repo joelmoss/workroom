@@ -491,3 +491,149 @@ fn ending_sessions_ends_what_they_left_running() {
     }
     assert!(gone, "what the session left running outlived the restart");
 }
+
+/// What is at `path`, by `lstat`: its inode, and what a file or a link holds.
+fn entry_at(path: &Path) -> (u64, Vec<u8>) {
+    use std::os::unix::fs::MetadataExt;
+    let entry = std::fs::symlink_metadata(path)
+        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let held = if entry.file_type().is_symlink() {
+        std::fs::read_link(path)
+            .expect("read link")
+            .into_os_string()
+            .into_encoded_bytes()
+    } else if entry.is_file() {
+        std::fs::read(path).expect("read file")
+    } else {
+        Vec::new()
+    };
+    (entry.ino(), held)
+}
+
+/// A `--socket` that names something other than a socket nothing answers on (a person's file, a
+/// FIFO, a symlink, a dangling one, a folder) is refused, `DaemonUnreachable` naming it, and left
+/// as it was: no daemon starts there, which would unlink it, and no lock is made beside it.
+#[test]
+fn a_socket_path_that_is_no_socket_is_left_alone() {
+    let workspace = Workspace::new("restart-nonsock");
+    let file = workspace.dir.join("notes.sock");
+    std::fs::write(&file, "keep").expect("file");
+    let fifo = workspace.dir.join("pipe.sock");
+    let name = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+    // SAFETY: `name` is a NUL-terminated path that lives across the call.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0, "mkfifo");
+    let target = workspace.dir.join("target");
+    std::fs::write(&target, "kept").expect("target");
+    let link = workspace.dir.join("link.sock");
+    std::os::unix::fs::symlink(&target, &link).expect("link");
+    let dangling = workspace.dir.join("dangling.sock");
+    std::os::unix::fs::symlink(workspace.dir.join("nowhere"), &dangling).expect("dangling");
+    let folder = workspace.dir.join("folder.sock");
+    std::fs::create_dir(&folder).expect("folder");
+
+    for path in [&file, &fifo, &link, &dangling, &folder] {
+        let before = entry_at(path);
+        for flags in [&[][..], &["--end-sessions"][..]] {
+            let output = restart(path, flags, &[]);
+            assert_eq!(output.status.code(), Some(7), "{output:?}");
+            let refused = envelope(&output);
+            assert_eq!(refused["error"]["kind"], "DaemonUnreachable", "{refused}");
+            assert!(
+                refused["error"]["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains(path.to_str().unwrap())),
+                "{refused}"
+            );
+            assert_eq!(entry_at(path), before, "{} was changed", path.display());
+            assert!(
+                std::fs::symlink_metadata(path.with_extension("lock")).is_err(),
+                "a lock was made beside {}",
+                path.display()
+            );
+        }
+    }
+    assert_eq!(std::fs::read(&target).expect("target"), b"kept");
+}
+
+/// A held lock beside a socket nothing can connect to is a daemon too stuck to accept, or one
+/// that is just starting: no second daemon is started. When no process can be told to be it,
+/// nothing is ended either, `--end-sessions` or not. Once the lock is free, a daemon starts.
+#[test]
+fn a_held_lock_with_no_daemon_to_name_is_left_alone() {
+    use std::os::unix::io::AsRawFd;
+    let workspace = Workspace::new("restart-held");
+    let socket = workspace.socket();
+    let mut ends = Ends::default();
+    // A socket file nothing listens on, and its lock held by this test, which serves nothing.
+    drop(std::os::unix::net::UnixListener::bind(&socket).expect("bind"));
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(socket.with_extension("lock"))
+        .expect("lock file");
+    // SAFETY: the descriptor belongs to `lock`, open for the call; flock takes integers.
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
+    );
+    let before = entry_at(&socket);
+
+    for flags in [&[][..], &["--end-sessions"][..]] {
+        let output = restart(&socket, flags, &[]);
+        assert_eq!(output.status.code(), Some(7), "{output:?}");
+        let refused = envelope(&output);
+        assert_eq!(refused["error"]["kind"], "DaemonUnreachable", "{refused}");
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("is held")),
+            "{refused}"
+        );
+        assert_eq!(entry_at(&socket), before, "the socket was replaced");
+    }
+
+    drop(lock);
+    let output = restart(&socket, &[], &[]);
+    assert!(output.status.success(), "{output:?}");
+    let started = envelope(&output);
+    ends.add(pid_of(&started, "pid"));
+    assert_eq!(started["outcome"], "started", "{started}");
+}
+
+/// A daemon nothing can connect to (its socket gone here; a full listen backlog does the same)
+/// still holds its lock: it is the one process serving the socket, so it is named, as a daemon
+/// that can't keep its sessions, and ended only with `--end-sessions`, on a Mac.
+#[test]
+fn a_daemon_nothing_can_connect_to_is_ended_only_when_asked() {
+    let workspace = Workspace::new("restart-stuck");
+    let socket = workspace.socket();
+    let mut ends = Ends::default();
+    let old = pid_of(&envelope(&restart(&socket, &[], &[])), "pid");
+    ends.add(old);
+    std::fs::remove_file(&socket).expect("remove the daemon's socket");
+
+    let output = restart(&socket, &[], &[]);
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let refused = envelope(&output);
+    assert_eq!(refused["error"]["kind"], "SessionsWouldEnd", "{refused}");
+    let details = &refused["error"]["details"];
+    assert_eq!(details["reason"], "unresponsive", "{refused}");
+    assert_eq!(pid_of(details, "pid"), old);
+    assert!(alive(old), "a refused restart ended the daemon");
+
+    let output = restart(&socket, &["--end-sessions"], &[]);
+    if !cfg!(target_os = "macos") {
+        assert_eq!(output.status.code(), Some(3), "{output:?}");
+        assert!(alive(old), "a remote host's daemon was ended");
+        return;
+    }
+    assert!(output.status.success(), "{output:?}");
+    let ended = envelope(&output);
+    assert_eq!(ended["outcome"], "ended_sessions", "{ended}");
+    let new = pid_of(&ended, "pid");
+    ends.add(new);
+    assert_eq!(pid_of(&ended, "previous_pid"), old);
+    assert!(!alive(old) && alive(new), "{ended}");
+    assert!(wait_listening(&socket, Duration::from_secs(1)));
+}

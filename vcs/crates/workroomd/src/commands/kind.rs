@@ -350,7 +350,10 @@ impl Kind {
                 TerminalApi,
                 "No daemon answers: the command ran outside a Workroom terminal, or \
                  `WORKROOM_DAEMON` names a socket nothing listens on. From `daemon restart`: \
-                 the old daemon would not exit, or the new one did not answer.",
+                 the old daemon would not exit, or the new one did not answer; or a daemon \
+                 holds the socket's lock but can't be reached, and which process it is can't be \
+                 told; or `--socket` names something that is not a socket, which it leaves \
+                 alone.",
             ),
             Kind::DaemonTooOld => (
                 TerminalApi,
