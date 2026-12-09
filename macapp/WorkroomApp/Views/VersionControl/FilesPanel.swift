@@ -242,6 +242,34 @@ struct FileTreeRowView: View, Equatable {
       : "\(node.name), file\(link)\(ignored), open"
   }
 
+  /// The row's icon. A link that opens wears an arrow in a gap cut from the icon's corner, as
+  /// Finder marks an alias, so the two outlines never cross (#901).
+  @ViewBuilder private var icon: some View {
+    let glyph = Image(systemName: Self.iconName(for: node))
+      .font(.system(size: 11))
+      .foregroundStyle(iconColor)
+      .frame(width: 15, alignment: .center)
+    if Self.showsLinkBadge(for: node) {
+      glyph
+        .mask {
+          Rectangle()
+            .overlay(alignment: .bottomTrailing) {
+              Circle().frame(width: 9, height: 9).offset(x: 1, y: 2).blendMode(.destinationOut)
+            }
+            .compositingGroup()
+        }
+        .overlay(alignment: .bottomTrailing) {
+          Image(systemName: "arrow.up.right")
+            .font(.system(size: 6.5, weight: .bold))
+            .foregroundStyle(iconColor)
+            .frame(width: 9, height: 9)
+            .offset(x: 1, y: 2)
+        }
+    } else {
+      glyph
+    }
+  }
+
   #if DEBUG
     /// How many times ANY row's body has been evaluated this process — the measurement behind
     /// `FilesPanelInvalidationTests` (WORKROOM-2B follow-up). Debug-only.
@@ -267,18 +295,7 @@ struct FileTreeRowView: View, Equatable {
         }
       }
       .frame(width: 10, height: 10)
-      Image(systemName: Self.iconName(for: node))
-        .font(.system(size: 11))
-        .foregroundStyle(iconColor)
-        .frame(width: 15, alignment: .center)
-        .overlay(alignment: .bottomTrailing) {
-          if Self.showsLinkBadge(for: node) {
-            Image(systemName: "arrow.up.right")
-              .font(.system(size: 6, weight: .heavy))
-              .foregroundStyle(iconColor)
-              .offset(x: 2, y: 1)
-          }
-        }
+      icon
       Text(node.name)
         .font(.callout)
         .foregroundStyle(
