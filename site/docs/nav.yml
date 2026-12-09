@@ -109,6 +109,10 @@
       page: cli/workroom-update
     - title: workroom version
       page: cli/workroom-version
+    - title: workroom daemon
+      page: cli/workroom-daemon
+    - title: workroom daemon restart
+      page: cli/workroom-daemon-restart
     - title: workroom help agents
       page: cli/workroom-help-agents
     - title: workroom sessions

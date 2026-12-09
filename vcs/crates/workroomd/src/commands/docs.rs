@@ -95,9 +95,20 @@ fn file_name(path: &str) -> String {
 }
 
 fn front_matter(title: &str, description: &str) -> String {
+    front_matter_marked(title, description, false)
+}
+
+/// The top-level commands no stable release has yet, whose pages (their subcommands' too) are
+/// marked Nightly only (`site/README.md`). A command leaves this list with the release that ships
+/// it.
+const NIGHTLY: &[&str] = &["daemon"];
+
+/// [`front_matter`], marking the page Nightly only when `nightly`.
+fn front_matter_marked(title: &str, description: &str, nightly: bool) -> String {
     // Quoted, as JSON quotes it, which YAML reads the same: a description can hold ": ".
     let description = serde_json::to_string(description).expect("a string is JSON");
-    format!("---\ntitle: {title}\ndescription: {description}\n---\n\n{HEADER}\n\n")
+    let nightly = if nightly { "nightly: true\n" } else { "" };
+    format!("---\ntitle: {title}\ndescription: {description}\n{nightly}---\n\n{HEADER}\n\n")
 }
 
 /// A link to another page, in a "See also" list.
@@ -135,7 +146,11 @@ fn root() -> String {
 fn page(command: &Command, parents: &[&Command]) -> String {
     let top = parents.first().copied().unwrap_or(command);
     let path = format!("workroom {}", command_path(parents, command));
-    let mut text = front_matter(&path, &format!("{}.", command.short.trim_end_matches('.')));
+    let mut text = front_matter_marked(
+        &path,
+        &format!("{}.", command.short.trim_end_matches('.')),
+        NIGHTLY.contains(&top.name),
+    );
     // A synopsis only when `--help` says more than the description does, as cobra wrote these
     // pages: a heading new to a stable command's page would need a Nightly marker.
     if let Some(long) = command.long {
@@ -522,14 +537,18 @@ mod tests {
         assert!(!generated.contains(&"workroom-add-project.md".to_string()));
     }
 
-    /// Every command is in a stable release (v3.2.0 has the terminal API), so no CLI page is
-    /// marked Nightly, in its front matter or in its prose.
+    /// Every command but those [`NIGHTLY`] lists is in a stable release (v3.2.0 has the terminal
+    /// API), so only their pages are marked Nightly, in front matter; no page says it in prose.
     #[test]
-    fn no_cli_page_is_nightly() {
+    fn only_a_nightly_commands_pages_are_nightly() {
         for (name, page) in pages() {
-            assert!(!page.contains("\nnightly: true\n"), "{name}");
+            let nightly = NIGHTLY
+                .iter()
+                .any(|command| name.starts_with(&format!("workroom-{command}")));
+            assert_eq!(page.contains("\nnightly: true\n"), nightly, "{name}");
             assert!(!page.contains("Nightly only"), "{name}");
         }
+        assert!(pages().contains_key("workroom-daemon-restart.md"));
     }
 
     /// A Mac-only command's page says it is refused elsewhere. Every page of a Mac-only command or

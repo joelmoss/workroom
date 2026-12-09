@@ -187,8 +187,8 @@ const TABLE_WRITE_ALLOWANCE: Duration = Duration::from_millis(250);
 /// The screens are captured within `HANDOFF_FORMAT_DEADLINE`, checked before each session and each
 /// format, so one format can overrun it; what is left under this timeout covers that. The "handing
 /// off" write after them is one small frame to a requester that is reading its answer, or has gone
-/// and fails the write at once, so it is not counted.
-const APP_TIMEOUT: Duration = Duration::from_secs(7);
+/// and fails the write at once, so it is not counted. `workroom daemon restart` waits as long.
+pub(crate) const APP_TIMEOUT: Duration = Duration::from_secs(7);
 const _: () = assert!(
     QUIET_TIMEOUT.as_millis()
         + PASTE_CLOSE_TIMEOUT.as_millis()
@@ -554,6 +554,13 @@ pub fn hand_off(
     before_exec: impl FnOnce() -> bool,
 ) -> Result<(), HandOffError> {
     let context = CONTEXT.get().ok_or(HandOffError::NothingToHandOff)?;
+    // A test's refusal that never passes (`WORKROOMD_TEST_REFUSE_HAND_OFF`), for `daemon
+    // restart`'s tests of a daemon that can't keep its sessions. Only a build with
+    // `test-support` reads it.
+    #[cfg(feature = "test-support")]
+    if std::env::var_os("WORKROOMD_TEST_REFUSE_HAND_OFF").is_some_and(|value| !value.is_empty()) {
+        return Err(HandOffError::RepositoryBusy);
+    }
     if !binary.is_absolute() {
         return Err(HandOffError::NotAbsolute(binary.to_path_buf()));
     }

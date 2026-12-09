@@ -29,6 +29,7 @@ pub(super) const NOT_TERMINAL_API: &[&str] = &[
     "claim-provisioned",
     "completion",
     "create",
+    "daemon",
     "delete",
     "delete-project",
     "help",
@@ -78,6 +79,7 @@ pub(super) const NOT_TERMINAL_API_KINDS: &[Kind] = &[
     Kind::ManagedInstall,
     // Its rule is in the introduction's: never approve or delete for the user.
     Kind::NeedsTheUser,
+    Kind::SessionsWouldEnd,
 ];
 
 /// The terminal API's commands, in the order an agent meets them.
