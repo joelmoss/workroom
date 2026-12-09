@@ -893,7 +893,7 @@ import os
             throw WorkroomCLIError.cli(kind: "DaemonUnavailable", message: daemonRestartFailure)
           }
         },
-        panes: { panes }, refreshConnection: {},
+        panes: { panes }, refreshConnection: { scenario == "kept" || scenario == "ended" },
         confirm: DaemonRestart.presentConfirmation, report: DaemonRestart.presentResult,
         status: { scenario == "failed" || scenario == nil ? nil : pid.withLock { $0 } })
     }
