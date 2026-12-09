@@ -616,6 +616,25 @@ final class PaneSessionAttachmentTests: XCTestCase {
     XCTAssertEqual(quiet, 0)
   }
 
+  /// Value: protects=a pane the user's daemon restart reopened saying the restart is why it has a
+  /// new shell, and only on that launch; fails_when=it says the generic "previously ended", or a
+  /// later launch still blames the restart; why_new=new (daemon restart); seam=
+  /// `reopensAfterDaemonRestart`, as `DaemonRestart` sets it
+  func testAPaneADaemonRestartReopenedSaysTheRestartWasWhy() throws {
+    let (pane, _) = goneSessionPanes()
+    let (restarted, notices) = pane(nil)
+    restarted.reopensAfterDaemonRestart = true
+    _ = try XCTUnwrap(
+      restarted.launch(workingDirectory: "/tmp", runCommand: nil, isRunSession: false),
+      "no daemon command in this test host")
+    XCTAssertEqual(notices.notices, [PaneNoticeToast.restartedWithDaemon])
+    XCTAssertFalse(restarted.reopensAfterDaemonRestart, "read by that launch alone")
+
+    let (plain, plainNotices) = pane(nil)
+    _ = plain.launch(workingDirectory: "/tmp", runCommand: nil, isRunSession: false)
+    XCTAssertEqual(plainNotices.notices, [PaneNoticeToast.sessionReplaced])
+  }
+
   /// Value: protects=with "Resume programs after a restart" off, a restored pane whose session is
   /// gone getting today's new shell, its daemon told to give it no resume token, and its tab
   /// forgetting the record it no longer runs; on, its daemon told nothing; fails_when=a record

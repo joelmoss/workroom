@@ -12,6 +12,8 @@ struct PaneNoticeToast: View {
   /// What a restored pane says when its terminal had ended and it got a new one (#459).
   static let sessionReplaced =
     "This terminal was previously ended, so we created a new one for you."
+  /// What it says instead when the user's daemon restart ended its terminal (`DaemonRestart`).
+  static let restartedWithDaemon = "The daemon was restarted, so this terminal restarted."
   /// What a restored pane says when its gone session's program started again in a new one
   /// (#825): `program` as `ResumeRecord.displayName` names it.
   static func resumed(_ program: String) -> String { "Resumed \(program)" }

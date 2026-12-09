@@ -387,6 +387,7 @@ extension DaemonRestart {
       // have anyway.
       guard let view, !view.isTornDown, view.surface != nil else { return }
       view.attachment.isRestored = true
+      view.attachment.reopensAfterDaemonRestart = true
       view.attachment.reattach()
     }
   }
