@@ -172,9 +172,8 @@ fn executable(pid: i32) -> PathBuf {
     {
         let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
         // SAFETY: `buffer` is writable for the length passed.
-        let length = unsafe {
-            libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32)
-        };
+        let length =
+            unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
         assert!(length > 0, "no path for pid {pid}");
         buffer.truncate(length as usize);
         PathBuf::from(String::from_utf8(buffer).expect("UTF-8 path"))
@@ -339,7 +338,10 @@ fn a_daemon_that_refuses_is_ended_only_when_asked() {
 /// reconnects, and single-instance lets that one take the lock. `--end-sessions` must take that
 /// daemon as the new one rather than wait for the lock to come free, which it never does.
 #[test]
-#[cfg_attr(not(target_os = "macos"), ignore = "--end-sessions ends a daemon only on a Mac")]
+#[cfg_attr(
+    not(target_os = "macos"),
+    ignore = "--end-sessions ends a daemon only on a Mac"
+)]
 fn ending_sessions_takes_a_daemon_something_else_started_first() {
     let workspace = Workspace::new("restart-race");
     let socket = workspace.socket();
@@ -386,7 +388,10 @@ fn ending_sessions_takes_a_daemon_something_else_started_first() {
 /// Run from one of the daemon's own terminals, as a person does when the daemon is stuck, the
 /// command outlives the hang-up that ending its own terminal sends it, and starts the new daemon.
 #[test]
-#[cfg_attr(not(target_os = "macos"), ignore = "--end-sessions ends a daemon only on a Mac")]
+#[cfg_attr(
+    not(target_os = "macos"),
+    ignore = "--end-sessions ends a daemon only on a Mac"
+)]
 fn ending_sessions_from_one_of_its_terminals_still_starts_a_new_daemon() {
     use std::io::Write;
     let workspace = Workspace::new("restart-self");
@@ -439,7 +444,10 @@ fn ending_sessions_from_one_of_its_terminals_still_starts_a_new_daemon() {
 /// signal, which skips the daemon's own sweep (`sweep_run_session`); `--end-sessions` ends it as
 /// that sweep would.
 #[test]
-#[cfg_attr(not(target_os = "macos"), ignore = "--end-sessions ends a daemon only on a Mac")]
+#[cfg_attr(
+    not(target_os = "macos"),
+    ignore = "--end-sessions ends a daemon only on a Mac"
+)]
 fn ending_sessions_ends_what_they_left_running() {
     let workspace = Workspace::new("restart-left");
     let socket = workspace.socket();
@@ -573,10 +581,8 @@ fn a_held_lock_with_no_daemon_to_name_is_left_alone() {
         .open(socket.with_extension("lock"))
         .expect("lock file");
     // SAFETY: the descriptor belongs to `lock`, open for the call; flock takes integers.
-    assert_eq!(
-        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-        0
-    );
+    let locked = unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    assert_eq!(locked, 0, "take the lock");
     let before = entry_at(&socket);
 
     for flags in [&[][..], &["--end-sessions"][..]] {
