@@ -484,6 +484,12 @@ final class FileTreeTests: XCTestCase {
       Set(model.rows.map { "\($0.node.name):\($0.node.isIgnored)" }),
       ["node_modules:true", ".env:true", "a.txt:false"])
     XCTAssertEqual(service.folderReads, [], "a closed ignored folder is never read")
+    XCTAssertFalse(model.isReadingFolder("node_modules"), "a closed folder shows no spinner")
+    // Open but not read yet, as when switching back to a workroom that left it open: its spinner
+    // shows until the read lands, not an empty open folder.
+    model.expanded.insert("node_modules")
+    XCTAssertTrue(model.isReadingFolder("node_modules"))
+    model.expanded.remove("node_modules")
 
     let modules = try XCTUnwrap(model.rows.first?.node)
     XCTAssertEqual(modules.path, "node_modules")
