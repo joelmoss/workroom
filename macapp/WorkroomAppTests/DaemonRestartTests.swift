@@ -192,6 +192,20 @@ final class DaemonRestartTests: XCTestCase {
     XCTAssertEqual(flow.state, .failed("Gone. 2 terminals reopened."))
   }
 
+  /// The CLI's messages start lower case and end without a full stop.
+  func testACLIMessageReadsAsASentenceBeforeTheReopenedTerminals() async {
+    let calls = Calls()
+    let flow = restart(
+      calls, exited: ["shell"],
+      answers: [
+        .failure(Self.wouldEnd),
+        .failure(
+          WorkroomCLIError.cli(kind: "DaemonUnreachable", message: "the new daemon did not answer")),
+      ])
+    await flow.restart(from: .settings)
+    XCTAssertEqual(flow.state, .failed("The new daemon did not answer. 1 terminal reopened."))
+  }
+
   func testAFailureAfterConfirmingWithNoDaemonAnsweringReopensNothing() async {
     let calls = Calls()
     let flow = restart(

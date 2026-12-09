@@ -74,11 +74,19 @@ impl Drop for Ends {
 
 /// A session on `socket`, detached, and its shell's pid.
 fn detached_session(socket: &Path, session: &str) -> i32 {
+    detached_session_running(socket, session, "")
+}
+
+/// [`detached_session`], its shell first running `prelude`, a shell command line ending in `;` or
+/// `&`.
+fn detached_session_running(socket: &Path, session: &str, prelude: &str) -> i32 {
     use std::io::Write;
     let mut client = attach(socket, session);
     std::thread::sleep(Duration::from_millis(400));
     let stdin = client.stdin.as_mut().expect("stdin");
-    stdin.write_all(b"echo \"PID=$$=\"\n").expect("write");
+    stdin
+        .write_all(format!("{prelude} echo \"PID=$$=\"\n").as_bytes())
+        .expect("write");
     stdin.flush().expect("flush");
     let mut reader = ClientReader::new(&mut client);
     let seen = reader
@@ -227,6 +235,53 @@ fn a_daemon_that_refuses_is_ended_only_when_asked() {
     let kept = envelope(&output);
     assert_eq!(kept["outcome"], "kept_sessions", "{kept}");
     assert_eq!(pid_of(&kept, "pid"), new);
+}
+
+/// The app starts a daemon the moment the old one is gone: its connection or a pane's relay
+/// reconnects, and single-instance lets that one take the lock. `--end-sessions` must take that
+/// daemon as the new one rather than wait for the lock to come free, which it never does.
+#[test]
+fn ending_sessions_takes_a_daemon_something_else_started_first() {
+    let workspace = Workspace::new("restart-race");
+    let socket = workspace.socket();
+    let mut ends = Ends::default();
+    let refusing = [("WORKROOMD_TEST_REFUSE_HAND_OFF", "1")];
+    let old = pid_of(&envelope(&restart(&socket, &[], &refusing)), "pid");
+    ends.add(old);
+    // Something its session left that ignores SIGHUP, as a dev server can: the restart gives it
+    // its grace before it starts a daemon, which is the window the app's own start lands in.
+    let _shell = detached_session_running(
+        &socket,
+        "5b5b5b5b-0000-4000-8000-000000000005",
+        "trap '' HUP; sleep 30 &",
+    );
+
+    // As the app does: start one as soon as nothing answers.
+    let racer = {
+        let socket = socket.clone();
+        std::thread::spawn(move || {
+            assert!(
+                wait_for(Duration::from_secs(10), || !alive(old)),
+                "the old daemon was never ended"
+            );
+            envelope(&restart(&socket, &[], &[]))
+        })
+    };
+    let output = restart(&socket, &["--end-sessions"], &[]);
+    let raced = racer.join().expect("the racer");
+    assert!(output.status.success(), "{output:?}");
+    let ended = envelope(&output);
+    assert_eq!(ended["outcome"], "ended_sessions", "{ended}");
+    let new = pid_of(&ended, "pid");
+    ends.add(new);
+    ends.add(pid_of(&raced, "pid"));
+    assert_eq!(pid_of(&ended, "previous_pid"), old);
+    assert_eq!(
+        pid_of(&raced, "pid"),
+        new,
+        "both runs must name the one daemon that answers: {raced}"
+    );
+    assert!(alive(new) && !alive(old));
 }
 
 /// Run from one of the daemon's own terminals, as a person does when the daemon is stuck, the
