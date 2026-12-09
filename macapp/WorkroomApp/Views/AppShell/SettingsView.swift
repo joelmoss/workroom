@@ -781,19 +781,22 @@ private struct SessionDaemonSection: View {
     }
   }
 
+  private var isRestarting: Bool { restart.state == .restarting }
+
   private var statusText: String {
-    if restart.isBusy { return "Restarting…" }
+    // Only while it restarts: while the question is up, the daemon is still as it was.
+    if isRestarting { return "Restarting…" }
     guard restart.statusKnown else { return "Checking…" }
     return restart.runningPID == nil ? "Not running" : "Running"
   }
 
   private var statusColor: Color {
-    if restart.isBusy || !restart.statusKnown { return .orange }
+    if isRestarting || !restart.statusKnown { return .orange }
     return restart.runningPID == nil ? Color.secondary : .green
   }
 
   private var statusHelp: String {
-    if restart.isBusy { return "The daemon is restarting." }
+    if isRestarting { return "The daemon is restarting." }
     guard restart.statusKnown else { return "Checking whether the daemon is running." }
     guard let pid = restart.runningPID else {
       return "No daemon is running. Workroom starts one when you open a terminal."

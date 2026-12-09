@@ -106,7 +106,8 @@ final class DaemonRestartUITests: XCTestCase {
     keep(app, "Restart confirmation")
     sheet.buttons[Self.confirm].click()
 
-    let result = waitForAlert(app, containing: "Daemon restarted. 1 agent resuming.")
+    let result = waitForAlert(app, containing: "Daemon restarted.")
+    XCTAssertTrue(result.staticTexts["1 agent resuming."].exists, "what became of the terminals")
     keep(app, "Restart result")
     result.buttons.firstMatch.click()
     XCTAssertTrue(poll(timeout: 5) { self.alert(app, containing: Self.title) == nil })
@@ -148,6 +149,9 @@ final class DaemonRestartUITests: XCTestCase {
     keep(app, "About")
     button.click()
     let sheet = waitForAlert(app, containing: Self.title)
+    XCTAssertEqual(
+      text(app.staticTexts["about.daemonStatus"]), "Running",
+      "nothing restarts while the question is up")
     keep(app, "Restart confirmation in Settings")
     sheet.buttons["Cancel"].click()
     XCTAssertTrue(poll(timeout: 5) { self.alert(app, containing: Self.title) == nil })

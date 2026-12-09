@@ -170,7 +170,29 @@ final class DaemonRestartTests: XCTestCase {
     XCTAssertFalse(flow.isBusy)
   }
 
+  /// Panes attach again before the connection is made again: their attach needs only the new
+  /// daemon, and the refresh may wait on each window's reload.
+  func testPanesReattachBeforeTheConnectionRefresh() async {
+    var order: [String] = []
+    let flow = DaemonRestart(
+      runner: { _ in Self.report(.endedSessions) },
+      panes: { [DaemonRestartPane(kind: .shell) { order.append("reattach") }] },
+      refreshConnection: { order.append("refresh") },
+      confirm: { _ in true })
+    await flow.restart(from: .settings)
+    XCTAssertEqual(order, ["reattach", "refresh"])
+  }
+
   // MARK: Words
+
+  func testTheMenuAlertSplitsTheResultIntoTitleAndDetail() {
+    XCTAssertEqual(
+      DaemonRestart.splitResult("Daemon restarted. 1 agent resuming.").0, "Daemon restarted.")
+    XCTAssertEqual(
+      DaemonRestart.splitResult("Daemon restarted. 1 agent resuming.").1, "1 agent resuming.")
+    XCTAssertEqual(DaemonRestart.splitResult("Daemon started.").0, "Daemon started.")
+    XCTAssertEqual(DaemonRestart.splitResult("Daemon started.").1, "")
+  }
 
   func testTheConfirmationNamesUpToThreeAgentsAndCountsTheRest() {
     XCTAssertEqual(
