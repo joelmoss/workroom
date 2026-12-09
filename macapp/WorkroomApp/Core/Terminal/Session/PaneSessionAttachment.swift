@@ -51,6 +51,11 @@ final class PaneSessionAttachment {
   /// re-checked before attaching — asking about a fresh one would refuse every new pane, since no
   /// helper holds an id that has never existed.
   var isRestored = false
+  /// Set by a daemon restart that ended this pane's session (`DaemonRestart`), for its next launch
+  /// only: that launch's new shell says the restart was why (`replacedNotice`).
+  var reopensAfterDaemonRestart = false
+  /// What this launch's pane says when it got a new shell in place of its gone session.
+  private var replacedNotice = PaneNoticeToast.sessionReplaced
   /// Project / workroom / tab / title metadata sent on attach.
   var metadata: [(key: String, value: String)] = []
   /// Where the tab's resume record is read (ADR 0082, #825): `TerminalState.resume`, by the tab's
@@ -179,6 +184,11 @@ final class PaneSessionAttachment {
   func launch(workingDirectory: String, runCommand: String?, isRunSession: Bool) -> Launch? {
     // No session was requested for this pane — not a failure, nothing to log.
     guard let sessionID else { return nil }
+    // Read once, by this launch: a later one (a reconnect, a reload) is no restart's doing.
+    replacedNotice =
+      reopensAfterDaemonRestart
+      ? PaneNoticeToast.restartedWithDaemon : PaneNoticeToast.sessionReplaced
+    reopensAfterDaemonRestart = false
     #if DEBUG
       // A plain UI-test fixture pane is a plain shell (`TerminalPersistentSessionPolicy`), though
       // its tab may carry an id that only keys seeded program status
@@ -228,7 +238,7 @@ final class PaneSessionAttachment {
         resumeFile = file
         awaitResume(of: record.displayName)
       } else {
-        surface?.showPaneNotice(PaneNoticeToast.sessionReplaced)
+        surface?.showPaneNotice(replacedNotice)
       }
     } else if !isRunSession, restored, service.isRemote(sessionID), let record = resumeRecord,
       let file = service.writeResumeLaunch(record, for: sessionID, savedFolder: workingDirectory)
@@ -427,14 +437,14 @@ final class PaneSessionAttachment {
     resumeConfirmation?.cancel()
     resumeConfirmation = nil
     resumeState = .unconfirmed(program: program)
-    surface?.showPaneNotice(PaneNoticeToast.sessionReplaced)
+    surface?.showPaneNotice(replacedNotice)
   }
 
   private func decline(_ program: String) {
     resumeConfirmation?.cancel()
     resumeConfirmation = nil
     resumeState = .declined(program: program, at: Date())
-    surface?.showPaneNotice(PaneNoticeToast.sessionReplaced)
+    surface?.showPaneNotice(replacedNotice)
     forgetTabResume()
     launchResumeCameToNothing()
   }
