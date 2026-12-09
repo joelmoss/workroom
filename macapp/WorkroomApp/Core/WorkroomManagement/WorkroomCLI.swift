@@ -442,6 +442,20 @@ final class WorkroomCLI: WorkroomCLIProtocol {
     return try decode(AgentHooksReport.self, from: result)
   }
 
+  /// Restarts this Mac's session daemon on `socket` (`workroom daemon restart`), keeping its
+  /// terminals when it can. Without `endSessions` a daemon that can't keep them is left running,
+  /// and this throws `WorkroomCLIError.sessionsWouldEnd`; with it the daemon is restarted anyway.
+  /// Bounded well past a hand-off's own worst case (`DaemonHandOff.timeout`) and a new daemon's
+  /// start.
+  func daemonRestart(socket: String, endSessions: Bool) async throws -> DaemonRestartReport {
+    let result = try await run(
+      ["daemon", "restart"] + (endSessions ? ["--end-sessions"] : [])
+        + ["--socket", socket, "--json"], timeout: Self.daemonRestartTimeout)
+    return try decode(DaemonRestartReport.self, from: result)
+  }
+
+  static let daemonRestartTimeout: TimeInterval = 60
+
   /// Registers a remote workroom the app is about to make (#253) under a new name, with
   /// `descriptor` as its host descriptor and `hostPath` its checkout on the host. Nothing is made on
   /// this Mac.

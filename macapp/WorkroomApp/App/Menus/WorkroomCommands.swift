@@ -20,6 +20,8 @@ struct WorkroomCommands: Commands {
   /// inverse. Observed directly because a detached window is not a scene: nothing about it reaches
   /// `@FocusedValue`, so without this the body would never re-evaluate when one becomes key.
   @ObservedObject private var detachedFocus = DetachedPaneFocus.shared
+  /// Whether a daemon restart runs, so Restart Daemon… is disabled meanwhile.
+  @ObservedObject private var daemonRestart = DaemonRestart.shared
   /// The focused window's store (issue #70). Optional — nil when no Workroom window is key, in which
   /// case actions no-op and toggle bindings read false.
   ///
@@ -432,6 +434,13 @@ struct WorkroomCommands: Commands {
         Task { await CommandLineInstaller.runFromMenu() }
       }
       .shortcut(.installCommandLine)
+      // App menu: restart this Mac's session daemon, for when terminals, repository reads or the
+      // Agents view are stuck on it. Keeps the terminals when it can; asks before ending them.
+      // Disabled while a restart runs. See DaemonRestart.
+      Button("Restart Daemon…") {
+        Task { await DaemonRestart.shared.restart(from: .menu) }
+      }
+      .disabled(daemonRestart.isBusy)
       Button("Keyboard Shortcuts…") { showKeyboardShortcuts() }
         .shortcut(.keyboardShortcuts)
     }

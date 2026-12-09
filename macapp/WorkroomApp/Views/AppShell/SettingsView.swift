@@ -698,9 +698,105 @@ private struct AboutSettingsPane: View {
           .accessibilityIdentifier("settings.control.releaseChannel")
         }
       }
+
+      SessionDaemonSection()
     }
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)
+  }
+}
+
+/// Settings ▸ About ▸ Session daemon: whether this Mac's daemon runs, and Restart…, which goes
+/// through the same restart as Workroom ▸ Restart Daemon… (`DaemonRestart`). Each row is a native
+/// `LabeledContent` with a title and a caption, as the Railway account row is, so the controls
+/// line up with the rest of the pane. How the last restart went replaces the Restart row's caption.
+private struct SessionDaemonSection: View {
+  @ObservedObject private var restart = DaemonRestart.shared
+  @Environment(\.themeTokens) private var tokens
+
+  private static let restartCaption = "Keeps your terminals when it can, and asks before ending them."
+
+  var body: some View {
+    Section {
+      LabeledContent {
+        HStack(spacing: 6) {
+          Circle()
+            .fill(statusColor)
+            .frame(width: 8, height: 8)
+            .accessibilityHidden(true)
+          Text(statusText)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("about.daemonStatus")
+        }
+        .help(statusHelp)
+      } label: {
+        Text("Status")
+        Text("Runs your terminals and repository reads in the background.")
+      }
+
+      LabeledContent {
+        HStack(spacing: 8) {
+          if restart.state == .restarting {
+            ProgressView()
+              .controlSize(.small)
+              .help("Restarting the daemon.")
+              .accessibilityLabel("Restarting the daemon")
+              .accessibilityIdentifier("about.restartDaemonProgress")
+          }
+          Button("Restart…") {
+            Task { await restart.restart(from: .settings) }
+          }
+          .disabled(restart.isBusy)
+          .help(
+            "Restart the session daemon. Your terminals are kept when it can hand them to the new "
+              + "one; when it can't, Workroom asks before ending them.")
+          .accessibilityIdentifier("about.restartDaemon")
+        }
+      } label: {
+        Text("Restart")
+        caption
+      }
+    } header: {
+      Text("Session daemon")
+    }
+    .task { await restart.refreshStatus() }
+  }
+
+  /// The Restart row's caption: what it does, or how the last restart went.
+  @ViewBuilder private var caption: some View {
+    switch restart.state {
+    case .done(let text):
+      Text(text)
+        .help(text)
+        .accessibilityIdentifier("about.daemonRestartResult")
+    case .failed(let message):
+      Text("\(DaemonRestart.failureTitle): \(message)")
+        .foregroundStyle(tokens.failure)
+        .help(message)
+        .accessibilityIdentifier("about.daemonRestartResult")
+    default:
+      Text(Self.restartCaption)
+    }
+  }
+
+  private var statusText: String {
+    if restart.isBusy { return "Restarting…" }
+    guard restart.statusKnown else { return "Checking…" }
+    return restart.runningPID == nil ? "Not running" : "Running"
+  }
+
+  private var statusColor: Color {
+    if restart.isBusy || !restart.statusKnown { return .orange }
+    return restart.runningPID == nil ? Color.secondary : .green
+  }
+
+  private var statusHelp: String {
+    if restart.isBusy { return "The daemon is restarting." }
+    guard restart.statusKnown else { return "Checking whether the daemon is running." }
+    guard let pid = restart.runningPID else {
+      return "No daemon is running. Workroom starts one when you open a terminal."
+    }
+    return "The daemon is running as process \(pid)."
   }
 }
 
