@@ -714,7 +714,8 @@ private struct SessionDaemonSection: View {
   @ObservedObject private var restart = DaemonRestart.shared
   @Environment(\.themeTokens) private var tokens
 
-  private static let restartCaption = "Keeps your terminals when it can, and asks before ending them."
+  private static let restartCaption =
+    "Keeps your terminals when it can, and asks before ending them."
 
   var body: some View {
     Section {
@@ -749,7 +750,8 @@ private struct SessionDaemonSection: View {
           .disabled(restart.isBusy)
           .help(
             "Restart the session daemon. Your terminals are kept when it can hand them to the new "
-              + "one; when it can't, Workroom asks before ending them.")
+              + "one; when it can't, Workroom asks before ending them."
+          )
           .accessibilityIdentifier("about.restartDaemon")
         }
       } label: {

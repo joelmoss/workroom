@@ -224,7 +224,8 @@ final class DaemonRestart: ObservableObject {
     if !plan.agents.isEmpty {
       let names = plan.agents
       if names.count <= 3, Set(names).count == names.count {
-        parts.append(list(names) + " will resume where \(names.count == 1 ? "it was" : "they were")")
+        parts.append(
+          list(names) + " will resume where \(names.count == 1 ? "it was" : "they were")")
       } else {
         parts.append("\(names.count) coding agents will resume where they were")
       }
@@ -235,7 +236,8 @@ final class DaemonRestart: ObservableObject {
           ? "1 terminal will start a new shell" : "\(plan.shells) terminals will start new shells")
     }
     if plan.runs > 0 {
-      parts.append(plan.runs == 1 ? "1 run command will stop" : "\(plan.runs) run commands will stop")
+      parts.append(
+        plan.runs == 1 ? "1 run command will stop" : "\(plan.runs) run commands will stop")
     }
     let sentence = list(parts)
     return ends + " " + sentence.prefix(1).uppercased() + sentence.dropFirst() + "."
@@ -328,9 +330,10 @@ extension DaemonRestart {
 
   /// The daemon's pid from its socket's listener (`LOCAL_PEERPID`): connecting asks it nothing.
   static let liveStatus: @Sendable () async -> Int32? = {
-    guard let socket = await MainActor.run(body: {
-      PersistentSessionService.shared.existingSocketPath(for: .daemon)
-    })
+    guard
+      let socket = await MainActor.run(body: {
+        PersistentSessionService.shared.existingSocketPath(for: .daemon)
+      })
     else { return nil }
     return try? await runBlocking { peerPID(socket: socket) }
   }

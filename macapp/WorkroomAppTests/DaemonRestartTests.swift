@@ -55,7 +55,9 @@ final class DaemonRestartTests: XCTestCase {
       report: { origin, state in calls.reports.append((origin, state)) })
   }
 
-  nonisolated private static func report(_ outcome: DaemonRestartReport.Outcome) -> DaemonRestartReport {
+  nonisolated private static func report(_ outcome: DaemonRestartReport.Outcome)
+    -> DaemonRestartReport
+  {
     DaemonRestartReport(outcome: outcome, pid: 2, previousPID: 1)
   }
 
@@ -91,7 +93,8 @@ final class DaemonRestartTests: XCTestCase {
     XCTAssertEqual(calls.confirmations.count, 1)
     let confirmation = calls.confirmations[0]
     XCTAssertEqual(confirmation.title, "Restart the daemon and end its terminals?")
-    XCTAssertEqual(confirmation.plan, DaemonRestartPlan(agents: ["Claude Code"], shells: 2, runs: 1))
+    XCTAssertEqual(
+      confirmation.plan, DaemonRestartPlan(agents: ["Claude Code"], shells: 2, runs: 1))
     XCTAssertEqual(
       confirmation.message,
       "A repository command is still running, or the daemon is stuck.\n\n"
