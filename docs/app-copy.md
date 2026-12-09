@@ -11,6 +11,9 @@ beats a friendly paraphrase they have to translate back.
 
 Workroom's own internals are a different matter: the user never meets the daemon, a session backend
 or an error sentinel, so copy names what they see instead (the terminal, the remote machine).
+The one exception is restarting it (Workroom ▸ Restart Daemon…, Settings ▸ About ▸ Session
+daemon): there the user acts on the daemon itself, so the copy names it, as
+`workroom daemon restart` does.
 
 ## Voice
 
