@@ -179,6 +179,31 @@ fn a_hand_off_stops_new_requests_and_waits_for_running_ones() {
 }
 
 #[test]
+fn a_request_refused_at_the_limit_leaves_the_count_alone() {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let running: Vec<Permit> = (0..MAX_ACTIVE)
+        .map(|_| Permit::acquire_from(&COUNT).expect("under the limit"))
+        .collect();
+    for _ in 0..3 {
+        assert!(
+            Permit::acquire_from(&COUNT).is_none(),
+            "refused at the limit"
+        );
+    }
+    assert_eq!(COUNT.load(Ordering::Acquire), MAX_ACTIVE);
+    drop(running);
+    assert_eq!(
+        COUNT.load(Ordering::Acquire),
+        0,
+        "the refusals must not have counted anything out"
+    );
+    assert!(
+        Permit::acquire_from(&COUNT).is_some(),
+        "requests run again once the running ones finish"
+    );
+}
+
+#[test]
 fn a_hand_off_that_times_out_lets_requests_in_again() {
     let count = AtomicUsize::new(0);
     assert!(admit(&count));
