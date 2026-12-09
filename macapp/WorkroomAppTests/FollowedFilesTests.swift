@@ -320,9 +320,11 @@ final class FollowedFilesTests: XCTestCase {
     XCTAssertEqual(names(store), ["gen", "out.o"])
     XCTAssertEqual(
       store.fileTree.roots.last?.path, "build/out.o", "paths stay relative to the repository")
+    // Ignored, as in the tree (#901): dimmed, and a folder opens as an opened ignored folder does.
+    XCTAssertTrue(store.fileTree.roots.allSatisfy(\.isIgnored))
     let gen = try XCTUnwrap(store.fileTree.roots.first)
     store.fileTree.toggle(gen)
-    await eventually { store.fileTree.roots.first?.children?.isEmpty == false }
+    await eventually { store.fileTree.rows.count == 3 }
     XCTAssertEqual(
       store.fileTree.rows.map(\.node.path), ["build/gen", "build/gen/x.c", "build/out.o"])
 

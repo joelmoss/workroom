@@ -157,15 +157,14 @@ final class FileTreeTests: XCTestCase {
       FileTreeBuilder.flatten(
         roots, expanded: ["node_modules"],
         folders: folder.map { ["node_modules": $0] } ?? [:]
-      ).map { "\($0.note ?? $0.node.name)@\($0.depth)" }
+      ).map { "\($0.note?.text ?? $0.node.name)@\($0.depth)" }
     }
     XCTAssertEqual(shown(nil), ["node_modules@0", "a.txt@0"])
     XCTAssertEqual(shown(.loading), ["node_modules@0", "a.txt@0"])
     XCTAssertEqual(shown(.loaded([child])), ["node_modules@0", "x.js@1", "a.txt@0"])
     XCTAssertEqual(shown(.loaded([])), ["node_modules@0", "Empty folder@1", "a.txt@0"])
     XCTAssertEqual(
-      shown(.failed("Too many files to list.")),
-      ["node_modules@0", "Too many files to list.@1", "a.txt@0"])
+      shown(.failed(.tooMany)), ["node_modules@0", "Too many files to list@1", "a.txt@0"])
     XCTAssertEqual(
       FileTreeBuilder.flatten(roots, expanded: [], folders: ["node_modules": .loaded([child])])
         .map(\.node.name),
@@ -515,6 +514,141 @@ final class FileTreeTests: XCTestCase {
     XCTAssertEqual(service.folderReads.count, 2, "a closed folder is not read on a re-list")
   }
 
+  /// A model listing `IgnoredFiles` in a fresh checkout, loaded, with `node_modules` open and read.
+  @MainActor
+  private func modelWithModulesOpen(_ service: IgnoredFileService) async throws -> (
+    FileTreeModel, String
+  ) {
+    let dir = NSTemporaryDirectory() + "ignored-\(UUID().uuidString)"
+    try makeGitCheckout(atPath: dir)
+    let router = RepositoryRouter(localFiles: { IgnoredFiles(context: $0, service: service) })
+    let model = FileTreeModel(router: router)
+    model.activate(location: try await RepositoryLocation.local(dir))
+    try await waitUntil { model.state == .loaded && model.rows.count == 3 }
+    model.toggle(try XCTUnwrap(model.rows.first?.node))
+    try await waitUntil { model.rows.count == 5 }
+    return (model, dir)
+  }
+
+  /// A re-list whose ignored listing fails (a timeout, a dropped connection to the host) keeps
+  /// the ignored files shown, and the open folder's contents, rather than dropping them all.
+  @MainActor
+  func testAFailedIgnoredListingKeepsTheIgnoredFilesShown() async throws {
+    let service = IgnoredFileService()
+    let (model, dir) = try await modelWithModulesOpen(service)
+    defer {
+      model.activate(location: nil)
+      try? FileManager.default.removeItem(atPath: dir)
+    }
+
+    service.ignoredFails = true
+    service.moreFiles = ["b.txt"]
+    model.reload()
+    try await waitUntil { model.rows.contains { $0.node.path == "b.txt" } }
+    XCTAssertEqual(
+      Set(model.rows.map(\.node.path)),
+      ["node_modules", "node_modules/left-pad", "node_modules/x.js", ".env", "a.txt", "b.txt"])
+  }
+
+  /// A re-read that fails for a reason of the moment keeps the folder's entries; one that will fail
+  /// the same way (the folder grew too big to list) replaces them with its note, in plain words.
+  @MainActor
+  func testOnlyALastingReadFailureReplacesAnOpenFoldersEntries() async throws {
+    let service = IgnoredFileService()
+    let (model, dir) = try await modelWithModulesOpen(service)
+    defer {
+      model.activate(location: nil)
+      try? FileManager.default.removeItem(atPath: dir)
+    }
+
+    service.folderFailure = .failed("listing a folder timed out")
+    model.reload()
+    try await waitUntil { service.folderReads.count == 2 }
+    try await Task.sleep(for: .milliseconds(150))
+    XCTAssertEqual(model.rows.count, 5, "a failure of the moment keeps the entries")
+
+    service.folderFailure = .listingTruncated
+    model.reload()
+    try await waitUntil { model.rows.contains { $0.note != nil } }
+    let note = try XCTUnwrap(model.rows.first { $0.note != nil }?.note)
+    XCTAssertEqual(note.text, "Too many files to list")
+    XCTAssertFalse(model.rows.contains { $0.node.path == "node_modules/x.js" })
+  }
+
+  /// Each error a folder read can meet shows in the user's words, never the File service's.
+  func testAFolderReadFailureShowsInPlainWords() {
+    let notes = [
+      FileServiceError.listingTruncated, .notFound("No such file or directory (os error 2)"),
+      .refused("symbolic link"),
+      .failed("too many earlier filesystem operations are still pending"),
+    ].map { FolderNote.failed(FolderReadFailure($0)) }
+    XCTAssertEqual(
+      notes.map(\.text),
+      [
+        "Too many files to list", "Folder not found", "Can't open this folder",
+        "Couldn't read this folder",
+      ])
+    XCTAssertEqual(
+      FolderNote.failed(FolderReadFailure(VCSError.lockContention)).text,
+      "Couldn't read this folder")
+    for note in notes + [.empty] {
+      XCTAssertTrue(note.help(folder: "node_modules").contains("node_modules"), "\(note)")
+    }
+  }
+
+  /// Opening `node_modules` again reads the folders still open inside it too: they may have
+  /// changed while it was closed, as on a reinstall.
+  @MainActor
+  func testReopeningAFolderReadsTheIgnoredFoldersOpenInsideIt() async throws {
+    let service = IgnoredFileService()
+    let (model, dir) = try await modelWithModulesOpen(service)
+    defer {
+      model.activate(location: nil)
+      try? FileManager.default.removeItem(atPath: dir)
+    }
+    let modules = try XCTUnwrap(model.rows.first?.node)
+    model.toggle(try XCTUnwrap(model.rows.first { $0.node.path == "node_modules/left-pad" }?.node))
+    try await waitUntil { model.rows.contains { $0.node.path == "node_modules/left-pad/index.js" } }
+
+    model.toggle(modules)
+    service.leftPad = ["index.mjs"]
+    model.toggle(modules)
+    try await waitUntil {
+      model.rows.contains { $0.node.path == "node_modules/left-pad/index.mjs" }
+    }
+    XCTAssertFalse(model.rows.contains { $0.node.path == "node_modules/left-pad/index.js" })
+  }
+
+  /// A Jujutsu workspace inside the checkout ignores everything in `.jj`, so git names it: it is
+  /// not the user's files, and the tree leaves it out, as it does any `.git`.
+  func testTheIgnoredListingLeavesOutVersionControlStores() {
+    XCTAssertEqual(
+      FileListing.parseIgnored(".jj/\0.env\0sub/.jj/\0.git/\0node_modules/\0").map(\.path),
+      [".env", "node_modules"])
+  }
+
+  /// When the tree follows a terminal into an ignored folder, the folder shows as it does opened
+  /// in the tree: hidden entries too, every entry dimmed as ignored.
+  @MainActor
+  func testFollowingIntoAnIgnoredFolderShowsItAsTheTreeDoes() async throws {
+    let service = IgnoredFileService()
+    let dir = NSTemporaryDirectory() + "ignored-\(UUID().uuidString)"
+    try makeGitCheckout(atPath: dir)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    let foo = dir + "/node_modules/foo"
+    try FileManager.default.createDirectory(
+      atPath: foo + "/.bin", withIntermediateDirectories: true)
+    FileManager.default.createFile(atPath: foo + "/index.js", contents: Data())
+    let router = RepositoryRouter(localFiles: { IgnoredFiles(context: $0, service: service) })
+    let model = FileTreeModel(router: router)
+    defer { model.activate(root: nil) }
+
+    model.activate(root: .repository(root: dir, subfolder: "node_modules/foo"))
+    try await waitUntil { model.state == .loaded && model.rows.count == 2 }
+    XCTAssertEqual(
+      model.rows.map { "\($0.node.name):\($0.node.isIgnored)" }, [".bin:true", "index.js:true"])
+  }
+
   @MainActor
   private func waitUntil(_ condition: () -> Bool) async throws {
     let deadline = Date().addingTimeInterval(5)
@@ -554,9 +688,37 @@ private final class GatedRunner: StatusCommandRunning, Sendable {
 
 /// What `IgnoredFiles` was asked: how many listings, and which folders were read.
 private final class IgnoredFileService: Sendable {
-  private let state = Mutex<(listings: Int, folderReads: [String])>((0, []))
+  private struct State {
+    var listings = 0
+    var folderReads: [String] = []
+    /// The listing's files after `a.txt`.
+    var moreFiles: [String] = []
+    /// The ignored listing fails, as on a timeout.
+    var ignoredFails = false
+    /// Every folder read fails with this.
+    var folderFailure: FileServiceError?
+    /// What `node_modules/left-pad` holds.
+    var leftPad = ["index.js"]
+  }
+  private let state = Mutex(State())
   var listings: Int { state.withLock { $0.listings } }
   var folderReads: [String] { state.withLock { $0.folderReads } }
+  var moreFiles: [String] {
+    get { state.withLock { $0.moreFiles } }
+    set { state.withLock { $0.moreFiles = newValue } }
+  }
+  var ignoredFails: Bool {
+    get { state.withLock { $0.ignoredFails } }
+    set { state.withLock { $0.ignoredFails = newValue } }
+  }
+  var folderFailure: FileServiceError? {
+    get { state.withLock { $0.folderFailure } }
+    set { state.withLock { $0.folderFailure = newValue } }
+  }
+  var leftPad: [String] {
+    get { state.withLock { $0.leftPad } }
+    set { state.withLock { $0.leftPad = newValue } }
+  }
   func listed() { state.withLock { $0.listings += 1 } }
   func read(_ path: String) { state.withLock { $0.folderReads.append(path) } }
 }
@@ -571,11 +733,18 @@ private struct IgnoredFiles: FileProviding {
   }
   func list() async throws -> CommandResult {
     service.listed()
-    return output("a.txt\0")
+    return output((["a.txt"] + service.moreFiles).map { $0 + "\0" }.joined())
   }
-  func listIgnored() async throws -> CommandResult { output(".env\0node_modules/\0") }
+  func listIgnored() async throws -> CommandResult {
+    if service.ignoredFails { throw FileServiceError.failed("listing timed out") }
+    return output(".env\0node_modules/\0")
+  }
   func listDirectory(path: String) async throws -> [FileDirectoryEntry] {
     service.read(path)
+    if let failure = service.folderFailure { throw failure }
+    if path == "node_modules/left-pad" {
+      return service.leftPad.map { FileDirectoryEntry(name: $0, directory: false) }
+    }
     return [
       FileDirectoryEntry(name: "x.js", directory: false),
       FileDirectoryEntry(name: "left-pad", directory: true),

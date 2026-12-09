@@ -1,5 +1,6 @@
 import Foundation
 import WorkroomGit
+import WorkroomVCS
 
 /// File tree for the inspector's **Files** section: list the selected repo's working tree (honoring
 /// VCS ignores), show it as a collapsible tree, and open a file read-only in the main pane. This
@@ -70,7 +71,64 @@ enum IgnoredFolder: Equatable, Sendable {
   case loading
   case loaded([FileNode])
   /// The read failed, and why: shown as a note under the folder.
-  case failed(String)
+  case failed(FolderReadFailure)
+}
+
+/// Why an ignored folder could not be read (#901), in the words the tree shows. Never the File
+/// service's own error text, which names its internals.
+enum FolderReadFailure: Equatable, Sendable {
+  /// More entries than the File service lists at once.
+  case tooMany
+  /// The folder is no longer there.
+  case gone
+  /// The folder is now a file or a link, or leads outside the workroom: it is not opened.
+  case refused
+  /// Anything of the moment: a timeout, a busy service, a dropped connection to the host.
+  case unreadable
+
+  init(_ error: Error) {
+    switch error {
+    case FileServiceError.listingTruncated: self = .tooMany
+    case FileServiceError.notFound: self = .gone
+    case FileServiceError.refused: self = .refused
+    default: self = .unreadable
+    }
+  }
+
+  /// Whether the folder will fail the same way until it changes. A re-read that fails this way
+  /// replaces what was read before; one that fails for a reason of the moment keeps it.
+  var lasts: Bool { self != .unreadable }
+}
+
+/// A note under an open ignored folder that shows no entries (#901).
+enum FolderNote: Equatable, Sendable {
+  case empty
+  case failed(FolderReadFailure)
+
+  /// The note's text, where a child's name would be.
+  var text: String {
+    switch self {
+    case .empty: "Empty folder"
+    case .failed(.tooMany): "Too many files to list"
+    case .failed(.gone): "Folder not found"
+    case .failed(.refused): "Can't open this folder"
+    case .failed(.unreadable): "Couldn't read this folder"
+    }
+  }
+
+  /// The note's tooltip, saying why, about `folder`.
+  func help(folder: String) -> String {
+    switch self {
+    case .empty: "\(folder) is empty."
+    case .failed(.tooMany): "\(folder) holds more than 20,000 entries, too many to list."
+    case .failed(.gone): "\(folder) is no longer there."
+    case .failed(.refused):
+      "\(folder) is now a file or a link, or leads outside the workroom, so it isn't opened."
+    case .failed(.unreadable):
+      "Couldn't read \(folder) this time. It's read again when the list refreshes, or when you open "
+        + "it again."
+    }
+  }
 }
 
 /// One visible row of the tree: a node plus its indent depth. Produced by flattening the tree
@@ -81,7 +139,7 @@ struct FileTreeRow: Equatable {
   let depth: Int
   /// Set on a note row under an open ignored folder (`node`) that shows no entries: it is empty,
   /// or could not be read. Nil for a node's own row.
-  var note: String? = nil
+  var note: FolderNote? = nil
 
   /// Unique among the rows: a note's folder has a row of its own.
   var id: String { note == nil ? node.path : node.path + "\u{0}note" }
@@ -143,9 +201,6 @@ enum FileTreeBuilder {
     }
   }
 
-  /// The note under an open ignored folder that holds nothing.
-  static let emptyFolderNote = "Empty folder"
-
   /// Flatten the tree into the rows currently visible, given which directory paths are expanded.
   /// A collapsed directory contributes its own row but none of its descendants. An open ignored
   /// folder shows what `folders` holds for it (#901): its entries once read, a note when it is
@@ -167,12 +222,12 @@ enum FileTreeBuilder {
       }
       switch folders[node.path] {
       case .loaded(let children) where children.isEmpty:
-        rows.append(FileTreeRow(node: node, depth: depth + 1, note: emptyFolderNote))
+        rows.append(FileTreeRow(node: node, depth: depth + 1, note: .empty))
       case .loaded(let children):
         rows.append(
           contentsOf: flatten(children, expanded: expanded, folders: folders, depth: depth + 1))
-      case .failed(let message):
-        rows.append(FileTreeRow(node: node, depth: depth + 1, note: message))
+      case .failed(let failure):
+        rows.append(FileTreeRow(node: node, depth: depth + 1, note: .failed(failure)))
       case .loading, nil:
         break
       }
@@ -264,8 +319,16 @@ enum FileListing {
     parse(stdout).compactMap { raw in
       let isDirectory = raw.hasSuffix("/")
       let path = isDirectory ? String(raw.dropLast()) : raw
-      return path.isEmpty ? nil : IgnoredEntry(path: path, isDirectory: isDirectory)
+      guard !path.isEmpty, !isVCSStore(path) else { return nil }
+      return IgnoredEntry(path: path, isDirectory: isDirectory)
     }
+  }
+
+  /// Whether `path` is in a version-control store: Jujutsu's `.jj`, which ignores everything in
+  /// it with its own `.gitignore` so git names it, or a `.git`. Neither is the user's files, and
+  /// the watch never looks at them.
+  private static func isVCSStore(_ path: String) -> Bool {
+    path.split(separator: "/").contains { $0 == ".jj" || $0 == ".git" }
   }
 
   /// Parse a listing command's stdout into clean repo-relative paths. git output is NUL-separated

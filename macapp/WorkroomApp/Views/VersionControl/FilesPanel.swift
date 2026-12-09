@@ -299,13 +299,13 @@ struct FileTreeRowView: View, Equatable {
 /// A note under an open ignored folder that shows no entries (#901): it is empty, or could not be
 /// read. Laid out as one of the folder's children, its text where a child's name starts.
 struct FileTreeNoteRow: View {
-  let note: String
+  let note: FolderNote
   let depth: Int
   /// The folder it is a note on, repository-relative.
   let folder: String
   @Environment(\.themeTokens) private var tokens
 
-  private var isEmptyNote: Bool { note == FileTreeBuilder.emptyFolderNote }
+  private var isEmptyNote: Bool { note == .empty }
 
   var body: some View {
     HStack(spacing: 4) {
@@ -323,7 +323,7 @@ struct FileTreeNoteRow: View {
         }
       }
       .frame(width: 15, height: 1, alignment: .center)
-      Text(note)
+      Text(note.text)
         .font(.callout)
         .italic()
         .foregroundStyle(tokens.fgDim)
@@ -332,9 +332,9 @@ struct FileTreeNoteRow: View {
     }
     .padding(.vertical, 3).padding(.horizontal, 6)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .help(isEmptyNote ? "\(folder) is empty" : "Couldn't list \(folder): \(note)")
+    .help(note.help(folder: folder))
     .accessibilityElement(children: .ignore)
     .accessibilityIdentifier("files.note.\(folder)")
-    .accessibilityLabel(isEmptyNote ? "Empty folder" : "Couldn't list folder: \(note)")
+    .accessibilityLabel(note.text)
   }
 }
