@@ -110,17 +110,28 @@ pub(crate) const MAX_ACTIVE: usize = 32;
 /// stays true until the work — not merely the reply — is finished. Shared by `Service::Vcs` and
 /// `Service::File`: one budget for every thread the daemon spawns per request, so neither service
 /// can starve the other and idle-exit has a single thing to ask.
-pub(crate) struct Permit;
+///
+/// Holds the counter it was counted into, so a test can count into one of its own.
+pub(crate) struct Permit(&'static AtomicUsize);
 
 impl Permit {
     pub(crate) fn acquire() -> Option<Permit> {
-        admit(&ACTIVE).then_some(Permit)
+        Self::acquire_from(&ACTIVE)
+    }
+
+    /// Made only once `admit` has counted it in: its drop counts it out. A permit made for a
+    /// refusal and dropped (`then_some(Permit)` built it eagerly) took one off a count it never
+    /// added to, so each refusal at the limit let the count fall below the requests running.
+    /// When they finished it wrapped past zero into the hand-off bit, and the daemon refused every
+    /// request until it was restarted.
+    fn acquire_from(count: &'static AtomicUsize) -> Option<Permit> {
+        admit(count).then(|| Permit(count))
     }
 }
 
 impl Drop for Permit {
     fn drop(&mut self) {
-        ACTIVE.fetch_sub(1, Ordering::AcqRel);
+        self.0.fetch_sub(1, Ordering::AcqRel);
         crate::daemon::serve::wake_idle();
     }
 }
