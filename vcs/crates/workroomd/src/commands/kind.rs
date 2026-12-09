@@ -93,8 +93,8 @@ pub(crate) enum Kind {
     RefusedSelf,
     /// A terminal API request the daemon can't read: no such method, or parameters it refuses.
     InvalidRequest,
-    /// `daemon restart` of a daemon that can't keep its sessions, without `--end-sessions`:
-    /// nothing was changed.
+    /// `daemon restart` of a daemon that can't keep its sessions, without `--end-sessions` (or with
+    /// it, off a Mac, where it can't end one): nothing was changed.
     SessionsWouldEnd,
     /// Anything unclassified, a usage error included.
     InternalError,
@@ -413,8 +413,10 @@ impl Kind {
             Kind::SessionsWouldEnd => (
                 Workroom,
                 "Nightly only. `daemon restart` found that the daemon can't keep its terminals running across a \
-                 restart, and `--end-sessions` wasn't given, so nothing was changed. \
-                 `error.details` carries `reason` (`repository_busy`, `filesystem_stuck`, \
+                 restart, and `--end-sessions` wasn't given, so nothing was changed. Off a Mac, \
+                 where the daemon is a remote host's, `--end-sessions` is refused this way too, \
+                 and the message says to restart it from the Workroom app, which reconnects the \
+                 host. `error.details` carries `reason` (`repository_busy`, `filesystem_stuck`, \
                  `sessions_busy`, `hand_off_in_progress`, `predates_hand_off`, `unresponsive` or \
                  `failed`), `detail` (the daemon's own words) and `pid` (the daemon's).",
             ),
