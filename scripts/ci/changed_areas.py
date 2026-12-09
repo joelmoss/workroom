@@ -68,7 +68,8 @@ RULES = (
       "macapp/Packages/LibGit2/VENDOR.md", "macapp/Packages/LibGit2/libgit2/COPYING",
       "macapp/Packages/LibGit2/libgit2/deps/llhttp/LICENSE-MIT",
       "macapp/Packages/SyntaxHighlighting/Grammars/*/VENDOR.md",
-      "macapp/Packages/SyntaxHighlighting/Grammars/*/LICENSE"),
+      "macapp/Packages/SyntaxHighlighting/Grammars/*/LICENSE",
+      "macapp/Packages/TextEngine/VENDOR.md", "macapp/Packages/TextEngine/LICENSE"),
      {"rust", "packages", "app", "scripts"}),
     # The shared fixture tables, each with the jobs whose tests read it. The tables a Rust unit
     # test include_str!s count the app too: its macOS `cargo test --lib` compiles those tests.
