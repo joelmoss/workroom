@@ -1,0 +1,286 @@
+//! `workroom daemon restart`: a daemon on a throwaway socket started, handed off in place with its
+//! sessions kept, or, when it refuses, ended with them and replaced.
+//!
+//! Every daemon here is one a run of the command started on this test's own socket, so it is no
+//! child of this test: once the command exits the daemon belongs to init, which reaps it, as a
+//! real daemon's parent does. A daemon that was this test's child would linger as a zombie once
+//! signalled. Each one the test learns of is ended when the test ends ([`Ends`]).
+
+use std::path::Path;
+use std::process::{Command, Output};
+use std::time::Duration;
+
+#[allow(dead_code)] // not every helper is used here
+mod common;
+use common::*;
+
+/// Runs `workroom daemon restart --json --socket <socket>` with `flags` and `env`, in an
+/// environment that names no pane or daemon, so nothing reaches a daemon but the test's.
+fn restart(socket: &Path, flags: &[&str], env: &[(&str, &str)]) -> Output {
+    Command::new(daemon_binary())
+        .args(["daemon", "restart", "--json", "--socket"])
+        .arg(socket)
+        .args(flags)
+        .env_remove("WORKROOM_PANE")
+        .env_remove("WORKROOM_DAEMON")
+        .env_remove("WORKROOMD_TEST_REFUSE_HAND_OFF")
+        .env("SHELL", "/bin/sh")
+        .envs(env.iter().copied())
+        .output()
+        .expect("run daemon restart")
+}
+
+fn envelope(output: &Output) -> serde_json::Value {
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!(
+            "not one JSON envelope ({error}): {}\nstderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    })
+}
+
+fn pid_of(envelope: &serde_json::Value, key: &str) -> i32 {
+    envelope[key]
+        .as_i64()
+        .unwrap_or_else(|| panic!("no {key}: {envelope}")) as i32
+}
+
+fn alive(pid: i32) -> bool {
+    // SAFETY: `kill` takes no pointers, and signal 0 delivers nothing.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+/// The daemons a test started, each ended with SIGTERM when the test ends, panic or not.
+#[derive(Default)]
+struct Ends(Vec<i32>);
+
+impl Ends {
+    fn add(&mut self, pid: i32) {
+        self.0.push(pid);
+    }
+}
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        for pid in &self.0 {
+            if alive(*pid) {
+                // SAFETY: `kill` takes no pointers; each pid is a daemon this test started.
+                unsafe { libc::kill(*pid, libc::SIGTERM) };
+            }
+        }
+    }
+}
+
+/// A session on `socket`, detached, and its shell's pid.
+fn detached_session(socket: &Path, session: &str) -> i32 {
+    use std::io::Write;
+    let mut client = attach(socket, session);
+    std::thread::sleep(Duration::from_millis(400));
+    let stdin = client.stdin.as_mut().expect("stdin");
+    stdin.write_all(b"echo \"PID=$$=\"\n").expect("write");
+    stdin.flush().expect("flush");
+    let mut reader = ClientReader::new(&mut client);
+    let seen = reader
+        .read_until("=\r\n", Duration::from_secs(10))
+        .to_string();
+    let pid = seen
+        .rsplit("PID=")
+        .next()
+        .and_then(|rest| rest.split('=').next())
+        .and_then(|pid| pid.trim().parse::<i32>().ok())
+        .unwrap_or_else(|| panic!("no pid in {seen:?}"));
+    reader.drain(Duration::from_millis(200));
+    client.kill().expect("kill client");
+    client.wait().expect("reap client");
+    assert!(
+        wait_for(Duration::from_secs(5), || list_sessions(socket)
+            .contains("detached")),
+        "the session never detached"
+    );
+    pid
+}
+
+/// With nothing listening on the socket, it starts a daemon there and says its pid; a second run
+/// then finds it and keeps its (no) sessions with a hand-off in place.
+#[test]
+fn with_no_daemon_it_starts_one() {
+    let workspace = Workspace::new("restart-start");
+    let socket = workspace.socket();
+    let mut ends = Ends::default();
+
+    let output = restart(&socket, &[], &[]);
+    assert!(output.status.success(), "{output:?}");
+    let started = envelope(&output);
+    let pid = pid_of(&started, "pid");
+    ends.add(pid);
+    assert_eq!(started["ok"], true);
+    assert_eq!(started["command"], "daemon restart");
+    assert_eq!(started["outcome"], "started", "{started}");
+    assert!(alive(pid));
+    assert!(wait_listening(&socket, Duration::from_secs(1)));
+
+    let output = restart(&socket, &[], &[]);
+    assert!(output.status.success(), "{output:?}");
+    let kept = envelope(&output);
+    assert_eq!(kept["outcome"], "kept_sessions", "{kept}");
+    assert_eq!(
+        pid_of(&kept, "pid"),
+        pid,
+        "the peer credential named another pid"
+    );
+}
+
+/// A daemon with a session is handed off in place: the same pid, the same shell, still listed.
+#[test]
+fn a_live_daemon_keeps_its_sessions() {
+    let workspace = Workspace::new("restart-keep");
+    let socket = workspace.socket();
+    let mut ends = Ends::default();
+    let output = restart(&socket, &[], &[]);
+    let pid = pid_of(&envelope(&output), "pid");
+    ends.add(pid);
+    let session = "5b5b5b5b-0000-4000-8000-000000000001";
+    let shell = detached_session(&socket, session);
+
+    let output = restart(&socket, &[], &[]);
+    assert!(output.status.success(), "{output:?}");
+    let kept = envelope(&output);
+    assert_eq!(kept["outcome"], "kept_sessions", "{kept}");
+    assert_eq!(pid_of(&kept, "pid"), pid);
+    assert!(alive(pid), "the daemon's pid must survive");
+    assert!(alive(shell), "the shell did not survive the restart");
+    assert!(list_sessions(&socket).contains(session));
+}
+
+/// A daemon that refuses every hand-off can't keep its sessions: without `--end-sessions` nothing
+/// changes and the refusal is `SessionsWouldEnd` (3) with its reason; with it, the daemon and its
+/// shell are ended and a new daemon answers on the socket.
+#[test]
+fn a_daemon_that_refuses_is_ended_only_when_asked() {
+    let workspace = Workspace::new("restart-end");
+    let socket = workspace.socket();
+    let mut ends = Ends::default();
+    // The daemon reads the refusal from its environment, which the run that starts it passes on.
+    let refusing = [("WORKROOMD_TEST_REFUSE_HAND_OFF", "1")];
+    let output = restart(&socket, &[], &refusing);
+    let old = pid_of(&envelope(&output), "pid");
+    ends.add(old);
+    let session = "5b5b5b5b-0000-4000-8000-000000000002";
+    let shell = detached_session(&socket, session);
+
+    let output = restart(&socket, &[], &[]);
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let refused = envelope(&output);
+    assert_eq!(refused["ok"], false);
+    assert_eq!(refused["command"], "daemon restart");
+    assert_eq!(refused["error"]["kind"], "SessionsWouldEnd", "{refused}");
+    let details = &refused["error"]["details"];
+    assert_eq!(details["reason"], "repository_busy", "{refused}");
+    assert_eq!(pid_of(details, "pid"), old);
+    assert!(
+        details["detail"]
+            .as_str()
+            .is_some_and(|detail| detail.contains("repository command")),
+        "{refused}"
+    );
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("--end-sessions")),
+        "{refused}"
+    );
+    assert!(
+        alive(old) && alive(shell),
+        "a refused restart changed something"
+    );
+    assert!(list_sessions(&socket).contains(session));
+
+    let output = restart(&socket, &["--end-sessions"], &[]);
+    assert!(output.status.success(), "{output:?}");
+    let ended = envelope(&output);
+    assert_eq!(ended["outcome"], "ended_sessions", "{ended}");
+    let new = pid_of(&ended, "pid");
+    ends.add(new);
+    assert_eq!(pid_of(&ended, "previous_pid"), old);
+    assert_ne!(new, old);
+    assert!(!alive(old), "the old daemon is still running");
+    assert!(
+        wait_for(Duration::from_secs(5), || !alive(shell)),
+        "the old daemon's shell is still running"
+    );
+    assert!(alive(new));
+    assert!(!list_sessions(&socket).contains(session));
+    // The app opens each pane again under its own id: an id that ended with its daemon is no id a
+    // client asked to kill, so the new daemon's refusals (`workroomd.refused`) don't hold it back.
+    let _again = attach(&socket, session);
+    assert!(
+        wait_for(Duration::from_secs(10), || list_sessions(&socket)
+            .contains(session)),
+        "the session could not be made again under its id"
+    );
+
+    // The new daemon takes hand-offs, so `--end-sessions` keeps its sessions: it only allows
+    // ending them.
+    let output = restart(&socket, &["--end-sessions"], &[]);
+    assert!(output.status.success(), "{output:?}");
+    let kept = envelope(&output);
+    assert_eq!(kept["outcome"], "kept_sessions", "{kept}");
+    assert_eq!(pid_of(&kept, "pid"), new);
+}
+
+/// A run session's server that left its supervisor's process group outlives a daemon killed by a
+/// signal, which skips the daemon's own sweep (`sweep_run_session`); `--end-sessions` ends it as
+/// that sweep would.
+#[test]
+fn ending_sessions_ends_what_they_left_running() {
+    let workspace = Workspace::new("restart-left");
+    let socket = workspace.socket();
+    let mut ends = Ends::default();
+    let refusing = [("WORKROOMD_TEST_REFUSE_HAND_OFF", "1")];
+    let output = restart(&socket, &[], &refusing);
+    let old = pid_of(&envelope(&output), "pid");
+    ends.add(old);
+    let session = "5b5b5b5b-0000-4000-8000-000000000003";
+    // A `bin/dev`-style launcher that forks its server into a process group of its own and exits,
+    // as `run_session.rs`'s sweep tests start one: the server ignores INT, HUP and TERM, is no
+    // process's descendant once the launcher has gone, and stays only a member of the run's
+    // session, which the pty's hang-up never reaches.
+    let mut client = attach_with_env(
+        &socket,
+        session,
+        &[],
+        &[
+            ("WORKROOM_SESSION_RUN", "1"),
+            (
+                "WORKROOM_SESSION_COMMAND",
+                "set -m; (trap '' INT HUP TERM; exec sleep 300) & echo leaf=$!",
+            ),
+        ],
+    );
+    let mut reader = ClientReader::new(&mut client);
+    let seen = reader
+        .read_until("leaf=", Duration::from_secs(10))
+        .to_string();
+    reader.drain(Duration::from_millis(300));
+    let left: i32 = reader
+        .read_until("\n", Duration::ZERO)
+        .split("leaf=")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|pid| pid.parse().ok())
+        .unwrap_or_else(|| panic!("no leaf pid in {seen:?}"));
+    assert!(alive(left));
+
+    let output = restart(&socket, &["--end-sessions"], &[]);
+    assert!(output.status.success(), "{output:?}");
+    let ended = envelope(&output);
+    assert_eq!(ended["outcome"], "ended_sessions", "{ended}");
+    ends.add(pid_of(&ended, "pid"));
+    let gone = wait_for(Duration::from_secs(5), || !alive(left));
+    if !gone {
+        // SAFETY: `kill` takes no pointers; `left` is the process this test started.
+        unsafe { libc::kill(left, libc::SIGKILL) };
+    }
+    assert!(gone, "what the session left running outlived the restart");
+}

@@ -136,6 +136,7 @@ Branch on the exit code when you don't need the details.
 | `MacOnly` | 3 | A command that reads or writes the Mac's Workroom config, such as `create` or `list`, ran somewhere other than a Mac, such as a remote host. |
 | `ManagedInstall` | 3 | `update` ran in an install something else keeps up to date: the copy inside the Workroom app, the daemon the app installed on a host, or the daemon's own copy that its terminals run. Update the app instead; a host gets each newer build when the app connects. |
 | `NeedsTheUser` | 3 | `trust`, `delete` or `delete-project` ran under a coding agent, such as Claude Code or Codex: approving a script and deleting are the user's to do. Nothing was approved or deleted. The message says to ask the user to do it in the Workroom app, or to run the command in their own terminal. |
+| `SessionsWouldEnd` | 3 | Nightly only. `daemon restart` found that the daemon can't keep its terminals running across a restart, and `--end-sessions` wasn't given, so nothing was changed. `error.details` carries `reason` (`repository_busy`, `filesystem_stuck`, `sessions_busy`, `hand_off_in_progress`, `predates_hand_off`, `unresponsive` or `failed`), `detail` (the daemon's own words) and `pid` (the daemon's). |
 | `InternalError` | 1 | Anything else. |
 
 <!-- End of the generated kinds. -->
@@ -150,7 +151,7 @@ The commands that drive terminals (`sessions`, `capture`, `wait`, `send`, `comma
 | ------ | ---- | ------- |
 | `TargetAmbiguous` | 3 | More than one terminal matches the target, so nothing was done. |
 | `TargetNotFound` | 3 | No terminal matches the target. |
-| `DaemonUnreachable` | 7 | No daemon answers: the command ran outside a Workroom terminal, or `WORKROOM_DAEMON` names a socket nothing listens on. |
+| `DaemonUnreachable` | 7 | No daemon answers: the command ran outside a Workroom terminal, or `WORKROOM_DAEMON` names a socket nothing listens on. From `daemon restart`: the old daemon would not exit, or the new one did not answer. |
 | `DaemonTooOld` | 7 | The daemon is older than the command needs. Run `"$WORKROOM_DAEMON.bin/path/workroom"`, the one that matches it. If that says so too, the daemon needs updating, which updating the app does. |
 | `WaitTimeout` | 8 | The `--timeout` passed before what was waited for happened. |
 | `AgentBusy` | 3 | The coding agent is working or waiting on a question, so the prompt wasn't given. `error.details` says whether the text was typed but not submitted. |

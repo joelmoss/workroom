@@ -339,7 +339,7 @@ impl AsRawFd for FdStream {
 }
 
 /// The pid of the process at the other end of a local socket, as the kernel recorded it at connect.
-fn peer_pid(stream: &UnixStream) -> Option<i32> {
+pub(crate) fn peer_pid(stream: &UnixStream) -> Option<i32> {
     use std::os::unix::io::AsRawFd;
     #[cfg(target_os = "macos")]
     {

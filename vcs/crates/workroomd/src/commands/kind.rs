@@ -93,6 +93,9 @@ pub(crate) enum Kind {
     RefusedSelf,
     /// A terminal API request the daemon can't read: no such method, or parameters it refuses.
     InvalidRequest,
+    /// `daemon restart` of a daemon that can't keep its sessions, without `--end-sessions`:
+    /// nothing was changed.
+    SessionsWouldEnd,
     /// Anything unclassified, a usage error included.
     InternalError,
 }
@@ -146,6 +149,7 @@ pub(crate) const ALL: &[Kind] = &[
     Kind::Busy,
     Kind::RefusedSelf,
     Kind::InvalidRequest,
+    Kind::SessionsWouldEnd,
     Kind::InternalError,
 ];
 
@@ -223,6 +227,8 @@ impl Kind {
             Kind::Busy => ("Busy", 3),
             Kind::RefusedSelf => ("RefusedSelf", 3),
             Kind::InvalidRequest => ("InvalidRequest", 2),
+            // The restart can run, only not without ending the sessions: a precondition.
+            Kind::SessionsWouldEnd => ("SessionsWouldEnd", 3),
             Kind::InternalError => ("InternalError", 1),
         }
     }
@@ -343,7 +349,8 @@ impl Kind {
             Kind::DaemonUnreachable => (
                 TerminalApi,
                 "No daemon answers: the command ran outside a Workroom terminal, or \
-                 `WORKROOM_DAEMON` names a socket nothing listens on.",
+                 `WORKROOM_DAEMON` names a socket nothing listens on. From `daemon restart`: \
+                 the old daemon would not exit, or the new one did not answer.",
             ),
             Kind::DaemonTooOld => (
                 TerminalApi,
@@ -402,6 +409,14 @@ impl Kind {
                 TerminalApi,
                 "The daemon couldn't read the request: an unknown method, or parameters it \
                  refuses.",
+            ),
+            Kind::SessionsWouldEnd => (
+                Workroom,
+                "Nightly only. `daemon restart` found that the daemon can't keep its terminals running across a \
+                 restart, and `--end-sessions` wasn't given, so nothing was changed. \
+                 `error.details` carries `reason` (`repository_busy`, `filesystem_stuck`, \
+                 `sessions_busy`, `hand_off_in_progress`, `predates_hand_off`, `unresponsive` or \
+                 `failed`), `detail` (the daemon's own words) and `pid` (the daemon's).",
             ),
             Kind::InternalError => (Workroom, "Anything else."),
         }
@@ -571,6 +586,7 @@ mod tests {
                 ("Busy", 3),
                 ("RefusedSelf", 3),
                 ("InvalidRequest", 2),
+                ("SessionsWouldEnd", 3),
                 ("InternalError", 1),
             ]
         );

@@ -35,6 +35,7 @@ mod complete;
 mod completion;
 mod config;
 mod create;
+mod daemon;
 mod delete;
 mod delete_project;
 #[cfg(test)]
@@ -644,6 +645,40 @@ const COMMANDS: &[Command] = &[
         )
     },
     Command {
+        name: "daemon",
+        aliases: &[],
+        usage: "daemon restart",
+        short: "Manage the session daemon, the process that runs every terminal",
+        long: None,
+        hidden: false,
+        mac_only: false,
+        flags: &[],
+        subcommands: &[Command {
+            long: Some(
+                "Restart the session daemon, the process that runs every terminal, as when it \
+                 stops answering. It keeps the terminals running when it can: it replaces the \
+                 daemon's program in place, and every terminal and what runs in it carries on. \
+                 When it can't, such as when a git command is stuck in the daemon, it says why and \
+                 changes nothing, unless --end-sessions is given: then it ends the daemon and \
+                 every terminal in it, and starts a new daemon, in which the Workroom app opens \
+                 each terminal again. With no \
+                 daemon running, it starts one. With --json, `outcome` says which happened: \
+                 `kept_sessions`, `ended_sessions` or `started`.",
+            ),
+            ..subcommand(
+                DAEMON,
+                false,
+                "restart",
+                "daemon restart",
+                "Restart the session daemon, keeping its terminal sessions when it can",
+                daemon::RESTART_FLAGS,
+            )
+        }],
+        arity: Arity::Own,
+        operands: Operands::Nothing,
+        implementation: DAEMON,
+    },
+    Command {
         aliases: &["d"],
         long: Some(
             "Delete an existing workroom. When run without a name, shows an interactive \
@@ -1121,6 +1156,7 @@ const COMMANDS: &[Command] = &[
 const AGENT_HOOKS: Implementation = agent_hooks::run;
 const API: Implementation = api::run;
 const BASE: Implementation = base::run;
+const DAEMON: Implementation = daemon::run;
 const HOOK: Implementation = hook::run;
 const HOST: Implementation = host::run;
 const RESUME_HOOK: Implementation = resume_hook::run;
@@ -1606,7 +1642,7 @@ const HELP_AGENTS: &str = "agents";
 /// the ones `help agents` guides, `skill` and `resume-hook` can't go through without doing what
 /// they do, so they refuse it, and their help and docs don't list it.
 fn honours_pretend(name: &str) -> bool {
-    !["skill", "resume-hook"].contains(&name)
+    !["skill", "resume-hook", "daemon"].contains(&name)
         && !agents::GUIDED.iter().any(|guided| guided.command == name)
 }
 

@@ -293,7 +293,7 @@ pub(super) fn daemon_to_ask(
 ///
 /// A socket in the app's `/tmp` folder is used only while that folder is safe to trust
 /// ([`trusted_folder`]); one that isn't is refused, as the app refuses it.
-fn local_socket(context: &Context) -> Result<Option<String>, CliError> {
+pub(super) fn local_socket(context: &Context) -> Result<Option<String>, CliError> {
     if !cfg!(target_os = "macos") {
         return Ok(None);
     }

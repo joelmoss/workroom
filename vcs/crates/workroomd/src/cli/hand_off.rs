@@ -34,18 +34,80 @@ pub fn run_hand_off(args: &[String]) -> ExitCode {
         eprintln!("the daemon predates hand-off (protocol {version}), so it keeps running");
         return ExitCode::from(PREDATES_HAND_OFF);
     }
-    let mut payload = vec![u8::from(args.iter().any(|a| a == "--force"))];
+    // Longer than `list`: the daemon answers once the new binary has checked every session, and it
+    // may first wait out a running repository command (`handoff::QUIET_TIMEOUT`).
+    let force = args.iter().any(|a| a == "--force");
+    match request_hand_off(
+        &mut stream,
+        &socket,
+        &binary,
+        force,
+        Duration::from_secs(30),
+    ) {
+        Answer::Current => {
+            println!("current");
+            ExitCode::SUCCESS
+        }
+        Answer::HandedOff => {
+            println!("handed off");
+            ExitCode::SUCCESS
+        }
+        Answer::Refused(reason) => {
+            eprintln!("error: {reason}");
+            ExitCode::FAILURE
+        }
+        Answer::Unsent => ExitCode::FAILURE,
+        Answer::Unanswered => {
+            eprintln!("error: the daemon closed without answering");
+            ExitCode::FAILURE
+        }
+        Answer::NewProgramSilent => {
+            eprintln!("error: the new daemon did not answer, so its sessions may be lost");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// How a daemon answered a hand-off request ([`request_hand_off`]).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Answer {
+    /// The binary is this daemon build already, so nothing was replaced (never when forced).
+    Current,
+    /// The program was replaced, and the new one greets on the same socket.
+    HandedOff,
+    /// The daemon refused, or the exec failed, in these words (a `HandOffError`'s text). Nothing
+    /// changed.
+    Refused(String),
+    /// The request could not be written.
+    Unsent,
+    /// The daemon closed the connection, or went quiet for the whole timeout, without a word.
+    Unanswered,
+    /// It said it was handing off, but no program greeted on the socket afterwards: its sessions
+    /// may be lost.
+    NewProgramSilent,
+}
+
+/// Asks the daemon on `stream`, already greeted and at least `MIN_HANDOFF_VERSION`, to replace
+/// its program with `binary` (`force` even when that is this daemon build), and waits up to
+/// `timeout` for its answer. After "handing off", the program on `socket` must greet a new
+/// connection within ten seconds.
+pub(crate) fn request_hand_off(
+    stream: &mut std::os::unix::net::UnixStream,
+    socket: &std::path::Path,
+    binary: &std::path::Path,
+    force: bool,
+    timeout: Duration,
+) -> Answer {
+    let mut payload = vec![u8::from(force)];
     payload.extend_from_slice(std::os::unix::ffi::OsStrExt::as_bytes(binary.as_os_str()));
     let request = Frame::new(FrameKind::HandOff, payload);
     if stream
         .write_all(&Envelope::new(Service::Control, 0, request.encode()).encode())
         .is_err()
     {
-        return ExitCode::FAILURE;
+        return Answer::Unsent;
     }
-    // Longer than `list`: the daemon answers once the new binary has checked every session, and it
-    // may first wait out a running repository command (`handoff::QUIET_TIMEOUT`).
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+    let _ = stream.set_read_timeout(Some(timeout));
     let mut decoder = EnvelopeDecoder::new();
     let mut buffer = [0u8; 8192];
     let mut handing_off = false;
@@ -56,13 +118,11 @@ pub fn run_hand_off(args: &[String]) -> ExitCode {
             while let Ok(Some(frame)) = frames.next_frame() {
                 match frame.kind {
                     FrameKind::Acknowledged if frame.payload == b"current" => {
-                        println!("current");
-                        return ExitCode::SUCCESS;
+                        return Answer::Current;
                     }
                     FrameKind::Acknowledged => handing_off = true,
                     FrameKind::Failure => {
-                        eprintln!("error: {}", String::from_utf8_lossy(&frame.payload));
-                        return ExitCode::FAILURE;
+                        return Answer::Refused(String::from_utf8_lossy(&frame.payload).into());
                     }
                     _ => {}
                 }
@@ -74,21 +134,19 @@ pub fn run_hand_off(args: &[String]) -> ExitCode {
         }
     }
     if !handing_off {
-        eprintln!("error: the daemon closed without answering");
-        return ExitCode::FAILURE;
+        return Answer::Unanswered;
     }
     // The exec closed that connection. The socket was never unbound, so this connects at once and
     // the new program greets it as soon as it has adopted every session.
-    let answered = serve::connect(&socket).is_some_and(|mut stream| {
+    let answered = serve::connect(socket).is_some_and(|mut stream| {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
         handshake(&mut stream).is_ok()
     });
-    if !answered {
-        eprintln!("error: the new daemon did not answer, so its sessions may be lost");
-        return ExitCode::FAILURE;
+    if answered {
+        Answer::HandedOff
+    } else {
+        Answer::NewProgramSilent
     }
-    println!("handed off");
-    ExitCode::SUCCESS
 }
 
 /// `workroomd handoff-check <table>`: whether a hand-off table parses, and how many entries it has.

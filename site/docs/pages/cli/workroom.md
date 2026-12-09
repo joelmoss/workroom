@@ -31,6 +31,7 @@ workroom [command]
 * [workroom command](workroom-command.md)	 - Run a shell command in a terminal session and exit with its code
 * [workroom completion](workroom-completion.md)	 - Generate the autocompletion script for the specified shell
 * [workroom create](workroom-create.md)	 - Create a new workroom
+* [workroom daemon](workroom-daemon.md)	 - Manage the session daemon, the process that runs every terminal
 * [workroom delete](workroom-delete.md)	 - Delete an existing workroom
 * [workroom events](workroom-events.md)	 - Stream terminal sessions' events as JSON lines: a snapshot, then live changes
 * [workroom list](workroom-list.md)	 - List all workrooms for the current project

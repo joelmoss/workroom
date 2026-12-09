@@ -6,10 +6,10 @@
 //! The Mac-only commands' groups (`list_`, `config_`, `include_archive_`, `base_`, `host_`,
 //! `trust_`, `add_project_`, `delete_`, `delete_project_`, `claim_provisioned_`, `create_`) are
 //! ignored off the Mac, where the binary answers them with `MacOnly` (ADR 0078): on Linux a run
-//! covers `version_`, `update_` and `completion_`, which work anywhere, and CI's macOS `app` job
-//! runs the whole suite.
+//! covers `version_`, `update_`, `daemon_` and `completion_`, which work anywhere, and CI's macOS
+//! `app` job runs the whole suite.
 //!
-//! Tests are named for their command group (`version_`, `update_`, `list_`, `config_`,
+//! Tests are named for their command group (`version_`, `update_`, `daemon_`, `list_`, `config_`,
 //! `include_archive_`, `base_`, `host_`, `trust_`, `completion_`, `add_project_`, `delete_`
 //! (whose filter takes `delete_project_` too), `delete_project_`, `claim_provisioned_`,
 //! `create_`), so a change can run only its own group's names.
@@ -740,6 +740,107 @@ fn update_help_explains_the_channels_and_its_flags() {
             "{text:?} not in:\n{}",
             run.stdout
         );
+    }
+}
+
+// --- daemon ---
+
+/// `envelope` with its daemon pids written as the goldens write them (0), since each run's differ.
+fn normalize_pids(envelope: &str) -> String {
+    let value: serde_json::Value = serde_json::from_str(envelope).expect("JSON");
+    let mut text = normalize_version(envelope);
+    for key in ["pid", "previous_pid"] {
+        if let Some(pid) = value.get(key) {
+            text = text.replace(&format!("\"{key}\":{pid}"), &format!("\"{key}\":0"));
+        }
+    }
+    text
+}
+
+/// A daemon a test started on its own socket, ended with SIGTERM when the test ends.
+struct StartedDaemon(i32);
+
+impl Drop for StartedDaemon {
+    fn drop(&mut self) {
+        // SAFETY: `kill` takes no pointers; the pid is a daemon this test started on its socket.
+        unsafe { libc::kill(self.0, libc::SIGTERM) };
+    }
+}
+
+/// `daemon restart` with nothing on its socket starts a daemon (`started`); run again, it hands
+/// that daemon off in place (`kept_sessions`) under the same pid. Only the test's own socket is
+/// ever reached.
+#[test]
+fn daemon_restart_json_starts_a_daemon_then_keeps_its_sessions() {
+    // Short: the socket's path must fit a socket address (104 bytes on macOS).
+    let home = Home::new("dr");
+    let socket = home.path("d.sock");
+    let args = [
+        "daemon",
+        "restart",
+        "--json",
+        "--socket",
+        socket.to_str().unwrap(),
+    ];
+    let run = home.run(&home.dir, &args);
+    run.assert_code(0).assert_quiet_stderr();
+    let started = run.envelope();
+    let pid = started["pid"].as_i64().expect("pid") as i32;
+    let _daemon = StartedDaemon(pid);
+    assert_eq!(started["outcome"], "started", "{started}");
+    check_golden(
+        Owner::ThisSuite,
+        "daemon-restart-started.json",
+        &normalize_pids(&run.stdout),
+    );
+
+    let run = home.run(&home.dir, &args);
+    run.assert_code(0).assert_quiet_stderr();
+    let kept = run.envelope();
+    assert_eq!(kept["outcome"], "kept_sessions", "{kept}");
+    assert_eq!(kept["pid"], started["pid"], "{kept}");
+    check_golden(
+        Owner::ThisSuite,
+        "daemon-restart-kept-sessions.json",
+        &normalize_pids(&run.stdout),
+    );
+
+    // Each outcome is one line a person reads.
+    let run = home.run(
+        &home.dir,
+        &args[..2].iter().chain(&args[3..]).collect::<Vec<_>>(),
+    );
+    run.assert_code(0).assert_quiet_stderr();
+    assert_eq!(
+        run.stdout,
+        format!("Restarted the session daemon (pid {pid}); its terminal sessions kept running.\n")
+    );
+}
+
+/// `daemon` alone is its help; `restart` takes no argument, and no `--pretend`, which it would
+/// not honour: usage errors, with no command in the envelope.
+#[test]
+fn daemon_restart_reports_usage_errors() {
+    let home = Home::new("daemon-usage");
+    let run = home.run(&home.dir, &["daemon"]);
+    run.assert_code(0).assert_quiet_stderr();
+    assert!(run.stdout.contains("restart"), "{}", run.stdout);
+    for (args, message) in [
+        (
+            &["daemon", "restart", "--json", "extra"][..],
+            "unknown command \"extra\" for \"workroom daemon restart\"",
+        ),
+        (
+            &["daemon", "restart", "--json", "--pretend"][..],
+            "`workroom daemon` has no --pretend: it can't run without doing what it does",
+        ),
+    ] {
+        let run = home.run(&home.dir, args);
+        run.assert_code(1).assert_quiet_stderr();
+        assert_eq!(run.error_kind(), "InternalError");
+        let envelope = run.envelope();
+        assert_eq!(envelope["error"]["message"], message, "{args:?}");
+        assert!(envelope.get("command").is_none(), "{args:?}: {envelope}");
     }
 }
 
