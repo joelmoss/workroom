@@ -145,13 +145,17 @@ struct GlyphDrawingTests {
   /// A fragment view draws only `dirtyRect ∩ visibleRect` of its line, and its layer keeps what it
   /// drew. That relies on AppKit asking it to draw what a sideways scroll brings into view, which
   /// AppKit does (its layer contents track the part on screen): this holds the engine to it.
-  @Test("With wrap off, a sideways scroll draws the part of each long line that comes into view")
-  func sidewaysScrollDrawsWhatComesIntoView() {
+  @Test(
+    "With wrap off, a sideways scroll draws the part of each long line that comes into view",
+    arguments: [NSScroller.Style.overlay, .legacy])
+  func sidewaysScrollDrawsWhatComesIntoView(scrollers: NSScroller.Style) {
     let long = (0..<40).map { "segment\($0)_" }.joined()
     let text = (0..<10).map { _ in long }.joined(separator: "\n")
     let counting = CountingRenderDelegate()
     let harness = EngineHarness(
       text: text, wrap: false, size: NSSize(width: 400, height: 300), renderDelegate: counting)
+    harness.scrollView.scrollerStyle = scrollers
+    harness.scrollView.tile()
     harness.display()
     let views = harness.fragmentViews.compactMap { $0 as? CountingFragmentView }
     #expect(views.count >= 10)
@@ -159,9 +163,13 @@ struct GlyphDrawingTests {
 
     harness.scroll(to: NSPoint(x: 600, y: 0))
     harness.display()
+    // What is on screen now: narrower than the scroll view where classic scroll bars take room
+    // from it (a Mac with no trackpad, as CI's).
+    let visible = harness.textView.visibleRect
+    #expect(visible.minX == 600 && visible.width > 300)
     for view in views {
       #expect(
-        view.drawn.minX <= 600 && view.drawn.maxX >= 1000,
+        view.drawn.minX <= visible.minX && view.drawn.maxX >= visible.maxX,
         "line at y \(view.frame.minY) drew only x \(view.drawn.minX)–\(view.drawn.maxX)")
     }
   }
