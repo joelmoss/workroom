@@ -241,3 +241,11 @@ A host where the hooks couldn't be installed or removed says so under the switch
 | **Release channel** | **Stable** or **Pre-release**. The Nightly app does not show it, because its channel is fixed. |
 
 See [Updates and release channels](updates-and-channels.md).
+
+### Session daemon {nightly}
+
+The session daemon runs your terminals and the app's repository reads in the background. **Status** says whether it is running. When none is, Workroom starts one as you open a terminal.
+
+**Restart…** restarts it, as **Workroom ▸ Restart Daemon…** does. Use it when terminals, the Changes view or the Agents view are stuck. See [Terminals or repositories are stuck](../help/troubleshooting.md#terminals-or-repositories-are-stuck).
+
+The daemon hands your terminals to the new one when it can, so nothing is lost and nothing is asked. When it can't, for example because a repository command is still running or the daemon isn't answering, Workroom asks before ending them. The question says why, and what happens to the terminals open in Workroom: coding agents that resume, terminals that start a new shell, and run commands that stop. Coding agents resume only while [Resume programs after a restart](#resume-programs-after-a-restart) is on. Terminals on remote hosts are not touched. The line under the button says how the restart went.
