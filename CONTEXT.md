@@ -188,13 +188,18 @@ Owns the daemon's wire protocol, its transport and its hand-off. The Mac's end o
 
 **Daemon**:
 The `workroom` binary run as `workroom serve`, which holds sessions and serves version control, files, exec and port forwarding over one multiplexed stream, on this Mac or a host.
-_Avoid_: Agent, Server (an SSH host and a run command's dev server are both called servers), workroomd (its old name)
+Users meet it by this name too: the app's copy and the user docs say "Workroom's daemon" or "the daemon".
+_Avoid_: Agent, Server (an SSH host and a run command's dev server are both called servers), workroomd (its old name), background helper (its old name in the app's copy and the user docs)
 
 **Service**:
 One capability the daemon serves over its stream, such as terminal sessions, version control or file reads.
 
 **Hand-off**:
 Replacing a running daemon's program with a newer binary in place, keeping its process and every session.
+
+**Restart**:
+The user replacing this Mac's daemon (Workroom ▸ Restart Daemon…, Settings ▸ About, `workroom daemon restart`): a hand-off to a fresh program when the daemon can keep its sessions, and otherwise, once the user agrees, stopping it and starting a new one, whose panes then come back as after a crash, coding agents resuming.
+_Avoid_: Hand-off (which never ends a session), relaunch (which is the app's)
 
 **Bin folder**:
 The daemon's folder holding one link, `workroom`, to its copy of the binary it runs, re-pointed after every hand-off. It is first on every session's PATH, and its path is `WORKROOM_BIN_DIR` (#695).

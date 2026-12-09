@@ -321,7 +321,7 @@ extension AppStore: PaneMoveDestination {
   func paneMoveRetagFailed(into target: TerminalTarget, stayingIn place: String) {
     modals.errorTitle = "Couldn't move the terminal to \(windowTitle)"
     modals.errorMessage =
-      "Workroom's background helper couldn't hand the terminal over to \(target.title), so it stays in \(place)."
+      "Workroom's daemon couldn't hand the terminal over to \(target.title), so it stays in \(place)."
     // Its alert shows in this window, which may be behind the one the pane is in.
     NSApp.activate(ignoringOtherApps: true)
     hostWindow?.makeKeyAndOrderFront(nil)
@@ -371,7 +371,7 @@ extension QuickTerminalHost: PaneMoveDestination {
   func paneMoveRetagFailed(into target: TerminalTarget, stayingIn place: String) {
     modals.errorTitle = "Couldn't move the terminal to \(target.title)"
     modals.errorMessage =
-      "Workroom's background helper couldn't hand the terminal over to \(target.title), so it stays in \(place)."
+      "Workroom's daemon couldn't hand the terminal over to \(target.title), so it stays in \(place)."
     NSApp.activate(ignoringOtherApps: true)
     hostWindow?.makeKeyAndOrderFront(nil)
   }
