@@ -10,6 +10,7 @@
 
 VersionControl/FileServices.swift | realPath | realpath | off-main: only from readVerified, which NativeFileProvider.read runs in runBlocking
 VersionControl/FileServices.swift | whereLinkLeads | fileExists | off-main: only from readDirectory, which listDirectory runs in runBlocking and readPlain in blockingRead
+VersionControl/FileTreeModel.swift | realSubpath | realpath | off-main: only from readPlainDirectories' blockingRead, beside readPlain
 VersionControl/FilesBreadcrumb.swift | realPath | realpath | off-main: only from Repository.placed(in:), which GitRepositoryProbe.placed runs in blockingRead
 VersionControl/FileTreeModel.swift | readPlain | contentsOfDirectory | off-main: the readDirectories seam, which the plain listing runs in blockingRead
 VersionControl/FileTreeModel.swift | nodes | resourceValues | off-main: inside readPlain, run in blockingRead
