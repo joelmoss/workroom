@@ -332,6 +332,53 @@ final class FollowedFilesTests: XCTestCase {
     XCTAssertEqual(names(store), ["lib", "main.swift"], "back to what git lists")
   }
 
+  /// A terminal that leaves an ignored folder for one outside any repository sees that folder as
+  /// it is: not dimmed as ignored, its hidden files hidden (#901 review).
+  func testAPlainFolderAfterAnIgnoredOneIsNotReadAsIgnored() async throws {
+    let store = makeStore()
+    let tab = try await openTerminal(store)
+    let root = repo("app")
+    try "build/\n".write(toFile: root + "/.gitignore", atomically: true, encoding: .utf8)
+    write(root + "/build/out.o")
+    let plain = scratch.appendingPathComponent("plain").path
+    write(plain + "/notes.txt")
+    write(plain + "/.hidden")
+
+    try await cd(store, tab, root + "/build")
+    await eventually { store.fileTree.roots.map(\.name) == ["out.o"] }
+    try await cd(store, tab, plain)
+    await eventually { store.fileTree.roots.map(\.name) == ["notes.txt"] }
+
+    XCTAssertEqual(names(store), ["notes.txt"])
+    XCTAssertFalse(try XCTUnwrap(store.fileTree.roots.first).isIgnored)
+  }
+
+  /// Back in a terminal's ignored folder, a folder left open in it reads again once the folder is
+  /// listed, not spinning for good (#901 review).
+  func testAFolderLeftOpenInAFollowedIgnoredFolderReadsOnReturn() async throws {
+    let store = makeStore()
+    let tab = try await openTerminal(store)
+    let root = repo("app")
+    try "build/\n".write(toFile: root + "/.gitignore", atomically: true, encoding: .utf8)
+    write(root + "/build/out.o")
+    write(root + "/build/gen/x.c")
+    let plain = scratch.appendingPathComponent("plain").path
+    write(plain + "/notes.txt")
+
+    try await cd(store, tab, root + "/build")
+    await eventually { store.fileTree.roots.map(\.name) == ["gen", "out.o"] }
+    store.fileTree.toggle(try XCTUnwrap(store.fileTree.roots.first))
+    await eventually { store.fileTree.rows.count == 3 }
+
+    try await cd(store, tab, plain)
+    await eventually { store.fileTree.roots.map(\.name) == ["notes.txt"] }
+    try await cd(store, tab, root + "/build")
+    await eventually { store.fileTree.rows.map(\.node.name) == ["gen", "x.c", "out.o"] }
+
+    XCTAssertEqual(store.fileTree.rows.map(\.node.name), ["gen", "x.c", "out.o"])
+    XCTAssertFalse(store.fileTree.isReadingFolder("build/gen"))
+  }
+
   /// Value: protects=a plain folder's watch re-reading only for its listed directories (review
   /// finding); fails_when=a hidden write in `~` re-reads it, a `/` root never matches, or the
   /// `/private` spelling of a change is missed; why_new=#809; seam=FileTreeModel; no_claim=FSEvents
