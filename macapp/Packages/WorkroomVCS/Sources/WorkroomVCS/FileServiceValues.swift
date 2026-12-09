@@ -11,12 +11,42 @@ public enum FileSymlinkPolicy: String, Sendable {
 /// One entry of a folder read on its host (`FileProviding.listDirectory`).
 public struct FileDirectoryEntry: Equatable, Sendable, Decodable {
   public let name: String
-  /// A folder, judged without following a link.
+  /// Opens as a folder: a folder, or a link to a folder inside the root.
   public let directory: Bool
+  /// Set when the entry is a symbolic link: where it leads. An older host never sets it, and its
+  /// links are files.
+  public let link: FileLink?
 
-  public init(name: String, directory: Bool) {
+  public init(name: String, directory: Bool, link: FileLink? = nil) {
     self.name = name
     self.directory = directory
+    self.link = link
+  }
+}
+
+/// Where a symbolic link in a folder leads (#901).
+public struct FileLink: Equatable, Sendable, Decodable {
+  public enum Kind: String, Equatable, Sendable, Decodable {
+    /// To something inside the root, other than the root itself: it opens as what it leads to.
+    case inside
+    /// Out of the root, or to the root itself: it doesn't open.
+    case outside
+    /// To nothing, or round a loop of links: it doesn't open.
+    case broken
+
+    /// A kind a newer host adds is one that doesn't open.
+    public init(from decoder: Decoder) throws {
+      self = Kind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .outside
+    }
+  }
+
+  public let kind: Kind
+  /// For `inside`, the root-relative path it leads to; otherwise the link's own text.
+  public let target: String
+
+  public init(kind: Kind, target: String) {
+    self.kind = kind
+    self.target = target
   }
 }
 

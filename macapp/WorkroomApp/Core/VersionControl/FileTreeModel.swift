@@ -789,13 +789,7 @@ final class FileTreeModel: ObservableObject {
     do {
       let files = try await router.files(for: location, runner: runner)
       let entries = try await files.listDirectory(path: path)
-      return .loaded(
-        FileTreeBuilder.sorted(
-          entries.map {
-            FileNode(
-              name: $0.name, path: path + "/" + $0.name, isDirectory: $0.directory,
-              children: $0.directory ? [] : nil, isIgnored: true)
-          }))
+      return .loaded(FileTreeBuilder.ignoredNodes(entries, in: path))
     } catch {
       return .failed(FolderReadFailure(error))
     }
@@ -879,20 +873,29 @@ final class FileTreeModel: ObservableObject {
       guard node.isDirectory else { return node }
       return FileNode(
         name: node.name, path: node.path, isDirectory: true, children: plainTree(node.path),
-        isIgnored: node.isIgnored)
+        isIgnored: node.isIgnored, link: node.link)
     }
   }
 
   /// Read each of `directories` under `root`; a directory that cannot be read is missing from the
-  /// result. Hidden entries are left out, as `ls` and Finder leave them, except in an ignored
-  /// folder (`ignored`), which shows them, every entry marked ignored, as an opened ignored folder
-  /// does in the tree (#901). A link is never a folder, as there.
+  /// result. Hidden entries are left out, as `ls` and Finder leave them. A folder in an ignored
+  /// one (`ignored`, repository-relative) is read as the tree reads an opened ignored folder
+  /// (#901): hidden entries too, every entry ignored, links leading inside followed.
   nonisolated static func readPlain(
     _ directories: [String], under root: String, ignored: Bool = false
   )
     -> [String: [FileNode]]
   {
     var result: [String: [FileNode]] = [:]
+    if ignored {
+      for directory in directories {
+        guard
+          let entries = try? NativeFileProvider.readDirectory(root: root, relative: directory)
+        else { continue }
+        result[directory] = FileTreeBuilder.ignoredNodes(entries, in: directory)
+      }
+      return result
+    }
     let manager = FileManager.default
     for directory in directories {
       let url =
@@ -901,19 +904,15 @@ final class FileTreeModel: ObservableObject {
         : URL(fileURLWithPath: root, isDirectory: true).appendingPathComponent(directory)
       guard
         let entries = try? manager.contentsOfDirectory(
-          at: url, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
-          options: ignored ? [] : [.skipsHiddenFiles])
+          at: url, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])
       else { continue }
       let nodes = entries.map { entry -> FileNode in
         let name = entry.lastPathComponent
         let path = directory.isEmpty ? name : directory + "/" + name
-        let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         let isDirectory =
-          (values?.isDirectory ?? false) && !(ignored && values?.isSymbolicLink == true)
-        // An ignored entry's folder is a lazy one: it opens as any opened ignored folder does.
+          (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
         return FileNode(
-          name: name, path: path, isDirectory: isDirectory, children: isDirectory ? [] : nil,
-          isIgnored: ignored)
+          name: name, path: path, isDirectory: isDirectory, children: isDirectory ? [] : nil)
       }
       result[directory] = FileTreeBuilder.sorted(nodes)
     }
@@ -945,7 +944,18 @@ final class FileTreeModel: ObservableObject {
         root: location.path, plain: isPlain, base: isPlain ? "" : subfolder,
         visible: Set(visibleDirectories), known: listedDirectories.union(readFolderDirectories),
         home: home,
-        awaitsRepository: state == .unavailable))
+        awaitsRepository: state == .unavailable, links: openLinkedFolders))
+  }
+
+  /// Each open folder that is a link leading inside the workroom (#901), by where it leads.
+  private var openLinkedFolders: [String: String] {
+    var links: [String: String] = [:]
+    for row in rows where row.note == nil && row.node.isDirectory {
+      if let link = row.node.link, link.kind == .inside, expanded.contains(row.node.path) {
+        links[link.target] = row.node.path
+      }
+    }
+    return links
   }
 
   /// What the watch compares a change against: the tree's folder, how it lists, the folder it
@@ -960,6 +970,9 @@ final class FileTreeModel: ObservableObject {
     var home: String
     /// The folder lists as no repository: a `.git` appearing at its root (a `git init`) re-lists.
     var awaitsRepository = false
+    /// Open folders that are links (#901): the repository path each leads to → the link's path.
+    /// The watch names a change by where it is, so one there counts as one in the link too.
+    var links: [String: String] = [:]
   }
 
   /// What a batch of changes means for the tree: nothing, something it doesn't show (re-listed
@@ -997,14 +1010,16 @@ final class FileTreeModel: ObservableObject {
     var verdict = WatchVerdict.ignore
     for path in changed {
       guard let relative = relativePath(path, root: scope.root) else { continue }
-      let parts = relative.split(separator: "/").map(String.init)
-      if parts.contains(".git") || parts.contains(".jj") { continue }
-      switch repositoryVerdict(
-        parts, baseParts: baseParts, path: path, scope: scope, exists: exists)
-      {
-      case .reload: return .reload
-      case .stale: verdict = .stale
-      case .ignore: break
+      for shown in [relative] + linkedPaths(relative, links: scope.links) {
+        let parts = shown.split(separator: "/").map(String.init)
+        if parts.contains(".git") || parts.contains(".jj") { continue }
+        switch repositoryVerdict(
+          parts, baseParts: baseParts, path: path, scope: scope, exists: exists)
+        {
+        case .reload: return .reload
+        case .stale: verdict = .stale
+        case .ignore: break
+        }
       }
     }
     return verdict
@@ -1028,6 +1043,17 @@ final class FileTreeModel: ObservableObject {
     }
     // The shown folder itself.
     return .reload
+  }
+
+  /// `relative` as each open link folder that leads to it, or above it, shows it.
+  private nonisolated static func linkedPaths(_ relative: String, links: [String: String])
+    -> [String]
+  {
+    links.compactMap { target, link in
+      if relative == target { return link }
+      guard relative.hasPrefix(target + "/") else { return nil }
+      return link + relative.dropFirst(target.count)
+    }
   }
 
   /// `path` relative to `root`, which the watch may name with a `/private` prefix; nil outside it.

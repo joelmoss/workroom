@@ -297,8 +297,13 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     for name in [".env", "tracked.txt", "node_modules/.yarn-integrity", "node_modules/x.js"] {
       try "x".write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
     }
-    try FileManager.default.createSymbolicLink(
-      atPath: modules.appendingPathComponent("alias").path, withDestinationPath: "left-pad")
+    // pnpm's layout: packages are links. Some lead inside, one out, one to nothing.
+    for (name, destination) in [
+      ("alias", "left-pad"), ("main.js", "x.js"), ("out", "/usr"), ("gone", "missing"),
+    ] {
+      try FileManager.default.createSymbolicLink(
+        atPath: modules.appendingPathComponent(name).path, withDestinationPath: destination)
+    }
     try run("git", ["add", ".gitignore", "tracked.txt"], at: root)
 
     let context = try await context(root)
@@ -322,12 +327,26 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
       folderViaDaemon,
       [
         FileDirectoryEntry(name: ".yarn-integrity", directory: false),
-        FileDirectoryEntry(name: "alias", directory: false),
+        FileDirectoryEntry(
+          name: "alias", directory: true,
+          link: FileLink(kind: .inside, target: "node_modules/left-pad")),
+        FileDirectoryEntry(
+          name: "gone", directory: false, link: FileLink(kind: .broken, target: "missing")),
         FileDirectoryEntry(name: "left-pad", directory: true),
+        FileDirectoryEntry(
+          name: "main.js", directory: false,
+          link: FileLink(kind: .inside, target: "node_modules/x.js")),
+        FileDirectoryEntry(
+          name: "out", directory: false, link: FileLink(kind: .outside, target: "/usr")),
         FileDirectoryEntry(name: "x.js", directory: false),
       ])
     XCTAssertEqual(folderViaDaemon, folderViaNative)
-    for path in ["node_modules/alias", "../outside"] {
+    // A link leading inside is followed on both.
+    let followedViaDaemon = try await daemon.listDirectory(path: "node_modules/alias")
+    XCTAssertEqual(followedViaDaemon, [FileDirectoryEntry(name: "lib", directory: true)])
+    let followedViaNative = try await native.listDirectory(path: "node_modules/alias")
+    XCTAssertEqual(followedViaDaemon, followedViaNative)
+    for path in ["node_modules/out", "node_modules/gone", "../outside"] {
       var daemonRefused = false
       var nativeRefused = false
       do { _ = try await daemon.listDirectory(path: path) } catch { daemonRefused = true }

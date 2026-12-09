@@ -198,8 +198,22 @@ struct FileTreeRowView: View, Equatable {
     node.isIgnored ? tokens.fgDim : nil
   }
 
-  private var tooltip: String {
-    switch (node.isDirectory, isIgnored) {
+  private var tooltip: String { Self.tooltip(for: node) }
+
+  /// The row's tooltip: what a click does, and for an ignored entry or a link, what it is (#901).
+  nonisolated static func tooltip(for node: FileNode) -> String {
+    if let link = node.link {
+      switch link.kind {
+      case .inside:
+        let what = "a link to \(link.target), ignored by git"
+        return node.isDirectory ? "\(node.path) — \(what)" : "Open \(node.path) — \(what)"
+      case .outside:
+        return "\(node.path) is a link to \(link.target), outside the workroom, so it doesn't open."
+      case .broken:
+        return "\(node.path) is a link to \(link.target), which doesn't exist, so it doesn't open."
+      }
+    }
+    switch (node.isDirectory, node.isIgnored) {
     case (true, true): return "\(node.path) — ignored by git"
     case (true, false): return node.path
     case (false, true): return "Open \(node.path) — ignored by git"
@@ -207,11 +221,25 @@ struct FileTreeRowView: View, Equatable {
     }
   }
 
+  /// The row's icon: a link that doesn't open is a link; anything else is a folder or a file, with
+  /// a link's arrow badge drawn over it (`showsLinkBadge`).
+  nonisolated static func iconName(for node: FileNode) -> String {
+    if !node.opens { return "link" }
+    return node.isDirectory ? "folder" : "doc"
+  }
+
+  /// A link that opens wears an arrow on its icon, as Finder marks an alias.
+  nonisolated static func showsLinkBadge(for node: FileNode) -> Bool {
+    node.link != nil && node.opens
+  }
+
   private var accessibilityText: String {
     let ignored = isIgnored ? ", ignored" : ""
+    let link = node.link == nil ? "" : ", link"
+    if !node.opens { return "\(node.name)\(link)\(ignored), doesn't open" }
     return node.isDirectory
-      ? "\(node.name), folder\(ignored), \(isExpanded ? "expanded" : "collapsed")"
-      : "\(node.name), file\(ignored), open"
+      ? "\(node.name), folder\(link)\(ignored), \(isExpanded ? "expanded" : "collapsed")"
+      : "\(node.name), file\(link)\(ignored), open"
   }
 
   #if DEBUG
@@ -239,10 +267,18 @@ struct FileTreeRowView: View, Equatable {
         }
       }
       .frame(width: 10, height: 10)
-      Image(systemName: node.isDirectory ? "folder" : "doc")
+      Image(systemName: Self.iconName(for: node))
         .font(.system(size: 11))
         .foregroundStyle(iconColor)
         .frame(width: 15, alignment: .center)
+        .overlay(alignment: .bottomTrailing) {
+          if Self.showsLinkBadge(for: node) {
+            Image(systemName: "arrow.up.right")
+              .font(.system(size: 6, weight: .heavy))
+              .foregroundStyle(iconColor)
+              .offset(x: 2, y: 1)
+          }
+        }
       Text(node.name)
         .font(.callout)
         .foregroundStyle(
@@ -264,7 +300,7 @@ struct FileTreeRowView: View, Equatable {
     .onTapGesture { handleTap() }
     .help(tooltip)
     .contextMenu {
-      if !node.isDirectory, canOpenInEditor {
+      if !node.isDirectory, node.opens, canOpenInEditor {
         Button {
           onOpenInEditor()
         } label: {
@@ -282,6 +318,8 @@ struct FileTreeRowView: View, Equatable {
   }
 
   private func handleTap() {
+    // A link out of the workroom, or to nothing (#901): its tooltip says why.
+    guard node.opens else { return }
     if node.isDirectory {
       onToggle()
       return

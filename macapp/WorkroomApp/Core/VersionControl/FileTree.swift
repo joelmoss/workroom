@@ -58,11 +58,16 @@ struct FileNode: Identifiable, Equatable, Sendable {
   /// its `children` are always `[]`; what it holds is read when the tree opens it
   /// (`FileTreeModel.ignoredFolders`).
   var isIgnored = false
+  /// Set on a symbolic link read in an ignored folder (#901): where it leads.
+  var link: FileLink? = nil
 
   var id: String { path }
 
   /// An ignored folder, whose contents are read only when it is opened.
   var isLazyFolder: Bool { isDirectory && isIgnored }
+
+  /// Whether it opens: anything but a link that leads outside the workroom, or to nothing.
+  var opens: Bool { link.map { $0.kind == .inside } ?? true }
 }
 
 /// What the tree knows of an ignored folder's contents, read when it opens (#901).
@@ -268,6 +273,18 @@ enum FileTreeBuilder {
 
   /// `nodes` in the tree's order.
   static func sorted(_ nodes: [FileNode]) -> [FileNode] { nodes.sorted(by: order) }
+
+  /// One level of the ignored folder at `folder`, as read on its host, as tree nodes in order: each
+  /// ignored, a folder (a link to one inside the workroom too) read when it opens (#901).
+  static func ignoredNodes(_ entries: [FileDirectoryEntry], in folder: String) -> [FileNode] {
+    sorted(
+      entries.map {
+        FileNode(
+          name: $0.name, path: folder.isEmpty ? $0.name : folder + "/" + $0.name,
+          isDirectory: $0.directory, children: $0.directory ? [] : nil, isIgnored: true,
+          link: $0.link)
+      })
+  }
 
   /// Directories before files; within a group, case-insensitive alphabetical, ties broken by the
   /// exact name so the order is total (stable across runs).

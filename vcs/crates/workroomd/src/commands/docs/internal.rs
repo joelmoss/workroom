@@ -499,8 +499,13 @@ const SERVICES: &[JsonService] = &[
                 method: "list_directory",
                 shape: "Nightly only. `root`, `path` → `entries`: one level of a folder in the \
                         repository, \
-                        each `{name, directory}`, read from disk. A link is never a folder and \
-                        never followed; a folder of more than 20,000 entries is refused.",
+                        each `{name, directory}`, read from disk. A link also has `link`: \
+                        `{kind, target}`, where `kind` is `inside` (followed; `target` is the \
+                        repository path it leads to, and `directory` says whether that is a \
+                        folder), `outside` (out of the repository, or to its root) or `broken`, \
+                        whose `target` is the link's own text. A path through a link is read only \
+                        when it leads inside the repository; a folder of more than 20,000 \
+                        entries is refused.",
                 app: "Opening an ignored folder in the Files tree.",
             },
             Request {

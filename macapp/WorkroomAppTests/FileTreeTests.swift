@@ -526,7 +526,7 @@ final class FileTreeTests: XCTestCase {
     model.activate(location: try await RepositoryLocation.local(dir))
     try await waitUntil { model.state == .loaded && model.rows.count == 3 }
     model.toggle(try XCTUnwrap(model.rows.first?.node))
-    try await waitUntil { model.rows.count == 5 }
+    try await waitUntil { model.rows.contains { $0.node.path == "node_modules/x.js" } }
     return (model, dir)
   }
 
@@ -639,14 +639,134 @@ final class FileTreeTests: XCTestCase {
     try FileManager.default.createDirectory(
       atPath: foo + "/.bin", withIntermediateDirectories: true)
     FileManager.default.createFile(atPath: foo + "/index.js", contents: Data())
+    // pnpm's layout: a link into the store beside it, and one out of the workroom.
+    try FileManager.default.createDirectory(
+      atPath: dir + "/node_modules/.pnpm/bar", withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(
+      atPath: foo + "/bar", withDestinationPath: "../.pnpm/bar")
+    try FileManager.default.createSymbolicLink(atPath: foo + "/usr", withDestinationPath: "/usr")
     let router = RepositoryRouter(localFiles: { IgnoredFiles(context: $0, service: service) })
     let model = FileTreeModel(router: router)
     defer { model.activate(root: nil) }
 
     model.activate(root: .repository(root: dir, subfolder: "node_modules/foo"))
-    try await waitUntil { model.state == .loaded && model.rows.count == 2 }
+    try await waitUntil { model.state == .loaded && model.rows.count == 4 }
     XCTAssertEqual(
-      model.rows.map { "\($0.node.name):\($0.node.isIgnored)" }, [".bin:true", "index.js:true"])
+      model.rows.map { "\($0.node.name):\($0.node.isIgnored):\($0.node.isDirectory)" },
+      [".bin:true:true", "bar:true:true", "index.js:true:false", "usr:true:false"])
+    XCTAssertEqual(
+      model.rows[1].node.link, FileLink(kind: .inside, target: "node_modules/.pnpm/bar"))
+    XCTAssertFalse(model.rows[3].node.opens, "a link out of the workroom doesn't open")
+  }
+
+  /// A host's folder entry says where a link leads; one from an older host has no `link`, and a
+  /// kind a newer host adds is one that doesn't open.
+  func testAFolderEntryDecodesWhereItsLinkLeads() throws {
+    let json = """
+      {"entries": [
+        {"name": "a", "directory": true, "link": {"kind": "inside", "target": "x/a"}},
+        {"name": "b", "directory": false},
+        {"name": "c", "directory": false, "link": {"kind": "junction", "target": "C:"}}
+      ]}
+      """
+    struct Reply: Decodable { let entries: [FileDirectoryEntry] }
+    let entries = try JSONDecoder().decode(Reply.self, from: Data(json.utf8)).entries
+    XCTAssertEqual(
+      entries,
+      [
+        FileDirectoryEntry(
+          name: "a", directory: true, link: FileLink(kind: .inside, target: "x/a")),
+        FileDirectoryEntry(name: "b", directory: false),
+        FileDirectoryEntry(
+          name: "c", directory: false, link: FileLink(kind: .outside, target: "C:")),
+      ])
+  }
+
+  /// A link in an ignored folder opens as what it leads to when that is inside the workroom, and
+  /// otherwise shows as a link that doesn't open, its tooltip saying why.
+  func testALinkOpensOnlyWhenItLeadsInsideTheWorkroom() {
+    let nodes = FileTreeBuilder.ignoredNodes(
+      [
+        FileDirectoryEntry(
+          name: "react", directory: true,
+          link: FileLink(kind: .inside, target: "node_modules/.pnpm/react/node_modules/react")),
+        FileDirectoryEntry(
+          name: "main.js", directory: false,
+          link: FileLink(kind: .inside, target: "node_modules/x.js")),
+        FileDirectoryEntry(
+          name: "shared", directory: false, link: FileLink(kind: .outside, target: "/opt/shared")),
+        FileDirectoryEntry(
+          name: "gone", directory: false, link: FileLink(kind: .broken, target: "missing")),
+        FileDirectoryEntry(name: "x.js", directory: false),
+      ], in: "node_modules")
+    func shown(_ name: String) -> FileNode { nodes.first { $0.name == name }! }
+
+    let react = shown("react")
+    XCTAssertTrue(react.isLazyFolder && react.opens, "read when it opens, as a folder")
+    XCTAssertEqual(FileTreeRowView.iconName(for: react), "folder")
+    XCTAssertTrue(FileTreeRowView.showsLinkBadge(for: react))
+    XCTAssertEqual(
+      FileTreeRowView.tooltip(for: react),
+      "node_modules/react — a link to node_modules/.pnpm/react/node_modules/react, ignored by git")
+
+    let main = shown("main.js")
+    XCTAssertTrue(main.opens)
+    XCTAssertEqual(FileTreeRowView.iconName(for: main), "doc")
+    XCTAssertTrue(FileTreeRowView.showsLinkBadge(for: main))
+    XCTAssertEqual(
+      FileTreeRowView.tooltip(for: main),
+      "Open node_modules/main.js — a link to node_modules/x.js, ignored by git")
+
+    for (name, why) in [
+      ("shared", "/opt/shared, outside the workroom"), ("gone", "missing, which doesn't exist"),
+    ] {
+      let node = shown(name)
+      XCTAssertFalse(node.opens || node.isDirectory, name)
+      XCTAssertEqual(FileTreeRowView.iconName(for: node), "link")
+      XCTAssertFalse(FileTreeRowView.showsLinkBadge(for: node))
+      XCTAssertEqual(
+        FileTreeRowView.tooltip(for: node),
+        "node_modules/\(name) is a link to \(why), so it doesn't open.")
+    }
+
+    let plain = shown("x.js")
+    XCTAssertTrue(plain.opens)
+    XCTAssertFalse(FileTreeRowView.showsLinkBadge(for: plain))
+  }
+
+  /// The watch names a change by where it is: one in the folder an open link leads to counts as a
+  /// change in the link's folder, so the link's contents stay current (pnpm reinstalling).
+  func testAChangeWhereAnOpenLinkLeadsReListsTheTree() {
+    var scope = FileTreeModel.WatchScope(
+      root: "/w/r", plain: false, base: "", visible: ["", "node_modules", "node_modules/react"],
+      known: ["node_modules", "node_modules/.pnpm", "node_modules/react"], home: "/Users/me")
+    let change = "/w/r/node_modules/.pnpm/react@18/node_modules/react/index.js"
+    func verdict() -> FileTreeModel.WatchVerdict {
+      FileTreeModel.watchVerdict([change], overflow: false, scope: scope, exists: { _ in true })
+    }
+    XCTAssertEqual(verdict(), .stale, "inside a closed folder")
+    scope.links = ["node_modules/.pnpm/react@18/node_modules/react": "node_modules/react"]
+    XCTAssertEqual(verdict(), .reload, "inside the open link's folder")
+  }
+
+  /// Opening a link that leads inside reads it like any ignored folder, and the watch learns where
+  /// it leads.
+  @MainActor
+  func testOpeningALinkedFolderReadsWhatItLeadsTo() async throws {
+    let service = IgnoredFileService()
+    service.links = true
+    let (model, dir) = try await modelWithModulesOpen(service)
+    defer {
+      model.activate(location: nil)
+      try? FileManager.default.removeItem(atPath: dir)
+    }
+    let react = try XCTUnwrap(model.rows.first { $0.node.path == "node_modules/react" }?.node)
+    XCTAssertEqual(react.link?.kind, .inside)
+    model.toggle(react)
+    try await waitUntil { model.rows.contains { $0.node.path == "node_modules/react/index.js" } }
+    XCTAssertTrue(service.folderReads.contains("node_modules/react"))
+    let shared = try XCTUnwrap(model.rows.first { $0.node.path == "node_modules/shared" }?.node)
+    XCTAssertFalse(shared.isDirectory || shared.opens, "a link out of the workroom doesn't open")
   }
 
   @MainActor
@@ -699,6 +819,8 @@ private final class IgnoredFileService: Sendable {
     var folderFailure: FileServiceError?
     /// What `node_modules/left-pad` holds.
     var leftPad = ["index.js"]
+    /// `node_modules` holds pnpm's links too: `react`, leading inside, and `shared`, leading out.
+    var links = false
   }
   private let state = Mutex(State())
   var listings: Int { state.withLock { $0.listings } }
@@ -718,6 +840,10 @@ private final class IgnoredFileService: Sendable {
   var leftPad: [String] {
     get { state.withLock { $0.leftPad } }
     set { state.withLock { $0.leftPad = newValue } }
+  }
+  var links: Bool {
+    get { state.withLock { $0.links } }
+    set { state.withLock { $0.links = newValue } }
   }
   func listed() { state.withLock { $0.listings += 1 } }
   func read(_ path: String) { state.withLock { $0.folderReads.append(path) } }
@@ -745,10 +871,22 @@ private struct IgnoredFiles: FileProviding {
     if path == "node_modules/left-pad" {
       return service.leftPad.map { FileDirectoryEntry(name: $0, directory: false) }
     }
+    if path == "node_modules/react" {
+      return [FileDirectoryEntry(name: "index.js", directory: false)]
+    }
+    let links =
+      service.links
+      ? [
+        FileDirectoryEntry(
+          name: "react", directory: true,
+          link: FileLink(kind: .inside, target: "node_modules/.pnpm/react/node_modules/react")),
+        FileDirectoryEntry(
+          name: "shared", directory: false, link: FileLink(kind: .outside, target: "/opt/shared")),
+      ] : []
     return [
       FileDirectoryEntry(name: "x.js", directory: false),
       FileDirectoryEntry(name: "left-pad", directory: true),
-    ]
+    ] + links
   }
   func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
     throw FileServiceError.notFound(path)
