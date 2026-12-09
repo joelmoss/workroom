@@ -848,8 +848,8 @@ import os
     /// `-WorkroomUITestDaemonRestart kept|ended|failed`: what Workroom ▸ Restart Daemon… and
     /// Settings ▸ About's Restart… meet, with no daemon (`DaemonRestart`). `kept` hands the
     /// terminals over; `ended` is refused first (`SessionsWouldEnd`, a repository command still
-    /// running), then restarts once confirmed; `failed` finds no daemon. Each answer comes after a
-    /// second, so the progress shows. The terminals it counts are fixed: Claude Code resuming, two
+    /// running), then restarts once confirmed; `failed` finds no daemon. Each answer comes after two
+    /// seconds, so the progress shows. The terminals it counts are fixed: Claude Code resuming, two
     /// shells and a run, none of them attached again. Unset, it fails as `failed` does.
     static var daemonRestartScenario: String? { text("WorkroomUITestDaemonRestart") }
 
@@ -867,7 +867,7 @@ import os
       ]
       return DaemonRestart(
         runner: { endSessions in
-          try await Task.sleep(for: .seconds(1))
+          try await Task.sleep(for: .seconds(2))
           let next = {
             pid.withLock { pid -> Int32 in
               pid += 1

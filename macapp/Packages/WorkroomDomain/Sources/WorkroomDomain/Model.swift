@@ -561,7 +561,8 @@ public struct DaemonRestartReport: Decodable, Sendable, Equatable {
   public init(from decoder: any Decoder) throws {
     let top = try decoder.container(keyedBy: CodingKeys.self)
     let container =
-      top.contains(.outcome) ? top : try top.nestedContainer(keyedBy: CodingKeys.self, forKey: .data)
+      top.contains(.outcome)
+      ? top : try top.nestedContainer(keyedBy: CodingKeys.self, forKey: .data)
     outcome = try container.decode(Outcome.self, forKey: .outcome)
     pid = try container.decode(Int.self, forKey: .pid)
     previousPID = try container.decodeIfPresent(Int.self, forKey: .previousPID)
