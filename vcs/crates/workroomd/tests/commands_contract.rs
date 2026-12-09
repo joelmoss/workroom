@@ -817,6 +817,55 @@ fn daemon_restart_json_starts_a_daemon_then_keeps_its_sessions() {
     );
 }
 
+/// A daemon that predates hand-off can't keep its sessions across a restart, so without
+/// `--end-sessions` nothing is changed and the error is `SessionsWouldEnd` (3), its details the
+/// reason, the daemon's words and its pid. The daemon is a stand-in in this test, greeting as
+/// protocol 5 (hand-off is 6), so its pid is this test's: never run with `--end-sessions` here.
+#[test]
+fn daemon_restart_json_refuses_to_end_sessions_unasked() {
+    use std::io::{Read, Write};
+    let home = Home::new("dw");
+    let socket = home.path("d.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
+    let old = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let hello = wr_protocol::envelope::Hello {
+            protocol_version: wr_protocol::envelope::MIN_HANDOFF_VERSION - 1,
+            build: "old".into(),
+        };
+        stream.write_all(&hello.encode()).expect("greet");
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(10)));
+        let mut sink = Vec::new();
+        let _ = stream.read_to_end(&mut sink);
+    });
+    let run = home.run(
+        &home.dir,
+        &[
+            "daemon",
+            "restart",
+            "--json",
+            "--socket",
+            socket.to_str().unwrap(),
+        ],
+    );
+    old.join().expect("the stand-in daemon");
+    run.assert_code(3).assert_quiet_stderr();
+    assert_eq!(run.error_kind(), "SessionsWouldEnd");
+    let envelope = run.envelope();
+    assert_eq!(envelope["command"], "daemon restart", "{envelope}");
+    let details = &envelope["error"]["details"];
+    assert_eq!(details["reason"], "predates_hand_off", "{envelope}");
+    let pid = std::process::id();
+    assert_eq!(details["pid"], pid, "{envelope}");
+    check_golden(
+        Owner::ThisSuite,
+        "daemon-restart-sessions-would-end.json",
+        &normalize_version(&run.stdout)
+            .replace(&format!("\"pid\":{pid}"), "\"pid\":0")
+            .replace(&format!("(pid {pid})"), "(pid 0)"),
+    );
+}
+
 /// `daemon` alone is its help; `restart` takes no argument, and no `--pretend`, which it would
 /// not honour: usage errors, with no command in the envelope.
 #[test]
