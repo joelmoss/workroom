@@ -130,6 +130,14 @@ Each pane shows a terminal session that the session daemon runs. When the pane l
 
 The daemon also writes a line for every client that leaves a session, with the session id, the client's process id and the reason. Look in `workroomd.log`, beside the daemon's socket. In a Workroom terminal, that is `$WORKROOM_DAEMON.log`. The socket is usually in `~/Library/Application Support/com.developwithstyle.workroom/sessions/` (`com.developwithstyle.workroom.nightly` for Nightly). When that path is too long for a socket, it is in `/tmp/workroom-<uid>-<bundle>` instead. Run `workroom sessions --all` to see the sessions that are still running.
 
+## Terminals or repositories are stuck {nightly}
+
+Every repository on this Mac says "Host service unavailable", for example `Host service unavailable: VCS negotiation failed: lockContention`. Or the Agents view is empty while coding agents are running, or terminals stop responding. The session daemon that runs them is most likely stuck.
+
+Choose **Workroom ▸ Restart Daemon…**, or **Restart…** in [Settings ▸ About](../app/settings.md#session-daemon). Repositories and the Agents view come back without quitting Workroom. Your terminals are kept when the daemon can hand them over. When it can't, Workroom asks first, and says which coding agents will resume and which terminals will start a new shell.
+
+From a shell, `workroom daemon restart` does the same. It leaves a daemon that can't keep its terminals running, unless you add `--end-sessions`.
+
 ## A remote workroom's host can't be reached
 
 Opening a workroom starts its container again if your Mac stopped it. If Workroom still can't connect, the host may have been removed by its provider. `workroom list` marks such a workroom with the `HostDestroyed` warning.
