@@ -72,6 +72,23 @@ final class AppStoreFileTabTests: XCTestCase {
     XCTAssertNotNil(store.focusedFileTab, "its source is a file tab's text")
   }
 
+  /// ⌘= and ⇧⌘= zoom the focused file tab only when View ▸ Zoom In could: not under a sheet or any
+  /// other modal, which the menu item is off for. A fresh registry, never `.shared`.
+  func testTheZoomInAliasesWaitForAModal() {
+    let store = store()
+    store.openFilePreview(path: "Sources/main.swift")
+    let window = NSWindow()
+    let registry = WindowRegistry()
+    registry.register(window: window, store: store)
+    XCTAssertTrue(AppDelegate.zoomAliasStore(for: window, in: registry) === store)
+
+    store.modals.pendingCommit = PendingCommit(sid: sid)
+    XCTAssertNil(AppDelegate.zoomAliasStore(for: window, in: registry), "under a commit sheet")
+    store.modals.pendingCommit = nil
+
+    XCTAssertNil(AppDelegate.zoomAliasStore(for: NSWindow(), in: registry), "not our window")
+  }
+
   /// Zoom In shows ⌘+, as in every Mac app, and answers ⌘+ typed as ⇧⌘= on a US layout (read
   /// here from a real key event, as the key monitor reads it) and ⌘= too.
   func testZoomInIsCommandPlusAndAnswersCommandEquals() throws {
