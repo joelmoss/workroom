@@ -368,8 +368,10 @@ final class LineNumberGutter: NSView {
     // The gutter's top is the clip view's: a line `yPos` down the text is this far down here.
     let offset = scrollView.contentView.bounds.minY
     let rowHeight = layoutManager.estimateLineHeight()
+    // Not above the text's top: at the top of the file the clip view starts the top inset above
+    // it, and the engine finds no line at a negative position.
     for line in layoutManager.linesStartingAt(
-      dirtyRect.minY + offset, until: dirtyRect.maxY + offset)
+      max(0, dirtyRect.minY + offset), until: dirtyRect.maxY + offset)
     {
       let label = "\(line.index + 1)" as NSString
       let size = label.size(withAttributes: attributes)
