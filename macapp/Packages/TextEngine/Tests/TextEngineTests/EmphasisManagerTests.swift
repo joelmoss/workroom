@@ -62,4 +62,40 @@ struct EmphasisManagerTests {
     let text = try #require(layers.firstIndex { $0 === holder.layer })
     #expect(box < text, "the box is under the text")
   }
+
+  /// The current match's text is drawn over its box row by row, each row's text where the engine
+  /// laid it out: one layer of the whole match, at the box's bounds, put a wrapped match's text
+  /// on one line across both rows, over the text it should have shown.
+  @Test("An active emphasis draws its text row by row when it wraps")
+  @MainActor
+  func activeEmphasisFollowsItsRows() throws {
+    let text = (0..<40).map { "word\($0)" }.joined(separator: " ") + "\n"
+    let harness = EngineHarness(text: text, size: NSSize(width: 200, height: 400))
+    let textView = harness.textView
+    harness.display()
+    let nsText = text as NSString
+    let start = nsText.range(of: "word5").location
+    let range = NSRange(location: start, length: nsText.range(of: "word9").upperBound - start)
+    let rows = harness.layoutManager.rectsFor(range: range)
+    try #require(rows.count >= 2, "the match wraps")
+    let manager = try #require(textView.emphasisManager)
+    manager.addEmphasis(Emphasis(range: range), for: "find")
+
+    let root = try #require(textView.layer)
+    func textLayers(_ layer: CALayer) -> [CATextLayer] {
+      let own = (layer as? CATextLayer).flatMap { text in
+        ((text.string as? NSAttributedString)?.length ?? 0) > 0 ? [text] : nil
+      }
+      return (own ?? []) + (layer.sublayers ?? []).flatMap(textLayers)
+    }
+    let drawn = textLayers(root)
+    #expect(drawn.count == rows.count, "a layer per row")
+    let strings = drawn.compactMap { ($0.string as? NSAttributedString)?.string }
+    #expect(strings.joined() == nsText.substring(with: range), "the match's text, once")
+    for (layer, row) in zip(drawn, rows) {
+      let frame = layer.convert(layer.bounds, to: root)
+      #expect(abs(frame.minX - row.minX) < 1, "on its row's start")
+      #expect(abs(frame.midY - row.midY) < 2, "on its row")
+    }
+  }
 }

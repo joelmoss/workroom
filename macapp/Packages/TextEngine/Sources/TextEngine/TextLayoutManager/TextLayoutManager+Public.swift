@@ -223,7 +223,13 @@ extension TextLayoutManager {
   ///   - line: The line to calculate rects for.
   /// - Returns: Multiple bounding rects. Will return one rect for each line fragment that overlaps the given range.
   public func rectsFor(range: NSRange) -> [CGRect] {
-    return linesInRange(range).flatMap { self.rectsFor(range: range, in: $0) }
+    rowsFor(range: range).map(\.rect)
+  }
+
+  /// The rows `range` is laid out on: for each, the part of `range` on it and where that is drawn.
+  /// An emphasis draws its text row by row from them, where the engine broke it.
+  func rowsFor(range: NSRange) -> [(range: NSRange, rect: CGRect)] {
+    linesInRange(range).flatMap { self.rowsFor(range: range, in: $0) }
   }
 
   /// Calculates all text bounding rects that intersect with a given range, with a given line position.
@@ -231,9 +237,9 @@ extension TextLayoutManager {
   ///   - range: The range to calculate bounding rects for.
   ///   - line: The line to calculate rects for.
   /// - Returns: Multiple bounding rects. Will return one rect for each line fragment that overlaps the given range.
-  private func rectsFor(
+  private func rowsFor(
     range: NSRange, in line: borrowing TextLineStorage<TextLine>.TextLinePosition
-  ) -> [CGRect] {
+  ) -> [(range: NSRange, rect: CGRect)] {
     guard let textStorage = textStorage?.text else { return [] }
 
     // Don't make rects in between characters
@@ -246,7 +252,7 @@ extension TextLayoutManager {
       end: realRangeEnd.upperBound - line.range.location
     )
 
-    var rects: [CGRect] = []
+    var rects: [(range: NSRange, rect: CGRect)] = []
     // A long line's rows only in and near the view: they are broken and typeset to be measured.
     for fragmentPosition in line.data.fragments(
       overlapping: relativeRange, in: line.range, near: rowsNearView(of: line))
@@ -263,13 +269,17 @@ extension TextLayoutManager {
           length: intersectingRange.length))
       guard fragmentRect.width > 0 else { continue }
       rects.append(
-        CGRect(
-          x: fragmentRect.minX + edgeInsets.left,
-          y: fragmentPosition.yPos + line.yPos,
-          width: fragmentRect.width,
-          height: fragmentRect.height
-        )
-      )
+        (
+          range: NSRange(
+            location: intersectingRange.location + line.range.location,
+            length: intersectingRange.length),
+          rect: CGRect(
+            x: fragmentRect.minX + edgeInsets.left,
+            y: fragmentPosition.yPos + line.yPos,
+            width: fragmentRect.width,
+            height: fragmentRect.height
+          )
+        ))
     }
     return rects
   }
@@ -280,7 +290,7 @@ extension TextLayoutManager {
   func boundsFor(range: NSRange) -> CGRect {
     var rects: [CGRect] = []
     for line in linesInRange(range) {
-      let measured = rectsFor(range: range, in: line)
+      let measured = rowsFor(range: range, in: line).map(\.rect)
       rects.append(contentsOf: measured)
       guard let rows = line.data.longRows,
         let part = range.intersection(line.range)?.relative(to: line.range)

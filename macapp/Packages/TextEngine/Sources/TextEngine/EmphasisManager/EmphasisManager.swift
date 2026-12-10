@@ -174,9 +174,7 @@ public final class EmphasisManager {
 
       // Update text layer if it exists
       if let textLayer = emphasis.textLayer {
-        var bounds = shapePath.bounds
-        bounds.origin.y += 1  // Move down by 1 pixel
-        textLayer.frame = bounds
+        layOutTextRows(in: textLayer, for: emphasis.emphasis, bounds: shapePath.bounds)
       }
     }
   }
@@ -274,32 +272,46 @@ public final class EmphasisManager {
   private func createTextLayer(for emphasis: Emphasis) -> CATextLayer? {
     guard let textView = textView,
       let layoutManager = textView.layoutManager,
-      let shapePath = layoutManager.roundedPathForRange(emphasis.range),
-      let originalString = textView.textStorage?.attributedSubstring(from: emphasis.range)
+      let shapePath = layoutManager.roundedPathForRange(emphasis.range)
     else {
       return nil
     }
 
-    var bounds = shapePath.bounds
-    bounds.origin.y += 1  // Move down by 1 pixel
-
-    // Create text layer
+    // A holder of one layer per row the text is laid out on: upstream drew the whole range in one
+    // layer at the box's bounds, so a match that wrapped showed its text on one line across both
+    // rows, over the text it should have shown.
     let textLayer = CATextLayer()
-    textLayer.frame = bounds
     textLayer.backgroundColor = NSColor.clear.cgColor
-    textLayer.contentsScale = textView.window?.screen?.backingScaleFactor ?? 2.0
-    textLayer.allowsFontSubpixelQuantization = true
     textLayer.zPosition = 2
-
-    // Get the font from the attributed string
-    if let font = originalString.attribute(.font, at: 0, effectiveRange: nil) as? NSFont {
-      textLayer.font = font
-    } else {
-      textLayer.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-    }
-
-    updateTextLayer(textLayer, with: originalString, emphasis: emphasis)
+    layOutTextRows(in: textLayer, for: emphasis, bounds: shapePath.bounds)
     return textLayer
+  }
+
+  /// Fills `holder`, framed at the emphasis's `bounds`, with a layer of the emphasis's text for
+  /// each row it is laid out on, at that row.
+  private func layOutTextRows(in holder: CATextLayer, for emphasis: Emphasis, bounds: CGRect) {
+    guard let textView, let layoutManager = textView.layoutManager,
+      let storage = textView.textStorage
+    else { return }
+    var frame = bounds
+    frame.origin.y += 1  // Move down by 1 pixel
+    holder.frame = frame
+    holder.sublayers = layoutManager.rowsFor(range: emphasis.range).compactMap { row in
+      guard row.range.max <= storage.length, row.range.length > 0 else { return nil }
+      let string = storage.attributedSubstring(from: row.range)
+      let layer = CATextLayer()
+      layer.frame = CGRect(
+        x: row.rect.minX - frame.minX, y: row.rect.minY - bounds.minY,
+        width: row.rect.width, height: row.rect.height)
+      layer.backgroundColor = NSColor.clear.cgColor
+      layer.contentsScale = textView.window?.screen?.backingScaleFactor ?? 2.0
+      layer.allowsFontSubpixelQuantization = true
+      layer.font =
+        string.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
+      updateTextLayer(layer, with: string, emphasis: emphasis)
+      return layer
+    }
   }
 
   private func updateTextLayer(
