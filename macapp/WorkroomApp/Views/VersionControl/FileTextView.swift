@@ -304,6 +304,8 @@ final class FileTextContainerView: NSView {
 
   override init(frame: NSRect) {
     super.init(frame: frame)
+    // Nothing of the file draws over the pane's title bar above it.
+    clipsToBounds = true
     scrollView.borderType = .noBorder
     scrollView.hasVerticalScroller = true
     scrollView.autohidesScrollers = true
@@ -431,6 +433,12 @@ final class LineNumberGutter: NSView {
   static let padding: CGFloat = 10
 
   override func draw(_ dirtyRect: NSRect) {
+    // Views don't clip to their bounds since macOS 14, and the dirty rect can reach past them:
+    // painting all of it covered the pane's title bar above the file.
+    let dirtyRect = dirtyRect.intersection(bounds)
+    guard !dirtyRect.isEmpty else { return }
+    // A number cut by the gutter's edge too.
+    dirtyRect.clip()
     if let fill {
       fill.setFill()
       dirtyRect.fill()
