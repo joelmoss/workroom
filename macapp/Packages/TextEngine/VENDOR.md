@@ -55,7 +55,9 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   `scrollToEndOfDocument`). Upstream had none of them, and nothing else on the responder chain
   answers them, so Home and End did nothing, nor did any of the four in read-only text.
 - `LazyTextStorage`, the view's own storage, fixes attributes lazily and skips the
-  paragraph-wide invalidation `NSTextStorage` runs after every edit.
+  paragraph-wide invalidation `NSTextStorage` runs after every edit. It also answers `length`
+  and `attributedSubstring(from:)` from its own text: `NSAttributedString`'s read `string`,
+  which copies the whole text, and the engine calls them per line.
 - `NSTextStorage.text` gives the storage's own `NSString`. The engine reads the text per line
   and per row through it, not `string as NSString`: a Debug build copies the whole text for that
   round trip on each read, which made it take 40 s to open a 1 MB file. (Keeping `string` until

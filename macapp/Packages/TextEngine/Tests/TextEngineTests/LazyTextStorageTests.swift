@@ -66,6 +66,20 @@ struct LazyTextStorageTests {
     #expect(storage.string == "fresh")
     #expect((storage.string as NSString).length == storage.length)
   }
+
+  /// `length` and `attributedSubstring(from:)` read the storage's own text, not `string`: each
+  /// must still follow every edit, with the attributes on its part.
+  @Test("A part of the text reads back with its attributes after edits")
+  func substringFollowsEdits() {
+    let storage = LazyTextStorage(text: "héllo\nwörld")
+    storage.replaceCharacters(in: NSRange(location: 6, length: 5), with: "there 🚀")
+    storage.addAttribute(.font, value: Self.font, range: NSRange(location: 6, length: 5))
+    #expect(storage.length == ("héllo\nthere 🚀" as NSString).length)
+    let part = storage.attributedSubstring(from: NSRange(location: 4, length: 6))
+    #expect(part.string == "o\nther")
+    #expect(part.attribute(.font, at: 0, effectiveRange: nil) == nil)
+    #expect(part.attribute(.font, at: 2, effectiveRange: nil) as? NSFont == Self.font)
+  }
 }
 
 private final class EditRecorder: NSObject, NSTextStorageDelegate {
