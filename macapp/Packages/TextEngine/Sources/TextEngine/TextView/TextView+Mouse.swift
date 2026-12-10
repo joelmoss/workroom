@@ -255,6 +255,16 @@ extension TextView {
         )
       )
     }
+    // The end dragged to is the one Shift-arrows move, from its column, as in NSTextView:
+    // upstream left the new selection's defaults, which moved its start after a drag forward.
+    if let selection = selectionManager.textSelections.last {
+      let range = selection.range
+      let forward = endPosition >= startPosition
+      selection.pivot = forward ? range.location : range.max
+      selection.suggestedXPos =
+        layoutManager.rectForOffset(forward ? range.max : range.location)?
+        .minX
+    }
   }
 
   private func dragColumnSelection(mouseDragAnchor: CGPoint, locationInView: CGPoint) {
