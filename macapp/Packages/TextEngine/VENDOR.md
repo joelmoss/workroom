@@ -51,6 +51,10 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   over it (`createEmphasisLayer`). Upstream drew the box over the text and the text again over
   it, black or white by the system appearance: doubled, bold in a light theme, and unreadable in
   a dark theme the app chose itself.
+- An active emphasis (find's current match) draws its copy of the text a row at a time, each
+  where the engine laid that row out (`layOutTextRows`, from the layout manager's `rowsFor`).
+  Upstream drew the whole range in one layer at the box's bounds, so a match that wrapped showed
+  its text on one line across both rows, over the text it should have shown.
 - `selectLines(anchor:active:)` selects whole lines, but for the last one's line break, with
   the end at the active line the one Shift-arrows move: a gutter's selection. Upstream has none.
 - After a Shift-click, Shift-arrows move the clicked end from the clicked column, as in
