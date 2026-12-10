@@ -85,8 +85,22 @@ public class TextSelectionManager: NSObject {
     selection.suggestedXPos = layoutManager?.rectForOffset(range.location)?.minX
     textSelections = [selection]
     updateSelectionViews()
+    postSelectionChanged()
+  }
+
+  /// Tells accessibility clients of a change to an element; a test records it instead.
+  nonisolated(unsafe) static var postAccessibility: (Any, NSAccessibility.Notification) -> Void = {
+    NSAccessibility.post(element: $0, notification: $1)
+  }
+
+  /// The selection changed: tells the text view's observers, and a screen reader, as NSTextView
+  /// does (upstream told only the observers, so VoiceOver didn't hear the caret move).
+  func postSelectionChanged() {
     NotificationCenter.default.post(
       Notification(name: Self.selectionChangedNotification, object: self))
+    if let delegate {
+      Self.postAccessibility(delegate, .selectedTextChanged)
+    }
   }
 
   /// Set the selected ranges to new ranges. Overrides any existing selections.
@@ -113,8 +127,7 @@ public class TextSelectionManager: NSObject {
     delegate?.setNeedsDisplay()
 
     if oldRanges != textSelections.map(\.range) {
-      NotificationCenter.default.post(
-        Notification(name: Self.selectionChangedNotification, object: self))
+      postSelectionChanged()
     }
   }
 
@@ -142,8 +155,7 @@ public class TextSelectionManager: NSObject {
     }
 
     updateSelectionViews()
-    NotificationCenter.default.post(
-      Notification(name: Self.selectionChangedNotification, object: self))
+    postSelectionChanged()
     delegate?.setNeedsDisplay()
   }
 
