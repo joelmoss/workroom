@@ -40,7 +40,7 @@ extension TextLayoutManager: NSTextStorageDelegate {
       location: editedRange.location, length: editedRange.length - delta)
     var keptRows: TextLine?
     if let edit = lineStorage.lineEdit(
-      replacing: insertedStringRange, with: editedRange, in: textStorage.string as NSString)
+      replacing: insertedStringRange, with: editedRange, in: textStorage.text)
     {
       // Read before the edit is applied: the line's node changes in place.
       let firstLength = edit.touched.first?.node.length ?? 0

@@ -24,7 +24,9 @@ struct FileTextView: NSViewRepresentable {
   /// What VoiceOver calls the text: the file's name.
   let label: String
   @ObservedObject var find: FileFindModel
-  /// Only the focused pane draws find's matches (the find model is shared by every pane).
+  /// Only the focused pane draws find's matches (the find model is shared by every pane), and
+  /// only while they are in its text: `find.sourceKey` is this.
+  let findKey: AnyHashable
   let isFocused: Bool
 
   func makeCoordinator() -> Coordinator { Coordinator() }
@@ -90,7 +92,8 @@ struct FileTextView: NSViewRepresentable {
     container.layoutGutter()
 
     coordinator.applyFind(
-      matches: isFocused && find.isOpen ? find.matches : [], current: find.current,
+      matches: isFocused && find.isOpen && find.sourceKey == findKey ? find.matches : [],
+      current: find.current,
       generation: find.sourceGeneration)
   }
 

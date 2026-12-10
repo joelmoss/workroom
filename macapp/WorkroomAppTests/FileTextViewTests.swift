@@ -104,7 +104,7 @@ final class FileTextViewTests: XCTestCase {
         content: source, contentID: 1, grammar: nil,
         font: .monospacedSystemFont(ofSize: size, weight: .regular), wraps: wraps,
         tokens: ThemeService.shared.tokens, themeGeneration: 0, label: "lines.txt", find: find,
-        isFocused: true)
+        findKey: 1, isFocused: true)
     }
     let host = NSHostingView(rootView: view(12))
     host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
@@ -130,6 +130,58 @@ final class FileTextViewTests: XCTestCase {
     host.layoutSubtreeIfNeeded()
     XCTAssertFalse(shown.textView.wrapLines)
     XCTAssertTrue(shown.scrollView.hasHorizontalScroller)
+  }
+
+  /// Find is shared by every pane: a file tab draws its matches only once they are in its own
+  /// text, not another pane's from before its text was handed over.
+  func testAFileTabDrawsOnlyMatchesInItsOwnText() async throws {
+    let find = FileFindModel()
+    find.open()
+    find.setNeedle("needle")
+    find.setSource(text: source, key: "the other pane")
+    await find.pendingSearch?.value
+    XCTAssertFalse(find.matches.isEmpty)
+    let host = NSHostingView(
+      rootView: FileTextView(
+        content: source, contentID: 1, grammar: nil,
+        font: .monospacedSystemFont(ofSize: 12, weight: .regular), wraps: true,
+        tokens: ThemeService.shared.tokens, themeGeneration: 0, label: "lines.txt", find: find,
+        findKey: "this pane", isFocused: true))
+    host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let shown = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self))
+    let current = FileTextView.Coordinator.currentGroup
+    XCTAssertTrue(
+      (shown.textView.emphasisManager?.getEmphases(for: current) ?? []).isEmpty,
+      "not the other pane's")
+
+    find.setSource(text: source, key: "this pane")
+    await find.pendingSearch?.value
+    host.layoutSubtreeIfNeeded()
+    XCTAssertFalse((shown.textView.emphasisManager?.getEmphases(for: current) ?? []).isEmpty)
+  }
+
+  /// Find's current match far along an unwrapped line not laid out yet: it is scrolled to where
+  /// the match is, not to the line's start. The line is 500 characters, short of the 512 at
+  /// which the engine breaks a line all the same, so the match is far to the right.
+  func testFindScrollsToAMatchFarAlongAnUnwrappedLine() {
+    let short = (0..<200).map { "short \($0)" }.joined(separator: "\n")
+    let text = short + "\n" + String(repeating: "x", count: 500) + "needle\n" + short
+    let needle = (text as NSString).range(of: "needle")
+    container.textView.wrapLines = false
+    container.textView.setText(text)
+    container.textView.updateFrameIfNeeded()
+    container.textView.layout()
+
+    coordinator.applyFind(
+      matches: [FileFindMatch(line: 200, range: 500..<506, textRange: needle)],
+      current: 0, generation: 1)
+    let rect = try? XCTUnwrap(container.textView.layoutManager.rectForOffset(needle.location))
+    XCTAssertGreaterThan(rect?.minX ?? 0, 1_000, "far to the right")
+    XCTAssertTrue(
+      container.textView.visibleRect.contains(rect ?? .zero),
+      "in view: visible \(container.textView.visibleRect), match \(String(describing: rect))")
   }
 
   func testTheGutterIsAsWideAsTheLastLineNumber() {

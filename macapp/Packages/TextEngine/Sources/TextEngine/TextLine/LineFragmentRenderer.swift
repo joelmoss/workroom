@@ -141,9 +141,9 @@ public final class LineFragmentRenderer {
       context: context
     )
 
-    let range = createTextRange(for: drawingContext).clamped(
-      to: (textStorage.string as NSString).length)
-    let string = (textStorage.string as NSString).substring(with: range)
+    let text = textStorage.text
+    let range = createTextRange(for: drawingContext).clamped(to: text.length)
+    let string = text.substring(with: range)
 
     processInvisibleCharacters(
       in: string,

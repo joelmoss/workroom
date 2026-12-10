@@ -114,14 +114,21 @@ final class FileFindModel: ObservableObject {
   /// when the focused file changes (or its content loads).
   func setSource(_ lines: [String]) {
     source = .lines(lines)
+    sourceKey = nil
     sourceGeneration &+= 1
     recompute(resetCurrent: true)
   }
 
-  /// Point the model at a file tab's whole text (#895). Its matches carry their UTF-16
-  /// `textRange`s.
-  func setSource(text: String) {
+  /// Whose text `matches` are in: the key the last `setSource(text:key:)` was given, nil for a
+  /// list of lines. A file tab draws the matches only when it is the one they are in: one shown
+  /// before its text is handed over must not take another's offsets as its own.
+  private(set) var sourceKey: AnyHashable?
+
+  /// Point the model at a file tab's whole text (#895), `key` naming whose it is. Its matches
+  /// carry their UTF-16 `textRange`s.
+  func setSource(text: String, key: AnyHashable? = nil) {
     source = .text(text as NSString)
+    sourceKey = key
     // The last text's matches go now, not when the new search returns: their offsets mean
     // nothing in this text, and a view shown meanwhile would scroll to them.
     cancelSearch()
