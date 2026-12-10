@@ -362,6 +362,36 @@ final class FileTextViewTests: XCTestCase {
     XCTAssertGreaterThan(lit, 50, "numbers drawn")
   }
 
+  /// AppKit may hand the gutter a dirty rect past its bounds (views don't clip to their bounds
+  /// since macOS 14). Painting all of it covered the pane's title bar above a file tab.
+  func testTheGutterPaintsNothingOutsideItsBounds() throws {
+    let gutter = container.gutter
+    gutter.fill = .black
+    gutter.ruleColour = .black
+    let margin = 30
+    let width = Int(gutter.bounds.width)
+    let height = Int(gutter.bounds.height) + 2 * margin
+    let rep = try XCTUnwrap(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0))
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    NSGraphicsContext.current?.cgContext.translateBy(x: 0, y: CGFloat(margin))
+    gutter.draw(gutter.bounds.insetBy(dx: 0, dy: -CGFloat(margin)))
+    NSGraphicsContext.restoreGraphicsState()
+
+    func painted(_ rows: Range<Int>) -> Int {
+      rows.reduce(0) { count, y in
+        count + (0..<width).filter { (rep.colorAt(x: $0, y: y)?.alphaComponent ?? 0) > 0 }.count
+      }
+    }
+    XCTAssertGreaterThan(painted(margin..<(height - margin)), 0, "the gutter is filled")
+    XCTAssertEqual(painted(0..<margin), 0, "nothing above it")
+    XCTAssertEqual(painted((height - margin)..<height), 0, "nothing below it")
+  }
+
   func testTheGutterIsAsWideAsTheLastLineNumber() {
     let gutter = container.gutter
     XCTAssertEqual(gutter.width(lineCount: 9), gutter.width(lineCount: 99))
