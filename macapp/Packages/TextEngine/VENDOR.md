@@ -64,6 +64,9 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   a Shift press). Upstream anchored it at the first drag event, so a drag that moved a
   character before that event left the first one out, and one with a single drag event
   selected nothing.
+- After a drag, Shift-arrows move the end dragged to, from its column (`dragSelection` sets the
+  pivot). Upstream left the new selection's defaults, so after a drag forward Shift-Left grew
+  its start instead of trimming its end.
 - Page Up, Page Down, Home and End without Shift scroll and leave the selection, as in
   `NSTextView` (`scrollPageUp`, `scrollPageDown`, `scrollToBeginningOfDocument`,
   `scrollToEndOfDocument`). Upstream had none of them, and nothing else on the responder chain

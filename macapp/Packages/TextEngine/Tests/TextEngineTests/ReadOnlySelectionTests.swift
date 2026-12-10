@@ -44,6 +44,31 @@ struct ReadOnlySelectionTests {
     #expect(selected(textView) == [NSRange(location: 0, length: 5)])
   }
 
+  /// After a drag, Shift-arrows move the end that was dragged to, as in NSTextView: the drag's
+  /// start stays where it is.
+  @Test("Shift-arrows after a drag move the dragged end")
+  func shiftArrowAfterADrag() {
+    let harness = readOnly()
+    let textView = harness.textView
+    let left = String(UnicodeScalar(UInt16(NSLeftArrowFunctionKey))!)
+    let right = String(UnicodeScalar(UInt16(NSRightArrowFunctionKey))!)
+    func drag(from start: Int, to end: Int) {
+      textView.mouseDown(with: mouse(.leftMouseDown, textView, at: start))
+      textView.mouseDragged(with: mouse(.leftMouseDragged, textView, at: end))
+      textView.mouseUp(with: mouse(.leftMouseUp, textView, at: end))
+    }
+
+    // Forward over "beta": Shift-Left trims its end.
+    drag(from: 6, to: 10)
+    press(textView, keyCode: 123, characters: left, flags: [.shift, .numericPad, .function])
+    #expect(selected(textView) == [NSRange(location: 6, length: 3)])
+
+    // Backward over "beta": Shift-Right trims its start.
+    drag(from: 10, to: 6)
+    press(textView, keyCode: 124, characters: right, flags: [.shift, .numericPad, .function])
+    #expect(selected(textView) == [NSRange(location: 7, length: 3)])
+  }
+
   private func press(
     _ textView: TextView, keyCode: UInt16, characters: String, flags: NSEvent.ModifierFlags = []
   ) {
