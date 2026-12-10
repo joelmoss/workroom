@@ -56,24 +56,27 @@ struct FileTextView: NSViewRepresentable {
     container.gutter.ruleColour = NSColor(tokens.fgMuted).withAlphaComponent(0.15)
     textView.setAccessibilityLabel(label)
 
-    let styleChanged = textView.font != font || textView.textColor != tokens.nsFg
-    if styleChanged {
-      textView.font = font
-      textView.textColor = tokens.nsFg
-      container.gutter.font = Self.numberFont(for: font)
-    }
+    let fontChanged = textView.font != font
+    if fontChanged { container.gutter.font = Self.numberFont(for: font) }
     if coordinator.contentID != contentID {
       coordinator.contentID = contentID
       coordinator.highlighter?.stop()
+      // The new text takes the typing attributes.
+      textView.font = font
+      textView.textColor = tokens.nsFg
       textView.setText(content)
       coordinator.themeGeneration = themeGeneration
       coordinator.highlighter = FileTabHighlighter(
         textView: textView, content: content, grammar: grammar, tokens: tokens)
       coordinator.resetFind()
-    } else if styleChanged {
-      // The engine draws the text in its storage's font and colour (the view's are for typing).
-      let storage = textView.textStorage!
-      storage.setAttributes(textView.typingAttributes, range: textView.documentRange)
+    } else if fontChanged {
+      // Zoom, or Settings ▸ Editor: every line at the new size, and coloured again.
+      textView.setFont(font, textColor: tokens.nsFg)
+      coordinator.redrawFind()
+    } else if textView.textColor != tokens.nsFg {
+      // The engine draws uncoloured text in its storage's colour (the view's is for typing).
+      textView.textColor = tokens.nsFg
+      textView.textStorage.setAttributes(textView.typingAttributes, range: textView.documentRange)
     }
     if coordinator.themeGeneration != themeGeneration {
       coordinator.themeGeneration = themeGeneration
@@ -114,11 +117,13 @@ struct FileTextView: NSViewRepresentable {
     private var matches: [FileFindMatch] = []
     private var current = 0
     private var findGeneration = -1
-    /// The matches drawn now (the ones near the view) and which of them is current; nil when none
-    /// are.
+    /// What find's drawn matches are of; nil when none are drawn.
     private struct Drawn: Equatable {
-      let matches: Range<Int>
-      let current: Int?
+      /// The text whose matches are drawn: what was laid out around the view (`laidOutRange`).
+      let range: NSRange
+      /// The current match when they were drawn, and the same if it was among them.
+      let current: Int
+      let currentNear: Int?
     }
     private var drawn: Drawn?
 
@@ -141,10 +146,9 @@ struct FileTextView: NSViewRepresentable {
           forName: NSView.boundsDidChangeNotification, object: container.scrollView.contentView,
           queue: nil
         ) { [weak self] _ in
-          MainActor.assumeIsolated {
-            self?.container?.gutter.needsDisplay = true
-            self?.drawMatchesNearView()
-          }
+          // Matches wait for the layout pass a scroll brings: one on a row not laid out has no
+          // shape to draw.
+          MainActor.assumeIsolated { self?.container?.gutter.needsDisplay = true }
         })
     }
 
@@ -163,6 +167,13 @@ struct FileTextView: NSViewRepresentable {
       matches = []
     }
 
+    /// The text was laid out anew (a new font): draws find's matches again where they now are.
+    func redrawFind() {
+      container?.textView.emphasisManager?.removeAllEmphases()
+      drawn = nil
+      drawMatchesNearView()
+    }
+
     /// Draws find's matches near the view, the current one marked, and scrolls to the current one
     /// when it changes.
     func applyFind(matches: [FileFindMatch], current: Int, generation: Int) {
@@ -179,6 +190,9 @@ struct FileTextView: NSViewRepresentable {
       guard moved else { return }
       if let range = currentRange, range.max <= textView.documentRange.length {
         textView.scrollToRange(range)
+        // Lays out the rows scrolled to, for their matches to be drawn on.
+        textView.needsLayout = true
+        textView.layoutSubtreeIfNeeded()
       }
       drawMatchesNearView()
     }
@@ -192,16 +206,22 @@ struct FileTextView: NSViewRepresentable {
       guard let textView = container?.textView, let manager = textView.emphasisManager else {
         return
       }
-      guard !matches.isEmpty, let near = FileTabHighlighter.rangeNearView(textView) else { return }
+      guard !matches.isEmpty, let visible = FileTabHighlighter.rangeNearView(textView, screens: 0)
+      else { return }
+      // Drawn again only once the view leaves what was drawn: a scroll isn't a redraw per tick.
+      if let drawn, drawn.current == current, drawn.range.location <= visible.location,
+        visible.max <= drawn.range.max
+      {
+        return
+      }
+      guard let near = Self.laidOutRange(textView) else { return }
       let length = textView.documentRange.length
       let lower = firstMatch(atOrAfter: near.location)
       let upper = firstMatch(atOrAfter: near.max + 1)
       let nearMatches = lower..<max(lower, upper)
       let currentNear = nearMatches.contains(current) ? current : nil
-      let state = Drawn(matches: nearMatches, current: currentNear)
-      guard state != drawn else { return }
       // The current match is replaced only when it changes: a new one pops, as find's does.
-      if currentNear != drawn?.current || drawn == nil {
+      if currentNear != drawn?.currentNear || drawn == nil {
         manager.replaceEmphases(
           currentNear.flatMap { matches[$0].textRange }.flatMap { $0.max <= length ? $0 : nil }
             .map { [Emphasis(range: $0)] } ?? [],
@@ -213,7 +233,26 @@ struct FileTextView: NSViewRepresentable {
           else { return nil }
           return Emphasis(range: range, inactive: true)
         }, for: Self.othersGroup)
-      drawn = state
+      drawn = Drawn(range: near, current: current, currentNear: currentNear)
+    }
+
+    /// The text the engine has laid out around the view: the view's, and most of the layout
+    /// padding above and below it. A match outside it has no shape to draw yet.
+    static func laidOutRange(_ textView: TextView) -> NSRange? {
+      let visible = textView.visibleRect
+      guard visible.height > 0, let layoutManager = textView.layoutManager else { return nil }
+      let padding = layoutManager.verticalLayoutPadding * 0.8
+      let top = max(visible.minY - padding, 0)
+      let bottom = visible.maxY + padding
+      let length = textView.documentRange.length
+      let lines = layoutManager.lineStorage
+      let start = min(
+        layoutManager.textOffsetAtPoint(CGPoint(x: 0, y: top))
+          ?? lines.getLine(atPosition: top)?.range.location ?? 0, length)
+      let end = min(
+        layoutManager.textOffsetAtPoint(CGPoint(x: .greatestFiniteMagnitude, y: bottom))
+          ?? lines.getLine(atPosition: bottom)?.range.max ?? length, length)
+      return NSRange(location: start, length: max(end - start, 0))
     }
 
     /// The index of the first match starting at or after `offset` (matches are in document order).

@@ -147,11 +147,11 @@ final class FileTabHighlighter {
   /// Most text counted as near the view: a line of megabytes, with wrap off, is in view whole.
   static let nearViewLimit = 1 << 18
 
-  /// The text in view, and about a screen of it above and below: what a scroll brings into view
-  /// next. Only the rows in view are laid out (a long line's too, #893), so the screens either
-  /// side are counted in characters, as many as the view shows. Nil while the view shows nothing
-  /// (not in a window yet).
-  static func rangeNearView(_ textView: TextView) -> NSRange? {
+  /// The text in view, and about `screens` screens of it above and below: what a scroll brings
+  /// into view next. Only the rows in view are laid out (a long line's too, #893), so the screens
+  /// either side are counted in characters, as many as the view shows. Nil while the view shows
+  /// nothing (not in a window yet).
+  static func rangeNearView(_ textView: TextView, screens: Double = 1) -> NSRange? {
     let visible = textView.visibleRect
     guard visible.height > 0, let layoutManager = textView.layoutManager else { return nil }
     let length = textView.documentRange.length
@@ -163,7 +163,7 @@ final class FileTabHighlighter {
     let end = min(
       layoutManager.textOffsetAtPoint(CGPoint(x: visible.maxX, y: visible.maxY))
         ?? lines.getLine(atPosition: visible.maxY)?.range.max ?? length, length)
-    let screen = max(end - start, 1)
+    let screen = Int(Double(max(end - start, 1)) * screens)
     var lower = max(start - screen, 0)
     var upper = min(max(end, start) + screen, length)
     if upper - lower > nearViewLimit {

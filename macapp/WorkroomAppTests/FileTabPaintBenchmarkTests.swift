@@ -38,8 +38,19 @@ final class FileTabPaintBenchmarkTests: XCTestCase {
     return String(source[..<end])
   }
 
+  private static func displayLayers(_ layer: CALayer) {
+    layer.displayIfNeeded()
+    for sublayer in layer.sublayers ?? [] { displayLayers(sublayer) }
+  }
+
+  /// How many layers under `layer` hold an image: the rows drawn.
+  private static func layersWithContents(_ layer: CALayer) -> Int {
+    (layer.contents == nil ? 0 : 1)
+      + (layer.sublayers ?? []).reduce(0) { $0 + layersWithContents($1) }
+  }
+
   // Value: protects=the file tab's 50 ms first paint at 1 MB; fails_when=the median paint misses
-  // it, or nothing was laid out (the timing would be of an empty view); why_new=the file tab moved
+  // it, or no row was drawn (the timing would be of an empty view); why_new=the file tab moved
   // to the text engine; seam=FileTextContainerView, as FileTextView builds it; no_claim=paint
   // after highlighting lands (it lands after the first paint, off the main thread).
   func testFirstPaintOfAOneMegabyteFile() throws {
@@ -49,7 +60,7 @@ final class FileTabPaintBenchmarkTests: XCTestCase {
     let font = EditorTypography.defaults.font(zoom: 0)
 
     var elapsed: [Double] = []
-    var laidOut = 0
+    var drawn = 0
     for _ in 0..<Self.samples {
       let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled],
@@ -69,14 +80,17 @@ final class FileTabPaintBenchmarkTests: XCTestCase {
       window.layoutIfNeeded()
       container.textView.layout()
       window.displayIfNeeded()
+      // The rows draw into images of their own layers, as a frame on screen draws them: off
+      // screen, AppKit's display pass doesn't reach them.
+      if let layer = container.layer { Self.displayLayers(layer) }
       elapsed.append(
         Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
 
-      laidOut = container.textView.layoutManager.visibleLines().reduce(0) { count, _ in count + 1 }
+      drawn = container.textView.layer.map(Self.layersWithContents) ?? 0
       highlighter.stop()
       window.close()
     }
-    XCTAssertGreaterThan(laidOut, 10, "nothing was laid out")
+    XCTAssertGreaterThan(drawn, 10, "no rows were drawn")
 
     let sorted = elapsed.sorted()
     let median = sorted[sorted.count / 2]

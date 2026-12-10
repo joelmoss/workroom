@@ -1,3 +1,4 @@
+import AppKit
 import WorkroomDomain
 import XCTest
 
@@ -69,5 +70,23 @@ final class AppStoreFileTabTests: XCTestCase {
     let tab = focused(store)!
     store.terminals.setMarkdownPreview(false, forTab: tab.id, in: store.target(for: sid)!)
     XCTAssertNotNil(store.focusedFileTab, "its source is a file tab's text")
+  }
+
+  /// ⌘+ is Zoom In's too while Zoom In is on ⌘=: typed as ⇧⌘= on a US layout (read here from a
+  /// real key event, as the key monitor reads it), or as ⌘+ on the keypad.
+  func testCommandPlusIsZoomInWhileZoomInIsOnCommandEquals() throws {
+    let shiftEquals = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0,
+        windowNumber: 0, context: nil, characters: "+", charactersIgnoringModifiers: "=",
+        isARepeat: false, keyCode: 24))
+    let table = ShortcutTable.defaults
+    XCTAssertTrue(AppDelegate.isZoomInAlias(KeyChord(shiftEquals), in: table))
+    XCTAssertTrue(AppDelegate.isZoomInAlias(.key("+", .command), in: table), "the keypad's +")
+    XCTAssertFalse(AppDelegate.isZoomInAlias(.key("-", .command), in: table))
+
+    // Zoom In moved off ⌘=: ⌘+ is no longer its.
+    let moved = ShortcutTable(overrides: [ShortcutAction.zoomIn.rawValue: .unset])
+    XCTAssertFalse(AppDelegate.isZoomInAlias(.key("+", .command), in: moved))
   }
 }
