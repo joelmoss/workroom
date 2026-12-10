@@ -169,4 +169,15 @@ final class AppShortcutReservationTests: XCTestCase {
     XCTAssertTrue(reserved("P", [.command, .shift]), "⇧⌘P read as 'P'")
     XCTAssertTrue(reserved("F", [.command, .shift, .option]))
   }
+
+  /// ⌘+ (⇧⌘= on a US layout) makes a terminal's text larger, as the View menu's Zoom In teaches:
+  /// libghostty binds only ⌘= and ⌘- (#895).
+  func testCommandPlusMakesATerminalsTextLarger() {
+    func action(_ flags: NSEvent.ModifierFlags) -> String? {
+      GhosttySurfaceView.fontSizeAction(keyCode: 24, modifierFlags: flags, characters: "=")
+    }
+    XCTAssertEqual(action([.command, .shift]), "increase_font_size:1")
+    XCTAssertNil(action(.command), "⌘= is libghostty's own")
+    XCTAssertNil(action([.command, .shift, .option]))
+  }
 }

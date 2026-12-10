@@ -1415,6 +1415,13 @@ final class GhosttySurfaceView: NSView {
     }
     if handleScrollKeyEquivalent(event) { return true }
     if isAppShortcut(event) { return false }
+    if let action = Self.fontSizeAction(
+      keyCode: event.keyCode, modifierFlags: event.modifierFlags,
+      characters: KeyChord.unshifted(event))
+    {
+      performBindingAction(action)
+      return true
+    }
     let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
     guard flags.contains(.command) || flags.contains(.control) || flags.contains(.option) else {
       return false
@@ -1459,6 +1466,16 @@ final class GhosttySurfaceView: NSView {
       let chord = KeyChord(keyCode: Int(keyCode), flags: modifierFlags, unshifted: characters)
     else { return false }
     return table.isReserved(chord)
+  }
+
+  /// The libghostty action for a font size key it doesn't bind itself: ⌘+, which is ⇧⌘= on a US
+  /// layout. The View menu's Zoom In shows ⌘+, and in a terminal those keys are its own text size
+  /// (#895), but libghostty binds only ⌘= and ⌘-.
+  static func fontSizeAction(
+    keyCode: UInt16, modifierFlags: NSEvent.ModifierFlags, characters: String?
+  ) -> String? {
+    let chord = KeyChord(keyCode: Int(keyCode), flags: modifierFlags, unshifted: characters)
+    return chord == .key("=", [.command, .shift]) ? "increase_font_size:1" : nil
   }
 
   /// ⌘↑ / ⌘↓ jump the viewport to the top / bottom of the scrollback (issue #42). libghostty's macOS
