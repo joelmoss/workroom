@@ -132,6 +132,9 @@ struct FileTextView: NSViewRepresentable {
       /// The current match when they were drawn, and the same if it was among them.
       let current: Int
       let currentNear: Int?
+      /// The width the text was laid out to: a narrower pane, or wrap turned on or off, moves
+      /// the text, and each match's layer is a fixed shape where it was.
+      let layoutWidth: CGFloat
     }
     private var drawn: Drawn?
 
@@ -220,6 +223,12 @@ struct FileTextView: NSViewRepresentable {
       }
       guard !matches.isEmpty, let visible = FileTabHighlighter.rangeNearView(textView, screens: 0)
       else { return }
+      let layoutWidth = textView.layoutManager.maxLineLayoutWidth
+      if let drawn, drawn.layoutWidth != layoutWidth {
+        // The text reflowed: every match is drawn again where its text now is.
+        manager.removeAllEmphases()
+        self.drawn = nil
+      }
       // Drawn again only once the view leaves what was drawn: a scroll isn't a redraw per tick.
       if let drawn, drawn.current == current, drawn.range.location <= visible.location,
         visible.max <= drawn.range.max
@@ -245,7 +254,8 @@ struct FileTextView: NSViewRepresentable {
           else { return nil }
           return Emphasis(range: range, inactive: true)
         }, for: Self.othersGroup)
-      drawn = Drawn(range: near, current: current, currentNear: currentNear)
+      drawn = Drawn(
+        range: near, current: current, currentNear: currentNear, layoutWidth: layoutWidth)
     }
 
     /// The text the engine has laid out around the view: the view's, and most of the layout
