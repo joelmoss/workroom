@@ -168,6 +168,22 @@ final class FileFindTests: XCTestCase {
     XCTAssertEqual(model.summary, "No results")
   }
 
+  /// Return in the find field commits its text, which sets the same needle again before it goes
+  /// to the next match: that's no new search, or its end would put the current match back on
+  /// the first and draw the matches again (a flash, and Return never moving on).
+  @MainActor func testTheSameNeedleAgainKeepsTheCurrentMatch() async {
+    let model = FileFindModel()
+    model.setSource(text: "foo foo foo")
+    model.open()
+    model.setNeedle("foo")
+    await model.pendingSearch?.value
+    model.next()
+    model.setNeedle("foo")
+    model.next()
+    await model.pendingSearch?.value
+    XCTAssertEqual(model.summary, "3/3")
+  }
+
   /// Another text drops the last one's matches at once: their offsets mean nothing in it, and a
   /// file tab shown before the new search ends would scroll to them.
   @MainActor func testANewTextDropsTheLastTextsMatchesAtOnce() async {

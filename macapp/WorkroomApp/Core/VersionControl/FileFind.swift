@@ -150,6 +150,9 @@ final class FileFindModel: ObservableObject {
 
   /// Set the search text (from the bar's field) and re-search.
   func setNeedle(_ text: String) {
+    // Return in the field commits its text, the same, before going to the next match: searching
+    // again would put the current match back on the first when it ends.
+    guard text != needle else { return }
     needle = text
     recompute(resetCurrent: true)
   }
