@@ -116,11 +116,13 @@ struct LongLineLayoutTests {
     _ = layout.rectsFor(range: NSRange(location: 0, length: harness.textView.textStorage.length))
     harness.textView.selectionManager.drawSelections(in: harness.textView.visibleRect)
     #expect(broken() == before)
-    // Every row shown is still where its view is, which is on the screen's pixels.
+    // Every row shown is still where its view is, which is on the screen's pixels: within half a
+    // pixel of it.
     let line = try #require(layout.lineStorage.getLine(atIndex: 0))
+    let halfPixel = 0.5 / harness.window.backingScaleFactor
     for row in rows.rows {
       guard let y = shown[ObjectIdentifier(row.data)] else { continue }
-      #expect(abs(line.yPos + row.yPos - y) <= 0.25)
+      #expect(abs(line.yPos + row.yPos - y) <= halfPixel)
     }
   }
 
@@ -442,6 +444,9 @@ struct LongLineLayoutTests {
     let text = String(String(repeating: unit, count: 200_000 / unit.count + 1).prefix(200_000))
     let delegate = CountingRenderDelegate()
     let harness = EngineHarness(text: text, renderDelegate: delegate)
+    // Rows broken only as the test says: steps between frames are timed, so how far they get
+    // depends on the machine.
+    harness.layoutManager.worksBetweenFrames = false
     let rows = try #require(rows(harness))
     let lineText: Typesetter.LineText = {
       harness.textView.textStorage.attributedSubstring(from: $0)

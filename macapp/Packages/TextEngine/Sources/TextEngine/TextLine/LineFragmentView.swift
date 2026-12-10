@@ -286,8 +286,8 @@ open class LineFragmentView: NSView {
   }
 
   /// Puts the view on the screen's pixels: its image, drawn on them, then shows crisp, and moving
-  /// it by whole pixels needn't draw it again. It is at most a quarter of a point from where it
-  /// was asked to be.
+  /// it by whole pixels needn't draw it again. It is at most half a pixel from where it was asked
+  /// to be: a quarter of a point on a Retina screen, half a point on others.
   open override func setFrameOrigin(_ newOrigin: NSPoint) {
     super.setFrameOrigin(onPixels(newOrigin))
     // An edit above can bring it up into view with no scroll.
