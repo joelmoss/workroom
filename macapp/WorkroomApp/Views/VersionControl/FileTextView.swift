@@ -361,28 +361,39 @@ final class LineNumberGutter: NSView {
 
   // MARK: Selecting lines
 
-  /// The line a click or drag here started from: the end of its selection that stays.
-  private var anchorLine: Int?
+  /// The line the gutter's selection is anchored on, the end of it that stays, and the selection
+  /// it made: while the text's selection is still that one, Shift-click keeps the anchor.
+  private var anchor: (line: Int, selection: NSRange)?
+  /// Whether a press here is down, for its drag.
+  private var isPressed = false
 
   /// A click on a line's number selects the line, with the caret's end at the line's end;
   /// Shift-click extends the selection by whole lines, and a drag selects the lines it passes.
   override func mouseDown(with event: NSEvent) {
     guard let textView, let line = line(at: event, clamped: false) else { return }
     window?.makeFirstResponder(textView)
-    let extending = event.modifierFlags.contains(.shift)
-    let anchor = extending ? anchor(extendingTo: line, in: textView) ?? line : line
-    anchorLine = anchor
-    textView.selectLines(anchor: anchor, active: line)
+    let anchorLine =
+      event.modifierFlags.contains(.shift)
+      ? anchor(extendingTo: line, in: textView) ?? line : line
+    isPressed = true
+    select(anchor: anchorLine, active: line, in: textView)
   }
 
   override func mouseDragged(with event: NSEvent) {
-    guard let textView, let anchorLine, let line = line(at: event, clamped: true) else { return }
-    textView.selectLines(anchor: anchorLine, active: line)
+    guard isPressed, let textView, let anchorLine = anchor?.line,
+      let line = line(at: event, clamped: true)
+    else { return }
+    select(anchor: anchorLine, active: line, in: textView)
     textView.autoscroll(with: event)
   }
 
   override func mouseUp(with event: NSEvent) {
-    anchorLine = nil
+    isPressed = false
+  }
+
+  private func select(anchor anchorLine: Int, active: Int, in textView: TextView) {
+    textView.selectLines(anchor: anchorLine, active: active)
+    anchor = textView.selectionManager.textSelections.last.map { (anchorLine, $0.range) }
   }
 
   /// The line whose number is at the event, or beside a later row of it. Above the first line or
@@ -397,11 +408,13 @@ final class LineNumberGutter: NSView {
     return clamped ? layoutManager.lineCount - 1 : nil
   }
 
-  /// Which end of the selection stays when Shift-click extends it to `line`: its first line, or
-  /// its last when `line` is above it.
+  /// Which line stays when Shift-click extends the selection to `line`: the gutter's anchor while
+  /// its selection stands; for one made in the text, its first line, or its last when `line` is
+  /// above it.
   private func anchor(extendingTo line: Int, in textView: TextView) -> Int? {
-    guard let range = textView.selectionManager.textSelections.last?.range,
-      let first = textView.layoutManager.textLineForOffset(range.location)?.index,
+    guard let range = textView.selectionManager.textSelections.last?.range else { return nil }
+    if let anchor, anchor.selection == range { return anchor.line }
+    guard let first = textView.layoutManager.textLineForOffset(range.location)?.index,
       let last = textView.layoutManager.textLineForOffset(
         range.length > 0 ? range.max - 1 : range.location)?.index
     else { return nil }
