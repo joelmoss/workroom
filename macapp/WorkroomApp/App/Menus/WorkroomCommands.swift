@@ -81,6 +81,10 @@ struct WorkroomCommands: Commands {
   /// Settings ▸ Editor's default soft wrap (#895), which View ▸ Soft Wrap's checkmark falls back
   /// to. A `@Default`, so changing it re-runs this body.
   @Default(.editorSoftWrap) private var editorSoftWrap
+  /// The sizes a file tab zooms from, which say whether Zoom In and Zoom Out can step.
+  /// `@Default`s, so a change in Settings re-runs this body.
+  @Default(.editorFontSize) private var editorFontSize
+  @Default(.terminalFontSize) private var terminalFontSize
   // Go ▸ Terminal Tab and Workroom Tab list these by name (#148).
   @FocusedValue(\.terminalTabIDs) private var terminalTabIDs
   @FocusedValue(\.workroomTabTitles) private var workroomTabTitles
@@ -552,6 +556,8 @@ struct WorkroomCommands: Commands {
       // Read here, not in the binding's getter, which runs too late to be observed. The default
       // it falls back to is `editorSoftWrap`, a `@Default`, so a change in Settings re-runs this.
       let wraps = fileTab.map { $0.softWrapOverride ?? editorSoftWrap } ?? false
+      // Read for the zoom items' enablement, which `canZoomFocusedFileTab` reads from `Defaults`.
+      let _ = (editorFontSize, terminalFontSize)
       Button("Zoom In") { store?.zoomFocusedFileTab(.zoomIn) }
         .shortcut(.zoomIn)
         .disabled(!workroomCommandEnabled(store?.canZoomFocusedFileTab(.zoomIn)) || modalBlocked)

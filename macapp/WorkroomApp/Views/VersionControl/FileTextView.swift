@@ -193,6 +193,10 @@ struct FileTextView: NSViewRepresentable {
         // Lays out the rows scrolled to, for their matches to be drawn on.
         textView.needsLayout = true
         textView.layoutSubtreeIfNeeded()
+        // Then scrolls again, to where the match is now that its row is laid out: before, a line
+        // not laid out gave only its start, and unwrapped the match can be far to the right.
+        textView.scrollToRange(range)
+        textView.layoutSubtreeIfNeeded()
       }
       drawMatchesNearView()
     }

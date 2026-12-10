@@ -100,9 +100,12 @@ final class FileTabUITests: XCTestCase {
     let zoomed = text.frame.height
     XCTAssertTrue(isEnabled(app, "Actual Size"))
 
-    // ⌘+, typed as ⇧⌘= on this layout, zooms in too.
+    // ⌘+, typed as ⇧⌘= on this layout, zooms in too, and so does ⌘= without ⇧.
     app.typeKey("=", modifierFlags: [.command, .shift])
     waitForFrame(text, "⌘+ zooms in again") { $0.height > zoomed * 1.03 }
+    let zoomedTwice = text.frame.height
+    app.typeKey("=", modifierFlags: .command)
+    waitForFrame(text, "⌘= zooms in again") { $0.height > zoomedTwice * 1.03 }
 
     choose(app, "Actual Size")
     waitForFrame(text, "Actual Size returns the text to its size") {

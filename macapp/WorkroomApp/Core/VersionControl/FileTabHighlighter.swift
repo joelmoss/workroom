@@ -158,7 +158,9 @@ final class FileTabHighlighter {
     // A row not laid out yet has no offsets: its line's start or end stands in.
     let lines = layoutManager.lineStorage
     let start = min(
-      layoutManager.textOffsetAtPoint(CGPoint(x: 0, y: visible.minY))
+      // From the view's left edge, not the line's: unwrapped, a long line scrolled sideways
+      // starts in view far along it.
+      layoutManager.textOffsetAtPoint(CGPoint(x: visible.minX, y: visible.minY))
         ?? lines.getLine(atPosition: visible.minY)?.range.location ?? 0, length)
     let end = min(
       layoutManager.textOffsetAtPoint(CGPoint(x: visible.maxX, y: visible.maxY))

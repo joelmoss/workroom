@@ -155,6 +155,22 @@ final class FileFindTests: XCTestCase {
     XCTAssertEqual(model.summary, "No results")
   }
 
+  /// Another text drops the last one's matches at once: their offsets mean nothing in it, and a
+  /// file tab shown before the new search ends would scroll to them.
+  @MainActor func testANewTextDropsTheLastTextsMatchesAtOnce() async {
+    let model = FileFindModel()
+    model.setSource(text: "xx foo")
+    model.open()
+    model.setNeedle("foo")
+    await model.pendingSearch?.value
+    XCTAssertEqual(model.matches.count, 1)
+
+    model.setSource(text: "foo here, and foo")
+    XCTAssertTrue(model.matches.isEmpty, "none of the last text's matches")
+    await model.pendingSearch?.value
+    XCTAssertEqual(model.matches.map(\.textRange), [NSRange(0..<3), NSRange(14..<17)])
+  }
+
   /// `sourceGeneration` must bump on EVERY `setSource` call, even when the new content happens to
   /// produce array-equal `matches`/`current` to what was there before — that's exactly the case a
   /// consumer needing an unambiguous "content changed" signal (`DiffViewer`'s scroll-to-match) can't

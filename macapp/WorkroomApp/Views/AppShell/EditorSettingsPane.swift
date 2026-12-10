@@ -171,6 +171,7 @@ struct EditorSettingsPane: View {
 /// shows them.
 struct EditorTypographyPreview: View {
   let font: NSFont
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     // `generation` is observed: reading it repaints the preview on a theme change.
@@ -215,6 +216,6 @@ struct EditorTypographyPreview: View {
       RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
         .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
     )
-    .animation(.easeOut(duration: 0.15), value: font.pointSize)
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: font.pointSize)
   }
 }

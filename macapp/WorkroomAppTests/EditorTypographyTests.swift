@@ -63,4 +63,13 @@ final class EditorTypographyTests: XCTestCase {
     XCTAssertEqual(
       EditorTypography(size: 6).zoom(after: .zoomOut, from: 0, terminal: terminal), 0)
   }
+
+  /// A zoom from before the size was set higher can reach past the largest size, where the font
+  /// stops: Zoom Out steps from the size shown, so the first press shows.
+  func testZoomStepsFromTheSizeShown() {
+    let editor = EditorTypography(size: 70)
+    let largest = TerminalTypography.sizeRange.upperBound
+    XCTAssertEqual(editor.zoom(after: .zoomOut, from: 5, terminal: terminal), largest - 1 - 70)
+    XCTAssertEqual(editor.zoom(after: .zoomIn, from: 5, terminal: terminal), 5, "no larger")
+  }
 }

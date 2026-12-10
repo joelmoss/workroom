@@ -278,6 +278,9 @@ public final class SyntaxHighlighter: @unchecked Sendable {
       let lo: Int
       let hi: Int
       let pattern: Int
+      /// The node's whole length, before the cut to the range: which of two nested captures wins
+      /// must not depend on the range queried.
+      let length: Int
       /// The query's capture id + 1; 0 is "no capture" in the paint below.
       let id: UInt16
     }
@@ -298,10 +301,15 @@ public final class SyntaxHighlighter: @unchecked Sendable {
         continue
       }
       for capture in captures {
-        let lo = max(Int(ts_node_start_byte(capture.node)), range.lowerBound)
-        let hi = min(Int(ts_node_end_byte(capture.node)), range.upperBound)
+        let start = Int(ts_node_start_byte(capture.node))
+        let end = Int(ts_node_end_byte(capture.node))
+        let lo = max(start, range.lowerBound)
+        let hi = min(end, range.upperBound)
         if lo < hi {
-          caps.append(Cap(lo: lo, hi: hi, pattern: pattern, id: UInt16(capture.index + 1)))
+          caps.append(
+            Cap(
+              lo: lo, hi: hi, pattern: pattern, length: end - start,
+              id: UInt16(capture.index + 1)))
         }
       }
     }
@@ -310,7 +318,7 @@ public final class SyntaxHighlighter: @unchecked Sendable {
     // Winner painted last: lower pattern first, and within a pattern the shorter range first so the
     // longer one overwrites it.
     caps.sort { a, b in
-      a.pattern != b.pattern ? a.pattern < b.pattern : (a.hi - a.lo) < (b.hi - b.lo)
+      a.pattern != b.pattern ? a.pattern < b.pattern : a.length < b.length
     }
 
     // The paint covers the range only, so a range in view costs what it holds, not the file.

@@ -115,11 +115,11 @@ The **Global** shortcuts work from any app; every other shortcut works while Wor
 
 | Action | Keys |
 | --- | --- |
-| Zoom In | <kbd>⌘=</kbd> |
+| Zoom In | <kbd>⌘+</kbd> |
 | Zoom Out | <kbd>⌘-</kbd> |
 | Actual Size | <kbd>⌘0</kbd> |
 
-Zoom In also answers <kbd>⌘+</kbd>. In a terminal these keys still change the terminal's own text size. **View ▸ Soft Wrap** has no shortcut until you give it one.
+Zoom In also answers <kbd>⌘=</kbd>, without Shift. In a terminal these keys still change the terminal's own text size. **View ▸ Soft Wrap** has no shortcut until you give it one.
 
 <!-- stable -->
 ## Run Command

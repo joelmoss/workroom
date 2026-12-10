@@ -87,6 +87,8 @@ open class TextView: NSView, NSTextContent {
     }
     set {
       typingAttributes[.font] = newValue
+      // Lines built from here on are estimated at the new font's height, not the old one's.
+      layoutManager?.forgetLineHeightEstimate()
       layoutManager?.setNeedsLayout()
       setNeedsDisplay()
     }
