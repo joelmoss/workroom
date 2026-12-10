@@ -13,7 +13,7 @@ Workroom keeps one list of notifications for all your windows and the Quick Term
 
 Click the bell to open the list. Each entry shows the notification's title and text, the workroom it came from and how long ago. A repeat from the same terminal is counted as `×N`. Click an entry to go straight to that terminal. That is whichever window has it, and if the terminal has closed, its workroom opens in the window in front. Right-click an entry for **Delete Notification**, or click **Clear All** at the bottom of the list.
 
-A notification a program sends itself, such as Claude Code's or a build's, is titled with the terminal it came from, such as "zsh ~/dev/app in fix-auth". Its text is the program's, led by the program's name when the text doesn't already name it, such as "Codex: Approval requested". Each terminal keeps only its newest one, so a program that notifies after every turn leaves one entry, not one per turn.
+A notification a program sends itself, such as Claude Code's or a build's, is titled with the terminal it came from, such as "claude in fix-auth". A terminal in a workroom or project is named by your name for it, or else its program, and then the workroom or project; its project shows under the title. A terminal in no project, such as the Quick Terminal's, keeps its folder, since that is the only clue to where it is: "zsh ~/scratch", with a deep folder cut to its last two folders, such as "zsh …/macapp/WorkroomApp", and a group's name after it. Its text is the program's, led by the program's name when the text doesn't already name it, such as "Codex: Approval requested". Each terminal keeps only its newest one, so a program that notifies after every turn leaves one entry, not one per turn.
 
 <kbd>⌘</kbd>-click the bell, or press <kbd>⇧⌘N</kbd> (**Go ▸ Next Notification**), to jump to the oldest pending one. Opening it dismisses it, so pressing the key again walks through the backlog from oldest to newest. The bell is off when there are none.
 
@@ -57,7 +57,7 @@ Click the hand on a workroom row or on a collapsed project to go to the terminal
 
 ### The alert
 
-When a program starts waiting on you and you are not looking at its terminal, Workroom posts a notification such as "zsh ~/dev/app in fix-auth needs you", the terminal named by its program and folder. It also counts the request on the Dock badge and turns the menu bar logo yellow. The count drops when you answer the request, on this Mac or another, or when the program ends. Reading the notification does not lower it.
+When a program starts waiting on you and you are not looking at its terminal, Workroom posts a notification such as "claude in fix-auth needs you", the terminal named as a program's own notification names it. It also counts the request on the Dock badge and turns the menu bar logo yellow. The count drops when you answer the request, on this Mac or another, or when the program ends. Reading the notification does not lower it.
 
 In the menu bar list, requests appear under **Waiting for you** and everything else under **Unread notifications**.
 
@@ -69,7 +69,7 @@ Codex does not ask Workroom whether it supports status. Workroom trusts it once 
 
 ### A finished turn
 
-When a program finishes its turn in a terminal you are not looking at, Workroom posts an ordinary notification, such as "claude ~/dev/app in fix-auth finished". It alerts once per turn, and the terminal's next finish replaces it. A session that runs turns on its own leaves one entry, not one per turn. A finish you watched happen leaves only the check mark.
+When a program finishes its turn in a terminal you are not looking at, Workroom posts an ordinary notification, such as "claude in fix-auth finished". It alerts once per turn, and the terminal's next finish replaces it. A session that runs turns on its own leaves one entry, not one per turn. A finish you watched happen leaves only the check mark.
 
 With **Agents** on in [Settings ▸ Labs](settings.md#labs) and Workroom's hooks installed, a Claude Code turn that leaves work running in the background, such as a command it ran in the background or a background subagent, shows the check mark as soon as the turn ends. Hover it to see what the turn left running, for example "The turn finished with 1 background task still running: Watch PR 847's checks". When a background subagent is still running, that turn posts no notification, since the subagent wakes Claude Code when it finishes and Claude Code goes on by itself. The terminal then shows working again, and only the turn that ends with no subagent left notifies you. So a turn that runs three subagents in parallel notifies you once, when they are all done, not once for each. A turn that leaves only background commands running, such as a dev server, notifies you as usual, since such a command may never finish. A background subagent that needs your permission still notifies you at once, as any request does. Claude Code 2.1.336 says when a background subagent is waiting for permission, but some older versions don't, and then nothing shows until you open its background agents. Without the hooks, Claude Code reports that it is still working until the background work finishes and the turn it starts ends.
 

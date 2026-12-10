@@ -672,31 +672,56 @@ final class ProgramStatusAlertsTests: XCTestCase {
     store.terminals.surface(tab)?.removeFromSuperview()
   }
 
-  /// The title names the workroom, or a root's project, so the origin line never repeats it: a
-  /// workroom alert adds just its project, a root's adds nothing.
+  /// The title names the terminal without its folder, then the workroom, or a root's project, so
+  /// no path shows and the origin line never repeats the place: a workroom alert adds just its
+  /// project, a root's adds nothing. A terminal the user named keeps that name whole.
   func testANeedsYouAlertNamesItsPlaceOnce() {
     store.projectStore.projects = [
       Project(
         path: "/p", vcs: "git",
         workrooms: [Workroom(name: "al", path: "/p/al", vcsName: "git", warnings: [])])
     ]
-    for (sid, title, source) in [
-      (
-        SidebarID.workroom(project: "/p", name: "al"),
-        "\(TerminalState.shellName) /p/al in al needs you", "p"
-      ),
-      (SidebarID.root(project: "/p"), "\(TerminalState.shellName) /p in p needs you", ""),
+    let workroom = SidebarID.workroom(project: "/p", name: "al")
+    for (sid, renamed, title, source) in [
+      (workroom, nil, "\(TerminalState.shellName) in al needs you", "p"),
+      (workroom, "Notes ~/x", "Notes ~/x in al needs you", "p"),
+      (SidebarID.root(project: "/p"), nil, "\(TerminalState.shellName) in p needs you", ""),
     ] {
       let target = store.target(for: sid)!
       let tab = store.terminals.addTab(for: target)
+      if let renamed { store.terminals.setUserTitle(renamed, forTab: tab.id, in: target) }
       store.raiseNeedsYou(
-        targetID: target.id, tabID: tab.id, episode: "\(sid)", record: blocked(),
+        targetID: target.id, tabID: tab.id, episode: title, record: blocked(),
         stillWanted: { true })
-      let note = requests.first { $0.episode == "\(sid)" }
+      let note = requests.first { $0.episode == title }
       XCTAssertEqual(note?.title, title)
       XCTAssertEqual(note?.source, source)
       XCTAssertEqual(SystemNotifier.payload(for: note!).subtitle, source.isEmpty ? nil : source)
       XCTAssertEqual(resolvedNotificationSource(store, note!), source)
+    }
+  }
+
+  /// A terminal in no project keeps its folder, the only clue to where it is, cut to its last two
+  /// folders when deeper; a group names its place after it. Neither adds an origin line.
+  func testATerminalOutsideAProjectKeepsItsFolder() throws {
+    let shell = TerminalState.shellName
+    let standalone = try XCTUnwrap(store.terminalsSection.addStandalone().sidebarID)
+    let group = try XCTUnwrap(store.newTerminalGroup(named: "Servers"))
+    for (sid, folder, title) in [
+      (standalone, "/tmp", "\(shell) /tmp needs you"),
+      (standalone, "/srv/app/web/client", "\(shell) …/web/client needs you"),
+      (group, "/tmp", "\(shell) /tmp in Servers needs you"),
+    ] {
+      let target = try XCTUnwrap(store.target(for: sid))
+      let tab = store.terminals.addTab(for: target)
+      try XCTUnwrap(store.terminals.surface(tab)).handlePwd(folder)
+      store.raiseNeedsYou(
+        targetID: target.id, tabID: tab.id, episode: title, record: blocked(),
+        stillWanted: { true })
+      let note = requests.first { $0.episode == title }
+      XCTAssertEqual(note?.title, title)
+      XCTAssertEqual(note?.source, "")
+      store.terminals.surface(tab)?.removeFromSuperview()
     }
   }
 

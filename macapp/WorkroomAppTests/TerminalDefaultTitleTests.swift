@@ -63,6 +63,17 @@ final class TerminalDefaultTitleTests: XCTestCase {
       "what a standalone terminal's row draws")
   }
 
+  func testADeepFolderIsCutToItsLastTwoFolders() {
+    XCTAssertEqual(TerminalState.shortFolder("~"), "~")
+    XCTAssertEqual(TerminalState.shortFolder("/"), "/")
+    XCTAssertEqual(TerminalState.shortFolder("/tmp"), "/tmp")
+    XCTAssertEqual(TerminalState.shortFolder("~/dev/workroom"), "~/dev/workroom", "two below ~")
+    XCTAssertEqual(TerminalState.shortFolder("/srv/app"), "/srv/app")
+    XCTAssertEqual(TerminalState.shortFolder("/srv/app/web"), "…/app/web")
+    XCTAssertEqual(
+      TerminalState.shortFolder("~/dev/workroom/macapp/WorkroomApp"), "…/macapp/WorkroomApp")
+  }
+
   func testAProgramIsNamedShort() {
     XCTAssertEqual(TerminalState.programName("-zsh"), "zsh", "a login shell's argv[0]")
     XCTAssertEqual(TerminalState.programName("/opt/homebrew/bin/nvim"), "nvim")
