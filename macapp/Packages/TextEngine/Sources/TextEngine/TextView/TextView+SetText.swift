@@ -15,6 +15,28 @@ extension TextView {
     self.setTextStorage(newStorage)
   }
 
+  /// Draws the whole text in `font` and `textColor`, as typed text will be (#895: a file tab's
+  /// zoom). Setting ``font`` alone changes only what is typed, and leaves the lines out of view at
+  /// the old font's height. Every line is laid out again at the new font and loses its colour, for
+  /// a highlighter to colour again (``ColourTable/uncolouredRanges(in:)``). The text at the top of
+  /// the view stays there.
+  public func setFont(_ font: NSFont, textColor: NSColor) {
+    let top = layoutManager.textOffsetAtPoint(visibleRect.origin)
+    typingAttributes[.font] = font
+    typingAttributes[.foregroundColor] = textColor
+    textStorage.setAttributes(typingAttributes, range: documentRange)
+    layoutManager.resetForNewFont()
+    selectionManager.setSelectedRanges(selectionManager.textSelections.map(\.range))
+    updateFrameIfNeeded()
+    if let top, top > 0, let rect = layoutManager.rectForOffset(top), let scrollView {
+      scrollView.contentView.scroll(
+        to: NSPoint(x: scrollView.contentView.bounds.minX, y: rect.minY))
+      scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+    needsLayout = true
+    needsDisplay = true
+  }
+
   /// Set a new text storage object for the view.
   /// - Parameter textStorage: The new text storage to use.
   public func setTextStorage(_ textStorage: NSTextStorage) {

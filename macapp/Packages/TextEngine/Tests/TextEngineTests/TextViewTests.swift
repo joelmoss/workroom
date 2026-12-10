@@ -93,4 +93,28 @@ struct TextViewTests {
     harness.scroll(to: NSPoint(x: 0, y: 200))
     #expect(posts > 0)
   }
+
+  @Test("A new font for the whole text sizes every line, out of view too, and keeps the top line")
+  func setFontRescalesEveryLine() {
+    let text = (0..<3_000).map { "line \($0)" }.joined(separator: "\n")
+    let harness = EngineHarness(text: text)
+    let textView = harness.textView
+    let small = textView.layoutManager.estimatedHeight()
+    let line1000 = (text as NSString).range(of: "line 1000").location
+    harness.scroll(to: NSPoint(x: 0, y: textView.layoutManager.rectForOffset(line1000)!.minY))
+
+    textView.setFont(.monospacedSystemFont(ofSize: 24, weight: .regular), textColor: .blue)
+    harness.frame()
+    #expect(textView.font.pointSize == 24)
+    #expect(textView.layoutManager.estimatedHeight() > small * 1.8)
+    #expect(
+      textView.textStorage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        == textView.font)
+    #expect(
+      textView.textStorage.attribute(.foregroundColor, at: line1000, effectiveRange: nil)
+        as? NSColor == .blue)
+    // The text at the top of the view is still there.
+    let top = textView.layoutManager.textOffsetAtPoint(textView.visibleRect.origin) ?? 0
+    #expect(abs(top - line1000) < 12)
+  }
 }

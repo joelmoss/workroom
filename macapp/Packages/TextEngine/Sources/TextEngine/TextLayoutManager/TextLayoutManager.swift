@@ -214,6 +214,13 @@ public class TextLayoutManager: NSObject {
   }
 
   /// Resets the layout manager to an initial state.
+  /// The typing attributes' font changed: estimate a line's height again, and build every line
+  /// again at it, since a line not laid out keeps its estimate.
+  func resetForNewFont() {
+    _estimateLineHeight = nil
+    reset()
+  }
+
   func reset() {
     lineStorage.removeAll()
     visibleLineIds.removeAll()

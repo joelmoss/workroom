@@ -960,15 +960,21 @@ import os
     /// A real working-tree file seeded into the fixture workroom (matches the `Gemfile` entry in
     /// `changedFiles`), so the in-app file viewer has genuine content to render (issue #117 XCUITest).
     static let seededFileName = "Gemfile"
-    /// The seeded file's contents. The marker is a single contiguous token so a UITest can assert it
-    /// appears in the viewer's text regardless of syntax-token splitting.
-    static let seededFileContent = """
+    /// The seeded file's contents. The markers are single contiguous tokens so a UITest can assert
+    /// them in the viewer's text regardless of syntax-token splitting. It runs past the 5,000 lines
+    /// file tabs used to cut at, to a tail marker (#895), and has one line far wider than a window,
+    /// which wraps, or with wrap off, scrolls sideways.
+    static let seededFileContent =
+      """
       # UITEST_FILE_MARKER
       source "https://rubygems.org"
       gem "rails"
-      """
+      # \(String(repeating: "wide ", count: 120))
+      """ + (1...5_100).map { "\n# line \($0)" }.joined() + "\n# \(seededFileTailMarker)\n"
     /// The distinctive token the XCUITest looks for in the rendered file viewer.
     static let seededFileMarker = "UITEST_FILE_MARKER"
+    /// The seeded file's last line, after 5,100 more.
+    static let seededFileTailMarker = "UITEST_FILE_TAIL"
 
     /// A seeded **Markdown** file, so `MarkdownPreviewUITests` can drive the rendered preview
     /// (`MarkdownWebView`) rather than the `NSTextView` source path the `Gemfile` covers.
@@ -1614,12 +1620,11 @@ import os
       }
       // Seed one real working-tree file matching a `changedFiles` entry (`Gemfile`), so the in-app
       // "Open File" (issue #117) renders actual content instead of `PlainFileViewer`'s "File
-      // unavailable" placeholder — `ChangesPanelUITests` asserts the marker below is on screen. Written
-      // only if absent, so it stays idempotent within a launch.
+      // unavailable" placeholder — `ChangesPanelUITests` asserts the marker below is on screen.
+      // Rewritten every launch, as the Markdown file below is: a copy an older build left, without
+      // the tail `FileTabUITests` looks for, must not outlive a change to it.
       let seededGemfile = workroomDir.appendingPathComponent(seededFileName)
-      if !FileManager.default.fileExists(atPath: seededGemfile.path) {
-        try? seededFileContent.write(to: seededGemfile, atomically: true, encoding: .utf8)
-      }
+      try? seededFileContent.write(to: seededGemfile, atomically: true, encoding: .utf8)
       // Rewritten every launch, not written-if-absent: this content is an assertion fixture, so a stale
       // copy left in the temp dir by an older build must not silently outlive a change to it.
       let seededMarkdown = workroomDir.appendingPathComponent(seededMarkdownFileName)

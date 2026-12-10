@@ -57,6 +57,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
   /// Retains the background-save observer (issue #46) for the app's lifetime.
   private var resignActiveObserver: Any?
 
+  /// The keys that type ⌘+: ⇧⌘= on most layouts, and ⌘+ itself on the keypad or a layout with a
+  /// key of its own for +. Zoom In answers them too while it is on ⌘=, as in every Mac app (#895).
+  nonisolated static let zoomInAliases: Set<KeyChord> = [
+    .key("=", [.command, .shift]), .key("+", .command), .key("+", [.command, .shift]),
+  ]
+
+  /// Whether `chord`, which no shortcut holds, is Zoom In's by being one of `zoomInAliases`.
+  nonisolated static func isZoomInAlias(
+    _ chord: KeyChord?, in table: ShortcutTable = Shortcuts.current
+  ) -> Bool {
+    guard let chord, zoomInAliases.contains(chord) else { return false }
+    return table.match(.key("=", .command))?.action == .zoomIn
+  }
+
   /// The store a shortcut in the key monitor below may act on: the one owning the window the event is
   /// actually headed for, and only while that window has no command-palette dialog up.
   ///
@@ -73,9 +87,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
   /// `registry` is injectable purely so tests don't have to mutate the `WindowRegistry.shared`
   /// singleton — registering on it leaks window registrations into later tests unless every test pairs
   /// its cleanup in tearDown. Production always takes the default.
-  /// ⇧⌘=, which types ⌘+ on most layouts: Zoom In's too while it is on ⌘= (#895).
-  static let zoomInAlias = KeyChord.key("=", [.command, .shift])
-
   @MainActor static func shortcutStore(
     for window: NSWindow?, in registry: WindowRegistry = .shared
   ) -> AppStore? {
@@ -360,8 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       // ⌘+ is ⇧⌘= on most layouts, so Zoom In on ⌘= answers it too, as Zoom In does in every Mac
       // app (#895). Only while a file tab shows its text; otherwise the keys go on, to a terminal's
       // own font size.
-      if match == nil, chord == Self.zoomInAlias,
-        Shortcuts.current.match(.key("=", .command))?.action == .zoomIn,
+      if match == nil, Self.isZoomInAlias(chord),
         MainActor.assumeIsolated({
           guard let store = Self.shortcutStore(for: window), store.focusedFileTab != nil else {
             return false

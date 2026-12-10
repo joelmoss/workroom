@@ -1,0 +1,175 @@
+import XCTest
+
+/// File tabs on the text engine (#895): the whole file shows, past the 5,000 lines they used to
+/// cut at; View ▸ Zoom In, Zoom Out and Actual Size (and ⌘+ typed as ⇧⌘=) zoom the focused file
+/// tab; View ▸ Soft Wrap wraps it or not; and Settings ▸ Editor's controls are there and restore.
+/// Run in the VM, this class only (`make app-uitest-vm`).
+///
+/// Zoom and wrap are read from the text view's frame, the document the scroll view shows: a larger
+/// font makes all 5,100 lines taller, and wrap off makes the document as wide as the seeded file's
+/// widest line, far wider than the window.
+final class FileTabUITests: XCTestCase {
+  override func setUpWithError() throws { continueAfterFailure = false }
+
+  /// Tokens the fixture seeds into the `Gemfile` (`UITestFixture.seededFileContent`).
+  private let headMarker = "UITEST_FILE_MARKER"
+  private let tailMarker = "UITEST_FILE_TAIL"
+
+  private func launchedApp() -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments += ["-WorkroomUITestFixture", "1"]
+    app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+    app.launchArguments += ["-WorkroomUITestInspectorSection", "changes"]
+    app.launch()
+    app.activate()
+    return app
+  }
+
+  private func element(_ app: XCUIApplication, id: String) -> XCUIElement {
+    app.descendants(matching: .any).matching(identifier: id).firstMatch
+  }
+
+  /// Opens the seeded `Gemfile` from its Changes row's Open File, and returns its text view.
+  private func openGemfile(_ app: XCUIApplication) -> XCUIElement {
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    let changesTab = element(app, id: "activitySection.changes")
+    if changesTab.waitForExistence(timeout: 10), !changesTab.isSelected { changesTab.click() }
+    let row = element(app, id: "changes.file.Gemfile")
+    XCTAssertTrue(row.waitForExistence(timeout: 10), "the Gemfile row should render")
+    row.rightClick()
+    let openFile = app.menuItems["Open File"]
+    XCTAssertTrue(openFile.waitForExistence(timeout: 6), "the context menu offers Open File")
+    openFile.click()
+    let text = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", headMarker))
+      .firstMatch
+    XCTAssertTrue(text.waitForExistence(timeout: 10), "the file tab shows the Gemfile")
+    text.click()  // focus the file tab's text
+    return text
+  }
+
+  private func viewMenuItem(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+    app.menuBars.menuBarItems["View"].menuItems[title]
+  }
+
+  /// Opens View, reads whether `title` is enabled, and closes the menu again.
+  private func isEnabled(_ app: XCUIApplication, _ title: String) -> Bool {
+    app.menuBars.menuBarItems["View"].click()
+    let item = viewMenuItem(app, title)
+    XCTAssertTrue(item.waitForExistence(timeout: 5), "View has no \(title)")
+    let enabled = item.isEnabled
+    app.typeKey(.escape, modifierFlags: [])
+    return enabled
+  }
+
+  private func choose(_ app: XCUIApplication, _ title: String) {
+    app.menuBars.menuBarItems["View"].click()
+    let item = viewMenuItem(app, title)
+    XCTAssertTrue(item.waitForExistence(timeout: 5), "View has no \(title)")
+    item.click()
+  }
+
+  /// Waits until `condition` holds of the text view's frame.
+  private func waitForFrame(
+    _ text: XCUIElement, _ message: String, _ condition: (CGRect) -> Bool
+  ) {
+    let deadline = Date().addingTimeInterval(5)
+    while Date() < deadline {
+      if condition(text.frame) { return }
+      usleep(150_000)
+    }
+    XCTFail("\(message); the text view's frame is \(text.frame)")
+  }
+
+  func testTheWholeFileShows() {
+    let app = launchedApp()
+    _ = openGemfile(app)
+    let tail = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", tailMarker))
+      .firstMatch
+    XCTAssertTrue(
+      tail.waitForExistence(timeout: 10), "the file's last line, past 5,000 lines, is shown")
+  }
+
+  func testZoomStepsTheFocusedFileTabAndActualSizeReturnsIt() {
+    let app = launchedApp()
+    let text = openGemfile(app)
+    let height = text.frame.height
+    XCTAssertFalse(isEnabled(app, "Actual Size"), "at its own size, Actual Size is off")
+
+    choose(app, "Zoom In")
+    waitForFrame(text, "Zoom In makes every line taller") { $0.height > height * 1.03 }
+    let zoomed = text.frame.height
+    XCTAssertTrue(isEnabled(app, "Actual Size"))
+
+    // ⌘+, typed as ⇧⌘= on this layout, zooms in too.
+    app.typeKey("=", modifierFlags: [.command, .shift])
+    waitForFrame(text, "⌘+ zooms in again") { $0.height > zoomed * 1.03 }
+
+    choose(app, "Actual Size")
+    waitForFrame(text, "Actual Size returns the text to its size") {
+      abs($0.height - height) < height * 0.01
+    }
+    choose(app, "Zoom Out")
+    waitForFrame(text, "Zoom Out makes every line shorter") { $0.height < height * 0.97 }
+    choose(app, "Actual Size")
+  }
+
+  func testSoftWrapTogglesForTheFocusedFileTab() {
+    let app = launchedApp()
+    let text = openGemfile(app)
+    let window = app.windows.firstMatch.frame
+    XCTAssertLessThan(text.frame.width, window.width, "wrapped by default: as wide as the tab")
+
+    choose(app, "Soft Wrap")
+    waitForFrame(text, "unwrapped, the widest line sets the width") { $0.width > window.width }
+
+    choose(app, "Soft Wrap")
+    waitForFrame(text, "wrapped again") { $0.width < window.width }
+  }
+
+  /// A terminal focused: there is no file tab to zoom, so the items are off and ⌘+, ⌘- and ⌘0
+  /// stay the terminal's.
+  func testZoomIsOffWithATerminalFocused() {
+    let app = launchedApp()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    XCTAssertFalse(isEnabled(app, "Zoom In"))
+    XCTAssertFalse(isEnabled(app, "Soft Wrap"))
+  }
+
+  func testEditorSettingsChangeAndRestore() {
+    let app = launchedApp()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    let appMenu = app.menuBarItems.element(boundBy: 1)
+    XCTAssertTrue(appMenu.waitForExistence(timeout: 10), "no app menu")
+    appMenu.click()
+    app.menuItems["Settings…"].click()
+    let pane = element(app, id: "settingsPane.editor")
+    XCTAssertTrue(pane.waitForExistence(timeout: 10), "the Settings sidebar has no Editor row")
+    pane.click()
+    XCTAssertTrue(element(app, id: "settings.editor.preview").waitForExistence(timeout: 5))
+
+    let font = app.popUpButtons["settings.control.editorFontFamily"]
+    XCTAssertTrue(font.waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      (font.value as? String)?.hasPrefix("Same as Terminal") == true,
+      "the font follows the terminal's by default; got \(String(describing: font.value))")
+
+    let restore = app.buttons["settings.control.editorRestoreDefaults"]
+    XCTAssertFalse(restore.isEnabled, "nothing to restore at the defaults")
+    let wrap = app.checkBoxes["settings.control.editorSoftWrap"]
+    XCTAssertTrue(wrap.waitForExistence(timeout: 5))
+    wrap.click()
+    XCTAssertTrue(restore.waitForEnabled(), "a change can be restored")
+    restore.click()
+    XCTAssertTrue(restore.waitForEnabled(false), "restored to the defaults")
+  }
+}
+
+extension XCUIElement {
+  /// Waits until the element is enabled, or isn't.
+  fileprivate func waitForEnabled(_ enabled: Bool = true, timeout: TimeInterval = 5) -> Bool {
+    let predicate = NSPredicate(format: "isEnabled == %@", NSNumber(value: enabled))
+    return XCTWaiter().wait(
+      for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout)
+      == .completed
+  }
+}

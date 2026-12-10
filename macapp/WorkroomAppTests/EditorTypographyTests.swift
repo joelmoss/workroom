@@ -29,6 +29,21 @@ final class EditorTypographyTests: XCTestCase {
     XCTAssertEqual(editor.font(zoom: 100, terminal: terminal).pointSize, 72)
   }
 
+  /// What a new user sees: the terminal's built-in font, the one Workroom bundles, not the
+  /// system's monospaced font standing in for it. And the same font each time it is asked for, so
+  /// a file tab doesn't set its text's font again on every redraw.
+  func testTheDefaultIsTheTerminalsBuiltInFontAndStable() {
+    TerminalFontCatalog.registerBundledFonts()
+    let terminal = TerminalTypography()
+    let font = EditorTypography.defaults.font(zoom: 0, terminal: terminal)
+    XCTAssertEqual(font.familyName, TerminalFontCatalog.builtInFamily)
+    XCTAssertEqual(Double(font.pointSize), terminal.size)
+    XCTAssertEqual(font, EditorTypography.defaults.font(zoom: 0, terminal: terminal))
+    XCTAssertEqual(
+      EditorTypography(family: "Menlo").font(zoom: 1, terminal: terminal),
+      EditorTypography(family: "Menlo").font(zoom: 1, terminal: terminal))
+  }
+
   /// A family this Mac doesn't have draws in the system's monospaced font, not a proportional
   /// fallback.
   func testAMissingFamilyFallsBackToAMonospacedFont() {
