@@ -14,10 +14,23 @@ import WorkroomVCS
 @Observable
 final class FileContentLoader {
   /// A loaded file: its whole text, and the grammar that colours it, from its path or else its
-  /// first line's shebang (`#!/usr/bin/env bash`); nil leaves it plain.
-  struct Text: Equatable {
+  /// first line's shebang (`#!/usr/bin/env bash`); nil leaves it plain. One read of the file, so
+  /// two are equal only when they are the same read: a file read again unchanged keeps its first.
+  @MainActor final class Text: Equatable {
     let content: String
     let grammar: GrammarID?
+    /// This read's own number, never reused: the text view sets its text again only for a new one.
+    let id: Int
+    private static var lastID = 0
+
+    init(content: String, grammar: GrammarID?) {
+      self.content = content
+      self.grammar = grammar
+      Self.lastID &+= 1
+      id = Self.lastID
+    }
+
+    nonisolated static func == (lhs: Text, rhs: Text) -> Bool { lhs === rhs }
   }
 
   /// The read outcome, classified purely from the file's bytes (no I/O) so the gating is
@@ -34,8 +47,23 @@ final class FileContentLoader {
   nonisolated static let maxBytes = 8 * 1024 * 1024
 
   private(set) var state: LoadState<Text> = .loading
-  /// Bumped when a file finishes loading, so the text view sets its text again only then.
-  private(set) var loadToken = 0
+  /// The file `state` is for.
+  private(set) var key: FileTextCache.Key?
+  /// The files read lately, shown at once when a viewer shows one of them again.
+  private let cache: FileTextCache
+
+  init(cache: FileTextCache = .shared) {
+    self.cache = cache
+  }
+
+  /// What to show for the file `key` names, in the frame that first names it: what this loader
+  /// read for it, or else the text it had when last read, or else `.loading` until it is read.
+  /// So a tab switched back to, or the preview tab pointed at a file again, shows no blank frame.
+  func shown(for key: FileTextCache.Key) -> LoadState<Text> {
+    if key == self.key { return state }
+    if let text = cache.text(for: key) { return .loaded(text) }
+    return .loading
+  }
   /// The path of whichever `.task(id:)` invocation most recently started a load at this
   /// view-identity slot — a generation token, held ALONGSIDE `Task.isCancelled` rather than
   /// instead of it. Retargeting the pane swaps the id value at a stable slot (the view instance is
@@ -53,23 +81,34 @@ final class FileContentLoader {
   /// feed find; nil for anything else, a stale read included.
   func load(path: String, directory: String, location: RepositoryLocation?) async -> String? {
     activePath = path
-    state = .loading
+    let key = FileTextCache.Key(directory: directory, path: path, location: location)
+    // What the viewer already shows for it, while it is read again.
+    state = shown(for: key)
+    self.key = key
     let outcome = await Self.loadOutcome(directory: directory, location: location, relative: path)
     // Stale-write guard (see `activePath`): a slow read of the file this pane USED to show must
     // never paint file A's text into file B's slot.
     guard !Task.isCancelled, activePath == path else { return nil }
-    switch outcome {
-    case .none: state = .failed("File unavailable")
-    case .empty: state = .empty
-    case .binary: state = .binary
-    case .tooLarge: state = .tooLarge
-    case .text(let content):
-      let grammar = SyntaxLanguage.grammar(forPath: path, firstLine: Self.shebang(of: content))
-      state = .loaded(Text(content: content, grammar: grammar))
-      loadToken &+= 1
+    guard case .text(let content) = outcome else {
+      cache.remove(key)
+      switch outcome {
+      case .empty: state = .empty
+      case .binary: state = .binary
+      case .tooLarge: state = .tooLarge
+      case .none, .text: state = .failed("File unavailable")
+      }
+      return nil
+    }
+    // Unchanged: the same text, so the view doesn't set it again.
+    if case .loaded(let shown) = state, shown.content == content {
+      cache.store(shown, for: key)
       return content
     }
-    return nil
+    let grammar = SyntaxLanguage.grammar(forPath: path, firstLine: Self.shebang(of: content))
+    let text = Text(content: content, grammar: grammar)
+    cache.store(text, for: key)
+    state = .loaded(text)
+    return content
   }
 
   /// The most of a file's first line `shebang(of:)` reads, in UTF-8 bytes.

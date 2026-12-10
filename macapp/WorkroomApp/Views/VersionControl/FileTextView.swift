@@ -13,7 +13,7 @@ import TextEngine
 /// and the text wraps as View ▸ Soft Wrap says for the tab.
 struct FileTextView: NSViewRepresentable {
   let content: String
-  /// Bumped by the loader for each file it loads: the text is set again only then.
+  /// The read's own number (`FileContentLoader.Text.id`): the text is set again only for a new one.
   let contentID: Int
   let grammar: GrammarID?
   let font: NSFont

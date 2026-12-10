@@ -78,7 +78,7 @@ struct PlainFileViewer: View {
   }
 
   var body: some View {
-    content(for: loader.state)
+    content(for: shown)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       // Find bar (source mode only — preview has no in-text find), top-trailing over a focused pane.
       .overlay(alignment: .topTrailing) {
@@ -102,15 +102,24 @@ struct PlainFileViewer: View {
       .onChange(of: showingPreview) { _, preview in if preview { previewRendered = false } }
   }
 
+  /// The file this viewer names.
+  private var fileKey: FileTextCache.Key {
+    FileTextCache.Key(directory: directory, path: descriptor.path, location: repositoryLocation)
+  }
+
+  /// What shows for it: in the frame that first names it, the text it had when last read.
+  private var shown: LoadState<FileContentLoader.Text> { loader.shown(for: fileKey) }
+
   /// Whose text find searches: this viewer's, as it last loaded. Unique across panes (the
-  /// loader's identity) and across loads (its token).
+  /// loader's identity) and across reads that changed the text.
   private var findKey: AnyHashable {
-    AnyHashable([ObjectIdentifier(loader).hashValue, loader.loadToken])
+    let read = if case .loaded(let text) = shown { text.id } else { 0 }
+    return AnyHashable([ObjectIdentifier(loader).hashValue, read])
   }
 
   /// The file's text, empty until a text file loads.
   private var text: String {
-    if case .loaded(let text) = loader.state { return text.content }
+    if case .loaded(let text) = shown { return text.content }
     return ""
   }
 
@@ -165,7 +174,7 @@ struct PlainFileViewer: View {
       // Source: the text engine, read-only and selectable, with line numbers, find's matches and
       // syntax colour for the lines near the view.
       FileTextView(
-        content: text.content, contentID: loader.loadToken, grammar: text.grammar,
+        content: text.content, contentID: text.id, grammar: text.grammar,
         font: editorFont, wraps: softWrapOverride ?? editorSoftWrap, tokens: tokens,
         themeGeneration: themeGeneration,
         label: (descriptor.path as NSString).lastPathComponent,
