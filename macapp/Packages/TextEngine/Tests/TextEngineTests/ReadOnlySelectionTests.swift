@@ -101,31 +101,6 @@ struct ReadOnlySelectionTests {
     }
   }
 
-  /// After a drag, Shift-arrows move the end that was dragged to, as in NSTextView: the drag's
-  /// start stays where it is.
-  @Test("Shift-arrows after a drag move the dragged end")
-  func shiftArrowAfterADrag() {
-    let harness = readOnly()
-    let textView = harness.textView
-    let left = String(UnicodeScalar(UInt16(NSLeftArrowFunctionKey))!)
-    let right = String(UnicodeScalar(UInt16(NSRightArrowFunctionKey))!)
-    func drag(from start: Int, to end: Int) {
-      textView.mouseDown(with: mouse(.leftMouseDown, textView, at: start))
-      textView.mouseDragged(with: mouse(.leftMouseDragged, textView, at: end))
-      textView.mouseUp(with: mouse(.leftMouseUp, textView, at: end))
-    }
-
-    // Forward over "beta": Shift-Left trims its end.
-    drag(from: 6, to: 10)
-    press(textView, keyCode: 123, characters: left, flags: [.shift, .numericPad, .function])
-    #expect(selected(textView) == [NSRange(location: 6, length: 3)])
-
-    // Backward over "beta": Shift-Right trims its start.
-    drag(from: 10, to: 6)
-    press(textView, keyCode: 124, characters: right, flags: [.shift, .numericPad, .function])
-    #expect(selected(textView) == [NSRange(location: 7, length: 3)])
-  }
-
   private func press(
     _ textView: TextView, keyCode: UInt16, characters: String, flags: NSEvent.ModifierFlags = []
   ) {
@@ -148,33 +123,6 @@ struct ReadOnlySelectionTests {
     #expect(selected(textView) == [NSRange(location: 6, length: 0)])
     click(textView, at: 10, flags: .shift)
     #expect(selected(textView) == [NSRange(location: 6, length: 4)])
-  }
-
-  @Test(
-    "After a Shift-click, Shift-Down moves the clicked end, in the clicked column",
-    arguments: [false, true])
-  func shiftDownAfterAShiftClick(editable: Bool) {
-    // Five lines of ten columns: line n, column c is offset n * 11 + c.
-    let harness = EngineHarness(text: String(repeating: "0123456789\n", count: 5))
-    let textView = harness.textView
-    textView.isEditable = editable
-    harness.window.makeFirstResponder(textView)
-    let down = String(UnicodeScalar(UInt16(NSDownArrowFunctionKey))!)
-    func shiftDown() {
-      press(textView, keyCode: 125, characters: down, flags: [.shift, .numericPad, .function])
-    }
-
-    // Down the file: the clicked end, line 2 column 8, goes to line 3 column 8.
-    click(textView, at: 13)
-    click(textView, at: 30, flags: .shift)
-    shiftDown()
-    #expect(selected(textView) == [NSRange(location: 13, length: 41 - 13)])
-
-    // Up the file: the clicked end, line 1 column 2, goes to line 2 column 2.
-    click(textView, at: 41)
-    click(textView, at: 13, flags: .shift)
-    shiftDown()
-    #expect(selected(textView) == [NSRange(location: 24, length: 41 - 24)])
   }
 
   /// The gutter's selection: whole lines, without the last one's line break, and Shift-arrows

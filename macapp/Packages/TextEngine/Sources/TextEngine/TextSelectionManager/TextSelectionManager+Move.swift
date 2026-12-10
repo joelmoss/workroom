@@ -55,7 +55,19 @@ extension TextSelectionManager {
         selection.range.location = selection.range.max
       }
       selection.range.length = 0
+      // The caret left has no anchor, and its own column, as in NSTextView: upstream kept the
+      // selection's, so Shift-Left after Right gave a negative length.
+      selection.pivot = nil
+      selection.suggestedXPos = layoutManager?.rectForOffset(selection.range.location)?.minX
       return
+    }
+
+    // Up and Down from a selection go from its start's column, as in NSTextView: upstream used
+    // the column of the end the keys last moved.
+    if !modifySelection && !selection.range.isEmpty && destination == .character
+      && (direction == .up || direction == .down)
+    {
+      selection.suggestedXPos = layoutManager?.rectForOffset(selection.range.location)?.minX
     }
 
     // Update pivot if necessary
@@ -67,6 +79,7 @@ extension TextSelectionManager {
     let startLocation = findSelectionStartLocation(
       selection,
       direction: direction,
+      destination: destination,
       modifySelection: modifySelection
     )
 
@@ -93,6 +106,7 @@ extension TextSelectionManager {
   private func findSelectionStartLocation(
     _ selection: TextSelectionManager.TextSelection,
     direction: TextSelectionManager.Direction,
+    destination: TextSelectionManager.Destination,
     modifySelection: Bool
   ) -> Int {
     if modifySelection {
@@ -115,6 +129,11 @@ extension TextSelectionManager {
         }
       }
     } else {
+      // Down goes below the last selected character, as in NSTextView: upstream went from the
+      // selection's end, a line too far after a line selected with its line break.
+      if direction == .down && destination == .character && !selection.range.isEmpty {
+        return selection.range.max - 1
+      }
       if direction == .forward || (direction == .down && !selection.range.isEmpty) {
         return selection.range.max
       } else {
@@ -138,6 +157,13 @@ extension TextSelectionManager {
     case .backward:
       selection.pivot = selection.range.max
     }
+    // The end that moves keeps its own column, as in NSTextView: upstream kept the start's, so
+    // Shift-Down on a double-clicked word moved its end down in its start's column.
+    if !selection.range.isEmpty {
+      let moving =
+        selection.pivot == selection.range.location ? selection.range.max : selection.range.location
+      selection.suggestedXPos = layoutManager?.rectForOffset(moving)?.minX
+    }
   }
 
   private func updateSelectionXPos(
@@ -146,20 +172,23 @@ extension TextSelectionManager {
     direction: TextSelectionManager.Direction,
     destination: TextSelectionManager.Destination
   ) {
+    // Only a move by line or page keeps the column it went down or up from, as in NSTextView:
+    // upstream kept it across a move to the start or end of the text too.
+    let keepsColumn = destination == .character || destination == .page
     switch direction {
     case .up:
-      if destination != .line {
+      if keepsColumn {
         selection.suggestedXPos =
           selection.suggestedXPos ?? layoutManager?.rectForOffset(range.location)?.minX
       } else {
-        selection.suggestedXPos = nil
+        selection.suggestedXPos = layoutManager?.rectForOffset(range.location)?.minX
       }
     case .down:
-      if destination == .line {
-        selection.suggestedXPos = layoutManager?.rectForOffset(range.max)?.minX
-      } else {
+      if keepsColumn {
         selection.suggestedXPos =
           selection.suggestedXPos ?? layoutManager?.rectForOffset(range.max)?.minX
+      } else {
+        selection.suggestedXPos = layoutManager?.rectForOffset(range.max)?.minX
       }
     case .forward:
       selection.suggestedXPos = layoutManager?.rectForOffset(range.max)?.minX
