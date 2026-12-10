@@ -64,7 +64,7 @@ final class FileContentLoader {
     case .binary: state = .binary
     case .tooLarge: state = .tooLarge
     case .text(let content):
-      let grammar = SyntaxLanguage.grammar(forPath: path, firstLine: Self.firstLine(of: content))
+      let grammar = SyntaxLanguage.grammar(forPath: path, firstLine: Self.shebang(of: content))
       state = .loaded(Text(content: content, grammar: grammar))
       loadToken &+= 1
       return content
@@ -72,9 +72,16 @@ final class FileContentLoader {
     return nil
   }
 
-  /// The text before the first line break, for a shebang.
-  nonisolated static func firstLine(of text: String) -> String {
-    String(text.prefix { $0 != "\n" && $0 != "\r\n" })
+  /// The most of a file's first line `shebang(of:)` reads, in UTF-8 bytes.
+  nonisolated static let shebangLimit = 256
+
+  /// A script's `#!` line, or nil when the file doesn't start with `#!`. Reads at most
+  /// `shebangLimit` bytes, so an 8 MB file that is one line is not walked on the main thread.
+  nonisolated static func shebang(of text: String) -> String? {
+    guard text.utf8.starts(with: "#!".utf8) else { return nil }
+    let start = text.utf8.prefix(shebangLimit)
+    let line = start.prefix { $0 != UInt8(ascii: "\n") && $0 != UInt8(ascii: "\r") }
+    return String(decoding: line, as: UTF8.self)
   }
 
   // MARK: Pure helpers (unit-tested)
