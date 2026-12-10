@@ -67,6 +67,11 @@ struct FileTextView: NSViewRepresentable {
       textView.font = font
       textView.textColor = tokens.nsFg
       textView.setText(content)
+      // At its top, the top inset above it: the clip view starts at 0 until it is scrolled,
+      // which put the text 8 points higher than after any later scroll or zoom.
+      let clip = container.scrollView.contentView
+      clip.scroll(to: NSPoint(x: 0, y: -container.scrollView.contentInsets.top))
+      container.scrollView.reflectScrolledClipView(clip)
       coordinator.themeGeneration = themeGeneration
       coordinator.highlighter = FileTabHighlighter(
         textView: textView, content: content, grammar: grammar, tokens: tokens)

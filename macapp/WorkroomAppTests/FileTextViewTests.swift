@@ -112,6 +112,9 @@ final class FileTextViewTests: XCTestCase {
     host.layoutSubtreeIfNeeded()
     let shown = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self))
     shown.textView.layout()
+    XCTAssertEqual(
+      shown.scrollView.contentView.bounds.minY, -shown.scrollView.contentInsets.top,
+      "a file opens at its top, the top inset above it")
     let height = shown.textView.layoutManager.estimatedHeight()
     let gutterWidth = shown.gutter.frame.width
 
@@ -182,6 +185,21 @@ final class FileTextViewTests: XCTestCase {
     XCTAssertTrue(
       container.textView.visibleRect.contains(rect ?? .zero),
       "in view: visible \(container.textView.visibleRect), match \(String(describing: rect))")
+  }
+
+  /// At the top of the file, a zoom in and out leaves the text where it was: the top inset
+  /// above it, not more.
+  func testAZoomAtTheTopKeepsTheTopInset() {
+    container.scrollView.contentView.scroll(to: NSPoint(x: 0, y: -8))
+    let textView = container.textView
+    let font = textView.font
+    textView.setFont(
+      .monospacedSystemFont(ofSize: font.pointSize + 1, weight: .regular), textColor: .white)
+    textView.layout()
+    XCTAssertEqual(container.scrollView.contentView.bounds.minY, -8, "zoomed in")
+    textView.setFont(font, textColor: .white)
+    textView.layout()
+    XCTAssertEqual(container.scrollView.contentView.bounds.minY, -8, "back to its size")
   }
 
   /// The gutter draws the numbers of the lines in view, not only its fill and rule: at the top of
