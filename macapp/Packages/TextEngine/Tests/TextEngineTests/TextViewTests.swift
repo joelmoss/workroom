@@ -118,6 +118,27 @@ struct TextViewTests {
     #expect(abs(top - line1000) < 12)
   }
 
+  @Test(
+    "A new font keeps the row at the top of the view there, partway through a wrapped line",
+    arguments: [600, 4_000])  // a line typeset whole, and one laid out a row at a time
+  func setFontKeepsTheTopRowOfAWrappedLine(wordCount: Int) {
+    // A paragraph, then one wrapped line scrolled to a row well into it.
+    let words = (0..<wordCount).map { "w\($0)" }
+    let harness = EngineHarness(
+      text: "intro\n" + words.joined(separator: " "), size: NSSize(width: 800, height: 120))
+    let textView = harness.textView
+    let anchor = (textView.string as NSString).range(of: "w\(wordCount / 2) ").location
+    harness.scroll(to: NSPoint(x: 0, y: textView.layoutManager.rectForOffset(anchor)!.minY))
+    let before = textView.layoutManager.textOffsetAtPoint(textView.visibleRect.origin) ?? 0
+    #expect(before > 1_000, "scrolled into the line")
+
+    textView.setFont(.monospacedSystemFont(ofSize: 16, weight: .regular), textColor: .black)
+    harness.frame()
+    let after = textView.layoutManager.textOffsetAtPoint(textView.visibleRect.origin) ?? 0
+    // Within a row of it (a row here is about 100 characters), not back at the line's start.
+    #expect(abs(after - before) < 150)
+  }
+
   @Test("A new font or text takes the old rows off screen: only the rows laid out stay drawn")
   func resetRemovesTheOldRows() {
     let text = (0..<200).map { "line \($0)" }.joined(separator: "\n")
