@@ -255,6 +255,19 @@ final class FileTreeTests: XCTestCase {
     XCTAssertEqual(FileContentLoader.classify(data: data), .text("let x = 1\n"))
   }
 
+  // MARK: FileContentLoader.shebang
+
+  /// Only a file that starts with `#!` has one, and only its start is read: a minified file
+  /// that is one long line is not walked to its end.
+  func testShebangReadsOnlyTheStartOfAScript() {
+    XCTAssertEqual(FileContentLoader.shebang(of: "#!/bin/sh\necho hi\n"), "#!/bin/sh")
+    XCTAssertEqual(
+      FileContentLoader.shebang(of: "#!/usr/bin/env ruby\r\nputs 1"), "#!/usr/bin/env ruby")
+    XCTAssertNil(FileContentLoader.shebang(of: String(repeating: "x", count: 100_000)))
+    let long = FileContentLoader.shebang(of: "#!" + String(repeating: "a", count: 100_000))
+    XCTAssertLessThanOrEqual(long?.utf8.count ?? .max, FileContentLoader.shebangLimit)
+  }
+
   // MARK: FileContentLoader.splitLines
 
   func testSplitLinesDropsTrailingNewlinePhantom() {
