@@ -39,6 +39,16 @@ struct GlyphDrawing {
     guard count > 0 else { return }
     // Read as the dictionary Core Text gives: making a Swift one of it costs more than drawing.
     let attributes = CTRunGetAttributes(run) as NSDictionary
+    // A run wholly outside the clip, as most of a wide row's are with wrap off, isn't read
+    // glyph by glyph, and its underline is outside too. Glyphs are in visual order: the first is
+    // the leftmost, right to left too.
+    if let clip {
+      var first = CGPoint.zero
+      CTRunGetPositions(run, CFRange(location: 0, length: 1), &first)
+      let minX = first.x + origin.x
+      let maxX = minX + CGFloat(CTRunGetTypographicBounds(run, CFRange(), nil, nil, nil))
+      if maxX < clip.minX - Self.overhang || minX > clip.maxX + Self.overhang { return }
+    }
     // Core Text gives every run the font it typeset it with.
     guard let runFont = attributes[NSAttributedString.Key.font] as? NSFont else { return }
     let font = runFont as CTFont

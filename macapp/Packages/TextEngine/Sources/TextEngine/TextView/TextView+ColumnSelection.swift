@@ -19,10 +19,17 @@ extension TextView {
     let end = CGPoint(x: max(pointA.x, pointB.x), y: max(pointA.y, pointB.y))
 
     // Collect all overlapping text ranges
-    var selectedRanges: [NSRange] = layoutManager.linesStartingAt(start.y, until: end.y).flatMap {
-      textLine in
+    // Gathered first: breaking a long line's rows changes its height in the line storage.
+    let lines = Array(layoutManager.linesStartingAt(start.y, until: end.y))
+    var selectedRanges: [NSRange] = lines.flatMap { textLine in
       // Collect fragment ranges
-      return textLine.data.lineFragments.compactMap { lineFragment -> NSRange? in
+      // A long line's rows only between the two points: they are broken and typeset to be read.
+      let fragments =
+        textLine.data.longRows == nil
+        ? Array(textLine.data.lineFragments)
+        : layoutManager.rowsBroken(
+          in: textLine, from: start.y - textLine.yPos, to: end.y - textLine.yPos)
+      return fragments.compactMap { lineFragment -> NSRange? in
         let startOffset = self.layoutManager.textOffsetAtPoint(
           start,
           fragmentPosition: lineFragment,

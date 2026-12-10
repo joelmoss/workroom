@@ -31,10 +31,28 @@ extension TextView {
       selectionManager.drawSelections(in: visibleRect)
 
       if lastFrame != .zero {
-        scrollView.contentView.scrollToVisible(lastFrame)
+        scrollView.contentView.scrollToVisible(sidewaysStep(lastFrame))
         scrollView.reflectScrolledClipView(scrollView.contentView)
       }
     }
+  }
+
+  /// With wrap off, a caret that leaves the view sideways scrolls it a third of its width, not
+  /// just far enough to show the caret: typing at the right edge would otherwise scroll every
+  /// keystroke, and each scroll lays out and draws the lines in view again.
+  func sidewaysStep(_ rect: CGRect) -> CGRect {
+    guard !wrapLines else { return rect }
+    let visible = visibleRect
+    let step = (visible.width / 3).rounded()
+    var rect = rect
+    if rect.maxX > visible.maxX {
+      rect.size.width += step
+    } else if rect.minX < visible.minX {
+      let left = max(rect.minX - step, 0)
+      rect.size.width += rect.minX - left
+      rect.origin.x = left
+    }
+    return rect
   }
 
   /// Scrolls the view to the specified range.

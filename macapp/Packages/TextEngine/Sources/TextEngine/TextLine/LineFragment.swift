@@ -52,6 +52,18 @@ public final class LineFragment: Identifiable, Equatable {
   public internal(set) weak var textLine: TextLine?
   public internal(set) var lineRange: NSRange = .notFound
   public var contents: [FragmentContent]
+  /// A long line's rows (``LongLineRows``) are typeset only when they are looked at: until then a
+  /// row has no contents, and an estimate stands for `estimatedRows` rows not yet broken.
+  var isShaped = true
+  var shapeGeneration = 0
+  var estimatedRows = 0
+  var isEstimate: Bool { estimatedRows > 0 }
+  /// Whether this row of a long line only stands in, for a frame or two, between rows broken
+  /// again after an edit and the rows the edit kept: no row starts where it does.
+  var isBridge = false
+  /// Whether this is a row broken from its start, as the rows around it were: neither an estimate
+  /// nor a bridge.
+  var isBroken: Bool { !isEstimate && !isBridge }
   public var width: CGFloat
   public var height: CGFloat
   public var descent: CGFloat

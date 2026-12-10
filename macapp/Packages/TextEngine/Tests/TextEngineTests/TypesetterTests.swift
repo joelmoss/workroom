@@ -30,6 +30,29 @@ class TypesetterTests: XCTestCase {
     continueAfterFailure = false
   }
 
+  /// Each wrapped fragment's CTLine holds that fragment's text only: one built to the break's
+  /// offset in the line, not its length, ran on past it, and typesetting a long wrapped line grew
+  /// with the square of its length.
+  func test_WrappedFragmentsHoldOnlyTheirText() {
+    for strategy in [LineBreakStrategy.word, .character] {
+      let text = String(repeating: "abcd efgh ", count: 100)
+      typesetter.typeset(
+        NSAttributedString(string: text, attributes: attributes),
+        documentRange: NSRange(location: 0, length: text.utf16.count),
+        displayData: TextLine.DisplayData(
+          maxWidth: 100, lineHeightMultiplier: 1.0, estimatedLineHeight: 20.0,
+          breakStrategy: strategy),
+        markedRanges: nil
+      )
+      XCTAssertGreaterThan(typesetter.lineFragments.count, 10)
+      for fragment in typesetter.lineFragments {
+        let typeset = fragment.data.contents.reduce(0) { $0 + $1.length }
+        XCTAssertEqual(typeset, fragment.range.length, "\(strategy)")
+        XCTAssertLessThanOrEqual(fragment.data.width, 100, "\(strategy)")
+      }
+    }
+  }
+
   func test_LineFeedBreak() {
     typesetter.typeset(
       NSAttributedString(string: "testline\n"),

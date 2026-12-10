@@ -22,9 +22,15 @@ final public class Typesetter {
 
     enum RunType {
       case attachment(AnyTextAttachment)
-      case string(CTTypesetter)
+      /// The run's text, and its typesetter.
+      case string(NSAttributedString, CTTypesetter)
     }
   }
+
+  /// Hands the typesetter the text of a range of the line, in offsets from the line's start. Only
+  /// the runs between attachments are asked for, so text an attachment stands for (the hidden end
+  /// of a cut line) is never copied.
+  typealias LineText = (NSRange) -> NSAttributedString
 
   public var documentRange: NSRange?
   public var lineFragments = TextLineStorage<LineFragment>()
@@ -41,15 +47,29 @@ final public class Typesetter {
     attachments: [AnyTextAttachment] = []
   ) {
     let string = makeString(string: string, markedRanges: markedRanges)
+    typeset(
+      { string.attributedSubstring(from: $0) }, documentRange: documentRange,
+      displayData: displayData, attachments: attachments)
+  }
+
+  /// Typesets the line at `documentRange`, asking `text` for the text of each run between
+  /// attachments.
+  func typeset(
+    _ text: LineText,
+    documentRange: NSRange,
+    displayData: TextLine.DisplayData,
+    attachments: [AnyTextAttachment]
+  ) {
     lineFragments.removeAll()
 
     // Fast path
-    if string.length == 0 || displayData.maxWidth <= 0 {
-      typesetEmptyLine(displayData: displayData, string: string)
+    if documentRange.length == 0 || displayData.maxWidth <= 0 {
+      typesetEmptyLine(
+        displayData: displayData, string: text(NSRange(location: 0, length: 0)))
       return
     }
     let (lines, maxHeight) = typesetLineFragments(
-      string: string,
+      text: text,
       documentRange: documentRange,
       displayData: displayData,
       attachments: attachments
@@ -80,7 +100,7 @@ final public class Typesetter {
   ///   - attachments: Any text attachments overlapping the string reference.
   /// - Returns: A series of content runs making up this line.
   func createContentRuns(
-    string: NSAttributedString,
+    text: LineText,
     documentRange: NSRange,
     attachments: [AnyTextAttachment]
   ) -> [ContentRun] {
@@ -89,18 +109,18 @@ final public class Typesetter {
     let maxPosition = documentRange.length
     var runs: [ContentRun] = []
 
+    func textRun(_ range: NSRange) -> ContentRun {
+      let substring = text(range)
+      return ContentRun(
+        range: range, type: .string(substring, CTTypesetterCreateWithAttributedString(substring)))
+    }
+
     while currentPosition < maxPosition {
       guard let nextAttachment = attachments.first else {
         // No attachments, use the remaining length
         if maxPosition > currentPosition {
-          let range = NSRange(location: currentPosition, length: maxPosition - currentPosition)
-          let substring = string.attributedSubstring(from: range)
           runs.append(
-            ContentRun(
-              range: range,
-              type: .string(CTTypesetterCreateWithAttributedString(substring))
-            )
-          )
+            textRun(NSRange(location: currentPosition, length: maxPosition - currentPosition)))
         }
         break
       }
@@ -112,12 +132,8 @@ final public class Typesetter {
       )
 
       // Use the space before the attachment
-      if nextAttachment.range.location > currentPosition {
-        let range = NSRange(start: currentPosition, end: attachmentRange.location)
-        let substring = string.attributedSubstring(from: range)
-        runs.append(
-          ContentRun(range: range, type: .string(CTTypesetterCreateWithAttributedString(substring)))
-        )
+      if attachmentRange.location > currentPosition {
+        runs.append(textRun(NSRange(start: currentPosition, end: attachmentRange.location)))
       }
 
       runs.append(ContentRun(range: attachmentRange, type: .attachment(nextAttachment)))
@@ -130,23 +146,23 @@ final public class Typesetter {
   // MARK: - Typeset Content Runs
 
   func typesetLineFragments(
-    string: NSAttributedString,
+    text: LineText,
     documentRange: NSRange,
     displayData: TextLine.DisplayData,
     attachments: [AnyTextAttachment]
   ) -> (lines: [TextLineStorage<LineFragment>.BuildItem], maxHeight: CGFloat) {
     let contentRuns = createContentRuns(
-      string: string, documentRange: documentRange, attachments: attachments)
+      text: text, documentRange: documentRange, attachments: attachments)
     var context = TypesetContext(documentRange: documentRange, displayData: displayData)
 
     for run in contentRuns {
       switch run.type {
       case .attachment(let attachment):
         context.appendAttachment(attachment)
-      case .string(let typesetter):
+      case .string(let substring, let typesetter):
         layoutTextUntilLineBreak(
           context: &context,
-          string: string,
+          substring: substring,
           range: run.range,
           typesetter: typesetter,
           displayData: displayData
@@ -165,13 +181,11 @@ final public class Typesetter {
 
   func layoutTextUntilLineBreak(
     context: inout TypesetContext,
-    string: NSAttributedString,
+    substring: NSAttributedString,
     range: NSRange,
     typesetter: CTTypesetter,
     displayData: TextLine.DisplayData
   ) {
-    let substring = string.attributedSubstring(from: range)
-
     // Layout as many fragments as possible in this content run
     while context.currentPosition < range.max {
       // The line break indicates the distance from the range we’re typesetting on that should be broken at.
@@ -183,14 +197,16 @@ final public class Typesetter {
         constrainingWidth: displayData.maxWidth - context.fragmentContext.width
       )
 
-      // Indicates the subrange on the range that the typesetter knows about. This may not be the entire line
-      let typesetSubrange = NSRange(
-        location: context.currentPosition - range.location, length: lineBreak)
+      // Indicates the subrange on the range that the typesetter knows about. This may not be the entire line.
+      // `lineBreak` is an offset in the run, not a length: a fragment's CTLine ends there, not past it.
+      let start = context.currentPosition - range.location
+      let typesetSubrange = NSRange(location: start, length: lineBreak - start)
       let typesetData = typesetLine(typesetter: typesetter, range: typesetSubrange)
 
       // The typesetter won't tell us if 0 characters can fit in the constrained space. This checks to
       // make sure we can fit something. If not, we pop and continue
-      if lineBreak == 1 && context.fragmentContext.width + typesetData.width > displayData.maxWidth
+      if typesetSubrange.length == 1, !context.fragmentContext.contents.isEmpty,
+        context.fragmentContext.width + typesetData.width > displayData.maxWidth
       {
         context.popCurrentData()
         continue

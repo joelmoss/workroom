@@ -75,8 +75,31 @@ final class EngineHarness {
     return fragmentViews.filter { $0.lineFragment?.textLine === line }
   }
 
-  /// Draws what the scroll view shows into a bitmap, at the screen's scale.
+  /// What the scroll view shows, from its layers as a frame on screen draws them, in a bitmap at
+  /// the screen's scale.
   func render() -> Bitmap {
+    display()
+    let view = scrollView.contentView
+    let scale = window.backingScaleFactor
+    let rep = NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * scale),
+      pixelsHigh: Int(view.bounds.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+      hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+      bitsPerPixel: 0)!
+    rep.size = view.bounds.size
+    let context = NSGraphicsContext(bitmapImageRep: rep)!.cgContext
+    // The bitmap's first row is its top; the layers' y runs up from the bottom. (The context is
+    // already at the bitmap's scale.)
+    context.translateBy(x: 0, y: view.bounds.height)
+    context.scaleBy(x: 1, y: -1)
+    // The layer draws in its own coordinates, which a scroll moves: what shows is its bounds.
+    context.translateBy(x: -view.bounds.minX, y: -view.bounds.minY)
+    view.layer?.render(in: context)
+    return Bitmap(rep: rep, origin: view.bounds.origin)
+  }
+
+  /// What the scroll view shows as AppKit draws its views into a snapshot (`cacheDisplay`).
+  func snapshot() -> Bitmap {
     let view = scrollView.contentView
     let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
     view.cacheDisplay(in: view.bounds, to: rep)
@@ -112,14 +135,10 @@ final class CountingFragmentView: LineFragmentView {
     didSet { if needsDisplay { redrawRequests += 1 } }
   }
 
-  /// The parts of the view AppKit has had it draw, in the text view's coordinates.
-  var drawn: NSRect = .null
-
-  override func draw(_ dirtyRect: NSRect) {
-    super.draw(dirtyRect)
-    if let textView = superview?.superview {
-      drawn = drawn.union(convert(dirtyRect.intersection(visibleRect), to: textView))
-    }
+  /// The part of the row its image on screen holds, in the text view's coordinates.
+  var drawn: NSRect {
+    guard let shownPart, let textView = superview?.superview else { return .null }
+    return convert(shownPart, to: textView)
   }
 
   override func viewWillMove(toSuperview newSuperview: NSView?) {

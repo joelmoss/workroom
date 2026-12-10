@@ -245,8 +245,7 @@ public class TextSelectionManager: NSObject {
     }
     return selectedLine
       .data
-      .lineFragments
-      .getLine(atOffset: range.location - (selectedLine.range.location))?
+      .fragment(atOffset: range.location - selectedLine.range.location, in: selectedLine.range)?
       .height
       ?? layoutManager?.estimateLineHeight()
   }

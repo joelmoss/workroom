@@ -19,6 +19,14 @@ enum Budget {
   static let recolourP99 = 4.0
   static let jumpMax = 16.0
   static let scrollP99 = 8.3
+  /// With wrap off, Return that splits a long line into two halves under
+  /// ``LongLineRows/threshold``: each half is one row again, typeset whole. About 10 ms, accepted
+  /// (owner, 2026-12-09) over keeping the halves wrapped or wrapping shorter lines.
+  static let wrapOffSplitMax = 13.0
+  /// With wrap off, the first jump into the middle of a line of 100,000 characters or more: the
+  /// rows in view are about 30,000 characters to typeset and 60 to draw, 25–28 ms. One late but
+  /// whole frame, accepted (owner, 2026-12-09) over filling the screen over two or three frames.
+  static let wrapOffDeepJumpMax = 32.0
 }
 
 let isEnabled: Bool = {
@@ -126,8 +134,14 @@ final class Bench {
     scrollView = NSScrollView(frame: NSRect(origin: .zero, size: Self.size))
     scrollView.hasVerticalScroller = true
     scrollView.hasHorizontalScroller = !wrap
+    // Overlay scrollers fade in on each scroll, with a display link that, in a window this far off
+    // screen, waits 4–15 ms on the window server for the display's state: AppKit's time, not the
+    // engine's (#893). Legacy scrollers have no fade.
+    scrollView.scrollerStyle = .legacy
     textView = TextView(
       string: text, font: .monospacedSystemFont(ofSize: 12, weight: .regular), wrapLines: wrap)
+    // Settling long lines is timed on its own, not inside the frames it runs between.
+    textView.layoutManager.worksBetweenFrames = false
     scrollView.documentView = textView
     window.contentView = scrollView
     // Far off screen, so it is drawn as a shown window is without appearing over anyone's work.
@@ -169,7 +183,7 @@ final class Bench {
     return engine
   }
 
-  private static func drawPending(_ layer: CALayer) {
+  static func drawPending(_ layer: CALayer) {
     layer.displayIfNeeded()
     for sublayer in layer.sublayers ?? [] { drawPending(sublayer) }
   }
@@ -188,9 +202,24 @@ final class Bench {
     return Self.elapsed(since: &start) + frame()
   }
 
+  /// Colours what shows: each line in view, and of a long one only the part in view.
   func colourVisible() {
-    guard let range = textView.visibleTextRange else { return }
-    colourer.colour(range, in: textView)
+    let visible = textView.visibleRect
+    let layout: TextLayoutManager = textView.layoutManager
+    for line in layout.lineStorage.linesStartingAt(visible.minY, until: visible.maxY) {
+      guard line.range.length > ColourTable.chunkLength else {
+        colourer.colour(line.range, in: textView)
+        continue
+      }
+      let top = max(visible.minY, line.yPos) + 1
+      let bottom = min(visible.maxY, line.yPos + line.height) - 1
+      let first = layout.textOffsetAtPoint(NSPoint(x: visible.minX, y: top)) ?? line.range.location
+      let last = layout.textOffsetAtPoint(NSPoint(x: visible.maxX, y: bottom)) ?? line.range.max
+      let from = max(line.range.location, min(first, last))
+      colourer.colour(
+        NSRange(location: from, length: max(min(line.range.max, max(first, last)) - from, 1)),
+        in: textView)
+    }
   }
 
   func moveCaret(to offset: Int) {
@@ -212,10 +241,9 @@ final class Bench {
     {
       typing.append(timed { textView.insertText(String(character), replacementRange: .notFound) })
       let caret = textView.selectionManager.textSelections.first?.range.location ?? 0
-      guard let line = textView.layoutManager.textLineForOffset(max(0, caret - 1))?.range else {
-        continue
-      }
-      recolour.append(timed { colourer.colour(line, in: textView) })
+      // The edited line, or the chunk of a long one the edit is in.
+      let edited = NSRange(location: max(0, caret - 1), length: 1)
+      recolour.append(timed { colourer.colour(edited, in: textView) })
     }
     return (typing, recolour)
   }
@@ -266,7 +294,8 @@ final class Bench {
   }
 }
 
-/// Colours words, a stand-in for SyntaxHighlighting: whole lines, pushed into the colour table.
+/// Colours words, a stand-in for SyntaxHighlighting, pushed into the colour table as it takes
+/// them: whole lines, or the 4 KB chunks of a long line that `range` touches.
 @MainActor
 final class Colourer {
   private let words = try! NSRegularExpression(pattern: "\\w+")
@@ -274,15 +303,41 @@ final class Colourer {
 
   func colour(_ range: NSRange, in textView: TextView) {
     let text = textView.textStorage.string as NSString
-    let lines = text.lineRange(for: range)
-    var spans: [ColourSpan] = []
-    var index = 0
-    words.enumerateMatches(in: text as String, range: lines) { match, _, _ in
-      guard let match else { return }
-      spans.append(ColourSpan(range: match.range, colour: palette[index % palette.count]))
-      index += 1
+    // From the line storage: NSString would scan the whole of a long line for its ends.
+    let layout: TextLayoutManager = textView.layoutManager
+    let chunk = ColourTable.chunkLength
+    func grownStart(_ offset: Int) -> Int {
+      guard let line = layout.textLineForOffset(offset)?.range else { return offset }
+      guard line.length > chunk else { return line.location }
+      return line.location + (offset - line.location) / chunk * chunk
     }
-    textView.layoutManager.colourTable.setColours(spans, in: lines)
+    func grownEnd(_ offset: Int) -> Int {
+      guard let line = layout.textLineForOffset(offset)?.range else { return offset + 1 }
+      guard line.length > chunk else { return line.max }
+      return min(line.max, line.location + ((offset - line.location) / chunk + 1) * chunk)
+    }
+    let start = grownStart(range.location)
+    let end = min(text.length, max(grownEnd(max(range.max - 1, range.location)), start))
+    let grown = NSRange(location: start, length: end - start)
+    var spans: [ColourSpan] = []
+    // A word's colour comes from the word, as a highlighter's from its kind: colouring a range
+    // again, from wherever it starts, gives the text it shares the colours it had. A word the
+    // range cuts, or a long one (Japanese has no spaces), is seen only in part: it has one colour.
+    let wordCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_"))
+    words.enumerateMatches(in: text as String, range: grown) { match, _, _ in
+      guard let match else { return }
+      let range = match.range
+      let first = text.character(at: range.location)
+      let cut =
+        range.location == grown.location && range.location > 0
+        && UnicodeScalar(text.character(at: range.location - 1)).map(wordCharacters.contains)
+          == true
+      let colour =
+        cut || range.max == grown.max || range.length >= 32
+        ? palette[0] : palette[(Int(first) + range.length) % palette.count]
+      spans.append(ColourSpan(range: range, colour: colour))
+    }
+    layout.colourTable.setColours(spans, in: grown)
   }
 }
 

@@ -125,6 +125,134 @@ struct GlyphDrawingTests {
     #expect(ink(ours, from: 1300 + margin, to: 2600) == 0)
   }
 
+  @Test(
+    "A row's image on screen is what AppKit drawing the row into its layer gives",
+    arguments: [(true, 1), (false, 1), (false, 12)])
+  func imageMatchesDrawing(wrap: Bool, repeats: Int) {
+    func screen(imageDrawn: Bool) -> Bitmap {
+      LineFragmentView.drawsImages = imageDrawn
+      defer { LineFragmentView.drawsImages = true }
+      // Repeated, with wrap off the lines are drawn in tiles, and the view is scrolled to show
+      // where they meet.
+      let text = (0..<30).map {
+        String(repeating: "line \($0) let value = \($0) // 日本語 🚀 émigré ", count: repeats)
+      }.joined(separator: "\n")
+      let harness = EngineHarness(text: text, wrap: wrap, size: NSSize(width: 400, height: 300))
+      let line3 = harness.layoutManager.lineStorage.getLine(atIndex: 3)!.range
+      harness.colourTable.setColours(
+        [ColourSpan(range: NSRange(location: line3.location, length: 8), colour: .systemRed)],
+        in: line3)
+      // Rows a fraction of a pixel tall, moved by an edit above them.
+      harness.textView.selectionManager.setSelectedRange(NSRange(location: 0, length: 0))
+      harness.textView.insertNewline(nil)
+      if repeats > 1 {
+        harness.scroll(to: NSPoint(x: LineFragmentView.tileWidth * 3 - 150, y: 0))
+        let views = harness.fragmentViews.filter { $0.frame.width > 3 * 400 }
+        #expect(views.count > 10, "the rows are drawn in tiles")
+      }
+      harness.frame()
+      return harness.render()
+    }
+    let drawn = screen(imageDrawn: false)
+    let screen = screen(imageDrawn: true)
+    #expect(screen.rep.pixelsWide == drawn.rep.pixelsWide)
+    #expect(screen.rep.pixelsHigh == drawn.rep.pixelsHigh)
+    var differing = 0
+    var inked = 0
+    for y in 0..<min(screen.rep.pixelsHigh, drawn.rep.pixelsHigh) {
+      for x in 0..<min(screen.rep.pixelsWide, drawn.rep.pixelsWide) {
+        guard let a = screen.rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+          let b = drawn.rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)
+        else { continue }
+        // Premultiplied, since the layers around the text are clear.
+        let difference = max(
+          abs(a.redComponent * a.alphaComponent - b.redComponent * b.alphaComponent),
+          abs(a.greenComponent * a.alphaComponent - b.greenComponent * b.alphaComponent),
+          abs(a.blueComponent * a.alphaComponent - b.blueComponent * b.alphaComponent),
+          abs(a.alphaComponent - b.alphaComponent))
+        if difference > 0.1 { differing += 1 }
+        if b.alphaComponent > 0.1 { inked += 1 }
+      }
+    }
+    #expect(inked > 1_000)
+    #expect(differing < inked / 50, "\(differing) of \(inked) inked pixels differ")
+  }
+
+  @Test("Rows an edit only moves are not drawn again", arguments: [true, false])
+  func movedRowsAreNotRedrawn(wrap: Bool) {
+    let text = (0..<200).map { "line \($0) let value = \($0) // 日本語" }.joined(separator: "\n")
+    let harness = EngineHarness(text: text, wrap: wrap, size: NSSize(width: 400, height: 300))
+    harness.display()
+    let views = harness.fragmentViews
+    #expect(views.count > 20)
+    // Rows laid out out of view, ready for a scroll, are drawn once they come into view.
+    let visible = harness.textView.visibleRect
+    let outOfView = views.filter { !$0.frame.intersects(visible) }
+    #expect(outOfView.count > 10)
+    #expect(outOfView.allSatisfy { $0.imageDraws == 0 })
+    let before = Dictionary(
+      uniqueKeysWithValues: views.map { (ObjectIdentifier($0), $0.imageDraws) })
+    let line5 = harness.layoutManager.lineStorage.getLine(atIndex: 5)!.range
+    harness.textView.selectionManager.setSelectedRange(NSRange(location: line5.location, length: 0))
+    harness.textView.insertNewline(nil)
+    harness.display()
+    let redrawn = harness.fragmentViews.filter {
+      $0.imageDraws > (before[ObjectIdentifier($0)] ?? 0)
+    }
+    #expect(
+      redrawn.count <= 4, "\(redrawn.count) of \(harness.fragmentViews.count) rows drawn again")
+  }
+
+  @Test(
+    "Rows an edit above brings up into view, with no scroll, are drawn",
+    arguments: [true, false])
+  func rowsMovedUpIntoViewAreDrawn(wrap: Bool) {
+    let text = (0..<200).map { "line \($0) let value = \($0) // 日本語" }.joined(separator: "\n")
+    let harness = EngineHarness(text: text, wrap: wrap, size: NSSize(width: 400, height: 300))
+    harness.display()
+    let line12 = harness.layoutManager.lineStorage.getLine(atIndex: 12)!.range
+    harness.textView.selectionManager.setSelectedRange(
+      NSRange(location: 0, length: line12.location))
+    harness.textView.deleteBackward(nil)
+    #expect(harness.textView.visibleRect.minY == 0)
+    Self.expectInkInEveryRow(harness.render(), harness: harness)
+
+    // And a short scroll, to rows laid out below the view and not yet drawn.
+    harness.scroll(to: NSPoint(x: 0, y: 150))
+    Self.expectInkInEveryRow(harness.render(), harness: harness)
+  }
+
+  @Test("With wrap off, a row drawn in tiles is drawn whole once the window is wide enough")
+  func widerWindowDrawsTheWholeRow() {
+    // Rows about 1,000 points wide: in tiles beside a 300-point view, whole beside 800 points.
+    let text = (0..<30).map { _ in String(repeating: "word_", count: 28) }.joined(separator: "\n")
+    let harness = EngineHarness(text: text, wrap: false, size: NSSize(width: 300, height: 300))
+    harness.display()
+    harness.window.setContentSize(NSSize(width: 800, height: 300))
+    harness.scrollView.frame.size = NSSize(width: 800, height: 300)
+    harness.frame()
+    let bitmap = harness.render()
+    let rowHeight = harness.layoutManager.estimateLineHeight()
+    var y = rowHeight
+    while y < 300 - rowHeight * 2 {
+      #expect(
+        bitmap.inkPixels(in: NSRect(x: 520, y: y, width: 260, height: rowHeight)) > 20,
+        "no text at the right at y \(y)")
+      y += rowHeight
+    }
+  }
+
+  static func expectInkInEveryRow(_ bitmap: Bitmap, harness: EngineHarness) {
+    let rowHeight = harness.layoutManager.estimateLineHeight()
+    let visible = harness.textView.visibleRect
+    var y = visible.minY + rowHeight
+    while y < visible.maxY - rowHeight {
+      let rect = NSRect(x: 0, y: y, width: 100, height: rowHeight)
+      #expect(bitmap.inkPixels(in: rect) > 20, "no text at y \(y)")
+      y += rowHeight
+    }
+  }
+
   @Test("With wrap off, text scrolled into view sideways is drawn, with no gaps")
   func scrolledInTextIsDrawn() {
     let long = (0..<40).map { "segment\($0)_" }.joined()
@@ -154,15 +282,23 @@ struct GlyphDrawingTests {
     let counting = CountingRenderDelegate()
     let harness = EngineHarness(
       text: text, wrap: false, size: NSSize(width: 400, height: 300), renderDelegate: counting)
+    // What a frame draws, without what is drawn ahead between frames.
+    harness.layoutManager.worksBetweenFrames = false
     harness.scrollView.scrollerStyle = scrollers
     harness.scrollView.tile()
     harness.display()
     let views = harness.fragmentViews.compactMap { $0 as? CountingFragmentView }
     #expect(views.count >= 10)
-    #expect(views.allSatisfy { $0.drawn.maxX <= 400 }, "drew more than was on screen")
+    // Each long line's images hold the tiles in view, not the line.
+    #expect(views.allSatisfy { !$0.drawn.isNull && $0.drawn.maxX <= 512 }, "drew past the view")
+    #expect(views.allSatisfy { $0.frame.width > 2_000 })
 
+    let drawsBefore = views.map(\.imageDraws)
     harness.scroll(to: NSPoint(x: 600, y: 0))
     harness.display()
+    // Only the tiles that came into view are drawn: those 512 to 1,024 points in.
+    let tileDraws = zip(views, drawsBefore).map { $0.imageDraws - $1 }
+    #expect(tileDraws.allSatisfy { $0 <= 2 }, "tiles drawn per row: \(tileDraws)")
     // What is on screen now: narrower than the scroll view where classic scroll bars take room
     // from it (a Mac with no trackpad, as CI's).
     let visible = harness.textView.visibleRect
@@ -172,6 +308,63 @@ struct GlyphDrawingTests {
         view.drawn.minX <= visible.minX && view.drawn.maxX >= visible.maxX,
         "line at y \(view.frame.minY) drew only x \(view.drawn.minX)–\(view.drawn.maxX)")
     }
+  }
+
+  /// Typing past the view's right edge scrolls it a little that way, and typing on into the next
+  /// row scrolls it back to the row's start: with each row drawn only where it is in view, every
+  /// row in view was drawn again on such a key (#893).
+  @Test(
+    "With wrap off, rows in view are drawn ahead between frames: a sideways scroll then draws none",
+    arguments: [(9, true), (15, true), (40, false)])
+  func rowsAreDrawnAheadBetweenFrames(segments: Int, whole: Bool) throws {
+    let long = (0..<segments).map { "segment\($0)_" }.joined()
+    // More lines than the view shows.
+    let text = (0..<30).map { _ in long }.joined(separator: "\n")
+    let counting = CountingRenderDelegate()
+    let harness = EngineHarness(
+      text: text, wrap: false, size: NSSize(width: 300, height: 300), renderDelegate: counting)
+    harness.layoutManager.worksBetweenFrames = false
+    harness.display()
+    let inView = harness.textView.visibleRect
+    let views = harness.fragmentViews.compactMap { $0 as? CountingFragmentView }.filter {
+      $0.frame.minY < inView.maxY && $0.frame.maxY > inView.minY
+    }
+    let visible = harness.scrollView.documentVisibleRect.width
+    let rowWidth = try #require(views.map(\.frame.width).max())
+    // Drawn in tiles, from a little wider than the view; as wide as four screens at most, or wider.
+    #expect(rowWidth > visible + LineFragmentView.tileWidth)
+    #expect((rowWidth <= visible * 4) == whole)
+    #expect(views.allSatisfy { $0.drawn.maxX <= visible + LineFragmentView.tileWidth })
+
+    let layout = harness.layoutManager
+    #expect(layout.hasWorkBetweenFrames)
+    var steps = 0
+    while layout.hasWorkBetweenFrames, steps < 100 {
+      layout.stepBetweenFrames { false }
+      steps += 1
+    }
+    #expect(!layout.hasWorkBetweenFrames)
+    for view in views {
+      // The row whole; or a screen either side of the part in view.
+      let expected = whole ? view.bounds.width : min(view.bounds.width, visible * 2)
+      #expect(view.drawn.minX == 0 && view.drawn.maxX >= expected, "drew \(view.drawn)")
+      if !whole { #expect(view.drawn.maxX < visible * 3 + LineFragmentView.tileWidth) }
+    }
+
+    // A screen to the right, as typing past the edge scrolls.
+    let draws = views.map(\.imageDraws)
+    harness.scroll(to: NSPoint(x: visible, y: 0))
+    harness.display()
+    #expect(views.map(\.imageDraws) == draws, "rows drawn again a screen on")
+    // To the row's end, which only a row drawn whole has, and back to its start, as Return goes.
+    harness.scroll(to: NSPoint(x: rowWidth - visible, y: 0))
+    harness.display()
+    let atEnd = views.map(\.imageDraws)
+    if whole { #expect(atEnd == draws, "rows drawn again at their end") }
+    harness.scroll(to: NSPoint(x: 0, y: 0))
+    harness.display()
+    #expect(views.map(\.imageDraws) == atEnd, "rows drawn again at their start")
+    Self.expectInkInEveryRow(harness.render(), harness: harness)
   }
 
   @Test("Text scrolled into view from below is drawn, with no gaps", arguments: [true, false])

@@ -65,7 +65,14 @@ extension TextSelectionManager {
     var fillRects: [CGRect] = []
 
     // The selected range contains some portion of the line
-    for fragmentPosition in linePosition.data.lineFragments {
+    // A long line's rows only in and near the view: they are broken and typeset to be measured.
+    let fragments =
+      linePosition.data.longRows == nil
+      ? Array(linePosition.data.lineFragments)
+      : linePosition.data.fragments(
+        overlapping: range.relative(to: linePosition.range),
+        in: linePosition.range, near: layoutManager.rowsNearView(of: linePosition))
+    for fragmentPosition in fragments {
       guard
         let fragmentRange = fragmentPosition
           .range

@@ -108,6 +108,14 @@ extension NSRange {
     return NSRange(location: start, length: Swift.min(max, limit) - start)
   }
 
+  /// The part of this range in `line`, in offsets from the line's start: empty, at the nearer end,
+  /// when they don't overlap.
+  func relative(to line: NSRange) -> NSRange {
+    let start = Swift.min(Swift.max(location, line.location), line.max)
+    let end = Swift.max(Swift.min(max, line.max), start)
+    return NSRange(location: start - line.location, length: end - start)
+  }
+
   /// The range moved by `delta`, or `nil` when that would start before 0 or it is `notFound`.
   public func shifted(by delta: Int) -> NSRange? {
     guard location != NSNotFound, location + delta >= 0 else { return nil }

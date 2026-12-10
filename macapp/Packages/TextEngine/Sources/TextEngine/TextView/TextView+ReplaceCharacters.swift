@@ -59,9 +59,13 @@ extension TextView {
     // Inside an outer editing group (undo and redo open one), the storage hasn't processed the edit
     // yet, so the lines are as they were before it: laying them out to scroll would read past the
     // text. The group's owner scrolls when it ends.
-    if textStorage.editedMask.isEmpty, let selection = selectionManager.textSelections.first,
-      !visibleRect.contains(selection.boundingRect)
-    {
+    // The edited lines are laid out first, as the next frame would: until then a caret in them is
+    // placed at the line's start, so one typed past the right edge with wrap off looked in view.
+    guard textStorage.editedMask.isEmpty, let selection = selectionManager.textSelections.first
+    else { return }
+    layoutManager.layoutLines()
+    selectionManager.updateSelectionViews(skipTimerReset: true)
+    if !visibleRect.contains(selection.boundingRect) {
       scrollSelectionToVisible()
     }
   }
