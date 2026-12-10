@@ -183,14 +183,8 @@ extension TextView {
           end: max(offset, selectedRange.max)
         ))
     }
+    // No anchor, as in NSTextView: the first Shift-arrow moves the end it points to.
     selectionManager.setSelectedRange(selectedRange)
-    // The clicked end is the one Shift-arrows move, from the clicked column, as in NSTextView:
-    // upstream left both to the new selection's defaults, its start and the start's column.
-    if let selection = selectionManager.textSelections.last {
-      selection.pivot =
-        offset == selectedRange.location ? selectedRange.max : selectedRange.location
-      selection.suggestedXPos = layoutManager.rectForOffset(offset)?.minX
-    }
     setNeedsDisplay()
   }
 
@@ -254,16 +248,6 @@ extension TextView {
             - min(startLineRange.location, endLineRange.location)
         )
       )
-    }
-    // The end dragged to is the one Shift-arrows move, from its column, as in NSTextView:
-    // upstream left the new selection's defaults, which moved its start after a drag forward.
-    if let selection = selectionManager.textSelections.last {
-      let range = selection.range
-      let forward = endPosition >= startPosition
-      selection.pivot = forward ? range.location : range.max
-      selection.suggestedXPos =
-        layoutManager.rectForOffset(forward ? range.max : range.location)?
-        .minX
     }
   }
 

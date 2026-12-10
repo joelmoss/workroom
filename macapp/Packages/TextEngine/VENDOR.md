@@ -57,9 +57,16 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   its text on one line across both rows, over the text it should have shown.
 - `selectLines(anchor:active:)` selects whole lines, but for the last one's line break, with
   the end at the active line the one Shift-arrows move: a gutter's selection. Upstream has none.
-- After a Shift-click, Shift-arrows move the clicked end from the clicked column, as in
-  `NSTextView` (`shiftClickExtendSelection`). Upstream left the new selection's defaults: the
-  column of its start, and after a click up the file the end that wasn't clicked moved.
+- The arrows move a selection as `NSTextView`'s do, measured on one with the same text, mouse
+  events and keys (`SelectionModelTests`). A selection made with the mouse has no anchor, so
+  the first Shift-arrow moves the end it points to, and that end keeps its own column
+  (`updateSelectionPivot`); upstream moved it in the start's column. A Left or Right leaves a
+  caret with no anchor and its own column; upstream kept the selection's, so Shift-Left after
+  Right gave a negative length. Down from a selection goes below its last character at its
+  start's column, Up above its start (`moveSelection`, `findSelectionStartLocation`); upstream
+  went a line too far after a line selected with its break, in the column of the end the keys
+  last moved. A move to either end of the text leaves the caret's column (`updateSelectionXPos`);
+  upstream kept the one from before.
 - A drag selects from where the button went down (`mouseDown` sets `mouseDragAnchor`, but for
   a Shift press). Upstream anchored it at the first drag event, so a drag that moved a
   character before that event left the first one out, and one with a single drag event
@@ -75,9 +82,6 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
 - A selection change posts `.selectedTextChanged` for the text view, as `NSTextView` does, so a
   screen reader hears the caret move (`postSelectionChanged`). Upstream posted no
   accessibility notification at all; the others are #894's.
-- After a drag, Shift-arrows move the end dragged to, from its column (`dragSelection` sets the
-  pivot). Upstream left the new selection's defaults, so after a drag forward Shift-Left grew
-  its start instead of trimming its end.
 - Page Up, Page Down, Home and End without Shift scroll and leave the selection, as in
   `NSTextView` (`scrollPageUp`, `scrollPageDown`, `scrollToBeginningOfDocument`,
   `scrollToEndOfDocument`). Upstream had none of them, and nothing else on the responder chain
