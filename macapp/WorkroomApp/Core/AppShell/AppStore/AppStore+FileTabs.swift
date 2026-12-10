@@ -2,38 +2,82 @@ import Foundation
 
 /// View ▸ Zoom In, Zoom Out, Actual Size and Soft Wrap (#895): they act on the focused file tab
 /// while it shows its text, and are off otherwise, so in a terminal ⌘+, ⌘- and ⌘0 stay its own.
+/// A file tab moved into its own window is the one they act on while that window is key.
 extension AppStore {
   /// The focused tab, when it is a file tab showing its text: not a Markdown file's rendered
   /// preview.
-  var focusedFileTab: TerminalTab? {
-    guard let target = selectedTarget, let tab = terminals.focusedTab(for: target),
-      case .file(let file) = tab.content
+  var focusedFileTab: TerminalTab? { focusedFileTabCommands?.tab }
+
+  /// The focused file tab, with what holds it, for the View menu's file items.
+  var focusedFileTabCommands: FileTabCommands? {
+    guard let target = selectedTarget, let tab = terminals.focusedTab(for: target) else {
+      return nil
+    }
+    return FileTabCommands(store: self, target: target, tab: tab)
+  }
+
+  /// The file tab the View menu's file items act on: the key detached window's (#172), which
+  /// publishes no focused scene of its own, else `store`'s focused one. Nil when that tab isn't a
+  /// file tab showing its text, so a detached terminal keeps ⌘+ and ⌘- for itself.
+  static func fileTabCommands(
+    store: AppStore?, detachedTabID: TerminalTab.ID?, in registry: WindowRegistry = .shared
+  ) -> FileTabCommands? {
+    guard let detachedTabID else { return store?.focusedFileTabCommands }
+    guard let owner = registry.ownerOf(tabID: detachedTabID),
+      let target = owner.targetOwning(detachedTabID),
+      let tab = owner.terminals.tab(detachedTabID, for: target)
     else { return nil }
-    if PlainFileViewer.isMarkdown(file.path), tab.markdownPreviewOverride ?? true { return nil }
-    return tab
+    return FileTabCommands(store: owner, target: target, tab: tab)
   }
 
   /// Whether the focused file tab wraps long lines; nil without one.
-  var focusedFileTabWraps: Bool? {
-    focusedFileTab.map { $0.softWrapOverride ?? EditorTypography.current.softWrap }
-  }
+  var focusedFileTabWraps: Bool? { focusedFileTabCommands?.wraps }
 
   /// Whether `step` would change the focused file tab's zoom: off without one, at the size range's
   /// ends, and for Actual Size at its own size.
   func canZoomFocusedFileTab(_ step: FileZoomStep) -> Bool {
-    guard let tab = focusedFileTab else { return false }
-    return EditorTypography.current.zoom(after: step, from: tab.fileZoom) != tab.fileZoom
+    focusedFileTabCommands?.canZoom(step) ?? false
   }
 
   func zoomFocusedFileTab(_ step: FileZoomStep) {
-    guard let target = selectedTarget, let tab = focusedFileTab else { return }
-    let zoom = EditorTypography.current.zoom(after: step, from: tab.fileZoom)
-    terminals.setFileZoom(zoom, forTab: tab.id, in: target)
+    focusedFileTabCommands?.zoom(step)
   }
 
   func toggleSoftWrapInFocusedFileTab() {
-    guard let target = selectedTarget, let tab = focusedFileTab, let wraps = focusedFileTabWraps
-    else { return }
-    terminals.setSoftWrap(!wraps, forTab: tab.id, in: target)
+    focusedFileTabCommands?.toggleSoftWrap()
+  }
+}
+
+/// A file tab showing its text, and the store and workroom that hold it: what View ▸ Zoom and
+/// Soft Wrap act on.
+@MainActor
+struct FileTabCommands {
+  let store: AppStore
+  let target: TerminalTarget
+  let tab: TerminalTab
+
+  /// Nil unless `tab` is a file tab showing its text: not a Markdown file's rendered preview.
+  init?(store: AppStore, target: TerminalTarget, tab: TerminalTab) {
+    guard case .file(let file) = tab.content else { return nil }
+    if PlainFileViewer.isMarkdown(file.path), tab.markdownPreviewOverride ?? true { return nil }
+    self.store = store
+    self.target = target
+    self.tab = tab
+  }
+
+  /// Whether the tab wraps long lines: its own choice, else the default.
+  var wraps: Bool { tab.softWrapOverride ?? EditorTypography.current.softWrap }
+
+  func canZoom(_ step: FileZoomStep) -> Bool {
+    EditorTypography.current.zoom(after: step, from: tab.fileZoom) != tab.fileZoom
+  }
+
+  func zoom(_ step: FileZoomStep) {
+    let zoom = EditorTypography.current.zoom(after: step, from: tab.fileZoom)
+    store.terminals.setFileZoom(zoom, forTab: tab.id, in: target)
+  }
+
+  func toggleSoftWrap() {
+    store.terminals.setSoftWrap(!wraps, forTab: tab.id, in: target)
   }
 }

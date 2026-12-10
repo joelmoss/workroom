@@ -80,13 +80,49 @@ final class AppStoreFileTabTests: XCTestCase {
     let window = NSWindow()
     let registry = WindowRegistry()
     registry.register(window: window, store: store)
-    XCTAssertTrue(AppDelegate.zoomAliasStore(for: window, in: registry) === store)
+    XCTAssertEqual(
+      AppDelegate.zoomAliasTarget(for: window, in: registry)?.tab.id, store.focusedFileTab?.id)
 
     store.modals.pendingCommit = PendingCommit(sid: sid)
-    XCTAssertNil(AppDelegate.zoomAliasStore(for: window, in: registry), "under a commit sheet")
+    XCTAssertNil(AppDelegate.zoomAliasTarget(for: window, in: registry), "under a commit sheet")
     store.modals.pendingCommit = nil
 
-    XCTAssertNil(AppDelegate.zoomAliasStore(for: NSWindow(), in: registry), "not our window")
+    XCTAssertNil(AppDelegate.zoomAliasTarget(for: NSWindow(), in: registry), "not our window")
+  }
+
+  /// A file tab moved into its own window is what View ▸ Zoom, Soft Wrap and ⌘= act on while that
+  /// window is key, not the main window's focused tab; a terminal moved out keeps its keys.
+  func testAFileTabInItsOwnWindowIsWhatTheCommandsActOn() throws {
+    let store = store()
+    let target = try XCTUnwrap(store.target(for: sid))
+    let terminal = try XCTUnwrap(focused(store))
+    store.openFilePreview(path: "Sources/main.swift")
+    let file = try XCTUnwrap(store.focusedFileTab)
+    store.terminals.detachPane(file.id, for: target, at: .zero)
+    store.terminals.focus(terminal.id, for: target)
+    XCTAssertNil(store.focusedFileTab, "the main window shows the terminal")
+    let registry = WindowRegistry()
+    registry.register(window: NSWindow(), store: store)
+
+    let commands = try XCTUnwrap(
+      AppStore.fileTabCommands(store: store, detachedTabID: file.id, in: registry))
+    XCTAssertEqual(commands.tab.id, file.id)
+    commands.zoom(.zoomIn)
+    XCTAssertEqual(store.terminals.tab(file.id, for: target)?.fileZoom, 1)
+
+    let window = DetachedPaneWindow()
+    window.tabID = file.id
+    AppDelegate.zoomAliasTarget(for: window, in: registry)?.zoom(.zoomIn)
+    XCTAssertEqual(store.terminals.tab(file.id, for: target)?.fileZoom, 2, "⌘= in its window")
+    store.modals.pendingCommit = PendingCommit(sid: sid)
+    XCTAssertNil(AppDelegate.zoomAliasTarget(for: window, in: registry), "under a commit sheet")
+    store.modals.pendingCommit = nil
+
+    window.tabID = terminal.id
+    XCTAssertNil(
+      AppStore.fileTabCommands(store: store, detachedTabID: terminal.id, in: registry),
+      "a terminal in its own window")
+    XCTAssertNil(AppDelegate.zoomAliasTarget(for: window, in: registry))
   }
 
   /// Zoom In shows ⌘+, as in every Mac app, and answers ⌘+ typed as ⇧⌘= on a US layout (read
