@@ -182,24 +182,19 @@ struct EditorTypographyPreview: View {
         .map { Color(nsColor: $0) } ?? Color(nsColor: tokens.nsFg)
     }
     let plain = Color(nsColor: tokens.nsFg)
+    // Verbatim: a string literal is read as Markdown, which drops the backslash of `\(name)`.
+    func code(_ text: String, _ colour: Color) -> Text {
+      Text(verbatim: text).foregroundColor(colour)
+    }
     let lines: [Text] = [
-      Text("// Greets each name in turn").foregroundColor(colour("comment")),
-      Text("func ").foregroundColor(colour("keyword"))
-        + Text("greet").foregroundColor(colour("function"))
-        + Text("(_ names: [").foregroundColor(plain)
-        + Text("String").foregroundColor(colour("type"))
-        + Text("]) {").foregroundColor(plain),
-      Text("  for ").foregroundColor(colour("keyword"))
-        + Text("name ").foregroundColor(plain)
-        + Text("in ").foregroundColor(colour("keyword"))
-        + Text("names.prefix(").foregroundColor(plain)
-        + Text("3").foregroundColor(colour("number"))
-        + Text(") {").foregroundColor(plain),
-      Text("    print(").foregroundColor(plain)
-        + Text("\"Hello, \\(name)\"").foregroundColor(colour("string"))
-        + Text(")").foregroundColor(plain),
-      Text("  }").foregroundColor(plain),
-      Text("}").foregroundColor(plain),
+      code("// Greets each name in turn", colour("comment")),
+      code("func ", colour("keyword")) + code("greet", colour("function"))
+        + code("(_ names: [", plain) + code("String", colour("type")) + code("]) {", plain),
+      code("  for ", colour("keyword")) + code("name ", plain) + code("in ", colour("keyword"))
+        + code("names.prefix(", plain) + code("3", colour("number")) + code(") {", plain),
+      code("    print(", plain) + code("\"Hello, \\(name)\"", colour("string")) + code(")", plain),
+      code("  }", plain),
+      code("}", plain),
     ]
     return VStack(alignment: .leading, spacing: 2) {
       ForEach(lines.indices, id: \.self) { lines[$0] }
