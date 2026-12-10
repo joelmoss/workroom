@@ -16,6 +16,10 @@ struct FileTextView: NSViewRepresentable {
   /// The read's own number (`FileContentLoader.Text.id`): the text is set again only for a new one.
   let contentID: Int
   let grammar: GrammarID?
+  /// The text's parse from a view that showed it before, so its first frame draws coloured.
+  var parsed: SyntaxDocument? = nil
+  /// Takes the text's parse once it is done, for the next view of it.
+  var onParse: ((SyntaxDocument) -> Void)? = nil
   let font: NSFont
   let wraps: Bool
   let tokens: ThemeTokens
@@ -74,7 +78,8 @@ struct FileTextView: NSViewRepresentable {
       container.scrollView.reflectScrolledClipView(clip)
       coordinator.themeGeneration = themeGeneration
       coordinator.highlighter = FileTabHighlighter(
-        textView: textView, content: content, grammar: grammar, tokens: tokens)
+        textView: textView, content: content, grammar: grammar, tokens: tokens,
+        parsed: parsed, onParse: onParse)
       coordinator.resetFind()
     } else if fontChanged {
       // Zoom, or Settings ▸ Editor: every line at the new size, and coloured again.

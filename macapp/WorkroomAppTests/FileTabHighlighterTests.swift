@@ -81,6 +81,38 @@ final class FileTabHighlighterTests: XCTestCase {
     }
   }
 
+  /// A file parsed before (a tab switched back to) is coloured before its first frame draws: the
+  /// lines in view at once, and those laid out later as they are laid out.
+  func testAFileParsedBeforeIsColouredInItsFirstFrame() throws {
+    let tokens = ThemeService.shared.tokens
+    let keyword = try keywordColour(tokens)
+    let document = try XCTUnwrap(SyntaxDocument(content: source, grammar: .swift))
+
+    let highlighter = FileTabHighlighter(
+      textView: textView, content: source, grammar: .swift, tokens: tokens, parsed: document)
+    XCTAssertEqual(table.colour(at: 0), keyword, "in view already")
+    highlighter.stop()
+
+    // Its text set again, as a new view sets it, and laid out after.
+    textView.setText(source)
+    let next = FileTabHighlighter(
+      textView: textView, content: source, grammar: .swift, tokens: tokens, parsed: document)
+    defer { next.stop() }
+    textView.layout()
+    XCTAssertEqual(table.colour(at: 0), keyword, "laid out after")
+    XCTAssertNil(table.colour(at: offset(of: "let value2900 ")), "only near the view")
+  }
+
+  /// A parse is handed back, for the next view of the same text.
+  func testItHandsBackItsParse() async throws {
+    var parsed: SyntaxDocument?
+    let highlighter = FileTabHighlighter(
+      textView: textView, content: source, grammar: .swift, tokens: ThemeService.shared.tokens,
+      onParse: { parsed = $0 })
+    defer { highlighter.stop() }
+    try await waitUntil("the parse handed back") { parsed != nil }
+  }
+
   /// Tokens for a dark theme whose ANSI colours are all `colour`, so its syntax colours come from
   /// it.
   private func tokens(_ colour: NSColor) -> ThemeTokens {

@@ -21,6 +21,9 @@ final class FileContentLoader {
     let grammar: GrammarID?
     /// This read's own number, never reused: the text view sets its text again only for a new one.
     let id: Int
+    /// Its parse, once a view has parsed it: the next view of it draws coloured from its first
+    /// frame. A file read again and changed is a new `Text`, so a parse never colours other text.
+    var document: SyntaxDocument?
     private static var lastID = 0
 
     init(content: String, grammar: GrammarID?) {
