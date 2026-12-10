@@ -42,6 +42,91 @@ final class FileTextViewTests: XCTestCase {
     container.textView.emphasisManager?.getEmphases(for: group).map(\.range) ?? []
   }
 
+  // MARK: - Line numbers select lines
+
+  /// Where the gutter shows line `line`'s row `row`, in its own (flipped) coordinates.
+  private func gutterY(line: Int, row: Int = 0) -> CGFloat {
+    let layoutManager = container.textView.layoutManager!
+    let position = layoutManager.textLineForIndex(line)!
+    return position.yPos + layoutManager.estimateLineHeight() * (CGFloat(row) + 0.5)
+      - container.scrollView.contentView.bounds.minY
+  }
+
+  private func mouse(
+    _ type: NSEvent.EventType, atGutterY y: CGFloat, flags: NSEvent.ModifierFlags = []
+  ) {
+    let gutter = container.gutter
+    let point = gutter.convert(NSPoint(x: gutter.bounds.midX, y: y), to: nil)
+    let event = NSEvent.mouseEvent(
+      with: type, location: point, modifierFlags: flags, timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+      pressure: 1)!
+    switch type {
+    case .leftMouseDown: gutter.mouseDown(with: event)
+    case .leftMouseDragged: gutter.mouseDragged(with: event)
+    default: gutter.mouseUp(with: event)
+    }
+  }
+
+  private func click(line: Int, row: Int = 0, flags: NSEvent.ModifierFlags = []) {
+    mouse(.leftMouseDown, atGutterY: gutterY(line: line, row: row), flags: flags)
+    mouse(.leftMouseUp, atGutterY: gutterY(line: line, row: row), flags: flags)
+  }
+
+  /// Lines `first` to `last`, whole but for the last one's line break.
+  private func lines(_ first: Int, _ last: Int) -> [NSRange] {
+    let layoutManager = container.textView.layoutManager!
+    let start = layoutManager.textLineForIndex(first)!.range.location
+    let lastLine = layoutManager.textLineForIndex(last)!.range
+    let text = container.textView.string as NSString
+    let end = lastLine.max - (text.substring(with: lastLine).hasSuffix("\n") ? 1 : 0)
+    return [NSRange(location: start, length: end - start)]
+  }
+
+  private var selected: [NSRange] {
+    container.textView.selectionManager.textSelections.map(\.range)
+  }
+
+  /// A click on a line number selects its line, and the text takes the keys: Shift-arrows and
+  /// ⌘C work on it.
+  func testClickingALineNumberSelectsItsLine() {
+    click(line: 3)
+    XCTAssertEqual(selected, lines(3, 3))
+    XCTAssertTrue(window.firstResponder === container.textView)
+  }
+
+  /// Shift-click extends by whole lines, and a drag selects the lines it passes, either way.
+  func testShiftClickAndDragSelectWholeLines() {
+    click(line: 2)
+    click(line: 5, flags: .shift)
+    XCTAssertEqual(selected, lines(2, 5))
+
+    mouse(.leftMouseDown, atGutterY: gutterY(line: 6))
+    mouse(.leftMouseDragged, atGutterY: gutterY(line: 9))
+    XCTAssertEqual(selected, lines(6, 9))
+    mouse(.leftMouseDragged, atGutterY: gutterY(line: 4))
+    XCTAssertEqual(selected, lines(4, 6))
+    mouse(.leftMouseUp, atGutterY: gutterY(line: 4))
+  }
+
+  /// Beside a wrapped line's later row there is no number, but the line is that one.
+  func testAClickBesideAWrappedLinesLaterRowSelectsThatLine() {
+    let long = (0..<300).map { "word\($0)" }.joined(separator: " ")
+    container.textView.setText("short\n\(long)\nafter")
+    container.textView.updateFrameIfNeeded()
+    container.textView.layout()
+    click(line: 1, row: 2)
+    XCTAssertEqual(selected, lines(1, 1))
+  }
+
+  /// Above the first line, in the top inset, there is no line to select.
+  func testAClickInTheTopInsetSelectsNothing() {
+    container.textView.selectionManager.setSelectedRange(NSRange(location: 5, length: 0))
+    container.scrollView.contentView.scroll(to: NSPoint(x: 0, y: -8))
+    mouse(.leftMouseDown, atGutterY: 2)
+    XCTAssertEqual(selected, [NSRange(location: 5, length: 0)])
+  }
+
   func testOnlyMatchesNearTheViewAreDrawnAndTheCurrentOneIsScrolledTo() {
     let matches = FileFind.matches(in: source as NSString, needle: "needle")
     XCTAssertEqual(matches.count, 3_000)

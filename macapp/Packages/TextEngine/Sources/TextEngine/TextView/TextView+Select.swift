@@ -8,6 +8,37 @@
 import AppKit
 
 extension TextView {
+  /// Selects the lines from index `anchor`'s to `active`'s, whole but for the last one's line
+  /// break: a gutter's selection. Shift-arrows move the end at the `active` line, from its
+  /// column: the line's end when it's at or below `anchor`, its start when above.
+  public func selectLines(anchor: Int, active: Int) {
+    guard let anchorRange = layoutManager.textLineForIndex(anchor)?.range,
+      let activeRange = layoutManager.textLineForIndex(active)?.range
+    else { return }
+    let down = active >= anchor
+    let start = (down ? anchorRange : activeRange).location
+    let end = endOfContent(of: down ? activeRange : anchorRange)
+    let range = NSRange(location: start, length: max(0, end - start))
+    selectionManager.setSelectedRange(range)
+    if let selection = selectionManager.textSelections.last {
+      selection.pivot = down ? range.location : range.max
+      selection.suggestedXPos =
+        layoutManager.rectForOffset(down ? range.max : range.location)?.minX
+    }
+    unmarkTextIfNeeded()
+    // No caret moves to ask for a redraw, and the last selection may have been lines too.
+    selectionManager.delegate?.setNeedsDisplay()
+  }
+
+  /// Where `line`'s text ends: before its line break, if it has one.
+  private func endOfContent(of line: NSRange) -> Int {
+    guard let text = textStorage?.text else { return line.max }
+    var end = line.max
+    if end > line.location, text.character(at: end - 1) == 0x0A { end -= 1 }
+    if end > line.location, text.character(at: end - 1) == 0x0D { end -= 1 }
+    return end
+  }
+
   override public func selectAll(_ sender: Any?) {
     selectionManager.setSelectedRange(documentRange)
     unmarkTextIfNeeded()

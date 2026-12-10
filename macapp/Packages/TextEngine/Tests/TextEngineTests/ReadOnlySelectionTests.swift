@@ -77,6 +77,42 @@ struct ReadOnlySelectionTests {
     #expect(selected(textView) == [NSRange(location: 24, length: 41 - 24)])
   }
 
+  /// The gutter's selection: whole lines, without the last one's line break, and Shift-arrows
+  /// move the end at the active line, from its column.
+  @Test("Lines select whole, and Shift-arrows move the active line's end")
+  func selectLines() {
+    // Five lines of ten columns: line n, column c is offset n * 11 + c.
+    let harness = EngineHarness(text: String(repeating: "0123456789\n", count: 5))
+    let textView = harness.textView
+    textView.isEditable = false
+    harness.window.makeFirstResponder(textView)
+    let redraws = RedrawCounter(textView: textView)
+    textView.selectionManager.delegate = redraws
+    let down = String(UnicodeScalar(UInt16(NSDownArrowFunctionKey))!)
+    let up = String(UnicodeScalar(UInt16(NSUpArrowFunctionKey))!)
+    let shift: NSEvent.ModifierFlags = [.shift, .numericPad, .function]
+
+    // One line: its end is active.
+    textView.selectLines(anchor: 1, active: 1)
+    #expect(selected(textView) == [NSRange(location: 11, length: 10)])
+    press(textView, keyCode: 125, characters: down, flags: shift)
+    #expect(selected(textView) == [NSRange(location: 11, length: 32 - 11)], "to line 2's end")
+
+    // Another selection of lines is drawn again too: no caret moves to ask for it.
+    let before = redraws.count
+    textView.selectLines(anchor: 3, active: 3)
+    #expect(redraws.count > before)
+    // Its end, line 3 column 10, goes up to line 2 column 10: before the line's start, its pivot.
+    press(textView, keyCode: 126, characters: up, flags: shift)
+    #expect(selected(textView) == [NSRange(location: 32, length: 1)], "up past its start")
+
+    // Up the file: the active line is the first, and its start moves.
+    textView.selectLines(anchor: 3, active: 1)
+    #expect(selected(textView) == [NSRange(location: 11, length: 43 - 11)])
+    press(textView, keyCode: 125, characters: down, flags: shift)
+    #expect(selected(textView) == [NSRange(location: 22, length: 43 - 22)], "line 1's start down")
+  }
+
   @Test("Shift-arrows extend the selection, and arrows move it")
   func shiftArrows() {
     let harness = readOnly()
