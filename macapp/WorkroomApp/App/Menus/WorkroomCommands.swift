@@ -139,6 +139,16 @@ struct WorkroomCommands: Commands {
     flag == true && !detachedWindowKey
   }
 
+  /// The gate for the View menu's file-tab items, Zoom and Soft Wrap (#895). What they act on is
+  /// found for the key window itself (`AppStore.fileTabCommands`), a popped-out pane's own tab
+  /// included, so unlike `workroomCommandEnabled` they stay on while one is key: the item's own
+  /// precondition, and no modal over the window whose tab it is.
+  private func fileTabCommandEnabled(_ flag: Bool?, for fileTab: FileTabCommands?) -> Bool {
+    guard flag == true else { return false }
+    guard detachedWindowKey else { return !modalBlocked }
+    return fileTab?.store.modals.hasModalPresentation == false
+  }
+
   /// ⌘T's precondition: a selection that opens terminals, or one that opens none (a project's row,
   /// or nothing), where ⌘T opens a standalone terminal (ADR 0077). Never behind a dialog.
   private var newTerminalAvailable: Bool? {
@@ -551,31 +561,31 @@ struct WorkroomCommands: Commands {
       // The focused file tab's text size and wrap (#895). Off unless a file tab shows its text, so
       // in a terminal ⌘+, ⌘- and ⌘0 reach it and change its own font size (they don't reserve
       // their keys from it). What they read is read here, in the body, so Observation re-runs it.
+      // A file tab in its own window is the one while that window is key (#172).
       Divider()
-      let fileTab = store?.focusedFileTab
+      let fileTab = AppStore.fileTabCommands(store: store, detachedTabID: detachedFocus.keyTabID)
       // Read here, not in the binding's getter, which runs too late to be observed. The default
       // it falls back to is `editorSoftWrap`, a `@Default`, so a change in Settings re-runs this.
-      let wraps = fileTab.map { $0.softWrapOverride ?? editorSoftWrap } ?? false
-      // Read for the zoom items' enablement, which `canZoomFocusedFileTab` reads from `Defaults`.
+      let wraps = fileTab.map { $0.tab.softWrapOverride ?? editorSoftWrap } ?? false
+      // Read for the zoom items' enablement, which `canZoom` reads from `Defaults`.
       let _ = (editorFontSize, terminalFontSize)
-      Button("Zoom In") { store?.zoomFocusedFileTab(.zoomIn) }
+      Button("Zoom In") { fileTab?.zoom(.zoomIn) }
         .shortcut(.zoomIn)
-        .disabled(!workroomCommandEnabled(store?.canZoomFocusedFileTab(.zoomIn)) || modalBlocked)
-      Button("Zoom Out") { store?.zoomFocusedFileTab(.zoomOut) }
+        .disabled(!fileTabCommandEnabled(fileTab?.canZoom(.zoomIn), for: fileTab))
+      Button("Zoom Out") { fileTab?.zoom(.zoomOut) }
         .shortcut(.zoomOut)
-        .disabled(!workroomCommandEnabled(store?.canZoomFocusedFileTab(.zoomOut)) || modalBlocked)
-      Button("Actual Size") { store?.zoomFocusedFileTab(.actualSize) }
+        .disabled(!fileTabCommandEnabled(fileTab?.canZoom(.zoomOut), for: fileTab))
+      Button("Actual Size") { fileTab?.zoom(.actualSize) }
         .shortcut(.actualSize)
-        .disabled(
-          !workroomCommandEnabled(store?.canZoomFocusedFileTab(.actualSize)) || modalBlocked)
+        .disabled(!fileTabCommandEnabled(fileTab?.canZoom(.actualSize), for: fileTab))
       Toggle(
         "Soft Wrap",
         isOn: Binding(
           get: { wraps },
-          set: { _ in store?.toggleSoftWrapInFocusedFileTab() })
+          set: { _ in fileTab?.toggleSoftWrap() })
       )
       .shortcut(.softWrap)
-      .disabled(!workroomCommandEnabled(fileTab != nil) || modalBlocked)
+      .disabled(!fileTabCommandEnabled(fileTab != nil, for: fileTab))
 
       // Split the focused pane with a new terminal beside it (issue #3): ⌘D right, ⇧⌘D down by
       // default; left/up have no default key.

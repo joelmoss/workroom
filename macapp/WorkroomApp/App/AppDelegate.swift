@@ -118,16 +118,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     return store.modals.hasModalPresentation ? .swallow : .act(store)
   }
 
-  /// The store whose focused file tab ⌘= or ⇧⌘= zooms (Zoom In's aliases, #895), or nil when the
-  /// keys go on: not one of our windows, a modal up (the View menu's Zoom In is off then, and the
-  /// alias must not act where the menu can't), or no file tab showing its text.
-  @MainActor static func zoomAliasStore(
+  /// The file tab ⌘= or ⇧⌘= zooms (Zoom In's aliases, #895), or nil when the keys go on: not one
+  /// of our windows, a modal up (the View menu's Zoom In is off then, and the alias must not act
+  /// where the menu can't), or no file tab showing its text.
+  @MainActor static func zoomAliasTarget(
     for window: NSWindow?, in registry: WindowRegistry = .shared
-  ) -> AppStore? {
-    guard case .act(let store) = switcherGate(for: window, in: registry),
-      store.focusedFileTab != nil
-    else { return nil }
-    return store
+  ) -> FileTabCommands? {
+    // A pane in its own window (#172) is in no registered window: its tab, through its owner.
+    if let tabID = (window as? DetachedPaneWindow)?.tabID {
+      guard
+        let fileTab = AppStore.fileTabCommands(store: nil, detachedTabID: tabID, in: registry),
+        !fileTab.store.modals.hasModalPresentation
+      else { return nil }
+      return fileTab
+    }
+    guard case .act(let store) = switcherGate(for: window, in: registry) else { return nil }
+    return store.focusedFileTabCommands
   }
 
   /// Whether `window` is one of ours *and* has a command-palette dialog open — the case where a
@@ -384,8 +390,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       // shows its text and no modal is up; otherwise the keys go on, to a terminal's own font size.
       if match == nil, Self.isZoomInAlias(chord),
         MainActor.assumeIsolated({
-          guard let store = Self.zoomAliasStore(for: window) else { return false }
-          store.zoomFocusedFileTab(.zoomIn)
+          guard let fileTab = Self.zoomAliasTarget(for: window) else { return false }
+          fileTab.zoom(.zoomIn)
           return true
         })
       {
