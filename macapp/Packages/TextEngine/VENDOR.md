@@ -42,6 +42,10 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
 - `TextLayoutManager.prepareLine(containingOffset:)` (ours) breaks one line into rows at the
   current font without laying out its views. `setFont` calls it for the line at the view's top,
   so a zoom partway through a wrapped line keeps that row at the top, not the line's first row.
+- Read-only text selects as a read-only `NSTextView` does: a click places the selection,
+  Shift-click extends it, and the arrows, Home, End and page keys move or extend it
+  (`handleSingleClick`, `keyDown`). Upstream returned early when not editable. Editing stays
+  refused by `replaceCharacters`, and the selection manager draws no caret in read-only text.
 - `LazyTextStorage`, the view's own storage, fixes attributes lazily and skips the
   paragraph-wide invalidation `NSTextStorage` runs after every edit.
 - `NSTextStorage.text` gives the storage's own `NSString`. The engine reads the text per line

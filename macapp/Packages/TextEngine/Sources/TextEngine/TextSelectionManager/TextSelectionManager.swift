@@ -155,8 +155,16 @@ public class TextSelectionManager: NSObject {
     guard textView?.isFirstResponder ?? false else { return }
     var didUpdate: Bool = false
 
+    // Read-only text draws no caret, as a read-only NSTextView doesn't: it can't be typed in.
+    let drawsCarets = textView?.isEditable ?? true
     for textSelection in textSelections {
-      if textSelection.range.isEmpty {
+      if textSelection.range.isEmpty, !drawsCarets {
+        if textSelection.view != nil {
+          textSelection.view?.removeFromSuperview()
+          textSelection.view = nil
+          didUpdate = true
+        }
+      } else if textSelection.range.isEmpty {
         didUpdate = didUpdate || repositionCursorSelection(textSelection: textSelection)
       } else if !textSelection.range.isEmpty && textSelection.view != nil {
         textSelection.view?.removeFromSuperview()
