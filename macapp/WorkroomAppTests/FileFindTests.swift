@@ -66,6 +66,19 @@ final class FileFindTests: XCTestCase {
     XCTAssertEqual(model.summary, "3/3")
   }
 
+  /// A search that stops at the cap says there are more: "1/5,000+", not "1/5000" as if it were
+  /// every match in the file.
+  @MainActor func testASummaryAtTheCapSaysThereAreMore() {
+    let model = FileFindModel()
+    model.setSource([String(repeating: "a", count: FileFind.matchCap + 100)])
+    model.open()
+    model.setNeedle("a")
+    XCTAssertEqual(model.summary, "1/\(FileFind.matchCap.formatted())+")
+
+    model.setSource([String(repeating: "a", count: FileFind.matchCap - 1)])
+    XCTAssertEqual(model.summary, "1/\((FileFind.matchCap - 1).formatted())", "under it, the count")
+  }
+
   @MainActor func testNoMatchesSummaryAndHighlights() {
     let model = FileFindModel()
     model.setSource(["hello"])
