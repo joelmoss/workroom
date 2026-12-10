@@ -26,6 +26,9 @@ extension TextView {
     typingAttributes[.foregroundColor] = textColor
     textStorage.setAttributes(typingAttributes, range: documentRange)
     layoutManager.resetForNewFont()
+    // Its line broken into rows at the new font: partway through a wrapped line, the row it is
+    // on, not the line's top.
+    if let top, top > 0 { layoutManager.prepareLine(containingOffset: top) }
     selectionManager.setSelectedRanges(selectionManager.textSelections.map(\.range))
     updateFrameIfNeeded()
     if let top, top > 0, let rect = layoutManager.rectForOffset(top), let scrollView {

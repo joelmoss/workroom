@@ -39,6 +39,9 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
 - `TextLayoutManager.reset()` takes the fragment views off screen as well as out of the reuse
   queue. Upstream only emptied the queue, so after a new font or text the old rows stayed drawn
   under the new ones.
+- `TextLayoutManager.prepareLine(containingOffset:)` (ours) breaks one line into rows at the
+  current font without laying out its views. `setFont` calls it for the line at the view's top,
+  so a zoom partway through a wrapped line keeps that row at the top, not the line's first row.
 - `LazyTextStorage`, the view's own storage, fixes attributes lazily and skips the
   paragraph-wide invalidation `NSTextStorage` runs after every edit.
 - `NSTextStorage.text` gives the storage's own `NSString`. The engine reads the text per line

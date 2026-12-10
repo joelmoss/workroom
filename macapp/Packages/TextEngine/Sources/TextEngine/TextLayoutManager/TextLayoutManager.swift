@@ -216,6 +216,34 @@ public class TextLayoutManager: NSObject {
     reset()
   }
 
+  /// Breaks the line holding `offset` into rows at the current font and width, without laying out
+  /// its views, and makes it as tall as they are: ``rectForOffset(_:)`` then finds the row the
+  /// offset is on, not only the line's top (#895: a zoom keeps the row at the view's top there).
+  func prepareLine(containingOffset offset: Int) {
+    guard let textStorage, let position = lineStorage.getLine(atOffset: offset) else { return }
+    let displayData = TextLine.DisplayData(
+      maxWidth: maxLineLayoutWidth, lineHeightMultiplier: lineHeightMultiplier,
+      estimatedLineHeight: estimateLineHeight(), breakStrategy: lineBreakStrategy)
+    let markedRanges = markedTextManager.markedRanges(in: position.range)
+    let lineAttachments = attachments.getAttachmentsStartingIn(position.range)
+    if let renderDelegate {
+      renderDelegate.prepareForDisplay(
+        textLine: position.data, displayData: displayData, range: position.range,
+        stringRef: textStorage, markedRanges: markedRanges, attachments: lineAttachments)
+    } else {
+      position.data.prepareForDisplay(
+        displayData: displayData, range: position.range, stringRef: textStorage,
+        markedRanges: markedRanges, attachments: lineAttachments)
+    }
+    // A line laid out a row at a time breaks its rows near the offset.
+    _ = position.data.fragment(atOffset: offset - position.range.location, in: position.range)
+    let height = position.data.lineFragments.height
+    if height > 0, height != position.height {
+      lineStorage.update(
+        atOffset: position.range.location, delta: 0, deltaHeight: height - position.height)
+    }
+  }
+
   /// The typing attributes' font changed: the next line built is estimated at its height.
   func forgetLineHeightEstimate() {
     _estimateLineHeight = nil
