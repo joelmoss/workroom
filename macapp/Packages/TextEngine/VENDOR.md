@@ -69,6 +69,9 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   scroll, sending any other command's key on up the chain as before. `moveForward` and
   `moveBackward` (with their Shift forms) are new: upstream didn't answer Control-F or
   Control-B at all.
+- Text always has a caret, as `NSTextView`'s does: a new view's is at the top, and
+  `setTextStorage` puts it there when none of the old selection fits the new text. Upstream
+  started with none and dropped one that didn't fit, so the arrows did nothing until a click.
 - A selection change posts `.selectedTextChanged` for the text view, as `NSTextView` does, so a
   screen reader hears the caret move (`postSelectionChanged`). Upstream posted no
   accessibility notification at all; the others are #894's.

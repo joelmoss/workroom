@@ -60,6 +60,11 @@ extension TextView {
 
     selectionManager.textStorage = textStorage
     selectionManager.setSelectedRanges(selectionManager.textSelections.map { $0.range })
+    // None of the old selection fits the new text: the caret goes to its top, as NSTextView's
+    // does, for the arrows to move. Upstream left no selection, so they did nothing.
+    if selectionManager.textSelections.isEmpty {
+      selectionManager.setSelectedRange(NSRange(location: 0, length: 0))
+    }
     NotificationCenter.default.post(
       Notification(
         name: TextSelectionManager.selectionChangedNotification,
