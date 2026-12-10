@@ -158,7 +158,8 @@ final class FileTabUITests: XCTestCase {
 
     let restore = app.buttons["settings.control.editorRestoreDefaults"]
     XCTAssertFalse(restore.isEnabled, "nothing to restore at the defaults")
-    let wrap = app.checkBoxes["settings.control.editorSoftWrap"]
+    // A grouped Form's toggle is a switch.
+    let wrap = app.switches["settings.control.editorSoftWrap"]
     XCTAssertTrue(wrap.waitForExistence(timeout: 5))
     wrap.click()
     XCTAssertTrue(restore.waitForEnabled(), "a change can be restored")
