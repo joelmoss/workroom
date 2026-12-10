@@ -443,6 +443,10 @@ struct FilePayload: Codable, Hashable, Sendable {
   var markdownPreview: Bool?
   /// The folder `path` is relative to, when not the target's own (#809).
   var root: String? = nil
+  /// The tab's zoom in points over the editor font size (#895); nil for none.
+  var zoom: Double? = nil
+  /// The tab's own soft wrap (#895); nil follows Settings ▸ Editor.
+  var softWrap: Bool? = nil
 }
 
 struct ChangesetPayload: Codable, Hashable, Sendable {

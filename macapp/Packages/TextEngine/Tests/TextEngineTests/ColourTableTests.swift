@@ -189,6 +189,71 @@ struct ColourTableTests {
     #expect(spans(harness, line: 0).count == 2)
   }
 
+  @Test(
+    "A highlighter is told which lines and chunks have no colour yet, joined, as setColours grows them"
+  )
+  func uncolouredRanges() {
+    let chunk = ColourTable.chunkLength
+    let long = String(repeating: "x", count: chunk * 2 + 10)
+    // Lines: "aaa\n" 0..<4, "bbb\n" 4..<8, the long line 8..<8+len+1, "ccc" after it.
+    let text = "aaa\nbbb\n" + long + "\nccc"
+    let harness = EngineHarness(text: text, wrap: true)
+    let table = harness.colourTable
+    let longStart = 8
+    let cccStart = longStart + long.count + 1
+
+    // Nothing coloured: the range grows to whole lines, and lines next to each other are joined.
+    #expect(table.uncolouredRanges(in: NSRange(location: 1, length: 4)) == [NSRange(0..<8)])
+
+    // Coloured with no spans is coloured: plain text a highlighter has looked at.
+    table.setColours([], in: NSRange(location: 4, length: 1))
+    #expect(table.uncolouredRanges(in: NSRange(location: 1, length: 4)) == [NSRange(0..<4)])
+
+    // In a long line, only the chunks the range touches, and only those without colour.
+    table.setColours([], in: NSRange(location: longStart + chunk, length: 1))
+    #expect(
+      table.uncolouredRanges(in: NSRange(location: longStart + 10, length: chunk * 2))
+        == [
+          NSRange(location: longStart, length: chunk),
+          NSRange(location: longStart + chunk * 2, length: 11),
+        ])
+    #expect(
+      table.uncolouredRanges(in: NSRange(location: cccStart - 1, length: 2))
+        == [NSRange(location: longStart + chunk * 2, length: 14)])
+
+    // Clearing colour makes it uncoloured again.
+    table.clearColours(in: NSRange(location: 4, length: 1))
+    #expect(table.uncolouredRanges(in: NSRange(location: 4, length: 1)) == [NSRange(4..<8)])
+  }
+
+  @Test("A range's extent is what setColours grows it to: whole lines, or a long line's chunks")
+  func extentOfARange() {
+    let chunk = ColourTable.chunkLength
+    let long = String(repeating: "x", count: chunk * 3)
+    let harness = EngineHarness(text: "aaa\nbbb\n" + long + "\nccc", wrap: true)
+    let table = harness.colourTable
+    #expect(table.extent(of: NSRange(location: 1, length: 4)) == NSRange(0..<8))
+    #expect(
+      table.extent(of: NSRange(location: 8 + chunk + 5, length: 10))
+        == NSRange(location: 8 + chunk, length: chunk))
+    // From a short line into a long one: the short line whole, the long one to the chunk reached.
+    #expect(
+      table.extent(of: NSRange(location: 5, length: 10)) == NSRange(location: 4, length: 4 + chunk))
+  }
+
+  @Test("The colour at an offset is the span's there, or none")
+  func colourAtOffset() {
+    let harness = EngineHarness(text: "let a = 1\nlet b = 2\n")
+    harness.colourTable.setColours(
+      [ColourSpan(range: NSRange(location: 14, length: 1), colour: Self.red)],
+      in: NSRange(location: 10, length: 10))
+    #expect(harness.colourTable.colour(at: 14) == Self.red)
+    #expect(harness.colourTable.colour(at: 13) == nil)
+    #expect(harness.colourTable.colour(at: 15) == nil)
+    #expect(harness.colourTable.colour(at: 4) == nil)
+    #expect(harness.colourTable.colour(at: 999) == nil)
+  }
+
   @Test("Recolouring one line redraws only that line's fragments, and doesn't lay out")
   func recolourRedrawsOneLine() {
     let text = (0..<30).map { "line \($0) let value = \($0)" }.joined(separator: "\n")

@@ -51,6 +51,12 @@ open class TextView: NSView, NSTextContent {
   public static let textWillChangeNotification: Notification.Name = .init(
     rawValue: "com.CodeEdit.TextView.TextWillChangeNotification")
 
+  /// Posted, with the text view as its object, after a layout pass or a step of the work between
+  /// frames: what a view drawn beside the lines (a line-number gutter) redraws on, as lines in
+  /// view can move without the view scrolling (a long line's rows settling above them).
+  public static let linesDidLayOutNotification = Notification.Name(
+    "TextEngine.TextView.linesDidLayOut")
+
   // MARK: - Configuration
 
   /// The string for the text view.

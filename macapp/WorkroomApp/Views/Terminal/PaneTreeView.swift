@@ -594,6 +594,8 @@ struct PaneLeafView: View {
         repositoryLocation: descriptor.root == nil ? target.remoteLocation : nil,
         isFocused: focused,
         previewOverride: tab?.markdownPreviewOverride,
+        zoom: tab?.fileZoom ?? 0,
+        softWrapOverride: tab?.softWrapOverride,
         find: host.contentFind
       )
       if let tab {

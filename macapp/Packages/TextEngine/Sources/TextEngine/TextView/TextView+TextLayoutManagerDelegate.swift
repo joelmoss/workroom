@@ -30,6 +30,10 @@ extension TextView: TextLayoutManagerDelegate {
     }
   }
 
+  public func layoutManagerDidLayOutLines() {
+    NotificationCenter.default.post(name: Self.linesDidLayOutNotification, object: self)
+  }
+
   public func layoutManagerYAdjustment(_ yAdjustment: CGFloat) {
     var point = scrollView?.documentVisibleRect.origin ?? .zero
     point.y += yAdjustment

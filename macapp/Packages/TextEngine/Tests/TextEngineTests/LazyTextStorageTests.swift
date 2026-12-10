@@ -49,6 +49,23 @@ struct LazyTextStorageTests {
     #expect(edits.first?.1 == NSRange(location: 6, length: 5))
     #expect(edits.last?.0 == .editedAttributes)
   }
+
+  /// The storage keeps its string between edits, read once per edit rather than per call, so
+  /// every edit, however it is made, must be read back.
+  @Test("The string reads back every edit, however it is made")
+  func stringFollowsEdits() {
+    let storage = LazyTextStorage(text: "one\ntwo")
+    #expect(storage.string == "one\ntwo")
+    storage.replaceCharacters(in: NSRange(location: 0, length: 3), with: "1")
+    #expect(storage.string == "1\ntwo")
+    storage.mutableString.append(" 🚀")
+    #expect(storage.string == "1\ntwo 🚀")
+    storage.setAttributedString(NSAttributedString(string: "fresh"))
+    #expect(storage.string == "fresh")
+    storage.addAttribute(.font, value: Self.font, range: NSRange(location: 0, length: 5))
+    #expect(storage.string == "fresh")
+    #expect((storage.string as NSString).length == storage.length)
+  }
 }
 
 private final class EditRecorder: NSObject, NSTextStorageDelegate {

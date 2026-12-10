@@ -138,6 +138,8 @@ final class SessionCaptureTests: XCTestCase {
     let file = sessions.openContentPersistent(
       FileDescriptor(path: "README.md", isPreview: false), for: target)
     sessions.setMarkdownPreview(false, forTab: file, in: target)
+    sessions.setFileZoom(-2, forTab: file, in: target)
+    sessions.setSoftWrap(false, forTab: file, in: target)
     _ = sessions.openContentPersistent(
       ChangesetDescriptor(commitID: "def456", title: "Fix it", isPreview: false), for: target)
 
@@ -151,6 +153,8 @@ final class SessionCaptureTests: XCTestCase {
     let filePayload = try XCTUnwrap(captured.tabs.compactMap(\.file).first)
     XCTAssertEqual(filePayload.path, "README.md")
     XCTAssertEqual(filePayload.markdownPreview, false)
+    XCTAssertEqual(filePayload.zoom, -2)
+    XCTAssertEqual(filePayload.softWrap, false)
 
     let changeset = try XCTUnwrap(captured.tabs.compactMap(\.changeset).first)
     XCTAssertEqual(changeset.commitID, "def456")

@@ -183,13 +183,13 @@ app-bench-markdown: ## Benchmark the Markdown preview (shows a window while it r
 	TEST_RUNNER_WORKROOM_BENCH=1 TEST_RUNNER_WORKROOM_BENCH_OUT="$(BENCH_OUT)" \
 	  $(MAKE) app-test APP_TEST_FLAGS="-only-testing:WorkroomAppTests/MarkdownPreviewBenchmarkTests"
 
-# Times the file viewer's themed-string build (FileHighlightBenchmarkTests) at the 5000-line cap on
-# a generated Swift source, in the app test host (a Debug build: compare runs with each other).
-# Prints a line and writes JSON to BENCH_OUT, by default a timestamped file in
-# macapp/DerivedData/Benchmarks.
-app-bench-file-highlight: ## Benchmark the file viewer's highlight mapping (app test host) [BENCH_OUT=file.json]
+# Times a file tab's first paint (FileTabPaintBenchmarkTests): a generated Swift file just under
+# 1 MB set into the text engine, laid out and drawn, in the app test host (a Debug build). Fails
+# when the median misses the 50 ms budget. Prints a line and writes JSON to BENCH_OUT, by default
+# a timestamped file in macapp/DerivedData/Benchmarks.
+app-bench-file-tab: ## Benchmark a file tab's first paint of a 1 MB file (app test host) [BENCH_OUT=file.json]
 	TEST_RUNNER_WORKROOM_BENCH=1 TEST_RUNNER_WORKROOM_BENCH_OUT="$(BENCH_OUT)" \
-	  $(MAKE) app-test APP_TEST_FLAGS="-only-testing:WorkroomAppTests/FileHighlightBenchmarkTests"
+	  $(MAKE) app-test APP_TEST_FLAGS="-only-testing:WorkroomAppTests/FileTabPaintBenchmarkTests"
 
 # Holds the text engine to its budgets (ADR 0087; the spike's THRESHOLDS.md): typing, recolour,
 # jumps and scrolling on 1 MB and 8 MB files, ASCII and not, wrap on and off. Fails on a miss. A

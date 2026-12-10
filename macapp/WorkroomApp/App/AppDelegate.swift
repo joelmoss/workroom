@@ -73,6 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
   /// `registry` is injectable purely so tests don't have to mutate the `WindowRegistry.shared`
   /// singleton — registering on it leaks window registrations into later tests unless every test pairs
   /// its cleanup in tearDown. Production always takes the default.
+  /// ⇧⌘=, which types ⌘+ on most layouts: Zoom In's too while it is on ⌘= (#895).
+  static let zoomInAlias = KeyChord.key("=", [.command, .shift])
+
   @MainActor static func shortcutStore(
     for window: NSWindow?, in registry: WindowRegistry = .shared
   ) -> AppStore? {
@@ -352,6 +355,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       // ⌥⌘S to mean "toggle the sidebar" regardless of which one, it toggles our real one.
       if match == nil, chord == .key("s", [.command, .option]) {
         Task { @MainActor in Self.shortcutStore(for: window)?.toggleSidebar() }
+        return nil
+      }
+      // ⌘+ is ⇧⌘= on most layouts, so Zoom In on ⌘= answers it too, as Zoom In does in every Mac
+      // app (#895). Only while a file tab shows its text; otherwise the keys go on, to a terminal's
+      // own font size.
+      if match == nil, chord == Self.zoomInAlias,
+        Shortcuts.current.match(.key("=", .command))?.action == .zoomIn,
+        MainActor.assumeIsolated({
+          guard let store = Self.shortcutStore(for: window), store.focusedFileTab != nil else {
+            return false
+          }
+          store.zoomFocusedFileTab(.zoomIn)
+          return true
+        })
+      {
         return nil
       }
       guard let match, let chord else { return event }

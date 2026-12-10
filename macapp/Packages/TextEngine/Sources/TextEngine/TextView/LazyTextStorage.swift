@@ -31,7 +31,17 @@ public final class LazyTextStorage: NSTextStorage {
     super.init(pasteboardPropertyList: propertyList, ofType: type)
   }
 
-  public override var string: String { backing.string }
+  /// The text as a `String`, kept until the next edit to it. Each read of the backing string
+  /// bridges all of it; the engine reads `string` per line and per row drawn, which in an
+  /// unoptimised (Debug) build made opening a 1 MB file take 40 s (#895).
+  private var bridged: String?
+
+  public override var string: String {
+    if let bridged { return bridged }
+    let string = backing.string
+    bridged = string
+    return string
+  }
 
   public override func attributes(
     at location: Int, effectiveRange range: NSRangePointer?
@@ -40,6 +50,7 @@ public final class LazyTextStorage: NSTextStorage {
   }
 
   public override func replaceCharacters(in range: NSRange, with str: String) {
+    bridged = nil
     beginEditing()
     backing.replaceCharacters(in: range, with: str)
     edited(.editedCharacters, range: range, changeInLength: (str as NSString).length - range.length)

@@ -1461,6 +1461,34 @@ final class TerminalPanesTests: XCTestCase {
     XCTAssertNil(s.tab(diffID, for: target)?.markdownPreviewOverride)
   }
 
+  // MARK: File tab zoom and soft wrap (⌘+ / ⌘- / ⌘0, View ▸ Soft Wrap, #895)
+
+  func testAFileTabStartsUnzoomedAndFollowingTheDefaultWrap() {
+    let s = makeSessions()
+    let id = s.openFilePreview(FileDescriptor(path: "a.swift", isPreview: false), for: target)
+    XCTAssertEqual(s.tab(id, for: target)?.fileZoom, 0)
+    XCTAssertNil(s.tab(id, for: target)?.softWrapOverride)
+  }
+
+  func testZoomAndWrapAreKeptOnTheirTab() {
+    let s = makeSessions()
+    let id = s.openFilePreview(FileDescriptor(path: "a.swift", isPreview: false), for: target)
+    s.setFileZoom(3, forTab: id, in: target)
+    s.setSoftWrap(false, forTab: id, in: target)
+    XCTAssertEqual(s.tab(id, for: target)?.fileZoom, 3)
+    XCTAssertEqual(s.tab(id, for: target)?.softWrapOverride, false)
+  }
+
+  func testZoomAndWrapAreNoOpsForOtherTabs() {
+    let s = makeSessions()
+    s.addTab(for: target)
+    let termID = s.activeTab(for: target)!.id
+    s.setFileZoom(2, forTab: termID, in: target)
+    s.setSoftWrap(false, forTab: termID, in: target)
+    XCTAssertEqual(s.tab(termID, for: target)?.fileZoom, 0)
+    XCTAssertNil(s.tab(termID, for: target)?.softWrapOverride)
+  }
+
   /// The key cross-type invariant: files and diffs SHARE the single preview slot. Opening a file
   /// preview retargets the lone diff preview in place (same id/slot), and vice-versa — never two
   /// preview tabs.

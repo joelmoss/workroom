@@ -3,8 +3,9 @@ import DesignSystem
 import SyntaxHighlighting
 import WorkroomVCS
 
-/// Reads one working-tree file for `PlainFileViewer`: keyed by path, a stale read discarded,
-/// classified into a `LoadState`, then upgraded with syntax highlighting off-main.
+/// Reads one working-tree file for `PlainFileViewer`: keyed by path, a stale read discarded, and
+/// classified into a `LoadState`. The whole file is shown (#895); its syntax colour is
+/// `FileTabHighlighter`'s, for the lines near the view.
 ///
 /// The viewer holds it as `@State`, so it lives exactly as long as the view's identity does: a pane
 /// retargeted to another file keeps the same loader (and so the generation token below), and a tab
@@ -12,13 +13,11 @@ import WorkroomVCS
 @MainActor
 @Observable
 final class FileContentLoader {
-  /// A loaded file: its display lines (capped — see `lineCap`), the content the highlight parses
-  /// (those lines rejoined, so a theme change recolours without re-reading the file), and whether
-  /// the file was longer than `lineCap` and only the head is shown.
+  /// A loaded file: its whole text, and the grammar that colours it, from its path or else its
+  /// first line's shebang (`#!/usr/bin/env bash`); nil leaves it plain.
   struct Text: Equatable {
-    let lines: [String]
     let content: String
-    let truncated: Bool
+    let grammar: GrammarID?
   }
 
   /// The read outcome, classified purely from the file's bytes (no I/O) so the gating is
@@ -30,20 +29,12 @@ final class FileContentLoader {
     case text(String)
   }
 
-  /// Files at or over this size aren't loaded (open them in an editor instead). Comfortably above
-  /// the 2 MB syntax-highlight cap, so a big-but-readable file still shows (plain).
+  /// Files over this size aren't loaded (open them in an editor instead). Every file up to it is
+  /// shown whole, and highlighted.
   nonisolated static let maxBytes = 8 * 1024 * 1024
-  /// Most lines rendered. Bounds the highlight work; the head is shown with a note past it.
-  nonisolated static let lineCap = 5000
 
   private(set) var state: LoadState<Text> = .loading
-  /// The themed, (optionally) syntax-highlighted content the `NSTextView` renders. Plain immediately
-  /// on load, upgraded when highlighting arrives / the theme changes.
-  private(set) var attributed = NSAttributedString()
-  /// Bumped whenever `attributed` is replaced, so `CodeTextView` resets its text storage only then.
-  private(set) var version = 0
-  /// Bumped when a file finishes loading, so the highlight task (keyed on it) re-runs against the
-  /// freshly loaded content without re-reading on every theme change.
+  /// Bumped when a file finishes loading, so the text view sets its text again only then.
   private(set) var loadToken = 0
   /// The path of whichever `.task(id:)` invocation most recently started a load at this
   /// view-identity slot — a generation token, held ALONGSIDE `Task.isCancelled` rather than
@@ -58,15 +49,11 @@ final class FileContentLoader {
   @ObservationIgnored private var activePath: String?
 
   /// Read `path` under `directory` (or at `location`, when the file isn't on this Mac) and commit
-  /// what it classifies as. Returns the displayed lines when a text file was committed, so the
-  /// caller can feed find; nil for anything else, a stale read included.
-  func load(
-    path: String, directory: String, location: RepositoryLocation?, tokens: ThemeTokens,
-    font: NSFont
-  ) async -> [String]? {
+  /// what it classifies as. Returns the text when a text file was committed, so the caller can
+  /// feed find; nil for anything else, a stale read included.
+  func load(path: String, directory: String, location: RepositoryLocation?) async -> String? {
     activePath = path
     state = .loading
-    attributed = NSAttributedString()
     let outcome = await Self.loadOutcome(directory: directory, location: location, relative: path)
     // Stale-write guard (see `activePath`): a slow read of the file this pane USED to show must
     // never paint file A's text into file B's slot.
@@ -76,42 +63,18 @@ final class FileContentLoader {
     case .empty: state = .empty
     case .binary: state = .binary
     case .tooLarge: state = .tooLarge
-    case .text(let full):
-      var split = Self.splitLines(full)
-      var truncated = false
-      if split.count > Self.lineCap {
-        split = Array(split.prefix(Self.lineCap))
-        truncated = true
-      }
-      let content = split.joined(separator: "\n")
-      // Show the content plain immediately; `applyHighlight` upgrades it with syntax colours.
-      attributed = FileHighlightMapper.nsAttributedString(
-        content: content, spans: [], tokens: tokens, font: font)
-      version &+= 1
-      state = .loaded(Text(lines: split, content: content, truncated: truncated))
+    case .text(let content):
+      let grammar = SyntaxLanguage.grammar(forPath: path, firstLine: Self.firstLine(of: content))
+      state = .loaded(Text(content: content, grammar: grammar))
       loadToken &+= 1
-      return split
+      return content
     }
     return nil
   }
 
-  /// Build syntax highlighting for the loaded file, off-main and cancellable. Any miss (no grammar,
-  /// parse failure, stale/cancelled) leaves the file rendering plain — highlighting can never block
-  /// or break the viewer.
-  func applyHighlight(path: String, tokens: ThemeTokens, font: NSFont) async {
-    guard case .loaded(let text) = state, !text.content.isEmpty else { return }
-    // Detect by path, then by the shebang on the first line — so an extension-less script
-    // (`#!/usr/bin/env bash`) still highlights. No grammar ⇒ keep the plain (already-shown) string.
-    guard let grammar = SyntaxLanguage.grammar(forPath: path, firstLine: text.lines.first)
-    else { return }
-    let source = text.content
-    let highlighted = await FileHighlightMapper.highlighted(
-      content: source, grammar: grammar, tokens: tokens, font: font)
-    guard !Task.isCancelled, case .loaded(let current) = state, source == current.content,
-      let highlighted
-    else { return }
-    attributed = highlighted
-    version &+= 1
+  /// The text before the first line break, for a shebang.
+  nonisolated static func firstLine(of text: String) -> String {
+    String(text.prefix { $0 != "\n" && $0 != "\r\n" })
   }
 
   // MARK: Pure helpers (unit-tested)

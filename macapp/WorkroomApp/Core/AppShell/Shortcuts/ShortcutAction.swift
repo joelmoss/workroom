@@ -5,7 +5,8 @@ import WorkroomDomain
 /// The groups Settings ▸ Keyboard Shortcuts lists, by relation, in order: global shortcuts first
 /// (#148).
 enum ShortcutGroup: String, CaseIterable, Identifiable, Sendable {
-  case global, workrooms, workroomTabs, terminalTabs, panes, terminal, run, versionControl
+  case global, workrooms, workroomTabs, terminalTabs, panes, terminal, fileTabs, run
+  case versionControl
   case sidebar, navigation, windows, appearance, app
 
   var id: Self { self }
@@ -18,6 +19,7 @@ enum ShortcutGroup: String, CaseIterable, Identifiable, Sendable {
     case .terminalTabs: "Terminal Tabs"
     case .panes: "Panes & Splits"
     case .terminal: "In the Terminal"
+    case .fileTabs: "In File Tabs"
     case .run: "Run Command"
     case .versionControl: "Version Control"
     case .sidebar: "Sidebar & Inspector"
@@ -83,6 +85,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   case lastUsedPane, movePaneWindow
   // In the Terminal
   case find, findNext, findPrevious, scrollToTop, scrollToBottom, copyOnSelect
+  // In File Tabs
+  case zoomIn, zoomOut, actualSize, softWrap
   // Run Command
   case run, restart, stop, goToRunTerminal
   // Version Control
@@ -124,6 +128,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
       .movePaneWindow:
       .panes
     case .find, .findNext, .findPrevious, .scrollToTop, .scrollToBottom, .copyOnSelect: .terminal
+    case .zoomIn, .zoomOut, .actualSize, .softWrap: .fileTabs
     case .run, .restart, .stop, .goToRunTerminal: .run
     case .commit, .fetch, .push, .pullWithRebase, .goToPullRequest, .changeDraft: .versionControl
     case .projects, .showOpenView, .showProjectsView, .showAgentsView, .inspector, .details,
@@ -205,6 +210,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .scrollToTop: "Scroll to Top"
     case .scrollToBottom: "Scroll to Bottom"
     case .copyOnSelect: "Copy on Select"
+    case .zoomIn: "Zoom In"
+    case .zoomOut: "Zoom Out"
+    case .actualSize: "Actual Size"
+    case .softWrap: "Soft Wrap"
     case .run: "Run"
     case .restart: "Restart"
     case .stop: "Stop"
@@ -294,6 +303,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .scrollToTop: "Scroll the focused terminal to the top of its scrollback."
     case .scrollToBottom: "Scroll the focused terminal to the bottom."
     case .copyOnSelect: "Turn copying selected terminal text on or off."
+    case .zoomIn: "Make the focused file tab's text larger."
+    case .zoomOut: "Make the focused file tab's text smaller."
+    case .actualSize: "Put the focused file tab's text back to the size in Settings."
+    case .softWrap: "Wrap long lines in the focused file tab, or turn wrapping off."
     case .run: "Run the project's run command, or go to it if it's running."
     case .restart: "Restart the running run command."
     case .stop: "Stop the running run command."
@@ -376,6 +389,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .findPrevious: return key("g", [.command, .shift])
     case .scrollToTop: return named(kVK_UpArrow, .command)
     case .scrollToBottom: return named(kVK_DownArrow, .command)
+    // ⌘+ is ⇧⌘= on most layouts: the key monitor takes it as Zoom In too (`zoomInAlias`).
+    case .zoomIn: return key("=", .command)
+    case .zoomOut: return key("-", .command)
+    case .actualSize: return key("0", .command)
     case .run: return key("r", .command)
     case .restart: return key("r", [.command, .option])
     case .stop: return key("r", [.command, .shift])
@@ -405,7 +422,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .toggleLightDark: return key("l", [.command, .shift])
     case .newProject, .revealInFinder, .editLabel, .removeLabel, .moveWorkroomToNewWindow,
       .deleteWorkroom, .closeOtherTabs, .closeAllTabs, .confirmBeforeClosingTerminal, .splitLeft,
-      .splitUp, .copyOnSelect, .goToRunTerminal, .goToPullRequest, .changeDraft, .newWindow,
+      .splitUp, .copyOnSelect, .softWrap, .goToRunTerminal, .goToPullRequest, .changeDraft,
+      .newWindow,
       .keyboardShortcuts, .checkForUpdates, .installCommandLine, .documentation,
       .confirmBeforeQuitting:
       return nil
@@ -415,13 +433,15 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   /// Whether its keys are kept from a focused terminal while bound, so the app's own handling
   /// wins over a TUI in an enhanced keyboard mode (`GhosttySurfaceView.isAppShortcut`). Off for the
   /// actions that hand their keys to the terminal when they can't act: a workroom tab that isn't
-  /// there, a pane focus that can't move, a switcher with nothing to switch to (ADR 0076).
+  /// there, a pane focus that can't move, a switcher with nothing to switch to (ADR 0076). A file
+  /// tab's zoom and wrap act only on a file tab: in a terminal, ⌘+, ⌘- and ⌘0 stay its own font
+  /// size keys (#895).
   var reservesFromTerminal: Bool {
     switch self {
     case .switchToWorkroomTab1, .switchToWorkroomTab2, .switchToWorkroomTab3, .switchToWorkroomTab4,
       .switchToWorkroomTab5, .switchToWorkroomTab6, .switchToWorkroomTab7, .switchToWorkroomTab8,
       .switchToWorkroomTab9, .focusPaneLeft, .focusPaneRight, .focusPaneUp, .focusPaneDown,
-      .lastUsedWorkroom, .lastUsedPane:
+      .lastUsedWorkroom, .lastUsedPane, .zoomIn, .zoomOut, .actualSize, .softWrap:
       false
     default: true
     }

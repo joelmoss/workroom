@@ -108,6 +108,8 @@ enum SettingsPane: String, CaseIterable, Identifiable, Defaults.Serializable,
   case appearance
   case themes
   case terminal
+  /// File tabs' font and wrapping (#895).
+  case editor
   case keyboardShortcuts
   case agent
   case projects
@@ -126,6 +128,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Defaults.Serializable,
     case .appearance: return "Appearance"
     case .themes: return "Themes"
     case .terminal: return "Terminal"
+    case .editor: return "Editor"
     case .keyboardShortcuts: return "Shortcuts"
     case .agent: return "AI Agents"
     case .projects: return "Projects"
@@ -152,6 +155,7 @@ enum SettingsPane: String, CaseIterable, Identifiable, Defaults.Serializable,
     case .appearance: return "paintbrush"
     case .themes: return "swatchpalette"
     case .terminal: return "terminal"
+    case .editor: return "doc.text"
     case .keyboardShortcuts: return "keyboard"
     case .agent: return "sparkles"
     case .projects: return "folder"

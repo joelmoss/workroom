@@ -48,7 +48,8 @@ final class KeyboardShortcutsDocsTests: XCTestCase {
     for line in try String(contentsOf: page, encoding: .utf8).components(separatedBy: "\n") {
       let line = line.trimmingCharacters(in: .whitespaces)
       if line.hasPrefix("## ") {
-        current = String(line.dropFirst(3))
+        // A group new since the stable release carries a Nightly marker (site/README.md).
+        current = String(line.dropFirst(3)).replacingOccurrences(of: " {nightly}", with: "")
         sections[current!, default: []] = []
       } else if let current, line.hasPrefix("|"), line.hasSuffix("</kbd> |") {
         // A row new since the stable release carries a Nightly note (site/README.md).

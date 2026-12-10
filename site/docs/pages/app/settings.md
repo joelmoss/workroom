@@ -154,6 +154,20 @@ A Quick Terminal that is only hidden keeps its shells, so a new folder applies f
 | --- | --- |
 | **New terminals open in** | The folder a new terminal with no project starts in, a standalone terminal's, or a terminal group's or the Quick Terminal's when it has no starting folder of its own, shown as its full path. Your home folder is the default. **Choose…** picks another, and **Use Home**, shown only then, goes back. If the folder is gone, it opens in your home folder. |
 
+## Editor {nightly}
+
+How file tabs show text. A preview shows a few lines of code in your theme, set the way file tabs will be. Changes reach every open file tab straight away.
+
+| Setting | What it does |
+| --- | --- |
+| **Font** | The font file tabs show text in: **Same as Terminal**, which follows the terminal's font and weight, or any monospaced font installed on your Mac. |
+| **Size** | The font size in points, from 6 to 72. |
+| **Same size as Terminal** | Shows file tabs' text at the terminal's font size, and follows it when it changes. On by default. Turn it off to choose a size. |
+| **Wrap long lines** | Wraps lines longer than the tab is wide, rather than scrolling sideways to them. On by default. View ▸ Soft Wrap changes it for one file tab. |
+| **Restore Defaults** | Puts the font, size and wrapping back as they were. |
+
+<kbd>⌘+</kbd> and <kbd>⌘-</kbd> make one file tab's text larger or smaller, and <kbd>⌘0</kbd> returns it to the size set here. See [Reading a file](inspector.md#reading-a-file).
+
 ## Shortcuts
 
 Every Workroom shortcut, grouped by what it acts on, with the global shortcuts first: **Show/Hide Workroom** (<kbd>⌘§</kbd>) and **Quick Terminal** (<kbd>⌥§</kbd>), which work from any app. While **Agents** is on in [Labs](#labs), **Agents Panel** (<kbd>⌥⌘A</kbd>) joins them. Each row can be recorded, reset to its default or removed, and the search field finds a shortcut by its name, by what it does or by its keys. **Workroom ▸ Keyboard Shortcuts…** and **Help ▸ Keyboard Shortcuts…** open this pane. See [Keyboard shortcuts](../reference/keyboard-shortcuts.md) for the defaults and the rules for recording.
