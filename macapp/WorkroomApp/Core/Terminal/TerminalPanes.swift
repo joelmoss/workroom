@@ -566,6 +566,16 @@ struct TerminalState {
     return path
   }
 
+  /// `folder` (home already `~`) cut to its last two folders when it is deeper, since its end is
+  /// what tells one folder from another: "~/scratch" and "/tmp" as they are, and
+  /// "~/dev/workroom/macapp/WorkroomApp" as "…/macapp/WorkroomApp".
+  nonisolated static func shortFolder(_ folder: String) -> String {
+    let parts = folder.split(separator: "/", omittingEmptySubsequences: true)
+    let fromHome = parts.first == "~"
+    guard parts.count - (fromHome ? 1 : 0) > 2 else { return folder }
+    return "…/" + parts.suffix(2).joined(separator: "/")
+  }
+
   /// Whether `title` is one the app numbers its tabs with ("Terminal 2"), or the plain "Terminal" a
   /// tab adopted from another Mac's session is given: neither is ever shown.
   nonisolated static func isNumberedName(_ title: String) -> Bool {
@@ -3289,6 +3299,23 @@ final class TerminalPanes {
   /// terminal.
   func defaultTitle(ofTab tabID: TerminalTab.ID, inTarget targetID: TerminalTarget.ID) -> String? {
     terminalState(tabID, in: targetID)?.defaultName.text
+  }
+
+  /// What alerts and the menu bar's waiting list call `tabID`, before saying where it is: the
+  /// user's name for it, else its own name. In a workroom or project, which names the place, that
+  /// is without its folder ("claude", not "claude ~/workrooms/pale-wren"). With `keepingFolder`,
+  /// for a terminal in no project, whose folder is the only clue to where it is, the folder stays,
+  /// shortened to its end (`TerminalState.shortFolder`). A command's title keeps what it is about
+  /// ("claude bin/dev"), which is no folder. Never the title its program set.
+  func placeName(
+    ofTab tabID: TerminalTab.ID, inTarget targetID: TerminalTarget.ID, keepingFolder: Bool = false
+  ) -> String? {
+    guard let state = terminalState(tabID, in: targetID) else { return nil }
+    if let named = state.userTitle { return named }
+    let own = state.defaultName
+    if own.isCommand { return own.text }
+    guard keepingFolder, let folder = own.folder else { return own.name }
+    return "\(own.name) \(TerminalState.shortFolder(folder))"
   }
 
   /// The program-status session `tabID` attaches to, if it is a daemon-backed terminal.

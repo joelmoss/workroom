@@ -373,9 +373,10 @@ final class QuickTerminalHost: PaneHost, PaneNotifierHost, PaneDropZoneHost {
   /// The program-status session of the focused terminal, for ⇧⌘M. Only with keyboard focus in it.
   var focusedTerminalSession: UUID? { terminals.focusedTerminalSession(in: target) }
 
-  /// A terminal's own name: its target is no workroom to say it is in.
+  /// A terminal's name with its folder, the only clue to where it is: its target is no workroom to
+  /// say it is in.
   func terminalPlace(targetID: TerminalTarget.ID, tabID: TerminalTab.ID) -> String {
-    terminals.defaultTitle(ofTab: tabID, inTarget: targetID) ?? "A terminal"
+    terminals.placeName(ofTab: tabID, inTarget: targetID, keepingFolder: true) ?? "A terminal"
   }
 
   func targetName(_ targetID: TerminalTarget.ID) -> String? {

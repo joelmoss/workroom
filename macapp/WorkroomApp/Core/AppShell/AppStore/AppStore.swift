@@ -3130,15 +3130,23 @@ final class AppStore: ObservableObject {
     return name.isEmpty ? nil : name
   }
 
-  /// "Terminal 2 in fix-auth": a terminal's own name and where it is, as alerts and the menu bar's
-  /// waiting list name it. Just the terminal's name when its target is not a known project's.
+  /// "claude in fix-auth": a terminal's name, without its folder, and where it is, as alerts and the
+  /// menu bar's waiting list name it. A terminal in no project keeps its folder, the only clue to
+  /// where it is: "zsh ~/scratch", in its group when it is in one ("zsh /tmp in Servers").
   func terminalPlace(targetID: TerminalTarget.ID, tabID: TerminalTab.ID) -> String {
-    let name = terminals.defaultTitle(ofTab: tabID, inTarget: targetID) ?? "A terminal"
-    guard let sid = sidebarID(for: targetID) else { return name }
-    let label = label(for: sid)
-    let place = label.workroom ?? label.project
-    // A standalone terminal's place is its own name: say it once.
-    return place.isEmpty || place == name ? name : "\(name) in \(place)"
+    let sid = sidebarID(for: targetID)
+    let inProject = Self.projectPath(of: sid) != nil
+    let name =
+      terminals.placeName(ofTab: tabID, inTarget: targetID, keepingFolder: !inProject)
+      ?? "A terminal"
+    switch sid {
+    // A standalone terminal's row is named by the terminal itself: say it once.
+    case nil, .standalone?: return name
+    case let sid?:
+      let label = label(for: sid)
+      let place = label.workroom ?? label.project
+      return place.isEmpty ? name : "\(name) in \(place)"
+    }
   }
 
   /// The program-status session of the terminal focused in this window, for ⇧⌘M. Only with keyboard
