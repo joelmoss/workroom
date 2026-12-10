@@ -109,6 +109,22 @@ final class FileTextViewTests: XCTestCase {
     mouse(.leftMouseUp, atGutterY: gutterY(line: 4))
   }
 
+  /// Shift-click moves the selection's other end: the line first clicked stays, so a second
+  /// Shift-click inside the selection shortens it from that end.
+  func testShiftClickKeepsTheLineFirstClicked() {
+    click(line: 10)
+    click(line: 5, flags: .shift)
+    XCTAssertEqual(selected, lines(5, 10))
+    click(line: 8, flags: .shift)
+    XCTAssertEqual(selected, lines(8, 10), "line 10 stays")
+
+    // A selection made in the text since: Shift-click extends it from its start.
+    let line20 = container.textView.layoutManager.textLineForIndex(20)!.range.location
+    container.textView.selectionManager.setSelectedRange(NSRange(location: line20 + 2, length: 0))
+    click(line: 25, flags: .shift)
+    XCTAssertEqual(selected, lines(20, 25))
+  }
+
   /// Beside a wrapped line's later row there is no number, but the line is that one.
   func testAClickBesideAWrappedLinesLaterRowSelectsThatLine() {
     let long = (0..<300).map { "word\($0)" }.joined(separator: " ")
