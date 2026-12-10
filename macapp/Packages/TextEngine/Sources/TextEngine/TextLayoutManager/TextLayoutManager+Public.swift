@@ -254,7 +254,13 @@ extension TextLayoutManager {
       guard let intersectingRange = fragmentPosition.range.intersection(relativeRange) else {
         continue
       }
-      let fragmentRect = characterRect(in: fragmentPosition.data, for: intersectingRange)
+      // From the row's start, as `characterRect` measures: the row's range is from the line's,
+      // so on any row after the first the line's offsets fell past its end (zero width, no rect).
+      let fragmentRect = characterRect(
+        in: fragmentPosition.data,
+        for: NSRange(
+          location: intersectingRange.location - fragmentPosition.range.location,
+          length: intersectingRange.length))
       guard fragmentRect.width > 0 else { continue }
       rects.append(
         CGRect(

@@ -139,6 +139,20 @@ struct TextViewTests {
     #expect(abs(after - before) < 150)
   }
 
+  @Test("A range on a wrapped line's later row has a rect there, where its text is drawn")
+  func rectsForARangeOnALaterRow() throws {
+    let text = (0..<60).map { "word\($0)" }.joined(separator: " ") + " needle"
+    let harness = EngineHarness(text: text, size: NSSize(width: 300, height: 400))
+    let layout = harness.layoutManager
+    let needle = (text as NSString).range(of: "needle")
+    let caret = try #require(layout.rectForOffset(needle.location))
+    #expect(caret.minY > 0, "not on the first row")
+    let rects = layout.rectsFor(range: needle)
+    #expect(rects.count == 1)
+    #expect(abs((rects.first?.minY ?? -100) - caret.minY) < 1)
+    #expect(abs((rects.first?.minX ?? -100) - caret.minX) < 1)
+  }
+
   @Test("A new font or text takes the old rows off screen: only the rows laid out stay drawn")
   func resetRemovesTheOldRows() {
     let text = (0..<200).map { "line \($0)" }.joined(separator: "\n")

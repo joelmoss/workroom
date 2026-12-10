@@ -127,3 +127,6 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
 - A point in a fragment finds its offset from the fragment's CTLine's own string start, and a drag
   image clears unselected text by the fragment's offsets, not the line's: upstream's cleared all of
   a wrapped line's later rows.
+- `rectsFor(range:)` measures a range in a row from the row's start too: upstream passed the
+  line's offsets, so a range on a wrapped line's later row had no rect, and find drew nothing
+  there (#895).
