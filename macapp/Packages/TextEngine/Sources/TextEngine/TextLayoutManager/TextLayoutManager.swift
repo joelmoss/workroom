@@ -60,11 +60,7 @@ public class TextLayoutManager: NSObject {
       // Rebuild using potentially overridden behavior.
       _estimateLineHeight = nil
       // Fragment views made for the old delegate would otherwise be reused under the new one.
-      for view in viewReuseQueue.queuedViews + Array(viewReuseQueue.usedViews.values) {
-        view.removeFromSuperview()
-      }
-      viewReuseQueue.queuedViews.removeAll()
-      viewReuseQueue.usedViews.removeAll()
+      removeFragmentViews()
       lineStorage.removeAll()
       lineWidths.removeAll()
       prepareTextLines()
@@ -225,12 +221,22 @@ public class TextLayoutManager: NSObject {
     _estimateLineHeight = nil
   }
 
+  /// Every fragment view, queued or in use, out of the text view and the queue.
+  private func removeFragmentViews() {
+    for view in viewReuseQueue.queuedViews + Array(viewReuseQueue.usedViews.values) {
+      view.removeFromSuperview()
+    }
+    viewReuseQueue.queuedViews.removeAll()
+    viewReuseQueue.usedViews.removeAll()
+  }
+
   /// Resets the layout manager to an initial state.
   func reset() {
     lineStorage.removeAll()
     visibleLineIds.removeAll()
-    viewReuseQueue.queuedViews.removeAll()
-    viewReuseQueue.usedViews.removeAll()
+    // Off screen too: a view dropped from the queue but left in the text view stays drawn, under
+    // the rows laid out next (upstream only emptied the queue).
+    removeFragmentViews()
     lineWidths.removeAll()
     maxLineWidth = 0
     markedTextManager.removeAll()

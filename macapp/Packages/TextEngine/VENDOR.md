@@ -36,6 +36,9 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   only typed text, and a line not laid out kept the old font's estimated height. It estimates
   every line again and keeps the text at the top of the view in place. Setting `font` forgets
   the estimated line height too, so a text set after it is estimated at the new font's.
+- `TextLayoutManager.reset()` takes the fragment views off screen as well as out of the reuse
+  queue. Upstream only emptied the queue, so after a new font or text the old rows stayed drawn
+  under the new ones.
 - `LazyTextStorage`, the view's own storage, fixes attributes lazily and skips the
   paragraph-wide invalidation `NSTextStorage` runs after every edit.
 - `NSTextStorage.text` gives the storage's own `NSString`. The engine reads the text per line

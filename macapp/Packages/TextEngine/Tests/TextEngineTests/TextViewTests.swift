@@ -118,6 +118,27 @@ struct TextViewTests {
     #expect(abs(top - line1000) < 12)
   }
 
+  @Test("A new font or text takes the old rows off screen: only the rows laid out stay drawn")
+  func resetRemovesTheOldRows() {
+    let text = (0..<200).map { "line \($0)" }.joined(separator: "\n")
+    let harness = EngineHarness(text: text)
+    let textView = harness.textView
+    func rowsOnScreen() -> Int {
+      textView.subviews.filter { $0 is LineFragmentView }.count
+    }
+    let before = rowsOnScreen()
+    #expect(before > 0)
+
+    textView.setFont(.monospacedSystemFont(ofSize: 24, weight: .regular), textColor: .white)
+    harness.frame()
+    #expect(rowsOnScreen() == textView.layoutManager.viewReuseQueue.usedViews.count)
+    #expect(rowsOnScreen() < before, "fewer, larger rows fit")
+
+    textView.setText(text)
+    harness.frame()
+    #expect(rowsOnScreen() == textView.layoutManager.viewReuseQueue.usedViews.count)
+  }
+
   @Test("A text set after a new font is estimated at that font's line height, out of view too")
   func setTextAfterFontEstimatesAtTheNewFont() {
     let text = (0..<3_000).map { "line \($0)" }.joined(separator: "\n")
