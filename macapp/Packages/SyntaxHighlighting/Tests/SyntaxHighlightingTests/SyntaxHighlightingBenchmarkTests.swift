@@ -11,6 +11,27 @@ import XCTest
 /// A benchmark, not a test: it skips unless `WORKROOM_BENCH=1` reaches the test process, which
 /// `make app-bench-highlighting` arranges (a release build, the one users run), and it asserts only
 /// what keeps its numbers honest. Run it before and after a highlighter change and compare.
+/// The benchmark's report holds every test of one run: each test writes the same file.
+final class SyntaxHighlightingBenchmarkReportTests: XCTestCase {
+  func testATestAddsToTheReportOfItsOwnRunAndReplacesAnOlderRun() throws {
+    let first = try SyntaxHighlightingBenchmarkTests.reportData(
+      existing: nil, run: "a", timings: [["fixture": "whole file"]])
+    let second = try SyntaxHighlightingBenchmarkTests.reportData(
+      existing: first, run: "a", timings: [["fixture": "range"]])
+    XCTAssertEqual(try fixtures(in: second), ["whole file", "range"])
+
+    let later = try SyntaxHighlightingBenchmarkTests.reportData(
+      existing: second, run: "b", timings: [["fixture": "range"]])
+    XCTAssertEqual(try fixtures(in: later), ["range"], "an older run's report is replaced")
+  }
+
+  private func fixtures(in data: Data) throws -> [String] {
+    let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let timings = try XCTUnwrap(object["timings_ms"] as? [[String: Any]])
+    return timings.compactMap { $0["fixture"] as? String }
+  }
+}
+
 final class SyntaxHighlightingBenchmarkTests: XCTestCase {
 
   private static let environment = ProcessInfo.processInfo.environment
@@ -184,14 +205,16 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
         sorted.first!, sorted.last!, values.count, spans))
   }
 
+  /// This run: when it started, once for all its tests.
+  private static let run = ISO8601DateFormatter().string(from: Date())
+
   private func writeReport() throws {
     let url: URL
     if let path = Self.environment["WORKROOM_BENCH_OUT"], !path.isEmpty {
       url = URL(fileURLWithPath: path)
     } else {
       // macapp/DerivedData/Benchmarks: git-ignored, and found again next to the build.
-      let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(
-        of: ":", with: "")
+      let stamp = Self.run.replacingOccurrences(of: ":", with: "")
       url = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
@@ -199,16 +222,31 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
     }
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let data = try Self.reportData(
+      existing: try? Data(contentsOf: url), run: Self.run, timings: report)
+    try data.write(to: url)
+    print("Benchmark JSON: \(url.path)")
+  }
+
+  /// The report with `timings` added: after the timings already written by this run's other
+  /// tests, or alone when `existing` is an older run's (or nothing).
+  static func reportData(existing: Data?, run: String, timings: [[String: Any]]) throws -> Data {
+    var earlier: [[String: Any]] = []
+    if let existing,
+      let object = try? JSONSerialization.jsonObject(with: existing) as? [String: Any],
+      object["run"] as? String == run
+    {
+      earlier = object["timings_ms"] as? [[String: Any]] ?? []
+    }
     let object: [String: Any] = [
+      "run": run,
       "date": ISO8601DateFormatter().string(from: Date()),
       "os": ProcessInfo.processInfo.operatingSystemVersionString,
       "configuration": "Release",
-      "timings_ms": report,
+      "timings_ms": earlier + timings,
     ]
-    let data = try JSONSerialization.data(
+    return try JSONSerialization.data(
       withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
-    try data.write(to: url)
-    print("Benchmark JSON: \(url.path)")
   }
 
   private static func round(_ value: Double) -> Double {
