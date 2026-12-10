@@ -185,8 +185,12 @@ struct FileTextView: NSViewRepresentable {
 
     /// The text was laid out anew (a new font): draws find's matches again where they now are.
     func redrawFind() {
-      container?.textView.emphasisManager?.removeAllEmphases()
+      guard let textView = container?.textView else { return }
+      textView.emphasisManager?.removeAllEmphases()
       drawn = nil
+      // The new font's rows first: a match drawn before they are laid out has no shape, and with
+      // wrap off nothing after the layout would tell find to draw it again.
+      textView.layoutSubtreeIfNeeded()
       drawMatchesNearView()
     }
 
