@@ -187,6 +187,44 @@ final class FileTextViewTests: XCTestCase {
       "in view: visible \(container.textView.visibleRect), match \(String(describing: rect))")
   }
 
+  /// When the text reflows (a narrower pane, or wrap turned off or on), find's matches are drawn
+  /// again where their text now is, not left where it was.
+  func testFindDrawsItsMatchesAgainWhenTheTextReflows() {
+    let text = (0..<60).map { "word\($0)" }.joined(separator: " ") + " needle\nend"
+    let needle = (text as NSString).range(of: "needle")
+    container.textView.setText(text)
+    container.textView.updateFrameIfNeeded()
+    container.textView.layout()
+    coordinator.applyFind(
+      matches: [FileFindMatch(line: 0, range: needle.location..<needle.max, textRange: needle)],
+      current: 0, generation: 1)
+    func drawnAt() -> CGFloat? {
+      (container.textView.layer?.sublayers ?? []).first {
+        $0 is CAShapeLayer && !$0.frame.isEmpty
+      }?.frame.midY
+    }
+    func textAt() -> CGFloat? {
+      container.textView.layoutManager.rectForOffset(needle.location)?.midY
+    }
+    XCTAssertEqual(drawnAt() ?? 0, textAt() ?? -100, accuracy: 3)
+
+    // Narrower: the line wraps onto more rows, and the needle moves down.
+    let before = textAt() ?? 0
+    window.setContentSize(NSSize(width: 300, height: 400))
+    container.frame = NSRect(x: 0, y: 0, width: 300, height: 400)
+    container.layoutSubtreeIfNeeded()
+    container.textView.updateFrameIfNeeded()
+    container.textView.layout()
+    XCTAssertGreaterThan(textAt() ?? 0, before, "the needle moved down")
+    XCTAssertEqual(drawnAt() ?? 0, textAt() ?? -100, accuracy: 3, "narrower")
+
+    // Wrap off: one row.
+    container.textView.wrapLines = false
+    container.textView.updateFrameIfNeeded()
+    container.textView.layout()
+    XCTAssertEqual(drawnAt() ?? 0, textAt() ?? -100, accuracy: 3, "wrap off")
+  }
+
   /// At the top of the file, a zoom in and out leaves the text where it was: the top inset
   /// above it, not more.
   func testAZoomAtTheTopKeepsTheTopInset() {
