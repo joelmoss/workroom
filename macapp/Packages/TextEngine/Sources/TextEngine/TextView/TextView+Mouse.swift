@@ -45,10 +45,8 @@ extension TextView {
   fileprivate func handleSingleClick(event: NSEvent, offset: Int) {
     cursorSelectionMode = .character
 
-    guard isEditable else {
-      super.mouseDown(with: event)
-      return
-    }
+    // Read-only text selects too, as a read-only NSTextView does (upstream returned here when not
+    // editable, so a click and Shift-click did nothing): `mouseDown` let it in only if selectable.
     let eventFlags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
     if eventFlags == [.control, .shift] {
       unmarkText()

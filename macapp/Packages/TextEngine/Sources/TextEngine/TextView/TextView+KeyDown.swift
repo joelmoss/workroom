@@ -11,7 +11,13 @@ import Carbon.HIToolbox
 extension TextView {
   override public func keyDown(with event: NSEvent) {
     guard isEditable else {
-      super.keyDown(with: event)
+      // Read-only text still moves and extends its selection with the arrows, Home, End and the
+      // page keys, as a read-only NSTextView does. Every other key goes on up the chain.
+      if isSelectable, Self.navigationKeyCodes.contains(Int(event.keyCode)) {
+        interpretKeyEvents([event])
+      } else {
+        super.keyDown(with: event)
+      }
       return
     }
 
@@ -24,6 +30,12 @@ extension TextView {
       return
     }
   }
+
+  /// The keys that move or extend a selection: arrows, Home, End, Page Up and Page Down.
+  static let navigationKeyCodes: Set<Int> = [
+    kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow, kVK_Home, kVK_End, kVK_PageUp,
+    kVK_PageDown,
+  ]
 
   override public func performKeyEquivalent(with event: NSEvent) -> Bool {
     guard isEditable else {
