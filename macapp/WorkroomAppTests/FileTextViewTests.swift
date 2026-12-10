@@ -326,6 +326,34 @@ final class FileTextViewTests: XCTestCase {
     XCTAssertEqual(drawnAt() ?? 0, textAt() ?? -100, accuracy: 3, "wrap off")
   }
 
+  /// A zoom lays the text out again at the new size, after find has drawn: its matches are drawn
+  /// again where the text then is. With wrap off the view's text and width stay the same, which
+  /// once left the redrawn matches without a shape.
+  func testFindDrawsItsMatchesAgainAfterAZoom() {
+    let text = "let needle = 1\nend"
+    let needle = (text as NSString).range(of: "needle")
+    let textView = container.textView
+    textView.wrapLines = false
+    textView.setText(text)
+    textView.updateFrameIfNeeded()
+    textView.layout()
+    coordinator.applyFind(
+      matches: [FileFindMatch(line: 0, range: needle.location..<needle.max, textRange: needle)],
+      current: 0, generation: 1)
+    func drawn() -> CGRect? {
+      (textView.layer?.sublayers ?? []).first { $0 is CAShapeLayer && !$0.frame.isEmpty }?.frame
+    }
+    XCTAssertNotNil(drawn())
+
+    // ⌘+, as `FileTextView.update` does it; the layout comes on the next pass.
+    textView.setFont(.monospacedSystemFont(ofSize: 24, weight: .regular), textColor: .black)
+    coordinator.redrawFind()
+    textView.layout()
+    let rect = textView.layoutManager.rectForOffset(needle.location)
+    XCTAssertEqual(drawn()?.midY ?? -100, rect?.midY ?? 0, accuracy: 3, "drawn at the new size")
+    XCTAssertGreaterThan(drawn()?.height ?? 0, 20, "as tall as the new size")
+  }
+
   /// At the top of the file, a zoom in and out leaves the text where it was: the top inset
   /// above it, not more.
   func testAZoomAtTheTopKeepsTheTopInset() {
