@@ -47,6 +47,10 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   (`handleSingleClick`, `keyDown`). Upstream returned early when not editable. Editing stays
   refused by `replaceCharacters`. The caret is drawn as in editable text: it shows where the
   selection is, and its move is what draws the view again after a plain click.
+- An inactive emphasis (find's other matches) is a box under the text, with no copy of the text
+  over it (`createEmphasisLayer`). Upstream drew the box over the text and the text again over
+  it, black or white by the system appearance: doubled, bold in a light theme, and unreadable in
+  a dark theme the app chose itself.
 - After a Shift-click, Shift-arrows move the clicked end from the clicked column, as in
   `NSTextView` (`shiftClickExtendSelection`). Upstream left the new selection's defaults: the
   column of its start, and after a click up the file the end that wasn't clicked moved.

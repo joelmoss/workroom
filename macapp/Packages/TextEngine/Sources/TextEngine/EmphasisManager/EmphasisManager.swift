@@ -187,9 +187,13 @@ public final class EmphasisManager {
     }
 
     let layer = createShapeLayer(shapePath: shapePath, emphasis: emphasis)
-    textView?.layer?.insertSublayer(layer, at: 1)
+    // An inactive box goes under the text, which keeps its own colours: upstream drew it over the
+    // text and a copy of the text over it, in black or white by the system appearance, which
+    // doubled the text (bold in a light theme, unreadable in a dark theme the app chose).
+    let underText = emphasis.inactive && emphasis.style == .standard
+    textView?.layer?.insertSublayer(layer, at: underText ? 0 : 1)
 
-    let textLayer = createTextLayer(for: emphasis)
+    let textLayer = underText ? nil : createTextLayer(for: emphasis)
     if let textLayer = textLayer {
       textView?.layer?.addSublayer(textLayer)
     }
