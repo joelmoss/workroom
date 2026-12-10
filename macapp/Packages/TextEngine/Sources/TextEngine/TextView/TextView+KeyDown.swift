@@ -12,9 +12,16 @@ extension TextView {
   override public func keyDown(with event: NSEvent) {
     guard isEditable else {
       // Read-only text still moves and extends its selection with the arrows, Home, End and the
-      // page keys, as a read-only NSTextView does. Every other key goes on up the chain.
-      if isSelectable, Self.navigationKeyCodes.contains(Int(event.keyCode)) {
+      // page keys, and the Control-key moves the system binds (Control-N, P, F, B, A, E), as a
+      // read-only NSTextView does. A bound command that isn't a move goes on up the chain
+      // (`doCommand`), as does every other key.
+      if isSelectable,
+        Self.navigationKeyCodes.contains(Int(event.keyCode))
+          || event.modifierFlags.contains(.control)
+      {
+        readOnlyKeyEvent = event
         interpretKeyEvents([event])
+        readOnlyKeyEvent = nil
       } else {
         super.keyDown(with: event)
       }
@@ -29,6 +36,25 @@ extension TextView {
       // Not handled, ignore so we don't double trigger events.
       return
     }
+  }
+
+  /// A key read-only text interpreted runs only the command it is bound to that moves or scrolls:
+  /// any other, one that would edit or one for the chain (Escape), goes on up with its key.
+  override public func doCommand(by selector: Selector) {
+    if !isEditable, let event = readOnlyKeyEvent, !Self.isMove(selector) {
+      readOnlyKeyEvent = nil
+      super.keyDown(with: event)
+      return
+    }
+    super.doCommand(by: selector)
+  }
+
+  /// Whether `selector` only moves the selection or scrolls: `moveDown:`, `pageUp:`,
+  /// `scrollToEndOfDocument:` and the like.
+  static func isMove(_ selector: Selector) -> Bool {
+    let name = NSStringFromSelector(selector)
+    return name.hasPrefix("move") || name.hasPrefix("scroll") || name.hasPrefix("page")
+      || name == "centerSelectionInVisibleArea:"
   }
 
   /// The keys that move or extend a selection: arrows, Home, End, Page Up and Page Down.

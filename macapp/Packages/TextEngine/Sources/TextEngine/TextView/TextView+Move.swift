@@ -38,6 +38,27 @@ extension TextView {
     updateAfterMove()
   }
 
+  /// Moves the cursors forward or back one character: Control-F and Control-B, which upstream
+  /// didn't answer, so they did nothing.
+  override public func moveForward(_ sender: Any?) {
+    selectionManager.moveSelections(direction: .forward, destination: .character)
+    updateAfterMove()
+  }
+  override public func moveForwardAndModifySelection(_ sender: Any?) {
+    selectionManager.moveSelections(
+      direction: .forward, destination: .character, modifySelection: true)
+    updateAfterMove()
+  }
+  override public func moveBackward(_ sender: Any?) {
+    selectionManager.moveSelections(direction: .backward, destination: .character)
+    updateAfterMove()
+  }
+  override public func moveBackwardAndModifySelection(_ sender: Any?) {
+    selectionManager.moveSelections(
+      direction: .backward, destination: .character, modifySelection: true)
+    updateAfterMove()
+  }
+
   /// Moves the cursors left one character.
   override public func moveLeft(_ sender: Any?) {
     selectionManager.moveSelections(direction: .backward, destination: .character)

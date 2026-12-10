@@ -274,6 +274,10 @@ open class TextView: NSView, NSTextContent {
   var mouseDragTimer: Timer?
   var cursorSelectionMode: CursorSelectionMode = .character
 
+  /// The key read-only text is interpreting, for `doCommand` to send on up the chain when its
+  /// command isn't a move.
+  var readOnlyKeyEvent: NSEvent?
+
   /// When we receive a drag operation we add a temporary cursor view not managed by the selection manager.
   /// This is the reference to that view, it is cleaned up when a drag ends.
   var draggingCursorView: NSView?

@@ -44,6 +44,45 @@ struct ReadOnlySelectionTests {
     #expect(selected(textView) == [NSRange(location: 0, length: 5)])
   }
 
+  /// The Control-key moves macOS binds for every text view (Control-N, P, F, B, A and E) move the
+  /// caret, read-only too, as in NSTextView; a Control key that would edit changes nothing.
+  @Test("Control-key moves move the caret", arguments: [false, true])
+  func controlKeyMoves(editable: Bool) {
+    // "alpha beta gamma\ndelta epsilon\n": line 2 starts at 17 and ends at 30.
+    let harness = readOnly()
+    let textView = harness.textView
+    textView.isEditable = editable
+    harness.window.makeFirstResponder(textView)
+    func control(_ letter: Character, keyCode: UInt16) {
+      let code = letter.asciiValue! - Character("a").asciiValue! + 1
+      let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .control, timestamp: 0,
+        windowNumber: textView.window!.windowNumber, context: nil,
+        characters: String(UnicodeScalar(code)), charactersIgnoringModifiers: String(letter),
+        isARepeat: false, keyCode: keyCode)!
+      textView.keyDown(with: event)
+    }
+    func caret() -> Int? { selected(textView).first?.location }
+
+    click(textView, at: 0)
+    control("n", keyCode: 45)
+    #expect(caret() == 17, "Control-N: down")
+    control("e", keyCode: 14)
+    #expect(caret() == 30, "Control-E: the line's end")
+    control("a", keyCode: 0)
+    #expect(caret() == 17, "Control-A: the line's start")
+    control("p", keyCode: 35)
+    #expect(caret() == 0, "Control-P: up")
+    control("f", keyCode: 3)
+    #expect(caret() == 1, "Control-F: forward")
+    control("b", keyCode: 11)
+    #expect(caret() == 0, "Control-B: back")
+    if !editable {
+      control("d", keyCode: 2)
+      #expect(textView.string == "alpha beta gamma\ndelta epsilon\n", "Control-D edits nothing")
+    }
+  }
+
   /// After a drag, Shift-arrows move the end that was dragged to, as in NSTextView: the drag's
   /// start stays where it is.
   @Test("Shift-arrows after a drag move the dragged end")
