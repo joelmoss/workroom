@@ -5,7 +5,7 @@ import Testing
 
 /// A read-only view selects as a read-only `NSTextView` does: a click places the selection, and
 /// Shift-click and Shift-arrows extend it, so part of a file can be copied (#895). Nothing edits
-/// it, and no caret blinks in it.
+/// it, and its caret shows where the selection is.
 @Suite("Read-only selection")
 @MainActor
 struct ReadOnlySelectionTests {
@@ -93,14 +93,45 @@ struct ReadOnlySelectionTests {
     #expect(selected(textView) == [NSRange(location: 2, length: 0)])
   }
 
-  @Test("Typing changes nothing, and no caret is drawn")
-  func noEditsNoCaret() {
+  @Test("Typing changes nothing, and the caret shows where the selection is")
+  func noEditsWithACaret() {
     let harness = readOnly()
     let textView = harness.textView
     click(textView, at: 6)
     press(textView, keyCode: 0, characters: "a")
     press(textView, keyCode: 51, characters: "\u{7F}")  // Delete
     #expect(textView.string == "alpha beta gamma\ndelta epsilon\n")
-    #expect(textView.selectionManager.textSelections.allSatisfy { $0.view == nil })
+    #expect(textView.selectionManager.textSelections.allSatisfy { $0.view != nil })
   }
+
+  @Test("A click on another line draws the view again: its current line moves there")
+  func aClickOnAnotherLineRedraws() {
+    let harness = readOnly()
+    let textView = harness.textView
+    // A plain click asks for no redraw itself: the selection manager does, when the caret moves.
+    // (An offscreen window doesn't report what's asked through `needsDisplay`.)
+    let redraws = RedrawCounter(textView: textView)
+    textView.selectionManager.delegate = redraws
+    click(textView, at: 6)
+    let before = redraws.count
+    click(textView, at: 20)
+    #expect(redraws.count > before)
+  }
+}
+
+/// Counts the redraws the selection manager asks of its text view, and passes them on.
+private final class RedrawCounter: TextSelectionManagerDelegate {
+  let textView: TextView
+  var count = 0
+
+  init(textView: TextView) { self.textView = textView }
+
+  var visibleTextRange: NSRange? { textView.visibleTextRange }
+
+  func setNeedsDisplay() {
+    count += 1
+    textView.setNeedsDisplay()
+  }
+
+  func estimatedLineHeight() -> CGFloat { textView.estimatedLineHeight() }
 }
