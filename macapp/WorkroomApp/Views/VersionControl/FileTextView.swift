@@ -359,6 +359,55 @@ final class LineNumberGutter: NSView {
     scrollView?.scrollWheel(with: event)
   }
 
+  // MARK: Selecting lines
+
+  /// The line a click or drag here started from: the end of its selection that stays.
+  private var anchorLine: Int?
+
+  /// A click on a line's number selects the line, with the caret's end at the line's end;
+  /// Shift-click extends the selection by whole lines, and a drag selects the lines it passes.
+  override func mouseDown(with event: NSEvent) {
+    guard let textView, let line = line(at: event, clamped: false) else { return }
+    window?.makeFirstResponder(textView)
+    let extending = event.modifierFlags.contains(.shift)
+    let anchor = extending ? anchor(extendingTo: line, in: textView) ?? line : line
+    anchorLine = anchor
+    textView.selectLines(anchor: anchor, active: line)
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    guard let textView, let anchorLine, let line = line(at: event, clamped: true) else { return }
+    textView.selectLines(anchor: anchorLine, active: line)
+    textView.autoscroll(with: event)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    anchorLine = nil
+  }
+
+  /// The line whose number is at the event, or beside a later row of it. Above the first line or
+  /// below the last there is none, unless `clamped`, for a drag: then the nearest.
+  private func line(at event: NSEvent, clamped: Bool) -> Int? {
+    guard let layoutManager = textView?.layoutManager, let scrollView,
+      layoutManager.lineCount > 0
+    else { return nil }
+    let y = convert(event.locationInWindow, from: nil).y + scrollView.contentView.bounds.minY
+    if y < 0 { return clamped ? 0 : nil }
+    if let position = layoutManager.textLineForPosition(y) { return position.index }
+    return clamped ? layoutManager.lineCount - 1 : nil
+  }
+
+  /// Which end of the selection stays when Shift-click extends it to `line`: its first line, or
+  /// its last when `line` is above it.
+  private func anchor(extendingTo line: Int, in textView: TextView) -> Int? {
+    guard let range = textView.selectionManager.textSelections.last?.range,
+      let first = textView.layoutManager.textLineForOffset(range.location)?.index,
+      let last = textView.layoutManager.textLineForOffset(
+        range.length > 0 ? range.max - 1 : range.location)?.index
+    else { return nil }
+    return line >= first ? first : last
+  }
+
   /// Wide enough for `lineCount`'s digits (two at least) and the padding either side.
   func width(lineCount: Int) -> CGFloat {
     let digits = max(2, String(max(1, lineCount)).count)
