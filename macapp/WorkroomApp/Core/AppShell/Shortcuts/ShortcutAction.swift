@@ -389,8 +389,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .findPrevious: return key("g", [.command, .shift])
     case .scrollToTop: return named(kVK_UpArrow, .command)
     case .scrollToBottom: return named(kVK_DownArrow, .command)
-    // ⌘+ is ⇧⌘= on most layouts: the key monitor takes it as Zoom In too (`zoomInAlias`).
-    case .zoomIn: return key("=", .command)
+    // ⌘+, as every Mac app shows it. The menu takes it as ⇧⌘= where + is a shifted key, and the
+    // key monitor takes ⌘= too (`AppDelegate.zoomInAliases`).
+    case .zoomIn: return key("+", .command)
     case .zoomOut: return key("-", .command)
     case .actualSize: return key("0", .command)
     case .run: return key("r", .command)

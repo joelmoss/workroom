@@ -122,6 +122,10 @@ final class FileFindModel: ObservableObject {
   /// `textRange`s.
   func setSource(text: String) {
     source = .text(text as NSString)
+    // The last text's matches go now, not when the new search returns: their offsets mean
+    // nothing in this text, and a view shown meanwhile would scroll to them.
+    cancelSearch()
+    apply([], resetCurrent: true)
     sourceGeneration &+= 1
     recompute(resetCurrent: true)
   }

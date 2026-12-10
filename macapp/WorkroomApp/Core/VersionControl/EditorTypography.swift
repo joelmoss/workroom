@@ -71,16 +71,20 @@ struct EditorTypography: Equatable, Sendable {
     return .monospacedSystemFont(ofSize: size, weight: .regular)
   }
 
-  /// A tab's zoom after `step` from `zoom`: a point at a time, and no further once the font is
-  /// as small or as large as it gets.
+  /// A tab's zoom after `step` from `zoom`: a point at a time from the size shown, and no further
+  /// once the font is as small or as large as it gets.
   func zoom(after step: FileZoomStep, from zoom: Double, terminal: TerminalTypography = .current)
     -> Double
   {
     let base = baseSize(terminal: terminal)
     let range = TerminalTypography.sizeRange
+    // A zoom from before the base size changed can take the size past an end, where the font
+    // stops: step from the size the tab shows, so each step shows.
+    // A step that can't show leaves the zoom as it is, so its command is off.
+    let shown = min(max(base + zoom, range.lowerBound), range.upperBound)
     switch step {
-    case .zoomIn: return base + zoom + 1 <= range.upperBound ? zoom + 1 : zoom
-    case .zoomOut: return base + zoom - 1 >= range.lowerBound ? zoom - 1 : zoom
+    case .zoomIn: return shown + 1 <= range.upperBound ? shown + 1 - base : zoom
+    case .zoomOut: return shown - 1 >= range.lowerBound ? shown - 1 - base : zoom
     case .actualSize: return 0
     }
   }

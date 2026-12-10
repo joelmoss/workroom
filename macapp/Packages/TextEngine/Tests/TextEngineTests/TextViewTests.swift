@@ -117,4 +117,17 @@ struct TextViewTests {
     let top = textView.layoutManager.textOffsetAtPoint(textView.visibleRect.origin) ?? 0
     #expect(abs(top - line1000) < 12)
   }
+
+  @Test("A text set after a new font is estimated at that font's line height, out of view too")
+  func setTextAfterFontEstimatesAtTheNewFont() {
+    let text = (0..<3_000).map { "line \($0)" }.joined(separator: "\n")
+    let harness = EngineHarness(text: "x")
+    let textView = harness.textView
+    let small = textView.layoutManager.estimateLineHeight()
+
+    textView.font = .monospacedSystemFont(ofSize: 24, weight: .regular)
+    textView.setText(text)
+    harness.frame()
+    #expect(textView.layoutManager.estimateLineHeight() > small * 1.8)
+  }
 }
