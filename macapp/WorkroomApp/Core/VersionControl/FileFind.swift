@@ -202,10 +202,13 @@ final class FileFindModel: ObservableObject {
 
   var hasMatches: Bool { !matches.isEmpty }
 
-  /// "3/12", "No results", or "" while the field is empty.
+  /// "3/12", "3/5,000+" when the search stopped at the cap, "No results", or "" while the field is
+  /// empty.
   var summary: String {
     if needle.isEmpty { return "" }
-    return matches.isEmpty ? "No results" : "\(current + 1)/\(matches.count)"
+    if matches.isEmpty { return "No results" }
+    let more = matches.count >= FileFind.matchCap ? "+" : ""
+    return "\((current + 1).formatted())/\(matches.count.formatted())\(more)"
   }
 
   /// The hits on a given line with whether each is the current one — for the viewer's per-line
