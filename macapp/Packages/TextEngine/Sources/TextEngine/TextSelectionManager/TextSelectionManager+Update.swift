@@ -42,7 +42,6 @@ extension TextSelectionManager {
 
   public func notifyAfterEdit(force: Bool = false) {
     updateSelectionViews(force: force)
-    NotificationCenter.default.post(
-      Notification(name: Self.selectionChangedNotification, object: self))
+    postSelectionChanged()
   }
 }

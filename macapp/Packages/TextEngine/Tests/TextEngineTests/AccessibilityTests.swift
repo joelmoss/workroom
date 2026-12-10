@@ -22,6 +22,26 @@ struct AccessibilityTests {
     textView.updateFrameIfNeeded()
   }
 
+  // MARK: - Notifications
+
+  /// A screen reader hears of a caret or selection that moves, as NSTextView tells it: by a click
+  /// (a new selection) or by the arrows (a move).
+  @Test
+  func selectionChangesAreAnnounced() {
+    var posted: [NSAccessibility.Notification] = []
+    let previous = TextSelectionManager.postAccessibility
+    TextSelectionManager.postAccessibility = { [textView] element, notification in
+      if (element as AnyObject) === textView { posted.append(notification) }
+    }
+    defer { TextSelectionManager.postAccessibility = previous }
+
+    textView.selectionManager.setSelectedRange(NSRange(location: 2, length: 0))
+    #expect(posted == [.selectedTextChanged], "a new selection")
+    posted = []
+    textView.moveRight(nil)
+    #expect(posted == [.selectedTextChanged], "a move")
+  }
+
   // MARK: - Basic Accessibility Properties
 
   @Test
