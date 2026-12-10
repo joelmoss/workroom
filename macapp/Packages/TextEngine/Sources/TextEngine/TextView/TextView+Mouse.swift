@@ -175,6 +175,13 @@ extension TextView {
         ))
     }
     selectionManager.setSelectedRange(selectedRange)
+    // The clicked end is the one Shift-arrows move, from the clicked column, as in NSTextView:
+    // upstream left both to the new selection's defaults, its start and the start's column.
+    if let selection = selectionManager.textSelections.last {
+      selection.pivot =
+        offset == selectedRange.location ? selectedRange.max : selectedRange.location
+      selection.suggestedXPos = layoutManager.rectForOffset(offset)?.minX
+    }
     setNeedsDisplay()
   }
 

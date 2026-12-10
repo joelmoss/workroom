@@ -47,6 +47,9 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   (`handleSingleClick`, `keyDown`). Upstream returned early when not editable. Editing stays
   refused by `replaceCharacters`. The caret is drawn as in editable text: it shows where the
   selection is, and its move is what draws the view again after a plain click.
+- After a Shift-click, Shift-arrows move the clicked end from the clicked column, as in
+  `NSTextView` (`shiftClickExtendSelection`). Upstream left the new selection's defaults: the
+  column of its start, and after a click up the file the end that wasn't clicked moved.
 - Page Up, Page Down, Home and End without Shift scroll and leave the selection, as in
   `NSTextView` (`scrollPageUp`, `scrollPageDown`, `scrollToBeginningOfDocument`,
   `scrollToEndOfDocument`). Upstream had none of them, and nothing else on the responder chain
