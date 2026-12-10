@@ -32,6 +32,9 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   it has laid lines out (`layoutManagerDidLayOutLines`), in a frame or between frames, and the
   view posts `TextView.linesDidLayOutNotification`, so a highlighter and a line-number gutter
   follow what is in view.
+- `TextView.setFont(_:textColor:)` draws the whole text in a new font: upstream's `font` changes
+  only typed text, and a line not laid out kept the old font's estimated height. It estimates
+  every line again and keeps the text at the top of the view in place.
 - `LazyTextStorage`, the view's own storage, fixes attributes lazily and skips the
   paragraph-wide invalidation `NSTextStorage` runs after every edit. It keeps its `string`
   until the next edit: the engine reads it per line and per row, and each read bridged the whole
