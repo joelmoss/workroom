@@ -364,6 +364,9 @@ open class TextView: NSView, NSTextContent {
 
     selectionManager = setUpSelectionManager()
     selectionManager.useSystemCursor = useSystemCursor
+    // A caret at the top, as a new NSTextView has: upstream started with none, so the arrows did
+    // nothing until a click.
+    selectionManager.setSelectedRange(NSRange(location: 0, length: 0))
 
     layoutManager.attachments.setUpSelectionListener(for: selectionManager)
 

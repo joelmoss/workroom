@@ -44,6 +44,24 @@ struct ReadOnlySelectionTests {
     #expect(selected(textView) == [NSRange(location: 0, length: 5)])
   }
 
+  /// Text always has a caret for the arrows to move, as NSTextView's does: a new view's is at the
+  /// top, and when new text is set that none of the old selection fits, the caret goes to the top.
+  @Test("The arrows work before any click, and after shorter text is set")
+  func alwaysACaret() {
+    let harness = readOnly()
+    let textView = harness.textView
+    #expect(selected(textView) == [NSRange(location: 0, length: 0)], "a new view's caret")
+    textView.moveDown(nil)
+    #expect(selected(textView) == [NSRange(location: 17, length: 0)], "moves with no click")
+
+    textView.selectionManager.setSelectedRange(NSRange(location: 20, length: 5))
+    textView.setText("one\ntwo\n")
+    harness.frame()
+    #expect(selected(textView) == [NSRange(location: 0, length: 0)], "the top of the new text")
+    textView.moveDown(nil)
+    #expect(selected(textView) == [NSRange(location: 4, length: 0)], "and moves")
+  }
+
   /// The Control-key moves macOS binds for every text view (Control-N, P, F, B, A and E) move the
   /// caret, read-only too, as in NSTextView; a Control key that would edit changes nothing.
   @Test("Control-key moves move the caret", arguments: [false, true])
