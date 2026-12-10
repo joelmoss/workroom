@@ -377,6 +377,37 @@ final class LineNumberGutter: NSView {
   private var anchor: (line: Int, selection: NSRange)?
   /// Whether a press here is down, for its drag.
   private var isPressed = false
+  /// While a press is down, the drag it last sent, sent again on a timer: a drag held past the
+  /// gutter's top or bottom keeps scrolling and selecting with the mouse still, as one in the text
+  /// does.
+  private var lastDrag: NSEvent?
+  private var autoscrollTimer: Timer?
+
+  private func startAutoscroll() {
+    autoscrollTimer?.invalidate()
+    // The text view's own rate (`setUpMouseAutoscrollTimer`), about 45 a second.
+    autoscrollTimer = Timer.scheduledTimer(withTimeInterval: 0.022, repeats: true) {
+      [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self, self.isPressed, let event = self.lastDrag else { return }
+        self.mouseDragged(with: event)
+      }
+    }
+  }
+
+  private func stopAutoscroll() {
+    autoscrollTimer?.invalidate()
+    autoscrollTimer = nil
+    lastDrag = nil
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil {
+      isPressed = false
+      stopAutoscroll()
+    }
+  }
 
   /// A click on a line's number selects the line, with the caret's end at the line's end;
   /// Shift-click extends the selection by whole lines, and a drag selects the lines it passes.
@@ -388,18 +419,21 @@ final class LineNumberGutter: NSView {
       ? anchor(extendingTo: line, in: textView) ?? line : line
     isPressed = true
     select(anchor: anchorLine, active: line, in: textView)
+    startAutoscroll()
   }
 
   override func mouseDragged(with event: NSEvent) {
     guard isPressed, let textView, let anchorLine = anchor?.line,
       let line = line(at: event, clamped: true)
     else { return }
+    lastDrag = event
     select(anchor: anchorLine, active: line, in: textView)
     textView.autoscroll(with: event)
   }
 
   override func mouseUp(with event: NSEvent) {
     isPressed = false
+    stopAutoscroll()
   }
 
   private func select(anchor anchorLine: Int, active: Int, in textView: TextView) {
