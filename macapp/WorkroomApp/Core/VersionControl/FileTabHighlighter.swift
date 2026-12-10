@@ -30,21 +30,62 @@ final class FileTabHighlighter {
   private var parse: Task<Void, Never>?
   private var observers: [NSObjectProtocol] = []
 
-  /// Starts parsing `content` with `grammar`, off the main thread. With no grammar the text stays
-  /// plain.
-  init(textView: TextView, content: String, grammar: GrammarID?, tokens: ThemeTokens) {
+  /// The lines in view are coloured when the view next lays its lines out: a file parsed before
+  /// is coloured before its first frame draws.
+  private var colourInViewOnLayout = false
+
+  /// Starts parsing `content` with `grammar`, off the main thread, and hands the parse to
+  /// `onParse`, to keep for the next view of the same text. With no grammar the text stays plain.
+  ///
+  /// Given a file's `parsed` document instead (a tab switched back to), it colours the lines in
+  /// view straight away, on the main thread, so its first frame draws them coloured: a screen of
+  /// lines is a quick query. The lines near them are coloured off the main thread, as usual.
+  init(
+    textView: TextView, content: String, grammar: GrammarID?, tokens: ThemeTokens,
+    parsed: SyntaxDocument? = nil, onParse: ((SyntaxDocument) -> Void)? = nil
+  ) {
     self.textView = textView
     self.tokens = tokens
     guard let grammar else { return }
     observe(textView)
+    if let parsed {
+      document = parsed
+      colourInView()
+      return
+    }
     parse = Task { [weak self] in
       let document = await Task.detached(priority: .userInitiated) {
         SyntaxDocument(content: content, grammar: grammar)
       }.value
       guard let self, !Task.isCancelled, let document else { return }
       self.document = document
+      onParse?(document)
       self.scheduleColouring()
     }
+  }
+
+  /// Colours the lines in view now, or, while the view shows none (its first layout to come), as
+  /// soon as it lays them out; then the lines near them, as usual.
+  private func colourInView() {
+    guard let document, let textView, let inView = Self.rangeNearView(textView, screens: 0)
+    else {
+      colourInViewOnLayout = true
+      return
+    }
+    let table = textView.layoutManager.colourTable
+    // From the top of the view down, for as long as the frame can spare: a screen of code takes
+    // about a millisecond, but a minified file packs ten times the tokens into one. What is left
+    // is coloured off the main thread, a frame later.
+    let deadline = DispatchTime.now().uptimeNanoseconds + Self.inViewBudget
+    var location = inView.location
+    while location < inView.max, DispatchTime.now().uptimeNanoseconds < deadline {
+      let chunk = NSRange(location: location, length: min(Self.inViewChunk, inView.max - location))
+      for range in table.uncolouredRanges(in: chunk) {
+        table.setColours(document.captures(in: range).compactMap(span), in: range)
+      }
+      location = chunk.max
+    }
+    scheduleColouring()
   }
 
   /// The theme changed: colour the text near the view in `tokens`, and the rest as it comes near.
@@ -74,7 +115,18 @@ final class FileTabHighlighter {
     observers.append(
       center.addObserver(
         forName: TextView.linesDidLayOutNotification, object: textView, queue: nil
-      ) { [weak self] _ in MainActor.assumeIsolated { self?.scheduleColouring() } })
+      ) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          // Posted as the lines are laid out, before they draw.
+          if self.colourInViewOnLayout {
+            self.colourInViewOnLayout = false
+            self.colourInView()
+          } else {
+            self.scheduleColouring()
+          }
+        }
+      })
     // A scroll: the text view is in its scroll view before it has text to colour.
     guard let clip = textView.enclosingScrollView?.contentView else { return }
     observers.append(
@@ -143,6 +195,12 @@ final class FileTabHighlighter {
     }
     return colour.map { ColourSpan(range: capture.range, colour: $0) }
   }
+
+  /// The time a file parsed before may spend colouring the lines in view on the main thread, in
+  /// nanoseconds: the engine's recolour budget (ADR 0087).
+  static let inViewBudget: UInt64 = 4_000_000
+  /// The text it colours at a time, in characters, checking the time between.
+  static let inViewChunk = 2_048
 
   /// Most text counted as near the view: a line of megabytes, with wrap off, is in view whole.
   static let nearViewLimit = 1 << 18

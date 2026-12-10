@@ -175,6 +175,7 @@ struct PlainFileViewer: View {
       // syntax colour for the lines near the view.
       FileTextView(
         content: text.content, contentID: text.id, grammar: text.grammar,
+        parsed: text.document, onParse: { [text] in text.document = $0 },
         font: editorFont, wraps: softWrapOverride ?? editorSoftWrap, tokens: tokens,
         themeGeneration: themeGeneration,
         label: (descriptor.path as NSString).lastPathComponent,
