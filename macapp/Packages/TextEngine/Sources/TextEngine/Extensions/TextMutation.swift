@@ -23,7 +23,7 @@ extension NSTextStorage {
     guard range.location != NSNotFound, range.location >= 0, range.length >= 0,
       range.max <= length
     else { return nil }
-    return (string as NSString).substring(with: range)
+    return text.substring(with: range)
   }
 
   /// The mutation that undoes `mutation` once it has been applied to this text, made before it is.

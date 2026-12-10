@@ -127,8 +127,7 @@ extension TextLayoutManager {
     } else if !isLast {
       // If this isn't the last fragment, we want to place the cursor at the offset right before the break
       // index, to appear on the end of *this* fragment.
-      let string = (textStorage?.string as? NSString)
-      return string?.rangeOfComposedCharacterSequence(at: endPosition - 1).location
+      return textStorage?.text.rangeOfComposedCharacterSequence(at: endPosition - 1).location
     } else {
       // Otherwise, return the end of the fragment (and the end of the line).
       return endPosition
@@ -195,7 +194,7 @@ extension TextLayoutManager {
     let realRange =
       if textStorage?.length == 0 {
         NSRange(location: offset, length: 0)
-      } else if let string = textStorage?.string as? NSString {
+      } else if let string = textStorage?.text {
         string.rangeOfComposedCharacterSequence(at: offset)
       } else {
         NSRange(location: offset, length: 0)
@@ -235,7 +234,7 @@ extension TextLayoutManager {
   private func rectsFor(
     range: NSRange, in line: borrowing TextLineStorage<TextLine>.TextLinePosition
   ) -> [CGRect] {
-    guard let textStorage = (textStorage?.string as? NSString) else { return [] }
+    guard let textStorage = textStorage?.text else { return [] }
 
     // Don't make rects in between characters
     let realRangeStart = textStorage.rangeOfComposedCharacterSequence(at: range.lowerBound)

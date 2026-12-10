@@ -37,9 +37,11 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   every line again and keeps the text at the top of the view in place. Setting `font` forgets
   the estimated line height too, so a text set after it is estimated at the new font's.
 - `LazyTextStorage`, the view's own storage, fixes attributes lazily and skips the
-  paragraph-wide invalidation `NSTextStorage` runs after every edit. It keeps its `string`
-  until the next edit: the engine reads it per line and per row, and each read bridged the whole
-  text, which made a Debug build take 40 s to open a 1 MB file.
+  paragraph-wide invalidation `NSTextStorage` runs after every edit.
+- `NSTextStorage.text` gives the storage's own `NSString`. The engine reads the text per line
+  and per row through it, not `string as NSString`: a Debug build copies the whole text for that
+  round trip on each read, which made it take 40 s to open a 1 MB file. (Keeping `string` until
+  the next edit instead made every keystroke copy it, 21 ms in an 8 MB file in release.)
 - With wrap off: the view grows to the widest line laid out (a shadowed `maxFoundLineWidth` kept it
   as wide as the window) and narrows again when that line is shortened or deleted (upstream only
   ever grew it): `LineWidths` counts the lines at each width. A wider document no longer lays out

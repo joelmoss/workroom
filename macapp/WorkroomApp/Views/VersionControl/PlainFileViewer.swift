@@ -89,14 +89,23 @@ struct PlainFileViewer: View {
         previewRendered = false  // a new file means a new render to wait for
         let loaded = await loader.load(
           path: descriptor.path, directory: directory, location: repositoryLocation)
-        if let loaded, isFocused { find.setSource(text: loaded) }  // search it once it's on screen
+        // Search it once it's on screen.
+        if let loaded, isFocused { find.setSource(text: loaded, key: findKey) }
       }
       // Feed the find model this file's text when focus arrives, so a search runs against what's
       // actually on screen.
-      .onChange(of: isFocused) { _, focused in if focused { find.setSource(text: text) } }
+      .onChange(of: isFocused) { _, focused in
+        if focused { find.setSource(text: text, key: findKey) }
+      }
       // Toggling Source/Preview swaps which branch of `fileBody` exists, so returning to Preview
       // builds a new preview, which has a render to wait for — the loader has to come back with it.
       .onChange(of: showingPreview) { _, preview in if preview { previewRendered = false } }
+  }
+
+  /// Whose text find searches: this viewer's, as it last loaded. Unique across panes (the
+  /// loader's identity) and across loads (its token).
+  private var findKey: AnyHashable {
+    AnyHashable([ObjectIdentifier(loader).hashValue, loader.loadToken])
   }
 
   /// The file's text, empty until a text file loads.
@@ -160,7 +169,7 @@ struct PlainFileViewer: View {
         font: editorFont, wraps: softWrapOverride ?? editorSoftWrap, tokens: tokens,
         themeGeneration: themeGeneration,
         label: (descriptor.path as NSString).lastPathComponent,
-        find: find, isFocused: isFocused)
+        find: find, findKey: findKey, isFocused: isFocused)
     }
   }
 
