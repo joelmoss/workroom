@@ -184,6 +184,27 @@ final class FileTextViewTests: XCTestCase {
       "in view: visible \(container.textView.visibleRect), match \(String(describing: rect))")
   }
 
+  /// The gutter draws the numbers of the lines in view, not only its fill and rule: at the top of
+  /// the file too, where the clip view starts the top inset above the text.
+  func testTheGutterDrawsTheNumbersInView() throws {
+    let gutter = container.gutter
+    gutter.fill = .black
+    gutter.ruleColour = .black
+    gutter.numberColour = .white
+    // At the top as the app shows it: the clip view starts the top inset above the text.
+    container.scrollView.contentView.scroll(to: NSPoint(x: 0, y: -8))
+    XCTAssertEqual(container.scrollView.contentView.bounds.minY, -8)
+    let rep = try XCTUnwrap(gutter.bitmapImageRepForCachingDisplay(in: gutter.bounds))
+    gutter.cacheDisplay(in: gutter.bounds, to: rep)
+    var lit = 0
+    for x in stride(from: 0, to: rep.pixelsWide, by: 1) {
+      for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+        if let colour = rep.colorAt(x: x, y: y), colour.brightnessComponent > 0.5 { lit += 1 }
+      }
+    }
+    XCTAssertGreaterThan(lit, 50, "numbers drawn")
+  }
+
   func testTheGutterIsAsWideAsTheLastLineNumber() {
     let gutter = container.gutter
     XCTAssertEqual(gutter.width(lineCount: 9), gutter.width(lineCount: 99))
