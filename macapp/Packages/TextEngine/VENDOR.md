@@ -64,6 +64,11 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   a Shift press). Upstream anchored it at the first drag event, so a drag that moved a
   character before that event left the first one out, and one with a single drag event
   selected nothing.
+- Read-only text also answers the Control-key moves the system binds (Control-N, P, F, B, A,
+  E and the like): `keyDown` interprets a key with Control, and `doCommand` runs only a move or
+  scroll, sending any other command's key on up the chain as before. `moveForward` and
+  `moveBackward` (with their Shift forms) are new: upstream didn't answer Control-F or
+  Control-B at all.
 - A selection change posts `.selectedTextChanged` for the text view, as `NSTextView` does, so a
   screen reader hears the caret move (`postSelectionChanged`). Upstream posted no
   accessibility notification at all; the others are #894's.
