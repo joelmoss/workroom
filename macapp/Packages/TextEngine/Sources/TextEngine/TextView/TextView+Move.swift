@@ -5,7 +5,7 @@
 //  Created by Khan Winter on 9/10/23.
 //
 
-import Foundation
+import AppKit
 
 extension TextView {
   fileprivate func updateAfterMove() {
@@ -175,6 +175,43 @@ extension TextView {
 
   override public func pageDown(_ sender: Any?) {
     enclosingScrollView?.pageDown(sender)
+  }
+
+  // Page Up, Page Down, Home and End without Shift scroll and leave the selection, as in
+  // `NSTextView`. Nothing else on the responder chain answers these, so without them the keys
+  // did nothing where they reach the key bindings: a read-only view, and Home and End anywhere.
+
+  override public func scrollPageUp(_ sender: Any?) {
+    scrollVertically { $0 - pageHeight($1) }
+  }
+
+  override public func scrollPageDown(_ sender: Any?) {
+    scrollVertically { $0 + pageHeight($1) }
+  }
+
+  override public func scrollToBeginningOfDocument(_ sender: Any?) {
+    // Above the top by a view's height: no inset is taller, and the clamp stops at the top.
+    scrollVertically { _, scrollView in -scrollView.contentView.bounds.height }
+  }
+
+  override public func scrollToEndOfDocument(_ sender: Any?) {
+    scrollVertically { [frame] _, _ in frame.height }
+  }
+
+  /// A page, less the scroll view's overlap: the line at the bottom stays in view at the top.
+  private func pageHeight(_ scrollView: NSScrollView) -> CGFloat {
+    max(scrollView.contentView.bounds.height - scrollView.verticalPageScroll, 0)
+  }
+
+  /// Scrolls the clip view to the top `y` gives from its top now, within the bounds it allows:
+  /// its own clamp keeps the content insets, so the top of the text is the top of its inset.
+  private func scrollVertically(_ y: (CGFloat, NSScrollView) -> CGFloat) {
+    guard let scrollView = enclosingScrollView else { return }
+    let clipView = scrollView.contentView
+    var bounds = clipView.bounds
+    bounds.origin.y = y(bounds.minY, scrollView)
+    clipView.scroll(to: clipView.constrainBoundsRect(bounds).origin)
+    scrollView.reflectScrolledClipView(clipView)
   }
 
   override public func pageDownAndModifySelection(_ sender: Any?) {

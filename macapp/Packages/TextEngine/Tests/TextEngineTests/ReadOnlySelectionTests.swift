@@ -63,6 +63,36 @@ struct ReadOnlySelectionTests {
     #expect(selected(textView) == [NSRange(location: 8, length: 0)])
   }
 
+  @Test("Page Down, Page Up, End and Home scroll the view and leave the selection")
+  func pageKeysScroll() {
+    let text = (1...400).map { "line \($0)" }.joined(separator: "\n")
+    let harness = EngineHarness(text: text, size: NSSize(width: 400, height: 200))
+    // A file tab's text sits below a top inset: Home shows it again.
+    harness.scrollView.automaticallyAdjustsContentInsets = false
+    harness.scrollView.contentInsets = NSEdgeInsets(top: 20, left: 0, bottom: 0, right: 0)
+    harness.scroll(to: NSPoint(x: 0, y: -20))
+    let textView = harness.textView
+    textView.isEditable = false
+    harness.window.makeFirstResponder(textView)
+    click(textView, at: 2)
+    let key = { (code: Int) in String(UnicodeScalar(UInt16(code))!) }
+    func top() -> CGFloat {
+      while CFRunLoopRunInMode(.defaultMode, 0, true) == .handledSource {}
+      return harness.scrollView.contentView.bounds.minY
+    }
+    press(textView, keyCode: 121, characters: key(NSPageDownFunctionKey), flags: .function)
+    let paged = top()
+    #expect(paged > 100, "a page down")
+    press(textView, keyCode: 116, characters: key(NSPageUpFunctionKey), flags: .function)
+    #expect(top() < paged, "a page back up")
+    press(textView, keyCode: 119, characters: key(NSEndFunctionKey), flags: .function)
+    let end = top()
+    #expect(end > textView.frame.height - 400, "at the end")
+    press(textView, keyCode: 115, characters: key(NSHomeFunctionKey), flags: .function)
+    #expect(top() == -20, "at the top, its inset in view")
+    #expect(selected(textView) == [NSRange(location: 2, length: 0)])
+  }
+
   @Test("Typing changes nothing, and no caret is drawn")
   func noEditsNoCaret() {
     let harness = readOnly()
