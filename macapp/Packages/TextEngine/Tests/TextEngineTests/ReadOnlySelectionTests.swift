@@ -17,13 +17,31 @@ struct ReadOnlySelectionTests {
   }
 
   private func click(_ textView: TextView, at offset: Int, flags: NSEvent.ModifierFlags = []) {
+    textView.mouseDown(with: mouse(.leftMouseDown, textView, at: offset, flags: flags))
+  }
+
+  private func mouse(
+    _ type: NSEvent.EventType, _ textView: TextView, at offset: Int,
+    flags: NSEvent.ModifierFlags = []
+  ) -> NSEvent {
     let rect = textView.layoutManager.rectForOffset(offset)!
     let point = textView.convert(NSPoint(x: rect.minX + 1, y: rect.midY), to: nil)
-    let event = NSEvent.mouseEvent(
-      with: .leftMouseDown, location: point, modifierFlags: flags, timestamp: 0,
+    return NSEvent.mouseEvent(
+      with: type, location: point, modifierFlags: flags, timestamp: 0,
       windowNumber: textView.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
       pressure: 1)!
-    textView.mouseDown(with: event)
+  }
+
+  /// A drag selects from where the button went down, not from where the first drag event found
+  /// the pointer: a quick drag sends one.
+  @Test("A drag selects from where it started")
+  func dragFromThePress() {
+    let harness = readOnly()
+    let textView = harness.textView
+    textView.mouseDown(with: mouse(.leftMouseDown, textView, at: 0))
+    textView.mouseDragged(with: mouse(.leftMouseDragged, textView, at: 5))
+    textView.mouseUp(with: mouse(.leftMouseUp, textView, at: 5))
+    #expect(selected(textView) == [NSRange(location: 0, length: 5)])
   }
 
   private func press(

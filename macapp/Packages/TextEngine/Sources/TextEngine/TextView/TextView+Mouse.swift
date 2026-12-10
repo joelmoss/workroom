@@ -25,6 +25,15 @@ extension TextView {
       return
     }
 
+    // A drag selects from where the button went down: upstream anchored it at the first drag
+    // event, by when the pointer may have moved on a character or more. A Shift press extends
+    // the selection, so its drag keeps upstream's anchor.
+    if !event.modifierFlags.contains(.shift) {
+      let location = convert(event.locationInWindow, from: nil)
+      mouseDragAnchor = CGPoint(
+        x: max(0.0, min(location.x, frame.width)), y: max(0.0, min(location.y, frame.height)))
+    }
+
     switch event.clickCount {
     case 1:
       handleSingleClick(event: event, offset: offset)
