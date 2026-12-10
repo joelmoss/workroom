@@ -68,6 +68,30 @@ final class FileTextViewTests: XCTestCase {
     }
   }
 
+  /// A drag held below the gutter keeps scrolling, and selecting the lines it scrolls to, while
+  /// the button stays down and the mouse is still, as a drag in the text does; it stops on release.
+  func testADragHeldBelowTheGutterKeepsScrolling() {
+    let clip = container.scrollView.contentView
+    func spin(_ seconds: TimeInterval) {
+      RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+    }
+    mouse(.leftMouseDown, atGutterY: gutterY(line: 0))
+    mouse(.leftMouseDragged, atGutterY: container.gutter.bounds.maxY + 30)
+    let scrolled = clip.bounds.minY
+    let selected = container.textView.selectionManager.textSelections.last?.range.length ?? 0
+
+    spin(0.3)
+    XCTAssertGreaterThan(clip.bounds.minY, scrolled, "it kept scrolling")
+    XCTAssertGreaterThan(
+      container.textView.selectionManager.textSelections.last?.range.length ?? 0, selected,
+      "and selecting")
+
+    mouse(.leftMouseUp, atGutterY: container.gutter.bounds.maxY + 30)
+    let released = clip.bounds.minY
+    spin(0.2)
+    XCTAssertEqual(clip.bounds.minY, released, "it stops on release")
+  }
+
   private func click(line: Int, row: Int = 0, flags: NSEvent.ModifierFlags = []) {
     mouse(.leftMouseDown, atGutterY: gutterY(line: line, row: row), flags: flags)
     mouse(.leftMouseUp, atGutterY: gutterY(line: line, row: row), flags: flags)
