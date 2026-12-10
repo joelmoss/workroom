@@ -206,17 +206,20 @@ struct LongLineLayoutTests {
     // A jump into the middle: the rows above the view are estimates.
     harness.scroll(to: NSPoint(x: 0, y: rows.rows.height / 2))
     let visible = harness.textView.visibleRect
-    let topPoint = NSPoint(x: 4, y: visible.minY + layout.estimateLineHeight() / 2)
-    let atTop = try #require(layout.textOffsetAtPoint(topPoint))
+    // The text at the view's top edge: what the view is kept on.
+    let atTop = rows.offset(atY: visible.minY)
+    let topY = rows.y(ofOffset: atTop) - visible.minY
     // Dragged up past them, as autoscroll would.
     harness.textView.selectColumns(
       betweenPointA: NSPoint(x: 4, y: visible.midY),
       pointB: NSPoint(x: 40, y: visible.minY - 4_000))
-    harness.frame()
+    // At once, before a layout pass could put either right: the line is as tall as its rows, and
+    // that text is where it was in the view. The rows after it may break it differently now:
+    // broken from above, not from the view, text can move a row up or down within them.
     let line = try #require(layout.lineStorage.getLine(atIndex: 0))
     #expect(line.height == rows.rows.height)
-    let now = NSPoint(x: 4, y: harness.textView.visibleRect.minY + layout.estimateLineHeight() / 2)
-    #expect(layout.textOffsetAtPoint(now) == atTop)
+    let nowY = rows.y(ofOffset: atTop) - harness.textView.visibleRect.minY
+    #expect(abs(nowY - topY) <= 1)
   }
 
   @Test("Narrowing the view keeps it on the same text of a long line")
