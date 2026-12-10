@@ -46,3 +46,59 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
 - A replace inside an outer editing group (undo and redo open one) doesn't scroll to the caret:
   the lines aren't updated until the group ends, and laying them out read past the text and
   crashed. Undo and redo scroll after their group.
+- The typesetter copies the line's text run by run as it typesets, never the whole line at once.
+- Each wrapped fragment's CTLine holds only that fragment's text. Upstream built it from the
+  fragment's start to the break's offset in the line, so it ran on past the fragment's end, and
+  typesetting a long wrapped line grew with the square of its length.
+- With wrap off, a caret leaving the view sideways scrolls it a third of its width. After an edit,
+  the edited lines are laid out before the caret is checked against the view: until then the
+  caret sat at the line's start, so typing past the right edge didn't scroll.
+- No line is cut, however long (#893). A line over 4,096 UTF-16 units (`LongLineRows.threshold`)
+  is laid out a row at a time, as Zed and VS Code lay out long lines, and only near the view:
+  - `LongLineRows` keeps its rows in the line's fragment tree, with estimates standing for rows
+    not broken yet. `RowBreaker` breaks them about eight rows of text at a time (512 to 65,536
+    units), from a row's start, exactly where
+    breaking the whole line would. Rows from the line's start to the frontier are exact. After a
+    jump far past the frontier, rows are broken from where it landed (an island); between frames
+    the frontier moves on in 4 ms steps until the rows in view are the whole line's
+    (`TextLayoutManager+LongLines`). The view stays on the text at its top as estimates above it
+    are corrected, and across a width change.
+  - A row is typeset when it is looked at, with 32 characters of text on each side and the line's
+    base direction, so a right-to-left row draws as it would in the whole line.
+  - An edit keeps the rows outside it, and breaking again skips the rows an edit kept. Return
+    keeps the first part's rows and hands those after it to the new line. With wrap on, a line
+    stays laid out a row at a time down to a quarter of the threshold, so Return in it keeps its
+    rows rather than typesetting both halves anew. An edit that changes the line's base direction
+    (its first strong letter) lays it out again. Its kept rows keep the colour they were drawn in:
+    an edit leaves the colour before it in place and moves the colour after it with its text (to
+    the new line, on Return), so typing draws none of them again until a highlighter changes it.
+  - Everything that read a line's fragments reads them through `TextLine.fragment(atOffset:in:)`
+    and its kin, which break and typeset what they return. Selection fills, drag images and
+    `rectsFor(range:)` read a long line's rows only near the view, breaking only those in it, so
+    an emphasis on a long line covers only that part of it until the view draws again.
+    Accessibility frames text elsewhere in the line by its estimated rows.
+  - With wrap off a long line wraps all the same, at the width of 512 zeros (owner,
+    2026-12-09): as one row it would be typeset whole, and millions of points wide. Wider rows
+    made Japanese and mixed text several times slower to type in: every row below the caret
+    re-wraps.
+  - A frame breaks and typesets only the rows in view. Rows in the layout padding are shown only
+    once they are laid out. Between frames, in 4 ms steps on the run loop's common modes (so they
+    run during a scroll), the layout manager lays out ahead 900 points past the padding in 120-point
+    bands, settles the long lines in view, then draws ahead the tiles a sideways scroll may show.
+    Breaking from the frontier stops at an island, which settling breaks again a few rows at a
+    time. An island is never started a fraction of a point above a row's end.
+  - The last 48 typesetters that broke rows are kept, so typesetting a row to draw it needn't
+    typeset its text again.
+- Rows draw into images of their own, which sublayers show, rather than by AppKit into the view's
+  layer: AppKit draws a layer-backed view again whenever it moves, and an edit or settling moves
+  every row below it. An image is drawn again only when the row, its look or the part of it in
+  view changes, and views sit on whole pixels, so moving one never blurs it. A row wider than the
+  scroll view (wrap off) is drawn in 256-point tiles, only those in view in a frame.
+- Setting colour that is already there redraws nothing, and a colour change redraws only the part
+  of a 4 KB chunk that changed. `GlyphDrawing` skips a run wholly outside the clip before copying
+  its glyphs.
+- The word break strategy's step back to a space checks each character against shared sets;
+  upstream built a `CharacterSet` per character, up to 100 per row.
+- A point in a fragment finds its offset from the fragment's CTLine's own string start, and a drag
+  image clears unselected text by the fragment's offsets, not the line's: upstream's cleared all of
+  a wrapped line's later rows.

@@ -72,9 +72,8 @@ extension TextLayoutManager {
     guard
       let linePosition = determineVisiblePosition(for: lineStorage.getLine(atPosition: point.y))?
         .position,
-      let fragmentPosition = linePosition.data.typesetter.lineFragments.getLine(
-        atPosition: point.y - linePosition.yPos
-      )
+      let fragmentPosition = linePosition.data.fragment(
+        atY: point.y - linePosition.yPos, in: linePosition.range)
     else {
       return nil
     }
@@ -120,11 +119,12 @@ extension TextLayoutManager {
 
     // If the endPosition is at the end of the line, and the line ends with a line ending character
     // return the index before the eol.
-    if fragmentPosition.index == linePosition.data.lineFragments.count - 1,
+    let isLast = linePosition.data.isLastFragment(fragmentPosition)
+    if isLast,
       let lineEnding = LineEnding(line: textStorage?.substring(from: fragmentRange) ?? "")
     {
       return endPosition - lineEnding.length
-    } else if fragmentPosition.index != linePosition.data.lineFragments.count - 1 {
+    } else if !isLast {
       // If this isn't the last fragment, we want to place the cursor at the offset right before the break
       // index, to appear on the end of *this* fragment.
       let string = (textStorage?.string as? NSString)
@@ -156,7 +156,10 @@ extension TextLayoutManager {
         ctLine,
         CGPoint(x: xPos - edgeInsets.left - contentPosition.xPos, y: fragment.height / 2)
       )
-      return fragmentIndex + contentPosition.offset + linePosition.range.location
+      // From the CTLine's own string indices, which start where its text does: in the line for
+      // a fragment typeset with the whole line, at 0 for a long line's row.
+      return fragmentIndex - CTLineGetStringRange(ctLine).location + contentPosition.offset
+        + fragment.lineRange.location + linePosition.range.location
     case .attachment:
       return contentPosition.offset + linePosition.range.location
     }
@@ -181,9 +184,8 @@ extension TextLayoutManager {
       return nil
     }
     guard
-      let fragmentPosition = linePosition.data.typesetter.lineFragments.getLine(
-        atOffset: offset - linePosition.range.location
-      )
+      let fragmentPosition = linePosition.data.fragment(
+        atOffset: offset - linePosition.range.location, in: linePosition.range)
     else {
       return CGRect(x: edgeInsets.left, y: linePosition.yPos, width: 0, height: linePosition.height)
     }
@@ -246,7 +248,10 @@ extension TextLayoutManager {
     )
 
     var rects: [CGRect] = []
-    for fragmentPosition in line.data.lineFragments.linesInRange(relativeRange) {
+    // A long line's rows only in and near the view: they are broken and typeset to be measured.
+    for fragmentPosition in line.data.fragments(
+      overlapping: relativeRange, in: line.range, near: rowsNearView(of: line))
+    {
       guard let intersectingRange = fragmentPosition.range.intersection(relativeRange) else {
         continue
       }
@@ -262,6 +267,47 @@ extension TextLayoutManager {
       )
     }
     return rects
+  }
+
+  /// Where `range` is drawn, for accessibility, which asks where any text is: the rects of the
+  /// rows in and near the view, and for a long line's rows elsewhere, which aren't broken to be
+  /// measured (#893), the band they are estimated to fill.
+  func boundsFor(range: NSRange) -> CGRect {
+    var rects: [CGRect] = []
+    for line in linesInRange(range) {
+      let measured = rectsFor(range: range, in: line)
+      rects.append(contentsOf: measured)
+      guard let rows = line.data.longRows,
+        let part = range.intersection(line.range)?.relative(to: line.range)
+      else { continue }
+      let last = max(part.max - 1, part.location)
+      func isMeasured(_ offset: Int) -> Bool {
+        rows.rows.getLine(atOffset: offset).map { rows.isLaidOut($0.data) } ?? false
+      }
+      guard measured.isEmpty || !isMeasured(part.location) || !isMeasured(last) else { continue }
+      let top = rows.y(ofOffset: part.location)
+      let bottom = rows.y(ofOffset: last) + rows.rowHeight
+      rects.append(
+        CGRect(
+          x: edgeInsets.left, y: line.yPos + top, width: rows.breakWidth, height: bottom - top))
+    }
+    return rects.boundingRect()
+  }
+
+  /// The parts of `line` in and near the view, from the line's top: where a long line's rows are
+  /// read when a range of it is measured or drawn.
+  func rowsNearView(of line: TextLineStorage<TextLine>.TextLinePosition) -> TextLine.RowsNearView {
+    guard let visible = delegate?.visibleRect else {
+      return TextLine.RowsNearView(inView: 0...0, near: 0...0)
+    }
+    func range(from minY: CGFloat, to maxY: CGFloat) -> ClosedRange<CGFloat> {
+      let lower = max(minY - line.yPos, 0)
+      return lower...max(maxY - line.yPos, lower)
+    }
+    return TextLine.RowsNearView(
+      inView: range(from: visible.minY, to: visible.maxY),
+      near: range(
+        from: visible.minY - verticalLayoutPadding, to: visible.maxY + verticalLayoutPadding))
   }
 
   /// Creates a smooth bezier path for the specified range.
@@ -358,7 +404,8 @@ extension TextLayoutManager {
 
   func contentRun(at offset: Int) -> LineFragment.FragmentContent? {
     guard let textLine = textLineForOffset(offset),
-      let fragment = textLine.data.lineFragments.getLine(atOffset: offset - textLine.range.location)
+      let fragment = textLine.data.fragment(
+        atOffset: offset - textLine.range.location, in: textLine.range)
     else {
       return nil
     }

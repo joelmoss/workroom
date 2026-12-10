@@ -99,12 +99,13 @@ extension TextLayoutManager {
 
       defer { newVisibleLines.insert(linePosition.data.id) }
 
-      func fullLineLayout() {
+      func fullLineLayout(prepare: Bool = true) {
         let (yAdjustment, wasLineHeightChanged) = layoutLine(
           linePosition,
           usedFragmentIDs: &usedFragmentIDs,
           textStorage: textStorage,
-          yRange: minY..<maxY
+          yRange: minY..<maxY,
+          prepare: prepare
         )
         yContentAdjustment += yAdjustment
         #if DEBUG
@@ -120,7 +121,13 @@ extension TextLayoutManager {
         didLayoutChange = didLayoutChange || wasLineHeightChanged || lineNotEntirelyLaidOut
       }
 
-      if forceLayout || linePositionNeedsLayout || wasNotVisible || lineNotEntirelyLaidOut {
+      if forceLayout || linePositionNeedsLayout {
+        fullLineLayout()
+      } else if linePosition.data.longRows != nil {
+        // A long line's rows in view are laid out every pass: scrolling within it brings in rows
+        // no pass has broken or typeset yet.
+        fullLineLayout(prepare: false)
+      } else if wasNotVisible || lineNotEntirelyLaidOut {
         fullLineLayout()
       } else {
         if didLayoutChange || yContentAdjustment > 0 {
@@ -163,6 +170,8 @@ extension TextLayoutManager {
       delegate?.layoutManagerHeightDidUpdate(newHeight: lineStorage.height)
     }
 
+    scheduleStepBetweenFrames()
+
     #if DEBUG
       return laidOutLines
     #else
@@ -176,14 +185,16 @@ extension TextLayoutManager {
     _ linePosition: TextLineStorage<TextLine>.TextLinePosition,
     usedFragmentIDs: inout Set<LineFragment.ID>,
     textStorage: NSTextStorage,
-    yRange: Range<CGFloat>
+    yRange: Range<CGFloat>,
+    prepare: Bool
   ) -> (CGFloat, wasLineHeightChanged: Bool) {
-    let lineSize = layoutLineViews(
+    let (lineSize, rowShift) = layoutLineViews(
       linePosition,
       textStorage: textStorage,
       layoutData: LineLayoutData(
         minY: yRange.lowerBound, maxY: yRange.upperBound, maxWidth: maxLineLayoutWidth),
-      laidOutFragmentIDs: &usedFragmentIDs
+      laidOutFragmentIDs: &usedFragmentIDs,
+      prepare: prepare
     )
     let wasLineHeightChanged = lineSize.height != linePosition.height
     var yContentAdjustment: CGFloat = 0.0
@@ -195,10 +206,15 @@ extension TextLayoutManager {
         deltaHeight: lineSize.height - linePosition.height
       )
 
-      if linePosition.yPos < yRange.lowerBound {
+      if linePosition.yPos < yRange.lowerBound, linePosition.data.longRows == nil {
         // Adjust the scroll position by the difference between the new height and old.
         yContentAdjustment += lineSize.height - linePosition.height
       }
+    }
+    if linePosition.yPos < yRange.lowerBound, linePosition.data.longRows != nil {
+      // A long line laid out a row at a time: by how far the row at the top moved as estimates
+      // above it were broken.
+      yContentAdjustment += rowShift
     }
     lineWidths.set(linePosition.data, to: lineSize.width)
 
@@ -216,8 +232,9 @@ extension TextLayoutManager {
     _ position: TextLineStorage<TextLine>.TextLinePosition,
     textStorage: NSTextStorage,
     layoutData: LineLayoutData,
-    laidOutFragmentIDs: inout Set<LineFragment.ID>
-  ) -> CGSize {
+    laidOutFragmentIDs: inout Set<LineFragment.ID>,
+    prepare: Bool
+  ) -> (CGSize, rowShift: CGFloat) {
     let lineDisplayData = TextLine.DisplayData(
       maxWidth: layoutData.maxWidth,
       lineHeightMultiplier: lineHeightMultiplier,
@@ -226,7 +243,16 @@ extension TextLayoutManager {
     )
 
     let line = position.data
-    if let renderDelegate {
+    let relativeMinY = max(layoutData.minY - position.yPos, 0)
+    let relativeMaxY = max(layoutData.maxY - position.yPos, relativeMinY)
+    // Where the view's top is in a long line, by text: if its rows are broken again (a width
+    // change), the view stays on that text.
+    let previousRows = line.longRows
+    let viewTop = max((delegate?.visibleRect.minY ?? layoutData.minY) - position.yPos, relativeMinY)
+    let anchor =
+      prepare && position.yPos < layoutData.minY
+      ? previousRows?.offset(atY: viewTop) : nil
+    if prepare, let renderDelegate {
       renderDelegate.prepareForDisplay(
         textLine: line,
         displayData: lineDisplayData,
@@ -235,7 +261,7 @@ extension TextLayoutManager {
         markedRanges: markedTextManager.markedRanges(in: position.range),
         attachments: attachments.getAttachmentsStartingIn(position.range)
       )
-    } else {
+    } else if prepare {
       line.prepareForDisplay(
         displayData: lineDisplayData,
         range: position.range,
@@ -246,18 +272,46 @@ extension TextLayoutManager {
     }
 
     if position.range.isEmpty {
-      return CGSize(width: 0, height: estimateLineHeight())
+      return (CGSize(width: 0, height: estimateLineHeight()), 0)
     }
 
     var height: CGFloat = 0
     var width: CGFloat = 0
-    let relativeMinY = max(layoutData.minY - position.yPos, 0)
-    let relativeMaxY = max(layoutData.maxY - position.yPos, relativeMinY)
 
-    //        for lineFragmentPosition in line.lineFragments.linesStartingAt(
-    //            relativeMinY,
-    //            until: relativeMaxY
-    //        ) {
+    if let longRows = line.longRows {
+      // Only the rows in view, broken and typeset as they come into it (#893); those in the
+      // padding around it as they are, laid out between frames (``layOutAheadOneStep(until:)``).
+      // The line is as tall as its rows and estimates, and as wide as wrapping allows.
+      let visible = delegate?.visibleRect ?? NSRect(x: 0, y: layoutData.minY, width: 0, height: 0)
+      // No further than the line's end: a line that ends above the view has no rows in it.
+      let end = min(relativeMaxY, longRows.rows.height)
+      let inViewFrom = min(max(visible.minY - position.yPos, relativeMinY), end)
+      let inViewTo = min(max(visible.maxY - position.yPos, inViewFrom), end)
+      let (rows, shift) = line.fragments(
+        from: inViewFrom, to: inViewTo, near: relativeMinY...relativeMaxY, viewTop: viewTop,
+        keeping: longRows !== previousRows ? anchor : nil, in: position.range)
+      let lineY = position.yPos
+      for row in rows {
+        row.data.documentRange = row.range.translate(location: position.range.location)
+        laidOutFragmentIDs.insert(row.data.id)
+        // A row already shown as it is typeset now only moves: the pass runs on every scroll.
+        if let view = viewReuseQueue.getView(forKey: row.data.id), view.lineFragment === row.data,
+          view.shownShape == row.data.shapeGeneration
+        {
+          let origin = view.onPixels(CGPoint(x: edgeInsets.left, y: lineY + row.yPos))
+          if view.frame.origin != origin { view.frame.origin = origin }
+          continue
+        }
+        layoutFragmentView(inLine: position, for: row, at: lineY + row.yPos)
+        viewReuseQueue.getView(forKey: row.data.id)?.shownShape = row.data.shapeGeneration
+        showedNewLongRows = true
+      }
+      // As wide as its rows break at: the view's width, or with wrap off a wide one.
+      width = max(longRows.breakWidth, 0)
+      height = longRows.rows.height
+      return (CGSize(width: width, height: height), shift)
+    }
+
     for lineFragmentPosition in line.lineFragments {
       let lineFragment = lineFragmentPosition.data
       lineFragment.documentRange = lineFragmentPosition.range.translate(
@@ -274,7 +328,7 @@ extension TextLayoutManager {
       laidOutFragmentIDs.insert(lineFragment.id)
     }
 
-    return CGSize(width: width, height: height)
+    return (CGSize(width: width, height: height), 0)
   }
 
   // MARK: - Layout Fragment

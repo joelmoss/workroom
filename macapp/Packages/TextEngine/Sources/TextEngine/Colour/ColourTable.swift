@@ -17,7 +17,9 @@ public struct ColourSpan: Equatable {
 /// fragment looks its colour up here while it draws. Each line keeps its own spans, relative to the
 /// line's start, so an edit clears only the lines it touches and every other line keeps its colour
 /// at the right place. A line longer than ``chunkLength`` is kept in chunks of that length, so a
-/// highlighter can colour only the part of a long line that is on screen.
+/// highlighter can colour only the part of a long line that is on screen. A long line laid out a
+/// row at a time keeps the colour around an edit, moved with its text, as its rows keep their
+/// images (#893).
 ///
 /// Setting or clearing colour redraws only the line fragments on screen that show it: it never
 /// touches the text storage, the undo stack or layout.
@@ -43,8 +45,10 @@ public final class ColourTable {
     let sorted = spans.filter { $0.range.length > 0 }.sorted {
       $0.range.location < $1.range.location
     }
-    let chunks = self.chunks(in: range)
-    for chunk in chunks {
+    // A highlighter colours what is in view again as it scrolls, mostly as it was: only the part
+    // of a chunk that draws differently now is drawn again.
+    var changed: [(line: TextLine, lineRange: NSRange)] = []
+    for chunk in self.chunks(in: range) {
       var lineSpans: [LineColour.Span] = []
       // Spans don't overlap, so their ends are sorted too.
       var index = sorted.partitioningIndex { $0.range.max > chunk.range.location }
@@ -55,17 +59,20 @@ public final class ColourTable {
         if upper > lower { lineSpans.append(.init(start: lower, end: upper, colour: span.colour)) }
         index += 1
       }
-      chunk.line.colour.set(lineSpans, chunk: chunk.index)
+      if let part = chunk.line.colour.set(lineSpans, chunk: chunk.index) {
+        changed.append((chunk.line, part))
+      }
     }
-    redraw(chunks)
+    redraw(changed)
   }
 
   /// Drops the colour of every chunk `range` touches (grown as for ``setColours(_:in:)``), so that
   /// text draws in its own colour until it is coloured again.
   public func clearColours(in range: NSRange) {
-    let chunks = self.chunks(in: range)
-    for chunk in chunks { chunk.line.colour.clear(chunk: chunk.index) }
-    redraw(chunks)
+    redraw(
+      self.chunks(in: range).compactMap { chunk in
+        chunk.line.colour.clear(chunk: chunk.index).map { (chunk.line, $0) }
+      })
   }
 
   /// The spans of `line` that overlap `lineRange`, in offsets from the line's start, sorted.
@@ -73,11 +80,37 @@ public final class ColourTable {
     line.colour.spans(overlapping: lineRange)
   }
 
-  /// An edit changed `line`'s text in place: its colour is cleared until it is coloured again. The
-  /// other lines an edit touches are replaced, with new lines that have no colour, and the lines it
-  /// leaves as they were keep theirs (``TextLineStorage/LineEdit``).
-  func edited(_ line: TextLine) {
-    line.colour = LineColour()
+  /// An edit replaced `old` of `line`'s text, in place, with `newLength` units: its colour is
+  /// cleared until it is coloured again. The other lines an edit touches are replaced, with new
+  /// lines that have no colour, and the lines it leaves as they were keep theirs
+  /// (``TextLineStorage/LineEdit``).
+  ///
+  /// A long line's rows outside the edit keep their views and images (#893), so it keeps the
+  /// colour they were drawn in: before the edit where it was, after it moved with its text. Only
+  /// what the edit put has none. Nothing is drawn again until a highlighter changes it.
+  func edited(_ line: TextLine, replacing old: NSRange, with newLength: Int) {
+    if line.longRows == nil {
+      line.colour = LineColour()
+    } else {
+      line.colour.edited(replacing: old, with: newLength)
+    }
+  }
+
+  /// An edit split `line` after `old`, and sent the text after it to `next`, at `offset` there.
+  /// A long line's rows there go with it (Return), and so does the colour they were drawn in.
+  func split(_ line: TextLine, after old: NSRange, to next: TextLine, at offset: Int) {
+    guard line.longRows != nil else { return split(line, at: old.location) }
+    next.colour = LineColour(line.colour.split(after: old), at: offset)
+  }
+
+  /// An edit split `line` at `offset`, and its text after went to lines that are typeset afresh.
+  /// A long line keeps the colour of its rows before `offset`.
+  func split(_ line: TextLine, at offset: Int) {
+    if line.longRows == nil {
+      line.colour = LineColour()
+    } else {
+      _ = line.colour.split(after: NSRange(location: offset, length: Int(Int32.max)))
+    }
   }
 
   // MARK: - Chunks
@@ -91,9 +124,6 @@ public final class ColourTable {
     let index: Int
     /// The chunk's range in the document.
     let range: NSRange
-
-    /// The chunk's range in its line.
-    var lineRange: NSRange { NSRange(location: range.location - lineStart, length: range.length) }
   }
 
   /// Every chunk `range` touches, grown to whole lines or, in a long line, to whole chunks.
@@ -135,13 +165,14 @@ public final class ColourTable {
 
   // MARK: - Redraw
 
-  /// Asks the fragment views on screen that show any of `chunks` to draw again: one pass over the
-  /// chunks and one over the views, however many lines were coloured.
-  private func redraw(_ chunks: [Chunk]) {
-    guard !chunks.isEmpty, let layoutManager else { return }
+  /// Asks the fragment views on screen that show any of `parts`, in offsets from their lines'
+  /// starts, to draw again: one pass over the parts and one over the views, however many lines
+  /// were coloured.
+  private func redraw(_ parts: [(line: TextLine, lineRange: NSRange)]) {
+    guard !parts.isEmpty, let layoutManager else { return }
     var changed: [ObjectIdentifier: [NSRange]] = [:]
-    for chunk in chunks {
-      changed[ObjectIdentifier(chunk.line), default: []].append(chunk.lineRange)
+    for part in parts {
+      changed[ObjectIdentifier(part.line), default: []].append(part.lineRange)
     }
     for view in layoutManager.viewReuseQueue.usedViews.values {
       guard let fragment = view.lineFragment, let line = fragment.textLine,
@@ -157,6 +188,8 @@ public final class ColourTable {
         view.needsDisplay = true
       }
     }
+    // A row drawn again in view draws its tiles out of view again between frames.
+    layoutManager.scheduleStepBetweenFrames()
   }
 }
 
@@ -166,21 +199,121 @@ struct LineColour {
     var start: Int
     var end: Int
     var colour: NSColor
+
+    func moved(by offset: Int) -> Span {
+      Span(start: start + offset, end: end + offset, colour: colour)
+    }
   }
 
   /// Index `k` covers `k * chunkLength ..< (k + 1) * chunkLength` of the line; `nil` is no colour.
   private var chunks: [[Span]?] = []
 
-  mutating func set(_ spans: [Span], chunk: Int) {
+  /// The part of the chunk, in offsets from the line's start, that draws differently now: from
+  /// the first span that changed to the last. Nil if none did: no colour and no spans draw the
+  /// same.
+  @discardableResult
+  mutating func set(_ spans: [Span], chunk: Int) -> NSRange? {
     if chunks.count <= chunk {
       chunks.append(contentsOf: Array(repeating: nil, count: chunk + 1 - chunks.count))
     }
+    let changed = Self.changedPart(from: chunks[chunk] ?? [], to: spans)
     chunks[chunk] = spans
+    return changed
   }
 
-  mutating func clear(chunk: Int) {
-    guard chunk < chunks.count else { return }
+  /// The colour after an edit replaced `old` of the line with `newLength` units: spans before it
+  /// stay where they are, those after move with their text, and what the edit put has none until
+  /// it is coloured.
+  mutating func edited(replacing old: NSRange, with newLength: Int) {
+    let (before, after) = taken(from: old.location, skipping: old.length)
+    put(before + after.map { $0.moved(by: old.location + newLength) })
+  }
+
+  /// The colour of the text after `old`, which an edit that split the line there sent to another
+  /// line, taken from this one; in offsets from that text's start.
+  mutating func split(after old: NSRange) -> [Span] {
+    let (before, after) = taken(from: old.location, skipping: old.length)
+    put(before)
+    return after
+  }
+
+  /// `spans` moved by `offset`, as the colour of a line that holds them there.
+  init(_ spans: [Span], at offset: Int) {
+    put(spans.map { $0.moved(by: offset) })
+  }
+
+  init() {}
+
+  /// Takes out every chunk from the one `offset` is in: the spans before `offset`, in offsets from
+  /// the line's start, and those after the `skipped` units there, in offsets from their end. A
+  /// span cut by them keeps its parts on either side.
+  private mutating func taken(
+    from offset: Int, skipping skipped: Int
+  ) -> (before: [Span], after: [Span]) {
+    let first = offset / ColourTable.chunkLength
+    guard first < chunks.count else { return ([], []) }
+    let end = offset + skipped
+    var before: [Span] = []
+    var after: [Span] = []
+    for spans in chunks[first...] {
+      for span in spans ?? [] {
+        if span.start < offset {
+          before.append(Span(start: span.start, end: min(span.end, offset), colour: span.colour))
+        }
+        if span.end > end {
+          after.append(
+            Span(start: max(span.start, end) - end, end: span.end - end, colour: span.colour))
+        }
+      }
+    }
+    chunks.removeSubrange(first...)
+    return (before, after)
+  }
+
+  /// Adds `spans`, sorted and past every span the line has, to the chunks they are in: a span
+  /// across chunks is cut at their edges.
+  private mutating func put(_ spans: [Span]) {
+    let length = ColourTable.chunkLength
+    for var span in spans {
+      while span.start < span.end {
+        let chunk = span.start / length
+        let end = min(span.end, (chunk + 1) * length)
+        if chunks.count <= chunk {
+          chunks.append(contentsOf: Array(repeating: nil, count: chunk + 1 - chunks.count))
+        }
+        if chunks[chunk] == nil { chunks[chunk] = [] }
+        chunks[chunk]!.append(Span(start: span.start, end: end, colour: span.colour))
+        span.start = end
+      }
+    }
+  }
+
+  /// The part of the chunk that draws differently now, as ``set(_:chunk:)`` gives it.
+  @discardableResult
+  mutating func clear(chunk: Int) -> NSRange? {
+    guard chunk < chunks.count else { return nil }
+    let changed = Self.changedPart(from: chunks[chunk] ?? [], to: [])
     chunks[chunk] = nil
+    return changed
+  }
+
+  /// Where `old` and `new` differ: past the spans they start with alike, and before those they end
+  /// with alike, each span left in either.
+  private static func changedPart(from old: [Span], to new: [Span]) -> NSRange? {
+    guard old != new else { return nil }
+    var head = 0
+    while head < old.count, head < new.count, old[head] == new[head] { head += 1 }
+    var tail = 0
+    while tail < old.count - head, tail < new.count - head,
+      old[old.count - 1 - tail] == new[new.count - 1 - tail]
+    {
+      tail += 1
+    }
+    let differing = old[head..<(old.count - tail)] + new[head..<(new.count - tail)]
+    guard let start = differing.map(\.start).min(), let end = differing.map(\.end).max() else {
+      return nil
+    }
+    return NSRange(location: start, length: end - start)
   }
 
   func spans(overlapping range: NSRange) -> [Span] {

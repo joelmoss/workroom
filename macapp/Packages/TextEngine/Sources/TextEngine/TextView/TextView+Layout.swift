@@ -12,6 +12,14 @@ extension TextView {
     super.layout()
     layoutManager.layoutLines()
     selectionManager.updateSelectionViews(skipTimerReset: true)
+    // A selection's fill covers a long line's rows only near the view when it is drawn, and AppKit
+    // keeps what it drew past the view ahead of a scroll: rows shown since then need it drawn.
+    if layoutManager.showedNewLongRows {
+      layoutManager.showedNewLongRows = false
+      if selectionManager.textSelections.contains(where: { !$0.range.isEmpty }) {
+        setNeedsDisplay(visibleRect)
+      }
+    }
   }
 
   open override class var isCompatibleWithResponsiveScrolling: Bool {
@@ -67,6 +75,8 @@ extension TextView {
     if !updateFrameIfNeeded() {
       layoutManager.layoutLines()
     }
+    // A row is drawn once in view, and with wrap off only the part in view: a scroll may need more.
+    for view in layoutManager.viewReuseQueue.usedViews.values { view.showPartInView() }
     inputContext?.invalidateCharacterCoordinates()
   }
 

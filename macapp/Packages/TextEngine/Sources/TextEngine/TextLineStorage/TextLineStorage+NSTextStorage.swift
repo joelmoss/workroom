@@ -90,9 +90,31 @@ extension TextLineStorage where Data == TextLine {
     let end = kept.map { $0.textPos + delta } ?? text.length
     var lengths: [Int] = []
     var index = start
-    while index < end, let lineBreak = text.getNextLine(startingAt: index), lineBreak.max <= end {
-      lengths.append(lineBreak.max - index)
-      index = lineBreak.max
+    // A new line break can only be in the new text, or join a unit either side of it: look there
+    // only, not along all of a long line (#893). After it, the lines start where touched lines
+    // did, as the text before each is as it was.
+    let scanStart = Swift.max(start, newRange.location - 1)
+    var scanEnd = Swift.min(end, newRange.max + 2)
+    if scanEnd < end, text.character(at: scanEnd - 1) == 0x0D { scanEnd += 1 }
+    if scanStart < scanEnd {
+      let window =
+        text.substring(with: NSRange(location: scanStart, length: scanEnd - scanStart))
+        as NSString
+      var local = 0
+      while local < window.length, let lineBreak = window.getNextLine(startingAt: local),
+        scanStart + lineBreak.max <= end
+      {
+        lengths.append(scanStart + lineBreak.max - index)
+        index = scanStart + lineBreak.max
+        local = lineBreak.max
+      }
+    }
+    for position in touched where position.textPos > oldRange.max {
+      let lineStart = position.textPos + delta
+      if lineStart > index, lineStart < end {
+        lengths.append(lineStart - index)
+        index = lineStart
+      }
     }
     if index < end { lengths.append(end - index) }
     if kept == nil, end == 0 || LineEnding.isBreak(text.character(at: end - 1)) {
@@ -117,17 +139,38 @@ extension TextLineStorage where Data == TextLine {
     var gone: [TextLine] = []
     /// The line whose text changed in place, keeping its ``TextLine``.
     var edited: TextLine?
+    /// Whether `edited` is the first part of a line the edit split, whose text after the edit went
+    /// to new lines.
+    var editedWasSplit = false
   }
 
   /// Replaces the touched lines with new ones, one at a time: O(k log n) for k lines. A new line
   /// starts at the height of the line it replaces, so the lines below needn't move until it is laid
-  /// out. One line edited into one line (typing) keeps its ``TextLine``.
-  func apply(_ edit: LineEdit, estimatedLineHeight: CGFloat) -> AppliedLineEdit {
+  /// out. One line edited into one line (typing) keeps its ``TextLine``, and so does a long line
+  /// laid out a row at a time that the edit splits (Return), for its first part: it keeps its rows
+  /// before the edit (#893).
+  /// - Parameter splitAt: Where the edit starts, to keep a long line split after its start.
+  func apply(_ edit: LineEdit, estimatedLineHeight: CGFloat, splitAt: Int? = nil)
+    -> AppliedLineEdit
+  {
     if edit.touched.count == 1, edit.lengths.count == 1 {
       let line = edit.touched[0]
       let delta = edit.lengths[0] - line.node.length
       if delta != 0 { update(atOffset: line.textPos, delta: delta, deltaHeight: 0) }
       return AppliedLineEdit(edited: line.node.data)
+    }
+    if edit.touched.count == 1, edit.lengths.count > 1, let splitAt, splitAt > edit.start,
+      edit.touched[0].node.data.longRows != nil
+    {
+      let line = edit.touched[0]
+      let delta = edit.lengths[0] - line.node.length
+      if delta != 0 { update(atOffset: line.textPos, delta: delta, deltaHeight: 0) }
+      var offset = edit.start + edit.lengths[0]
+      for length in edit.lengths.dropFirst() {
+        insert(line: TextLine(), atOffset: offset, length: length, height: estimatedLineHeight)
+        offset += length
+      }
+      return AppliedLineEdit(edited: line.node.data, editedWasSplit: true)
     }
     for position in edit.touched { delete(position) }
     var offset = edit.start

@@ -211,6 +211,112 @@ struct ColourTableTests {
     #expect(counting.layouts == 0)
   }
 
+  @Test("Colouring lines as they already are redraws nothing")
+  func sameColourRedrawsNothing() {
+    let text = (0..<30).map { "line \($0) let value = \($0)" }.joined(separator: "\n")
+    let counting = CountingRenderDelegate()
+    let harness = EngineHarness(text: text, renderDelegate: counting)
+    let views = harness.fragmentViews.compactMap { $0 as? CountingFragmentView }
+    let lines = (0..<13).map { harness.layoutManager.lineStorage.getLine(atIndex: $0)!.range }
+    let range = NSRange(location: 0, length: lines[9].max)
+    // A highlighter colours what is in view again as it scrolls: mostly as it already was.
+    let spans = lines.prefix(10).map {
+      ColourSpan(range: NSRange(location: $0.location, length: 4), colour: Self.red)
+    }
+    harness.colourTable.setColours(spans, in: range)
+    harness.colourTable.clearColours(in: lines[12])
+    harness.frame()
+    for view in views { view.redrawRequests = 0 }
+
+    harness.colourTable.setColours(spans, in: range)
+    harness.colourTable.setColours([], in: lines[11])
+    harness.colourTable.clearColours(in: lines[12])
+    harness.frame()
+    #expect(views.allSatisfy { $0.redrawRequests == 0 })
+
+    // A change still redraws its line.
+    for view in views { view.redrawRequests = 0 }
+    harness.colourTable.setColours(Array(spans.dropFirst()), in: range)
+    harness.frame()
+    #expect(views.filter { $0.redrawRequests > 0 }.count == 1)
+  }
+
+  /// A chunk of a long line's colour holds a few thousand characters: dozens of its rows. A
+  /// highlighter that colours what is in view again, as it scrolls, changes the colour of a word
+  /// the coloured range cut before: only that word's row is drawn again (#893).
+  @Test("Changing one word's colour in a long line redraws only the rows it is in")
+  func changedWordRedrawsItsRows() throws {
+    let text = String(repeating: "let value = compute(index) ", count: 400)
+    let counting = CountingRenderDelegate()
+    let harness = EngineHarness(text: text, renderDelegate: counting)
+    let views = harness.fragmentViews.compactMap { $0 as? CountingFragmentView }
+    #expect(views.count > 10)
+    let range = NSRange(location: 0, length: ColourTable.chunkLength)
+    func spans(colouring word: Int, with colour: NSColor) -> [ColourSpan] {
+      (0..<150).map {
+        ColourSpan(
+          range: NSRange(location: $0 * 27, length: 3), colour: $0 == word ? colour : Self.red)
+      }
+    }
+    harness.colourTable.setColours(spans(colouring: 0, with: Self.red), in: range)
+    harness.frame()
+    for view in views { view.redrawRequests = 0 }
+
+    harness.colourTable.setColours(spans(colouring: 60, with: .blue), in: range)
+    harness.frame()
+    let redrawn = views.filter { $0.redrawRequests > 0 }
+    #expect(redrawn.count == 1)
+    let row = try #require(redrawn.first?.lineFragment?.lineRange)
+    #expect(NSLocationInRange(60 * 27, row))
+  }
+
+  /// A long line's rows outside an edit keep their images (#893): typing draws none of them again,
+  /// and a highlighter that colours them as they were, moved with their text, changes nothing.
+  @Test("Typing in a coloured long line draws again only the row it types in")
+  func typingRedrawsOnlyItsRow() throws {
+    let text = String(repeating: "let value = compute(index) ", count: 400)
+    let counting = CountingRenderDelegate()
+    let harness = EngineHarness(text: text, renderDelegate: counting)
+    let length = (text as NSString).length
+    func colours(movedAfter offset: Int, by delta: Int) -> [ColourSpan] {
+      (0..<400).map {
+        let start = $0 * 27
+        return ColourSpan(
+          range: NSRange(location: start >= offset ? start + delta : start, length: 3),
+          colour: Self.red)
+      }
+    }
+    harness.colourTable.setColours(
+      colours(movedAfter: length, by: 0), in: NSRange(location: 0, length: length))
+    harness.frame()
+    let views = harness.fragmentViews.compactMap { $0 as? CountingFragmentView }
+    for view in views { view.redrawRequests = 0 }
+
+    let offset = 27 * 20 + 5
+    harness.textView.replaceCharacters(in: NSRange(location: offset, length: 0), with: "x")
+    harness.colourTable.setColours(
+      colours(movedAfter: offset, by: 1), in: NSRange(location: 0, length: length + 1))
+    harness.frame()
+    let kept = views.filter { ($0.lineFragment?.documentRange.location ?? 0) > offset + 1 }
+    #expect(kept.count > 5)
+    #expect(kept.allSatisfy { $0.redrawRequests == 0 })
+    // Their colour moved with their text.
+    #expect(spans(harness, line: 0).contains(NSRange(location: 27 * 21 + 1, length: 3)))
+  }
+
+  @Test("Return in a coloured long line sends the colour after it to the new line")
+  func returnSendsColourToTheNewLine() {
+    let text = String(repeating: "let value = compute(index) ", count: 400)
+    let harness = EngineHarness(text: text)
+    let length = (text as NSString).length
+    harness.colourTable.setColours(
+      [ColourSpan(range: NSRange(location: 6_000, length: 3), colour: Self.red)],
+      in: NSRange(location: 0, length: length))
+    harness.textView.replaceCharacters(in: NSRange(location: 100, length: 0), with: "\n")
+    #expect(spans(harness, line: 0).isEmpty)
+    #expect(spans(harness, line: 1) == [NSRange(location: 6_001, length: 3)])
+  }
+
   @Test("A table kept after its text view has gone takes colour without crashing")
   func outlivesItsView() {
     var table: ColourTable?

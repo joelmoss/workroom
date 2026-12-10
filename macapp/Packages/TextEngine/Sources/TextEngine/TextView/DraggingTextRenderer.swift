@@ -28,10 +28,19 @@ class DraggingTextRenderer: NSView {
     var minY: CGFloat = .infinity
     var maxY: CGFloat = 0.0
 
+    let visible = layoutManager.delegate?.visibleRect
     for range in ranges {
       for line in layoutManager.lineStorage.linesInRange(range) {
-        minY = min(minY, line.yPos)
-        maxY = max(maxY, line.yPos + line.height)
+        var top = line.yPos
+        var bottom = line.yPos + line.height
+        // Of a long line laid out a row at a time, only what the view shows: the rest of it is
+        // not laid out, and can be thousands of rows.
+        if line.data.longRows != nil, let visible {
+          top = max(top, visible.minY)
+          bottom = max(min(bottom, visible.maxY), top)
+        }
+        minY = min(minY, top)
+        maxY = max(maxY, bottom)
       }
     }
 
@@ -87,7 +96,13 @@ class DraggingTextRenderer: NSView {
       textStorage: layoutManager.textStorage,
       invisibleCharacterDelegate: layoutManager.invisibleCharacterDelegate
     )
-    for fragment in line.data.lineFragments {
+    let fragments =
+      line.data.longRows == nil
+      ? Array(line.data.lineFragments)
+      : line.data.fragments(
+        overlapping: selectedRange.relative(to: line.range),
+        in: line.range, near: layoutManager.rowsNearView(of: line))
+    for fragment in fragments {
       guard let fragmentRange = fragment.range.shifted(by: line.range.location),
         fragmentRange.intersection(selectedRange) != nil
       else {
@@ -98,8 +113,10 @@ class DraggingTextRenderer: NSView {
       renderer.draw(lineFragment: fragment.data, in: context, yPos: fragmentYPos, clip: visible)
 
       // Clear text that's not selected
+      // A fragment's x positions are by offsets from its own start, not the line's: upstream used
+      // the line's, which cleared all of a wrapped line's later rows.
       if fragmentRange.contains(selectedRange.lowerBound) {
-        let relativeOffset = selectedRange.lowerBound - line.range.lowerBound
+        let relativeOffset = selectedRange.lowerBound - fragmentRange.location
         let selectionXPos = layoutManager.characterXPosition(in: fragment.data, for: relativeOffset)
         context.clear(
           CGRect(
@@ -112,7 +129,7 @@ class DraggingTextRenderer: NSView {
       }
 
       if fragmentRange.contains(selectedRange.upperBound) {
-        let relativeOffset = selectedRange.upperBound - line.range.lowerBound
+        let relativeOffset = selectedRange.upperBound - fragmentRange.location
         let selectionXPos = layoutManager.characterXPosition(in: fragment.data, for: relativeOffset)
         context.clear(
           CGRect(

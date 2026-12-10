@@ -9,12 +9,13 @@ import Testing
 struct DragImageTests {
   @Test("With wrap off, the image is as wide as the view, not the widest line, and shows the word")
   func dragImageFitsTheView() {
-    let long = (0..<2_000).map { "word\($0) " }.joined()
+    // Under `LongLineRows.threshold`, so one row, far wider than the view.
+    let long = (0..<450).map { "word\($0) " }.joined()
     let harness = EngineHarness(text: long + "\nshort\n", wrap: false)
     #expect(harness.layoutManager.maxLineWidth > 10_000)
 
     // A word far along the long line, scrolled into view.
-    let location = (long as NSString).range(of: "word900 ").location
+    let location = (long as NSString).range(of: "word300 ").location
     let selection = NSRange(location: location, length: 7)
     let wordX = harness.layoutManager.rectForOffset(location)!.minX
     harness.scroll(to: NSPoint(x: wordX - 100, y: 0))

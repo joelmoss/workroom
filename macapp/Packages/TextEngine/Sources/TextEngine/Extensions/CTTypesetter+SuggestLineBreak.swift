@@ -112,10 +112,21 @@ extension CTTypesetter {
   /// - Parameter index: The index to check at.
   /// - Returns: True, if the character is a whitespace or punctuation character.
   private func ensureCharacterCanBreakLine(at index: Int, for string: NSAttributedString) -> Bool {
-    let subrange = (string.string as NSString).rangeOfComposedCharacterSequence(at: index)
-    let set = CharacterSet(charactersIn: (string.string as NSString).substring(with: subrange))
-    return set.isSubset(of: .whitespacesAndNewlines) || set.isSubset(of: .punctuationCharacters)
+    // Scalar by scalar against shared sets: upstream made a `CharacterSet` of each character, and
+    // a row of text with nowhere to break (base64, Japanese without spaces) steps back over 100
+    // of them (#893).
+    let text = string.string as NSString
+    let subrange = text.rangeOfComposedCharacterSequence(at: index)
+    if subrange.length == 1, let scalar = Unicode.Scalar(text.character(at: index)) {
+      return Self.whitespace.contains(scalar) || Self.punctuation.contains(scalar)
+    }
+    let scalars = text.substring(with: subrange).unicodeScalars
+    return scalars.allSatisfy { Self.whitespace.contains($0) }
+      || scalars.allSatisfy { Self.punctuation.contains($0) }
   }
+
+  private static let whitespace = CharacterSet.whitespacesAndNewlines
+  private static let punctuation = CharacterSet.punctuationCharacters
 
   /// Check if the break index is on a CRLF (`\r\n`) character, indicating a valid break position.
   /// - Parameter breakIndex: The index to check in the string.

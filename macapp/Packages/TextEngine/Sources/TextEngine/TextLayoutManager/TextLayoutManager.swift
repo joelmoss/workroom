@@ -94,6 +94,15 @@ public class TextLayoutManager: NSObject {
   package var visibleLineIds: Set<TextLine.ID> = []
   /// Used to force a complete re-layout using `setNeedsLayout`
   package var needsLayout: Bool = false
+  /// Whether a step of the work between frames is waiting for the run loop.
+  var isStepScheduled = false
+  /// Whether long lines in view settle, and rows draw ahead, between frames on their own. The
+  /// performance bench turns it off to time that work apart from the frames, and tests that
+  /// count what a frame draws.
+  var worksBetweenFrames = true
+  /// Whether layout gave rows of a long line views since the text view last drew: a selection's
+  /// fill, which the text view draws, wasn't drawn where they are (``TextView/layout()``).
+  var showedNewLongRows = false
 
   package var transactionCounter: Int = 0
   public var isInTransaction: Bool {

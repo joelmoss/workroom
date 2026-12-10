@@ -170,7 +170,6 @@ extension TextView {
     if range.isEmpty {
       return .zero
     }
-    let rects = layoutManager.rectsFor(range: range)
-    return rects.boundingRect()
+    return layoutManager.boundsFor(range: range)
   }
 }

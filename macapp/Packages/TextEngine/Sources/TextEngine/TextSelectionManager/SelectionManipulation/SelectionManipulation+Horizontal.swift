@@ -160,8 +160,7 @@ extension TextSelectionManager {
   private func extendSelectionVisualLine(string: NSString, from offset: Int, delta: Int) -> NSRange
   {
     guard let line = layoutManager?.textLineForOffset(offset),
-      let lineFragment = line.data.typesetter.lineFragments.getLine(
-        atOffset: offset - line.range.location)
+      let lineFragment = line.data.fragment(atOffset: offset - line.range.location, in: line.range)
     else {
       return NSRange(location: offset, length: 0)
     }

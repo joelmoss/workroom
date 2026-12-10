@@ -38,17 +38,48 @@ extension TextLayoutManager: NSTextStorageDelegate {
 
     let insertedStringRange = NSRange(
       location: editedRange.location, length: editedRange.length - delta)
+    var keptRows: TextLine?
     if let edit = lineStorage.lineEdit(
       replacing: insertedStringRange, with: editedRange, in: textStorage.string as NSString)
     {
+      // Read before the edit is applied: the line's node changes in place.
+      let firstLength = edit.touched.first?.node.length ?? 0
       let applied =
         rebuildsLines(touched: edit.touched.count, inserted: edit.lengths.count)
         ? lineStorage.rebuild(edit, estimatedLineHeight: estimateLineHeight())
-        : lineStorage.apply(edit, estimatedLineHeight: estimateLineHeight())
+        : lineStorage.apply(
+          edit, estimatedLineHeight: estimateLineHeight(), splitAt: insertedStringRange.location)
       for line in applied.gone { lineWidths.remove(line) }
       if let line = applied.edited {
-        colourTable.edited(line)
-        line.setNeedsLayout()
+        // A long line laid out a row at a time keeps its rows outside the edit (#893).
+        let start = insertedStringRange.location - edit.start
+        let replaced = NSRange(location: start, length: insertedStringRange.length)
+        if applied.editedWasSplit {
+          // The text after the edit went to the last new line, after what the edit put there: it
+          // starts with the rows that text had, which only move (Return), and its colour.
+          let after = start + insertedStringRange.length
+          let lastLength = edit.lengths[edit.lengths.count - 1]
+          let lastStart = edit.start + edit.lengths.dropLast().reduce(0, +)
+          let prefix = lastLength - (firstLength - after)
+          if prefix >= 0, firstLength > after, let last = lineStorage.getLine(atOffset: lastStart),
+            last.range.location == lastStart, last.range.length == lastLength
+          {
+            colourTable.split(line, after: replaced, to: last.data, at: prefix)
+            if let rows = line.rowsAfterBreak(at: after, prefix: prefix, newStart: lastStart) {
+              last.data.takeRows(rows, storage: textStorage)
+            }
+          } else {
+            colourTable.split(line, at: start)
+          }
+          // Everything from the edit on went to new lines, but what the edit put before them.
+          line.setNeedsLayout(
+            replacing: NSRange(location: start, length: firstLength - start),
+            with: edit.lengths[0] - start)
+        } else {
+          colourTable.edited(line, replacing: replaced, with: editedRange.length)
+          line.setNeedsLayout(replacing: replaced, with: editedRange.length)
+        }
+        if line.longRows != nil { keptRows = line }
         // Its width is counted again when it is laid out, which may be only when it is in view.
         lineWidths.remove(line)
       }
@@ -56,7 +87,7 @@ extension TextLayoutManager: NSTextStorageDelegate {
 
     attachments.textUpdated(atOffset: editedRange.location, delta: delta)
 
-    invalidateLayoutForRange(insertedStringRange)
+    invalidateLayoutForRange(insertedStringRange, keeping: keptRows)
   }
 
   /// Whether an edit that replaces `touched` lines with `inserted` is cheaper done by building the

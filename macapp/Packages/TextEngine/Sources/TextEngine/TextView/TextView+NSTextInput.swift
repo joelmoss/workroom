@@ -112,6 +112,7 @@ extension TextView: NSTextInputClient {
       insertLength: (insertString as NSString).length,
       textSelections: selectionCopies
     )
+    layoutManager.invalidateLayout(forMarked: layoutManager.markedTextManager.markedRanges)
 
     // Reset the selected ranges to reflect the replaced text.
     selectionManager.setSelectedRanges(
@@ -293,9 +294,8 @@ extension TextView: NSTextInputClient {
   @objc public func baselineDeltaForCharacter(at anIndex: Int) -> CGFloat {
     // Return the `descent` value from the line fragment at the index
     guard let linePosition = layoutManager.textLineForOffset(anIndex),
-      let fragmentPosition = linePosition.data.typesetter.lineFragments.getLine(
-        atOffset: anIndex - linePosition.range.location
-      )
+      let fragmentPosition = linePosition.data.fragment(
+        atOffset: anIndex - linePosition.range.location, in: linePosition.range)
     else {
       return 0
     }
