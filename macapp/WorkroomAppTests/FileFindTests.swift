@@ -110,6 +110,51 @@ final class FileFindTests: XCTestCase {
     XCTAssertTrue(model.highlights(onLine: 0).isEmpty)
   }
 
+  // MARK: A whole file's text (file tabs, #895)
+
+  /// A file tab's matches are its text view's UTF-16 ranges: `😀` is two units, so a match after it
+  /// lands two units on, which a Character offset would put one too early.
+  func testTextMatchesAreUTF16RangesWithTheirLines() {
+    let text = "Foo 😀 bar\nno hit\nfood FOO" as NSString
+    let matches = FileFind.matches(in: text, needle: "foo")
+    XCTAssertEqual(
+      matches.map(\.textRange),
+      [
+        NSRange(location: 0, length: 3), NSRange(location: 18, length: 3),
+        NSRange(location: 23, length: 3),
+      ])
+    XCTAssertEqual(matches.map(\.line), [0, 2, 2])
+    XCTAssertEqual(matches.map(\.range), [0..<3, 0..<3, 5..<8])
+    XCTAssertEqual(text.substring(with: matches[2].textRange!), "FOO")
+  }
+
+  func testTextMatchesStopAtCapAndIgnoreAnEmptyNeedle() {
+    let text = String(repeating: "a", count: FileFind.matchCap + 100) as NSString
+    XCTAssertEqual(FileFind.matches(in: text, needle: "a").count, FileFind.matchCap)
+    XCTAssertTrue(FileFind.matches(in: text, needle: "").isEmpty)
+  }
+
+  /// A file tab hands over its whole text, and the search runs off the main thread: the model
+  /// publishes the matches when it ends.
+  @MainActor func testModelSearchesAWholeTextOffTheMainThread() async {
+    let model = FileFindModel()
+    model.setSource(text: "foo\nFoo foo")
+    model.open()
+    model.setNeedle("foo")
+    await model.pendingSearch?.value
+    XCTAssertEqual(model.matches.count, 3)
+    XCTAssertEqual(model.summary, "1/3")
+    XCTAssertEqual(model.currentMatch?.textRange, NSRange(location: 0, length: 3))
+    model.next()
+    XCTAssertEqual(model.currentMatch?.textRange, NSRange(location: 4, length: 3))
+
+    // A newer needle wins over a search still running for an older one.
+    model.setNeedle("fo")
+    model.setNeedle("zzz")
+    await model.pendingSearch?.value
+    XCTAssertEqual(model.summary, "No results")
+  }
+
   /// `sourceGeneration` must bump on EVERY `setSource` call, even when the new content happens to
   /// produce array-equal `matches`/`current` to what was there before — that's exactly the case a
   /// consumer needing an unambiguous "content changed" signal (`DiffViewer`'s scroll-to-match) can't

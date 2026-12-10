@@ -1,0 +1,338 @@
+import AppKit
+import DesignSystem
+import SwiftUI
+import SyntaxHighlighting
+import TextEngine
+
+/// A file tab's text (#895): the whole file, up to 8 MB, in the text engine (ADR 0087), read-only
+/// and selectable, with line numbers beside it. Syntax colour comes from `FileTabHighlighter`, for
+/// the lines near the view, so it costs the same for any size of file. Find's matches are drawn
+/// near the view too, and the current one is scrolled to.
+///
+/// The font is Settings ▸ Editor's, zoomed by the tab's own ⌘+ and ⌘- (`TerminalTab.fileZoom`),
+/// and the text wraps as View ▸ Soft Wrap says for the tab.
+struct FileTextView: NSViewRepresentable {
+  let content: String
+  /// Bumped by the loader for each file it loads: the text is set again only then.
+  let contentID: Int
+  let grammar: GrammarID?
+  let font: NSFont
+  let wraps: Bool
+  let tokens: ThemeTokens
+  /// The theme's apply count: a re-apply of the same theme still colours the text again.
+  let themeGeneration: Int
+  /// What VoiceOver calls the text: the file's name.
+  let label: String
+  @ObservedObject var find: FileFindModel
+  /// Only the focused pane draws find's matches (the find model is shared by every pane).
+  let isFocused: Bool
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func makeNSView(context: Context) -> FileTextContainerView {
+    let container = FileTextContainerView()
+    let textView = container.textView
+    textView.isEditable = false
+    textView.isSelectable = true
+    textView.overscrollAmount = 0
+    textView.edgeInsets = HorizontalEdgeInsets(left: Self.textInset, right: Self.textInset)
+    context.coordinator.container = container
+    context.coordinator.observe(container)
+    update(container, context: context)
+    return container
+  }
+
+  func updateNSView(_ container: FileTextContainerView, context: Context) {
+    update(container, context: context)
+  }
+
+  private func update(_ container: FileTextContainerView, context: Context) {
+    let coordinator = context.coordinator
+    let textView = container.textView
+    let fill = ThemeFill.background.nsFill(tokens, glass: context.environment.glassAppearance)
+    container.scrollView.paintBackground(fill)
+    container.gutter.fill = fill
+    container.gutter.numberColour = NSColor(tokens.fgMuted)
+    container.gutter.ruleColour = NSColor(tokens.fgMuted).withAlphaComponent(0.15)
+    textView.setAccessibilityLabel(label)
+
+    let styleChanged = textView.font != font || textView.textColor != tokens.nsFg
+    if styleChanged {
+      textView.font = font
+      textView.textColor = tokens.nsFg
+      container.gutter.font = Self.numberFont(for: font)
+    }
+    if coordinator.contentID != contentID {
+      coordinator.contentID = contentID
+      coordinator.highlighter?.stop()
+      textView.setText(content)
+      coordinator.themeGeneration = themeGeneration
+      coordinator.highlighter = FileTabHighlighter(
+        textView: textView, content: content, grammar: grammar, tokens: tokens)
+      coordinator.resetFind()
+    } else if styleChanged {
+      // The engine draws the text in its storage's font and colour (the view's are for typing).
+      let storage = textView.textStorage!
+      storage.setAttributes(textView.typingAttributes, range: textView.documentRange)
+    }
+    if coordinator.themeGeneration != themeGeneration {
+      coordinator.themeGeneration = themeGeneration
+      coordinator.highlighter?.setTokens(tokens)
+    }
+    if textView.wrapLines != wraps {
+      textView.wrapLines = wraps
+      container.scrollView.hasHorizontalScroller = !wraps
+      textView.updateFrameIfNeeded()
+    }
+    container.layoutGutter()
+
+    coordinator.applyFind(
+      matches: isFocused && find.isOpen ? find.matches : [], current: find.current,
+      generation: find.sourceGeneration)
+  }
+
+  static func dismantleNSView(_ container: FileTextContainerView, coordinator: Coordinator) {
+    coordinator.stop()
+  }
+
+  /// Space between the gutter and the text, and on the text's right.
+  static let textInset: CGFloat = 8
+
+  /// The line numbers' font: the text's size less two points, never under 9.
+  static func numberFont(for font: NSFont) -> NSFont {
+    .monospacedDigitSystemFont(ofSize: max(9, font.pointSize - 2), weight: .regular)
+  }
+
+  @MainActor final class Coordinator {
+    weak var container: FileTextContainerView?
+    var contentID = -1
+    var themeGeneration = -1
+    var highlighter: FileTabHighlighter?
+    private var observers: [NSObjectProtocol] = []
+
+    /// Find's matches, in document order, and which is current.
+    private var matches: [FileFindMatch] = []
+    private var current = 0
+    private var findGeneration = -1
+    /// The matches drawn now (the ones near the view) and which of them is current; nil when none
+    /// are.
+    private struct Drawn: Equatable {
+      let matches: Range<Int>
+      let current: Int?
+    }
+    private var drawn: Drawn?
+
+    static let currentGroup = "file.find.current"
+    static let othersGroup = "file.find.others"
+
+    func observe(_ container: FileTextContainerView) {
+      let center = NotificationCenter.default
+      observers.append(
+        center.addObserver(
+          forName: TextView.linesDidLayOutNotification, object: container.textView, queue: nil
+        ) { [weak self] _ in
+          MainActor.assumeIsolated {
+            self?.container?.gutter.needsDisplay = true
+            self?.drawMatchesNearView()
+          }
+        })
+      observers.append(
+        center.addObserver(
+          forName: NSView.boundsDidChangeNotification, object: container.scrollView.contentView,
+          queue: nil
+        ) { [weak self] _ in
+          MainActor.assumeIsolated {
+            self?.container?.gutter.needsDisplay = true
+            self?.drawMatchesNearView()
+          }
+        })
+    }
+
+    func stop() {
+      highlighter?.stop()
+      highlighter = nil
+      for observer in observers { NotificationCenter.default.removeObserver(observer) }
+      observers = []
+    }
+
+    /// The text was set again: what find drew went with it.
+    func resetFind() {
+      container?.textView.emphasisManager?.removeAllEmphases()
+      drawn = nil
+      findGeneration = -1
+      matches = []
+    }
+
+    /// Draws find's matches near the view, the current one marked, and scrolls to the current one
+    /// when it changes.
+    func applyFind(matches: [FileFindMatch], current: Int, generation: Int) {
+      guard let textView = container?.textView else { return }
+      let changed = matches != self.matches || generation != findGeneration
+      let moved = changed || current != self.current
+      self.matches = matches
+      self.current = current
+      findGeneration = generation
+      if changed {
+        textView.emphasisManager?.removeAllEmphases()
+        drawn = nil
+      }
+      guard moved else { return }
+      if let range = currentRange, range.max <= textView.documentRange.length {
+        textView.scrollToRange(range)
+      }
+      drawMatchesNearView()
+    }
+
+    private var currentRange: NSRange? {
+      matches.indices.contains(current) ? matches[current].textRange : nil
+    }
+
+    /// Only the matches near the view are drawn: a file can have thousands, and each is a layer.
+    func drawMatchesNearView() {
+      guard let textView = container?.textView, let manager = textView.emphasisManager else {
+        return
+      }
+      guard !matches.isEmpty, let near = FileTabHighlighter.rangeNearView(textView) else { return }
+      let length = textView.documentRange.length
+      let lower = firstMatch(atOrAfter: near.location)
+      let upper = firstMatch(atOrAfter: near.max + 1)
+      let nearMatches = lower..<max(lower, upper)
+      let currentNear = nearMatches.contains(current) ? current : nil
+      let state = Drawn(matches: nearMatches, current: currentNear)
+      guard state != drawn else { return }
+      // The current match is replaced only when it changes: a new one pops, as find's does.
+      if currentNear != drawn?.current || drawn == nil {
+        manager.replaceEmphases(
+          currentNear.flatMap { matches[$0].textRange }.flatMap { $0.max <= length ? $0 : nil }
+            .map { [Emphasis(range: $0)] } ?? [],
+          for: Self.currentGroup)
+      }
+      manager.replaceEmphases(
+        nearMatches.compactMap { index in
+          guard index != currentNear, let range = matches[index].textRange, range.max <= length
+          else { return nil }
+          return Emphasis(range: range, inactive: true)
+        }, for: Self.othersGroup)
+      drawn = state
+    }
+
+    /// The index of the first match starting at or after `offset` (matches are in document order).
+    private func firstMatch(atOrAfter offset: Int) -> Int {
+      var low = 0
+      var high = matches.count
+      while low < high {
+        let mid = (low + high) / 2
+        if (matches[mid].textRange?.location ?? 0) < offset {
+          low = mid + 1
+        } else {
+          high = mid
+        }
+      }
+      return low
+    }
+  }
+}
+
+/// The text's scroll view with the line numbers beside it. The gutter is a view of its own,
+/// beside the scroll view rather than in it, and draws the numbers of the lines the scroll view
+/// shows, where it shows them.
+final class FileTextContainerView: NSView {
+  let scrollView = NSScrollView()
+  let textView = TextView(string: "", wrapLines: true, isEditable: false)
+  let gutter = LineNumberGutter()
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    scrollView.borderType = .noBorder
+    scrollView.hasVerticalScroller = true
+    scrollView.autohidesScrollers = true
+    scrollView.automaticallyAdjustsContentInsets = false
+    scrollView.contentInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+    scrollView.documentView = textView
+    gutter.textView = textView
+    gutter.scrollView = scrollView
+    addSubview(gutter)
+    addSubview(scrollView)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func layout() {
+    super.layout()
+    layoutGutter()
+  }
+
+  /// The gutter as wide as the last line's number needs, and the scroll view the rest.
+  func layoutGutter() {
+    let width = gutter.width(lineCount: textView.layoutManager.lineCount)
+    gutter.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
+    let scrollFrame = NSRect(
+      x: width, y: 0, width: max(0, bounds.width - width), height: bounds.height)
+    if scrollView.frame != scrollFrame { scrollView.frame = scrollFrame }
+  }
+}
+
+/// The 1-based line number of each line in view, beside its first row.
+final class LineNumberGutter: NSView {
+  weak var textView: TextView?
+  weak var scrollView: NSScrollView?
+  /// What it paints under its numbers: the text's fill, nil under glass (#729).
+  var fill: NSColor? {
+    didSet { if fill != oldValue { needsDisplay = true } }
+  }
+  var numberColour = NSColor.secondaryLabelColor {
+    didSet { if numberColour != oldValue { needsDisplay = true } }
+  }
+  var ruleColour = NSColor.separatorColor {
+    didSet { if ruleColour != oldValue { needsDisplay = true } }
+  }
+  var font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular) {
+    didSet { if font != oldValue { needsDisplay = true } }
+  }
+
+  override var isFlipped: Bool { true }
+  override func isAccessibilityElement() -> Bool { false }
+
+  /// Scrolling over the gutter scrolls the text.
+  override func scrollWheel(with event: NSEvent) {
+    scrollView?.scrollWheel(with: event)
+  }
+
+  /// Wide enough for `lineCount`'s digits (two at least) and the padding either side.
+  func width(lineCount: Int) -> CGFloat {
+    let digits = max(2, String(max(1, lineCount)).count)
+    let digitWidth = ("0" as NSString).size(withAttributes: [.font: font]).width
+    return ceil(CGFloat(digits) * digitWidth) + 2 * Self.padding
+  }
+
+  static let padding: CGFloat = 10
+
+  override func draw(_ dirtyRect: NSRect) {
+    if let fill {
+      fill.setFill()
+      dirtyRect.fill()
+    }
+    ruleColour.setFill()
+    NSRect(x: bounds.width - 1, y: dirtyRect.minY, width: 1, height: dirtyRect.height).fill()
+    guard let textView, let layoutManager = textView.layoutManager, let scrollView else { return }
+
+    let attributes: [NSAttributedString.Key: Any] = [
+      .font: font, .foregroundColor: numberColour,
+    ]
+    // The gutter's top is the clip view's: a line `yPos` down the text is this far down here.
+    let offset = scrollView.contentView.bounds.minY
+    let rowHeight = layoutManager.estimateLineHeight()
+    for line in layoutManager.linesStartingAt(
+      dirtyRect.minY + offset, until: dirtyRect.maxY + offset)
+    {
+      let label = "\(line.index + 1)" as NSString
+      let size = label.size(withAttributes: attributes)
+      let firstRow = min(line.height, rowHeight)
+      label.draw(
+        at: NSPoint(
+          x: bounds.width - size.width - Self.padding,
+          y: line.yPos - offset + (firstRow - size.height) / 2),
+        withAttributes: attributes)
+    }
+  }
+}

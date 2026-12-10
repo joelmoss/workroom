@@ -81,4 +81,16 @@ struct TextViewTests {
 
     #expect(textView.string == "Hello World")
   }
+
+  @Test("A layout pass tells views drawn beside the lines, such as a gutter, to redraw")
+  func layoutPostsLinesDidLayOut() {
+    let harness = EngineHarness(text: (0..<50).map { "line \($0)" }.joined(separator: "\n"))
+    var posts = 0
+    let observer = NotificationCenter.default.addObserver(
+      forName: TextView.linesDidLayOutNotification, object: harness.textView, queue: nil
+    ) { _ in posts += 1 }
+    defer { NotificationCenter.default.removeObserver(observer) }
+    harness.scroll(to: NSPoint(x: 0, y: 200))
+    #expect(posts > 0)
+  }
 }

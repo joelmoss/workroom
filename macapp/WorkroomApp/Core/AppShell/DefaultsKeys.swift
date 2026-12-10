@@ -201,6 +201,17 @@ extension Defaults.Keys {
   static let terminalCursorBlinks = Key<Bool>(
     "terminalCursorBlinks", default: TerminalTypography.defaults.cursorBlinks, suite: .app)
 
+  /// File tabs' font and wrap (Settings ▸ Editor, #895), read through `EditorTypography`.
+  /// The font family; "" follows the terminal's.
+  static let editorFontFamily = Key<String>(
+    "editorFontFamily", default: EditorTypography.defaults.family, suite: .app)
+  /// Points; nil follows the terminal's size.
+  static let editorFontSize = Key<Double?>(
+    "editorFontSize", default: EditorTypography.defaults.size, suite: .app)
+  /// Whether a file tab wraps long lines, unless View ▸ Soft Wrap says otherwise for it.
+  static let editorSoftWrap = Key<Bool>(
+    "editorSoftWrap", default: EditorTypography.defaults.softWrap, suite: .app)
+
   /// The host options every boxd and exe.dev workroom is created with (#575, ADR 0065), keyed by
   /// `HostKind.hostOptionsKey`: Settings ▸ Remote Hosts.
   static let hostOptions = Key<[String: HostOptions]>("hostOptions", default: [:], suite: .app)

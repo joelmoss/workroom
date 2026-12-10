@@ -138,6 +138,21 @@ To check CI again right away, click the refresh button in the **Changes** header
 
 A very large tree is cut off, with a line that says how many more there are.
 
+### Reading a file {nightly}
+
+A file tab shows the whole file, with line numbers, for any text file up to 8 MB. Syntax highlighting covers the whole file too: it fills in as the lines come into view, so a large file opens at once. A larger file says **File too large to preview**; <kbd>⌘</kbd>-click it to open it in your editor.
+
+The text is in the font set in [Settings ▸ Editor](settings.md#editor), which is the terminal's font until you choose another. You can select and copy any part of it, and <kbd>⌘F</kbd> finds text in it.
+
+| Command | What it does |
+| --- | --- |
+| **View ▸ Zoom In** (<kbd>⌘+</kbd>) | Makes this file tab's text a point larger. Each tab keeps its own size. |
+| **View ▸ Zoom Out** (<kbd>⌘-</kbd>) | Makes this file tab's text a point smaller. |
+| **View ▸ Actual Size** (<kbd>⌘0</kbd>) | Returns this file tab's text to the size in Settings ▸ Editor. |
+| **View ▸ Soft Wrap** | Wraps lines longer than the tab is wide, or turns wrapping off so you scroll sideways to them, for this file tab only. Settings ▸ Editor sets what a new tab does. |
+
+These commands act on the focused file tab while it shows text, not a Markdown preview. In a terminal, <kbd>⌘+</kbd>, <kbd>⌘-</kbd> and <kbd>⌘0</kbd> stay the terminal's own. A tab's zoom and wrapping are kept when Workroom restores your layout.
+
 ### Ignored files {nightly}
 
 **Files** also lists the files Git ignores, such as `.env`, so you can open them too. They are shown dimmed, and their tooltip says they are ignored by Git. This works the same for a workroom on a remote host.

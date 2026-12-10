@@ -281,7 +281,9 @@ final class SessionRestoreTests: XCTestCase {
               viewMode: DiffViewMode.sideBySide.rawValue)),
           TabSession(
             key: "f", kind: TabSession.fileKind,
-            file: FilePayload(path: "README.md", isPreview: true, markdownPreview: false)),
+            file: FilePayload(
+              path: "README.md", isPreview: true, markdownPreview: false, zoom: 2,
+              softWrap: false)),
           TabSession(
             key: "c", kind: TabSession.changesetKind,
             changeset: ChangesetPayload(
@@ -299,6 +301,8 @@ final class SessionRestoreTests: XCTestCase {
     guard case .file(let file) = tabs[1].content else { return XCTFail("expected a file tab") }
     XCTAssertTrue(file.isPreview)
     XCTAssertEqual(tabs[1].markdownPreviewOverride, false)
+    XCTAssertEqual(tabs[1].fileZoom, 2)
+    XCTAssertEqual(tabs[1].softWrapOverride, false)
 
     guard case .changeset(let changeset) = tabs[2].content else {
       return XCTFail("expected a changeset tab")

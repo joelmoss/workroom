@@ -1,13 +1,15 @@
+import Defaults
 import DesignSystem
 import SwiftUI
 import SyntaxHighlighting
 import WorkroomVCS
 
 /// Read-only viewer for a working-tree file, shown in a content tab when a file is picked in the
-/// inspector's Files section. Reads the file off-main, renders it with line numbers, and applies the
-/// same tree-sitter syntax highlighting the diff viewer uses (degrading to plain on any miss). It is
-/// deliberately read-only — editing stays in the terminal or the external editor (⌘-click a file in
-/// the Files panel). Binary / too-large / unreadable files show a placeholder instead.
+/// inspector's Files section. Reads the file off-main and shows all of it, up to 8 MB, in the text
+/// engine with line numbers (`FileTextView`), coloured by the same tree-sitter grammars the diff
+/// viewer uses (#895). It is read-only: editing stays in the terminal or the external editor
+/// (⌘-click a file in the Files panel). Binary / too-large / unreadable files show a placeholder
+/// instead.
 struct PlainFileViewer: View {
   let descriptor: FileDescriptor
   /// The workroom directory the repo-relative `descriptor.path` resolves against.
@@ -22,8 +24,21 @@ struct PlainFileViewer: View {
   /// (`TerminalTab.markdownPreviewOverride`). `nil` ⇒ the default (Markdown opens rendered). Ignored
   /// for non-Markdown files, which are always source. Mirrors `DiffViewer.viewModeOverride`.
   var previewOverride: Bool?
-  /// The shared in-file find state (owned by `AppStore`). The focused viewer feeds it its lines.
+  /// This tab's zoom, in points over Settings ▸ Editor's size (`TerminalTab.fileZoom`, ⌘+ / ⌘-).
+  var zoom: Double = 0
+  /// This tab's View ▸ Soft Wrap; nil follows Settings ▸ Editor (`TerminalTab.softWrapOverride`).
+  var softWrapOverride: Bool?
+  /// The shared in-file find state (owned by `AppStore`). The focused viewer feeds it its text.
   @ObservedObject var find: FileFindModel
+
+  // Settings ▸ Editor, and the terminal's font it follows until one is chosen: read in `body`, so
+  // a change there redraws the text at once.
+  @Default(.editorFontFamily) private var editorFamily
+  @Default(.editorFontSize) private var editorSize
+  @Default(.editorSoftWrap) private var editorSoftWrap
+  @Default(.terminalFontFamily) private var terminalFamily
+  @Default(.terminalFontWeight) private var terminalWeight
+  @Default(.terminalFontSize) private var terminalSize
 
   /// The read, its stale-load guard and its classification. `@State`, so it lives as long as this
   /// view's identity: a retarget to another file reuses it, a reopened tab starts a fresh one.
@@ -48,8 +63,19 @@ struct PlainFileViewer: View {
     SyntaxLanguage.grammar(forPath: path) == .markdown
   }
 
-  /// The code font, shared by the text view and the line-number ruler's alignment.
+  /// The script approval sheet's code font (`ScriptCodeView`). A file tab draws in Settings ▸
+  /// Editor's.
   static let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+
+  /// Settings ▸ Editor's font at this tab's zoom.
+  private var editorFont: NSFont {
+    var terminal = TerminalTypography.current
+    terminal.family = terminalFamily
+    terminal.weight = terminalWeight
+    terminal.size = terminalSize
+    return EditorTypography(family: editorFamily, size: editorSize, softWrap: editorSoftWrap)
+      .font(zoom: zoom, terminal: terminal)
+  }
 
   var body: some View {
     content(for: loader.state)
@@ -62,31 +88,21 @@ struct PlainFileViewer: View {
       .task(id: directory + "\u{1F}" + descriptor.path) {
         previewRendered = false  // a new file means a new render to wait for
         let loaded = await loader.load(
-          path: descriptor.path, directory: directory, location: repositoryLocation,
-          tokens: tokens, font: Self.font)
-        if let loaded, isFocused { find.setSource(loaded) }  // search this file once it's on screen
+          path: descriptor.path, directory: directory, location: repositoryLocation)
+        if let loaded, isFocused { find.setSource(text: loaded) }  // search it once it's on screen
       }
-      .task(id: highlightKey) {
-        await loader.applyHighlight(path: descriptor.path, tokens: tokens, font: Self.font)
-      }
-      // Feed the find model this file's lines when focus arrives (or the file/content changes), so a
-      // search runs against what's actually on screen.
-      .onChange(of: isFocused) { _, focused in if focused { find.setSource(lines) } }
+      // Feed the find model this file's text when focus arrives, so a search runs against what's
+      // actually on screen.
+      .onChange(of: isFocused) { _, focused in if focused { find.setSource(text: text) } }
       // Toggling Source/Preview swaps which branch of `fileBody` exists, so returning to Preview
       // builds a new preview, which has a render to wait for — the loader has to come back with it.
       .onChange(of: showingPreview) { _, preview in if preview { previewRendered = false } }
   }
 
-  /// Identity of the current highlight: file + theme generation + which load it's for. Any change
-  /// cancels the in-flight highlight and starts a fresh, correctly-keyed one.
-  private var highlightKey: String {
-    "\(descriptor.path)\u{1F}\(themeGeneration)\u{1F}\(loader.loadToken)"
-  }
-
-  /// The displayed lines (capped — see `FileContentLoader.lineCap`), empty until a text file loads.
-  private var lines: [String] {
-    if case .loaded(let text) = loader.state { return text.lines }
-    return []
+  /// The file's text, empty until a text file loads.
+  private var text: String {
+    if case .loaded(let text) = loader.state { return text.content }
+    return ""
   }
 
   // MARK: Body
@@ -111,54 +127,40 @@ struct PlainFileViewer: View {
   }
 
   @ViewBuilder private func fileBody(_ text: FileContentLoader.Text) -> some View {
-    Group {
-      if showingPreview {
-        // Rendered Markdown in a themed WKWebView — GFM tables, task lists, and mermaid diagrams,
-        // all bundled/offline. Read-only, selectable, with externally-opening links.
-        MarkdownWebView(
-          markdown: text.content, tokens: tokens, generation: themeGeneration,
-          onFirstRender: {
-            // The UI-test seam pins the loading state on screen; the real loader is far too
-            // short-lived for XCUITest to catch reliably (see UITestFixture.holdPreviewLoader).
-            #if DEBUG
-              if UITestFixture.holdPreviewLoader { return }
-            #endif
-            previewRendered = true
-          }
-        )
-        // Hold the loader over the web view's boot window. The page paints no background of its
-        // own, so the viewer's fill behind it is all that shows until the render lands, and the
-        // cover draws none (a second fill would stack under glass, #729). Most previews paint in
-        // under 100 ms, so the spinner only appears once the render has taken `DelayedSpinner.delay`.
-        .overlay {
-          if !previewRendered {
-            centered { DelayedSpinner() }
-              .transition(.opacity)
-          }
+    if showingPreview {
+      // Rendered Markdown in a themed WKWebView — GFM tables, task lists, and mermaid diagrams,
+      // all bundled/offline. Read-only, selectable, with externally-opening links.
+      MarkdownWebView(
+        markdown: text.content, tokens: tokens, generation: themeGeneration,
+        onFirstRender: {
+          // The UI-test seam pins the loading state on screen; the real loader is far too
+          // short-lived for XCUITest to catch reliably (see UITestFixture.holdPreviewLoader).
+          #if DEBUG
+            if UITestFixture.holdPreviewLoader { return }
+          #endif
+          previewRendered = true
         }
-        .animation(.easeOut(duration: 0.12), value: previewRendered)
-      } else {
-        // Source: an NSTextView (CodeTextView) — read-only, fully selectable across lines, with a
-        // line-number gutter and find-match highlighting.
-        CodeTextView(
-          attributed: loader.attributed, version: loader.version, tokens: tokens,
-          find: find, isFocused: isFocused
-        )
+      )
+      // Hold the loader over the web view's boot window. The page paints no background of its
+      // own, so the viewer's fill behind it is all that shows until the render lands, and the
+      // cover draws none (a second fill would stack under glass, #729). Most previews paint in
+      // under 100 ms, so the spinner only appears once the render has taken `DelayedSpinner.delay`.
+      .overlay {
+        if !previewRendered {
+          centered { DelayedSpinner() }
+            .transition(.opacity)
+        }
       }
-    }
-    // The line cap applies to `content`, which feeds BOTH modes — so the notice belongs to both.
-    // Preview used to cut off at `lineCap` silently, with no cue that anything was missing.
-    .overlay(alignment: .bottomLeading) {
-      if text.truncated {
-        Text("File truncated — showing the first \(FileContentLoader.lineCap) lines.")
-          .font(.footnote)
-          .foregroundStyle(.secondary)
-          .padding(.horizontal, 8).padding(.vertical, 4)
-          .background(.regularMaterial, in: Capsule())
-          .padding(8)
-          // Decorative: never absorb clicks/scroll from the web view or text view underneath.
-          .allowsHitTesting(false)
-      }
+      .animation(.easeOut(duration: 0.12), value: previewRendered)
+    } else {
+      // Source: the text engine, read-only and selectable, with line numbers, find's matches and
+      // syntax colour for the lines near the view.
+      FileTextView(
+        content: text.content, contentID: loader.loadToken, grammar: text.grammar,
+        font: editorFont, wraps: softWrapOverride ?? editorSoftWrap, tokens: tokens,
+        themeGeneration: themeGeneration,
+        label: (descriptor.path as NSString).lastPathComponent,
+        find: find, isFocused: isFocused)
     }
   }
 

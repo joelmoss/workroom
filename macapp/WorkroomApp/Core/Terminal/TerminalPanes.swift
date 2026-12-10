@@ -42,6 +42,15 @@ struct TerminalTab: Identifiable {
   /// `diffViewModeOverride`. Only meaningful for a `.file` tab whose file is Markdown.
   var markdownPreviewOverride: Bool?
 
+  /// A file tab's zoom (#895): points added to the editor font size, set by View ▸ Zoom In, Zoom
+  /// Out and Actual Size (⌘+, ⌘-, ⌘0). 0 is the size Settings ▸ Editor sets. Only meaningful for a
+  /// `.file` tab.
+  var fileZoom: Double = 0
+
+  /// A file tab's soft wrap, set by View ▸ Soft Wrap (#895); nil follows Settings ▸ Editor's
+  /// default. Only meaningful for a `.file` tab.
+  var softWrapOverride: Bool?
+
   /// What the tab strip displays: a terminal's live/idle title, or a content tab's own title (a
   /// diff's filename). A view reads it through `TabTitleReader`, in a leaf, as a terminal's title
   /// changes many times a second.
@@ -421,7 +430,8 @@ extension TabSession {
         key: key, kind: Self.fileKind,
         file: FilePayload(
           path: descriptor.path, isPreview: descriptor.isPreview,
-          markdownPreview: tab.markdownPreviewOverride, root: descriptor.root))
+          markdownPreview: tab.markdownPreviewOverride, root: descriptor.root,
+          zoom: tab.fileZoom == 0 ? nil : tab.fileZoom, softWrap: tab.softWrapOverride))
     case .changeset(let descriptor):
       self.init(
         key: key, kind: Self.changesetKind,
@@ -478,6 +488,10 @@ extension TabSession {
   var restoredDiffViewMode: DiffViewMode? { diff?.viewMode.flatMap(DiffViewMode.init(rawValue:)) }
   /// The per-tab Markdown source/preview override, if this tab had one.
   var restoredMarkdownPreview: Bool? { file?.markdownPreview }
+  /// A file tab's zoom, 0 when it had none.
+  var restoredFileZoom: Double { file?.zoom ?? 0 }
+  /// A file tab's soft wrap, if it had its own.
+  var restoredSoftWrap: Bool? { file?.softWrap }
 }
 
 /// A non-terminal content-tab payload the preview/persist openers drive uniformly (issue #59). Diffs,
@@ -1626,7 +1640,8 @@ final class TerminalPanes {
       } else if let content = saved.restoredContent {
         tab = TerminalTab(
           content: content, diffViewModeOverride: saved.restoredDiffViewMode,
-          markdownPreviewOverride: saved.restoredMarkdownPreview)
+          markdownPreviewOverride: saved.restoredMarkdownPreview,
+          fileZoom: saved.restoredFileZoom, softWrapOverride: saved.restoredSoftWrap)
         contentTabs.append(tab)
       } else {
         continue
@@ -2090,6 +2105,22 @@ final class TerminalPanes {
   ) {
     guard var tab = record(tabID, in: target.id), case .file = tab.content else { return }
     tab.markdownPreviewOverride = preview
+    update(tab, in: target.id)
+  }
+
+  /// Set a file tab's zoom, in points over the editor font size (View ▸ Zoom In / Zoom Out /
+  /// Actual Size). No-op for a missing or non-file tab, or when it is already that.
+  func setFileZoom(_ zoom: Double, forTab tabID: TerminalTab.ID, in target: TerminalTarget) {
+    guard var tab = record(tabID, in: target.id), case .file = tab.content, tab.fileZoom != zoom
+    else { return }
+    tab.fileZoom = zoom
+    update(tab, in: target.id)
+  }
+
+  /// Set a file tab's soft wrap (View ▸ Soft Wrap). No-op for a missing or non-file tab.
+  func setSoftWrap(_ wrap: Bool, forTab tabID: TerminalTab.ID, in target: TerminalTarget) {
+    guard var tab = record(tabID, in: target.id), case .file = tab.content else { return }
+    tab.softWrapOverride = wrap
     update(tab, in: target.id)
   }
 

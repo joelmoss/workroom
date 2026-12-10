@@ -7,10 +7,13 @@ import Foundation
 /// feeds its lines into and the find bar drives. Only the focused file pane uses the (shared) model —
 /// see `FileFindModel`.
 
-/// One match: a 0-based line index and the character-offset range of the hit within that line.
+/// One match: a 0-based line index and the range of the hit within that line: Character offsets
+/// for a list of lines (the diff viewer's), UTF-16 offsets for a whole text (a file tab's).
 struct FileFindMatch: Equatable {
   let line: Int
   let range: Range<Int>
+  /// The hit's UTF-16 range in a whole text; nil for a list of lines.
+  var textRange: NSRange? = nil
 }
 
 enum FileFind {
@@ -41,6 +44,37 @@ enum FileFind {
     }
     return result
   }
+
+  /// Every case-insensitive match of `needle` in a whole text, in UTF-16 offsets: a file tab's,
+  /// whose text view counts in them (#895). Its cost grows with the text, so the model runs it off
+  /// the main thread.
+  static func matches(in text: NSString, needle: String) -> [FileFindMatch] {
+    guard !needle.isEmpty else { return [] }
+    var result: [FileFindMatch] = []
+    var line = 0
+    var lineStart = 0
+    // How far the line count has been read: each newline is counted once, however many hits.
+    var counted = 0
+    var searchStart = 0
+    while searchStart < text.length, result.count < matchCap {
+      let hit = text.range(
+        of: needle, options: .caseInsensitive,
+        range: NSRange(location: searchStart, length: text.length - searchStart))
+      guard hit.location != NSNotFound else { break }
+      while counted < hit.location {
+        if text.character(at: counted) == 0x0A {
+          line += 1
+          lineStart = counted + 1
+        }
+        counted += 1
+      }
+      let start = hit.location - lineStart
+      result.append(
+        FileFindMatch(line: line, range: start..<start + hit.length, textRange: hit))
+      searchStart = hit.location + max(hit.length, 1)
+    }
+    return result
+  }
 }
 
 /// Observable state for the file find bar. The focused `PlainFileViewer` feeds its lines via
@@ -61,15 +95,33 @@ final class FileFindModel: ObservableObject {
   /// changed" specifically (not "the match set changed") observes this instead.
   @Published private(set) var sourceGeneration = 0
 
-  private var lines: [String] = []
+  /// What is searched: a list of lines (the diff viewer's), searched as the needle changes, or a
+  /// file tab's whole text, searched off the main thread, since a file tab shows up to 8 MB.
+  private enum Source {
+    case lines([String])
+    case text(NSString)
+  }
+  private var source = Source.lines([])
   /// `matches` grouped by line, so `highlights(onLine:)` doesn't linear-scan the whole match list per
   /// call — needed once a caller (e.g. `DiffViewer`) calls it once per visible row on every render.
   private var matchesByLine: [Int: [Int]] = [:]
+  /// A whole text's search while it runs; a newer one, or a new source, replaces it and its
+  /// results are dropped. Tests await it.
+  private(set) var pendingSearch: Task<Void, Never>?
+  private var searchGeneration = 0
 
   /// Point the model at the focused viewer's content and re-search with the current needle. Called
   /// when the focused file changes (or its content loads).
   func setSource(_ lines: [String]) {
-    self.lines = lines
+    source = .lines(lines)
+    sourceGeneration &+= 1
+    recompute(resetCurrent: true)
+  }
+
+  /// Point the model at a file tab's whole text (#895). Its matches carry their UTF-16
+  /// `textRange`s.
+  func setSource(text: String) {
+    source = .text(text as NSString)
     sourceGeneration &+= 1
     recompute(resetCurrent: true)
   }
@@ -79,6 +131,7 @@ final class FileFindModel: ObservableObject {
   func close() {
     isOpen = false
     needle = ""
+    cancelSearch()
     matches = []
     matchesByLine = [:]
     current = 0
@@ -101,7 +154,35 @@ final class FileFindModel: ObservableObject {
   }
 
   private func recompute(resetCurrent: Bool) {
-    matches = FileFind.matches(in: lines, needle: needle)
+    cancelSearch()
+    switch source {
+    case .lines(let lines):
+      apply(FileFind.matches(in: lines, needle: needle), resetCurrent: resetCurrent)
+    case .text(let text):
+      guard !needle.isEmpty else { return apply([], resetCurrent: resetCurrent) }
+      // An NSString is immutable here (made from a String), so the worker may read it.
+      nonisolated(unsafe) let text = text
+      let needle = needle
+      let generation = searchGeneration
+      pendingSearch = Task { [weak self] in
+        let found = await Task.detached(priority: .userInitiated) {
+          FileFind.matches(in: text, needle: needle)
+        }.value
+        guard let self, generation == self.searchGeneration else { return }
+        self.apply(found, resetCurrent: resetCurrent)
+        self.pendingSearch = nil
+      }
+    }
+  }
+
+  /// Drops a whole text's search still running: its results are for a needle or text gone.
+  private func cancelSearch() {
+    searchGeneration &+= 1
+    pendingSearch = nil
+  }
+
+  private func apply(_ found: [FileFindMatch], resetCurrent: Bool) {
+    matches = found
     matchesByLine = Dictionary(grouping: matches.indices, by: { matches[$0].line })
     current = resetCurrent ? 0 : min(current, max(0, matches.count - 1))
   }

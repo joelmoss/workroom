@@ -57,6 +57,37 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
     try writeReport()
   }
 
+  // Value: protects=a comparable timing of a file tab's highlight (#895): one parse of a whole
+  // file, then a query of the part in view, which mustn't grow with the file; fails_when=a fixture
+  // range highlights to nothing; why_new=file tabs query a range of a parsed document, which the
+  // whole-file timing above doesn't time; seam=none; no_claim=any speed threshold.
+  func testDocumentRangeTimings() throws {
+    for (name, bytes) in [("1 MB", 1_000_000), ("8 MB", 8_000_000)] {
+      let source = Self.swiftSource(bytes: bytes)
+      _ = SyntaxHighlighter.shared.spans(for: "x", grammar: .swift)
+      let start = DispatchTime.now()
+      let document = try XCTUnwrap(SyntaxDocument(content: source, grammar: .swift))
+      let parse = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6
+      record("swift \(name) parse", [parse], spans: 0)
+
+      // A screen and its margin: about 8 KB, at places spread through the file.
+      var elapsed: [Double] = []
+      var captureCount = 0
+      for sample in 0..<Self.samples {
+        let location = document.utf16Length / Self.samples * sample
+        let range = NSRange(location: location, length: min(8_192, document.utf16Length - location))
+        let start = DispatchTime.now()
+        captureCount = document.captures(in: range).count
+        elapsed.append(Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6)
+        XCTAssertGreaterThan(captureCount, 0, "\(name) at \(location) highlighted to nothing")
+      }
+      record("swift \(name) range of 8 KB", elapsed, spans: captureCount)
+    }
+    print("\n=== Syntax document benchmark (release) ===")
+    for line in lines { print(line) }
+    try writeReport()
+  }
+
   // MARK: - Fixtures
 
   /// Repeats a varied Swift snippet, each copy with its own names, until `bytes` is reached.

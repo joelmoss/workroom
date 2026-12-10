@@ -19,7 +19,7 @@ public final class SyntaxHighlighter: @unchecked Sendable {
   /// A grammar loaded once and kept for the process: its language and compiled `highlights` query.
   /// A compiled query is read-only, so concurrent highlights share it; each gets its own parser and
   /// cursor.
-  private struct Loaded {
+  struct Loaded {
     let language: OpaquePointer
     let query: OpaquePointer
     /// Capture names by capture id, in the order `highlights.scm` introduces them.
@@ -31,7 +31,7 @@ public final class SyntaxHighlighter: @unchecked Sendable {
   /// One `#eq?` / `#match?` test from `highlights.scm`, parsed once at load. tree-sitter leaves
   /// predicates to the caller, so without this every `((identifier) @constant (#match? @constant
   /// "^[A-Z]"))` coloured every identifier a constant.
-  private struct Predicate {
+  struct Predicate {
     enum Test {
       case equals(String)
       case matches(NSRegularExpression)
@@ -123,23 +123,28 @@ public final class SyntaxHighlighter: @unchecked Sendable {
     // Parse the UTF-8 bytes so every node range is in UTF-8 byte offsets, which is what the line
     // mapping expects.
     let bytes = Array(content.utf8)
-    guard !bytes.isEmpty, let parser = ts_parser_new() else { return [] }
-    defer { ts_parser_delete(parser) }
-    guard ts_parser_set_language(parser, loaded.language) else { return [] }
-    let tree = bytes.withUnsafeBufferPointer { buffer in
-      buffer.withMemoryRebound(to: CChar.self) {
-        ts_parser_parse_string(parser, nil, $0.baseAddress, UInt32(bytes.count))
-      }
-    }
-    guard let tree else { return [] }
+    guard let tree = Self.parse(bytes, language: loaded.language) else { return [] }
     defer { ts_tree_delete(tree) }
 
     return Self.resolve(loaded, root: ts_tree_root_node(tree), bytes: bytes)
   }
 
+  /// Parse `bytes` as UTF-8 into a tree the caller deletes, or nil when there is nothing to parse
+  /// or the parse fails.
+  static func parse(_ bytes: [UInt8], language: OpaquePointer) -> OpaquePointer? {
+    guard !bytes.isEmpty, let parser = ts_parser_new() else { return nil }
+    defer { ts_parser_delete(parser) }
+    guard ts_parser_set_language(parser, language) else { return nil }
+    return bytes.withUnsafeBufferPointer { buffer in
+      buffer.withMemoryRebound(to: CChar.self) {
+        ts_parser_parse_string(parser, nil, $0.baseAddress, UInt32(bytes.count))
+      }
+    }
+  }
+
   // MARK: Grammar loading (cached)
 
-  private func load(_ grammar: GrammarID) -> Loaded? {
+  func load(_ grammar: GrammarID) -> Loaded? {
     lock.lock()
     defer { lock.unlock() }
     if let cached = cache[grammar] { return cached }  // present ⇒ already attempted (nil = failed)
@@ -263,7 +268,12 @@ public final class SyntaxHighlighter: @unchecked Sendable {
   /// captures from the *same* pattern, the **longest match wins**. Implemented by painting a
   /// per-byte capture id in (patternIndex asc, length asc) order so the winner is painted last,
   /// then coalescing equal-id runs.
-  private static func resolve(_ loaded: Loaded, root: TSNode, bytes: [UInt8]) -> [HighlightSpan] {
+  ///
+  /// `range` limits it to those bytes: only the matches that touch them are run, and spans are cut
+  /// to them. A range's spans are the whole file's spans there, as cut.
+  static func resolve(
+    _ loaded: Loaded, root: TSNode, bytes: [UInt8], in range: Range<Int>? = nil
+  ) -> [HighlightSpan] {
     struct Cap {
       let lo: Int
       let hi: Int
@@ -272,8 +282,10 @@ public final class SyntaxHighlighter: @unchecked Sendable {
       let id: UInt16
     }
 
-    guard let cursor = ts_query_cursor_new() else { return [] }
+    let range = (range ?? 0..<bytes.count).clamped(to: 0..<bytes.count)
+    guard !range.isEmpty, let cursor = ts_query_cursor_new() else { return [] }
     defer { ts_query_cursor_delete(cursor) }
+    ts_query_cursor_set_byte_range(cursor, UInt32(range.lowerBound), UInt32(range.upperBound))
     ts_query_cursor_exec(cursor, loaded.query, root)
 
     var caps: [Cap] = []
@@ -286,8 +298,8 @@ public final class SyntaxHighlighter: @unchecked Sendable {
         continue
       }
       for capture in captures {
-        let lo = Int(ts_node_start_byte(capture.node))
-        let hi = min(Int(ts_node_end_byte(capture.node)), bytes.count)
+        let lo = max(Int(ts_node_start_byte(capture.node)), range.lowerBound)
+        let hi = min(Int(ts_node_end_byte(capture.node)), range.upperBound)
         if lo < hi {
           caps.append(Cap(lo: lo, hi: hi, pattern: pattern, id: UInt16(capture.index + 1)))
         }
@@ -301,22 +313,25 @@ public final class SyntaxHighlighter: @unchecked Sendable {
       a.pattern != b.pattern ? a.pattern < b.pattern : (a.hi - a.lo) < (b.hi - b.lo)
     }
 
-    var paint = [UInt16](repeating: 0, count: bytes.count)
+    // The paint covers the range only, so a range in view costs what it holds, not the file.
+    let base = range.lowerBound
+    var paint = [UInt16](repeating: 0, count: range.count)
     for c in caps {
-      for i in c.lo..<c.hi { paint[i] = c.id }
+      for i in c.lo..<c.hi { paint[i - base] = c.id }
     }
 
     var spans: [HighlightSpan] = []
     var i = 0
-    while i < bytes.count {
+    while i < paint.count {
       let id = paint[i]
       if id == 0 {
         i += 1
         continue
       }
       var j = i + 1
-      while j < bytes.count, paint[j] == id { j += 1 }
-      spans.append(HighlightSpan(byteRange: i..<j, capture: loaded.captureNames[Int(id) - 1]))
+      while j < paint.count, paint[j] == id { j += 1 }
+      spans.append(
+        HighlightSpan(byteRange: base + i..<base + j, capture: loaded.captureNames[Int(id) - 1]))
       i = j
     }
     return spans

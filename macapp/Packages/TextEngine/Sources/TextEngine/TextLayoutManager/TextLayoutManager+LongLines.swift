@@ -43,6 +43,7 @@ extension TextLayoutManager {
     } else {
       drawAheadOneStep(until: done)
     }
+    delegate?.layoutManagerDidLayOutLines()
   }
 
   // MARK: - Laying out ahead

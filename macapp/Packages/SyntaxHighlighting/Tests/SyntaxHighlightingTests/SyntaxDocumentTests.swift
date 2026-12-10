@@ -1,0 +1,130 @@
+import Foundation
+import XCTest
+
+@testable import SyntaxHighlighting
+
+/// `SyntaxDocument`: a file parsed once, whose captures are asked for one UTF-16 range at a time
+/// (the part of a file tab in view). A range's captures must be exactly what the whole file's
+/// highlight has there, in the text view's UTF-16 offsets.
+final class SyntaxDocumentTests: XCTestCase {
+  /// Swift with multi-byte text: `é` is two UTF-8 bytes and one UTF-16 unit, `😀` four bytes and
+  /// two units, so any byte offset taken for a UTF-16 one lands in the wrong place.
+  private let source = """
+    // café 😀 notes
+    let greeting = "héllo 😀 world"
+    func answer() -> Int { return 42 }
+    struct Point { var x: Double }
+
+    """
+
+  /// The whole file's spans, from the diff path's highlighter, turned into UTF-16 ranges.
+  private func wholeFileCaptures(_ text: String, grammar: GrammarID) -> [SyntaxCapture] {
+    SyntaxHighlighter.shared.computeSpans(for: text, grammar: grammar).map { span in
+      let utf8 = text.utf8
+      let lower = utf8.index(utf8.startIndex, offsetBy: span.byteRange.lowerBound)
+      let upper = utf8.index(utf8.startIndex, offsetBy: span.byteRange.upperBound)
+      return SyntaxCapture(range: NSRange(lower..<upper, in: text), capture: span.capture)
+    }
+  }
+
+  /// `captures` clipped to `range`, as a range query must return them.
+  private func clipped(_ captures: [SyntaxCapture], to range: NSRange) -> [SyntaxCapture] {
+    captures.compactMap { capture in
+      let overlap = NSIntersectionRange(capture.range, range)
+      guard overlap.length > 0 else { return nil }
+      return SyntaxCapture(range: overlap, capture: capture.capture)
+    }
+  }
+
+  func testTheWholeRangeHasTheWholeFilesCapturesInUTF16() throws {
+    let document = try XCTUnwrap(SyntaxDocument(content: source, grammar: .swift))
+    let whole = NSRange(location: 0, length: (source as NSString).length)
+    let expected = wholeFileCaptures(source, grammar: .swift)
+    XCTAssertFalse(expected.isEmpty)
+    XCTAssertEqual(document.captures(in: whole), expected)
+  }
+
+  func testARangeHasTheWholeFilesCapturesThereClippedToIt() throws {
+    let document = try XCTUnwrap(SyntaxDocument(content: source, grammar: .swift))
+    let text = source as NSString
+    let expected = wholeFileCaptures(source, grammar: .swift)
+    // Every line, and ranges that start and end inside tokens and inside the surrogate pair.
+    var ranges: [NSRange] = []
+    text.enumerateSubstrings(
+      in: NSRange(location: 0, length: text.length), options: .byLines
+    ) { _, _, enclosing, _ in ranges.append(enclosing) }
+    ranges += [NSRange(location: 3, length: 20), NSRange(location: 10, length: 1)]
+    let emoji = text.range(of: "😀")
+    ranges.append(NSRange(location: emoji.location + 1, length: 12))
+    for range in ranges {
+      XCTAssertEqual(
+        document.captures(in: range), clipped(expected, to: range), "range \(range)")
+    }
+  }
+
+  func testTheCapturesInARangeLandOnTheirText() throws {
+    let document = try XCTUnwrap(SyntaxDocument(content: source, grammar: .swift))
+    let text = source as NSString
+    let line = text.lineRange(for: text.range(of: "let greeting"))
+    let captures = document.captures(in: line)
+    let keyword = try XCTUnwrap(captures.first { text.substring(with: $0.range) == "let" })
+    XCTAssertTrue(keyword.capture.hasPrefix("keyword"), keyword.capture)
+    let string = try XCTUnwrap(captures.first { $0.capture.hasPrefix("string") })
+    XCTAssertTrue(text.substring(with: string.range).contains("héllo 😀 world"))
+  }
+
+  func testARangeOutsideTheTextHasNoCaptures() throws {
+    let document = try XCTUnwrap(SyntaxDocument(content: source, grammar: .swift))
+    let length = (source as NSString).length
+    XCTAssertEqual(document.captures(in: NSRange(location: length, length: 10)), [])
+    XCTAssertEqual(document.captures(in: NSRange(location: 2, length: 0)), [])
+  }
+
+  func testEmptyContentMakesNoDocument() {
+    XCTAssertNil(SyntaxDocument(content: "", grammar: .swift))
+  }
+
+  /// A one-line file far longer than an offset checkpoint: an offset deep in it still converts
+  /// exactly, with multi-byte text before it.
+  func testOffsetsDeepInALongLineConvertExactly() throws {
+    let unit = "let é = \"😀\"; "
+    let line = String(repeating: unit, count: 2_000)
+    let document = try XCTUnwrap(SyntaxDocument(content: line, grammar: .swift))
+    let text = line as NSString
+    let range = NSRange(location: text.length - 300, length: 200)
+    XCTAssertEqual(
+      document.captures(in: range), clipped(wholeFileCaptures(line, grammar: .swift), to: range))
+  }
+}
+
+/// The UTF-16 ↔ UTF-8 offset index a document converts with.
+final class TextOffsetIndexTests: XCTestCase {
+  func testItConvertsBothWaysAcrossMultiByteText() {
+    let text = String(repeating: "aé😀\n", count: 3_000)
+    let index = TextOffsetIndex(Array(text.utf8), checkpointEvery: 64)
+    var utf8 = 0
+    var utf16 = 0
+    for scalar in text.unicodeScalars {
+      XCTAssertEqual(index.utf8Offset(forUTF16: utf16), utf8)
+      XCTAssertEqual(index.utf16Offset(forUTF8: utf8), utf16)
+      utf8 += scalar.utf8.count
+      utf16 += scalar.utf16.count
+    }
+    XCTAssertEqual(index.utf8Offset(forUTF16: utf16), utf8, "the end")
+    XCTAssertEqual(index.utf16Offset(forUTF8: utf8), utf16, "the end")
+  }
+
+  /// The second half of a surrogate pair is no scalar's start: it maps to the scalar's start, so
+  /// a range starting there still covers the character's bytes.
+  func testInsideASurrogatePairMapsToTheScalarsStart() {
+    let index = TextOffsetIndex(Array("a😀b".utf8))
+    XCTAssertEqual(index.utf8Offset(forUTF16: 2), 1)
+    XCTAssertEqual(index.utf8Offset(forUTF16: 3), 5)
+  }
+
+  func testOffsetsPastTheEndClampToIt() {
+    let index = TextOffsetIndex(Array("abc".utf8))
+    XCTAssertEqual(index.utf8Offset(forUTF16: 99), 3)
+    XCTAssertEqual(index.utf16Offset(forUTF8: 99), 3)
+  }
+}

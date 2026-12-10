@@ -181,6 +181,7 @@ struct SettingsView: View {
       AppearanceSettingsPane(openThemes: { go(to: SettingsLocation(pane: .themes)) })
     case .themes: ThemesSettingsPane()
     case .terminal: TerminalSettingsPane()
+    case .editor: EditorSettingsPane()
     case .keyboardShortcuts: KeyboardShortcutsSettingsPane()
     case .agent: CodingAgentSettingsPane()
     case .projects:
@@ -225,6 +226,7 @@ extension SettingsPane {
     case .appearance: .indigo
     case .themes: .pink
     case .terminal: Color(white: 0.25)
+    case .editor: .cyan
     case .keyboardShortcuts: Color(white: 0.45)
     case .agent: .purple
     case .projects: .orange

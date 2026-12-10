@@ -33,9 +33,8 @@ final class SettingsPaneTests: XCTestCase {
     XCTAssertEqual(
       SettingsPane.allCases,
       [
-        .general, .notifications, .appearance, .themes, .terminal, .keyboardShortcuts, .agent,
-        .projects,
-        .remoteHosts, .labs, .about,
+        .general, .notifications, .appearance, .themes, .terminal, .editor, .keyboardShortcuts,
+        .agent, .projects, .remoteHosts, .labs, .about,
       ])
   }
 

@@ -75,6 +75,42 @@ public final class ColourTable {
       })
   }
 
+  /// The parts of `range`, grown as for ``setColours(_:in:)``, that have no colour: what a
+  /// highlighter has yet to colour there, as it scrolls into view or after an edit cleared it.
+  /// Chunks next to each other are joined. A chunk coloured with no spans (plain text a
+  /// highlighter looked at) has colour.
+  public func uncolouredRanges(in range: NSRange) -> [NSRange] {
+    var ranges: [NSRange] = []
+    for chunk in chunks(in: range)
+    where chunk.range.length > 0 && !chunk.line.colour.hasColour(chunk: chunk.index) {
+      if let last = ranges.last, last.max == chunk.range.location {
+        ranges[ranges.count - 1].length += chunk.range.length
+      } else {
+        ranges.append(chunk.range)
+      }
+    }
+    return ranges
+  }
+
+  /// `range` grown as ``setColours(_:in:)`` grows it: to whole lines, or to whole chunks of a line
+  /// longer than ``chunkLength``. What a highlighter must hand spans for to colour `range` again in
+  /// place, as after a theme change, rather than clear it first.
+  public func extent(of range: NSRange) -> NSRange {
+    let chunks = chunks(in: range)
+    guard let first = chunks.first, let last = chunks.last else { return range }
+    return NSRange(location: first.range.location, length: last.range.max - first.range.location)
+  }
+
+  /// The colour the text at `offset` draws in from this table, or nil where it has none.
+  public func colour(at offset: Int) -> NSColor? {
+    guard let lineStorage = layoutManager?.lineStorage, offset >= 0, offset < lineStorage.length,
+      let position = lineStorage.getLine(atOffset: offset)
+    else { return nil }
+    let inLine = offset - position.range.location
+    return position.data.colour.spans(overlapping: NSRange(location: inLine, length: 1))
+      .first { $0.start <= inLine && inLine < $0.end }?.colour
+  }
+
   /// The spans of `line` that overlap `lineRange`, in offsets from the line's start, sorted.
   func spans(of line: TextLine, overlapping lineRange: NSRange) -> [LineColour.Span] {
     line.colour.spans(overlapping: lineRange)
@@ -286,6 +322,11 @@ struct LineColour {
         span.start = end
       }
     }
+  }
+
+  /// Whether the chunk has been coloured since it was last cleared, with spans or without.
+  func hasColour(chunk: Int) -> Bool {
+    chunk < chunks.count && chunks[chunk] != nil
   }
 
   /// The part of the chunk that draws differently now, as ``set(_:chunk:)`` gives it.

@@ -78,6 +78,9 @@ struct WorkroomCommands: Commands {
   /// Settings ▸ Labs ▸ Agents (#754): Go ▸ Agents and View ▸ Sidebar ▸ Agents exist only while it
   /// is on. A `@Default`, so turning it off re-runs this body and takes them out at once.
   @Default(.agentsLab) private var agentsLab
+  /// Settings ▸ Editor's default soft wrap (#895), which View ▸ Soft Wrap's checkmark falls back
+  /// to. A `@Default`, so changing it re-runs this body.
+  @Default(.editorSoftWrap) private var editorSoftWrap
   // Go ▸ Terminal Tab and Workroom Tab list these by name (#148).
   @FocusedValue(\.terminalTabIDs) private var terminalTabIDs
   @FocusedValue(\.workroomTabTitles) private var workroomTabTitles
@@ -540,6 +543,33 @@ struct WorkroomCommands: Commands {
       }
       .shortcut(.toggleLightDark)
       .disabled(modalBlocked)
+
+      // The focused file tab's text size and wrap (#895). Off unless a file tab shows its text, so
+      // in a terminal ⌘+, ⌘- and ⌘0 reach it and change its own font size (they don't reserve
+      // their keys from it). What they read is read here, in the body, so Observation re-runs it.
+      Divider()
+      let fileTab = store?.focusedFileTab
+      // Read here, not in the binding's getter, which runs too late to be observed. The default
+      // it falls back to is `editorSoftWrap`, a `@Default`, so a change in Settings re-runs this.
+      let wraps = fileTab.map { $0.softWrapOverride ?? editorSoftWrap } ?? false
+      Button("Zoom In") { store?.zoomFocusedFileTab(.zoomIn) }
+        .shortcut(.zoomIn)
+        .disabled(!workroomCommandEnabled(store?.canZoomFocusedFileTab(.zoomIn)) || modalBlocked)
+      Button("Zoom Out") { store?.zoomFocusedFileTab(.zoomOut) }
+        .shortcut(.zoomOut)
+        .disabled(!workroomCommandEnabled(store?.canZoomFocusedFileTab(.zoomOut)) || modalBlocked)
+      Button("Actual Size") { store?.zoomFocusedFileTab(.actualSize) }
+        .shortcut(.actualSize)
+        .disabled(
+          !workroomCommandEnabled(store?.canZoomFocusedFileTab(.actualSize)) || modalBlocked)
+      Toggle(
+        "Soft Wrap",
+        isOn: Binding(
+          get: { wraps },
+          set: { _ in store?.toggleSoftWrapInFocusedFileTab() })
+      )
+      .shortcut(.softWrap)
+      .disabled(!workroomCommandEnabled(fileTab != nil) || modalBlocked)
 
       // Split the focused pane with a new terminal beside it (issue #3): ⌘D right, ⇧⌘D down by
       // default; left/up have no default key.

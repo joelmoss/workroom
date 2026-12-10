@@ -171,6 +171,7 @@ extension TextLayoutManager {
     }
 
     scheduleStepBetweenFrames()
+    delegate?.layoutManagerDidLayOutLines()
 
     #if DEBUG
       return laidOutLines
