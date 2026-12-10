@@ -56,6 +56,10 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
 - After a Shift-click, Shift-arrows move the clicked end from the clicked column, as in
   `NSTextView` (`shiftClickExtendSelection`). Upstream left the new selection's defaults: the
   column of its start, and after a click up the file the end that wasn't clicked moved.
+- A drag selects from where the button went down (`mouseDown` sets `mouseDragAnchor`, but for
+  a Shift press). Upstream anchored it at the first drag event, so a drag that moved a
+  character before that event left the first one out, and one with a single drag event
+  selected nothing.
 - Page Up, Page Down, Home and End without Shift scroll and leave the selection, as in
   `NSTextView` (`scrollPageUp`, `scrollPageDown`, `scrollToBeginningOfDocument`,
   `scrollToEndOfDocument`). Upstream had none of them, and nothing else on the responder chain
