@@ -180,5 +180,8 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   in `caretTextColor`. It is as tall as the text, centred in a taller row as the text is; upstream
   made it the row's height. `caretBlinks` off keeps it shown: upstream's only way to stop the
   blink hid it (#895).
+- `visibleRect` is what the scroll view shows, its top content inset included: the text scrolls
+  through that space. Upstream counted it out, as under a toolbar, so the row at the top of a
+  scrolled view had no selection fill or current-line highlight (#895).
 - Setting `lineHeight` lays every line out again, as `setFont(_:textColor:)` does, and keeps the
   top line in view: upstream left lines out of view at the old height until they were drawn.
