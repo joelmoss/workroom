@@ -277,6 +277,24 @@ final class AgentCardTests: XCTestCase {
     XCTAssertEqual(keptCard.placeLine, "Terminal 1 · no tab open")
   }
 
+  /// Value: protects=an Ended card whose conversation runs again in another terminal says where it
+  /// runs, as its row's Resume does, instead of offering a resume that would start it twice;
+  /// fails_when=the card says "Resume it from the Agents tab" while it runs elsewhere;
+  /// seam=AgentCard.init(runningAgain:)
+  func testAnEndedCardRunningAgainSaysWhereItRuns() throws {
+    let kept = EndedAgent(
+      id: UUID(), host: "local", program: "claude",
+      conversation: "6f1c9c55-8f0a-4b8e-9e0b-3f3c3b0b8b11", title: "Fix the login test",
+      terminal: "Terminal 1", endedAt: F.base)
+    let row = try XCTUnwrap(AgentRow(ended: kept))
+    XCTAssertEqual(
+      AgentCard(row: row, session: nil, runningAgain: .workroom(session: UUID())).content,
+      .ended(message: nil, resume: "Running again in a Workroom terminal. Resume it there."))
+    XCTAssertEqual(
+      AgentCard(row: row, session: nil, runningAgain: .elsewhere).content,
+      .ended(message: nil, resume: "Running in a terminal outside Workroom. Resume it there."))
+  }
+
   // MARK: Every card
 
   /// Value: protects=every card says its program, since when it has been in its state (a date,
