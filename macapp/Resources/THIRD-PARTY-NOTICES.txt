@@ -7825,9 +7825,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-iTerm2-Color-Schemes (the terminal themes) 452b0ba3
+iTerm2-Color-Schemes (the terminal themes) fc1d21af
 Licence: MIT
-Source: https://github.com/mbadolato/iTerm2-Color-Schemes/tree/452b0ba35405b07833008c2d01441f6cb41136d1
+Source: https://github.com/mbadolato/iTerm2-Color-Schemes/tree/fc1d21af4bdca222fcff1ec7f0e65c97094edd4e
 ------------------------------------------------------------------------------
 
 MIT License
@@ -10258,9 +10258,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-DOMPurify (Markdown preview) 3.5.0
+DOMPurify (Markdown preview) 3.5.1
 Licence: Apache-2.0 (offered under MPL-2.0 OR Apache-2.0)
-Source: https://github.com/cure53/DOMPurify/tree/3.5.0
+Source: https://github.com/cure53/DOMPurify/tree/3.5.1
 DOMPurify has no NOTICE file.
 ------------------------------------------------------------------------------
 
@@ -10469,9 +10469,9 @@ Copyright (c) Cure53 and other contributors
    limitations under the License.
 
 ==============================================================================
-marked (Markdown preview) 18.3.0
+marked (Markdown preview) 18.4.1
 Licence: MIT AND BSD-3-Clause
-Source: https://github.com/markedjs/marked/tree/v18.3.0
+Source: https://github.com/markedjs/marked/tree/v18.4.1
 ------------------------------------------------------------------------------
 
 # License information
