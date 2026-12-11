@@ -428,6 +428,7 @@ final class DaemonVCSProtocolTests: XCTestCase {
       try keys(DaemonFileRequest(method: "unwatch", subscription: 7)),
       ["version", "method", "subscription"])
     XCTAssertEqual(FileSymlinkPolicy.followWithinRoot.rawValue, "follow_within_root")
+    XCTAssertEqual(FileSymlinkPolicy.follow.rawValue, "follow")
     XCTAssertEqual(FileSymlinkPolicy.refuse.rawValue, "refuse")
   }
 

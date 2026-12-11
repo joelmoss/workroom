@@ -236,16 +236,24 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     b.edit(in: NSRange(location: 0, length: 0), with: "2")
 
     var asked: [String] = []
-    let cancelled = await FileCloseGuard.resolve([a, b], documents: documents) {
-      asked.append($0)
+    let cancelled = await FileCloseGuard.resolve([a, b], documents: documents) { name, _ in
+      asked.append(name)
       return .cancel
     }
     XCTAssertFalse(cancelled)
     XCTAssertEqual(asked, ["a.txt"], "Cancel stops at the first file")
     XCTAssertTrue(a.isDirty)
 
-    let closes = await FileCloseGuard.resolve([a, b], documents: documents) {
-      $0 == "a.txt" ? .save : .dontSave
+    // Don't Save on the first file, then Cancel on the second: nothing is forgotten.
+    let stopped = await FileCloseGuard.resolve([b, a], documents: documents) { name, _ in
+      name == "b.txt" ? .dontSave : .cancel
+    }
+    XCTAssertFalse(stopped)
+    XCTAssertIdentical(documents.existing(b.key), b, "a cancelled close forgets nothing")
+    XCTAssertTrue(b.isDirty)
+
+    let closes = await FileCloseGuard.resolve([a, b], documents: documents) { name, _ in
+      name == "a.txt" ? .save : .dontSave
     }
     XCTAssertTrue(closes)
     XCTAssertFalse(a.isDirty)
@@ -263,9 +271,54 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     let a = await open("a.txt", documents, root, location)
     a.edit(in: NSRange(location: 0, length: 0), with: "1")
     try Data("theirs\n".utf8).write(to: root.appendingPathComponent("a.txt"))
-    let closes = await FileCloseGuard.resolve([a], documents: documents) { _ in .save }
-    XCTAssertFalse(closes, "a conflict leaves the tab open, with its sheet")
-    XCTAssertNotNil(a.conflict)
+    var asked: [FileCloseGuard.Question] = []
+    let closes = await FileCloseGuard.resolve([a], documents: documents) { _, question in
+      asked.append(question)
+      return question == .unsaved ? .save : .cancel
+    }
+    XCTAssertFalse(closes, "a conflict cancelled leaves the tab open")
+    XCTAssertEqual(asked, [.unsaved, .changedOnDisk], "the close asks about the conflict itself")
+    XCTAssertTrue(a.isDirty)
+    XCTAssertFalse(a.isClosing)
+
+    // Overwrite, from the close's own question, saves and lets the close go ahead.
+    let overwritten = await FileCloseGuard.resolve([a], documents: documents) { _, _ in .save }
+    XCTAssertTrue(overwritten)
+    XCTAssertFalse(a.isDirty)
+    XCTAssertEqual(
+      try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8), "1a\n")
+  }
+
+  /// ⌘S, then a close before the save lands: the close waits for it, and asks nothing.
+  func testACloseWaitsForASaveUnderWay() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("a\n".utf8)], route: .local)
+    let a = await open("a.txt", documents, root, location)
+    a.edit(in: NSRange(location: 0, length: 0), with: "1")
+    a.save()
+    var asked = 0
+    let closes = await FileCloseGuard.resolve([a], documents: documents) { _, _ in
+      asked += 1
+      return .cancel
+    }
+    XCTAssertTrue(closes)
+    XCTAssertEqual(asked, 0)
+  }
+
+  /// A link in the workroom to a file outside it opens its target, read-only, here and on a host.
+  func testALinkOutOfTheWorkroomOpensReadOnly() async throws {
+    for route in [Route.local, .host] {
+      let outside = try gitRepo()
+      try Data("shared\n".utf8).write(to: outside.appendingPathComponent("shared.txt"))
+      let (documents, root, location) = try await documents([:], route: route)
+      try FileManager.default.createSymbolicLink(
+        at: root.appendingPathComponent("link.txt"),
+        withDestinationURL: outside.appendingPathComponent("shared.txt"))
+      let document = await open("link.txt", documents, root, location)
+      XCTAssertEqual(document.status, .ready, "\(route)")
+      XCTAssertEqual(document.text as String, "shared\n")
+      XCTAssertEqual(document.access, .readOnly(.outsideWorkroom), "\(route)")
+    }
   }
 
   // MARK: Shared buffer

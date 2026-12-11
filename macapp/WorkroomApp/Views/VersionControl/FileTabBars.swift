@@ -80,6 +80,7 @@ extension FileReadOnlyReason {
     case .filePermission: "Read-only: you don't have permission to write this file"
     case .folderPermission: "Read-only: the file's folder isn't writable"
     case .gitDirectory: "Read-only: the file is inside .git"
+    case .outsideWorkroom: "Read-only: the file is a link to a file outside the workroom"
     case .notUTF8: "Read-only: the file isn't UTF-8"
     case .hostTooOld: "Read-only: the host's Workroom is too old to save files"
     }

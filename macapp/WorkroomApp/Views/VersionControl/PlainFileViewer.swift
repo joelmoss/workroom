@@ -95,7 +95,9 @@ struct PlainFileViewer: View {
         }
     }
     .background(ThemeFill.background)
-    .task(id: directory + "\u{1F}" + descriptor.path) {
+    // Keyed on the buffer itself, not only its file: a clean buffer let go while a Markdown
+    // preview showed it comes back as a new one, which has to be read (#896).
+    .task(id: ObjectIdentifier(document)) {
       previewRendered = false  // a new file means a new render to wait for
       // Read again each time the tab shows: a clean buffer takes what is on disk now.
       await document.read()
@@ -140,10 +142,11 @@ struct PlainFileViewer: View {
   /// The file's buffer, shared by every tab of it.
   private var document: FileDocument { documents.document(for: fileKey) }
 
-  /// The "changed on disk" sheet shows on the focused tab of the buffer only.
+  /// The "changed on disk" sheet shows on the focused tab of the buffer only, and not while a
+  /// close asks about it, which shows its own.
   private var conflictShown: Binding<Bool> {
     Binding(
-      get: { isFocused && document.conflict != nil },
+      get: { isFocused && !document.isClosing && document.conflict != nil },
       set: { if !$0 { document.dismissConflict() } })
   }
 

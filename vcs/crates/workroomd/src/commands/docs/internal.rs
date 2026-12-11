@@ -520,12 +520,15 @@ const SERVICES: &[JsonService] = &[
                 method: "read",
                 shape: "`root`, `path`, optional `max_bytes`, and `symlinks`: \
                         `follow_within_root` (the file viewer: a link is followed only to a \
-                        target inside the root) or `refuse` (a diff, where a link is its target's \
-                        path) → one file's bytes, base64, as `size` and `content`. Nightly \
-                        only: also `sha256` (of those bytes, lowercase hex), `mode` (the file's \
-                        permission bits), `writable`, and, when it isn't, `unwritable`: `git` (the \
-                        file is inside `.git`), `file` (the file isn't writable) or `folder` (its \
-                        folder isn't, and a save renames into it).",
+                        target inside the root), `refuse` (a diff, where a link is its target's \
+                        path) or, Nightly only, `follow` (a file tab: a link is followed \
+                        anywhere, and a target outside the root reads as unwritable) → one \
+                        file's bytes, base64, as `size` and `content`. Nightly only: also \
+                        `sha256` (of those bytes, lowercase hex), `mode` (the file's permission \
+                        bits), `writable`, and, when it isn't, `unwritable`: `git` (the file is \
+                        inside `.git`), `file` (the file isn't writable), `folder` (its folder \
+                        isn't, and a save renames into it) or `outside` (a link led outside the \
+                        root).",
                 app: "Opening a file, and the files of a diff.",
             },
             Request {

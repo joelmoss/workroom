@@ -71,22 +71,24 @@ struct DaemonFileProvider: FileProviding {
   /// A file tab's read. A daemon from before version 2 says nothing of the file's access, and
   /// can't save it: its files open read-only (#896).
   func readContents(path: String, maxBytes: Int) async throws -> FileContents {
+    // A connection that can save follows a link out of the workroom, to open its target
+    // read-only; an older daemon knows only the viewer's rule.
+    let canWrite = connection.fileVersion >= DaemonFileVersion.write
+    let symlinks: FileSymlinkPolicy = canWrite ? .follow : .followWithinRoot
     let request = DaemonFileRequest(
       method: "read", root: context.location.path, path: path,
-      symlinks: FileSymlinkPolicy.followWithinRoot.rawValue, maxBytes: maxBytes)
+      symlinks: symlinks.rawValue, maxBytes: maxBytes)
     let file = try DaemonFileReply<DaemonFileContent>.decode(await connection.fileRequest(request))
     guard let data = Data(base64Encoded: file.content), data.count == file.size else {
       throw FileServiceError.failed("Malformed file reply.")
     }
     // A daemon that can't `write` (file service version 1) says nothing of writable, or, newer,
     // says it of a connection that can't save: either way, its Workroom is too old to save.
-    let canWrite = connection.fileVersion >= DaemonFileVersion.write
     let access: FileAccess =
-      switch file.writable {
-      case _ where !canWrite: .readOnly(.hostTooOld)
-      case true?: .writable
-      case false?: .readOnly(FileReadOnlyReason(unwritable: file.unwritable ?? "file"))
-      case nil: .readOnly(.hostTooOld)
+      switch (canWrite, file.writable) {
+      case (true, true?): .writable
+      case (true, false?): .readOnly(FileReadOnlyReason(unwritable: file.unwritable ?? "file"))
+      default: .readOnly(.hostTooOld)
       }
     return FileContents(data: data, sha256: file.sha256, mode: file.mode, access: access)
   }

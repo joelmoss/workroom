@@ -173,6 +173,9 @@ final class FileDocument {
   private(set) var conflict: String?
   /// The grammar that colours it, from its path or else its shebang; nil leaves it plain.
   private(set) var grammar: GrammarID?
+  /// A close is asking about it (`FileCloseGuard`), which shows its own "changed on disk"
+  /// question: its tabs don't show theirs meanwhile.
+  var isClosing = false
 
   /// The text. Only `edit` and a read change it.
   @ObservationIgnored private(set) var text = NSMutableString()
@@ -187,6 +190,9 @@ final class FileDocument {
   @ObservationIgnored private var syntaxRevision = -1
   @ObservationIgnored private var parse: Task<Void, Never>?
   @ObservationIgnored private var reading: Task<Void, Never>?
+  @ObservationIgnored private var saving: Task<Void, Never>?
+  /// Bumped by each save that lands: a read begun before one is stale.
+  @ObservationIgnored private var saves = 0
   @ObservationIgnored private var hasRead = false
   /// One history for every view of the document.
   @ObservationIgnored let undoManager = CEUndoManager()
@@ -244,6 +250,7 @@ final class FileDocument {
 
   private func performRead() async {
     guard !isDirty, !isSaving else { return }
+    let started = (revision: revision, saves: saves)
     let outcome: Result<FileContents, Error>
     do {
       let location = try await Self.location(of: key)
@@ -252,8 +259,9 @@ final class FileDocument {
     } catch {
       outcome = .failure(error)
     }
-    // Typed into, or saved, while it was read: what is on screen wins.
-    guard !isDirty, !isSaving else { return }
+    // Typed into, or saved, while it was read, even if since saved clean again: what is on
+    // screen wins, and the bytes read may predate the save.
+    guard !isDirty, !isSaving, revision == started.revision, saves == started.saves else { return }
     switch outcome {
     case .failure(FileServiceError.tooLarge): setStatus(.tooLarge)
     case .failure: if !hasRead || status != .ready { setStatus(.failed("File unavailable")) }
@@ -435,13 +443,21 @@ final class FileDocument {
       }
       self?.finishSave(result, snapshot: snapshot)
     }
+    saving = task
     return task
+  }
+
+  /// Waits for a save under way, if there is one.
+  func saveSettled() async {
+    await saving?.value
   }
 
   private func finishSave(_ result: Result<FileWriteResult, Error>, snapshot: NSString) {
     isSaving = false
+    saving = nil
     switch result {
     case .success(let written):
+      saves &+= 1
       savedSHA256 = written.sha256
       savedText = snapshot
       saveFailure = nil

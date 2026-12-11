@@ -543,24 +543,12 @@ final class WindowCloseGuard: NSObject, NSWindowDelegate {
       // During an app quit, `applicationShouldTerminate` already prompts + stops every window, so
       // don't prompt again here (de-dup, OV #10). Nothing to stop or end → nothing to ask, close now.
       guard let store, !WindowRegistry.shared.isTerminating else { return true }
-      // Files whose last tabs are in this window, with unsaved changes, ask Save / Don't Save /
-      // Cancel first (#896); the window closes once each is saved or forgotten.
-      let tabs = store.terminals.heldTargetIDs.compactMap(store.terminalTarget(forID:))
-        .flatMap { target in store.terminals.allTabs(for: target).map { ($0, target) } }
-      let unsaved = FileCloseGuard.unsaved(closing: tabs)
-      if !unsaved.isEmpty {
-        Task { @MainActor in
-          let goesAhead = await FileCloseGuard.resolve(unsaved) {
-            await FileCloseGuard.ask($0, in: sender)
-          }
-          if goesAhead { sender.performClose(nil) }
-        }
-        return false
-      }
       let stopsRun = store.runCommand.stopsRunsBeforeClosing
       // A standalone terminal ends with its window (ADR 0077), so closing asks first.
       let standalone = store.windowClosePrompt
-      guard stopsRun || standalone != nil else { return true }
+      // Files whose last tabs are in this window, with unsaved changes (#896).
+      let unsaved = FileCloseGuard.unsaved(closing: store.allHeldTabs)
+      guard stopsRun || standalone != nil || !unsaved.isEmpty else { return true }
       let asks =
         (stopsRun && Defaults[.confirmOnQuit])
         || (standalone != nil && Defaults[.confirmOnCloseTerminal])
@@ -576,12 +564,30 @@ final class WindowCloseGuard: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return false }
       }
+      // The unsaved files are the last question, so Don't Save forgets their changes only when
+      // the window does close. It answers later, so the close is finished by `close()`, which asks
+      // nothing again.
+      if !unsaved.isEmpty {
+        Task { @MainActor [weak store] in
+          let goesAhead = await FileCloseGuard.resolve(unsaved) {
+            await FileCloseGuard.ask($0, $1, in: sender)
+          }
+          guard goesAhead else { return }
+          Self.finishClosing(sender, stoppingRuns: stopsRun ? store : nil)
+        }
+        return false
+      }
       guard stopsRun else { return true }
-      // Stop the run command(s), then close — return false now so the surfaces stay alive for the
-      // graceful Ctrl-C + wait and are never freed mid-IO (the no-mass-free rule).
-      store.runCommand.gracefullyStopAllRunCommands(timeout: 5) { sender.close() }
+      Self.finishClosing(sender, stoppingRuns: store)
       return false
     }
+  }
+
+  /// Closes `window`, first stopping `store`'s run commands when given: the surfaces stay alive
+  /// for the graceful Ctrl-C + wait and are never freed mid-IO (the no-mass-free rule).
+  @MainActor private static func finishClosing(_ window: NSWindow, stoppingRuns store: AppStore?) {
+    guard let store else { return window.close() }
+    store.runCommand.gracefullyStopAllRunCommands(timeout: 5) { window.close() }
   }
 
   override func responds(to aSelector: Selector!) -> Bool {

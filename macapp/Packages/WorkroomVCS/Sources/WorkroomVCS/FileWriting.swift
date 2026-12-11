@@ -64,7 +64,7 @@ public enum FileAccess: Equatable, Sendable {
   case readOnly(FileReadOnlyReason)
 }
 
-/// Why a file tab is read-only. The host decides the first three; the app the rest.
+/// Why a file tab is read-only. The host decides the first four; the app the rest.
 public enum FileReadOnlyReason: Equatable, Sendable {
   /// No write permission on the file.
   case filePermission
@@ -72,17 +72,20 @@ public enum FileReadOnlyReason: Equatable, Sendable {
   case folderPermission
   /// Inside `.git/`.
   case gitDirectory
+  /// A link to a file outside the workroom, which a save never writes.
+  case outsideWorkroom
   /// Its bytes aren't UTF-8 (or don't survive a round trip through the buffer).
   case notUTF8
   /// The host's daemon predates the File service's `write` (version 2).
   case hostTooOld
 
-  /// The host's word for the first three (the File service's `unwritable` field); nil for any
-  /// other, which a newer host may add and which reads as no write permission.
+  /// The host's word for the first four (the File service's `unwritable` field). Any other, which
+  /// a newer host may add, reads as no write permission.
   public init(unwritable: String) {
     switch unwritable {
     case "git": self = .gitDirectory
     case "folder": self = .folderPermission
+    case "outside": self = .outsideWorkroom
     default: self = .filePermission
     }
   }

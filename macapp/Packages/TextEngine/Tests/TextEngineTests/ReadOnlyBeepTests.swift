@@ -48,7 +48,7 @@ struct ReadOnlyBeepTests {
   @Test(
     "A key that would edit beeps once and changes nothing",
     arguments: [
-      (kVK_ANSI_A, "a"), (kVK_Return, "\r"), (kVK_Tab, "\t"), (kVK_Delete, "\u{7F}"),
+      (kVK_ANSI_A, "a"), (kVK_Return, "\r"), (kVK_Delete, "\u{7F}"),
       (kVK_ForwardDelete, String(UnicodeScalar(NSDeleteFunctionKey)!)),
     ])
   func editingKeyBeeps(keyCode: Int, characters: String) {
@@ -92,6 +92,19 @@ struct ReadOnlyBeepTests {
       press(textView, keyCode: kVK_Escape, characters: "\u{1B}")
       #expect(next.keys == [UInt16(kVK_Escape)], "Escape goes on up the chain")
       #expect(beeps() == 0)
+    }
+  }
+
+  /// Tab and Shift-Tab move focus out of read-only text, as in a read-only `NSTextView`: they go
+  /// up the chain to the window's key view loop, without a beep.
+  @Test("Tab and Shift-Tab go up the chain without a beep")
+  func tabMovesFocus() {
+    withReadOnly { textView, next, beeps in
+      press(textView, keyCode: kVK_Tab, characters: "\t")
+      press(textView, keyCode: kVK_Tab, characters: "\u{19}", flags: .shift)
+      #expect(beeps() == 0)
+      #expect(next.keys == [UInt16(kVK_Tab), UInt16(kVK_Tab)])
+      #expect(textView.string == text)
     }
   }
 

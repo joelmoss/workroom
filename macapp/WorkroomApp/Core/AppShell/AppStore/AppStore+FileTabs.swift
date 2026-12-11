@@ -30,6 +30,14 @@ extension AppStore {
     return FileTabCommands(store: owner, target: target, tab: tab)
   }
 
+  /// Every tab this window holds, popped-out panes included, with the workroom it is in: what
+  /// closing the window closes (#896).
+  var allHeldTabs: [(tab: TerminalTab, target: TerminalTarget)] {
+    terminals.heldTargetIDs.compactMap(terminalTarget(forID:)).flatMap { target in
+      terminals.allTabs(for: target).map { ($0, target) }
+    }
+  }
+
   /// The buffer File ▸ Save saves (#896): the focused file tab's, the key detached window's
   /// first (#172), whether it shows its text or a Markdown preview. Nil for any other tab, or a
   /// file whose buffer isn't open yet.
