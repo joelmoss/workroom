@@ -13,12 +13,10 @@ extension TextView {
     guard isEditable else {
       // Read-only text still moves and extends its selection with the arrows, Home, End and the
       // page keys, and the Control-key moves the system binds (Control-N, P, F, B, A, E), as a
-      // read-only NSTextView does. A bound command that isn't a move goes on up the chain
-      // (`doCommand`), as does every other key.
-      if isSelectable,
-        Self.navigationKeyCodes.contains(Int(event.keyCode))
-          || event.modifierFlags.contains(.control)
-      {
+      // read-only NSTextView does. A key that would type or edit beeps (#896); one bound to any
+      // other command goes on up the chain (`doCommand`), as does every key when the text
+      // can't be selected either.
+      if isSelectable {
         readOnlyKeyEvent = event
         interpretKeyEvents([event])
         readOnlyKeyEvent = nil
@@ -43,10 +41,42 @@ extension TextView {
   override public func doCommand(by selector: Selector) {
     if !isEditable, let event = readOnlyKeyEvent, !Self.isMove(selector) {
       readOnlyKeyEvent = nil
-      super.keyDown(with: event)
+      if Self.isEdit(selector) {
+        Self.beep()
+      } else {
+        super.keyDown(with: event)
+      }
       return
     }
     super.doCommand(by: selector)
+  }
+
+  /// Read-only text has no input method: a key goes straight to its key binding, so a letter
+  /// typed with an input method (Japanese, say) beeps as any other, not starting a composition
+  /// that read-only text drops.
+  override public var inputContext: NSTextInputContext? {
+    isEditable ? super.inputContext : nil
+  }
+
+  /// Plays the system alert: read-only text refuses an edit with it, as `NSTextView` does. A test
+  /// counts it instead.
+  static var beep: () -> Void = { NSSound.beep() }
+
+  /// Refuses an edit the user asked of read-only text, with a beep, and says whether it did: what
+  /// each editing action checks first.
+  func refusesEdit() -> Bool {
+    guard !isEditable else { return false }
+    Self.beep()
+    return true
+  }
+
+  /// Whether `selector` edits the text: `insertNewline:`, `deleteBackward:`, `yank:`,
+  /// `transpose:` and the like. `insertBacktab:` moves focus, so it isn't one.
+  static func isEdit(_ selector: Selector) -> Bool {
+    let name = NSStringFromSelector(selector)
+    guard name != "insertBacktab:" else { return false }
+    return ["insert", "delete", "yank", "transpose", "capitalize", "lowercase", "uppercase"]
+      .contains { name.hasPrefix($0) }
   }
 
   /// Whether `selector` only moves the selection or scrolls: `moveDown:`, `pageUp:`,
@@ -56,12 +86,6 @@ extension TextView {
     return name.hasPrefix("move") || name.hasPrefix("scroll") || name.hasPrefix("page")
       || name == "centerSelectionInVisibleArea:"
   }
-
-  /// The keys that move or extend a selection: arrows, Home, End, Page Up and Page Down.
-  static let navigationKeyCodes: Set<Int> = [
-    kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow, kVK_Home, kVK_End, kVK_PageUp,
-    kVK_PageDown,
-  ]
 
   override public func performKeyEquivalent(with event: NSEvent) -> Bool {
     guard isEditable else {

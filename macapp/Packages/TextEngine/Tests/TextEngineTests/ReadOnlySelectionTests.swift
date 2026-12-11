@@ -96,8 +96,13 @@ struct ReadOnlySelectionTests {
     control("b", keyCode: 11)
     #expect(caret() == 0, "Control-B: back")
     if !editable {
+      var beeps = 0
+      let saved = TextView.beep
+      TextView.beep = { beeps += 1 }
+      defer { TextView.beep = saved }
       control("d", keyCode: 2)
       #expect(textView.string == "alpha beta gamma\ndelta epsilon\n", "Control-D edits nothing")
+      #expect(beeps == 1, "and beeps (#896)")
     }
   }
 
@@ -209,9 +214,14 @@ struct ReadOnlySelectionTests {
     let harness = readOnly()
     let textView = harness.textView
     click(textView, at: 6)
+    var beeps = 0
+    let saved = TextView.beep
+    TextView.beep = { beeps += 1 }
+    defer { TextView.beep = saved }
     press(textView, keyCode: 0, characters: "a")
     press(textView, keyCode: 51, characters: "\u{7F}")  // Delete
     #expect(textView.string == "alpha beta gamma\ndelta epsilon\n")
+    #expect(beeps == 2, "each beeps (#896)")
     #expect(textView.selectionManager.textSelections.allSatisfy { $0.view != nil })
   }
 

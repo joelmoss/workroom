@@ -192,3 +192,26 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
 - Setting `lineHeight` lays every line out again, as `setFont(_:textColor:)` does, and keeps the
   top line in view: upstream left lines out of view at the old height until they were drawn
   (#895).
+- One buffer can show in several views, each with its own storage, font and zoom (#896).
+  `applyMirroredEdit(in:with:)` applies an edit made in another view: it registers no undo,
+  calls no delegate method and works in read-only text, and it posts `textDidChangeNotification`.
+  The view's selections stay on their text: one before the edit stays, one after it moves by the
+  length change and keeps its length, and one the edit overlaps becomes a caret after the new
+  text. `didReplaceCharacters`, the editing view's, collapses every selection and moves later
+  ones by the new text's length alone. An edit above the view keeps the text at its top in place.
+- The views of one buffer share one undo history (#896). `shareUndoManager(_:)` gives a view a
+  `CEUndoManager` without clearing it. `undo:` and `redo:` (⌘Z and ⇧⌘Z, from the Edit menu up the
+  responder chain) point the manager at the view they reach before replaying through it, so the
+  replay calls that view's delegate and its selection moves. `replaceCharacters` points it at the
+  editing view before registering the edit. `setTextView` is public, and an edit from a different
+  view than the last starts a new undo group. `setText(_:clearingUndo:)` and
+  `setTextStorage(_:clearingUndo:)` can keep the history: upstream always cleared it.
+- `lineEnding` reads and sets the line ending Return types. Upstream already chose it from the
+  text's lines when text is set (`prepareTextLines`); nothing converts a line ending.
+- Read-only text beeps for an edit, as `NSTextView` does, and changes nothing (#896). A key in
+  read-only text is interpreted as a key binding: a move runs, a command that edits (typing,
+  Return, Tab, Delete) beeps, and any other command's key goes on up the responder chain as
+  before (Escape). Paste, cut and the delete commands beep before they touch the pasteboard, the
+  kill ring or the selection. Read-only text has no input context, so an input method doesn't
+  start a composition there. Upstream refused these edits silently, or sent the key on up the
+  chain.

@@ -8,11 +8,22 @@
 import AppKit
 
 extension TextView {
-  /// Sets the text view's text to a new value.
-  /// - Parameter text: The new contents of the text view.
-  public func setText(_ text: String) {
+  /// Sets the text view's text to a new value. Its line endings are kept as they are, and Return
+  /// types the one most of its lines end with (``lineEnding``).
+  /// - Parameters:
+  ///   - text: The new contents of the text view.
+  ///   - clearingUndo: Whether to clear the undo manager's history. A view sharing a buffer's
+  ///     history (``shareUndoManager(_:)``) keeps it when given that buffer's own text again.
+  public func setText(_ text: String, clearingUndo: Bool = true) {
     let newStorage = LazyTextStorage(text: text)
-    self.setTextStorage(newStorage)
+    self.setTextStorage(newStorage, clearingUndo: clearingUndo)
+  }
+
+  /// The line ending Return types: the one most of the text's first lines end with when it was
+  /// set, a line feed when none does (#896). Setting it changes only what is typed from now on.
+  public var lineEnding: LineEnding {
+    get { layoutManager.detectedLineEnding }
+    set { layoutManager.detectedLineEnding = newValue }
   }
 
   /// Draws the whole text in `font` and `textColor`, as typed text will be (#895: a file tab's
@@ -48,8 +59,10 @@ extension TextView {
   }
 
   /// Set a new text storage object for the view.
-  /// - Parameter textStorage: The new text storage to use.
-  public func setTextStorage(_ textStorage: NSTextStorage) {
+  /// - Parameters:
+  ///   - textStorage: The new text storage to use.
+  ///   - clearingUndo: Whether to clear the undo manager's history, as ``setText(_:clearingUndo:)``.
+  public func setTextStorage(_ textStorage: NSTextStorage, clearingUndo: Bool = true) {
     self.textStorage = textStorage
 
     if let storageDelegate = textStorage.delegate as? MultiStorageDelegate {
@@ -79,7 +92,9 @@ extension TextView {
       )
     )
 
-    _undoManager?.clearStack()
+    if clearingUndo {
+      _undoManager?.clearStack()
+    }
 
     textStorage.delegate = storageDelegate
     needsDisplay = true
