@@ -2940,6 +2940,15 @@ final class AppStore: ObservableObject {
 
   /// Scroll the focused terminal to the top / bottom of its scrollback (issue #42). Driven by the Go
   /// menu's "Scroll to Top"/"Scroll to Bottom" items; ⌘↑/⌘↓ also reach the surface directly.
+  /// Whether Go ▸ Scroll to Top and Scroll to Bottom are on: the selected target's focused tab is a
+  /// terminal, and no dialog is over it. Off with a file tab focused, so ⌘↑ and ⌘↓ reach the file.
+  /// Read from the selected target, the one the items act on, not from a focused value: in a
+  /// workroom split every member's view would publish one, and the menu could read another's.
+  var canScrollFocusedTerminal: Bool {
+    guard let target = selectedTarget, !modals.hasModalPresentation else { return false }
+    return terminals.terminalFocused(for: target)
+  }
+
   func scrollFocusedTerminalToTop() { focusedSurface?.scrollToTop() }
   func scrollFocusedTerminalToBottom() { focusedSurface?.scrollToBottom() }
 

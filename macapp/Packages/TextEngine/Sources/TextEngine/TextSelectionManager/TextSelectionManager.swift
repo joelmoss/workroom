@@ -255,7 +255,10 @@ public class TextSelectionManager: NSObject {
       cursorView.frame = caret.frame
       placed = true
     }
-    textSelection.boundingRect = caret.frame
+    // Its whole row, not only the caret: scrolling to the caret shows the row's spacing too.
+    textSelection.boundingRect = CGRect(
+      x: caret.frame.minX, y: cursorRect.minY, width: caret.frame.width,
+      height: cursorRect.height)
     return placed
   }
 
@@ -285,11 +288,13 @@ public class TextSelectionManager: NSObject {
     let scale = textView?.window?.backingScaleFactor ?? 2
     func onPixels(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
     let inset = (row.height - height) / 2
-    let top = onPixels(row.minY + inset)
+    // A row shorter than its text (a line height under 1) clips the caret to the row, as a
+    // terminal does its cell's: it never covers the lines above and below.
+    let top = onPixels(row.minY + max(inset, 0))
+    let bottom = onPixels(row.minY + min(inset + height, row.height))
     let left = onPixels(row.minX)
     let frame = CGRect(
-      x: left, y: top, width: onPixels(row.minX + width) - left,
-      height: onPixels(row.minY + inset + height) - top)
+      x: left, y: top, width: onPixels(row.minX + width) - left, height: bottom - top)
     // A row draws its text's baseline a whole number of points down from its view's top
     // (`LineFragmentRenderer`), and each character at its own x.
     let baseline = onPixels(row.minY) + (height - descent + inset).rounded()
@@ -300,7 +305,7 @@ public class TextSelectionManager: NSObject {
   /// The character at `offset`, in its font and `caretTextColor`; nil at a line's end.
   private func coveredGlyph(at offset: Int) -> NSAttributedString? {
     guard let textStorage, offset < textStorage.length else { return nil }
-    let string = textStorage.string as NSString
+    let string = textStorage.text
     let range = string.rangeOfComposedCharacterSequence(at: offset)
     let character = string.substring(with: range)
     guard character.rangeOfCharacter(from: .newlines) == nil else { return nil }
@@ -341,6 +346,9 @@ public class TextSelectionManager: NSObject {
     cursorTimer.stopTimer()
     for textSelection in textSelections {
       textSelection.view?.removeFromSuperview()
+      // Gone, so the view's next focus adds a new one: kept, its frame unchanged, it was never
+      // added back, and the caret stayed hidden until the selection moved.
+      textSelection.view = nil
     }
   }
 }

@@ -52,7 +52,6 @@ struct WorkroomCommands: Commands {
   @FocusedValue(\.vcsCanPull) private var vcsCanPull
   @FocusedValue(\.hasRunTerminal) private var hasRunTerminal
   @FocusedValue(\.multipleTerminalTabs) private var multipleTerminalTabs
-  @FocusedValue(\.terminalFocused) private var terminalFocused
   @FocusedValue(\.multipleWorkroomTabs) private var multipleWorkroomTabs
   @FocusedValue(\.canSwitchWorkrooms) private var canSwitchWorkrooms
   @FocusedValue(\.canOpenInEditor) private var canOpenInEditor
@@ -796,10 +795,10 @@ struct WorkroomCommands: Commands {
       Divider()
       Button("Scroll to Top") { store?.scrollFocusedTerminalToTop() }
         .shortcut(.scrollToTop)
-        .disabled(!workroomCommandEnabled(terminalFocused))
+        .disabled(!workroomCommandEnabled(store?.canScrollFocusedTerminal))
       Button("Scroll to Bottom") { store?.scrollFocusedTerminalToBottom() }
         .shortcut(.scrollToBottom)
-        .disabled(!workroomCommandEnabled(terminalFocused))
+        .disabled(!workroomCommandEnabled(store?.canScrollFocusedTerminal))
 
       // Cycle terminal tabs (⌥⌘←/→) and workroom tabs (⇧⌥⌘←/→) (issue #29). The keys are caught by
       // the AppDelegate monitor so they fire before the terminal; shown here for discoverability (the

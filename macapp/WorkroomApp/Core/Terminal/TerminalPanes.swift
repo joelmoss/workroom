@@ -1502,10 +1502,6 @@ final class TerminalPanes {
     return displayedTabIDs(for: target).first.flatMap { tabRegistry.record($0) }
   }
 
-  /// The focused tab's surface: nil when it is a content tab, the target has no tab here, or the
-  /// focused tab is popped out. That one's slot here shows a placeholder and its surface is in its
-  /// own window, so nothing in this window may make it first responder or act on it as the pane
-  /// this window shows.
   /// Whether `target`'s focused tab is a terminal: what Go ▸ Scroll to Top and Scroll to Bottom
   /// act on.
   func terminalFocused(for target: TerminalTarget) -> Bool {
@@ -1513,6 +1509,10 @@ final class TerminalPanes {
     return false
   }
 
+  /// The focused tab's surface: nil when it is a content tab, the target has no tab here, or the
+  /// focused tab is popped out. That one's slot here shows a placeholder and its surface is in its
+  /// own window, so nothing in this window may make it first responder or act on it as the pane
+  /// this window shows.
   func focusedSurface(for target: TerminalTarget) -> GhosttySurfaceView? {
     guard let tab = focusedTab(for: target), !detachedTabIDs.contains(tab.id) else { return nil }
     return surface(of: tab.id)

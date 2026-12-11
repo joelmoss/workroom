@@ -30,10 +30,9 @@ final class AppStoreFileTabTests: XCTestCase {
   /// They were on whenever the workroom had a tab, and took the keys to scroll no terminal.
   func testScrollToTopAndBottomAreTheFocusedTerminals() {
     let store = store()
-    let target = store.target(for: sid)!
-    XCTAssertTrue(store.terminals.terminalFocused(for: target))
+    XCTAssertTrue(store.canScrollFocusedTerminal)
     store.openFilePreview(path: "Sources/main.swift")
-    XCTAssertFalse(store.terminals.terminalFocused(for: target))
+    XCTAssertFalse(store.canScrollFocusedTerminal)
   }
 
   func testATerminalHasNoFileTabToZoomOrWrap() {

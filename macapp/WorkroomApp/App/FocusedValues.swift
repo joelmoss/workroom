@@ -122,12 +122,6 @@ struct MultipleTerminalTabsKey: FocusedValueKey {
   typealias Value = Bool
 }
 
-/// Whether the selected target's focused tab is a terminal — published by WorkroomTerminalsView, so
-/// Go ▸ Scroll to Top and Scroll to Bottom disable with a file tab focused, and ⌘↑ and ⌘↓ reach it.
-struct TerminalFocusedKey: FocusedValueKey {
-  typealias Value = Bool
-}
-
 /// The selected target's terminal tabs, the first nine, for Go ▸ Terminal Tab (#148). Their ids,
 /// not their titles: a title changes at a spinner's rate, and reading it here would rebuild the tab
 /// strip on every frame (`TitleLayoutBenchmarkTests`). The menu reads the titles itself. Published
@@ -237,10 +231,6 @@ extension FocusedValues {
   var multipleTerminalTabs: Bool? {
     get { self[MultipleTerminalTabsKey.self] }
     set { self[MultipleTerminalTabsKey.self] = newValue }
-  }
-  var terminalFocused: Bool? {
-    get { self[TerminalFocusedKey.self] }
-    set { self[TerminalFocusedKey.self] = newValue }
   }
   var multipleWorkroomTabs: Bool? {
     get { self[MultipleWorkroomTabsKey.self] }

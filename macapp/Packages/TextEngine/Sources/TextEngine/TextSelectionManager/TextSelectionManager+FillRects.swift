@@ -87,17 +87,11 @@ extension TextSelectionManager {
       let endOfLine = fragmentRange.max <= range.max || range.contains(fragmentRange.max)
       let endOfDocument = intersectionRange.max == layoutManager.lineStorage.length
       let emptyLine = linePosition.range.isEmpty
-      // The document's end is after this row's line break, on the empty line below it.
-      let endsWithLineBreak =
-        fragmentRange.length > 0
-        && (textStorage?.string as NSString?).map {
-          CharacterSet.newlines.contains(
-            UnicodeScalar($0.character(at: fragmentRange.max - 1)) ?? " ")
-        } == true
-
       // A selection that holds the row's end fills it to the right edge, as NSTextView's does,
       // unless the row is the text's last and has no line break: it stops at the last character.
-      if endOfLine && !(endOfDocument && !emptyLine && !endsWithLineBreak) {
+      if endOfLine
+        && !(endOfDocument && !emptyLine && !endsWithLineBreak(fragmentRange))
+      {
         maxRect = CGRect(
           x: rect.maxX,
           y: fragmentPosition.yPos + linePosition.yPos,
@@ -120,5 +114,13 @@ extension TextSelectionManager {
     }
 
     return fillRects
+  }
+
+  /// Whether the row `fragmentRange` ends with its line's break, so the document's end is on the
+  /// empty line below it. Read only for the text's last row: `text` is the storage's own, uncopied.
+  private func endsWithLineBreak(_ fragmentRange: NSRange) -> Bool {
+    guard fragmentRange.length > 0, let text = textStorage?.text else { return false }
+    let last = UnicodeScalar(text.character(at: fragmentRange.max - 1)) ?? " "
+    return CharacterSet.newlines.contains(last)
   }
 }
