@@ -52,6 +52,7 @@ struct WorkroomCommands: Commands {
   @FocusedValue(\.vcsCanPull) private var vcsCanPull
   @FocusedValue(\.hasRunTerminal) private var hasRunTerminal
   @FocusedValue(\.multipleTerminalTabs) private var multipleTerminalTabs
+  @FocusedValue(\.terminalFocused) private var terminalFocused
   @FocusedValue(\.multipleWorkroomTabs) private var multipleWorkroomTabs
   @FocusedValue(\.canSwitchWorkrooms) private var canSwitchWorkrooms
   @FocusedValue(\.canOpenInEditor) private var canOpenInEditor
@@ -792,14 +793,14 @@ struct WorkroomCommands: Commands {
 
       // Scroll the focused terminal to the top/bottom of its scrollback (issue #42). ⌘↑/⌘↓ — the
       // menu key-equivalent fires before the terminal, so it works even in an enhanced-keyboard TUI.
-      // Disabled when no terminal is focused.
+      // Disabled when no terminal is focused: a file tab then gets ⌘↑/⌘↓, to its start and end.
       Divider()
       Button("Scroll to Top") { store?.scrollFocusedTerminalToTop() }
         .shortcut(.scrollToTop)
-        .disabled(!workroomCommandEnabled(hasTerminal))
+        .disabled(!workroomCommandEnabled(terminalFocused))
       Button("Scroll to Bottom") { store?.scrollFocusedTerminalToBottom() }
         .shortcut(.scrollToBottom)
-        .disabled(!workroomCommandEnabled(hasTerminal))
+        .disabled(!workroomCommandEnabled(terminalFocused))
 
       // Cycle terminal tabs (⌥⌘←/→) and workroom tabs (⇧⌥⌘←/→) (issue #29). The keys are caught by
       // the AppDelegate monitor so they fire before the terminal; shown here for discoverability (the

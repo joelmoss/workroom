@@ -25,6 +25,17 @@ final class AppStoreFileTabTests: XCTestCase {
     store.terminals.focusedTab(for: store.target(for: sid)!)
   }
 
+  /// Go ▸ Scroll to Top and Scroll to Bottom are the focused terminal's: with a file tab focused
+  /// they are off, so ⌘↑ and ⌘↓ reach the file and move to its start and end, as in NSTextView.
+  /// They were on whenever the workroom had a tab, and took the keys to scroll no terminal.
+  func testScrollToTopAndBottomAreTheFocusedTerminals() {
+    let store = store()
+    let target = store.target(for: sid)!
+    XCTAssertTrue(store.terminals.terminalFocused(for: target))
+    store.openFilePreview(path: "Sources/main.swift")
+    XCTAssertFalse(store.terminals.terminalFocused(for: target))
+  }
+
   func testATerminalHasNoFileTabToZoomOrWrap() {
     let store = store()
     XCTAssertNil(store.focusedFileTab)

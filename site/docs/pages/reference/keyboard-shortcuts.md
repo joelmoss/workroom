@@ -121,6 +121,8 @@ The **Global** shortcuts work from any app; every other shortcut works while Wor
 
 Zoom In also answers <kbd>⌘=</kbd>, without Shift. In a terminal these keys still change the terminal's own text size. **View ▸ Soft Wrap** has no shortcut until you give it one.
 
+The text keys work as in any Mac text view: <kbd>⌘←</kbd> and <kbd>⌘→</kbd> go to the start and end of the line, and <kbd>⌘↑</kbd> and <kbd>⌘↓</kbd> to the start and end of the file. In a terminal, <kbd>⌘↑</kbd> and <kbd>⌘↓</kbd> scroll instead.
+
 <!-- stable -->
 ## Run Command
 
