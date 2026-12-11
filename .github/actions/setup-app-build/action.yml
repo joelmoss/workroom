@@ -14,7 +14,7 @@ runs:
   steps:
     # Xcode 16+ bundles swift-format (used by `make app-lint`) and builds for macOS 14+.
     # Pinned to the Xcode the app is developed with; xcode-27 is the only runner image that has it.
-    - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+    - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
       with:
         xcode-version: "27.2"
 
