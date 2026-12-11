@@ -82,6 +82,22 @@ fn download_skips_items_that_are_not_offerable() {
     );
 }
 
+/// The download is the enclosure's plain `url`, never a namespaced attribute that shares its local
+/// name, whichever comes first.
+#[test]
+fn download_reads_only_the_enclosures_plain_url() {
+    let good = format!("{RELEASES}/v1.0.0/workroom-macos-app_1.0.0.dmg");
+    let other = format!("{RELEASES}/v2.0.0/workroom-macos-app_2.0.0.dmg");
+    let xml = format!(
+        "<rss xmlns:sparkle=\"http://www.andymatuschak.org/xml-namespaces/sparkle\"><channel>\
+         <item><sparkle:shortVersionString>1.0.0</sparkle:shortVersionString>\
+         <enclosure sparkle:url=\"{other}\" url=\"{good}\" length=\"1\" \
+         type=\"application/octet-stream\"/></item></channel></rss>"
+    );
+    let offered = wr_site::download::latest(&xml).expect("an offer");
+    assert_eq!(offered.url, good);
+}
+
 /// The channels a release tag can be classified into, read from the fixture the CLI's
 /// `commands/channel.rs` and `channel-helper.sh` share, so a channel added or renamed there fails
 /// here until `/download` decides whether it offers it.

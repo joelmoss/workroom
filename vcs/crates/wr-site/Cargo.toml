@@ -33,7 +33,7 @@ notify = "9"
 # `/download` reads the release appcast (`download.rs`): an XML parser with no dependencies of
 # its own, and the one HTTPS client `workroom update` already uses (blocking, system certificates,
 # ring as rustls's provider). Both builds of the client are the same crates as the CLI's.
-roxmltree = "0.20"
+roxmltree = "0.21"
 ureq = { version = "3", default-features = false, features = [
   "rustls-no-provider",
   "platform-verifier",
