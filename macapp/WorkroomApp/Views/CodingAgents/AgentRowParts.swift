@@ -260,7 +260,8 @@ struct AgentRightNowLine: View {
 }
 
 /// The background shells a row's stopped turn left running, on one line under its right-now line
-/// (an Idle row has none, so it takes that line's place), in the right-now line's columns: a terminal glyph, then "2 shells running: npm run dev, …".
+/// (an Idle row has none, so it takes that line's place), in the right-now line's columns: a
+/// terminal glyph, then "2 shells running: npm run dev, …".
 struct AgentBackgroundShellsLine: View {
   let text: String
   /// The sidebar's smaller line.
