@@ -370,6 +370,7 @@ struct PaneLeafView: View {
   /// The global diff view mode, for a pane whose tab has set no override of its own — resolved here
   /// and handed to the title bar, which stays store- and defaults-free (issue #150).
   @Default(.diffViewMode) private var defaultDiffViewMode
+  @Default(.markdownOpensPreview) private var markdownOpensPreview
   @State private var flashing = false
   /// The pane count this view last rendered with, so `fadesFocusChange` can tell a focus MOVE from
   /// the tree changing shape. Recorded after the body runs, which is what makes the comparison
@@ -598,6 +599,10 @@ struct PaneLeafView: View {
         previewOverride: tab?.markdownPreviewOverride,
         zoom: tab?.fileZoom ?? 0,
         softWrapOverride: tab?.softWrapOverride,
+        reveal: tab?.fileReveal,
+        onRevealPlaced: { [panes, tabID, target] reveal in
+          panes.fileRevealPlaced(reveal, forTab: tabID, in: target)
+        },
         find: host.contentFind,
         // An edit to the file, in any of its tabs, keeps this tab open if it's the preview (#896).
         // `persist` leaves any other tab as it is.
@@ -730,7 +735,7 @@ struct PaneLeafView: View {
       readOnly: readOnlyReason,
       controls: PaneToolbarPresentation.controls(for: content),
       diffMode: tab?.diffViewModeOverride ?? defaultDiffViewMode,
-      markdownPreview: tab?.markdownPreviewOverride ?? true,
+      markdownPreview: tab?.markdownPreviewOverride ?? markdownOpensPreview,
       openFileEnabled: !isDeletedDiff,
       focused: focused,
       multiPane: multiPane,

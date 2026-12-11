@@ -134,7 +134,7 @@ To check CI again right away, click the refresh button in the **Changes** header
 
 ## Files
 
-**Files** shows the workroom's working tree as a list you can expand. A click on a file opens it in the main pane, in a preview tab. Click again quickly to keep it open. <kbd>⌘</kbd>-click opens it in your editor. Markdown files open as a rendered preview, with a switch to the source. A `mermaid` code block is drawn as a diagram in the preview. A diagram Workroom cannot draw shows its source instead. A diagram is drawn in your theme's colours, so a theme change recolours it at once. Files are shown with syntax highlighting.
+**Files** shows the workroom's working tree as a list you can expand. A click on a file opens it in the main pane, in a preview tab. Click again quickly to keep it open. <kbd>⌘</kbd>-click opens it in your editor. Markdown files open as a rendered preview, with a switch to the source. [Settings ▸ Editor](settings.md#editor) can open them as source instead. A `mermaid` code block is drawn as a diagram in the preview. A diagram Workroom cannot draw shows its source instead. A diagram is drawn in your theme's colours, so a theme change recolours it at once. Files are shown with syntax highlighting.
 
 A very large tree is cut off, with a line that says how many more there are.
 
@@ -175,6 +175,22 @@ Some files open read-only. A lock in place of the file's icon in the tab's title
 - the workroom's host runs a Workroom too old to save files.
 
 Typing in a read-only file beeps, but you can still select and copy its text. Files Git ignores, such as `.env`, can be edited like any other.
+
+### Go to File {nightly}
+
+Press <kbd>⌘P</kbd>, or choose **Go ▸ Go to File…**, to find a file by typing part of its path. A box opens at the top of the window. It searches the selected workroom or project. For a standalone terminal, a terminal group or the Quick Terminal, it searches the Git repository the terminal's folder is in. It finds the files **Files** lists, ignored files such as `.env` included, but not what is inside an ignored folder. It lists files only, never folders. Outside a repository the menu item is off, and <kbd>⌘P</kbd> says **Not a git repository**.
+
+Type any letters of the path, in order: `usrctl` finds `app/controllers/users_controller.rb`. A space splits the query, and every part must match. A query with a capital letter matches case exactly. Matches in the file name, at the start of a word and in a run of letters rank higher, and a shorter path wins a tie. Each row shows the file's name, then its folder, dimmed, with the letters that matched picked out. The best 50 show, with a line saying how many more there are. With nothing typed, the box lists the files you opened most recently in that workroom, from **Files**, **Changes**, a terminal or the box itself. It remembers up to 20, and keeps them when you relaunch.
+
+| Key | What it does |
+| --- | --- |
+| <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>⌃P</kbd> <kbd>⌃N</kbd> | Move the selection. |
+| <kbd>Return</kbd> | Opens the file in a file tab that stays open. A file already open in a tab goes to that tab. |
+| <kbd>Esc</kbd>, <kbd>⌘P</kbd> | Closes the box. A click outside it closes it too. |
+
+Add a line number to open the file at that line: `routes.rb:42`, or `routes.rb:42:7` for a column too. A Markdown file opened this way shows its source. A line past the end goes to the last line.
+
+**Go to File** and **Files** share one list of the workroom's files, so the box works with the inspector closed and doesn't list the files again when **Files** has them. The first time, it says **Listing files…** while it lists them, and you can type meanwhile. A listing that fails shows why, with **Try Again**. When a remote host isn't answering, the box searches the last listing it had and says so.
 
 ### Ignored files {nightly}
 

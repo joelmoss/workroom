@@ -1,3 +1,4 @@
+import Defaults
 import Foundation
 
 /// View ▸ Zoom In, Zoom Out, Actual Size and Soft Wrap (#895): they act on the focused file tab
@@ -94,7 +95,11 @@ struct FileTabCommands {
   /// Nil unless `tab` is a file tab showing its text: not a Markdown file's rendered preview.
   init?(store: AppStore, target: TerminalTarget, tab: TerminalTab) {
     guard case .file(let file) = tab.content else { return nil }
-    if PlainFileViewer.isMarkdown(file.path), tab.markdownPreviewOverride ?? true { return nil }
+    if PlainFileViewer.isMarkdown(file.path),
+      tab.markdownPreviewOverride ?? Defaults[.markdownOpensPreview]
+    {
+      return nil
+    }
     self.store = store
     self.target = target
     self.tab = tab

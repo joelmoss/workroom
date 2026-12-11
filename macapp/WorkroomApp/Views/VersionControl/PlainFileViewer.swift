@@ -28,6 +28,10 @@ struct PlainFileViewer: View {
   var zoom: Double = 0
   /// This tab's View ▸ Soft Wrap; nil follows Settings ▸ Editor (`TerminalTab.softWrapOverride`).
   var softWrapOverride: Bool?
+  /// Where the caret goes once the text shows (`TerminalTab.fileReveal`), and who hears it is
+  /// there.
+  var reveal: FileReveal? = nil
+  var onRevealPlaced: ((FileReveal) -> Void)? = nil
   /// The shared in-file find state (owned by `AppStore`). The focused viewer feeds it its text.
   @ObservedObject var find: FileFindModel
   /// Called when the file's buffer is edited, here or in another tab of it: keeps a preview tab
@@ -56,7 +60,9 @@ struct PlainFileViewer: View {
   private var isMarkdown: Bool { PlainFileViewer.isMarkdown(descriptor.path) }
   /// Rendered preview vs. source. Markdown defaults to preview; the tab toolbar's switch overrides it
   /// via `previewOverride`. Non-Markdown files are always source.
-  private var showingPreview: Bool { isMarkdown && (previewOverride ?? true) }
+  private var showingPreview: Bool { isMarkdown && (previewOverride ?? markdownOpensPreview) }
+  /// Settings ▸ Editor: whether Markdown opens rendered, where the tab hasn't chosen.
+  @Default(.markdownOpensPreview) private var markdownOpensPreview
 
   /// Whether the file at `path` is Markdown — the one file kind that offers a rendered preview. Shared
   /// with the tab strip so its Source/Preview switch appears for exactly these tabs.
@@ -216,7 +222,8 @@ struct PlainFileViewer: View {
         typography: editor, zoom: zoom, softWrapOverride: softWrapOverride, tokens: tokens,
         themeGeneration: themeGeneration,
         label: (descriptor.path as NSString).lastPathComponent,
-        find: find, findKey: findKey, isFocused: isFocused)
+        find: find, findKey: findKey, isFocused: isFocused,
+        reveal: reveal, onRevealPlaced: onRevealPlaced)
     }
   }
 

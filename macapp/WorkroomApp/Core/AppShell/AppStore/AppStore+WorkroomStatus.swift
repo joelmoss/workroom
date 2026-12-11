@@ -140,9 +140,12 @@ extension AppStore {
       let item = vcsStatus.selectedStatusWorkItem(for: sid), item.permitsLocalAccess
     else {
       workroomFileWatcher.stop()
+      FileListingStore.shared.watch(path: nil, by: self)
       return
     }
     workroomFileWatcher.start(path: item.path)
+    // While it is selected here, this watch keeps the workroom's listing current (ADR 0089).
+    FileListingStore.shared.watch(path: item.path, by: self)
   }
 
   /// React to a filesystem change under the selected workroom: re-probe its *local* status only
@@ -156,6 +159,10 @@ extension AppStore {
     guard vcsStatus.probesRepositories, let sid = selectedTargetID,
       let item = vcsStatus.selectedStatusWorkItem(for: sid), item.permitsLocalAccess
     else { return }
+    // The workroom's listing, which Go to File searches, may no longer name what is there.
+    if FileTreeModel.isRelevantChange(paths, overflow: overflow) {
+      FileListingStore.shared.noteChange(atPath: item.path)
+    }
     // Defensive: never probe a mid-setup worktree. The watcher shouldn't be armed while creating
     // (updateSelectedWorkroomWatch stops it), but a stray in-flight FSEvents callback can land during
     // the stop transition — bail so it can't fork a probe against the tree the setup script is writing.

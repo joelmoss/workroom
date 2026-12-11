@@ -1,4 +1,5 @@
 import AppKit
+import Defaults
 import WorkroomDomain
 import XCTest
 
@@ -80,6 +81,16 @@ final class AppStoreFileTabTests: XCTestCase {
     let tab = focused(store)!
     store.terminals.setMarkdownPreview(false, forTab: tab.id, in: store.target(for: sid)!)
     XCTAssertNotNil(store.focusedFileTab, "its source is a file tab's text")
+  }
+
+  /// Settings ▸ Editor's "Open Markdown files as Source" opens a Markdown file at its text.
+  func testMarkdownOpensAsSourceWhenTheSettingSaysSo() {
+    let saved = Defaults[.markdownOpensPreview]
+    defer { Defaults[.markdownOpensPreview] = saved }
+    Defaults[.markdownOpensPreview] = false
+    let store = store()
+    store.openFilePreview(path: "README.md")
+    XCTAssertNotNil(store.focusedFileTab, "the Markdown file opens at its source")
   }
 
   /// ⌘= and ⇧⌘= zoom the focused file tab only when View ▸ Zoom In could: not under a sheet or any

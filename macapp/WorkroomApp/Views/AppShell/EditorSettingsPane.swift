@@ -17,6 +17,7 @@ struct EditorSettingsPane: View {
   @Default(.editorCaretShape) private var caretShape
   @Default(.editorCaretBlinks) private var caretBlinks
   @Default(.editorSoftWrap) private var softWrap
+  @Default(.markdownOpensPreview) private var markdownOpensPreview
 
   /// The monospaced families on this Mac, found off the main thread when the pane opens.
   @State private var families: [String] = []
@@ -152,6 +153,22 @@ struct EditorSettingsPane: View {
         }
       } header: {
         Text("Wrapping")
+      }
+
+      Section {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+          Picker("Open Markdown files as", selection: $markdownOpensPreview) {
+            Text("Preview").tag(true)
+            Text("Source").tag(false)
+          }
+          .help("Whether a Markdown file opens rendered, or as its source text.")
+          .accessibilityIdentifier("settings.control.markdownOpensPreview")
+          Text("The Source and Preview switch in a Markdown file's tab changes it for that tab.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+      } header: {
+        Text("Markdown")
       }
     }
     .formStyle(.grouped)

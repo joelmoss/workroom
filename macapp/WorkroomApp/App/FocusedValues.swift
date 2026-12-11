@@ -78,6 +78,11 @@ struct CanNavigateBackKey: FocusedValueKey {
   typealias Value = Bool
 }
 
+/// Go ▸ Go to File… (#903): the window's selection is, or may be, a repository.
+struct CanGoToFileKey: FocusedValueKey {
+  typealias Value = Bool
+}
+
 struct CanNavigateForwardKey: FocusedValueKey {
   typealias Value = Bool
 }
@@ -199,6 +204,10 @@ extension FocusedValues {
   var canNavigateBack: Bool? {
     get { self[CanNavigateBackKey.self] }
     set { self[CanNavigateBackKey.self] = newValue }
+  }
+  var canGoToFile: Bool? {
+    get { self[CanGoToFileKey.self] }
+    set { self[CanGoToFileKey.self] = newValue }
   }
   var canNavigateForward: Bool? {
     get { self[CanNavigateForwardKey.self] }

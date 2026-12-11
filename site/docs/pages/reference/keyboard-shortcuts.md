@@ -167,9 +167,12 @@ The text keys work as in any Mac text view: <kbd>⌘←</kbd> and <kbd>⌘→</k
 | --- | --- |
 | Back | <kbd>⌘[</kbd> |
 | Forward | <kbd>⌘]</kbd> |
+| Go to File… (Nightly only) | <kbd>⌘P</kbd> |
 | Next Notification | <kbd>⇧⌘N</kbd> |
 | Go to Terminal That Needs You | <kbd>⇧⌘M</kbd> |
 | Agents Tab | <kbd>⇧⌘A</kbd> |
+
+**Go to File…** opens [Go to File](../app/inspector.md#go-to-file), which finds a file in the workroom by name and opens it.
 
 **Agents Tab** is **Go ▸ Agents**, which goes to the window's Agents tab wherever it is, or opens one in the title bar when the window has none. It exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs); with it off, the keys reach the terminal.
 

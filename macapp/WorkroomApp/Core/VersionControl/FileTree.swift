@@ -32,6 +32,15 @@ struct FileDescriptor: Equatable, Hashable, Sendable {
   func sameFile(as other: FileDescriptor) -> Bool { path == other.path && root == other.root }
 }
 
+/// Where a file tab's caret goes when it opens (#903): a 1-based line, and a 1-based column on it
+/// (nil for its start). Each request is its own, so asking for the same line again moves the caret
+/// back there.
+struct FileReveal: Equatable, Sendable {
+  var line: Int
+  var column: Int?
+  var id = UUID()
+}
+
 extension FileDescriptor: ContentDescriptor {
   func makeTabContent() -> TabContent { .file(self) }
   func matches(_ content: TabContent) -> Bool {

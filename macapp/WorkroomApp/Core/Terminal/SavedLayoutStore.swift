@@ -178,6 +178,21 @@ final class SavedLayoutStore: @unchecked Sendable {
     return .restored(sanitized, report)
   }
 
+  /// The recent files the session file keeps (#903), whether or not it has a window to restore:
+  /// a session saved with every window closed still keeps them. Nil when there is no file this
+  /// build can read. Unlike `read()`, it never quarantines a file it can't decode; `read()` does.
+  func readRecentFiles() -> [RecentFilesEntry]? {
+    guard !isDisabled, let data = fileManager.contents(atPath: url.path), !data.isEmpty else {
+      return nil
+    }
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    guard let file = try? decoder.decode(SessionFile.self, from: data),
+      file.compatibility == .current
+    else { return nil }
+    return file.sanitized().0.recentFiles
+  }
+
   // MARK: Write
 
   /// Persist off the main actor. Coalescing is the caller's job (see `AppStore+SavedLayout`).

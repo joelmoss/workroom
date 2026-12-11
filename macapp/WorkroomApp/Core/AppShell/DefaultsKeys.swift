@@ -218,6 +218,9 @@ extension Defaults.Keys {
   /// Whether a file tab wraps long lines, unless View ▸ Soft Wrap says otherwise for it.
   static let editorSoftWrap = Key<Bool>(
     "editorSoftWrap", default: EditorTypography.defaults.softWrap, suite: .app)
+  /// Whether a Markdown file opens rendered (its preview) rather than as source, unless its tab's
+  /// Source/Preview switch says otherwise: Settings ▸ Editor.
+  static let markdownOpensPreview = Key<Bool>("markdownOpensPreview", default: true, suite: .app)
 
   /// The host options every boxd and exe.dev workroom is created with (#575, ADR 0065), keyed by
   /// `HostKind.hostOptionsKey`: Settings ▸ Remote Hosts.

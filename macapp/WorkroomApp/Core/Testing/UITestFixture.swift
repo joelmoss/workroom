@@ -1629,7 +1629,33 @@ import os
       // copy left in the temp dir by an older build must not silently outlive a change to it.
       let seededMarkdown = workroomDir.appendingPathComponent(seededMarkdownFileName)
       try? seededMarkdownContent.write(to: seededMarkdown, atomically: true, encoding: .utf8)
+      if goToFile { seedGoToFileListing(workroomDir.path) }
       return [Project(path: projectDir.path, vcs: vcs, workrooms: workrooms)]
+    }
+
+    // MARK: - Go to File (#903)
+
+    /// When set (`-WorkroomUITestGoToFile 1`), the fixture workroom, which is no git repository,
+    /// gets a listing of its own for Go to File to search: the two files seeded in it and a few
+    /// that are only listed.
+    static var goToFile: Bool { fixtureFlag && flag("WorkroomUITestGoToFile") }
+
+    /// The paths the Go to File fixture lists, beside the seeded files.
+    static let goToFileListedPaths = [
+      "app/models/user.rb", "app/models/account.rb", "app/controllers/users_controller.rb",
+      "config/routes.rb", "lib/tasks/seed.rake",
+    ]
+
+    /// Hold the fixture workroom's listing in the shared store, pinned, so it is never listed:
+    /// listing the folder would find no repository.
+    private static func seedGoToFileListing(_ path: String) {
+      let paths = [seededFileName, seededMarkdownFileName] + goToFileListedPaths
+      guard case .tree(let tree) = FileTreeModel.build(paths.joined(separator: "\0"), unless: nil)
+      else { return }
+      Task { @MainActor in
+        guard let location = try? await RepositoryLocation.local(path) else { return }
+        FileListingStore.shared.seed(tree, for: location, pinned: true)
+      }
     }
 
     // MARK: - Changes-inspector status
