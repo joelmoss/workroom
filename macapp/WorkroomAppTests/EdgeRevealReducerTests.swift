@@ -108,6 +108,26 @@ final class EdgeRevealReducerTests: XCTestCase {
     XCTAssertFalse(r.dismiss())
   }
 
+  // The Agents view's agent card (#925) sits beside the revealed sidebar, outside it.
+
+  func testThePointerInAnAgentCardHoldsTheRevealedSidebar() {
+    var r = EdgeRevealReducer()
+    _ = r.setPanelHover(true)
+    XCTAssertEqual(r.setPanelHover(false), .scheduleHide, "left for the card")
+    XCTAssertEqual(r.setCardHover(true), .cancelHide)
+    // Back into the sidebar, whichever is heard first.
+    _ = r.setPanelHover(true)
+    XCTAssertEqual(r.setCardHover(false), .cancelHide)
+    XCTAssertEqual(r.setPanelHover(false), .scheduleHide)
+    XCTAssertTrue(r.commitHideIfStillIdle())
+  }
+
+  func testAnAgentCardNeverRevealsAHiddenSidebar() {
+    var r = EdgeRevealReducer()
+    XCTAssertEqual(r.setCardHover(true), .none)
+    XCTAssertFalse(r.revealed)
+  }
+
   func testNoEffectWhenLeavingWhileAlreadyHidden() {
     var r = EdgeRevealReducer()
     // Never revealed; a stray exit signal does nothing.

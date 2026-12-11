@@ -116,10 +116,19 @@ struct AgentCardView: View {
       AgentCardNote(text: "Answer it in its terminal", systemImage: "terminal")
         .accessibilityIdentifier("agents.card.terminalOnly")
     } else {
-      AgentAnswerButtons(
-        answers: request.answers, programName: card.program.name,
-        identifierPrefix: "agents.card", showsKeys: false, answer: actions.answer)
+      // In a row while they fit the card, else one under another: a question's options can be
+      // longer than the card is wide.
+      ViewThatFits(in: .horizontal) {
+        answerButtons(request, stacked: false)
+        answerButtons(request, stacked: true)
+      }
     }
+  }
+
+  private func answerButtons(_ request: AgentCard.Request, stacked: Bool) -> some View {
+    AgentAnswerButtons(
+      answers: request.answers, programName: card.program.name,
+      identifierPrefix: "agents.card", showsKeys: false, stacked: stacked, answer: actions.answer)
   }
 
   // MARK: The peek
@@ -188,13 +197,13 @@ private struct AgentCardRequest: View {
         .accessibilityIdentifier("agents.card.request")
       if let command = request.command {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-          Text(command)
-            .font(.system(size: 11.5, design: .monospaced))
-            .lineSpacing(2)
-            .foregroundStyle(tokens.fg)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("agents.card.command")
+          AgentCardScrolling(maxHeight: 220) {
+            Text(command)
+              .font(.system(size: 11.5, design: .monospaced))
+              .lineSpacing(2)
+              .foregroundStyle(tokens.fg)
+              .accessibilityIdentifier("agents.card.command")
+          }
           if request.commandIsCut {
             Label("Cut at 16 KB. The program has the whole request.", systemImage: "scissors")
               .font(.system(size: 11))
@@ -343,12 +352,30 @@ private struct AgentCardError: View {
   @Environment(\.themeTokens) private var tokens
 
   var body: some View {
-    Text(error)
-      .font(.system(size: 12))
-      .foregroundStyle(tokens.failure)
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .accessibilityIdentifier("agents.card.error")
+    AgentCardScrolling(maxHeight: 200) {
+      Text(error)
+        .font(.system(size: 12))
+        .foregroundStyle(tokens.failure)
+        .accessibilityIdentifier("agents.card.error")
+    }
+  }
+}
+
+/// Text shown in full, wrapped, that scrolls past `maxHeight`: a long command or error keeps the
+/// answers, the place and the peek bar on the card, however tall it is.
+private struct AgentCardScrolling<Content: View>: View {
+  let maxHeight: CGFloat
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    ScrollView {
+      content
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .scrollIndicators(.automatic)
+    .frame(maxHeight: maxHeight)
+    .fixedSize(horizontal: false, vertical: true)
   }
 }
 
@@ -552,7 +579,9 @@ struct AgentCardScreenView: View {
           // terminal narrower than its text cuts them, never wrapped or scaled.
           .fixedSize()
           .id(lines)
-          .frame(maxWidth: .infinity, alignment: .leading)
+          // The zero minimum keeps the well at the card's width: without it the frame grows to
+          // the longest line's.
+          .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
           // In the peek, no taller than the room the screen leaves: its top goes first.
           .frame(minHeight: 0, maxHeight: isPeek ? .infinity : nil, alignment: .bottomLeading)
           .clipped()

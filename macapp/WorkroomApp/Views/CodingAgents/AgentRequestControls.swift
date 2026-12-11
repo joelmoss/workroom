@@ -20,10 +20,16 @@ struct AgentAnswerButtons: View {
   let identifierPrefix: String
   /// Each answer shows and says its key: off where no key answers (the agent card).
   var showsKeys = true
+  /// One under another, for a surface too narrow to set them in a row (the agent card).
+  var stacked = false
   let answer: (AgentAnswer) -> Void
 
   var body: some View {
-    HStack(spacing: Spacing.s) {
+    let layout =
+      stacked
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s))
+      : AnyLayout(HStackLayout(spacing: Spacing.s))
+    layout {
       ForEach(Array(answers.enumerated()), id: \.element.id) { index, answer in
         button(answer, key: showsKeys ? AgentAnswerKeys.key(at: index) : nil)
         if answer.decision == .always, let scope = answer.detail, !scope.isEmpty {
