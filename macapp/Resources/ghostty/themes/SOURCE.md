@@ -5,9 +5,14 @@ These theme files are vendored from the iTerm2-Color-Schemes project
 (https://github.com/ghostty-org/ghostty), distributed under the MIT License (see LICENSE file in this
 directory).
 
-**Vendored from** `mbadolato/iTerm2-Color-Schemes@452b0ba35405b07833008c2d01441f6cb41136d1`
-(2026-11-20), `ghostty/` subdirectory (#736; the first 116 came from `0173c3cc` on 2026-08-04, and
-every one of those still upstream was re-taken from this commit). `CHECKSUMS` in this directory pins
+**Vendored from** `mbadolato/iTerm2-Color-Schemes@fc1d21af4bdca222fcff1ec7f0e65c97094edd4e`
+(2026-12-10), `ghostty/` subdirectory. The set was chosen at `452b0ba3` (2026-11-20, #736; the first
+116 came from `0173c3cc` on 2026-08-04, and every one of those still upstream was re-taken from
+`452b0ba3`). The refresh to `fc1d21af4` re-took only the themes already shipped: every one of them
+(all but the five kept locally, below) now matches `fc1d21af4` byte for byte, and the 15 upstream
+changed in between (Atom One Dark and Light, the seven GitHub themes, TokyoNight Day, Moon, Night and
+Storm, Zacess Deep Contrast Light and Zacess High Contrast Light) carry its colours. None was renamed
+or removed upstream. The 335 themes upstream added after `452b0ba3` were not imported. `CHECKSUMS` in this directory pins
 the exact bytes, and `ThemeServiceTests.testBundledThemeChecksumsMatch` recomputes and compares them —
 so a future refresh is a real diff against upstream rather than a guess. Structural tests alone cannot
 catch byte drift: an upstream colour tweak stays palette-complete and still clears every contrast
@@ -78,7 +83,8 @@ is the procedure. In short:
 At this commit: 913 upstream themes. 854 ship (207 light, 647 dark), up from 116: 851 upstream
 names, plus `Workroom`, `Workroom Light` and `Zenbones Light`. Left out: 16 that fail a per-theme
 floor and 15 more held out by the sweep's caps (both listed in the script), 21 for brands and 7 as
-duplicates (both below), and the 3 names above.
+duplicates (both below), and the 3 names above. These counts are `452b0ba3`'s: `fc1d21af4` has
+1248 upstream themes, and a full `stage` there would add the new ones that pass the rules.
 
 ### Left out as another terminal product's brand
 
@@ -98,9 +104,9 @@ duplicates (both below), and the 3 names above.
 | Left out | Same palette as |
 | --- | --- |
 | `Dark+` | `Dark Modern` |
-| `Merino Dark` | `GitHub Dark Default` |
+| `Merino Dark` | `GitHub Dark Default` (at `452b0ba3`; no longer within 3 after `fc1d21af4` changed GitHub Dark Default) |
 | `SeedFlip Voltage` | `SeedFlip Ember` |
-| `Solarized Osaka Night` | `TokyoNight Night` |
+| `Solarized Osaka Night` | `TokyoNight Night` (at `452b0ba3`; no longer within 3 after `fc1d21af4` changed TokyoNight Night) |
 | `Thermal Receipt` | `Redacted` |
 | `TokyoNight` | `TokyoNight Night` |
 | `Zenbones` | `Zenbones Light` |
