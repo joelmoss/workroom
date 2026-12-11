@@ -448,7 +448,8 @@ struct AgentRow: Identifiable, Equatable {
     title =
       record.title.flatMap(ProgramStatusPresentation.oneLine).map { Title(text: $0) }
       ?? Title(text: place.workroom ?? place.terminal, isWeak: true)
-    fullTitle = title.text
+    // A record from before it kept the whole title has only the cut one.
+    fullTitle = record.title.flatMap(Self.fullLine) ?? title.text
     rightNow = RightNow(tone: .ended, text: Self.terminalEnded)
     prompt = record.prompt.flatMap(ProgramStatusPresentation.oneLine)
     subagents = []

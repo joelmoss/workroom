@@ -266,6 +266,7 @@ struct EndedAgent: Codable, Equatable, Sendable {
   /// The program's own id for the conversation.
   var conversation: String
   var transcriptPath: String?
+  /// Its task title, on one line and whole (cut at 120 characters by records from before #922).
   var title: String?
   /// Its last prompt, on one line.
   var prompt: String?
@@ -309,7 +310,8 @@ extension EndedAgent {
     self.program = program.rawValue
     conversation = agent.sessionId.lowercased()
     transcriptPath = agent.transcriptPath
-    title = agent.title.flatMap(ProgramStatusPresentation.oneLine)
+    // Whole, on one line: its row cuts it (`AgentRow.init?(ended:)`), its agent card doesn't.
+    title = agent.title.flatMap(AgentRow.fullLine)
     prompt = agent.prompt.flatMap(ProgramStatusPresentation.oneLine)
     workroom = session.workroom
     projectPath = session.project
