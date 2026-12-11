@@ -220,6 +220,25 @@ import os
       return text("WorkroomUITestSessionFile")
     }
 
+    /// Where a fixture launch keeps its backups of dirty buffers (#899): a folder of this process's
+    /// own under the temporary folder, never the app's Application Support, which is scoped by
+    /// bundle id and so shared with the developer's own `Workroom Dev`.
+    static var backupsFolder: URL? {
+      guard fixtureFlag else { return nil }
+      return FileManager.default.temporaryDirectory.appendingPathComponent(
+        "workroom-backups-ui-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+    }
+
+    /// `-WorkroomUITestSeedBackup 1` (#899): the launch finds a backup of the seeded file, as a
+    /// relaunch after a crash would, holding `backedUpContent`.
+    static var seedsBackup: Bool { fixtureFlag && flag("WorkroomUITestSeedBackup") }
+    /// The seeded backup is written once, at the first listing: a later one would bring it back
+    /// after the test saved it.
+    nonisolated(unsafe) private static var seededBackup = false
+
+    /// The text of the seeded file's seeded backup.
+    static let backedUpContent = "# UITEST_BACKED_UP\n" + seededFileContent
+
     /// Where a theme UI test wants the generated libghostty config written
     /// (`-WorkroomUITestGhosttyConfigFile <path>`), so the runner reads the file this launch wrote.
     ///
@@ -1655,6 +1674,17 @@ import os
       // the tail `FileTabUITests` looks for, must not outlive a change to it.
       let seededGemfile = workroomDir.appendingPathComponent(seededFileName)
       try? seededFileContent.write(to: seededGemfile, atomically: true, encoding: .utf8)
+      if seedsBackup, !seededBackup, let folder = backupsFolder {
+        seededBackup = true
+        let store = FileBackupStore(folder: folder)
+        store.write(
+          FileBackup(
+            key: .init(directory: workroomDir.path, path: seededFileName, location: nil),
+            text: backedUpContent,
+            baseSHA256: FileContents.sha256(of: Data(seededFileContent.utf8)),
+            byteOrderMark: false, mode: 0o644, deleted: false))
+        _ = store.flush()
+      }
       // Rewritten every launch, not written-if-absent: this content is an assertion fixture, so a stale
       // copy left in the temp dir by an older build must not silently outlive a change to it.
       let seededMarkdown = workroomDir.appendingPathComponent(seededMarkdownFileName)

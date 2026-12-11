@@ -290,6 +290,20 @@ final class ProjectStore: ObservableObject {
     for observer in sessionRestoreObservers.values { observer() }
   }
 
+  /// Runs `body` once every saved window is back, or now when none is being restored. A restore
+  /// that timed out runs nothing (#899: a backup's buffer stays listed among the unsaved).
+  func whenSessionRestored(_ body: @escaping () -> Void) {
+    guard isRestoringSession else { return body() }
+    final class Token {}
+    let token = Token()
+    let id = ObjectIdentifier(token)
+    sessionRestoreObservers[id] = { [weak self] in
+      withExtendedLifetime(token) {}
+      self?.sessionRestoreObservers[id] = nil
+      body()
+    }
+  }
+
   private func loadSessionIfNeeded() {
     guard !didLoadSession else { return }
     didLoadSession = true

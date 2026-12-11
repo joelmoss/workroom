@@ -74,6 +74,10 @@ The text of one file open in one workroom, shared by every file tab, split and w
 A buffer whose text differs from what it last loaded or saved. Its file tabs show a dot in place of the file icon.
 _Avoid_: Modified, unsaved file (the file on disk is unchanged; the buffer is what differs)
 
+**Backup**:
+A copy of a dirty buffer that Workroom keeps on this Mac, so a crash, a force quit, an update relaunch, a logout, a restart or a shutdown doesn't lose it. On the next launch it comes back as a dirty buffer in a file tab. It goes when its buffer is saved, discarded or undone to clean.
+_Avoid_: Crash backup, autosave (nothing is written to the file itself)
+
 **Unsaved changes sheet**:
 The one sheet that lists every dirty buffer a close, quit or delete would drop, with Save All (never for a delete), Discard and Cancel. One dirty buffer gets the single-file Save, Don't Save or Cancel question instead.
 _Avoid_: Dirty files sheet (the file on disk isn't what's dirty)

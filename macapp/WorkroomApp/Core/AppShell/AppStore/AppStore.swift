@@ -2114,6 +2114,7 @@ final class AppStore: ObservableObject {
       // suspended for the whole run (issue #46). Fixture projects live in a temp directory that a real
       // saved session can't address anyway.
       restorePersistedSessionIfPending(in: fixtures)
+      LaunchBackups.projectsPublished(fixtures)
       // Seed a deterministic run command (issue #7) so the run-command UI is exercisable in fixture
       // mode (the lifecycle XCUITest + the manual verify-first probe). The path is a temp dir, so real
       // projects' Defaults are untouched. Prints a marker (proves the command parsed + launched) then
@@ -2417,6 +2418,7 @@ final class AppStore: ObservableObject {
     // guard makes it a no-op and no stray "Terminal 1" appears beside the restored panes.
     restorePersistedSessionIfPending(in: fresh)
     endOrphanedSessionsOnce(in: fresh)
+    LaunchBackups.projectsPublished(fresh)
   }
 
   /// Remove projects and workrooms with an in-flight deletion from the accepted listing. The same

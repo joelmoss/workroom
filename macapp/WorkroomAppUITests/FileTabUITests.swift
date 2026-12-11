@@ -277,6 +277,34 @@ final class FileTabUITests: XCTestCase {
       ).firstMatch.waitForExistence(timeout: 5), "Reload shows the file as it is on disk")
   }
 
+  /// A launch that finds a backup of the Gemfile, as one after a crash would (#899), opens it in
+  /// a tab of its own with the backed-up text, unsaved; ⌘Z takes it back to the file.
+  func testABackedUpFileComesBackUnsavedAndUndoTakesItBackToTheFile() {
+    let app = XCUIApplication()
+    app.launchArguments += ["-WorkroomUITestSeedBackup", "1"]
+    launch(app)
+    let restored = app.textViews.matching(
+      NSPredicate(format: "value BEGINSWITH %@", "# UITEST_BACKED_UP")
+    ).firstMatch
+    XCTAssertTrue(restored.waitForExistence(timeout: 15), "the backed-up text is back in a tab")
+    let unsaved = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@", "Unsaved changes")).firstMatch
+    XCTAssertTrue(unsaved.exists, "and unsaved")
+
+    restored.click()
+    app.typeKey("z", modifierFlags: .command)
+    let file = app.textViews.matching(
+      NSPredicate(format: "value BEGINSWITH %@ AND value CONTAINS %@", "#", headMarker)
+    ).firstMatch
+    let gone = NSPredicate(format: "exists == false")
+    wait(
+      for: [
+        expectation(for: gone, evaluatedWith: restored),
+        expectation(for: gone, evaluatedWith: unsaved),
+      ], timeout: 10)
+    XCTAssertTrue(file.exists, "the file's own text")
+  }
+
   /// A file deleted while edited shows the deleted-on-disk banner (#897), whose Save creates it
   /// again: the banner and the unsaved mark go.
   func testAFileDeletedWhileEditedShowsTheBannerAndSaveCreatesItAgain() {

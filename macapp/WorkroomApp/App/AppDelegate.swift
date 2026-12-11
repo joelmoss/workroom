@@ -180,6 +180,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // control the terminal tabs.
     NSWindow.allowsAutomaticWindowTabbing = false
 
+    // The buffers, made now so the backups an earlier run left are looked for before any file tab
+    // reads its file (#899).
+    _ = FileDocuments.shared
+
     // Receive notification clicks (authorization is requested lazily on first post).
     UNUserNotificationCenter.current().delegate = self
     // The "needs you" banner's Allow and Deny (#771), before any banner posts.
@@ -745,6 +749,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     guard !unsaved.isEmpty else {
       return stopRunCommandsThenTerminate(sender, stoppingRuns: action == .stop)
     }
+    // An update relaunch, a logout, a restart or a shutdown doesn't ask: the buffers' backups bring
+    // the edits back on the next launch, once every one is written (ADR 0090). A backup that can't
+    // be written asks after all.
+    if Updater.isInstallingUpdate || Self.isSessionEnding(), FileDocuments.shared.flushBackups() {
+      return stopRunCommandsThenTerminate(sender, stoppingRuns: action == .stop)
+    }
     let stoppingRuns = action == .stop
     // A logout, shutdown or update relaunch can come while Workroom is in the background: bring
     // it forward, so its question is seen and the logout doesn't seem to hang.
@@ -763,6 +773,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       _ = self.stopRunCommandsThenTerminate(sender, stoppingRuns: stoppingRuns)
     }
     return .terminateLater
+  }
+
+  /// Whether the quit under way is the system's, for a logout, a restart or a shutdown: the reason
+  /// its quit Apple event carries. A ⌘Q, the menu's Quit or a `quit` event of a script has none.
+  @MainActor
+  static func isSessionEnding() -> Bool {
+    guard
+      let reason = NSAppleEventManager.shared().currentAppleEvent?
+        .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue
+    else { return false }
+    return [
+      kAELogOut, kAEReallyLogOut, kAERestart, kAEShowRestartDialog, kAEShutDown,
+      kAEShowShutdownDialog,
+    ].map { OSType($0) }.contains(reason)
   }
 
   /// The first quit with a dev server running (#522): keep them running or stop them, remembered in
