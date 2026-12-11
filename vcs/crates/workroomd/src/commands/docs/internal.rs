@@ -64,6 +64,8 @@ const UNSTABLE: &str = "Internal: not covered by ADR 0079's compatibility promis
 fn quoted_constant(name: &str) -> u64 {
     match name {
         "MAX_RESPONSE" => crate::daemon::rpc::MAX_RESPONSE as u64,
+        "MAX_REQUEST" => crate::daemon::rpc::MAX_REQUEST as u64,
+        "MAX_READ_BYTES" => crate::vcs::file::MAX_READ_BYTES,
         "MAX_PAYLOAD_SIZE" => wr_protocol::frame::MAX_PAYLOAD_SIZE as u64,
         "MAX_ENVELOPE_PAYLOAD" => envelope::MAX_ENVELOPE_PAYLOAD as u64,
         "SERVICE_DEADLINE" => crate::daemon::serve::SERVICE_DEADLINE.as_secs(),
@@ -471,15 +473,21 @@ const SERVICES: &[JsonService] = &[
     },
     JsonService {
         name: "File",
-        wire: "JSON on the VCS service's chunked envelope, one envelope per request: \
-               `{\"version\": 1, \"method\", \"root\", …}` with `path`, `symlinks`, `max_bytes` \
-               and `subscription` as it needs them. Paths are relative to the repository and \
-               resolved where its files are. The app sends it as it sends VCS requests, falling \
-               back to reading a local workroom's files itself.",
+        wire: "JSON on the VCS service's chunked envelope: \
+               `{\"version\": 1, \"method\", \"root\", …}` with `path`, `symlinks`, `max_bytes`, \
+               `subscription`, `content` and `expected_sha256` as it needs them. Paths are relative \
+               to the repository and resolved where its files are. The app sends it as it sends VCS \
+               requests, falling back to reading a local workroom's files itself; a save has no \
+               such fallback. Nightly only: the daemon takes versions 1 and 2 (2 adds `write`) and \
+               answers each request in the version it was asked in, so an app that knows only 1 \
+               still gets 1; a request it can't parse is answered at 1. A request too large for one \
+               envelope may come in chunks, as a VCS request does: each payload starts `0x02`, then \
+               `1` on the last chunk and `0` before it, up to $size{MAX_REQUEST} in all.",
         requests: &[
             Request {
                 method: "capabilities",
-                shape: "→ the service's `version`, `max_read_bytes` and `max_subscriptions`.",
+                shape: "→ the service's `version` (the version asked in), `max_read_bytes` and \
+                        `max_subscriptions`.",
                 app: "Before the first file request on a connection.",
             },
             Request {
@@ -513,8 +521,25 @@ const SERVICES: &[JsonService] = &[
                 shape: "`root`, `path`, optional `max_bytes`, and `symlinks`: \
                         `follow_within_root` (the file viewer: a link is followed only to a \
                         target inside the root) or `refuse` (a diff, where a link is its target's \
-                        path) → one file's bytes, base64.",
+                        path) → one file's bytes, base64, as `size` and `content`. Nightly \
+                        only: also `sha256` (of those bytes, lowercase hex), `mode` (the file's \
+                        permission bits), `writable`, and, when it isn't, `unwritable`: `git` (the \
+                        file is inside `.git`), `file` (the file isn't writable) or `folder` (its \
+                        folder isn't, and a save renames into it).",
                 app: "Opening a file, and the files of a diff.",
+            },
+            Request {
+                method: "write",
+                shape: "Nightly only. Version 2. `root`, `path`, `content` (base64, at most \
+                        $size{MAX_READ_BYTES}) and `expected_sha256` (the `sha256` the file was \
+                        read with) → `size`, `sha256` and `mode` of what is now on disk. Replaces \
+                        an existing regular file atomically: a temporary file in its folder, \
+                        given its permission bits and renamed over it; a link's target is \
+                        written and the link kept. A file that no longer hashes to \
+                        `expected_sha256` is a `Conflict` error whose text is the hash on disk, \
+                        unless it already holds `content`. A path out of the repository or \
+                        through `.git` is refused, and a missing file is not created.",
+                app: "Saving a file tab.",
             },
             Request {
                 method: "resolve",

@@ -1,6 +1,8 @@
-//! `Service::File`: directory listing, raw file reads and change notification, served by the host
-//! that owns the files. Requests and replies are JSON on the same chunked envelope as `Service::Vcs`
-//! (first payload byte 0 = continuation, 1 = final); a request is always one envelope.
+//! `Service::File`: directory listing, raw file reads, saves and change notification, served by the
+//! host that owns the files. Requests and replies are JSON on the same chunked envelope as
+//! `Service::Vcs` (first payload byte 0 = continuation, 1 = final). A request is one envelope, or,
+//! like a VCS request, a run of `rpc::REQUEST_CHUNK_MARKER` chunks reassembled up to
+//! `rpc::MAX_REQUEST` (16 MiB): an 8 MiB save is 10.7 MiB of base64, and one envelope carries 1 MiB.
 //!
 //! **Why this is not the exec service.** `Service::Vcs`'s exec runs `git` with arbitrary argv,
 //! which is arbitrary code execution by construction. File access has to be its own, narrower
@@ -18,7 +20,10 @@
 //!   (#901), and return its raw result.
 //! - `list_directory` — one level of a folder under the root, read from disk: an ignored folder's
 //!   contents, as the app's tree opens it (#901).
-//! - `read` — return one regular file's bytes, base64, under one of two symlink policies.
+//! - `read` — return one regular file's bytes, base64, under one of two symlink policies, with
+//!   their SHA-256, the file's permission bits and whether a save could replace it.
+//! - `write` — save a file tab's buffer over an existing file, atomically and only when the file
+//!   still hashes to what the app loaded (#896, ADR 0088). Version 2 only.
 //! - `resolve` — resolve a relative path that may hold `..` ON THIS HOST, through any symlink on
 //!   the way, and return the repository-relative path it names (#327).
 //! - `watch` / `unwatch` — subscribe to filesystem changes; see `watch.rs`.
@@ -34,7 +39,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::Read;
 use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -42,9 +47,21 @@ use wr_protocol::envelope::{Envelope, Service};
 use wr_protocol::reply::Reply;
 use wr_vcs_model::VcsError;
 
-/// The wire version of this service, reported by `capabilities`. Separate from `PROTOCOL_VERSION`,
-/// which says whether the service exists at all.
-pub const FILE_SERVICE_VERSION: u32 = 1;
+/// The newest wire version of this service. Separate from `PROTOCOL_VERSION`, which says whether
+/// the service exists at all. Version 2 adds `write` (#896).
+///
+/// **Each request is answered in the version it was asked in**, from `MIN_FILE_SERVICE_VERSION` up
+/// to this: the reply envelope's `version`, and `capabilities`' own `version`, are the request's.
+/// Every app shipped before version 2 requires exactly 1 in both places (`DaemonWire.swift`,
+/// `DaemonClient`'s capabilities probe), and an older app can meet a newer daemon: a stable app
+/// beside a Nightly one on the same host, or a second Mac. A plain bump would take that app's file
+/// service away. A new app probes `capabilities` at 2 and falls back to 1 when an older daemon
+/// answers `Unsupported`.
+pub const FILE_SERVICE_VERSION: u32 = 2;
+
+/// The oldest wire version this daemon still answers, and the version a request that can't be
+/// parsed is answered at (it has no version of its own to echo).
+pub const MIN_FILE_SERVICE_VERSION: u32 = 1;
 
 /// The largest read the service performs. A request for more is REJECTED, not clamped: a clamped
 /// read would hand the caller a silently short file, and the viewer's "too large" state is a
@@ -74,6 +91,8 @@ const READ_OPEN_TIMED_OUT: &str = "opening file timed out";
 /// (`DaemonFileProvider.resolveWalksBusy`), so it keeps its #334 wording although stalled opens now
 /// count towards the cap as well: a new daemon must still end an older app's click.
 const RESOLVE_WALKS_BUSY: &str = "too many earlier resolves are still walking";
+/// A save whose folder cannot be opened and checked before the deadline returns this error.
+const WRITE_OPEN_TIMED_OUT: &str = "opening file for writing timed out";
 /// A read refused at the same cap (`DaemonFileProvider.filesystemOperationsBusy`).
 const FILESYSTEM_OPERATIONS_BUSY: &str = "too many earlier filesystem operations are still pending";
 
@@ -113,6 +132,10 @@ pub enum FileError {
     LockContention(String),
     /// A per-service cap was hit (concurrent reads, subscriptions).
     Busy(String),
+    /// A save found the file changed since the app loaded it: it no longer hashes to the request's
+    /// `expected_sha256`. The payload is exactly the lowercase hex SHA-256 of the bytes on disk now
+    /// and nothing else, so the app can send it back as `expected_sha256` to overwrite them.
+    Conflict(String),
 }
 
 impl From<VcsError> for FileError {
@@ -174,6 +197,12 @@ struct Request {
     max_bytes: Option<u64>,
     #[serde(default)]
     subscription: Option<u64>,
+    /// A save's new bytes, standard base64 with padding.
+    #[serde(default)]
+    content: Option<String>,
+    /// A save's guard: the lowercase hex SHA-256 of the bytes the app loaded.
+    #[serde(default)]
+    expected_sha256: Option<String>,
 }
 
 fn unsupported(detail: &str) -> FileError {
@@ -188,54 +217,112 @@ fn root_of(request: &Request) -> Result<PathBuf, FileError> {
     exec::absolute(root).map_err(|_| unsupported("invalid absolute root"))
 }
 
-fn reply(result: Result<Value, FileError>) -> Value {
-    json!(Reply::new(FILE_SERVICE_VERSION, result))
+/// The reply envelope, at `version`: the request's own, or `MIN_FILE_SERVICE_VERSION` for one that
+/// couldn't be parsed (see `FILE_SERVICE_VERSION`).
+fn reply(version: u32, result: Result<Value, FileError>) -> Value {
+    json!(Reply::new(version, result))
+}
+
+/// A File reply over the 16 MiB ceiling becomes `FileError::TooLarge`. The service bounds its own
+/// replies below it by construction (an 8 MiB read is 10.7 MiB of base64), so it is never sent; it
+/// exists so that if one ever were, the client gets an error it can decode.
+fn too_large(version: u32) -> impl FnOnce() -> Value {
+    move || {
+        json!(Reply::error(
+            version,
+            FileError::TooLarge("File reply exceeds 16 MiB".into())
+        ))
+    }
+}
+
+/// A request that broke the chunk framing, as a `FileError`: the reassembler speaks `VcsError`,
+/// whose `From` conversion would bury the reason in an `Io` string.
+fn reassembly_error(error: VcsError) -> FileError {
+    match error {
+        VcsError::LockContention => {
+            FileError::LockContention("too many chunked requests in flight".into())
+        }
+        VcsError::PartialData(message) if message == "truncated request chunk" => {
+            FileError::Unsupported(message)
+        }
+        VcsError::PartialData(message) => FileError::TooLarge(message.replace("VCS", "File")),
+        other => other.into(),
+    }
 }
 
 /// Handle one envelope. Requests that do real work run on their own thread holding a `Permit`, like
 /// `vcs::service::dispatch`; `watch`/`unwatch` are answered inline because they only register with the
 /// connection's `Subscriptions` (and deliberately take no permit — see `watch.rs`).
-pub fn dispatch(envelope: &Envelope, writer: &SharedWriter, subscriptions: &Subscriptions) {
+///
+/// `partial` is the connection's own buffer of chunked File requests, kept apart from the VCS and
+/// Layout services' (see `PartialRequests`).
+pub fn dispatch(
+    partial: &mut rpc::PartialRequests,
+    envelope: &Envelope,
+    writer: &SharedWriter,
+    subscriptions: &Subscriptions,
+) {
     // Stream 0 belongs to the daemon: it is where watch events go, never where a request arrives.
     if envelope.stream == 0 {
         return;
     }
     let stream = envelope.stream;
-    // A File reply over the 16 MiB ceiling becomes `FileError::TooLarge`. The service bounds its own
-    // replies below it by construction (an 8 MiB read is 10.7 MiB of base64), so it is never sent;
-    // it exists so that if one ever were, the client gets an error it can decode.
-    let too_large = || {
-        json!(Reply::error(
-            1,
-            FileError::TooLarge("File reply exceeds 16 MiB".into())
-        ))
+    let send = |version: u32, value: Value| {
+        rpc::send_with(writer, Service::File, stream, value, too_large(version));
     };
-    let send = |value: Value| {
-        rpc::send_with(writer, Service::File, stream, value, too_large);
-    };
-    // A request is always one envelope. The chunk marker the VCS service uses for oversized requests
-    // starts with 0x02, which is not `{`; refusing it here answers instead of parsing garbage.
-    if envelope.payload.first() != Some(&b'{') {
-        send(reply(Err(unsupported(
-            "file requests are a single JSON object",
-        ))));
-        return;
-    }
-    let request = match parse(&envelope.payload) {
-        Ok(request) => request,
+    let bytes = match rpc::reassemble(partial, envelope) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return,
         Err(error) => {
-            send(reply(Err(error)));
+            send(
+                MIN_FILE_SERVICE_VERSION,
+                reply(MIN_FILE_SERVICE_VERSION, Err(reassembly_error(error))),
+            );
             return;
         }
     };
+    // Whole, a request is a JSON object. Refusing anything else here answers instead of parsing
+    // garbage.
+    if bytes.first() != Some(&b'{') {
+        send(
+            MIN_FILE_SERVICE_VERSION,
+            reply(
+                MIN_FILE_SERVICE_VERSION,
+                Err(unsupported("file requests are a JSON object")),
+            ),
+        );
+        return;
+    }
+    let request = match parse(&bytes) {
+        Ok(request) => request,
+        Err(error) => {
+            send(
+                MIN_FILE_SERVICE_VERSION,
+                reply(MIN_FILE_SERVICE_VERSION, Err(error)),
+            );
+            return;
+        }
+    };
+    // Dropped before the request's thread starts: a save's base64 is read from `request.content`.
+    drop(bytes);
+    let version = request.version;
     match request.method.as_str() {
-        "watch" => send(reply(subscribe(&request, subscriptions))),
-        "unwatch" => send(reply(unsubscribe(&request, subscriptions))),
+        "watch" => send(version, reply(version, subscribe(&request, subscriptions))),
+        "unwatch" => send(
+            version,
+            reply(version, unsubscribe(&request, subscriptions)),
+        ),
         _ => {
             let Some(permit) = Permit::acquire() else {
-                send(reply(Err(FileError::LockContention(
-                    "too many requests in flight".into(),
-                ))));
+                send(
+                    version,
+                    reply(
+                        version,
+                        Err(FileError::LockContention(
+                            "too many requests in flight".into(),
+                        )),
+                    ),
+                );
                 return;
             };
             // A read holds its slot until its reply has been WRITTEN, not merely built: the base64
@@ -243,12 +330,13 @@ pub fn dispatch(envelope: &Envelope, writer: &SharedWriter, subscriptions: &Subs
             // until `send` returns (which can block behind a slow reader for a long while). A
             // resolve or file open holds one just as long; a filesystem operation hung on a mount
             // can't stretch that past `FILESYSTEM_TIMEOUT` (see `resolve` and `read_file_with`). It
-            // buffers nothing, so the memory rationale is a read's alone.
-            let slot = if matches!(request.method.as_str(), "read" | "resolve") {
+            // buffers nothing, so the memory rationale is a read's alone. A save takes one as a read
+            // does: it holds up to `MAX_READ_BYTES` and the base64 they came in.
+            let slot = if matches!(request.method.as_str(), "read" | "resolve" | "write") {
                 match ReadSlot::acquire() {
                     Ok(slot) => Some(slot),
                     Err(error) => {
-                        send(reply(Err(error)));
+                        send(version, reply(version, Err(error)));
                         return;
                     }
                 }
@@ -263,8 +351,8 @@ pub fn dispatch(envelope: &Envelope, writer: &SharedWriter, subscriptions: &Subs
                     &writer,
                     Service::File,
                     stream,
-                    reply(handle(&request)),
-                    too_large,
+                    reply(version, handle(&request)),
+                    too_large(version),
                 );
             });
         }
@@ -293,7 +381,7 @@ fn unsubscribe(request: &Request, subscriptions: &Subscriptions) -> Result<Value
 fn parse(bytes: &[u8]) -> Result<Request, FileError> {
     let request = serde_json::from_slice::<Request>(bytes)
         .map_err(|error| FileError::Unsupported(error.to_string()))?;
-    if request.version == FILE_SERVICE_VERSION {
+    if (MIN_FILE_SERVICE_VERSION..=FILE_SERVICE_VERSION).contains(&request.version) {
         Ok(request)
     } else {
         Err(unsupported("unsupported file service version"))
@@ -308,8 +396,9 @@ fn handle(request: &Request) -> Result<Value, FileError> {
 /// at its cap without refusing other tests' reads and resolves.
 fn handle_with(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, FileError> {
     match request.method.as_str() {
+        // The version asked in, not `FILE_SERVICE_VERSION`: an app before #896 requires exactly 1.
         "capabilities" => Ok(json!({
-            "version": FILE_SERVICE_VERSION,
+            "version": request.version,
             "max_read_bytes": MAX_READ_BYTES,
             "max_subscriptions": crate::vcs::watch::MAX_SUBSCRIPTIONS,
         })),
@@ -318,6 +407,7 @@ fn handle_with(request: &Request, abandoned: &'static AtomicUsize) -> Result<Val
         "list_directory" => list_directory(request, abandoned),
         "read" => read(request, abandoned),
         "resolve" => resolve(request, abandoned),
+        "write" => write(request, abandoned),
         _ => Err(unsupported("unsupported file method")),
     }
 }
@@ -694,7 +784,7 @@ fn read(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fil
     if max_bytes > MAX_READ_BYTES {
         return Err(unsupported("max_bytes exceeds the service ceiling"));
     }
-    let bytes = read_file_with(
+    let file = read_file_with(
         &root,
         relative,
         mode,
@@ -703,7 +793,19 @@ fn read(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fil
         abandoned,
         open_read_file,
     )?;
-    Ok(json!({"size": bytes.len(), "content": crate::util::base64(&bytes)}))
+    // `sha256` is what a save sends back as `expected_sha256`; `writable` says whether to offer one.
+    // Both are answered at every version: an older app ignores keys it doesn't know.
+    let mut value = json!({
+        "size": file.bytes.len(),
+        "content": crate::util::base64(&file.bytes),
+        "sha256": sha256_hex(&file.bytes),
+        "mode": file.mode,
+        "writable": file.unwritable.is_none(),
+    });
+    if let Some(reason) = file.unwritable {
+        value["unwritable"] = json!(reason.as_str());
+    }
+    Ok(value)
 }
 
 // MARK: Resolving
@@ -944,23 +1046,87 @@ fn read_file_with(
     timeout: Duration,
     abandoned: &'static AtomicUsize,
     open: impl FnOnce(&Path, &str, Symlinks, u64) -> Result<OpenedRead, FileError> + Send + 'static,
-) -> Result<Vec<u8>, FileError> {
+) -> Result<ReadFile, FileError> {
     // Refused like a resolve at the cap: the open could be left behind as well.
     if let Some(error) = filesystem_capacity_error(abandoned, FILESYSTEM_OPERATIONS_BUSY) {
         return Err(error);
     }
     let root = root.to_path_buf();
     let relative = relative.to_owned();
-    let OpenedRead { mut file, size } =
-        with_deadline(timeout, READ_OPEN_TIMED_OUT, abandoned, move || {
-            open(&root, &relative, mode, max_bytes)
-        })?;
+    let OpenedRead {
+        mut file,
+        size,
+        mode,
+        unwritable,
+    } = with_deadline(timeout, READ_OPEN_TIMED_OUT, abandoned, move || {
+        open(&root, &relative, mode, max_bytes)
+    })?;
     let mut bytes = Vec::with_capacity(size as usize);
     (&mut file).take(max_bytes + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > max_bytes {
         return Err(FileError::TooLarge(format!("more than {max_bytes} bytes")));
     }
-    Ok(bytes)
+    Ok(ReadFile {
+        bytes,
+        mode,
+        unwritable,
+    })
+}
+
+/// What a read answers: the bytes, and what a save of them would meet.
+#[derive(Debug)]
+struct ReadFile {
+    bytes: Vec<u8>,
+    /// The opened file's permission bits, `st_mode & 0o7777`.
+    mode: u32,
+    /// Why a save couldn't replace it, or `None` when it could.
+    unwritable: Option<Unwritable>,
+}
+
+/// Why a file tab opens read-only (#896), checked in this order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Unwritable {
+    /// The real path runs through `.git`, which `write` refuses.
+    Git,
+    /// This daemon's user may not write the file.
+    File,
+    /// This daemon's user may not write the file's folder, which the rename over it needs.
+    Folder,
+}
+
+impl Unwritable {
+    fn as_str(self) -> &'static str {
+        match self {
+            Unwritable::Git => "git",
+            Unwritable::File => "file",
+            Unwritable::Folder => "folder",
+        }
+    }
+
+    /// Why a save couldn't replace the file at `real_path`, under `real_root`. `access(2)` asks
+    /// the kernel with the daemon's own ids, which is who a save runs as.
+    fn of(real_path: &Path, real_root: &Path) -> Option<Unwritable> {
+        let inside = real_path.strip_prefix(real_root).unwrap_or(real_path);
+        if has_git_component(inside) {
+            return Some(Unwritable::Git);
+        }
+        if !may_write(real_path) {
+            return Some(Unwritable::File);
+        }
+        match real_path.parent() {
+            Some(folder) if !may_write(folder) => Some(Unwritable::Folder),
+            _ => None,
+        }
+    }
+}
+
+fn may_write(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `path` is a NUL-terminated string that outlives the call.
+    unsafe { libc::access(path.as_ptr(), libc::W_OK) == 0 }
 }
 
 /// `Busy` with `message` once `abandoned` workers have reached
@@ -976,6 +1142,8 @@ fn filesystem_capacity_error(abandoned: &AtomicUsize, message: &'static str) -> 
 struct OpenedRead {
     file: std::fs::File,
     size: u64,
+    mode: u32,
+    unwritable: Option<Unwritable>,
 }
 
 fn open_read_file(
@@ -1018,10 +1186,373 @@ fn open_read_file(
             metadata.len()
         )));
     }
+    // Under the deadline with the open: `access` looks the path up again, and a hung mount would
+    // block it just the same.
     Ok(OpenedRead {
         file,
         size: metadata.len(),
+        mode: metadata.permissions().mode() & 0o7777,
+        unwritable: Unwritable::of(&real_path, &real_root),
     })
+}
+
+// MARK: Saving
+
+/// The lowercase hex SHA-256 of `bytes`: a read's `sha256`, and what a save compares.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    hex(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    bytes.iter().fold(String::new(), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
+}
+
+/// Whether `text` is how this service writes a SHA-256: 64 lowercase hex digits.
+fn is_sha256_hex(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Whether any component of `path` is `.git`, compared without case: APFS and HFS+ are usually
+/// case-insensitive, so `.GIT/config` there is the repository's own config.
+fn has_git_component(path: &Path) -> bool {
+    path.components().any(|component| {
+        matches!(component, std::path::Component::Normal(name)
+            if name.as_encoded_bytes().eq_ignore_ascii_case(b".git"))
+    })
+}
+
+/// The set-user-ID and set-group-ID bits, which a save never carries over to the new file.
+const SET_ID_BITS: u32 = 0o6000;
+
+/// Saves made by this process, for each temporary file's name.
+static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// What a save answers.
+#[derive(Debug, PartialEq)]
+struct Written {
+    size: usize,
+    sha256: String,
+    /// The permission bits now on the file.
+    mode: u32,
+}
+
+/// Save a file tab's buffer (#896, ADR 0088). Version 2 only: an app that asks at 1 predates it.
+fn write(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, FileError> {
+    if request.version < 2 {
+        return Err(unsupported("write needs file service version 2"));
+    }
+    let root = root_of(request)?;
+    let relative = request
+        .path
+        .as_deref()
+        .ok_or_else(|| unsupported("missing path"))?;
+    let content = request
+        .content
+        .as_deref()
+        .ok_or_else(|| unsupported("missing content"))?;
+    let expected = request
+        .expected_sha256
+        .as_deref()
+        .ok_or_else(|| unsupported("missing expected_sha256"))?;
+    if !is_sha256_hex(expected) {
+        return Err(unsupported(
+            "expected_sha256 is not 64 lowercase hex digits",
+        ));
+    }
+    let content =
+        crate::util::base64_decode(content).ok_or_else(|| unsupported("content is not base64"))?;
+    let relative = write_path(relative)?;
+    if content.len() as u64 > MAX_READ_BYTES {
+        return Err(FileError::TooLarge(format!(
+            "{} bytes exceeds {MAX_READ_BYTES}",
+            content.len()
+        )));
+    }
+    let written = write_file(&root, relative, &content, expected, abandoned)?;
+    Ok(json!({
+        "size": written.size,
+        "sha256": written.sha256,
+        "mode": written.mode,
+    }))
+}
+
+/// A save's path, judged as written before anything is looked up. `read`'s rule
+/// (`exec::relative`), except that a path that climbs out of the root, or is absolute, is
+/// `Refused` rather than malformed, and so is one through `.git` in any case. Checked here as well
+/// as on the real path, because on a case-sensitive filesystem `.GIT/config` is simply missing,
+/// and a save into `.git` should say why it can't be done whatever the filesystem.
+fn write_path(relative: &str) -> Result<&str, FileError> {
+    if relative.starts_with('/') || relative.split('/').any(|part| part == "..") {
+        return Err(FileError::Refused("outside the repository root".into()));
+    }
+    let relative =
+        exec::relative(relative).map_err(|_| unsupported("invalid relative file path"))?;
+    if has_git_component(Path::new(relative)) {
+        return Err(FileError::Refused("inside .git".into()));
+    }
+    Ok(relative)
+}
+
+/// The folder a save writes into, open and checked, and the name of its file in it.
+struct WriteTarget {
+    folder: std::fs::File,
+    leaf: std::ffi::OsString,
+}
+
+/// Replace the regular file at `relative` under `root` with `content`, if it still hashes to
+/// `expected` (ADR 0088).
+///
+/// **Where.** A symlink is resolved first and its TARGET is written, so the link stays a link. The
+/// real path must lie under the root's real path (by component) and run through no `.git`, and so
+/// must the descriptor of the folder it is opened in. That folder lookup is the part a link onto a
+/// hung mount blocks, so it runs under `FILESYSTEM_TIMEOUT` and counts towards the cap on workers
+/// left behind, as a read's open does. Everything after it runs on the request thread and is never
+/// abandoned: a save left behind mid-write would finish, or fail, after the app was told it had
+/// timed out. Every later step names the file relative to that folder's descriptor, so a path
+/// swapped for a link after the check can't redirect it.
+///
+/// **The guard.** The file is opened without following a link, hashed whole, and compared with
+/// `expected`. A file that already holds `content` answers success without writing: a retry of a
+/// save whose answer the app never heard converges. Any other difference is `Conflict`, carrying
+/// the hash on disk. A file changed between the hash and the rename is not caught; the window is
+/// one write and one rename long.
+///
+/// **The write.** A temporary file is created exclusively (`O_EXCL`) in the same folder, given the
+/// old file's permission bits less set-user-ID and set-group-ID, written, synced, and renamed over
+/// the file, and the folder is synced as best it can be. A reader sees the old file or the new one,
+/// never half of one. If anything fails after the temporary file exists, that one file is unlinked:
+/// this call made it with `O_EXCL`, which is the proof it is ours. Nothing else is ever swept, so a
+/// leftover of a daemon killed mid-save stays where it is.
+///
+/// **What a save doesn't keep.** The rename gives the path a new inode, so the file now belongs to
+/// the user the daemon runs as, and loses the old file's extended attributes, ACLs and other hard
+/// links (which keep the old content). Editors that save atomically accept the same cost.
+fn write_file(
+    root: &Path,
+    relative: &str,
+    content: &[u8],
+    expected: &str,
+    abandoned: &'static AtomicUsize,
+) -> Result<Written, FileError> {
+    if let Some(error) = filesystem_capacity_error(abandoned, FILESYSTEM_OPERATIONS_BUSY) {
+        return Err(error);
+    }
+    let root = root.to_path_buf();
+    let relative = relative.to_owned();
+    let WriteTarget { folder, leaf } = with_deadline(
+        FILESYSTEM_TIMEOUT,
+        WRITE_OPEN_TIMED_OUT,
+        abandoned,
+        move || open_write_target(&root, &relative),
+    )?;
+    let leaf = c_name(&leaf)?;
+    let mut current = open_at(
+        &folder,
+        &leaf,
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC,
+        0,
+    )
+    .map_err(|error| match error.raw_os_error() {
+        // The file became a link after the lookup.
+        Some(libc::ELOOP) => FileError::Refused("symbolic link".into()),
+        _ => error.into(),
+    })?;
+    let metadata = current.metadata()?;
+    if !metadata.is_file() {
+        return Err(FileError::Refused("not a regular file".into()));
+    }
+    let on_disk = hash_reader(&mut current)?;
+    drop(current);
+    let new = sha256_hex(content);
+    let mode = metadata.permissions().mode() & 0o7777;
+    if on_disk == new {
+        return Ok(Written {
+            size: content.len(),
+            sha256: new,
+            mode,
+        });
+    }
+    if on_disk != expected {
+        return Err(FileError::Conflict(on_disk));
+    }
+    let mode = mode & !SET_ID_BITS;
+    replace_at(&folder, &leaf, content, mode)?;
+    Ok(Written {
+        size: content.len(),
+        sha256: new,
+        mode,
+    })
+}
+
+/// Resolve and check a save's target, and open its real folder. Run under the deadline.
+fn open_write_target(root: &Path, relative: &str) -> Result<WriteTarget, FileError> {
+    let real_root = std::fs::canonicalize(root)?;
+    let real_path = std::fs::canonicalize(root.join(relative))?;
+    let inside = real_path
+        .strip_prefix(&real_root)
+        .map_err(|_| FileError::Refused("outside the repository root".into()))?;
+    if inside.as_os_str().is_empty() {
+        return Err(FileError::Refused("the repository root itself".into()));
+    }
+    if has_git_component(inside) {
+        return Err(FileError::Refused("inside .git".into()));
+    }
+    let (Some(parent), Some(leaf)) = (real_path.parent(), real_path.file_name()) else {
+        return Err(FileError::Refused("not a regular file".into()));
+    };
+    let folder = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(parent)?;
+    // The folder actually opened, which a link swapped in after `canonicalize` could have moved.
+    let folder_path = descriptor_path(folder.as_raw_fd())?;
+    let folder_inside = folder_path
+        .strip_prefix(&real_root)
+        .map_err(|_| FileError::Refused("outside the repository root".into()))?;
+    if has_git_component(folder_inside) {
+        return Err(FileError::Refused("inside .git".into()));
+    }
+    Ok(WriteTarget {
+        folder,
+        leaf: leaf.to_owned(),
+    })
+}
+
+fn c_name(name: &std::ffi::OsStr) -> Result<std::ffi::CString, FileError> {
+    std::ffi::CString::new(name.as_encoded_bytes())
+        .map_err(|_| unsupported("a file name holds a NUL byte"))
+}
+
+/// `openat(2)` relative to `folder`, as a `File`.
+fn open_at(
+    folder: &std::fs::File,
+    name: &std::ffi::CStr,
+    flags: libc::c_int,
+    mode: libc::c_uint,
+) -> std::io::Result<std::fs::File> {
+    use std::os::fd::FromRawFd;
+    // SAFETY: `folder` is an open descriptor and `name` a NUL-terminated string, both outliving
+    // the call; `mode` is read only with `O_CREAT`.
+    let fd = unsafe { libc::openat(folder.as_raw_fd(), name.as_ptr(), flags, mode) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `openat` just returned this descriptor, and nothing else owns it.
+    Ok(unsafe { std::fs::File::from_raw_fd(fd) })
+}
+
+/// The SHA-256 of everything `reader` holds, read in pieces: a file on disk may be larger than a
+/// read would accept, and its hash is all that is wanted of it.
+fn hash_reader(reader: &mut impl Read) -> Result<String, FileError> {
+    let mut context = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(count) => context.update(&buffer[..count]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(hex(context.finish().as_ref()))
+}
+
+/// A permission failure, as a save answers it.
+fn write_error(error: std::io::Error) -> FileError {
+    match error.raw_os_error() {
+        Some(libc::EACCES | libc::EPERM | libc::EROFS) => FileError::Refused("not writable".into()),
+        _ => error.into(),
+    }
+}
+
+/// `.<leaf>.workroom-save-<pid>-<n>`, cut so the whole name stays within 255 bytes (`NAME_MAX`):
+/// hidden, beside the file, and named after this process so a leftover says where it came from.
+fn temporary_name(leaf: &std::ffi::CStr) -> std::ffi::CString {
+    let suffix = format!(
+        ".workroom-save-{}-{}",
+        std::process::id(),
+        SAVES.fetch_add(1, Ordering::Relaxed)
+    );
+    let leaf = leaf.to_bytes();
+    let mut end = leaf.len().min(255 - 1 - suffix.len());
+    // A name cut inside a UTF-8 character is not a name APFS takes.
+    if let Ok(text) = std::str::from_utf8(leaf) {
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+    }
+    let mut name = Vec::with_capacity(1 + end + suffix.len());
+    name.push(b'.');
+    name.extend_from_slice(&leaf[..end]);
+    name.extend_from_slice(suffix.as_bytes());
+    std::ffi::CString::new(name).expect("the parts hold no NUL byte")
+}
+
+/// The temporary file of one save, unlinked when dropped unless the rename took it. Made only once
+/// `O_EXCL` has created the file, so it can never unlink a file this save didn't make.
+struct Temporary<'a> {
+    folder: &'a std::fs::File,
+    name: &'a std::ffi::CStr,
+    renamed: bool,
+}
+
+impl Drop for Temporary<'_> {
+    fn drop(&mut self) {
+        if !self.renamed {
+            // SAFETY: `folder` is open and `name` NUL-terminated, both outliving the call.
+            unsafe { libc::unlinkat(self.folder.as_raw_fd(), self.name.as_ptr(), 0) };
+        }
+    }
+}
+
+/// Write `content` to a new temporary file in `folder` with `mode`, sync it, and rename it over
+/// `leaf`. See `write_file`.
+fn replace_at(
+    folder: &std::fs::File,
+    leaf: &std::ffi::CStr,
+    content: &[u8],
+    mode: u32,
+) -> Result<(), FileError> {
+    use std::io::Write;
+    let name = temporary_name(leaf);
+    let mut file = open_at(
+        folder,
+        &name,
+        libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        0o600,
+    )
+    .map_err(write_error)?;
+    let mut temporary = Temporary {
+        folder,
+        name: &name,
+        renamed: false,
+    };
+    // `fchmod`, which the umask doesn't touch.
+    file.set_permissions(std::fs::Permissions::from_mode(mode))
+        .map_err(write_error)?;
+    file.write_all(content).map_err(write_error)?;
+    file.sync_all().map_err(write_error)?;
+    drop(file);
+    // SAFETY: `folder` is open and both names NUL-terminated, all outliving the call.
+    let renamed = unsafe {
+        libc::renameat(
+            folder.as_raw_fd(),
+            name.as_ptr(),
+            folder.as_raw_fd(),
+            leaf.as_ptr(),
+        )
+    };
+    if renamed != 0 {
+        return Err(write_error(std::io::Error::last_os_error()));
+    }
+    temporary.renamed = true;
+    // Best effort: the rename is done, and a folder that can't be synced doesn't undo it.
+    let _ = folder.sync_all();
+    Ok(())
 }
 
 #[cfg(test)]

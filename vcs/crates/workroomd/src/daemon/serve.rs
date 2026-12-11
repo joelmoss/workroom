@@ -401,6 +401,8 @@ struct ConnectionServices {
     partial: crate::daemon::rpc::PartialRequests,
     /// The Layout service's own, so its chunked requests never share a buffer with the VCS one's.
     layout_partial: crate::daemon::rpc::PartialRequests,
+    /// The File service's own, for a save too large for one envelope (#896).
+    file_partial: crate::daemon::rpc::PartialRequests,
     subscriptions: crate::vcs::watch::Subscriptions,
     forwards: crate::host::forward::Forwards,
     /// The terminal API's own requests, as the Layout service has (ADR 0079), and its waits, ended
@@ -600,6 +602,7 @@ pub fn handle_connection_with<T: Transport>(
         peer_pid,
         partial: crate::daemon::rpc::PartialRequests::default(),
         layout_partial: crate::daemon::rpc::PartialRequests::default(),
+        file_partial: crate::daemon::rpc::PartialRequests::default(),
         api: crate::terminal::api::Connection::closing(Arc::clone(&closer)),
         subscriptions: crate::vcs::watch::Subscriptions::new(
             Arc::clone(&writer),
@@ -681,7 +684,12 @@ fn dispatch(
         return None;
     }
     if envelope.service == Service::File {
-        crate::vcs::file::dispatch(envelope, writer, &services.subscriptions);
+        crate::vcs::file::dispatch(
+            &mut services.file_partial,
+            envelope,
+            writer,
+            &services.subscriptions,
+        );
         return None;
     }
     if envelope.service == Service::Layout {
