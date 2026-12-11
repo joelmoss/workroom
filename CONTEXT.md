@@ -72,7 +72,7 @@ Finding a file in the focused workroom by typing part of its path, and opening i
 _Avoid_: Quick Open, file picker
 
 **Find in Workroom**:
-Searching the text of every file in one workroom, and replacing it across them. Find on its own means searching within one tab.
+Searching the text of every file in one workroom, and replacing it across them. Find on its own means searching within one tab. Planned for later, separately from file tab editing (#904, #905).
 _Avoid_: Project search, global search
 
 **History**:
