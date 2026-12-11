@@ -71,10 +71,11 @@ extension TextView {
   }
 
   /// Whether `selector` edits the text: `insertNewline:`, `deleteBackward:`, `yank:`,
-  /// `transpose:` and the like. `insertBacktab:` moves focus, so it isn't one.
+  /// `transpose:` and the like. In read-only text `insertTab:` and `insertBacktab:` move focus to
+  /// the next or previous control, as they do in a read-only `NSTextView`, so they aren't.
   static func isEdit(_ selector: Selector) -> Bool {
     let name = NSStringFromSelector(selector)
-    guard name != "insertBacktab:" else { return false }
+    guard name != "insertBacktab:", name != "insertTab:" else { return false }
     return ["insert", "delete", "yank", "transpose", "capitalize", "lowercase", "uppercase"]
       .contains { name.hasPrefix($0) }
   }

@@ -4,6 +4,9 @@ import Foundation
 public enum FileSymlinkPolicy: String, Sendable {
   /// The file viewer: follow links, but only to a target inside the root.
   case followWithinRoot = "follow_within_root"
+  /// A file tab (#896): follow links wherever they lead; a target outside the root reads as
+  /// read-only. File service version 2.
+  case follow
   /// Diff highlighting: a leaf link's diff is its target's PATH TEXT, so it is refused outright.
   case refuse
 }

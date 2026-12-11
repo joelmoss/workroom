@@ -47,21 +47,12 @@ final class TabCloseFlow {
     // excludes detached panes — so looking a tab up through it would silently no-op the close button
     // on a popped-out window.
     guard let tab = terminals.tab(tabID, for: target) else { return }
-    // The last tab of a file with unsaved changes asks Save / Don't Save / Cancel first (#896).
-    if askUnsavedThen(
-      [tab], for: target,
-      then: { [weak self] in
-        self?.requestClose(tabID, for: target)
-      })
-    {
-      return
-    }
     guard closeNeedsConfirm([tab]) else {
-      performClose([tabID], for: target)
+      performCloseAskingUnsaved([tabID], for: target)
       return
     }
     confirmCloseThen(count: 1, title: tab.title) { [weak self] in
-      self?.performClose([tabID], for: target)
+      self?.performCloseAskingUnsaved([tabID], for: target)
     }
   }
 
@@ -93,18 +84,10 @@ final class TabCloseFlow {
     // `allTabs`: the confirm list must be able to see a detached victim, or a live process could be
     // killed without `closeNeedsConfirm` ever considering it.
     let tabs = terminals.allTabs(for: target).filter { victims.contains($0.id) }
-    if askUnsavedThen(
-      tabs, for: target,
-      then: { [weak self] in
-        self?.requestClose(victims, for: target, keep: keep)
-      })
-    {
-      return
-    }
     let proceed: () -> Void = { [weak self] in
-      guard let self else { return }
-      if let keep { self.terminals.select(keep, for: target) }
-      self.performClose(victims, for: target)
+      self?.performCloseAskingUnsaved(victims, for: target) { [weak self] in
+        if let keep { self?.terminals.select(keep, for: target) }
+      }
     }
     if closeNeedsConfirm(tabs) {
       confirmCloseThen(count: victims.count, title: nil, then: proceed)
@@ -113,47 +96,40 @@ final class TabCloseFlow {
     }
   }
 
-  /// Closes `tabIDs` with no confirm for running processes (a caller that has its own, such as
-  /// closing a workroom, or none, such as a terminal API close), but asking first about files
-  /// whose last tabs these are with unsaved changes (#896).
-  func performCloseAskingUnsaved(_ tabIDs: [TerminalTab.ID], for target: TerminalTarget) {
+  /// Closes `tabIDs` with no confirm for running processes (a caller that has its own, or none,
+  /// such as a terminal API close), but asking first about each file whose last tab this closes
+  /// with unsaved changes (#896): Save / Don't Save / Cancel (`FileCloseGuard`). It is the last
+  /// question of any close, so Don't Save forgets the changes only when the tabs do close.
+  /// `beforeClosing` runs just before the tabs close, never on a cancelled close.
+  func performCloseAskingUnsaved(
+    _ tabIDs: [TerminalTab.ID], for target: TerminalTarget,
+    beforeClosing: @escaping () -> Void = {}
+  ) {
     let tabs = terminals.allTabs(for: target).filter { tabIDs.contains($0.id) }
-    if askUnsavedThen(
-      tabs, for: target,
-      then: { [weak self] in
-        self?.performClose(tabIDs, for: target)
-      })
-    {
-      return
-    }
-    performClose(tabIDs, for: target)
-  }
-
-  /// Test seam: answers the unsaved-file question in place of the sheet. `nil` in production.
-  var askUnsavedForTesting: FileCloseGuard.Asker?
-
-  /// When closing `tabs` would close the last tab of a file with unsaved changes (#896): asks about
-  /// each such file (`FileCloseGuard`), then, unless the close was cancelled or a save didn't take,
-  /// runs `then`, which asks again and finds them saved or forgotten. Returns whether it asked,
-  /// for the caller to stop there. Guarded against a second close while it asks.
-  private func askUnsavedThen(
-    _ tabs: [TerminalTab], for target: TerminalTarget, then proceed: @escaping () -> Void
-  ) -> Bool {
     let unsaved = FileCloseGuard.unsaved(
       closing: tabs.map { ($0, target) },
       open: terminals.allTabs(for: target).map { ($0, target) })
-    guard !unsaved.isEmpty else { return false }
-    guard !isPresentingCloseConfirm else { return true }
+    guard !unsaved.isEmpty else {
+      beforeClosing()
+      performClose(tabIDs, for: target)
+      return
+    }
+    // A second close while the question is up is dropped, as for the process confirm.
+    guard !isPresentingCloseConfirm else { return }
     isPresentingCloseConfirm = true
-    let ask = askUnsavedForTesting ?? { await FileCloseGuard.ask($0) }
+    let ask = askUnsavedForTesting ?? { await FileCloseGuard.ask($0, $1) }
     Task { [weak self] in
       let goesAhead = await FileCloseGuard.resolve(unsaved, ask: ask)
       guard let self else { return }
       self.isPresentingCloseConfirm = false
-      if goesAhead { proceed() }
+      guard goesAhead else { return }
+      beforeClosing()
+      self.performClose(tabIDs, for: target)
     }
-    return true
   }
+
+  /// Test seam: answers the unsaved-file question in place of the sheet. `nil` in production.
+  var askUnsavedForTesting: FileCloseGuard.Asker?
 
   /// Whether closing `tabs` needs the confirm modal: the setting is on, we're not in a UI-test
   /// fixture (those close synchronously so teardown never blocks on an alert — the launch-arg

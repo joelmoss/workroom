@@ -641,6 +641,33 @@ fn a_read_reply_carries_the_hash_mode_and_whether_the_file_is_writable() {
     assert_eq!(git["result"]["unwritable"], "git");
 }
 
+/// A file tab follows a link out of the workroom (`"follow"`) and opens its target read-only;
+/// the viewer's `follow_within_root` still refuses it, and a save through it is refused.
+#[test]
+fn a_link_out_of_the_root_reads_its_target_as_unwritable_when_followed() {
+    let outside = scratch("read-outside-target");
+    std::fs::write(outside.join("shared.txt"), b"shared").unwrap();
+    let root = scratch("read-outside");
+    std::os::unix::fs::symlink(outside.join("shared.txt"), root.join("link.txt")).unwrap();
+    let mut client = Client::connect();
+
+    let mut follow = read_request(&root, "link.txt");
+    follow["symlinks"] = json!("follow");
+    let read = client.request(&follow);
+    assert_eq!(read["result"]["content"], "c2hhcmVk", "{read}");
+    assert_eq!(read["result"]["writable"], false);
+    assert_eq!(read["result"]["unwritable"], "outside");
+
+    let within = client.request(&read_request(&root, "link.txt"));
+    assert!(within["error"]["Refused"].is_string(), "{within}");
+    let write = client.request(&write_request(&root, "link.txt", b"x", &sha256(b"shared")));
+    assert!(write["error"]["Refused"].is_string(), "{write}");
+    assert_eq!(
+        std::fs::read(outside.join("shared.txt")).unwrap(),
+        b"shared"
+    );
+}
+
 #[test]
 fn an_unwritable_file_or_folder_is_reported_on_read() {
     use std::os::unix::fs::PermissionsExt;
@@ -686,6 +713,25 @@ fn a_write_keeps_the_files_permission_bits() {
         assert_eq!(mode_of(&root.join(name)), mode, "{name}");
         assert_eq!(std::fs::read(root.join(name)).unwrap(), b"after");
     }
+}
+
+/// A file made read-only after its tab opened, its bytes unchanged: the hash guard passes, and
+/// the rename would need only the folder's permission, but the save is refused and the file kept.
+#[test]
+fn a_file_made_read_only_since_it_was_read_is_not_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    if is_root() {
+        return;
+    }
+    let root = scratch("write-now-read-only");
+    std::fs::write(root.join("a.txt"), b"loaded").unwrap();
+    std::fs::set_permissions(root.join("a.txt"), std::fs::Permissions::from_mode(0o444)).unwrap();
+    let mut client = Client::connect();
+    let reply = client.request(&write_request(&root, "a.txt", b"mine", &sha256(b"loaded")));
+    assert_eq!(reply["error"]["Refused"], "not writable", "{reply}");
+    assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"loaded");
+    assert_eq!(mode_of(&root.join("a.txt")), 0o444);
+    assert_eq!(names(&root), ["a.txt"]);
 }
 
 #[test]

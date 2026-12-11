@@ -142,7 +142,7 @@ struct NativeFileProvider: FileProviding {
     let root = context.location.path
     return try await runBlocking {
       let data = try Self.readVerified(
-        root: root, relative: path, symlinks: .followWithinRoot, maxBytes: maxBytes)
+        root: root, relative: path, symlinks: .follow, maxBytes: maxBytes)
       return FileContents(data: data, access: Self.access(root: root, relative: path))
     }
   }
@@ -151,8 +151,12 @@ struct NativeFileProvider: FileProviding {
   static func access(root: String, relative: String) -> FileAccess {
     let path = (root as NSString).appendingPathComponent(relative)
     guard let real = realPath(path), let realRoot = realPath(root) else { return .writable }
-    let inside = URL(fileURLWithPath: real).pathComponents.dropFirst(
-      URL(fileURLWithPath: realRoot).pathComponents.count)
+    let rootComponents = URL(fileURLWithPath: realRoot).pathComponents
+    let components = URL(fileURLWithPath: real).pathComponents
+    guard Array(components.prefix(rootComponents.count)) == rootComponents else {
+      return .readOnly(.outsideWorkroom)
+    }
+    let inside = components.dropFirst(rootComponents.count)
     if inside.contains(where: { $0.lowercased() == ".git" }) { return .readOnly(.gitDirectory) }
     if Darwin.access(real, W_OK) != 0 { return .readOnly(.filePermission) }
     if Darwin.access((real as NSString).deletingLastPathComponent, W_OK) != 0 {
@@ -214,9 +218,13 @@ struct NativeFileProvider: FileProviding {
     // Compared by path COMPONENT, so `/a/bc` is not inside `/a/b`.
     let rootComponents = URL(fileURLWithPath: realRoot).pathComponents
     let components = URL(fileURLWithPath: real).pathComponents
-    guard components.count >= rootComponents.count,
-      Array(components.prefix(rootComponents.count)) == rootComponents
-    else { throw FileServiceError.refused("outside the repository root") }
+    let inside =
+      components.count >= rootComponents.count
+      && Array(components.prefix(rootComponents.count)) == rootComponents
+    // `.follow` (a file tab) reads a link's target wherever it is; the caller makes it read-only.
+    guard inside || symlinks == .follow else {
+      throw FileServiceError.refused("outside the repository root")
+    }
 
     var info = stat()
     guard fstat(descriptor, &info) == 0 else {

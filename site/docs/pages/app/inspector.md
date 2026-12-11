@@ -159,7 +159,7 @@ Type in a file tab to change the file, and choose **File ▸ Save** (<kbd>⌘S</
 
 - A tab with unsaved changes shows a dot in place of its close button. Hover over the tab to close it.
 - The same file open in two tabs, splits or windows is one set of changes: an edit shows in each, and **Edit ▸ Undo** undoes the last edit whichever tab made it. Each tab keeps its own cursor and scroll position.
-- A save keeps the file's line endings (LF or CRLF), whether it ends in a newline, and its permissions. It replaces the file in one step, so nothing ever reads a half-written file. It does not keep the file's owner, extended attributes or ACLs, and a file with hard links is replaced by a new file. A symbolic link stays a link, and the file it points to is saved.
+- A save keeps the file's line endings (LF or CRLF), whether it ends in a newline, and its permissions, except the setuid and setgid bits, which a save clears. It replaces the file in one step, so nothing ever reads a half-written file. It does not keep the file's owner, extended attributes or ACLs, and a file with hard links is replaced by a new file. A symbolic link stays a link, and the file it points to is saved.
 - Saving never stops you typing. If a save fails, a bar at the top of the tab says why, with **Retry**, and the changes stay unsaved. A workroom whose host is offline says **Couldn't save: host is offline**. Nothing is saved on its own when the host comes back.
 - If the file changed on disk since you opened it, Workroom asks before it saves. **Overwrite** replaces it with your changes; **Cancel** keeps editing.
 - Closing the last tab or window that shows a file with unsaved changes asks whether to save them first: **Save**, **Don't Save** or **Cancel**.
@@ -170,6 +170,7 @@ Some files open read-only. A lock in place of the file's icon in the tab's title
 
 - you don't have permission to write the file, or its folder;
 - the file is inside `.git`;
+- the file is a symbolic link to a file outside the workroom;
 - the file isn't UTF-8 text, which a bar above the text also says;
 - the workroom's host runs a Workroom too old to save files.
 

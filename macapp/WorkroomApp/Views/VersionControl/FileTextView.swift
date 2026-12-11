@@ -151,7 +151,10 @@ struct FileTextView: NSViewRepresentable {
       self.tokens = tokens
       highlighter?.stop()
       textView.delegate = self
-      textView.setText(document.text as String)
+      // Not clearing the history: until `attach` gives the view this document's, the one it holds
+      // may be another document's, which that file's other tabs still undo through. A document
+      // clears its own when a read replaces its text.
+      textView.setText(document.text as String, clearingUndo: false)
       // At its top, the top inset above it: the clip view starts at 0 until it is scrolled,
       // which put the text 8 points higher than after any later scroll or zoom.
       let clip = container.scrollView.contentView

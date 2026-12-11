@@ -168,6 +168,9 @@ enum Backend {
 pub enum Symlinks {
     /// The file viewer: follow links, but only to a target inside the root.
     FollowWithinRoot,
+    /// A file tab (#896): follow links wherever they lead. A target outside the root is read, and
+    /// answered as unwritable (`"outside"`): `write` refuses it.
+    Follow,
     /// Diff highlighting: a link's diff is its target's PATH TEXT, not its contents, so a leaf link
     /// is refused outright (and an intermediate directory link must still stay inside the root).
     Refuse,
@@ -1092,6 +1095,8 @@ enum Unwritable {
     File,
     /// This daemon's user may not write the file's folder, which the rename over it needs.
     Folder,
+    /// A link led outside the root (`Symlinks::Follow`), where `write` never goes.
+    Outside,
 }
 
 impl Unwritable {
@@ -1100,6 +1105,7 @@ impl Unwritable {
             Unwritable::Git => "git",
             Unwritable::File => "file",
             Unwritable::Folder => "folder",
+            Unwritable::Outside => "outside",
         }
     }
 
@@ -1162,7 +1168,7 @@ fn open_read_file(
             | libc::O_NOCTTY
             | match mode {
                 Symlinks::Refuse => libc::O_NOFOLLOW,
-                Symlinks::FollowWithinRoot => 0,
+                Symlinks::FollowWithinRoot | Symlinks::Follow => 0,
             },
     );
     let file = options.open(root.join(relative)).map_err(|error| {
@@ -1173,7 +1179,8 @@ fn open_read_file(
         }
     })?;
     let real_path = descriptor_path(file.as_raw_fd())?;
-    if !real_path.starts_with(&real_root) {
+    let outside = !real_path.starts_with(&real_root);
+    if outside && mode != Symlinks::Follow {
         return Err(FileError::Refused("outside the repository root".into()));
     }
     let metadata = file.metadata()?;
@@ -1192,7 +1199,11 @@ fn open_read_file(
         file,
         size: metadata.len(),
         mode: metadata.permissions().mode() & 0o7777,
-        unwritable: Unwritable::of(&real_path, &real_root),
+        unwritable: if outside {
+            Some(Unwritable::Outside)
+        } else {
+            Unwritable::of(&real_path, &real_root)
+        },
     })
 }
 
@@ -1378,6 +1389,12 @@ fn write_file(
     }
     if on_disk != expected {
         return Err(FileError::Conflict(on_disk));
+    }
+    // The rename needs only the folder's write permission, so a file made read-only since its tab
+    // opened would be replaced: asked again here, as a read would report it.
+    // SAFETY: `folder` is open and `leaf` NUL-terminated, both outliving the call.
+    if unsafe { libc::faccessat(folder.as_raw_fd(), leaf.as_ptr(), libc::W_OK, 0) } != 0 {
+        return Err(FileError::Refused("not writable".into()));
     }
     let mode = mode & !SET_ID_BITS;
     replace_at(&folder, &leaf, content, mode)?;

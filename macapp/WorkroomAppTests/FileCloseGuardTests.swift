@@ -74,7 +74,7 @@ final class FileCloseGuardTests: XCTestCase {
     let tab = store.terminals.openFilePreview(
       FileDescriptor(path: "a.txt", isPreview: true), for: target)
     var asked: [String] = []
-    store.closeFlow.askUnsavedForTesting = { name in
+    store.closeFlow.askUnsavedForTesting = { name, _ in
       asked.append(name)
       return .cancel
     }
@@ -84,7 +84,7 @@ final class FileCloseGuardTests: XCTestCase {
     XCTAssertEqual(asked, ["a.txt"])
     XCTAssertNotNil(store.terminals.tab(tab, for: target), "Cancel keeps the tab")
 
-    store.closeFlow.askUnsavedForTesting = { _ in .dontSave }
+    store.closeFlow.askUnsavedForTesting = { _, _ in .dontSave }
     store.requestCloseTerminalTab(tab, for: target)
     try await waitUntil { store.terminals.tab(tab, for: target) == nil }
     XCTAssertFalse(FileDocuments.shared.isDirty(keys[0]), "Don't Save forgets the changes")

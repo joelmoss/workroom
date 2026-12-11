@@ -968,6 +968,8 @@ public final class DaemonClient: @unchecked Sendable {
         }
       }
       guard bytes.count <= Self.maxRequest else {
+        // A file save's request: the file is too large to save, as it would be to read.
+        if service == .file { throw FileServiceError.tooLarge }
         throw VCSError.partialData("VCS request is too large.")
       }
     }
