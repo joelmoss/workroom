@@ -19,12 +19,16 @@ final class FileTabUITests: XCTestCase {
 
   private func launchedApp() -> XCUIApplication {
     let app = XCUIApplication()
+    launch(app)
+    return app
+  }
+
+  private func launch(_ app: XCUIApplication) {
     app.launchArguments += ["-WorkroomUITestFixture", "1"]
     app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
     app.launchArguments += ["-WorkroomUITestInspectorSection", "changes"]
     app.launch()
     app.activate()
-    return app
   }
 
   private func element(_ app: XCUIApplication, id: String) -> XCUIElement {
@@ -224,6 +228,75 @@ final class FileTabUITests: XCTestCase {
   }
 
   /// Opens File, reads whether `title` is enabled, and closes the menu again.
+  /// An edit, then the file changed by another program (the fixture's, on the first edit), shows
+  /// the changed-on-disk banner (#897) with its tab's warning glyph. Compare opens one diff tab,
+  /// and choosing again focuses it; Reload takes the file, closes Compare and clears the banner.
+  func testAFileChangedOnDiskWhileEditedShowsTheBannerUntilReload() {
+    let app = XCUIApplication()
+    app.launchArguments += ["-WorkroomUITestChangeOnDisk", "1"]
+    launch(app)
+    _ = openGemfile(app)
+    app.typeKey(.upArrow, modifierFlags: .command)
+    app.typeText("# mine ")
+
+    let banner = element(app, id: "file.disk.changed")
+    XCTAssertTrue(
+      banner.waitForExistence(timeout: 15), "the file changed on disk: the banner shows")
+    XCTAssertTrue(
+      element(app, id: "file.disk.message").label.contains("Changed on disk"),
+      "the banner says what happened")
+    let chip = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@", "Unsaved changes, Changed on disk"))
+      .firstMatch
+    XCTAssertTrue(chip.exists, "the tab says it too")
+    element(app, id: "file.disk.compare").click()
+    let compareTitle = NSPredicate(format: "label CONTAINS %@", "Gemfile: Disk ↔ Unsaved")
+    let compare = app.descendants(matching: .any).matching(compareTitle)
+    XCTAssertTrue(compare.firstMatch.waitForExistence(timeout: 10), "Compare opens its tab")
+
+    // Back to the file tab, whose banner is still there, and Reload.
+    let fileChip = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label BEGINSWITH %@", "Gemfile, Unsaved")).firstMatch
+    XCTAssertTrue(fileChip.waitForExistence(timeout: 5))
+    fileChip.click()
+    XCTAssertTrue(element(app, id: "file.disk.reload").waitForExistence(timeout: 5))
+    element(app, id: "file.disk.reload").click()
+
+    let gone = NSPredicate(format: "exists == false")
+    wait(
+      for: [
+        expectation(for: gone, evaluatedWith: banner),
+        expectation(for: gone, evaluatedWith: compare.firstMatch),
+      ], timeout: 10)
+    XCTAssertTrue(
+      app.textViews.matching(
+        NSPredicate(format: "value BEGINSWITH %@", "# UITEST_CHANGED_ON_DISK")
+      ).firstMatch.waitForExistence(timeout: 5), "Reload shows the file as it is on disk")
+  }
+
+  /// Keep Mine clears the banner and keeps the edit, still unsaved (#897).
+  func testKeepMineKeepsTheEditAndClearsTheBanner() {
+    let app = XCUIApplication()
+    app.launchArguments += ["-WorkroomUITestChangeOnDisk", "1"]
+    launch(app)
+    _ = openGemfile(app)
+    app.typeKey(.upArrow, modifierFlags: .command)
+    app.typeText("# mine ")
+    let banner = element(app, id: "file.disk.changed")
+    XCTAssertTrue(banner.waitForExistence(timeout: 15))
+    element(app, id: "file.disk.keepMine").click()
+    wait(
+      for: [expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: banner)],
+      timeout: 10)
+    XCTAssertTrue(
+      app.textViews.matching(NSPredicate(format: "value BEGINSWITH %@", "# mine "))
+        .firstMatch.exists, "the edit stays")
+    XCTAssertTrue(
+      app.descendants(matching: .any)
+        .matching(NSPredicate(format: "label CONTAINS %@", "Unsaved changes")).firstMatch.exists,
+      "still unsaved")
+  }
+
   private func isFileMenuItemEnabled(_ app: XCUIApplication, _ title: String) -> Bool {
     app.menuBars.menuBarItems["File"].click()
     let item = app.menuBars.menuBarItems["File"].menuItems[title]

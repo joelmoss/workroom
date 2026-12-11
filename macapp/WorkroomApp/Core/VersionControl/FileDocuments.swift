@@ -41,7 +41,32 @@ final class FileDocuments {
 
   fileprivate func setDirty(_ key: Key, _ dirty: Bool) {
     if dirty { dirtyKeys.insert(key) } else { dirtyKeys.remove(key) }
+    #if DEBUG
+      if dirty { UITestFixture.bufferDirtied(key) }
+    #endif
   }
+
+  /// The files whose buffers are changed or deleted on disk (#897), for their tabs' glyph and
+  /// tooltip and the unsaved changes sheet. Observed, as `dirtyKeys` is.
+  private(set) var diskStates: [Key: FileDocument.Disk] = [:]
+
+  /// Posted, with the file's `Key` as its object, when a buffer's change on disk is settled or the
+  /// buffer goes: its Compare tabs close (#897).
+  static let compareEnded = Notification.Name("FileDocuments.compareEnded")
+
+  fileprivate func setDisk(_ key: Key, _ disk: FileDocument.Disk, was: FileDocument.Disk) {
+    diskStates[key] = disk == .inStep ? nil : disk
+    if case .changed = was, !Self.isChanged(disk) {
+      NotificationCenter.default.post(name: Self.compareEnded, object: key)
+    }
+  }
+
+  private static func isChanged(_ disk: FileDocument.Disk) -> Bool {
+    if case .changed = disk { true } else { false }
+  }
+
+  /// The file's document if one is open, without making one: what a Compare tab reads.
+  func existingDocument(for key: Key) -> FileDocument? { documents[key] }
 
   init(router: RepositoryRouter = .shared, byteBudget: Int = 32 * 1024 * 1024) {
     self.router = router
@@ -163,6 +188,9 @@ final class FileDocuments {
   func discard(_ key: Key) {
     guard let document = documents.removeValue(forKey: key) else { return }
     setDirty(key, false)
+    if diskStates.removeValue(forKey: key) != nil {
+      NotificationCenter.default.post(name: Self.compareEnded, object: key)
+    }
     document.close()
     used.removeAll { $0 == key }
     unwatchIfUnused(key)
@@ -197,6 +225,13 @@ extension FileDocuments.Key {
     self.init(
       directory: descriptor.root ?? target.path, path: descriptor.path,
       location: descriptor.root == nil ? target.remoteLocation : nil)
+  }
+
+  /// The buffer a diff tab of `target` is of: Compare's (#897).
+  init(diff descriptor: DiffDescriptor, in target: TerminalTarget) {
+    self.init(
+      directory: descriptor.repositoryRoot ?? target.path, path: descriptor.path,
+      location: descriptor.repositoryRoot == nil ? target.remoteLocation : nil)
   }
 }
 
@@ -276,13 +311,15 @@ final class FileDocument {
   /// question: its tabs don't show theirs meanwhile.
   var isClosing = false
   /// How the file on disk stands against the buffer (#897): what its tabs' banners show.
-  private(set) var disk: Disk = .inStep
+  private(set) var disk: Disk = .inStep {
+    didSet { if disk != oldValue { owner?.setDisk(key, disk, was: oldValue) } }
+  }
   /// The file's text on disk while it is changed on disk and is text: what Compare shows on its
   /// left, and what Reload takes. Nil for a file that became binary or too large.
   private(set) var diskText: String?
 
   /// How a buffer's file on disk stands against it.
-  enum Disk: Equatable {
+  enum Disk: Hashable {
     /// As the buffer last loaded or saved it, or a clean buffer that took what is there now.
     case inStep
     /// Changed since the buffer loaded it, while the buffer is dirty: the hash of what is there

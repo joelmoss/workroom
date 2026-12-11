@@ -133,8 +133,13 @@ final class AppStore: ObservableObject {
   /// Retains the `NSWindow.didUpdate` observer that keeps the title out of the title bar (issue #70).
   @ObservationIgnored private var titleVisibilityObserver: NSObjectProtocol?
 
+  /// Retains the observer that closes a buffer's Compare tabs (#897).
+  // `nonisolated(unsafe)`: set in `init`, read again only in `deinit`.
+  @ObservationIgnored nonisolated(unsafe) private var compareEndedObserver: NSObjectProtocol?
+
   deinit {
     for token in frameObservers { NotificationCenter.default.removeObserver(token) }
+    if let compareEndedObserver { NotificationCenter.default.removeObserver(compareEndedObserver) }
     // A closed window no longer holds its workroom's host connected (#356).
     RemoteHosts.shared.reachability.select(nil, in: ObjectIdentifier(self))
     // Nor does it follow its terminal's repository any more (#807).
@@ -1095,6 +1100,26 @@ final class AppStore: ObservableObject {
     // Hydrate the (global) inspector section layout once at launch — it's shared across all
     // workrooms, so it's loaded here rather than re-loaded on every selection change (issue #24).
     loadInspectorState()
+    // A buffer's Compare tab goes once its changes on disk are settled (#897), in every window.
+    compareEndedObserver = NotificationCenter.default.addObserver(
+      forName: FileDocuments.compareEnded, object: nil, queue: .main
+    ) { [weak self] note in
+      guard let key = note.object as? FileDocuments.Key else { return }
+      MainActor.assumeIsolated { self?.closeCompareTabs(for: key) }
+    }
+  }
+
+  /// Close every tab comparing `key`'s file on disk with its buffer (#897).
+  func closeCompareTabs(for key: FileDocuments.Key) {
+    for targetID in terminals.heldTargetIDs {
+      guard let target = terminalTarget(forID: targetID) else { continue }
+      for tab in terminals.allTabs(for: target) {
+        guard case .diff(let diff) = tab.content, diff.source == .unsaved,
+          FileDocuments.Key(diff: diff, in: target) == key
+        else { continue }
+        terminals.closeTab(tab.id, for: target)
+      }
+    }
   }
 
   /// Everything `TerminalPanes` reports. `onEvent` calls this inline the moment an event happens,

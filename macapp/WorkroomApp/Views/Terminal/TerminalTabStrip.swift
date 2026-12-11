@@ -144,6 +144,12 @@ struct TerminalTabStrip: View {
     return FileDocuments.shared.isDirty(.init(file: descriptor, in: target))
   }
 
+  /// How `tab`'s file on disk stands against its buffer when it isn't in step (#897).
+  private func disk(_ tab: TerminalTab) -> FileDocument.Disk? {
+    guard case .file(let descriptor) = tab.content else { return nil }
+    return FileDocuments.shared.diskStates[.init(file: descriptor, in: target)]
+  }
+
   /// The chips themselves plus the hairline that sets the inline "+" apart — everything that scrolls
   /// and stays put across an overflow flip. Measured as one run for the overflow predicate (by
   /// `OverflowingTabScroller`, which also lays the row out with the leading inset: in a split group the
@@ -184,7 +190,7 @@ struct TerminalTabStrip: View {
           statusLines: ProgramStatusPresentation.tooltipLines(
             for: tab, of: target, hosts: programStatus.hosts),
           isPoppedOut: panes.detachedTabIDs.contains(tab.id),
-          hasUnsavedChanges: hasUnsavedChanges(tab)
+          hasUnsavedChanges: hasUnsavedChanges(tab), disk: disk(tab)
         ) {
           host.requestCloseTerminalTab(tab.id, for: target)
         }
@@ -485,7 +491,23 @@ private struct TerminalTabChip: View {
   var isPoppedOut = false
   /// A file tab whose buffer has unsaved changes (#896): a dot in the file glyph's place.
   var hasUnsavedChanges = false
+  /// A file tab whose file changed or went on disk (#897): changed puts a warning glyph in the
+  /// dot's place; both say so in the tooltip.
+  var disk: FileDocument.Disk? = nil
   let onClose: () -> Void
+
+  /// What the tooltip and VoiceOver add for `disk`.
+  private var diskNote: String? {
+    switch disk {
+    case .changed: "Changed on disk"
+    case .deleted: "Deleted on disk"
+    case .inStep, nil: nil
+    }
+  }
+
+  private var isChangedOnDisk: Bool {
+    if case .changed = disk { true } else { false }
+  }
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.themeTokens) private var tokens
 
@@ -522,6 +544,7 @@ private struct TerminalTabChip: View {
     var parts = [title]
     if isPoppedOut { parts.append(PoppedOutMark.label) }
     if hasUnsavedChanges { parts.append("Unsaved changes") }
+    if let diskNote { parts.append(diskNote) }
     // The chip is one element, so the Agents tab's badge is said here (#754).
     let waiting = tab.content.agentsState == nil ? 0 : AgentsDirectory.shared.needsYouCount
     if waiting > 0 { parts.append(AgentsNeedsYouBadge.help(waiting)) }
@@ -545,7 +568,8 @@ private struct TerminalTabChip: View {
   private func tooltip(_ title: String) -> String {
     // Hovering the chip anywhere says it, not only over the unsaved dot (#896).
     let unsaved = hasUnsavedChanges ? ["Unsaved changes"] : []
-    return ([tab.filePath ?? tab.content.fullTitle(title)] + unsaved + statusLines)
+    let disk = diskNote.map { [$0] } ?? []
+    return ([tab.filePath ?? tab.content.fullTitle(title)] + unsaved + disk + statusLines)
       .joined(separator: "\n")
   }
 
@@ -598,9 +622,18 @@ private struct TerminalTabChip: View {
         Image(systemName: glyph)
           .font(.system(size: 9, weight: .semibold))
           .foregroundStyle(tokens.fgMuted)
-          .opacity(hasUnsavedChanges ? 0 : 1)
+          .opacity(hasUnsavedChanges || isChangedOnDisk ? 0 : 1)
           .overlay {
-            if hasUnsavedChanges { UnsavedDot() }
+            // Changed on disk (#897) outranks the dot: it is the one that needs a choice.
+            if isChangedOnDisk {
+              Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(tokens.warning)
+                .help("Changed on disk")
+                .accessibilityIdentifier("tab.changedOnDisk")
+            } else if hasUnsavedChanges {
+              UnsavedDot()
+            }
           }
           .accessibilityHidden(true)
       }

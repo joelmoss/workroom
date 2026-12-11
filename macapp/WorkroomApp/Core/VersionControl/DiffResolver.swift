@@ -64,6 +64,8 @@ struct DiffResolver: Sendable {
       return await resolveCommit(commitID: commitID, path: descriptor.path, root: root)
     case .gitWorktree:
       return await resolveWorking(path: descriptor.path, root: root)
+    case .unsaved:
+      return .failed("Not a repository diff")  // `DiffLoader` diffs the buffer itself
     }
   }
 
@@ -81,6 +83,8 @@ struct DiffResolver: Sendable {
       case .gitWorktree:
         return Self.interpret(
           try await provider.workingFileDiff(path: descriptor.path))
+      case .unsaved:
+        return .failed("Not a repository diff")  // `DiffLoader` diffs the buffer itself
       }
     } catch let error as VCSError { return .failed(Self.message(for: error)) } catch {
       return .failed(error.localizedDescription)
@@ -230,6 +234,8 @@ extension DiffResolver {
         root: root, rev: commitID, path: descriptor.path)
     case .gitWorktree:
       return await readWorkingFile(path: descriptor.path, in: dir)
+    case .unsaved:
+      return nil
     }
   }
 
@@ -251,6 +257,8 @@ extension DiffResolver {
     case .gitWorktree:
       return try? await provider?.workingBaseFileContent(
         root: root, path: descriptor.path)
+    case .unsaved:
+      return nil
     }
   }
 
@@ -263,6 +271,8 @@ extension DiffResolver {
     case .commit(let revision):
       return try? await router.reader(for: location).fileContent(
         rev: revision, path: descriptor.path)
+    case .unsaved:
+      return nil  // `DiffLoader` reads Compare's sides from the buffer
     }
   }
 
@@ -275,6 +285,8 @@ extension DiffResolver {
       return try? await provider.commitParentFileContent(commitID: revision, path: descriptor.path)
     case .gitWorktree:
       return try? await provider.workingBaseFileContent(path: descriptor.path)
+    case .unsaved:
+      return nil  // `DiffLoader` reads Compare's sides from the buffer
     }
   }
 

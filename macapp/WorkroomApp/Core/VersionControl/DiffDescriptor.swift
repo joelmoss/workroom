@@ -10,6 +10,9 @@ import WorkroomVCS
 enum DiffSource: Equatable, Hashable, Sendable {
   case gitWorktree
   case commit(String)
+  /// A buffer changed on disk (#897): the file on disk against the buffer's unsaved text, both as
+  /// they are now. Compare's tab: never restored, since the buffer isn't.
+  case unsaved
 }
 
 /// The `.diff` payload of a content tab (issue #66): which file, its change kind, where its diff

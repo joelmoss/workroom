@@ -475,10 +475,12 @@ const SERVICES: &[JsonService] = &[
         name: "File",
         wire: "JSON on the VCS service's chunked envelope: \
                `{\"version\": 1, \"method\", \"root\", …}` with `path`, `symlinks`, `max_bytes`, \
-               `subscription`, `content` and `expected_sha256` as it needs them. Paths are relative \
+               `subscription`, `content`, `expected_sha256` and `expect_absent` as it needs them. \
+               Paths are relative \
                to the repository and resolved where its files are. The app sends it as it sends VCS \
                requests, falling back to reading a local workroom's files itself; a save has no \
-               such fallback. Nightly only: the daemon takes versions 1 and 2 (2 adds `write`) and \
+               such fallback. Nightly only: the daemon takes versions 1 to 3 (2 adds `write`, 3 \
+               its `expect_absent`) and \
                answers each request in the version it was asked in, so an app that knows only 1 \
                still gets 1; a request it can't parse is answered at 1. A request too large for one \
                envelope may come in chunks, as a VCS request does: each payload starts `0x02`, then \
@@ -541,8 +543,13 @@ const SERVICES: &[JsonService] = &[
                         written and the link kept. A file that no longer hashes to \
                         `expected_sha256` is a `Conflict` error whose text is the hash on disk, \
                         unless it already holds `content`. A path out of the repository or \
-                        through `.git` is refused, and a missing file is not created.",
-                app: "Saving a file tab.",
+                        through `.git` is refused, and a missing file is not created. Version 3 \
+                        takes `expect_absent: true` in place of `expected_sha256`: the file is \
+                        created, with mode 0644, only where none exists, by linking a temporary \
+                        file into its folder, so one that appears meanwhile is never replaced. A \
+                        file found there is a `Conflict` with its hash, unless it holds `content`; \
+                        a missing folder is `NotFound`.",
+                app: "Saving a file tab, and saving one whose file was deleted.",
             },
             Request {
                 method: "resolve",

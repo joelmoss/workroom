@@ -98,6 +98,27 @@ import os
       flag(defaultsKey)
     }
 
+    /// `-WorkroomUITestChangeOnDisk 1` (#897): the first edit to the seeded `Gemfile`'s buffer
+    /// makes "another program" change the file on disk, as an agent would, so the changed-on-disk
+    /// banner shows. The test runner can't write the fixture's files itself.
+    static var changesFileOnDisk: Bool { fixtureFlag && flag("WorkroomUITestChangeOnDisk") }
+
+    /// The text the fixture's other program writes to the seeded file.
+    static let changedOnDiskContent = "# UITEST_CHANGED_ON_DISK\n" + seededFileContent
+
+    /// Called as a buffer gets unsaved changes: under `changesFileOnDisk`, changes the seeded file
+    /// on disk once, a moment later.
+    @MainActor static func bufferDirtied(_ key: FileDocuments.Key) {
+      guard changesFileOnDisk, key.path == seededFileName, !changedOnDisk else { return }
+      changedOnDisk = true
+      let url = URL(fileURLWithPath: key.directory).appendingPathComponent(key.path)
+      Task.detached {
+        try? await Task.sleep(for: .milliseconds(300))
+        try? changedOnDiskContent.write(to: url, atomically: true, encoding: .utf8)
+      }
+    }
+    @MainActor private static var changedOnDisk = false
+
     /// `-WorkroomUITestRailway signedOut|signedIn|gone` (#627, #629): Railway's account is
     /// `RailwayStub`, with the refresh token in memory (kept from before for `signedIn` and
     /// `gone`), so the setup sheet signs in, lists workspaces and signs out with no Railway,
@@ -1852,6 +1873,7 @@ import os
       switch source {
       case .gitWorktree: return "git-worktree"
       case .commit(let id): return "commit-\(id)"
+      case .unsaved: return "unsaved"
       }
     }
 

@@ -567,6 +567,20 @@ struct PaneLeafView: View {
     }
   }
 
+  /// Compare's sides as they now are (#897), read here so the pane follows both: the buffer as it
+  /// is edited and the file as it changes on disk. Zero for any other diff.
+  private func compareRevision(_ descriptor: DiffDescriptor) -> Int {
+    guard descriptor.source == .unsaved,
+      let document = FileDocuments.shared.existingDocument(
+        for: FileDocuments.Key(diff: descriptor, in: target))
+    else { return 0 }
+    var hasher = Hasher()
+    hasher.combine(document.revision)
+    hasher.combine(document.disk)
+    hasher.combine(document.diskText)
+    return hasher.finalize()
+  }
+
   /// A content pane's centre (diff / file / changeset), with its chip's context menu.
   @ViewBuilder private func contentPane(_ tab: TerminalTab?) -> some View {
     switch content {
@@ -580,7 +594,8 @@ struct PaneLeafView: View {
         descriptor: descriptor, directory: descriptor.repositoryRoot ?? target.path,
         repositoryLocation: target.remoteLocation,
         viewModeOverride: tab?.diffViewModeOverride,
-        isFocused: focused, find: host.contentFind, cannedDiffs: host.cannedDiffs
+        isFocused: focused, find: host.contentFind, cannedDiffs: host.cannedDiffs,
+        revision: compareRevision(descriptor)
       )
       if let tab {
         contentPanel(
@@ -606,7 +621,17 @@ struct PaneLeafView: View {
         find: host.contentFind,
         // An edit to the file, in any of its tabs, keeps this tab open if it's the preview (#896).
         // `persist` leaves any other tab as it is.
-        onEdit: { [panes, target, tabID] in panes.persist(tabID, for: target) }
+        onEdit: { [panes, target, tabID] in panes.persist(tabID, for: target) },
+        // Changed on disk's Compare (#897): one tab, in this pane's workroom, focused if open.
+        onCompare: { [panes, target] in
+          panes.openDiffPersistent(
+            DiffDescriptor(
+              path: descriptor.path, change: .modified, source: .unsaved, isPreview: false,
+              repositoryRoot: descriptor.root),
+            for: target)
+        },
+        // Deleted on disk's Close Tab: asks first when the buffer has unsaved changes.
+        onCloseTab: { [host, target, tabID] in host.requestCloseTerminalTab(tabID, for: target) }
       )
       if let tab {
         contentPanel(

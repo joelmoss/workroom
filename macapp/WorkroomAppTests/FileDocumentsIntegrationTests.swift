@@ -1,5 +1,6 @@
 import DaemonConnection
 import TextEngine
+import WorkroomGit
 import WorkroomVCS
 import XCTest
 
@@ -530,6 +531,38 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
       XCTAssertEqual(try disk("a.txt", in: root), "mine one\n")
       withExtendedLifetime(view) {}
     }
+  }
+
+  /// What the tabs, the sheet and Compare read (#897): the file's disk state, the row reason, the
+  /// diff from disk to buffer, and the notice that closes Compare once the change is settled.
+  func testAChangedOnDiskBufferIsMarkedForItsTabsSheetAndCompareUntilSettled() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\ntwo\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    let key = document.key
+    document.edit(in: NSRange(location: 0, length: 0), with: "mine ")
+    try write("one\n2\n", to: "a.txt", in: root)
+    _ = await waitUntil { document.disk != .inStep }
+    guard case .changed = documents.diskStates[key] else {
+      return XCTFail("the tabs read the change: \(String(describing: documents.diskStates[key]))")
+    }
+    XCTAssertEqual(FileCloseGuard.diskReason(document), "Changed on disk")
+
+    let raw = try XCTUnwrap(
+      TextDiff.unified(
+        from: try XCTUnwrap(document.diskText), to: document.text as String, path: "a.txt"))
+    let changed = UnifiedDiff.parse(raw).hunks.flatMap(\.lines).filter { $0.kind != .context }
+    XCTAssertEqual(
+      changed.map(\.text), ["one", "2", "mine one", "two"], "disk on the left, buffer on the right")
+
+    // Filtered by value: the notice boxes the key afresh, which `object:` would compare by identity.
+    let ended = expectation(forNotification: FileDocuments.compareEnded, object: nil) {
+      $0.object as? FileDocuments.Key == key
+    }
+    document.keepMine()
+    await fulfillment(of: [ended], timeout: 2)
+    XCTAssertNil(documents.diskStates[key])
+    XCTAssertNil(FileCloseGuard.diskReason(document))
   }
 
   func testKeepMineHoldsOnlyUntilTheFileChangesAgain() async throws {
