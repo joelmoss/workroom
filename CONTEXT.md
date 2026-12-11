@@ -67,6 +67,16 @@ The patch for one file in a changeset.
 A content tab showing one working-tree file, which the user can edit and save, on this Mac or on a host. Workroom opens files only in file tabs, never in an outside editor.
 _Avoid_: File viewer, file editor, Open in Editor
 
+**Buffer**:
+The text of one file open in one workroom, shared by every file tab, split and window showing that file. Typing changes the buffer; saving writes it to the file.
+
+**Dirty**:
+A buffer whose text differs from what it last loaded or saved. Its file tabs show a dot in place of the close button.
+_Avoid_: Modified, unsaved file (the file on disk is unchanged; the buffer is what differs)
+
+**Read-only file tab**:
+A file tab that refuses typing because Workroom won't write the file: no write permission, inside `.git/`, not UTF-8, or on a host whose daemon is too old to save. A lock takes the place of the file icon in its title bar.
+
 **Go to File**:
 Finding a file in the focused workroom by typing part of its path, and opening it in a file tab.
 _Avoid_: Quick Open, file picker
