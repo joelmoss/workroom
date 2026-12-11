@@ -19,6 +19,10 @@ public struct CaretMetrics: Equatable, Sendable {
   /// A "0"'s width: a block's, underline's or hollow block's where it covers no character.
   public let characterWidth: CGFloat
 
+  /// The caret's height: the text's, centred in its row, but never taller than the row. A line
+  /// height under 1 clips the caret to its row, so it never covers the lines above and below.
+  public var caretHeight: CGFloat { min(textHeight, rowHeight) }
+
   public init(font: NSFont, lineHeight: CGFloat = 1) {
     let zero = CTLineCreateWithAttributedString(
       NSAttributedString(string: "0", attributes: [.font: font]))
