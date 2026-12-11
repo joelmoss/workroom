@@ -282,6 +282,14 @@ _Avoid_: Hooks (alone), Workroom hooks, project hooks
 The sidebar's third view, beside Open Tabs and Projects (ADR 0083's switcher; ⌃⌘A): a compact list of every coding agent, grouped by status, whose rows go to their terminals, headed by an Overview row that opens the Agents tab (#754). Shown only while Agents is on in Labs.
 _Avoid_: Coding Agents view, agents section, dock
 
+**Agent card**:
+What the Agents view shows beside a row the pointer rests on, or the row chosen with the arrow keys: everything the row cuts short, and what matters for its status, such as a held request and its answers, or the screen's last lines. It belongs to the Agents view alone.
+_Avoid_: Hover card, tooltip, popover, quick look
+
+**Peek**:
+An agent card grown to show the coding agent's screen as it is now, live, without going to its terminal.
+_Avoid_: Preview (the Agents panel's), quick look, expanded card
+
 **Agents tab**:
 A tab like any other (⇧⌘A, Go ▸ Agents; at most one per window or Quick Terminal panel, standalone when opened, movable anywhere a terminal moves; ADR 0077), listing every coding agent in every window and on every host, grouped by status, where requests can be answered and any terminal opened (#754). Shown only while Agents is on in Labs.
 _Avoid_: Coding Agents tab, dashboard, overview (alone)
