@@ -329,6 +329,8 @@ private struct AgentCardRoot: View {
         .flatMap { VCSStatusService.shared.workroomStatuses[$0] }
       let card = AgentCard(row: row, session: session, workroomStatus: status)
       let isPeek = presenter.isPeek
+      let onScreen: [String] =
+        if case .needsYou(let request) = card.content { request.onScreen } else { [] }
       // A conversation the app keeps after its terminal ended has no screen to read.
       let screen =
         session == nil
@@ -336,7 +338,8 @@ private struct AgentCardRoot: View {
         : AgentCardScreen.part(
           screen: presenter.preview.session == id ? presenter.preview.screen : .loading,
           lastCapture: model.lastCapture?.session == id ? model.lastCapture?.text : nil,
-          isStale: card.isStale, tailLines: card.screenTailLines, isPeek: isPeek)
+          isStale: card.isStale, tailLines: card.screenTailLines, isPeek: isPeek,
+          onScreen: onScreen)
       let shape = RoundedRectangle(
         cornerRadius: AgentCardMetrics.cornerRadius, style: .continuous)
       AgentCardHeightLayout(
