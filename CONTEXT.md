@@ -78,7 +78,7 @@ _Avoid_: Modified, unsaved file (the file on disk is unchanged; the buffer is wh
 A file tab that refuses typing because Workroom won't write the file: no write permission, inside `.git/`, not UTF-8, or on a host whose daemon is too old to save. A lock takes the place of the file icon in its title bar.
 
 **Go to File**:
-Finding a file in the focused workroom by typing part of its path, and opening it in a file tab.
+Finding a file by typing part of its path, and opening it in a file tab. It searches the focused target's repository: a workroom's or project's working tree, or, for a standalone terminal, the git repository containing its folder. Files inside ignored folders are never found.
 _Avoid_: Quick Open, file picker
 
 **Find in Workroom**:
