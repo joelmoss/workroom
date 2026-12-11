@@ -268,6 +268,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
           || KeyChord.functionKeyCodes.contains(Int(event.keyCode))
         ? KeyChord(event) : nil
       let match = chord.flatMap { Shortcuts.current.match($0) }
+      // Go to File's box is open in this window (#903): it holds the keys. Every Workroom
+      // shortcut but its own ⌘P is held back, so ⌘W or ⌘T can't change the tabs under it. Typing
+      // and the standard keys (copy, paste, undo, select all, Quit) go on to its field and the
+      // menus, as they do in the Agents panel.
+      if let match, match.action != .goToFile,
+        MainActor.assumeIsolated({
+          GoToFilePresenter.shared.isShown(in: event.window ?? NSApp.keyWindow)
+        })
+      {
+        return nil
+      }
       // ⌘D and ⌘F inside a theme list (the ⌘⇧K picker, Settings ▸ Themes): star the highlighted
       // theme, and the favourites filter. Ahead of every registry shortcut, since both keys are
       // other commands' (Split Right, Find) everywhere else; `ThemeListKeys` takes them only while
