@@ -136,6 +136,10 @@ struct CaretAppearanceTests {
     let caret = try caretView(textView)
     #expect(caret.frame.minY >= row.minY - 0.5)
     #expect(caret.frame.maxY <= row.maxY + 0.5)
+    // What a view that draws the caret alone (Settings ▸ Editor's preview) clips it to.
+    let metrics = CaretMetrics(font: textView.font, lineHeight: 0.8)
+    #expect(metrics.caretHeight < metrics.textHeight)
+    #expect(abs(caret.frame.height - metrics.caretHeight) <= 0.5)
   }
 
   @Test("Scrolling to the caret brings its whole row into view, not only the text")
@@ -168,6 +172,7 @@ struct CaretAppearanceTests {
     let tall = CaretMetrics(font: textView.font, lineHeight: 2)
     #expect(abs(tall.rowHeight - rect(textView, 1).height) < 0.01, "a row at line height 2")
     #expect(tall.textHeight == metrics.textHeight, "the caret keeps the text's height")
+    #expect(tall.caretHeight == tall.textHeight)
   }
 
   // MARK: - Helpers

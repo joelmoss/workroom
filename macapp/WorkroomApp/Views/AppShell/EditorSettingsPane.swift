@@ -265,24 +265,27 @@ private struct EditorPreviewCaret: View {
     }
   }
 
+  /// As tall as the text, centred in its row, but clipped to a row shorter than the text (a line
+  /// height under 1), as a file tab's is: it never covers the lines above and below.
   @ViewBuilder private var caret: some View {
     ZStack(alignment: .topLeading) {
       switch shape {
       case .bar:
-        Rectangle().fill(colour).frame(width: CaretMetrics.lineWidth, height: metrics.textHeight)
+        Rectangle().fill(colour)
+          .frame(width: CaretMetrics.lineWidth, height: metrics.caretHeight)
       case .block:
-        ZStack {
-          Rectangle().fill(colour)
-          covered.frame(height: metrics.textHeight)
-        }
-        .frame(width: metrics.characterWidth, height: metrics.textHeight, alignment: .leading)
+        // The character where the row draws it: centred in the text's height, then clipped.
+        covered.frame(width: metrics.characterWidth, height: metrics.textHeight)
+          .frame(height: metrics.caretHeight)
+          .background(colour)
+          .clipped()
       case .underline:
         Rectangle().fill(colour)
           .frame(width: metrics.characterWidth, height: CaretMetrics.underlineThickness)
-          .frame(height: metrics.textHeight, alignment: .bottom)
+          .frame(height: metrics.caretHeight, alignment: .bottom)
       case .hollowBlock:
         Rectangle().strokeBorder(colour, lineWidth: CaretMetrics.lineWidth)
-          .frame(width: metrics.characterWidth, height: metrics.textHeight)
+          .frame(width: metrics.characterWidth, height: metrics.caretHeight)
       }
     }
     .frame(height: metrics.rowHeight, alignment: .leading)
