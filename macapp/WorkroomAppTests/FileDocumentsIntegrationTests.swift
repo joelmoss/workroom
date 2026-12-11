@@ -15,8 +15,11 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
 
   /// A repository holding `files`, and a `FileDocuments` whose router reaches it by `route`.
   private func documents(
-    _ files: [String: Data], route: Route
+    _ files: [String: Data], route: Route, backups: FileBackupStore? = nil
   ) async throws -> (FileDocuments, URL, RepositoryLocation?) {
+    func made(_ router: RepositoryRouter) -> FileDocuments {
+      FileDocuments(router: router, backups: backups, backupInterval: .milliseconds(100))
+    }
     let root = try gitRepo()
     for (path, data) in files {
       let url = root.appendingPathComponent(path)
@@ -30,7 +33,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
       let router = RepositoryRouter(
         localFiles: { try connection.files(context: $0) },
         localFileWriter: { try XCTUnwrap(connection.files(context: $0) as? FileWriting) })
-      return (FileDocuments(router: router), root, nil)
+      return (made(router), root, nil)
     case .host:
       let hostID = UUID()
       let manager = HostConnectionManager()
@@ -41,7 +44,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
       let router = RepositoryRouter(connections: manager)
       let location = try RepositoryLocation.remote(host: hostID, path: root.path)
       try router.register(.init(location: location, sharedLocation: location))
-      return (FileDocuments(router: router), root, location)
+      return (made(router), root, location)
     }
   }
 
@@ -807,8 +810,6 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     withExtendedLifetime((first, second)) {}
   }
 
-  /// A view on a document, as `FileTextView` makes one: it shows the text, joins the buffer and
-  /// hands its edits back.
   /// A file whose permissions changed alone while open, then deleted: Save gives it back the
   /// permissions it had last, not the ones it was opened with (#934 review).
   func testARecreatedFileGetsBackThePermissionsItHadLast() async throws {
@@ -827,6 +828,180 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertEqual(mode as? Int, 0o600)
   }
 
+  // MARK: Backups (#899)
+
+  /// A backup folder of the test's own.
+  private func backupStore() throws -> FileBackupStore {
+    let folder = FileManager.default.temporaryDirectory
+      .appendingPathComponent("backups-\(UUID().uuidString)", isDirectory: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+    return FileBackupStore(folder: folder)
+  }
+
+  /// The app launched again: a new set of buffers, over the same files and backups.
+  private func relaunch(_ documents: FileDocuments, _ store: FileBackupStore) -> FileDocuments {
+    FileDocuments(router: documents.router, backups: store, backupInterval: .milliseconds(100))
+  }
+
+  private func backedUp(_ store: FileBackupStore) async -> [FileBackup] {
+    await Task.detached { store.load() }.value
+  }
+
+  func testADirtyBufferComesBackAfterARelaunchAndUndoTakesItBackToTheFile() async throws {
+    for route in [Route.local, .host] {
+      let store = try backupStore()
+      let (documents, root, location) = try await documents(
+        ["a.txt": Data("one\ntwo\n".utf8)], route: route, backups: store)
+      let document = await open("a.txt", documents, root, location)
+      document.edit(in: NSRange(location: 4, length: 3), with: "2")
+      let written = await waitUntil { await self.backedUp(store).count == 1 }
+      XCTAssertTrue(written, "\(route)")
+      let found = await backedUp(store)
+      let backup = try XCTUnwrap(found.first)
+      XCTAssertEqual(backup.text, "one\n2\n")
+      XCTAssertEqual(backup.key, key("a.txt", root, location))
+
+      let again = relaunch(documents, store)
+      let restored = await again.restoreBackups { { _ in true } }.value
+      XCTAssertEqual(restored, [key("a.txt", root, location)], "\(route)")
+      let back = await open("a.txt", again, root, location)
+      XCTAssertEqual(back.text as String, "one\n2\n", "\(route)")
+      XCTAssertTrue(back.isDirty)
+      XCTAssertEqual(back.disk, .inStep)
+      XCTAssertGreaterThan(back.edits, 0, "a restored tab is no preview")
+
+      let view = View(back)
+      view.textView.perform(NSSelectorFromString("undo:"), with: nil)
+      XCTAssertEqual(back.text as String, "one\ntwo\n", "\(route)")
+      XCTAssertFalse(back.isDirty)
+      XCTAssertTrue(store.flush())
+      let removed = await backedUp(store)
+      XCTAssertEqual(removed, [], "clean again: the backup goes")
+      withExtendedLifetime(view) {}
+    }
+  }
+
+  func testABackupWaitsForTheIntervalAndFlushWritesItAtOnce() async throws {
+    let store = try backupStore()
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local, backups: store)
+    let slow = FileDocuments(
+      router: documents.router, backups: store, backupInterval: .seconds(60))
+    let document = await open("a.txt", slow, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "x")
+    XCTAssertTrue(store.flush())
+    let early = await backedUp(store)
+    XCTAssertEqual(early, [], "nothing until the interval has passed")
+    XCTAssertTrue(slow.flushBackups())
+    let flushed = await backedUp(store)
+    XCTAssertEqual(flushed.map(\.text), ["xone\n"])
+  }
+
+  func testSavingOrDiscardingABufferRemovesItsBackup() async throws {
+    let store = try backupStore()
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8), "b.txt": Data("two\n".utf8)], route: .local, backups: store)
+    let a = await open("a.txt", documents, root, location)
+    let b = await open("b.txt", documents, root, location)
+    a.edit(in: NSRange(location: 0, length: 0), with: "x")
+    b.edit(in: NSRange(location: 0, length: 0), with: "y")
+    XCTAssertTrue(documents.flushBackups())
+    let both = await backedUp(store)
+    XCTAssertEqual(both.count, 2)
+    await a.save()?.value
+    documents.discard(b.key)
+    XCTAssertTrue(store.flush())
+    let none = await backedUp(store)
+    XCTAssertEqual(none, [])
+  }
+
+  func testABackupWhoseWorkroomIsGoneIsRemovedNotRestored() async throws {
+    let store = try backupStore()
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local, backups: store)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "x")
+    XCTAssertTrue(documents.flushBackups())
+    let again = relaunch(documents, store)
+    // The workrooms never loaded: nothing is known, so nothing goes.
+    let unknown = await again.restoreBackups { nil }.value
+    XCTAssertEqual(unknown, [])
+    XCTAssertTrue(store.flush())
+    let kept = await backedUp(store)
+    XCTAssertEqual(kept.count, 1)
+
+    let restored = await relaunch(documents, store).restoreBackups { { _ in false } }.value
+    XCTAssertEqual(restored, [])
+    XCTAssertTrue(store.flush())
+    let none = await backedUp(store)
+    XCTAssertEqual(none, [])
+  }
+
+  /// The file changed, or went, while the app was gone: the restored buffer says so, as #897's
+  /// banners do, and a file that now holds the backed-up text makes it clean.
+  func testARestoreOverAChangedOrDeletedFileShowsItOnDisk() async throws {
+    let store = try backupStore()
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8), "b.txt": Data("two\n".utf8), "c.txt": Data("three\n".utf8)],
+      route: .local, backups: store)
+    for path in ["a.txt", "b.txt", "c.txt"] {
+      let document = await open(path, documents, root, location)
+      document.edit(in: NSRange(location: 0, length: 0), with: "mine ")
+    }
+    XCTAssertTrue(documents.flushBackups())
+    try write("theirs\n", to: "a.txt", in: root)
+    try FileManager.default.removeItem(at: root.appendingPathComponent("b.txt"))
+    try write("mine three\n", to: "c.txt", in: root)
+
+    let again = relaunch(documents, store)
+    _ = await again.restoreBackups { { _ in true } }.value
+    let a = await open("a.txt", again, root, location)
+    XCTAssertEqual(a.text as String, "mine one\n")
+    XCTAssertEqual(a.disk, .changed(FileContents.sha256(of: Data("theirs\n".utf8))))
+    XCTAssertEqual(a.diskText, "theirs\n")
+    XCTAssertTrue(a.isDirty)
+    let b = await open("b.txt", again, root, location)
+    XCTAssertEqual(b.text as String, "mine two\n")
+    XCTAssertEqual(b.disk, .deleted)
+    XCTAssertTrue(b.isDirty)
+    await b.save()?.value
+    XCTAssertEqual(try disk("b.txt", in: root), "mine two\n", "Save creates it again")
+    let c = await open("c.txt", again, root, location)
+    XCTAssertFalse(c.isDirty, "the file holds the backed-up text")
+    XCTAssertEqual(c.disk, .inStep)
+
+    // Keep Mine, then save: the changed file is replaced.
+    a.keepMine()
+    await a.save()?.value
+    XCTAssertEqual(try disk("a.txt", in: root), "mine one\n")
+    XCTAssertTrue(store.flush())
+    let none = await backedUp(store)
+    XCTAssertEqual(none, [])
+  }
+
+  /// A host that can't be reached at launch: the text comes back, dirty, and is checked against
+  /// the file once it can be read.
+  func testARestoreThatCantReadTheFileShowsTheTextDirty() async throws {
+    let store = try backupStore()
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .host, backups: store)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "x")
+    XCTAssertTrue(documents.flushBackups())
+    // A router that knows no host: every read fails as for one offline.
+    let again = FileDocuments(
+      router: RepositoryRouter(connections: HostConnectionManager()),
+      backups: store, backupInterval: .milliseconds(100))
+    _ = await again.restoreBackups { { _ in true } }.value
+    let back = await open("a.txt", again, root, location)
+    XCTAssertEqual(back.status, .ready)
+    XCTAssertEqual(back.text as String, "xone\n")
+    XCTAssertTrue(back.isDirty)
+    XCTAssertEqual(back.disk, .inStep)
+  }
+
+  /// A view on a document, as `FileTextView` makes one: it shows the text, joins the buffer and
+  /// hands its edits back.
   private final class View: @MainActor TextViewDelegate, FileDocumentView {
     let textView: TextView
     let document: FileDocument

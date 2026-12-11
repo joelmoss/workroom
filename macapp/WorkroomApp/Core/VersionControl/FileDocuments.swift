@@ -24,11 +24,21 @@ final class FileDocuments {
     let location: RepositoryLocation?
   }
 
-  static let shared = FileDocuments()
+  /// The app's buffers. Made at launch (`AppDelegate`), which starts the restore of the backups an
+  /// earlier run left (#899) before any tab reads a file.
+  static let shared: FileDocuments = {
+    let documents = FileDocuments(backups: FileBackupStore.forCurrentEnvironment)
+    if documents.backups != nil { LaunchBackups.start(documents) }
+    return documents
+  }()
 
   @ObservationIgnored let router: RepositoryRouter
   /// The most text kept in clean documents no view shows, in UTF-16 units.
   @ObservationIgnored let byteBudget: Int
+  /// Where dirty buffers are backed up (#899); nil keeps no backups.
+  @ObservationIgnored let backups: FileBackupStore?
+  /// The longest a dirty buffer goes without a backup of its latest text.
+  @ObservationIgnored let backupInterval: Duration
   /// The files with unsaved changes: what a tab strip reads for its dots. Observed, unlike the
   /// documents themselves, which a view's body makes as it first shows one.
   private(set) var dirtyKeys: Set<Key> = []
@@ -68,9 +78,58 @@ final class FileDocuments {
   /// The file's document if one is open, without making one: what a Compare tab reads.
   func existingDocument(for key: Key) -> FileDocument? { documents[key] }
 
-  init(router: RepositoryRouter = .shared, byteBudget: Int = 32 * 1024 * 1024) {
+  init(
+    router: RepositoryRouter = .shared, byteBudget: Int = 32 * 1024 * 1024,
+    backups: FileBackupStore? = nil, backupInterval: Duration = .seconds(2)
+  ) {
     self.router = router
     self.byteBudget = byteBudget
+    self.backups = backups
+    self.backupInterval = backupInterval
+  }
+
+  // MARK: Backups (#899)
+
+  /// The backups being looked for at launch: every buffer's first read waits for it, so a tab the
+  /// saved layout brings back shows its backed-up text, never the file's for a moment.
+  @ObservationIgnored private(set) var restoring: Task<[Key], Never>?
+
+  /// Brings back the buffers backed up by an earlier run: each one whose workroom `known` still
+  /// knows is restored, and every other backup is removed. When `known` can't say (the workrooms
+  /// never loaded), nothing is restored and nothing removed. The task's value is the restored
+  /// buffers' keys, for their tabs; each restore finishes on its own, as its file is read.
+  @discardableResult
+  /// `known` is asked off the main thread: it may look for a folder on disk.
+  func restoreBackups(
+    known: @escaping () async -> (@Sendable (Key) -> Bool)?
+  ) -> Task<[Key], Never> {
+    let task = Task { [backups] in
+      guard let backups, let isKnown = await known() else { return [Key]() }
+      let found = await Task.detached {
+        backups.load().compactMap { backup -> (FileBackup, Key, Bool)? in
+          backup.key.map { (backup, $0, isKnown($0)) }
+        }
+      }.value
+      var restored: [Key] = []
+      for (backup, key, known) in found {
+        guard known else {
+          backups.remove(key)
+          continue
+        }
+        if self.document(for: key).beginRestore(backup) { restored.append(key) }
+      }
+      return restored
+    }
+    restoring = task
+    return task
+  }
+
+  /// Writes every dirty buffer's backup now and waits for it: before a quit that counts on them
+  /// (ADR 0090). False when one couldn't be written.
+  func flushBackups() -> Bool {
+    guard let backups else { return true }
+    for document in documents.values where document.isDirty { document.backUpNow() }
+    return backups.flush()
   }
 
   /// The file's document, made (and not yet read) the first time it is asked for.
@@ -196,6 +255,7 @@ final class FileDocuments {
   func discard(_ key: Key) {
     guard let document = documents.removeValue(forKey: key) else { return }
     setDirty(key, false)
+    backups?.remove(key)
     if diskStates.removeValue(forKey: key) != nil {
       NotificationCenter.default.post(name: Self.compareEnded, object: key)
     }
@@ -321,7 +381,12 @@ final class FileDocument {
   var isClosing = false
   /// How the file on disk stands against the buffer (#897): what its tabs' banners show.
   private(set) var disk: Disk = .inStep {
-    didSet { if disk != oldValue { owner?.setDisk(key, disk, was: oldValue) } }
+    didSet {
+      guard disk != oldValue else { return }
+      owner?.setDisk(key, disk, was: oldValue)
+      // A backup says whether the file was deleted.
+      if disk == .deleted || oldValue == .deleted { backupChanged() }
+    }
   }
   /// The file's text on disk while it is changed on disk and is text: what Compare shows on its
   /// left, and what Reload takes. Nil for a file that became binary or too large.
@@ -370,6 +435,15 @@ final class FileDocument {
   @ObservationIgnored private var checkAfterSave = false
   /// A reload from disk is being applied: its edit isn't the user's.
   @ObservationIgnored private var isReloading = false
+  /// Restored from a backup whose file had changed or couldn't be read (#899): the text it was
+  /// edited from is unknown, so it is dirty until saved, whatever it holds.
+  @ObservationIgnored private var savedTextUnknown = false
+  /// The backup waiting to be written: the first change after the last one starts it.
+  @ObservationIgnored private var backingUp: Task<Void, Never>?
+  /// A backup of this buffer may be on disk: what a clean buffer has to remove.
+  @ObservationIgnored private var hasBackup = false
+  /// The restore of a backup, from launch.
+  @ObservationIgnored private var restoringBackup: Task<Void, Never>?
   /// One history for every view of the document.
   @ObservationIgnored let undoManager = CEUndoManager()
   @ObservationIgnored private var views: [Attached] = []
@@ -403,6 +477,8 @@ final class FileDocument {
   /// Reads the file, the first time, and checks it again each time a tab shows it (`checkDisk`).
   /// Returns once the read is done; a read already running is waited for, not repeated.
   func read() async {
+    // A backup of this buffer may be about to be restored (#899).
+    if !hasRead, reading == nil, let restoring = owner?.restoring { _ = await restoring.value }
     if hasRead {
       await checkDisk()
       return
@@ -427,17 +503,21 @@ final class FileDocument {
     return location
   }
 
-  private func performRead() async {
-    guard !isDirty, !isSaving else { return }
-    let started = (revision: revision, saves: saves)
-    let outcome: Result<FileContents, Error>
+  /// The file's bytes as they are now, or why there are none.
+  private func readFile() async -> Result<FileContents, Error> {
     do {
       let location = try await Self.location(of: key)
       let files = try await (owner?.router ?? .shared).files(for: location)
-      outcome = .success(try await files.readContents(path: key.path, maxBytes: Self.maxBytes))
+      return .success(try await files.readContents(path: key.path, maxBytes: Self.maxBytes))
     } catch {
-      outcome = .failure(error)
+      return .failure(error)
     }
+  }
+
+  private func performRead() async {
+    guard !isDirty, !isSaving else { return }
+    let started = (revision: revision, saves: saves)
+    let outcome = await readFile()
     // Typed into, or saved, while it was read, even if since saved clean again: what is on
     // screen wins, and the bytes read may predate the save.
     guard !isDirty, !isSaving, revision == started.revision, saves == started.saves else { return }
@@ -488,6 +568,7 @@ final class FileDocument {
     let shown = status == .ready
     status = .ready
     savedText = decoded.text as NSString
+    savedTextUnknown = false
     if unchanged {
       updateDirty()
     } else if reloading && shown {
@@ -506,11 +587,13 @@ final class FileDocument {
   /// The text replaced with `new` from disk: the part between what the two start and end with
   /// alike, in every view, recorded for undo in one of them. With no view open, it is recorded in
   /// the buffer's own history, which the next view to show it undoes.
-  private func reload(with new: NSString) {
+  ///
+  /// `restoring`: the edit is a backup's (#899), the user's own, so it counts as one.
+  private func reload(with new: NSString, restoring: Bool = false) {
     let (range, replacement) = Self.difference(from: text, to: new)
     guard range.length > 0 || !replacement.isEmpty else { return }
     let recorder = views.first { $0.textView != nil }?.textView
-    isReloading = true
+    isReloading = !restoring
     defer { isReloading = false }
     if recorder == nil {
       undoManager.registerDetachedMutation(
@@ -583,14 +666,7 @@ final class FileDocument {
       return
     }
     let saves = saves
-    let outcome: Result<FileContents, Error>
-    do {
-      let location = try await Self.location(of: key)
-      let files = try await (owner?.router ?? .shared).files(for: location)
-      outcome = .success(try await files.readContents(path: key.path, maxBytes: Self.maxBytes))
-    } catch {
-      outcome = .failure(error)
-    }
+    let outcome = await readFile()
     // Let go while it read (closed with Don't Save, say): what it read is no one's (#897 review).
     if Task.isCancelled { return }
     if let owner, owner.existingDocument(for: key) !== self { return }
@@ -764,13 +840,115 @@ final class FileDocument {
   }
 
   private func updateDirty() {
-    let dirty = text.length != savedText.length || !text.isEqual(to: savedText as String)
+    let dirty =
+      savedTextUnknown || text.length != savedText.length
+      || !text.isEqual(to: savedText as String)
+    defer { backupChanged() }
     guard dirty != isDirty else { return }
     isDirty = dirty
     owner?.setDirty(key, dirty)
     // Undone back to clean while changed on disk: there is nothing left to choose between, so
     // the buffer takes the file, as a clean one does (#897 review).
     if !dirty, case .changed = disk { Task { await checkDisk() } }
+  }
+
+  // MARK: Backups (#899)
+
+  /// The buffer changed: a dirty one is backed up once `backupInterval` has passed since this first
+  /// change, with its text as it is then, and a clean one's backup goes. Never on the keystroke's
+  /// own path: the text is copied when the timer fires, and written off the main thread.
+  private func backupChanged() {
+    guard let backups = owner?.backups else { return }
+    guard isDirty else {
+      backingUp?.cancel()
+      backingUp = nil
+      if hasBackup { backups.remove(key) }
+      hasBackup = false
+      return
+    }
+    guard backingUp == nil, let interval = owner?.backupInterval else { return }
+    backingUp = Task { [weak self] in
+      guard (try? await Task.sleep(for: interval)) != nil, let self else { return }
+      self.backingUp = nil
+      self.backUpNow()
+    }
+  }
+
+  /// Writes the backup of the text as it is now, if the buffer is dirty.
+  func backUpNow() {
+    backingUp?.cancel()
+    backingUp = nil
+    guard isDirty, status == .ready, let backups = owner?.backups else { return }
+    hasBackup = true
+    backups.write(
+      FileBackup(
+        key: key, text: text as String, baseSHA256: keptOver ?? savedSHA256,
+        byteOrderMark: byteOrderMark, mode: savedMode, deleted: disk == .deleted))
+  }
+
+  /// Starts restoring `backup` into the buffer, which hasn't read its file yet: its first read
+  /// waits for the restore. False for a buffer that already has text of its own.
+  func beginRestore(_ backup: FileBackup) -> Bool {
+    guard !hasRead, reading == nil, status == .loading else { return false }
+    hasBackup = true
+    let task = Task { await self.performRestore(backup) }
+    reading = task
+    restoringBackup = task
+    Task {
+      await task.value
+      reading = nil
+    }
+    return true
+  }
+
+  /// Waits for a restore under way, if there is one.
+  func restoreSettled() async {
+    await restoringBackup?.value
+  }
+
+  /// The backup's text over the file as it is now. When the file is still the one the text was
+  /// edited from, the buffer loads it and takes the text as one edit, which undo takes back.
+  /// Otherwise it shows the text, dirty, and the file stands as #897 says: changed, too large or
+  /// deleted on disk. A file that can't be read (a host offline) is checked once it can be.
+  private func performRestore(_ backup: FileBackup) async {
+    let outcome = await readFile()
+    hasRead = true
+    if case .success(let contents) = outcome, contents.sha256 == backup.baseSHA256,
+      !backup.deleted
+    {
+      apply(contents)
+      if status == .ready {
+        byteOrderMark = backup.byteOrderMark
+        reload(with: backup.text as NSString, restoring: true)
+        return
+      }
+    }
+    showRestored(backup)
+    switch outcome {
+    case .success(let contents):
+      if let decoded = Self.decode(contents.data), decoded.roundTrips {
+        setAccess(contents.access)
+      }
+      took(contents)
+    case .failure(FileServiceError.notFound): settle(.deleted)
+    case .failure(FileServiceError.tooLarge): settle(.changed(nil))
+    case .failure: break
+    }
+  }
+
+  /// The backup's text, dirty, with no text known to have been edited from.
+  private func showRestored(_ backup: FileBackup) {
+    status = .ready
+    grammar = SyntaxLanguage.grammar(
+      forPath: key.path, firstLine: FileContentLoader.shebang(of: backup.text))
+    savedSHA256 = backup.baseSHA256
+    savedMode = backup.mode
+    byteOrderMark = backup.byteOrderMark
+    savedText = ""
+    savedTextUnknown = true
+    replaceText(with: backup.text)
+    edits &+= 1
+    updateDirty()
   }
 
   private func notifySyntax() {
@@ -856,6 +1034,7 @@ final class FileDocument {
       savedSHA256 = written.sha256
       savedMode = written.mode
       savedText = snapshot
+      savedTextUnknown = false
       saveFailure = nil
       conflict = nil
       keptOver = nil
@@ -888,6 +1067,8 @@ final class FileDocument {
 
   /// The document is let go: its parse stops, and its views stop mirroring.
   func close() {
+    backingUp?.cancel()
+    backingUp = nil
     parse?.cancel()
     reading?.cancel()
     checking?.cancel()
