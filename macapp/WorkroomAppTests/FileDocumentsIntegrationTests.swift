@@ -227,7 +227,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
 
   // MARK: Closing
 
-  func testClosingAsksSaveDontSaveOrCancel() async throws {
+  func testOneFileIsAskedSaveDontSaveOrCancel() async throws {
     let (documents, root, location) = try await documents(
       ["a.txt": Data("a\n".utf8), "b.txt": Data("b\n".utf8)], route: .local)
     let a = await open("a.txt", documents, root, location)
@@ -235,34 +235,128 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     a.edit(in: NSRange(location: 0, length: 0), with: "1")
     b.edit(in: NSRange(location: 0, length: 0), with: "2")
 
-    var asked: [String] = []
-    let cancelled = await FileCloseGuard.resolve([a, b], documents: documents) { name, _ in
-      asked.append(name)
+    var asked: [FileCloseGuard.Question] = []
+    let cancelled = await FileCloseGuard.resolve([.init(document: a)], documents: documents) {
+      asked.append($0)
       return .cancel
     }
     XCTAssertFalse(cancelled)
-    XCTAssertEqual(asked, ["a.txt"], "Cancel stops at the first file")
+    XCTAssertEqual(asked, [.unsaved(name: "a.txt", purpose: .close)], "one file: the alert")
     XCTAssertTrue(a.isDirty)
 
-    // Don't Save on the first file, then Cancel on the second: nothing is forgotten.
-    let stopped = await FileCloseGuard.resolve([b, a], documents: documents) { name, _ in
-      name == "b.txt" ? .dontSave : .cancel
+    let saved = await FileCloseGuard.resolve([.init(document: a)], documents: documents) { _ in
+      .save
     }
-    XCTAssertFalse(stopped)
-    XCTAssertIdentical(documents.existing(b.key), b, "a cancelled close forgets nothing")
-    XCTAssertTrue(b.isDirty)
-
-    let closes = await FileCloseGuard.resolve([a, b], documents: documents) { name, _ in
-      name == "a.txt" ? .save : .dontSave
-    }
-    XCTAssertTrue(closes)
+    XCTAssertTrue(saved)
     XCTAssertFalse(a.isDirty)
     XCTAssertEqual(
       try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8), "1a\n")
+
+    let dropped = await FileCloseGuard.resolve([.init(document: b)], documents: documents) { _ in
+      .dontSave
+    }
+    XCTAssertTrue(dropped)
     XCTAssertNil(documents.existing(b.key), "Don't Save forgets the changes")
     XCTAssertFalse(documents.isDirty(b.key))
     XCTAssertEqual(
       try String(contentsOf: root.appendingPathComponent("b.txt"), encoding: .utf8), "b\n")
+  }
+
+  /// Two or more files: one sheet listing them all. Cancel keeps every change; Save All saves
+  /// each; Discard forgets each.
+  func testTwoFilesGetTheSheetWithSaveAllDiscardAndCancel() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("a\n".utf8), "b.txt": Data("b\n".utf8), "c.txt": Data("c\n".utf8)],
+      route: .local)
+    let a = await open("a.txt", documents, root, location)
+    let b = await open("b.txt", documents, root, location)
+    for document in [a, b] { document.edit(in: NSRange(location: 0, length: 0), with: "1") }
+
+    var asked: [FileCloseGuard.Question] = []
+    let entries = [a, b].map { FileCloseGuard.Entry(document: $0) }
+    let cancelled = await FileCloseGuard.resolve(entries, documents: documents) {
+      asked.append($0)
+      return .cancel
+    }
+    XCTAssertFalse(cancelled)
+    XCTAssertEqual(
+      asked,
+      [.sheet(purpose: .close, rows: [.init(key: a.key), .init(key: b.key)], grouped: false)],
+      "one sheet for both, never an alert per file")
+    XCTAssertTrue(a.isDirty && b.isDirty, "Cancel keeps every change")
+
+    let saved = await FileCloseGuard.resolve(entries, documents: documents) { _ in .save }
+    XCTAssertTrue(saved)
+    XCTAssertFalse(a.isDirty || b.isDirty)
+    XCTAssertEqual(
+      try String(contentsOf: root.appendingPathComponent("b.txt"), encoding: .utf8), "1b\n")
+
+    let c = await open("c.txt", documents, root, location)
+    a.edit(in: NSRange(location: 0, length: 0), with: "2")
+    c.edit(in: NSRange(location: 0, length: 0), with: "2")
+    let discarded = await FileCloseGuard.resolve(
+      [a, c].map { FileCloseGuard.Entry(document: $0) }, documents: documents
+    ) { _ in .dontSave }
+    XCTAssertTrue(discarded)
+    XCTAssertTrue(documents.dirtyKeys.isEmpty, "Discard forgets both")
+    XCTAssertEqual(
+      try String(contentsOf: root.appendingPathComponent("c.txt"), encoding: .utf8), "c\n")
+  }
+
+  /// Save All where one file changed on disk and the person cancels its Overwrite: nothing closes,
+  /// the file that saved stays saved, and the sheet comes back with only the other, saying why.
+  func testSaveAllThatPartlyFailsAsksAgainAboutOnlyTheFilesStillDirty() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("a\n".utf8), "b.txt": Data("b\n".utf8)], route: .local)
+    let a = await open("a.txt", documents, root, location)
+    let b = await open("b.txt", documents, root, location)
+    for document in [a, b] { document.edit(in: NSRange(location: 0, length: 0), with: "1") }
+    try Data("theirs\n".utf8).write(to: root.appendingPathComponent("b.txt"))
+
+    var asked: [FileCloseGuard.Question] = []
+    let closes = await FileCloseGuard.resolve(
+      [a, b].map { FileCloseGuard.Entry(document: $0) }, documents: documents
+    ) { question in
+      asked.append(question)
+      return asked.count == 1 ? .save : .cancel
+    }
+    XCTAssertFalse(closes, "a file left unsaved closes nothing")
+    XCTAssertEqual(
+      asked,
+      [
+        .sheet(purpose: .close, rows: [.init(key: a.key), .init(key: b.key)], grouped: false),
+        .changedOnDisk(name: "b.txt"),
+        .sheet(
+          purpose: .close, rows: [.init(key: b.key, reason: "Not saved: it changed on disk")],
+          grouped: false),
+      ])
+    XCTAssertFalse(a.isDirty, "the file that saved stays saved")
+    XCTAssertTrue(b.isDirty)
+    XCTAssertFalse(b.isClosing)
+    XCTAssertEqual(
+      try String(contentsOf: root.appendingPathComponent("b.txt"), encoding: .utf8), "theirs\n")
+  }
+
+  /// The commit sheet's warning lists every dirty buffer of its working copy and no other, and
+  /// its Save All empties it.
+  func testTheCommitWarningListsTheWorkroomsDirtyBuffers() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("a\n".utf8), "b.txt": Data("b\n".utf8)], route: .local)
+    let a = await open("a.txt", documents, root, location)
+    let b = await open("b.txt", documents, root, location)
+    let elsewhere = documents.document(
+      for: .init(directory: "/other", path: "a.txt", location: nil))
+    elsewhere.apply(FileContents(data: Data("x\n".utf8), access: .writable))
+    for document in [b, a, elsewhere] {
+      document.edit(in: NSRange(location: 0, length: 0), with: "1")
+    }
+
+    let listed = documents.dirty(in: root.path, location: nil)
+    XCTAssertEqual(listed.map(\.key.path), ["a.txt", "b.txt"], "its own files, by path")
+    let reasons = await FileCloseGuard.saveAll(listed) { _ in .cancel }
+    XCTAssertTrue(reasons.isEmpty)
+    XCTAssertTrue(documents.dirty(in: root.path, location: nil).isEmpty)
+    XCTAssertTrue(elsewhere.isDirty, "another workroom's buffer is left alone")
   }
 
   func testASaveThatFailsKeepsTheTabOpen() async throws {
@@ -272,17 +366,22 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     a.edit(in: NSRange(location: 0, length: 0), with: "1")
     try Data("theirs\n".utf8).write(to: root.appendingPathComponent("a.txt"))
     var asked: [FileCloseGuard.Question] = []
-    let closes = await FileCloseGuard.resolve([a], documents: documents) { _, question in
+    let closes = await FileCloseGuard.resolve([.init(document: a)], documents: documents) {
+      question in
       asked.append(question)
-      return question == .unsaved ? .save : .cancel
+      return asked.count == 1 ? .save : .cancel
     }
     XCTAssertFalse(closes, "a conflict cancelled leaves the tab open")
-    XCTAssertEqual(asked, [.unsaved, .changedOnDisk], "the close asks about the conflict itself")
+    XCTAssertEqual(
+      asked, [.unsaved(name: "a.txt", purpose: .close), .changedOnDisk(name: "a.txt")],
+      "the close asks about the conflict itself")
     XCTAssertTrue(a.isDirty)
     XCTAssertFalse(a.isClosing)
 
     // Overwrite, from the close's own question, saves and lets the close go ahead.
-    let overwritten = await FileCloseGuard.resolve([a], documents: documents) { _, _ in .save }
+    let overwritten = await FileCloseGuard.resolve([.init(document: a)], documents: documents) {
+      _ in .save
+    }
     XCTAssertTrue(overwritten)
     XCTAssertFalse(a.isDirty)
     XCTAssertEqual(
@@ -297,7 +396,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     a.edit(in: NSRange(location: 0, length: 0), with: "1")
     a.save()
     var asked = 0
-    let closes = await FileCloseGuard.resolve([a], documents: documents) { _, _ in
+    let closes = await FileCloseGuard.resolve([.init(document: a)], documents: documents) { _ in
       asked += 1
       return .cancel
     }

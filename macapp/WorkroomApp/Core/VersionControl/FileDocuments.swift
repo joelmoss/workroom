@@ -64,6 +64,15 @@ final class FileDocuments {
   /// Every document with unsaved changes.
   var dirty: [FileDocument] { documents.values.filter(\.isDirty) }
 
+  /// The documents with unsaved changes to files of the working copy at `directory` on
+  /// `location`'s host (nil: this Mac), by path: what the commit sheet warns of (#898). Reads
+  /// `dirtyKeys`, so a view that shows them redraws as they change.
+  func dirty(in directory: String, location: RepositoryLocation?) -> [FileDocument] {
+    dirtyKeys.filter { $0.directory == directory && $0.location == location }
+      .compactMap { documents[$0] }
+      .sorted { $0.key.path < $1.key.path }
+  }
+
   /// Forgets the document and its changes: Don't Save, when its last tab closes.
   func discard(_ key: Key) {
     guard let document = documents.removeValue(forKey: key) else { return }

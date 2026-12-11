@@ -570,7 +570,7 @@ final class WindowCloseGuard: NSObject, NSWindowDelegate {
       if !unsaved.isEmpty {
         Task { @MainActor [weak store] in
           let goesAhead = await FileCloseGuard.resolve(unsaved) {
-            await FileCloseGuard.ask($0, $1, in: sender)
+            await FileCloseGuard.ask($0, in: sender)
           }
           guard goesAhead else { return }
           Self.finishClosing(sender, stoppingRuns: stopsRun ? store : nil)

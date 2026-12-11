@@ -60,6 +60,9 @@ struct OpenTabsProjectRowModel: Equatable {
   var waitingStale = false
   /// How many targets it holds, for its spoken label.
   var targetCount = 0
+  /// How many files with unsaved changes its targets show, counted only while it is folded, the
+  /// only time its header shows the unsaved dot (#898).
+  var unsavedFiles = 0
 }
 
 /// One top-level group of the Open Tabs view: a project and its targets' rows, or a target with
@@ -153,7 +156,8 @@ extension AppStore {
       name: projectStore.project(at: path)?.displayName
         ?? (path as NSString).lastPathComponent,
       isFolded: isFolded, waitingCount: summary.waiting, waitingStale: summary.allWaitingStale,
-      targetCount: rows.count)
+      targetCount: rows.count,
+      unsavedFiles: isFolded ? rows.reduce(0) { $0 + $1.model.marks.unsavedFiles } : 0)
   }
 
   /// What `row`'s tabs say of where they live under `grouping`: nothing where a workroom row says

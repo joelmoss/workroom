@@ -88,7 +88,7 @@ Click the check-mark button in the **Changes** header, or choose **Room ▸ Comm
 2. Type a **Summary**. Add a **Description (optional)** if you want one.
 3. Click **Commit N files**.
 
-The sheet explains why the button is off, for example when there are unresolved conflicts or no summary. If a file has staged changes that differ from the file on disk, the sheet says so, and the button turns into **Commit anyway**. The commit records the file as it is on disk.
+The sheet explains why the button is off, for example when there are unresolved conflicts or no summary. It warns when a file tab has [unsaved changes](#unsaved-changes) in the workroom (Nightly only). If a file has staged changes that differ from the file on disk, the sheet says so, and the button turns into **Commit anyway**. The commit records the file as it is on disk.
 
 **Amend last commit** changes the message of the last commit to what you typed. It touches nothing else about that commit. The sheet names the commit it would rewrite.
 
@@ -162,7 +162,7 @@ Type in a file tab to change the file, and choose **File ▸ Save** (<kbd>⌘S</
 - A save keeps the file's line endings (LF or CRLF), whether it ends in a newline, and its permissions, except the setuid and setgid bits, which a save clears. It replaces the file in one step, so nothing ever reads a half-written file. It does not keep the file's owner, extended attributes or ACLs, and a file with hard links is replaced by a new file. A symbolic link stays a link, and the file it points to is saved.
 - Saving never stops you typing. If a save fails, a bar at the top of the tab says why, with **Retry**, and the changes stay unsaved. A workroom whose host is offline says **Couldn't save: host is offline**. Nothing is saved on its own when the host comes back.
 - If the file changed on disk since you opened it, Workroom asks before it saves. **Overwrite** replaces it with your changes; **Cancel** keeps editing.
-- Closing the last tab or window that shows a file with unsaved changes asks whether to save them first: **Save**, **Don't Save** or **Cancel**.
+- Closing, quitting or deleting never drops unsaved changes without asking. See [Unsaved changes](#unsaved-changes).
 
 A Markdown file's rendered preview can't be edited; switch to the source to edit it. While it has unsaved changes, the preview shows them.
 
@@ -175,6 +175,23 @@ Some files open read-only. A lock in place of the file's icon in the tab's title
 - the workroom's host runs a Workroom too old to save files.
 
 Typing in a read-only file beeps, but you can still select and copy its text. Files Git ignores, such as `.env`, can be edited like any other.
+
+#### Unsaved changes
+
+Workroom asks before anything drops changes you haven't saved: closing a tab, other tabs, all tabs or a window, closing a workroom, quitting, and deleting a workroom or project. It asks last, after any question about running processes, so your changes go only once the close, quit or delete is certain.
+
+- With one file, it asks **Save**, **Don't Save** or **Cancel**.
+- With two or more, one sheet lists them all, each with its path in the workroom: **Save All**, **Discard** or **Cancel**. <kbd>↩</kbd> is **Save All**, <kbd>⎋</kbd> is **Cancel** and <kbd>⌘D</kbd> is **Discard**. When you quit or delete a project, the files are grouped by workroom, and a workroom on a remote host shows its host.
+- **Save All** saves the files in order. If a file changed on disk since you opened it, it asks **Overwrite** or **Cancel** for that file. If any file isn't saved, nothing closes: the files that saved stay saved, and the sheet comes back with only the rest, each saying why.
+- Closing a workroom with unsaved files asks one sheet in place of the usual **Close ‘name’?**: **Save All & Close**, **Discard & Close** or **Cancel**.
+- Quitting asks after the quit confirmation. **Cancel** stops the quit, and stops a logout or shutdown too. An update's relaunch asks the same way.
+- Deleting a workroom, **Delete Everything to Bin** and **Delete Project & N Workrooms** offer only **Discard** and **Cancel**, since the files go with them. **Cancel** is the default. A **Delete Project** that keeps the files closes their tabs, so it asks as a close does, with **Save All**.
+- A single click in the Files or Changes list never replaces a preview tab with unsaved changes. The preview becomes a normal tab, and the new preview opens next to it.
+- A workroom deleted outside Workroom, with `workroom delete` or when its host goes away, can't ask first. Its file tabs with unsaved changes stay open with your changes.
+
+While a file has unsaved changes, a dot in the accent colour marks it: on its tabs, after the workroom's name on its title-bar tab, and on the workroom's row in the sidebar's **Open** view. A folded project row there shows the dot while any of its workrooms has one. The dot's tooltip says how many files have unsaved changes.
+
+The **Commit changes** sheet warns when the workroom has files with unsaved changes, since a commit records what is on disk. It lists every such file, not only the ones already in the change list, with **Save All**. You can still commit. Once the files save, the warning goes away and the change list shows them, ready to include. A file that didn't save stays listed with the reason.
 
 ### Go to File {nightly}
 

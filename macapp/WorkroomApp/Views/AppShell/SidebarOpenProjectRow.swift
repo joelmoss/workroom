@@ -31,6 +31,12 @@ struct SidebarOpenProjectRow: View, Equatable {
         .lineLimit(1)
         .truncationMode(.tail)
       Spacer(minLength: 0)
+      // Folded, a file in it with unsaved changes shows the dot its workroom's row would (#898).
+      if model.unsavedFiles > 0 {
+        UnsavedDot(files: model.unsavedFiles)
+          .frame(width: SidebarRowMetrics.iconColumnWidth)
+          .accessibilityIdentifier("sidebar.open.project.unsaved.\(model.name)")
+      }
       if model.isFolded, model.waitingCount > 0 {
         NeedsYouButton(count: model.waitingCount, stale: model.waitingStale) {
           store.showWaiting(inOpenProject: model.path)
@@ -89,6 +95,9 @@ struct SidebarOpenProjectRow: View, Equatable {
       parts.append(
         ProgramStatusPresentation.waitingLabel(
           count: model.waitingCount, stale: model.waitingStale))
+    }
+    if model.unsavedFiles > 0 {
+      parts.append(UnsavedDot.tooltip(files: model.unsavedFiles).lowercased())
     }
     return parts.joined(separator: ", ")
   }
