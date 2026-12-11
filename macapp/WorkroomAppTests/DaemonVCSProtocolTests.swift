@@ -394,7 +394,7 @@ final class DaemonVCSProtocolTests: XCTestCase {
       }
     }
     for text in [
-      "not JSON", #"{"version":3,"result":"x"}"#, #"{"version":0,"result":"x"}"#,
+      "not JSON", #"{"version":4,"result":"x"}"#, #"{"version":0,"result":"x"}"#,
       #"{"version":1,"error":{"Mystery":"?"}}"#,
       #"{"version":1,"error":{}}"#, #"{"version":1}"#,
     ] {
@@ -427,6 +427,13 @@ final class DaemonVCSProtocolTests: XCTestCase {
     XCTAssertEqual(
       try keys(DaemonFileRequest(method: "unwatch", subscription: 7)),
       ["version", "method", "subscription"])
+    // A save that creates a deleted file again (#897): its guard, and the mode it gets back.
+    var create = DaemonFileRequest(
+      method: "write", root: "/r", path: "a", content: "eA==", expectAbsent: true)
+    create.mode = 0o600
+    XCTAssertEqual(
+      try keys(create),
+      ["version", "method", "root", "path", "content", "expect_absent", "mode"])
     XCTAssertEqual(FileSymlinkPolicy.followWithinRoot.rawValue, "follow_within_root")
     XCTAssertEqual(FileSymlinkPolicy.follow.rawValue, "follow")
     XCTAssertEqual(FileSymlinkPolicy.refuse.rawValue, "refuse")
