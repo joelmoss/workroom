@@ -54,8 +54,94 @@ final class FileDocuments {
     if let document = documents[key] { return document }
     let document = FileDocument(key: key, owner: self)
     documents[key] = document
+    watch(key)
     evict()
     return document
+  }
+
+  // MARK: Watching (#897)
+
+  /// The folder a document's file is in, as its watch covers it: a working tree here or on a host.
+  struct Watched: Hashable {
+    let directory: String
+    let location: RepositoryLocation?
+
+    init(_ key: Key) {
+      directory = key.directory
+      location = key.location
+    }
+  }
+
+  /// One watch per folder that has a document, in any window, selected or not: a change on disk
+  /// reaches every buffer of the file. It goes with the folder's last document.
+  @ObservationIgnored private var watches: [Watched: (watcher: HostFileWatcher, root: WatchRoot)] =
+    [:]
+
+  /// The real path the watch resolved its folder to, from the watch's own task: what its changed
+  /// paths start with.
+  final class WatchRoot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var path: String?
+    var current: String? { lock.withLock { path } }
+    func set(_ path: String?) { lock.withLock { self.path = path } }
+  }
+
+  private func watch(_ key: Key) {
+    let watched = Watched(key)
+    guard watches[watched] == nil else { return }
+    let root = WatchRoot()
+    let location = key.location
+    let watcher = HostFileWatcher(
+      router: router,
+      // What a buffer can show: never a change inside `.git` alone.
+      admit: { paths, overflow in
+        overflow || paths.isEmpty || paths.contains { !Self.isGitMetadata($0) }
+      },
+      resolveLocation: { path in
+        let resolved: RepositoryLocation? =
+          if let location { location } else { await GitRepositoryProbe.localLocation(path) }
+        root.set(resolved?.path)
+        return resolved
+      },
+      localFallback: location == nil,
+      onChange: { [weak self] paths, overflow in
+        self?.diskChanged(in: watched, root: root.current, paths: paths, overflow: overflow)
+      })
+    watcher.start(path: location?.path ?? key.directory)
+    watches[watched] = (watcher, root)
+  }
+
+  /// Stops the folder's watch once no document is left in it.
+  private func unwatchIfUnused(_ key: Key) {
+    let watched = Watched(key)
+    guard !documents.keys.contains(where: { Watched($0) == watched }) else { return }
+    watches.removeValue(forKey: watched)?.watcher.stop()
+  }
+
+  private func diskChanged(in watched: Watched, root: String?, paths: [String], overflow: Bool) {
+    for document in documents.values where Watched(document.key) == watched {
+      guard overflow || paths.isEmpty || Self.touches(paths, document.key.path, root: root)
+      else { continue }
+      Task { await document.checkDisk() }
+    }
+  }
+
+  /// Whether a change to `paths` may change the file at `relative`: the file itself, or a folder
+  /// it is in (removed, say), under `root`. With no root known yet, a path that ends with the
+  /// file's is enough; a check that finds nothing changed costs one read.
+  nonisolated static func touches(_ paths: [String], _ relative: String, root: String?) -> Bool {
+    let suffix = "/" + relative
+    return paths.contains { path in
+      if path.hasSuffix(suffix) { return true }
+      guard let root else { return false }
+      if path == root { return true }
+      guard path.hasPrefix(root + "/") else { return false }
+      return relative.hasPrefix(path.dropFirst(root.count + 1) + "/")
+    }
+  }
+
+  nonisolated static func isGitMetadata(_ path: String) -> Bool {
+    path.hasSuffix("/.git") || path.contains("/.git/")
   }
 
   /// The file's document, if there is one: no read starts.
@@ -79,6 +165,7 @@ final class FileDocuments {
     setDirty(key, false)
     document.close()
     used.removeAll { $0 == key }
+    unwatchIfUnused(key)
   }
 
   private func touch(_ key: Key) {
@@ -97,6 +184,7 @@ final class FileDocuments {
         documents[key] = nil
         used.removeAll { $0 == key }
         document.close()
+        unwatchIfUnused(key)
       }
     }
   }
@@ -132,6 +220,8 @@ enum FileSaveFailure: Error, Equatable {
     switch error {
     case let failure as FileSaveFailure: self = failure
     case FileServiceError.writeUnsupported: self = .hostTooOld
+    case FileServiceError.createUnsupported:
+      self = .failed("the host's Workroom is too old to create a file that was deleted")
     case RepositoryRoutingError.unavailable(_): self = .hostOffline
     case let error as LocalizedError:
       self = .failed(error.errorDescription ?? "\(error)")
@@ -185,6 +275,22 @@ final class FileDocument {
   /// A close is asking about it (`FileCloseGuard`), which shows its own "changed on disk"
   /// question: its tabs don't show theirs meanwhile.
   var isClosing = false
+  /// How the file on disk stands against the buffer (#897): what its tabs' banners show.
+  private(set) var disk: Disk = .inStep
+  /// The file's text on disk while it is changed on disk and is text: what Compare shows on its
+  /// left, and what Reload takes. Nil for a file that became binary or too large.
+  private(set) var diskText: String?
+
+  /// How a buffer's file on disk stands against it.
+  enum Disk: Equatable {
+    /// As the buffer last loaded or saved it, or a clean buffer that took what is there now.
+    case inStep
+    /// Changed since the buffer loaded it, while the buffer is dirty: the hash of what is there
+    /// now, nil when the file became too large to read.
+    case changed(String?)
+    /// Deleted: the buffer keeps its text, and a save creates the file again.
+    case deleted
+  }
 
   /// The text. Only `edit` and a read change it.
   @ObservationIgnored private(set) var text = NSMutableString()
@@ -203,6 +309,17 @@ final class FileDocument {
   /// Bumped by each save that lands: a read begun before one is stale.
   @ObservationIgnored private var saves = 0
   @ObservationIgnored private var hasRead = false
+  /// What a file changed on disk holds, for Reload.
+  @ObservationIgnored private var diskContents: FileContents?
+  /// The hash Keep Mine chose to replace: the next save's guard, until the file changes again.
+  @ObservationIgnored private var keptOver: String?
+  /// A check of the disk under way, and whether another was asked for while it ran.
+  @ObservationIgnored private var checking: Task<Void, Never>?
+  @ObservationIgnored private var checkAgain = false
+  /// A check found a save under way: it runs again once the save lands.
+  @ObservationIgnored private var checkAfterSave = false
+  /// A reload from disk is being applied: its edit isn't the user's.
+  @ObservationIgnored private var isReloading = false
   /// One history for every view of the document.
   @ObservationIgnored let undoManager = CEUndoManager()
   @ObservationIgnored private var views: [Attached] = []
@@ -233,10 +350,13 @@ final class FileDocument {
 
   // MARK: Reading
 
-  /// Reads the file, the first time, and again each time a tab shows it: a clean document takes
-  /// what is on disk now; a dirty one keeps its text (#897 says when the file changed under it).
+  /// Reads the file, the first time, and checks it again each time a tab shows it (`checkDisk`).
   /// Returns once the read is done; a read already running is waited for, not repeated.
   func read() async {
+    if hasRead {
+      await checkDisk()
+      return
+    }
     if let reading {
       await reading.value
       return
@@ -287,24 +407,199 @@ final class FileDocument {
 
   /// Takes a read's bytes: its text, or why it has none. Internal for tests, which show a buffer
   /// without a read.
-  func apply(_ contents: FileContents) {
+  ///
+  /// `reloading`: the file changed on disk under text already shown (#897). Only the part that
+  /// differs changes, as one edit that undo takes back, so every view keeps its selections and
+  /// scroll.
+  func apply(_ contents: FileContents, reloading: Bool = false) {
     let decoded = Self.decode(contents.data)
     guard let decoded else {
+      savedSHA256 = contents.sha256
       setStatus(contents.data.count > Self.maxBytes ? .tooLarge : .binary)
       return
     }
     savedSHA256 = contents.sha256
     byteOrderMark = decoded.byteOrderMark
-    access = decoded.roundTrips ? contents.access : .readOnly(.notUTF8)
+    setAccess(decoded.roundTrips ? contents.access : .readOnly(.notUTF8))
     if grammar == nil || status != .ready {
       grammar = SyntaxLanguage.grammar(
         forPath: key.path, firstLine: FileContentLoader.shebang(of: decoded.text))
     }
     let unchanged = status == .ready && text.isEqual(to: decoded.text)
+    let shown = status == .ready
     status = .ready
     savedText = decoded.text as NSString
-    guard !unchanged else { return }
-    replaceText(with: decoded.text)
+    if unchanged {
+      updateDirty()
+    } else if reloading && shown {
+      reload(with: decoded.text as NSString)
+    } else {
+      replaceText(with: decoded.text)
+    }
+  }
+
+  private func setAccess(_ access: FileAccess) {
+    guard access != self.access else { return }
+    self.access = access
+    for view in views { view.textView?.isEditable = isEditable }
+  }
+
+  /// The text replaced with `new` from disk: the part between what the two start and end with
+  /// alike, in every view, recorded for undo in one of them. With no view, there is no history to
+  /// keep it in, and the history goes, as for any read.
+  private func reload(with new: NSString) {
+    let (range, replacement) = Self.difference(from: text, to: new)
+    guard range.length > 0 || !replacement.isEmpty else { return }
+    let recorder = views.first { $0.textView != nil }?.textView
+    isReloading = true
+    defer { isReloading = false }
+    undoManager.beginUndoGrouping()
+    text.replaceCharacters(in: range, with: replacement)
+    for view in views {
+      view.textView?.applyMirroredEdit(
+        in: range, with: replacement, registersUndo: view.textView === recorder)
+    }
+    undoManager.endUndoGrouping()
+    if recorder == nil { undoManager.clearStack() }
+    edited()
+  }
+
+  /// The one range of `old` that differs from `new`, between the longest start and end they
+  /// share, and what `new` has there. As small as it can be, so a caret outside it stays put.
+  nonisolated static func difference(from old: NSString, to new: NSString) -> (NSRange, String) {
+    let oldLength = old.length
+    let newLength = new.length
+    var start = 0
+    let shortest = min(oldLength, newLength)
+    while start < shortest, old.character(at: start) == new.character(at: start) { start += 1 }
+    var end = 0
+    while end < shortest - start,
+      old.character(at: oldLength - 1 - end) == new.character(at: newLength - 1 - end)
+    {
+      end += 1
+    }
+    let range = NSRange(location: start, length: oldLength - end - start)
+    let replacement = new.substring(
+      with: NSRange(location: start, length: newLength - end - start))
+    return (range, replacement)
+  }
+
+  // MARK: Changes on disk (#897)
+
+  /// Checks the file on disk against the buffer, after its watch saw a change (or a gap in which
+  /// it might have missed one), or a tab showed it again. A clean buffer takes a changed file; a
+  /// dirty one is `changed`, or clean when the file now holds its text; a file gone is `deleted`.
+  /// A check asked for while one runs runs once more after it.
+  func checkDisk() async {
+    guard hasRead else { return await read() }
+    if let checking {
+      checkAgain = true
+      await checking.value
+      return
+    }
+    let task = Task {
+      repeat {
+        checkAgain = false
+        await performCheck()
+      } while checkAgain
+    }
+    checking = task
+    await task.value
+    checking = nil
+  }
+
+  private func performCheck() async {
+    // A save under way: checked once it lands, against what it wrote.
+    guard !isSaving else {
+      checkAfterSave = true
+      return
+    }
+    let saves = saves
+    let outcome: Result<FileContents, Error>
+    do {
+      let location = try await Self.location(of: key)
+      let files = try await (owner?.router ?? .shared).files(for: location)
+      outcome = .success(try await files.readContents(path: key.path, maxBytes: Self.maxBytes))
+    } catch {
+      outcome = .failure(error)
+    }
+    // A save began or landed meanwhile: the bytes read may predate it.
+    guard saves == self.saves, !isSaving else {
+      checkAfterSave = true
+      return
+    }
+    switch outcome {
+    case .failure(FileServiceError.notFound):
+      settle(.deleted)
+    case .failure(FileServiceError.tooLarge):
+      if isDirty { settle(.changed(nil)) } else { setStatus(.tooLarge) }
+    case .failure:
+      // A host offline, a timeout: nothing known. The watch's next gap asks again.
+      break
+    case .success(let contents):
+      took(contents)
+    }
+  }
+
+  /// What a check read.
+  private func took(_ contents: FileContents) {
+    if contents.sha256 == savedSHA256 || contents.sha256 == keptOver {
+      settle(.inStep)
+      if contents.sha256 == savedSHA256, let decoded = Self.decode(contents.data) {
+        setAccess(decoded.roundTrips ? contents.access : .readOnly(.notUTF8))
+      }
+      return
+    }
+    keptOver = nil
+    guard isDirty, status == .ready else {
+      settle(.inStep)
+      apply(contents, reloading: true)
+      return
+    }
+    let decoded = Self.decode(contents.data)
+    if let decoded, text.isEqual(to: decoded.text) {
+      // The file holds the buffer's text: nothing to choose between.
+      settle(.inStep)
+      apply(contents)
+      return
+    }
+    diskContents = contents
+    diskText = decoded?.text
+    disk = .changed(contents.sha256)
+  }
+
+  /// The disk as `state`, forgetting the changed file's contents for any other state, and for a
+  /// file too large to have been read.
+  private func settle(_ state: Disk) {
+    disk = state
+    if state == .changed(nil) || state == .inStep || state == .deleted {
+      diskContents = nil
+      diskText = nil
+    }
+  }
+
+  /// Reload, from a changed-on-disk banner: the buffer takes the file, as one edit undo takes
+  /// back. Undoing it brings back the buffer's text, dirty, and no banner.
+  func reloadFromDisk() {
+    guard case .changed = disk else { return }
+    let contents = diskContents
+    settle(.inStep)
+    keptOver = nil
+    conflict = nil
+    if let contents {
+      apply(contents, reloading: true)
+    } else {
+      setStatus(.tooLarge)
+      updateDirty()
+    }
+  }
+
+  /// Keep Mine, from a changed-on-disk banner: the next save replaces the file without asking,
+  /// unless it changes on disk again.
+  func keepMine() {
+    guard case .changed(let sha256) = disk else { return }
+    keptOver = sha256
+    settle(.inStep)
   }
 
   /// What a file's bytes show as. Nil for a file that isn't text (a NUL in its first 8 KB). A UTF-8
@@ -380,7 +675,8 @@ final class FileDocument {
 
   private func edited() {
     revision &+= 1
-    edits &+= 1
+    // A reload from disk changes the text but is no edit of the user's (#897).
+    if !isReloading { edits &+= 1 }
     updateDirty()
     if syntax != nil {
       syntax = nil
@@ -429,13 +725,20 @@ final class FileDocument {
   /// only once the write is confirmed and the text still matches what was written.
   ///
   /// `overwriting`: the hash of the file now on disk, from a `conflict`, to replace it anyway.
+  ///
+  /// A file deleted on disk is created again, clean buffer or not, in its folder if that is still
+  /// there (#897). After Keep Mine, the file it kept over is what the save replaces.
   @discardableResult
   func save(overwriting diskSHA256: String? = nil) -> Task<Void, Never>? {
-    guard isEditable, !isSaving, isDirty || diskSHA256 != nil else { return nil }
+    let deleted = disk == .deleted
+    guard isEditable, !isSaving, isDirty || deleted || diskSHA256 != nil else { return nil }
     let snapshot = text.copy() as! NSString
     var bytes = byteOrderMark ? Self.byteOrderMarkBytes : Data()
     bytes.append(contentsOf: (snapshot as String).utf8)
-    let expected = diskSHA256 ?? savedSHA256
+    let expected: FileWriteGuard =
+      if let diskSHA256 { .sha256(diskSHA256) } else if deleted { .absent } else {
+        .sha256(keptOver ?? savedSHA256)
+      }
     let key = key
     let router = owner?.router ?? .shared
     isSaving = true
@@ -446,11 +749,11 @@ final class FileDocument {
         let location = try await Self.location(of: key)
         let writer = try await router.fileWriter(for: location)
         result = .success(
-          try await writer.write(path: key.path, content: bytes, expectedSHA256: expected))
+          try await writer.write(path: key.path, content: bytes, expecting: expected))
       } catch {
         result = .failure(error)
       }
-      self?.finishSave(result, snapshot: snapshot)
+      self?.finishSave(result, snapshot: snapshot, expected: expected)
     }
     saving = task
     return task
@@ -461,7 +764,9 @@ final class FileDocument {
     await saving?.value
   }
 
-  private func finishSave(_ result: Result<FileWriteResult, Error>, snapshot: NSString) {
+  private func finishSave(
+    _ result: Result<FileWriteResult, Error>, snapshot: NSString, expected: FileWriteGuard
+  ) {
     isSaving = false
     saving = nil
     switch result {
@@ -471,11 +776,22 @@ final class FileDocument {
       savedText = snapshot
       saveFailure = nil
       conflict = nil
+      keptOver = nil
+      settle(.inStep)
       updateDirty()
     case .failure(FileServiceError.conflict(let diskSHA256)):
       conflict = diskSHA256
+    case .failure(FileServiceError.notFound) where expected == .absent:
+      saveFailure = .failed("its folder no longer exists")
+    case .failure(FileServiceError.notFound):
+      // Deleted since the buffer last looked: its banner says so, and the next save creates it.
+      settle(.deleted)
     case .failure(let error):
       saveFailure = FileSaveFailure(error)
+    }
+    if checkAfterSave {
+      checkAfterSave = false
+      Task { await checkDisk() }
     }
   }
 
@@ -489,6 +805,7 @@ final class FileDocument {
   func close() {
     parse?.cancel()
     reading?.cancel()
+    checking?.cancel()
     views = []
   }
 }

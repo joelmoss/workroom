@@ -66,6 +66,8 @@ public enum FileServiceError: Error, Equatable, Sendable, LocalizedError {
   case conflict(diskSHA256: String)
   /// The host's daemon predates the File service's `write` (version 2).
   case writeUnsupported
+  /// The host's daemon predates creating a file that was deleted on disk (version 3, #897).
+  case createUnsupported
   case failed(String)
 
   public var errorDescription: String? {
@@ -76,6 +78,8 @@ public enum FileServiceError: Error, Equatable, Sendable, LocalizedError {
     case .listingTruncated: return "Too many files to list."
     case .conflict: return "The file changed on disk since it was opened."
     case .writeUnsupported: return "The host's Workroom is too old to save files."
+    case .createUnsupported:
+      return "The host's Workroom is too old to create a file that was deleted."
     case .failed(let detail): return detail
     }
   }

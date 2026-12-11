@@ -46,10 +46,12 @@ final class HostFileWatcher {
     resolveLocation: @escaping @Sendable (String) async -> RepositoryLocation? = {
       await GitRepositoryProbe.localLocation($0)
     },
+    localFallback: Bool = true,
     onChange: @escaping @MainActor ([String], Bool) -> Void
   ) {
     core = WatchCore(
-      router: router, admit: admit, resolveLocation: resolveLocation, onChange: onChange)
+      router: router, admit: admit, resolveLocation: resolveLocation,
+      localFallback: localFallback, onChange: onChange)
   }
 
   deinit { core.stop() }
@@ -77,6 +79,7 @@ private final class WatchCore: @unchecked Sendable {
   private let router: RepositoryRouter
   private let admit: (@Sendable ([String], Bool) -> Bool)?
   private let resolveLocation: @Sendable (String) async -> RepositoryLocation?
+  private let localFallback: Bool
   private let onChange: @MainActor ([String], Bool) -> Void
 
   private let lock = NSLock()
@@ -90,11 +93,13 @@ private final class WatchCore: @unchecked Sendable {
     router: RepositoryRouter,
     admit: (@Sendable ([String], Bool) -> Bool)?,
     resolveLocation: @escaping @Sendable (String) async -> RepositoryLocation?,
+    localFallback: Bool,
     onChange: @escaping @MainActor ([String], Bool) -> Void
   ) {
     self.router = router
     self.admit = admit
     self.resolveLocation = resolveLocation
+    self.localFallback = localFallback
     self.onChange = onChange
   }
 
@@ -158,6 +163,8 @@ private final class WatchCore: @unchecked Sendable {
 
   /// Start the local FSEvents fallback, on `streamQueue`.
   private func startFallback(path: String, generation: Int) async {
+    // A host's path names nothing on this Mac.
+    guard localFallback else { return }
     let watcher: WorkroomFileWatcher? = lock.withLock {
       guard self.generation == generation, fallback == nil else { return nil }
       let watcher = WorkroomFileWatcher { [weak self] paths in
@@ -233,7 +240,8 @@ private final class WatchCore: @unchecked Sendable {
         // the consumer once that it may have missed something, and — unless the provider is simply
         // native and never will — try the daemon again later.
         await startFallback(path: path, generation: generation)
-        if gap {
+        // With no fallback nothing watches yet: the gap is reported once the daemon's watch is.
+        if gap, localFallback {
           deliver([], overflow: true, generation: generation)
           gap = false
         }

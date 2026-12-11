@@ -249,4 +249,25 @@ struct SharedBufferTests {
     viewB.setText(viewA.string)
     #expect(!manager.canUndo, "by default, new text clears it, as before")
   }
+
+  @Test("An edit from outside the views, registered in one, is one undo step in every view")
+  func registeredMirroredEdit() {
+    let (viewA, viewB, mirror, manager) = sharedPair("one two three")
+    defer { withExtendedLifetime(mirror) {} }
+    viewB.selectionManager.setSelectedRange(NSRange(location: 1, length: 0))
+
+    // As the app reloads a file from disk (#897): every view takes the edit, one records it.
+    manager.beginUndoGrouping()
+    viewA.applyMirroredEdit(in: NSRange(location: 4, length: 3), with: "TWO", registersUndo: true)
+    viewB.applyMirroredEdit(in: NSRange(location: 4, length: 3), with: "TWO")
+    viewA.applyMirroredEdit(in: NSRange(location: 8, length: 5), with: "3", registersUndo: true)
+    viewB.applyMirroredEdit(in: NSRange(location: 8, length: 5), with: "3")
+    manager.endUndoGrouping()
+    #expect(viewA.string == "one TWO 3" && viewB.string == "one TWO 3")
+    #expect(selected(viewB) == [NSRange(location: 1, length: 0)], "the caret stays put")
+    #expect(manager.undoCount == 1)
+
+    viewB.perform(NSSelectorFromString("undo:"), with: nil)
+    #expect(viewA.string == "one two three" && viewB.string == "one two three")
+  }
 }

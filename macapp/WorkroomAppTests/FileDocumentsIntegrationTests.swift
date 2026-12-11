@@ -458,6 +458,173 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     }
   }
 
+  // MARK: Changes on disk (#897)
+
+  private func write(_ text: String, to path: String, in root: URL) throws {
+    try Data(text.utf8).write(to: root.appendingPathComponent(path))
+  }
+
+  private func disk(_ path: String, in root: URL) throws -> String {
+    try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+  }
+
+  func testACleanBufferReloadsWhenItsFileChangesAndUndoBringsTheOldTextBack() async throws {
+    for route in [Route.local, .host] {
+      let (documents, root, location) = try await documents(
+        ["a.txt": Data("one\ntwo\nthree\n".utf8)], route: route)
+      let document = await open("a.txt", documents, root, location)
+      let view = View(document)
+      view.textView.selectionManager.setSelectedRange(NSRange(location: 1, length: 0))
+
+      try write("one\nTWO\nthree\n", to: "a.txt", in: root)
+      let reloaded = await waitUntil { document.text as String == "one\nTWO\nthree\n" }
+      XCTAssertTrue(reloaded, "\(route): a clean buffer takes the file")
+      XCTAssertEqual(view.textView.string, "one\nTWO\nthree\n")
+      XCTAssertFalse(document.isDirty)
+      XCTAssertEqual(document.disk, .inStep)
+      XCTAssertEqual(
+        view.textView.selectionManager.textSelections.map(\.range),
+        [NSRange(location: 1, length: 0)], "\(route): the caret before the change stays")
+      XCTAssertEqual(document.edits, 0, "a reload isn't an edit: a preview tab stays one")
+
+      view.textView.perform(NSSelectorFromString("undo:"), with: nil)
+      XCTAssertEqual(document.text as String, "one\ntwo\nthree\n", "\(route): undo brings it back")
+      XCTAssertTrue(document.isDirty, "\(route): the old text isn't what is on disk")
+      XCTAssertEqual(document.disk, .inStep, "undoing a reload asks nothing")
+      withExtendedLifetime(view) {}
+    }
+  }
+
+  func testADirtyBufferWhoseFileChangesIsChangedOnDiskUntilReloadOrKeepMine() async throws {
+    for route in [Route.local, .host] {
+      let (documents, root, location) = try await documents(
+        ["a.txt": Data("one\n".utf8)], route: route)
+      let document = await open("a.txt", documents, root, location)
+      let view = View(document)
+      document.edit(in: NSRange(location: 0, length: 0), with: "mine ")
+
+      try write("theirs\n", to: "a.txt", in: root)
+      let theirs = FileContents.sha256(of: Data("theirs\n".utf8))
+      let changed = await waitUntil { document.disk == .changed(theirs) }
+      XCTAssertTrue(changed, "\(route): \(document.disk)")
+      XCTAssertEqual(document.text as String, "mine one\n", "a dirty buffer is never reloaded")
+      XCTAssertEqual(document.diskText, "theirs\n", "what Compare shows")
+
+      document.reloadFromDisk()
+      XCTAssertEqual(document.text as String, "theirs\n")
+      XCTAssertFalse(document.isDirty)
+      XCTAssertEqual(document.disk, .inStep)
+      view.textView.perform(NSSelectorFromString("undo:"), with: nil)
+      XCTAssertEqual(document.text as String, "mine one\n", "\(route): Reload can be undone")
+      XCTAssertEqual(document.disk, .inStep, "and the banner doesn't come back")
+
+      // Keep Mine: the next save replaces the file without asking.
+      try write("again\n", to: "a.txt", in: root)
+      let again = FileContents.sha256(of: Data("again\n".utf8))
+      _ = await waitUntil { document.disk == .changed(again) }
+      document.keepMine()
+      XCTAssertEqual(document.disk, .inStep)
+      await saved(document)
+      XCTAssertNil(document.conflict, "\(route): Keep Mine settled it")
+      XCTAssertFalse(document.isDirty)
+      XCTAssertEqual(try disk("a.txt", in: root), "mine one\n")
+      withExtendedLifetime(view) {}
+    }
+  }
+
+  func testKeepMineHoldsOnlyUntilTheFileChangesAgain() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "mine ")
+    try write("theirs\n", to: "a.txt", in: root)
+    _ = await waitUntil { document.disk != .inStep }
+    document.keepMine()
+    try write("later\n", to: "a.txt", in: root)
+    let later = FileContents.sha256(of: Data("later\n".utf8))
+    let back = await waitUntil { document.disk == .changed(later) }
+    XCTAssertTrue(back, "a later change brings the banner back")
+    await saved(document)
+    XCTAssertEqual(document.conflict, later, "and the save asks again")
+    XCTAssertEqual(try disk("a.txt", in: root), "later\n")
+  }
+
+  func testAFileChangedToTheBuffersTextMakesItClean() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 3), with: "two")
+    try write("two\n", to: "a.txt", in: root)
+    let clean = await waitUntil { !document.isDirty }
+    XCTAssertTrue(clean, "\(document.disk)")
+    XCTAssertEqual(document.disk, .inStep)
+    document.edit(in: NSRange(location: 0, length: 0), with: "x")
+    await saved(document)
+    XCTAssertNil(document.conflict, "the file's new hash is the save's guard")
+    XCTAssertEqual(try disk("a.txt", in: root), "xtwo\n")
+  }
+
+  func testADeletedFileKeepsItsBufferAndASaveCreatesItAgain() async throws {
+    for route in [Route.local, .host] {
+      let (documents, root, location) = try await documents(
+        ["lib/clean.txt": Data("c\n".utf8), "lib/dirty.txt": Data("d\n".utf8)], route: route)
+      let clean = await open("lib/clean.txt", documents, root, location)
+      let dirty = await open("lib/dirty.txt", documents, root, location)
+      dirty.edit(in: NSRange(location: 0, length: 0), with: "mine ")
+
+      try FileManager.default.removeItem(at: root.appendingPathComponent("lib/clean.txt"))
+      try FileManager.default.removeItem(at: root.appendingPathComponent("lib/dirty.txt"))
+      let deleted = await waitUntil { clean.disk == .deleted && dirty.disk == .deleted }
+      XCTAssertTrue(deleted, "\(route): \(clean.disk) \(dirty.disk)")
+      XCTAssertFalse(clean.isDirty, "\(route): a clean buffer stays clean")
+      XCTAssertEqual(clean.text as String, "c\n", "its text stays")
+      XCTAssertTrue(dirty.isDirty)
+
+      await saved(clean)
+      XCTAssertEqual(try disk("lib/clean.txt", in: root), "c\n", "\(route): ⌘S creates it again")
+      XCTAssertEqual(clean.disk, .inStep)
+      await saved(dirty)
+      XCTAssertEqual(try disk("lib/dirty.txt", in: root), "mine d\n")
+      XCTAssertFalse(dirty.isDirty)
+
+      // Its folder gone too: a save doesn't bring the folder back.
+      try FileManager.default.removeItem(at: root.appendingPathComponent("lib"))
+      _ = await waitUntil { dirty.disk == .deleted }
+      dirty.edit(in: NSRange(location: 0, length: 0), with: "more ")
+      await saved(dirty)
+      XCTAssertEqual(
+        dirty.saveFailure, .failed("its folder no longer exists"), "\(route)")
+      XCTAssertFalse(
+        FileManager.default.fileExists(atPath: root.appendingPathComponent("lib").path))
+    }
+  }
+
+  func testADeletedFileThatComesBackAsItWasIsInStepAgain() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "mine ")
+    try FileManager.default.removeItem(at: root.appendingPathComponent("a.txt"))
+    _ = await waitUntil { document.disk == .deleted }
+    try write("one\n", to: "a.txt", in: root)
+    let back = await waitUntil { document.disk == .inStep }
+    XCTAssertTrue(back, "\(document.disk)")
+    XCTAssertTrue(document.isDirty, "the buffer's edits stay")
+  }
+
+  func testAFileThatBecomesReadOnlyLocksItsTab() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    let url = root.appendingPathComponent("a.txt")
+    try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: url.path)
+    // A permission change alone may not reach the watch; a touch does.
+    try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+    let locked = await waitUntil { document.access != .writable }
+    XCTAssertTrue(locked)
+    XCTAssertFalse(document.isEditable)
+  }
+
   // MARK: Shared buffer
 
   func testTwoViewsShareOneBufferAndOneUndoHistory() async throws {

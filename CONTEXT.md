@@ -78,6 +78,13 @@ _Avoid_: Modified, unsaved file (the file on disk is unchanged; the buffer is wh
 The one sheet that lists every dirty buffer a close, quit or delete would drop, with Save All (never for a delete), Discard and Cancel. One dirty buffer gets the single-file Save, Don't Save or Cancel question instead.
 _Avoid_: Dirty files sheet (the file on disk isn't what's dirty)
 
+**Changed on disk**:
+A dirty buffer whose file something else changed since the buffer loaded it, such as an agent, a git command or another editor. The user chooses Reload (take the file), Keep Mine (the next save replaces the file) or Compare. A clean buffer never is changed on disk: it reloads.
+_Avoid_: Conflict (that is the save refused because the file changed)
+
+**Deleted on disk**:
+A buffer whose file was removed while it was open. The buffer keeps its text, and saving it recreates the file in its folder.
+
 **Read-only file tab**:
 A file tab that refuses typing because Workroom won't write the file: no write permission, inside `.git/`, not UTF-8, or on a host whose daemon is too old to save. A lock takes the place of the file icon in its title bar.
 

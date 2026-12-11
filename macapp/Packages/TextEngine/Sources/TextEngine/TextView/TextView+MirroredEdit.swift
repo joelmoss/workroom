@@ -11,12 +11,22 @@ extension TextView {
   /// and keeps its length, and one the edit overlaps becomes a caret after the new text, as in
   /// the view that made it. The text at the top of the view stays there when the edit is above
   /// it, and the view doesn't scroll to its caret.
-  public func applyMirroredEdit(in range: NSRange, with string: String) {
+  ///
+  /// `registersUndo`: the edit is one no view made, the file's text reloaded from disk (#897), and
+  /// this view's undo manager records it, so ⌘Z takes it back. Pass it to one view of a buffer,
+  /// since its views share the manager.
+  public func applyMirroredEdit(in range: NSRange, with string: String, registersUndo: Bool = false)
+  {
     let length = (string as NSString).length
     guard range.location >= 0, range.max <= textStorage.length, !(range.isEmpty && length == 0)
     else { return }
     let top = topAnchor()
 
+    if registersUndo, let manager = _undoManager, !manager.isUndoing, !manager.isRedoing {
+      manager.setTextView(self)
+      manager.registerMutation(
+        TextMutation(string: string, range: range, limit: textStorage.length))
+    }
     NotificationCenter.default.post(name: Self.textWillChangeNotification, object: self)
     textStorage.beginEditing()
     textStorage.replaceCharacters(

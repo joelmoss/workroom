@@ -20,12 +20,15 @@ public struct DaemonFileRequest: Encodable, Sendable {
   public var content: String?
   /// A `write`'s guard: the hash of the bytes the buffer was loaded from, or last saved.
   public var expectedSha256: String?
+  /// A `write`'s other guard, from version 3: there must be no file (#897).
+  public var expectAbsent: Bool?
 
   public init(
     method: String, backend: String? = nil, root: String? = nil, sharedRoot: String? = nil,
     path: String? = nil, symlinks: String? = nil, maxBytes: Int? = nil, subscription: UInt64? = nil,
-    content: String? = nil, expectedSha256: String? = nil
+    content: String? = nil, expectedSha256: String? = nil, expectAbsent: Bool? = nil
   ) {
+    self.expectAbsent = expectAbsent
     self.method = method
     self.backend = backend
     self.root = root
@@ -42,10 +45,14 @@ public struct DaemonFileRequest: Encodable, Sendable {
 /// The File service versions this client speaks (`FILE_SERVICE_VERSION` in `file.rs`).
 public enum DaemonFileVersion {
   /// What this client asks for first: 2 adds `write`, the read reply's `sha256`, `mode` and
-  /// `writable`, and chunked requests (#896).
-  public static let current = 2
+  /// `writable`, and chunked requests (#896); 3 adds `write`'s `expect_absent` (#897).
+  public static let current = 3
   /// The first version with `write`.
   public static let write = 2
+  /// The first version whose `write` can create a file that must not exist.
+  public static let create = 3
+  /// Each version asked in turn until a daemon answers: newest first, down to 1.
+  public static let asked = [current, write, 1]
   /// What a daemon that predates version 2 refuses a newer request with (`parse` in `file.rs`).
   public static let unsupportedVersion = "unsupported file service version"
 }

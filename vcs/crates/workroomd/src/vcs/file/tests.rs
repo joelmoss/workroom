@@ -630,7 +630,7 @@ fn a_resolve_is_refused_busy_while_every_read_slot_is_held() {
 fn unknown_fields_methods_and_versions_are_typed_errors() {
     for request in [
         json!({"version": 1, "method": "nope"}),
-        json!({"version": 3, "method": "capabilities"}),
+        json!({"version": 4, "method": "capabilities"}),
         json!({"version": 0, "method": "capabilities"}),
         json!({"version": 1, "method": "capabilities", "argv": ["x"]}),
     ] {

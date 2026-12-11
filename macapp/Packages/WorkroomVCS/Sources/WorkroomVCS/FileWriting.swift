@@ -11,13 +11,22 @@ public protocol FileWriting: Sendable {
   /// Replaces the file at `path` (repository-relative) with `content`, atomically: a reader sees
   /// the old bytes or the new, never part of either. The file's permission bits are kept.
   ///
-  /// `expectedSHA256` is the hash of the bytes the buffer was loaded from, or last saved. When the
-  /// file on disk no longer hashes to it, nothing is written and this throws
-  /// `FileServiceError.conflict` with the hash of what is there now; sending that hash back as
-  /// `expectedSHA256` overwrites it. When the disk already holds `content`, it succeeds without
-  /// writing, so a retry after a save whose answer was lost converges.
-  func write(path: String, content: Data, expectedSHA256: String) async throws
+  /// `expecting` is what must be on disk for the write to go ahead (`FileWriteGuard`). When it
+  /// isn't, nothing is written and this throws `FileServiceError.conflict` with the hash of what is
+  /// there now; sending that hash back as `.sha256` overwrites it. When the disk already holds
+  /// `content`, it succeeds without writing, so a retry after a save whose answer was lost
+  /// converges.
+  func write(path: String, content: Data, expecting: FileWriteGuard) async throws
     -> FileWriteResult
+}
+
+/// What a save requires of the file it writes.
+public enum FileWriteGuard: Equatable, Sendable {
+  /// That it hashes to this: the bytes the buffer was loaded from, or last saved.
+  case sha256(String)
+  /// That there is none, the file deleted on disk (#897): the save creates it in its folder, which
+  /// must exist. Needs File service version 3 (`FileServiceError.createUnsupported`).
+  case absent
 }
 
 /// What a save wrote.
