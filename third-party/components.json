@@ -107,17 +107,17 @@
       "ships": "workroom",
       "note": "The musl Rust's musl targets link (self-contained libc.a). Its COPYRIGHT is musl's at v1.2.5.",
       "files": ["third-party/licenses/musl/COPYRIGHT"],
-      "pin": {"file": "mk/vcs.mk", "pattern": "(?m)^VCS_RUST := ([0-9.]+)$", "value": "1.100.0"}
+      "pin": {"file": "mk/vcs.mk", "pattern": "(?m)^VCS_RUST := ([0-9.]+)$", "value": "1.100.1"}
     },
     {
       "id": "rust-std",
       "name": "The Rust standard library, and the crates it links",
-      "version": "1.100.0",
+      "version": "1.100.1",
       "license": "MIT",
       "offered": "Apache-2.0 OR MIT",
-      "source": "https://github.com/rust-lang/rust/tree/1.100.0/library",
+      "source": "https://github.com/rust-lang/rust/tree/1.100.1/library",
       "ships": "workroom",
-      "note": "The crates std links on the binary's targets, from library/Cargo.lock at 1.100.0: addr2line 0.27.1, adler2 2.0.1, cfg-if 1.0.4, gimli 0.34.0, hashbrown 0.17.1, libc 0.2.189, memchr 2.8.3, miniz_oxide 0.9.1, object 0.39.1 and rustc-demangle 0.1.28, each offered under MIT among others and taken under it. The LLVM libunwind and compiler-rt code it embeds is Apache-2.0 WITH LLVM-exception, whose exception needs no notice for object code.",
+      "note": "The crates std links on the binary's targets, from library/Cargo.lock at 1.100.1: addr2line 0.27.1, adler2 2.0.1, cfg-if 1.0.4, gimli 0.34.0, hashbrown 0.17.1, libc 0.2.189, memchr 2.8.3, miniz_oxide 0.9.1, object 0.39.1 and rustc-demangle 0.1.28, each offered under MIT among others and taken under it. The LLVM libunwind and compiler-rt code it embeds is Apache-2.0 WITH LLVM-exception, whose exception needs no notice for object code.",
       "files": [
         "third-party/licenses/rust-std/LICENSE-MIT",
         "third-party/licenses/rust-std/addr2line-0.27.1-LICENSE-MIT",
@@ -131,7 +131,7 @@
         "third-party/licenses/rust-std/object-0.39.1-LICENSE-MIT",
         "third-party/licenses/rust-std/rustc-demangle-0.1.28-LICENSE-MIT"
       ],
-      "pin": {"file": "mk/vcs.mk", "pattern": "(?m)^VCS_RUST := ([0-9.]+)$", "value": "1.100.0"}
+      "pin": {"file": "mk/vcs.mk", "pattern": "(?m)^VCS_RUST := ([0-9.]+)$", "value": "1.100.1"}
     },
     {
       "id": "freetype",
