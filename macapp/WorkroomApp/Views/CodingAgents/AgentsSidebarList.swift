@@ -191,7 +191,13 @@ struct AgentsSidebarList: View {
       chosen = id
       presenter.selectedByKeyboard(id)
       if let id {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+        // The card opened mid-scroll (or waiting for its row to come on screen) takes the
+        // row's settled place once the scroll ends.
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+          proxy.scrollTo(id)
+        } completion: {
+          cardWindow?.scrollSettled()
+        }
       }
       return true
     case .return:

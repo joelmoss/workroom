@@ -13,6 +13,41 @@ enum AgentCardPlacement {
     let maxX: CGFloat
   }
 
+  /// Where a row is on screen, which the card is placed against.
+  struct Anchor: Equatable {
+    /// The row's top.
+    let rowTop: CGFloat
+    let sidebar: Sidebar
+    /// The screen's visible frame.
+    let visible: NSRect
+  }
+
+  /// Where the card's window stands for its open row.
+  enum Standing: Equatable {
+    /// Shown, against this place.
+    case placed(Anchor)
+    /// Hidden until its row is on screen to measure: ↓ is still scrolling it into view.
+    case waiting
+    /// Its row isn't on screen, and no scroll is bringing it: the card closes, rather than stay
+    /// open unseen with Space and Esc acting on it.
+    case gone
+  }
+
+  /// Where the card for row `open` stands. `placedRow` is the row the window was last placed
+  /// for, at `current`; `measured` is where `open`'s row is now, nil when it isn't on screen;
+  /// `settled` says a scroll the keyboard started has ended.
+  ///
+  /// A card keeps the place it opened at while its row moves (to another section after an
+  /// answer), so nothing moves under the pointer; once a keyboard scroll settles it takes its
+  /// row's place again. It never takes another row's place: a row not yet on screen waits.
+  static func standing(
+    open: UUID, placedRow: UUID?, current: Anchor?, measured: Anchor?, settled: Bool
+  ) -> Standing {
+    if placedRow == open, let current, !settled { return .placed(current) }
+    if let measured { return .placed(measured) }
+    return settled ? .gone : .waiting
+  }
+
   /// The card's width, fixed so cards don't jump in width between rows.
   static let cardWidth: CGFloat = 380
   /// The peek's width.
