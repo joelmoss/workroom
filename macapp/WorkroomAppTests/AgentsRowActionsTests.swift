@@ -148,7 +148,7 @@ final class AgentsRowActionsTests: XCTestCase {
     XCTAssertEqual(list.sections[2].rows.map(\.id), [ID.working, ID.stale])
     let permission = try XCTUnwrap(list.rows.first { $0.id == ID.permission })
     XCTAssertEqual(permission.answers.map(\.label), ["Allow", "Always Allow", "Deny"])
-    XCTAssertEqual(permission.rightNow.text, "Wants to Bash: npm test -- --watch=false")
+    XCTAssertEqual(permission.rightNow?.text, "Wants to Bash: npm test -- --watch=false")
     XCTAssertEqual(permission.place.workroomPath, "fixture / \(workroom)")
     XCTAssertEqual(permission.place.terminal, "Login test")
     XCTAssertEqual(list.rows.first { $0.id == ID.question }?.answers.map(\.label), ["500", "1000"])
@@ -168,6 +168,6 @@ final class AgentsRowActionsTests: XCTestCase {
     list.update(directory.sessions)
     let answered = try XCTUnwrap(list.rows.first { $0.id == ID.permission })
     XCTAssertEqual(answered.group, .working)
-    XCTAssertEqual(answered.rightNow.text, "Bash: npm test -- --watch=false")
+    XCTAssertEqual(answered.rightNow?.text, "Bash: npm test -- --watch=false")
   }
 }

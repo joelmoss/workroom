@@ -248,9 +248,9 @@ final class AgentsListTests: XCTestCase {
     let list = AgentsList(directory: directory, monitor: monitor)
     list.place = { AgentPlace.fallback(for: $0, hasTab: hasTab) }
     list.start()
-    XCTAssertEqual(list.sections.first?.rows.first?.rightNow.text, "Bash: npm run lint")
+    XCTAssertEqual(list.sections.first?.rows.first?.rightNow?.text, "Bash: npm run lint")
     push("swift build", revision: 3)
-    await until(list.sections.first?.rows.first?.rightNow.text == "Bash: swift build")
+    await until(list.sections.first?.rows.first?.rightNow?.text == "Bash: swift build")
     XCTAssertEqual(list.sections.first?.rows.first?.place.hasTab, false)
     hasTab = true
     list.refresh()
@@ -260,7 +260,7 @@ final class AgentsListTests: XCTestCase {
     let session = try? XCTUnwrap(directory.session(id))
     XCTAssertNil(session?.detail.now, "the clock is kept apart, so a new `now` alone is no change")
     let row = session.map { F.row($0) }
-    XCTAssertEqual(row?.rightNow.text, "Bash: swift build")
+    XCTAssertEqual(row?.rightNow?.text, "Bash: swift build")
     XCTAssertEqual(
       row?.since, Date(timeIntervalSince1970: 940),
       "a minute before the host's now, counted from when this Mac received it")

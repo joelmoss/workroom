@@ -167,7 +167,7 @@ final class AgentsTabUITests: XCTestCase {
   }
 
   /// An agent whose stopped turn left background shells running stays Idle, and its row names
-  /// them on a line of its own, which its label reads out too.
+  /// them in place of the right-now line an Idle row doesn't have, which its label reads out too.
   func testAnIdleRowNamesItsBackgroundShells() {
     openTab()
     XCTAssertTrue(row(Agent.permission).waitForExistence(timeout: 5))
@@ -180,8 +180,15 @@ final class AgentsTabUITests: XCTestCase {
     XCTAssertTrue(line.exists, "the row draws the shells line")
     XCTAssertEqual(line.label, text)
     XCTAssertFalse(
-      row(Agent.idle).descendants(matching: .any)["agents.row.backgroundShells"].exists,
+      shells.descendants(matching: .any)["agents.row.rightNow"].exists,
+      "an idle row has no right-now line")
+    let idle = row(Agent.idle)
+    XCTAssertFalse(
+      idle.descendants(matching: .any)["agents.row.backgroundShells"].exists,
       "an idle row with no background work has no shells line")
+    XCTAssertFalse(
+      idle.descendants(matching: .any)["agents.row.rightNow"].exists,
+      "nor a right-now line")
   }
 
   // MARK: Keys

@@ -228,7 +228,7 @@ struct AgentRightNowLine: View {
     case .waiting: tokens.warning
     case .failed: tokens.failure
     case .finished: tokens.fg
-    case .tool, .idle, .ended: tokens.fgMuted
+    case .tool, .ended: tokens.fgMuted
     }
   }
 
@@ -254,13 +254,13 @@ struct AgentRightNowLine: View {
     case .finished: Image(systemName: "checkmark.circle.fill").font(.system(size: size))
     // The prototype's dot: 5.2 of a 16 pt box.
     case .tool: Circle().frame(width: size * 0.36, height: size * 0.36)
-    case .idle, .ended: Image(systemName: "text.alignleft").font(.system(size: size - 1))
+    case .ended: Image(systemName: "text.alignleft").font(.system(size: size - 1))
     }
   }
 }
 
-/// The background shells a row's stopped turn left running, on one line under its right-now line,
-/// in the right-now line's columns: a terminal glyph, then "2 shells running: npm run dev, …".
+/// The background shells a row's stopped turn left running, on one line under its right-now line
+/// (an Idle row has none, so it takes that line's place), in the right-now line's columns: a terminal glyph, then "2 shells running: npm run dev, …".
 struct AgentBackgroundShellsLine: View {
   let text: String
   /// The sidebar's smaller line.

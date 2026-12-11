@@ -317,9 +317,12 @@ private struct AgentsPanelRow: View {
     .accessibilityIdentifier("agents.panel.row.\(row.id.uuidString)")
   }
 
-  /// "acme-app / vivid-wheat · Wants to Bash: npm test".
+  /// "acme-app / vivid-wheat · Wants to Bash: npm test"; an Idle row names its background shells,
+  /// or only where it is.
   private var secondLine: String {
-    "\(row.place.workroomPath ?? row.place.terminal) · \(row.rightNow.text)"
+    let place = row.place.workroomPath ?? row.place.terminal
+    guard let now = row.rightNow?.text ?? row.backgroundShells else { return place }
+    return "\(place) · \(now)"
   }
 }
 
@@ -390,13 +393,15 @@ private struct AgentsPanelPreviewPane: View {
           workroomRow: AgentsDirectory.shared.session(row.id).flatMap(AgentChanges.workroomRow(of:))
         )
       }
-      HStack(spacing: Spacing.s) {
-        AgentRightNowLine(rightNow: row.rightNow)
-          .help(row.tooltip)
-          .accessibilityIdentifier("agents.panel.preview.rightNow")
-        if let request = row.request {
-          AgentRequestDetailButton(
-            request: request, identifierPrefix: "agents.panel", isShowing: $showsRequestDetail)
+      if let rightNow = row.rightNow {
+        HStack(spacing: Spacing.s) {
+          AgentRightNowLine(rightNow: rightNow)
+            .help(row.tooltip)
+            .accessibilityIdentifier("agents.panel.preview.rightNow")
+          if let request = row.request {
+            AgentRequestDetailButton(
+              request: request, identifierPrefix: "agents.panel", isShowing: $showsRequestDetail)
+          }
         }
       }
       if let shells = row.backgroundShells {
