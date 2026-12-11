@@ -175,3 +175,10 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
 - A selection that holds a text's last line break fills that line to the right edge, as
   NSTextView's does: upstream stopped it at the text's end, on the empty line below, so the line
   had no fill and ⇧⌘↓ seemed to leave it out (#895).
+- The caret has a shape (`TextSelectionManager.caretShape`: bar, block, underline or hollow
+  block), as wide as the character it is on for all but the bar, and a block draws that character
+  in `caretTextColor`. It is as tall as the text, centred in a taller row as the text is; upstream
+  made it the row's height. `caretBlinks` off keeps it shown: upstream's only way to stop the
+  blink hid it (#895).
+- Setting `lineHeight` lays every line out again, as `setFont(_:textColor:)` does, and keeps the
+  top line in view: upstream left lines out of view at the old height until they were drawn.

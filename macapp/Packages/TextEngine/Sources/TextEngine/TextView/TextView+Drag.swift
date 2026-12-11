@@ -148,7 +148,9 @@ extension TextView: NSDraggingSource {
       systemCursor.displayMode = .visible
       addSubview(cursor)
     } else {
+      // A bar wherever a drop would go, whatever shape the caret has.
       cursor = CursorView(color: selectionManager.insertionPointColor)
+      cursor.frame.size.width = CursorView.lineWidth
       addSubview(cursor)
     }
 

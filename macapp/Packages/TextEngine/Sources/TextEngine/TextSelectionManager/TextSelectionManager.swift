@@ -32,6 +32,24 @@ public class TextSelectionManager: NSObject {
       }
     }
   }
+  /// The caret's shape. The system caret (`useSystemCursor`) is always a bar.
+  public var caretShape: CaretShape = .bar {
+    didSet { if caretShape != oldValue { updateSelectionViews(force: true) } }
+  }
+  /// The colour a block caret draws the character it covers in: the text's background, so the
+  /// character reads as it does in a terminal.
+  public var caretTextColor: NSColor = .textBackgroundColor {
+    didSet { if caretTextColor != oldValue { updateSelectionViews(force: true) } }
+  }
+  /// Whether the caret blinks; when not, it stays shown.
+  public var caretBlinks: Bool {
+    get { cursorTimer.blinks }
+    set {
+      guard newValue != cursorTimer.blinks else { return }
+      cursorTimer.blinks = newValue
+      if textView?.isFirstResponder ?? false { cursorTimer.resetTimer() }
+    }
+  }
   public var highlightSelectedLine: Bool = true
   public var selectedLineBackgroundColor: NSColor = NSColor.selectedTextBackgroundColor
     .withSystemEffect(.disabled)
@@ -189,56 +207,110 @@ public class TextSelectionManager: NSObject {
   }
 
   private func repositionCursorSelection(textSelection: TextSelection) -> Bool {
-    guard let cursorRect = layoutManager?.rectForOffset(textSelection.range.location) else {
+    let offset = textSelection.range.location
+    guard let cursorRect = layoutManager?.rectForOffset(offset) else {
       return false
     }
 
-    var doesViewNeedReposition: Bool
-
-    // If using the system cursor, macOS will change the origin and height by about 0.5, so we do an
-    // approximate equals in that case to avoid extra updates.
     if useSystemCursor, #available(macOS 14.0, *) {
-      doesViewNeedReposition =
+      // macOS changes the system cursor's origin and height by about 0.5, so an approximate
+      // equals avoids extra updates.
+      let doesViewNeedReposition =
         !textSelection.boundingRect.origin.approxEqual(cursorRect.origin)
         || !textSelection.boundingRect.height.approxEqual(layoutManager?.estimateLineHeight() ?? 0)
-    } else {
-      doesViewNeedReposition =
-        textSelection.boundingRect.origin != cursorRect.origin
-        || textSelection.boundingRect.height != layoutManager?.estimateLineHeight() ?? 0
-    }
-
-    if textSelection.view == nil || doesViewNeedReposition {
+      guard textSelection.view == nil || doesViewNeedReposition else { return false }
       let cursorView: NSView
-
       if let existingCursorView = textSelection.view {
         cursorView = existingCursorView
       } else {
-        textSelection.view?.removeFromSuperview()
-        textSelection.view = nil
-
-        if useSystemCursor, #available(macOS 14.0, *) {
-          let systemCursorView = NSTextInsertionIndicator(frame: .zero)
-          cursorView = systemCursorView
-          systemCursorView.displayMode = .automatic
-        } else {
-          let internalCursorView = CursorView(color: insertionPointColor)
-          cursorView = internalCursorView
-          cursorTimer.register(internalCursorView)
-        }
-
+        let systemCursorView = NSTextInsertionIndicator(frame: .zero)
+        systemCursorView.displayMode = .automatic
+        cursorView = systemCursorView
         textView?.addSubview(cursorView, positioned: .above, relativeTo: nil)
       }
-
       cursorView.frame.origin = cursorRect.origin
       cursorView.frame.size.height = cursorRect.height
-
       textSelection.view = cursorView
       textSelection.boundingRect = cursorView.frame
-
       return true
     }
 
-    return false
+    let caret = caretGeometry(at: offset, row: cursorRect)
+    let cursorView: CursorView
+    var placed = false
+    if let existing = textSelection.view as? CursorView {
+      cursorView = existing
+    } else {
+      textSelection.view?.removeFromSuperview()
+      cursorView = CursorView(color: insertionPointColor)
+      cursorTimer.register(cursorView)
+      textView?.addSubview(cursorView, positioned: .above, relativeTo: nil)
+      textSelection.view = cursorView
+      placed = true
+    }
+    cursorView.shape = caretShape
+    cursorView.glyph = caret.glyph
+    cursorView.glyphOrigin = caret.glyphOrigin
+    if cursorView.frame != caret.frame {
+      cursorView.frame = caret.frame
+      placed = true
+    }
+    textSelection.boundingRect = caret.frame
+    return placed
+  }
+
+  /// Where a caret at `offset` goes in its row `row`: as tall as the text, centred in the row as
+  /// the text is, and a bar's width or, for the other shapes, the character's (a "0"'s where there
+  /// is none), on whole points so its edges are sharp. For a block, the character it covers too,
+  /// and where its row draws it.
+  private func caretGeometry(at offset: Int, row: CGRect) -> (
+    frame: CGRect, glyphOrigin: CGPoint, glyph: NSAttributedString?
+  ) {
+    let font = textView?.font ?? .systemFont(ofSize: NSFont.systemFontSize)
+    let fragment = layoutManager?.textLineForOffset(offset).flatMap { line in
+      line.data.fragment(atOffset: offset - line.range.location, in: line.range)?.data
+    }
+    let multiplier = max(layoutManager?.lineHeightMultiplier ?? 1, 0.01)
+    let height = fragment?.height ?? row.height / multiplier
+    let descent = fragment?.descent ?? -font.descender
+    let width: CGFloat
+    if caretShape == .bar {
+      width = CursorView.lineWidth
+    } else if row.width > 0 {
+      width = row.width
+    } else {
+      width = NSAttributedString(string: "0", attributes: [.font: font]).size().width
+    }
+    // On the screen's pixels, as a row's view is (`LineFragmentView.onPixels`).
+    let scale = textView?.window?.backingScaleFactor ?? 2
+    func onPixels(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+    let inset = (row.height - height) / 2
+    let top = onPixels(row.minY + inset)
+    let left = onPixels(row.minX)
+    let frame = CGRect(
+      x: left, y: top, width: onPixels(row.minX + width) - left,
+      height: onPixels(row.minY + inset + height) - top)
+    // A row draws its text's baseline a whole number of points down from its view's top
+    // (`LineFragmentRenderer`), and each character at its own x.
+    let baseline = onPixels(row.minY) + (height - descent + inset).rounded()
+    let origin = CGPoint(x: row.minX - frame.minX, y: baseline - frame.minY)
+    return (frame, origin, caretShape == .block ? coveredGlyph(at: offset) : nil)
+  }
+
+  /// The character at `offset`, in its font and `caretTextColor`; nil at a line's end.
+  private func coveredGlyph(at offset: Int) -> NSAttributedString? {
+    guard let textStorage, offset < textStorage.length else { return nil }
+    let string = textStorage.string as NSString
+    let range = string.rangeOfComposedCharacterSequence(at: offset)
+    let character = string.substring(with: range)
+    guard character.rangeOfCharacter(from: .newlines) == nil else { return nil }
+    let font = textStorage.attribute(.font, at: offset, effectiveRange: nil) as? NSFont
+    return NSAttributedString(
+      string: character,
+      attributes: [
+        .font: font ?? textView?.font ?? .systemFont(ofSize: NSFont.systemFontSize),
+        .foregroundColor: caretTextColor,
+      ])
   }
 
   private func resetSystemCursorTimers() {
