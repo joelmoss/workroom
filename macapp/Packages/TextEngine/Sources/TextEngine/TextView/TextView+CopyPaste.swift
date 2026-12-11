@@ -21,12 +21,16 @@ extension TextView {
     NSPasteboard.general.writeObjects(textSelections)
   }
 
+  // Paste, cut and delete beep in read-only text, before they touch the pasteboard (#896).
   @objc open func paste(_ sender: AnyObject) {
-    guard let stringContents = NSPasteboard.general.string(forType: .string) else { return }
+    guard !refusesEdit(), let stringContents = NSPasteboard.general.string(forType: .string) else {
+      return
+    }
     insertText(stringContents, replacementRange: NSRange(location: NSNotFound, length: 0))
   }
 
   @objc open func cut(_ sender: AnyObject) {
+    guard !refusesEdit() else { return }
     copy(sender)
     deleteBackward(sender)
   }

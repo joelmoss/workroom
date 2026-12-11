@@ -49,6 +49,8 @@ extension TextView {
     destination: TextSelectionManager.Destination,
     decomposeCharacters: Bool = false
   ) {
+    // Before the selection is extended over what would go, or it goes to the kill ring (#896).
+    guard !refusesEdit() else { return }
     /// Extend each selection by a distance specified by `destination`, then update both storage and the selection.
     for textSelection in selectionManager.textSelections {
       guard textSelection.range.isEmpty else { continue }

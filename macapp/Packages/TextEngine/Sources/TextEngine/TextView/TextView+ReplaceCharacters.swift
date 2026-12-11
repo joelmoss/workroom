@@ -32,6 +32,11 @@ extension TextView {
     where valid(range: range, string: string) {
       delegate?.textView(self, willReplaceContentsIn: range, with: string)
 
+      // A manager shared by a buffer's views registers through the view editing (#896). An undo
+      // replaying through this view leaves it as it is.
+      if let manager = _undoManager, !manager.isUndoing, !manager.isRedoing {
+        manager.setTextView(self)
+      }
       _undoManager?.registerMutation(
         TextMutation(string: string as String, range: range, limit: textStorage.length)
       )

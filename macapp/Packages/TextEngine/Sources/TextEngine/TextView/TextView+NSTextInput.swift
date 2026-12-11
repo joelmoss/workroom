@@ -73,7 +73,8 @@ extension TextView: NSTextInputClient {
   ///   - string: The text to insert, either an NSString or NSAttributedString instance.
   ///   - replacementRange: The range of content to replace in the receiver’s text storage.
   @objc public func insertText(_ string: Any, replacementRange: NSRange) {
-    guard isEditable, let insertString = anyToString(string) else { return }
+    // Typing into read-only text beeps (#896).
+    guard !refusesEdit(), let insertString = anyToString(string) else { return }
     unmarkText()
     _insertText(insertString: insertString, replacementRange: replacementRange)
   }

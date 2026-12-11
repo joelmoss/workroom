@@ -275,8 +275,15 @@ public class CEUndoManager: UndoManager {
   // MARK: - Internal
 
   /// Sets a new text view to use for mutation registration, undo/redo operations.
+  ///
+  /// A manager shared by the views of one buffer (#896) is pointed at the view editing, undoing
+  /// or redoing. An edit from a different view than the last starts a new undo group: typing in
+  /// two views is two edits, even at neighbouring offsets.
   /// - Parameter newTextView: The new text view.
-  func setTextView(_ newTextView: TextView) {
+  public func setTextView(_ newTextView: TextView) {
+    if textView !== newTextView {
+      shouldBreakNextGroup = true
+    }
     self.textView = newTextView
   }
 }
