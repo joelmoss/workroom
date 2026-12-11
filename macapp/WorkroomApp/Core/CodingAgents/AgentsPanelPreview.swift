@@ -66,6 +66,8 @@ final class AgentsPanelPreview {
     try await Task.sleep(for: $0)
   }
   @ObservationIgnored private var loop: Task<Void, Never>?
+  /// The session followed was stale when it was last followed.
+  @ObservationIgnored private var followsStale = false
   /// How many captures have been asked for, for tests.
   @ObservationIgnored private(set) var captures = 0
 
@@ -92,13 +94,17 @@ final class AgentsPanelPreview {
 
   /// Follows `session` from now: its screen is read at once, then every `interval`. Another
   /// session, or none, stops the reads of the last one first. A session whose host link is down
-  /// is never read: what it would show is out of date anyway.
+  /// is never read: what it would show is out of date anyway. The same session's link going down
+  /// stops its reads, and coming back reads it afresh from `.loading`, so a screen read before
+  /// the drop never shows as current.
   func follow(_ session: AgentSession?) {
-    guard session?.id != self.session || loop == nil else { return }
+    let stale = session?.rollup.stale == true
+    guard session?.id != self.session || loop == nil || stale != followsStale else { return }
     stop()
     self.session = session?.id
+    followsStale = stale
     guard let session else { return }
-    guard !session.rollup.stale else {
+    guard !stale else {
       screen = .unavailable
       return
     }

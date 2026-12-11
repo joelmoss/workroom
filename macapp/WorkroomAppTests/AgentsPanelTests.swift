@@ -353,6 +353,38 @@ final class AgentsPanelTests: XCTestCase {
     preview.stop()
   }
 
+  /// Value: protects=the session followed going stale stops its reads and gives up its screen,
+  /// and coming back reads it afresh from loading, so a capture from before the link dropped is
+  /// never shown as current (#922 story 52); fails_when=a stale session's reads go on, or the old
+  /// capture shows unlabelled after the reconnect; seam=AgentsPanelPreview.follow
+  func testTheFollowedSessionGoingStaleStopsItsReads() async {
+    let capture = SpyCapture()
+    capture.replies[working] = "before"
+    let steps = Steps()
+    let preview = AgentsPanelPreview(capturer: capture)
+    preview.sleep = { _ in try await steps.sleep() }
+    preview.follow(F.session(id: working, working: true))
+    await until { steps.waiting == 1 }
+    XCTAssertEqual(preview.screen, .text("before"))
+
+    preview.follow(F.session(id: working, working: true, stale: true))
+    XCTAssertEqual(preview.screen, .unavailable, "the link dropped")
+    steps.step()
+    try? await Task.sleep(for: .milliseconds(30))
+    XCTAssertEqual(capture.asked.count, 1, "a stale session isn't read")
+
+    capture.holds = true
+    preview.follow(F.session(id: working, working: true))
+    XCTAssertEqual(preview.screen, .loading, "back: read afresh")
+    await until { capture.pending.count == 1 }
+    capture.replies[working] = "after"
+    capture.release()
+    await until { preview.screen != .loading }
+    XCTAssertEqual(preview.screen, .text("after"))
+    preview.stop()
+    steps.drain()
+  }
+
   /// One failed read (a busy daemon, a slow link) keeps the screen already shown; only a few in a
   /// row give way to "can't be shown".
   func testAMissedReadKeepsTheScreenShown() {
