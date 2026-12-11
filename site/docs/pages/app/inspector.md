@@ -134,7 +134,7 @@ To check CI again right away, click the refresh button in the **Changes** header
 
 ## Files
 
-**Files** shows the workroom's working tree as a list you can expand. A click on a file opens it read-only in the main pane, in a preview tab. Click again quickly to keep it open. <kbd>⌘</kbd>-click opens it in your editor. Markdown files open as a rendered preview, with a switch to the source. A `mermaid` code block is drawn as a diagram in the preview. A diagram Workroom cannot draw shows its source instead. A diagram is drawn in your theme's colours, so a theme change recolours it at once. Files are shown with syntax highlighting.
+**Files** shows the workroom's working tree as a list you can expand. A click on a file opens it in the main pane, in a preview tab. Click again quickly to keep it open. <kbd>⌘</kbd>-click opens it in your editor. Markdown files open as a rendered preview, with a switch to the source. A `mermaid` code block is drawn as a diagram in the preview. A diagram Workroom cannot draw shows its source instead. A diagram is drawn in your theme's colours, so a theme change recolours it at once. Files are shown with syntax highlighting.
 
 A very large tree is cut off, with a line that says how many more there are.
 
@@ -152,6 +152,28 @@ The text is in the font set in [Settings ▸ Editor](settings.md#editor), JetBra
 | **View ▸ Soft Wrap** | Wraps lines longer than the tab is wide, or turns wrapping off so you scroll sideways to them, for this file tab only. Settings ▸ Editor sets what a new tab does. |
 
 These commands act on the focused file tab while it shows text, not a Markdown preview. In a terminal, <kbd>⌘+</kbd>, <kbd>⌘-</kbd> and <kbd>⌘0</kbd> stay the terminal's own. A tab's zoom and wrapping are kept when Workroom restores your layout.
+
+### Editing a file {nightly}
+
+Type in a file tab to change the file, and choose **File ▸ Save** (<kbd>⌘S</kbd>) to save it. This works the same for a workroom on a remote host. Typing in a preview tab keeps the tab open.
+
+- A tab with unsaved changes shows a dot in place of its close button. Hover over the tab to close it.
+- The same file open in two tabs, splits or windows is one set of changes: an edit shows in each, and **Edit ▸ Undo** undoes the last edit whichever tab made it. Each tab keeps its own cursor and scroll position.
+- A save keeps the file's line endings (LF or CRLF), whether it ends in a newline, and its permissions. It replaces the file in one step, so nothing ever reads a half-written file. It does not keep the file's owner, extended attributes or ACLs, and a file with hard links is replaced by a new file. A symbolic link stays a link, and the file it points to is saved.
+- Saving never stops you typing. If a save fails, a bar at the top of the tab says why, with **Retry**, and the changes stay unsaved. A workroom whose host is offline says **Couldn't save: host is offline**. Nothing is saved on its own when the host comes back.
+- If the file changed on disk since you opened it, Workroom asks before it saves. **Overwrite** replaces it with your changes; **Cancel** keeps editing.
+- Closing the last tab or window that shows a file with unsaved changes asks whether to save them first: **Save**, **Don't Save** or **Cancel**.
+
+A Markdown file's rendered preview can't be edited; switch to the source to edit it. While it has unsaved changes, the preview shows them.
+
+Some files open read-only. A lock in place of the file's icon in the tab's title bar says so, and its tooltip says why:
+
+- you don't have permission to write the file, or its folder;
+- the file is inside `.git`;
+- the file isn't UTF-8 text, which a bar above the text also says;
+- the workroom's host runs a Workroom too old to save files.
+
+Typing in a read-only file beeps, but you can still select and copy its text. Files Git ignores, such as `.env`, can be edited like any other.
 
 ### Ignored files {nightly}
 

@@ -148,6 +148,14 @@ struct WorkroomCommands: Commands {
     return fileTab?.store.modals.hasModalPresentation == false
   }
 
+  /// File ▸ Save's precondition (#896): a buffer with changes it can save, and no dialog over the
+  /// window it is in.
+  private func saveEnabled(_ saving: (store: AppStore, document: FileDocument)?) -> Bool {
+    guard let saving, saving.document.isDirty, saving.document.isEditable else { return false }
+    guard detachedWindowKey else { return !modalBlocked }
+    return !saving.store.modals.hasModalPresentation
+  }
+
   /// ⌘T's precondition: a selection that opens terminals, or one that opens none (a project's row,
   /// or nothing), where ⌘T opens a standalone terminal (ADR 0077). Never behind a dialog.
   private var newTerminalAvailable: Bool? {
@@ -408,6 +416,15 @@ struct WorkroomCommands: Commands {
       }
       .shortcut(.closeAllTabs)
       .disabled(!workroomCommandEnabled(hasTerminal))
+
+      // The focused file tab's changes (#896): off unless it has some and can save them. Its
+      // buffer's state is read here, in the body, so Observation re-runs it as it changes.
+      Divider()
+      let saving = AppStore.fileDocumentToSave(
+        store: store, detachedTabID: detachedFocus.keyTabID)
+      Button("Save") { saving?.document.save() }
+        .shortcut(.save)
+        .disabled(!saveEnabled(saving))
 
       // Gate the close-terminal confirmation (default on). A set-and-forget preference, so a divider
       // sets it apart from the File actions above (like the Quit toggle); no shortcut. Binds the same

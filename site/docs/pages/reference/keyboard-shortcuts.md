@@ -115,6 +115,7 @@ The **Global** shortcuts work from any app; every other shortcut works while Wor
 
 | Action | Keys |
 | --- | --- |
+| Save | <kbd>⌘S</kbd> |
 | Zoom In | <kbd>⌘+</kbd> |
 | Zoom Out | <kbd>⌘-</kbd> |
 | Actual Size | <kbd>⌘0</kbd> |

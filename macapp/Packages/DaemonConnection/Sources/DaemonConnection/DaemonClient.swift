@@ -84,6 +84,10 @@ public final class DaemonClient: @unchecked Sendable {
   private var _fileNegotiation: FileNegotiation = .unsupported
   /// How the File service negotiation ended; read under the lock (`files(context:)`, in the app).
   public var fileNegotiation: FileNegotiation { lock.withLock { _fileNegotiation } }
+  private var _fileVersion = 1
+  /// The File service version this connection speaks, once `fileNegotiation` is `.ready`: 2 when
+  /// the daemon has `write` (#896), 1 for one that predates it. Every File request carries it.
+  public var fileVersion: Int { lock.withLock { _fileVersion } }
   /// Streams this connection gave up waiting on (request timeout) but whose reply may still
   /// arrive. Tracked so a late reply drains harmlessly instead of `receive()` treating an unknown
   /// stream id as a protocol violation and tearing down every OTHER in-flight request too.
@@ -295,20 +299,42 @@ public final class DaemonClient: @unchecked Sendable {
   ///
   /// Probed on `Service::File` itself, never through the VCS `capabilities` reply, whose `reads`
   /// count is compared for equality by every existing client.
+  ///
+  /// Asked at `DaemonFileVersion.current` first. The daemon answers in the version it was asked in,
+  /// so an older app still hears the 1 it requires; a daemon from before version 2 refuses the
+  /// probe as `unsupportedVersion`, and is asked again at 1: it reads, and its files open
+  /// read-only (#896).
   private func negotiateFiles(timeout: TimeInterval) async {
     // Against the peer's RAW greeting, before any File envelope: a protocol-2 daemon silently drops
     // them, so the probe would otherwise wait out its whole timeout.
     guard helloVersion >= DaemonHandshake.minFileVersion else { return }
-    let outcome: FileNegotiation
-    do {
-      let reply = try await request(
-        DaemonFileRequest(method: "capabilities"), timeout: timeout, service: .file)
-      let capabilities = try DaemonFileReply<DaemonFileCapabilities>.decode(reply)
-      outcome = capabilities.version == 1 ? .ready : .unsupported
-    } catch {
-      outcome = .failed
+    var outcome = FileNegotiation.failed
+    var version = 1
+    for asked in [DaemonFileVersion.current, 1] {
+      do {
+        var probe = DaemonFileRequest(method: "capabilities")
+        probe.version = asked
+        let reply = try await request(probe, timeout: timeout, service: .file)
+        let capabilities = try DaemonFileReply<DaemonFileCapabilities>.decode(reply)
+        // A daemon answers in the version asked; one that answers in an older one speaks that.
+        if (1...asked).contains(capabilities.version) {
+          outcome = .ready
+          version = capabilities.version
+        } else {
+          outcome = .unsupported
+        }
+        break
+      } catch FileServiceError.failed(DaemonFileVersion.unsupportedVersion) where asked > 1 {
+        continue
+      } catch {
+        outcome = .failed
+        break
+      }
     }
-    lock.withLock { _fileNegotiation = outcome }
+    lock.withLock {
+      _fileNegotiation = outcome
+      _fileVersion = version
+    }
   }
 
   /// The working directory of terminal `session` on this connection's host, or nil when the daemon
@@ -447,7 +473,9 @@ public final class DaemonClient: @unchecked Sendable {
     lock.withLock { _ = forwardHandlers.removeValue(forKey: stream) }
   }
 
-  /// A File request: one envelope, never chunked (the daemon does not reassemble them).
+  /// A File request, at the version this connection negotiated (`fileVersion`). One envelope, but
+  /// for a version-2 daemon, which reassembles a chunked request: a save of up to 8 MiB is ~10.7
+  /// MiB of base64, and an envelope holds 1 MiB (#896).
   ///
   /// 45s, not the VCS default of 30: a generous margin over the listing's own 10s
   /// (`FileListing.timeout`), so the client never gives up on a listing the daemon is still running
@@ -455,7 +483,9 @@ public final class DaemonClient: @unchecked Sendable {
   public func fileRequest(_ request: DaemonFileRequest, timeout: TimeInterval = 45) async throws
     -> Data
   {
-    try await self.request(request, timeout: timeout, service: .file)
+    var request = request
+    request.version = fileVersion
+    return try await self.request(request, timeout: timeout, service: .file)
   }
 
   /// Subscribe to filesystem changes under `root`. The handler is registered BEFORE the request is
@@ -922,7 +952,11 @@ public final class DaemonClient: @unchecked Sendable {
     // error. Below the ceiling nothing changes — the envelope is byte-identical to what shipped
     // before, so the common path pays nothing for this.
     // Layout requests chunk too: every daemon with the service reassembles them (`layout.rs`).
-    let chunkable = service == .vcs || service == .layout
+    // File requests chunk from version 2 (#896); an older daemon would answer the marker byte as a
+    // request that isn't JSON.
+    let chunkable =
+      service == .vcs || service == .layout
+      || (service == .file && fileVersion >= DaemonFileVersion.write)
     let chunked = chunkable && bytes.count > Self.maxEnvelopePayload
     if !chunkable && bytes.count > Self.maxEnvelopePayload {
       throw FileServiceError.failed("Daemon request is too large.")

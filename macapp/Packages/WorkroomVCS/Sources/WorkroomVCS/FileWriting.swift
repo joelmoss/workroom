@@ -1,0 +1,98 @@
+import CryptoKit
+import Foundation
+
+/// Saving one file of a repository, on whichever host holds it (#896, ADR 0088). The seam beside
+/// `FileProviding`, as `VCSWriting` sits beside `VCSProviding`. Only the daemon's File service
+/// writes: there is no native writer, local or not, so a save never takes a second route after a
+/// failure that may already have written.
+public protocol FileWriting: Sendable {
+  var context: FileContext { get }
+
+  /// Replaces the file at `path` (repository-relative) with `content`, atomically: a reader sees
+  /// the old bytes or the new, never part of either. The file's permission bits are kept.
+  ///
+  /// `expectedSHA256` is the hash of the bytes the buffer was loaded from, or last saved. When the
+  /// file on disk no longer hashes to it, nothing is written and this throws
+  /// `FileServiceError.conflict` with the hash of what is there now; sending that hash back as
+  /// `expectedSHA256` overwrites it. When the disk already holds `content`, it succeeds without
+  /// writing, so a retry after a save whose answer was lost converges.
+  func write(path: String, content: Data, expectedSHA256: String) async throws
+    -> FileWriteResult
+}
+
+/// What a save wrote.
+public struct FileWriteResult: Equatable, Sendable, Decodable {
+  public let size: Int
+  /// The hash of the bytes now on disk: the next save's `expectedSHA256`.
+  public let sha256: String
+  /// The permission bits now on the file.
+  public let mode: UInt32
+
+  public init(size: Int, sha256: String, mode: UInt32) {
+    self.size = size
+    self.sha256 = sha256
+    self.mode = mode
+  }
+}
+
+/// A file read for a file tab: its bytes, and what a save needs to know about it.
+public struct FileContents: Equatable, Sendable {
+  public let data: Data
+  /// The hash of `data`: a save's `expectedSHA256`.
+  public let sha256: String
+  /// The file's permission bits, when the host said.
+  public let mode: UInt32?
+  /// Whether Workroom will write the file, as the host that holds it sees it.
+  public let access: FileAccess
+
+  public init(data: Data, sha256: String? = nil, mode: UInt32? = nil, access: FileAccess) {
+    self.data = data
+    self.sha256 = sha256 ?? FileContents.sha256(of: data)
+    self.mode = mode
+    self.access = access
+  }
+
+  /// The lowercase hex SHA-256 of `data`, as the daemon's File service writes it.
+  public static func sha256(of data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+  }
+}
+
+/// Whether Workroom will write a file.
+public enum FileAccess: Equatable, Sendable {
+  case writable
+  case readOnly(FileReadOnlyReason)
+}
+
+/// Why a file tab is read-only. The host decides the first three; the app the rest.
+public enum FileReadOnlyReason: Equatable, Sendable {
+  /// No write permission on the file.
+  case filePermission
+  /// No write permission on the file's folder, which the atomic save's rename needs.
+  case folderPermission
+  /// Inside `.git/`.
+  case gitDirectory
+  /// Its bytes aren't UTF-8 (or don't survive a round trip through the buffer).
+  case notUTF8
+  /// The host's daemon predates the File service's `write` (version 2).
+  case hostTooOld
+
+  /// The host's word for the first three (the File service's `unwritable` field); nil for any
+  /// other, which a newer host may add and which reads as no write permission.
+  public init(unwritable: String) {
+    switch unwritable {
+    case "git": self = .gitDirectory
+    case "folder": self = .folderPermission
+    default: self = .filePermission
+    }
+  }
+}
+
+extension FileProviding {
+  /// What a provider that can't say more answers: the bytes, their hash, and writable. The daemon,
+  /// native and lease providers answer with what their host knows.
+  public func readContents(path: String, maxBytes: Int) async throws -> FileContents {
+    let data = try await read(path: path, symlinks: .followWithinRoot, maxBytes: maxBytes)
+    return FileContents(data: data, access: .writable)
+  }
+}

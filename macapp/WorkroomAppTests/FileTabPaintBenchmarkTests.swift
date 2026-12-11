@@ -74,8 +74,9 @@ final class FileTabPaintBenchmarkTests: XCTestCase {
 
       let start = DispatchTime.now()
       container.textView.setText(content)
+      // The buffer's parse lands after the first paint, off the main thread (#896).
       let highlighter = FileTabHighlighter(
-        textView: container.textView, content: content, grammar: .swift, tokens: tokens)
+        textView: container.textView, tokens: tokens, parsed: nil)
       container.layoutGutter()
       window.layoutIfNeeded()
       container.textView.layout()

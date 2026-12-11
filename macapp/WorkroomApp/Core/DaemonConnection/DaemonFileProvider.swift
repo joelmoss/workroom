@@ -68,6 +68,29 @@ struct DaemonFileProvider: FileProviding {
     return data
   }
 
+  /// A file tab's read. A daemon from before version 2 says nothing of the file's access, and
+  /// can't save it: its files open read-only (#896).
+  func readContents(path: String, maxBytes: Int) async throws -> FileContents {
+    let request = DaemonFileRequest(
+      method: "read", root: context.location.path, path: path,
+      symlinks: FileSymlinkPolicy.followWithinRoot.rawValue, maxBytes: maxBytes)
+    let file = try DaemonFileReply<DaemonFileContent>.decode(await connection.fileRequest(request))
+    guard let data = Data(base64Encoded: file.content), data.count == file.size else {
+      throw FileServiceError.failed("Malformed file reply.")
+    }
+    // A daemon that can't `write` (file service version 1) says nothing of writable, or, newer,
+    // says it of a connection that can't save: either way, its Workroom is too old to save.
+    let canWrite = connection.fileVersion >= DaemonFileVersion.write
+    let access: FileAccess =
+      switch file.writable {
+      case _ where !canWrite: .readOnly(.hostTooOld)
+      case true?: .writable
+      case false?: .readOnly(FileReadOnlyReason(unwritable: file.unwritable ?? "file"))
+      case nil: .readOnly(.hostTooOld)
+      }
+    return FileContents(data: data, sha256: file.sha256, mode: file.mode, access: access)
+  }
+
   func resolve(path: String) async throws -> String {
     let request = DaemonFileRequest(method: "resolve", root: context.location.path, path: path)
     return try DaemonFileReply<DaemonFileResolved>.decode(await connection.fileRequest(request))
@@ -98,4 +121,27 @@ private struct DaemonFileResolved: Decodable {
 private struct DaemonFileContent: Decodable {
   let size: Int
   let content: String
+  // Version 2's (#896); a daemon from before it sends none of them.
+  var sha256: String?
+  var mode: UInt32?
+  var writable: Bool?
+  /// Why not, when `writable` is false: `git`, `file` or `folder`.
+  var unwritable: String?
+}
+
+/// The File service's `write` (#896, ADR 0088): an atomic, hash-guarded replace on the daemon's
+/// host. Only a version-2 daemon has it: an older one is `writeUnsupported`, said before anything
+/// is sent.
+extension DaemonFileProvider: FileWriting {
+  func write(path: String, content: Data, expectedSHA256: String) async throws
+    -> FileWriteResult
+  {
+    guard connection.fileVersion >= DaemonFileVersion.write else {
+      throw FileServiceError.writeUnsupported
+    }
+    let request = DaemonFileRequest(
+      method: "write", root: context.location.path, path: path,
+      content: content.base64EncodedString(), expectedSha256: expectedSHA256)
+    return try DaemonFileReply<FileWriteResult>.decode(await connection.fileRequest(request))
+  }
 }

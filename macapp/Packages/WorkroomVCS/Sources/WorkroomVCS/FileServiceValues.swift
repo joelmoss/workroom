@@ -58,6 +58,11 @@ public enum FileServiceError: Error, Equatable, Sendable, LocalizedError {
   case notFound(String)
   /// The listing exceeded the 4 MiB capture cap. Never surfaced as a shortened list.
   case listingTruncated
+  /// A save found the file on disk changed since it was loaded (#896): nothing was written.
+  /// `diskSHA256` is the hash of what is there now, which an overwrite sends back.
+  case conflict(diskSHA256: String)
+  /// The host's daemon predates the File service's `write` (version 2).
+  case writeUnsupported
   case failed(String)
 
   public var errorDescription: String? {
@@ -66,6 +71,8 @@ public enum FileServiceError: Error, Equatable, Sendable, LocalizedError {
     case .tooLarge: return "File too large."
     case .notFound(let detail): return "File not found: \(detail)"
     case .listingTruncated: return "Too many files to list."
+    case .conflict: return "The file changed on disk since it was opened."
+    case .writeUnsupported: return "The host's Workroom is too old to save files."
     case .failed(let detail): return detail
     }
   }

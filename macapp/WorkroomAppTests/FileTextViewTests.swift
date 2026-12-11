@@ -2,6 +2,7 @@ import AppKit
 import DesignSystem
 import SwiftUI
 import TextEngine
+import WorkroomVCS
 import XCTest
 
 @testable import Workroom
@@ -13,6 +14,13 @@ import XCTest
 final class FileTextViewTests: XCTestCase {
   private let source = (0..<3_000).map { "line \($0) needle" }.joined(separator: "\n")
   private var window: NSWindow!
+  /// The buffer the views show (#896), as a read gives it, without one.
+  private lazy var document: Workroom.FileDocument = {
+    let document = Workroom.FileDocument(
+      key: .init(directory: "/nowhere", path: "lines.txt", location: nil), owner: nil)
+    document.apply(FileContents(data: Data(source.utf8), access: .writable))
+    return document
+  }()
   private var container: FileTextContainerView!
   private var coordinator: FileTextView.Coordinator!
 
@@ -239,7 +247,7 @@ final class FileTextViewTests: XCTestCase {
     }
     func view(_ tokens: ThemeTokens, generation: Int) -> FileTextView {
       FileTextView(
-        content: source, contentID: 1, grammar: nil, typography: EditorTypography(size: 12),
+        document: document, isEditable: true, typography: EditorTypography(size: 12),
         tokens: tokens, themeGeneration: generation, label: "lines.txt", find: find,
         findKey: 1, isFocused: true)
     }
@@ -264,7 +272,7 @@ final class FileTextViewTests: XCTestCase {
     let tokens = ThemeTokens(preview: nil)
     func view(lineHeight: Double, shape: EditorCaretShape, blinks: Bool) -> FileTextView {
       FileTextView(
-        content: source, contentID: 1, grammar: nil,
+        document: document, isEditable: true,
         typography: EditorTypography(
           size: 12, lineHeight: lineHeight, caretShape: shape, caretBlinks: blinks),
         tokens: tokens, themeGeneration: 0, label: "lines.txt", find: find, findKey: 1,
@@ -293,7 +301,7 @@ final class FileTextViewTests: XCTestCase {
     let find = FileFindModel()
     func view(_ size: Double, wraps: Bool = true, override: Bool? = nil) -> FileTextView {
       FileTextView(
-        content: source, contentID: 1, grammar: nil,
+        document: document, isEditable: true,
         typography: EditorTypography(size: size, softWrap: wraps), softWrapOverride: override,
         tokens: ThemeService.shared.tokens, themeGeneration: 0, label: "lines.txt", find: find,
         findKey: 1, isFocused: true)
@@ -343,7 +351,7 @@ final class FileTextViewTests: XCTestCase {
     XCTAssertFalse(find.matches.isEmpty)
     let host = NSHostingView(
       rootView: FileTextView(
-        content: source, contentID: 1, grammar: nil, typography: EditorTypography(size: 12),
+        document: document, isEditable: true, typography: EditorTypography(size: 12),
         tokens: ThemeService.shared.tokens, themeGeneration: 0, label: "lines.txt", find: find,
         findKey: "this pane", isFocused: true))
     host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)

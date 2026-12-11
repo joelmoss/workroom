@@ -1,4 +1,5 @@
 import SwiftUI
+import WorkroomVCS
 
 /// Metrics for the detail-panel title bar (issue #150). One place, for the same reason
 /// `PaneToolbarIcon` exists: the numbers are only consistent if they aren't scattered.
@@ -141,6 +142,8 @@ struct PaneTitleBar: View {
   let content: TabContent
   /// Content-kind glyph from `TabContent.glyph` — nil for a terminal, matching the chip.
   let glyph: String?
+  /// Set for a read-only file tab (#896): a lock takes the glyph's place, its tooltip saying why.
+  var readOnly: FileReadOnlyReason? = nil
   let controls: PaneToolbarPresentation.Controls
   /// This pane's effective diff mode / markdown mode — the lit segment. Resolved by the leaf from the
   /// tab's override and the global default.
@@ -245,7 +248,17 @@ struct PaneTitleBar: View {
   /// narrow pane; the collapsed candidate passes nil so it can always render.
   private func row(titleMinWidth: CGFloat?, collapsed: Bool) -> some View {
     HStack(spacing: 6) {
-      if let glyph {
+      if let readOnly {
+        // Not a button: it only says why typing does nothing.
+        Image(systemName: "lock.fill")
+          .font(.system(size: 10))
+          .foregroundStyle(focused ? tokens.accent : tokens.fgMuted)
+          .help(readOnly.help)
+          .accessibilityElement()
+          .accessibilityLabel("Read-only")
+          .accessibilityValue(readOnly.help)
+          .accessibilityIdentifier("file.readOnly")
+      } else if let glyph {
         Image(systemName: glyph)
           .font(.system(size: 10))
           .foregroundStyle(focused ? tokens.accent : tokens.fgMuted)

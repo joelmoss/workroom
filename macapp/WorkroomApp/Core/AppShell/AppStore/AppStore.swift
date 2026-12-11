@@ -2864,7 +2864,7 @@ final class AppStore: ObservableObject {
     // (`activeTargetIDs` reads the unfiltered dictionary).
     let victims = terminals.allTabs(for: target).map(\.id)
     guard !victims.isEmpty else { return }
-    closeFlow.performClose(victims, for: target)
+    closeFlow.performCloseAskingUnsaved(victims, for: target)
   }
 
   /// The `(workroom, project)` a workroom `SidebarID` points at, or nil for a root/project id or a

@@ -65,7 +65,7 @@ final class FileTabHighlighterTests: XCTestCase {
     let tokens = ThemeService.shared.tokens
     let keyword = try keywordColour(tokens)
     let highlighter = FileTabHighlighter(
-      textView: textView, content: source, grammar: .swift, tokens: tokens)
+      textView: textView, tokens: tokens, parsed: try parse())
     defer { highlighter.stop() }
 
     try await waitUntil("the first line's `let` coloured") { table.colour(at: 0) == keyword }
@@ -86,31 +86,35 @@ final class FileTabHighlighterTests: XCTestCase {
   func testAFileParsedBeforeIsColouredInItsFirstFrame() throws {
     let tokens = ThemeService.shared.tokens
     let keyword = try keywordColour(tokens)
-    let document = try XCTUnwrap(SyntaxDocument(content: source, grammar: .swift))
+    let document = try parse()
 
-    let highlighter = FileTabHighlighter(
-      textView: textView, content: source, grammar: .swift, tokens: tokens, parsed: document)
+    let highlighter = FileTabHighlighter(textView: textView, tokens: tokens, parsed: document)
     XCTAssertEqual(table.colour(at: 0), keyword, "in view already")
     highlighter.stop()
 
     // Its text set again, as a new view sets it, and laid out after.
     textView.setText(source)
-    let next = FileTabHighlighter(
-      textView: textView, content: source, grammar: .swift, tokens: tokens, parsed: document)
+    let next = FileTabHighlighter(textView: textView, tokens: tokens, parsed: document)
     defer { next.stop() }
     textView.layout()
     XCTAssertEqual(table.colour(at: 0), keyword, "laid out after")
     XCTAssertNil(table.colour(at: offset(of: "let value2900 ")), "only near the view")
   }
 
-  /// A parse is handed back, for the next view of the same text.
-  func testItHandsBackItsParse() async throws {
-    var parsed: SyntaxDocument?
-    let highlighter = FileTabHighlighter(
-      textView: textView, content: source, grammar: .swift, tokens: ThemeService.shared.tokens,
-      onParse: { parsed = $0 })
+  /// The buffer's parse arrives after the view shows (a first read, or a reparse after an edit,
+  /// #896): the lines near the view are coloured as it arrives.
+  func testAParseHandedInLaterColoursTheView() async throws {
+    let tokens = ThemeService.shared.tokens
+    let keyword = try keywordColour(tokens)
+    let highlighter = FileTabHighlighter(textView: textView, tokens: tokens, parsed: nil)
     defer { highlighter.stop() }
-    try await waitUntil("the parse handed back") { parsed != nil }
+    XCTAssertNil(table.colour(at: 0), "nothing to colour from yet")
+    highlighter.setParse(try parse())
+    try await waitUntil("the first line's `let` coloured") { table.colour(at: 0) == keyword }
+  }
+
+  private func parse() throws -> SyntaxDocument {
+    try XCTUnwrap(SyntaxDocument(content: source, grammar: .swift))
   }
 
   /// Tokens for a dark theme whose ANSI colours are all `colour`, so its syntax colours come from
@@ -130,8 +134,7 @@ final class FileTabHighlighterTests: XCTestCase {
     let secondKeyword = try keywordColour(second)
     XCTAssertNotEqual(firstKeyword, secondKeyword)
 
-    let highlighter = FileTabHighlighter(
-      textView: textView, content: source, grammar: .swift, tokens: first)
+    let highlighter = FileTabHighlighter(textView: textView, tokens: first, parsed: try parse())
     defer { highlighter.stop() }
     try await waitUntil("coloured") { table.colour(at: 0) == firstKeyword }
     highlighter.setTokens(second)
@@ -140,7 +143,7 @@ final class FileTabHighlighterTests: XCTestCase {
 
   func testWithNoGrammarTheTextStaysPlain() async throws {
     let highlighter = FileTabHighlighter(
-      textView: textView, content: source, grammar: nil, tokens: ThemeService.shared.tokens)
+      textView: textView, tokens: ThemeService.shared.tokens, parsed: nil)
     defer { highlighter.stop() }
     try await Task.sleep(for: .milliseconds(200))
     XCTAssertEqual(table.uncolouredRanges(in: NSRange(location: 0, length: 10)).count, 1)
