@@ -37,6 +37,10 @@ struct AgentCardView: View {
   let isPeek: Bool
   let screen: AgentCardScreen
   let actions: AgentCardActions
+  /// It has no live session: its terminal has ended, so there is no screen at all. Not its
+  /// status: an Ended conversation whose terminal still runs (its program quit to the shell) has
+  /// a screen, one that may only fail to read.
+  var terminalHasEnded = false
   @Environment(\.themeTokens) private var tokens
 
   private typealias M = AgentCardMetrics
@@ -138,7 +142,7 @@ struct AgentCardView: View {
   /// its answers, so it reads in context, is answered in one place, and nothing is allowed unseen.
   @ViewBuilder private var peekBody: some View {
     AgentCardScreenView(
-      screen: screen, isPeek: true, isStale: card.isStale, hasEnded: card.group == .ended)
+      screen: screen, isPeek: true, isStale: card.isStale, hasEnded: terminalHasEnded)
     if case .needsYou(let request) = card.content {
       AgentCardRequest(request: request)
       answers(request)
