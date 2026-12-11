@@ -431,6 +431,28 @@ final class AgentRowTests: XCTestCase {
     XCTAssertTrue(row.matches("  "))
     XCTAssertFalse(row.matches("acme billing"))
   }
+
+  /// Value: protects=a kept Ended row's card shows the whole title, as a live row's does, while
+  /// the row itself cuts it; fails_when=the record keeps only the row's cut title, so the card
+  /// shows it cut too; seam=EndedAgent.init + AgentRow.init?(ended:)
+  func testAKeptEndedRowsCardHasTheWholeTitle() throws {
+    let title = String(
+      repeating: "Make the session limit warning say which limit was hit ", count: 3
+    )
+    .trimmingCharacters(in: .whitespaces)
+    let session = F.session(
+      agent: ProgramStatusAgent(
+        program: "claude", sessionId: "6F1C9C55-8F0A-4B8E-9E0B-3F3C3B0B8B11", title: title,
+        ended: true))
+    let place = AgentPlace(
+      project: "acme-app", workroom: "vivid-wheat", terminal: "Terminal 1", host: nil,
+      hasTab: false)
+    let record = try XCTUnwrap(EndedAgent(session, place: place))
+    let row = try XCTUnwrap(AgentRow(ended: record))
+    XCTAssertEqual(row.fullTitle, title)
+    XCTAssertEqual(row.title.text.count, ProgramStatusPresentation.messageLimit, "the row cuts it")
+    XCTAssertTrue(row.title.text.hasSuffix("…"))
+  }
 }
 
 final class AgentDurationTests: XCTestCase {
