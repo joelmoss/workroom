@@ -322,6 +322,8 @@ struct AgentRow: Identifiable, Equatable {
   let waitKind: ProgramStatusKind
   let program: AgentProgram
   let title: Title
+  /// The title as `title` chooses it, on one line but never cut: what the agent card shows.
+  let fullTitle: String
   let place: AgentPlace
   /// Nil for an Idle row: its section already says it is at its prompt, so the row shows its
   /// background shells line in this one's place, or nothing.
@@ -388,13 +390,18 @@ struct AgentRow: Identifiable, Equatable {
     title = Self.title(
       agent: agent, liveTitle: liveTitle, records: status.records, program: program,
       place: place)
+    fullTitle =
+      Self.title(
+        agent: agent, liveTitle: liveTitle, records: status.records, program: program,
+        place: place, line: Self.fullLine
+      ).text
     message =
       switch group {
       case .needsYou:
         // Claude Code's `approve ` and `answer: ` say only what the headline says.
         status.line.map { Self.claudeWaiting($0)?.rest ?? $0 }
           // A request held with no record of its own (Codex sends none): its summary.
-          ?? held.flatMap(Self.waitingLine)
+          ?? held.flatMap { Self.waitingLine($0) }
       case .failed, .finished: status.line
       default: nil
       }
@@ -441,6 +448,7 @@ struct AgentRow: Identifiable, Equatable {
     title =
       record.title.flatMap(ProgramStatusPresentation.oneLine).map { Title(text: $0) }
       ?? Title(text: place.workroom ?? place.terminal, isWeak: true)
+    fullTitle = title.text
     rightNow = RightNow(tone: .ended, text: Self.terminalEnded)
     prompt = record.prompt.flatMap(ProgramStatusPresentation.oneLine)
     subagents = []
@@ -490,10 +498,8 @@ struct AgentRow: Identifiable, Equatable {
       error = rollup.error.flatMap { $0.exitCode == nil ? $0 : nil }
       done = rollup.done.flatMap { $0.exitCode == nil ? $0 : nil }
       let work = session.detail.backgroundWork
-      // Only a subagent the daemon follows to its end is known to run now; one it doesn't
-      // (`tracked: false`) may have ended, so it is only named, with the shells.
-      backgroundSubagents = work.filter { $0.isSubagent && $0.tracked }
-      backgroundShells = work.filter { !($0.isSubagent && $0.tracked) }
+      backgroundSubagents = work.filter(AgentRow.isRunningSubagent)
+      backgroundShells = AgentRow.backgroundShells(work)
       group =
         if session.detail.held != nil || !rollup.blocked.isEmpty {
           .needsYou
@@ -541,20 +547,43 @@ struct AgentRow: Identifiable, Equatable {
     return nil
   }
 
+  /// Only a subagent the daemon follows to its end is known to run now; one it doesn't
+  /// (`tracked: false`) may have ended, so it is only named, with the shells.
+  static func isRunningSubagent(_ work: ProgramStatusBackgroundWork) -> Bool {
+    work.isSubagent && work.tracked
+  }
+
+  /// The background work a row names as its shells: all of it but the subagents known to run.
+  static func backgroundShells(
+    _ work: [ProgramStatusBackgroundWork]
+  ) -> [ProgramStatusBackgroundWork] {
+    work.filter { !isRunningSubagent($0) }
+  }
+
+  /// `text` on one line, never cut; nil when empty. What the agent card shows where a row cuts
+  /// (`ProgramStatusPresentation.oneLine`).
+  static func fullLine(_ text: String) -> String? {
+    let line = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+      .trimmingCharacters(in: .whitespaces)
+    return line.isEmpty ? nil : line
+  }
+
   /// The in-progress todo item with its place in the list; else the live title, unless it only
-  /// names the program; else the workroom's name, weak.
+  /// names the program; else the workroom's name, weak. Each candidate is put on one line by
+  /// `line`: cut for a row, whole for the agent card.
   static func title(
     agent: ProgramStatusAgent?, liveTitle: String?, records: [ProgramStatusRecord?],
-    program: AgentProgram, place: AgentPlace
+    program: AgentProgram, place: AgentPlace,
+    line: (String) -> String? = ProgramStatusPresentation.oneLine
   ) -> Title {
     if let todos = agent?.todos, let index = todos.firstIndex(where: \.isInProgress),
-      let subject = ProgramStatusPresentation.oneLine(todos[index].subject)
+      let subject = line(todos[index].subject)
     {
       return Title(text: "\(subject) (\(index + 1) of \(todos.count))")
     }
     let candidates = [agent?.title, liveTitle] + records.map { $0?.title }
     for candidate in candidates {
-      guard let text = candidate.flatMap(ProgramStatusPresentation.oneLine),
+      guard let text = candidate.flatMap(line),
         !program.bareTitles.contains(text.lowercased())
       else { continue }
       return Title(text: text)
@@ -628,13 +657,16 @@ struct AgentRow: Identifiable, Equatable {
     return names.isEmpty ? lead : "\(lead): \(names)"
   }
 
-  /// A held request in the row's words: "Wants to Bash: npm test", "Asks: Red or blue?".
-  static func waitingLine(_ held: ProgramStatusHeld) -> String? {
+  /// A held request in the row's words: "Wants to Bash: npm test", "Asks: Red or blue?". Its
+  /// summary is put on one line by `line`: cut for a row, whole for the agent card.
+  static func waitingLine(
+    _ held: ProgramStatusHeld, line: (String) -> String? = ProgramStatusPresentation.oneLine
+  ) -> String? {
     switch held.kind {
     case .question:
-      return ProgramStatusPresentation.oneLine(held.summary).map { "Asks: \($0)" }
+      return line(held.summary).map { "Asks: \($0)" }
     case .permission:
-      let summary = ProgramStatusPresentation.oneLine(held.summary)
+      let summary = line(held.summary)
       let tool = held.tool.isEmpty ? nil : held.tool
       switch (tool, summary) {
       case (let tool?, let summary?) where summary != tool: return "Wants to \(tool): \(summary)"
@@ -648,8 +680,11 @@ struct AgentRow: Identifiable, Equatable {
   /// A waiting record's message in the row's words. Claude Code writes `approve Fetch: <url>` for
   /// a permission and `answer: <question> (Red · Blue)` for a question (`docs/program-status.md`);
   /// any other program's message is shown as it is.
-  static func waitingLine(_ message: String, kind: ProgramStatusKind) -> String? {
-    guard let line = ProgramStatusPresentation.oneLine(message) else { return nil }
+  static func waitingLine(
+    _ message: String, kind: ProgramStatusKind,
+    line oneLine: (String) -> String? = ProgramStatusPresentation.oneLine
+  ) -> String? {
+    guard let line = oneLine(message) else { return nil }
     switch claudeWaiting(line) {
     case (.approve, let rest)?:
       return "Wants to " + rest
