@@ -47,10 +47,11 @@ extension AppStore {
   }
 
   /// Deletes `project` in `scope` (the Delete Project sheet's button), first asking about the
-  /// unsaved changes of every one of its targets' files, grouped by workroom. A delete that takes
-  /// workrooms off the disk asks Discard or Cancel; a config-only delete keeps the files, so it
-  /// asks as a close does, with Save All. Delete Project & N Workrooms keeps the root checkout,
-  /// so Save All saves its files, in the same sheet.
+  /// unsaved changes of every one of its targets' files, grouped by workroom. Files the delete
+  /// keeps on disk can be saved (Save All), the rest only discarded, in one sheet: a config-only
+  /// delete keeps every local file, Delete Project & N Workrooms the root checkout's, Delete
+  /// Everything to Bin none. Every scope destroys remote workrooms, so their files never stay.
+  /// When every file stays, it asks as a close does.
   func deleteProjectAskingUnsaved(_ project: Project, scope: DeleteProjectScope) {
     let root = TargetID.root(project: project.path)
     let targets: Set<TerminalTarget.ID> = Set(
@@ -59,17 +60,24 @@ extension AppStore {
     guard !unsaved.isEmpty else {
       return lifecycle.deleteProject(project, scope: scope, from: self)
     }
-    if scope == .workrooms {
-      for index in unsaved.indices where unsaved[index].group?.target == root {
-        unsaved[index].survives = true
-      }
+    let remote = Set(
+      project.workrooms.filter(\.isRemote).map {
+        TargetID.workroom(project: project.path, name: $0.name)
+      })
+    for index in unsaved.indices {
+      let target = unsaved[index].group?.target
+      unsaved[index].survives =
+        switch scope {
+        case .configOnly: !(target.map(remote.contains) ?? false)
+        case .workrooms: target == root
+        case .fromDisk: false
+        }
     }
-    let purpose: FileCloseGuard.Purpose = scope == .configOnly ? .close : .delete(project: true)
     let ask = askUnsavedOnWindow
     Task { [weak self] in
       guard
         let discarding = await FileCloseGuard.decide(
-          unsaved, for: purpose, grouped: true, ask: ask),
+          unsaved, for: .delete(project: true), grouped: true, ask: ask),
         let self
       else { return }
       self.lifecycle.deleteProject(

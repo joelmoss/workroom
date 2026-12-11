@@ -314,8 +314,9 @@ final class AppStoreDeleteRaceTests: XCTestCase {
   }
 
   /// Changes the person chose to discard go only once the delete succeeds (#898): a failed
-  /// teardown keeps the workroom, so it keeps them too.
-  func testDiscardedChangesGoOnlyWhenTheDeleteSucceeds() async {
+  /// teardown keeps the workroom, so it keeps them too, and its Delete Anyway carries the choice
+  /// on, so the retry that succeeds drops them.
+  func testDiscardedChangesGoOnlyWhenTheDeleteSucceeds() async throws {
     let a = workroom("a")
     let key = FileDocuments.Key(directory: a.path, path: "README.md", location: nil)
     let document = FileDocuments.shared.document(for: key)
@@ -323,24 +324,26 @@ final class AppStoreDeleteRaceTests: XCTestCase {
     document.apply(FileContents(data: Data("text\n".utf8), access: .writable))
     document.edit(in: NSRange(location: 0, length: 0), with: "more ")
 
-    let failing = DeleteRaceFakeCLI()
-    failing.listResult = [project([a])]
-    failing.deleteFails = true
-    failing.allowDelete = true
-    let store = makeStore(failing)
+    let fake = DeleteRaceFakeCLI()
+    fake.listResult = [project([a])]
+    fake.deleteFails = true
+    fake.deleteError = Self.teardownFailed
+    fake.allowDelete = true
+    let store = makeStore(fake)
     await store.reload()
     store.lifecycle.deleteWorkroom(a, in: project([a]), discardingUnsaved: [key], from: store)
-    await waitUntil({ self.workroomNames(store) == ["a"] }, "failed teardown restores it")
+    await waitUntil({ store.modals.errorAction != nil }, "no Delete Anyway was offered")
+    XCTAssertEqual(workroomNames(store), ["a"], "failed teardown restores it")
     XCTAssertTrue(FileDocuments.shared.isDirty(key), "a failed delete keeps the changes")
 
-    let succeeding = DeleteRaceFakeCLI()
-    succeeding.listResult = [project([a])]
-    succeeding.allowDelete = true
-    let other = makeStore(succeeding)
-    await other.reload()
-    succeeding.listResult = [project([])]
-    other.lifecycle.deleteWorkroom(a, in: project([a]), discardingUnsaved: [key], from: other)
-    await waitUntil({ !FileDocuments.shared.isDirty(key) }, "a delete that succeeds drops them")
+    fake.deleteFails = false
+    fake.listResult = [project([])]
+    let action = try XCTUnwrap(store.modals.errorAction)
+    store.modals.clearError()
+    action.run()
+    await waitUntil({ self.workroomNames(store).isEmpty }, "the workroom wasn't deleted")
+    await waitUntil(
+      { !FileDocuments.shared.isDirty(key) }, "Delete Anyway's delete didn't drop the changes")
   }
 
   /// A failed teardown keeps the CLI's reason as the message and shows the script's output apart,
