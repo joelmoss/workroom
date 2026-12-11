@@ -282,6 +282,11 @@ enum FileCloseGuard {
     document.isClosing = true
     defer { document.isClosing = false }
     await document.save()?.value
+    // Deleted before the watch said so: the save found no file, so it creates it, as Save All
+    // does for a file known to be deleted (#897 review).
+    if document.disk == .deleted, document.isDirty, document.saveFailure == nil {
+      await document.save()?.value
+    }
     while let disk = document.conflict {
       guard await ask(.changedOnDisk(name: name)) == .save else {
         document.dismissConflict()

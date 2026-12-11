@@ -211,6 +211,11 @@ struct Request {
     /// in its folder (a file deleted under its file tab, #897). Excludes `expected_sha256`.
     #[serde(default)]
     expect_absent: Option<bool>,
+    /// With `expect_absent`: the permission bits the file had when the app read it, which the
+    /// created file gets back (its setuid, setgid and sticky bits never), so a private file stays
+    /// private. Without it the file is made `0o644`.
+    #[serde(default)]
+    mode: Option<u32>,
 }
 
 /// What a save requires of the file it replaces.
@@ -1305,7 +1310,13 @@ fn write(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fi
     }
     let written = match guard {
         Guard::Hash(expected) => write_file(&root, relative, &content, expected, abandoned)?,
-        Guard::Absent => create_file(&root, relative, &content, abandoned)?,
+        Guard::Absent => create_file(
+            &root,
+            relative,
+            &content,
+            request.mode.map_or(0o644, |mode| mode & 0o777),
+            abandoned,
+        )?,
     };
     Ok(json!({
         "size": written.size,
@@ -1469,7 +1480,7 @@ fn open_checked_folder(real_root: &Path, parent: &Path) -> Result<std::fs::File,
 
 /// Create the file at `relative` under `root` holding `content`, where there must be none: a file
 /// deleted under its file tab, saved back (#897). Its folder must exist: a save never brings back
-/// a folder. The same checks as `write_file` decide where; the file is made `0o644`.
+/// a folder. The same checks as `write_file` decide where; the file is made with `mode`.
 ///
 /// A file already there is a `Conflict` carrying its hash, unless it already holds `content`, as a
 /// retry whose answer the app never heard would find. A symbolic link there is refused, since what
@@ -1480,6 +1491,7 @@ fn create_file(
     root: &Path,
     relative: &str,
     content: &[u8],
+    mode: u32,
     abandoned: &'static AtomicUsize,
 ) -> Result<Written, FileError> {
     if let Some(error) = filesystem_capacity_error(abandoned, FILESYSTEM_OPERATIONS_BUSY) {
@@ -1502,12 +1514,11 @@ fn create_file(
     if unsafe { libc::faccessat(folder.as_raw_fd(), c".".as_ptr(), libc::W_OK, 0) } != 0 {
         return Err(FileError::Refused("not writable".into()));
     }
-    const MODE: u32 = 0o644;
-    if link_new_at(&folder, &leaf, content, MODE)? {
+    if link_new_at(&folder, &leaf, content, mode)? {
         return Ok(Written {
             size: content.len(),
             sha256: new,
-            mode: MODE,
+            mode,
         });
     }
     // Made between the look and the link: judged as one found at the look.

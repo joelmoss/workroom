@@ -567,7 +567,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
 
   /// A file that grows past what a tab shows (#897): Compare is off, Keep Mine holds while it
   /// stays that way, and Reload shows the placeholder with nothing left to save.
-  func testAFileGrownTooLargeOffersNoCompareAndReloadsToThePlaceholder() async throws {
+  func testAFileGrownTooLargeCanBeNeitherComparedNorReloaded() async throws {
     let (documents, root, location) = try await documents(
       ["a.txt": Data("one\n".utf8)], route: .local)
     let document = await open("a.txt", documents, root, location)
@@ -592,9 +592,96 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     let tooLarge = await waitUntil { document.disk == .changed(nil) }
     XCTAssertTrue(tooLarge, "\(document.disk)")
     document.reloadFromDisk()
-    XCTAssertEqual(document.status, .tooLarge)
-    XCTAssertFalse(document.isDirty, "a placeholder has nothing to save")
+    XCTAssertEqual(document.disk, .changed(nil), "Reload is off: it would leave no text to undo to")
+    XCTAssertEqual(document.text as String, "mine one\n", "the changes stay")
+    XCTAssertTrue(document.isDirty)
+  }
+
+  /// A clean buffer whose file grows too large shows the placeholder, and takes the file again
+  /// when it comes back as it was (#897 review).
+  func testAFileBackFromTooLargeAsItWasShowsItsTextAgain() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    try write(String(repeating: "x", count: FileDocument.maxBytes + 1), to: "a.txt", in: root)
+    let large = await waitUntil { document.status == .tooLarge }
+    XCTAssertTrue(large)
+    try write("one\n", to: "a.txt", in: root)
+    let back = await waitUntil { document.status == .ready }
+    XCTAssertTrue(back, "\(document.status)")
+    XCTAssertEqual(document.text as String, "one\n")
+  }
+
+  /// A clean buffer reloaded while no view shows it keeps the edit in its history: the view that
+  /// shows it next can undo it (#897 review).
+  func testAReloadWithNoViewOpenCanBeUndoneByTheNextView() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\ntwo\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    try write("one\n2\n", to: "a.txt", in: root)
+    let reloaded = await waitUntil { document.text as String == "one\n2\n" }
+    XCTAssertTrue(reloaded)
+    let view = View(document)
+    view.textView.perform(NSSelectorFromString("undo:"), with: nil)
+    XCTAssertEqual(document.text as String, "one\ntwo\n")
+    XCTAssertTrue(document.isDirty, "the old text, unsaved")
+    withExtendedLifetime(view) {}
+  }
+
+  /// An emoji that changes to one sharing its first UTF-16 unit is replaced whole (#897 review).
+  func testADifferenceNeverSplitsASurrogatePair() {
+    let (range, replacement) = FileDocument.difference(from: "a😀b", to: "a😁b")
+    XCTAssertEqual(range, NSRange(location: 1, length: 2))
+    XCTAssertEqual(replacement, "😁")
+    let (end, tail) = FileDocument.difference(from: "a😀", to: "b😀")
+    XCTAssertEqual(end, NSRange(location: 0, length: 1))
+    XCTAssertEqual(tail, "b")
+    // Different first units, same second: the shared suffix can't start mid-pair either.
+    let (pair, swapped) = FileDocument.difference(from: "x\u{1F600}", to: "x\u{1F400}")
+    XCTAssertEqual(pair.length, 2)
+    XCTAssertEqual(swapped, "\u{1F400}")
+  }
+
+  /// Undone back to clean while changed on disk: the bar goes and the buffer takes the file
+  /// (#897 review).
+  func testUndoingBackToCleanWhileChangedOnDiskTakesTheFile() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    let view = View(document)
+    view.textView.replaceCharacters(in: NSRange(location: 0, length: 0), with: "mine ")
+    try write("theirs\n", to: "a.txt", in: root)
+    _ = await waitUntil { document.disk != .inStep }
+    view.textView.perform(NSSelectorFromString("undo:"), with: nil)
+    let took = await waitUntil { document.text as String == "theirs\n" }
+    XCTAssertTrue(took, "\(document.text)")
     XCTAssertEqual(document.disk, .inStep)
+    XCTAssertFalse(document.isDirty)
+    withExtendedLifetime(view) {}
+  }
+
+  /// A tab whose file was gone before it ever loaded keeps saying so, never offering a Save that
+  /// can't work (#897 review).
+  func testAFileMissingFromTheStartIsNeverDeletedOnDisk() async throws {
+    let (documents, root, location) = try await documents([:], route: .local)
+    let document = await open("gone.txt", documents, root, location)
+    await document.read()
+    XCTAssertEqual(document.disk, .inStep)
+    XCTAssertNotEqual(document.status, .ready)
+  }
+
+  /// Save All before the watch has noticed a delete creates the file, as it does for one known to
+  /// be deleted (#897 review).
+  func testSavingForACloseCreatesAFileDeletedBeforeTheWatchSaidSo() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "mine ")
+    // Removed with no watch event yet delivered: the buffer still thinks it is in step.
+    try FileManager.default.removeItem(at: root.appendingPathComponent("a.txt"))
+    let reasons = await FileCloseGuard.saveAll([document]) { _ in .save }
+    XCTAssertEqual(reasons, [:])
+    XCTAssertEqual(try disk("a.txt", in: root), "mine one\n")
   }
 
   func testKeepMineHoldsOnlyUntilTheFileChangesAgain() async throws {

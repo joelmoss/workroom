@@ -89,7 +89,7 @@ struct PlainFileViewer: View {
   private func diskBarKind(_ document: FileDocument) -> FileDiskBar.Kind? {
     switch document.disk {
     case .inStep: nil
-    case .changed: .changed(canCompare: document.diskText != nil)
+    case .changed: .changed(isText: document.diskText != nil)
     case .deleted: .deleted
     }
   }

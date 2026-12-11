@@ -25,8 +25,15 @@ public enum FileWriteGuard: Equatable, Sendable {
   /// That it hashes to this: the bytes the buffer was loaded from, or last saved.
   case sha256(String)
   /// That there is none, the file deleted on disk (#897): the save creates it in its folder, which
-  /// must exist. Needs File service version 3 (`FileServiceError.createUnsupported`).
-  case absent
+  /// must exist. Needs File service version 3 (`FileServiceError.createUnsupported`). `mode`: the
+  /// permission bits the file had when it was read, which it gets back, so a private file stays
+  /// private; nil for the daemon's default, 0644.
+  case absent(mode: UInt32?)
+
+  /// Whether this is a create, whatever its mode.
+  public var isAbsent: Bool {
+    if case .absent = self { true } else { false }
+  }
 }
 
 /// What a save wrote.

@@ -853,6 +853,19 @@ fn a_write_expecting_no_file_creates_it_in_its_folder() {
     assert_eq!(names(&root.join("lib")), ["back.txt"]);
 }
 
+// Value: protects=a private file saved back stays private (#897 review); fails_when=a create
+// ignores the mode it was given, or keeps setuid; seam=the wire
+#[test]
+fn a_write_expecting_no_file_gives_it_back_its_mode_without_special_bits() {
+    let root = scratch("write-create-mode");
+    let mut client = Client::connect();
+    let mut request = create_request(&root, ".env", b"SECRET=1");
+    request["mode"] = json!(0o4600);
+    let reply = client.request(&request);
+    assert_eq!(reply["result"]["mode"], 0o600, "{reply}");
+    assert_eq!(mode_of(&root.join(".env")), 0o600);
+}
+
 // Value: protects=a save never brings back a folder that was removed (#897); fails_when=missing
 // folders are created; seam=the wire
 #[test]
