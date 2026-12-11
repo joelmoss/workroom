@@ -105,7 +105,7 @@ if [ "${#TARGETS[@]}" -gt 1 ] || [ "${TARGETS[0]}" != "$(rustc -vV | awk '/^host
     exit 1
   fi
   for target in "${TARGETS[@]}"; do
-    if ! rustup target list --installed --toolchain "$AGENT_TOOLCHAIN" 2>/dev/null | grep -qx "$target"; then
+    if ! grep -qx "$target" <<<"$(rustup target list --installed --toolchain "$AGENT_TOOLCHAIN" 2>/dev/null)"; then
       echo "error: rustup target '$target' is not installed. Run 'rustup target add --toolchain $AGENT_TOOLCHAIN $target'." >&2
       exit 1
     fi
@@ -252,7 +252,7 @@ if ! command -v rustup >/dev/null 2>&1; then
 fi
 LINUX_ARCHES="aarch64 x86_64"
 for arch in $LINUX_ARCHES; do
-  if ! rustup target list --installed --toolchain "$AGENT_TOOLCHAIN" 2>/dev/null | grep -qx "$arch-unknown-linux-musl"; then
+  if ! grep -qx "$arch-unknown-linux-musl" <<<"$(rustup target list --installed --toolchain "$AGENT_TOOLCHAIN" 2>/dev/null)"; then
     echo "error: rustup target '$arch-unknown-linux-musl' is not installed. Run 'rustup target add --toolchain $AGENT_TOOLCHAIN $arch-unknown-linux-musl'." >&2
     exit 1
   fi

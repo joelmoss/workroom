@@ -295,7 +295,7 @@ setup_toolchain() {
   local platform target
   for platform in $PLATFORMS; do
     target="$(rust_target "$platform")"
-    rustup target list --installed --toolchain "$TOOLCHAIN" 2>/dev/null | grep -qx "$target" \
+    grep -qx "$target" <<<"$(rustup target list --installed --toolchain "$TOOLCHAIN" 2>/dev/null)" \
       || die "rustup target '$target' is not installed. Run 'rustup target add --toolchain $TOOLCHAIN $target'."
   done
   command -v cargo-zigbuild >/dev/null 2>&1 || die "the Linux binaries need cargo-zigbuild. Run 'cargo install cargo-zigbuild --locked'."

@@ -117,12 +117,12 @@ elif [ "$FETCH_RC" -ne 2 ]; then
   exit 1
 else
   if FEED_ASSETS=$(gh release view "$FEED_TAG" --repo "$REPO" --json assets -q '.assets[].name' 2>&1); then
-    if printf '%s\n' "$FEED_ASSETS" | grep -qx 'appcast.xml'; then
+    if grep -qx 'appcast.xml' <<<"$FEED_ASSETS"; then
       echo "error: $FEED_TAG lists an appcast.xml asset but it could not be downloaded." \
         "Refusing to overwrite the live feed with a fresh skeleton." >&2
       exit 1
     fi
-  elif ! printf '%s\n' "$FEED_ASSETS" | grep -qiE 'release not found|not found|HTTP 404'; then
+  elif ! grep -qiE 'release not found|not found|HTTP 404' <<<"$FEED_ASSETS"; then
     echo "error: could not read the $FEED_TAG release, and it is not a clean 404." \
       "Refusing to overwrite the live feed with a fresh skeleton. gh said: $FEED_ASSETS" >&2
     exit 1
