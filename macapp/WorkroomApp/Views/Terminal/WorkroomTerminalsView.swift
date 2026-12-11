@@ -154,6 +154,10 @@ struct WorkroomTerminalsView: View {
     .focusedSceneValue(\.hasTerminal, !tabs.isEmpty && !modals.hasModalPresentation)
     // Drive the Go-menu Previous/Next Terminal Tab items (issue #29) — only meaningful with ≥2 tabs.
     .focusedSceneValue(\.multipleTerminalTabs, tabs.count > 1 && !modals.hasModalPresentation)
+    // Go ▸ Scroll to Top and Scroll to Bottom: the focused terminal's, so a file tab gets ⌘↑ and ⌘↓.
+    .focusedSceneValue(
+      \.terminalFocused, panes.terminalFocused(for: target) && !modals.hasModalPresentation
+    )
     // Go ▸ Terminal Tab's items (#148): ids only, see `TerminalTabIDsKey`.
     .focusedSceneValue(
       \.terminalTabIDs, modals.hasModalPresentation ? [] : tabs.prefix(9).map(\.id))
