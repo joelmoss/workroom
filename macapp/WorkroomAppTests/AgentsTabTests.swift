@@ -119,6 +119,29 @@ final class AgentsTabTests: XCTestCase {
     XCTAssertFalse(store.takeAgentsListKeyboardRequest(), "only Agents' item")
   }
 
+  /// Value: protects=a keyboard request the Agents list can't take now (the sidebar can't show,
+  /// or another view or a hidden sidebar replaced it first) doesn't linger, to steal a terminal's
+  /// keyboard on a later click on the switcher's Agents tab; fails_when=the request outlives the
+  /// list's not appearing; seam=AppStore.takeAgentsListKeyboardRequest
+  func testAnAgentsKeyboardRequestTheListCantTakeDoesntLinger() {
+    projects.projects = []
+    let empty = store()
+    empty.sidebarVisible = false
+    empty.selectSidebarView(.open)
+    empty.showSidebarView(.agents)
+    XCTAssertFalse(empty.sidebarVisible, "nothing to list: the sidebar stays hidden")
+    XCTAssertFalse(empty.takeAgentsListKeyboardRequest(), "no list to take it")
+
+    projects.projects = [project("/a")]
+    let store = store()
+    store.showSidebarView(.agents)
+    store.selectSidebarView(.open)
+    XCTAssertFalse(store.takeAgentsListKeyboardRequest(), "another view replaced it")
+    store.showSidebarView(.agents)
+    store.sidebarVisible = false
+    XCTAssertFalse(store.takeAgentsListKeyboardRequest(), "the sidebar was hidden")
+  }
+
   /// Value: protects=turning the lab off closes the window's Agents tab wherever it is, its
   /// standalone row goes, and the Agents view gives way to Open Tabs; fails_when=the tab or its
   /// row outlives the lab; seam=AppStore.agentsLabDidChange

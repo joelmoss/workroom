@@ -322,7 +322,11 @@ final class AppStore: ObservableObject {
   /// `ViewMenuShortcutsUITests`) and the ones that broke when it's open (see below), never a clean
   /// pass either way.
   var sidebarVisible: Bool = AppStore.initialSidebarVisible {
-    didSet { if persistsSidebarPrefs { Defaults[.sidebarVisible] = sidebarVisible } }
+    didSet {
+      if persistsSidebarPrefs { Defaults[.sidebarVisible] = sidebarVisible }
+      // The Agents view's list went with it: its keyboard request goes too.
+      if !sidebarVisible { agentsListWantsKeyboard = false }
+    }
   }
   /// Which Terminals-section row Rename… on a title-bar tab asks to edit its name in place. This
   /// window's own; never written at init.
@@ -443,7 +447,11 @@ final class AppStore: ObservableObject {
   /// Which view the sidebar shows under its switcher (ADR 0083): Open in a new window. This
   /// window's own, persisted with its session as the Open rows' folds are.
   var sidebarView: SidebarView = .open {
-    didSet { if sidebarView != oldValue { markSessionDirty() } }
+    didSet {
+      if sidebarView != oldValue { markSessionDirty() }
+      // Another view replaced the Agents view: its list's keyboard request goes with it.
+      if sidebarView != .agents { agentsListWantsKeyboard = false }
+    }
   }
   /// The hidden sidebar view whose tab a terminal drag rests on, which shows that view when the
   /// wait is up (`TerminalDragSession.springLoad`); its tab shows the wait. Never persisted.
