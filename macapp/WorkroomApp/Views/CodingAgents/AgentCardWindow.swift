@@ -47,9 +47,10 @@ final class AgentCardWindow {
   private weak var listAnchor: AgentCardAnchorView?
   /// The row the window is placed for, and where: the row's top on screen, the sidebar's edges and
   /// the screen's visible frame, read when its card opened, so a row that moves section (after an
-  /// answer) moves no card under the pointer.
+  /// answer) moves no card under the pointer. A keyboard scroll settling reads it again
+  /// (`AgentCardPlacement.standing`).
   private var placedRow: UUID?
-  private var placement: (rowTop: CGFloat, sidebar: AgentCardPlacement.Sidebar, visible: NSRect)?
+  private var placement: AgentCardPlacement.Anchor?
   /// The card's size as last laid out.
   private var size: CGSize?
   private var isShown = false
@@ -99,6 +100,11 @@ final class AgentCardWindow {
     if let row {
       rowAnchors = rowAnchors.filter { $0.value !== anchor }
       rowAnchors[row] = anchor
+      // The open card waits for this row to come on screen: place it once SwiftUI has laid the
+      // row out, after this update.
+      if row == presenter.openRow, placedRow != row {
+        DispatchQueue.main.async { [weak self] in self?.update() }
+      }
     } else {
       listAnchor = anchor
     }
@@ -111,16 +117,54 @@ final class AgentCardWindow {
   // MARK: Showing
 
   /// The presenter's open row or its peek changed: show, move or take away the window.
-  func update() {
-    guard let id = presenter.openRow else { return hide() }
-    if id != placedRow || placement == nil {
-      guard let measured = measure(id) ?? placement else { return hide() }
-      placement = measured
-      placedRow = id
+  func update() { stand(settled: false) }
+
+  /// ↑ or ↓ scrolled the chosen row into view, and SwiftUI says the scroll has ended: the open
+  /// card takes its row's place. Read again once the scroll must have ended, since SwiftUI may
+  /// say so before the list (AppKit's) has moved. A row not on screen yet keeps the card waiting:
+  /// only `rowWait` running out closes it.
+  func scrollSettled() {
+    remeasure()
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.scrollTime) { [weak self] in
+      self?.remeasure()
     }
-    let visible = placement?.visible ?? .zero
-    model.maxHeight = max(200, visible.height - AgentCardPlacement.screenMargin * 2)
-    show()
+  }
+
+  /// Longer than ↑ and ↓'s scroll (0.15 s).
+  static let scrollTime: TimeInterval = 0.25
+  /// How long a card may wait, hidden, for its row to come on screen before it closes: longer
+  /// than ↑ and ↓'s scroll.
+  static let rowWait: TimeInterval = 0.4
+
+  /// The open card takes its row's place now, if its row is on screen to measure.
+  private func remeasure() {
+    guard let id = presenter.openRow, measure(id) != nil else { return }
+    stand(settled: true)
+  }
+
+  private func stand(settled: Bool) {
+    guard let id = presenter.openRow else { return hide() }
+    let standing = AgentCardPlacement.standing(
+      open: id, placedRow: placedRow, current: placement, measured: measure(id),
+      settled: settled)
+    switch standing {
+    case .placed(let anchor):
+      placement = anchor
+      placedRow = id
+      model.maxHeight = max(200, anchor.visible.height - AgentCardPlacement.screenMargin * 2)
+      show()
+    case .waiting:
+      // Never beside another row: hidden until this one is on screen (its anchor registers, or
+      // the scroll settles), or closed once it has had time to come.
+      hide()
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.rowWait) { [weak self] in
+        guard let self, self.presenter.openRow == id, self.placedRow != id else { return }
+        self.stand(settled: true)
+      }
+    case .gone:
+      hide()
+      presenter.scrolled()
+    }
   }
 
   /// The card laid itself out at `size`: the window takes its size, its top where it was.
@@ -174,15 +218,15 @@ final class AgentCardWindow {
   }
 
   /// Row `id`'s place on screen, beside the sidebar: nil when it isn't on screen.
-  private func measure(_ id: UUID) -> (CGFloat, AgentCardPlacement.Sidebar, NSRect)? {
+  private func measure(_ id: UUID) -> AgentCardPlacement.Anchor? {
     guard let row = rowAnchors[id], let rowRect = row.screenRect,
       let listRect = listAnchor?.screenRect,
       let screen = listAnchor?.window?.screen ?? NSScreen.main
     else { return nil }
-    return (
-      rowRect.maxY, AgentCardPlacement.Sidebar(minX: listRect.minX, maxX: listRect.maxX),
-      screen.visibleFrame
-    )
+    return AgentCardPlacement.Anchor(
+      rowTop: rowRect.maxY,
+      sidebar: AgentCardPlacement.Sidebar(minX: listRect.minX, maxX: listRect.maxX),
+      visible: screen.visibleFrame)
   }
 
   private var fadingIn = false
