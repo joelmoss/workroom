@@ -48,6 +48,34 @@ final class DaemonHostWatcherTests: DaemonFileIntegrationTestCase {
     XCTAssertTrue(after, "changes flow again on the new generation")
   }
 
+  /// A host's watch has no local fallback (#897): while its daemon can't be reached nothing
+  /// watches, and once it can, one synthetic refresh says what might have been missed.
+  @MainActor
+  func testAWatchWithNoFallbackReportsTheGapOnceTheDaemonIsReached() async throws {
+    let daemon = try DaemonHarness.start(environment: environment)
+    daemons.append(daemon)
+    let root = try root()
+    let seen = Deliveries()
+    let reachable = Locked(false)
+    let router = RepositoryRouter(localFiles: { [socket = daemon.socketPath] context in
+      guard reachable.get() else { throw VCSError.io("the host is offline") }
+      return try await DaemonClient.connect(host: .local, socketPath: socket)
+        .files(context: context)
+    })
+    let watcher = HostFileWatcher(router: router, localFallback: false) { paths, overflow in
+      seen.add(paths, overflow)
+    }
+    watcher.start(path: root.path)
+    defer { watcher.stop() }
+    try "1".write(to: root.appendingPathComponent("offline.txt"), atomically: true, encoding: .utf8)
+    _ = await seen.wait(1.5) { false }
+    XCTAssertTrue(seen.all.isEmpty, "nothing watches while the host is offline: \(seen.all)")
+
+    reachable.set(true)
+    let refreshed = await seen.wait(10) { seen.all.contains { $0.paths.isEmpty && $0.overflow } }
+    XCTAssertTrue(refreshed, "the gap is reported once the daemon's watch is live")
+  }
+
   /// With no daemon (or one that predates the File service) the same watcher is FSEvents, unchanged.
   @MainActor
   func testTheHostWatcherFallsBackToLocalFSEventsWhenTheDaemonCannotWatch() async throws {

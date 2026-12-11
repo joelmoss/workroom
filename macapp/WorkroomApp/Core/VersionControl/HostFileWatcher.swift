@@ -240,7 +240,9 @@ private final class WatchCore: @unchecked Sendable {
         // the consumer once that it may have missed something, and — unless the provider is simply
         // native and never will — try the daemon again later.
         await startFallback(path: path, generation: generation)
-        // With no fallback nothing watches yet: the gap is reported once the daemon's watch is.
+        // With no fallback nothing watches meanwhile (a host offline): whatever changes is
+        // reported, as a gap, once the daemon's watch is live.
+        if !localFallback { gap = true }
         if gap, localFallback {
           deliver([], overflow: true, generation: generation)
           gap = false

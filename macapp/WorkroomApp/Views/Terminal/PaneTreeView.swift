@@ -576,8 +576,7 @@ struct PaneLeafView: View {
     else { return 0 }
     var hasher = Hasher()
     hasher.combine(document.revision)
-    hasher.combine(document.disk)
-    hasher.combine(document.diskText)
+    hasher.combine(document.disk)  // `.changed(sha)` names the disk side
     return hasher.finalize()
   }
 
@@ -622,11 +621,12 @@ struct PaneLeafView: View {
         // An edit to the file, in any of its tabs, keeps this tab open if it's the preview (#896).
         // `persist` leaves any other tab as it is.
         onEdit: { [panes, target, tabID] in panes.persist(tabID, for: target) },
-        // Changed on disk's Compare (#897): one tab, in this pane's workroom, focused if open.
+        // Changed on disk's Compare (#897): one preview tab, in this pane's workroom, focused if
+        // already open.
         onCompare: { [panes, target] in
-          panes.openDiffPersistent(
+          panes.openDiffPreview(
             DiffDescriptor(
-              path: descriptor.path, change: .modified, source: .unsaved, isPreview: false,
+              path: descriptor.path, change: .modified, source: .unsaved, isPreview: true,
               repositoryRoot: descriptor.root),
             for: target)
         },

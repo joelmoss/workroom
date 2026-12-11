@@ -114,6 +114,14 @@ final class FileDocuments {
   private func watch(_ key: Key) {
     let watched = Watched(key)
     guard watches[watched] == nil else { return }
+    // A followed folder can be the home folder or a volume's root, whose churn never rests: its
+    // buffers are checked as their tabs show instead (#807 review, finding 3).
+    if key.location == nil,
+      HostFileWatcher.isTooBroadToWatch(
+        (key.directory as NSString).standardizingPath, home: NSHomeDirectory())
+    {
+      return
+    }
     let root = WatchRoot()
     let location = key.location
     let watcher = HostFileWatcher(
@@ -212,6 +220,7 @@ final class FileDocuments {
         documents[key] = nil
         used.removeAll { $0 == key }
         document.close()
+        diskStates[key] = nil  // a clean buffer of a deleted file
         unwatchIfUnused(key)
       }
     }
@@ -350,6 +359,8 @@ final class FileDocument {
   @ObservationIgnored private var diskContents: FileContents?
   /// The hash Keep Mine chose to replace: the next save's guard, until the file changes again.
   @ObservationIgnored private var keptOver: String?
+  /// Keep Mine was chosen over a file too large to read, whose hash is unknown (#897).
+  @ObservationIgnored private var keptOverUnread = false
   /// A check of the disk under way, and whether another was asked for while it ran.
   @ObservationIgnored private var checking: Task<Void, Never>?
   @ObservationIgnored private var checkAgain = false
@@ -439,7 +450,12 @@ final class FileDocument {
   private func setStatus(_ status: Status) {
     guard self.status != status else { return }
     self.status = status
-    if status != .ready { replaceText(with: "") }
+    guard status != .ready else { return }
+    // A placeholder holds no text, so there is nothing left to save: a dirty buffer reloaded onto
+    // a file now binary or too large is clean (#897).
+    savedText = ""
+    replaceText(with: "")
+    updateDirty()
   }
 
   /// Takes a read's bytes: its text, or why it has none. Internal for tests, which show a buffer
@@ -569,6 +585,9 @@ final class FileDocument {
     case .failure(FileServiceError.notFound):
       settle(.deleted)
     case .failure(FileServiceError.tooLarge):
+      // Kept over a file too large to read: its hash is unknown, so it stays kept until the
+      // file reads again.
+      if keptOverUnread { return settle(.inStep) }
       if isDirty { settle(.changed(nil)) } else { setStatus(.tooLarge) }
     case .failure:
       // A host offline, a timeout: nothing known. The watch's next gap asks again.
@@ -588,6 +607,7 @@ final class FileDocument {
       return
     }
     keptOver = nil
+    keptOverUnread = false
     guard isDirty, status == .ready else {
       settle(.inStep)
       apply(contents, reloading: true)
@@ -622,6 +642,7 @@ final class FileDocument {
     let contents = diskContents
     settle(.inStep)
     keptOver = nil
+    keptOverUnread = false
     conflict = nil
     if let contents {
       apply(contents, reloading: true)
@@ -636,6 +657,7 @@ final class FileDocument {
   func keepMine() {
     guard case .changed(let sha256) = disk else { return }
     keptOver = sha256
+    keptOverUnread = sha256 == nil
     settle(.inStep)
   }
 
@@ -814,8 +836,15 @@ final class FileDocument {
       saveFailure = nil
       conflict = nil
       keptOver = nil
+      keptOverUnread = false
       settle(.inStep)
       updateDirty()
+    case .failure(FileServiceError.conflict(let diskSHA256)) where keptOverUnread:
+      // Kept over a file too large to read: the save learns its hash, and replaces it as Keep
+      // Mine said it would.
+      keptOverUnread = false
+      keptOver = diskSHA256
+      save()
     case .failure(FileServiceError.conflict(let diskSHA256)):
       conflict = diskSHA256
     case .failure(FileServiceError.notFound) where expected == .absent:

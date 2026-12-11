@@ -242,9 +242,12 @@ final class FileTabUITests: XCTestCase {
     let banner = element(app, id: "file.disk.changed")
     XCTAssertTrue(
       banner.waitForExistence(timeout: 15), "the file changed on disk: the banner shows")
-    XCTAssertTrue(
-      element(app, id: "file.disk.message").label.contains("Changed on disk"),
-      "the banner says what happened")
+    let message = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "label CONTAINS %@ OR value CONTAINS %@", "Another program changed this file",
+        "Another program changed this file")
+    ).firstMatch
+    XCTAssertTrue(message.exists, "the banner says what happened")
     let chip = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS %@", "Unsaved changes, Changed on disk"))
       .firstMatch

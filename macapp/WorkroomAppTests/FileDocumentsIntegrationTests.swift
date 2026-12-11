@@ -565,6 +565,38 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertNil(FileCloseGuard.diskReason(document))
   }
 
+  /// A file that grows past what a tab shows (#897): Compare is off, Keep Mine holds while it
+  /// stays that way, and Reload shows the placeholder with nothing left to save.
+  func testAFileGrownTooLargeOffersNoCompareAndReloadsToThePlaceholder() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "mine ")
+    let large = String(repeating: "x", count: FileDocument.maxBytes + 1)
+    try write(large, to: "a.txt", in: root)
+    let changed = await waitUntil { document.disk == .changed(nil) }
+    XCTAssertTrue(changed, "\(document.disk)")
+    XCTAssertNil(document.diskText, "nothing to compare")
+
+    document.keepMine()
+    await document.checkDisk()
+    XCTAssertEqual(document.disk, .inStep, "Keep Mine holds while the file stays too large")
+    XCTAssertTrue(document.isDirty)
+
+    // Readable again, and changed: Keep Mine no longer holds.
+    try write("theirs\n", to: "a.txt", in: root)
+    let theirs = FileContents.sha256(of: Data("theirs\n".utf8))
+    let readable = await waitUntil { document.disk == .changed(theirs) }
+    XCTAssertTrue(readable, "\(document.disk)")
+    try write(large, to: "a.txt", in: root)
+    let tooLarge = await waitUntil { document.disk == .changed(nil) }
+    XCTAssertTrue(tooLarge, "\(document.disk)")
+    document.reloadFromDisk()
+    XCTAssertEqual(document.status, .tooLarge)
+    XCTAssertFalse(document.isDirty, "a placeholder has nothing to save")
+    XCTAssertEqual(document.disk, .inStep)
+  }
+
   func testKeepMineHoldsOnlyUntilTheFileChangesAgain() async throws {
     let (documents, root, location) = try await documents(
       ["a.txt": Data("one\n".utf8)], route: .local)
