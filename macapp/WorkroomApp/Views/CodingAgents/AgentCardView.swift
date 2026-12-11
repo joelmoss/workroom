@@ -133,17 +133,14 @@ struct AgentCardView: View {
 
   // MARK: The peek
 
-  /// The peek: the screen as it is now, a screen-height of it, and for a held request its
-  /// question and answers under it, so it reads in context and is answered in one place.
+  /// The peek: the screen as it is now, a screen-height of it, and for a held request the request
+  /// in full under it (its line, and its command with any cut note, as the card shows them) and
+  /// its answers, so it reads in context, is answered in one place, and nothing is allowed unseen.
   @ViewBuilder private var peekBody: some View {
     AgentCardScreenView(
       screen: screen, isPeek: true, isStale: card.isStale, hasEnded: card.group == .ended)
     if case .needsYou(let request) = card.content {
-      Text(request.line)
-        .font(.system(size: 12))
-        .foregroundStyle(tokens.warning)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("agents.card.request")
+      AgentCardRequest(request: request)
       answers(request)
     }
   }
