@@ -809,6 +809,24 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
 
   /// A view on a document, as `FileTextView` makes one: it shows the text, joins the buffer and
   /// hands its edits back.
+  /// A file whose permissions changed alone while open, then deleted: Save gives it back the
+  /// permissions it had last, not the ones it was opened with (#934 review).
+  func testARecreatedFileGetsBackThePermissionsItHadLast() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let url = root.appendingPathComponent("a.txt")
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+    let document = await open("a.txt", documents, root, location)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    await document.checkDisk()
+    try FileManager.default.removeItem(at: url)
+    let deleted = await waitUntil { document.disk == .deleted }
+    XCTAssertTrue(deleted)
+    await document.save()?.value
+    let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions]
+    XCTAssertEqual(mode as? Int, 0o600)
+  }
+
   private final class View: @MainActor TextViewDelegate, FileDocumentView {
     let textView: TextView
     let document: FileDocument
