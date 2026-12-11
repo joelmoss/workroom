@@ -123,6 +123,8 @@ enum QuickTerminalEdge: String, CaseIterable, Defaults.Serializable,
 @MainActor
 final class QuickTerminalController: NSObject, NSWindowDelegate {
   private var window: NSWindow?
+  /// Whether `window` is the Quick Terminal's panel: where Go to File opens for its terminals.
+  func owns(_ window: NSWindow) -> Bool { self.window === window }
   /// What hosts the Quick Terminal's panes, from its first summon or restore for the app's life.
   private(set) var host: QuickTerminalHost?
   /// The Terminals section its group is in. Set before the host is made; tests stand in their own.

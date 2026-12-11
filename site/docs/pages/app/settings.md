@@ -166,6 +166,7 @@ How file tabs show text. These are the editor's own: the Terminal pane's font, s
 | **Shape** | The cursor's shape: **Bar**, **Block**, **Underline** or **Hollow Block**. A block shows the character under it in the background's colour. |
 | **Blink** | Makes the cursor blink. On by default. |
 | **Wrap long lines** | Wraps lines longer than the tab is wide, rather than scrolling sideways to them. On by default. View ▸ Soft Wrap changes it for one file tab. |
+| **Open Markdown files as** | **Preview**, the rendered page, or **Source**, the Markdown text. Preview by default. Each tab's Source and Preview switch still changes that tab. |
 | **Restore Defaults** | Puts the font, size, line height, cursor and wrapping back as they were. |
 
 <kbd>⌘+</kbd> and <kbd>⌘-</kbd> make one file tab's text larger or smaller, and <kbd>⌘0</kbd> returns it to the size set here. See [Reading a file](inspector.md#reading-a-file).

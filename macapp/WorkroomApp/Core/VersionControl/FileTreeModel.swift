@@ -1,6 +1,7 @@
 import Combine
 import CryptoKit
 import Foundation
+import WorkroomDomain
 import WorkroomSystem
 import WorkroomVCS
 
@@ -85,9 +86,10 @@ final class FileTreeModel: ObservableObject {
   /// The ignored listing the tree was built from (#901): a re-list whose ignored listing fails
   /// builds with this one again.
   private var listedIgnored = ""
-  /// The built trees of the repositories listed most recently, by `treeKey` (#812 perf, F2): a
-  /// revisit shows its tree at once and re-lists in the background.
-  private var recentTrees = RecentRepositoryCache<BuiltTree>()
+  /// The listings of repositories, shared with Go to File (ADR 0089): the last tree of each
+  /// repository listed lately, so a revisit shows its tree at once and re-lists in the background
+  /// (#812 perf, F2), and the one listing of a repository at a time.
+  let listings: FileListingStore
   /// The `treeKey` each recently activated raw path resolved to, so a revisit by path finds its
   /// tree before the path is resolved again.
   private var recentTreeKeys = RecentRepositoryCache<String>(capacity: 32)
@@ -201,9 +203,12 @@ final class FileTreeModel: ObservableObject {
       FileTreeModel.readPlain($0, under: $1)
     },
     resolveHome: (@Sendable () -> String)? = nil,
-    retryDelay: Duration = .seconds(2)
+    retryDelay: Duration = .seconds(2),
+    listings: FileListingStore? = nil
   ) {
     self.retryDelay = retryDelay
+    // A store of its own by default, so a model made alone lists alone.
+    self.listings = listings ?? FileListingStore(runner: runner, router: router)
     self.runner = runner
     self.router = router
     self.diskReadTimeout = diskReadTimeout
@@ -233,8 +238,7 @@ final class FileTreeModel: ObservableObject {
     guard !paused else { return }
     paused = true
     if watcher != nil { dirty = true }
-    watcher?.stop()
-    watcher = nil
+    endWatching()
   }
 
   /// Files is shown again: watch again, and re-list once if the tree went unwatched. A fresh
@@ -362,7 +366,7 @@ final class FileTreeModel: ObservableObject {
       return
     }
     // A repository listed lately shows its last tree at once; the activation re-lists it.
-    if !plain, let key = recentTreeKeys.value(for: path), let cached = recentTrees.value(for: key) {
+    if !plain, let key = recentTreeKeys.value(for: path), let cached = listings.tree(forKey: key) {
       seed(cached)
     } else {
       clearTree()
@@ -397,7 +401,7 @@ final class FileTreeModel: ObservableObject {
     }
     let key = Self.treeKey(location)
     if let currentPath { recentTreeKeys.store(key, for: currentPath) }
-    if !isPlain, let cached = recentTrees.value(for: key) {
+    if !isPlain, let cached = listings.tree(for: location) {
       seed(cached)
     } else {
       clearTree()
@@ -419,6 +423,8 @@ final class FileTreeModel: ObservableObject {
       guard !Task.isCancelled, let self, self.currentLocation == location else { return }
       if let resolvedHome { self.home = resolvedHome }
       guard exists else {
+        // Gone: a revisit must not show its last tree.
+        self.listings.forget(location)
         self.forgetTree()
         self.state = .unavailable
         return
@@ -459,9 +465,9 @@ final class FileTreeModel: ObservableObject {
     if !ignoredFolders.isEmpty { ignoredFolders = [:] }
   }
 
-  /// Drop the listed tree and forget it for a revisit: the folder stopped listing.
+  /// Drop the listed tree: the folder stopped listing. The shared listing decides for itself what
+  /// it keeps of a failure (`FileListingStore.finish`).
   private func forgetTree() {
-    if let currentLocation { recentTrees.remove(Self.treeKey(currentLocation)) }
     clearTree()
   }
 
@@ -472,9 +478,15 @@ final class FileTreeModel: ObservableObject {
   }
 
   private func stopWatching() {
+    endWatching()
+    watchRoot = nil
+  }
+
+  /// Stop the watch, telling the listings it no longer keeps the tree's listing current.
+  private func endWatching() {
     watcher?.stop()
     watcher = nil
-    watchRoot = nil
+    listings.endAllWatching(by: self)
   }
 
   /// Re-list the current target (a manual refresh, or after a watched filesystem change). Keeps the
@@ -511,11 +523,11 @@ final class FileTreeModel: ObservableObject {
   private func startListing(_ location: RepositoryLocation) {
     let id = UUID()
     let previous = listingSignature
-    let previousIgnored = listedIgnored
-    let task = Task { [weak self, runner, router] in
-      let result = await FileTreeModel.listTree(
-        location: location, runner: runner, router: router, unless: previous,
-        previousIgnored: previousIgnored)
+    let listings = listings
+    let task = Task { [weak self] in
+      // The shared listing (ADR 0089): one per repository, whoever asks.
+      let result = Self.relative(
+        await listings.list(location), to: previous, in: listings, location)
       self?.finishListing(id: id, location: location, result: result)
     }
     listing = Listing(id: id, location: location, task: task)
@@ -554,7 +566,6 @@ final class FileTreeModel: ObservableObject {
       listingSignature = built.signature
       listedDirectories = built.directories
       listedIgnored = built.ignored
-      recentTrees.store(built, for: Self.treeKey(location))
       if state != .loaded { state = .loaded }
       reroot()
       Self.releaseOffMain(replaced)
@@ -971,11 +982,41 @@ final class FileTreeModel: ObservableObject {
   private func startWatching(_ path: String) {
     updateWatchScope()
     let interest = interest
+    let listings = listings
+    let location = currentLocation
+    // A change the tree doesn't show still changes the listing Go to File searches.
+    interest.onStale = { [weak listings] in
+      guard let location else { return }
+      Task { @MainActor in listings?.noteChange(location) }
+    }
     let watcher = HostFileWatcher(
       admit: { changed, overflow in interest.admit(changed, overflow: overflow) },
-      onChange: { [weak self] _, _ in self?.reload() })
+      onChange: { [weak self] _, _ in
+        if let self, let location = self.currentLocation { self.listings.noteChange(location) }
+        self?.reload()
+      })
     watcher.start(path: path)
     self.watcher = watcher
+    if let location, !isPlain { listings.beginWatching(location, by: self, alias: currentPath) }
+  }
+
+  /// `result`, a listing of the shared store, as the tree whose output `previous` signs sees it:
+  /// unchanged when the store's tree is the one it already shows.
+  private static func relative(
+    _ result: TreeListing, to previous: ListingSignature?, in listings: FileListingStore,
+    _ location: RepositoryLocation
+  ) -> TreeListing {
+    switch result {
+    case .other: return result
+    case .tree, .unchanged:
+      guard let tree = listings.tree(for: location) else {
+        if case .tree(let built) = result {
+          return built.signature == previous ? .unchanged : result
+        }
+        return previous == nil ? .other(.interrupted) : .unchanged
+      }
+      return tree.signature == previous ? .unchanged : .tree(tree)
+    }
   }
 
   /// Hand the watch's filter what the tree shows now.
@@ -1185,6 +1226,12 @@ final class FileTreeModel: ObservableObject {
     let signature: ListingSignature
     /// The ignored listing it was built from, kept for a re-list whose ignored listing fails.
     var ignored = ""
+    /// The repositories inside the working tree that the listing names, which git lists once,
+    /// with a trailing `/`, and never walks. The tree shows each as a row; Go to File skips them.
+    var nestedRepositories: Set<String> = []
+    /// The submodules `.gitmodules` names, which git lists like files: the store reads them
+    /// after listing (`FileListingStore`). Go to File skips them.
+    var submodules: Set<String> = []
   }
 
   /// What `listTree` hands the main actor: a finished tree, word that the output is the one the
@@ -1198,6 +1245,12 @@ final class FileTreeModel: ObservableObject {
   /// The cache key of `location`'s tree.
   nonisolated static func treeKey(_ location: RepositoryLocation) -> String {
     "\(location.host)\u{0}\(location.path)"
+  }
+
+  /// The key of the folder at `path` on this Mac, spelled as given, unresolved: what a watcher
+  /// names before the path is canonicalized.
+  nonisolated static func treeKey(localPath path: String) -> String {
+    "\(HostID.local)\u{0}\(path)"
   }
 
   /// List `location` and build its tree, all off the main actor. Output whose signature is
@@ -1226,8 +1279,9 @@ final class FileTreeModel: ObservableObject {
     // Length-prefixed, so no split of the same bytes between the two signs the same.
     let signature = ListingSignature("\(output.utf8.count)\u{0}" + output + ignored)
     if signature == previous { return .unchanged }
-    let roots = FileTreeBuilder.build(
-      from: FileListing.parse(output), ignored: FileListing.parseIgnored(ignored))
+    let paths = FileListing.parse(output)
+    let roots = FileTreeBuilder.build(from: paths, ignored: FileListing.parseIgnored(ignored))
+    let nested = Set(paths.lazy.filter { $0.hasSuffix("/") }.map { String($0.dropLast()) })
     var directories = Set<String>()
     func collect(_ nodes: [FileNode]) {
       for node in nodes where node.isDirectory {
@@ -1237,7 +1291,9 @@ final class FileTreeModel: ObservableObject {
     }
     collect(roots)
     return .tree(
-      BuiltTree(roots: roots, directories: directories, signature: signature, ignored: ignored))
+      BuiltTree(
+        roots: roots, directories: directories, signature: signature, ignored: ignored,
+        nestedRepositories: nested))
   }
 
   /// A listing error that's neither truncation nor a routing verdict. The daemon reports a vanished
@@ -1356,6 +1412,12 @@ private final class WatchInterest: @unchecked Sendable {
   private let lock = NSLock()
   private var scope: FileTreeModel.WatchScope?
   private var stale = false
+  private var storedOnStale: (@Sendable () -> Void)?
+  /// Told when a change the tree doesn't show arrives: the shared listing is stale all the same.
+  var onStale: (@Sendable () -> Void)? {
+    get { lock.withLock { storedOnStale } }
+    set { lock.withLock { storedOnStale = newValue } }
+  }
 
   func set(_ scope: FileTreeModel.WatchScope?) { lock.withLock { self.scope = scope } }
 
@@ -1379,6 +1441,7 @@ private final class WatchInterest: @unchecked Sendable {
     case .reload: return true
     case .stale:
       lock.withLock { stale = true }
+      onStale?()
       return false
     case .ignore: return false
     }

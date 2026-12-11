@@ -18,6 +18,8 @@ struct QuickTerminalContent: View {
       .overlay(alignment: .bottomTrailing) {
         ToastStackAdapter().pointerStyle(.default).padding(Spacing.m)
       }
+      // Go to File's box (#903), over the panel's terminals at its top centre.
+      .overlay(alignment: .top) { GoToFileSlot().pointerStyle(.default).padding(.top, 32) }
       // `.ground`, as under the main window's panes: under Glass each pane and the strip carry their
       // own tint, so this draws nothing (#731).
       .background(ThemeFill.ground)

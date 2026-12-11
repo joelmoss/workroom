@@ -64,6 +64,9 @@ packages:
   # at draw time. Its VENDOR.md names the upstream commit and lists what we changed.
   TextEngine:
     path: Packages/TextEngine
+  # The matcher and ranker behind Go to File (#903): fuzzy, smart-case terms, best-alignment scores.
+  FuzzyMatch:
+    path: Packages/FuzzyMatch
   Sparkle:
     # Auto-update framework: polls the appcast feed and installs EdDSA-signed DMGs.
     # See WorkroomApp/Core/AppShell/Updater.swift and the SU* Info.plist keys below.
@@ -166,6 +169,7 @@ targets:
       - package: WorkroomGit
       - package: DevContainer
       - package: TextEngine
+      - package: FuzzyMatch
       - target: workroom-session
         embed: false
         link: false

@@ -263,7 +263,10 @@ final class DetachedPaneWindows {
     // Glass like the main window (#731), resolving this window's own full screen. A normal title bar
     // (`.standard`): the pane has a name and a place to drag from.
     window.contentView = NSHostingView(
-      rootView: content().modifier(GlassWindowRoot(titlebar: .standard)).themeTokensRoot())
+      rootView: content()
+        // Go to File's box (#903), over the pane at the window's top centre.
+        .overlay(alignment: .top) { GoToFileSlot() }
+        .modifier(GlassWindowRoot(titlebar: .standard)).themeTokensRoot())
     // Glass now, as that root will resolve it, not when it first mounts on a display cycle.
     WindowBackgroundThemer.applyResolved(to: window, titlebar: .standard)
     if let popOut {

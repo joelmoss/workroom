@@ -51,6 +51,11 @@ struct TerminalTab: Identifiable {
   /// default. Only meaningful for a `.file` tab.
   var softWrapOverride: Bool?
 
+  /// Where a file tab's caret goes once its text shows (#903): Go to File's `path:line`. Asked
+  /// once: the view that places it clears it, so the tab coming back into view later leaves the
+  /// caret where the user moved it. Never saved. Only meaningful for a `.file` tab.
+  var fileReveal: FileReveal?
+
   /// What the tab strip displays: a terminal's live/idle title, or a content tab's own title (a
   /// diff's filename). A view reads it through `TabTitleReader`, in a leaf, as a terminal's title
   /// changes many times a second.
@@ -1155,6 +1160,8 @@ final class TerminalPanes {
   /// over a workroom it joins (`QuickTerminalPaneDrag.end`). False when it took no pane, which then
   /// pops out into a window of its own.
   @ObservationIgnored var dropOutsideWindow: ((TerminalTab.ID, TerminalTarget) -> Bool)?
+  /// Where a file opened in a tab is remembered as recent (#903). A seam for tests.
+  @ObservationIgnored var recentFiles: RecentFiles = .shared
 
   init() {
     // Under the UI-test agent fixture, drive a stub backend (no network) with the feature + auto on
@@ -1847,6 +1854,7 @@ final class TerminalPanes {
   {
     var desc = descriptor
     desc.isPreview = true
+    recordRecentFile(desc, in: target)
     if let existing = contentTab(matching: desc, in: target.id) {
       focus(existing, for: target)
       // Re-selecting content that is ALREADY the focused tab moves nothing, so `.focusChanged` stays
@@ -1882,6 +1890,7 @@ final class TerminalPanes {
   {
     var desc = descriptor
     desc.isPreview = false
+    recordRecentFile(desc, in: target)
     if let existing = contentTab(matching: desc, in: target.id) {
       persist(existing, for: target)
       focus(existing, for: target)
@@ -1894,6 +1903,13 @@ final class TerminalPanes {
     setFocused(tab.id, for: target.id)
     reconcileOcclusion(for: target)
     return tab.id
+  }
+
+  /// A file opened in a tab is one of its workroom's recent files (#903), however it was opened:
+  /// every file tab opens through the two openers above.
+  private func recordRecentFile(_ descriptor: some ContentDescriptor, in target: TerminalTarget) {
+    guard let file = descriptor as? FileDescriptor else { return }
+    recentFiles.record(file.path, for: RecentFiles.key(target: target.id, root: file.root))
   }
 
   /// The id of an open content tab whose content matches `descriptor` — the dedup / retarget
@@ -2129,6 +2145,27 @@ final class TerminalPanes {
     guard var tab = record(tabID, in: target.id), case .file = tab.content else { return }
     tab.softWrapOverride = wrap
     update(tab, in: target.id)
+  }
+
+  /// Ask file tab `tabID` to put its caret at `reveal` (#903), showing a Markdown file's source,
+  /// where a line is. Nil clears a request its view has placed.
+  func setFileReveal(_ reveal: FileReveal?, forTab tabID: TerminalTab.ID, in target: TerminalTarget)
+  {
+    guard var tab = record(tabID, in: target.id), case .file(let file) = tab.content,
+      tab.fileReveal != reveal
+    else { return }
+    tab.fileReveal = reveal
+    if reveal != nil, PlainFileViewer.isMarkdown(file.path) { tab.markdownPreviewOverride = false }
+    update(tab, in: target.id)
+  }
+
+  /// Clear file tab `tabID`'s caret request once its view has placed `reveal`, unless a newer one
+  /// has replaced it meanwhile.
+  func fileRevealPlaced(
+    _ reveal: FileReveal, forTab tabID: TerminalTab.ID, in target: TerminalTarget
+  ) {
+    guard let tab = record(tabID, in: target.id), tab.fileReveal == reveal else { return }
+    setFileReveal(nil, forTab: tabID, in: target)
   }
 
   /// Put `payload` back into a SPECIFIC tab, in place — back/forward replay's landing primitive, and the

@@ -63,6 +63,8 @@ struct MenuStateAdapter: ViewModifier {
           // Go-menu Back/Forward (issue #26).
           canNavigateBack: store.canGoBack && !modal,
           canNavigateForward: store.canGoForward && !modal,
+          // Go ▸ Go to File… (#903). The key monitor owns ⌘P, so its key works while this is off.
+          canGoToFile: store.canGoToFile && !modal,
           // Run/Stop/Restart (issue #7) — run-state lives on the store, so these stay live.
           hasRunCommand: selectedHasRunCommand && !modal,
           runCommandActive: selectedRunCommandActive && !modal,
@@ -135,6 +137,7 @@ private struct MenuStateValues: ViewModifier {
   let hasWorkroomAnchor: Bool
   let canNavigateBack: Bool
   let canNavigateForward: Bool
+  let canGoToFile: Bool
   let hasRunCommand: Bool
   let runCommandActive: Bool
   let vcsCanFetch: Bool
@@ -162,6 +165,7 @@ private struct MenuStateValues: ViewModifier {
       .focusedSceneValue(\.hasWorkroomAnchor, hasWorkroomAnchor)
       .focusedSceneValue(\.canNavigateBack, canNavigateBack)
       .focusedSceneValue(\.canNavigateForward, canNavigateForward)
+      .focusedSceneValue(\.canGoToFile, canGoToFile)
       .focusedSceneValue(\.hasRunCommand, hasRunCommand)
       .focusedSceneValue(\.vcsCanFetch, vcsCanFetch)
       .focusedSceneValue(\.vcsCanPush, vcsCanPush)

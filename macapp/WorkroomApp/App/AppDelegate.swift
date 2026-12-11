@@ -472,6 +472,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // key-equivalent — so it fires reliably even with a focused TUI.
         Task { @MainActor in Self.shortcutStore(for: window)?.toggleSidebar() }
         return nil
+      case .goToFile:
+        // Go to File (#903): caught here rather than left to the menu, which drops the key while
+        // its item is off, so ⌘P still opens the box outside a repository to say so, and closes an
+        // open box from its own field. A window with nothing to search passes the key on.
+        let acted = MainActor.assumeIsolated { GoToFile.toggle(in: window) }
+        return acted ? nil : event
       default:
         // Everything else is its menu item's. A binding with ⌘ reaches the menu the usual way, after
         // the focused view declines it (`isAppShortcut` makes a terminal decline). One without ⌘

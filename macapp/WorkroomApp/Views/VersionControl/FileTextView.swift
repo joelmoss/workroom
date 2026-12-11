@@ -33,6 +33,10 @@ struct FileTextView: NSViewRepresentable {
   /// only while they are in its text: `find.sourceKey` is this.
   let findKey: AnyHashable
   let isFocused: Bool
+  /// Where the caret goes, once (#903): Go to File's `path:line`. `onRevealPlaced` hears when it
+  /// is there, so the tab can stop asking.
+  var reveal: FileReveal? = nil
+  var onRevealPlaced: ((FileReveal) -> Void)? = nil
 
   func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -116,10 +120,83 @@ struct FileTextView: NSViewRepresentable {
     }
     container.layoutGutter()
 
+    if let reveal, coordinator.placedReveal != reveal {
+      coordinator.placedReveal = reveal
+      Self.placeWhenShown(reveal, in: container)
+      let onRevealPlaced = onRevealPlaced
+      // Told after this update, which must not change the state it is drawn from.
+      DispatchQueue.main.async { onRevealPlaced?(reveal) }
+    }
+
     coordinator.applyFind(
       matches: isFocused && find.isOpen && find.sourceKey == findKey ? find.matches : [],
       current: find.current,
       generation: find.sourceGeneration, editGeneration: find.editGeneration)
+  }
+
+  /// Put the caret at `reveal`'s line and column and scroll it to the middle of the view. A line
+  /// past the end goes to the last line, a column past the line's end to its end.
+  /// Place `reveal` once the tab shows its text at its size: a tab Go to File has just opened
+  /// is laid out after its first update, and centring the line in no height left it at the top
+  /// edge, cut off. Gives up after about half a second.
+  static func placeWhenShown(
+    _ reveal: FileReveal, in container: FileTextContainerView, attempts: Int = 30
+  ) {
+    let shown =
+      container.window != nil && container.scrollView.contentView.bounds.height > 1
+      && (container.textView.layoutManager?.lineCount ?? 0) > 0
+    guard shown || attempts == 0 else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(16)) { [weak container] in
+        guard let container else { return }
+        placeWhenShown(reveal, in: container, attempts: attempts - 1)
+      }
+      return
+    }
+    place(reveal, in: container)
+  }
+
+  static func place(_ reveal: FileReveal, in container: FileTextContainerView) {
+    let textView = container.textView
+    let layoutManager = textView.layoutManager
+    guard let layoutManager else { return }
+    let text = textView.textStorage.string as NSString
+    let lines = layoutManager.lineCount
+    guard
+      let caret = clamped(
+        reveal, lineCount: lines,
+        lineLength: { index in
+          guard let line = layoutManager.textLineForIndex(index) else { return 0 }
+          return visibleLength(of: line.range, in: text)
+        }),
+      let line = layoutManager.textLineForIndex(caret.line - 1)
+    else { return }
+    let offset = line.range.location + caret.column - 1
+    textView.selectionManager.setSelectedRange(NSRange(location: offset, length: 0))
+    textView.scrollToRange(NSRange(location: offset, length: 0), center: true)
+    container.caretProbe?.report(line: caret.line, column: caret.column)
+  }
+
+  /// Where a caret asked for at `reveal` goes, 1-based, in a file of `lineCount` lines: a line past
+  /// the end is the last line, and a column past a line's end is its end. Nil for an empty file.
+  nonisolated static func clamped(
+    _ reveal: FileReveal, lineCount: Int, lineLength: (Int) -> Int
+  ) -> (line: Int, column: Int)? {
+    guard lineCount > 0 else { return nil }
+    let line = min(max(reveal.line, 1), lineCount)
+    let column = min(max(reveal.column ?? 1, 1), lineLength(line - 1) + 1)
+    return (line, column)
+  }
+
+  /// The length of the line at `range` in `text` without its line break.
+  private static func visibleLength(of range: NSRange, in text: NSString) -> Int {
+    var end = range.location + range.length
+    while end > range.location,
+      let scalar = UnicodeScalar(text.character(at: end - 1)),
+      CharacterSet.newlines.contains(scalar)
+    {
+      end -= 1
+    }
+    return end - range.location
   }
 
   static func dismantleNSView(_ container: FileTextContainerView, coordinator: Coordinator) {
@@ -140,6 +217,8 @@ struct FileTextView: NSViewRepresentable {
     /// The buffer the text view shows (#896).
     var document: FileDocument?
     var themeGeneration = -1
+    /// The caret request last placed, so each is placed once.
+    var placedReveal: FileReveal?
     var highlighter: FileTabHighlighter?
     private var tokens: ThemeTokens?
     private var observers: [NSObjectProtocol] = []
@@ -399,7 +478,17 @@ final class FileTextContainerView: NSView {
     gutter.scrollView = scrollView
     addSubview(gutter)
     addSubview(scrollView)
+    #if DEBUG
+      if UITestFixture.fixtureFlag {
+        let probe = CaretProbe()
+        addSubview(probe)
+        caretProbe = probe
+      }
+    #endif
   }
+
+  /// Where a caret request put the caret, for the UI tests (#903): the fixture's only.
+  private(set) var caretProbe: CaretProbe?
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -584,5 +673,26 @@ final class LineNumberGutter: NSView {
           y: line.yPos - offset + (firstRow - size.height) / 2),
         withAttributes: attributes)
     }
+  }
+}
+
+/// The line and column a caret request put the caret at, as an invisible static text the UI tests
+/// read (#903). Only the UI-test fixture makes one.
+final class CaretProbe: NSView {
+  private var position = ""
+
+  override init(frame: NSRect) {
+    super.init(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
+    setAccessibilityElement(true)
+    setAccessibilityRole(.staticText)
+    setAccessibilityIdentifier("fileTab.caret")
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  func report(line: Int, column: Int) {
+    position = "\(line):\(column)"
+    setAccessibilityValue(position)
+    setAccessibilityLabel(position)
   }
 }

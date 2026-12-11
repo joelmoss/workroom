@@ -1146,7 +1146,7 @@ extension View {
           Picker(
             "View",
             selection: Binding(
-              get: { tab.markdownPreviewOverride ?? true },
+              get: { tab.markdownPreviewOverride ?? Defaults[.markdownOpensPreview] },
               set: { panes.setMarkdownPreview($0, forTab: tab.id, in: target) })
           ) {
             Label("Rendered Preview", systemImage: "eye").tag(true)

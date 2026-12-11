@@ -710,7 +710,7 @@ final class AppStore: ObservableObject {
   /// The repo file tree behind the inspector's Files section. Re-pointed at the selected target's
   /// directory whenever the selection changes (see `selectionDidChange(from:)`); the `FilesPanel`
   /// observes it. Owned here so it survives inspector re-renders and tracks selection centrally.
-  let fileTree = FileTreeModel()
+  let fileTree = FileTreeModel(listings: .shared)
   /// Store-owned commit-history state for the History inspector section (issue #59); re-pointed on
   /// selection by `HistoryPanel`, mirroring `fileTree`. Named `commitHistory` — `history` is the
   /// browser-style `NavigationHistory`. In UI-test fixture mode it reads canned commits (the fake

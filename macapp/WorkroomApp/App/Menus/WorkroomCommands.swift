@@ -45,6 +45,7 @@ struct WorkroomCommands: Commands {
   @FocusedValue(\.hasWorkroomAnchor) private var hasWorkroomAnchor
   @FocusedValue(\.canNavigateBack) private var canNavigateBack
   @FocusedValue(\.canNavigateForward) private var canNavigateForward
+  @FocusedValue(\.canGoToFile) private var canGoToFile
   @FocusedValue(\.hasRunCommand) private var hasRunCommand
   @FocusedValue(\.runCommandActive) private var runCommandActive
   @FocusedValue(\.vcsCanFetch) private var vcsCanFetch
@@ -136,6 +137,15 @@ struct WorkroomCommands: Commands {
   /// so the next menu item cannot inherit the hole this closed.
   private func workroomCommandEnabled(_ flag: Bool?) -> Bool {
     flag == true && !detachedWindowKey
+  }
+
+  /// Go to File's precondition in a key window that publishes no focused scene: a popped-out
+  /// pane's (#172) or the Quick Terminal's panel, which search their own terminal's repository.
+  private var goToFileInAuxiliaryWindow: Bool {
+    guard let window = NSApp.keyWindow else { return false }
+    let auxiliary =
+      detachedWindowKey || (WindowRegistry.shared.quickTerminal?.owns(window) ?? false)
+    return auxiliary && (GoToFile.context(for: window)?.scope.isRepository ?? false)
   }
 
   /// The gate for the View menu's file-tab items, Zoom and Soft Wrap (#895). What they act on is
@@ -805,6 +815,15 @@ struct WorkroomCommands: Commands {
       Button("Forward") { store?.navigateForward() }
         .shortcut(.forward)
         .disabled(!workroomCommandEnabled(canNavigateForward))
+
+      // Go to File (#903): the key window's, a popped-out pane's or the Quick Terminal's too.
+      // The key monitor handles ⌘P first, so the key still opens the box while this is off, to say
+      // the selection is not a repository.
+      Divider()
+      Button(ShortcutAction.goToFile.label) { GoToFile.toggle(in: NSApp.keyWindow) }
+        .shortcut(.goToFile)
+        .disabled(!(workroomCommandEnabled(canGoToFile) || goToFileInAuxiliaryWindow))
+        .help(ShortcutAction.goToFile.summary)
 
       // Scroll the focused terminal to the top/bottom of its scrollback (issue #42). ⌘↑/⌘↓ — the
       // menu key-equivalent fires before the terminal, so it works even in an enhanced-keyboard TUI.

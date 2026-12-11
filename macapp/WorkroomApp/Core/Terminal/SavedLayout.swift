@@ -638,20 +638,26 @@ struct SessionFile: Codable, Sendable {
   /// so it is its own entry. Additive: written only when it has panes, and read leniently, so a bad
   /// entry loses only itself and an older build ignores it.
   var quickTerminal: TargetSession?
+  /// Each workroom's recent files, for Go to File (#903, `RecentFiles`). App-wide, as a workroom's
+  /// list outlives the windows it was shown in. Additive: written only when there are some, and
+  /// read leniently, so a bad entry loses only itself and an older build ignores them.
+  var recentFiles: [RecentFilesEntry]?
 
   init(
     schemaVersion: Int = SessionFile.currentSchemaVersion, savedAt: Date,
-    appVersion: String? = nil, windows: [WindowSession], quickTerminal: TargetSession? = nil
+    appVersion: String? = nil, windows: [WindowSession], quickTerminal: TargetSession? = nil,
+    recentFiles: [RecentFilesEntry]? = nil
   ) {
     self.schemaVersion = schemaVersion
     self.savedAt = savedAt
     self.appVersion = appVersion
     self.windows = windows
     self.quickTerminal = quickTerminal
+    self.recentFiles = recentFiles
   }
 
   private enum CodingKeys: String, CodingKey {
-    case schemaVersion, savedAt, appVersion, windows, quickTerminal
+    case schemaVersion, savedAt, appVersion, windows, quickTerminal, recentFiles
   }
 
   init(from decoder: Decoder) throws {
@@ -661,6 +667,9 @@ struct SessionFile: Codable, Sendable {
     appVersion = try container.decodeIfPresent(String.self, forKey: .appVersion)
     _windows = try container.decode(Lossy<WindowSession>.self, forKey: .windows)
     quickTerminal = try? container.decodeIfPresent(TargetSession.self, forKey: .quickTerminal)
+    recentFiles =
+      (try? container.decodeIfPresent(
+        Lossy<RecentFilesEntry>.self, forKey: .recentFiles))??.wrappedValue
   }
 
   /// How a decoded file relates to what this build can do.
@@ -730,6 +739,12 @@ extension SessionFile {
     var sanitized = self
     sanitized.windows = windows
     sanitized.quickTerminal = quickTerminal.flatMap { $0.sanitized(into: &report) }
+    // Bounded as `RecentFiles` keeps them: a corrupt file asks for no more than a live one holds.
+    sanitized.recentFiles = recentFiles.map { entries in
+      entries.prefix(RecentFiles.workroomLimit).map {
+        RecentFilesEntry(key: $0.key, files: Array($0.files.prefix(RecentFiles.limit)))
+      }
+    }
     return (sanitized, report)
   }
 }

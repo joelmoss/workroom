@@ -34,6 +34,8 @@ final class SavedLayoutCoordinator {
   private let capture: () -> [WindowSession]
   /// The Quick Terminal panel's entry (ADR 0077): app-wide, not a window's.
   private let captureQuickTerminal: () -> TargetSession?
+  /// Each workroom's recent files (#903): app-wide, like the Quick Terminal's panel.
+  private let captureRecentFiles: () -> [RecentFilesEntry]?
   /// Run after each save that wrote something: remote workrooms' layouts to their hosts.
   private let afterSave: () -> Void
   private let logger = Logger(
@@ -54,6 +56,7 @@ final class SavedLayoutCoordinator {
   private struct Snapshot: Equatable {
     var windows: [WindowSession]
     var quickTerminal: TargetSession?
+    var recentFiles: [RecentFilesEntry]?
   }
   /// Depth rather than a flag so nested suspensions (several windows restoring) cannot resume early.
   private var suspensions = 0
@@ -69,6 +72,7 @@ final class SavedLayoutCoordinator {
     ceiling: TimeInterval = SavedLayoutCoordinator.defaultCeiling,
     capture: (() -> [WindowSession])? = nil,
     captureQuickTerminal: (() -> TargetSession?)? = nil,
+    captureRecentFiles: (() -> [RecentFilesEntry]?)? = nil,
     afterSave: (() -> Void)? = nil
   ) {
     self.store = store
@@ -79,6 +83,9 @@ final class SavedLayoutCoordinator {
     self.captureQuickTerminal =
       captureQuickTerminal
       ?? (capture == nil ? { WindowRegistry.shared.quickTerminal?.captureSession() } : { nil })
+    // Nor recent files (#903).
+    self.captureRecentFiles =
+      captureRecentFiles ?? (capture == nil ? { RecentFiles.shared.capture() } : { nil })
     // A coordinator built with its own capture (a test's) writes no hosts unless told to.
     self.afterSave =
       afterSave
@@ -213,15 +220,21 @@ final class SavedLayoutCoordinator {
 
   func read() -> SavedLayoutStore.ReadOutcome { store.read() }
 
+  /// The recent files the session file keeps, with or without windows to restore (#903).
+  func savedRecentFiles() -> [RecentFilesEntry]? { store.readRecentFiles() }
+
   private func captureSnapshot() -> Snapshot {
-    Snapshot(windows: capture(), quickTerminal: captureQuickTerminal())
+    Snapshot(
+      windows: capture(), quickTerminal: captureQuickTerminal(),
+      recentFiles: captureRecentFiles())
   }
 
   private func makeFile(_ snapshot: Snapshot) -> SessionFile {
     SessionFile(
       savedAt: Date(),
       appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-      windows: snapshot.windows, quickTerminal: snapshot.quickTerminal)
+      windows: snapshot.windows, quickTerminal: snapshot.quickTerminal,
+      recentFiles: snapshot.recentFiles)
   }
 
   /// The Quick Terminal panel's saved entry, for its restore at launch. Nil when there is none this
