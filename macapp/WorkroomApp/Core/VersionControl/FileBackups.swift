@@ -56,6 +56,17 @@ struct FileBackup: Codable, Equatable, Sendable {
   }
 }
 
+/// What becomes of a backup found at launch.
+enum FileBackupVerdict: Sendable {
+  /// Its workroom is there: the buffer comes back.
+  case restore
+  /// Its workroom is gone: the backup goes.
+  case remove
+  /// Its workroom can't be judged now (a volume not mounted, a folder that didn't answer): the
+  /// backup stays for a later launch, and nothing is restored.
+  case keep
+}
+
 /// The folder of backups (#899): one file per buffer, named by a hash of its key, written
 /// atomically and readable only by the user. Writes and removals run in order on a queue of their
 /// own, off the main thread; `flush` waits for them.
@@ -85,6 +96,8 @@ final class FileBackupStore: @unchecked Sendable {
     if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return nil }
     #if DEBUG
       if AppEnvironment.current.isFixture {
+        // Before the store is first read, whoever makes the buffers first.
+        UITestFixture.seedBackupIfAsked()
         return UITestFixture.backupsFolder.map { FileBackupStore(folder: $0) }
       }
     #endif
@@ -116,9 +129,29 @@ final class FileBackupStore: @unchecked Sendable {
   func remove(_ key: FileDocuments.Key) {
     let name = Self.fileName(for: key)
     queue.async { [self] in
-      try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+      let url = folder.appendingPathComponent(name)
+      if Self.isOurs(url) { try? FileManager.default.removeItem(at: url) }
       lock.withLock { _ = failed.remove(name) }
     }
+  }
+
+  /// Whether the entry at `url` is a backup this build wrote, which it may replace or remove: a
+  /// plain file, never followed, that decodes in this build's format. Anything else at that name
+  /// (another build's backup, a link, a FIFO) is left alone (AGENTS.md, deleting paths).
+  private static func isOurs(_ url: URL) -> Bool {
+    guard
+      let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+      attributes[.type] as? FileAttributeType == .typeRegular,
+      let data = try? Data(contentsOf: url),
+      let backup = try? decoder.decode(FileBackup.self, from: data)
+    else { return false }
+    return backup.format == FileBackup.currentFormat
+  }
+
+  private static var decoder: JSONDecoder {
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    return decoder
   }
 
   /// Waits for every write and removal asked for so far. False when a backup's last write failed:
@@ -132,8 +165,7 @@ final class FileBackupStore: @unchecked Sendable {
   func load() -> [FileBackup] {
     queue.sync {
       let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-      let decoder = JSONDecoder()
-      decoder.dateDecodingStrategy = .iso8601
+      let decoder = Self.decoder
       return names.filter { $0.hasSuffix(".json") }.sorted().compactMap { name in
         let url = folder.appendingPathComponent(name)
         // Never followed: a link or anything else that isn't a plain file is no backup.
@@ -164,6 +196,12 @@ final class FileBackupStore: @unchecked Sendable {
     let encoder = JSONEncoder()
     encoder.dateEncodingStrategy = .iso8601
     let data = try encoder.encode(backup)
+    let target = folder.appendingPathComponent(name)
+    // Only over nothing, or over a backup of ours: anything else there stays, and the backup
+    // counts as failed, so a quit that relies on it asks instead.
+    if (try? manager.attributesOfItem(atPath: target.path)) != nil, !Self.isOurs(target) {
+      throw CocoaError(.fileWriteFileExists)
+    }
     let temporary = folder.appendingPathComponent(".\(name).\(UUID().uuidString).tmp")
     guard
       manager.createFile(

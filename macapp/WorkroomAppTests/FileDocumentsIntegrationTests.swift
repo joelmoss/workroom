@@ -1,5 +1,6 @@
 import DaemonConnection
 import TextEngine
+import WorkroomDomain
 import WorkroomGit
 import WorkroomVCS
 import XCTest
@@ -862,7 +863,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
       XCTAssertEqual(backup.key, key("a.txt", root, location))
 
       let again = relaunch(documents, store)
-      let restored = await again.restoreBackups { { _ in true } }.value
+      let restored = await again.restoreBackups { { _ in .restore } }.value
       XCTAssertEqual(restored, [key("a.txt", root, location)], "\(route)")
       let back = await open("a.txt", again, root, location)
       XCTAssertEqual(back.text as String, "one\n2\n", "\(route)")
@@ -930,11 +931,75 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     let kept = await backedUp(store)
     XCTAssertEqual(kept.count, 1)
 
-    let restored = await relaunch(documents, store).restoreBackups { { _ in false } }.value
+    // Its workroom can't be judged now (a volume not mounted): kept, and not restored.
+    let held = relaunch(documents, store)
+    let notYet = await held.restoreBackups { { _ in .keep } }.value
+    XCTAssertEqual(notYet, [])
+    XCTAssertNil(held.existing(document.key))
+    XCTAssertTrue(store.flush())
+    let stillKept = await backedUp(store)
+    XCTAssertEqual(stillKept.count, 1)
+
+    let restored = await relaunch(documents, store).restoreBackups { { _ in .remove } }.value
     XCTAssertEqual(restored, [])
     XCTAssertTrue(store.flush())
     let none = await backedUp(store)
     XCTAssertEqual(none, [])
+  }
+
+  /// A buffer let go with Don't Save while still dirty backs up nothing more: its edits don't
+  /// come back on the next launch (#899 review).
+  func testABufferLetGoWritesNoBackup() async throws {
+    let store = try backupStore()
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local, backups: store)
+    let document = await open("a.txt", documents, root, location)
+    documents.discard(document.key)
+    // Still dirty, as after a save that failed once the tab was closed.
+    document.edit(in: NSRange(location: 0, length: 0), with: "x")
+    try await Task.sleep(for: .milliseconds(400))
+    XCTAssertTrue(store.flush())
+    let none = await backedUp(store)
+    XCTAssertEqual(none, [])
+  }
+
+  /// What isn't a backup of this build's, at a backup's name, is never replaced or removed; the
+  /// backup counts as not written, so a quit that relies on it asks (#899 review).
+  func testABackupNeverReplacesOrRemovesWhatIsntOurs() async throws {
+    let store = try backupStore()
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local, backups: store)
+    let document = await open("a.txt", documents, root, location)
+    try FileManager.default.createDirectory(at: store.folder, withIntermediateDirectories: true)
+    let foreign = store.folder.appendingPathComponent(FileBackupStore.fileName(for: document.key))
+    try Data(#"{"format":99}"#.utf8).write(to: foreign)
+    document.edit(in: NSRange(location: 0, length: 0), with: "x")
+    XCTAssertFalse(documents.flushBackups(), "the backup couldn't be written")
+    documents.discard(document.key)
+    XCTAssertTrue(store.flush())
+    XCTAssertEqual(try Data(contentsOf: foreign), Data(#"{"format":99}"#.utf8))
+  }
+
+  /// A local backup's folder: there, it is restored; gone, it is removed, unless its workroom is
+  /// still listed or its volume isn't mounted, when it is kept (#899 review).
+  func testALocalBackupIsRemovedOnlyWhenItsFolderIsSurelyGone() throws {
+    let root = try gitRepo()
+    func verdict(_ directory: String, _ projects: [Project] = [], volumes: String = "/Volumes")
+      -> FileBackupVerdict
+    {
+      LaunchBackups.verdict(
+        on: FileDocuments.Key(directory: directory, path: "a.txt", location: nil), in: projects,
+        volumes: volumes)
+    }
+    XCTAssertEqual(verdict(root.path), .restore)
+    let gone = root.appendingPathComponent("gone").path
+    XCTAssertEqual(verdict(gone), .remove)
+    XCTAssertEqual(verdict(gone, [Project(path: gone, vcs: "git", workrooms: [])]), .keep)
+    // On a volume: its mount point there means the folder is gone; not there, not mounted yet.
+    XCTAssertEqual(
+      verdict(root.path + "/gone", volumes: root.deletingLastPathComponent().path),
+      .remove)
+    XCTAssertEqual(verdict("/Volumes/NoSuchDrive-\(UUID())/work"), .keep)
   }
 
   /// The file changed, or went, while the app was gone: the restored buffer says so, as #897's
@@ -954,7 +1019,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     try write("mine three\n", to: "c.txt", in: root)
 
     let again = relaunch(documents, store)
-    _ = await again.restoreBackups { { _ in true } }.value
+    _ = await again.restoreBackups { { _ in .restore } }.value
     let a = await open("a.txt", again, root, location)
     XCTAssertEqual(a.text as String, "mine one\n")
     XCTAssertEqual(a.disk, .changed(FileContents.sha256(of: Data("theirs\n".utf8))))
@@ -992,7 +1057,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     let again = FileDocuments(
       router: RepositoryRouter(connections: HostConnectionManager()),
       backups: store, backupInterval: .milliseconds(100))
-    _ = await again.restoreBackups { { _ in true } }.value
+    _ = await again.restoreBackups { { _ in .restore } }.value
     let back = await open("a.txt", again, root, location)
     XCTAssertEqual(back.status, .ready)
     XCTAssertEqual(back.text as String, "xone\n")
