@@ -168,7 +168,61 @@ final class AgentCardPresenterTests: XCTestCase {
     XCTAssertNil(presenter.preview.session, "the screen's reads stop")
   }
 
+  /// Value: protects=↑↓ choosing a row while the pointer rests on another isn't undone by the
+  /// pointer then leaving its row; fails_when=the pointer's leave cancels the keyboard's card;
+  /// seam=AgentCardPresenter.selectedByKeyboard + pointerLeftRow
+  func testTheKeyboardsChoiceOutlastsThePointerLeavingAnotherRow() async {
+    let presenter = presenter()
+    presenter.pointerEnteredRow(waiting)
+    presenter.selectedByKeyboard(finished)
+    presenter.pointerLeftRow(waiting)
+    await until { clock.waiting == 1 }
+    clock.advance()
+    await until { presenter.openRow == finished }
+    XCTAssertEqual(presenter.openRow, finished)
+    await settle()
+    XCTAssertEqual(clock.waiting, 0, "no leave grace for a card the keyboard chose")
+  }
+
   // MARK: Closing
+
+  /// Value: protects=a card closed under the pointer (a click on its body goes to the terminal)
+  /// doesn't leave the next card unable to close; fails_when=the pointer is still counted over a
+  /// card that has gone, so the next card never starts its grace; seam=AgentCardPresenter.clicked
+  func testACardClosedUnderThePointerLetsTheNextOneClose() async {
+    let presenter = presenter()
+    presenter.pointerEnteredRow(working)
+    await until { clock.waiting == 1 }
+    clock.advance()
+    await until { presenter.openRow == working }
+    presenter.pointerLeftRow(working)
+    presenter.pointerEnteredCard()
+    presenter.clicked()
+    XCTAssertNil(presenter.openRow)
+
+    presenter.pointerEnteredRow(finished)
+    await until { clock.waiting == 1 }
+    clock.advance()
+    await until { presenter.openRow == finished }
+    presenter.pointerLeftRow(finished)
+    await until { clock.waiting == 1 }
+    clock.advance()
+    await until { presenter.openRow == nil }
+    XCTAssertNil(presenter.openRow)
+  }
+
+  /// Value: protects=a row that goes while its card waits to open never opens one;
+  /// fails_when=a card opens for a row the list no longer has; seam=AgentCardPresenter.rowsChanged
+  func testARowThatGoesDuringTheDelayOpensNothing() async {
+    let presenter = presenter()
+    presenter.pointerEnteredRow(working)
+    await until { clock.waiting == 1 }
+    presenter.rowsChanged(sessions().filter { $0.id != working }.map { F.row($0) })
+    clock.advance()
+    await settle()
+    XCTAssertNil(presenter.openRow)
+    XCTAssertTrue(capture.asked.isEmpty)
+  }
 
   /// Value: protects=Esc, a scroll and a click each close the card and stop its reads, and Esc
   /// passes on with no card; a click while a card is about to open stops it opening;
