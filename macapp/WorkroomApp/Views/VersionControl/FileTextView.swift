@@ -94,6 +94,11 @@ struct FileTextView: NSViewRepresentable {
       coordinator.themeGeneration = themeGeneration
       coordinator.highlighter?.setTokens(tokens)
     }
+    // The caret in the text's colour: the engine's default resolves the system's label colour
+    // once, white in a light theme while the Mac is in Dark Mode.
+    if textView.selectionManager.insertionPointColor != tokens.nsFg {
+      textView.selectionManager.insertionPointColor = tokens.nsFg
+    }
     if textView.wrapLines != wraps {
       textView.wrapLines = wraps
       container.scrollView.hasHorizontalScroller = !wraps

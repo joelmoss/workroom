@@ -1,4 +1,5 @@
 import AppKit
+import DesignSystem
 import SwiftUI
 import TextEngine
 import XCTest
@@ -218,6 +219,43 @@ final class FileTextViewTests: XCTestCase {
     scroll(to: 20_000)
     XCTAssertTrue(shapeLayers().isDisjoint(with: before), "far down, the matches there")
     XCTAssertFalse(shapeLayers().isEmpty)
+  }
+
+  /// The caret is drawn in the theme's text colour, and follows a theme change: the engine's own
+  /// default resolved once, to white in a light theme on a Mac in Dark Mode.
+  func testTheCaretIsTheThemesTextColour() throws {
+    let find = FileFindModel()
+    func tokens(dark: Bool) -> ThemeTokens {
+      ThemeTokens(
+        preview: ThemePreview(
+          name: dark ? "dark fixture" : "light fixture",
+          background: dark
+            ? NSColor(srgbRed: 0.07, green: 0.07, blue: 0.09, alpha: 1)
+            : NSColor(srgbRed: 0.98, green: 0.98, blue: 0.98, alpha: 1),
+          foreground: dark
+            ? NSColor(srgbRed: 0.94, green: 0.94, blue: 0.95, alpha: 1)
+            : NSColor(srgbRed: 0.11, green: 0.11, blue: 0.13, alpha: 1),
+          palette: (0..<8).map { _ in NSColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 1) }))
+    }
+    func view(_ tokens: ThemeTokens, generation: Int) -> FileTextView {
+      FileTextView(
+        content: source, contentID: 1, grammar: nil,
+        font: .monospacedSystemFont(ofSize: 12, weight: .regular), wraps: true,
+        tokens: tokens, themeGeneration: generation, label: "lines.txt", find: find,
+        findKey: 1, isFocused: true)
+    }
+    let light = tokens(dark: false)
+    let host = NSHostingView(rootView: view(light, generation: 0))
+    host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let shown = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self))
+    XCTAssertEqual(shown.textView.selectionManager.insertionPointColor, light.nsFg)
+
+    let dark = tokens(dark: true)
+    host.rootView = view(dark, generation: 1)
+    host.layoutSubtreeIfNeeded()
+    XCTAssertEqual(shown.textView.selectionManager.insertionPointColor, dark.nsFg)
   }
 
   /// Zoom (or Settings ▸ Editor) changes the font of a file already shown: every line takes the
