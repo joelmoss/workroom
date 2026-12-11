@@ -19,11 +19,16 @@ fn read_file(
         &ABANDONED_FILESYSTEM_OPERATIONS,
         open_read_file,
     )
+    .map(|file| file.bytes)
 }
 
-/// Everything that is a plain request/reply, without a socket.
+/// Everything that is a plain request/reply, without a socket, answered in the version asked as
+/// `dispatch` answers it.
 fn execute(bytes: &[u8]) -> Value {
-    reply(parse(bytes).and_then(|request| handle(&request)))
+    match parse(bytes) {
+        Ok(request) => reply(request.version, handle(&request)),
+        Err(error) => reply(MIN_FILE_SERVICE_VERSION, Err(error)),
+    }
 }
 
 /// A directory of this run's own, removed when the test ends. The tests compare real paths, and
@@ -431,10 +436,8 @@ fn at_the_worker_cap_resolves_and_reads_are_refused_until_one_returns() {
     std::fs::create_dir_all(root.join("sub")).unwrap();
     std::fs::write(root.join("f"), b"hi").unwrap();
     let ask = |request: &Value| {
-        reply(
-            parse(&serde_json::to_vec(request).unwrap())
-                .and_then(|request| handle_with(&request, &COUNT)),
-        )
+        let request = parse(&serde_json::to_vec(request).unwrap()).unwrap();
+        reply(request.version, handle_with(&request, &COUNT))
     };
     let resolve = json!({"version": 1, "method": "resolve", "root": root, "path": "sub/../f"});
     let read = json!({
@@ -607,7 +610,12 @@ fn a_resolve_is_refused_busy_while_every_read_slot_is_held() {
     let root = std::env::temp_dir().join("wr-file-test-resolve-busy-no-such-root");
     let request = json!({"version": 1, "method": "resolve", "root": root, "path": "f"});
     let envelope = Envelope::new(Service::File, 1, serde_json::to_vec(&request).unwrap());
-    dispatch(&envelope, &writer, &subscriptions);
+    dispatch(
+        &mut rpc::PartialRequests::default(),
+        &envelope,
+        &writer,
+        &subscriptions,
+    );
     let mut decoder = wr_protocol::envelope::EnvelopeDecoder::new();
     decoder.push(&capture.0.lock().unwrap());
     let reply = decoder
@@ -622,14 +630,66 @@ fn a_resolve_is_refused_busy_while_every_read_slot_is_held() {
 fn unknown_fields_methods_and_versions_are_typed_errors() {
     for request in [
         json!({"version": 1, "method": "nope"}),
-        json!({"version": 2, "method": "capabilities"}),
+        json!({"version": 3, "method": "capabilities"}),
+        json!({"version": 0, "method": "capabilities"}),
         json!({"version": 1, "method": "capabilities", "argv": ["x"]}),
     ] {
         let reply = execute(&serde_json::to_vec(&request).unwrap());
         assert!(reply["error"]["Unsupported"].is_string(), "{request}");
+        assert_eq!(reply["version"], MIN_FILE_SERVICE_VERSION, "{request}");
     }
-    let reply = execute(br#"{"version":1,"method":"capabilities"}"#);
-    assert_eq!(reply["result"]["version"], FILE_SERVICE_VERSION);
+    for version in MIN_FILE_SERVICE_VERSION..=FILE_SERVICE_VERSION {
+        let reply = execute(
+            &serde_json::to_vec(&json!({"version": version, "method": "capabilities"})).unwrap(),
+        );
+        assert_eq!(reply["version"], version);
+        assert_eq!(reply["result"]["version"], version);
+    }
+}
+
+// Value: protects=a save into a folder the daemon can't write is refused as not writable, and the
+// refusal leaves nothing behind; fails_when=the temporary file is made somewhere else, or a
+// permission failure answers `Io`; seam=a 0o555 folder
+#[test]
+fn a_write_into_an_unwritable_folder_is_refused_and_leaves_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    // SAFETY: `geteuid` has no preconditions.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let root = scratch("write-sealed");
+    std::fs::create_dir_all(root.join("sealed")).unwrap();
+    std::fs::write(root.join("sealed/a.txt"), b"old").unwrap();
+    std::fs::set_permissions(root.join("sealed"), std::fs::Permissions::from_mode(0o555)).unwrap();
+    let result = write_file(
+        &root,
+        "sealed/a.txt",
+        b"new",
+        &sha256_hex(b"old"),
+        &ABANDONED_FILESYSTEM_OPERATIONS,
+    );
+    std::fs::set_permissions(root.join("sealed"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(result, Err(FileError::Refused("not writable".into())));
+    let names: Vec<_> = std::fs::read_dir(root.join("sealed"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["a.txt"]);
+}
+
+#[test]
+fn a_git_component_is_found_in_any_case_and_only_as_a_whole_component() {
+    for path in [".git", ".git/config", "sub/.GIT/HEAD", ".Git"] {
+        assert!(has_git_component(Path::new(path)), "{path}");
+    }
+    for path in [
+        "src/a.rs",
+        ".gitignore",
+        "x.git/config",
+        ".github/workflows",
+    ] {
+        assert!(!has_git_component(Path::new(path)), "{path}");
+    }
 }
 
 #[test]

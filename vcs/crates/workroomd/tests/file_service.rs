@@ -342,11 +342,16 @@ fn a_listing_over_the_capture_cap_is_a_typed_failure_not_a_short_list() {
 #[test]
 fn a_chunked_request_marker_and_stream_zero_requests_are_handled_safely() {
     let mut client = Client::connect();
-    // A VCS-style chunked request starts with 0x02, not `{`. It gets a typed answer, not silence.
+    // A chunked request is reassembled and parsed like any other: `{}` names no version.
     let stream = client.take_stream();
     client.send_raw(stream, vec![0x02, 0x01, b'{', b'}']);
     let reply = client.reply(stream);
-    assert!(reply["error"]["Unsupported"].is_string());
+    assert!(reply["error"]["Unsupported"].is_string(), "{reply}");
+    // A payload that is neither JSON nor a chunk gets a typed answer, not silence.
+    let stream = client.take_stream();
+    client.send_raw(stream, b"hello".to_vec());
+    let reply = client.reply(stream);
+    assert!(reply["error"]["Unsupported"].is_string(), "{reply}");
     // Stream 0 is the daemon's; a request on it is ignored, and the connection stays usable.
     client.send_raw(0, br#"{"version":1,"method":"capabilities"}"#.to_vec());
     let after = client.request(&json!({"version": 1, "method": "capabilities"}));
@@ -362,9 +367,9 @@ fn malformed_and_foreign_version_requests_get_typed_errors_through_dispatch() {
     let root = scratch("malformed");
     for payload in [
         br#"{not json"#.to_vec(),
-        br#"{"version":2,"method":"capabilities"}"#.to_vec(),
+        br#"{"version":3,"method":"capabilities"}"#.to_vec(),
         // watch and unwatch skip `handle`, so they need their own version gate proof.
-        br#"{"version":2,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
+        br#"{"version":3,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
         br#"{"version":1,"method":"watch","root":"/tmp"}"#.to_vec(),
         serde_json::to_vec(&json!({"version":1,"method":"read","root":root})).unwrap(),
         serde_json::to_vec(&json!({"version":1,"method":"list","root":root})).unwrap(),
@@ -517,6 +522,355 @@ fn a_watched_root_that_is_deleted_ends_the_subscription_with_a_typed_event() {
         }
     }
     assert_eq!(ended.expect("an `ended` event")["reason"], "root_removed");
+}
+
+// MARK: Saving (#896)
+
+/// Standard base64 with padding, the encoding `write`'s `content` takes.
+fn base64_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = (chunk[0] as u32) << 16
+            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
+            | *chunk.get(2).unwrap_or(&0) as u32;
+        for (index, shift) in [18, 12, 6, 0].into_iter().enumerate() {
+            out.push(if index <= chunk.len() {
+                ALPHABET[(n >> shift) as usize & 63] as char
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    ring::digest::digest(&ring::digest::SHA256, bytes)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn mode_of(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+fn is_root() -> bool {
+    // SAFETY: `geteuid` has no preconditions.
+    unsafe { libc::geteuid() == 0 }
+}
+
+/// Every name in `dir`, sorted: a temporary file left behind shows up as an extra name.
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+fn write_request(root: &Path, path: &str, content: &[u8], expected: &str) -> Value {
+    json!({
+        "version": 2, "method": "write", "root": root, "path": path,
+        "content": base64_encode(content), "expected_sha256": expected,
+    })
+}
+
+fn read_request(root: &Path, path: &str) -> Value {
+    json!({
+        "version": 2, "method": "read", "root": root, "path": path,
+        "symlinks": "follow_within_root", "max_bytes": 8 * 1024 * 1024,
+    })
+}
+
+/// Send `request` as `rpc::REQUEST_CHUNK_MARKER` chunks of at most `chunk` bytes, as the app sends
+/// one over the 1 MiB envelope ceiling.
+fn request_chunked(client: &mut Client, request: &Value, chunk: usize) -> Value {
+    let bytes = serde_json::to_vec(request).unwrap();
+    let stream = client.take_stream();
+    let pieces: Vec<&[u8]> = bytes.chunks(chunk).collect();
+    for (index, piece) in pieces.iter().enumerate() {
+        let mut payload = vec![0x02, u8::from(index + 1 == pieces.len())];
+        payload.extend_from_slice(piece);
+        client.send_raw(stream, payload);
+    }
+    client.reply(stream)
+}
+
+#[test]
+fn a_write_replaces_the_file_and_answers_its_size_hash_and_mode() {
+    let root = scratch("write-roundtrip");
+    std::fs::write(root.join("a.txt"), b"old").unwrap();
+    let mut client = Client::connect();
+    let reply = client.request(&write_request(&root, "a.txt", b"new text", &sha256(b"old")));
+    assert_eq!(reply["version"], 2, "{reply}");
+    assert_eq!(reply["result"]["size"], 8, "{reply}");
+    assert_eq!(reply["result"]["sha256"], sha256(b"new text"));
+    assert_eq!(reply["result"]["mode"], mode_of(&root.join("a.txt")));
+    assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"new text");
+    assert_eq!(names(&root), ["a.txt"], "no temporary file is left behind");
+}
+
+#[test]
+fn a_read_reply_carries_the_hash_mode_and_whether_the_file_is_writable() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = scratch("read-fields");
+    std::fs::write(root.join("a.txt"), b"hello").unwrap();
+    std::fs::set_permissions(root.join("a.txt"), std::fs::Permissions::from_mode(0o640)).unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::write(root.join(".git/config"), b"[core]").unwrap();
+    let mut client = Client::connect();
+    for version in [1, 2] {
+        let mut request = read_request(&root, "a.txt");
+        request["version"] = json!(version);
+        let read = client.request(&request);
+        assert_eq!(read["version"], version, "{read}");
+        assert_eq!(read["result"]["size"], 5);
+        assert_eq!(read["result"]["content"], "aGVsbG8=");
+        assert_eq!(read["result"]["sha256"], sha256(b"hello"));
+        assert_eq!(read["result"]["mode"], 0o640);
+        assert_eq!(read["result"]["writable"], true);
+        assert!(read["result"].get("unwritable").is_none(), "{read}");
+    }
+    let git = client.request(&read_request(&root, ".git/config"));
+    assert_eq!(git["result"]["writable"], false, "{git}");
+    assert_eq!(git["result"]["unwritable"], "git");
+}
+
+#[test]
+fn an_unwritable_file_or_folder_is_reported_on_read() {
+    use std::os::unix::fs::PermissionsExt;
+    if is_root() {
+        return;
+    }
+    let root = scratch("unwritable");
+    std::fs::write(root.join("locked.txt"), b"x").unwrap();
+    std::fs::set_permissions(
+        root.join("locked.txt"),
+        std::fs::Permissions::from_mode(0o444),
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("sealed")).unwrap();
+    std::fs::write(root.join("sealed/inner.txt"), b"x").unwrap();
+    std::fs::set_permissions(root.join("sealed"), std::fs::Permissions::from_mode(0o555)).unwrap();
+    struct Restore<'a>(&'a Path);
+    impl Drop for Restore<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+    let _restore = Restore(&root.join("sealed"));
+    let mut client = Client::connect();
+    let file = client.request(&read_request(&root, "locked.txt"));
+    assert_eq!(file["result"]["writable"], false, "{file}");
+    assert_eq!(file["result"]["unwritable"], "file");
+    let folder = client.request(&read_request(&root, "sealed/inner.txt"));
+    assert_eq!(folder["result"]["writable"], false, "{folder}");
+    assert_eq!(folder["result"]["unwritable"], "folder");
+}
+
+#[test]
+fn a_write_keeps_the_files_permission_bits() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = scratch("write-mode");
+    let mut client = Client::connect();
+    for (name, mode) in [("script.sh", 0o755), ("secret.txt", 0o600)] {
+        std::fs::write(root.join(name), b"before").unwrap();
+        std::fs::set_permissions(root.join(name), std::fs::Permissions::from_mode(mode)).unwrap();
+        let reply = client.request(&write_request(&root, name, b"after", &sha256(b"before")));
+        assert_eq!(reply["result"]["mode"], mode, "{reply}");
+        assert_eq!(mode_of(&root.join(name)), mode, "{name}");
+        assert_eq!(std::fs::read(root.join(name)).unwrap(), b"after");
+    }
+}
+
+#[test]
+fn a_changed_file_is_a_conflict_carrying_its_hash_and_an_overwrite_with_that_hash_saves() {
+    let root = scratch("write-conflict");
+    std::fs::write(root.join("a.txt"), b"theirs").unwrap();
+    let mut client = Client::connect();
+    let reply = client.request(&write_request(&root, "a.txt", b"mine", &sha256(b"loaded")));
+    assert_eq!(reply["error"]["Conflict"], sha256(b"theirs"), "{reply}");
+    assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"theirs");
+    assert_eq!(names(&root), ["a.txt"]);
+
+    let disk = reply["error"]["Conflict"].as_str().unwrap().to_owned();
+    let overwrite = client.request(&write_request(&root, "a.txt", b"mine", &disk));
+    assert_eq!(
+        overwrite["result"]["sha256"],
+        sha256(b"mine"),
+        "{overwrite}"
+    );
+    assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"mine");
+}
+
+#[test]
+fn a_retry_whose_content_is_already_on_disk_succeeds() {
+    let root = scratch("write-retry");
+    std::fs::write(root.join("a.txt"), b"loaded").unwrap();
+    let mut client = Client::connect();
+    let request = write_request(&root, "a.txt", b"saved", &sha256(b"loaded"));
+    assert!(client.request(&request)["result"].is_object());
+    // The app never heard the first answer, so it sends the same request again.
+    let retry = client.request(&request);
+    assert_eq!(retry["result"]["sha256"], sha256(b"saved"), "{retry}");
+    assert_eq!(retry["result"]["size"], 5);
+    assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"saved");
+}
+
+#[test]
+fn a_write_outside_the_root_is_refused() {
+    let root = scratch("write-escape");
+    let outside = scratch("write-escape-outside");
+    std::fs::write(outside.join("secret"), b"top secret").unwrap();
+    std::os::unix::fs::symlink(outside.join("secret"), root.join("link")).unwrap();
+    let absolute = outside.join("secret").to_string_lossy().into_owned();
+    let mut client = Client::connect();
+    for path in ["../write-escape-outside/secret", absolute.as_str(), "link"] {
+        let reply = client.request(&write_request(&root, path, b"x", &sha256(b"top secret")));
+        assert!(reply["error"]["Refused"].is_string(), "{path}: {reply}");
+    }
+    assert_eq!(
+        std::fs::read(outside.join("secret")).unwrap(),
+        b"top secret"
+    );
+    assert_eq!(names(&outside), ["secret"]);
+}
+
+#[test]
+fn a_link_inside_the_root_writes_its_target_and_stays_a_link() {
+    let root = scratch("write-link");
+    std::fs::create_dir_all(root.join("real")).unwrap();
+    std::fs::write(root.join("real/target.txt"), b"old").unwrap();
+    std::os::unix::fs::symlink("real/target.txt", root.join("alias.txt")).unwrap();
+    let mut client = Client::connect();
+    let reply = client.request(&write_request(&root, "alias.txt", b"new", &sha256(b"old")));
+    assert!(reply["result"].is_object(), "{reply}");
+    assert!(
+        std::fs::symlink_metadata(root.join("alias.txt"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(std::fs::read(root.join("real/target.txt")).unwrap(), b"new");
+    assert_eq!(names(&root.join("real")), ["target.txt"]);
+}
+
+#[test]
+fn a_write_into_git_metadata_is_refused_whatever_its_case() {
+    let root = scratch("write-git");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::write(root.join(".git/config"), b"[core]").unwrap();
+    std::os::unix::fs::symlink(".git/config", root.join("config-link")).unwrap();
+    let mut client = Client::connect();
+    for path in [".git/config", ".GIT/config", "config-link"] {
+        let reply = client.request(&write_request(&root, path, b"x", &sha256(b"[core]")));
+        assert!(reply["error"]["Refused"].is_string(), "{path}: {reply}");
+    }
+    assert_eq!(std::fs::read(root.join(".git/config")).unwrap(), b"[core]");
+    assert_eq!(names(&root.join(".git")), ["config"]);
+}
+
+#[test]
+fn a_write_to_a_missing_file_is_not_found_and_creates_nothing() {
+    let root = scratch("write-missing");
+    let mut client = Client::connect();
+    let reply = client.request(&write_request(&root, "absent.txt", b"x", &sha256(b"")));
+    assert!(reply["error"]["NotFound"].is_string(), "{reply}");
+    assert!(names(&root).is_empty());
+}
+
+#[test]
+fn a_write_over_the_read_ceiling_is_too_large() {
+    let root = scratch("write-too-large");
+    std::fs::write(root.join("a.txt"), b"x").unwrap();
+    let mut client = Client::connect();
+    let content = vec![b'y'; 8 * 1024 * 1024 + 1];
+    let reply = request_chunked(
+        &mut client,
+        &write_request(&root, "a.txt", &content, &sha256(b"x")),
+        512 * 1024,
+    );
+    assert!(reply["error"]["TooLarge"].is_string(), "{reply}");
+    assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"x");
+}
+
+#[test]
+fn a_write_over_one_envelope_arrives_chunked() {
+    let root = scratch("write-chunked");
+    std::fs::write(root.join("big.bin"), b"small").unwrap();
+    let bytes: Vec<u8> = (0..3_000_000u32).map(|n| (n % 251) as u8).collect();
+    let mut client = Client::connect();
+    let reply = request_chunked(
+        &mut client,
+        &write_request(&root, "big.bin", &bytes, &sha256(b"small")),
+        512 * 1024,
+    );
+    assert_eq!(reply["result"]["size"], bytes.len(), "{reply}");
+    assert_eq!(reply["result"]["sha256"], sha256(&bytes));
+    assert_eq!(std::fs::read(root.join("big.bin")).unwrap(), bytes);
+    assert_eq!(names(&root), ["big.bin"]);
+}
+
+#[test]
+fn a_malformed_write_is_unsupported() {
+    let root = scratch("write-malformed");
+    std::fs::write(root.join("a.txt"), b"x").unwrap();
+    let mut client = Client::connect();
+    let good = sha256(b"x");
+    let mut cases = vec![
+        json!({"version": 2, "method": "write", "root": root, "path": "a.txt",
+               "expected_sha256": good}),
+        json!({"version": 2, "method": "write", "root": root, "path": "a.txt", "content": "eA=="}),
+        json!({"version": 2, "method": "write", "root": root, "path": "a.txt",
+               "content": "not base64!", "expected_sha256": good}),
+        json!({"version": 2, "method": "write", "root": root, "path": "a.txt",
+               "content": "eA==", "expected_sha256": good.to_uppercase()}),
+        json!({"version": 2, "method": "write", "root": root, "path": "a.txt",
+               "content": "eA==", "expected_sha256": &good[1..]}),
+    ];
+    cases.push(json!({"version": 2, "method": "write", "path": "a.txt",
+                      "content": "eA==", "expected_sha256": good}));
+    for request in cases {
+        let reply = client.request(&request);
+        assert!(
+            reply["error"]["Unsupported"].is_string(),
+            "{request} -> {reply}"
+        );
+    }
+    assert_eq!(names(&root), ["a.txt"]);
+}
+
+#[test]
+fn write_needs_version_two_and_each_reply_answers_in_the_version_asked() {
+    let root = scratch("write-versions");
+    std::fs::write(root.join("a.txt"), b"x").unwrap();
+    let mut client = Client::connect();
+    let mut v1 = write_request(&root, "a.txt", b"y", &sha256(b"x"));
+    v1["version"] = json!(1);
+    let refused = client.request(&v1);
+    assert_eq!(refused["version"], 1, "{refused}");
+    assert_eq!(
+        refused["error"]["Unsupported"],
+        "write needs file service version 2"
+    );
+    assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"x");
+
+    for version in [1, 2] {
+        let capabilities = client.request(&json!({"version": version, "method": "capabilities"}));
+        assert_eq!(capabilities["version"], version, "{capabilities}");
+        assert_eq!(capabilities["result"]["version"], version);
+    }
+    let foreign = client.request(&json!({"version": 3, "method": "capabilities"}));
+    assert_eq!(foreign["version"], 1, "{foreign}");
+    assert_eq!(
+        foreign["error"]["Unsupported"],
+        "unsupported file service version"
+    );
 }
 
 #[test]
