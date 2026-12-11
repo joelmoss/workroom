@@ -621,6 +621,8 @@ final class FileDocument {
   private func took(_ contents: FileContents) {
     if contents.sha256 == savedSHA256 || contents.sha256 == keptOver {
       settle(.inStep)
+      // Its permissions may have changed alone: a file deleted later gets these back (#934 review).
+      if let mode = contents.mode { savedMode = mode }
       if contents.sha256 == savedSHA256, let decoded = Self.decode(contents.data) {
         setAccess(decoded.roundTrips ? contents.access : .readOnly(.notUTF8))
       }
