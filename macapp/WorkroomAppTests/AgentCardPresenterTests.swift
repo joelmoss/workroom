@@ -337,6 +337,25 @@ final class AgentCardPresenterTests: XCTestCase {
     await until { presenter.openRow == finished }
     XCTAssertFalse(presenter.isPeek, "a closed card's peek doesn't come back")
   }
+
+  func testThePeekBarSwitchesThePeekWhereverFocusIs() async {
+    let presenter = await opened(working)
+    presenter.togglePeek()
+    XCTAssertTrue(presenter.isPeek)
+    presenter.togglePeek()
+    XCTAssertFalse(presenter.isPeek)
+
+    presenter.togglePeek()
+    presenter.optionChanged(held: true)
+    presenter.togglePeek()
+    XCTAssertTrue(presenter.isPeek, "still a peek while ⌥ is held")
+    presenter.optionChanged(held: false)
+    XCTAssertFalse(presenter.isPeek, "switched off, it shrinks once ⌥ is let go")
+
+    presenter.clicked()
+    presenter.togglePeek()
+    XCTAssertFalse(presenter.isPeek, "no card, no peek")
+  }
 }
 
 // MARK: - A clock stepped by hand

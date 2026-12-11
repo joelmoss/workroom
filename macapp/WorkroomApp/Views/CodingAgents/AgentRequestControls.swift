@@ -18,12 +18,14 @@ struct AgentAnswerButtons: View {
   let programName: String
   /// The surface's accessibility identifier prefix: `agents.row` or `agents.panel`.
   let identifierPrefix: String
+  /// Each answer shows and says its key: off where no key answers (the agent card).
+  var showsKeys = true
   let answer: (AgentAnswer) -> Void
 
   var body: some View {
     HStack(spacing: Spacing.s) {
       ForEach(Array(answers.enumerated()), id: \.element.id) { index, answer in
-        button(answer, key: AgentAnswerKeys.key(at: index))
+        button(answer, key: showsKeys ? AgentAnswerKeys.key(at: index) : nil)
         if answer.decision == .always, let scope = answer.detail, !scope.isEmpty {
           AgentAlwaysScope(scope: scope)
             .accessibilityIdentifier("\(identifierPrefix).alwaysScope")

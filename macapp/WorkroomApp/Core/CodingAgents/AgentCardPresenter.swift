@@ -122,6 +122,13 @@ final class AgentCardPresenter {
     return true
   }
 
+  /// The card's "More of the screen" bar was clicked: the peek switches as Space switches it,
+  /// wherever the keyboard is. While ⌥ is held the card stays a peek whatever the bar says.
+  func togglePeek() {
+    guard openRow != nil else { return }
+    peekSwitchedOn = !isPeek
+  }
+
   /// Esc was pressed. Closes the card, or one about to open; returns false with neither, so the
   /// key goes on.
   func escape() -> Bool {
