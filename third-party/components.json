@@ -506,25 +506,25 @@
     {
       "id": "dompurify",
       "name": "DOMPurify (Markdown preview)",
-      "version": "3.5.0",
+      "version": "3.5.1",
       "license": "Apache-2.0",
       "offered": "MPL-2.0 OR Apache-2.0",
-      "source": "https://github.com/cure53/DOMPurify/tree/3.5.0",
+      "source": "https://github.com/cure53/DOMPurify/tree/3.5.1",
       "ships": "app",
       "copyright": "Copyright (c) Cure53 and other contributors",
       "note": "DOMPurify has no NOTICE file.",
       "files": ["third-party/licenses/dompurify/LICENSE"],
-      "pin": {"file": "macapp/Resources/markdown/VENDOR.md", "pattern": "\\| `dompurify\\.min\\.js` \\| dompurify \\| ([^ ]+) \\|", "value": "3.5.0"}
+      "pin": {"file": "macapp/Resources/markdown/VENDOR.md", "pattern": "\\| `dompurify\\.min\\.js` \\| dompurify \\| ([^ ]+) \\|", "value": "3.5.1"}
     },
     {
       "id": "marked",
       "name": "marked (Markdown preview)",
-      "version": "18.3.0",
+      "version": "18.4.1",
       "license": "MIT AND BSD-3-Clause",
-      "source": "https://github.com/markedjs/marked/tree/v18.3.0",
+      "source": "https://github.com/markedjs/marked/tree/v18.4.1",
       "ships": "app",
       "files": ["third-party/licenses/marked/LICENSE"],
-      "pin": {"file": "macapp/Resources/markdown/VENDOR.md", "pattern": "\\| `marked\\.min\\.js` \\| marked \\| ([^ ]+) \\|", "value": "18.3.0"}
+      "pin": {"file": "macapp/Resources/markdown/VENDOR.md", "pattern": "\\| `marked\\.min\\.js` \\| marked \\| ([^ ]+) \\|", "value": "18.4.1"}
     },
     {
       "id": "pele",
