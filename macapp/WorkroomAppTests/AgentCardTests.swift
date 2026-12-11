@@ -13,7 +13,7 @@ final class AgentCardTests: XCTestCase {
   private func card(
     _ session: AgentSession, hasTab: Bool = true, status: WorkroomStatus? = nil
   ) -> AgentCard {
-    AgentCard(row: F.row(session, hasTab: hasTab), session: session, status: status)
+    AgentCard(row: F.row(session, hasTab: hasTab), session: session, workroomStatus: status)
   }
 
   // MARK: Needs you
@@ -104,11 +104,44 @@ final class AgentCardTests: XCTestCase {
         subagents: [
           AgentRow.Subagent(id: "a1", type: "Explore", tool: "Grep: login"),
           AgentRow.Subagent(id: "a2", type: "general-purpose", tool: nil),
-        ]))
+        ], background: []))
     XCTAssertEqual(card.screenTailLines, 4)
 
     let plain = self.card(F.session(working: true, agent: ProgramStatusAgent(program: "codex")))
-    XCTAssertEqual(plain.content, .working(progress: nil, subagents: []), "no list, no progress")
+    XCTAssertEqual(
+      plain.content, .working(progress: nil, subagents: [], background: []),
+      "no list, no progress")
+
+    let todos = ProgramStatusAgent(
+      program: "claude",
+      todos: [
+        ProgramStatusTodo(subject: "Reproduce it", status: "completed"),
+        ProgramStatusTodo(subject: "Find the race", status: "pending"),
+      ])
+    guard
+      case .working(let progress, _, _) = self.card(F.session(working: true, agent: todos))
+        .content
+    else { return XCTFail("not Working") }
+    XCTAssertEqual(progress, AgentCard.Progress(position: 1, count: 2), "none in progress: done")
+  }
+
+  /// Value: protects=a turn that stopped with background subagents running is Working, and its
+  /// card names each one as its row does; fails_when=the card shows less than its row;
+  /// seam=AgentCard.init
+  func testAWorkingCardNamesItsBackgroundSubagents() {
+    let review = ProgramStatusBackgroundWork(
+      id: "b1", kind: "subagent", description: "Review the diff", since: F.ms(F.base),
+      tracked: true)
+    let card = card(F.session(done: F.record(.done), backgroundWork: [review]))
+    XCTAssertEqual(
+      card.content,
+      .working(
+        progress: nil, subagents: [],
+        background: [
+          AgentCard.Background(
+            id: "b1", description: "Review the diff", since: F.base, isTracked: true)
+        ]))
+    XCTAssertEqual(card.shells, [], "a running subagent is not a shell")
   }
 
   // MARK: Finished
@@ -169,18 +202,23 @@ final class AgentCardTests: XCTestCase {
       id: "s1", kind: "shell", description: "npm run dev", since: F.ms(started), tracked: true)
     let watch = ProgramStatusBackgroundWork(
       id: "s2", kind: "shell", description: "Watch PR 847's checks", since: 0, tracked: false)
+    let unnamed = ProgramStatusBackgroundWork(
+      id: "s3", kind: "shell", description: " ", since: 0, tracked: true)
     let card = card(
       F.session(
         agent: ProgramStatusAgent(program: "claude", prompt: "Start the dev server"),
-        backgroundWork: [server, watch]))
+        backgroundWork: [server, watch, unnamed]))
     XCTAssertEqual(card.group, .idle)
     XCTAssertEqual(card.content, .idle)
     XCTAssertEqual(
       card.shells,
       [
-        AgentCard.Shell(id: "s1", description: "npm run dev", since: started, isTracked: true),
-        AgentCard.Shell(
+        AgentCard.Background(
+          id: "s1", description: "npm run dev", since: started, isTracked: true),
+        AgentCard.Background(
           id: "s2", description: "Watch PR 847's checks", since: nil, isTracked: false),
+        AgentCard.Background(
+          id: "s3", description: "Background shell", since: nil, isTracked: true),
       ])
     XCTAssertNil(card.shells[0].note)
     XCTAssertEqual(card.shells[1].note, "may have ended")
