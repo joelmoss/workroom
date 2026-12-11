@@ -173,7 +173,7 @@ final class FileTabUITests: XCTestCase {
         + "\(fromStart.count) characters, from \(fromStart.prefix(40).debugDescription)")
   }
 
-  /// Typing edits the file tab (#896): its chip's close button gives way to the unsaved dot,
+  /// Typing edits the file tab (#896): its chip's file icon gives way to the unsaved dot,
   /// File ▸ Save turns on, and ⌘S saves it, which takes the dot away and turns Save off again.
   func testTypingMarksTheTabUnsavedAndCommandSSavesIt() {
     let app = launchedApp()

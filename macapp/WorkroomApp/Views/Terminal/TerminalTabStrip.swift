@@ -483,7 +483,7 @@ private struct TerminalTabChip: View {
   /// Popped out into a window of its own (issue #172): a pop-out glyph leads its title, which goes
   /// secondary. Selecting it shows its placeholder.
   var isPoppedOut = false
-  /// A file tab whose buffer has unsaved changes (#896): a dot in the ✕'s place.
+  /// A file tab whose buffer has unsaved changes (#896): a dot in the file glyph's place.
   var hasUnsavedChanges = false
   let onClose: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -543,7 +543,7 @@ private struct TerminalTabChip: View {
   }
 
   private func tooltip(_ title: String) -> String {
-    // The unsaved dot's own tooltip can't show: hovering the chip turns the dot into the ✕ (#896).
+    // Hovering the chip anywhere says it, not only over the unsaved dot (#896).
     let unsaved = hasUnsavedChanges ? ["Unsaved changes"] : []
     return ([tab.filePath ?? tab.content.fullTitle(title)] + unsaved + statusLines)
       .joined(separator: "\n")
@@ -593,9 +593,22 @@ private struct TerminalTabChip: View {
       if let glyph = tab.content.glyph
         ?? (runState == nil && tab.recognizedTool == nil ? "terminal" : nil)
       {
+        // A file with unsaved changes (#896) shows a dot in the glyph's place. The glyph stays,
+        // hidden, to keep the slot's width: the title doesn't move when the dot comes or goes.
         Image(systemName: glyph)
           .font(.system(size: 9, weight: .semibold))
           .foregroundStyle(tokens.fgMuted)
+          .opacity(hasUnsavedChanges ? 0 : 1)
+          .overlay {
+            if hasUnsavedChanges {
+              // The size of the unread-activity dot, in the Changes list's "modified" colour, so
+              // the two dots never read alike.
+              Circle()
+                .fill(tokens.warning)
+                .frame(width: 6, height: 6)
+                .help("Unsaved changes")
+            }
+          }
           .accessibilityHidden(true)
       }
       // A recognized CLI/TUI's real brand favicon (issue #141). `tab.recognizedTool` is nil for a
@@ -664,7 +677,7 @@ private struct TerminalTabChip: View {
     // A fixed height, so the row is centred by construction whatever its tallest glyph is.
     .frame(height: TabStripMetrics.chipHeight)
     // The ✕ shows on hover only, over the title's trailing end: the chip keeps no room for it.
-    .tabHoverClose(isHovered: isHovered, unsaved: hasUnsavedChanges) {
+    .tabHoverClose(isHovered: isHovered) {
       TabCloseButton(action: onClose)
         .withTabTitle(tab.content) { button, title in
           button
