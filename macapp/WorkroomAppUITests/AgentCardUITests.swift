@@ -119,6 +119,20 @@ final class AgentCardUITests: XCTestCase {
     XCTAssertTrue(card.waitForNonExistence(timeout: 3), "Esc closes it")
   }
 
+  /// Folding the section the open card's row is in closes the card: it never floats beside rows
+  /// it doesn't describe.
+  func testFoldingTheCardsSectionClosesIt() {
+    giveTheListTheKeyboard()
+    assertTheCardIsBeside(row(Agent.question), titled: "Backfill user_sessions.region")
+    let needsYou = element("sidebar.agents.section.status.needsYou")
+    XCTAssertTrue(needsYou.exists, app.debugDescription)
+    needsYou.click()
+    XCTAssertTrue(
+      row(Agent.question).waitForNonExistence(timeout: 3),
+      "the section folds: \(app.debugDescription)")
+    XCTAssertTrue(card.waitForNonExistence(timeout: 3), "the card goes with its row")
+  }
+
   /// View ▸ Sidebar ▸ Agents (⌃⌘A) shows the Agents view and gives its list the keyboard: the
   /// keyboard's way in. The fixture starts on the Open view, so the rows showing says it fired.
   private func giveTheListTheKeyboard() {

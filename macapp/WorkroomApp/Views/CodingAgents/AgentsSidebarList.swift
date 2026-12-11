@@ -53,9 +53,10 @@ struct AgentsSidebarList: View {
       // inserted above moves the list with no phase at all.
       if phase == .interacting { presenter.scrolled() }
     }
-    .onChange(of: list.rows, initial: true) { _, rows in
-      presenter.rowsChanged(rows)
-      chosen = AgentsKeyboard.repaired(chosen, in: AgentsKeyboard.shownRows(list.sections))
+    // The sections, not only the rows: a fold hides rows the card or the choice may be on.
+    .onChange(of: list.sections, initial: true) { _, sections in
+      presenter.sectionsChanged(sections)
+      chosen = AgentsKeyboard.repaired(chosen, in: AgentsKeyboard.shownRows(sections))
     }
     .onChange(of: keyboardRequested, initial: true) { _, requested in
       guard requested, takeKeyboardRequest() else { return }

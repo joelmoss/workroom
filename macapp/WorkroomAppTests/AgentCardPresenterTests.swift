@@ -279,6 +279,30 @@ final class AgentCardPresenterTests: XCTestCase {
     XCTAssertEqual(capture.asked, [waiting], "the same session's reads go on")
   }
 
+  /// Value: protects=a card whose row is no longer shown (it moved into a folded section, such as
+  /// Ended, which starts folded, or its section was folded) closes rather than float beside
+  /// unrelated rows, while a row moving to another shown section keeps it (story 48);
+  /// fails_when=the card outlives its row's showing, or closes on a move between shown sections;
+  /// seam=AgentCardPresenter.sectionsChanged
+  func testTheCardClosesWhenItsRowIsNoLongerShown() async {
+    let presenter = await opened(working)
+    let rows = sessions().map { F.row($0) }
+    func section(_ id: String, _ rows: [AgentRow], folded: Bool = false) -> AgentsList.Section {
+      AgentsList.Section(id: id, title: id, status: nil, rows: rows, isCollapsed: folded)
+    }
+    presenter.sectionsChanged([
+      section("status.needsYou", [rows[0], rows[1]]), section("status.finished", [rows[2]]),
+    ])
+    XCTAssertEqual(presenter.openRow, working, "moved to another shown section: kept")
+
+    presenter.sectionsChanged([
+      section("status.needsYou", [rows[0]]), section("status.ended", [rows[1]], folded: true),
+      section("status.finished", [rows[2]]),
+    ])
+    XCTAssertNil(presenter.openRow, "its section is folded")
+    XCTAssertNil(presenter.preview.session)
+  }
+
   // MARK: The peek
 
   /// Value: protects=holding ⌥ grows the open card into the peek and letting go shrinks it; held

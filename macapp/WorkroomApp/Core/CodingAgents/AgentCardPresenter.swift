@@ -11,8 +11,8 @@ import Observation
 /// - The pointer leaving the row starts `leaveGrace`, so it can cross into the card; the card
 ///   closes once the grace ends with the pointer over neither a row nor the card. A card the
 ///   keyboard opened stays until the keyboard, Esc, a scroll or a click closes it.
-/// - Esc, a scroll, a click on the row or the card's body, and its row going from the list close
-///   it. The card's own buttons (Allow, Open PR, the peek bar) are not a click here: after an
+/// - Esc, a scroll, a click on the row or the card's body, and its row going from the list or into
+///   a folded section close it. The card's own buttons (Allow, Open PR, the peek bar) are not a click here: after an
 ///   answer the card stays open and follows its row into its new section.
 /// - ⌥ held makes the open card a peek until it is let go, and keeps doing so across rows. Space,
 ///   only while the list has keyboard focus, switches the peek on and off until the card closes.
@@ -53,7 +53,7 @@ final class AgentCardPresenter {
   @ObservationIgnored private var pointerInCard = false
   private var optionHeld = false
   private var peekSwitchedOn = false
-  /// The ids of the rows the list has now.
+  /// The ids of the rows the list shows now.
   @ObservationIgnored private var rows: Set<UUID> = []
   /// The show delay or the leave grace now running; one at a time.
   @ObservationIgnored private var timer: Task<Void, Never>?
@@ -144,15 +144,22 @@ final class AgentCardPresenter {
   /// buttons, which do only their own thing.
   func clicked() { close() }
 
-  /// The list's rows now, every one it holds (shown or not). The open card follows its row by id,
-  /// so a row that moved section keeps its card; a row that has gone (its session ended and was
-  /// cleared) closes it.
+  /// The rows the list shows now. The open card follows its row by id, so a row that moved to
+  /// another shown section keeps its card; a row no longer shown (its session ended and was
+  /// cleared, or its section is folded) closes it.
   func rowsChanged(_ rows: [AgentRow]) {
     self.rows = Set(rows.map(\.id))
     if let hoveredRow, !self.rows.contains(hoveredRow) { self.hoveredRow = nil }
     guard let open = openRow else { return }
     guard self.rows.contains(open) else { return close() }
     preview.follow(session(open))
+  }
+
+  /// The list's sections now: their rows as `rowsChanged` takes them, only those shown. A row
+  /// that moved into a folded section (Ended starts folded), or whose section was folded, closes
+  /// its card, which would otherwise float beside rows it doesn't describe.
+  func sectionsChanged(_ sections: [AgentsList.Section]) {
+    rowsChanged(AgentsKeyboard.shownRows(sections))
   }
 
   /// The Agents view went away: close the card and stop every timer and read.
