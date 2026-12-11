@@ -45,9 +45,10 @@ extension TextView {
 
   override public var visibleRect: NSRect {
     if let scrollView {
-      var rect = scrollView.documentVisibleRect
-      rect.origin.y += scrollView.contentInsets.top
-      return rect.pixelAligned
+      // What the scroll view shows, its top inset included: the text scrolls through that space,
+      // and nothing covers it. Upstream counted it out, as under a toolbar, which left the row at
+      // the top with no selection fill or current-line highlight once the text had scrolled.
+      return scrollView.documentVisibleRect.pixelAligned
     } else if window == nil {
       // Nothing shows yet. AppKit would give the whole bounds, and a view made before it is put in
       // its scroll view would lay out every line of the file.
