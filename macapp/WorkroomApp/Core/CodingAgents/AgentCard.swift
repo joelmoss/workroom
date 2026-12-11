@@ -46,9 +46,9 @@ struct AgentCard: Equatable {
     }
   }
 
-  /// A background shell a stopped turn left running (or other background work, as the row's
-  /// shells line names it).
-  struct Shell: Equatable, Identifiable {
+  /// Background work a stopped turn left running: a shell (or other work, as the row's shells line
+  /// names it), or a background subagent.
+  struct Background: Equatable, Identifiable {
     static let mayHaveEnded = "may have ended"
 
     let id: String
@@ -59,14 +59,16 @@ struct AgentCard: Equatable {
     /// The daemon follows it to its end, so it runs now. When false it may have ended.
     let isTracked: Bool
 
-    /// What the card says beside a shell it can't vouch for.
+    /// What the card says beside work it can't vouch for.
     var note: String? { isTracked ? nil : Self.mayHaveEnded }
   }
 
   /// What the card shows for its status, beyond what every card shows.
   enum Content: Equatable {
     case needsYou(Request)
-    case working(progress: Progress?, subagents: [AgentRow.Subagent])
+    /// Its to-do progress, the subagents its turn runs, and the background subagents a stopped
+    /// turn left running.
+    case working(progress: Progress?, subagents: [AgentRow.Subagent], background: [Background])
     /// Its final message, up to 6 lines (nil when its turn said none), and what it changed.
     case finished(message: String?, changes: AgentChanges)
     /// Its background shells and last prompt, which every card has, are all an Idle card adds.
@@ -98,7 +100,7 @@ struct AgentCard: Equatable {
   /// The last prompt the user gave it, up to 6 lines.
   let prompt: String?
   /// The background shells its row names, each on its own; empty for none.
-  let shells: [Shell]
+  let shells: [Background]
   /// Where it runs: project / workroom, terminal, host, and whether a tab shows it.
   let place: AgentPlace
 
@@ -121,8 +123,8 @@ struct AgentCard: Equatable {
   }
 
   /// The card for `row`, built from `session`, the live session it was built from (nil for an
-  /// ended one the app keeps), and `status`, the VCS status of its workroom.
-  init(row: AgentRow, session: AgentSession?, status: WorkroomStatus? = nil) {
+  /// ended one the app keeps), and `workroomStatus`, the VCS status of its workroom.
+  init(row: AgentRow, session: AgentSession?, workroomStatus: WorkroomStatus? = nil) {
     id = row.id
     group = row.group
     self.status = row.group.headline(kind: row.waitKind)
@@ -131,12 +133,19 @@ struct AgentCard: Equatable {
     isStale = row.isStale
     title = row.fullTitle
     let agent = session?.detail.agent
+    let work = session?.detail.backgroundWork ?? []
+    let background = { (work: [ProgramStatusBackgroundWork]) in
+      session.map { Self.background(work, clock: $0.clock) } ?? []
+    }
     content =
       switch row.group {
       case .needsYou: .needsYou(Self.request(row: row, session: session))
-      case .working: .working(progress: Progress(agent?.todos), subagents: row.subagents)
+      case .working:
+        .working(
+          progress: Progress(agent?.todos), subagents: row.subagents,
+          background: background(work.filter(AgentRow.isRunningSubagent)))
       case .finished:
-        .finished(message: Self.finalMessage(session), changes: AgentChanges(status))
+        .finished(message: Self.finalMessage(session), changes: AgentChanges(workroomStatus))
       case .idle: .idle
       case .failed:
         .failed(
@@ -150,18 +159,21 @@ struct AgentCard: Equatable {
       }
     // A kept ended session has no session: its row's prompt, already on one line, is all there is.
     prompt = session == nil ? row.prompt : Self.capped(agent?.prompt)
-    shells = session.map(Self.shells) ?? []
+    shells = background(AgentRow.backgroundShells(work))
     place = row.place
   }
 
-  private static func shells(_ session: AgentSession) -> [Shell] {
-    AgentRow.backgroundShells(session.detail.backgroundWork).map { work in
+  private static func background(
+    _ work: [ProgramStatusBackgroundWork], clock: ProgramStatusClock
+  ) -> [Background] {
+    work.map { work in
       let description = work.description.trimmingCharacters(in: .whitespacesAndNewlines)
-      return Shell(
-        id: work.id,
-        description: description.isEmpty
-          ? (work.isShell ? "Background shell" : "Background task") : description,
-        since: session.clock.date(work.since), isTracked: work.tracked)
+      let unnamed =
+        work.isShell
+        ? "Background shell" : work.isSubagent ? "Background subagent" : "Background task"
+      return Background(
+        id: work.id, description: description.isEmpty ? unnamed : description,
+        since: clock.date(work.since), isTracked: work.tracked)
     }
   }
 
