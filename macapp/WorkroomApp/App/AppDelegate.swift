@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
   }
 
   private var monitor: Any?
+  /// Watches ⌥ for the Agents view's agent card (`AgentCardWindow.optionChanged`).
+  private var flagsMonitor: Any?
   /// The global Show/Hide Workroom shortcut (issue #13) and the Quick Terminal's (issue #39), while
   /// bound, each registered with Carbon under its own id. `updateGlobalShortcuts()` keeps them in
   /// step with Settings ▸ Keyboard Shortcuts (#148).
@@ -243,6 +245,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       MainActor.assumeIsolated { SavedLayoutCoordinator.shared.writeIfChanged() }
     }
 
+    // ⌥ alone arrives as a modifier change, not a key: it grows the Agents view's agent card into
+    // the peek while held (#922). Only watched, never taken, so ⌥ keeps every other meaning.
+    flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+      // ⌥ on its own: on the way to ⌥⌘A or ⌥Tab, it lets go of the peek as the other key joins.
+      let held =
+        event.modifierFlags.intersection([.command, .shift, .option, .control]) == .option
+      MainActor.assumeIsolated { AgentCardWindow.optionChanged(held: held) }
+      return event
+    }
+
     monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [quickTerminal] event in
       // A Settings row is recording keys (#148): they're its, not shortcuts. Standing down here
       // rather than relying on monitor order keeps ⌘W from closing Settings mid-recording.
@@ -373,6 +385,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             QuickSwitcherController.shared.handleArrow(reverse: reverse, flags: flags)
           } ? nil : event
         }
+      }
+      // Escape closes the Agents view's open agent card (#922). Taken only while that view's
+      // list has the keyboard: a terminal still gets its Escape, the card closing as well.
+      if event.keyCode == 53, flags.isEmpty,
+        MainActor.assumeIsolated({ AgentCardWindow.escape(in: window) })
+      {
+        return nil
       }
       // ⌥⌘S: the OS-standard "Toggle Sidebar" shortcut (Finder, Notes, etc. — AppKit's
       // `toggleSidebar:` first-responder action). Not ours to rebind (the recorder refuses it), but

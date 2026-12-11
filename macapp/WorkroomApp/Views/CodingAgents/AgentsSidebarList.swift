@@ -8,6 +8,11 @@ import SwiftUI
 /// sidebar's columns: the marks under the Overview glyph, the titles under its name, the times
 /// under its shortcut. It reads `AgentsDirectory.shared` itself; the window says which session its
 /// focused terminal shows (`\.agentsFocusedSession`), whose row wears the selection.
+///
+/// A row's agent card (#922, #925) opens beside it as the pointer rests on it, or as ↑ and ↓
+/// choose it while the list has the keyboard: `AgentCardPresenter` decides when, from the events
+/// this view hands it, and `AgentCardWindow` shows it. While the list has the keyboard its chosen
+/// row wears the selection instead, ↩ goes to its terminal and Space grows its card into the peek.
 struct AgentsSidebarList: View {
   /// The window's past conversations, as its Agents tab last read them: which conversations run
   /// again, so a kept Ended row the tab leaves out is left out here too (#844). Only the tab
@@ -15,11 +20,50 @@ struct AgentsSidebarList: View {
   let past: AgentsPastSessions
   @State private var list = AgentsList()
   @State private var follower: AgentsTabsFollower?
+  @State private var presenter = AgentCardPresenter()
+  @State private var cardWindow: AgentCardWindow?
+  /// The row ↑ and ↓ chose, which wears the selection while the list has the keyboard.
+  @State private var chosen: UUID?
+  @State private var pointerOverList = false
+  @State private var pointerOverCard = false
+  @FocusState private var listFocused: Bool
   @Environment(\.agentsFocusedSession) private var focusedSession
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.themeTokens) private var tokens
 
   var body: some View {
+    ScrollViewReader { proxy in
+      rowsList
+        .focusable()
+        .focused($listFocused)
+        // The chosen row's selection shows where the keys are.
+        .focusEffectDisabled()
+        .onKeyPress(phases: .down) { press in
+          handle(press, proxy: proxy) ? .handled : .ignored
+        }
+    }
+    .onScrollPhaseChange { _, phase in
+      // Only a scroll the user makes: ↑ and ↓ bringing a row into view animate it, and a row
+      // inserted above moves the list with no phase at all.
+      if phase == .interacting { presenter.scrolled() }
+    }
+    .onChange(of: list.rows, initial: true) { _, rows in
+      presenter.rowsChanged(rows)
+      chosen = AgentsKeyboard.repaired(chosen, in: AgentsKeyboard.shownRows(list.sections))
+    }
+    .onChange(of: presenter.openRow) { cardWindow?.update() }
+    .onChange(of: presenter.isPeek) { cardWindow?.update() }
+    .onChange(of: listFocused) { _, focused in
+      cardWindow?.listHasFocus = focused
+      guard !focused else { return }
+      chosen = nil
+      // The keyboard went elsewhere (a click on a terminal): a card it opened goes with it,
+      // one the pointer holds stays.
+      if !pointerOverList, !pointerOverCard { presenter.selectedByKeyboard(nil) }
+    }
+  }
+
+  private var rowsList: some View {
     List {
       if list.rows.isEmpty {
         Text("No coding agents running")
@@ -45,13 +89,17 @@ struct AgentsSidebarList: View {
             SidebarHoverRegion { hovered in
               AgentsSidebarRow(
                 row: row, hovered: hovered,
-                isRunningAgain: AgentsList.runningPlace(of: row, in: list.running) != nil
+                isRunningAgain: AgentsList.runningPlace(of: row, in: list.running) != nil,
+                onClick: { presenter.clicked() }
               )
               .equatable()
+              .modifier(AgentCardRowActions(row: row, capturer: presenter.preview.capturer))
+              .background(AgentCardAnchor(window: cardWindow, row: row.id))
+              .modifier(AgentCardHoverReporter(id: row.id, hovered: hovered, presenter: presenter))
               .listRowInsets(EdgeInsets())
               .listRowSeparator(.hidden)
               .listRowBackground(
-                SidebarOpenRowBackground(hovered: hovered, selected: row.id == focusedSession))
+                SidebarOpenRowBackground(hovered: hovered, selected: isSelected(row.id)))
             }
             .id(row.id)
           }
@@ -60,8 +108,12 @@ struct AgentsSidebarList: View {
     }
     .sidebarListStyle()
     .background(SidebarOverlayScrollers())
+    .background(AgentCardAnchor(window: cardWindow))
     .animation(rowAnimation, value: list.sections)
-    .onHover { list.isPointerInside = $0 }
+    .onHover { inside in
+      pointerOverList = inside
+      holdOrder()
+    }
     .onChange(of: past.running, initial: true) { _, running in list.running = running }
     .onAppear {
       // Ended lists the sessions whose terminal ended too (#772), folded with its count; the
@@ -72,9 +124,20 @@ struct AgentsSidebarList: View {
       follower.start()
       self.follower = follower
       AgentsTicker.shared.begin()
+      let window = AgentCardWindow(presenter: presenter, list: list)
+      window.onPointerInCard = { inside in
+        pointerOverCard = inside
+        holdOrder()
+      }
+      cardWindow = window
     }
     .onDisappear {
+      pointerOverList = false
+      pointerOverCard = false
       list.isPointerInside = false
+      presenter.stop()
+      cardWindow?.tearDown()
+      cardWindow = nil
       list.stop()
       follower?.stop()
       follower = nil
@@ -83,6 +146,121 @@ struct AgentsSidebarList: View {
   }
 
   private var rowAnimation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.2) }
+
+  /// The rows hold their order while the pointer is over the list or the card beside it, so a
+  /// row never moves out from under the pointer as it crosses into the card.
+  private func holdOrder() {
+    list.isPointerInside = pointerOverList || pointerOverCard
+  }
+
+  /// A row wears the selection: the row ↑ and ↓ chose while the list has the keyboard, else the
+  /// focused terminal's.
+  private func isSelected(_ id: UUID) -> Bool {
+    listFocused ? id == chosen : id == focusedSession
+  }
+
+  // MARK: Keys
+
+  /// ↑ and ↓ choose a row and open its card after the show delay, ↩ goes to the chosen row's
+  /// terminal, Space grows the open card into the peek. Esc reaches the card through the app's
+  /// key monitor (`AgentCardWindow.escape`), and ⌥ too.
+  private func handle(_ press: KeyPress, proxy: ScrollViewProxy) -> Bool {
+    guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return false }
+    let shown = AgentsKeyboard.shownRows(list.sections)
+    switch press.key {
+    case .upArrow, .downArrow:
+      let action = AgentsKeyboard.action(
+        for: press.key == .upArrow ? .up : .down, rows: shown, selected: chosen, filter: "",
+        inFilter: false)
+      guard case .select(let id) = action else { return action != .pass }
+      chosen = id
+      presenter.selectedByKeyboard(id)
+      if let id {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+      }
+      return true
+    case .return:
+      guard let id = chosen, let row = shown.first(where: { $0.id == id }) else { return false }
+      presenter.clicked()
+      AgentsSidebarRow.activate(row)
+      return true
+    case .space:
+      return presenter.space(listHasFocus: true)
+    default:
+      return false
+    }
+  }
+}
+
+/// Hands the presenter a row's hover: the pointer came onto it or left it. Entered with ⌥ already
+/// down, the presenter learns it now, since its key-down went by before.
+private struct AgentCardHoverReporter: ViewModifier {
+  let id: UUID
+  let hovered: Bool
+  let presenter: AgentCardPresenter
+
+  func body(content: Content) -> some View {
+    content.onChange(of: hovered) { _, hovered in
+      if hovered {
+        presenter.pointerEnteredRow(id)
+        let flags = NSEvent.modifierFlags.intersection([.command, .shift, .option, .control])
+        presenter.optionChanged(held: flags == .option)
+      } else {
+        presenter.pointerLeftRow(id)
+      }
+    }
+  }
+}
+
+/// A row's accessibility actions (#922 stories 56–57): the card's answers, Open PR, and Read
+/// Screen, which speaks the last lines of its screen. A leaf of its own, so a status sweep (which
+/// Open PR reads) re-runs it and not the row.
+private struct AgentCardRowActions: ViewModifier {
+  let row: AgentRow
+  let capturer: any AgentScreenCapturing
+  var status: VCSStatusService = .shared
+
+  private var pullRequest: AgentChanges.PullRequest? {
+    guard let session = AgentsDirectory.shared.session(row.id),
+      let workroom = AgentChanges.workroomRow(of: session)
+    else { return nil }
+    return AgentChanges(status.workroomStatuses[workroom]).pullRequest
+  }
+
+  func body(content: Content) -> some View {
+    let pullRequest = pullRequest
+    content
+      .accessibilityActions {
+        ForEach(row.answers) { answer in
+          Button(answer.label) {
+            guard let session = AgentsDirectory.shared.session(row.id) else { return }
+            AgentAnswerers.shared.answer(answer, for: session)
+          }
+        }
+        if let pullRequest, let url = URL(string: pullRequest.url), !pullRequest.url.isEmpty {
+          Button("Open PR") { NSWorkspace.shared.open(url) }
+        }
+        Button("Read Screen") { readScreen() }
+      }
+  }
+
+  private func readScreen() {
+    let program = row.program.name
+    guard let session = AgentsDirectory.shared.session(row.id) else {
+      return announce(AgentCardScreen.spoken(.ended, program: program))
+    }
+    guard !session.rollup.stale else {
+      return announce(AgentCardScreen.spoken(.stale, program: program))
+    }
+    Task { @MainActor in
+      let text = await capturer.capture(session)
+      announce(AgentCardScreen.spoken(.read(text), program: program))
+    }
+  }
+
+  private func announce(_ text: String) {
+    AccessibilityNotification.Announcement(text).post()
+  }
 }
 
 /// The sidebar's Agents rows' columns, on the Overview row's: its glyph column, its text, its
@@ -150,6 +328,8 @@ struct AgentsSidebarRow: View, Equatable {
   /// An ended row's conversation runs again in another terminal (`AgentsList.runningPlace`), so
   /// the Agents tab offers no Resume for it.
   var isRunningAgain = false
+  /// Told of a click before it goes to the terminal: the agent card closes.
+  var onClick: () -> Void = {}
   @Environment(\.themeTokens) private var tokens
 
   private typealias M = AgentsSidebarMetrics
@@ -186,7 +366,7 @@ struct AgentsSidebarRow: View, Equatable {
     .padding(.trailing, M.trailing)
     .contentShape(Rectangle())
     .onTapGesture(perform: activate)
-    .help(row.isRecordedEnded ? row.tooltip + "\n" + endedHint : row.tooltip)
+    // No `.help`: the agent card (#922) shows all the tooltip did, and more.
     .accessibilityElement(children: .ignore)
     .agentRowAccessibility(row)
     .accessibilityAddTraits(.isButton)
@@ -206,6 +386,12 @@ struct AgentsSidebarRow: View, Equatable {
   /// Goes to its terminal; for an ended session whose terminal has gone (#772), opens the
   /// Agents tab, where it can be resumed: a click here never starts a program.
   private func activate() {
+    onClick()
+    Self.activate(row)
+  }
+
+  /// What a click on `row`, or on its agent card's body, does.
+  static func activate(_ row: AgentRow) {
     if row.isRecordedEnded {
       if let store = WindowRegistry.shared.keyStore {
         store.showAgentsTab()
