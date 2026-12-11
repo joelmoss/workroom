@@ -349,7 +349,8 @@ private struct AgentCardRoot: View {
             goToTerminal: { window.goToTerminal(row) },
             answer: { window.answer($0, row: id) },
             openPullRequest: { window.openPullRequest($0) },
-            togglePeek: { presenter.togglePeek() }))
+            togglePeek: { presenter.togglePeek() }),
+          terminalHasEnded: session == nil)
       }
       .background(tokens.bg)
       .clipShape(shape)
