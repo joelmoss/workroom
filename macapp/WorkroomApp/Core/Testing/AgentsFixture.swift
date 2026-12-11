@@ -35,6 +35,10 @@ import WorkroomWire
     /// What the permission agent's Always allow covers beyond its request, which every surface
     /// shows with the button.
     static let permissionScope = "Bash(npm test:*)"
+    /// The permission agent's task title: longer than the sidebar's row shows, so the agent card's
+    /// whole title is something to test (`AgentCardUITests`).
+    static let permissionTitle =
+      "Fix the flaky login test that fails one run in five on CI before the release"
     /// The permission agent's request in full, which its row's and panel's detail shows.
     static let permissionDetail = "npm test -- --watch=false\n  # then the login suite again"
 
@@ -102,7 +106,7 @@ import WorkroomWire
               ago: 74)
           ],
           agent: ProgramStatusAgent(
-            program: "claude", title: "Fix the flaky login test",
+            program: "claude", title: Self.permissionTitle,
             prompt:
               "The login test fails one run in five on CI. Find out why, fix it, and run the "
               + "suite until it passes ten times in a row."),
