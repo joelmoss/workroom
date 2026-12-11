@@ -91,4 +91,32 @@ final class GoToFileUITests: XCTestCase {
     app.typeKey("p", modifierFlags: .command)
     XCTAssertTrue(field.waitForNonExistence(timeout: 5), "⌘P again closes it")
   }
+
+  /// While the box is open, the app's shortcuts are held back: ⌘T opens no tab under it. Typing
+  /// still reaches the field.
+  func testShortcutsAreHeldBackWhileTheBoxIsOpen() {
+    let app = launchedApp()
+    let tabs = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier BEGINSWITH 'terminal.tab.' AND NOT (identifier BEGINSWITH "
+          + "'terminal.tab.splitBracket') AND NOT (identifier BEGINSWITH 'terminal.tab.waitingEdge')"
+      ))
+    let field = openFromMenu(app)
+    let before = tabs.count
+
+    app.typeKey("t", modifierFlags: .command)
+    usleep(500_000)
+    XCTAssertEqual(tabs.count, before, "⌘T opens no tab while the box is open")
+    XCTAssertTrue(field.exists, "the box stays open")
+    app.typeText("gem")
+    XCTAssertTrue(
+      element(app, id: "goToFile.row").waitForExistence(timeout: 5), "typing still searches")
+
+    app.typeKey(.escape, modifierFlags: [])
+    XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+    app.typeKey("t", modifierFlags: .command)
+    let deadline = Date().addingTimeInterval(5)
+    while Date() < deadline, tabs.count == before { usleep(200_000) }
+    XCTAssertEqual(tabs.count, before + 1, "with the box closed, ⌘T opens a tab")
+  }
 }
