@@ -11,6 +11,11 @@ struct AgentChanges: Equatable {
     let title: String
     let state: PullRequestInfo.State
     let isDraft: Bool
+    /// Where Open PR goes.
+    var url: String = ""
+    /// Its checks' state: its own checks once read, as the Pull Request panel sums them, else the
+    /// branch's; nil for none to show.
+    var checks: CIState? = nil
   }
 
   /// The working tree's lines added and removed against its last commit; nil when not read, or
@@ -33,8 +38,25 @@ struct AgentChanges: Equatable {
     {
       lines = (added, removed)
     }
-    pullRequest = status?.pr.map {
-      PullRequest(number: $0.number, title: $0.title, state: $0.state, isDraft: $0.isDraft)
+    pullRequest = status.flatMap { status in
+      status.pr.map {
+        PullRequest(
+          number: $0.number, title: $0.title, state: $0.state, isDraft: $0.isDraft, url: $0.url,
+          checks: Self.checks(status))
+      }
+    }
+  }
+
+  /// The PR's checks as `PRPresentation.isFailing` reads them: its own list once probed
+  /// (`checksCheckedAt`), else the branch's CI.
+  private static func checks(_ status: WorkroomStatus) -> CIState? {
+    guard status.checksCheckedAt != nil else { return status.ci }
+    return switch PRPresentation.checksSummary(status.checks ?? [])?.semantic {
+    case .ciFail: .failing
+    case .ciRunning: .running
+    case .ciPass: .passing
+    case .neutral: .neutral
+    case .dirty, .conflict, .unknown, nil: nil
     }
   }
 
