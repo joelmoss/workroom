@@ -1,0 +1,2 @@
+# Gitignored files Workroom copies from the root into every new workroom.
+.claude/settings.local.json
