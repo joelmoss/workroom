@@ -107,7 +107,7 @@ delete_dry_run() {
   gh_release delete "$TARGET" --yes || return 1
   local refs
   refs="$(gh api "repos/$REPO/git/matching-refs/tags/$TARGET" -q '.[].ref')" || return 1
-  if printf '%s\n' "$refs" | grep -qxF "refs/tags/$TARGET"; then
+  if grep -qxF "refs/tags/$TARGET" <<<"$refs"; then
     gh api -X DELETE "repos/$REPO/git/refs/tags/$TARGET" || return 1
   fi
 }

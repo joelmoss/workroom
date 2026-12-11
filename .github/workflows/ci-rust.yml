@@ -217,13 +217,13 @@ jobs:
         run: |
           bin="vcs/target/$TARGET/release/workroom"
           file "$bin"
-          file -b "$bin" | grep -q 'statically linked'
+          grep -q 'statically linked' <<<"$(file -b "$bin")"
           run=""
           if [ "${{ matrix.arch }}" = aarch64 ]; then run=qemu-aarch64; fi
           out="$($run "$bin" protocol)"
           echo "$out"
-          echo "$out" | grep -q '^protocol '
-          echo "$out" | grep -qx 'terminal-state yes'
+          grep -q '^protocol ' <<<"$out"
+          grep -qx 'terminal-state yes' <<<"$out"
 
       # The fixture image's apt layer, cached in the Actions cache. A `run` step cannot reach that
       # cache on its own: buildx needs a docker-container builder, and the runtime token that the

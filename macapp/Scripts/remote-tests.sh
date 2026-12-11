@@ -440,7 +440,7 @@ if [ -z "${WR_LINUX_DAEMON:-}" ]; then
     echo "remote-tests: building the Linux daemon needs cargo-zigbuild: cargo install cargo-zigbuild --locked (or pass WR_LINUX_DAEMON=)." >&2
     exit 1
   fi
-  if ! rustup target list --installed --toolchain "$TOOLCHAIN" 2>/dev/null | grep -qx "$TARGET"; then
+  if ! grep -qx "$TARGET" <<<"$(rustup target list --installed --toolchain "$TOOLCHAIN" 2>/dev/null)"; then
     echo "remote-tests: Rust $TOOLCHAIN has no $TARGET target: rustup target add --toolchain $TOOLCHAIN $TARGET" >&2
     exit 1
   fi
