@@ -74,6 +74,10 @@ The text of one file open in one workroom, shared by every file tab, split and w
 A buffer whose text differs from what it last loaded or saved. Its file tabs show a dot in place of the file icon.
 _Avoid_: Modified, unsaved file (the file on disk is unchanged; the buffer is what differs)
 
+**Unsaved changes sheet**:
+The one sheet that lists every dirty buffer a close, quit or delete would drop, with Save All (never for a delete), Discard and Cancel. One dirty buffer gets the single-file Save, Don't Save or Cancel question instead.
+_Avoid_: Dirty files sheet (the file on disk isn't what's dirty)
+
 **Read-only file tab**:
 A file tab that refuses typing because Workroom won't write the file: no write permission, inside `.git/`, not UTF-8, or on a host whose daemon is too old to save. A lock takes the place of the file icon in its title bar.
 
@@ -213,6 +217,11 @@ _Avoid_: Hand-off (which never ends a session), relaunch (which is the app's)
 
 **Bin folder**:
 The daemon's folder holding one link, `workroom`, to its copy of the binary it runs, re-pointed after every hand-off. It is first on every session's PATH, and its path is `WORKROOM_BIN_DIR` (#695).
+_Avoid_: the Bin (which is the Trash)
+
+**The Bin**:
+Where a deleted project's files go: the macOS Trash, from which Finder's Put Back restores them.
+_Avoid_: Bin folder (the daemon's folder of binaries)
 
 **Terminal API**:
 The daemon's public, versioned service for reading, typing into, waiting on and watching sessions, used by coding agents and the user's scripts from inside a pane. Its commands are `workroom` subcommands (#360, ADR 0078). It's a public contract that only ever adds fields (ADR 0079).
