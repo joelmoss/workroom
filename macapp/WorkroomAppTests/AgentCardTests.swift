@@ -41,6 +41,9 @@ final class AgentCardTests: XCTestCase {
     XCTAssertEqual(request.answers.map(\.label), ["Allow", "Always Allow", "Deny"])
     XCTAssertFalse(request.answerInTerminal)
     XCTAssertEqual(card.screenTailLines, 2)
+    XCTAssertEqual(
+      request.onScreen, [command, "git commit -m 'Fix the flaky login test'"],
+      "what the program's dialog shows of it, which the screen's lines stop above")
   }
 
   /// Value: protects=a request only the terminal can answer says so in place of buttons, as the
@@ -70,6 +73,7 @@ final class AgentCardTests: XCTestCase {
     }
     XCTAssertEqual(record.line, "Wants to Fetch: https://x.dev")
     XCTAssertTrue(record.answerInTerminal)
+    XCTAssertEqual(record.onScreen, ["https://x.dev"], "its record's text")
   }
 
   // MARK: Working

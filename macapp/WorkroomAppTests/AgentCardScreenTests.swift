@@ -19,6 +19,113 @@ final class AgentCardScreenTests: XCTestCase {
       .lines(["five", "six"], notLive: false))
   }
 
+  // MARK: Needs you: the lines before the request (story 24)
+
+  /// Claude Code's permission dialog as it draws it (the UI-test fixture's `AgentsScreens`).
+  private let claudePermission = """
+    ⏺ The login test waits on the session cookie before the redirect lands.
+
+    ⏺ Update(test/system/login_test.rb)
+      ⎿  Updated test/system/login_test.rb with 3 additions and 1 removal
+
+    ⏺ Now I'll run the suite to check it passes.
+
+    ╭──────────────────────────────────────────────────────────────╮
+    │ Bash command                                                 │
+    │                                                              │
+    │   npm test -- --watch=false                                  │
+    │                                                              │
+    │ Do you want to proceed?                                      │
+    │ ❯ 1. Yes                                                     │
+    │   2. Yes, and don't ask again for npm test commands          │
+    │   3. No, and tell Claude what to do differently (esc)        │
+    ╰──────────────────────────────────────────────────────────────╯
+    """
+
+  /// Value: protects=a Needs you card's two screen lines are the context above the request's
+  /// dialog, not the dialog's footer (its last answer and its border); fails_when=the card shows
+  /// the screen's last two lines; seam=AgentCardScreen.part(onScreen:)
+  func testANeedsYouCardShowsTheTwoLinesAboveClaudeCodesDialog() {
+    XCTAssertEqual(
+      S.part(
+        screen: .text(claudePermission), lastCapture: nil, isStale: false, tailLines: 2,
+        isPeek: false, onScreen: ["npm test -- --watch=false"]),
+      .lines(
+        [
+          "  ⎿  Updated test/system/login_test.rb with 3 additions and 1 removal",
+          "⏺ Now I'll run the suite to check it passes.",
+        ], notLive: false))
+  }
+
+  /// Claude Code's question, its text the anchor.
+  func testANeedsYouCardShowsTheTwoLinesAboveClaudeCodesQuestion() {
+    let screen = """
+      ⏺ The region column is empty on 1.2M rows. Each lookup is one indexed read, so the
+        cost is in the writes.
+
+      ╭──────────────────────────────────────────────────────────────╮
+      │ Should the backfill run in batches of 500 or 1000?           │
+      │                                                              │
+      │ ❯ 1. 500   Slower, lighter on the database                   │
+      │   2. 1000  Twice as fast                                     │
+      ╰──────────────────────────────────────────────────────────────╯
+      """
+    XCTAssertEqual(
+      S.part(
+        screen: .text(screen), lastCapture: nil, isStale: false, tailLines: 2, isPeek: false,
+        onScreen: ["Should the backfill run in batches of 500 or 1000?"]),
+      .lines(
+        [
+          "⏺ The region column is empty on 1.2M rows. Each lookup is one indexed read, so the",
+          "  cost is in the writes.",
+        ], notLive: false))
+  }
+
+  /// Codex's approval, drawn with no box (constructed from its TUI's layout, not recorded): the
+  /// dialog starts at its question, the line ending "?" just above the command.
+  func testANeedsYouCardShowsTheTwoLinesAboveCodexsApproval() {
+    let screen = """
+      • Ran git status
+        └ On branch main
+
+      • I'll run the tests now.
+
+        Would you like to run the following command?
+
+        $ npm test -- --watch=false
+
+      › 1. Yes, proceed (y)
+        2. Yes, and don't ask again for this command (p)
+        3. No, and tell Codex what to do differently (esc)
+
+        Press enter to confirm or esc to cancel
+      """
+    XCTAssertEqual(
+      S.part(
+        screen: .text(screen), lastCapture: nil, isStale: false, tailLines: 2, isPeek: false,
+        onScreen: ["npm test -- --watch=false"]),
+      .lines(["  └ On branch main", "• I'll run the tests now."], notLive: false))
+  }
+
+  /// A request not found on screen (scrolled, reworded): the lines above a dialog box at the
+  /// screen's foot, else the screen's last lines.
+  func testARequestNotFoundOnScreenFallsBackToTheLinesAboveTheDialog() {
+    XCTAssertEqual(
+      S.part(
+        screen: .text(claudePermission), lastCapture: nil, isStale: false, tailLines: 2,
+        isPeek: false, onScreen: ["something else"]),
+      .lines(
+        [
+          "  ⎿  Updated test/system/login_test.rb with 3 additions and 1 removal",
+          "⏺ Now I'll run the suite to check it passes.",
+        ], notLive: false))
+    XCTAssertEqual(
+      S.part(
+        screen: .text(screen), lastCapture: nil, isStale: false, tailLines: 2, isPeek: false,
+        onScreen: ["something else"]),
+      .lines(["five", "six"], notLive: false))
+  }
+
   func testACardWhoseStatusShowsNoScreenShowsNone() {
     XCTAssertEqual(
       S.part(screen: .text(screen), lastCapture: nil, isStale: false, tailLines: 0, isPeek: false),

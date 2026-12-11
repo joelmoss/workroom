@@ -20,6 +20,9 @@ struct AgentCard: Equatable {
     let commandIsCut: Bool
     /// The answers the Agents tab offers, primary first; empty when only the terminal can answer.
     let answers: [AgentAnswer]
+    /// What the program's own dialog shows of it on the screen (its command, its question), which
+    /// the card's screen lines stop above (`AgentCardScreen.linesBefore`).
+    var onScreen: [String] = []
 
     /// Only the terminal can answer it: the card says so in place of the answers.
     var answerInTerminal: Bool { answers.isEmpty }
@@ -201,13 +204,17 @@ struct AgentCard: Equatable {
       return Request(
         line: AgentRow.waitingLine(held, line: AgentRow.fullLine) ?? request.line,
         command: request.detail?.text, commandIsCut: request.detail?.truncated == true,
-        answers: request.answers)
+        answers: request.answers,
+        onScreen: [request.detail?.text, held.summary].compactMap { $0 })
     }
     let blocked = session?.rollup.blocked.first
     let line =
       blocked.flatMap { AgentRow.waitingLine($0.message, kind: $0.kind, line: AgentRow.fullLine) }
       ?? row.rightNow?.text ?? ProgramStatusPresentation.sentence(row.waitKind)
-    return Request(line: line, command: nil, commandIsCut: false, answers: [])
+    // "Wants to Fetch: <url>", "Asks: <question>": the screen shows what follows the colon.
+    let said = line.range(of: ": ").map { String(line[$0.upperBound...]) } ?? line
+    return Request(
+      line: line, command: nil, commandIsCut: false, answers: [], onScreen: [said])
   }
 }
 
