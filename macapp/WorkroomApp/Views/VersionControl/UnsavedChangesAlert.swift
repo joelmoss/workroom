@@ -63,13 +63,26 @@ struct UnsavedChangesAlert {
         _ = add("Save All", .save)
         _ = add("Cancel", .cancel)
         discardKey(add("Discard", .dontSave))
+      case .delete where rows.contains(where: \.survives):
+        // Only its workrooms go: the root checkout's files stay on disk, so they can be saved.
+        alert.messageText = "Save your changes before deleting?"
+        alert.informativeText =
+          "\(count) unsaved changes. Save All saves the files in the project's main checkout, "
+          + "which stays on disk. The workrooms' files go with them, so their changes can't be "
+          + "saved."
+        _ = add("Cancel", .cancel)
+        _ = add("Save All", .save)
+        let discard = add("Discard", .dontSave)
+        discard.hasDestructiveAction = true
+        discardKey(discard)
       case .delete:
         alert.messageText = "Discard unsaved changes?"
         alert.informativeText = "\(count) unsaved changes. " + deleteDetail(purpose, count: 2)
         addDeleteButtons(add)
       }
       let list = UnsavedChangesList(rows: rows, grouped: grouped)
-      let host = NSHostingView(rootView: list)
+      // The theme's tokens don't cross into a hosting view on their own.
+      let host = NSHostingView(rootView: list.themeTokensRoot())
       host.frame = NSRect(origin: .zero, size: list.size)
       host.setAccessibilityIdentifier("unsaved.list")
       alert.accessoryView = host
@@ -163,7 +176,7 @@ struct UnsavedChangesList: View {
     }
     .frame(width: Self.width, height: size.height)
     .background(Color(nsColor: .textBackgroundColor).opacity(0.5))
-    .clipShape(RoundedRectangle(cornerRadius: 6))
+    .clipShape(RoundedRectangle(cornerRadius: Radius.s))
     .accessibilityElement(children: .contain)
     .accessibilityLabel(rows.count == 1 ? "1 unsaved file" : "\(rows.count) unsaved files")
   }
@@ -172,13 +185,13 @@ struct UnsavedChangesList: View {
     HStack(spacing: Spacing.xs) {
       Text(group.title).font(.caption.weight(.semibold)).lineLimit(1)
       if let host = group.host {
-        HStack(spacing: 2) {
+        HStack(spacing: Spacing.xxs) {
           if let glyph = group.hostGlyph { Image(systemName: glyph) }
           Text(host)
         }
         .font(.caption2)
         .foregroundStyle(.secondary)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, Spacing.xs)
         .padding(.vertical, 1)
         .background(Capsule().fill(Color.secondary.opacity(0.15)))
       }

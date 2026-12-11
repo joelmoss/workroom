@@ -746,11 +746,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       return stopRunCommandsThenTerminate(sender, stoppingRuns: action == .stop)
     }
     let stoppingRuns = action == .stop
+    // A logout, shutdown or update relaunch can come while Workroom is in the background: bring
+    // it forward, so its question is seen and the logout doesn't seem to hang.
+    NSApp.activate()
     // The single-file question for one, else the sheet grouped by workroom, on the key window or
-    // app-modal with none.
+    // app-modal with none. Typing goes on while Save All runs, so the quit asks again about any
+    // file that has unsaved changes once it is done.
     Task { @MainActor in
-      guard await FileCloseGuard.resolve(unsaved, for: .quit, grouped: true) else {
-        return sender.reply(toApplicationShouldTerminate: false)
+      var asking = unsaved
+      while !asking.isEmpty {
+        guard await FileCloseGuard.resolve(asking, for: .quit, grouped: true) else {
+          return sender.reply(toApplicationShouldTerminate: false)
+        }
+        asking = FileCloseGuard.everyUnsaved()
       }
       _ = self.stopRunCommandsThenTerminate(sender, stoppingRuns: stoppingRuns)
     }
