@@ -27,28 +27,23 @@ extension View {
   /// Hidden, the button is transparent and takes no clicks; it stays in the view tree, so its `.help`
   /// and accessibility label are kept. A chip that makes itself one accessibility element swallows
   /// it, so such a chip also offers Close as an accessibility action of its own.
-  ///
-  /// `unsaved`: the tab shows a file with unsaved changes (#896). A dot stands in the ✕'s place
-  /// while the chip isn't hovered, and hovering turns it back into the ✕.
   func tabHoverClose<Button: View>(
-    isHovered: Bool, unsaved: Bool = false, @ViewBuilder button: () -> Button
+    isHovered: Bool, @ViewBuilder button: () -> Button
   ) -> some View {
-    modifier(TabHoverClose(isHovered: isHovered, unsaved: unsaved, button: button()))
+    modifier(TabHoverClose(isHovered: isHovered, button: button()))
   }
 }
 
 private struct TabHoverClose<CloseButton: View>: ViewModifier {
   let isHovered: Bool
-  let unsaved: Bool
   let button: CloseButton
-  @Environment(\.themeTokens) private var tokens
 
   func body(content: Content) -> some View {
     content
       .mask {
         HStack(spacing: 0) {
           Rectangle()
-          if isHovered || unsaved {
+          if isHovered {
             LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
               .frame(width: TabHoverCloseMetrics.fade)
             Color.clear
@@ -63,21 +58,11 @@ private struct TabHoverClose<CloseButton: View>: ViewModifier {
       // The mask must not shrink the chip's hit area to the content it leaves visible.
       .contentShape(.interaction, Rectangle())
       .overlay(alignment: .trailing) {
-        ZStack {
-          if unsaved && !isHovered {
-            Circle()
-              .fill(tokens.fgMuted)
-              .frame(width: 7, height: 7)
-              .frame(width: TabHoverCloseMetrics.button, height: TabHoverCloseMetrics.button)
-              // The chip's tooltip and label say it: hovering the chip turns the dot into the ✕.
-              .accessibilityHidden(true)
-          }
-          button
-            .opacity(isHovered ? 1 : 0)
-            .allowsHitTesting(isHovered)
-        }
-        .padding(.trailing, TabHoverCloseMetrics.inset)
-        .transaction { $0.animation = nil }
+        button
+          .opacity(isHovered ? 1 : 0)
+          .allowsHitTesting(isHovered)
+          .padding(.trailing, TabHoverCloseMetrics.inset)
+          .transaction { $0.animation = nil }
       }
   }
 }
