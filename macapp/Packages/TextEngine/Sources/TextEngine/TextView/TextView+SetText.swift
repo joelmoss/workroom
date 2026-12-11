@@ -25,6 +25,13 @@ extension TextView {
     typingAttributes[.font] = font
     typingAttributes[.foregroundColor] = textColor
     textStorage.setAttributes(typingAttributes, range: documentRange)
+    relayOut(keepingAtTop: top)
+  }
+
+  /// Lays every line out again at a new font or line height, as ``setFont(_:textColor:)`` and
+  /// ``lineHeight`` do: a line not laid out keeps its estimated height until it is. The text at
+  /// `top` stays at the top of the view.
+  func relayOut(keepingAtTop top: Int?) {
     layoutManager.resetForNewFont()
     // Its line broken into rows at the new font: partway through a wrapped line, the row it is
     // on, not the line's top.

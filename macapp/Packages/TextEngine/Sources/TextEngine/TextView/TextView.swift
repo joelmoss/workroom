@@ -107,12 +107,16 @@ open class TextView: NSView, NSTextContent {
   }
 
   /// The line height as a multiple of the font's line height. 1.0 represents no change in height.
+  /// A change lays every line out again, those out of view too, and keeps the top line in view.
   public var lineHeight: CGFloat {
     get {
       layoutManager?.lineHeightMultiplier ?? 1.0
     }
     set {
-      layoutManager?.lineHeightMultiplier = newValue
+      guard let layoutManager, layoutManager.lineHeightMultiplier != newValue else { return }
+      let top = layoutManager.textOffsetAtPoint(visibleRect.origin)
+      layoutManager.lineHeightMultiplier = newValue
+      relayOut(keepingAtTop: top)
     }
   }
 

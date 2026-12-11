@@ -17,6 +17,10 @@ class CursorTimer {
   private var cursors: NSHashTable<CursorView> = .init(options: .weakMemory)
   /// Tracks whether cursors are hidden or not.
   var shouldHide: Bool = false
+  /// Whether the carets blink; when not, a reset shows them and starts no timer.
+  var blinks = true
+  /// Whether a timer is hiding and showing the carets.
+  var isBlinking: Bool { timer != nil }
 
   // MARK: - Methods
 
@@ -24,6 +28,14 @@ class CursorTimer {
   /// - Parameter newBlinkDuration: The duration to blink, leave as nil to never blink.
   func resetTimer(newBlinkDuration: TimeInterval? = 0.5) {
     timer?.invalidate()
+    timer = nil
+
+    // Steady: shown, and no timer to hide it.
+    guard blinks else {
+      shouldHide = false
+      notifyCursors(shouldHide: false)
+      return
+    }
 
     guard let newBlinkDuration else {
       notifyCursors(shouldHide: true)
