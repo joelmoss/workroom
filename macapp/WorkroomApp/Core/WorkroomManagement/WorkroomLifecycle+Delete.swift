@@ -16,9 +16,12 @@ extension WorkroomLifecycle {
   /// `keepsWhatRemains` keeps a remote workroom whose folder or host can't be removed, as any failed
   /// delete does, even with `skipTeardown`: Cancel Creation runs no script, but never forgets a
   /// folder it left.
+  /// `discardingUnsaved`: the buffers whose unsaved changes the person chose to discard
+  /// (`AppStore.deleteWorkroomAskingUnsaved`, #898), forgotten only once the delete is certain.
   func deleteWorkroom(
     _ workroom: Workroom, in project: Project, skipTeardown: Bool = false,
-    keepsWhatRemains: Bool = false, from window: any LifecycleWindow
+    keepsWhatRemains: Bool = false, discardingUnsaved: [FileDocuments.Key] = [],
+    from window: any LifecycleWindow
   ) {
     let sid = SidebarID.workroom(project: project.path, name: workroom.name)
     let targetID = TargetID.workroom(project: project.path, name: workroom.name)
@@ -49,6 +52,8 @@ extension WorkroomLifecycle {
     // the delete left it with nothing selected (a solo selected workroom — a split member yields to
     // its survivor).
     let wasSelectedHere = window.selectedTargetID == sid
+    // Past every refusal: the delete goes ahead, so the changes the person discarded go.
+    for key in discardingUnsaved { FileDocuments.shared.discard(key) }
     // Optimistic shared-model removal, visible in every window: drop it from the project list and its
     // shared VCS/CI status now (snappy UI). Terminals stay alive for the graceful stop; the reap +
     // VCS teardown follow once the process exits, so a dev server isn't orphaned against a deleted dir.
@@ -276,9 +281,10 @@ extension WorkroomLifecycle {
   /// the CLI returns the config is already dropped — a subsequent Trash failure leaves the project
   /// removed and is reported on its own (we do NOT restore it), listing the dirs left behind.
   /// `skipTeardown` runs no workroom's teardown script: Delete Anyway, after one failed.
+  /// `discardingUnsaved`: as for `deleteWorkroom`, forgotten only once the delete is certain.
   func deleteProject(
     _ project: Project, scope: DeleteProjectScope, skipTeardown: Bool = false,
-    from window: any LifecycleWindow
+    discardingUnsaved: [FileDocuments.Key] = [], from window: any LifecycleWindow
   ) {
     // Refuse while anything is being created in this project (issue #167). `deleteWorkroom` has
     // guarded its own target since issue #116, but nothing guarded the PROJECT — so a project could
@@ -321,6 +327,8 @@ extension WorkroomLifecycle {
       window.modals.errorTitle = "Can't delete \(project.displayName)"
       return
     }
+    // Past every refusal: the delete goes ahead, so the changes the person discarded go.
+    for key in discardingUnsaved { FileDocuments.shared.discard(key) }
     // Tombstone it so a reload while the teardown runs can't republish it (#287), the project-level
     // twin of `deleteWorkroom`'s. Lifted once config has dropped it, or before the failure reload.
     deletingProjects.insert(project.path)

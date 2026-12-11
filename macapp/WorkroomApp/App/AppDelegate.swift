@@ -738,7 +738,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       }
       guard shouldQuit else { return .terminateCancel }
     }
-    return stopRunCommandsThenTerminate(sender, stoppingRuns: action == .stop)
+    // Unsaved changes are the last question (#898), so the quit is certain when Discard drops
+    // them. Asked before anything starts to quit: a Cancel leaves the app as it was, and stops a
+    // logout or shutdown, as TextEdit does.
+    let unsaved = FileCloseGuard.everyUnsaved()
+    guard !unsaved.isEmpty else {
+      return stopRunCommandsThenTerminate(sender, stoppingRuns: action == .stop)
+    }
+    let stoppingRuns = action == .stop
+    // The single-file question for one, else the sheet grouped by workroom, on the key window or
+    // app-modal with none.
+    Task { @MainActor in
+      guard await FileCloseGuard.resolve(unsaved, for: .quit, grouped: true) else {
+        return sender.reply(toApplicationShouldTerminate: false)
+      }
+      _ = self.stopRunCommandsThenTerminate(sender, stoppingRuns: stoppingRuns)
+    }
+    return .terminateLater
   }
 
   /// The first quit with a dev server running (#522): keep them running or stop them, remembered in

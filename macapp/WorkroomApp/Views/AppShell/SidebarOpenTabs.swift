@@ -681,6 +681,10 @@ struct SidebarOpenWorkroomRow: View, Equatable {
       SidebarHoverTrailing(hovered: hovered && !renaming && presentation.closeName != nil) {
         statusMark
         runMark
+        if marks.unsavedFiles > 0 {
+          UnsavedDot(files: marks.unsavedFiles)
+            .accessibilityIdentifier("sidebar.open.unsaved.\(id)")
+        }
       } buttons: {
         if offersNewTerminal {
           // A new terminal in the row's group, root or workroom, beside its ✕.
@@ -849,6 +853,9 @@ struct SidebarOpenWorkroomRow: View, Equatable {
     if case .running = marks.busy { parts.append("busy") }
     if marks.reportedError { parts.append("a command reported an error") }
     if marks.hasUnread { parts.append("unread activity") }
+    if marks.unsavedFiles > 0 {
+      parts.append(UnsavedDot.tooltip(files: marks.unsavedFiles).lowercased())
+    }
     if row.tabCount > 0 {
       parts.append(row.isFolded ? "\(row.tabCount) tabs, folded" : "\(row.tabCount) tabs")
     }

@@ -1866,6 +1866,17 @@ final class TerminalPanes {
       return existing
     }
     if let previewID = previewTabID(in: target.id), var tab = record(previewID, in: target.id) {
+      // A preview of a file with unsaved changes is never replaced (#898): it becomes a normal
+      // tab, and the new preview opens next to it.
+      if Self.showsUnsavedChanges(tab, in: target) {
+        persist(previewID, for: target)
+        let preview = TerminalTab(content: desc.makeTabContent())
+        insert(preview, for: target)
+        insertID(preview.id, after: previewID, for: target)
+        setFocused(preview.id, for: target.id)
+        reconcileOcclusion(for: target)
+        return preview.id
+      }
       tab.content = desc.makeTabContent()
       update(tab, in: target.id)
       focus(previewID, for: target)
@@ -2193,6 +2204,12 @@ final class TerminalPanes {
   }
 
   /// The id of the target's single preview content tab, if one exists (the ≤1-preview invariant).
+
+  /// Whether `tab` is a file tab whose buffer has unsaved changes.
+  private static func showsUnsavedChanges(_ tab: TerminalTab, in target: TerminalTarget) -> Bool {
+    guard case .file(let descriptor) = tab.content else { return false }
+    return FileDocuments.shared.isDirty(.init(file: descriptor, in: target))
+  }
 
   private func previewTabID(in target: TerminalTarget.ID) -> TerminalTab.ID? {
     heldTabs(target).first(where: \.isPreview)?.id

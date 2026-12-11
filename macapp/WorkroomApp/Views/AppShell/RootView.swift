@@ -255,7 +255,8 @@ struct RootView: View {
       ) {
         Button("Delete", role: .destructive) {
           if let target = modals.pendingDeletion {
-            lifecycle.deleteWorkroom(target.workroom, in: target.project, from: store)
+            // Its files' unsaved changes are the last question (#898).
+            store.deleteWorkroomAskingUnsaved(target.workroom, in: target.project)
           }
           modals.pendingDeletion = nil
         }
@@ -329,7 +330,7 @@ struct RootView: View {
               }),
           onDelete: { scope in
             modals.pendingProjectDeletion = nil
-            lifecycle.deleteProject(pending.project, scope: scope, from: store)
+            store.deleteProjectAskingUnsaved(pending.project, scope: scope)
           },
           onCancel: { modals.pendingProjectDeletion = nil }
         )

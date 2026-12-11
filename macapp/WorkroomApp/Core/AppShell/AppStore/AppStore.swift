@@ -2844,11 +2844,16 @@ final class AppStore: ObservableObject {
 
   /// The title-bar tab's Close (its ✕, its menu, its Open Tabs row): asks first through
   /// `pendingWorkroomClose`, except when all it would close is the Agents tab, which runs nothing
-  /// (#754), and closes at once.
+  /// (#754), and closes at once. With files whose unsaved changes the close would drop, one
+  /// unsaved changes sheet stands in for that confirm (#898): Save All & Close, Discard & Close or
+  /// Cancel.
   func requestCloseWorkroom(_ target: TerminalTarget, name: String) {
     let tabs = terminals.allTabs(for: target)
     if !tabs.isEmpty, tabs.allSatisfy({ $0.content.agentsState != nil }) {
       closeWorkroom(for: target)
+    } else if !closeFlow.unsaved(closing: tabs.map(\.id), for: target).isEmpty {
+      closeFlow.performCloseAskingUnsaved(
+        tabs.map(\.id), for: target, purpose: .closeWorkroom(name))
     } else {
       modals.pendingWorkroomClose = PendingWorkroomClose(target: target, name: name)
     }

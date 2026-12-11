@@ -731,6 +731,8 @@ private struct WorkroomTabChip: View {
       // on two names here against that chip's one, which is why a workroom chip starts truncating at a
       // shorter combined length.
       .frame(maxWidth: TabStripMetrics.maxChipTitle, alignment: .leading)
+      // A file in it has unsaved changes (#898): the file tabs' dot, after the name.
+      if marks.unsavedFiles > 0 { UnsavedDot(files: marks.unsavedFiles) }
       // VCS dirty status is carried by the leading house/cube tint above (no separate dot here).
       // Run-command dot (issue #7), trailing-most: green play while running; a red octagon if the
       // last run FAILED (#79 — distinct glyph, not just a red tint, for colourblind safety); hidden
@@ -850,6 +852,9 @@ private struct WorkroomTabChip: View {
       parts.append("a command reported an error")
     }
     if hasActivity { parts.append("unread activity") }
+    if marks.unsavedFiles > 0 {
+      parts.append(UnsavedDot.tooltip(files: marks.unsavedFiles).lowercased())
+    }
     return parts.joined(separator: ", ")
   }
 }

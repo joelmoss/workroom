@@ -79,6 +79,7 @@ struct CommitSheet: View {
     VStack(alignment: .leading, spacing: 14) {
       header
       fileSection
+      unsavedWarning
       messageSection
       amendTargetNotice
       if case .confirmingStagedLoss(let paths) = flow.phase { stagedLossNotice(paths) }
@@ -96,6 +97,27 @@ struct CommitSheet: View {
     // `VCSFailureSheet` records.
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("commit.sheet")
+  }
+
+  /// The working copy's files with unsaved changes, in any tab (#898): a row's workroom or root,
+  /// on its host, or a followed repository's.
+  private var unsavedDocuments: [FileDocument] {
+    switch pending.target {
+    case .row(let sid):
+      guard let target = store.target(for: sid) else { return [] }
+      return FileDocuments.shared.dirty(in: target.path, location: target.remoteLocation)
+    case .followed(let root):
+      return FileDocuments.shared.dirty(in: root, location: nil)
+    }
+  }
+
+  @ViewBuilder private var unsavedWarning: some View {
+    let documents = unsavedDocuments
+    if !documents.isEmpty {
+      UnsavedCommitWarning(documents: documents) {
+        vcsStatus.refreshWorkroomStatuses(force: true)
+      }
+    }
   }
 
   private var header: some View {

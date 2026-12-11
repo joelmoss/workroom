@@ -65,7 +65,22 @@ extension AppStore {
       unavailability: target.terminalUnavailability,
       hasUnread: notifications.count(target: id) > 0,
       waitingCount: summary.waiting, waitingStale: summary.allWaitingStale,
-      reportedError: summary.failed, busy: busy, run: run)
+      reportedError: summary.failed, busy: busy, run: run,
+      unsavedFiles: unsavedFileCount(in: target))
+  }
+
+  /// How many files with unsaved changes `target`'s tabs show (#898), in any of its panes. Reads
+  /// `FileDocuments.dirtyKeys`, so a view that draws it redraws as a buffer gets or loses changes.
+  func unsavedFileCount(in target: TerminalTarget) -> Int {
+    let dirty = FileDocuments.shared.dirtyKeys
+    guard !dirty.isEmpty else { return 0 }
+    var keys: Set<FileDocuments.Key> = []
+    for tab in terminals.allTabs(for: target) {
+      guard case .file(let descriptor) = tab.content else { continue }
+      let key = FileDocuments.Key(file: descriptor, in: target)
+      if dirty.contains(key) { keys.insert(key) }
+    }
+    return keys.count
   }
 }
 
@@ -116,6 +131,8 @@ struct WorkroomTabMarks: Equatable {
   let busy: PaneIndicator
   /// The run command's state, when it has a run tab and it is running or failed.
   let run: Run?
+  /// How many of its files have unsaved changes (#898): the unsaved dot.
+  var unsavedFiles = 0
 
   var isWaiting: Bool { waitingCount > 0 }
 }

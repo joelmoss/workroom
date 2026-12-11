@@ -600,14 +600,7 @@ private struct TerminalTabChip: View {
           .foregroundStyle(tokens.fgMuted)
           .opacity(hasUnsavedChanges ? 0 : 1)
           .overlay {
-            if hasUnsavedChanges {
-              // The size of the unread-activity dot, in the Changes list's "modified" colour, so
-              // the two dots never read alike.
-              Circle()
-                .fill(tokens.warning)
-                .frame(width: 6, height: 6)
-                .help("Unsaved changes")
-            }
+            if hasUnsavedChanges { UnsavedDot() }
           }
           .accessibilityHidden(true)
       }

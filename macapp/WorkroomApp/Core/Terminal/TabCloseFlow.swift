@@ -98,17 +98,16 @@ final class TabCloseFlow {
 
   /// Closes `tabIDs` with no confirm for running processes (a caller that has its own, or none,
   /// such as a terminal API close), but asking first about each file whose last tab this closes
-  /// with unsaved changes (#896): Save / Don't Save / Cancel (`FileCloseGuard`). It is the last
-  /// question of any close, so Don't Save forgets the changes only when the tabs do close.
-  /// `beforeClosing` runs just before the tabs close, never on a cancelled close.
+  /// with unsaved changes (#896, #898): the single-file question for one, the unsaved changes
+  /// sheet for more (`FileCloseGuard`). It is the last question of any close, so Don't Save or
+  /// Discard forgets the changes only when the tabs do close.
+  /// `beforeClosing` runs just before the tabs close, never on a cancelled close. `purpose`: a
+  /// workroom's Close asks with its own sheet (`.closeWorkroom`).
   func performCloseAskingUnsaved(
     _ tabIDs: [TerminalTab.ID], for target: TerminalTarget,
-    beforeClosing: @escaping () -> Void = {}
+    purpose: FileCloseGuard.Purpose = .close, beforeClosing: @escaping () -> Void = {}
   ) {
-    let tabs = terminals.allTabs(for: target).filter { tabIDs.contains($0.id) }
-    let unsaved = FileCloseGuard.unsaved(
-      closing: tabs.map { ($0, target) },
-      open: terminals.allTabs(for: target).map { ($0, target) })
+    let unsaved = unsaved(closing: tabIDs, for: target)
     guard !unsaved.isEmpty else {
       beforeClosing()
       performClose(tabIDs, for: target)
@@ -117,9 +116,9 @@ final class TabCloseFlow {
     // A second close while the question is up is dropped, as for the process confirm.
     guard !isPresentingCloseConfirm else { return }
     isPresentingCloseConfirm = true
-    let ask = askUnsavedForTesting ?? { await FileCloseGuard.ask($0, $1) }
+    let ask = askUnsaved
     Task { [weak self] in
-      let goesAhead = await FileCloseGuard.resolve(unsaved, ask: ask)
+      let goesAhead = await FileCloseGuard.resolve(unsaved, for: purpose, ask: ask)
       guard let self else { return }
       self.isPresentingCloseConfirm = false
       guard goesAhead else { return }
@@ -128,8 +127,24 @@ final class TabCloseFlow {
     }
   }
 
-  /// Test seam: answers the unsaved-file question in place of the sheet. `nil` in production.
+  /// The dirty buffers that closing `tabIDs` of `target` would drop: those no other tab shows.
+  func unsaved(closing tabIDs: [TerminalTab.ID], for target: TerminalTarget)
+    -> [FileCloseGuard.Entry]
+  {
+    let all = terminals.allTabs(for: target)
+    return FileCloseGuard.unsaved(
+      closing: all.filter { tabIDs.contains($0.id) }.map { ($0, target) },
+      open: all.map { ($0, target) })
+  }
+
+  /// Test seam: answers the unsaved-file questions in place of the alert or sheet, for every flow
+  /// this window starts (closing tabs or the workroom, deleting). `nil` in production.
   var askUnsavedForTesting: FileCloseGuard.Asker?
+
+  /// What asks this window's unsaved-file questions: the test seam's, else the app's alert.
+  var askUnsaved: FileCloseGuard.Asker {
+    askUnsavedForTesting ?? { await FileCloseGuard.ask($0) }
+  }
 
   /// Whether closing `tabs` needs the confirm modal: the setting is on, we're not in a UI-test
   /// fixture (those close synchronously so teardown never blocks on an alert — the launch-arg
