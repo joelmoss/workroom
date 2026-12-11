@@ -448,6 +448,9 @@ final class AppStore: ObservableObject {
   /// The hidden sidebar view whose tab a terminal drag rests on, which shows that view when the
   /// wait is up (`TerminalDragSession.springLoad`); its tab shows the wait. Never persisted.
   var sidebarSpringTarget: SidebarView?
+  /// View ▸ Sidebar ▸ Agents asked the Agents view's list to take the keyboard, and it hasn't yet
+  /// (`takeAgentsListKeyboardRequest`). Never persisted.
+  var agentsListWantsKeyboard = false
   /// The sidebar switcher's tabs' views, which say where each tab is on screen to a drag
   /// (`sidebarViewTabRects`).
   @ObservationIgnored var sidebarViewTabViews: [SidebarView: SidebarViewTabMarker.Box] = [:]

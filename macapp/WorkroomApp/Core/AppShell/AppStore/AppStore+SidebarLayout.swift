@@ -75,6 +75,16 @@ extension AppStore {
     guard view.isAvailable(agentsLab: agentsLab.isOn) else { return }
     selectSidebarView(view)
     if sidebarHasContent, !sidebarVisible { sidebarVisible = true }
+    // The keyboard's way into the Agents view's list, where ↑ and ↓ open agent cards (#922). A
+    // click on the switcher's tab (`selectSidebarView`) leaves the keyboard where it is.
+    if view == .agents { agentsListWantsKeyboard = true }
+  }
+
+  /// Whether the Agents view's list was asked to take the keyboard (`showSidebarView(.agents)`),
+  /// clearing the request: the list takes it once, as it appears or as it is asked.
+  func takeAgentsListKeyboardRequest() -> Bool {
+    defer { agentsListWantsKeyboard = false }
+    return agentsListWantsKeyboard
   }
 
   /// Whether something in `view` waits on the user: a target with unread notifications or a

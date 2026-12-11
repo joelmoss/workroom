@@ -18,6 +18,11 @@ struct AgentsSidebarList: View {
   /// again, so a kept Ended row the tab leaves out is left out here too (#844). Only the tab
   /// reads them.
   let past: AgentsPastSessions
+  /// View ▸ Sidebar ▸ Agents (⌃⌘A) asked the list to take the keyboard
+  /// (`AppStore.agentsListWantsKeyboard`), the keyboard's way into it.
+  var keyboardRequested = false
+  /// Takes that request, once: true while it stands.
+  var takeKeyboardRequest: () -> Bool = { false }
   @State private var list = AgentsList()
   @State private var follower: AgentsTabsFollower?
   @State private var presenter = AgentCardPresenter()
@@ -51,6 +56,11 @@ struct AgentsSidebarList: View {
     .onChange(of: list.rows, initial: true) { _, rows in
       presenter.rowsChanged(rows)
       chosen = AgentsKeyboard.repaired(chosen, in: AgentsKeyboard.shownRows(list.sections))
+    }
+    .onChange(of: keyboardRequested, initial: true) { _, requested in
+      guard requested, takeKeyboardRequest() else { return }
+      // After this update: a list shown by the same request is only now in the window.
+      DispatchQueue.main.async { listFocused = true }
     }
     .onChange(of: presenter.openRow) { cardWindow?.update() }
     .onChange(of: presenter.isPeek) { cardWindow?.update() }
