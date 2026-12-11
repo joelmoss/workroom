@@ -3,19 +3,19 @@ import Defaults
 import DesignSystem
 import SwiftUI
 
-/// Settings ▸ Editor (#895): the font file tabs draw in, its size, and whether they wrap long
-/// lines. The font and size follow Settings ▸ Terminal's until one is chosen here.
+/// Settings ▸ Editor (#895): the font file tabs draw in, its size and line height, the caret's
+/// shape and blinking, and whether they wrap long lines. They are the editor's own: Settings ▸
+/// Terminal changes none of them.
 ///
 /// Each control writes its `Defaults` key, which every open file tab reads (`PlainFileViewer`), so
 /// a change shows at once. A tab zoomed with ⌘+ or ⌘- keeps its zoom on top of the size here.
 struct EditorSettingsPane: View {
   @Default(.editorFontFamily) private var family
   @Default(.editorFontSize) private var size
+  @Default(.editorLineHeight) private var lineHeight
+  @Default(.editorCaretShape) private var caretShape
+  @Default(.editorCaretBlinks) private var caretBlinks
   @Default(.editorSoftWrap) private var softWrap
-  // The terminal's font, which the editor's follows until one is chosen.
-  @Default(.terminalFontFamily) private var terminalFamily
-  @Default(.terminalFontWeight) private var terminalWeight
-  @Default(.terminalFontSize) private var terminalSize
 
   /// The monospaced families on this Mac, found off the main thread when the pane opens.
   @State private var families: [String] = []
@@ -24,44 +24,31 @@ struct EditorSettingsPane: View {
   @State private var sizeDraft: Double = 13
   @FocusState private var sizeFieldFocused: Bool
 
-  private var terminal: TerminalTypography {
-    var terminal = TerminalTypography.current
-    terminal.family = terminalFamily
-    terminal.weight = terminalWeight
-    terminal.size = terminalSize
-    return terminal
-  }
-
   private var typography: EditorTypography {
-    EditorTypography(family: family, size: size, softWrap: softWrap)
+    EditorTypography(
+      family: family, size: size, lineHeight: lineHeight, caretShape: caretShape,
+      caretBlinks: caretBlinks, softWrap: softWrap)
   }
 
-  /// The size the text is drawn at: the one chosen here, or the terminal's.
-  private var effectiveSize: Double { typography.baseSize(terminal: terminal) }
-
-  private var followsTerminalSize: Binding<Bool> {
-    Binding(
-      get: { size == nil },
-      set: { follows in
-        size =
-          follows
-          ? nil
-          : TerminalTypography.clamp(
-            terminalSize, to: TerminalTypography.sizeRange)
-      })
+  /// The family shown: a family saved as "" is the bundled one.
+  private var shownFamily: Binding<String> {
+    Binding(get: { typography.effectiveFamily }, set: { family = $0 })
   }
 
   var body: some View {
     Form {
       Section {
-        Picker("Font", selection: $family) {
-          Text("Same as Terminal (\(terminal.effectiveFamily))").tag("")
+        Picker("Font", selection: shownFamily) {
+          // As Settings ▸ Terminal lists it: the font Workroom bundles, first.
+          let builtIn = TerminalFontCatalog.builtInFamily
+          Text("\(builtIn) (Built-in)").tag(builtIn)
           Divider()
-          if !family.isEmpty, !families.contains(family) {
+          let shown = typography.effectiveFamily
+          if shown != builtIn, !families.contains(shown) {
             // Until the list loads, the saved font still has a row to show.
-            Text(families.isEmpty ? family : "\(family) (Not Installed)").tag(family)
+            Text(families.isEmpty ? shown : "\(shown) (Not Installed)").tag(shown)
           }
-          ForEach(families, id: \.self) { Text($0).tag($0) }
+          ForEach(families.filter { $0 != builtIn }, id: \.self) { Text($0).tag($0) }
         }
         .help("The font file tabs show text in. Only monospaced fonts are listed.")
         .accessibilityIdentifier("settings.control.editorFontFamily")
@@ -80,33 +67,39 @@ struct EditorSettingsPane: View {
             .multilineTextAlignment(.trailing)
             .monospacedDigit()
             .frame(width: 44)
-            .disabled(size == nil)
             .help(
-              size == nil
-                ? "File tabs use the terminal's size. Turn off Same as Terminal to choose one."
-                : "The font size in points, "
-                  + "\(TerminalTypography.format(TerminalTypography.sizeRange.lowerBound))–"
-                  + "\(TerminalTypography.format(TerminalTypography.sizeRange.upperBound))."
+              "The font size in points, "
+                + "\(TerminalTypography.format(TerminalTypography.sizeRange.lowerBound))–"
+                + "\(TerminalTypography.format(TerminalTypography.sizeRange.upperBound))."
             )
             .accessibilityIdentifier("settings.control.editorFontSize")
             Text("pt").foregroundStyle(.secondary)
             Stepper(
               "Size",
-              value: Binding(get: { effectiveSize }, set: { size = $0 }),
+              value: Binding(get: { typography.baseSize }, set: { size = $0 }),
               in: TerminalTypography.sizeRange, step: 1
             )
             .labelsHidden()
-            .disabled(size == nil)
             .help("Make file tabs' text larger or smaller.")
           }
         }
-        .onChange(of: effectiveSize) { _, size in sizeDraft = size }
+        .onChange(of: size) { _, size in sizeDraft = size }
 
-        Toggle("Same size as Terminal", isOn: followsTerminalSize)
-          .help("Show file tabs' text at the terminal's font size, and follow it when it changes.")
-          .accessibilityIdentifier("settings.control.editorFontSizeFollowsTerminal")
+        LabeledContent("Line height") {
+          HStack(spacing: Spacing.m) {
+            Slider(value: $lineHeight, in: TerminalTypography.lineHeightRange, step: 0.05)
+              .frame(minWidth: 140)
+              .help("The space each line of a file tab takes, as a multiple of the font's own.")
+              .accessibilityIdentifier("settings.control.editorLineHeight")
+            Text(lineHeight, format: .number.precision(.fractionLength(2)))
+              .monospacedDigit()
+              .foregroundStyle(.secondary)
+              .frame(width: 34, alignment: .trailing)
+              .accessibilityHidden(true)
+          }
+        }
 
-        EditorTypographyPreview(font: typography.font(zoom: 0, terminal: terminal))
+        EditorTypographyPreview(typography: typography)
           .listRowInsets(
             EdgeInsets(top: Spacing.m, leading: Spacing.m, bottom: Spacing.m, trailing: Spacing.m)
           )
@@ -122,11 +115,25 @@ struct EditorSettingsPane: View {
           Spacer()
           Button("Restore Defaults") { Defaults.reset(EditorTypography.keys) }
             .disabled(typography == .defaults)
-            .help("Put the editor's font, size and wrapping back to Workroom's defaults.")
+            .help("Put the editor's font, cursor and wrapping back to Workroom's defaults.")
             .accessibilityIdentifier("settings.control.editorRestoreDefaults")
         }
       } header: {
         Text("Font")
+      }
+
+      Section {
+        Picker("Shape", selection: $caretShape) {
+          ForEach(EditorCaretShape.allCases) { Text($0.label).tag($0) }
+        }
+        .help("The shape of the cursor that shows where you are in a file tab.")
+        .accessibilityIdentifier("settings.control.editorCaretShape")
+
+        Toggle("Blink", isOn: $caretBlinks)
+          .help("Make the cursor blink.")
+          .accessibilityIdentifier("settings.control.editorCaretBlinks")
+      } header: {
+        Text("Cursor")
       }
 
       Section {
@@ -145,15 +152,11 @@ struct EditorSettingsPane: View {
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)
     .task { await loadFamilies() }
-    .onAppear { sizeDraft = effectiveSize }
+    .onAppear { sizeDraft = typography.baseSize }
   }
 
   /// The typed size, clamped to the range, rounded to a tenth of a point (what the field shows).
   private func commitSizeDraft() {
-    guard size != nil else {
-      sizeDraft = effectiveSize
-      return
-    }
     let clamped = TerminalTypography.clamp(sizeDraft, to: TerminalTypography.sizeRange)
     let committed = (clamped * 10).rounded() / 10
     sizeDraft = committed
@@ -167,16 +170,18 @@ struct EditorSettingsPane: View {
   }
 }
 
-/// A few lines of Swift in the editor's font and the active theme's syntax colours, as a file tab
-/// shows them.
+/// A few lines of Swift in the editor's font, line height and the active theme's syntax colours,
+/// with the editor's cursor, blinking if it blinks: what a file tab will look like.
 struct EditorTypographyPreview: View {
-  let font: NSFont
+  let typography: EditorTypography
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     // `generation` is observed: reading it repaints the preview on a theme change.
     let _ = ThemeService.shared.generation
     let tokens = ThemeService.shared.tokens
+    let font = typography.font(zoom: 0)
+    let metrics = EditorPreviewMetrics(font: font, lineHeight: typography.effectiveLineHeight)
     func colour(_ capture: String) -> Color {
       ThemeTokens.category(for: capture).flatMap { tokens.syntaxByCategory[$0] }
         .map { Color(nsColor: $0) } ?? Color(nsColor: tokens.nsFg)
@@ -186,18 +191,30 @@ struct EditorTypographyPreview: View {
     func code(_ text: String, _ colour: Color) -> Text {
       Text(verbatim: text).foregroundColor(colour)
     }
-    let lines: [Text] = [
-      code("// Greets each name in turn", colour("comment")),
-      code("func ", colour("keyword")) + code("greet", colour("function"))
-        + code("(_ names: [", plain) + code("String", colour("type")) + code("]) {", plain),
-      code("  for ", colour("keyword")) + code("name ", plain) + code("in ", colour("keyword"))
-        + code("names.prefix(", plain) + code("3", colour("number")) + code(") {", plain),
-      code("    print(", plain) + code("\"Hello, \\(name)\"", colour("string")) + code(")", plain),
-      code("  }", plain),
-      code("}", plain),
-    ]
-    return VStack(alignment: .leading, spacing: 2) {
-      ForEach(lines.indices, id: \.self) { lines[$0] }
+    return VStack(alignment: .leading, spacing: 0) {
+      row(metrics) { code("// Greets each name in turn", colour("comment")) }
+      HStack(spacing: 0) {
+        row(metrics) { code("func ", colour("keyword")) }
+        // The cursor on the function's name, as a file tab draws it.
+        ZStack(alignment: .leading) {
+          row(metrics) { code("greet", colour("function")) }
+          EditorPreviewCaret(
+            shape: typography.caretShape, blinks: typography.caretBlinks, metrics: metrics,
+            colour: plain, covered: code("g", Color(nsColor: tokens.nsBg)))
+        }
+        row(metrics) {
+          code("(_ names: [", plain) + code("String", colour("type")) + code("]) {", plain)
+        }
+      }
+      row(metrics) {
+        code("  for ", colour("keyword")) + code("name ", plain) + code("in ", colour("keyword"))
+          + code("names.prefix(", plain) + code("3", colour("number")) + code(") {", plain)
+      }
+      row(metrics) {
+        code("    print(", plain) + code("\"Hello, \\(name)\"", colour("string")) + code(")", plain)
+      }
+      row(metrics) { code("  }", plain) }
+      row(metrics) { code("}", plain) }
     }
     .font(Font(font))
     .lineLimit(1)
@@ -211,6 +228,75 @@ struct EditorTypographyPreview: View {
       RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
         .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
     )
-    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: font.pointSize)
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: typography)
+  }
+
+  /// One line: the text centred in a row of the line height, as the text engine centres it.
+  private func row(_ metrics: EditorPreviewMetrics, @ViewBuilder _ content: () -> Text)
+    -> some View
+  {
+    content().frame(height: metrics.rowHeight, alignment: .center)
+  }
+}
+
+/// A line's size in the preview, for a font and line height, as the text engine lays it out.
+private struct EditorPreviewMetrics: Equatable {
+  /// The font's own line height, which the cursor keeps when the line height grows.
+  var textHeight: CGFloat
+  var rowHeight: CGFloat
+  /// A character's width ("0"'s), which a block, underline or hollow block cursor is.
+  var characterWidth: CGFloat
+
+  init(font: NSFont, lineHeight: Double) {
+    textHeight = ceil(font.ascender - font.descender + font.leading)
+    rowHeight = ceil(textHeight * CGFloat(lineHeight))
+    characterWidth = NSAttributedString(string: "0", attributes: [.font: font]).size().width
+  }
+}
+
+/// The preview's cursor, drawn as the text engine draws a file tab's (`CursorView`), blinking at
+/// its pace when it blinks.
+private struct EditorPreviewCaret: View {
+  /// The engine's caret blink: half a second shown, half hidden.
+  private static let blinkInterval: TimeInterval = 0.5
+
+  let shape: EditorCaretShape
+  let blinks: Bool
+  let metrics: EditorPreviewMetrics
+  let colour: Color
+  /// The character a block covers, in the background's colour.
+  let covered: Text
+
+  var body: some View {
+    if blinks {
+      TimelineView(.periodic(from: .now, by: Self.blinkInterval)) { context in
+        let phase = Int(context.date.timeIntervalSinceReferenceDate / Self.blinkInterval)
+        caret.opacity(phase.isMultiple(of: 2) ? 1 : 0)
+      }
+    } else {
+      caret
+    }
+  }
+
+  @ViewBuilder private var caret: some View {
+    ZStack(alignment: .topLeading) {
+      switch shape {
+      case .bar:
+        Rectangle().fill(colour).frame(width: 1, height: metrics.textHeight)
+      case .block:
+        ZStack {
+          Rectangle().fill(colour)
+          covered.frame(height: metrics.textHeight)
+        }
+        .frame(width: metrics.characterWidth, height: metrics.textHeight, alignment: .leading)
+      case .underline:
+        Rectangle().fill(colour).frame(width: metrics.characterWidth, height: 2)
+          .frame(height: metrics.textHeight, alignment: .bottom)
+      case .hollowBlock:
+        Rectangle().strokeBorder(colour, lineWidth: 1)
+          .frame(width: metrics.characterWidth, height: metrics.textHeight)
+      }
+    }
+    .frame(height: metrics.rowHeight, alignment: .leading)
   }
 }

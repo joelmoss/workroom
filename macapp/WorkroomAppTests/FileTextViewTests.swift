@@ -258,6 +258,35 @@ final class FileTextViewTests: XCTestCase {
     XCTAssertEqual(shown.textView.selectionManager.insertionPointColor, dark.nsFg)
   }
 
+  /// Settings ▸ Editor's line height and caret reach a file already shown: the engine takes each,
+  /// and a block draws its character in the theme's background.
+  func testTheLineHeightAndCaretSettingsReachTheText() throws {
+    let find = FileFindModel()
+    let tokens = ThemeTokens(preview: nil)
+    func view(lineHeight: Double, shape: CaretShape, blinks: Bool) -> FileTextView {
+      FileTextView(
+        content: source, contentID: 1, grammar: nil,
+        font: .monospacedSystemFont(ofSize: 12, weight: .regular), wraps: true,
+        lineHeight: lineHeight, caretShape: shape, caretBlinks: blinks, tokens: tokens,
+        themeGeneration: 0, label: "lines.txt", find: find, findKey: 1, isFocused: true)
+    }
+    let host = NSHostingView(rootView: view(lineHeight: 1, shape: .bar, blinks: true))
+    host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let textView = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self)).textView
+    XCTAssertEqual(textView.lineHeight, 1)
+    XCTAssertEqual(textView.selectionManager.caretShape, .bar)
+    XCTAssertTrue(textView.selectionManager.caretBlinks)
+
+    host.rootView = view(lineHeight: 1.5, shape: .block, blinks: false)
+    host.layoutSubtreeIfNeeded()
+    XCTAssertEqual(textView.lineHeight, 1.5)
+    XCTAssertEqual(textView.selectionManager.caretShape, .block)
+    XCTAssertFalse(textView.selectionManager.caretBlinks)
+    XCTAssertEqual(textView.selectionManager.caretTextColor, tokens.nsBg)
+  }
+
   /// Zoom (or Settings ▸ Editor) changes the font of a file already shown: every line takes the
   /// new size, those out of view too, and the line numbers follow it.
   func testAFontChangeOnALoadedFileResizesEveryLineAndTheGutter() throws {

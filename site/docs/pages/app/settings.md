@@ -156,15 +156,17 @@ A Quick Terminal that is only hidden keeps its shells, so a new folder applies f
 
 ## Editor {nightly}
 
-How file tabs show text. A preview shows a few lines of code in your theme, set the way file tabs will be. Changes reach every open file tab straight away.
+How file tabs show text. These are the editor's own: the Terminal pane's font, size and cursor don't change them. A preview shows a few lines of code in your theme, set the way file tabs will be, with your cursor. Changes reach every open file tab straight away.
 
 | Setting | What it does |
 | --- | --- |
-| **Font** | The font file tabs show text in: **Same as Terminal**, which follows the terminal's font and weight, or any monospaced font installed on your Mac. |
-| **Size** | The font size in points, from 6 to 72. |
-| **Same size as Terminal** | Shows file tabs' text at the terminal's font size, and follows it when it changes. On by default. Turn it off to choose a size. |
+| **Font** | The font file tabs show text in: **JetBrains Mono (Built-in)**, or any monospaced font installed on your Mac. |
+| **Size** | The font size in points, from 6 to 72. 13 by default. |
+| **Line height** | The space each line takes, from 0.8 to 2 times the font's own. |
+| **Shape** | The cursor's shape: **Bar**, **Block**, **Underline** or **Hollow Block**. A block shows the character under it in the background's colour. |
+| **Blink** | Makes the cursor blink. On by default. |
 | **Wrap long lines** | Wraps lines longer than the tab is wide, rather than scrolling sideways to them. On by default. View ▸ Soft Wrap changes it for one file tab. |
-| **Restore Defaults** | Puts the font, size and wrapping back as they were. |
+| **Restore Defaults** | Puts the font, size, line height, cursor and wrapping back as they were. |
 
 <kbd>⌘+</kbd> and <kbd>⌘-</kbd> make one file tab's text larger or smaller, and <kbd>⌘0</kbd> returns it to the size set here. See [Reading a file](inspector.md#reading-a-file).
 

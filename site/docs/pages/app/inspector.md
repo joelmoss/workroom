@@ -142,7 +142,7 @@ A very large tree is cut off, with a line that says how many more there are.
 
 A file tab shows the whole file, with line numbers, for any text file up to 8 MB. Syntax highlighting covers the whole file too: it fills in as the lines come into view, so a large file opens at once. A larger file says **File too large to preview**; <kbd>⌘</kbd>-click it to open it in your editor.
 
-The text is in the font set in [Settings ▸ Editor](settings.md#editor), which is the terminal's font until you choose another. You can select and copy any part of it, and <kbd>⌘F</kbd> finds text in it. Click a line number to select that line, <kbd>Shift</kbd>-click another to select the lines between, or drag over the numbers.
+The text is in the font set in [Settings ▸ Editor](settings.md#editor), JetBrains Mono until you choose another. You can select and copy any part of it, and <kbd>⌘F</kbd> finds text in it. Click a line number to select that line, <kbd>Shift</kbd>-click another to select the lines between, or drag over the numbers.
 
 | Command | What it does |
 | --- | --- |
