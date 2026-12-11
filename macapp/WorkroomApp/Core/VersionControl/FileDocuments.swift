@@ -90,38 +90,88 @@ final class FileDocuments {
 
   // MARK: Backups (#899)
 
-  /// The backups being looked for at launch: every buffer's first read waits for it, so a tab the
-  /// saved layout brings back shows its backed-up text, never the file's for a moment.
-  @ObservationIgnored private(set) var restoring: Task<[Key], Never>?
+  /// The files an earlier run left backups of, as the backup folder lists them at launch.
+  @ObservationIgnored private var backedUp: Task<Set<Key>, Never>?
+  /// The restore of those backups. A buffer with one waits for it before its first read, so a tab
+  /// the saved layout brings back shows its backed-up text, never the file's for a moment; every
+  /// other buffer waits only for the folder's listing.
+  @ObservationIgnored private var restoring: Task<[Key], Never>?
 
-  /// Brings back the buffers backed up by an earlier run: each one whose workroom `known` still
-  /// knows is restored, and every other backup is removed. When `known` can't say (the workrooms
-  /// never loaded), nothing is restored and nothing removed. The task's value is the restored
-  /// buffers' keys, for their tabs; each restore finishes on its own, as its file is read.
+  /// How long a backup's workroom is looked for on disk: a folder on a network volume that doesn't
+  /// answer keeps its backup for a later launch.
+  nonisolated static let verdictTimeout: Duration = .seconds(5)
+
+  /// Waits for the launch's restore of backups to begin every buffer it restores.
+  func restoreSettled() async {
+    _ = await restoring?.value
+  }
+
+  /// Whether the buffer must wait for a restore before its first read.
+  func awaitsRestore(_ key: Key) async -> Bool {
+    guard let backedUp, await backedUp.value.contains(key) else { return false }
+    return true
+  }
+
+  /// Brings back the buffers backed up by an earlier run (#899). `verdict` says what becomes of
+  /// each backup: restored, removed (its workroom is gone) or kept for a later launch. When it
+  /// can't say at all (the workrooms never loaded), nothing is restored and nothing removed. The
+  /// task's value is the restored buffers' keys, for their tabs; each restore finishes on its own,
+  /// as its file is read.
+  ///
+  /// `verdict` runs off the main thread, under `verdictTimeout`: it may look for a folder on disk.
   @discardableResult
-  /// `known` is asked off the main thread: it may look for a folder on disk.
   func restoreBackups(
-    known: @escaping () async -> (@Sendable (Key) -> Bool)?
+    verdict: @escaping () async -> (@Sendable (Key) -> FileBackupVerdict)?
   ) -> Task<[Key], Never> {
-    let task = Task { [backups] in
-      guard let backups, let isKnown = await known() else { return [Key]() }
-      let found = await Task.detached {
-        backups.load().compactMap { backup -> (FileBackup, Key, Bool)? in
-          backup.key.map { (backup, $0, isKnown($0)) }
-        }
-      }.value
+    guard let backups else { return Task { [] } }
+    let loading = Task.detached { backups.load() }
+    backedUp = Task { Set(await loading.value.compactMap(\.key)) }
+    let task = Task {
+      let found = await loading.value
+      guard !found.isEmpty, let decide = await verdict() else { return [Key]() }
       var restored: [Key] = []
-      for (backup, key, known) in found {
-        guard known else {
-          backups.remove(key)
-          continue
+      for backup in found {
+        guard let key = backup.key else { continue }
+        switch await Self.decide(key, within: Self.verdictTimeout, decide) {
+        case .keep: continue
+        case .remove: backups.remove(key)
+        case .restore:
+          if self.document(for: key).beginRestore(backup) { restored.append(key) }
         }
-        if self.document(for: key).beginRestore(backup) { restored.append(key) }
       }
       return restored
     }
     restoring = task
     return task
+  }
+
+  /// `decide`'s verdict on `key`, on a thread of its own; `.keep` when it doesn't answer in time.
+  nonisolated private static func decide(
+    _ key: Key, within limit: Duration, _ decide: @escaping @Sendable (Key) -> FileBackupVerdict
+  ) async -> FileBackupVerdict {
+    let answered = AnsweredOnce()
+    return await withCheckedContinuation { continuation in
+      DispatchQueue.global(qos: .utility).async {
+        let verdict = decide(key)
+        if answered.claim() { continuation.resume(returning: verdict) }
+      }
+      Task.detached {
+        try? await Task.sleep(for: limit)
+        if answered.claim() { continuation.resume(returning: .keep) }
+      }
+    }
+  }
+
+  /// The first of two racers to claim it answers.
+  private final class AnsweredOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+    func claim() -> Bool {
+      lock.withLock {
+        defer { claimed = true }
+        return !claimed
+      }
+    }
   }
 
   /// Writes every dirty buffer's backup now and waits for it: before a quit that counts on them
@@ -478,7 +528,9 @@ final class FileDocument {
   /// Returns once the read is done; a read already running is waited for, not repeated.
   func read() async {
     // A backup of this buffer may be about to be restored (#899).
-    if !hasRead, reading == nil, let restoring = owner?.restoring { _ = await restoring.value }
+    if !hasRead, reading == nil, let owner, await owner.awaitsRestore(key) {
+      await owner.restoreSettled()
+    }
     if hasRead {
       await checkDisk()
       return
@@ -858,7 +910,9 @@ final class FileDocument {
   /// change, with its text as it is then, and a clean one's backup goes. Never on the keystroke's
   /// own path: the text is copied when the timer fires, and written off the main thread.
   private func backupChanged() {
-    guard let backups = owner?.backups else { return }
+    // A buffer already let go (Don't Save while its save was under way) backs up nothing, and
+    // removes nothing of a buffer opened since for the same file (#899 review).
+    guard let backups = owner?.backups, owner?.existingDocument(for: key) === self else { return }
     guard isDirty else {
       backingUp?.cancel()
       backingUp = nil
@@ -878,7 +932,9 @@ final class FileDocument {
   func backUpNow() {
     backingUp?.cancel()
     backingUp = nil
-    guard isDirty, status == .ready, let backups = owner?.backups else { return }
+    guard isDirty, status == .ready, let backups = owner?.backups,
+      owner?.existingDocument(for: key) === self
+    else { return }
     hasBackup = true
     backups.write(
       FileBackup(

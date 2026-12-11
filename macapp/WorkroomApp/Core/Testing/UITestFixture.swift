@@ -232,9 +232,24 @@ import os
     /// `-WorkroomUITestSeedBackup 1` (#899): the launch finds a backup of the seeded file, as a
     /// relaunch after a crash would, holding `backedUpContent`.
     static var seedsBackup: Bool { fixtureFlag && flag("WorkroomUITestSeedBackup") }
-    /// The seeded backup is written once, at the first listing: a later one would bring it back
-    /// after the test saved it.
-    nonisolated(unsafe) private static var seededBackup = false
+
+    /// Under `seedsBackup`, writes the seeded file's backup, as an earlier run would have left it:
+    /// at launch, before the buffers look for backups. The file it is of is the fixture
+    /// workroom's `Gemfile`, at the path `projects()` gives it.
+    static func seedBackupIfAsked() {
+      guard seedsBackup, let folder = backupsFolder else { return }
+      let workroom = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        .appendingPathComponent("workroom-uitest/workrooms", isDirectory: true)
+        .appendingPathComponent(workroomName, isDirectory: true)
+      let store = FileBackupStore(folder: folder)
+      store.write(
+        FileBackup(
+          key: .init(directory: workroom.path, path: seededFileName, location: nil),
+          text: backedUpContent,
+          baseSHA256: FileContents.sha256(of: Data(seededFileContent.utf8)),
+          byteOrderMark: false, mode: 0o644, deleted: false))
+      _ = store.flush()
+    }
 
     /// The text of the seeded file's seeded backup.
     static let backedUpContent = "# UITEST_BACKED_UP\n" + seededFileContent
@@ -1674,17 +1689,6 @@ import os
       // the tail `FileTabUITests` looks for, must not outlive a change to it.
       let seededGemfile = workroomDir.appendingPathComponent(seededFileName)
       try? seededFileContent.write(to: seededGemfile, atomically: true, encoding: .utf8)
-      if seedsBackup, !seededBackup, let folder = backupsFolder {
-        seededBackup = true
-        let store = FileBackupStore(folder: folder)
-        store.write(
-          FileBackup(
-            key: .init(directory: workroomDir.path, path: seededFileName, location: nil),
-            text: backedUpContent,
-            baseSHA256: FileContents.sha256(of: Data(seededFileContent.utf8)),
-            byteOrderMark: false, mode: 0o644, deleted: false))
-        _ = store.flush()
-      }
       // Rewritten every launch, not written-if-absent: this content is an assertion fixture, so a stale
       // copy left in the temp dir by an older build must not silently outlive a change to it.
       let seededMarkdown = workroomDir.appendingPathComponent(seededMarkdownFileName)

@@ -587,6 +587,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
           setting: Defaults[.quitWithRunningServers],
           hasLiveRuns: RunCommands.shared.hasAnyLiveRun,
           isUpdateRelaunch: Updater.isInstallingUpdate, canAsk: false)
+        // Nobody can be asked about unsaved changes either: their backups carry them (#899).
+        _ = FileDocuments.shared.flushBackups()
         Self.saveAndDrain(stoppingRuns: action == .stop, stopTimeout: 4) { exit(EXIT_SUCCESS) }
       }
     }
@@ -716,15 +718,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // Run commands are daemon sessions, which outlive the app unless quitting stops them (#522).
     // The first quit with one going asks, whether or not quit confirmation is on, and keeps the
     // answer; that dialog's Cancel stands in for the confirmation (Q9, Q10).
+    // An update relaunch, a logout, a restart or a shutdown: no one chose this quit at the
+    // keyboard, so it asks nothing it can do without (ADR 0090).
+    let unattended = Updater.isInstallingUpdate || Self.isSessionEnding()
     var action = QuitWithRunningServers.action(
       setting: Defaults[.quitWithRunningServers],
       hasLiveRuns: RunCommands.shared.hasAnyLiveRun,
-      isUpdateRelaunch: Updater.isInstallingUpdate, canAsk: true)
+      isUpdateRelaunch: Updater.isInstallingUpdate, canAsk: !unattended)
     if action == .ask {
       guard let answer = askAboutRunningServers() else { return .terminateCancel }
       Defaults[.quitWithRunningServers] = answer
       action = answer == .stop ? .stop : .keep
-    } else if Defaults[.confirmOnQuit] {
+    } else if Defaults[.confirmOnQuit], !unattended {
       let alert = NSAlert()
       alert.messageText = "Quit Workroom?"
       alert.informativeText =
@@ -752,7 +757,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // An update relaunch, a logout, a restart or a shutdown doesn't ask: the buffers' backups bring
     // the edits back on the next launch, once every one is written (ADR 0090). A backup that can't
     // be written asks after all.
-    if Updater.isInstallingUpdate || Self.isSessionEnding(), FileDocuments.shared.flushBackups() {
+    if unattended, FileDocuments.shared.flushBackups() {
       return stopRunCommandsThenTerminate(sender, stoppingRuns: action == .stop)
     }
     let stoppingRuns = action == .stop
@@ -777,17 +782,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
   /// Whether the quit under way is the system's, for a logout, a restart or a shutdown: the reason
   /// its quit Apple event carries. A ⌘Q, the menu's Quit or a `quit` event of a script has none.
+  ///
+  /// The reason is looked for as a parameter and as an attribute, and read as an enumeration or a
+  /// type code: where macOS puts it has varied (#899 review).
   @MainActor
   static func isSessionEnding() -> Bool {
-    guard
-      let reason = NSAppleEventManager.shared().currentAppleEvent?
-        .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue
-    else { return false }
-    return [
+    guard let event = NSAppleEventManager.shared().currentAppleEvent else { return false }
+    let keyword = AEKeyword(kAEQuitReason)
+    let descriptors = [
+      event.paramDescriptor(forKeyword: keyword), event.attributeDescriptor(forKeyword: keyword),
+    ]
+    return descriptors.contains { descriptor in
+      guard let descriptor else { return false }
+      return sessionEndingReasons.contains(descriptor.enumCodeValue)
+        || sessionEndingReasons.contains(descriptor.typeCodeValue)
+    }
+  }
+
+  private static let sessionEndingReasons: Set<OSType> = Set(
+    [
       kAELogOut, kAEReallyLogOut, kAERestart, kAEShowRestartDialog, kAEShutDown,
       kAEShowShutdownDialog,
-    ].map { OSType($0) }.contains(reason)
-  }
+    ].map { OSType($0) })
 
   /// The first quit with a dev server running (#522): keep them running or stop them, remembered in
   /// Settings ▸ General. Nil when the user cancels the quit.
@@ -819,6 +835,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     _ sender: NSApplication, stoppingRuns: Bool
   ) -> NSApplication.TerminateReply {
     Self.beginQuit()
+    // The backups' removals of buffers just discarded land before the process goes, so Don't Save
+    // never brings them back on the next launch (#899 review).
+    _ = FileDocuments.shared.backups?.flush()
     // Write the session and stop writing (issue #46). Deliberately HERE and not at the top of
     // `applicationShouldTerminate`: that method can still return `.terminateCancel` at the confirm
     // dialog, and freezing above that guard would silently kill session saving for the rest of the
