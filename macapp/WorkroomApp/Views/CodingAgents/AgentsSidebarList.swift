@@ -173,7 +173,9 @@ struct AgentsSidebarRow: View, Equatable {
           AgentTimeLabel(since: row.since, font: .system(size: 10.5))
         }
         .frame(height: M.firstLine)
-        AgentRightNowLine(rightNow: row.rightNow, compact: true)
+        if let rightNow = row.rightNow {
+          AgentRightNowLine(rightNow: rightNow, compact: true)
+        }
         if let shells = row.backgroundShells {
           AgentBackgroundShellsLine(text: shells, compact: true)
         }

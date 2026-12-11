@@ -166,13 +166,13 @@ final class AgentRowTests: XCTestCase {
           F.record(
             .blocked, kind: .question, message: "answer: Do you prefer red or blue? (Red · Blue)")
         ])
-      ).rightNow.text, "Asks: Do you prefer red or blue?")
+      ).rightNow?.text, "Asks: Do you prefer red or blue?")
     let held = ProgramStatusHeld(id: "h", tool: "Bash", summary: "git push origin main")
     XCTAssertEqual(
-      F.row(F.session(blocked: [F.record(.blocked, message: "Apply?")], held: held)).rightNow.text,
+      F.row(F.session(blocked: [F.record(.blocked, message: "Apply?")], held: held)).rightNow?.text,
       "Wants to Bash: git push origin main", "the held request is the one being answered")
     let question = ProgramStatusHeld(id: "q", summary: "500 or 1000?", kind: .question)
-    XCTAssertEqual(F.row(F.session(held: question)).rightNow.text, "Asks: 500 or 1000?")
+    XCTAssertEqual(F.row(F.session(held: question)).rightNow?.text, "Asks: 500 or 1000?")
   }
 
   func testAWaitingRowWithNoMessageReadsTheScreenElseSaysItWaits() {
@@ -181,8 +181,8 @@ final class AgentRowTests: XCTestCase {
       AgentRow(
         session: session, place: .fallback(for: session, hasTab: true),
         reader: ScreenReader(line: "Allow command? git push")
-      ).rightNow.text, "Allow command? git push")
-    XCTAssertEqual(F.row(session).rightNow.text, "Waiting for your permission")
+      ).rightNow?.text, "Allow command? git push")
+    XCTAssertEqual(F.row(session).rightNow?.text, "Waiting for your permission")
   }
 
   func testFailedAndFinishedRowsSayTheirMessage() {
@@ -190,11 +190,11 @@ final class AgentRowTests: XCTestCase {
       F.row(F.session(error: F.record(.error, message: "API Error: 529"))).rightNow,
       AgentRow.RightNow(tone: .failed, text: "API Error: 529"))
     XCTAssertEqual(
-      F.row(F.session(error: F.record(.error))).rightNow.text, AgentRow.reportedAnError)
+      F.row(F.session(error: F.record(.error))).rightNow?.text, AgentRow.reportedAnError)
     XCTAssertEqual(
-      F.row(F.session(done: F.record(.done, message: "Opened PR #212"))).rightNow.text,
+      F.row(F.session(done: F.record(.done, message: "Opened PR #212"))).rightNow?.text,
       "Opened PR #212")
-    XCTAssertEqual(F.row(F.session(done: F.record(.done))).rightNow.text, "Finished its turn")
+    XCTAssertEqual(F.row(F.session(done: F.record(.done))).rightNow?.text, "Finished its turn")
   }
 
   func testAWorkingRowSaysItsToolElseASubagentsElseTheScreenElseWorking() {
@@ -208,7 +208,7 @@ final class AgentRowTests: XCTestCase {
       AgentRow.RightNow(tone: .tool, text: "Bash: npm test"))
     agent.tool = nil
     let row = F.row(F.session(working: true, agent: agent))
-    XCTAssertEqual(row.rightNow.text, "Explore: Grep: waitForURL")
+    XCTAssertEqual(row.rightNow?.text, "Explore: Grep: waitForURL")
     XCTAssertEqual(
       row.subagents, [AgentRow.Subagent(id: "a1", type: "Explore", tool: "Grep: waitForURL")])
     agent.subagents = []
@@ -217,17 +217,19 @@ final class AgentRowTests: XCTestCase {
       AgentRow(
         session: session, place: .fallback(for: session, hasTab: true),
         reader: ScreenReader(line: "Running cargo test")
-      ).rightNow.text, "Running cargo test")
-    XCTAssertEqual(F.row(session).rightNow.text, "Working")
+      ).rightNow?.text, "Running cargo test")
+    XCTAssertEqual(F.row(session).rightNow?.text, "Working")
     XCTAssertEqual(
       AgentRow.toolLine(ProgramStatusAgentTool(name: "TodoWrite", summary: "TodoWrite")),
       "TodoWrite", "a summary that is only the tool's name")
   }
 
-  func testAnIdleRowIsAtItsPromptAndShowsTheLastPromptOnOneLine() {
+  /// Its section says it is at its prompt, so the row doesn't say it again.
+  func testAnIdleRowHasNoRightNowLineAndShowsTheLastPromptOnOneLine() {
     let agent = ProgramStatusAgent(program: "claude", prompt: "Fix the\nlogin test")
     let row = F.row(F.session(agent: agent))
-    XCTAssertEqual(row.rightNow, AgentRow.RightNow(tone: .idle, text: "At its prompt"))
+    XCTAssertEqual(row.group, .idle)
+    XCTAssertNil(row.rightNow)
     XCTAssertEqual(row.prompt, "Fix the login test")
   }
 
@@ -245,7 +247,7 @@ final class AgentRowTests: XCTestCase {
     XCTAssertNil(finished.message, "a Working row has no message")
     XCTAssertEqual(F.row(F.session(backgroundWork: [review])).group, .working, "seen: idle root")
     XCTAssertEqual(
-      F.row(F.session(backgroundWork: [review, F.work("subagent", "Run the\ntests")])).rightNow
+      F.row(F.session(backgroundWork: [review, F.work("subagent", "Run the\ntests")])).rightNow?
         .text, "2 subagents running: Review the diff, Run the tests")
     XCTAssertEqual(
       F.row(F.session(blocked: [F.record(.blocked)], backgroundWork: [review])).group, .needsYou)
@@ -260,7 +262,7 @@ final class AgentRowTests: XCTestCase {
     let watch = F.work("shell", "Watch PR 847's checks")
     let idle = F.row(F.session(backgroundWork: [server, watch]))
     XCTAssertEqual(idle.group, .idle)
-    XCTAssertEqual(idle.rightNow, AgentRow.RightNow(tone: .idle, text: "At its prompt"))
+    XCTAssertNil(idle.rightNow, "the shells line takes the right-now line's place")
     XCTAssertEqual(idle.backgroundShells, "2 shells running: npm run dev, Watch PR 847's checks")
     XCTAssertTrue(idle.tooltip.contains("2 shells running"), idle.tooltip)
     XCTAssertTrue(idle.accessibilityLabel(now: F.base).contains("2 shells running"))

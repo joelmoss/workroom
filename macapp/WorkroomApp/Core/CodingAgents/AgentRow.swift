@@ -17,7 +17,7 @@ enum AgentStatusGroup: Int, CaseIterable, Comparable, Sendable {
   case working
   /// It finished its turn and the user hasn't looked yet.
   case finished
-  /// At its prompt, or reporting nothing.
+  /// At its prompt, or reporting nothing. Its rows have no right-now line.
   case idle
   /// Its conversation ended (`SessionEnd`), with nothing left to show.
   case ended
@@ -285,7 +285,6 @@ struct AgentRequest: Equatable {
 struct AgentRow: Identifiable, Equatable {
   static let noTabOpen = "no tab open"
   static let working = "Working"
-  static let atItsPrompt = "At its prompt"
   static let finishedItsTurn = "Finished its turn"
   static let reportedAnError = "The program reported an error"
   static let ended = "Ended"
@@ -298,7 +297,7 @@ struct AgentRow: Identifiable, Equatable {
 
   /// What the right-now line is about, for its glyph and tint.
   enum RightNowTone: Equatable {
-    case waiting, failed, finished, tool, idle, ended
+    case waiting, failed, finished, tool, ended
   }
 
   struct RightNow: Equatable {
@@ -324,12 +323,15 @@ struct AgentRow: Identifiable, Equatable {
   let program: AgentProgram
   let title: Title
   let place: AgentPlace
-  let rightNow: RightNow
+  /// Nil for an Idle row: its section already says it is at its prompt, so the row shows its
+  /// background shells line in this one's place, or nothing.
+  let rightNow: RightNow?
   /// The last prompt the user gave it, on one line.
   let prompt: String?
   let subagents: [Subagent]
   /// The background shells a stopped turn left running, on one line: "2 shells running: npm run
-  /// dev, Watch PR 847's checks"; nil for none. Its own line on the row, under the right-now line.
+  /// dev, Watch PR 847's checks"; nil for none. Its own line on the row, under the right-now line,
+  /// or in its place on an Idle row.
   let backgroundShells: String?
   /// When it entered its state, on this Mac's clock: what the time column counts from. Nil when
   /// not known.
@@ -562,7 +564,7 @@ struct AgentRow: Identifiable, Equatable {
 
   private static func rightNow(
     _ status: Status, session: AgentSession, reader: any RightNowReader
-  ) -> RightNow {
+  ) -> RightNow? {
     let agent = session.detail.agent
     switch status.group {
     case .needsYou:
@@ -594,7 +596,7 @@ struct AgentRow: Identifiable, Equatable {
       }
       return RightNow(tone: .tool, text: reader.rightNow(for: session) ?? working)
     case .idle:
-      return RightNow(tone: .idle, text: atItsPrompt)
+      return nil
     case .ended:
       return RightNow(tone: .ended, text: ended)
     }
@@ -735,7 +737,7 @@ struct AgentRow: Identifiable, Equatable {
     var parts = [program.name, title.text]
     let state = group.headline(kind: waitKind).lowercased()
     parts.append(state)
-    if rightNow.text.lowercased() != state { parts.append(rightNow.text) }
+    if let rightNow, rightNow.text.lowercased() != state { parts.append(rightNow.text) }
     if let backgroundShells { parts.append(backgroundShells) }
     if let since { parts.append("for \(AgentDuration.spoken(from: since, to: now))") }
     if isStale { parts.append(ProgramStatusPresentation.mayBeOutOfDate) }
@@ -748,7 +750,7 @@ struct AgentRow: Identifiable, Equatable {
   var searchText: String {
     [
       title.text, place.project, place.workroom, place.terminal, place.host, program.name,
-      message, rightNow.text, backgroundShells, prompt,
+      message, rightNow?.text, backgroundShells, prompt,
     ].compactMap { $0 }.joined(separator: "\n")
   }
 

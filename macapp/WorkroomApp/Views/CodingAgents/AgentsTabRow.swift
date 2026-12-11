@@ -171,8 +171,10 @@ struct AgentsTabRow: View, Equatable {
           .layoutPriority(1)
       }
       .frame(height: M.firstLine)
-      AgentRightNowLine(rightNow: row.rightNow)
-        .accessibilityIdentifier("agents.row.rightNow")
+      if let rightNow = row.rightNow {
+        AgentRightNowLine(rightNow: rightNow)
+          .accessibilityIdentifier("agents.row.rightNow")
+      }
       if let shells = row.backgroundShells {
         AgentBackgroundShellsLine(text: shells)
           .accessibilityIdentifier("agents.row.backgroundShells")
