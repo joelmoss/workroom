@@ -8,10 +8,22 @@ import WorkroomDomain
 // never takes the keyboard: the list, or the terminal, keeps it. Hidden from VoiceOver, since the
 // row's own label reads everything the card shows; a UI-test launch keeps it visible to XCUITest.
 
-/// The card's panel: never key or main, so the keyboard stays where it is.
+/// The card's panel: never key or main, so the keyboard stays where it is. Not there for VoiceOver
+/// at all, the window nor what it holds (#922 story 55): the row's label reads everything the
+/// card shows. A UI-test launch keeps both, so XCUITest finds the card.
 final class AgentCardPanel: NSPanel {
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }
+
+  private var isExposed: Bool { AppEnvironment.current.isFixture }
+
+  override func isAccessibilityElement() -> Bool {
+    isExposed && super.isAccessibilityElement()
+  }
+
+  override func accessibilityChildren() -> [Any]? {
+    isExposed ? super.accessibilityChildren() : []
+  }
 }
 
 /// Where the card's window is and what it holds, for the views it hosts.
