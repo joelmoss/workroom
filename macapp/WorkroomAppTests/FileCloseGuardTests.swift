@@ -262,6 +262,23 @@ final class FileCloseGuardTests: XCTestCase {
       Dictionary(uniqueKeysWithValues: mixed.map { ($0.key.path, $0.survives) }),
       ["a.txt": true, "b.txt": false], "only the root checkout's file survives")
     XCTAssertNotNil(projects.project(at: "/p"), "Cancel deletes nothing")
+
+    // Every scope destroys a remote workroom, config-only too: its files can't be saved.
+    let remote = Project(
+      path: "/p", vcs: "git",
+      workrooms: [
+        Workroom(
+          name: "w", path: "/p/w", vcsName: "w", warnings: [],
+          host: HostDescriptor(driver: "container", id: UUID()))
+      ])
+    store.deleteProjectAskingUnsaved(remote, scope: .configOnly)
+    try await waitUntil { answers.asked.count == 4 }
+    guard case .sheet(.delete(project: true), let configOnly, true) = answers.asked[3] else {
+      return XCTFail("a remote workroom's files go: the delete sheet, got \(answers.asked[3])")
+    }
+    XCTAssertEqual(
+      Dictionary(uniqueKeysWithValues: configOnly.map { ($0.key.path, $0.survives) }),
+      ["a.txt": true, "b.txt": false], "the remote workroom's file goes")
   }
 
   /// Two projects' same-named workrooms are two groups, each under its project's name.

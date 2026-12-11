@@ -130,7 +130,9 @@ extension WorkroomLifecycle {
         deletingWorkrooms.remove(targetID)
         AgentsEndedStore.shared.endDeleting(agentsKey.0, on: agentsKey.1, deleted: false)
         await window.reload()
-        presentTeardownFailure(workroom, in: project, error: error, log: log, from: window)
+        presentTeardownFailure(
+          workroom, in: project, error: error, log: log, discardingUnsaved: discardingUnsaved,
+          from: window)
       }
     }
   }
@@ -166,10 +168,12 @@ extension WorkroomLifecycle {
   }
 
   /// Teardown failed (it ran in the background): the error sheet says why (which script, and that it
-  /// exited non-zero), with what the script printed in a scrolling box beneath.
+  /// exited non-zero), with what the script printed in a scrolling box beneath. Its retries
+  /// (Approve, Delete Anyway) carry `discardingUnsaved` on: the person already chose to discard
+  /// them, and the tabs that showed them are gone.
   private func presentTeardownFailure(
     _ workroom: Workroom, in project: Project, error: Error, log: ScriptLogSession,
-    from window: any LifecycleWindow
+    discardingUnsaved: [FileDocuments.Key], from window: any LifecycleWindow
   ) {
     let modals = window.modals
     window.present(error)
@@ -189,7 +193,9 @@ extension WorkroomLifecycle {
       guard let window, let project = self.projectStore.project(at: path),
         let workroom = project.workrooms.first(where: { $0.name == name })
       else { return }
-      self.deleteWorkroom(workroom, in: project, skipTeardown: skipTeardown, from: window)
+      self.deleteWorkroom(
+        workroom, in: project, skipTeardown: skipTeardown, discardingUnsaved: discardingUnsaved,
+        from: window)
     }
     let deleteAnyway = ErrorAction(label: "Delete Anyway") { deleteAgain(true) }
     modals.errorAction = deleteAnyway
@@ -422,7 +428,8 @@ extension WorkroomLifecycle {
         endDeleting(false)
         await window.reload()
         self.presentDeleteProjectFailure(
-          project, scope: scope, error: error, log: log, from: window)
+          project, scope: scope, error: error, log: log, discardingUnsaved: discardingUnsaved,
+          from: window)
       }
     }
   }
@@ -452,10 +459,11 @@ extension WorkroomLifecycle {
 
   /// Project deletion failed in the background: the error sheet says why, with any captured cascade
   /// teardown output in a scrolling box beneath. `log` is nil for a config-only delete (no teardown
-  /// ran), which shows the error alone.
+  /// ran), which shows the error alone. Its retry carries `discardingUnsaved` on, as
+  /// `presentTeardownFailure`'s do.
   private func presentDeleteProjectFailure(
     _ project: Project, scope: DeleteProjectScope, error: Error, log: ScriptLogSession?,
-    from window: any LifecycleWindow
+    discardingUnsaved: [FileDocuments.Key], from window: any LifecycleWindow
   ) {
     let modals = window.modals
     window.present(error)
@@ -476,7 +484,9 @@ extension WorkroomLifecycle {
       [weak window] in
       // As it is now: a remote workroom taken down before the failure is gone from it (C4).
       guard let window, let project = self.projectStore.project(at: path) else { return }
-      self.deleteProject(project, scope: scope, skipTeardown: true, from: window)
+      self.deleteProject(
+        project, scope: scope, skipTeardown: true, discardingUnsaved: discardingUnsaved,
+        from: window)
     }
   }
 }
