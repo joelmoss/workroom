@@ -41,10 +41,12 @@ struct EdgeRevealReducer: Equatable {
 
   private(set) var sensorHover = false
   private(set) var panelHover = false
+  private(set) var cardHover = false
   private(set) var revealed = false
 
-  /// The panel should be visible while the cursor is over the sensor strip OR the panel itself.
-  var wantsVisible: Bool { sensorHover || panelHover }
+  /// The panel should be visible while the cursor is over the sensor strip OR the panel itself, or
+  /// a card beside it.
+  var wantsVisible: Bool { sensorHover || panelHover || cardHover }
 
   mutating func setSensorHover(_ value: Bool) -> Effect {
     sensorHover = value
@@ -53,6 +55,15 @@ struct EdgeRevealReducer: Equatable {
 
   mutating func setPanelHover(_ value: Bool) -> Effect {
     panelHover = value
+    return reconcile()
+  }
+
+  /// The pointer is over a window the panel's content opened beside it, outside its bounds (the
+  /// Agents view's agent card, #925): it holds a revealed panel as hovering it does, but never
+  /// reveals a hidden one.
+  mutating func setCardHover(_ value: Bool) -> Effect {
+    guard revealed || !value else { return .none }
+    cardHover = value
     return reconcile()
   }
 
@@ -83,6 +94,7 @@ struct EdgeRevealReducer: Equatable {
     let wasActive = revealed || sensorHover || panelHover
     sensorHover = false
     panelHover = false
+    cardHover = false
     revealed = false
     return wasActive
   }
@@ -94,6 +106,7 @@ struct EdgeRevealReducer: Equatable {
     guard revealed else { return false }
     sensorHover = false
     panelHover = false
+    cardHover = false
     revealed = false
     return true
   }
@@ -121,6 +134,7 @@ struct EdgeRevealSidebar<Content: View>: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var reducer = EdgeRevealReducer()
   @State private var hideTask: Task<Void, Never>?
+  @State private var cardHover = EdgeRevealCardHover()
 
   /// Debounce before hiding after the cursor leaves — long enough to cross the button→panel gap (the
   /// lower title-bar between the toggle button and the panel below it) without a flicker, short enough
@@ -176,6 +190,11 @@ struct EdgeRevealSidebar<Content: View>: View {
 
   private var panel: some View {
     content()
+      // The Agents view's agent card, beside the panel, holds it while the pointer is in it.
+      .environment(\.edgeRevealCardHover, cardHover)
+      .onAppear {
+        cardHover.handler = { hovering in apply { $0.setCardHover(hovering) } }
+      }
       // Flush to the card's top: the leading sidebar's first element is its view switcher, and the
       // trailing inspector's a full-width header bar, each a bar of its own.
       .frame(width: width)
@@ -342,4 +361,19 @@ struct EdgeRevealSidebars: ViewModifier {
         }
       }
   }
+}
+
+/// Tells an unpinned sidebar's reveal the pointer came onto (true) or left a window its content
+/// opened beside it (the Agents view's agent card), which holds it revealed. A reference, so the
+/// environment holding it never changes with the reveal's updates, as a closure would.
+@MainActor
+final class EdgeRevealCardHover {
+  fileprivate var handler: (Bool) -> Void = { _ in }
+
+  func callAsFunction(_ hovering: Bool) { handler(hovering) }
+}
+
+extension EnvironmentValues {
+  /// The reveal's card hover, inside an unpinned sidebar; nil in the docked one.
+  @Entry var edgeRevealCardHover: EdgeRevealCardHover? = nil
 }

@@ -28,6 +28,7 @@ struct AgentsSidebarList: View {
   @State private var pointerOverCard = false
   @FocusState private var listFocused: Bool
   @Environment(\.agentsFocusedSession) private var focusedSession
+  @Environment(\.edgeRevealCardHover) private var edgeRevealCardHover
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.themeTokens) private var tokens
 
@@ -125,9 +126,12 @@ struct AgentsSidebarList: View {
       self.follower = follower
       AgentsTicker.shared.begin()
       let window = AgentCardWindow(presenter: presenter, list: list)
+      let holdReveal = edgeRevealCardHover
       window.onPointerInCard = { inside in
         pointerOverCard = inside
         holdOrder()
+        // An unpinned sidebar stays out while the pointer reads its card.
+        holdReveal?.callAsFunction(inside)
       }
       cardWindow = window
     }

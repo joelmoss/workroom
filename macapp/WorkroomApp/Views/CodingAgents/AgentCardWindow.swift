@@ -57,10 +57,40 @@ final class AgentCardWindow {
   /// The empty edge around the card its drawn shadow falls in, as the switcher rail's.
   static let shadowMargin = SwitcherRailLayout.shadowMargin
 
+  private var observers: [NSObjectProtocol] = []
+
   init(presenter: AgentCardPresenter, list: AgentsList) {
     self.presenter = presenter
     self.list = list
     Self.live.insert(self)
+    let center = NotificationCenter.default
+    // Leaving the app (⌘Tab with the pointer in the card) may never say the pointer left: the
+    // card closes rather than come back over the user's work.
+    observers.append(
+      center.addObserver(
+        forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated { self?.presenter.stop() }
+      })
+    // The user scrolling the list, with a wheel or a trackpad: the card would point at a row that
+    // has moved. Programmatic scrolls (↑ and ↓ bringing a row into view) aren't live scrolls.
+    observers.append(
+      center.addObserver(
+        forName: NSScrollView.willStartLiveScrollNotification, object: nil, queue: .main
+      ) { [weak self] note in
+        guard let scrollView = note.object as? NSScrollView else { return }
+        MainActor.assumeIsolated { self?.liveScrollStarted(in: scrollView) }
+      })
+  }
+
+  private func liveScrollStarted(in scrollView: NSScrollView) {
+    guard presenter.openRow != nil, let anchor = listAnchor, let window = anchor.window,
+      scrollView.window === window
+    else { return }
+    let list = anchor.convert(anchor.bounds, to: nil)
+    let scrolled = scrollView.convert(scrollView.bounds, to: nil)
+    guard scrolled.contains(NSPoint(x: list.midX, y: list.midY)) else { return }
+    presenter.scrolled()
   }
 
   // MARK: Anchors
@@ -109,6 +139,8 @@ final class AgentCardWindow {
   func tearDown() {
     hide()
     Self.live.remove(self)
+    for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    observers = []
     panel?.close()
     panel = nil
   }
