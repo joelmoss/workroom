@@ -25,8 +25,8 @@
 //! record it last saw for a session that ended any way but its tab being closed (#824).
 //!
 //! The decisions in `apply`, the owner check and the exit grace (`check_exit`, `watch_owners`,
-//! both now in `owners`) are ported from herdr-core (herdrdev/herdr-core#429, `crates/herdr-core/src/resume.rs` at
-//! `0cb50d57832f3ebb69157ce7f023fbbc520181a8`), Licensed under the Apache License, Version 2.0
+//! both now in `owners`) are ported from herdr-core (herdrdev/herdr-core v0.1.23, `crates/herdr-core/src/resume.rs` at
+//! `d21484342a1431b018f41e753b328ad049983649`), Licensed under the Apache License, Version 2.0
 //! (`resume/LICENSE`). Changed from the original for Workroom: the state is a session's, not a
 //! kept terminal's; each report's outcome is returned so the daemon can log why one did not count;
 //! the record carries when it was reported; the grace runs on a monotonic clock and a hand-off

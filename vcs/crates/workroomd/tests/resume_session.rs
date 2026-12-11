@@ -1216,3 +1216,33 @@ fn the_losing_create_of_two_resumes_attaches_and_discards_its_file() {
         "both attaches made their file within the first's 5 s pause, so one create lost: {log}"
     );
 }
+
+/// Value: protects=a resumed program starting with SIGPIPE at its default, as its shell would
+/// start it, so one writing to a closed pipe ends rather than spinning on EPIPE;
+/// fails_when=the helper `execv`s the program with the SIGPIPE Rust's runtime ignores in it;
+/// why_new=ported from herdr-core 2e8043a (#433), which resets it before its `execv`; seam=the
+/// helper run directly, with no daemon or shell
+#[test]
+fn a_resumed_program_gets_sigpipe_at_its_default() {
+    let workspace = Workspace::new("resume-sigpipe");
+    let session = "3f0b8d6e-5a1c-4e2f-9b7d-0c4a6e8f2d19";
+    let file = app_launch_file(
+        &workspace,
+        session,
+        &["/bin/sh", "-c", "kill -PIPE $$; exit 0"],
+        &workspace,
+    );
+    let output = Command::new(common::daemon_binary())
+        .arg("resume-launch")
+        .arg(&file)
+        .output()
+        .expect("run the helper");
+    // A shell reports a job a signal ended as 128 and the signal; the helper does too.
+    assert_eq!(
+        output.status.code(),
+        Some(128 + libc::SIGPIPE),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

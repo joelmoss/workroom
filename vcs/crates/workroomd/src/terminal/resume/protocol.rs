@@ -2,8 +2,8 @@
 //! checking their `mac` and `time`, and parsing what they ask for. Pure functions, with no session
 //! or process state; `super::Resume` decides what an accepted report does.
 //!
-//! Ported from herdr-core (herdrdev/herdr-core#429, `crates/herdr-core/src/resume/protocol.rs` at
-//! `0cb50d57832f3ebb69157ce7f023fbbc520181a8`), Licensed under the Apache License, Version 2.0
+//! Ported from herdr-core (herdrdev/herdr-core v0.1.23, `crates/herdr-core/src/resume/protocol.rs` at
+//! `d21484342a1431b018f41e753b328ad049983649`), Licensed under the Apache License, Version 2.0
 //! (`LICENSE` beside this file). Changed from the original for Workroom: SHA-256 and base64 come
 //! from this crate's `util` instead of herdr-core's; the reasons a report is ignored are returned
 //! (`super::Reason`, shared with every other reason a report doesn't count) so the daemon can log

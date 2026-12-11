@@ -3,8 +3,8 @@
 //! program's helper in the foreground (`foreground_process`).
 //!
 //! The owner check and the exit grace (`check_owner`, `Resume::check_exit`, `watch_owners`) are
-//! ported from herdr-core (herdrdev/herdr-core#429, `crates/herdr-core/src/resume.rs` at
-//! `0cb50d57832f3ebb69157ce7f023fbbc520181a8`), Licensed under the Apache License, Version 2.0
+//! ported from herdr-core (herdrdev/herdr-core v0.1.23, `crates/herdr-core/src/resume.rs` at
+//! `d21484342a1431b018f41e753b328ad049983649`), Licensed under the Apache License, Version 2.0
 //! (`LICENSE` beside this file). Changed from the original for Workroom as the parent module's
 //! header says; moved here from it, and the owner check returns its `Reason`.
 
