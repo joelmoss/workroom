@@ -152,12 +152,23 @@ final class FileTabUITests: XCTestCase {
 
     let font = app.popUpButtons["settings.control.editorFontFamily"]
     XCTAssertTrue(font.waitForExistence(timeout: 5))
-    XCTAssertTrue(
-      (font.value as? String)?.hasPrefix("Same as Terminal") == true,
-      "the font follows the terminal's by default; got \(String(describing: font.value))")
+    XCTAssertEqual(
+      font.value as? String, "JetBrains Mono (Built-in)",
+      "the editor's own font, not the terminal's")
+    XCTAssertTrue(app.sliders["settings.control.editorLineHeight"].exists, "no Line height")
+    let shape = app.popUpButtons["settings.control.editorCaretShape"]
+    XCTAssertTrue(shape.exists, "no cursor Shape")
+    XCTAssertEqual(shape.value as? String, "Bar")
+    XCTAssertTrue(app.switches["settings.control.editorCaretBlinks"].exists, "no Blink")
 
     let restore = app.buttons["settings.control.editorRestoreDefaults"]
     XCTAssertFalse(restore.isEnabled, "nothing to restore at the defaults")
+    shape.click()
+    app.menuItems["Block"].click()
+    XCTAssertTrue(restore.waitForEnabled(), "a cursor change can be restored")
+    restore.click()
+    XCTAssertTrue(restore.waitForEnabled(false), "restored to the defaults")
+    XCTAssertEqual(shape.value as? String, "Bar")
     // A grouped Form's toggle is a switch.
     let wrap = app.switches["settings.control.editorSoftWrap"]
     XCTAssertTrue(wrap.waitForExistence(timeout: 5))

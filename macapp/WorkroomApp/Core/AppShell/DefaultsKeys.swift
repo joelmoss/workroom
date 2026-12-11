@@ -201,13 +201,20 @@ extension Defaults.Keys {
   static let terminalCursorBlinks = Key<Bool>(
     "terminalCursorBlinks", default: TerminalTypography.defaults.cursorBlinks, suite: .app)
 
-  /// File tabs' font and wrap (Settings ▸ Editor, #895), read through `EditorTypography`.
-  /// The font family; "" follows the terminal's.
+  /// File tabs' font, caret and wrap (Settings ▸ Editor, #895), read through `EditorTypography`.
+  /// The font family; "" (saved when the editor could follow the terminal's) is the bundled one.
   static let editorFontFamily = Key<String>(
     "editorFontFamily", default: EditorTypography.defaults.family, suite: .app)
-  /// Points; nil follows the terminal's size.
-  static let editorFontSize = Key<Double?>(
+  /// Points.
+  static let editorFontSize = Key<Double>(
     "editorFontSize", default: EditorTypography.defaults.size, suite: .app)
+  /// A multiple of the font's own line height.
+  static let editorLineHeight = Key<Double>(
+    "editorLineHeight", default: EditorTypography.defaults.lineHeight, suite: .app)
+  static let editorCaretShape = Key<EditorCaretShape>(
+    "editorCaretShape", default: EditorTypography.defaults.caretShape, suite: .app)
+  static let editorCaretBlinks = Key<Bool>(
+    "editorCaretBlinks", default: EditorTypography.defaults.caretBlinks, suite: .app)
   /// Whether a file tab wraps long lines, unless View ▸ Soft Wrap says otherwise for it.
   static let editorSoftWrap = Key<Bool>(
     "editorSoftWrap", default: EditorTypography.defaults.softWrap, suite: .app)

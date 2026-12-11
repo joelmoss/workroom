@@ -22,6 +22,11 @@ struct FileTextView: NSViewRepresentable {
   var onParse: ((SyntaxDocument) -> Void)? = nil
   let font: NSFont
   let wraps: Bool
+  /// A multiple of the font's own line height (Settings ▸ Editor).
+  var lineHeight: Double = 1
+  /// The caret's shape and blinking (Settings ▸ Editor).
+  var caretShape: CaretShape = .bar
+  var caretBlinks = true
   let tokens: ThemeTokens
   /// The theme's apply count: a re-apply of the same theme still colours the text again.
   let themeGeneration: Int
@@ -94,11 +99,19 @@ struct FileTextView: NSViewRepresentable {
       coordinator.themeGeneration = themeGeneration
       coordinator.highlighter?.setTokens(tokens)
     }
-    // The caret in the text's colour: the engine's default resolves the system's label colour
-    // once, white in a light theme while the Mac is in Dark Mode.
-    if textView.selectionManager.insertionPointColor != tokens.nsFg {
-      textView.selectionManager.insertionPointColor = tokens.nsFg
+    if textView.lineHeight != CGFloat(lineHeight) {
+      // Every line at the new height, those out of view too; find's matches move with them.
+      textView.lineHeight = CGFloat(lineHeight)
+      coordinator.redrawFind()
     }
+    // The caret in the text's colour: the engine's default resolves the system's label colour
+    // once, white in a light theme while the Mac is in Dark Mode. A block draws the character it
+    // covers in the background's, as a terminal does.
+    let caret: TextSelectionManager = textView.selectionManager
+    if caret.insertionPointColor != tokens.nsFg { caret.insertionPointColor = tokens.nsFg }
+    if caret.caretTextColor != tokens.nsBg { caret.caretTextColor = tokens.nsBg }
+    if caret.caretShape != caretShape { caret.caretShape = caretShape }
+    if caret.caretBlinks != caretBlinks { caret.caretBlinks = caretBlinks }
     if textView.wrapLines != wraps {
       textView.wrapLines = wraps
       container.scrollView.hasHorizontalScroller = !wraps

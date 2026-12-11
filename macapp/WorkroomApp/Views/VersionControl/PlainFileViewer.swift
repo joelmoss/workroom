@@ -31,14 +31,13 @@ struct PlainFileViewer: View {
   /// The shared in-file find state (owned by `AppStore`). The focused viewer feeds it its text.
   @ObservedObject var find: FileFindModel
 
-  // Settings ▸ Editor, and the terminal's font it follows until one is chosen: read in `body`, so
-  // a change there redraws the text at once.
+  // Settings ▸ Editor: read in `body`, so a change there redraws the text at once.
   @Default(.editorFontFamily) private var editorFamily
   @Default(.editorFontSize) private var editorSize
+  @Default(.editorLineHeight) private var editorLineHeight
+  @Default(.editorCaretShape) private var editorCaretShape
+  @Default(.editorCaretBlinks) private var editorCaretBlinks
   @Default(.editorSoftWrap) private var editorSoftWrap
-  @Default(.terminalFontFamily) private var terminalFamily
-  @Default(.terminalFontWeight) private var terminalWeight
-  @Default(.terminalFontSize) private var terminalSize
 
   /// The read, its stale-load guard and its classification. `@State`, so it lives as long as this
   /// view's identity: a retarget to another file reuses it, a reopened tab starts a fresh one.
@@ -67,14 +66,11 @@ struct PlainFileViewer: View {
   /// Editor's.
   static let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
 
-  /// Settings ▸ Editor's font at this tab's zoom.
-  private var editorFont: NSFont {
-    var terminal = TerminalTypography.current
-    terminal.family = terminalFamily
-    terminal.weight = terminalWeight
-    terminal.size = terminalSize
-    return EditorTypography(family: editorFamily, size: editorSize, softWrap: editorSoftWrap)
-      .font(zoom: zoom, terminal: terminal)
+  /// Settings ▸ Editor as it stands.
+  private var editor: EditorTypography {
+    EditorTypography(
+      family: editorFamily, size: editorSize, lineHeight: editorLineHeight,
+      caretShape: editorCaretShape, caretBlinks: editorCaretBlinks, softWrap: editorSoftWrap)
   }
 
   var body: some View {
@@ -176,7 +172,9 @@ struct PlainFileViewer: View {
       FileTextView(
         content: text.content, contentID: text.id, grammar: text.grammar,
         parsed: text.document, onParse: { [text] in text.document = $0 },
-        font: editorFont, wraps: softWrapOverride ?? editorSoftWrap, tokens: tokens,
+        font: editor.font(zoom: zoom), wraps: softWrapOverride ?? editorSoftWrap,
+        lineHeight: editor.effectiveLineHeight, caretShape: editorCaretShape.caretShape,
+        caretBlinks: editorCaretBlinks, tokens: tokens,
         themeGeneration: themeGeneration,
         label: (descriptor.path as NSString).lastPathComponent,
         find: find, findKey: findKey, isFocused: isFocused)
