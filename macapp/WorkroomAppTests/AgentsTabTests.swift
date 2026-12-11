@@ -96,6 +96,29 @@ final class AgentsTabTests: XCTestCase {
     XCTAssertTrue(section.entries.isEmpty)
   }
 
+  /// Value: protects=View ▸ Sidebar ▸ Agents (⌃⌘A) is the keyboard's way into the Agents view's
+  /// list, where ↑ and ↓ open agent cards (#922 story 9), while a click on the switcher's tab
+  /// leaves the keyboard where it is (story 41); fails_when=the menu item doesn't ask the list to
+  /// take the keyboard, the tab's click does, or one request is taken twice;
+  /// seam=AppStore.takeAgentsListKeyboardRequest
+  func testTheAgentsMenuItemGivesTheAgentsListTheKeyboard() {
+    let store = store()
+    store.selectSidebarView(.agents)
+    XCTAssertFalse(store.takeAgentsListKeyboardRequest(), "a tab's click leaves the keyboard")
+
+    store.selectSidebarView(.open)
+    store.showSidebarView(.agents)
+    XCTAssertEqual(store.sidebarView, .agents)
+    XCTAssertTrue(store.takeAgentsListKeyboardRequest(), "the menu item gives the list it")
+    XCTAssertFalse(store.takeAgentsListKeyboardRequest(), "once")
+
+    store.showSidebarView(.agents)
+    XCTAssertTrue(store.takeAgentsListKeyboardRequest(), "with the view already shown too")
+
+    store.showSidebarView(.projects)
+    XCTAssertFalse(store.takeAgentsListKeyboardRequest(), "only Agents' item")
+  }
+
   /// Value: protects=turning the lab off closes the window's Agents tab wherever it is, its
   /// standalone row goes, and the Agents view gives way to Open Tabs; fails_when=the tab or its
   /// row outlives the lab; seam=AppStore.agentsLabDidChange

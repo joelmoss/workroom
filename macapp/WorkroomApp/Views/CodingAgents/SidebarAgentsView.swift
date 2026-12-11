@@ -12,11 +12,14 @@ struct SidebarAgentsView: View {
     VStack(spacing: 0) {
       SidebarAgentsOverviewRow(store: store)
         .padding(.bottom, Spacing.xs)
-      AgentsSidebarList(past: store.agentsPastSessions)
-        .environment(
-          \.agentsFocusedSession, store.showsAgentsTab ? nil : store.focusedTerminalSession
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+      AgentsSidebarList(
+        past: store.agentsPastSessions, keyboardRequested: store.agentsListWantsKeyboard,
+        takeKeyboardRequest: { store.takeAgentsListKeyboardRequest() }
+      )
+      .environment(
+        \.agentsFocusedSession, store.showsAgentsTab ? nil : store.focusedTerminalSession
+      )
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
   }
 }
