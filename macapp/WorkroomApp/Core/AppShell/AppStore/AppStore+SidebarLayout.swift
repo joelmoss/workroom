@@ -76,8 +76,10 @@ extension AppStore {
     selectSidebarView(view)
     if sidebarHasContent, !sidebarVisible { sidebarVisible = true }
     // The keyboard's way into the Agents view's list, where ↑ and ↓ open agent cards (#922). A
-    // click on the switcher's tab (`selectSidebarView`) leaves the keyboard where it is.
-    if view == .agents { agentsListWantsKeyboard = true }
+    // click on the switcher's tab (`selectSidebarView`) leaves the keyboard where it is. Asked
+    // only when the list is there to take it: a request left standing (a sidebar with nothing to
+    // list stays hidden) would take the keyboard from a terminal on a later click on that tab.
+    if view == .agents, sidebarVisible { agentsListWantsKeyboard = true }
   }
 
   /// Whether the Agents view's list was asked to take the keyboard (`showSidebarView(.agents)`),
