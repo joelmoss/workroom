@@ -37,6 +37,18 @@ enum AgentRunningPlace: Equatable, Sendable {
       running.isInWorkroom
       ? .workroom(session: running.session.flatMap(UUID.init(uuidString:))) : .elsewhere
   }
+
+  static let elsewhereNote = "Running in a terminal outside Workroom. Resume it there."
+  /// The conversation runs again in another Workroom terminal (#844).
+  static let workroomNote = "Running again in a Workroom terminal. Resume it there."
+
+  /// What an Ended row's Resume, and its agent card, say while its conversation runs here.
+  var note: String {
+    switch self {
+    case .elsewhere: Self.elsewhereNote
+    case .workroom: Self.workroomNote
+    }
+  }
 }
 
 /// One past conversation in the Ended group (#772): what the program recorded of it, read by the

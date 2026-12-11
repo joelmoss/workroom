@@ -327,7 +327,9 @@ private struct AgentCardRoot: View {
       let session = AgentsDirectory.shared.session(id)
       let status = session.flatMap(AgentChanges.workroomRow(of:))
         .flatMap { VCSStatusService.shared.workroomStatuses[$0] }
-      let card = AgentCard(row: row, session: session, workroomStatus: status)
+      let card = AgentCard(
+        row: row, session: session, workroomStatus: status,
+        runningAgain: AgentsList.runningPlace(of: row, in: list.running))
       let isPeek = presenter.isPeek
       let onScreen: [String] =
         if case .needsYou(let request) = card.content { request.onScreen } else { [] }

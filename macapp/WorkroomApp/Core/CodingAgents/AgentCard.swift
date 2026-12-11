@@ -78,8 +78,8 @@ struct AgentCard: Equatable {
     case idle
     /// The error in full, every line.
     case failed(error: String)
-    /// Its final message, if its last turn left one, and where to resume it; `resume` is nil for a
-    /// conversation nothing can resume (its hooks named none).
+    /// Its final message, if its last turn left one, and where to resume it, or where it runs
+    /// again; `resume` is nil for a conversation nothing can resume (its hooks named none).
     case ended(message: String?, resume: String?)
   }
 
@@ -126,8 +126,12 @@ struct AgentCard: Equatable {
   }
 
   /// The card for `row`, built from `session`, the live session it was built from (nil for an
-  /// ended one the app keeps), and `workroomStatus`, the VCS status of its workroom.
-  init(row: AgentRow, session: AgentSession?, workroomStatus: WorkroomStatus? = nil) {
+  /// ended one the app keeps), and `workroomStatus`, the VCS status of its workroom. `runningAgain`
+  /// is where an Ended row's conversation runs again, if it does (`AgentsList.runningPlace`).
+  init(
+    row: AgentRow, session: AgentSession?, workroomStatus: WorkroomStatus? = nil,
+    runningAgain: AgentRunningPlace? = nil
+  ) {
     id = row.id
     group = row.group
     self.status = row.group.headline(kind: row.waitKind)
@@ -158,7 +162,8 @@ struct AgentCard: Equatable {
       case .ended:
         .ended(
           message: Self.finalMessage(session),
-          resume: row.ended == nil ? nil : Self.resumeFromAgentsTab)
+          // Running again in another terminal: Resume is off, so it says where it runs.
+          resume: row.ended == nil ? nil : runningAgain?.note ?? Self.resumeFromAgentsTab)
       }
     // A kept ended session has no session: its row's prompt, already on one line, is all there is.
     prompt = session == nil ? row.prompt : Self.capped(agent?.prompt)

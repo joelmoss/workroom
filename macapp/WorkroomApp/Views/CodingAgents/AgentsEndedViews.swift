@@ -184,19 +184,14 @@ struct AgentsPastRowView: View, Equatable {
 
   /// What Running elsewhere's rows say of themselves in their tooltip, and an Ended row's Resume
   /// says while its conversation runs elsewhere.
-  static let runningElsewhereHelp = "Running in a terminal outside Workroom. Resume it there."
+  static let runningElsewhereHelp = AgentRunningPlace.elsewhereNote
 
   /// What an Ended row's Resume says while its conversation runs again in another Workroom
   /// terminal (#844).
-  static let runningInWorkroomHelp = "Running again in a Workroom terminal. Resume it there."
+  static let runningInWorkroomHelp = AgentRunningPlace.workroomNote
 
   /// What an Ended row's Resume says while its conversation runs again at `place`.
-  static func runningHelp(_ place: AgentRunningPlace) -> String {
-    switch place {
-    case .elsewhere: runningElsewhereHelp
-    case .workroom: runningInWorkroomHelp
-    }
-  }
+  static func runningHelp(_ place: AgentRunningPlace) -> String { place.note }
 
   var body: some View {
     HStack(alignment: .top, spacing: M.columnGap) {

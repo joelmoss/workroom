@@ -98,7 +98,12 @@ struct AgentCardView: View {
       screenPart
     case .ended(let message, let resume):
       if let message { AgentCardMessage(text: message) }
-      if let resume { AgentCardNote(text: resume, systemImage: "arrow.clockwise") }
+      if let resume {
+        // Where it runs again reads as a terminal, as its row's Resume does.
+        AgentCardNote(
+          text: resume,
+          systemImage: resume == AgentCard.resumeFromAgentsTab ? "arrow.clockwise" : "terminal")
+      }
     }
     if !card.shells.isEmpty {
       AgentCardBackground(
