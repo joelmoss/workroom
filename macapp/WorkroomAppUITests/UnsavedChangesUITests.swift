@@ -53,6 +53,14 @@ final class UnsavedChangesUITests: XCTestCase {
     ).firstMatch
   }
 
+  /// Clicks Close on the context menu just opened: the hittable one, never File ▸ Close, which
+  /// closes the window.
+  private func chooseClose(_ app: XCUIApplication) {
+    let close = app.waitForHittableMenuItem(titled: "Close")
+    XCTAssertNotNil(close, "the chip's menu offers Close")
+    close?.click()
+  }
+
   private func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval = 10) {
     let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
     wait(for: [gone], timeout: timeout)
@@ -89,8 +97,7 @@ final class UnsavedChangesUITests: XCTestCase {
     let chip = element(app, id: unsavedChip(app).identifier)
 
     chip.rightClick()
-    XCTAssertNotNil(app.waitForHittableMenuItem(titled: "Close"), "the chip's menu offers Close")
-    app.menuItems["Close"].firstMatch.click()
+    chooseClose(app)
     let saveAll = app.buttons["Save All & Close"]
     XCTAssertTrue(saveAll.waitForExistence(timeout: 5), "the unsaved changes sheet asks")
     XCTAssertTrue(app.buttons["Discard & Close"].exists)
@@ -103,8 +110,7 @@ final class UnsavedChangesUITests: XCTestCase {
     XCTAssertTrue(unsavedChip(app).exists, "Cancel keeps the workroom open, unsaved")
 
     chip.rightClick()
-    XCTAssertNotNil(app.waitForHittableMenuItem(titled: "Close"))
-    app.menuItems["Close"].firstMatch.click()
+    chooseClose(app)
     XCTAssertTrue(saveAll.waitForExistence(timeout: 5))
     saveAll.click()
     waitUntilGone(chip)

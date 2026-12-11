@@ -250,7 +250,30 @@ final class FileCloseGuardTests: XCTestCase {
     guard case .sheet(.close, _, true) = answers.asked[1] else {
       return XCTFail("config-only keeps the files: the close sheet, got \(answers.asked[1])")
     }
+
+    // Delete Project & N Workrooms keeps the root checkout: its files can be saved, the
+    // workroom's can't, in the one delete sheet.
+    store.deleteProjectAskingUnsaved(project, scope: .workrooms)
+    try await waitUntil { answers.asked.count == 3 }
+    guard case .sheet(.delete(project: true), let mixed, true) = answers.asked[2] else {
+      return XCTFail("the delete sheet, got \(answers.asked[2])")
+    }
+    XCTAssertEqual(
+      Dictionary(uniqueKeysWithValues: mixed.map { ($0.key.path, $0.survives) }),
+      ["a.txt": true, "b.txt": false], "only the root checkout's file survives")
     XCTAssertNotNil(projects.project(at: "/p"), "Cancel deletes nothing")
+  }
+
+  /// Two projects' same-named workrooms are two groups, each under its project's name.
+  func testSameNamedWorkroomsInTwoProjectsAreTwoGroups() {
+    let one = TerminalTarget(
+      id: .workroom(project: "/src/one", name: "main"), title: "main", path: "/src/one/main",
+      unavailability: nil)
+    let two = TerminalTarget(
+      id: .workroom(project: "/src/two", name: "main"), title: "main", path: "/src/two/main",
+      unavailability: nil)
+    XCTAssertNotEqual(FileCloseGuard.group(of: one), FileCloseGuard.group(of: two))
+    XCTAssertEqual(FileCloseGuard.group(of: one).title, "one / main")
   }
 
   // MARK: Quitting

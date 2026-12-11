@@ -337,6 +337,44 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
       try String(contentsOf: root.appendingPathComponent("b.txt"), encoding: .utf8), "theirs\n")
   }
 
+  /// A delete that keeps some files on disk (a project's root checkout when only its workrooms
+  /// go): Save All saves those, and the rest are handed back to discard with the delete.
+  func testADeleteSavesOnlyTheFilesItKeeps() async throws {
+    let (documents, root, location) = try await documents(
+      ["kept.txt": Data("k\n".utf8), "gone.txt": Data("g\n".utf8)], route: .local)
+    let kept = await open("kept.txt", documents, root, location)
+    let gone = await open("gone.txt", documents, root, location)
+    for document in [kept, gone] { document.edit(in: NSRange(location: 0, length: 0), with: "1") }
+
+    var asked: [FileCloseGuard.Question] = []
+    let discarding = await FileCloseGuard.decide(
+      [.init(document: kept, survives: true), .init(document: gone)],
+      for: .delete(project: true), grouped: true
+    ) {
+      asked.append($0)
+      return .save
+    }
+    XCTAssertEqual(discarding, [gone.key], "the deleted file's changes go with the delete")
+    XCTAssertEqual(asked.count, 1, "one sheet")
+    XCTAssertFalse(kept.isDirty)
+    XCTAssertEqual(
+      try String(contentsOf: root.appendingPathComponent("kept.txt"), encoding: .utf8), "1k\n")
+    XCTAssertEqual(
+      try String(contentsOf: root.appendingPathComponent("gone.txt"), encoding: .utf8), "g\n",
+      "Save All doesn't save a file the delete takes")
+
+    // Only kept files: the delete asks as a close does, with Save.
+    kept.edit(in: NSRange(location: 0, length: 0), with: "2")
+    asked = []
+    _ = await FileCloseGuard.decide(
+      [.init(document: kept, survives: true)], for: .delete(project: true)
+    ) {
+      asked.append($0)
+      return .cancel
+    }
+    XCTAssertEqual(asked, [.unsaved(name: "kept.txt", purpose: .close)])
+  }
+
   /// The commit sheet's warning lists every dirty buffer of its working copy and no other, and
   /// its Save All empties it.
   func testTheCommitWarningListsTheWorkroomsDirtyBuffers() async throws {

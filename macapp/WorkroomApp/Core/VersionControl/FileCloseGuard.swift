@@ -43,6 +43,8 @@ enum FileCloseGuard {
     /// A remote workroom's host: its kind ("exe.dev") and the glyph its rows show.
     var host: String?
     var hostGlyph: String?
+    /// Which workroom it is, so two that share a title stay two groups. Not shown.
+    var target: TerminalTarget.ID?
   }
 
   /// One dirty buffer, as the sheet lists it.
@@ -51,6 +53,9 @@ enum FileCloseGuard {
     var group: Group?
     /// Why the last Save All left it unsaved.
     var reason: String?
+    /// A delete leaves its file on disk (a project's root checkout when only its workrooms go),
+    /// so Save All saves it.
+    var survives = false
 
     var id: FileDocuments.Key { key }
     var name: String { (key.path as NSString).lastPathComponent }
@@ -74,6 +79,8 @@ enum FileCloseGuard {
   struct Entry {
     let document: FileDocument
     var group: Group?
+    /// A delete leaves its file on disk (`Row.survives`).
+    var survives = false
 
     var key: FileDocuments.Key { document.key }
   }
@@ -141,9 +148,14 @@ enum FileCloseGuard {
 
   static func group(of target: TerminalTarget) -> Group {
     let remote = target.isRemoteWorkroom
+    // A workroom under its project's name, since two projects can each have a `main`.
+    var title = target.title
+    if case .workroom(let project, _) = target.id {
+      title = "\((project as NSString).lastPathComponent) / \(target.title)"
+    }
     return Group(
-      title: target.title, host: remote ? (target.hostKind ?? "Remote host") : nil,
-      hostGlyph: remote ? target.workroomGlyph : nil)
+      title: title, host: remote ? (target.hostKind ?? "Remote host") : nil,
+      hostGlyph: remote ? target.workroomGlyph : nil, target: target.id)
   }
 
   private static func key(of tab: TerminalTab, in target: TerminalTarget) -> FileDocuments.Key? {
@@ -185,6 +197,8 @@ enum FileCloseGuard {
       if entry.document.isDirty { remaining.append(entry) }
     }
     guard !remaining.isEmpty else { return [] }
+    // A delete that leaves every one of these files on disk asks as a close does.
+    let purpose = purpose.offersSave || remaining.contains { !$0.survives } ? purpose : .close
     if remaining.count == 1, !purpose.alwaysSheet {
       let document = remaining[0].document
       let name = (document.key.path as NSString).lastPathComponent
@@ -197,18 +211,25 @@ enum FileCloseGuard {
       }
     }
     var reasons: [FileDocuments.Key: String] = [:]
-    while !remaining.isEmpty {
-      let rows = remaining.map { Row(key: $0.key, group: $0.group, reason: reasons[$0.key]) }
+    while true {
+      let rows = remaining.map {
+        Row(key: $0.key, group: $0.group, reason: reasons[$0.key], survives: $0.survives)
+      }
       switch await ask(.sheet(purpose: purpose, rows: rows, grouped: grouped)) {
       case .cancel: return nil
       case .dontSave: return remaining.map(\.key)
       case .save:
-        guard purpose.offersSave else { return nil }
-        reasons = await saveAll(remaining.map(\.document), ask: ask)
-        remaining = remaining.filter(\.document.isDirty)
+        // A delete saves only the files it leaves on disk; the rest go with it.
+        let saving = purpose.offersSave ? remaining : remaining.filter(\.survives)
+        guard !saving.isEmpty else { return nil }
+        reasons = await saveAll(saving.map(\.document), ask: ask)
+        let unsaved = saving.filter(\.document.isDirty)
+        let goes = purpose.offersSave ? [] : remaining.filter { !$0.survives }
+        if unsaved.isEmpty { return goes.map(\.key) }
+        // Ask again about the files still unsaved, with the files the delete takes.
+        remaining = unsaved + goes
       }
     }
-    return []
   }
 
   /// Saves `documents` in order, for a close or the commit sheet's Save All, and says why each one

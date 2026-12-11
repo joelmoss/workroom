@@ -2203,14 +2203,13 @@ final class TerminalPanes {
     assertionFailure("replay must never overwrite a terminal tab's content")
   }
 
-  /// The id of the target's single preview content tab, if one exists (the ≤1-preview invariant).
-
   /// Whether `tab` is a file tab whose buffer has unsaved changes.
   private static func showsUnsavedChanges(_ tab: TerminalTab, in target: TerminalTarget) -> Bool {
     guard case .file(let descriptor) = tab.content else { return false }
     return FileDocuments.shared.isDirty(.init(file: descriptor, in: target))
   }
 
+  /// The id of the target's single preview content tab, if one exists (the ≤1-preview invariant).
   private func previewTabID(in target: TerminalTarget.ID) -> TerminalTab.ID? {
     heldTabs(target).first(where: \.isPreview)?.id
   }

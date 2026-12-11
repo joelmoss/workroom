@@ -17,7 +17,7 @@ extension WorkroomLifecycle {
   /// delete does, even with `skipTeardown`: Cancel Creation runs no script, but never forgets a
   /// folder it left.
   /// `discardingUnsaved`: the buffers whose unsaved changes the person chose to discard
-  /// (`AppStore.deleteWorkroomAskingUnsaved`, #898), forgotten only once the delete is certain.
+  /// (`AppStore.deleteWorkroomAskingUnsaved`, #898), forgotten only once the delete succeeds.
   func deleteWorkroom(
     _ workroom: Workroom, in project: Project, skipTeardown: Bool = false,
     keepsWhatRemains: Bool = false, discardingUnsaved: [FileDocuments.Key] = [],
@@ -52,8 +52,6 @@ extension WorkroomLifecycle {
     // the delete left it with nothing selected (a solo selected workroom — a split member yields to
     // its survivor).
     let wasSelectedHere = window.selectedTargetID == sid
-    // Past every refusal: the delete goes ahead, so the changes the person discarded go.
-    for key in discardingUnsaved { FileDocuments.shared.discard(key) }
     // Optimistic shared-model removal, visible in every window: drop it from the project list and its
     // shared VCS/CI status now (snappy UI). Terminals stay alive for the graceful stop; the reap +
     // VCS teardown follow once the process exits, so a dev server isn't orphaned against a deleted dir.
@@ -80,16 +78,20 @@ extension WorkroomLifecycle {
       await self.reap([targetID])
       self.startWorkroomTeardown(
         workroom, in: project, remote: remote, skipTeardown: skipTeardown,
-        keepsWhatRemains: keepsWhatRemains, hostGone: hostGone, from: window)
+        keepsWhatRemains: keepsWhatRemains, hostGone: hostGone,
+        discardingUnsaved: discardingUnsaved, from: window)
     }
   }
 
   /// Run the VCS teardown (worktree/workspace removal) in the background, surfacing any failure with
   /// its captured output in an alert. Split out of `deleteWorkroom` so the run command can stop first
   /// (issue #7) — the worktree must not be deleted while its dev server still holds the directory.
+  /// `discardingUnsaved` is forgotten once the teardown succeeds; a failed one keeps the buffers,
+  /// so the workroom that stays has its changes when its files open again.
   private func startWorkroomTeardown(
     _ workroom: Workroom, in project: Project, remote: RemoteProvisioning.Environment?,
-    skipTeardown: Bool, keepsWhatRemains: Bool, hostGone: Bool, from window: any LifecycleWindow
+    skipTeardown: Bool, keepsWhatRemains: Bool, hostGone: Bool,
+    discardingUnsaved: [FileDocuments.Key], from window: any LifecycleWindow
   ) {
     let targetID = TargetID.workroom(project: project.path, name: workroom.name)
     let agentsTarget = workroom.target(inProject: project.path)
@@ -118,6 +120,8 @@ extension WorkroomLifecycle {
         // must not report a delete that succeeded as an error.
         await window.load(warnings: "fast", surfaceErrors: false)
         deletingWorkrooms.remove(targetID)
+        // The delete is done: the changes the person discarded go with it.
+        for key in discardingUnsaved { FileDocuments.shared.discard(key) }
         AgentsEndedStore.shared.endDeleting(agentsKey.0, on: agentsKey.1, deleted: true)
         await runHeldHostSweep(from: window)
       } catch {
@@ -281,7 +285,7 @@ extension WorkroomLifecycle {
   /// the CLI returns the config is already dropped — a subsequent Trash failure leaves the project
   /// removed and is reported on its own (we do NOT restore it), listing the dirs left behind.
   /// `skipTeardown` runs no workroom's teardown script: Delete Anyway, after one failed.
-  /// `discardingUnsaved`: as for `deleteWorkroom`, forgotten only once the delete is certain.
+  /// `discardingUnsaved`: as for `deleteWorkroom`, forgotten only once the delete succeeds.
   func deleteProject(
     _ project: Project, scope: DeleteProjectScope, skipTeardown: Bool = false,
     discardingUnsaved: [FileDocuments.Key] = [], from window: any LifecycleWindow
@@ -327,8 +331,6 @@ extension WorkroomLifecycle {
       window.modals.errorTitle = "Can't delete \(project.displayName)"
       return
     }
-    // Past every refusal: the delete goes ahead, so the changes the person discarded go.
-    for key in discardingUnsaved { FileDocuments.shared.discard(key) }
     // Tombstone it so a reload while the teardown runs can't republish it (#287), the project-level
     // twin of `deleteWorkroom`'s. Lifted once config has dropped it, or before the failure reload.
     deletingProjects.insert(project.path)
@@ -409,6 +411,9 @@ extension WorkroomLifecycle {
         // Quiet: a failed `list` must not report a delete that succeeded as an error.
         await window.load(warnings: "fast", surfaceErrors: false)
         self.deletingProjects.remove(project.path)
+        // The delete is done: the changes the person discarded go with it. A failed one keeps
+        // them, for the project that stays.
+        for key in discardingUnsaved { FileDocuments.shared.discard(key) }
         endDeleting(true)
         await self.runHeldHostSweep(from: window)
       } catch {

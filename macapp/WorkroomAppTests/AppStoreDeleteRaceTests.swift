@@ -1,6 +1,7 @@
 import Foundation
 import Synchronization
 import WorkroomDomain
+import WorkroomVCS
 import XCTest
 
 @testable import Workroom
@@ -310,6 +311,36 @@ final class AppStoreDeleteRaceTests: XCTestCase {
       { self.workroomNames(store) == ["a", "b"] }, "failed teardown restores the workroom")
     XCTAssertFalse(
       store.lifecycle.deletingWorkrooms.contains(targetID("a")), "tombstone cleared on failure")
+  }
+
+  /// Changes the person chose to discard go only once the delete succeeds (#898): a failed
+  /// teardown keeps the workroom, so it keeps them too.
+  func testDiscardedChangesGoOnlyWhenTheDeleteSucceeds() async {
+    let a = workroom("a")
+    let key = FileDocuments.Key(directory: a.path, path: "README.md", location: nil)
+    let document = FileDocuments.shared.document(for: key)
+    defer { FileDocuments.shared.discard(key) }
+    document.apply(FileContents(data: Data("text\n".utf8), access: .writable))
+    document.edit(in: NSRange(location: 0, length: 0), with: "more ")
+
+    let failing = DeleteRaceFakeCLI()
+    failing.listResult = [project([a])]
+    failing.deleteFails = true
+    failing.allowDelete = true
+    let store = makeStore(failing)
+    await store.reload()
+    store.lifecycle.deleteWorkroom(a, in: project([a]), discardingUnsaved: [key], from: store)
+    await waitUntil({ self.workroomNames(store) == ["a"] }, "failed teardown restores it")
+    XCTAssertTrue(FileDocuments.shared.isDirty(key), "a failed delete keeps the changes")
+
+    let succeeding = DeleteRaceFakeCLI()
+    succeeding.listResult = [project([a])]
+    succeeding.allowDelete = true
+    let other = makeStore(succeeding)
+    await other.reload()
+    succeeding.listResult = [project([])]
+    other.lifecycle.deleteWorkroom(a, in: project([a]), discardingUnsaved: [key], from: other)
+    await waitUntil({ !FileDocuments.shared.isDirty(key) }, "a delete that succeeds drops them")
   }
 
   /// A failed teardown keeps the CLI's reason as the message and shows the script's output apart,
