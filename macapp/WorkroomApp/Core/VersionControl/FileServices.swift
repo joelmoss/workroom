@@ -135,6 +135,32 @@ struct NativeFileProvider: FileProviding {
     }
   }
 
+  /// A file tab's read when this Mac's daemon can't be reached: the bytes, and whether the daemon
+  /// would write the file, judged as its `read` judges it (`.git`, then the file, then its folder:
+  /// the save's rename needs the folder). Saving still needs the daemon (ADR 0088).
+  func readContents(path: String, maxBytes: Int) async throws -> FileContents {
+    let root = context.location.path
+    return try await runBlocking {
+      let data = try Self.readVerified(
+        root: root, relative: path, symlinks: .followWithinRoot, maxBytes: maxBytes)
+      return FileContents(data: data, access: Self.access(root: root, relative: path))
+    }
+  }
+
+  /// Whether the daemon would write `relative` under `root`: the daemon's `unwritable` rule.
+  static func access(root: String, relative: String) -> FileAccess {
+    let path = (root as NSString).appendingPathComponent(relative)
+    guard let real = realPath(path), let realRoot = realPath(root) else { return .writable }
+    let inside = URL(fileURLWithPath: real).pathComponents.dropFirst(
+      URL(fileURLWithPath: realRoot).pathComponents.count)
+    if inside.contains(where: { $0.lowercased() == ".git" }) { return .readOnly(.gitDirectory) }
+    if Darwin.access(real, W_OK) != 0 { return .readOnly(.filePermission) }
+    if Darwin.access((real as NSString).deletingLastPathComponent, W_OK) != 0 {
+      return .readOnly(.folderPermission)
+    }
+    return .writable
+  }
+
   /// Only a remote pane resolves on the host; a local pane's ⌘-click has this Mac's filesystem.
   ///
   /// ponytail: unimplemented natively, since nothing local calls it. Port the daemon's
@@ -282,6 +308,14 @@ struct LocalFallbackFileProvider: FileProviding {
     }
   }
 
+  func readContents(path: String, maxBytes: Int) async throws -> FileContents {
+    do {
+      return try await primary.readContents(path: path, maxBytes: maxBytes)
+    } catch is HostConnectionError {
+      return try await fallback.readContents(path: path, maxBytes: maxBytes)
+    }
+  }
+
   func resolve(path: String) async throws -> String {
     do {
       return try await primary.resolve(path: path)
@@ -312,10 +346,29 @@ struct UnavailableFileProvider: FileProviding {
   func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
     throw failure
   }
+  func readContents(path: String, maxBytes: Int) async throws -> FileContents { throw failure }
   func resolve(path: String) async throws -> String { throw failure }
   func watch(root: String, onEvent: @escaping @Sendable (FileWatchEvent) -> Void) async throws
     -> FileWatchHandle?
   { throw failure }
+}
+
+/// A save on a host's connection, held to the lease that produced it as `HostFileProvider` is: a
+/// save on a connection since replaced fails rather than going out on the new one. Never retried:
+/// a write that failed part-way may already have replaced the file (ADR 0088).
+struct HostFileWriter: FileWriting {
+  let context: FileContext
+  let service: FileWriting
+  let manager: HostConnectionManager
+  let lease: HostConnectionManager.Lease
+
+  func write(path: String, content: Data, expectedSHA256: String) async throws
+    -> FileWriteResult
+  {
+    try await manager.perform(on: lease) {
+      try await service.write(path: path, content: content, expectedSHA256: expectedSHA256)
+    }
+  }
 }
 
 /// Retains the connection generation that produced the service, like `HostRepositoryReader`: a call
@@ -339,6 +392,11 @@ struct HostFileProvider: FileProviding {
   func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
     try await manager.perform(on: lease) {
       try await service.read(path: path, symlinks: symlinks, maxBytes: maxBytes)
+    }
+  }
+  func readContents(path: String, maxBytes: Int) async throws -> FileContents {
+    try await manager.perform(on: lease) {
+      try await service.readContents(path: path, maxBytes: maxBytes)
     }
   }
   func resolve(path: String) async throws -> String {

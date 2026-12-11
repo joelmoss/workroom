@@ -173,6 +173,50 @@ final class FileTabUITests: XCTestCase {
         + "\(fromStart.count) characters, from \(fromStart.prefix(40).debugDescription)")
   }
 
+  /// Typing edits the file tab (#896): its chip's close button gives way to the unsaved dot,
+  /// File ▸ Save turns on, and ⌘S saves it, which takes the dot away and turns Save off again.
+  func testTypingMarksTheTabUnsavedAndCommandSSavesIt() {
+    let app = launchedApp()
+    let text = openGemfile(app)
+    // The chip is one accessibility element: its label carries the dot's "Unsaved changes".
+    let dot = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@", "Unsaved changes")).firstMatch
+    XCTAssertFalse(dot.exists, "a file just opened has no unsaved changes")
+    XCTAssertFalse(isFileMenuItemEnabled(app, "Save"), "nothing to save yet")
+
+    app.typeKey(.upArrow, modifierFlags: .command)
+    app.typeText("# edited ")
+    XCTAssertTrue(dot.waitForExistence(timeout: 5), "an edit shows the unsaved dot")
+    XCTAssertTrue(
+      app.textViews.matching(NSPredicate(format: "value BEGINSWITH %@", "# edited "))
+        .firstMatch.exists, "the text view shows the edit")
+    XCTAssertTrue(isFileMenuItemEnabled(app, "Save"))
+
+    app.typeKey("s", modifierFlags: .command)
+    let gone = NSPredicate(format: "exists == false")
+    let saved = expectation(for: gone, evaluatedWith: dot)
+    wait(for: [saved], timeout: 10)
+    XCTAssertFalse(isFileMenuItemEnabled(app, "Save"), "saved: nothing left to save")
+    _ = text
+  }
+
+  /// File ▸ Save is off with a terminal focused: it saves file tabs only.
+  func testSaveIsOffWithATerminalFocused() {
+    let app = launchedApp()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+    XCTAssertFalse(isFileMenuItemEnabled(app, "Save"))
+  }
+
+  /// Opens File, reads whether `title` is enabled, and closes the menu again.
+  private func isFileMenuItemEnabled(_ app: XCUIApplication, _ title: String) -> Bool {
+    app.menuBars.menuBarItems["File"].click()
+    let item = app.menuBars.menuBarItems["File"].menuItems[title]
+    XCTAssertTrue(item.waitForExistence(timeout: 5), "File has no \(title)")
+    let enabled = item.isEnabled
+    app.typeKey(.escape, modifierFlags: [])
+    return enabled
+  }
+
   /// What `select` selects, copied with ⌘C: "" when nothing reaches the pasteboard.
   private func copied(_ app: XCUIApplication, select: () -> Void) -> String {
     let pasteboard = NSPasteboard.general

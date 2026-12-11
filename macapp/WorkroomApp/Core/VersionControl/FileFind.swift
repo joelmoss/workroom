@@ -137,6 +137,19 @@ final class FileFindModel: ObservableObject {
     recompute(resetCurrent: true)
   }
 
+  /// The same file tab's text, edited (#896): searched again, keeping the current match's index,
+  /// as an editor's find does while you type. `editGeneration` tells the view the new matches come
+  /// from an edit, so it draws them without scrolling away from the caret.
+  func updateSource(text: String, key: AnyHashable? = nil) {
+    guard sourceKey == key else { return setSource(text: text, key: key) }
+    source = .text(text as NSString)
+    editGeneration &+= 1
+    recompute(resetCurrent: false)
+  }
+
+  /// Bumped by `updateSource`: the matches that follow are the same search over edited text.
+  private(set) var editGeneration = 0
+
   func open() { isOpen = true }
 
   func close() {

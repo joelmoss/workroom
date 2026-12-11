@@ -45,6 +45,7 @@ final class RepositoryRouter: @unchecked Sendable {
       localReader: { try await LocalDaemonVCS.shared.reader(context: $0) },
       localWriter: { try await LocalDaemonVCS.shared.writer(context: $0) },
       localFiles: { try await LocalDaemonVCS.shared.files(context: $0) },
+      localFileWriter: { try await LocalDaemonVCS.shared.fileWriter(context: $0) },
       connectRemote: { try await RemoteHosts.shared.reachability.ensureConnected($0) })
   }()
   private let lock = NSLock()
@@ -67,6 +68,9 @@ final class RepositoryRouter: @unchecked Sendable {
   /// nil in every test router that doesn't opt in: `files(for:)` then serves natively, as it did
   /// before the File service existed.
   private let localFiles: (@Sendable (FileContext) async throws -> FileProviding)?
+  /// This Mac's daemon's File service, for saving (#896). nil in a test router that doesn't opt
+  /// in: a local save is then refused, since there is no native writer (ADR 0088).
+  private let localFileWriter: (@Sendable (FileContext) async throws -> FileWriting)?
   /// Brings a remote host's service connection up before a read, write or listing on it: nothing
   /// else connects it for the inspector (#253). nil in tests, whose connections are injected.
   private let connectRemote: (@Sendable (HostID) async throws -> Void)?
@@ -78,12 +82,14 @@ final class RepositoryRouter: @unchecked Sendable {
     localReader: (@Sendable (RepositoryContext) async throws -> VCSProviding)? = nil,
     localWriter: (@Sendable (RepositoryContext) async throws -> VCSWriting)? = nil,
     localFiles: (@Sendable (FileContext) async throws -> FileProviding)? = nil,
+    localFileWriter: (@Sendable (FileContext) async throws -> FileWriting)? = nil,
     connectRemote: (@Sendable (HostID) async throws -> Void)? = nil
   ) {
     self.connections = connections
     self.localReader = localReader
     self.localWriter = localWriter
     self.localFiles = localFiles
+    self.localFileWriter = localFileWriter
     self.connectRemote = connectRemote
     self.remoteReader = { throw RepositoryRoutingError.unavailable($0.location.host) }
     self.remoteWriter = { context, _ in
@@ -101,6 +107,7 @@ final class RepositoryRouter: @unchecked Sendable {
     self.localReader = nil
     self.localWriter = nil
     self.localFiles = nil
+    self.localFileWriter = nil
     self.connectRemote = nil
     self.remoteReader = remoteReader
     self.remoteWriter = remoteWriter
@@ -284,6 +291,31 @@ final class RepositoryRouter: @unchecked Sendable {
       daemon = UnavailableFileProvider(context: context, reason: "\(error)")
     }
     return LocalFallbackFileProvider(primary: daemon, fallback: native)
+  }
+
+  /// Saving `location`'s files (#896, ADR 0088): always through the daemon of the host that holds
+  /// them, never natively and never through `LocalFallbackFileProvider`, so a save is never sent a
+  /// second way after a failure that may already have written.
+  ///
+  /// A remote host that isn't connected fails at once, as `.hostOffline`, without trying to
+  /// connect: the user is told, and nothing saves when it comes back. A daemon from before the
+  /// File service's `write` is `FileServiceError.writeUnsupported`.
+  func fileWriter(for location: RepositoryLocation) async throws -> FileWriting {
+    let context = FileContext(
+      location: location, sharedLocation: entry(for: location)?.sharedLocation)
+    if location.host == .local {
+      guard let localFileWriter else { throw RepositoryRoutingError.unavailable(.local) }
+      do {
+        return try await localFileWriter(context)
+      } catch VCSError.backendVersion(_) {
+        throw FileServiceError.writeUnsupported
+      }
+    }
+    guard let connections else { throw RepositoryRoutingError.unavailable(location.host) }
+    guard await connections.snapshot(for: location.host).status == .connected else {
+      throw FileSaveFailure.hostOffline
+    }
+    return try await connections.fileWriter(context: context)
   }
 
   private func registeredEntry(for location: RepositoryLocation) throws -> Entry {

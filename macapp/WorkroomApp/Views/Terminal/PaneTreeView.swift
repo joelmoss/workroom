@@ -2,6 +2,7 @@ import AppKit
 import Defaults
 import SwiftUI
 import WorkroomDomain
+import WorkroomVCS
 
 /// Renders a target's pane layout (issue #3): a solo terminal is a single-leaf layout, a split is a
 /// tree. Every visible pane is laid out in ONE flat `ZStack`, positioned by an absolutely-computed
@@ -589,14 +590,18 @@ struct PaneLeafView: View {
     case .file(let descriptor):
       // Read-only file viewer (Files inspector section). Same rounded clip + chip context menu as the
       // diff leaf, so "Keep Open"/Close behave identically on a previewed file.
+      let key = FileDocuments.Key(file: descriptor, in: target)
       let file = PlainFileViewer(
-        descriptor: descriptor, directory: descriptor.root ?? target.path,
-        repositoryLocation: descriptor.root == nil ? target.remoteLocation : nil,
+        descriptor: descriptor, directory: key.directory,
+        repositoryLocation: key.location,
         isFocused: focused,
         previewOverride: tab?.markdownPreviewOverride,
         zoom: tab?.fileZoom ?? 0,
         softWrapOverride: tab?.softWrapOverride,
-        find: host.contentFind
+        find: host.contentFind,
+        // An edit to the file, in any of its tabs, keeps this tab open if it's the preview (#896).
+        // `persist` leaves any other tab as it is.
+        onEdit: { [panes, target, tabID] in panes.persist(tabID, for: target) }
       )
       if let tab {
         contentPanel(
@@ -697,6 +702,18 @@ struct PaneLeafView: View {
     return multiPane ? "\(base), pane \(paneIndex) of \(paneCount)" : base
   }
 
+  /// Why this pane's file won't be written, when it shows a read-only file tab (#896): its title
+  /// bar shows a lock in place of the file's glyph. Nil for anything else, and while the file is
+  /// still being read.
+  private var readOnlyReason: FileReadOnlyReason? {
+    guard case .file(let descriptor) = content else { return nil }
+    let document = FileDocuments.shared.document(for: .init(file: descriptor, in: target))
+    guard document.status == .ready, case .readOnly(let reason) = document.access else {
+      return nil
+    }
+    return reason
+  }
+
   /// This pane's own title bar (issue #150) — its identity and its actions, acting on THIS tab rather
   /// than on whichever tab happens to be active. It also replaced the hover-only grip chip as the
   /// pane's drag handle: a permanently visible affordance instead of one that appeared on hover, and
@@ -710,6 +727,7 @@ struct PaneLeafView: View {
     return PaneTitleBar(
       content: content,
       glyph: content.glyph,
+      readOnly: readOnlyReason,
       controls: PaneToolbarPresentation.controls(for: content),
       diffMode: tab?.diffViewModeOverride ?? defaultDiffViewMode,
       markdownPreview: tab?.markdownPreviewOverride ?? true,

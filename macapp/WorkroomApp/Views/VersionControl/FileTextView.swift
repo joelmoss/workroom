@@ -4,22 +4,19 @@ import SwiftUI
 import SyntaxHighlighting
 import TextEngine
 
-/// A file tab's text (#895): the whole file, up to 8 MB, in the text engine (ADR 0087), read-only
-/// and selectable, with line numbers beside it. Syntax colour comes from `FileTabHighlighter`, for
+/// A file tab's text (#895): the whole file, up to 8 MB, in the text engine (ADR 0087), with line
+/// numbers beside it. It shows its file's `FileDocument` and edits it (#896): what is typed here
+/// shows in every other view of the file too. Syntax colour comes from `FileTabHighlighter`, for
 /// the lines near the view, so it costs the same for any size of file. Find's matches are drawn
 /// near the view too, and the current one is scrolled to.
 ///
 /// The font is Settings ▸ Editor's, zoomed by the tab's own ⌘+ and ⌘- (`TerminalTab.fileZoom`),
 /// and the text wraps as View ▸ Soft Wrap says for the tab.
 struct FileTextView: NSViewRepresentable {
-  let content: String
-  /// The read's own number (`FileContentLoader.Text.id`): the text is set again only for a new one.
-  let contentID: Int
-  let grammar: GrammarID?
-  /// The text's parse from a view that showed it before, so its first frame draws coloured.
-  var parsed: SyntaxDocument? = nil
-  /// Takes the text's parse once it is done, for the next view of it.
-  var onParse: ((SyntaxDocument) -> Void)? = nil
+  /// The file's buffer (#896), which every view of the file shows and edits.
+  let document: FileDocument
+  /// Whether typing changes it: a read-only file tab beeps instead.
+  let isEditable: Bool
   /// Settings ▸ Editor: the font, line height, caret and wrapping.
   let typography: EditorTypography
   /// The tab's own ⌘+ and ⌘-, in points on top of the size (`TerminalTab.fileZoom`).
@@ -69,23 +66,16 @@ struct FileTextView: NSViewRepresentable {
     let font = typography.font(zoom: zoom)
     let fontChanged = textView.font != font
     if fontChanged { container.gutter.font = Self.numberFont(for: font) }
-    if coordinator.contentID != contentID {
-      coordinator.contentID = contentID
-      coordinator.highlighter?.stop()
+    if coordinator.document !== document {
+      // Another file in this pane: the last one's view lets go of its document.
+      if let previous = coordinator.document { previous.detach(textView) }
+      coordinator.document = document
       // The new text takes the typing attributes.
       textView.font = font
       textView.textColor = tokens.nsFg
-      textView.setText(content)
-      // At its top, the top inset above it: the clip view starts at 0 until it is scrolled,
-      // which put the text 8 points higher than after any later scroll or zoom.
-      let clip = container.scrollView.contentView
-      clip.scroll(to: NSPoint(x: 0, y: -container.scrollView.contentInsets.top))
-      container.scrollView.reflectScrolledClipView(clip)
+      coordinator.showText(of: document, tokens: tokens)
       coordinator.themeGeneration = themeGeneration
-      coordinator.highlighter = FileTabHighlighter(
-        textView: textView, content: content, grammar: grammar, tokens: tokens,
-        parsed: parsed, onParse: onParse)
-      coordinator.resetFind()
+      document.attach(textView, listener: coordinator)
     } else if fontChanged {
       // Zoom, or Settings ▸ Editor: every line at the new size, and coloured again.
       textView.setFont(font, textColor: tokens.nsFg)
@@ -99,6 +89,8 @@ struct FileTextView: NSViewRepresentable {
       coordinator.themeGeneration = themeGeneration
       coordinator.highlighter?.setTokens(tokens)
     }
+    // Read-only until the file is known to be writable (#896): a lock in the title bar says why.
+    if textView.isEditable != isEditable { textView.isEditable = isEditable }
     let lineHeight = CGFloat(typography.effectiveLineHeight)
     if textView.lineHeight != lineHeight {
       // Every line at the new height, those out of view too; find's matches move with them.
@@ -127,10 +119,11 @@ struct FileTextView: NSViewRepresentable {
     coordinator.applyFind(
       matches: isFocused && find.isOpen && find.sourceKey == findKey ? find.matches : [],
       current: find.current,
-      generation: find.sourceGeneration)
+      generation: find.sourceGeneration, editGeneration: find.editGeneration)
   }
 
   static func dismantleNSView(_ container: FileTextContainerView, coordinator: Coordinator) {
+    coordinator.document?.detach(container.textView)
     coordinator.stop()
   }
 
@@ -142,17 +135,64 @@ struct FileTextView: NSViewRepresentable {
     .monospacedDigitSystemFont(ofSize: max(9, font.pointSize - 2), weight: .regular)
   }
 
-  @MainActor final class Coordinator {
+  @MainActor final class Coordinator: @MainActor TextViewDelegate, FileDocumentView {
     weak var container: FileTextContainerView?
-    var contentID = -1
+    /// The buffer the text view shows (#896).
+    var document: FileDocument?
     var themeGeneration = -1
     var highlighter: FileTabHighlighter?
+    private var tokens: ThemeTokens?
     private var observers: [NSObjectProtocol] = []
+
+    /// Shows `document`'s text from its top, coloured from its parse, if it has one.
+    func showText(of document: FileDocument, tokens: ThemeTokens) {
+      guard let container else { return }
+      let textView = container.textView
+      self.tokens = tokens
+      highlighter?.stop()
+      textView.delegate = self
+      textView.setText(document.text as String)
+      // At its top, the top inset above it: the clip view starts at 0 until it is scrolled,
+      // which put the text 8 points higher than after any later scroll or zoom.
+      let clip = container.scrollView.contentView
+      clip.scroll(to: NSPoint(x: 0, y: -container.scrollView.contentInsets.top))
+      container.scrollView.reflectScrolledClipView(clip)
+      highlighter = FileTabHighlighter(textView: textView, tokens: tokens, parsed: document.syntax)
+      resetFind()
+      container.layoutGutter()
+    }
+
+    // MARK: FileDocumentView
+
+    func documentDidReplaceText(_ document: FileDocument) {
+      guard document === self.document, let tokens, let textView = container?.textView else {
+        return
+      }
+      showText(of: document, tokens: tokens)
+      // `setText` gave the view its own history back; the document's is the one it keeps.
+      document.attach(textView, listener: self)
+    }
+
+    func documentDidChangeSyntax(_ document: FileDocument) {
+      guard document === self.document else { return }
+      highlighter?.setParse(document.syntax)
+    }
+
+    // MARK: TextViewDelegate
+
+    /// An edit typed, pasted, undone or redone here: the document takes it and mirrors it into its
+    /// other views.
+    func textView(_ textView: TextView, didReplaceContentsIn range: NSRange, with string: String) {
+      document?.didEdit(in: range, with: string, from: textView)
+      container?.layoutGutter()
+    }
 
     /// Find's matches, in document order, and which is current.
     private var matches: [FileFindMatch] = []
     private var current = 0
     private var findGeneration = -1
+    /// `FileFindModel.editGeneration` as of the matches drawn.
+    private var findEditGeneration = 0
     /// What find's drawn matches are of; nil when none are drawn.
     private struct Drawn: Equatable {
       /// The text whose matches are drawn: what was laid out around the view (`laidOutRange`).
@@ -218,19 +258,27 @@ struct FileTextView: NSViewRepresentable {
     }
 
     /// Draws find's matches near the view, the current one marked, and scrolls to the current one
-    /// when it changes.
-    func applyFind(matches: [FileFindMatch], current: Int, generation: Int) {
+    /// when it changes. Matches that changed because the text was edited (`editGeneration`) are
+    /// drawn where they now are, without a scroll: the view stays with the caret (#896).
+    func applyFind(
+      matches: [FileFindMatch], current: Int, generation: Int, editGeneration: Int = 0
+    ) {
       guard let textView = container?.textView else { return }
       let changed = matches != self.matches || generation != findGeneration
-      let moved = changed || current != self.current
+      let edited = editGeneration != findEditGeneration && generation == findGeneration
+      let moved = (changed && !edited) || current != self.current
       self.matches = matches
       self.current = current
       findGeneration = generation
+      if changed { findEditGeneration = editGeneration }
       if changed {
         textView.emphasisManager?.removeAllEmphases()
         drawn = nil
       }
-      guard moved else { return }
+      guard moved else {
+        if changed { drawMatchesNearView() }
+        return
+      }
       if let range = currentRange, range.max <= textView.documentRange.length {
         textView.scrollToRange(range)
         // Lays out the rows scrolled to, for their matches to be drawn on.

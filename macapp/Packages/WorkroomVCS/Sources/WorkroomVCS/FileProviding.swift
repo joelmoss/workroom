@@ -38,6 +38,11 @@ public protocol FileProviding: Sendable {
   /// `maxBytes` is a ceiling the READ enforces (`.tooLarge`), not a hint.
   func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data
 
+  /// A file tab's read (#896): `read` under `.followWithinRoot`, with the hash a save is guarded
+  /// by, the permission bits, and whether the host will write the file. The default (in
+  /// `FileWriting.swift`) hashes `read`'s bytes and says writable.
+  func readContents(path: String, maxBytes: Int) async throws -> FileContents
+
   /// The repository-relative path `path` names once resolved on the host, through any symlink on
   /// the way (#327). `path` may hold `..`, but never one that climbs above the root as written.
   func resolve(path: String) async throws -> String

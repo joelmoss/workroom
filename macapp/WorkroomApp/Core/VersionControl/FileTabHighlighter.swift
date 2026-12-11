@@ -6,7 +6,8 @@ import TextEngine
 /// Syntax colour for a file tab (#895), applied the way the text engine wants it (ADR 0087): into
 /// its colour table, beside the text, and only for the text near the view.
 ///
-/// The file is parsed once, off the main thread (`SyntaxDocument`). Then, as the view scrolls,
+/// The file's document parses it off the main thread (`FileDocument.syntax`), once when it is
+/// read and again when typing pauses (#896). Then, as the view scrolls,
 /// the lines in view and a screen above and below that have no colour yet are queried off the main
 /// thread, and their colour set on the main thread. So opening a file shows it plain at once and
 /// colours it a moment later, and the cost of colouring follows what is on screen, not the file's
@@ -27,41 +28,35 @@ final class FileTabHighlighter {
   private var isScheduled = false
   /// A theme change is waiting to colour the text near the view again.
   private var recolourNearView = false
-  private var parse: Task<Void, Never>?
   private var observers: [NSObjectProtocol] = []
 
   /// The lines in view are coloured when the view next lays its lines out: a file parsed before
   /// is coloured before its first frame draws.
   private var colourInViewOnLayout = false
 
-  /// Starts parsing `content` with `grammar`, off the main thread, and hands the parse to
-  /// `onParse`, to keep for the next view of the same text. With no grammar the text stays plain.
-  ///
-  /// Given a file's `parsed` document instead (a tab switched back to), it colours the lines in
-  /// view straight away, on the main thread, so its first frame draws them coloured: a screen of
-  /// lines is a quick query. The lines near them are coloured off the main thread, as usual.
-  init(
-    textView: TextView, content: String, grammar: GrammarID?, tokens: ThemeTokens,
-    parsed: SyntaxDocument? = nil, onParse: ((SyntaxDocument) -> Void)? = nil
-  ) {
+  /// Colours `textView` from `parsed`, the parse of the text it shows, which its file's document
+  /// owns (`FileDocument.syntax`, #896): the lines in view straight away, on the main thread, so
+  /// its first frame draws them coloured (a screen of lines is a quick query), and the lines near
+  /// them off the main thread. With no parse yet it waits for `setParse`.
+  init(textView: TextView, tokens: ThemeTokens, parsed: SyntaxDocument?) {
     self.textView = textView
     self.tokens = tokens
-    guard let grammar else { return }
     observe(textView)
-    if let parsed {
-      document = parsed
-      colourInView()
-      return
-    }
-    parse = Task { [weak self] in
-      let document = await Task.detached(priority: .userInitiated) {
-        SyntaxDocument(content: content, grammar: grammar)
-      }.value
-      guard let self, !Task.isCancelled, let document else { return }
-      self.document = document
-      onParse?(document)
-      self.scheduleColouring()
-    }
+    guard let parsed else { return }
+    document = parsed
+    colourInView()
+  }
+
+  /// The text was parsed again after an edit, or was edited and waits to be (nil): colours from
+  /// the new parse, the text near the view again in place, the rest as it comes near. While there
+  /// is none, the colour already drawn stays (an edit clears its own lines'), and nothing new is
+  /// coloured from a parse of other text.
+  func setParse(_ parsed: SyntaxDocument?) {
+    generation &+= 1
+    document = parsed
+    guard parsed != nil else { return }
+    recolourNearView = true
+    scheduleColouring()
   }
 
   /// Colours the lines in view now, or, while the view shows none (its first layout to come), as
@@ -97,9 +92,8 @@ final class FileTabHighlighter {
     scheduleColouring()
   }
 
-  /// Stops parsing and colouring, for good: the file tab is gone or shows another file.
+  /// Stops colouring, for good: the file tab is gone or shows another file.
   func stop() {
-    parse?.cancel()
     generation &+= 1
     document = nil
     for observer in observers { NotificationCenter.default.removeObserver(observer) }

@@ -68,6 +68,14 @@ actor LocalDaemonVCS {
     }
   }
 
+  /// Saving files on this Mac (#896): through its daemon only, never natively (ADR 0088). No
+  /// cooldown: a save is something the user did, and a daemon back a moment after a failure
+  /// should get it.
+  func fileWriter(context: FileContext) async throws -> FileWriting {
+    try await ensureConnected(host: context.location.host)
+    return try await manager.fileWriter(context: context)
+  }
+
   /// The local daemon's connection for program status (#358), connecting (and starting the daemon)
   /// as a VCS read does: a daemon-backed pane means the daemon is running anyway.
   func programStatus() async throws -> any HostServiceConnection {

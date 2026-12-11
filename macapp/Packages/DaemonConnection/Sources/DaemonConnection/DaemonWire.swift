@@ -16,10 +16,15 @@ public struct DaemonFileRequest: Encodable, Sendable {
   public var symlinks: String?
   public var maxBytes: Int?
   public var subscription: UInt64?
+  /// A `write`'s bytes, base64 (#896).
+  public var content: String?
+  /// A `write`'s guard: the hash of the bytes the buffer was loaded from, or last saved.
+  public var expectedSha256: String?
 
   public init(
     method: String, backend: String? = nil, root: String? = nil, sharedRoot: String? = nil,
-    path: String? = nil, symlinks: String? = nil, maxBytes: Int? = nil, subscription: UInt64? = nil
+    path: String? = nil, symlinks: String? = nil, maxBytes: Int? = nil, subscription: UInt64? = nil,
+    content: String? = nil, expectedSha256: String? = nil
   ) {
     self.method = method
     self.backend = backend
@@ -29,7 +34,20 @@ public struct DaemonFileRequest: Encodable, Sendable {
     self.symlinks = symlinks
     self.maxBytes = maxBytes
     self.subscription = subscription
+    self.content = content
+    self.expectedSha256 = expectedSha256
   }
+}
+
+/// The File service versions this client speaks (`FILE_SERVICE_VERSION` in `file.rs`).
+public enum DaemonFileVersion {
+  /// What this client asks for first: 2 adds `write`, the read reply's `sha256`, `mode` and
+  /// `writable`, and chunked requests (#896).
+  public static let current = 2
+  /// The first version with `write`.
+  public static let write = 2
+  /// What a daemon that predates version 2 refuses a newer request with (`parse` in `file.rs`).
+  public static let unsupportedVersion = "unsupported file service version"
 }
 
 public struct DaemonFileCapabilities: Decodable {
@@ -89,7 +107,9 @@ public struct DaemonFileReply<T: Decodable>: Decodable {
   public enum CodingKeys: CodingKey { case version, result, error }
   public init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
-    guard try values.decode(Int.self, forKey: .version) == 1 else {
+    // The daemon answers in the version it was asked in (#896): 1, or 2 once negotiated.
+    guard (1...DaemonFileVersion.current).contains(try values.decode(Int.self, forKey: .version))
+    else {
       throw HostConnectionError.serviceUnavailable("Unsupported file response version.")
     }
     if values.contains(.error) {
@@ -102,6 +122,7 @@ public struct DaemonFileReply<T: Decodable>: Decodable {
       case "TooLarge": throw FileServiceError.tooLarge
       case "NotFound": throw FileServiceError.notFound(message)
       case "ListingTruncated": throw FileServiceError.listingTruncated
+      case "Conflict": throw FileServiceError.conflict(diskSHA256: message)
       case "LockContention": throw VCSError.lockContention
       case "Unsupported", "Io", "Busy": throw FileServiceError.failed(message)
       default: throw HostConnectionError.serviceUnavailable("Unknown daemon failure: \(kind)")

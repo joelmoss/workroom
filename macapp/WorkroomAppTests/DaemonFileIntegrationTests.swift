@@ -33,6 +33,26 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     await connection.close()
   }
 
+  /// A daemon from before saving (#896) speaks file service version 1 only: the app reads its
+  /// files at 1, and a save fails as "too old" without a `write` reaching it.
+  func testADaemonThatSpeaksFileVersionOneReadsButCannotSave() async throws {
+    let fake = try FakeDaemon(version: DaemonHandshake.minFileVersion)
+    fakes.append(fake)
+    let connection = try await DaemonClient.connect(host: .local, socketPath: fake.socketPath)
+    connections.append(connection)
+    XCTAssertEqual(connection.fileVersion, 1)
+    let root = try gitRepo()
+    let files = try connection.files(context: try await context(root))
+    let writer = try XCTUnwrap(files as? FileWriting)
+    do {
+      _ = try await writer.write(path: "a.txt", content: Data("x".utf8), expectedSHA256: "")
+      XCTFail("a version 1 daemon can't save")
+    } catch FileServiceError.writeUnsupported {
+      XCTAssertEqual(FileSaveFailure(FileServiceError.writeUnsupported), .hostTooOld)
+    }
+    XCTAssertFalse(fake.receivedExecs.contains { $0.contains("write") }, "no write was sent")
+  }
+
   /// A daemon that greets fine but answers `capabilities` with reads this client doesn't speak — a
   /// newer daemon left running across an app rollback — is a version fact, not an outage. It must be
   /// `backendVersion`, the one error the router serves natively on, not `serviceUnavailable`, which
@@ -160,7 +180,8 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     let reply = try await connection.fileRequest(DaemonFileRequest(method: "capabilities"))
     let capabilities = try DaemonFileReply<DaemonFileCapabilities>.decode(reply)
     XCTAssertEqual(capabilities.maxReadBytes, FileContentLoader.maxBytes)
-    XCTAssertEqual(capabilities.version, 1)
+    XCTAssertEqual(capabilities.version, DaemonFileVersion.current, "the version asked in")
+    XCTAssertEqual(connection.fileVersion, DaemonFileVersion.current, "this daemon saves files")
   }
 
   /// A local host never loses its files to its daemon: whatever stops the daemon being obtained, the

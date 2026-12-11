@@ -56,6 +56,6 @@ extension AppStore: TerminalRequestHolder {
   }
 
   func closeRequestedTab(_ tabID: TerminalTab.ID, in target: TerminalTarget) {
-    closeFlow.performClose([tabID], for: target)
+    closeFlow.performCloseAskingUnsaved([tabID], for: target)
   }
 }

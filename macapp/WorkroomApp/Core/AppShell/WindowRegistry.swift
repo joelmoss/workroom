@@ -543,6 +543,20 @@ final class WindowCloseGuard: NSObject, NSWindowDelegate {
       // During an app quit, `applicationShouldTerminate` already prompts + stops every window, so
       // don't prompt again here (de-dup, OV #10). Nothing to stop or end → nothing to ask, close now.
       guard let store, !WindowRegistry.shared.isTerminating else { return true }
+      // Files whose last tabs are in this window, with unsaved changes, ask Save / Don't Save /
+      // Cancel first (#896); the window closes once each is saved or forgotten.
+      let tabs = store.terminals.heldTargetIDs.compactMap(store.terminalTarget(forID:))
+        .flatMap { target in store.terminals.allTabs(for: target).map { ($0, target) } }
+      let unsaved = FileCloseGuard.unsaved(closing: tabs)
+      if !unsaved.isEmpty {
+        Task { @MainActor in
+          let goesAhead = await FileCloseGuard.resolve(unsaved) {
+            await FileCloseGuard.ask($0, in: sender)
+          }
+          if goesAhead { sender.performClose(nil) }
+        }
+        return false
+      }
       let stopsRun = store.runCommand.stopsRunsBeforeClosing
       // A standalone terminal ends with its window (ADR 0077), so closing asks first.
       let standalone = store.windowClosePrompt

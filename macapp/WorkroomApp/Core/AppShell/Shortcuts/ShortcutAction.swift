@@ -86,7 +86,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   // In the Terminal
   case find, findNext, findPrevious, scrollToTop, scrollToBottom, copyOnSelect
   // In File Tabs
-  case zoomIn, zoomOut, actualSize, softWrap
+  case save, zoomIn, zoomOut, actualSize, softWrap
   // Run Command
   case run, restart, stop, goToRunTerminal
   // Version Control
@@ -128,7 +128,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
       .movePaneWindow:
       .panes
     case .find, .findNext, .findPrevious, .scrollToTop, .scrollToBottom, .copyOnSelect: .terminal
-    case .zoomIn, .zoomOut, .actualSize, .softWrap: .fileTabs
+    case .save, .zoomIn, .zoomOut, .actualSize, .softWrap: .fileTabs
     case .run, .restart, .stop, .goToRunTerminal: .run
     case .commit, .fetch, .push, .pullWithRebase, .goToPullRequest, .changeDraft: .versionControl
     case .projects, .showOpenView, .showProjectsView, .showAgentsView, .inspector, .details,
@@ -210,6 +210,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .scrollToTop: "Scroll to Top"
     case .scrollToBottom: "Scroll to Bottom"
     case .copyOnSelect: "Copy on Select"
+    case .save: "Save"
     case .zoomIn: "Zoom In"
     case .zoomOut: "Zoom Out"
     case .actualSize: "Actual Size"
@@ -303,6 +304,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .scrollToTop: "Scroll the focused terminal to the top of its scrollback."
     case .scrollToBottom: "Scroll the focused terminal to the bottom."
     case .copyOnSelect: "Turn copying selected terminal text on or off."
+    case .save: "Save the focused file tab's changes."
     case .zoomIn: "Make the focused file tab's text larger."
     case .zoomOut: "Make the focused file tab's text smaller."
     case .actualSize: "Put the focused file tab's text back to the size in Settings."
@@ -391,6 +393,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .scrollToBottom: return named(kVK_DownArrow, .command)
     // ⌘+, as every Mac app shows it. The menu takes it as ⇧⌘= where + is a shifted key, and the
     // key monitor takes ⌘= too (`AppDelegate.zoomInAliases`).
+    case .save: return key("s", .command)
     case .zoomIn: return key("+", .command)
     case .zoomOut: return key("-", .command)
     case .actualSize: return key("0", .command)
@@ -442,7 +445,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .switchToWorkroomTab1, .switchToWorkroomTab2, .switchToWorkroomTab3, .switchToWorkroomTab4,
       .switchToWorkroomTab5, .switchToWorkroomTab6, .switchToWorkroomTab7, .switchToWorkroomTab8,
       .switchToWorkroomTab9, .focusPaneLeft, .focusPaneRight, .focusPaneUp, .focusPaneDown,
-      .lastUsedWorkroom, .lastUsedPane, .zoomIn, .zoomOut, .actualSize, .softWrap:
+      .lastUsedWorkroom, .lastUsedPane, .save, .zoomIn, .zoomOut, .actualSize, .softWrap:
       false
     default: true
     }

@@ -30,6 +30,33 @@ extension AppStore {
     return FileTabCommands(store: owner, target: target, tab: tab)
   }
 
+  /// The buffer File ▸ Save saves (#896): the focused file tab's, the key detached window's
+  /// first (#172), whether it shows its text or a Markdown preview. Nil for any other tab, or a
+  /// file whose buffer isn't open yet.
+  static func fileDocumentToSave(
+    store: AppStore?, detachedTabID: TerminalTab.ID?, in registry: WindowRegistry = .shared,
+    documents: FileDocuments = .shared
+  ) -> (store: AppStore, document: FileDocument)? {
+    let found: (AppStore, TerminalTarget, TerminalTab)?
+    if let detachedTabID {
+      guard let owner = registry.ownerOf(tabID: detachedTabID),
+        let target = owner.targetOwning(detachedTabID),
+        let tab = owner.terminals.tab(detachedTabID, for: target)
+      else { return nil }
+      found = (owner, target, tab)
+    } else if let store, let target = store.selectedTarget,
+      let tab = store.terminals.focusedTab(for: target)
+    {
+      found = (store, target, tab)
+    } else {
+      found = nil
+    }
+    guard let (owner, target, tab) = found, case .file(let file) = tab.content,
+      let document = documents.existing(FileDocuments.Key(file: file, in: target))
+    else { return nil }
+    return (owner, document)
+  }
+
   /// Whether the focused file tab wraps long lines; nil without one.
   var focusedFileTabWraps: Bool? { focusedFileTabCommands?.wraps }
 

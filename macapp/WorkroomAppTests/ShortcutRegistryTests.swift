@@ -72,7 +72,7 @@ final class ShortcutRegistryTests: XCTestCase {
     // In File Tabs is #895's.
     XCTAssertEqual(ShortcutGroup.allCases.count, 14)
     XCTAssertEqual(
-      ShortcutGroup.fileTabs.actions, [.zoomIn, .zoomOut, .actualSize, .softWrap])
+      ShortcutGroup.fileTabs.actions, [.save, .zoomIn, .zoomOut, .actualSize, .softWrap])
   }
 
   func testOnlyTheGlobalGroupsShortcutsAreGlobal() {

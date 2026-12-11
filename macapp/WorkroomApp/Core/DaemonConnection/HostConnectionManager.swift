@@ -375,6 +375,21 @@ actor HostConnectionManager {
     return HostFileProvider(context: context, service: service, manager: self, lease: lease)
   }
 
+  /// Saving `context`'s files over the host's connection (#896), bound to its lease as `files` is.
+  /// A daemon with no File service, or one from before its `write`, is `writeUnsupported`.
+  func fileWriter(context: FileContext) throws -> FileWriting {
+    let (lease, connection) = try connected(context.location.host)
+    let service: FileProviding
+    do {
+      service = try connection.files(context: context)
+    } catch VCSError.backendVersion(_) {
+      throw FileServiceError.writeUnsupported
+    }
+    guard service.context == context else { throw HostConnectionError.mismatchedContext }
+    guard let writer = service as? FileWriting else { throw FileServiceError.writeUnsupported }
+    return HostFileWriter(context: context, service: writer, manager: self, lease: lease)
+  }
+
   /// Not wrapped in a lease-tracking proxy the way `reader`/`files` are: a forward has no repository
   /// context to go stale.
   /// The lease is returned with the service because the one failure that matters — the connection

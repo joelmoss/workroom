@@ -137,6 +137,13 @@ struct TerminalTabStrip: View {
     }
   }
 
+  /// Whether `tab` is a file tab whose buffer has unsaved changes (#896). Only an open buffer can:
+  /// asking doesn't make one.
+  private func hasUnsavedChanges(_ tab: TerminalTab) -> Bool {
+    guard case .file(let descriptor) = tab.content else { return false }
+    return FileDocuments.shared.isDirty(.init(file: descriptor, in: target))
+  }
+
   /// The chips themselves plus the hairline that sets the inline "+" apart — everything that scrolls
   /// and stays put across an overflow flip. Measured as one run for the overflow predicate (by
   /// `OverflowingTabScroller`, which also lays the row out with the leading inset: in a split group the
@@ -176,7 +183,8 @@ struct TerminalTabStrip: View {
           codingAgentBadge: codingAgentBadge, onCodingAgentTap: { codingAgentPopoverTab = tab.id },
           statusLines: ProgramStatusPresentation.tooltipLines(
             for: tab, of: target, hosts: programStatus.hosts),
-          isPoppedOut: panes.detachedTabIDs.contains(tab.id)
+          isPoppedOut: panes.detachedTabIDs.contains(tab.id),
+          hasUnsavedChanges: hasUnsavedChanges(tab)
         ) {
           host.requestCloseTerminalTab(tab.id, for: target)
         }
@@ -475,6 +483,8 @@ private struct TerminalTabChip: View {
   /// Popped out into a window of its own (issue #172): a pop-out glyph leads its title, which goes
   /// secondary. Selecting it shows its placeholder.
   var isPoppedOut = false
+  /// A file tab whose buffer has unsaved changes (#896): a dot in the ✕'s place.
+  var hasUnsavedChanges = false
   let onClose: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.themeTokens) private var tokens
@@ -511,6 +521,7 @@ private struct TerminalTabChip: View {
   private func chipAccessibilityLabel(_ title: String) -> String {
     var parts = [title]
     if isPoppedOut { parts.append(PoppedOutMark.label) }
+    if hasUnsavedChanges { parts.append("Unsaved changes") }
     // The chip is one element, so the Agents tab's badge is said here (#754).
     let waiting = tab.content.agentsState == nil ? 0 : AgentsDirectory.shared.needsYouCount
     if waiting > 0 { parts.append(AgentsNeedsYouBadge.help(waiting)) }
@@ -532,7 +543,10 @@ private struct TerminalTabChip: View {
   }
 
   private func tooltip(_ title: String) -> String {
-    ([tab.filePath ?? tab.content.fullTitle(title)] + statusLines).joined(separator: "\n")
+    // The unsaved dot's own tooltip can't show: hovering the chip turns the dot into the ✕ (#896).
+    let unsaved = hasUnsavedChanges ? ["Unsaved changes"] : []
+    return ([tab.filePath ?? tab.content.fullTitle(title)] + unsaved + statusLines)
+      .joined(separator: "\n")
   }
 
   /// The chip's base line, one at a time: waiting and a stopped error are static, a running
@@ -650,7 +664,7 @@ private struct TerminalTabChip: View {
     // A fixed height, so the row is centred by construction whatever its tallest glyph is.
     .frame(height: TabStripMetrics.chipHeight)
     // The ✕ shows on hover only, over the title's trailing end: the chip keeps no room for it.
-    .tabHoverClose(isHovered: isHovered) {
+    .tabHoverClose(isHovered: isHovered, unsaved: hasUnsavedChanges) {
       TabCloseButton(action: onClose)
         .withTabTitle(tab.content) { button, title in
           button

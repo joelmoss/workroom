@@ -385,6 +385,7 @@ final class DaemonVCSProtocolTests: XCTestCase {
       (#"{"Io":"disk"}"#, FileServiceError.failed("disk")),
       (#"{"Busy":"full"}"#, FileServiceError.failed("full")),
       (#"{"LockContention":"held"}"#, VCSError.lockContention),
+      (#"{"Conflict":"abc123"}"#, FileServiceError.conflict(diskSHA256: "abc123")),
     ]
     for (failure, expected) in cases {
       let text = #"{"version":1,"error":"# + failure + "}"
@@ -393,7 +394,8 @@ final class DaemonVCSProtocolTests: XCTestCase {
       }
     }
     for text in [
-      "not JSON", #"{"version":2,"result":"x"}"#, #"{"version":1,"error":{"Mystery":"?"}}"#,
+      "not JSON", #"{"version":3,"result":"x"}"#, #"{"version":0,"result":"x"}"#,
+      #"{"version":1,"error":{"Mystery":"?"}}"#,
       #"{"version":1,"error":{}}"#, #"{"version":1}"#,
     ] {
       XCTAssertThrowsError(try DaemonFileReply<String>.decode(Data(text.utf8)), text) {

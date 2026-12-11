@@ -4,12 +4,12 @@ import SwiftUI
 import SyntaxHighlighting
 import WorkroomVCS
 
-/// Read-only viewer for a working-tree file, shown in a content tab when a file is picked in the
-/// inspector's Files section. Reads the file off-main and shows all of it, up to 8 MB, in the text
-/// engine with line numbers (`FileTextView`), coloured by the same tree-sitter grammars the diff
-/// viewer uses (#895). It is read-only: editing stays in the terminal or the external editor
-/// (⌘-click a file in the Files panel). Binary / too-large / unreadable files show a placeholder
-/// instead.
+/// A file tab: a working-tree file, shown in a content tab when a file is picked in the
+/// inspector's Files section. Shows all of it, up to 8 MB, in the text engine with line numbers
+/// (`FileTextView`), coloured by the same tree-sitter grammars the diff viewer uses (#895), and
+/// edits it: the text is the file's `FileDocument`, shared by every tab of the file, which ⌘S
+/// saves (#896). A file Workroom won't write is read-only. Binary / too-large / unreadable files
+/// show a placeholder instead.
 struct PlainFileViewer: View {
   let descriptor: FileDescriptor
   /// The workroom directory the repo-relative `descriptor.path` resolves against.
@@ -30,6 +30,11 @@ struct PlainFileViewer: View {
   var softWrapOverride: Bool?
   /// The shared in-file find state (owned by `AppStore`). The focused viewer feeds it its text.
   @ObservedObject var find: FileFindModel
+  /// Called when the file's buffer is edited, here or in another tab of it: keeps a preview tab
+  /// open (#896).
+  var onEdit: (() -> Void)? = nil
+  /// The buffers of every file tab (#896).
+  var documents: FileDocuments = .shared
 
   // Settings ▸ Editor: read in `body`, so a change there redraws the text at once.
   @Default(.editorFontFamily) private var editorFamily
@@ -39,9 +44,6 @@ struct PlainFileViewer: View {
   @Default(.editorCaretBlinks) private var editorCaretBlinks
   @Default(.editorSoftWrap) private var editorSoftWrap
 
-  /// The read, its stale-load guard and its classification. `@State`, so it lives as long as this
-  /// view's identity: a retarget to another file reuses it, a reopened tab starts a fresh one.
-  @State private var loader = FileContentLoader()
   /// Whether the Markdown preview has painted its first render. Until `__render` has run and WebKit
   /// has painted, the `WKWebView` is an empty rectangle, so the preview covers it with a themed panel.
   @State private var previewRendered = false
@@ -74,61 +76,91 @@ struct PlainFileViewer: View {
   }
 
   var body: some View {
-    content(for: shown)
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-      // Find bar (source mode only — preview has no in-text find), top-trailing over a focused pane.
-      .overlay(alignment: .topTrailing) {
-        if isFocused && !showingPreview { FileFindBar(model: find) }
+    let document = self.document
+    VStack(spacing: 0) {
+      if case .readOnly(.notUTF8) = document.access, document.status == .ready {
+        FileNotUTF8Bar()
       }
-      .background(ThemeFill.background)
-      .task(id: directory + "\u{1F}" + descriptor.path) {
-        previewRendered = false  // a new file means a new render to wait for
-        let loaded = await loader.load(
-          path: descriptor.path, directory: directory, location: repositoryLocation)
-        // Search it once it's on screen.
-        if let loaded, isFocused { find.setSource(text: loaded, key: findKey) }
+      if let failure = document.saveFailure {
+        FileSaveFailureBar(
+          failure: failure, isSaving: document.isSaving,
+          onRetry: { document.save() }, onClose: { document.dismissSaveFailure() })
       }
-      // Feed the find model this file's text when focus arrives, so a search runs against what's
-      // actually on screen.
-      .onChange(of: isFocused) { _, focused in
-        if focused { find.setSource(text: text, key: findKey) }
+      content(for: document)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // Find bar (source mode only — preview has no in-text find), top-trailing over a focused
+        // pane.
+        .overlay(alignment: .topTrailing) {
+          if isFocused && !showingPreview { FileFindBar(model: find) }
+        }
+    }
+    .background(ThemeFill.background)
+    .task(id: directory + "\u{1F}" + descriptor.path) {
+      previewRendered = false  // a new file means a new render to wait for
+      // Read again each time the tab shows: a clean buffer takes what is on disk now.
+      await document.read()
+      // Search it once it's on screen.
+      if isFocused { find.setSource(text: document.text as String, key: findKey) }
+    }
+    // Feed the find model this file's text when focus arrives, so a search runs against what's
+    // actually on screen.
+    .onChange(of: isFocused) { _, focused in
+      if focused { find.setSource(text: document.text as String, key: findKey) }
+    }
+    // Any change to the buffer, here or in another tab of the file, keeps a preview tab open
+    // (#896); and find searches the text as it now is.
+    .onChange(of: document.edits) { _, _ in onEdit?() }
+    .onChange(of: document.revision) { _, _ in
+      if isFocused, find.isOpen {
+        find.updateSource(text: document.text as String, key: findKey)
       }
-      // Toggling Source/Preview swaps which branch of `fileBody` exists, so returning to Preview
-      // builds a new preview, which has a render to wait for — the loader has to come back with it.
-      .onChange(of: showingPreview) { _, preview in if preview { previewRendered = false } }
+    }
+    // Toggling Source/Preview swaps which branch of `fileBody` exists, so returning to Preview
+    // builds a new preview, which has a render to wait for — the loader has to come back with it.
+    .onChange(of: showingPreview) { _, preview in if preview { previewRendered = false } }
+    .alert(
+      "“\((descriptor.path as NSString).lastPathComponent)” changed on disk since you opened it.",
+      isPresented: conflictShown
+    ) {
+      Button("Overwrite", role: .destructive) {
+        if let disk = document.conflict { document.save(overwriting: disk) }
+      }
+      Button("Cancel", role: .cancel) { document.dismissConflict() }
+        .keyboardShortcut(.defaultAction)
+    } message: {
+      Text("Overwrite it with your changes, or cancel and keep editing.")
+    }
   }
 
   /// The file this viewer names.
-  private var fileKey: FileTextCache.Key {
-    FileTextCache.Key(directory: directory, path: descriptor.path, location: repositoryLocation)
+  private var fileKey: FileDocuments.Key {
+    FileDocuments.Key(directory: directory, path: descriptor.path, location: repositoryLocation)
   }
 
-  /// What shows for it: in the frame that first names it, the text it had when last read.
-  private var shown: LoadState<FileContentLoader.Text> { loader.shown(for: fileKey) }
+  /// The file's buffer, shared by every tab of it.
+  private var document: FileDocument { documents.document(for: fileKey) }
 
-  /// Whose text find searches: this viewer's, as it last loaded. Unique across panes (the
-  /// loader's identity) and across reads that changed the text.
+  /// The "changed on disk" sheet shows on the focused tab of the buffer only.
+  private var conflictShown: Binding<Bool> {
+    Binding(
+      get: { isFocused && document.conflict != nil },
+      set: { if !$0 { document.dismissConflict() } })
+  }
+
+  /// Whose text find searches: this viewer's buffer. Unique across files, and across reads that
+  /// replaced the text.
   private var findKey: AnyHashable {
-    let read = if case .loaded(let text) = shown { text.id } else { 0 }
-    return AnyHashable([ObjectIdentifier(loader).hashValue, read])
-  }
-
-  /// The file's text, empty until a text file loads.
-  private var text: String {
-    if case .loaded(let text) = shown { return text.content }
-    return ""
+    AnyHashable([ObjectIdentifier(document).hashValue])
   }
 
   // MARK: Body
 
-  @ViewBuilder private func content(for state: LoadState<FileContentLoader.Text>) -> some View {
-    switch state {
+  @ViewBuilder private func content(for document: FileDocument) -> some View {
+    switch document.status {
     case .loading:
       centered { ProgressView().controlSize(.small) }
-    case .loaded(let text):
-      fileBody(text)
-    case .empty:
-      MessageState("Empty file", systemImage: "doc")
+    case .ready:
+      fileBody(document)
     case .binary:
       MessageState("Binary file", systemImage: "doc.fill", detail: "No preview available.")
     case .tooLarge:
@@ -140,12 +172,14 @@ struct PlainFileViewer: View {
     }
   }
 
-  @ViewBuilder private func fileBody(_ text: FileContentLoader.Text) -> some View {
+  @ViewBuilder private func fileBody(_ document: FileDocument) -> some View {
     if showingPreview {
       // Rendered Markdown in a themed WKWebView — GFM tables, task lists, and mermaid diagrams,
-      // all bundled/offline. Read-only, selectable, with externally-opening links.
+      // all bundled/offline. Read-only, selectable, with externally-opening links. It renders the
+      // buffer, so unsaved changes show (#896): `revision` says when it changed.
+      let _ = document.revision
       MarkdownWebView(
-        markdown: text.content, tokens: tokens, generation: themeGeneration,
+        markdown: document.text as String, tokens: tokens, generation: themeGeneration,
         onFirstRender: {
           // The UI-test seam pins the loading state on screen; the real loader is far too
           // short-lived for XCUITest to catch reliably (see UITestFixture.holdPreviewLoader).
@@ -167,11 +201,10 @@ struct PlainFileViewer: View {
       }
       .animation(.easeOut(duration: 0.12), value: previewRendered)
     } else {
-      // Source: the text engine, read-only and selectable, with line numbers, find's matches and
+      // Source: the text engine, editing the buffer, with line numbers, find's matches and
       // syntax colour for the lines near the view.
       FileTextView(
-        content: text.content, contentID: text.id, grammar: text.grammar,
-        parsed: text.document, onParse: { [text] in text.document = $0 },
+        document: document, isEditable: document.isEditable,
         typography: editor, zoom: zoom, softWrapOverride: softWrapOverride, tokens: tokens,
         themeGeneration: themeGeneration,
         label: (descriptor.path as NSString).lastPathComponent,
