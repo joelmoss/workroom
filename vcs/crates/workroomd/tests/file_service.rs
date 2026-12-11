@@ -367,9 +367,9 @@ fn malformed_and_foreign_version_requests_get_typed_errors_through_dispatch() {
     let root = scratch("malformed");
     for payload in [
         br#"{not json"#.to_vec(),
-        br#"{"version":3,"method":"capabilities"}"#.to_vec(),
+        br#"{"version":4,"method":"capabilities"}"#.to_vec(),
         // watch and unwatch skip `handle`, so they need their own version gate proof.
-        br#"{"version":3,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
+        br#"{"version":4,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
         br#"{"version":1,"method":"watch","root":"/tmp"}"#.to_vec(),
         serde_json::to_vec(&json!({"version":1,"method":"read","root":root})).unwrap(),
         serde_json::to_vec(&json!({"version":1,"method":"list","root":root})).unwrap(),
@@ -830,6 +830,84 @@ fn a_write_to_a_missing_file_is_not_found_and_creates_nothing() {
     assert!(names(&root).is_empty());
 }
 
+fn create_request(root: &Path, path: &str, content: &[u8]) -> Value {
+    json!({
+        "version": 3, "method": "write", "root": root, "path": path,
+        "content": base64_encode(content), "expect_absent": true,
+    })
+}
+
+// Value: protects=a file deleted under its file tab can be saved back (#897); fails_when=a write
+// expecting no file still requires one, or leaves its temporary file; seam=the wire
+#[test]
+fn a_write_expecting_no_file_creates_it_in_its_folder() {
+    let root = scratch("write-create");
+    std::fs::create_dir_all(root.join("lib")).unwrap();
+    let mut client = Client::connect();
+    let reply = client.request(&create_request(&root, "lib/back.txt", b"again"));
+    assert_eq!(reply["version"], 3, "{reply}");
+    assert_eq!(reply["result"]["sha256"], sha256(b"again"), "{reply}");
+    assert_eq!(reply["result"]["mode"], 0o644);
+    assert_eq!(std::fs::read(root.join("lib/back.txt")).unwrap(), b"again");
+    assert_eq!(mode_of(&root.join("lib/back.txt")), 0o644);
+    assert_eq!(names(&root.join("lib")), ["back.txt"]);
+}
+
+// Value: protects=a save never brings back a folder that was removed (#897); fails_when=missing
+// folders are created; seam=the wire
+#[test]
+fn a_write_expecting_no_file_into_a_missing_folder_is_not_found() {
+    let root = scratch("write-create-no-folder");
+    let mut client = Client::connect();
+    let reply = client.request(&create_request(&root, "gone/back.txt", b"x"));
+    assert!(reply["error"]["NotFound"].is_string(), "{reply}");
+    assert!(names(&root).is_empty());
+}
+
+// Value: protects=a file made since the buffer saw it deleted is never replaced unasked (#897);
+// fails_when=an existing file is overwritten, or a retry that already landed fails; seam=the wire
+#[test]
+fn a_write_expecting_no_file_finds_one_is_a_conflict_unless_it_already_holds_the_content() {
+    let root = scratch("write-create-exists");
+    std::fs::write(root.join("a.txt"), b"theirs").unwrap();
+    let mut client = Client::connect();
+    let reply = client.request(&create_request(&root, "a.txt", b"mine"));
+    assert_eq!(reply["error"]["Conflict"], sha256(b"theirs"), "{reply}");
+    assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"theirs");
+
+    let retry = client.request(&create_request(&root, "a.txt", b"theirs"));
+    assert_eq!(retry["result"]["sha256"], sha256(b"theirs"), "{retry}");
+
+    std::os::unix::fs::symlink("a.txt", root.join("link.txt")).unwrap();
+    let link = client.request(&create_request(&root, "link.txt", b"x"));
+    assert!(link["error"]["Refused"].is_string(), "{link}");
+}
+
+// Value: protects=the version-3 field is refused where it can't be honoured, and a write names
+// exactly one guard; fails_when=a version-2 request may create, or both or neither guard pass;
+// seam=the wire
+#[test]
+fn expecting_no_file_needs_version_three_and_excludes_a_hash() {
+    let root = scratch("write-create-malformed");
+    let mut client = Client::connect();
+    let mut v2 = create_request(&root, "a.txt", b"x");
+    v2["version"] = json!(2);
+    let refused = client.request(&v2);
+    assert_eq!(
+        refused["error"]["Unsupported"], "expect_absent needs file service version 3",
+        "{refused}"
+    );
+    let mut both = create_request(&root, "a.txt", b"x");
+    both["expected_sha256"] = json!(sha256(b""));
+    let neither = json!({"version": 3, "method": "write", "root": root, "path": "a.txt",
+                         "content": "eA=="});
+    for request in [both, neither] {
+        let reply = client.request(&request);
+        assert!(reply["error"]["Unsupported"].is_string(), "{reply}");
+    }
+    assert!(names(&root).is_empty());
+}
+
 #[test]
 fn a_write_over_the_read_ceiling_is_too_large() {
     let root = scratch("write-too-large");
@@ -906,12 +984,12 @@ fn write_needs_version_two_and_each_reply_answers_in_the_version_asked() {
     );
     assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"x");
 
-    for version in [1, 2] {
+    for version in [1, 2, 3] {
         let capabilities = client.request(&json!({"version": version, "method": "capabilities"}));
         assert_eq!(capabilities["version"], version, "{capabilities}");
         assert_eq!(capabilities["result"]["version"], version);
     }
-    let foreign = client.request(&json!({"version": 3, "method": "capabilities"}));
+    let foreign = client.request(&json!({"version": 4, "method": "capabilities"}));
     assert_eq!(foreign["version"], 1, "{foreign}");
     assert_eq!(
         foreign["error"]["Unsupported"],

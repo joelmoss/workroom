@@ -48,7 +48,8 @@ use wr_protocol::reply::Reply;
 use wr_vcs_model::VcsError;
 
 /// The newest wire version of this service. Separate from `PROTOCOL_VERSION`, which says whether
-/// the service exists at all. Version 2 adds `write` (#896).
+/// the service exists at all. Version 2 adds `write` (#896). Version 3 adds `write`'s
+/// `expect_absent`, which creates a file that must not exist (#897).
 ///
 /// **Each request is answered in the version it was asked in**, from `MIN_FILE_SERVICE_VERSION` up
 /// to this: the reply envelope's `version`, and `capabilities`' own `version`, are the request's.
@@ -57,7 +58,7 @@ use wr_vcs_model::VcsError;
 /// beside a Nightly one on the same host, or a second Mac. A plain bump would take that app's file
 /// service away. A new app probes `capabilities` at 2 and falls back to 1 when an older daemon
 /// answers `Unsupported`.
-pub const FILE_SERVICE_VERSION: u32 = 2;
+pub const FILE_SERVICE_VERSION: u32 = 3;
 
 /// The oldest wire version this daemon still answers, and the version a request that can't be
 /// parsed is answered at (it has no version of its own to echo).
@@ -206,6 +207,18 @@ struct Request {
     /// A save's guard: the lowercase hex SHA-256 of the bytes the app loaded.
     #[serde(default)]
     expected_sha256: Option<String>,
+    /// A save's other guard, from version 3: there must be no file at `path`, which is created
+    /// in its folder (a file deleted under its file tab, #897). Excludes `expected_sha256`.
+    #[serde(default)]
+    expect_absent: Option<bool>,
+}
+
+/// What a save requires of the file it replaces.
+enum Guard<'a> {
+    /// That it hashes to this, the bytes the app loaded.
+    Hash(&'a str),
+    /// That there is none.
+    Absent,
 }
 
 fn unsupported(detail: &str) -> FileError {
@@ -1265,15 +1278,22 @@ fn write(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fi
         .content
         .as_deref()
         .ok_or_else(|| unsupported("missing content"))?;
-    let expected = request
-        .expected_sha256
-        .as_deref()
-        .ok_or_else(|| unsupported("missing expected_sha256"))?;
-    if !is_sha256_hex(expected) {
-        return Err(unsupported(
-            "expected_sha256 is not 64 lowercase hex digits",
-        ));
-    }
+    let guard = match (request.expected_sha256.as_deref(), request.expect_absent) {
+        (Some(_), Some(true)) => {
+            return Err(unsupported("expect_absent excludes expected_sha256"));
+        }
+        (None, Some(true)) if request.version < 3 => {
+            return Err(unsupported("expect_absent needs file service version 3"));
+        }
+        (None, Some(true)) => Guard::Absent,
+        (Some(expected), _) if is_sha256_hex(expected) => Guard::Hash(expected),
+        (Some(_), _) => {
+            return Err(unsupported(
+                "expected_sha256 is not 64 lowercase hex digits",
+            ));
+        }
+        (None, _) => return Err(unsupported("missing expected_sha256")),
+    };
     let content =
         crate::util::base64_decode(content).ok_or_else(|| unsupported("content is not base64"))?;
     let relative = write_path(relative)?;
@@ -1283,7 +1303,10 @@ fn write(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fi
             content.len()
         )));
     }
-    let written = write_file(&root, relative, &content, expected, abandoned)?;
+    let written = match guard {
+        Guard::Hash(expected) => write_file(&root, relative, &content, expected, abandoned)?,
+        Guard::Absent => create_file(&root, relative, &content, abandoned)?,
+    };
     Ok(json!({
         "size": written.size,
         "sha256": written.sha256,
@@ -1421,20 +1444,131 @@ fn open_write_target(root: &Path, relative: &str) -> Result<WriteTarget, FileErr
     let (Some(parent), Some(leaf)) = (real_path.parent(), real_path.file_name()) else {
         return Err(FileError::Refused("not a regular file".into()));
     };
+    Ok(WriteTarget {
+        folder: open_checked_folder(&real_root, parent)?,
+        leaf: leaf.to_owned(),
+    })
+}
+
+/// Open `parent`, a real path under `real_root`, as a folder to write in, and check the folder
+/// actually opened, which a link swapped in after `canonicalize` could have moved.
+fn open_checked_folder(real_root: &Path, parent: &Path) -> Result<std::fs::File, FileError> {
     let folder = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NONBLOCK | libc::O_NOCTTY)
         .open(parent)?;
-    // The folder actually opened, which a link swapped in after `canonicalize` could have moved.
     let folder_path = descriptor_path(folder.as_raw_fd())?;
     let folder_inside = folder_path
-        .strip_prefix(&real_root)
+        .strip_prefix(real_root)
         .map_err(|_| FileError::Refused("outside the repository root".into()))?;
     if has_git_component(folder_inside) {
         return Err(FileError::Refused("inside .git".into()));
     }
-    Ok(WriteTarget {
+    Ok(folder)
+}
+
+/// Create the file at `relative` under `root` holding `content`, where there must be none: a file
+/// deleted under its file tab, saved back (#897). Its folder must exist: a save never brings back
+/// a folder. The same checks as `write_file` decide where; the file is made `0o644`.
+///
+/// A file already there is a `Conflict` carrying its hash, unless it already holds `content`, as a
+/// retry whose answer the app never heard would find. A symbolic link there is refused, since what
+/// it points at is no file this save created. The new file is linked into place only if the name
+/// is still free (`linkat`, which never replaces), so a file made in the meantime is a conflict
+/// too, not overwritten.
+fn create_file(
+    root: &Path,
+    relative: &str,
+    content: &[u8],
+    abandoned: &'static AtomicUsize,
+) -> Result<Written, FileError> {
+    if let Some(error) = filesystem_capacity_error(abandoned, FILESYSTEM_OPERATIONS_BUSY) {
+        return Err(error);
+    }
+    let root = root.to_path_buf();
+    let relative = relative.to_owned();
+    let WriteTarget { folder, leaf } = with_deadline(
+        FILESYSTEM_TIMEOUT,
+        WRITE_OPEN_TIMED_OUT,
+        abandoned,
+        move || open_create_target(&root, &relative),
+    )?;
+    let leaf = c_name(&leaf)?;
+    let new = sha256_hex(content);
+    if let Some(written) = existing_at(&folder, &leaf, &new)? {
+        return Ok(written);
+    }
+    // SAFETY: `folder` is open, and "." NUL-terminated, both outliving the call.
+    if unsafe { libc::faccessat(folder.as_raw_fd(), c".".as_ptr(), libc::W_OK, 0) } != 0 {
+        return Err(FileError::Refused("not writable".into()));
+    }
+    const MODE: u32 = 0o644;
+    if link_new_at(&folder, &leaf, content, MODE)? {
+        return Ok(Written {
+            size: content.len(),
+            sha256: new,
+            mode: MODE,
+        });
+    }
+    // Made between the look and the link: judged as one found at the look.
+    existing_at(&folder, &leaf, &new)?
+        .ok_or_else(|| FileError::Refused("the file came and went while it was saved".into()))
+}
+
+/// What a create finds at `leaf`: nothing (`None`), the content it would write (success), or
+/// anything else (`Conflict`, or `Refused` for what isn't a regular file).
+fn existing_at(
+    folder: &std::fs::File,
+    leaf: &std::ffi::CStr,
+    new: &str,
+) -> Result<Option<Written>, FileError> {
+    let mut current = match open_at(
         folder,
+        leaf,
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC,
+        0,
+    ) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {
+            return Err(FileError::Refused("symbolic link".into()));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let metadata = current.metadata()?;
+    if !metadata.is_file() {
+        return Err(FileError::Refused("not a regular file".into()));
+    }
+    let on_disk = hash_reader(&mut current)?;
+    if on_disk != new {
+        return Err(FileError::Conflict(on_disk));
+    }
+    Ok(Some(Written {
+        size: metadata.len() as usize,
+        sha256: on_disk,
+        mode: metadata.permissions().mode() & 0o7777,
+    }))
+}
+
+/// Resolve and check a create's target, whose file need not exist but whose folder must, and open
+/// that folder. Run under the deadline.
+fn open_create_target(root: &Path, relative: &str) -> Result<WriteTarget, FileError> {
+    let real_root = std::fs::canonicalize(root)?;
+    let joined = root.join(relative);
+    let (Some(parent), Some(leaf)) = (joined.parent(), joined.file_name()) else {
+        return Err(FileError::Refused("not a regular file".into()));
+    };
+    let real_parent = std::fs::canonicalize(parent)?;
+    let inside = real_parent
+        .join(leaf)
+        .strip_prefix(&real_root)
+        .map_err(|_| FileError::Refused("outside the repository root".into()))?
+        .to_path_buf();
+    if has_git_component(&inside) {
+        return Err(FileError::Refused("inside .git".into()));
+    }
+    Ok(WriteTarget {
+        folder: open_checked_folder(&real_root, &real_parent)?,
         leaf: leaf.to_owned(),
     })
 }
@@ -1570,6 +1704,56 @@ fn replace_at(
     // Best effort: the rename is done, and a folder that can't be synced doesn't undo it.
     let _ = folder.sync_all();
     Ok(())
+}
+
+/// Write `content` to a new temporary file in `folder` with `mode`, sync it, and link it in as
+/// `leaf` only if no file has that name (`linkat` never replaces). False when one does: the
+/// temporary file goes and nothing else changes. See `create_file`.
+fn link_new_at(
+    folder: &std::fs::File,
+    leaf: &std::ffi::CStr,
+    content: &[u8],
+    mode: u32,
+) -> Result<bool, FileError> {
+    use std::io::Write;
+    let name = temporary_name(leaf);
+    let mut file = open_at(
+        folder,
+        &name,
+        libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        0o600,
+    )
+    .map_err(write_error)?;
+    // Unlinked when this returns, linked in or not: the file lives on under `leaf` if it was.
+    let _temporary = Temporary {
+        folder,
+        name: &name,
+        renamed: false,
+    };
+    file.set_permissions(std::fs::Permissions::from_mode(mode))
+        .map_err(write_error)?;
+    file.write_all(content).map_err(write_error)?;
+    file.sync_all().map_err(write_error)?;
+    drop(file);
+    // SAFETY: `folder` is open and both names NUL-terminated, all outliving the call.
+    let linked = unsafe {
+        libc::linkat(
+            folder.as_raw_fd(),
+            name.as_ptr(),
+            folder.as_raw_fd(),
+            leaf.as_ptr(),
+            0,
+        )
+    };
+    if linked != 0 {
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::EEXIST) {
+            return Ok(false);
+        }
+        return Err(write_error(error));
+    }
+    let _ = folder.sync_all();
+    Ok(true)
 }
 
 #[cfg(test)]

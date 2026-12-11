@@ -301,16 +301,17 @@ public final class DaemonClient: @unchecked Sendable {
   /// count is compared for equality by every existing client.
   ///
   /// Asked at `DaemonFileVersion.current` first. The daemon answers in the version it was asked in,
-  /// so an older app still hears the 1 it requires; a daemon from before version 2 refuses the
-  /// probe as `unsupportedVersion`, and is asked again at 1: it reads, and its files open
-  /// read-only (#896).
+  /// so an older app still hears the 1 it requires; an older daemon refuses the probe as
+  /// `unsupportedVersion`, and is asked again at the next version down (`DaemonFileVersion.asked`):
+  /// one from before version 3 saves but can't recreate a deleted file (#897), and one from before
+  /// version 2 reads, and its files open read-only (#896).
   private func negotiateFiles(timeout: TimeInterval) async {
     // Against the peer's RAW greeting, before any File envelope: a protocol-2 daemon silently drops
     // them, so the probe would otherwise wait out its whole timeout.
     guard helloVersion >= DaemonHandshake.minFileVersion else { return }
     var outcome = FileNegotiation.failed
     var version = 1
-    for asked in [DaemonFileVersion.current, 1] {
+    for asked in DaemonFileVersion.asked {
       do {
         var probe = DaemonFileRequest(method: "capabilities")
         probe.version = asked

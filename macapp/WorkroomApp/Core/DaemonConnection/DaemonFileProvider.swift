@@ -135,15 +135,20 @@ private struct DaemonFileContent: Decodable {
 /// host. Only a version-2 daemon has it: an older one is `writeUnsupported`, said before anything
 /// is sent.
 extension DaemonFileProvider: FileWriting {
-  func write(path: String, content: Data, expectedSHA256: String) async throws
+  func write(path: String, content: Data, expecting: FileWriteGuard) async throws
     -> FileWriteResult
   {
-    guard connection.fileVersion >= DaemonFileVersion.write else {
-      throw FileServiceError.writeUnsupported
-    }
-    let request = DaemonFileRequest(
+    let version = connection.fileVersion
+    guard version >= DaemonFileVersion.write else { throw FileServiceError.writeUnsupported }
+    var request = DaemonFileRequest(
       method: "write", root: context.location.path, path: path,
-      content: content.base64EncodedString(), expectedSha256: expectedSHA256)
+      content: content.base64EncodedString())
+    switch expecting {
+    case .sha256(let hash): request.expectedSha256 = hash
+    case .absent:
+      guard version >= DaemonFileVersion.create else { throw FileServiceError.createUnsupported }
+      request.expectAbsent = true
+    }
     return try DaemonFileReply<FileWriteResult>.decode(await connection.fileRequest(request))
   }
 }

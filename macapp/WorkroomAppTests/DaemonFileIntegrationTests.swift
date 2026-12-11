@@ -45,7 +45,7 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     let files = try connection.files(context: try await context(root))
     let writer = try XCTUnwrap(files as? FileWriting)
     do {
-      _ = try await writer.write(path: "a.txt", content: Data("x".utf8), expectedSHA256: "")
+      _ = try await writer.write(path: "a.txt", content: Data("x".utf8), expecting: .sha256(""))
       XCTFail("a version 1 daemon can't save")
     } catch FileServiceError.writeUnsupported {
       XCTAssertEqual(FileSaveFailure(FileServiceError.writeUnsupported), .hostTooOld)
