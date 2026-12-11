@@ -227,7 +227,9 @@ enum TabContent {
   var title: String {
     switch self {
     case .terminal(let s): return s.userTitle ?? s.liveTitle ?? s.defaultName.text
-    case .diff(let d): return (d.path as NSString).lastPathComponent
+    case .diff(let d):
+      let name = (d.path as NSString).lastPathComponent
+      return d.source == .unsaved ? "\(name): Disk ↔ Unsaved" : name
     case .file(let f): return (f.path as NSString).lastPathComponent
     case .changeset(let c): return c.title
     case .agents: return Self.agentsTitle

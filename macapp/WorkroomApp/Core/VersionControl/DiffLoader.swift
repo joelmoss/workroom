@@ -36,6 +36,8 @@ final class DiffLoader {
     let localDirectory: String
     let source: DiffSource
     let path: String
+    /// Compare's sides as they now are (#897): a new one loads the diff again. Zero otherwise.
+    var revision = 0
   }
 
   struct HighlightKey: Hashable {
@@ -57,11 +59,18 @@ final class DiffLoader {
     /// The diff fetch, injectable so a test can hold one file's load open while the pane is
     /// retargeted to another (the stale-write race `activeFetchKey` guards).
     let resolveDiff: (DiffDescriptor, String) async -> DiffResult
+    /// What Compare's sides are now (#897); see `FetchKey.revision`.
+    var revision = 0
 
     var key: FetchKey {
       FetchKey(
         location: repositoryLocation, localDirectory: directory, source: descriptor.source,
-        path: descriptor.path)
+        path: descriptor.path, revision: revision)
+    }
+
+    /// The buffer an `.unsaved` diff compares with its file on disk.
+    var documentKey: FileDocuments.Key {
+      FileDocuments.Key(directory: directory, path: descriptor.path, location: repositoryLocation)
     }
   }
 
@@ -173,8 +182,30 @@ final class DiffLoader {
   func loadIfNeeded(_ request: Request) async -> Bool {
     let key = request.key
     guard activeFetchKey != key else { return false }
+    // Compare's sides changed, not its file: the diff on screen stays until the new one is in.
+    let refresh = activeFetchKey.map { Self.sameFile($0, key) } ?? false
     activeFetchKey = key
-    return await load(request, key: key)
+    return await load(request, key: key, refresh: refresh)
+  }
+
+  private static func sameFile(_ a: FetchKey, _ b: FetchKey) -> Bool {
+    a.location == b.location && a.localDirectory == b.localDirectory && a.source == b.source
+      && a.path == b.path
+  }
+
+  /// The diff from the file on disk to the buffer's unsaved text (#897), off the main actor.
+  private func unsavedDiff(_ request: Request) async -> DiffResult {
+    guard let document = FileDocuments.shared.existingDocument(for: request.documentKey) else {
+      return .failed("The file's buffer is closed.")
+    }
+    guard let disk = document.diskText else { return .binary }
+    let buffer = document.text as String
+    let path = request.descriptor.path
+    let raw = await Task.detached(priority: .userInitiated) {
+      TextDiff.unified(from: disk, to: buffer, path: path)
+    }.value
+    guard let raw else { return .failed("Couldn't compare the file with its buffer.") }
+    return DiffResolver.interpret(raw)
   }
 
   private func resolveRepositoryDiff(_ request: Request) async -> DiffResult {
@@ -185,6 +216,10 @@ final class DiffLoader {
   }
 
   private func repositoryFileContent(_ request: Request, old: Bool) async -> String? {
+    if request.descriptor.source == .unsaved {
+      let document = FileDocuments.shared.existingDocument(for: request.documentKey)
+      return old ? document?.diskText : (document?.text).map { $0 as String }
+    }
     let location: RepositoryLocation
     if let repositoryLocation = request.repositoryLocation {
       location = repositoryLocation
@@ -197,14 +232,18 @@ final class DiffLoader {
       : await DiffResolver().fileContent(for: request.descriptor, in: location)
   }
 
-  private func load(_ request: Request, key: FetchKey) async -> Bool {
-    state = .loading
-    highlightedLines = [:]  // drop any previous file's colours immediately (no stale flash)
-    highlightedOldLines = [:]
+  private func load(_ request: Request, key: FetchKey, refresh: Bool = false) async -> Bool {
+    if !refresh {
+      state = .loading
+      highlightedLines = [:]  // drop any previous file's colours immediately (no stale flash)
+      highlightedOldLines = [:]
+    }
     // Canned diffs (the UI-test fixture's workroom path is a fake temp dir with no repo) are served
     // instead of shelling out to git (issue #66 UI tests).
     let result: DiffResult
-    if let cannedDiffs = request.cannedDiffs {
+    if request.descriptor.source == .unsaved {
+      result = await unsavedDiff(request)
+    } else if let cannedDiffs = request.cannedDiffs {
       result = cannedDiffs.diff(request.descriptor)
     } else {
       result = await resolveRepositoryDiff(request)

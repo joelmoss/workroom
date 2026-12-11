@@ -117,3 +117,8 @@ enum LibGit2 {
     log.error("\(operation, privacy: .public) failed (\(code)): \(reason, privacy: .public)")
   }
 }
+
+extension LibGit2 {
+  /// Whether libgit2 initialised, for a reader that needs no repository.
+  static var isReady: Bool { initialized }
+}

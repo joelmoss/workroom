@@ -67,6 +67,8 @@ struct DiffViewer: View {
   /// The services' canned diffs (`AppServices.cannedDiffs`), served instead of reading the
   /// repository: the UI-test fixture's, whose paths are not repositories. Nil reads it.
   var cannedDiffs: AppServices.CannedDiffs? = nil
+  /// Compare's sides as they now are (#897): a change loads the diff again in place.
+  var revision = 0
   #if DEBUG
     /// Test-only observation seam for the stale-load regression test — fires with the `LoadState`
     /// this SPECIFIC instance just committed. Per-instance (a `@MainActor` closure the test owns),
@@ -147,7 +149,7 @@ struct DiffViewer: View {
   private var loadRequest: DiffLoader.Request {
     DiffLoader.Request(
       descriptor: descriptor, directory: directory, repositoryLocation: repositoryLocation,
-      cannedDiffs: cannedDiffs, resolveDiff: resolveDiff)
+      cannedDiffs: cannedDiffs, resolveDiff: resolveDiff, revision: revision)
   }
 
   private func highlightKey(for fetch: DiffLoader.FetchKey) -> DiffLoader.HighlightKey {

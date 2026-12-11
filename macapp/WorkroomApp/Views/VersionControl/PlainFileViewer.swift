@@ -37,6 +37,10 @@ struct PlainFileViewer: View {
   /// Called when the file's buffer is edited, here or in another tab of it: keeps a preview tab
   /// open (#896).
   var onEdit: (() -> Void)? = nil
+  /// Changed on disk's Compare: opens, or focuses, the tab comparing the file with the buffer (#897).
+  var onCompare: (() -> Void)? = nil
+  /// Deleted on disk's Close Tab: closes this tab as its close button does.
+  var onCloseTab: (() -> Void)? = nil
   /// The buffers of every file tab (#896).
   var documents: FileDocuments = .shared
 
@@ -81,6 +85,15 @@ struct PlainFileViewer: View {
       caretShape: editorCaretShape, caretBlinks: editorCaretBlinks, softWrap: editorSoftWrap)
   }
 
+  /// The disk bar the buffer shows (#897): none while it is in step with its file.
+  private func diskBarKind(_ document: FileDocument) -> FileDiskBar.Kind? {
+    switch document.disk {
+    case .inStep: nil
+    case .changed: .changed(canCompare: document.diskText != nil)
+    case .deleted: .deleted
+    }
+  }
+
   var body: some View {
     let document = self.document
     VStack(spacing: 0) {
@@ -91,6 +104,13 @@ struct PlainFileViewer: View {
         FileSaveFailureBar(
           failure: failure, isSaving: document.isSaving,
           onRetry: { document.save() }, onClose: { document.dismissSaveFailure() })
+      }
+      if let kind = diskBarKind(document) {
+        FileDiskBar(
+          kind: kind, isSaving: document.isSaving, announces: isFocused,
+          onCompare: { onCompare?() }, onKeepMine: { document.keepMine() },
+          onReload: { document.reloadFromDisk() }, onSave: { document.save() },
+          onCloseTab: { onCloseTab?() })
       }
       content(for: document)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

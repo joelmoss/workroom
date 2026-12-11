@@ -399,6 +399,7 @@ struct DiffSourcePayload: Codable, Hashable, Sendable {
 
   static let gitWorktree = "gitWorktree"
   static let commitKind = "commit"
+  static let unsavedKind = "unsaved"
 
   /// Exhaustive on purpose — a new `DiffSource` case must be a compile error here, not a tab that
   /// silently stops persisting.
@@ -406,6 +407,8 @@ struct DiffSourcePayload: Codable, Hashable, Sendable {
     switch source {
     case .gitWorktree: self.init(kind: Self.gitWorktree, commit: nil)
     case .commit(let id): self.init(kind: Self.commitKind, commit: id)
+    // Saved as itself, and never read back (`source`): the buffer it compares isn't restored.
+    case .unsaved: self.init(kind: Self.unsavedKind, commit: nil)
     }
   }
 

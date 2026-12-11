@@ -9,3 +9,11 @@ A file tab saves its buffer the same way on this Mac and on a host (#896): throu
 - **The cost is ownership, extended attributes and ACLs.** The rename replaces the file's inode. The new file belongs to the user the daemon runs as and loses the old file's extended attributes, ACLs and hard links. Editors that save atomically (VS Code, Zed) accept the same cost. A file whose folder isn't writable opens read-only, because the rename needs the folder.
 
 Rejected: falling back to a native write when the local daemon can't be reached (two write paths with different guarantees, and a retry by another route after a failure that may already have written). Rejected: writing in place, truncating and rewriting the file (it keeps the inode and its metadata, but a crash or a concurrent reader sees a truncated file). Rejected: guarding with the file's mtime and size instead of a content hash (coarse timestamps and same-size rewrites hide a change, and a host's clock and filesystem vary).
+
+## Amendment: creating a file that was deleted (#897)
+
+Amended 2026-12-11 (owner). A buffer whose file was deleted on disk keeps its text, and saving it creates the file again. The hash guard can't express "there is no file here", so the File service's `write` goes to **version 3** with `expect_absent`: the daemon creates the file only where none exists, and only in a folder that still does. It writes a temporary file in that folder as before, then links it into place with `linkat`, which fails if a file appeared meanwhile, so it never replaces one. A file that appeared holding exactly the content being saved counts as saved; any other is a `Conflict` carrying its hash. A missing folder is `NotFound`, which the app shows as **Couldn't save: its folder no longer exists**. `expect_absent` and `expected_sha256` exclude each other, and `expect_absent` below version 3 is refused.
+
+The daemon accepts versions 1 to 3. The app asks for 3 first and falls back to 2 and then 1, as before. On a version-2 daemon everything but recreating a deleted file still works; that save fails with a note that the host's Workroom is too old.
+
+Rejected: recreating with an ordinary hash-guarded write against the hash of an empty file (an empty file and no file are different, and the write would replace an empty file someone else created).

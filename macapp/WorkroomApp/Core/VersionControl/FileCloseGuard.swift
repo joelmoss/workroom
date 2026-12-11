@@ -213,7 +213,9 @@ enum FileCloseGuard {
     var reasons: [FileDocuments.Key: String] = [:]
     while true {
       let rows = remaining.map {
-        Row(key: $0.key, group: $0.group, reason: reasons[$0.key], survives: $0.survives)
+        Row(
+          key: $0.key, group: $0.group,
+          reason: reasons[$0.key] ?? diskReason($0.document), survives: $0.survives)
       }
       switch await ask(.sheet(purpose: purpose, rows: rows, grouped: grouped)) {
       case .cancel: return nil
@@ -229,6 +231,16 @@ enum FileCloseGuard {
         // Ask again about the files still unsaved, with the files the delete takes.
         remaining = unsaved + goes
       }
+    }
+  }
+
+  /// A row's reason before any save (#897): its file changed or went on disk. Save All asks
+  /// Overwrite for a changed file unless Keep Mine was chosen, and creates a deleted one again.
+  static func diskReason(_ document: FileDocument) -> String? {
+    switch document.disk {
+    case .changed: "Changed on disk"
+    case .deleted: "Deleted on disk"
+    case .inStep: nil
     }
   }
 

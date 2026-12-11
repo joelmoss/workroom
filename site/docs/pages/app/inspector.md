@@ -163,6 +163,7 @@ Type in a file tab to change the file, and choose **File ▸ Save** (<kbd>⌘S</
 - Saving never stops you typing. If a save fails, a bar at the top of the tab says why, with **Retry**, and the changes stay unsaved. A workroom whose host is offline says **Couldn't save: host is offline**. Nothing is saved on its own when the host comes back.
 - If the file changed on disk since you opened it, Workroom asks before it saves. **Overwrite** replaces it with your changes; **Cancel** keeps editing.
 - Closing, quitting or deleting never drops unsaved changes without asking. See [Unsaved changes](#unsaved-changes).
+- File tabs follow their files on disk. See [Changes on disk](#changes-on-disk).
 
 A Markdown file's rendered preview can't be edited; switch to the source to edit it. While it has unsaved changes, the preview shows them.
 
@@ -175,6 +176,21 @@ Some files open read-only. A lock in place of the file's icon in the tab's title
 - the workroom's host runs a Workroom too old to save files.
 
 Typing in a read-only file beeps, but you can still select and copy its text. Files Git ignores, such as `.env`, can be edited like any other.
+
+#### Changes on disk
+
+When another program changes a file you have open, such as a coding agent, a Git command or another editor, its tabs follow it. This works in every workroom and window, whether or not it's selected, and on a remote host.
+
+- A tab with no unsaved changes takes the new text. Your cursor, selection and scroll position stay where they were, and **Edit ▸ Undo** brings the old text back. If the file is now too large or isn't text, the tab says so.
+- A tab with unsaved changes keeps them, and a bar at the top says **Changed on disk**. A warning sign replaces the tab's unsaved dot. Choose one:
+  - **Compare** opens a tab showing the file on disk on the left and your unsaved text on the right. It follows both as they change, and closes once you choose Reload or Keep Mine.
+  - **Keep Mine** keeps your changes. Your next save replaces the file without asking, unless it changes on disk again.
+  - **Reload** takes the file on disk. **Edit ▸ Undo** brings your changes back.
+- If the file changes to exactly what you typed, the tab simply has no unsaved changes.
+- If the file is deleted, its tabs keep the text, and a bar says **Deleted on disk** with **Save** and **Close Tab**. Saving creates the file again, as long as its folder is still there; otherwise it says **Couldn't save: its folder no longer exists**. A file that comes back is treated as changed. A file renamed on disk shows as deleted under its old name.
+- A file that becomes read-only, or writable again, updates its tab's lock.
+
+The bar shows on every tab of the file, in any split or window, and a choice in one settles it in all. In the [unsaved changes](#unsaved-changes) sheet, these files say **Changed on disk** or **Deleted on disk**. A workroom on a host whose Workroom is too old can't create a deleted file again.
 
 #### Unsaved changes
 

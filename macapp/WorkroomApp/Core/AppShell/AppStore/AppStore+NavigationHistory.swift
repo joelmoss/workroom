@@ -161,8 +161,9 @@ extension AppStore {
     switch descriptor.source {
     case .gitWorktree:
       break  // the working copy drifts under us — refresh it
-    case .commit:
-      return nil  // a commit's own diff is immutable; there is nothing fresher to read
+    case .commit, .unsaved:
+      // A commit's own diff is immutable; Compare's change kind is never read.
+      return nil
     }
     // No entry ⇒ status has not loaded, or the file is no longer changed: keep what we have and let
     // the pane report.
