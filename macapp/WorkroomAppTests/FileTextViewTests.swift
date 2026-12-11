@@ -239,8 +239,7 @@ final class FileTextViewTests: XCTestCase {
     }
     func view(_ tokens: ThemeTokens, generation: Int) -> FileTextView {
       FileTextView(
-        content: source, contentID: 1, grammar: nil,
-        font: .monospacedSystemFont(ofSize: 12, weight: .regular), wraps: true,
+        content: source, contentID: 1, grammar: nil, typography: EditorTypography(size: 12),
         tokens: tokens, themeGeneration: generation, label: "lines.txt", find: find,
         findKey: 1, isFocused: true)
     }
@@ -263,12 +262,13 @@ final class FileTextViewTests: XCTestCase {
   func testTheLineHeightAndCaretSettingsReachTheText() throws {
     let find = FileFindModel()
     let tokens = ThemeTokens(preview: nil)
-    func view(lineHeight: Double, shape: CaretShape, blinks: Bool) -> FileTextView {
+    func view(lineHeight: Double, shape: EditorCaretShape, blinks: Bool) -> FileTextView {
       FileTextView(
         content: source, contentID: 1, grammar: nil,
-        font: .monospacedSystemFont(ofSize: 12, weight: .regular), wraps: true,
-        lineHeight: lineHeight, caretShape: shape, caretBlinks: blinks, tokens: tokens,
-        themeGeneration: 0, label: "lines.txt", find: find, findKey: 1, isFocused: true)
+        typography: EditorTypography(
+          size: 12, lineHeight: lineHeight, caretShape: shape, caretBlinks: blinks),
+        tokens: tokens, themeGeneration: 0, label: "lines.txt", find: find, findKey: 1,
+        isFocused: true)
     }
     let host = NSHostingView(rootView: view(lineHeight: 1, shape: .bar, blinks: true))
     host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
@@ -291,10 +291,10 @@ final class FileTextViewTests: XCTestCase {
   /// new size, those out of view too, and the line numbers follow it.
   func testAFontChangeOnALoadedFileResizesEveryLineAndTheGutter() throws {
     let find = FileFindModel()
-    func view(_ size: CGFloat, wraps: Bool = true) -> FileTextView {
+    func view(_ size: Double, wraps: Bool = true, override: Bool? = nil) -> FileTextView {
       FileTextView(
         content: source, contentID: 1, grammar: nil,
-        font: .monospacedSystemFont(ofSize: size, weight: .regular), wraps: wraps,
+        typography: EditorTypography(size: size, softWrap: wraps), softWrapOverride: override,
         tokens: ThemeService.shared.tokens, themeGeneration: 0, label: "lines.txt", find: find,
         findKey: 1, isFocused: true)
     }
@@ -325,6 +325,11 @@ final class FileTextViewTests: XCTestCase {
     host.layoutSubtreeIfNeeded()
     XCTAssertFalse(shown.textView.wrapLines)
     XCTAssertTrue(shown.scrollView.hasHorizontalScroller)
+
+    // The tab's own View ▸ Soft Wrap wins over Settings ▸ Editor's.
+    host.rootView = view(24, wraps: false, override: true)
+    host.layoutSubtreeIfNeeded()
+    XCTAssertTrue(shown.textView.wrapLines)
   }
 
   /// Find is shared by every pane: a file tab draws its matches only once they are in its own
@@ -338,8 +343,7 @@ final class FileTextViewTests: XCTestCase {
     XCTAssertFalse(find.matches.isEmpty)
     let host = NSHostingView(
       rootView: FileTextView(
-        content: source, contentID: 1, grammar: nil,
-        font: .monospacedSystemFont(ofSize: 12, weight: .regular), wraps: true,
+        content: source, contentID: 1, grammar: nil, typography: EditorTypography(size: 12),
         tokens: ThemeService.shared.tokens, themeGeneration: 0, label: "lines.txt", find: find,
         findKey: "this pane", isFocused: true))
     host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)

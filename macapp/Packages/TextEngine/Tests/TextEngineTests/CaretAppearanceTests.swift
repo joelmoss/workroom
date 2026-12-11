@@ -151,6 +151,25 @@ struct CaretAppearanceTests {
     #expect(abs(bounds.height - row.height) <= 0.5)
   }
 
+  @Test(
+    "CaretMetrics measure the caret and rows the engine draws, for a view that draws them alone")
+  func metrics() throws {
+    let (textView, harness) = view()
+    defer { _ = harness }
+    let metrics = CaretMetrics(font: textView.font)
+    #expect(abs(metrics.textHeight - rect(textView, 1).height) < 0.01, "a row at line height 1")
+
+    textView.selectionManager.caretShape = .block
+    textView.selectionManager.setSelectedRange(NSRange(location: 3, length: 0))  // a line's end
+    #expect(abs(try caretView(textView).frame.width - metrics.characterWidth) <= 1)
+
+    textView.lineHeight = 2
+    harness.frame()
+    let tall = CaretMetrics(font: textView.font, lineHeight: 2)
+    #expect(abs(tall.rowHeight - rect(textView, 1).height) < 0.01, "a row at line height 2")
+    #expect(tall.textHeight == metrics.textHeight, "the caret keeps the text's height")
+  }
+
   // MARK: - Helpers
 
   private func view() -> (TextView, EngineHarness) {

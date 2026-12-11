@@ -2,6 +2,7 @@ import AppKit
 import Defaults
 import DesignSystem
 import SwiftUI
+import TextEngine
 
 /// Settings ▸ Editor (#895): the font file tabs draw in, its size and line height, the caret's
 /// shape and blinking, and whether they wrap long lines. They are the editor's own: Settings ▸
@@ -185,7 +186,7 @@ struct EditorTypographyPreview: View {
     let _ = ThemeService.shared.generation
     let tokens = ThemeService.shared.tokens
     let font = typography.font(zoom: 0)
-    let metrics = EditorPreviewMetrics(font: font, lineHeight: typography.effectiveLineHeight)
+    let metrics = CaretMetrics(font: font, lineHeight: typography.effectiveLineHeight)
     func colour(_ capture: String) -> Color {
       ThemeTokens.category(for: capture).flatMap { tokens.syntaxByCategory[$0] }
         .map { Color(nsColor: $0) } ?? Color(nsColor: tokens.nsFg)
@@ -236,45 +237,27 @@ struct EditorTypographyPreview: View {
   }
 
   /// One line: the text centred in a row of the line height, as the text engine centres it.
-  private func row(_ metrics: EditorPreviewMetrics, @ViewBuilder _ content: () -> Text)
+  private func row(_ metrics: CaretMetrics, @ViewBuilder _ content: () -> Text)
     -> some View
   {
     content().frame(height: metrics.rowHeight, alignment: .center)
   }
 }
 
-/// A line's size in the preview, for a font and line height, as the text engine lays it out.
-private struct EditorPreviewMetrics: Equatable {
-  /// The font's own line height, which the cursor keeps when the line height grows.
-  var textHeight: CGFloat
-  var rowHeight: CGFloat
-  /// A character's width ("0"'s), which a block, underline or hollow block cursor is.
-  var characterWidth: CGFloat
-
-  init(font: NSFont, lineHeight: Double) {
-    textHeight = ceil(font.ascender - font.descender + font.leading)
-    rowHeight = ceil(textHeight * CGFloat(lineHeight))
-    characterWidth = NSAttributedString(string: "0", attributes: [.font: font]).size().width
-  }
-}
-
-/// The preview's cursor, drawn as the text engine draws a file tab's (`CursorView`), blinking at
-/// its pace when it blinks.
+/// The preview's cursor, drawn as the text engine draws a file tab's, to its measures
+/// (`CaretMetrics`), and blinking at its pace when it blinks.
 private struct EditorPreviewCaret: View {
-  /// The engine's caret blink: half a second shown, half hidden.
-  private static let blinkInterval: TimeInterval = 0.5
-
   let shape: EditorCaretShape
   let blinks: Bool
-  let metrics: EditorPreviewMetrics
+  let metrics: CaretMetrics
   let colour: Color
   /// The character a block covers, in the background's colour.
   let covered: Text
 
   var body: some View {
     if blinks {
-      TimelineView(.periodic(from: .now, by: Self.blinkInterval)) { context in
-        let phase = Int(context.date.timeIntervalSinceReferenceDate / Self.blinkInterval)
+      TimelineView(.periodic(from: .now, by: CaretMetrics.blinkInterval)) { context in
+        let phase = Int(context.date.timeIntervalSinceReferenceDate / CaretMetrics.blinkInterval)
         caret.opacity(phase.isMultiple(of: 2) ? 1 : 0)
       }
     } else {
@@ -286,7 +269,7 @@ private struct EditorPreviewCaret: View {
     ZStack(alignment: .topLeading) {
       switch shape {
       case .bar:
-        Rectangle().fill(colour).frame(width: 1, height: metrics.textHeight)
+        Rectangle().fill(colour).frame(width: CaretMetrics.lineWidth, height: metrics.textHeight)
       case .block:
         ZStack {
           Rectangle().fill(colour)
@@ -294,10 +277,11 @@ private struct EditorPreviewCaret: View {
         }
         .frame(width: metrics.characterWidth, height: metrics.textHeight, alignment: .leading)
       case .underline:
-        Rectangle().fill(colour).frame(width: metrics.characterWidth, height: 2)
+        Rectangle().fill(colour)
+          .frame(width: metrics.characterWidth, height: CaretMetrics.underlineThickness)
           .frame(height: metrics.textHeight, alignment: .bottom)
       case .hollowBlock:
-        Rectangle().strokeBorder(colour, lineWidth: 1)
+        Rectangle().strokeBorder(colour, lineWidth: CaretMetrics.lineWidth)
           .frame(width: metrics.characterWidth, height: metrics.textHeight)
       }
     }

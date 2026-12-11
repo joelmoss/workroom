@@ -26,7 +26,7 @@ class CursorTimer {
 
   /// Resets the cursor blink timer.
   /// - Parameter newBlinkDuration: The duration to blink, leave as nil to never blink.
-  func resetTimer(newBlinkDuration: TimeInterval? = 0.5) {
+  func resetTimer(newBlinkDuration: TimeInterval? = CaretMetrics.blinkInterval) {
     timer?.invalidate()
     timer = nil
 

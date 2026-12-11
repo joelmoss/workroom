@@ -58,11 +58,6 @@ open class CursorView: NSView {
     wantsLayer = true
   }
 
-  /// A bar's width, and an underline's or a hollow block's line.
-  static let lineWidth: CGFloat = 1
-  /// An underline's thickness: thicker than a bar, or it reads as an underscore.
-  static let underlineThickness: CGFloat = 2
-
   open override func draw(_ dirtyRect: NSRect) {
     guard let context = NSGraphicsContext.current?.cgContext else { return }
     context.setFillColor(color.cgColor)
@@ -90,12 +85,13 @@ open class CursorView: NSView {
     case .underline:
       context.fill(
         CGRect(
-          x: 0, y: bounds.maxY - Self.underlineThickness, width: bounds.width,
-          height: Self.underlineThickness))
+          x: 0, y: bounds.maxY - CaretMetrics.underlineThickness, width: bounds.width,
+          height: CaretMetrics.underlineThickness))
     case .hollowBlock:
+      let line = CaretMetrics.lineWidth
       context.setStrokeColor(color.cgColor)
-      context.setLineWidth(Self.lineWidth)
-      context.stroke(bounds.insetBy(dx: Self.lineWidth / 2, dy: Self.lineWidth / 2))
+      context.setLineWidth(line)
+      context.stroke(bounds.insetBy(dx: line / 2, dy: line / 2))
     }
   }
 

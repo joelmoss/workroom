@@ -172,9 +172,7 @@ struct PlainFileViewer: View {
       FileTextView(
         content: text.content, contentID: text.id, grammar: text.grammar,
         parsed: text.document, onParse: { [text] in text.document = $0 },
-        font: editor.font(zoom: zoom), wraps: softWrapOverride ?? editorSoftWrap,
-        lineHeight: editor.effectiveLineHeight, caretShape: editorCaretShape.caretShape,
-        caretBlinks: editorCaretBlinks, tokens: tokens,
+        typography: editor, zoom: zoom, softWrapOverride: softWrapOverride, tokens: tokens,
         themeGeneration: themeGeneration,
         label: (descriptor.path as NSString).lastPathComponent,
         find: find, findKey: findKey, isFocused: isFocused)
