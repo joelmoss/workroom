@@ -7,11 +7,11 @@
 //! dotfile, a fence with no language) is escaped and left plain.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::LazyLock;
 
-use comrak::adapters::SyntaxHighlighterAdapter;
+use comrak::adapters::{SyntaxHighlightMeta, SyntaxHighlighterAdapter};
 use syntect::html::{ClassStyle, ClassedHTMLGenerator};
 use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;
@@ -37,12 +37,10 @@ impl SyntaxHighlighterAdapter for Highlighter {
     fn write_highlighted(
         &self,
         output: &mut dyn fmt::Write,
-        lang: Option<&str>,
-        code: &str,
+        highlight: &SyntaxHighlightMeta<'_>,
     ) -> fmt::Result {
-        let syntax = lang
-            .and_then(grammar)
-            .and_then(|token| SYNTAXES.find_syntax_by_token(token));
+        let code = highlight.code;
+        let syntax = grammar(highlight.lang).and_then(|token| SYNTAXES.find_syntax_by_token(token));
         let Some(syntax) = syntax else {
             return comrak::html::escape(output, code);
         };
@@ -66,7 +64,8 @@ impl SyntaxHighlighterAdapter for Highlighter {
     fn write_pre_tag(
         &self,
         output: &mut dyn fmt::Write,
-        attributes: HashMap<&'static str, Cow<'_, str>>,
+        _highlight: &SyntaxHighlightMeta<'_>,
+        attributes: BTreeMap<&str, Cow<'_, str>>,
     ) -> fmt::Result {
         output.write_str("<pre")?;
         write_attributes(output, attributes)?;
@@ -76,7 +75,8 @@ impl SyntaxHighlighterAdapter for Highlighter {
     fn write_code_tag(
         &self,
         output: &mut dyn fmt::Write,
-        attributes: HashMap<&'static str, Cow<'_, str>>,
+        _highlight: &SyntaxHighlightMeta<'_>,
+        attributes: BTreeMap<&str, Cow<'_, str>>,
     ) -> fmt::Result {
         output.write_str("<code")?;
         write_attributes(output, attributes)?;
@@ -84,13 +84,11 @@ impl SyntaxHighlighterAdapter for Highlighter {
     }
 }
 
-/// comrak's own attributes (`lang`, `data-meta`), in a fixed order.
+/// comrak's own attributes (`lang`, `data-meta`), in the map's (name) order.
 fn write_attributes(
     output: &mut dyn fmt::Write,
-    attributes: HashMap<&'static str, Cow<'_, str>>,
+    attributes: BTreeMap<&str, Cow<'_, str>>,
 ) -> fmt::Result {
-    let mut attributes: Vec<_> = attributes.into_iter().collect();
-    attributes.sort_by_key(|(name, _)| *name);
     for (name, value) in attributes {
         write!(output, " {name}=\"")?;
         comrak::html::escape(output, &value)?;

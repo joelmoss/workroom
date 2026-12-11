@@ -18,9 +18,11 @@ workspace = true
 [dependencies]
 # The Markdown renderer, pinned exactly: heading anchors must stay byte for byte what the old
 # codaset.dev pages had, since shipped builds deep-link to them (`markdown.rs`), and a new comrak
-# may derive them differently. `shortcodes` because the docs' emoji shortcodes (`:smile:`) render;
-# no `syntect` (highlighting is ours, below) or `cli`.
-comrak = { version = "=0.56.0", default-features = false, features = ["shortcodes"] }
+# may derive them differently (1.x may change output in a minor release). Bump it only when a
+# build of site/ with the new one is byte for byte the old one's, or differs only on purpose.
+# `shortcodes` because the docs' emoji shortcodes (`:smile:`) render; no `syntect` (highlighting
+# is ours, below) or `cli`.
+comrak = { version = "=1.4.0", default-features = false, features = ["shortcodes"] }
 # Templates are HTML files under `templates/`, compiled in and checked at build time, so the
 # markup stays readable for UI work and a typo in one fails the build rather than a page.
 askama = "0.16"
