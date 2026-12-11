@@ -2,7 +2,7 @@
 //! alerts and `<kbd>`, a ` {nightly}` marker at the end of a heading, relative `.md` links between
 //! pages, and images with an optional `.dark` twin.
 //!
-//! It renders with comrak 0.56.0 and the [`options`] below, which give every heading the anchor it
+//! It renders with comrak 1.4.0 and the [`options`] below, which give every heading the anchor it
 //! had on the old site at codaset.dev, byte for byte. Shipped builds deep-link to those anchors
 //! (the Help menu, the host options), and the old URLs redirect here with their fragment, so the
 //! anchors must never change: `tests/build.rs` pins them.
@@ -117,7 +117,7 @@ pub fn render(docs: &Docs, page: &Page) -> Rendered {
     for node in nodes {
         let value = node.data().value.clone();
         match value {
-            NodeValue::Strikethrough => {
+            NodeValue::Strikethrough(_) => {
                 // GitHub-flavoured Markdown strikes through single tildes too, but a page's
                 // `~/dev/…` paths are text: only `~~` strikes through.
                 let start = node.data().sourcepos.start;
