@@ -22,6 +22,8 @@ public struct DaemonFileRequest: Encodable, Sendable {
   public var expectedSha256: String?
   /// A `write`'s other guard, from version 3: there must be no file (#897).
   public var expectAbsent: Bool?
+  /// With `expectAbsent`: the permission bits the created file gets (#897).
+  public var mode: UInt32?
 
   public init(
     method: String, backend: String? = nil, root: String? = nil, sharedRoot: String? = nil,

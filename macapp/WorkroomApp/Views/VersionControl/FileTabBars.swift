@@ -52,8 +52,9 @@ struct FileSaveFailureBar: View {
 /// default button: it stays until the user chooses, and a choice in one tab settles every tab.
 struct FileDiskBar: View {
   enum Kind: Equatable {
-    /// Changed on disk; `canCompare` is false for a file that is now binary or too large.
-    case changed(canCompare: Bool)
+    /// Changed on disk; `isText` is false for a file that is now binary or too large, which can be
+    /// neither compared nor reloaded: reloading would leave no text for Undo to bring back.
+    case changed(isText: Bool)
     case deleted
   }
 
@@ -89,11 +90,11 @@ struct FileDiskBar: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("file.disk.message")
       switch kind {
-      case .changed(let canCompare):
+      case .changed(let isText):
         Button("Compare", action: onCompare)
-          .disabled(!canCompare)
+          .disabled(!isText)
           .help(
-            canCompare
+            isText
               ? "Show the file on disk beside your unsaved changes"
               : "The file on disk is no longer text Workroom can show"
           )
@@ -102,7 +103,13 @@ struct FileDiskBar: View {
           .help("Keep your changes; the next save replaces the file on disk")
           .accessibilityIdentifier("file.disk.keepMine")
         Button("Reload", action: onReload)
-          .help("Replace your changes with the file on disk. Undo brings them back.")
+          .disabled(!isText)
+          .help(
+            isText
+              ? "Replace your changes with the file on disk. Undo brings them back."
+              : "The file on disk is no longer text Workroom can show, "
+                + "so reloading would lose your changes"
+          )
           .accessibilityIdentifier("file.disk.reload")
       case .deleted:
         Button("Save", action: onSave)

@@ -277,6 +277,42 @@ final class FileTabUITests: XCTestCase {
       ).firstMatch.waitForExistence(timeout: 5), "Reload shows the file as it is on disk")
   }
 
+  /// A file deleted while edited shows the deleted-on-disk banner (#897), whose Save creates it
+  /// again: the banner and the unsaved mark go.
+  func testAFileDeletedWhileEditedShowsTheBannerAndSaveCreatesItAgain() {
+    let app = XCUIApplication()
+    app.launchArguments += ["-WorkroomUITestDeleteOnDisk", "1"]
+    launch(app)
+    _ = openGemfile(app)
+    app.typeKey(.upArrow, modifierFlags: .command)
+    app.typeText("# mine ")
+
+    let banner = element(app, id: "file.disk.deleted")
+    XCTAssertTrue(banner.waitForExistence(timeout: 15), "the file went: the banner shows")
+    let message = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "label CONTAINS %@ OR value CONTAINS %@", "Save to create it again",
+        "Save to create it again")
+    ).firstMatch
+    XCTAssertTrue(message.exists, "the banner says what to do")
+    let chip = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@", "Deleted on disk")).firstMatch
+    XCTAssertTrue(chip.exists, "the tab says it too")
+    XCTAssertTrue(element(app, id: "file.disk.closeTab").exists)
+
+    let save = element(app, id: "file.disk.save")
+    XCTAssertTrue(save.isEnabled)
+    save.click()
+    let gone = NSPredicate(format: "exists == false")
+    let unsaved = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@", "Unsaved changes")).firstMatch
+    wait(
+      for: [
+        expectation(for: gone, evaluatedWith: banner),
+        expectation(for: gone, evaluatedWith: unsaved),
+      ], timeout: 10)
+  }
+
   /// Keep Mine clears the banner and keeps the edit, still unsaved (#897).
   func testKeepMineKeepsTheEditAndClearsTheBanner() {
     let app = XCUIApplication()

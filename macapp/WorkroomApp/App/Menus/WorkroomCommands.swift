@@ -158,10 +158,12 @@ struct WorkroomCommands: Commands {
     return fileTab?.store.modals.hasModalPresentation == false
   }
 
-  /// File ▸ Save's precondition (#896): a buffer with changes it can save, and no dialog over the
-  /// window it is in.
+  /// File ▸ Save's precondition (#896): a buffer with changes it can save, or whose file was
+  /// deleted on disk, which a save creates again (#897), and no dialog over the window it is in.
   private func saveEnabled(_ saving: (store: AppStore, document: FileDocument)?) -> Bool {
-    guard let saving, saving.document.isDirty, saving.document.isEditable else { return false }
+    guard let saving, saving.document.isDirty || saving.document.disk == .deleted,
+      saving.document.isEditable
+    else { return false }
     guard detachedWindowKey else { return !modalBlocked }
     return !saving.store.modals.hasModalPresentation
   }

@@ -145,9 +145,10 @@ extension DaemonFileProvider: FileWriting {
       content: content.base64EncodedString())
     switch expecting {
     case .sha256(let hash): request.expectedSha256 = hash
-    case .absent:
+    case .absent(let mode):
       guard version >= DaemonFileVersion.create else { throw FileServiceError.createUnsupported }
       request.expectAbsent = true
+      request.mode = mode
     }
     return try DaemonFileReply<FileWriteResult>.decode(await connection.fileRequest(request))
   }

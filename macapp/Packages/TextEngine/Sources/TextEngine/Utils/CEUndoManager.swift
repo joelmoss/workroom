@@ -196,6 +196,22 @@ public class CEUndoManager: UndoManager {
     redoStack.removeAll()
   }
 
+  /// Registers `mutation` of a text no view shows, with the `replaced` text it took out, as an undo
+  /// step of its own: a buffer changed while none of its views is open keeps its history, and a
+  /// view that takes this manager later can undo it.
+  public func registerDetachedMutation(_ mutation: TextMutation, replaced: String) {
+    removeAllActions()
+    guard !isUndoing, !isRedoing, !isDisabled else { return }
+    let insertedLength = (mutation.string as NSString).length
+    let inverse = TextMutation(
+      string: replaced,
+      range: NSRange(location: mutation.range.location, length: insertedLength),
+      limit: mutation.limit - mutation.range.length + insertedLength)
+    undoStack.append(UndoGroup(mutations: [Mutation(mutation: mutation, inverse: inverse)]))
+    shouldBreakNextGroup = true
+    redoStack.removeAll()
+  }
+
   // MARK: - Grouping
 
   /// Groups all incoming mutations.

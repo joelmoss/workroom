@@ -545,7 +545,8 @@ const SERVICES: &[JsonService] = &[
                         unless it already holds `content`. A path out of the repository or \
                         through `.git` is refused, and a missing file is not created. Version 3 \
                         takes `expect_absent: true` in place of `expected_sha256`: the file is \
-                        created, with mode 0644, only where none exists, by linking a temporary \
+                        created, with the permission bits in `mode` (the file's when it was read; \
+                        0644 without it), only where none exists, by linking a temporary \
                         file into its folder, so one that appears meanwhile is never replaced. A \
                         file found there is a `Conflict` with its hash, unless it holds `content`; \
                         a missing folder is `NotFound`.",

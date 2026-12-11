@@ -270,4 +270,18 @@ struct SharedBufferTests {
     viewB.perform(NSSelectorFromString("undo:"), with: nil)
     #expect(viewA.string == "one two three" && viewB.string == "one two three")
   }
+
+  @Test("An edit made while no view shows the buffer is undone by a view that shows it later")
+  func detachedEdit() {
+    let manager = CEUndoManager()
+    // The buffer was "one two three"; a reload from disk changed it with no view open (#897).
+    manager.registerDetachedMutation(
+      TextMutation(string: "TWO", range: NSRange(location: 4, length: 3), limit: 13),
+      replaced: "two")
+    #expect(manager.undoCount == 1)
+    let view = TextView(string: "one TWO three")
+    view.shareUndoManager(manager)
+    view.perform(NSSelectorFromString("undo:"), with: nil)
+    #expect(view.string == "one two three")
+  }
 }

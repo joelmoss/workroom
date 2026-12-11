@@ -103,18 +103,27 @@ import os
     /// banner shows. The test runner can't write the fixture's files itself.
     static var changesFileOnDisk: Bool { fixtureFlag && flag("WorkroomUITestChangeOnDisk") }
 
+    /// `-WorkroomUITestDeleteOnDisk 1` (#897): the same, but the first edit deletes the file, so
+    /// the deleted-on-disk banner shows.
+    static var deletesFileOnDisk: Bool { fixtureFlag && flag("WorkroomUITestDeleteOnDisk") }
+
     /// The text the fixture's other program writes to the seeded file.
     static let changedOnDiskContent = "# UITEST_CHANGED_ON_DISK\n" + seededFileContent
 
-    /// Called as a buffer gets unsaved changes: under `changesFileOnDisk`, changes the seeded file
-    /// on disk once, a moment later.
+    /// Called as a buffer gets unsaved changes: under `changesFileOnDisk` or `deletesFileOnDisk`,
+    /// changes or deletes the seeded file on disk once, a moment later.
     @MainActor static func bufferDirtied(_ key: FileDocuments.Key) {
-      guard changesFileOnDisk, key.path == seededFileName, !changedOnDisk else { return }
+      let change = changesFileOnDisk
+      guard change || deletesFileOnDisk, key.path == seededFileName, !changedOnDisk else { return }
       changedOnDisk = true
       let url = URL(fileURLWithPath: key.directory).appendingPathComponent(key.path)
       Task.detached {
         try? await Task.sleep(for: .milliseconds(300))
-        try? changedOnDiskContent.write(to: url, atomically: true, encoding: .utf8)
+        if change {
+          try? changedOnDiskContent.write(to: url, atomically: true, encoding: .utf8)
+        } else {
+          try? FileManager.default.removeItem(at: url)
+        }
       }
     }
     @MainActor private static var changedOnDisk = false

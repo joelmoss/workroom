@@ -344,6 +344,8 @@ final class FileDocument {
   @ObservationIgnored private var savedText: NSString = ""
   /// The hash of the bytes on disk as last loaded or saved: a save's guard.
   @ObservationIgnored private(set) var savedSHA256 = FileContents.sha256(of: Data())
+  /// The file's permission bits as last loaded or saved: what a deleted file gets back (#897).
+  @ObservationIgnored private var savedMode: UInt32?
   /// A UTF-8 byte order mark the file starts with. The text leaves it out; a save puts it back.
   @ObservationIgnored private var byteOrderMark = false
   /// The parse of the text as of `syntaxRevision`, nil while an edit waits to be parsed again.
@@ -454,6 +456,9 @@ final class FileDocument {
     // A placeholder holds no text, so there is nothing left to save: a dirty buffer reloaded onto
     // a file now binary or too large is clean (#897).
     savedText = ""
+    // And no bytes it stands for: the file coming back as it was is a change to take, not one
+    // to skip. A binary file's own hash is set after this, by `apply`.
+    savedSHA256 = ""
     replaceText(with: "")
     updateDirty()
   }
@@ -467,11 +472,12 @@ final class FileDocument {
   func apply(_ contents: FileContents, reloading: Bool = false) {
     let decoded = Self.decode(contents.data)
     guard let decoded else {
-      savedSHA256 = contents.sha256
       setStatus(contents.data.count > Self.maxBytes ? .tooLarge : .binary)
+      savedSHA256 = contents.sha256
       return
     }
     savedSHA256 = contents.sha256
+    if let mode = contents.mode { savedMode = mode }
     byteOrderMark = decoded.byteOrderMark
     setAccess(decoded.roundTrips ? contents.access : .readOnly(.notUTF8))
     if grammar == nil || status != .ready {
@@ -498,14 +504,19 @@ final class FileDocument {
   }
 
   /// The text replaced with `new` from disk: the part between what the two start and end with
-  /// alike, in every view, recorded for undo in one of them. With no view, there is no history to
-  /// keep it in, and the history goes, as for any read.
+  /// alike, in every view, recorded for undo in one of them. With no view open, it is recorded in
+  /// the buffer's own history, which the next view to show it undoes.
   private func reload(with new: NSString) {
     let (range, replacement) = Self.difference(from: text, to: new)
     guard range.length > 0 || !replacement.isEmpty else { return }
     let recorder = views.first { $0.textView != nil }?.textView
     isReloading = true
     defer { isReloading = false }
+    if recorder == nil {
+      undoManager.registerDetachedMutation(
+        TextMutation(string: replacement, range: range, limit: text.length),
+        replaced: text.substring(with: range))
+    }
     undoManager.beginUndoGrouping()
     text.replaceCharacters(in: range, with: replacement)
     for view in views {
@@ -513,24 +524,28 @@ final class FileDocument {
         in: range, with: replacement, registersUndo: view.textView === recorder)
     }
     undoManager.endUndoGrouping()
-    if recorder == nil { undoManager.clearStack() }
     edited()
   }
 
   /// The one range of `old` that differs from `new`, between the longest start and end they
-  /// share, and what `new` has there. As small as it can be, so a caret outside it stays put.
+  /// share, and what `new` has there. As small as it can be, so a caret outside it stays put, but
+  /// never inside a character two UTF-16 units long, such as an emoji.
   nonisolated static func difference(from old: NSString, to new: NSString) -> (NSRange, String) {
     let oldLength = old.length
     let newLength = new.length
     var start = 0
     let shortest = min(oldLength, newLength)
     while start < shortest, old.character(at: start) == new.character(at: start) { start += 1 }
+    // The prefix both share can end between the halves of a surrogate pair they share the first
+    // half of (😀 and 😁): the pair goes into the range whole.
+    if start > 0, UTF16.isLeadSurrogate(old.character(at: start - 1)) { start -= 1 }
     var end = 0
     while end < shortest - start,
       old.character(at: oldLength - 1 - end) == new.character(at: newLength - 1 - end)
     {
       end += 1
     }
+    if end > 0, UTF16.isTrailSurrogate(old.character(at: oldLength - end)) { end -= 1 }
     let range = NSRange(location: start, length: oldLength - end - start)
     let replacement = new.substring(
       with: NSRange(location: start, length: newLength - end - start))
@@ -576,6 +591,9 @@ final class FileDocument {
     } catch {
       outcome = .failure(error)
     }
+    // Let go while it read (closed with Don't Save, say): what it read is no one's (#897 review).
+    if Task.isCancelled { return }
+    if let owner, owner.existingDocument(for: key) !== self { return }
     // A save began or landed meanwhile: the bytes read may predate it.
     guard saves == self.saves, !isSaving else {
       checkAfterSave = true
@@ -583,7 +601,9 @@ final class FileDocument {
     }
     switch outcome {
     case .failure(FileServiceError.notFound):
-      settle(.deleted)
+      // Only text that was shown can be saved again; a tab that never loaded keeps saying the
+      // file is unavailable.
+      if status == .ready { settle(.deleted) }
     case .failure(FileServiceError.tooLarge):
       // Kept over a file too large to read: its hash is unknown, so it stays kept until the
       // file reads again.
@@ -637,19 +657,16 @@ final class FileDocument {
 
   /// Reload, from a changed-on-disk banner: the buffer takes the file, as one edit undo takes
   /// back. Undoing it brings back the buffer's text, dirty, and no banner.
+  ///
+  /// Only onto text: a file now binary or too large would leave a placeholder, and the buffer's
+  /// text with no way back (#897 review), so the banner's Reload is off for it.
   func reloadFromDisk() {
-    guard case .changed = disk else { return }
-    let contents = diskContents
+    guard case .changed = disk, let contents = diskContents, diskText != nil else { return }
     settle(.inStep)
     keptOver = nil
     keptOverUnread = false
     conflict = nil
-    if let contents {
-      apply(contents, reloading: true)
-    } else {
-      setStatus(.tooLarge)
-      updateDirty()
-    }
+    apply(contents, reloading: true)
   }
 
   /// Keep Mine, from a changed-on-disk banner: the next save replaces the file without asking,
@@ -749,6 +766,9 @@ final class FileDocument {
     guard dirty != isDirty else { return }
     isDirty = dirty
     owner?.setDirty(key, dirty)
+    // Undone back to clean while changed on disk: there is nothing left to choose between, so
+    // the buffer takes the file, as a clean one does (#897 review).
+    if !dirty, case .changed = disk { Task { await checkDisk() } }
   }
 
   private func notifySyntax() {
@@ -795,7 +815,7 @@ final class FileDocument {
     var bytes = byteOrderMark ? Self.byteOrderMarkBytes : Data()
     bytes.append(contentsOf: (snapshot as String).utf8)
     let expected: FileWriteGuard =
-      if let diskSHA256 { .sha256(diskSHA256) } else if deleted { .absent } else {
+      if let diskSHA256 { .sha256(diskSHA256) } else if deleted { .absent(mode: savedMode) } else {
         .sha256(keptOver ?? savedSHA256)
       }
     let key = key
@@ -832,6 +852,7 @@ final class FileDocument {
     case .success(let written):
       saves &+= 1
       savedSHA256 = written.sha256
+      savedMode = written.mode
       savedText = snapshot
       saveFailure = nil
       conflict = nil
@@ -839,15 +860,11 @@ final class FileDocument {
       keptOverUnread = false
       settle(.inStep)
       updateDirty()
-    case .failure(FileServiceError.conflict(let diskSHA256)) where keptOverUnread:
-      // Kept over a file too large to read: the save learns its hash, and replaces it as Keep
-      // Mine said it would.
-      keptOverUnread = false
-      keptOver = diskSHA256
-      save()
     case .failure(FileServiceError.conflict(let diskSHA256)):
+      // Kept over a file too large to read, whose hash was unknown, this asks: the file may have
+      // changed again since Keep Mine (#897 review).
       conflict = diskSHA256
-    case .failure(FileServiceError.notFound) where expected == .absent:
+    case .failure(FileServiceError.notFound) where expected.isAbsent:
       saveFailure = .failed("its folder no longer exists")
     case .failure(FileServiceError.notFound):
       // Deleted since the buffer last looked: its banner says so, and the next save creates it.
