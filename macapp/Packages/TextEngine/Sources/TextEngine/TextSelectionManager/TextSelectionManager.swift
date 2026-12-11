@@ -278,11 +278,11 @@ public class TextSelectionManager: NSObject {
     let descent = fragment?.descent ?? -font.descender
     let width: CGFloat
     if caretShape == .bar {
-      width = CursorView.lineWidth
+      width = CaretMetrics.lineWidth
     } else if row.width > 0 {
       width = row.width
     } else {
-      width = NSAttributedString(string: "0", attributes: [.font: font]).size().width
+      width = CaretMetrics(font: font).characterWidth
     }
     // On the screen's pixels, as a row's view is (`LineFragmentView.onPixels`).
     let scale = textView?.window?.backingScaleFactor ?? 2

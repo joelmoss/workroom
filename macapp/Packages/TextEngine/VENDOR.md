@@ -180,7 +180,9 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   in `caretTextColor`. It is as tall as the text, centred in a taller row as the text is, and
   clipped to a shorter one; upstream made it the row's height. Its selection's `boundingRect`
   stays the row's, so scrolling to the caret shows the whole row. `caretBlinks` off keeps it
-  shown: upstream's only way to stop the blink hid it (#895).
+  shown: upstream's only way to stop the blink hid it (#895). `CaretMetrics` (public) holds its
+  measures and blink interval, which the engine draws with, so a view that draws the caret
+  without a text view, as Settings ▸ Editor's preview does, matches it (#895).
 - A view that takes focus back shows its caret again: upstream kept the caret view
   `resignFirstResponder` took out, never added it back, and showed no caret until the selection
   moved (#895).

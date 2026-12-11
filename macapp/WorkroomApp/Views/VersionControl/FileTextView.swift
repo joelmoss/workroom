@@ -20,13 +20,12 @@ struct FileTextView: NSViewRepresentable {
   var parsed: SyntaxDocument? = nil
   /// Takes the text's parse once it is done, for the next view of it.
   var onParse: ((SyntaxDocument) -> Void)? = nil
-  let font: NSFont
-  let wraps: Bool
-  /// A multiple of the font's own line height (Settings ▸ Editor).
-  var lineHeight: Double = 1
-  /// The caret's shape and blinking (Settings ▸ Editor).
-  var caretShape: CaretShape = .bar
-  var caretBlinks = true
+  /// Settings ▸ Editor: the font, line height, caret and wrapping.
+  let typography: EditorTypography
+  /// The tab's own ⌘+ and ⌘-, in points on top of the size (`TerminalTab.fileZoom`).
+  var zoom: Double = 0
+  /// The tab's own View ▸ Soft Wrap; nil follows `typography` (`TerminalTab.softWrapOverride`).
+  var softWrapOverride: Bool? = nil
   let tokens: ThemeTokens
   /// The theme's apply count: a re-apply of the same theme still colours the text again.
   let themeGeneration: Int
@@ -67,6 +66,7 @@ struct FileTextView: NSViewRepresentable {
     container.gutter.ruleColour = NSColor(tokens.fgMuted).withAlphaComponent(0.15)
     textView.setAccessibilityLabel(label)
 
+    let font = typography.font(zoom: zoom)
     let fontChanged = textView.font != font
     if fontChanged { container.gutter.font = Self.numberFont(for: font) }
     if coordinator.contentID != contentID {
@@ -99,19 +99,24 @@ struct FileTextView: NSViewRepresentable {
       coordinator.themeGeneration = themeGeneration
       coordinator.highlighter?.setTokens(tokens)
     }
-    if textView.lineHeight != CGFloat(lineHeight) {
+    let lineHeight = CGFloat(typography.effectiveLineHeight)
+    if textView.lineHeight != lineHeight {
       // Every line at the new height, those out of view too; find's matches move with them.
-      textView.lineHeight = CGFloat(lineHeight)
+      textView.lineHeight = lineHeight
       coordinator.redrawFind()
     }
     // The caret in the text's colour: the engine's default resolves the system's label colour
     // once, white in a light theme while the Mac is in Dark Mode. A block draws the character it
     // covers in the background's, as a terminal does.
-    let caret: TextSelectionManager = textView.selectionManager
-    if caret.insertionPointColor != tokens.nsFg { caret.insertionPointColor = tokens.nsFg }
-    if caret.caretTextColor != tokens.nsBg { caret.caretTextColor = tokens.nsBg }
-    if caret.caretShape != caretShape { caret.caretShape = caretShape }
-    if caret.caretBlinks != caretBlinks { caret.caretBlinks = caretBlinks }
+    let selection: TextSelectionManager = textView.selectionManager
+    if selection.insertionPointColor != tokens.nsFg { selection.insertionPointColor = tokens.nsFg }
+    if selection.caretTextColor != tokens.nsBg { selection.caretTextColor = tokens.nsBg }
+    let caretShape = typography.caretShape.caretShape
+    if selection.caretShape != caretShape { selection.caretShape = caretShape }
+    if selection.caretBlinks != typography.caretBlinks {
+      selection.caretBlinks = typography.caretBlinks
+    }
+    let wraps = softWrapOverride ?? typography.softWrap
     if textView.wrapLines != wraps {
       textView.wrapLines = wraps
       container.scrollView.hasHorizontalScroller = !wraps
