@@ -21,9 +21,9 @@
 # docs/designs/remote-workrooms.md, Distribution Plan.
 set -euo pipefail
 
-# libghostty-vt's vt-1.0.2 tag (2026-11-24), on ghostty main. Prefer a vt-* release tag: each has
-# release notes at https://lib.ghostty.org/vt/release-notes.html.
-GHOSTTY_SHA="573c4a21e"
+# libghostty-vt's vt-1.1.0 tag (2026-12-10), on ghostty main. Prefer a vt-* release tag: each has
+# release notes at https://libghostty.tip.ghostty.org/vt/release-notes.html.
+GHOSTTY_SHA="58deb5fb9"
 GHOSTTY_REPO="https://github.com/ghostty-org/ghostty.git"
 # At least build.zig.zon's `minimum_zig_version` at the pinned sha (0.17.0). 0.17.1 because
 # 0.17.0's x86_64 Linux compiler crashed ("General protection exception") building this sha for
