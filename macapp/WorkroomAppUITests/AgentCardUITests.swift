@@ -106,6 +106,11 @@ final class AgentCardUITests: XCTestCase {
     XCTAssertTrue(
       poll { screen.exists && self.text(of: screen).contains("Do you want to proceed?") },
       "the peek shows the agent's screen: \(app.debugDescription)")
+    // The request in full, not only its line: nothing is allowed from the peek unseen.
+    let command = element("agents.card.command")
+    XCTAssertTrue(
+      poll { command.exists && self.text(of: command).contains("# then the login suite again") },
+      "the peek shows the request's whole command: \(app.debugDescription)")
     app.typeKey(" ", modifierFlags: [])
     XCTAssertTrue(card.waitForExistence(timeout: 3), "Space again shrinks it")
     XCTAssertFalse(peek.exists)
