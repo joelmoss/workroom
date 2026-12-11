@@ -406,9 +406,9 @@ The herdr-core authors (herdrdev/herdr-core); its LICENSE carries no copyright l
    limitations under the License.
 
 ==============================================================================
-Ghostty (libghostty-vt in the workroom binary; libghostty, its terminfo and shell integration in the app) 573c4a21e
+Ghostty (libghostty-vt in the workroom binary; libghostty, its terminfo and shell integration in the app) 58deb5fb9
 Licence: MIT
-Source: https://github.com/ghostty-org/ghostty/tree/573c4a21e
+Source: https://github.com/ghostty-org/ghostty/tree/58deb5fb9
 ------------------------------------------------------------------------------
 
 MIT License
