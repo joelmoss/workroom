@@ -90,6 +90,7 @@ struct EditorSettingsPane: View {
             Slider(value: $lineHeight, in: TerminalTypography.lineHeightRange, step: 0.05)
               .frame(minWidth: 140)
               .help("The space each line of a file tab takes, as a multiple of the font's own.")
+              .accessibilityValue(Text(lineHeight, format: .number.precision(.fractionLength(2))))
               .accessibilityIdentifier("settings.control.editorLineHeight")
             Text(lineHeight, format: .number.precision(.fractionLength(2)))
               .monospacedDigit()
@@ -115,7 +116,10 @@ struct EditorSettingsPane: View {
           Spacer()
           Button("Restore Defaults") { Defaults.reset(EditorTypography.keys) }
             .disabled(typography == .defaults)
-            .help("Put the editor's font, cursor and wrapping back to Workroom's defaults.")
+            .help(
+              "Put the editor's font, size, line height, cursor and wrapping back to Workroom's "
+                + "defaults."
+            )
             .accessibilityIdentifier("settings.control.editorRestoreDefaults")
         }
       } header: {

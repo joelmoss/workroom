@@ -114,6 +114,43 @@ struct CaretAppearanceTests {
     #expect(abs(caret.frame.midY - row.midY) <= 1, "centred in its row, as the text is")
   }
 
+  @Test("The caret is shown again when the view takes focus back, without a move")
+  func focusReturns() throws {
+    let (textView, harness) = view()
+    defer { _ = harness }
+    _ = textView.resignFirstResponder()
+    _ = textView.becomeFirstResponder()
+    let caret = try caretView(textView)
+    #expect(caret.superview === textView)
+    #expect(!caret.isHidden)
+  }
+
+  @Test("A line height under 1 keeps the caret in its row")
+  func shortRows() throws {
+    let (textView, harness) = view()
+    defer { _ = harness }
+    textView.selectionManager.caretShape = .block
+    textView.lineHeight = 0.8
+    harness.frame()
+    let row = rect(textView, 1)
+    let caret = try caretView(textView)
+    #expect(caret.frame.minY >= row.minY - 0.5)
+    #expect(caret.frame.maxY <= row.maxY + 0.5)
+  }
+
+  @Test("Scrolling to the caret brings its whole row into view, not only the text")
+  func scrollsToTheRow() throws {
+    let (textView, harness) = view()
+    defer { _ = harness }
+    textView.lineHeight = 2
+    harness.frame()
+    textView.selectionManager.setSelectedRange(NSRange(location: 1, length: 0))
+    let row = rect(textView, 1)
+    let bounds = try #require(textView.selectionManager.textSelections.first?.boundingRect)
+    #expect(abs(bounds.minY - row.minY) <= 0.5)
+    #expect(abs(bounds.height - row.height) <= 0.5)
+  }
+
   // MARK: - Helpers
 
   private func view() -> (TextView, EngineHarness) {

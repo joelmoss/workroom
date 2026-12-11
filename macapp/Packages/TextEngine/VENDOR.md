@@ -177,11 +177,16 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   had no fill and ⇧⌘↓ seemed to leave it out (#895).
 - The caret has a shape (`TextSelectionManager.caretShape`: bar, block, underline or hollow
   block), as wide as the character it is on for all but the bar, and a block draws that character
-  in `caretTextColor`. It is as tall as the text, centred in a taller row as the text is; upstream
-  made it the row's height. `caretBlinks` off keeps it shown: upstream's only way to stop the
-  blink hid it (#895).
+  in `caretTextColor`. It is as tall as the text, centred in a taller row as the text is, and
+  clipped to a shorter one; upstream made it the row's height. Its selection's `boundingRect`
+  stays the row's, so scrolling to the caret shows the whole row. `caretBlinks` off keeps it
+  shown: upstream's only way to stop the blink hid it (#895).
+- A view that takes focus back shows its caret again: upstream kept the caret view
+  `resignFirstResponder` took out, never added it back, and showed no caret until the selection
+  moved (#895).
 - `visibleRect` is what the scroll view shows, its top content inset included: the text scrolls
   through that space. Upstream counted it out, as under a toolbar, so the row at the top of a
   scrolled view had no selection fill or current-line highlight (#895).
 - Setting `lineHeight` lays every line out again, as `setFont(_:textColor:)` does, and keeps the
-  top line in view: upstream left lines out of view at the old height until they were drawn.
+  top line in view: upstream left lines out of view at the old height until they were drawn
+  (#895).

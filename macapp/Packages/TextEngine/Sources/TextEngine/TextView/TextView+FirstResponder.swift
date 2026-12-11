@@ -10,6 +10,8 @@ import AppKit
 extension TextView {
   open override func becomeFirstResponder() -> Bool {
     isFirstResponder = true
+    // Put back the carets `resignFirstResponder` took away.
+    selectionManager.updateSelectionViews(force: true)
     selectionManager.cursorTimer.resetTimer()
     needsDisplay = true
     return super.becomeFirstResponder()
