@@ -168,7 +168,11 @@ fn offer(item: &roxmltree::Node) -> Option<Release> {
     }
     let version = child(Some(SPARKLE), "shortVersionString")?.text()?.trim();
     // The item's own enclosure: delta patches sit in `<sparkle:deltas>`, which is not a child.
-    let url = child(None, "enclosure")?.attribute("url")?;
+    // Its plain `url`: roxmltree's `attribute("url")` would also match a namespaced `x:url`.
+    let url = child(None, "enclosure")?
+        .attributes()
+        .find(|attribute| attribute.namespace().is_none() && attribute.name() == "url")?
+        .value();
     if version.is_empty() || !offerable_url(url) {
         return None;
     }
