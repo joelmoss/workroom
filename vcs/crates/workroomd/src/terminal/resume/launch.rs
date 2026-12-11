@@ -69,9 +69,9 @@
 //! is left, and the marker itself is checked so too. A session that could not be made after its
 //! file was written removes that one path (`discard`).
 //!
-//! The claim and the literal `execv` are ported from herdr-core (herdrdev/herdr-core#429,
+//! The claim and the literal `execv` are ported from herdr-core (herdrdev/herdr-core v0.1.23,
 //! `crates/herdr-core/src/resume/launch.rs` and `crates/herdr-core/src/platform/unix_resume.rs`
-//! at `0cb50d57832f3ebb69157ce7f023fbbc520181a8`), Licensed under the Apache License, Version 2.0
+//! at `d21484342a1431b018f41e753b328ad049983649`), Licensed under the Apache License, Version 2.0
 //! (`LICENSE` beside this file). Changed from the original for Workroom: the claim is a hard link
 //! and an unlink, which refuses to replace on every Unix this runs on, rather than `renameat2`; a
 //! file's name carries its session's id; the session's own interactive shell runs the helper from
@@ -626,6 +626,9 @@ fn run_child(launch: &Launch, command: &Command) -> io::Result<(i32, (u32, std::
                 write_all_raw(&set);
             }
             libc::setenv(c"PWD".as_ptr(), pwd.as_ptr(), 1);
+            // Rust's runtime ignores SIGPIPE in this process, and an ignored signal stays ignored
+            // across `execv`: the program gets its default back, as its shell would start it.
+            libc::signal(libc::SIGPIPE, libc::SIG_DFL);
             libc::execv(command.path.as_ptr(), pointers.as_ptr());
             write_all_raw(b"workroom: couldn't start the program\r\n");
             libc::_exit(126);
