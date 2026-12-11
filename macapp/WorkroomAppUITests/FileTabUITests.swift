@@ -1,8 +1,10 @@
+import AppKit
 import XCTest
 
 /// File tabs on the text engine (#895): the whole file shows, past the 5,000 lines they used to
 /// cut at; View ▸ Zoom In, Zoom Out and Actual Size (and ⌘+ typed as ⇧⌘=) zoom the focused file
-/// tab; View ▸ Soft Wrap wraps it or not; and Settings ▸ Editor's controls are there and restore.
+/// tab; View ▸ Soft Wrap wraps it or not; ⌘↑ and ⌘↓ go to its start and end; and Settings ▸
+/// Editor's controls are there and restore.
 /// Run in the VM, this class only (`make app-uitest-vm`).
 ///
 /// Zoom and wrap are read from the text view's frame, the document the scroll view shows: a larger
@@ -136,6 +138,53 @@ final class FileTabUITests: XCTestCase {
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
     XCTAssertFalse(isEnabled(app, "Zoom In"))
     XCTAssertFalse(isEnabled(app, "Soft Wrap"))
+  }
+
+  /// ⌘↓ and ⌘↑ move a file tab's caret to the file's end and start. Go ▸ Scroll to Bottom and
+  /// Scroll to Top, a terminal's, took those keys before and left the caret where it was. Where the
+  /// caret went is read from what ⇧⌘↑ or ⇧⌘↓ then selects, copied: from the file's end or start,
+  /// that is the whole file, both markers; from anywhere else, one marker or nothing.
+  ///
+  /// Only keys after the first click: a click inside a selection can start a drag of it.
+  func testCommandArrowsMoveTheCaretToTheFileEnds() {
+    let app = launchedApp()
+    _ = openGemfile(app)
+
+    // The click leaves the caret mid-file: ⇧⌘↑ selects from it to the start, not the end.
+    let fromClick = copied(app) { app.typeKey(.upArrow, modifierFlags: [.command, .shift]) }
+    XCTAssertTrue(fromClick.contains(headMarker), "⇧⌘↑ selects to the file's start")
+    XCTAssertFalse(fromClick.contains(tailMarker), "the click puts the caret mid-file")
+
+    // Taken by the menu, ⌘↓ would leave that selection, which ⇧⌘↑ doesn't change.
+    app.typeKey(.downArrow, modifierFlags: .command)
+    let fromEnd = copied(app) { app.typeKey(.upArrow, modifierFlags: [.command, .shift]) }
+    XCTAssertTrue(
+      fromEnd.contains(headMarker) && fromEnd.contains(tailMarker),
+      "⌘↓ moves the caret to the file's end, so ⇧⌘↑ selects all of it; copied "
+        + "\(fromEnd.count) characters, to \(fromEnd.suffix(40).debugDescription)")
+
+    // Taken by the menu, ⌘↑ would leave the whole file selected from its end, and ⇧⌘↓ would
+    // shrink that to nothing.
+    app.typeKey(.upArrow, modifierFlags: .command)
+    let fromStart = copied(app) { app.typeKey(.downArrow, modifierFlags: [.command, .shift]) }
+    XCTAssertTrue(
+      fromStart.contains(headMarker) && fromStart.contains(tailMarker),
+      "⌘↑ moves the caret to the file's start, so ⇧⌘↓ selects all of it; copied "
+        + "\(fromStart.count) characters, from \(fromStart.prefix(40).debugDescription)")
+  }
+
+  /// What `select` selects, copied with ⌘C: "" when nothing reaches the pasteboard.
+  private func copied(_ app: XCUIApplication, select: () -> Void) -> String {
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    select()
+    app.typeKey("c", modifierFlags: .command)
+    let deadline = Date().addingTimeInterval(5)
+    while Date() < deadline {
+      if let string = pasteboard.string(forType: .string) { return string }
+      usleep(100_000)
+    }
+    return ""
   }
 
   func testEditorSettingsChangeAndRestore() {
