@@ -151,6 +151,7 @@ final class AgentCardPresenter {
   /// The Agents view went away: close the card and stop every timer and read.
   func stop() {
     optionHeld = false
+    hoveredRow = nil
     close()
   }
 
@@ -164,10 +165,13 @@ final class AgentCardPresenter {
       return
     }
     cancelTimer()
+    self.source = source
     timer = Task { [weak self] in
       do { try await self?.sleep(Self.showDelay) } catch { return }
       guard !Task.isCancelled, let self else { return }
       self.timer = nil
+      // The row may have gone from the list while its card waited.
+      guard self.rows.contains(id) else { return }
       self.open(id, from: source)
     }
   }
@@ -198,6 +202,8 @@ final class AgentCardPresenter {
     cancelTimer()
     peekSwitchedOn = false
     source = .pointer
+    // A card ordered out under the pointer may never report the pointer leaving it.
+    pointerInCard = false
     guard openRow != nil else { return }
     openRow = nil
     preview.stop()
