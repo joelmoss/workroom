@@ -117,6 +117,11 @@ struct PlainFileViewer: View {
         find.updateSource(text: document.text as String, key: findKey)
       }
     }
+    // Edits made while find was closed aren't fed to it, to spare a copy of the text per
+    // keystroke: opening it takes the text as it now is.
+    .onChange(of: find.isOpen) { _, open in
+      if open, isFocused { find.updateSource(text: document.text as String, key: findKey) }
+    }
     // Toggling Source/Preview swaps which branch of `fileBody` exists, so returning to Preview
     // builds a new preview, which has a render to wait for — the loader has to come back with it.
     .onChange(of: showingPreview) { _, preview in if preview { previewRendered = false } }

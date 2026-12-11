@@ -200,6 +200,22 @@ final class FileTabUITests: XCTestCase {
     _ = text
   }
 
+  /// Text typed while Find is closed is searched when ⌘F opens it (#896): Find takes the buffer as
+  /// it is now, not as it was when the tab was focused.
+  func testFindSearchesTextTypedBeforeItOpened() {
+    let app = launchedApp()
+    _ = openGemfile(app)
+    app.typeKey(.upArrow, modifierFlags: .command)
+    app.typeText("zqxj ")
+    app.typeKey("f", modifierFlags: .command)
+    let field = app.textFields.matching(NSPredicate(format: "placeholderValue == %@", "Find"))
+      .firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 5), "⌘F opens the file tab's Find")
+    field.typeText("zqxj")
+    XCTAssertTrue(
+      app.staticTexts["1/1"].waitForExistence(timeout: 5), "Find finds the text typed before it")
+  }
+
   /// File ▸ Save is off with a terminal focused: it saves file tabs only.
   func testSaveIsOffWithATerminalFocused() {
     let app = launchedApp()
