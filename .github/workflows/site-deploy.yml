@@ -63,10 +63,10 @@ jobs:
           ref: ${{ inputs.ref }}
 
       # The same toolchain as ci-rust.yml and mk/vcs.mk's VCS_RUST (scripts/ci/test_tool_pins.py).
-      - name: Install Rust 1.100.0
+      - name: Install Rust 1.100.1
         run: |
-          rustup toolchain install 1.100.0 --profile minimal
-          rustup default 1.100.0
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
