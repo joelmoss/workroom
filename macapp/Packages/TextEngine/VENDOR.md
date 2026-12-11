@@ -172,3 +172,6 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
 - `rectsFor(range:)` measures a range in a row from the row's start too: upstream passed the
   line's offsets, so a range on a wrapped line's later row had no rect, and find drew nothing
   there (#895).
+- A selection that holds a text's last line break fills that line to the right edge, as
+  NSTextView's does: upstream stopped it at the text's end, on the empty line below, so the line
+  had no fill and ⇧⌘↓ seemed to leave it out (#895).

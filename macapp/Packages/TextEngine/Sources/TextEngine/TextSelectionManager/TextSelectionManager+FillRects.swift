@@ -87,12 +87,17 @@ extension TextSelectionManager {
       let endOfLine = fragmentRange.max <= range.max || range.contains(fragmentRange.max)
       let endOfDocument = intersectionRange.max == layoutManager.lineStorage.length
       let emptyLine = linePosition.range.isEmpty
+      // The document's end is after this row's line break, on the empty line below it.
+      let endsWithLineBreak =
+        fragmentRange.length > 0
+        && (textStorage?.string as NSString?).map {
+          CharacterSet.newlines.contains(
+            UnicodeScalar($0.character(at: fragmentRange.max - 1)) ?? " ")
+        } == true
 
-      // If the selection is at the end of the line, or contains the end of the fragment, and is not the end
-      // of the document, we select the entire line to the right of the selection point.
-      // true, !true = false, false
-      // true, !true = false, true
-      if endOfLine && !(endOfDocument && !emptyLine) {
+      // A selection that holds the row's end fills it to the right edge, as NSTextView's does,
+      // unless the row is the text's last and has no line break: it stops at the last character.
+      if endOfLine && !(endOfDocument && !emptyLine && !endsWithLineBreak) {
         maxRect = CGRect(
           x: rect.maxX,
           y: fragmentPosition.yPos + linePosition.yPos,
