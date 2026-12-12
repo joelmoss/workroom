@@ -79,6 +79,23 @@ final class OpenByPathCmdClickTests: XCTestCase {
     XCTAssertEqual(defaultApp, [root.appendingPathComponent("logo.png").path])
   }
 
+  /// What a terminal printed is never run: an executable or a file whose app runs it is shown in
+  /// Finder instead of opened.
+  func testAFileThatWouldRunCodeShowsInFinder() throws {
+    let script = root.appendingPathComponent("run.command")
+    try Data([0x00]).write(to: script)
+    let binary = root.appendingPathComponent("tool")
+    try Data([0xCF, 0xFA, 0xED, 0xFE, 0x00]).write(to: binary)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+    view.onEvent?(.cmdClickFile(["run.command"], cwd: nil))
+    view.onEvent?(.cmdClickFile(["tool"], cwd: nil))
+    XCTAssertEqual(defaultApp, [])
+    XCTAssertEqual(finder, [script.path, binary.path])
+    XCTAssertTrue(TerminalLinkOpener.launchesCode(URL(fileURLWithPath: "/x/Some.app")))
+    XCTAssertTrue(TerminalLinkOpener.launchesCode(URL(fileURLWithPath: "/x/a.pkg")))
+    XCTAssertFalse(TerminalLinkOpener.launchesCode(URL(fileURLWithPath: "/x/logo.png")))
+  }
+
   /// A file outside every working tree opens by its path, in the pane's target.
   func testAFileOutsideTheTreeOpensByItsPath() throws {
     let outside = FileManager.default.temporaryDirectory

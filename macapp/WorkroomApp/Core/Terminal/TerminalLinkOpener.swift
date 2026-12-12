@@ -1,5 +1,6 @@
 import AppKit
 import Defaults
+import UniformTypeIdentifiers
 
 /// Finding what a *path* in a terminal names. A ⌘-click opens a file in a file tab at its
 /// `:line[:col]` (#906, `OpenByPath.cmdClick`), and reveals a folder; web URLs open via
@@ -276,6 +277,26 @@ enum TerminalLinkOpener {
     let head = (try? handle.read(upToCount: 8192)) ?? Data()
     return head.contains(0)
   }
+
+  /// Whether opening `url` in its default app could run code: an executable, an app or installer,
+  /// a script Terminal or another app runs on open, or a location file that opens one. A ⌘-click
+  /// names whatever a terminal printed, a repository's own files included, so such a file is shown
+  /// in Finder, never opened.
+  static func launchesCode(_ url: URL) -> Bool {
+    if FileManager.default.isExecutableFile(atPath: url.path) { return true }
+    let ext = url.pathExtension.lowercased()
+    if launchingExtensions.contains(ext) { return true }
+    guard let type = UTType(filenameExtension: ext) else { return false }
+    return [UTType.executable, .application, .applicationBundle, .script, .package]
+      .contains { type.conforms(to: $0) }
+  }
+
+  /// Extensions that open into running something, whatever their type says.
+  private static let launchingExtensions: Set<String> = [
+    "app", "command", "tool", "terminal", "pkg", "mpkg", "webloc", "fileloc", "inetloc",
+    "workflow", "action", "scpt", "scptd", "applescript", "jar", "prefpane", "saver",
+    "systemextension", "kext", "dmg", "shortcut", "url",
+  ]
 
   /// The file a ⌘-click on `words` opens: the first that resolves, probing no further.
   static func cmdClickFile(_ words: [String], cwd: String?) -> ResolvedFile? {
