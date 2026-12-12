@@ -1,3 +1,4 @@
+import SwiftUI
 import Synchronization
 import WorkroomSystem
 import WorkroomVCS
@@ -278,6 +279,45 @@ final class GoToFileTests: XCTestCase {
     XCTAssertEqual(model.query, ":")
     presenter.toggleGoToLine(in: window, scope: scope, goToLine: { _ in }, open: { _, _, _ in })
     XCTAssertNil(presenter.shown, "⌘L again closes it")
+  }
+
+  /// Value: protects=typing after ⌘L over ⌘P's box; fails_when=the switched box shows `:` but
+  /// the keyboard stays with the tab the close gave it back to; why_new=#900;
+  /// seam=GoToFileSlot in a window; no_claim=the key monitor's routing
+  func testTheSwitchedBoxsFieldHasTheKeyboard() throws {
+    let presenter = GoToFilePresenter.shared
+    defer { presenter.close(restoringFocus: false) }
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 400), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let tab = NSTextView(frame: NSRect(x: 0, y: 0, width: 800, height: 400))
+    let host = NSHostingView(rootView: GoToFileSlot())
+    host.frame = tab.frame
+    let content = NSView(frame: tab.frame)
+    content.addSubview(tab)
+    content.addSubview(host)
+    window.contentView = content
+    window.makeFirstResponder(tab)
+    func settle() {
+      for _ in 0..<5 {
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      }
+    }
+    func fieldHasKeyboard() -> Bool {
+      ((window.firstResponder as? NSTextView)?.delegate as? NSTextField) is FocusingTextField
+    }
+    let scope = GoToFileScope(repository: .none, target: target("/tmp"))
+    presenter.toggle(in: window, scope: scope, goToLine: { _ in }, open: { _, _, _ in })
+    settle()
+    XCTAssertTrue(fieldHasKeyboard())
+
+    presenter.toggleGoToLine(in: window, scope: scope, goToLine: { _ in }, open: { _, _, _ in })
+    settle()
+    XCTAssertTrue(fieldHasKeyboard(), "the Go to Line box's field, not the tab")
+    XCTAssertEqual((window.firstResponder as? NSTextView)?.string, ":")
   }
 
   // MARK: Scope

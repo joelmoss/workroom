@@ -145,6 +145,9 @@ struct GoToFileSlot: View {
           onClose: { presenter.close() },
           onFrame: { presenter.boxFrame = $0 }
         )
+        // A box opened in the same turn another closed (⌘L over ⌘P's) is a new one: its field
+        // takes the keyboard back from the tab the close gave it to.
+        .id(ObjectIdentifier(shown.model))
         .frame(maxWidth: GoToFilePresenter.width)
         .padding(.top, Spacing.m)
       }
