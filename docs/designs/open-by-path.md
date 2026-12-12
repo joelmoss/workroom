@@ -128,7 +128,11 @@ the file's own folder and `path` is its name. `read`, `write` and `resolve` are 
 
 Version 4 adds one method, **`stat`**, in root mode:
 `{"method": "stat", "root": <absolute folder>, "path": <relative, may be a single name>}` →
-`{"kind": "file"|"directory"|"missing", "size": <int|null>}`.
+`{"kind": "file"|"directory"|"missing", "size": <int|null>, "real": <absolute path|null>}`.
+
+- `real` is where the path resolves, links followed (null when `missing`). A file tab reads within
+  its root, so the app opens a ⌘-clicked link that leads out of its working tree by `real`, as a
+  file opened by path.
 
 - The path is joined to the root by `read`'s rule: relative, with no `.` or `..` part, never
   absolute.

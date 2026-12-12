@@ -61,9 +61,11 @@ public protocol FileProviding: Sendable {
 
 /// What a path is on its host (`FileProviding.stat`, #906).
 public enum FileStat: Equatable, Sendable {
-  /// A file, and its size in bytes when the host said.
-  case file(size: Int?)
-  case directory
+  /// A file, its size in bytes when the host said, and the absolute path it resolves to, links
+  /// followed, when the host said (a daemon from file service version 4).
+  case file(size: Int?, real: String? = nil)
+  /// A folder, and the absolute path it resolves to when the host said.
+  case directory(real: String? = nil)
   /// Nothing there, or nothing the host will say is there.
   case missing
 }

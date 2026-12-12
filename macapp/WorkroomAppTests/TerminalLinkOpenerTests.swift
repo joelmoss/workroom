@@ -1085,12 +1085,14 @@ struct HostFiles: FileProviding {
   var resolved: [String: String] = [:]
   /// Folders, by path relative to the root, which `stat` answers as folders (#906).
   var folders: Set<String> = []
+  /// Where `stat` says a path resolves, by path relative to the root (#906). Nil: not said.
+  var reals: [String: String] = [:]
 
   func stat(path: String) async throws -> FileStat {
-    if folders.contains(path) { return .directory }
+    if folders.contains(path) { return .directory(real: reals[path]) }
     if let error = failing[path] { throw error }
     guard let data = files[path] else { return .missing }
-    return .file(size: data.count)
+    return .file(size: data.count, real: reals[path])
   }
 
   func list() async throws -> CommandResult {

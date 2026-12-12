@@ -959,15 +959,30 @@ fn stat_tells_a_file_from_a_folder_and_from_nothing() {
         )
     };
     let kind = |path: &str| stat(path, 4)["result"].clone();
-    assert_eq!(kind("a.txt"), json!({"kind": "file", "size": 5}));
-    assert_eq!(kind("src"), json!({"kind": "directory", "size": null}));
-    assert_eq!(kind("out"), json!({"kind": "directory", "size": null}));
-    assert_eq!(kind("missing"), json!({"kind": "missing", "size": null}));
+    let real = |path: &Path| {
+        std::fs::canonicalize(path)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
     assert_eq!(
-        kind("a.txt/missing"),
-        json!({"kind": "missing", "size": null})
+        kind("a.txt"),
+        json!({"kind": "file", "size": 5, "real": real(&root.join("a.txt"))})
     );
-    assert_eq!(kind("dangling"), json!({"kind": "missing", "size": null}));
+    assert_eq!(
+        kind("src"),
+        json!({"kind": "directory", "size": null, "real": real(&root.join("src"))})
+    );
+    // A link answers where it leads, out of the root too.
+    assert_eq!(
+        kind("out"),
+        json!({"kind": "directory", "size": null, "real": real(&outside)})
+    );
+    let missing = json!({"kind": "missing", "size": null, "real": null});
+    assert_eq!(kind("missing"), missing);
+    assert_eq!(kind("a.txt/missing"), missing);
+    assert_eq!(kind("dangling"), missing);
     for refused in ["../a.txt", "/etc/hosts", "src/../a.txt", ""] {
         assert!(
             stat(refused, 4)["error"]["Unsupported"].is_string(),
@@ -980,11 +995,7 @@ fn stat_tells_a_file_from_a_folder_and_from_nothing() {
                                     "root": root.join("gone").to_str().unwrap(), "path": "a"}))
         .unwrap(),
     );
-    assert_eq!(
-        gone["result"],
-        json!({"kind": "missing", "size": null}),
-        "{gone}"
-    );
+    assert_eq!(gone["result"], missing, "{gone}");
     let old = stat("a.txt", 3);
     assert_eq!(old["version"], 3);
     assert_eq!(

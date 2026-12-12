@@ -115,8 +115,8 @@ struct DaemonFileProvider: FileProviding {
     let request = DaemonFileRequest(method: "stat", root: context.location.path, path: path)
     let stat = try DaemonFileReply<DaemonFileStat>.decode(await connection.fileRequest(request))
     switch stat.kind {
-    case "file": return .file(size: stat.size)
-    case "directory": return .directory
+    case "file": return .file(size: stat.size, real: stat.real)
+    case "directory": return .directory(real: stat.real)
     default: return .missing
     }
   }
@@ -130,6 +130,8 @@ private struct DaemonFileStat: Decodable {
   /// `file`, `directory` or `missing`.
   let kind: String
   var size: Int?
+  /// Where the path resolves, links followed.
+  var real: String?
 }
 
 private struct DaemonFileListing: Decodable {

@@ -58,11 +58,18 @@ final class OpenByPathRequestTests: XCTestCase {
 
   private func request(
     _ path: String, id: String = "r1", line: Int? = nil, split: TerminalOpenRequest.Split? = nil,
-    wait: Bool = false, newFile: Bool = false, by: UUID?, hostname: String? = "laptop"
+    wait: Bool = false, newFile: Bool = false, by: UUID?, hostname: String? = "laptop",
+    app: String? = nil
   ) -> FileOpenRequest {
     FileOpenRequest(
       request: id, path: path, line: line, column: nil, split: split, wait: wait,
-      newFile: newFile, by: by, workroom: workroomID.encoded, hostname: hostname)
+      newFile: newFile, by: by, workroom: workroomID.encoded, hostname: hostname, app: app)
+  }
+
+  /// `request` handled, once what it weighs on this Mac is read off the main actor.
+  private func handle(_ opener: OpenByPath, _ request: FileOpenRequest) async {
+    opener.handle(request, from: .local)
+    await opener.resolving?.value
   }
 
   private func fileTabs(_ holder: Holder) -> [TerminalTab] {
@@ -72,21 +79,34 @@ final class OpenByPathRequestTests: XCTestCase {
     }
   }
 
-  func testAnotherMacsOpenDoesNothingHere() {
+  func testAnotherMacsOpenDoesNothingHere() async {
     let holder = Holder(target: target)
     _ = holder.terminals.addTab(for: target, sessionID: caller)
-    opener([holder], thisMac: "studio").handle(request("/w/a/x.rb", by: caller), from: .local)
+    await handle(opener([holder], thisMac: "studio"), request("/w/a/x.rb", by: caller))
     XCTAssertTrue(fileTabs(holder).isEmpty)
     XCTAssertTrue(reports.isEmpty)
   }
 
-  /// A file in the caller's working tree opens beside its pane, named by its path there, at its
-  /// line; asked again, the same tab is focused.
-  func testAFileInTheCallersTreeOpensThenIsFocused() throws {
+  /// With two apps on this Mac (Release beside Nightly), only the one the daemon names acts.
+  func testAnotherAppsOpenOnThisMacDoesNothingHere() async {
     let holder = Holder(target: target)
     _ = holder.terminals.addTab(for: target, sessionID: caller)
     let opener = opener([holder])
-    opener.handle(request("/w/a/lib/x.rb", line: 4, by: caller), from: .local)
+    opener.thisApp = { "com.example.release" }
+    await handle(opener, request("/w/a/x.rb", by: caller, app: "com.example.nightly"))
+    XCTAssertTrue(fileTabs(holder).isEmpty)
+    XCTAssertTrue(reports.isEmpty)
+    await handle(opener, request("/w/a/x.rb", by: caller, app: "com.example.release"))
+    XCTAssertEqual(fileTabs(holder).count, 1)
+  }
+
+  /// A file in the caller's working tree opens beside its pane, named by its path there, at its
+  /// line; asked again, the same tab is focused.
+  func testAFileInTheCallersTreeOpensThenIsFocused() async throws {
+    let holder = Holder(target: target)
+    _ = holder.terminals.addTab(for: target, sessionID: caller)
+    let opener = opener([holder])
+    await handle(opener, request("/w/a/lib/x.rb", line: 4, by: caller))
     let tab = try XCTUnwrap(fileTabs(holder).first)
     guard case .file(let file) = tab.content else { return XCTFail("not a file tab") }
     XCTAssertEqual(file.path, "lib/x.rb")
@@ -94,17 +114,17 @@ final class OpenByPathRequestTests: XCTestCase {
     XCTAssertEqual(tab.fileReveal?.line, 4)
     XCTAssertEqual(reports.map(\.1), [.opened(workroom: target.sessionWorkroomKey)])
 
-    opener.handle(request("/w/a/lib/x.rb", id: "r2", by: caller), from: .local)
+    await handle(opener, request("/w/a/lib/x.rb", id: "r2", by: caller))
     XCTAssertEqual(fileTabs(holder).count, 1)
     XCTAssertEqual(reports.last?.0, "r2")
     XCTAssertEqual(reports.last?.1, .focused(workroom: target.sessionWorkroomKey))
   }
 
   /// A file outside every working tree opens by its path, in the caller's target.
-  func testAFileOutsideEveryTreeOpensByPathInTheCallersTarget() throws {
+  func testAFileOutsideEveryTreeOpensByPathInTheCallersTarget() async throws {
     let holder = Holder(target: target)
     _ = holder.terminals.addTab(for: target, sessionID: caller)
-    opener([holder]).handle(request("/etc/hosts", by: caller), from: .local)
+    await handle(opener([holder]), request("/etc/hosts", by: caller))
     guard case .file(let file)? = fileTabs(holder).first?.content else {
       return XCTFail("no file tab")
     }
@@ -113,30 +133,38 @@ final class OpenByPathRequestTests: XCTestCase {
   }
 
   /// `--split right` opens beside the caller's pane, in the same split group.
-  func testASplitOpensBesideTheCaller() throws {
+  func testASplitOpensBesideTheCaller() async throws {
     let holder = Holder(target: target)
     let callerTab = holder.terminals.addTab(for: target, sessionID: caller)
-    opener([holder]).handle(request("/w/a/x.rb", split: .right, by: caller), from: .local)
+    await handle(opener([holder]), request("/w/a/x.rb", split: .right, by: caller))
     let fileTab = try XCTUnwrap(fileTabs(holder).first)
     let groups = holder.terminals.visibleTabIDs(for: target)
     XCTAssertTrue(groups.contains(callerTab.id) && groups.contains(fileTab.id))
   }
 
   /// From no pane, a path no target holds has nowhere to open.
-  func testFromNoPaneAPathInNoTargetFailsAsNoTarget() {
+  func testFromNoPaneAPathInNoTargetFailsAsNoTarget() async {
     let holder = Holder(target: target)
-    opener([holder]).handle(request("/etc/hosts", by: nil), from: .local)
+    await handle(opener([holder]), request("/etc/hosts", by: nil))
     XCTAssertTrue(fileTabs(holder).isEmpty)
     guard case .failed(let kind, _)? = reports.first?.1 else { return XCTFail("no failure") }
     XCTAssertEqual(kind, "NoTarget")
   }
 
+  /// From a pane no window here shows, it is NoTarget too, not an internal error.
+  func testFromAPaneNotShownHereAPathInNoTargetFailsAsNoTarget() async {
+    let holder = Holder(target: target)
+    await handle(opener([holder]), request("/etc/hosts", by: UUID()))
+    guard case .failed(let kind, _)? = reports.first?.1 else { return XCTFail("no failure") }
+    XCTAssertEqual(kind, "NoTarget")
+  }
+
   /// A new file's buffer starts empty and clean, and nothing is written until it is saved.
-  func testANewFileStartsAsAnEmptyCleanBuffer() throws {
+  func testANewFileStartsAsAnEmptyCleanBuffer() async throws {
     let holder = Holder(target: target)
     _ = holder.terminals.addTab(for: target, sessionID: caller)
     let opener = opener([holder])
-    opener.handle(request("/w/a/new.md", newFile: true, by: caller), from: .local)
+    await handle(opener, request("/w/a/new.md", newFile: true, by: caller))
     guard case .file(let file)? = fileTabs(holder).first?.content else {
       return XCTFail("no file tab")
     }
@@ -147,11 +175,11 @@ final class OpenByPathRequestTests: XCTestCase {
   }
 
   /// `--wait` is reported closed once no tab shows the file, unsaved here.
-  func testAWaitIsReportedClosedOnceNoTabShowsTheFile() throws {
+  func testAWaitIsReportedClosedOnceNoTabShowsTheFile() async throws {
     let holder = Holder(target: target)
     _ = holder.terminals.addTab(for: target, sessionID: caller)
     let opener = opener([holder])
-    opener.handle(request("/w/a/x.rb", wait: true, by: caller), from: .local)
+    await handle(opener, request("/w/a/x.rb", wait: true, by: caller))
     opener.checkWaits()
     XCTAssertEqual(reports.count, 1, "reported closed while its tab still shows it")
     let tab = try XCTUnwrap(fileTabs(holder).first)
