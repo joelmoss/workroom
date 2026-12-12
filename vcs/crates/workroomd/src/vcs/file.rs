@@ -900,6 +900,34 @@ fn resolve(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, 
 /// A stat that could not look the path up before the deadline returns this error.
 const STAT_TIMED_OUT: &str = "looking a path up timed out";
 
+/// `work`, run as this service runs its own filesystem calls (#906): on its own thread under
+/// `FILESYSTEM_TIMEOUT`, counted with them while left behind (so a hand-off waits for it), and
+/// refused once too many are. For a caller outside the service, such as the terminal API's
+/// `file.open`, whose path may be on a mount that has stopped answering. Err is why it didn't
+/// answer.
+pub(crate) fn bounded<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    let abandoned = &ABANDONED_FILESYSTEM_OPERATIONS;
+    if filesystem_capacity_error(abandoned, FILESYSTEM_OPERATIONS_BUSY).is_some() {
+        return Err(FILESYSTEM_OPERATIONS_BUSY.into());
+    }
+    with_deadline(FILESYSTEM_TIMEOUT, STAT_TIMED_OUT, abandoned, move || {
+        Ok(work())
+    })
+    .map_err(|error| match error {
+        FileError::Unsupported(message)
+        | FileError::Io(message)
+        | FileError::NotFound(message)
+        | FileError::Refused(message)
+        | FileError::TooLarge(message)
+        | FileError::ListingTruncated(message)
+        | FileError::LockContention(message)
+        | FileError::Busy(message)
+        | FileError::Conflict(message) => message,
+    })
+}
+
 /// What is at a path under the root (#906): `{"kind": "file"|"directory"|"missing", "size"}`.
 /// ⌘-click on a host asks it to tell a folder, which the Files tree reveals, from a missing path,
 /// which does nothing; the app asks with the path's own folder as the root and its name as the

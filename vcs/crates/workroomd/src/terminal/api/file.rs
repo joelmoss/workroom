@@ -674,13 +674,30 @@ pub fn open(
     send: &dyn Fn(Result<Value, ApiError>, bool) -> bool,
 ) {
     let started = Instant::now();
-    let (path, new_file) = match checked(&asked.path) {
-        Ok(checked) => checked,
-        Err(error) => {
+    // Bounded as the file service's own calls are: a path on a mount that has stopped answering
+    // must not hold this request, or the worker, forever.
+    let given = asked.path.clone();
+    let (path, new_file) = match crate::vcs::file::bounded(move || checked(&given)) {
+        Ok(Ok(checked)) => checked,
+        Ok(Err(error)) => {
             send(Err(error), false);
             return;
         }
+        Err(why) => {
+            send(
+                Err(ApiError::new(
+                    kind::BUSY,
+                    format!("{:?} couldn't be looked up: {why}", asked.path),
+                )),
+                false,
+            );
+            return;
+        }
     };
+    // The caller may have gone while the path was looked up: nobody is left to answer.
+    if dropped.load(Ordering::SeqCst) {
+        return;
+    }
     let asked = Asked {
         path,
         ..asked.clone()
