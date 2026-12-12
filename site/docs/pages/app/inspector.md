@@ -74,6 +74,10 @@ A diff opens as a tab beside your terminals. The view is **Unified** by default.
 
 Right-click a diff tab to switch the view, **Open File**, **Open File in…**, or **Keep Open**.
 
+#### Edit File {nightly}
+
+In Nightly, a diff's **Edit File** button, in its header and in the diff tab's title bar and menu, opens the file itself in a file tab. It replaces **Open File** and **Open File in…** there, in the workroom's changes and in a commit's. The tab opens at the line you selected or clicked in the diff. With none, it opens at the first changed line of the top change in view. A removed line opens where it was removed. In a commit's diff, a line past the end of today's file opens at the file's last line. **Edit File** is off for a deleted file, since there is no file to edit.
+
 ## History
 
 **History** is the log of commits on the workroom's branch, newest first. Under each commit's message, its row shows the short commit id, its authors and how long ago it was made. Hover the time for the full date and time. Click a commit to open its changeset in a preview tab: the message, the authors, the changed files, and a diff for each file you select. Click quickly twice to keep the tab open. Branch and tag names show beside the commits they point at, and a commit that is not pushed yet has an orange up-arrow beside it. Hover it, or open the commit, to read **Not pushed**.
@@ -140,7 +144,11 @@ A very large tree is cut off, with a line that says how many more there are.
 
 ### Reading a file {nightly}
 
-A file tab shows the whole file, with line numbers, for any text file up to 8 MB. Syntax highlighting covers the whole file too: it fills in as the lines come into view, so a large file opens at once. A larger file says **File too large to preview**; <kbd>⌘</kbd>-click it to open it in your editor.
+A file tab shows the whole file, with line numbers, for any text file up to 8 MB. Syntax highlighting covers the whole file too: it fills in as the lines come into view, so a large file opens at once. A larger file says **Workroom can't show files over 8 MB.**, and a file that isn't text says **Workroom can't show binary files.** On this Mac the tab offers **Open with Default App**, which opens the file in the app macOS opens it with, and **Reveal in Finder**. **Open with Default App** is off for a program, an app, an installer or a script, since opening it would run it. For a file on a remote host the tab says that no app on this Mac can open it.
+
+#### Files outside the workroom
+
+`workroom open` and <kbd>⌘</kbd>-clicking a path can open any file on the terminal's machine, not only the workroom's. Such a file's tab is named after the file, and its tooltip gives the full path. Its title bar shows an **Outside workroom** tag. It is read and saved like any other file. A file inside a `.git` folder opened this way can be edited too, where one opened from **Files** is read-only.
 
 The text is in the font set in [Settings ▸ Editor](settings.md#editor), JetBrains Mono until you choose another. You can select and copy any part of it, and <kbd>⌘F</kbd> finds text in it. Click a line number to select that line, <kbd>Shift</kbd>-click another to select the lines between, or drag over the numbers.
 
