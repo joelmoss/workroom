@@ -119,8 +119,10 @@ The **Global** shortcuts work from any app; every other shortcut works while Wor
 | Zoom In | <kbd>⌘+</kbd> |
 | Zoom Out | <kbd>⌘-</kbd> |
 | Actual Size | <kbd>⌘0</kbd> |
+| Go to Line… | <kbd>⌘L</kbd> |
+| Toggle Comment | <kbd>⌘/</kbd> |
 
-Zoom In also answers <kbd>⌘=</kbd>, without Shift. In a terminal these keys still change the terminal's own text size. **View ▸ Soft Wrap** has no shortcut until you give it one.
+Zoom In also answers <kbd>⌘=</kbd>, without Shift. In a terminal these keys still change the terminal's own text size, and <kbd>⌘L</kbd> and <kbd>⌘/</kbd> go to the terminal. **View ▸ Soft Wrap**, **Editor ▸ Indent** and **Editor ▸ Outdent** have no shortcut until you give them one. See [Editing tools](../app/inspector.md#editing-tools).
 
 The text keys work as in any Mac text view: <kbd>⌘←</kbd> and <kbd>⌘→</kbd> go to the start and end of the line, and <kbd>⌘↑</kbd> and <kbd>⌘↓</kbd> to the start and end of the file. In a terminal, <kbd>⌘↑</kbd> and <kbd>⌘↓</kbd> scroll instead.
 

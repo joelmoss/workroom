@@ -8,28 +8,7 @@
 import AppKit
 
 extension TextView {
-  override public func insertNewline(_ sender: Any?) {
-    var attachments: [AnyTextAttachment] = selectionManager.textSelections.compactMap({ selection in
-      let content = layoutManager.contentRun(at: selection.range.location)
-      if case .attachment(let attachment) = content?.data, attachment.range == selection.range {
-        return attachment
-      }
-      return nil
-    })
-
-    if !attachments.isEmpty {
-      for attachment in attachments.sorted(by: { $0.range.location > $1.range.location }) {
-        performAttachmentAction(attachment: attachment)
-      }
-      return
-    }
-
-    insertText(layoutManager.detectedLineEnding.rawValue)
-  }
-
-  override public func insertTab(_ sender: Any?) {
-    insertText("\t")
-  }
+  // Return and Tab are the editor's (`TextView+Editing`, #900).
 
   override public func yank(_ sender: Any?) {
     let strings = KillRing.shared.yank()

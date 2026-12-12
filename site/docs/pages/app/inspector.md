@@ -178,6 +178,37 @@ Some files open read-only. A lock in place of the file's icon in the tab's title
 
 Typing in a read-only file beeps, but you can still select and copy its text. Files Git ignores, such as `.env`, can be edited like any other.
 
+#### Editing tools
+
+The **Editor** menu works on the file tab you are typing in. Its items are off in terminals, diffs, a Markdown preview and read-only files, except **Go to Line…**, which also works in a read-only file.
+
+| Item | Keys | What it does |
+| --- | --- | --- |
+| **Go to Line…** | <kbd>⌘L</kbd> | Opens the [Go to File](#go-to-file) box with `:` typed. Type a line, or `42:7` for a line and column, and press <kbd>Return</kbd>. The line is centred; a line past the end goes to the last line. Typing `:42` in the box after <kbd>⌘P</kbd> does the same, and <kbd>⌘L</kbd> in an open Go to File box switches it to Go to Line. |
+| **Toggle Comment** | <kbd>⌘/</kbd> | Comments out the selected lines, or uncomments them when every one is already commented. |
+| **Indent** | none | Indents the selected lines one level. |
+| **Outdent** | none | Outdents the selected lines one level. |
+
+Indent and Outdent have no shortcut until you give them one in [Settings ▸ Shortcuts](settings.md#shortcuts); <kbd>⌘[</kbd> and <kbd>⌘]</kbd> stay **Back** and **Forward**.
+
+- <kbd>Return</kbd> starts the new line with the indentation of the line before it.
+- <kbd>Tab</kbd> with lines selected indents them, and <kbd>⇧Tab</kbd> outdents them. With nothing selected, <kbd>Tab</kbd> adds spaces to the next indent stop, or one tab when the file indents with tabs, and <kbd>⇧Tab</kbd> outdents the line. <kbd>Tab</kbd> with part of one line selected replaces it.
+- **Toggle Comment** puts the comment marker at the indentation of the least indented line, and leaves blank lines alone. If some lines are commented and some not, it comments all of them. CSS, HTML and Markdown have only block comments, so it wraps the selection in one, and pressing it again takes it off. Those comments can't hold another, so it beeps when the lines already have one. JSON has no comments, so it beeps. One **Edit ▸ Undo** undoes it.
+- With the cursor next to a bracket, `(`, `[` or `{`, it and the bracket that matches it are shaded. Brackets in strings and comments don't count.
+
+#### Indentation
+
+Each file tab works out how to indent, and how wide to draw a tab, from the first of these that says:
+
+1. the workroom's `.editorconfig` files;
+2. [Settings ▸ Editor](settings.md#editor), when it isn't set to **Detect**;
+3. the file's own lines, read when it opens: tabs if more of its indented lines start with a tab, otherwise spaces, as wide as its most common step. A file with fewer than 5 indented lines doesn't count;
+4. the file's language: tabs for Go and Makefiles, 4 spaces for Python, Swift, Rust and SQL, and 2 spaces for Ruby, JavaScript, TypeScript, JSON, YAML, TOML, HTML, CSS, Markdown and shell scripts. Any other file gets 4 spaces.
+
+Workroom reads every `.editorconfig` from the file's folder up to the workroom's folder, and stops early at one that says `root = true`. It never reads `~/.editorconfig`. It uses `indent_style`, `indent_size`, `tab_width`, `trim_trailing_whitespace` and `insert_final_newline`. It reads them when the file opens and again each time you save it. A file it can't read is skipped.
+
+When `trim_trailing_whitespace` or `insert_final_newline` is on, in `.editorconfig` or in Settings, saving makes the change in the tab too, and one **Edit ▸ Undo** takes it back.
+
 #### Changes on disk
 
 When another program changes a file you have open, such as a coding agent, a Git command or another editor, its tabs follow it. This works in every workroom and window, whether or not it's selected, and on a remote host.

@@ -229,6 +229,69 @@ final class FileTextViewTests: XCTestCase {
     XCTAssertFalse(shapeLayers().isEmpty)
   }
 
+  /// A bracket's partner out of view when the caret reached it is marked once a scroll lays its
+  /// line out: a mark made before then has nowhere to go.
+  func testABracketsPartnerOutOfViewIsMarkedOnceScrolledTo() throws {
+    let text = "{\n" + String(repeating: "x\n", count: 2_000) + "}"
+    let document = Workroom.FileDocument(
+      key: .init(directory: "/nowhere", path: "braces.txt", location: nil), owner: nil)
+    document.apply(FileContents(data: Data(text.utf8), access: .writable))
+    container.textView.setText(text)
+    container.textView.layout()
+    coordinator.document = document
+    container.textView.selectionManager.setSelectedRange(NSRange(location: 0, length: 0))
+    let close = (text as NSString).length - 1
+    XCTAssertEqual(
+      emphases(FileTextView.Coordinator.bracketGroup),
+      [NSRange(location: 0, length: 1), NSRange(location: close, length: 1)])
+
+    container.scrollView.contentView.scroll(to: NSPoint(x: 0, y: container.textView.frame.maxY))
+    container.scrollView.reflectScrolledClipView(container.scrollView.contentView)
+    while CFRunLoopRunInMode(.defaultMode, 0, true) == .handledSource {}
+    container.textView.layout()
+    let target = try XCTUnwrap(container.textView.layoutManager.rectForOffset(close))
+    let marks = (container.textView.layer?.sublayers ?? []).filter { $0 is CAShapeLayer }
+    XCTAssertTrue(
+      marks.contains { $0.frame.intersects(target) },
+      "the closing brace is marked where it is drawn")
+  }
+
+  /// Typing beside a bracket keeps its marks while the edit waits to be parsed again (#900):
+  /// brackets in strings are still skipped, by the last parse's strings shifted past the edit.
+  func testBracketMarksStayThroughAnEditBeforeTheNextParse() throws {
+    // The `)` in the string is no partner: the `(` at 1 pairs with the `)` at the end.
+    let text = "f(\")\")"
+    let document = Workroom.FileDocument(
+      key: .init(directory: "/nowhere", path: "a.rb", location: nil), owner: nil)
+    document.apply(FileContents(data: Data(text.utf8), access: .writable))
+    let view = FileTextView(
+      document: document, isEditable: true, typography: EditorTypography(size: 12),
+      tokens: ThemeTokens(preview: nil), themeGeneration: 0, label: "a.rb",
+      find: FileFindModel(), findKey: 1, isFocused: true)
+    let host = NSHostingView(rootView: view)
+    host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let textView = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self)).textView
+    let parsed = Date().addingTimeInterval(5)
+    while document.syntax == nil, Date() < parsed {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    XCTAssertNotNil(document.syntax)
+    func marks() -> [NSRange] {
+      textView.emphasisManager?.getEmphases(for: FileTextView.Coordinator.bracketGroup)
+        .map(\.range).sorted { $0.location < $1.location } ?? []
+    }
+    textView.selectionManager.setSelectedRange(NSRange(location: 5, length: 0))
+    XCTAssertEqual(marks(), [NSRange(location: 1, length: 1), NSRange(location: 5, length: 1)])
+
+    textView.insertText("x")
+    XCTAssertNil(document.syntax, "the edit waits to be parsed again")
+    XCTAssertEqual(
+      marks(), [NSRange(location: 1, length: 1), NSRange(location: 6, length: 1)],
+      "the marks stay on the pair, the string's `)` still skipped")
+  }
+
   /// The caret is drawn in the theme's text colour, and follows a theme change: the engine's own
   /// default resolved once, to white in a light theme on a Mac in Dark Mode.
   func testTheCaretIsTheThemesTextColour() throws {
@@ -263,6 +326,23 @@ final class FileTextViewTests: XCTestCase {
     host.rootView = view(dark, generation: 1)
     host.layoutSubtreeIfNeeded()
     XCTAssertEqual(shown.textView.selectionManager.insertionPointColor, dark.nsFg)
+  }
+
+  /// A file whose indentation comes out at the engine's own default (tabs, 4 wide: a Go file)
+  /// still draws its tabs 4 spaces wide, not at Core Text's stops.
+  func testTabsAtTheDefaultWidthAreDrawnAtThatWidth() throws {
+    let view = FileTextView(
+      document: document, isEditable: true, typography: EditorTypography(size: 12),
+      tokens: ThemeTokens(preview: nil), themeGeneration: 0, label: "lines.txt",
+      find: FileFindModel(), findKey: 1, isFocused: true, indentation: .tabs(4))
+    let host = NSHostingView(rootView: view)
+    host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let textView = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self)).textView
+    let style = try XCTUnwrap(textView.typingAttributes[.paragraphStyle] as? NSParagraphStyle)
+    let space = (" " as NSString).size(withAttributes: [.font: textView.font]).width
+    XCTAssertEqual(style.defaultTabInterval, space * 4, accuracy: 0.01)
   }
 
   /// Settings ▸ Editor's line height and caret reach a file already shown: the engine takes each,

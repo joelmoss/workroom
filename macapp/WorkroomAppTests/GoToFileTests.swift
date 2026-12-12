@@ -1,3 +1,4 @@
+import SwiftUI
 import Synchronization
 import WorkroomSystem
 import WorkroomVCS
@@ -235,6 +236,88 @@ final class GoToFileTests: XCTestCase {
       resolveContaining: { _ in .notARepository })
     goToFile.start()
     await waitUntil { goToFile.phase == .notARepository }
+  }
+
+  /// Value: protects=⌘L's Go to Line in a file tab outside any repository; fails_when=`:42`
+  /// lists files, asks for a path, or Return doesn't move the caret; why_new=#900;
+  /// seam=GoToFileModel and GoToFilePresenter; no_claim=where the view puts the caret
+  func testGoToLineMovesTheCaretWithoutARepository() throws {
+    var went: [FileReveal] = []
+    let presenter = GoToFilePresenter()
+    let window = NSWindow()
+    presenter.toggle(
+      in: window, scope: GoToFileScope(repository: .none, target: target("/tmp")), query: ":",
+      goToLine: { went.append($0) }, open: { _, _, _ in XCTFail("no file opens") })
+    let model = try XCTUnwrap(presenter.model)
+    XCTAssertTrue(model.isGoToLine)
+    XCTAssertNil(model.lineReveal, "no line typed yet")
+    model.query = ":42:7"
+    XCTAssertEqual(model.lineReveal?.line, 42)
+    XCTAssertEqual(model.lineReveal?.column, 7)
+    presenter.goToLine()
+    XCTAssertEqual(went.map(\.line), [42])
+    XCTAssertNil(presenter.shown, "the box closes")
+
+    // Without a file tab, a bare line is Go to File's, which asks for a path first.
+    let goToFile = GoToFileModel(scope: GoToFileScope(repository: .none, target: target("/tmp")))
+    goToFile.query = ":42"
+    XCTAssertFalse(goToFile.isGoToLine)
+  }
+
+  /// Value: protects=⌘L over an open ⌘P box; fails_when=⌘L closes Go to File instead of turning
+  /// it into Go to Line, or a second ⌘L leaves Go to Line open; why_new=#900;
+  /// seam=GoToFilePresenter; no_claim=the key monitor's routing
+  func testGoToLineOverGoToFileSwitchesTheBoxAndAgainClosesIt() throws {
+    let presenter = GoToFilePresenter()
+    let window = NSWindow()
+    let scope = GoToFileScope(repository: .none, target: target("/tmp"))
+    presenter.toggle(in: window, scope: scope, goToLine: { _ in }, open: { _, _, _ in })
+    XCTAssertFalse(try XCTUnwrap(presenter.model).isGoToLine)
+    presenter.toggleGoToLine(in: window, scope: scope, goToLine: { _ in }, open: { _, _, _ in })
+    let model = try XCTUnwrap(presenter.model)
+    XCTAssertTrue(model.isGoToLine)
+    XCTAssertEqual(model.query, ":")
+    presenter.toggleGoToLine(in: window, scope: scope, goToLine: { _ in }, open: { _, _, _ in })
+    XCTAssertNil(presenter.shown, "⌘L again closes it")
+  }
+
+  /// Value: protects=typing after ⌘L over ⌘P's box; fails_when=the switched box shows `:` but
+  /// the keyboard stays with the tab the close gave it back to; why_new=#900;
+  /// seam=GoToFileSlot in a window; no_claim=the key monitor's routing
+  func testTheSwitchedBoxsFieldHasTheKeyboard() throws {
+    let presenter = GoToFilePresenter.shared
+    defer { presenter.close(restoringFocus: false) }
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 400), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let tab = NSTextView(frame: NSRect(x: 0, y: 0, width: 800, height: 400))
+    let host = NSHostingView(rootView: GoToFileSlot())
+    host.frame = tab.frame
+    let content = NSView(frame: tab.frame)
+    content.addSubview(tab)
+    content.addSubview(host)
+    window.contentView = content
+    window.makeFirstResponder(tab)
+    func settle() {
+      for _ in 0..<5 {
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      }
+    }
+    func fieldHasKeyboard() -> Bool {
+      ((window.firstResponder as? NSTextView)?.delegate as? NSTextField) is FocusingTextField
+    }
+    let scope = GoToFileScope(repository: .none, target: target("/tmp"))
+    presenter.toggle(in: window, scope: scope, goToLine: { _ in }, open: { _, _, _ in })
+    settle()
+    XCTAssertTrue(fieldHasKeyboard())
+
+    presenter.toggleGoToLine(in: window, scope: scope, goToLine: { _ in }, open: { _, _, _ in })
+    settle()
+    XCTAssertTrue(fieldHasKeyboard(), "the Go to Line box's field, not the tab")
+    XCTAssertEqual((window.firstResponder as? NSTextView)?.string, ":")
   }
 
   // MARK: Scope

@@ -801,8 +801,8 @@ struct PaneLeafView: View {
   /// The bar's tooltip: the full title, plus the file's absolute path where there is one — so a name
   /// the pane was too narrow to show is still readable on hover.
   private func helpText(_ title: String) -> String {
-    guard let path = content.filePath else { return title }
-    return "\(title)\n\((target.path as NSString).appendingPathComponent(path))"
+    guard let path = content.absoluteFilePath(in: target) else { return title }
+    return "\(title)\n\(path)"
   }
 
   /// The animation for a focus-driven fade — nil while the tree is changing shape, so a pane

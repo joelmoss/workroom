@@ -87,6 +87,7 @@ open class TextView: NSView, NSTextContent {
     }
     set {
       typingAttributes[.font] = newValue
+      updateTabStops()
       // Lines built from here on are estimated at the new font's height, not the old one's.
       layoutManager?.forgetLineHeightEstimate()
       layoutManager?.setNeedsLayout()
@@ -294,6 +295,35 @@ open class TextView: NSView, NSTextContent {
   }
 
   internal(set) public var _undoManager: CEUndoManager?
+
+  /// How the text indents (#900): what Tab and Shift-Tab do, and how wide a tab is drawn. A change
+  /// to its tab width lays every line out again.
+  public var indentation: TextIndentation = .tabs(4) {
+    didSet {
+      guard indentation.tabWidth != oldValue.tabWidth || !drawsTabStops else { return }
+      drawsTabStops = true
+      let top = layoutManager.textOffsetAtPoint(visibleRect.origin)
+      updateTabStops()
+      textStorage.setAttributes(typingAttributes, range: documentRange)
+      relayOut(keepingAtTop: top)
+    }
+  }
+
+  /// Whether the text draws its tabs `indentation.tabWidth` wide: once `indentation` is set.
+  /// Until then Core Text's own stops apply.
+  public internal(set) var drawsTabStops = false
+
+  /// The language's comment markers, for Toggle Comment (#900); nil beeps.
+  public var commentStyle: CommentStyle?
+
+  /// The typing attributes' paragraph style: tab stops every `tabWidth` spaces of the font.
+  func updateTabStops() {
+    guard drawsTabStops else { return }
+    let style = NSMutableParagraphStyle()
+    style.tabStops = []
+    style.defaultTabInterval = fontCharWidth * CGFloat(indentation.tabWidth)
+    typingAttributes[.paragraphStyle] = style
+  }
 
   @objc dynamic open var allowsUndo: Bool
 

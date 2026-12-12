@@ -37,6 +37,11 @@ struct FileTextView: NSViewRepresentable {
   /// is there, so the tab can stop asking.
   var reveal: FileReveal? = nil
   var onRevealPlaced: ((FileReveal) -> Void)? = nil
+  /// How the file indents (#900): `.editorconfig`, Settings ▸ Editor, its own lines or its
+  /// language, in that order (ADR 0091).
+  var indentation: TextIndentation = .tabs(4)
+  /// The language's comment markers, for Toggle Comment; nil beeps.
+  var commentStyle: CommentStyle? = nil
 
   func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -93,6 +98,13 @@ struct FileTextView: NSViewRepresentable {
       coordinator.themeGeneration = themeGeneration
       coordinator.highlighter?.setTokens(tokens)
     }
+    // Set even when equal to the engine's default, which until set draws Core Text's stops.
+    if textView.indentation != indentation || !textView.drawsTabStops {
+      textView.indentation = indentation
+      coordinator.redrawFind()
+    }
+    if textView.commentStyle != commentStyle { textView.commentStyle = commentStyle }
+    coordinator.bracketColour = NSColor(tokens.fgMuted).withAlphaComponent(0.25)
     // Read-only until the file is known to be writable (#896): a lock in the title bar says why.
     if textView.isEditable != isEditable { textView.isEditable = isEditable }
     let lineHeight = CGFloat(typography.effectiveLineHeight)
@@ -258,6 +270,7 @@ struct FileTextView: NSViewRepresentable {
     func documentDidChangeSyntax(_ document: FileDocument) {
       guard document === self.document else { return }
       highlighter?.setParse(document.syntax)
+      drawBrackets()
     }
 
     // MARK: TextViewDelegate
@@ -290,6 +303,87 @@ struct FileTextView: NSViewRepresentable {
 
     static let currentGroup = "file.find.current"
     static let othersGroup = "file.find.others"
+    static let bracketGroup = "file.brackets"
+
+    /// Takes away find's matches, and nothing else drawn over the text.
+    private func removeFindEmphases() {
+      guard let manager = container?.textView.emphasisManager else { return }
+      manager.removeEmphases(for: Self.currentGroup)
+      manager.removeEmphases(for: Self.othersGroup)
+    }
+
+    // MARK: Matching brackets (#900)
+
+    /// The tint the matching brackets are drawn on: the theme's.
+    var bracketColour: NSColor = .clear {
+      didSet {
+        guard bracketColour != oldValue else { return }
+        drawnBrackets = nil
+        drawBrackets()
+      }
+    }
+
+    /// What the bracket marks were drawn for: they are drawn again only when it changes.
+    private struct DrawnBrackets: Equatable {
+      let first: Int?
+      let second: Int?
+      let layoutWidth: CGFloat
+      let fontSize: CGFloat
+      let lineHeight: CGFloat
+      /// Whether each was laid out: a mark made off it has no place until a scroll lays it out.
+      let laidOut: [Bool]
+    }
+    private var drawnBrackets: DrawnBrackets?
+
+    /// Marks the bracket beside the caret and its partner, both on a tint from the theme, or takes
+    /// the marks away when there is no such pair. Brackets in strings and comments don't count,
+    /// known from the last parse, shifted past the edits since while the next is waited for.
+    func drawBrackets() {
+      guard let textView = container?.textView, let manager = textView.emphasisManager else {
+        return
+      }
+      let pair = bracketPair(in: textView)
+      let near = pair == nil ? nil : Self.laidOutRange(textView)
+      let drawn = DrawnBrackets(
+        first: pair?.0, second: pair?.1, layoutWidth: textView.layoutManager.maxLineLayoutWidth,
+        fontSize: textView.font.pointSize, lineHeight: textView.lineHeight,
+        laidOut: pair.map { pair in
+          [pair.0, pair.1].map { offset in near.map { NSLocationInRange(offset, $0) } ?? false }
+        } ?? [])
+      guard drawn != drawnBrackets else { return }
+      drawnBrackets = drawn
+      let style = EmphasisStyle.tint(color: bracketColour)
+      manager.replaceEmphases(
+        pair.map { pair in
+          [pair.0, pair.1].map { Emphasis(range: NSRange(location: $0, length: 1), style: style) }
+        } ?? [], for: Self.bracketGroup)
+    }
+
+    private func bracketPair(in textView: TextView) -> (Int, Int)? {
+      let selections = textView.selectionManager.textSelections
+      guard selections.count == 1, let caret = selections.first?.range, caret.length == 0 else {
+        return nil
+      }
+      let text = textView.textStorage.mutableString as NSString
+      guard BracketMatching.isBesideBracket(caret.location, in: text), let document else {
+        return nil
+      }
+      var skipped: [NSRange] = []
+      if document.grammar != nil {
+        let reach = Self.bracketReach + 1
+        let window = NSRange(
+          location: max(caret.location - reach, 0),
+          length: min(caret.location + reach, text.length) - max(caret.location - reach, 0))
+        // While an edit waits to be parsed again, the last parse's, so the marks stay put.
+        guard let found = document.stringsAndComments(in: window) else { return nil }
+        skipped = found
+      }
+      return BracketMatching.pair(
+        in: text, caret: caret.location, skipping: skipped, limit: Self.bracketReach)
+    }
+
+    /// How far either way a matching bracket is looked for.
+    static let bracketReach = 10_000
 
     func observe(_ container: FileTextContainerView) {
       let center = NotificationCenter.default
@@ -300,7 +394,15 @@ struct FileTextView: NSViewRepresentable {
           MainActor.assumeIsolated {
             self?.container?.gutter.needsDisplay = true
             self?.drawMatchesNearView()
+            self?.drawBrackets()
           }
+        })
+      observers.append(
+        center.addObserver(
+          forName: TextSelectionManager.selectionChangedNotification,
+          object: container.textView.selectionManager, queue: nil
+        ) { [weak self] _ in
+          MainActor.assumeIsolated { self?.drawBrackets() }
         })
       observers.append(
         center.addObserver(
@@ -323,6 +425,7 @@ struct FileTextView: NSViewRepresentable {
     /// The text was set again: what find drew went with it.
     func resetFind() {
       container?.textView.emphasisManager?.removeAllEmphases()
+      drawnBrackets = nil
       drawn = nil
       findGeneration = -1
       matches = []
@@ -333,10 +436,12 @@ struct FileTextView: NSViewRepresentable {
       guard let textView = container?.textView else { return }
       textView.emphasisManager?.removeAllEmphases()
       drawn = nil
+      drawnBrackets = nil
       // The new font's rows first: a match drawn before they are laid out has no shape, and with
       // wrap off nothing after the layout would tell find to draw it again.
       textView.layoutSubtreeIfNeeded()
       drawMatchesNearView()
+      drawBrackets()
     }
 
     /// Draws find's matches near the view, the current one marked, and scrolls to the current one
@@ -354,7 +459,7 @@ struct FileTextView: NSViewRepresentable {
       findGeneration = generation
       if changed { findEditGeneration = editGeneration }
       if changed {
-        textView.emphasisManager?.removeAllEmphases()
+        removeFindEmphases()
         drawn = nil
       }
       guard moved else {
@@ -388,7 +493,7 @@ struct FileTextView: NSViewRepresentable {
       let layoutWidth = textView.layoutManager.maxLineLayoutWidth
       if let drawn, drawn.layoutWidth != layoutWidth {
         // The text reflowed: every match is drawn again where its text now is.
-        manager.removeAllEmphases()
+        removeFindEmphases()
         self.drawn = nil
       }
       // Drawn again only once the view leaves what was drawn: a scroll isn't a redraw per tick.

@@ -67,6 +67,10 @@ packages:
   # The matcher and ranker behind Go to File (#903): fuzzy, smart-case terms, best-alignment scores.
   FuzzyMatch:
     path: Packages/FuzzyMatch
+  # `.editorconfig`, indentation detection and the order a file tab's indent and save rules come
+  # in (#900, ADR 0091).
+  EditorRules:
+    path: Packages/EditorRules
   Sparkle:
     # Auto-update framework: polls the appcast feed and installs EdDSA-signed DMGs.
     # See WorkroomApp/Core/AppShell/Updater.swift and the SU* Info.plist keys below.
@@ -170,6 +174,7 @@ targets:
       - package: DevContainer
       - package: TextEngine
       - package: FuzzyMatch
+      - package: EditorRules
       - target: workroom-session
         embed: false
         link: false
@@ -377,6 +382,7 @@ targets:
       - target: WorkroomApp
       - package: DesignSystem
       - package: SyntaxHighlighting
+      - package: EditorRules
       - package: WorkroomDomain
       - package: WorkroomVCS
       - package: WorkroomSystem

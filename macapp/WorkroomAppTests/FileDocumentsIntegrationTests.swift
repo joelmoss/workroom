@@ -1,9 +1,12 @@
 import DaemonConnection
+import Defaults
+import EditorRules
 import TextEngine
 import WorkroomDomain
 import WorkroomGit
 import WorkroomVCS
 import XCTest
+import os
 
 @testable import Workroom
 
@@ -152,6 +155,8 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     document.edit(in: NSRange(location: 0, length: 0), with: "1")
     let save = document.save()
     XCTAssertTrue(document.isSaving)
+    // Once the save has read the `.editorconfig` files and taken its text (#900).
+    while document.writesStarted == 0 { await Task.yield() }
     document.edit(in: NSRange(location: 0, length: 0), with: "2")
     await save?.value
     XCTAssertTrue(document.isDirty, "typed after the save's snapshot")
@@ -159,6 +164,104 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
       try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8), "1one\n")
     await saved(document)
     XCTAssertFalse(document.isDirty)
+  }
+
+  // MARK: Editing tools (#900)
+
+  /// The workroom's `.editorconfig` is read through the host's file service, when the buffer
+  /// opens and on save, and the save makes its rules' edits in the buffer before writing it.
+  func testASaveTrimsAndEndsTheFileAsTheEditorConfigSays() async throws {
+    for route in [Route.local, .host] {
+      let config = """
+        root = true
+        [*.txt]
+        indent_style = tab
+        """
+      let (documents, root, location) = try await documents(
+        [".editorconfig": Data(config.utf8), "sub/a.txt": Data("one  \n  two  \nthree".utf8)],
+        route: route)
+      let document = await open("sub/a.txt", documents, root, location)
+      await document.readEditorConfig()
+      XCTAssertEqual(document.editorConfig.indentStyle, .tab, "\(route): read when it opens")
+      XCTAssertEqual(
+        document.detectedIndent, nil, "\(route): two indented lines are too few to tell")
+
+      try Data((config + "\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n").utf8)
+        .write(to: root.appendingPathComponent(".editorconfig"))
+      document.edit(in: NSRange(location: 0, length: 0), with: "1")
+      await saved(document)
+      XCTAssertNil(document.saveFailure, "\(route)")
+      let expected = "1one\n  two\nthree\n"
+      XCTAssertEqual(
+        try String(contentsOf: root.appendingPathComponent("sub/a.txt"), encoding: .utf8),
+        expected, "\(route): read again on save")
+      XCTAssertEqual(
+        document.text as String, expected, "\(route): the buffer shows what was written")
+      XCTAssertFalse(document.isDirty, "\(route)")
+    }
+  }
+
+  /// A buffer whose first read failed (a tab restored while its host was offline) reads its
+  /// `.editorconfig` once the file reads, not only at its next save.
+  func testTheEditorConfigIsReadOnceAFailedFileReads() async throws {
+    let root = try gitRepo()
+    try Data("root = true\n[*]\nindent_style = tab\n".utf8)
+      .write(to: root.appendingPathComponent(".editorconfig"))
+    try Data("one\n".utf8).write(to: root.appendingPathComponent("a.txt"))
+    _ = try await startDaemon()
+    let hostID = UUID()
+    let manager = HostConnectionManager()
+    let remote = try await DaemonClient.connect(
+      host: .remote(hostID), socketPath: daemons.last!.socketPath)
+    connections.append(remote)
+    _ = try await manager.connect(host: .remote(hostID)) { remote }
+    // The host can't be reached until the test says so.
+    let offline = OSAllocatedUnfairLock(initialState: true)
+    let router = RepositoryRouter(
+      connections: manager,
+      connectRemote: { _ in
+        if offline.withLock({ $0 }) { throw FileSaveFailure.hostOffline }
+      })
+    let location = try RepositoryLocation.remote(host: hostID, path: root.path)
+    try router.register(.init(location: location, sharedLocation: location))
+    let documents = FileDocuments(router: router)
+    let document = await open("a.txt", documents, root, location)
+    XCTAssertEqual(document.status, .failed("File unavailable"))
+
+    offline.withLock { $0 = false }
+    await document.checkDisk()
+    XCTAssertEqual(document.status, .ready)
+    let read = await waitUntil { await document.editorConfig.indentStyle == .tab }
+    XCTAssertTrue(read, "read with the file, not left for a save")
+  }
+
+  /// With no `.editorconfig`, Settings ▸ Editor's On Save settings apply; off, nothing changes.
+  func testASaveFollowsTheOnSaveSettingsWithoutAnEditorConfig() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one  ".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "1")
+    await saved(document)
+    XCTAssertEqual(
+      try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8), "1one  ",
+      "off by default")
+
+    Defaults[.editorTrimTrailingWhitespace] = true
+    Defaults[.editorInsertFinalNewline] = true
+    defer { Defaults.reset(.editorTrimTrailingWhitespace, .editorInsertFinalNewline) }
+    document.edit(in: NSRange(location: 0, length: 0), with: "2")
+    await saved(document)
+    XCTAssertEqual(
+      try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8), "21one\n")
+  }
+
+  /// A file's indentation is looked for once, when it opens.
+  func testIndentationIsDetectedWhenTheFileOpens() async throws {
+    let text = (0..<6).map { "\tline \($0)" }.joined(separator: "\n")
+    let (documents, root, location) = try await documents(
+      ["main.c": Data(text.utf8)], route: .local)
+    let document = await open("main.c", documents, root, location)
+    XCTAssertEqual(document.detectedIndent, DetectedIndent(usesTabs: true, width: nil))
   }
 
   // MARK: Hosts
@@ -172,7 +275,14 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     let remote = try await DaemonClient.connect(
       host: .remote(hostID), socketPath: daemons.last!.socketPath)
     _ = try await manager.connect(host: .remote(hostID)) { remote }
-    let router = RepositoryRouter(connections: manager)
+    // As the app's: a read of an offline host's files waits for it to connect again.
+    let router = RepositoryRouter(
+      connections: manager,
+      connectRemote: { host in
+        if await manager.snapshot(for: host).status != .connected {
+          try await Task.sleep(for: .seconds(60))
+        }
+      })
     let location = try RepositoryLocation.remote(host: hostID, path: root.path)
     try router.register(.init(location: location, sharedLocation: location))
     let documents = FileDocuments(router: router)
@@ -185,7 +295,10 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     }
     XCTAssertTrue(offline)
     document.edit(in: NSRange(location: 0, length: 0), with: "x")
+    let started = ContinuousClock.now
     await saved(document)
+    XCTAssertLessThan(
+      ContinuousClock.now - started, .seconds(10), "its .editorconfig waits for no reconnect")
     XCTAssertEqual(document.saveFailure, .hostOffline)
     XCTAssertEqual(document.saveFailure?.message, "Couldn't save: host is offline")
     XCTAssertTrue(document.isDirty)

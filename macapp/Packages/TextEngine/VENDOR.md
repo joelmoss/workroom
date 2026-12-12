@@ -215,3 +215,15 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   kill ring or the selection. Read-only text has no input context, so an input method doesn't
   start a composition there. Upstream refused these edits silently, or sent the key on up the
   chain.
+- A code editor's commands (#900, `TextView+Editing`, `LineEditing`). Return keeps the
+  indentation before the caret on its line. Tab with a selection over lines indents them, and
+  otherwise inserts a tab or spaces up to the next indent stop. Shift-Tab (`insertBacktab`)
+  outdents. `indentLines`, `outdentLines` and `toggleComment` act on the selected lines, in
+  `indentation` and `commentStyle`. Each is one replacement of the text it spans, so one undo
+  step and one mirrored edit, and the selections stay on their text. Upstream's Tab always
+  inserted `\t`, Return no indentation, and it had no Shift-Tab.
+- `indentation.tabWidth` draws tabs that many spaces of the font wide, through a paragraph style
+  in the typing attributes that `setFont` keeps up to date. Until `indentation` is set, Core
+  Text's own stops apply.
+- `BracketMatching` finds the bracket that matches the one beside the caret, skipping strings and
+  comments, and `EmphasisStyle.tint` draws a plain box under the text for it (#900).

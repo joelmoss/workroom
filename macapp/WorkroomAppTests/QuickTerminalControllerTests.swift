@@ -639,6 +639,47 @@ final class QuickTerminalControllerTests: XCTestCase {
     XCTAssertTrue(registry.notifications.items.isEmpty, "opening dismisses it")
   }
 
+  /// The Editor and View menus' file items and ⌘= act on the Quick Terminal's focused file tab
+  /// while its panel is key (#900 review): they found only a window's or a popped-out pane's, so
+  /// ⌘/ and Zoom were off there. A fresh registry, never `.shared`.
+  func testItsFocusedFileTabIsWhatTheFileCommandsActOn() throws {
+    let controller = makeController()
+    defer { controller.close() }
+    controller.toggle()
+    let host = try XCTUnwrap(controller.host)
+    let window = try XCTUnwrap(controller.currentWindow)
+    let registry = WindowRegistry()
+    registry.quickTerminal = controller
+    registry.keyWindow = { window }
+    XCTAssertNil(
+      AppStore.fileTabCommands(store: nil, detachedTabID: nil, in: registry),
+      "a terminal keeps its keys")
+
+    host.openFilePreview(path: "Sources/main.swift", root: nil, for: host.target)
+    let tab = try XCTUnwrap(host.terminals.focusedTab(for: host.target))
+    let commands = try XCTUnwrap(
+      AppStore.fileTabCommands(store: nil, detachedTabID: nil, in: registry))
+    XCTAssertEqual(commands.tab.id, tab.id)
+    commands.zoom(.zoomIn)
+    XCTAssertEqual(host.terminals.tab(tab.id, for: host.target)?.fileZoom, 1)
+    AppDelegate.zoomAliasTarget(for: window, in: registry)?.zoom(.zoomIn)
+    XCTAssertEqual(host.terminals.tab(tab.id, for: host.target)?.fileZoom, 2, "⌘= in its panel")
+
+    // File ▸ Save saves its buffer.
+    guard case .file(let file) = tab.content else { return XCTFail("a file tab") }
+    let documents = FileDocuments()
+    let document = documents.document(for: FileDocuments.Key(file: file, in: host.target))
+    XCTAssertTrue(
+      AppStore.fileDocumentToSave(
+        store: nil, detachedTabID: nil, in: registry, documents: documents)?.document
+        === document)
+
+    registry.keyWindow = { nil }
+    XCTAssertNil(
+      AppStore.fileTabCommands(store: nil, detachedTabID: nil, in: registry),
+      "not while another window is key")
+  }
+
   /// Value: protects=a Quick Terminal agent's own notification, "needs you" request and finished turn
   /// each landing in the app's list as a workroom terminal's do, and a request opening the Quick
   /// Terminal on its pane (#573); fails_when=its sessions, its host in notifyingHosts or its route

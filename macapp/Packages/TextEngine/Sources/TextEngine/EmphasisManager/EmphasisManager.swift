@@ -188,7 +188,8 @@ public final class EmphasisManager {
     // An inactive box goes under the text, which keeps its own colours: upstream drew it over the
     // text and a copy of the text over it, in black or white by the system appearance, which
     // doubled the text (bold in a light theme, unreadable in a dark theme the app chose).
-    let underText = emphasis.inactive && emphasis.style == .standard
+    var underText = emphasis.inactive && emphasis.style == .standard
+    if case .tint = emphasis.style { underText = true }
     textView?.layer?.insertSublayer(layer, at: underText ? 0 : 1)
 
     let textLayer = underText ? nil : createTextLayer(for: emphasis)
@@ -206,7 +207,7 @@ public final class EmphasisManager {
   private func makeShapePath(forStyle emphasisStyle: EmphasisStyle, range: NSRange) -> NSBezierPath?
   {
     switch emphasisStyle {
-    case .standard, .outline:
+    case .standard, .outline, .tint:
       return textView?.layoutManager.roundedPathForRange(
         range, cornerRadius: emphasisStyle.shapeRadius)
     case .underline:
@@ -244,6 +245,9 @@ public final class EmphasisManager {
       layer.fillColor = nil
       layer.opacity = emphasis.flash ? 0.0 : 1.0
       layer.zPosition = 1
+    case .tint(let color):
+      layer.fillColor = color.cgColor
+      layer.zPosition = 0
     case .outline(let color, let shouldFill):
       layer.cornerRadius = 2.5
       layer.borderColor = color.cgColor

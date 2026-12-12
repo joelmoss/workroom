@@ -66,8 +66,64 @@ enum GoToFile {
       return true
     }
     guard let context = context(for: window, in: registry) else { return false }
-    GoToFilePresenter.shared.toggle(in: window, scope: context.scope, open: context.open)
+    GoToFilePresenter.shared.toggle(
+      in: window, scope: context.scope, goToLine: lineTarget(for: window, in: registry)?.go,
+      open: context.open)
     return true
+  }
+
+  /// Open Go to Line (#900) in `window`: Go to File's box with `:` typed, over the file tab
+  /// showing its text there, or close the box when it is open. Returns whether there was a file
+  /// tab to open it over: in a terminal ⌘L goes on to the terminal.
+  @discardableResult
+  static func toggleGoToLine(in window: NSWindow?, registry: WindowRegistry = .shared) -> Bool {
+    guard let window else { return false }
+    let presenter = GoToFilePresenter.shared
+    guard let line = lineTarget(for: window, in: registry) else {
+      // Not over a file tab's text: an open box only closes.
+      guard presenter.isShown(in: window) else { return false }
+      presenter.close()
+      return true
+    }
+    // Typing a path after all still finds a file, where there is a repository to search.
+    let context = context(for: window, in: registry)
+    presenter.toggleGoToLine(
+      in: window, scope: context?.scope ?? GoToFileScope(repository: .none, target: line.target),
+      goToLine: line.go, open: context?.open ?? { _, _, _ in })
+    return true
+  }
+
+  /// The file tab showing its text that has the keyboard in `window`, and how to move its caret:
+  /// a detached pane's, the Quick Terminal's, or the window's focused tab. Nil for any other tab,
+  /// or while a sheet is up.
+  static func lineTarget(for window: NSWindow?, in registry: WindowRegistry = .shared)
+    -> (target: TerminalTarget, go: (FileReveal) -> Void)?
+  {
+    guard let window else { return nil }
+    let found: (PaneHost, TerminalTarget, TerminalTab)?
+    if let tabID = (window as? DetachedPaneWindow)?.tabID {
+      guard let owner = registry.ownerOf(tabID: tabID), !owner.modals.hasModalPresentation,
+        let target = owner.targetOwning(tabID), let tab = owner.terminals.tab(tabID, for: target)
+      else { return nil }
+      found = (owner, target, tab)
+    } else if let quickTerminal = registry.quickTerminal, quickTerminal.owns(window),
+      let host = quickTerminal.host
+    {
+      guard let tab = host.terminals.focusedTab(for: host.target) else { return nil }
+      found = (host, host.target, tab)
+    } else if let store = registry.store(for: window), !store.modals.hasModalPresentation,
+      let target = store.selectedTarget, let tab = store.terminals.focusedTab(for: target)
+    {
+      found = (store, target, tab)
+    } else {
+      found = nil
+    }
+    guard let (host, target, tab) = found, FileTabCommands.showsText(tab) else { return nil }
+    let tabID = tab.id
+    return (
+      target,
+      { [weak host] reveal in host?.terminals.setFileReveal(reveal, forTab: tabID, in: target) }
+    )
   }
 
   /// Whether `target` searches the repository of a terminal's folder rather than its own tree:
