@@ -60,7 +60,10 @@ final class OpenByPathUITests: XCTestCase {
     let reveal = element(app, id: "file.unshowable.revealInFinder")
     XCTAssertTrue(openDefault.waitForExistence(timeout: 5), "Open with Default App is offered")
     XCTAssertTrue(reveal.exists, "Reveal in Finder is offered")
-    XCTAssertTrue(openDefault.isEnabled)
+    // Off while the file is checked for whether it would run; a plain binary file then can open.
+    let enabled = expectation(
+      for: NSPredicate(format: "isEnabled == true"), evaluatedWith: openDefault)
+    wait(for: [enabled], timeout: 10)
     XCTAssertTrue(reveal.isEnabled)
     XCTAssertFalse(
       app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "your editor")).firstMatch

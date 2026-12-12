@@ -318,9 +318,6 @@ final class OpenByPath {
   /// in (`<root>/.git/worktrees/<name>/`) is checked out, as its `gitdir` says.
   struct Resolved: Sendable {
     var real: String?
-    /// Where the file is when it is a link that leads out of its own folder, which a tab opened
-    /// by its path (rooted at that folder) could not read; nil when the path as given will do.
-    var leadsTo: String?
     var folders: [String: String] = [:]
     var worktreeFolder: String?
 
@@ -331,10 +328,6 @@ final class OpenByPath {
         return String(cString: resolved)
       }
       var resolved = Resolved(real: real(path))
-      let folder = real((path as NSString).deletingLastPathComponent)
-      if let file = resolved.real, (file as NSString).deletingLastPathComponent != folder {
-        resolved.leadsTo = file
-      }
       for folder in folders { resolved.folders[folder] = real(folder) }
       if let (root, name) = OpenByPath.linkedWorktree(of: resolved.real ?? path) {
         resolved.worktreeFolder = OpenByPathOwner.localWorktreeFolder(root: root, name: name)
@@ -456,9 +449,10 @@ final class OpenByPath {
       worktree.map { OpenByPathOwner.trimmed($0.root) == root && $0.name == name } == true
         ? resolved?.worktreeFolder : nil
     }
-    // Opened by its path, a file keeps the path it was given, unless it is a link its tab could
-    // not read.
-    let byPath = FileDescriptor.byPath(resolved?.leadsTo ?? opening.path)
+    // Opened by its path, a file on this Mac is named by where it really is, as `workroom open`'s
+    // daemon names it: one buffer however it was reached (`/tmp/a` and `/private/tmp/a`), and a
+    // link its tab (rooted at the link's folder) could not read opens by where it leads.
+    let byPath = FileDescriptor.byPath(resolved?.real ?? opening.path)
     if let owned {
       return (owned.id, owned.relative.map { FileDescriptor(path: $0, isPreview: false) } ?? byPath)
     }

@@ -129,7 +129,7 @@ final class OpenByPathRequestTests: XCTestCase {
       return XCTFail("no file tab")
     }
     XCTAssertTrue(file.byPath)
-    XCTAssertEqual(file.absolutePath, "/etc/hosts")
+    XCTAssertEqual(file.absolutePath, "/private/etc/hosts", "named by where it really is")
   }
 
   /// `--split right` opens beside the caller's pane, in the same split group.

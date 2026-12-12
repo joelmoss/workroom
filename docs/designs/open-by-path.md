@@ -174,3 +174,15 @@ file service version 4"). The app probes 4 and falls back.
   frontmost window showing the owner. Else a new window for the owner (owner decision, 2026-12-12).
 - **Focus.** The tab takes keyboard focus only when the caller's pane had it. The app comes to the
   front only for `wait`.
+- **Real paths.** On this Mac, ownership weighs where things really are, read off the main actor
+  and bounded: the file and each candidate's folder with links followed, so a project added through
+  a link still owns its files. A file opened by path is named by its real path, as the daemon names
+  it, so one file is one buffer however it was reached. A link in a working tree that leads out of
+  it opens by where it leads, since a file tab reads within its root; on a host, `stat`'s `real`
+  says where (and the root's own `real`, when the root is reached through a link).
+- **Never run what a terminal printed.** A ⌘-clicked file that a tab can't show opens in its
+  default app only when it resolves (links and aliases followed) to an image, audio, video, PDF or
+  font that isn't executable; anything else shows in Finder. The placeholder's Open with Default
+  App, a deliberate click, is off only for a file that would run when opened (an executable, an app
+  or installer, a script or a location file), and is off while the file is checked. Both checks
+  run off the main actor, bounded; one that can't be told in time counts as one that runs.
