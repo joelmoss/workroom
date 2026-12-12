@@ -14,6 +14,7 @@ struct FilesPanel: View {
   @EnvironmentObject var store: AppStore
   @ObservedObject var model: FileTreeModel
   @Environment(\.themeTokens) private var tokens
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     let breadcrumb = store.filesBreadcrumb
@@ -96,9 +97,26 @@ struct FilesPanel: View {
           if model.roots.isEmpty {
             InlineMessage(followed ? "Empty folder" : "No files", systemImage: "folder")
           } else {
-            ScrollView { fileList }
-              .inspectorScrollMemory(
-                key: store.inspectorMemoryKey(for: .files), in: store.inspectorScrollMemory)
+            let rows = model.rows
+            ScrollViewReader { proxy in
+              ScrollView { fileList(rows) }
+                .inspectorScrollMemory(
+                  key: store.inspectorMemoryKey(for: .files), in: store.inspectorScrollMemory
+                )
+                // Reveal in Files (#906): to the revealed row once it shows, which may be a read
+                // or a listing after the reveal.
+                .task(id: revealScroll(in: rows)) {
+                  guard let scroll = revealScroll(in: rows) else { return }
+                  // After the scroll memory's own restore, which runs a yield after the view
+                  // shows a tree, so the restore doesn't undo it.
+                  try? await Task.sleep(for: .milliseconds(50))
+                  guard !Task.isCancelled else { return }
+                  withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                    proxy.scrollTo(scroll.path, anchor: .center)
+                  }
+                  model.didScrollToReveal(scroll)
+                }
+            }
           }
         }
       }
@@ -108,30 +126,51 @@ struct FilesPanel: View {
 
   private var activationKey: FilesActivation { store.filesActivationKey }
 
+  /// The revealed row to scroll to, once it is among the rows the list renders.
+  private func revealScroll(in rows: [FileTreeRow]) -> FileTreeModel.RevealScroll? {
+    guard let scroll = model.revealScroll else { return nil }
+    let rendered = rows.prefix(FileTreeModel.renderCap)
+    return rendered.contains { $0.note == nil && $0.node.path == scroll.path } ? scroll : nil
+  }
+
   /// `LazyVStack`, not `VStack`: rows are fixed-height (single-line, truncated — no soft-wrap, unlike
   /// `DiffViewer`'s lines, where lazy would cache a wrong estimate for a not-yet-materialized wrapping
   /// row — see that type's doc for when lazy is wrong), and this already lives inside the inspector's
   /// own `ScrollView` (see the type doc), which is what makes a `LazyVStack` here lazy at all instead
   /// of behaving like `VStack` with no viewport to bound against.
-  private var fileList: some View {
-    let rows = model.rows
+  private func fileList(_ rows: [FileTreeRow]) -> some View {
     // Once per list, not per row: resolving the target can stat its directory. A followed folder
     // is always this Mac's.
     let canOpenInEditor =
       store.filesFileRoot != nil || store.inspectorTarget?.isMissing == false
     let capped = Array(rows.prefix(FileTreeModel.renderCap))
+    let selected = model.selectedPath
     return LazyVStack(alignment: .leading, spacing: 0) {
       ForEach(capped, id: \.id) { row in
         if let note = row.note {
           FileTreeNoteRow(note: note, depth: row.depth, folder: row.node.path)
         } else {
+          let path = row.node.path
           FileTreeRowView(
-            row: row, isExpanded: model.expanded.contains(row.node.path),
-            isReading: row.node.isLazyFolder && model.isReadingFolder(row.node.path),
-            onToggle: { model.toggle(row.node) },
-            onOpenPreview: { store.openFilePreview(path: row.node.path) },
-            onOpenPersistent: { store.openFilePersistent(path: row.node.path) },
-            onOpenInEditor: { store.openFileInEditor(path: row.node.path) },
+            row: row, isExpanded: model.expanded.contains(path),
+            isReading: row.node.isLazyFolder && model.isReadingFolder(path),
+            isSelected: path == selected,
+            onToggle: {
+              model.userSelected(path)
+              model.toggle(row.node)
+            },
+            onOpenPreview: {
+              model.userSelected(path)
+              store.openFilePreview(path: path)
+            },
+            onOpenPersistent: {
+              model.userSelected(path)
+              store.openFilePersistent(path: path)
+            },
+            onOpenInEditor: {
+              model.userSelected(path)
+              store.openFileInEditor(path: path)
+            },
             canOpenInEditor: canOpenInEditor
           )
           .equatable()
@@ -162,6 +201,8 @@ struct FileTreeRowView: View, Equatable {
   let isExpanded: Bool
   /// An ignored folder being read for the first time: a spinner stands in for its chevron.
   let isReading: Bool
+  /// The row Reveal in Files selected (#906).
+  var isSelected = false
   let onToggle: () -> Void
   let onOpenPreview: () -> Void
   let onOpenPersistent: () -> Void
@@ -177,7 +218,7 @@ struct FileTreeRowView: View, Equatable {
   /// `[store, row.node]`, so two rows differing only in closure identity are behaviourally identical.
   nonisolated static func == (lhs: FileTreeRowView, rhs: FileTreeRowView) -> Bool {
     lhs.row == rhs.row && lhs.isExpanded == rhs.isExpanded && lhs.isReading == rhs.isReading
-      && lhs.canOpenInEditor == rhs.canOpenInEditor
+      && lhs.isSelected == rhs.isSelected && lhs.canOpenInEditor == rhs.canOpenInEditor
   }
 
   /// Ignored by git (#901): the name and icon take the theme's tertiary text colour, as an editor
@@ -308,8 +349,9 @@ struct FileTreeRowView: View, Equatable {
     .padding(.vertical, 3).padding(.horizontal, 6)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(
+      // The selection and hover fills of the inspector's other rows (Changes, History).
       Rectangle()
-        .fill(hovering ? tokens.rowHover : .clear)
+        .fill(isSelected ? tokens.rowSelection : (hovering ? tokens.rowHover : .clear))
         .padding(.horizontal, -12)
     )
     .contentShape(Rectangle())
@@ -326,7 +368,7 @@ struct FileTreeRowView: View, Equatable {
       }
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityAddTraits(.isButton)
+    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     .accessibilityIdentifier(
       "files.\(node.isDirectory ? "dir" : "file").\(node.path)"
     )

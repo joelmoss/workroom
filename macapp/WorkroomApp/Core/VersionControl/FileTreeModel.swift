@@ -41,6 +41,18 @@ final class FileTreeModel: ObservableObject {
     didSet { updateWatchScope() }
   }
 
+  /// The row Reveal in Files selected (#906), by repository-relative path: drawn selected, until
+  /// the user clicks another row or the tree shows another folder. Nil: no row is selected.
+  @Published private(set) var selectedPath: String?
+  /// The revealed row the panel is to scroll to once it shows; the panel clears it when it has.
+  @Published private(set) var revealScroll: RevealScroll?
+
+  /// A scroll to a revealed row. `id` tells two reveals of one path apart, so each scrolls.
+  struct RevealScroll: Equatable {
+    let path: String
+    let id = UUID()
+  }
+
   /// Max rows the panel renders at once (a guard for pathologically large trees); the panel notes
   /// any overflow rather than silently truncating.
   static let renderCap = 4000
@@ -269,7 +281,10 @@ final class FileTreeModel: ObservableObject {
     // app can't reach, or whose recorded path can't name a location, shows nothing, never that path
     // on this Mac.
     let location = target.remoteLocation
-    if let location, currentLocation == location { return reload() }
+    if let location, currentLocation == location {
+      noteRevealRoot()
+      return reload()
+    }
     activate(location: location)
   }
 
@@ -286,6 +301,7 @@ final class FileTreeModel: ObservableObject {
         rememberExpansion()
         self.subfolder = subfolder
         expanded = recalledExpansion()
+        noteRevealRoot()
         rerootListed()
         return
       }
@@ -323,6 +339,7 @@ final class FileTreeModel: ObservableObject {
       rememberExpansion()
       subfolder = ""
       expanded = recalledExpansion()
+      noteRevealRoot()
       rerootListed()
       return
     }
@@ -360,6 +377,7 @@ final class FileTreeModel: ObservableObject {
     expanded = recalledExpansion()
     currentLocation = nil
     stopWatching()
+    noteRevealRoot()
     guard let path else {
       clearTree()
       state = .idle
@@ -394,6 +412,8 @@ final class FileTreeModel: ObservableObject {
     forgetIgnoredFolders()
     dirty = false
     expanded = recalledExpansion()
+    // A local tree's root is its path, which the activation by path already noted.
+    noteRevealRoot()
     guard let location else {
       clearTree()
       state = .idle
@@ -444,6 +464,7 @@ final class FileTreeModel: ObservableObject {
     listedIgnored = cached.ignored
     if state != .loaded { state = .loaded }
     reroot()
+    applyPendingReveal()
   }
 
   /// Drop the listed tree and what is shown of it.
@@ -559,6 +580,8 @@ final class FileTreeModel: ObservableObject {
       }
       // The listing names an ignored folder, never what is in it: open ones are read again.
       readOpenIgnoredFolders()
+      listedSinceReveal = true
+      applyPendingReveal()
     case .tree(let built):
       retryAttempts = 0
       let replaced = listedRoots
@@ -570,6 +593,8 @@ final class FileTreeModel: ObservableObject {
       reroot()
       Self.releaseOffMain(replaced)
       readOpenIgnoredFolders()
+      listedSinceReveal = true
+      applyPendingReveal()
     case .other(let other):
       apply(other)
       // A re-list that failed for a reason of the moment keeps the tree shown, with no Try Again
@@ -656,17 +681,25 @@ final class FileTreeModel: ObservableObject {
       return
     }
     expanded.insert(node.path)
-    // Each ignored folder (#901) this opens is read again, at any depth, showing what was read
-    // before meanwhile: it may have changed while it was closed (a reinstall of node_modules).
-    let inside = node.path + "/"
-    for path in openIgnoredFolders where path == node.path || path.hasPrefix(inside) {
+    didOpen([node.path], allLazy: node.isLazyFolder)
+  }
+
+  /// Read what opening `folders` shows: each ignored folder (#901) they open, at any depth, read
+  /// again, showing what was read before meanwhile (it may have changed while it was closed, a
+  /// reinstall of node_modules); a disk-read tree's newly shown directories; a re-list if a change
+  /// they may show arrived while they were closed. `allLazy`: every one is an ignored folder, read
+  /// on its own.
+  private func didOpen(_ folders: [String], allLazy: Bool) {
+    func opens(_ path: String) -> Bool {
+      folders.contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
+    for path in openIgnoredFolders where opens(path) {
       readIgnoredFolder(path)
     }
-    if node.isLazyFolder {
+    if allLazy {
       return
     } else if diskBase != nil, let location = currentLocation {
-      let inside = node.path + "/"
-      listPlain(visibleDirectories.filter { $0 == node.path || $0.hasPrefix(inside) }, at: location)
+      listPlain(visibleDirectories.filter(opens), at: location)
     } else if interest.takeStale() {
       reload()
     } else {
@@ -744,6 +777,169 @@ final class FileTreeModel: ObservableObject {
     return true
   }
 
+  // MARK: Reveal in Files (#906)
+
+  /// The tree a reveal is for: a target's own, by the path `activate(path:)` takes or, for a
+  /// remote workroom, its location. A followed folder's or a plain folder's tree is none.
+  enum RevealRoot: Hashable {
+    case path(String)
+    case remote(RepositoryLocation)
+  }
+
+  /// A reveal waiting for its tree to list, or for the ignored folders on its way to be read.
+  private struct PendingReveal {
+    let path: String
+    let root: RevealRoot
+  }
+  private var pendingReveal: PendingReveal?
+  /// The root the tree shows, as reveals name it, when last noted (`noteRevealRoot`).
+  private var shownRevealRoot: RevealRoot?
+  /// Whether a listing has landed since the tree showed its root: until one has, a seeded tree
+  /// that lacks a revealed path may only be out of date.
+  private var listedSinceReveal = false
+
+  /// The tree shown now, as a reveal names it; nil for a followed or plain folder's.
+  private var revealRoot: RevealRoot? {
+    guard !isPlain, subfolder.isEmpty else { return nil }
+    if let currentPath { return .path(currentPath) }
+    if let currentLocation, currentLocation.host != .local { return .remote(currentLocation) }
+    return nil
+  }
+
+  /// The tree `activate(target:)` shows for `target`; nil for a remote workroom with no location.
+  static func revealRoot(for target: TerminalTarget) -> RevealRoot? {
+    guard target.isRemoteWorkroom else { return .path(target.path) }
+    return target.remoteLocation.map(RevealRoot.remote)
+  }
+
+  /// `path` as the tree names it: repository-relative, with no leading `./` or `/` and no
+  /// trailing `/`. Empty for the root itself.
+  nonisolated static func revealPath(_ path: String) -> String {
+    path.split(separator: "/", omittingEmptySubsequences: true)
+      .filter { $0 != "." }
+      .joined(separator: "/")
+  }
+
+  /// The folders that open to show `path` (tree-relative), outermost first: each of its ancestors
+  /// below `base` (the folder the tree shows, "" for its root). Never `path` itself, nor `base`
+  /// or anything above it. Empty for a path outside `base`.
+  nonisolated static func revealAncestors(of path: String, below base: String = "") -> [String] {
+    let path = revealPath(path)
+    let base = revealPath(base)
+    guard !path.isEmpty, path != base, base.isEmpty || path.hasPrefix(base + "/") else {
+      return []
+    }
+    let parts = path.split(separator: "/").map(String.init)
+    let baseDepth = base.isEmpty ? 0 : base.split(separator: "/").count
+    var ancestors: [String] = []
+    var walked = ""
+    for (index, part) in parts.dropLast().enumerated() {
+      walked = walked.isEmpty ? part : walked + "/" + part
+      if index >= baseDepth { ancestors.append(walked) }
+    }
+    return ancestors
+  }
+
+  /// Reveal `path`, repository-relative, in `target`'s tree: its folders open and its row is
+  /// selected and scrolled to. Waits for the tree to show `target` and list, and is dropped if
+  /// the tree moves to another folder first.
+  func reveal(_ path: String, in target: TerminalTarget) {
+    guard let root = Self.revealRoot(for: target) else { return }
+    reveal(path, root: root)
+  }
+
+  func reveal(_ path: String, root: RevealRoot) {
+    let path = Self.revealPath(path)
+    guard !path.isEmpty else { return }
+    pendingReveal = PendingReveal(path: path, root: root)
+    applyPendingReveal()
+  }
+
+  /// The user clicked the row at `path`: any other selected row is no longer selected, and a
+  /// reveal still waiting is dropped.
+  func userSelected(_ path: String) {
+    pendingReveal = nil
+    if selectedPath != path, selectedPath != nil { selectedPath = nil }
+  }
+
+  /// The panel scrolled to the revealed row.
+  func didScrollToReveal(_ scroll: RevealScroll) {
+    if revealScroll == scroll { revealScroll = nil }
+  }
+
+  /// Note the root the tree now shows. Another root clears the selection, and drops a reveal
+  /// waiting for any root but the new one.
+  private func noteRevealRoot() {
+    let root = revealRoot
+    guard root != shownRevealRoot else { return }
+    shownRevealRoot = root
+    listedSinceReveal = false
+    if selectedPath != nil { selectedPath = nil }
+    if revealScroll != nil { revealScroll = nil }
+    if let pending = pendingReveal, pending.root != root { pendingReveal = nil }
+  }
+
+  /// Where a revealed path is in the tree as shown and read so far.
+  enum RevealLookup: Equatable {
+    case found
+    /// Inside an ignored folder that has not been read yet.
+    case waiting
+    case missing
+  }
+
+  /// Where `path` is among `roots`, walking through `folders` (what was read of ignored folders)
+  /// where the listing stops.
+  nonisolated static func lookUp(
+    _ path: String, in roots: [FileNode], folders: [String: IgnoredFolder]
+  ) -> RevealLookup {
+    var nodes = roots
+    var walked = ""
+    for part in path.split(separator: "/").map(String.init) {
+      walked = walked.isEmpty ? part : walked + "/" + part
+      let current = walked
+      guard let node = nodes.first(where: { $0.path == current }) else { return .missing }
+      if current == path { return .found }
+      guard node.isDirectory else { return .missing }
+      guard node.isLazyFolder else {
+        nodes = node.children ?? []
+        continue
+      }
+      switch folders[current] {
+      case .loaded(let children): nodes = children
+      case .failed: return .missing
+      case .loading, nil: return .waiting
+      }
+    }
+    return .missing
+  }
+
+  /// Apply the waiting reveal once the tree shows its root and has listed: open the folders on
+  /// its way and select its row. It stays waiting while a folder on its way is being read, and
+  /// for a listing when the tree shown came from the cache without it; a path the tree doesn't
+  /// have selects nothing, leaving its folders open as far as they go.
+  private func applyPendingReveal() {
+    guard let pending = pendingReveal, pending.root == revealRoot, state == .loaded else { return }
+    let opening = Self.revealAncestors(of: pending.path).filter { !expanded.contains($0) }
+    if !opening.isEmpty {
+      expanded.formUnion(opening)
+      let allLazy = opening.allSatisfy { folder in
+        rows.first { $0.node.path == folder }?.node.isLazyFolder ?? true
+      }
+      didOpen(opening, allLazy: allLazy)
+    }
+    switch Self.lookUp(pending.path, in: roots, folders: ignoredFolders) {
+    case .found:
+      pendingReveal = nil
+      if selectedPath != pending.path { selectedPath = pending.path }
+      revealScroll = RevealScroll(path: pending.path)
+    case .waiting:
+      break
+    case .missing:
+      if selectedPath != nil { selectedPath = nil }
+      if listedSinceReveal { pendingReveal = nil }
+    }
+  }
+
   // MARK: Ignored folders (#901)
 
   /// The ignored folders open in the rows shown now.
@@ -797,6 +993,8 @@ final class FileTreeModel: ObservableObject {
     updateWatchScope()
     // A folder inside it that was left open shows again.
     readOpenIgnoredFolders(unreadOnly: true)
+    // A reveal inside it waited for this read.
+    applyPendingReveal()
   }
 
   /// One level of the ignored folder at `path` as tree nodes, all ignored, or why it could not be
