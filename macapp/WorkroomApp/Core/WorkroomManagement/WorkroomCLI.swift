@@ -367,24 +367,14 @@ final class WorkroomCLI: WorkroomCLIProtocol {
   /// (`sharedConfigPath`). Every Dev build has its own, a workroom's included. Under `home`'s
   /// Application Support when given (`launchHome`), else the user's own.
   static func configPath(
-    bundleID: String? = Bundle.main.bundleIdentifier, home: String? = launchHome
+    bundleID: String? = Bundle.main.bundleIdentifier,
+    home: String? = AppEnvironment.launchHome
   ) -> String? {
     let dev = "com.developwithstyle.workroom.dev"
     guard let bundleID, bundleID == dev || bundleID.hasPrefix(dev + ".") else { return nil }
-    let support =
-      home.map { URL(fileURLWithPath: $0).appendingPathComponent("Library/Application Support") }
-      ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    return support.appendingPathComponent("Workroom/\(bundleID)/config.json").path
-  }
-
-  /// The `HOME` a UI-test or fixture launch was given, nil for any other launch. Application
-  /// Support is found from the user's record, not `HOME`, so without it a fixture launched with a
-  /// throwaway `HOME` would still keep its config in the developer's real Library.
-  static var launchHome: String? {
-    guard AppEnvironment.isUILaunch,
-      let home = ProcessInfo.processInfo.environment["HOME"], home.hasPrefix("/")
-    else { return nil }
-    return home
+    return FileManager.default.applicationSupport(home: home).appendingPathComponent(
+      "Workroom/\(bundleID)/config.json"
+    ).path
   }
 
   /// What tells a `workroom` in a pane which daemon, pane, `workroom` and config are its own. An

@@ -199,7 +199,7 @@ final class RemoteWorkroomDeletionTests: XCTestCase {
       "/tmp/qa-home/Library/Application Support/Workroom/\(id)/config.json")
     XCTAssertNil(WorkroomCLI.configPath(bundleID: "com.developwithstyle.workroom", home: "/tmp/h"))
     // A unit-test process is no UI launch: it keeps the user's own Application Support.
-    XCTAssertNil(WorkroomCLI.launchHome)
+    XCTAssertNil(AppEnvironment.launchHome)
   }
 
   /// A Dev build takes what it made out of the shared config once a launch, and never from a

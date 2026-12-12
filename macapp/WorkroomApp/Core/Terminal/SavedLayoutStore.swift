@@ -31,7 +31,7 @@ final class SavedLayoutStore: @unchecked Sendable {
     bundleID: String? = Bundle.main.bundleIdentifier,
     fileManager: FileManager = .default
   ) -> URL {
-    let root = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    let root = fileManager.applicationSupport()
       .appendingPathComponent("Workroom", isDirectory: true)
       .appendingPathComponent(bundleID ?? "unknown-bundle", isDirectory: true)
     return root.appendingPathComponent("session.json")

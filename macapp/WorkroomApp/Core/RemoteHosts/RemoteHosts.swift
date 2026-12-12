@@ -172,7 +172,7 @@ final class RemoteHosts: Sendable {
 
   /// `Application Support/Workroom/<bundle id>/remote`.
   static var directory: URL {
-    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    FileManager.default.applicationSupport()
       .appendingPathComponent("Workroom", isDirectory: true)
       .appendingPathComponent(
         Bundle.main.bundleIdentifier ?? "com.developwithstyle.workroom", isDirectory: true

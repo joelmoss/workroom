@@ -84,7 +84,7 @@ final class FileBackupStore: @unchecked Sendable {
   /// The app's own folder: Application Support, scoped by bundle id as the saved layout is, so
   /// Workroom, Workroom Dev and Nightly each keep their own.
   static func defaultFolder(bundleID: String? = Bundle.main.bundleIdentifier) -> URL {
-    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    FileManager.default.applicationSupport()
       .appendingPathComponent("Workroom", isDirectory: true)
       .appendingPathComponent(bundleID ?? "unknown-bundle", isDirectory: true)
       .appendingPathComponent("FileBackups", isDirectory: true)
