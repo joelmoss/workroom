@@ -2,8 +2,8 @@
 """Which of CI's path-filtered jobs a pull request's changes need.
 
 Reads the changed paths, one per line, on stdin and prints one `<job>=true|false` line per job,
-in the form `$GITHUB_OUTPUT` takes. ci.yml's `changes` job runs it on a pull request's diff; a
-push skips that job, and so runs every job.
+in the form `$GITHUB_OUTPUT` takes. ci.yml's `changes` job runs it on a pull request's diff, and
+on a push's (the branch's tip before the push against after it).
 
 Each rule names the jobs whose tests or build read that path, which is wider than the language it
 is written in: the shared tables under `testdata/` are read by several languages' tests, the app
@@ -11,8 +11,9 @@ bundles the daemon, the Rust tests read the daemon bootstrap scripts, and the Ru
 both read `site/docs/`. A path no rule names runs every job, as does an empty diff, so a file a new test
 starts to read is over-tested until a rule says otherwise, never skipped; each narrow rule sits
 ahead of a catch-all for its tree (`.github/`, `testdata/`) that runs everything. Add a rule
-here when a test reads a new path outside its own tree. The master push runs everything whatever
-this says.
+here when a test reads a new path outside its own tree. The master push follows these rules too,
+so a missing one now skips a job on master as well; the Nightly and every release still run
+their own full gates.
 """
 
 import sys

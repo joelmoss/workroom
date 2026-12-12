@@ -35,8 +35,11 @@ skips only the upload. `site-preview.yml` calls the same workflow for a pull req
 branch name, which a fork could set to `master`) and one comment with its URL; a fork's pull
 request is only built and checked.
 
-A push runs every job, and skips the `changes` job. On a PR, `changes` reads the diff and skips
-the jobs it does not need, so a docs-only change runs no macOS job. The rules are in
+The `changes` job reads the diff and skips the jobs it does not need, so a docs-only change runs
+no macOS job. On a PR the diff is what merging it would change; on a push, what the push moved the
+branch by, and a push with nothing to diff against (a new branch, a force push whose old tip is
+gone) runs every job. A PR runs only `build-daemon_test.sh`'s Debug cases and no `cli-archives`:
+their Release (LTO) builds run on the master push, the Nightly and every release. The rules are in
 `scripts/ci/changed_areas.py`: each path runs the jobs whose tests or build read it, a path no rule
 names runs every job, and a skipped job still reports, as skipped. When a test starts reading a
 file outside its own tree, add that path to the rules. `test_tool_pins.py` fails when a pin is

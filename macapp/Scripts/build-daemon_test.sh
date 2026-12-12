@@ -22,6 +22,13 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 HELPER="${BUILD_DAEMON:-${DIR}/build-daemon.sh}"
 fails=0
 
+# BUILD_DAEMON_TEST_DEBUG_ONLY=1 leaves out the one case that builds Release (release_linux): the
+# `release` profile's thin LTO and single codegen unit make each of its three builds of the crate
+# about six times a Debug build's (40s against 7s on an M5 Pro, 2026-12-12). CI's pull requests
+# set it; master pushes, the Nightly and every release run the whole suite. The Release refusal
+# case still runs, since it refuses before building anything.
+DEBUG_ONLY="${BUILD_DAEMON_TEST_DEBUG_ONLY:-0}"
+
 command -v cargo >/dev/null 2>&1 || { echo "build-daemon_test: SKIP (cargo not on PATH)"; exit 0; }
 command -v lipo >/dev/null 2>&1 || { echo "build-daemon_test: SKIP (lipo not on PATH)"; exit 0; }
 
@@ -273,9 +280,13 @@ mkdir -p "$WORK/out-debug_linux/Resources"
 : >"$WORK/out-debug_linux/Resources/workroom-linux-aarch64"
 run_daemon debug_linux "$HOST_ARCH"
 expect_linux_daemons debug_linux
-# Reuses the Linux builds above, so it costs a copy, not a compile.
-run_daemon release_linux "$HOST_ARCH" Release
-expect_linux_daemons release_linux
+# The `release` profile: the Mac slice and both Linux builds compile again, under LTO.
+if [ "$DEBUG_ONLY" = 1 ]; then
+  echo "build-daemon_test: Debug cases only (BUILD_DAEMON_TEST_DEBUG_ONLY=1): release_linux did not run"
+else
+  run_daemon release_linux "$HOST_ARCH" Release
+  expect_linux_daemons release_linux
+fi
 
 if [ "$fails" -eq 0 ]; then
   echo "build-daemon_test: OK"

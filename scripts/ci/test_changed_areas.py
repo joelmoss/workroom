@@ -43,7 +43,8 @@ def filtered_jobs():
             r"^\s+([\w-]+): \$\{\{ needs\.changes\.outputs\.(\w+) != 'false' \}\}", call, re.M))
         workflow = called[1]
         for job in jobs_of((GITHUB / "workflows" / workflow).read_text()).values():
-            gate = re.search(r"^    if: inputs\.([\w-]+)$", job, re.M)
+            # `if: inputs.<name>`, alone or narrowed further (`&& github.event_name …`).
+            gate = re.search(r"^    if: inputs\.([\w-]+)(?: && .*)?$", job, re.M)
             if gate:
                 yield workflow, outputs[gate[1]], composites(job)
 
