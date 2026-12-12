@@ -91,9 +91,30 @@ final class OpenByPathCmdClickTests: XCTestCase {
     view.onEvent?(.cmdClickFile(["tool"], cwd: nil))
     XCTAssertEqual(defaultApp, [])
     XCTAssertEqual(finder, [script.path, binary.path])
-    XCTAssertTrue(TerminalLinkOpener.launchesCode(URL(fileURLWithPath: "/x/Some.app")))
-    XCTAssertTrue(TerminalLinkOpener.launchesCode(URL(fileURLWithPath: "/x/a.pkg")))
-    XCTAssertFalse(TerminalLinkOpener.launchesCode(URL(fileURLWithPath: "/x/logo.png")))
+  }
+
+  /// A link with an inert name that leads to a script is judged by what it leads to.
+  func testALinkIsJudgedByWhatItLeadsTo() throws {
+    let script = root.appendingPathComponent("run.command")
+    try Data([0x00]).write(to: script)
+    let link = root.appendingPathComponent("logo2.png")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: script)
+    XCTAssertNil(TerminalLinkOpener.inertFile(link))
+    XCTAssertTrue(TerminalLinkOpener.runsCode(link))
+    view.onEvent?(.cmdClickFile(["logo2.png"], cwd: nil))
+    XCTAssertEqual(defaultApp, [])
+    XCTAssertEqual(finder, [link.path])
+    // An image is inert; a package and an unknown binary are not.
+    XCTAssertEqual(
+      TerminalLinkOpener.inertFile(root.appendingPathComponent("logo.png"))?.path,
+      root.appendingPathComponent("logo.png").path)
+    let pkg = root.appendingPathComponent("a.pkg")
+    try Data([0x00]).write(to: pkg)
+    XCTAssertTrue(TerminalLinkOpener.runsCode(pkg))
+    let blob = root.appendingPathComponent("data.bin")
+    try Data([0x00]).write(to: blob)
+    XCTAssertNil(TerminalLinkOpener.inertFile(blob))
+    XCTAssertFalse(TerminalLinkOpener.runsCode(blob))
   }
 
   /// A file outside every working tree opens by its path, in the pane's target.

@@ -106,7 +106,7 @@ final class PaneTitleBarUITests: XCTestCase {
   ///    first pane's close must leave exactly the second one behind.
   /// 4. Split down is wired to its own edge, a smoke guard against both buttons calling the same
   ///    action, which a copy-paste in the bar would produce and nothing else here would catch.
-  /// 5. "Open File" opens the working copy of the file being diffed, so a DELETED source has
+  /// 5. "Edit File" opens the working copy of the file being diffed, so a DELETED source has
   ///    nothing to open. The button stays visible and goes disabled rather than vanishing (review
   ///    D4): a control that disappears reads as a missing feature. Last, because opening a diff
   ///    changes the layout.
@@ -148,9 +148,9 @@ final class PaneTitleBarUITests: XCTestCase {
     assertCount(panes(app), reaches: 1)
     assertCount(titlebars(app), reaches: 1)
     openDiffPane(app, path: "app/models/legacy_user.rb")
-    let openFile = app.buttons["pane.toolbar.openFile"]
-    XCTAssertTrue(openFile.waitForExistence(timeout: 8))
-    XCTAssertFalse(openFile.isEnabled, "a deleted source has no working copy to open")
+    let editFile = app.buttons["pane.toolbar.editFile"]
+    XCTAssertTrue(editFile.waitForExistence(timeout: 8))
+    XCTAssertFalse(editFile.isEnabled, "a deleted source has no working copy to edit")
   }
 
   /// The bar renders more of a long title than the chip's `TabStripMetrics.maxChipTitle` cap allows.
@@ -171,7 +171,7 @@ final class PaneTitleBarUITests: XCTestCase {
 
   /// The narrow-pane collapse actually engages: below `PaneTitleBarMetrics.minTitle` the full row
   /// stops fitting and `ViewThatFits` falls to the collapsed candidate, folding the mode switch and
-  /// Open File into `pane.toolbar.overflow`.
+  /// Edit File into `pane.toolbar.overflow`.
   ///
   /// This codebase has already shipped a DEAD `ViewThatFits` ladder with the whole suite green —
   /// `CodingAgentUsageUITests.testNarrowSplitKeepsBothWindowsAndShrinksTheBars` documents it (issue #168:

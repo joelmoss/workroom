@@ -248,14 +248,28 @@ struct PlainFileViewer: View {
   /// in the app macOS opens it with, or shown in Finder; on a host, no app on this Mac can open it.
   @ViewBuilder private func unshowable(_ title: String, detail: String) -> some View {
     if let url = localURL {
+      // A file its app would run (an executable, an app, a script) is never opened from here: it
+      // could be anything a repository holds. Reveal in Finder becomes the default then.
+      let runs = TerminalLinkOpener.runsCode(url)
       MessageState(title, systemImage: "doc.fill", detail: detail) {
-        Button("Open with Default App") { NSWorkspace.shared.open(url) }
-          .buttonStyle(.borderedProminent)
-          .help("Open the file in the app macOS opens it with")
-          .accessibilityIdentifier("file.unshowable.openDefault")
-        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-          .help("Show the file in Finder")
-          .accessibilityIdentifier("file.unshowable.revealInFinder")
+        if runs {
+          Button("Open with Default App") {}
+            .disabled(true)
+            .help("Workroom doesn't open files that run when opened")
+            .accessibilityIdentifier("file.unshowable.openDefault")
+          Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            .buttonStyle(.borderedProminent)
+            .help("Show the file in Finder")
+            .accessibilityIdentifier("file.unshowable.revealInFinder")
+        } else {
+          Button("Open with Default App") { NSWorkspace.shared.open(url) }
+            .buttonStyle(.borderedProminent)
+            .help("Open the file in the app macOS opens it with")
+            .accessibilityIdentifier("file.unshowable.openDefault")
+          Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            .help("Show the file in Finder")
+            .accessibilityIdentifier("file.unshowable.revealInFinder")
+        }
       }
     } else {
       MessageState(

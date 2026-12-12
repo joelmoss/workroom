@@ -115,7 +115,7 @@ final class TabActionsUITests: XCTestCase {
     XCTAssertTrue(app.buttons["pane.toolbar.splitDown"].exists)
     XCTAssertTrue(app.buttons["workroom.pane.closeAll"].exists)
     XCTAssertFalse(
-      app.buttons["pane.toolbar.openFile"].exists, "a terminal tab has no Open-file action")
+      app.buttons["pane.toolbar.editFile"].exists, "a terminal tab has no Edit File action")
     // …and no optional controls at all, so no overflow menu (the rendered half of
     // `PaneToolbarPresentationTests.testTerminalAndChangesetShowNoOptionalControls`).
     XCTAssertFalse(
@@ -141,8 +141,8 @@ final class TabActionsUITests: XCTestCase {
   // MARK: Diff tab — toolbar, chip menu, panel menu (issue #72), Remove from Split (issue #122)
 
   /// One preview diff, walked through every surface:
-  /// 1. its toolbar adds Open-file-in alongside Split-right/down + Close-all;
-  /// 2. its chip menu carries the diff actions (Open File in…, Keep Open for a preview) and the split
+  /// 1. its toolbar adds Edit File alongside Split-right/down + Close-all;
+  /// 2. its chip menu carries the diff actions (Edit File, Keep Open for a preview) and the split
   ///    + close group, but no "Remove from Split" while the tab is solo;
   /// 3. right-clicking the diff PANEL body shows the same menu as its chip;
   /// 4. Split Right from the chip menu opens a second pane;
@@ -157,7 +157,7 @@ final class TabActionsUITests: XCTestCase {
     assertCount(panes(app), reaches: 1)  // the diff is shown solo
 
     // 1. Toolbar.
-    XCTAssertTrue(app.buttons["pane.toolbar.openFile"].waitForExistence(timeout: 6))
+    XCTAssertTrue(app.buttons["pane.toolbar.editFile"].waitForExistence(timeout: 6))
     XCTAssertTrue(app.buttons["pane.toolbar.splitRight"].exists)
     XCTAssertTrue(app.buttons["pane.toolbar.splitDown"].exists)
     XCTAssertTrue(app.buttons["workroom.pane.closeAll"].exists)
@@ -167,7 +167,7 @@ final class TabActionsUITests: XCTestCase {
     diffTab(app, "user.rb").rightClick()
     XCTAssertNotNil(
       app.waitForHittableMenuItem(titled: "Keep Open"), "a preview diff tab offers Keep Open")
-    XCTAssertNotNil(app.hittableMenuItem(titled: "Open File in…"))
+    XCTAssertNotNil(app.hittableMenuItem(titled: "Edit File"))
     XCTAssertNotNil(app.hittableMenuItem(titled: "Split Right"))
     XCTAssertNotNil(app.hittableMenuItem(titled: "Close Others"))
     XCTAssertNotNil(app.hittableMenuItem(titled: "Close All"))
@@ -179,8 +179,8 @@ final class TabActionsUITests: XCTestCase {
     // 3. Panel menu.
     panes(app).firstMatch.rightClick()
     XCTAssertNotNil(
-      app.waitForHittableMenuItem(titled: "Open File in…"),
-      "the diff panel offers the same Open File in… as its tab")
+      app.waitForHittableMenuItem(titled: "Edit File"),
+      "the diff panel offers the same Edit File as its tab")
     XCTAssertNotNil(app.hittableMenuItem(titled: "Keep Open"))
     XCTAssertNotNil(app.hittableMenuItem(titled: "Split Right"))
     XCTAssertNotNil(app.hittableMenuItem(titled: "Close All"))
