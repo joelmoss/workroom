@@ -63,6 +63,13 @@ protocol HostServiceConnection: Sendable {
   func subscribeTerminalInput(
     onEvent: @escaping @Sendable (TerminalInputEvent) -> Void
   ) async throws -> TerminalInputAvailability
+  /// As `subscribeTerminalInput(onEvent:)`, naming this Mac so the daemon asks it to open files
+  /// (`file.opened`, #906).
+  func subscribeTerminalInput(
+    hostname: String?, onEvent: @escaping @Sendable (TerminalInputEvent) -> Void
+  ) async throws -> TerminalInputAvailability
+  /// Tells the daemon how a `workroom open` went (`file.report`, #906).
+  func reportFileOpen(_ id: String, _ report: FileOpenReport) async throws
   /// Labels terminal `session` on this host, or clears its label with nil (#694): its tab was
   /// renamed. The terminal API's `session.label`.
   func labelSession(_ session: UUID, label: String?) async throws -> TerminalLabelOutcome
@@ -152,6 +159,14 @@ extension HostServiceConnection {
   ) async throws -> TerminalInputAvailability {
     .unsupported
   }
+
+  func subscribeTerminalInput(
+    hostname: String?, onEvent: @escaping @Sendable (TerminalInputEvent) -> Void
+  ) async throws -> TerminalInputAvailability {
+    try await subscribeTerminalInput(onEvent: onEvent)
+  }
+
+  func reportFileOpen(_ id: String, _ report: FileOpenReport) async throws {}
 
   func labelSession(_ session: UUID, label: String?) async throws -> TerminalLabelOutcome {
     .unsupported

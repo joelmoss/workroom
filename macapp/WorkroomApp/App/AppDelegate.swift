@@ -206,6 +206,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // With Settings ▸ Labs ▸ Agents on (#760): every connected host watched, pane or not, and
     // ⇧⌘M reaching sessions no tab shows; off, as before.
     AgentsDirectory.shared.start()
+    // This Mac's daemon heard from launch, not only once a pane mounts: `workroom open` from
+    // outside every terminal asks the app to open a file (#906).
+    PaneTypingMonitor.shared.watch(.local)
     #if DEBUG
       // The Agents fixture's coding agents (`-WorkroomUITestAgents 1`), with no daemon.
       UITestFixture.seedAgents()

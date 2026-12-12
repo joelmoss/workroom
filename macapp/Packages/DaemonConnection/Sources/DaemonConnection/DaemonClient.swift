@@ -717,19 +717,29 @@ public final class DaemonClient: @unchecked Sendable {
   public func subscribeTerminalInput(
     onEvent: @escaping @Sendable (TerminalInputEvent) -> Void
   ) async throws -> TerminalInputAvailability {
+    try await subscribeTerminalInput(hostname: nil, onEvent: onEvent)
+  }
+
+  /// `subscribeTerminalInput(onEvent:)`, where `hostname` names this Mac, which makes it one the
+  /// daemon asks to open files (`file.opened`, #906); nil leaves that event out.
+  public func subscribeTerminalInput(
+    hostname: String?, onEvent: @escaping @Sendable (TerminalInputEvent) -> Void
+  ) async throws -> TerminalInputAvailability {
     // As long as a program-status request is given: the first reply follows at once.
-    try await subscribeTerminalInput(timeout: 15, onEvent: onEvent)
+    try await subscribeTerminalInput(timeout: 15, hostname: hostname, onEvent: onEvent)
   }
 
   /// `subscribeTerminalInput(onEvent:)`, given up on with `requestTimedOut` when its first reply
   /// takes longer than `timeout`. A seam so a test needn't wait out the 15 s.
   public func subscribeTerminalInput(
-    timeout: TimeInterval, onEvent: @escaping @Sendable (TerminalInputEvent) -> Void
+    timeout: TimeInterval, hostname: String? = nil,
+    onEvent: @escaping @Sendable (TerminalInputEvent) -> Void
   ) async throws -> TerminalInputAvailability {
     guard helloVersion >= DaemonHandshake.minTerminalAPIVersion else { return .unsupported }
-    let wanted = TerminalInputEvent.subscribedTypes
+    let wanted = TerminalInputEvent.subscribedTypes(hostname: hostname)
     let first = try await subscribe(
-      TerminalInputEvent.subscribeRequest, timeout: timeout, onEvent: onEvent)
+      TerminalInputEvent.subscribeRequest(types: wanted, hostname: hostname), timeout: timeout,
+      onEvent: onEvent)
     guard first == .unsupported else { return first }
     // A daemon that knows one of the types refuses them all (one from before `session.labelled`,
     // #694, or before `session.input`): asked which it knows, it is subscribed to those, so one
@@ -743,7 +753,16 @@ public final class DaemonClient: @unchecked Sendable {
       "terminal API on \(String(describing: self.host), privacy: .public): subscribed to \(types.joined(separator: ","), privacy: .public), all this daemon has of \(wanted.joined(separator: ","), privacy: .public)"
     )
     return try await subscribe(
-      TerminalInputEvent.subscribeRequest(types: types), timeout: timeout, onEvent: onEvent)
+      TerminalInputEvent.subscribeRequest(types: types, hostname: hostname), timeout: timeout,
+      onEvent: onEvent)
+  }
+
+  /// Tells the daemon how a `workroom open` went (`file.report`, #906): opened, focused, failed,
+  /// or its tabs closed. Answered `{}`; a request the daemon no longer holds (`TargetNotFound`) is
+  /// no failure the app acts on, so only a transport failure throws.
+  public func reportFileOpen(_ id: String, _ report: FileOpenReport) async throws {
+    guard helloVersion >= DaemonHandshake.minTerminalAPIVersion else { return }
+    _ = try await request(bytes: report.request(id), timeout: 15, service: .terminalAPI)
   }
 
   /// One `events.subscribe` asking `request`: `.unsupported` when the daemon refuses it as bad

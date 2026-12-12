@@ -144,7 +144,7 @@ final class TerminalRequests {
     switch event {
     case .opened(let request): open(request, from: host)
     case .closed(let session): close(session)
-    case .input, .labelled, .listed, .lost: break
+    case .input, .labelled, .listed, .fileOpened, .lost: break
     }
   }
 

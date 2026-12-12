@@ -190,7 +190,10 @@ final class PaneTypingMonitor {
       do {
         let connection = try await connect(host)
         let (events, continuation) = AsyncStream<TerminalInputEvent>.makeStream()
-        let availability = try await connection.subscribeTerminalInput {
+        // Naming this Mac makes it one the daemon asks to open files (`workroom open`, #906).
+        let availability = try await connection.subscribeTerminalInput(
+          hostname: OpenByPath.shared.thisMac()
+        ) {
           continuation.yield($0)
         }
         switch availability {
@@ -207,7 +210,9 @@ final class PaneTypingMonitor {
               case .opened, .closed: TerminalRequests.shared.handle(event, from: host)
               // Each session's label, its tabs' name (#694), on the same subscription.
               case .labelled, .listed: SessionLabels.shared.handle(event, from: host)
-              case .lost: break
+              // What `workroom open` asks of the app (#906), on the same subscription.
+              case .fileOpened(let request): OpenByPath.shared.handle(request, from: host)
+              case .lost: OpenByPath.shared.lost(host)
               }
               if case .lost = event { break }
             }
