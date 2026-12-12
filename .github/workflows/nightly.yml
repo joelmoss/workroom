@@ -148,7 +148,7 @@ jobs:
           keychain-password: ${{ secrets.KEYCHAIN_PASSWORD }}
 
       # Gate the nightly on the suite that guards the ARTIFACT — the bundled-resource checksum
-      # tripwires and the universal-arch cases. Runs BEFORE the release step, or it is not a gate.
+      # tripwires and the bundled binary's cases. Runs BEFORE the release step, or it is not a gate.
       #
       # `make app-release` cannot depend on this itself: app-test builds Debug, which pins automatic
       # "Apple Development" signing (project.yml), and this runner imports only a Developer ID cert.

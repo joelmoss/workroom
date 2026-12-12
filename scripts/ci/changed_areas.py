@@ -18,7 +18,10 @@ this says.
 import sys
 from fnmatch import fnmatchcase
 
-JOBS = ("rust", "packages", "app", "scripts")
+# `scripts` is ci-app.yml's `app-scripts`; `builds` is its `build-daemon` and `cli-archives`, the
+# script tests that build the workroom crate, which read the crate and the scripts that build it,
+# not the app's Swift.
+JOBS = ("rust", "packages", "app", "scripts", "builds")
 ALL = frozenset(JOBS)
 
 # First match wins. Patterns are fnmatch globs, matched case-sensitively, whose `*` also matches
@@ -29,10 +32,10 @@ RULES = (
     ((".github/workflows/ci.yml",), ALL),
     ((".github/workflows/ci-rust.yml",), {"rust"}),
     ((".github/workflows/ci-app.yml", ".github/actions/setup-app-build/*"),
-     {"packages", "app", "scripts"}),
-    ((".github/actions/setup-daemon-build/*",), {"app", "scripts"}),
+     {"packages", "app", "scripts", "builds"}),
+    ((".github/actions/setup-daemon-build/*",), {"app", "builds"}),
     ((".github/actions/install-zig/*", ".github/actions/install-cargo-zigbuild/*"),
-     {"rust", "app", "scripts"}),
+     {"rust", "app", "builds"}),
     ((".github/actions/install-cargo-about/*",), {"rust"}),
     # No pull request runs these, but test-invariants_test.sh (app-scripts) checks that both still
     # run the app's tests.
@@ -49,15 +52,16 @@ RULES = (
     # The macOS jobs and the rust job's `make notices-check` run `make` (the rust job's other steps
     # call cargo directly), and every make parses every mk file: a setting
     # in any of them reaches those targets, mk/vcs.mk's VCS_RUST is a version the notices pin, and
-    # test-invariants_test.sh (app-scripts) reads every file make reads.
-    (("Makefile", "mk/*"), {"rust", "packages", "app", "scripts"}),
+    # test-invariants_test.sh (app-scripts) reads every file make reads. The script tests that build
+    # the crate build it on mk/vcs.mk's VCS_RUST.
+    (("Makefile", "mk/*"), ALL),
     ((".github/*",), ALL),
     # What the rust job's notices check reads (#714): its inputs and the app's copy, the licence
     # files components.json names and the version lines it pins. Each also runs the jobs its own
     # tree does. test_changed_areas.py checks every file components.json names is covered.
-    # cli-archives_test.sh (app-scripts) checks the standalone archives' targets and features
-    # against these two (#681).
-    (("third-party/about.toml", "scripts/third_party_notices.py"), {"rust", "scripts"}),
+    # cli-archives_test.sh (`builds`) checks the standalone archives' targets and features against
+    # these two (#681).
+    (("third-party/about.toml", "scripts/third_party_notices.py"), {"rust", "builds"}),
     (("third-party/*",), {"rust"}),
     (("macapp/WorkroomApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
       "macapp/Resources/THIRD-PARTY-NOTICES.txt", "macapp/Resources/markdown/VENDOR.md",
@@ -91,9 +95,15 @@ RULES = (
     (("macapp/Packages/*",), {"packages", "app", "scripts"}),
     # The daemon's far-side bootstrap, which remote_transport.rs runs too.
     (("macapp/Resources/daemon-bootstrap/*",), {"rust", "app", "scripts"}),
+    # The scripts that build the workroom crate (the app's build runs build-daemon.sh, and
+    # cli-archives.sh sources notarize.sh) and the two tests that run them.
+    (("macapp/Scripts/build-daemon.sh", "macapp/Scripts/build-daemon_test.sh",
+      "macapp/Scripts/cli-archives.sh", "macapp/Scripts/cli-archives_test.sh",
+      "macapp/Scripts/notarize.sh"), {"app", "scripts", "builds"}),
     (("macapp/*",), {"app", "scripts"}),
-    # The app bundles the daemon and runs its macOS-only tests; the script tests build it.
-    (("vcs/*",), {"rust", "app", "scripts"}),
+    # The app bundles the daemon and runs its macOS-only tests; `builds` builds it, and script tests
+    # read its protocol, its channel classifier and the libghostty-vt pin.
+    (("vcs/*",), {"rust", "app", "scripts", "builds"}),
     # KeyboardShortcutsDocsTests reads this page; the Rust docs tests (commands::docs and
     # wr-site's tests/contract.rs) read every page, and wr-site's tests/build.rs builds all of
     # site/.

@@ -6,15 +6,14 @@
 # Why this exists: the bug it guards against already shipped once. `ARCHS` is a SPACE-SEPARATED
 # LIST, the Go CLI's build-helper.sh (gone with #681) matched it as a single token, and 23 betas
 # went out with an arm64-only CLI inside a fat .app — announced by nothing louder than a `warn:` in
-# the build log. macapp/AGENTS.md records the rule that any new universal Mac binary must reuse
-# that iteration; this is what proves the one `workroom` binary (ADR 0078) does.
+# the build log. The app has been arm64 only since ADR 0061, so no build passes a list of two any
+# more and the two-slice cases are gone: the `lipo` join of two slices is no longer tested. The
+# unknown and blank ARCHS cases below still fail a copy that matches the list as one token, whether
+# it quotes the loop or `case`s the whole string with an arm64 fallback (checked 2026-12-12).
 #
 # It also holds the bundle to one binary (no release ships two, ADR 0078): `Contents/Resources/
 # workroom` and its Linux builds, with the daemon's former files gone from a bundle an earlier
 # build made, and the binary stamped with the app's version and channel as the Go CLI was.
-#
-# CI never catches it: `make app-test` builds Debug with a single native arch, so the multi-arch
-# branch is only exercised by a real Release/Nightly build.
 set -u
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -28,17 +27,6 @@ command -v lipo >/dev/null 2>&1 || { echo "build-daemon_test: SKIP (lipo not on 
 
 # build-daemon.sh builds on mk/vcs.mk's VCS_RUST unless told otherwise (#714).
 TOOLCHAIN="${WORKROOMD_RUST_TOOLCHAIN:-$(awk '$1 == "VCS_RUST" && $2 == ":=" {print $3}' "$DIR/../../mk/vcs.mk")}"
-
-# Cross-compiling needs rustup with both targets installed. Skip rather than fail on a machine that
-# has only the host arch — the single-arch cases below still run and still catch a broken loop.
-CROSS=1
-if ! command -v rustup >/dev/null 2>&1; then
-  CROSS=0
-else
-  for t in aarch64-apple-darwin x86_64-apple-darwin; do
-    rustup target list --installed --toolchain "$TOOLCHAIN" 2>/dev/null | grep -qx "$t" || CROSS=0
-  done
-fi
 
 # Every configuration builds the Linux daemons (#227), so every case needs cargo-zigbuild and both
 # musl targets.
@@ -229,14 +217,6 @@ if [ "$RC" -ne 0 ]; then
   fails=$((fails + 1))
 fi
 expect_one_binary host
-
-if [ "$CROSS" -eq 1 ]; then
-  # The case that shipped broken: a space-separated list must produce BOTH slices.
-  expect_archs universal "arm64 x86_64" "arm64 x86_64"
-  expect_archs universal_reversed "x86_64 arm64" "arm64 x86_64"
-else
-  echo "build-daemon_test: SKIP universal cases (rustup targets not installed)"
-fi
 
 # An unknown arch must be a hard error, not a silent fallback to the host — that fallback is
 # precisely how the arm64-only CLI shipped.

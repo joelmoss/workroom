@@ -68,9 +68,12 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal
           rustup default 1.100.1
 
+      # Saved by the production deploy (site.yml, on master) only: a preview's entry is scoped to
+      # its pull request's merge ref, which no other run reads, and evicts master's caches.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: vcs
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Test the generator and the docs' contract
         env:

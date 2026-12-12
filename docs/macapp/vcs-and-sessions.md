@@ -129,9 +129,10 @@ built binary is staged beside `$DEST` and **renamed into place, never written ov
 daemon executes that file, and macOS SIGKILLs a process whose signed binary changes under it ("Code
 Signature Invalid"); writing in place used to kill every Dev session, and any hand-off (#230), on
 each rebuild. `build-daemon_test.sh` guards both that loop — the same regression once shipped an
-arm64-only CLI inside 23 universal betas — and the rename (a hard link stands in for the running
-binary, and a rebuild must leave it unwritten); the cross cases need `rustup target add
-x86_64-apple-darwin aarch64-apple-darwin`, which CI installs. `terminal-state` is **not optional for
+arm64-only CLI inside 23 universal betas; with no two-arch build left, its unknown and blank
+`ARCHS` cases fail a single-token match, though the two-slice `lipo` join is no longer tested —
+and the rename (a hard link stands in for the
+running binary, and a rebuild must leave it unwritten). `terminal-state` is **not optional for
 the app**: without it a reattaching pane repaints blank, which only shows up after a
 quit-and-relaunch. `workroom protocol` reports `terminal-state yes|no`, and the build test asserts it
 against the shipped binary.

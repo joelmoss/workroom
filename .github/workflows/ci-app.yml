@@ -17,8 +17,19 @@ on:
         description: Run `app-scripts`
         type: boolean
         required: true
+      builds:
+        description: Run `build-daemon` and `cli-archives`
+        type: boolean
+        required: true
 
 permissions: {}
+
+# Caches are saved by master pushes alone, each by a split restore and save (or rust-cache's
+# `save-if`). An entry a pull request saves is scoped to its merge ref, which no other run can
+# read, while it counts against the repository's 10 GB like any other: PR entries (an SPM checkout
+# set alone is 1.9 GB) have evicted master's (#883), leaving later runs nothing to restore. A pull
+# request restores master's newest entry instead, and a change to what a key hashes runs cold on
+# each of its pushes until master saves the new key.
 
 jobs:
   # The local packages' tests (macapp/Packages) run with plain `swift test`, outside the app host,
@@ -75,10 +86,11 @@ jobs:
 
       # Keyed on the pinned engine sha, as in ci-rust.yml's `daemon-terminal-state`: a bump
       # refetches and rebuilds, nothing else does. `kit` because this job's cache also holds
-      # GhosttyKit, which `app-scripts`, on the same OS and script, never builds: sharing a key
-      # would restore that.
-      - name: Cache libghostty-vt and GhosttyKit
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # GhosttyKit, which `build-daemon`, on the same OS and script, never builds: sharing a key
+      # would restore that. Saved at the end of the job, by master pushes only.
+      - name: Restore libghostty-vt and GhosttyKit
+        id: ghostty
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/workroom/ghostty-vt
           key: ghostty-vt-kit-${{ runner.os }}-${{ hashFiles('vcs/scripts/build-ghostty-vt.sh') }}
@@ -163,10 +175,11 @@ jobs:
       # silently re-served the stale revision anyway (reproduced on run 33511971205, right after
       # adding Package.resolved to the key above got this far). Paying the network cost in full on
       # every exact-key miss is the correct tradeoff: it's rare (only a real dependency change), and
-      # it's exactly the situation this cache must not paper over.
-      - name: Cache SPM packages
+      # it's exactly the situation this cache must not paper over. Saved at the end of the job, by
+      # master pushes only.
+      - name: Restore SPM packages
         id: spm
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: macapp/DerivedData/SourcePackages
           key: >-
@@ -353,17 +366,37 @@ jobs:
             vcs/.built-from
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
+      - name: Save SPM packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.spm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: macapp/DerivedData/SourcePackages
+          key: ${{ steps.spm.outputs.cache-primary-key }}
+
+      - name: Save libghostty-vt and GhosttyKit
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.ghostty.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/workroom/ghostty-vt
+          key: ${{ steps.ghostty.outputs.cache-primary-key }}
+
   # The script tests run beside `app` rather than at the end of it: they were 920-1060s of a ~2400s
   # job and need none of its Xcode build, so on a separate runner the two chains overlap and the
   # slower one sets the wall time. `app` still runs `make app-test-supervisor` and the unit tests.
-  # If required status checks are ever configured for master, list this job (`app / app-scripts`)
-  # beside `app / app`: the script tests no longer run inside `app`, so requiring only `app` would
-  # stop them gating a merge.
+  #
+  # The two that build the workroom crate, build-daemon_test.sh and cli-archives_test.sh, run in
+  # their own jobs below (`build-daemon`, `cli-archives`), in parallel, and only when a change
+  # touches what they build from (`builds` in scripts/ci/changed_areas.py): in one job they were
+  # 1300-2200s of this one's 1400-2400s (measured 2026-12-12), and an app-only change reran them.
+  # This job runs every other script test, which need no Rust, Zig or cargo cache.
+  #
+  # If required status checks are ever configured for master, list this job (`app / app-scripts`),
+  # `app / build-daemon` and `app / cli-archives` beside `app / app`: the script tests no longer
+  # run inside `app`, so requiring only `app` would stop them gating a merge.
   app-scripts:
     if: inputs.scripts
     runs-on: xcode-27
-    # 45, not 30: cli-archives_test.sh adds two release builds of the workroom crate (#681).
-    timeout-minutes: 45
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -386,50 +419,136 @@ jobs:
         with:
           formulae: ""
 
-      - name: Cache libghostty-vt
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # daemon-name_test.sh is skipped: ci-actions.yml runs it on every change. build-daemon_test.sh
+      # and cli-archives_test.sh run in the jobs below.
+      - name: Test (app scripts)
+        run: >-
+          make app-test-scripts APP_SCRIPT_TESTS_SKIP="macapp/Scripts/daemon-name_test.sh
+          macapp/Scripts/build-daemon_test.sh macapp/Scripts/cli-archives_test.sh"
+
+  # build-daemon_test.sh: build-daemon.sh, the script the app's build runs to bundle the workroom
+  # binary and its Linux builds, run as Debug and Release builds do, outside Xcode.
+  build-daemon:
+    if: inputs.builds
+    runs-on: xcode-27
+    # Room for a cold run, which must finish to save the caches every later run starts from: the
+    # test alone took 1717s with only libghostty-vt uncached (2026-12-12; its cargo dependencies
+    # were restored), and a 45-minute limit on the job it shared with cli-archives_test.sh cut
+    # master's run off before it could save.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      # The default depth: build.rs reads only HEAD's commit time.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The test runs lipo and codesign; the image's default Xcode is 27.1, not 27.2. No Homebrew
+      # tools.
+      - name: Set up the app build
+        uses: ./.github/actions/setup-app-build
+        with:
+          formulae: ""
+
+      # Its own key, not `app`'s `ghostty-vt-kit-`: that one also holds GhosttyKit, which this job
+      # never builds. cli-archives below restores this one. Saved at the end, by master pushes.
+      - name: Restore libghostty-vt
+        id: ghostty
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/workroom/ghostty-vt
           key: ghostty-vt-${{ runner.os }}-${{ hashFiles('vcs/scripts/build-ghostty-vt.sh') }}
 
-      # The target directory build-daemon_test.sh builds into (BUILD_DAEMON_TEST_TARGET_DIR on the test
-      # step below); without one the test compiles from scratch in vcs/target/build-daemon-test. Not
-      # `vcs/target` itself, for the reason the test gives. The key changed with the directory: an exact hit
-      # on the old entry would never save the new one.
+      # The target directory the test builds into (BUILD_DAEMON_TEST_TARGET_DIR on the test step
+      # below); without one it compiles from scratch in vcs/target/build-daemon-test. Not
+      # `vcs/target` itself, for the reason the test gives. A shared key, so `cli-archives`, which
+      # builds into the same directory, restores what this job saves; only this job saves it.
       - name: Cache cargo (daemon)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: vcs -> build-daemon-target
-          key: app-scripts-build-agent
+          shared-key: build-daemon-test
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
 
-      # `build-daemon_test.sh`'s universal cases need BOTH darwin targets installed and skip
-      # themselves otherwise — and the step still prints OK, so the skip is invisible. Measured on
-      # run 34783566140: "SKIP universal cases (rustup targets not installed)" followed by
-      # "build-daemon_test: OK". The workroomd half of the guard below had therefore never run on a
-      # PR, only on nightly/release, which install these before `make app-release`. (Its sibling
-      # for the retired Go CLI, build-helper_test.sh, gone with #681, needed no such install, which
-      # is how the gap went unnoticed.)
-      #
-      # The musl targets and cargo-zigbuild are the same gap for the Linux daemons (#227): without
-      # them the Linux case skips, and build-daemon.sh's Linux branch would first run on a nightly.
-      # ci-rust.yml's `daemon-linux` does not cover it, because it calls `cargo zigbuild` directly.
-      #
-      # After both caches above: Zig lands outside them, and the targets and cargo-zigbuild must
-      # come after rust-cache restores ~/.cargo.
-      - name: Set up the daemon build (universal-arch and Linux-daemon script tests)
+      # Without the musl targets and cargo-zigbuild the test SKIPs and still prints OK, and
+      # build-daemon.sh's Linux branch would first run on a nightly (#227). ci-rust.yml's
+      # `daemon-linux` does not cover it, because it calls `cargo zigbuild` directly. After both
+      # caches above: Zig lands outside them, and the targets and cargo-zigbuild must come after
+      # rust-cache restores ~/.cargo.
+      - name: Set up the daemon build
         uses: ./.github/actions/setup-daemon-build
         with:
-          targets: >-
-            x86_64-apple-darwin aarch64-apple-darwin
-            aarch64-unknown-linux-musl x86_64-unknown-linux-musl
+          targets: aarch64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl
 
-      # Shell-script tests. `make app-test` builds Debug with a single native arch, so it can never
-      # exercise build-daemon.sh's multi-arch path — the branch whose absence
-      # shipped an arm64-only CLI inside every universal .app. These run them directly with
-      # ARCHS="arm64 x86_64".
-      #
-      # daemon-name_test.sh is skipped: ci-actions.yml runs it on every change.
-      - name: Test (app scripts)
+      # A SKIP means a tool the setup above installs is missing, and the test still exits 0: this
+      # job would pass having built nothing.
+      - name: Test (build-daemon.sh)
+        shell: bash
         env:
           BUILD_DAEMON_TEST_TARGET_DIR: ${{ github.workspace }}/vcs/build-daemon-target
-        run: make app-test-scripts APP_SCRIPT_TESTS_SKIP=macapp/Scripts/daemon-name_test.sh
+        run: |
+          sh macapp/Scripts/build-daemon_test.sh | tee "$RUNNER_TEMP/build-daemon_test.log"
+          if grep -q SKIP "$RUNNER_TEMP/build-daemon_test.log"; then
+            echo "::error::build-daemon_test.sh skipped: the daemon build's setup is incomplete"
+            exit 1
+          fi
+
+      - name: Save libghostty-vt
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.ghostty.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/workroom/ghostty-vt
+          key: ${{ steps.ghostty.outputs.cache-primary-key }}
+
+  # cli-archives_test.sh: the standalone CLI archives a release and the Nightly publish, built for
+  # this Mac's platform, and an older build of the CLI updating itself from them (#681).
+  cli-archives:
+    if: inputs.builds
+    runs-on: xcode-27
+    # Two release builds of the workroom crate; 435-448s warm (2026-12-11/12).
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the app build
+        uses: ./.github/actions/setup-app-build
+        with:
+          formulae: ""
+
+      # `build-daemon`'s entry, restored only: its builds cover this Mac's target, the one this
+      # test builds.
+      - name: Restore libghostty-vt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/workroom/ghostty-vt
+          key: ghostty-vt-${{ runner.os }}-${{ hashFiles('vcs/scripts/build-ghostty-vt.sh') }}
+
+      - name: Restore cargo (daemon)
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vcs -> build-daemon-target
+          shared-key: build-daemon-test
+          save-if: "false"
+
+      # cargo-zigbuild and this Mac's target, or the test SKIPs its builds and still prints OK.
+      - name: Set up the daemon build
+        uses: ./.github/actions/setup-daemon-build
+        with:
+          targets: aarch64-apple-darwin
+
+      # As in `build-daemon`: a SKIP is a missing tool, and would pass this job having built nothing.
+      - name: Test (cli-archives.sh)
+        shell: bash
+        env:
+          BUILD_DAEMON_TEST_TARGET_DIR: ${{ github.workspace }}/vcs/build-daemon-target
+        run: |
+          sh macapp/Scripts/cli-archives_test.sh | tee "$RUNNER_TEMP/cli-archives_test.log"
+          if grep -q SKIP "$RUNNER_TEMP/cli-archives_test.log"; then
+            echo "::error::cli-archives_test.sh skipped: the daemon build's setup is incomplete"
+            exit 1
+          fi
