@@ -1,8 +1,8 @@
 # Opening a file by path (#906)
 
-The wire contract between `workroom open`, the daemon and the app for opening a file tab by path, and
-the file service's by-path mode that lets a file tab read and write any file on the terminal's
-machine (ADR 0091). Terms are CONTEXT.md's: **Opening a file**, **New file**, **Read-only file tab**.
+The wire contract between `workroom open`, the daemon and the app for opening a file tab by path,
+and the file service's `stat` that a ⌘-click on a host needs (ADR 0091). A file tab reads and
+writes a file opened by path in root mode, with its own folder as the root. Terms are CONTEXT.md's: **Opening a file**, **New file**, **Read-only file tab**.
 
 ## Terminal API (revision 4)
 
@@ -47,10 +47,6 @@ and waits for the app's `file.report`:
 the request. Pending requests aren't carried across a hand-off. The CLI treats a hang-up before the
 first reply as `DaemonUnreachable`, and never sends the request again, since that would open the
 file twice. A hang-up after the first reply of a wait is `WaitInterrupted` (3), as for `workroom wait`.
-
-**Grant.** A `file.open` whose path the daemon accepted grants the file service by-path access to
-that path (below) for the daemon's life. That covers the path itself and, for a new file, the file
-created there.
 
 ### `file.opened` (event)
 
@@ -113,7 +109,9 @@ request, and a later one is ignored. `closed` before any of them is taken as `op
   `:N` or `:N:M` is that suffix taken as the position. `~` is the shell's.
 - A relative path is resolved against this process's folder, lexically. The daemon canonicalizes the
   folder.
-- `--timeout` without `--wait`, a bad `--split` or a zero or garbage position is a usage error (2).
+- `--timeout` without `--wait`, a bad `--split` or `--timeout`, a missing or second PATH, or a
+  position of 0 or too large to count is a usage error, exit 1 (`InternalError`), as every
+  command's is. A suffix that isn't digits is part of the path.
 - The daemon is the one `WORKROOM_DAEMON` names, else the daemon above. From outside every pane with
   none named, it is this Mac's daemon (`local_socket`), never started. A missing one is
   `DaemonUnreachable` (7).
@@ -121,31 +119,29 @@ request, and a later one is ignored. `closed` before any of them is taken as `op
   reply, or with `--wait` the last, which has `saved`.
 - `--wait` exits 0 whether saved or not. A timeout exits 8.
 
-## File service version 4: by path
+## File service version 4: `stat`
 
-Every method that takes `root` + `path` (`read`, `write`, `resolve`) also takes a **by-path** form:
-no `root`, `path` absolute, plus `by_path: true` and an optional `session` (a session id of this
-daemon).
+The app reads and writes a file opened by path in the file service's ordinary root mode: `root` is
+the file's own folder and `path` is its name. `read`, `write` and `resolve` are unchanged, and
+`file.open` grants nothing.
 
-Access is allowed only when one of these holds:
+Version 4 adds one method, **`stat`**, in root mode:
+`{"method": "stat", "root": <absolute folder>, "path": <relative, may be a single name>}` →
+`{"kind": "file"|"directory"|"missing", "size": <int|null>}`.
 
-- `session` names a live session of this daemon: the app acting on a ⌘-click in that terminal.
-- The path, after canonicalizing its folder, was granted by a `file.open`.
+- The path is joined to the root by `read`'s rule: relative, with no `.` or `..` part, never
+  absolute.
+- Links are followed, at the leaf and on the way, wherever they lead. A link to nothing, or round a
+  loop, is `missing`, as is a path through a file. A root that doesn't exist is no error: what is asked for
+  in it is `missing`.
+- Anything there that is not a folder is a `file` (a FIFO, socket or device too), with its size.
+  `size` is null for `directory` and `missing`.
+- It runs under the filesystem timeout and counts towards the cap on abandoned operations, as a
+  `read`'s open does.
 
-Otherwise the request is `Refused` ("not opened by path").
-
-In by-path mode:
-
-- **`read`** follows links wherever they lead. It keeps the descriptor checks, the timeouts and the
-  8 MiB cap. `.git` never makes it unwritable. Only permission and folder permission do (`unwritable`:
-  `file`, `folder`, never `git` or `outside`).
-- **`write`** keeps the hash guard and `expect_absent`. It writes atomically in the file's real
-  folder, with no root containment and no `.git` refusal.
-- **`stat`** (new, by-path only) returns `{"kind": "file"|"directory"|"missing", "size"}`. ⌘-click on
-  a host uses it to tell a folder from a missing path.
-
-A request is answered in the version it was asked in, as ever. By-path fields need version 4. The
-app probes 4 and falls back.
+⌘-click on a host uses it to tell a folder from a missing path. A request is answered in the
+version it was asked in, as ever: `stat` asked in an older version is `Unsupported` ("stat needs
+file service version 4"). The app probes 4 and falls back.
 
 ## App
 

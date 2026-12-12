@@ -26,6 +26,8 @@
 //!   still hashes to what the app loaded (#896, ADR 0088). Version 2 only.
 //! - `resolve` — resolve a relative path that may hold `..` ON THIS HOST, through any symlink on
 //!   the way, and return the repository-relative path it names (#327).
+//! - `stat` — whether a path under the root is a file, a folder or nothing, following links, and
+//!   a file's size (#906). Version 4 only.
 //! - `watch` / `unwatch` — subscribe to filesystem changes; see `watch.rs`.
 //!
 //! **Errors are this crate's own [`FileError`]**, not `wr_vcs_model::VcsError`: it is a type only this
@@ -49,7 +51,8 @@ use wr_vcs_model::VcsError;
 
 /// The newest wire version of this service. Separate from `PROTOCOL_VERSION`, which says whether
 /// the service exists at all. Version 2 adds `write` (#896). Version 3 adds `write`'s
-/// `expect_absent`, which creates a file that must not exist (#897).
+/// `expect_absent`, which creates a file that must not exist (#897). Version 4 adds `stat`, which
+/// tells a file from a folder or nothing (#906).
 ///
 /// **Each request is answered in the version it was asked in**, from `MIN_FILE_SERVICE_VERSION` up
 /// to this: the reply envelope's `version`, and `capabilities`' own `version`, are the request's.
@@ -58,7 +61,7 @@ use wr_vcs_model::VcsError;
 /// beside a Nightly one on the same host, or a second Mac. A plain bump would take that app's file
 /// service away. A new app probes `capabilities` at 2 and falls back to 1 when an older daemon
 /// answers `Unsupported`.
-pub const FILE_SERVICE_VERSION: u32 = 3;
+pub const FILE_SERVICE_VERSION: u32 = 4;
 
 /// The oldest wire version this daemon still answers, and the version a request that can't be
 /// parsed is answered at (it has no version of its own to echo).
@@ -353,7 +356,10 @@ pub fn dispatch(
             // can't stretch that past `FILESYSTEM_TIMEOUT` (see `resolve` and `read_file_with`). It
             // buffers nothing, so the memory rationale is a read's alone. A save takes one as a read
             // does: it holds up to `MAX_READ_BYTES` and the base64 they came in.
-            let slot = if matches!(request.method.as_str(), "read" | "resolve" | "write") {
+            let slot = if matches!(
+                request.method.as_str(),
+                "read" | "resolve" | "write" | "stat"
+            ) {
                 match ReadSlot::acquire() {
                     Ok(slot) => Some(slot),
                     Err(error) => {
@@ -429,6 +435,7 @@ fn handle_with(request: &Request, abandoned: &'static AtomicUsize) -> Result<Val
         "read" => read(request, abandoned),
         "resolve" => resolve(request, abandoned),
         "write" => write(request, abandoned),
+        "stat" => stat(request, abandoned),
         _ => Err(unsupported("unsupported file method")),
     }
 }
@@ -888,6 +895,50 @@ fn resolve(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, 
         }
     })?;
     Ok(json!({"path": path}))
+}
+
+/// A stat that could not look the path up before the deadline returns this error.
+const STAT_TIMED_OUT: &str = "looking a path up timed out";
+
+/// What is at a path under the root (#906): `{"kind": "file"|"directory"|"missing", "size"}`.
+/// ⌘-click on a host asks it to tell a folder, which the Files tree reveals, from a missing path,
+/// which does nothing; the app asks with the path's own folder as the root and its name as the
+/// path. Version 4 only.
+///
+/// The path takes `read`'s rule (`exec::relative`): relative, with no `.` or `..`. Links are
+/// followed wherever they lead, at the leaf and on the way, since it says only what is there, as
+/// the VCS service's `stat` does for any absolute path. A link to nothing, or round a loop, is
+/// `missing`. Anything there that is not a folder is a `file` (a FIFO, a socket or a device too,
+/// which a `read` then refuses as not a regular file), with its size; `size` is null for the
+/// others. The lookup runs under `FILESYSTEM_TIMEOUT` and counts towards the cap on workers left
+/// behind, as a read's open does.
+fn stat(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, FileError> {
+    if request.version < 4 {
+        return Err(unsupported("stat needs file service version 4"));
+    }
+    let root = root_of(request)?;
+    let relative = request
+        .path
+        .as_deref()
+        .ok_or_else(|| unsupported("missing path"))?;
+    let path =
+        root.join(exec::relative(relative).map_err(|_| unsupported("invalid relative file path"))?);
+    if let Some(error) = filesystem_capacity_error(abandoned, FILESYSTEM_OPERATIONS_BUSY) {
+        return Err(error);
+    }
+    with_deadline(FILESYSTEM_TIMEOUT, STAT_TIMED_OUT, abandoned, move || {
+        Ok(match std::fs::metadata(&path) {
+            Ok(metadata) if metadata.is_dir() => json!({"kind": "directory", "size": null}),
+            Ok(metadata) => json!({"kind": "file", "size": metadata.len()}),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    || matches!(error.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) =>
+            {
+                json!({"kind": "missing", "size": null})
+            }
+            Err(error) => return Err(error.into()),
+        })
+    })
 }
 
 /// Filesystem workers left behind at their deadline and still running. `crate::daemon::handoff`

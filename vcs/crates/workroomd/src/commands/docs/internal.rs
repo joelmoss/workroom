@@ -479,8 +479,8 @@ const SERVICES: &[JsonService] = &[
                Paths are relative \
                to the repository and resolved where its files are. The app sends it as it sends VCS \
                requests, falling back to reading a local workroom's files itself; a save has no \
-               such fallback. Nightly only: the daemon takes versions 1 to 3 (2 adds `write`, 3 \
-               its `expect_absent`) and \
+               such fallback. Nightly only: the daemon takes versions 1 to 4 (2 adds `write`, 3 \
+               its `expect_absent`, 4 `stat`) and \
                answers each request in the version it was asked in, so an app that knows only 1 \
                still gets 1; a request it can't parse is answered at 1. A request too large for one \
                envelope may come in chunks, as a VCS request does: each payload starts `0x02`, then \
@@ -557,6 +557,15 @@ const SERVICES: &[JsonService] = &[
                 shape: "`root`, `path` → the repository path a path with `..` or links names, \
                         resolved where the files are.",
                 app: "Opening a file path clicked in a terminal.",
+            },
+            Request {
+                method: "stat",
+                shape: "Nightly only. Version 4. `root`, `path` (relative, `read`'s rule) → \
+                        `kind` (`file`, `directory` or `missing`) and `size` (a file's bytes, \
+                        else null). Links are followed wherever they lead; a link to nothing is \
+                        `missing`, and anything there that is no folder is a `file`.",
+                app: "Telling a folder from a missing path when a path is ⌘-clicked on a host, \
+                      asked with the path's own folder as `root`.",
             },
             Request {
                 method: "watch",
