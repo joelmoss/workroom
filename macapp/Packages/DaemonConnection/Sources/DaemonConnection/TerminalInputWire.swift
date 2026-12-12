@@ -71,13 +71,17 @@ public struct FileOpenRequest: Sendable, Equatable {
   /// The app on that Mac to open it (the bundle id it subscribed with); every other app leaves it.
   /// Nil when the daemon names none, which every app on the Mac takes as its own.
   public let app: String?
+  /// Where the file really is, a link at its name followed; nil for a new file, or from a daemon
+  /// that doesn't say. `path` keeps the name it was given.
+  public let real: String?
 
   public init(
     request: String, path: String, line: Int?, column: Int?, split: TerminalOpenRequest.Split?,
     wait: Bool, newFile: Bool, by: UUID?, workroom: String?, hostname: String?,
-    app: String? = nil
+    app: String? = nil, real: String? = nil
   ) {
     self.app = app
+    self.real = real
     self.request = request
     self.path = path
     self.line = line
@@ -295,6 +299,7 @@ public enum TerminalInputEvent: Sendable, Equatable {
     // `file.opened` (#906).
     let request: String?
     let path: String?
+    let real: String?
     let line: Int?
     let column: Int?
     let split: String?
@@ -307,7 +312,7 @@ public enum TerminalInputEvent: Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
       case event, session, sender, scope, label, run, opened, closed, request, path, line, column
-      case split, wait, by, workroom, hostname, app
+      case split, wait, by, workroom, hostname, app, real
       case newFile = "new_file"
     }
 
@@ -323,7 +328,7 @@ public enum TerminalInputEvent: Sendable, Equatable {
           request: request, path: path, line: line, column: column,
           split: split.flatMap(TerminalOpenRequest.Split.init(rawValue:)), wait: wait ?? false,
           newFile: newFile ?? false, by: by.flatMap(UUID.init(uuidString:)), workroom: workroom,
-          hostname: hostname, app: app))
+          hostname: hostname, app: app, real: real?.hasPrefix("/") == true ? real : nil))
     }
 
     struct Opened: Decodable {

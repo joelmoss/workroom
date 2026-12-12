@@ -7969,7 +7969,7 @@ fn an_open_is_answered_by_the_listening_app() {
         opened,
         json!({
             "event": "file.opened", "boot": opened["boot"], "revision": opened["revision"],
-            "request": request, "path": file, "line": 3, "column": 2, "split": "down",
+            "request": request, "path": file, "real": file, "line": 3, "column": 2, "split": "down",
             "wait": false, "new_file": false, "by": null, "workroom": null, "hostname": "mac-a",
             "app": null,
         })

@@ -161,7 +161,7 @@ final class RemotePaneLinks {
           // leads, as a file opened by path.
           var leadsOut = real.map { !Self.holds(root, $0) }
           // A root reached through a link of its own holds its files under where it leads.
-          if leadsOut == true, let real, let realRoot = try await realPath(of: root, host: host) {
+          if leadsOut == true, let real, let realRoot = await realPath(of: root, host: host) {
             leadsOut = !Self.holds(realRoot, real)
           }
           return .file(
@@ -199,14 +199,16 @@ final class RemotePaneLinks {
     path == root || path.hasPrefix(root == "/" ? "/" : root + "/")
   }
 
-  /// Where folder `path` on `host` really is, asked of its parent; nil when it can't be told.
-  private func realPath(of path: String, host: UUID) async throws -> String? {
+  /// Where folder `path` on `host` really is, asked of its parent; nil when it can't be told (a
+  /// parent that can't be searched, a busy or slow daemon), which leaves the file it was asked
+  /// for to open by where it leads.
+  private func realPath(of path: String, host: UUID) async -> String? {
     let parent = (path as NSString).deletingLastPathComponent
     let name = (path as NSString).lastPathComponent
     guard !name.isEmpty, path != "/",
       let location = try? RepositoryLocation.remote(host: host, path: parent)
     else { return nil }
-    guard case .directory(let real) = try await remoteFiles(location).stat(path: name) else {
+    guard case .directory(let real)? = try? await remoteFiles(location).stat(path: name) else {
       return nil
     }
     return real

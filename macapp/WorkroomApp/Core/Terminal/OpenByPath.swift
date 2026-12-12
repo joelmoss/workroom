@@ -82,6 +82,20 @@ final class OpenByPath {
     var focus: Bool
     var raise: Bool
     var newFile: Bool
+    /// Where the file really is, as a host's daemon says (`FileOpenRequest.real`); this Mac's
+    /// is read from the disk (`Resolved`).
+    var real: String? = nil
+
+    /// This opening, its caller dropped when the caller's pane has closed meanwhile: it then
+    /// opens by the owner rule alone.
+    @MainActor func withoutGoneCaller() -> Opening {
+      guard let caller, caller.holder.terminals.tab(caller.tab, for: caller.target) == nil else {
+        return self
+      }
+      var opening = self
+      opening.caller = nil
+      return opening
+    }
   }
 
   /// Where an open landed: its tab, its target and its holder, and whether the tab was there
@@ -119,7 +133,7 @@ final class OpenByPath {
       caller: caller,
       split: request.split.map { $0 == .right ? .right : .bottom },
       focus: (caller?.hadFocus ?? false) || request.wait, raise: request.wait,
-      newFile: request.newFile)
+      newFile: request.newFile, real: request.real)
     let id = request.request
     open(opening) { [weak self] opened in
       guard let self else { return }
@@ -293,7 +307,7 @@ final class OpenByPath {
   /// nowhere: from no pane, a path in no target this Mac lists.
   func open(_ opening: Opening, done: @escaping (Opened?) -> Void) {
     // On this Mac, what ownership weighs is read off the main actor, bounded, as a checkout can
-    // be on a stalled mount (`Resolved`). A host's daemon already sends the real file.
+    // be on a stalled mount (`Resolved`). A host's daemon sends where the file really is.
     guard opening.host == .local else {
       return place(opening, candidates: candidates(for: opening), resolved: nil, done: done)
     }
@@ -301,37 +315,80 @@ final class OpenByPath {
     let folders = Array(Set(candidates.flatMap { [$0.folder] + ($0.root.map { [$0] } ?? []) }))
     let path = opening.path
     resolving = Task { [weak self] in
-      let resolved = await GitRepositoryProbe.blockingRead("open-by-path\u{0}\(path)", timeout: 3) {
-        Resolved.read(path: path, folders: folders)
+      async let file = GitRepositoryProbe.blockingRead("open-by-path\u{0}\(path)", timeout: 3) {
+        Resolved.read(path: path)
       }
-      self?.place(opening, candidates: candidates, resolved: resolved, done: done)
+      let reals = await self?.realFolders(folders) ?? [:]
+      guard let self, var resolved = await file else {
+        self?.place(opening.withoutGoneCaller(), candidates: candidates, resolved: nil, done: done)
+        return
+      }
+      resolved.folders = reals
+      // The caller's pane may have closed while the disk was read.
+      self.place(
+        opening.withoutGoneCaller(), candidates: candidates, resolved: resolved, done: done)
     }
   }
 
   /// The latest `open` on this Mac reading what it weighs. Tests await it.
   private(set) var resolving: Task<Void, Never>?
 
-  /// What ownership weighs of a path on this Mac, read from the disk: where the file really is,
-  /// links followed, so a link that leads out of a working tree opens by where it leads (a file
-  /// tab reads within its tree); where each candidate's folder really is, so a project added by a
-  /// path through a link still owns the real files in it; and where a linked worktree the path is
-  /// in (`<root>/.git/worktrees/<name>/`) is checked out, as its `gitdir` says.
+  /// Where each of `folders` really is, links followed, as far as the disk says within 3 s. Each
+  /// folder is read on its own, joined by its own key, and remembered a minute, so a folder on a
+  /// stalled mount holds one thread and costs one wait, not one per open; one not told in time
+  /// is weighed as it is named.
+  private func realFolders(_ folders: [String]) async -> [String: String] {
+    let now = Date()
+    let stale = folders.filter { folder in
+      knownFolders[folder].map { now.timeIntervalSince($0.at) > 60 } ?? true
+    }
+    let read = await withTaskGroup(of: (String, String?).self) { group in
+      for folder in stale {
+        group.addTask {
+          let real = await GitRepositoryProbe.blockingRead("realpath\u{0}\(folder)", timeout: 3) {
+            Resolved.realPath(folder) ?? ""
+          }
+          return (folder, real.flatMap { $0.isEmpty ? nil : $0 })
+        }
+      }
+      var read: [(String, String?)] = []
+      for await one in group { read.append(one) }
+      return read
+    }
+    for (folder, real) in read { knownFolders[folder] = (real, now) }
+    return folders.reduce(into: [:]) { reals, folder in
+      if let real = knownFolders[folder]?.real { reals[folder] = real }
+    }
+  }
+  private var knownFolders: [String: (real: String?, at: Date)] = [:]
+
+  /// What ownership weighs of a path on this Mac, read from the disk: the path with its folder's
+  /// links followed and its own name kept (`named`), as the Files tree names a link it holds;
+  /// where the file really is (`real`), a link at its name followed too, so a link that leads out
+  /// of its working tree opens by where it leads (a file tab reads within its tree); where each
+  /// candidate's folder really is (`folders`, `realFolders`), so a project added by a path through
+  /// a link still owns the files in it; and where a linked worktree the path is in
+  /// (`<root>/.git/worktrees/<name>/`) is checked out, as its `gitdir` says.
   struct Resolved: Sendable {
+    var named: String?
     var real: String?
     var folders: [String: String] = [:]
     var worktreeFolder: String?
 
-    nonisolated static func read(path: String, folders: [String]) -> Resolved {
-      func real(_ path: String) -> String? {
-        guard let resolved = realpath(path, nil) else { return nil }
-        defer { free(resolved) }
-        return String(cString: resolved)
-      }
-      var resolved = Resolved(real: real(path))
-      for folder in folders { resolved.folders[folder] = real(folder) }
+    nonisolated static func realPath(_ path: String) -> String? {
+      guard let resolved = realpath(path, nil) else { return nil }
+      defer { free(resolved) }
+      return String(cString: resolved)
+    }
+
+    nonisolated static func read(path: String) -> Resolved {
+      var resolved = Resolved(real: realPath(path))
+      let name = (path as NSString).lastPathComponent
+      resolved.named = realPath((path as NSString).deletingLastPathComponent)
+        .map { ($0 as NSString).appendingPathComponent(name) }
       if let (root, name) = OpenByPath.linkedWorktree(of: resolved.real ?? path) {
         resolved.worktreeFolder = OpenByPathOwner.localWorktreeFolder(root: root, name: name)
-          .map { real($0) ?? $0 }
+          .map { realPath($0) ?? $0 }
       }
       return resolved
     }
@@ -439,21 +496,34 @@ final class OpenByPath {
   func owner(
     of opening: Opening, among candidates: [OpenByPathOwner.Candidate], resolved: Resolved?
   ) -> (TerminalTarget.ID, FileDescriptor)? {
-    let path = resolved?.real ?? opening.path
-    let real = { (folder: String) in resolved?.folders[folder] ?? folder }
+    let named = resolved?.named ?? opening.path
+    let real = resolved?.real ?? opening.real ?? named
+    let realFolder = { (folder: String) in resolved?.folders[folder] ?? folder }
     let weighed = candidates.map {
-      OpenByPathOwner.Candidate(id: $0.id, folder: real($0.folder), root: $0.root.map(real))
+      OpenByPathOwner.Candidate(
+        id: $0.id, folder: realFolder($0.folder), root: $0.root.map(realFolder))
     }
-    let worktree = Self.linkedWorktree(of: path)
-    let owned = OpenByPathOwner.owner(of: path, among: weighed) { root, name in
-      worktree.map { OpenByPathOwner.trimmed($0.root) == root && $0.name == name } == true
-        ? resolved?.worktreeFolder : nil
+    let worktree = Self.linkedWorktree(of: real)
+    let owner = { (path: String) in
+      OpenByPathOwner.owner(of: path, among: weighed) { root, name in
+        worktree.map { OpenByPathOwner.trimmed($0.root) == root && $0.name == name } == true
+          ? resolved?.worktreeFolder : nil
+      }
     }
-    // Opened by its path, a file on this Mac is named by where it really is, as `workroom open`'s
-    // daemon names it: one buffer however it was reached (`/tmp/a` and `/private/tmp/a`), and a
-    // link its tab (rooted at the link's folder) could not read opens by where it leads.
-    let byPath = FileDescriptor.byPath(resolved?.real ?? opening.path)
-    if let owned {
+    // A file a working tree holds opens as the tree's own, by the name the Files tree gives it,
+    // a link included: one buffer with the tree's. A link that leads out of its tree, which a
+    // file tab (reading within its tree) can't follow, opens by where it leads.
+    if let owned = owner(named), let relative = owned.relative,
+      let folder = weighed.first(where: { $0.id == owned.id })?.folder,
+      OpenByPathOwner.owner(of: real, among: [.init(id: owned.id, folder: folder, root: nil)])
+        != nil
+    {
+      return (owned.id, FileDescriptor(path: relative, isPreview: false))
+    }
+    // Opened by its path, a file is named by where it really is, as `workroom open`'s daemon
+    // names it: one buffer however it was reached (`/tmp/a` and `/private/tmp/a`).
+    let byPath = FileDescriptor.byPath(real)
+    if let owned = owner(real) {
       return (owned.id, owned.relative.map { FileDescriptor(path: $0, isPreview: false) } ?? byPath)
     }
     guard let caller = opening.caller else { return nil }

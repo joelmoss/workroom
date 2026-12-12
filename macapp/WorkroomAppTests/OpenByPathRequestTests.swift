@@ -79,6 +79,21 @@ final class OpenByPathRequestTests: XCTestCase {
     }
   }
 
+  /// A caller whose pane closed while the disk was read is no caller: the file opens by the owner
+  /// rule alone, not beside a pane that is gone.
+  func testACallerWhosePaneClosedMeanwhileIsDropped() throws {
+    let holder = Holder(target: target)
+    let tab = holder.terminals.addTab(for: target, sessionID: caller)
+    let opener = opener([holder])
+    let pane = try XCTUnwrap(opener.callerPane(of: caller))
+    let opening = OpenByPath.Opening(
+      path: "/w/a/x.rb", host: .local, caller: pane, split: nil, focus: false, raise: false,
+      newFile: false)
+    XCTAssertNotNil(opening.withoutGoneCaller().caller)
+    holder.terminals.closeTab(tab.id, for: target)
+    XCTAssertNil(opening.withoutGoneCaller().caller)
+  }
+
   func testAnotherMacsOpenDoesNothingHere() async {
     let holder = Holder(target: target)
     _ = holder.terminals.addTab(for: target, sessionID: caller)

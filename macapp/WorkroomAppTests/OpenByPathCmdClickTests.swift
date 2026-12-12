@@ -170,7 +170,11 @@ final class OpenByPathCmdClickTests: XCTestCase {
           path: path, host: .local, caller: nil, split: nil, focus: false, raise: false,
           newFile: false),
         among: candidates,
-        resolved: OpenByPath.Resolved.read(path: path, folders: [alias.path]))
+        resolved: {
+          var read = OpenByPath.Resolved.read(path: path)
+          read.folders = [alias.path: Self.real(alias.path) ?? alias.path]
+          return read
+        }())
     }
     let user = try XCTUnwrap(owner(root.appendingPathComponent("lib/user.rb").path))
     XCTAssertEqual(user.0, target.id)
@@ -178,8 +182,16 @@ final class OpenByPathCmdClickTests: XCTestCase {
     XCTAssertFalse(user.1.byPath)
     // Unowned and from no pane: nowhere, rather than a tab that can't read its file.
     XCTAssertNil(owner(link.path))
-    let read = OpenByPath.Resolved.read(path: link.path, folders: [])
+    let read = OpenByPath.Resolved.read(path: link.path)
     XCTAssertEqual(read.real, Self.real(outside.path))
+    // A link that stays in the tree is the tree's own file, by the name the Files tree gives it.
+    let inner = root.appendingPathComponent("lib/alias.rb")
+    try fm.createSymbolicLink(
+      at: inner, withDestinationURL: root.appendingPathComponent("lib/user.rb"))
+    let aliased = try XCTUnwrap(owner(inner.path))
+    XCTAssertEqual(aliased.0, target.id)
+    XCTAssertEqual(aliased.1.path, "lib/alias.rb")
+    XCTAssertFalse(aliased.1.byPath)
   }
 
   /// One file reached two ways (`/var/…` and `/private/var/…`) is one tab, as `workroom open`,
