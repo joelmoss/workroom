@@ -1,8 +1,9 @@
 //! `workroom open PATH[:LINE[:COL]] [--split right|down] [--wait] [--timeout DURATION]` (#906):
 //! opens a file in a file tab in the Workroom app, from the terminal API's `file.open`.
 //!
-//! The path is this process's: a relative one is resolved against its folder here, lexically, and
-//! sent absolute, since the daemon's folder is not the caller's. A trailing `:LINE` or
+//! The path is this process's: a relative one is joined to its folder here and sent absolute,
+//! since the daemon's folder is not the caller's. Its `..` stay for the daemon to resolve on disk,
+//! as `cat` would, so `link/../notes.txt` is the `notes.txt` beside where `link` leads. A trailing `:LINE` or
 //! `:LINE:COL` is a position only when the literal path doesn't exist, so a file whose name ends
 //! that way still opens. Success prints nothing; `--json` prints the result's envelope, the last
 //! reply's with `--wait`, which says whether the file was saved. `--wait` returns once no file tab
@@ -12,7 +13,7 @@
 //! From a pane it asks that pane's daemon; from outside every pane with no `WORKROOM_DAEMON`, this
 //! Mac's daemon, never starting one (`terminal_api::daemon_to_ask`).
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
@@ -82,9 +83,9 @@ fn request(args: &Args, here: Option<&Path>) -> Result<Map<String, Value>, Strin
     let absolute = |path: &str| -> Option<PathBuf> {
         let path = Path::new(path);
         if path.is_absolute() {
-            Some(lexical(path))
+            Some(path.to_path_buf())
         } else {
-            here.map(|here| lexical(&here.join(path)))
+            here.map(|here| here.join(path))
         }
     };
     let (path, position) = located(word, |path| {
@@ -179,24 +180,6 @@ pub(super) fn located(
     Ok((word.to_string(), None))
 }
 
-/// `path` with its `.` and `..` resolved as written, without looking at the disk: what the shell's
-/// `cd` would have made of it. `..` at the root stays at the root.
-fn lexical(path: &Path) -> PathBuf {
-    let mut resolved = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if resolved.parent().is_some() {
-                    resolved.pop();
-                }
-            }
-            other => resolved.push(other),
-        }
-    }
-    resolved
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,19 +233,19 @@ mod tests {
     }
 
     #[test]
-    fn a_relative_path_is_resolved_against_this_folder_lexically() {
+    fn a_relative_path_is_joined_to_this_folder_leaving_dot_dot_to_the_disk() {
         let here = Path::new("/work/app/src");
         assert_eq!(
             parsed(&["../README.md:3:9"], here),
-            Ok(json!({"path": "/work/app/README.md", "line": 3, "column": 9}))
+            Ok(json!({"path": "/work/app/src/../README.md", "line": 3, "column": 9}))
         );
         assert_eq!(
-            parsed(&["./a/./b.rs"], here),
-            Ok(json!({"path": "/work/app/src/a/b.rs"}))
+            parsed(&["link/../notes.txt"], here),
+            Ok(json!({"path": "/work/app/src/link/../notes.txt"}))
         );
         assert_eq!(
             parsed(&["/../etc/hosts"], here),
-            Ok(json!({"path": "/etc/hosts"}))
+            Ok(json!({"path": "/../etc/hosts"}))
         );
         assert_eq!(
             parsed(

@@ -107,8 +107,9 @@ request, and a later one is ignored. `closed` before any of them is taken as `op
 
 - `path:line[:col]`: the literal path is tried first. Only when it doesn't exist and has a trailing
   `:N` or `:N:M` is that suffix taken as the position. `~` is the shell's.
-- A relative path is resolved against this process's folder, lexically. The daemon canonicalizes the
-  folder.
+- A relative path is joined to this process's folder, its `..` kept. The daemon canonicalizes the
+  folder, so `..` is resolved on disk as `cat` would (`link/../a` is beside where `link` leads),
+  not as the shell's `cd` would. The daemon's path lookups run bounded, like the file service's.
 - `--timeout` without `--wait`, a bad `--split` or `--timeout`, a missing or second PATH, or a
   position of 0 or too large to count is a usage error, exit 1 (`InternalError`), as every
   command's is. A suffix that isn't digits is part of the path.
