@@ -285,7 +285,35 @@ final class OpenByPath {
   /// Opens `opening` by the rule above, then calls `done` with where, or nil when there is
   /// nowhere: from no pane, a path in no target this Mac lists.
   func open(_ opening: Opening, done: @escaping (Opened?) -> Void) {
-    guard let (ownerID, descriptor) = owner(of: opening) else { return done(nil) }
+    // A file in a linked worktree's Git folder (`<root>/.git/worktrees/<name>/…`, such as the
+    // commit message `git commit` edits) belongs to the workroom checked out there, which its
+    // `gitdir` names: read off the main actor, bounded, as a checkout can be on a stalled mount.
+    guard opening.host == .local, let (root, name) = Self.linkedWorktree(of: opening.path) else {
+      return place(opening, worktreeFolder: nil, done: done)
+    }
+    Task { [weak self] in
+      let folder = await GitRepositoryProbe.blockingRead(
+        "worktree-gitdir\u{0}\(root)\u{0}\(name)", timeout: 3
+      ) { OpenByPathOwner.localWorktreeFolder(root: root, name: name) }
+      self?.place(opening, worktreeFolder: folder ?? nil, done: done)
+    }
+  }
+
+  /// The `(root, name)` of a path in `<root>/.git/worktrees/<name>/`, or nil.
+  nonisolated static func linkedWorktree(of path: String) -> (root: String, name: String)? {
+    guard let marker = path.range(of: "/.git/worktrees/") else { return nil }
+    let name = path[marker.upperBound...].split(separator: "/").first.map(String.init)
+    guard let name, !name.isEmpty else { return nil }
+    let root = String(path[..<marker.lowerBound])
+    return (root.isEmpty ? "/" : root, name)
+  }
+
+  private func place(
+    _ opening: Opening, worktreeFolder: String?, done: @escaping (Opened?) -> Void
+  ) {
+    guard let (ownerID, descriptor) = owner(of: opening, worktreeFolder: worktreeFolder) else {
+      return done(nil)
+    }
     let reveal = opening.line.map { FileReveal(line: $0, column: opening.column) }
     let show: (any TerminalRequestHolder, TerminalTarget, TerminalTab.ID?, PaneEdge?) -> Opened = {
       [documents] holder, target, anchor, edge in
@@ -367,8 +395,11 @@ final class OpenByPath {
   }
 
   /// The target that owns `opening`'s file, and how its tab names it; nil from no pane for a
-  /// path in no target this Mac lists.
-  func owner(of opening: Opening) -> (TerminalTarget.ID, FileDescriptor)? {
+  /// path in no target this Mac lists. `worktreeFolder` is where the linked worktree the path is
+  /// in is checked out, already read (`open`).
+  func owner(of opening: Opening, worktreeFolder: String? = nil) -> (
+    TerminalTarget.ID, FileDescriptor
+  )? {
     var seen: Set<TerminalTarget.ID> = []
     var candidates: [OpenByPathOwner.Candidate] = []
     for store in holders().compactMap({ $0 as? AppStore }) {
@@ -390,9 +421,10 @@ final class OpenByPath {
     {
       candidates.append(.init(id: caller.target.id, folder: caller.target.path, root: nil))
     }
-    let local = opening.host == .local
+    let worktree = Self.linkedWorktree(of: opening.path)
     let owned = OpenByPathOwner.owner(of: opening.path, among: candidates) { root, name in
-      local ? OpenByPathOwner.localWorktreeFolder(root: root, name: name) : nil
+      worktree.map { OpenByPathOwner.trimmed($0.root) == root && $0.name == name } == true
+        ? worktreeFolder : nil
     }
     if let owned {
       let descriptor =
