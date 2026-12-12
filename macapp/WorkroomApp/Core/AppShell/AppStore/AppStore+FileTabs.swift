@@ -1,3 +1,4 @@
+import AppKit
 import Defaults
 import Foundation
 
@@ -94,15 +95,32 @@ struct FileTabCommands {
 
   /// Nil unless `tab` is a file tab showing its text: not a Markdown file's rendered preview.
   init?(store: AppStore, target: TerminalTarget, tab: TerminalTab) {
-    guard case .file(let file) = tab.content else { return nil }
-    if PlainFileViewer.isMarkdown(file.path),
-      tab.markdownPreviewOverride ?? Defaults[.markdownOpensPreview]
-    {
-      return nil
-    }
+    guard Self.showsText(tab) else { return nil }
     self.store = store
     self.target = target
     self.tab = tab
+  }
+
+  /// Whether `tab` is a file tab showing its text: not a Markdown file's rendered preview.
+  static func showsText(_ tab: TerminalTab) -> Bool {
+    guard case .file(let file) = tab.content else { return false }
+    return !PlainFileViewer.isMarkdown(file.path)
+      || !(tab.markdownPreviewOverride ?? Defaults[.markdownOpensPreview])
+  }
+
+  /// Whether the tab's buffer takes edits: Toggle Comment, Indent and Outdent are off while it
+  /// doesn't (#900). Observed: the buffer is.
+  var isEditable: Bool {
+    guard case .file(let file) = tab.content,
+      let document = FileDocuments.shared.existing(FileDocuments.Key(file: file, in: target))
+    else { return false }
+    return document.isEditable
+  }
+
+  /// Sends an editing command (#900) to the text view with the keyboard, the file tab's: the
+  /// menu's items are on only while it has it. Beeps when nothing takes it.
+  func sendEditingCommand(_ action: Selector) {
+    if !NSApp.sendAction(action, to: nil, from: nil) { NSSound.beep() }
   }
 
   /// Whether the tab wraps long lines: its own choice, else the default.

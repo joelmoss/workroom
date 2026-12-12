@@ -87,6 +87,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   case find, findNext, findPrevious, scrollToTop, scrollToBottom, copyOnSelect
   // In File Tabs
   case save, zoomIn, zoomOut, actualSize, softWrap
+  case goToLine, toggleComment, indent, outdent
   // Run Command
   case run, restart, stop, goToRunTerminal
   // Version Control
@@ -128,7 +129,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
       .movePaneWindow:
       .panes
     case .find, .findNext, .findPrevious, .scrollToTop, .scrollToBottom, .copyOnSelect: .terminal
-    case .save, .zoomIn, .zoomOut, .actualSize, .softWrap: .fileTabs
+    case .save, .zoomIn, .zoomOut, .actualSize, .softWrap, .goToLine, .toggleComment, .indent,
+      .outdent:
+      .fileTabs
     case .run, .restart, .stop, .goToRunTerminal: .run
     case .commit, .fetch, .push, .pullWithRebase, .goToPullRequest, .changeDraft: .versionControl
     case .projects, .showOpenView, .showProjectsView, .showAgentsView, .inspector, .details,
@@ -216,6 +219,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .zoomOut: "Zoom Out"
     case .actualSize: "Actual Size"
     case .softWrap: "Soft Wrap"
+    case .goToLine: "Go to Line…"
+    case .toggleComment: "Toggle Comment"
+    case .indent: "Indent"
+    case .outdent: "Outdent"
     case .run: "Run"
     case .restart: "Restart"
     case .stop: "Stop"
@@ -311,6 +318,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .zoomOut: "Make the focused file tab's text smaller."
     case .actualSize: "Put the focused file tab's text back to the size in Settings."
     case .softWrap: "Wrap long lines in the focused file tab, or turn wrapping off."
+    case .goToLine: "Move the cursor to a line, or a line and column, in the focused file tab."
+    case .toggleComment: "Comment or uncomment the selected lines in the focused file tab."
+    case .indent: "Indent the selected lines in the focused file tab by one level."
+    case .outdent: "Outdent the selected lines in the focused file tab by one level."
     case .run: "Run the project's run command, or go to it if it's running."
     case .restart: "Restart the running run command."
     case .stop: "Stop the running run command."
@@ -401,6 +412,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .zoomIn: return key("+", .command)
     case .zoomOut: return key("-", .command)
     case .actualSize: return key("0", .command)
+    case .goToLine: return key("l", .command)
+    case .toggleComment: return key("/", .command)
     case .run: return key("r", .command)
     case .restart: return key("r", [.command, .option])
     case .stop: return key("r", [.command, .shift])
@@ -431,7 +444,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .toggleLightDark: return key("l", [.command, .shift])
     case .newProject, .revealInFinder, .editLabel, .removeLabel, .moveWorkroomToNewWindow,
       .deleteWorkroom, .closeOtherTabs, .closeAllTabs, .confirmBeforeClosingTerminal, .splitLeft,
-      .splitUp, .copyOnSelect, .softWrap, .goToRunTerminal, .goToPullRequest, .changeDraft,
+      .splitUp, .copyOnSelect, .softWrap, .indent, .outdent, .goToRunTerminal, .goToPullRequest,
+      .changeDraft,
       .newWindow,
       .keyboardShortcuts, .checkForUpdates, .installCommandLine, .documentation,
       .confirmBeforeQuitting:
@@ -444,13 +458,14 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   /// actions that hand their keys to the terminal when they can't act: a workroom tab that isn't
   /// there, a pane focus that can't move, a switcher with nothing to switch to (ADR 0076). A file
   /// tab's zoom and wrap act only on a file tab: in a terminal, ⌘+, ⌘- and ⌘0 stay its own font
-  /// size keys (#895).
+  /// size keys (#895). So do its editing commands: ⌘L and ⌘/ stay a terminal program's (#900).
   var reservesFromTerminal: Bool {
     switch self {
     case .switchToWorkroomTab1, .switchToWorkroomTab2, .switchToWorkroomTab3, .switchToWorkroomTab4,
       .switchToWorkroomTab5, .switchToWorkroomTab6, .switchToWorkroomTab7, .switchToWorkroomTab8,
       .switchToWorkroomTab9, .focusPaneLeft, .focusPaneRight, .focusPaneUp, .focusPaneDown,
-      .lastUsedWorkroom, .lastUsedPane, .save, .zoomIn, .zoomOut, .actualSize, .softWrap:
+      .lastUsedWorkroom, .lastUsedPane, .save, .zoomIn, .zoomOut, .actualSize, .softWrap,
+      .goToLine, .toggleComment, .indent, .outdent:
       false
     default: true
     }

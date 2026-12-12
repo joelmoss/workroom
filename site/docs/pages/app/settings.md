@@ -168,6 +168,13 @@ How file tabs show text. These are the editor's own: the Terminal pane's font, s
 | **Wrap long lines** | Wraps lines longer than the tab is wide, rather than scrolling sideways to them. On by default. View ▸ Soft Wrap changes it for one file tab. |
 | **Open Markdown files as** | **Preview**, the rendered page, or **Source**, the Markdown text. Preview by default. Each tab's Source and Preview switch still changes that tab. |
 | **Restore Defaults** | Puts the font, size, line height, cursor and wrapping back as they were. |
+| **Indent using** | **Detect**, **Tabs** or **Spaces**: what <kbd>Tab</kbd> and **Editor ▸ Indent** add. **Detect**, the default, follows the lines the file already has, else the file's language. |
+| **Indent width** | How many columns one indent level is, from 1 to 8, or **Detect**, the default. |
+| **Tab width** | How many columns wide a tab character is drawn, from 1 to 8. 4 by default. Diffs draw tabs at the same width. |
+| **Trim trailing whitespace** | Saving takes the spaces and tabs off the end of every line. Off by default. |
+| **Insert final newline** | Saving ends the file with a line break when it doesn't end with one. Off by default. A final line break is never taken away. |
+
+A workroom's `.editorconfig` overrides the indentation and on-save settings. See [Indentation](inspector.md#indentation).
 
 <kbd>⌘+</kbd> and <kbd>⌘-</kbd> make one file tab's text larger or smaller, and <kbd>⌘0</kbd> returns it to the size set here. See [Reading a file](inspector.md#reading-a-file).
 

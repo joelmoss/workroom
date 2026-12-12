@@ -1,4 +1,5 @@
 import AppKit
+import EditorRules
 import SyntaxHighlighting
 import TextEngine
 import WorkroomVCS
@@ -441,6 +442,12 @@ final class FileDocument {
   /// The file's text on disk while it is changed on disk and is text: what Compare shows on its
   /// left, and what Reload takes. Nil for a file that became binary or too large.
   private(set) var diskText: String?
+  /// What the workroom's `.editorconfig` files say of the file (#900, ADR 0091): read when the
+  /// buffer opens and again on every save.
+  private(set) var editorConfig: EditorConfigProperties = .none
+  /// The indentation the file's lines showed when it opened (#900); nil when they showed too few
+  /// indented lines to tell.
+  private(set) var detectedIndent: DetectedIndent?
 
   /// How a buffer's file on disk stands against it.
   enum Disk: Hashable {
@@ -494,6 +501,11 @@ final class FileDocument {
   @ObservationIgnored private var hasBackup = false
   /// The restore of a backup, from launch.
   @ObservationIgnored private var restoringBackup: Task<Void, Never>?
+  /// Bumped as each save takes the text it writes, after the save rules' edits: an edit after it
+  /// is not in that save. For tests.
+  @ObservationIgnored private(set) var writesStarted = 0
+  /// Whether the file's indentation has been looked for: once, when it opens.
+  @ObservationIgnored private var hasDetectedIndent = false
   /// One history for every view of the document.
   @ObservationIgnored let undoManager = CEUndoManager()
   @ObservationIgnored private var views: [Attached] = []
@@ -547,7 +559,7 @@ final class FileDocument {
 
   /// Where `key`'s file is: its host's location, or the local checkout `directory` is in, resolved
   /// off the main actor under a timeout.
-  private static func location(of key: FileDocuments.Key) async throws -> RepositoryLocation {
+  static func location(of key: FileDocuments.Key) async throws -> RepositoryLocation {
     if let location = key.location { return location }
     guard let location = await GitRepositoryProbe.localLocation(key.directory) else {
       throw FileSaveFailure.failed("the workroom's folder couldn't be found")
@@ -578,7 +590,22 @@ final class FileDocument {
     case .failure: if !hasRead || status != .ready { setStatus(.failed("File unavailable")) }
     case .success(let contents): apply(contents)
     }
+    if !hasRead { Task { await readEditorConfig() } }
     hasRead = true
+  }
+
+  /// Reads the `.editorconfig` files that apply to the file again (#900).
+  func readEditorConfig() async {
+    let properties = await EditorConfigReader.properties(
+      for: key, router: owner?.router ?? .shared)
+    if properties != editorConfig { editorConfig = properties }
+  }
+
+  /// Looks for the file's indentation in its text, the first time it has text (#900).
+  private func detectIndentOnce() {
+    guard !hasDetectedIndent, status == .ready else { return }
+    hasDetectedIndent = true
+    detectedIndent = IndentDetection.detect(text as String)
   }
 
   private func setStatus(_ status: Status) {
@@ -839,6 +866,7 @@ final class FileDocument {
       guard let listener = view.listener else { continue }
       listener.documentDidReplaceText(self)
     }
+    detectIndentOnce()
     scheduleParse(after: .zero)
   }
 
@@ -969,6 +997,7 @@ final class FileDocument {
   private func performRestore(_ backup: FileBackup) async {
     let outcome = await readFile()
     hasRead = true
+    Task { await readEditorConfig() }
     if case .success(let contents) = outcome, contents.sha256 == backup.baseSHA256,
       !backup.deleted
     {
@@ -1043,35 +1072,92 @@ final class FileDocument {
   ///
   /// A file deleted on disk is created again, clean buffer or not, in its folder if that is still
   /// there (#897). After Keep Mine, the file it kept over is what the save replaces.
+  ///
+  /// First it reads the `.editorconfig` files again, and makes the edits the save rules ask for
+  /// (#900): trailing whitespace trimmed, a final newline added. They are made to the buffer, so
+  /// its tabs show what was written, as one step that ⌘Z takes back.
   @discardableResult
   func save(overwriting diskSHA256: String? = nil) -> Task<Void, Never>? {
-    let deleted = disk == .deleted
-    guard isEditable, !isSaving, isDirty || deleted || diskSHA256 != nil else { return nil }
-    let snapshot = text.copy() as! NSString
-    var bytes = byteOrderMark ? Self.byteOrderMarkBytes : Data()
-    bytes.append(contentsOf: (snapshot as String).utf8)
-    let expected: FileWriteGuard =
-      if let diskSHA256 { .sha256(diskSHA256) } else if deleted { .absent(mode: savedMode) } else {
-        .sha256(keptOver ?? savedSHA256)
-      }
+    guard isEditable, !isSaving, isDirty || disk == .deleted || diskSHA256 != nil else {
+      return nil
+    }
     let key = key
     let router = owner?.router ?? .shared
     isSaving = true
     conflict = nil
     let task = Task { [weak self] in
-      let result: Result<FileWriteResult, Error>
-      do {
-        let location = try await Self.location(of: key)
-        let writer = try await router.fileWriter(for: location)
-        result = .success(
-          try await writer.write(path: key.path, content: bytes, expecting: expected))
-      } catch {
-        result = .failure(error)
+      guard let self else { return }
+      await self.readEditorConfig()
+      if self.isEditable {
+        let rules = EditorRulesResolver.saveRules(
+          config: self.editorConfig, settings: EditorSettings.current)
+        self.applySaveEdits(rules.edits(for: self.text as String))
       }
-      self?.finishSave(result, snapshot: snapshot, expected: expected)
+      let deleted = self.disk == .deleted
+      let snapshot = self.text.copy() as! NSString
+      self.writesStarted &+= 1
+      var bytes = self.byteOrderMark ? Self.byteOrderMarkBytes : Data()
+      bytes.append(contentsOf: (snapshot as String).utf8)
+      let expected: FileWriteGuard =
+        if let diskSHA256 {
+          .sha256(diskSHA256)
+        } else if deleted {
+          .absent(mode: self.savedMode)
+        } else {
+          .sha256(self.keptOver ?? self.savedSHA256)
+        }
+      await self.write(bytes, snapshot: snapshot, expected: expected, key: key, router: router)
     }
     saving = task
     return task
+  }
+
+  /// The save rules' edits, made in the text and every view as one undo step. Each is its own
+  /// edit, so a caret elsewhere stays where it was; past a thousand of them, one edit replaces
+  /// the text between the first and the last.
+  private func applySaveEdits(_ edits: [SaveRules.Edit]) {
+    guard !edits.isEmpty else { return }
+    let recorder = views.first { $0.textView != nil }?.textView
+    guard let recorder, edits.count <= 1000 else {
+      let new = SaveRules.applying(edits, to: text as String) as NSString
+      if recorder == nil {
+        let (range, replacement) = Self.difference(from: text, to: new)
+        undoManager.registerDetachedMutation(
+          TextMutation(string: replacement, range: range, limit: text.length),
+          replaced: text.substring(with: range))
+        text.replaceCharacters(in: range, with: replacement)
+        edited()
+      } else {
+        reload(with: new, restoring: true)
+      }
+      return
+    }
+    undoManager.beginUndoGrouping()
+    for edit in edits.reversed() {
+      text.replaceCharacters(in: edit.range, with: edit.string)
+      for view in views {
+        view.textView?.applyMirroredEdit(
+          in: edit.range, with: edit.string, registersUndo: view.textView === recorder)
+      }
+    }
+    undoManager.endUndoGrouping()
+    edited()
+  }
+
+  private func write(
+    _ bytes: Data, snapshot: NSString, expected: FileWriteGuard, key: FileDocuments.Key,
+    router: RepositoryRouter
+  ) async {
+    let result: Result<FileWriteResult, Error>
+    do {
+      let location = try await Self.location(of: key)
+      let writer = try await router.fileWriter(for: location)
+      result = .success(
+        try await writer.write(path: key.path, content: bytes, expecting: expected))
+    } catch {
+      result = .failure(error)
+    }
+    finishSave(result, snapshot: snapshot, expected: expected)
   }
 
   /// Waits for a save under way, if there is one.

@@ -35,6 +35,7 @@ extension TextView {
     let top = layoutManager.textOffsetAtPoint(visibleRect.origin)
     typingAttributes[.font] = font
     typingAttributes[.foregroundColor] = textColor
+    updateTabStops()
     textStorage.setAttributes(typingAttributes, range: documentRange)
     relayOut(keepingAtTop: top)
   }

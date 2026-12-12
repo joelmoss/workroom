@@ -139,13 +139,20 @@ final class GoToFileModel: ObservableObject {
   private var staleWatch: AnyCancellable?
   private var task: Task<Void, Never>?
 
+  /// Go to Line (#900): moves the caret in the file tab the box opened over, when it opened over
+  /// one showing its text. Nil elsewhere: a bare `:42` then asks for a file first.
+  let goToLine: ((FileReveal) -> Void)?
+
   init(
-    scope: GoToFileScope, listings: FileListingStore = .shared, recents: RecentFiles = .shared,
+    scope: GoToFileScope, query: String = "", goToLine: ((FileReveal) -> Void)? = nil,
+    listings: FileListingStore = .shared, recents: RecentFiles = .shared,
     resolveContaining: @escaping @Sendable (String) async -> GitRepositoryProbe.Discovery = {
       await ShellEnvironment.settled()
       return await GitRepositoryProbe().discoverRepository(containing: $0)
     }
   ) {
+    self.query = query
+    self.goToLine = goToLine
     self.scope = scope
     self.listings = listings
     self.recents = recents
@@ -324,6 +331,17 @@ final class GoToFileModel: ObservableObject {
   static func isBareLine(_ query: String) -> Bool {
     let parsed = FuzzyQuery(query)
     return parsed.isEmpty && parsed.line != nil
+  }
+
+  /// Whether the box is Go to Line's (#900): it opened over a file tab, and the query starts with
+  /// `:`. It then lists no files, whatever the repository's state.
+  var isGoToLine: Bool {
+    goToLine != nil && query.trimmingCharacters(in: .whitespaces).hasPrefix(":")
+  }
+
+  /// Where Return puts the caret in Go to Line: the query's line and column, once it has a line.
+  var lineReveal: FileReveal? {
+    isGoToLine && Self.isBareLine(query) ? reveal : nil
   }
 
   /// Move the selection by `step`, stopping at either end.

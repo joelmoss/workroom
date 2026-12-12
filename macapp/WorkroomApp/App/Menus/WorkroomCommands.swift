@@ -1,6 +1,7 @@
 import AppKit
 import Defaults
 import SwiftUI
+import TextEngine
 import UserNotifications
 import WorkroomDomain
 import WorkroomSystem
@@ -633,6 +634,39 @@ struct WorkroomCommands: Commands {
 
       // Separate our View items from the system "Enter Full Screen" item that follows.
       Divider()
+    }
+
+    // The Editor menu (#900): a file tab's code-editor commands. Each is on only while a file tab
+    // showing its text has focus, and the three that edit only while it can be edited, so in a
+    // terminal ⌘L and ⌘/ go on to it (they don't reserve their keys from it). The monitor catches
+    // ⌘L itself, as it does ⌘P. A file tab in its own window is the one while that window is key.
+    CommandMenu("Editor") {
+      let fileTab = AppStore.fileTabCommands(store: store, detachedTabID: detachedFocus.keyTabID)
+      let editable = fileTab?.isEditable ?? false
+      Button(ShortcutAction.goToLine.label) { GoToFile.toggleGoToLine(in: NSApp.keyWindow) }
+        .shortcut(.goToLine)
+        .disabled(!fileTabCommandEnabled(fileTab != nil, for: fileTab))
+        .help(ShortcutAction.goToLine.summary)
+      Divider()
+      Button(ShortcutAction.toggleComment.label) {
+        fileTab?.sendEditingCommand(#selector(TextView.toggleComment(_:)))
+      }
+      .shortcut(.toggleComment)
+      .disabled(!fileTabCommandEnabled(editable, for: fileTab))
+      .help(ShortcutAction.toggleComment.summary)
+      Divider()
+      Button(ShortcutAction.indent.label) {
+        fileTab?.sendEditingCommand(#selector(TextView.indentLines(_:)))
+      }
+      .shortcut(.indent)
+      .disabled(!fileTabCommandEnabled(editable, for: fileTab))
+      .help(ShortcutAction.indent.summary)
+      Button(ShortcutAction.outdent.label) {
+        fileTab?.sendEditingCommand(#selector(TextView.outdentLines(_:)))
+      }
+      .shortcut(.outdent)
+      .disabled(!fileTabCommandEnabled(editable, for: fileTab))
+      .help(ShortcutAction.outdent.summary)
     }
 
     // The Room menu: everything that acts on the current workroom (its run command, its changes

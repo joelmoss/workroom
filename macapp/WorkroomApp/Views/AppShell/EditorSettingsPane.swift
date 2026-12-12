@@ -1,12 +1,14 @@
 import AppKit
 import Defaults
 import DesignSystem
+import EditorRules
 import SwiftUI
 import TextEngine
 
 /// Settings ▸ Editor (#895): the font file tabs draw in, its size and line height, the caret's
 /// shape and blinking, and whether they wrap long lines. They are the editor's own: Settings ▸
-/// Terminal changes none of them.
+/// Terminal changes none of them. Its Indentation and On Save groups (#900) give way to a
+/// workroom's `.editorconfig` (ADR 0091).
 ///
 /// Each control writes its `Defaults` key, which every open file tab reads (`PlainFileViewer`), so
 /// a change shows at once. A tab zoomed with ⌘+ or ⌘- keeps its zoom on top of the size here.
@@ -18,6 +20,11 @@ struct EditorSettingsPane: View {
   @Default(.editorCaretBlinks) private var caretBlinks
   @Default(.editorSoftWrap) private var softWrap
   @Default(.markdownOpensPreview) private var markdownOpensPreview
+  @Default(.editorIndentStyle) private var indentStyle
+  @Default(.editorIndentWidth) private var indentWidth
+  @Default(.editorTabWidth) private var tabWidth
+  @Default(.editorTrimTrailingWhitespace) private var trimTrailingWhitespace
+  @Default(.editorInsertFinalNewline) private var insertFinalNewline
 
   /// The monospaced families on this Mac, found off the main thread when the pane opens.
   @State private var families: [String] = []
@@ -153,6 +160,62 @@ struct EditorSettingsPane: View {
         }
       } header: {
         Text("Wrapping")
+      }
+
+      Section {
+        Picker("Indent using", selection: $indentStyle) {
+          ForEach(EditorIndentStyleSetting.allCases) { Text($0.label).tag($0) }
+        }
+        .help("Whether Tab indents with tabs or spaces. Detect follows the file's own lines.")
+        .accessibilityIdentifier("settings.control.editorIndentStyle")
+
+        LabeledContent("Indent width") {
+          HStack(spacing: Spacing.s) {
+            Text(indentWidth == 0 ? "Detect" : "\(indentWidth)")
+              .monospacedDigit()
+              .foregroundStyle(.secondary)
+            Stepper(
+              "Indent width", value: $indentWidth, in: 0...EditorSettings.widthRange.upperBound
+            )
+            .labelsHidden()
+            .accessibilityValue(Text(indentWidth == 0 ? "Detect" : "\(indentWidth) columns"))
+          }
+        }
+        .help(
+          "How many columns one indent level is. Detect follows the file's own lines; step below 1 "
+            + "to get back to it."
+        )
+        .accessibilityIdentifier("settings.control.editorIndentWidth")
+
+        LabeledContent("Tab width") {
+          HStack(spacing: Spacing.s) {
+            Text("\(tabWidth)")
+              .monospacedDigit()
+              .foregroundStyle(.secondary)
+            Stepper("Tab width", value: $tabWidth, in: EditorSettings.widthRange)
+              .labelsHidden()
+              .accessibilityValue(Text("\(tabWidth) columns"))
+          }
+        }
+        .help("How many columns wide a tab character is drawn, in file tabs and diffs.")
+        .accessibilityIdentifier("settings.control.editorTabWidth")
+      } header: {
+        Text("Indentation")
+      }
+
+      Section {
+        Toggle("Trim trailing whitespace", isOn: $trimTrailingWhitespace)
+          .help("Take the spaces and tabs off the end of every line when a file is saved.")
+          .accessibilityIdentifier("settings.control.editorTrimTrailingWhitespace")
+        Toggle("Insert final newline", isOn: $insertFinalNewline)
+          .help("End a saved file with a line break, when it doesn't end with one.")
+          .accessibilityIdentifier("settings.control.editorInsertFinalNewline")
+      } header: {
+        Text("On Save")
+      } footer: {
+        Text("A workroom's `.editorconfig` overrides these.")
+          .font(.caption)
+          .foregroundStyle(.secondary)
       }
 
       Section {

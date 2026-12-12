@@ -8,6 +8,8 @@ import SwiftUI
 struct GoToFileBox: View {
   @ObservedObject var model: GoToFileModel
   let onOpen: (String) -> Void
+  /// Go to Line's Return (#900).
+  var onGoToLine: () -> Void = {}
   let onClose: () -> Void
   /// The box's frame in its window, top-left origin: what a click outside it is told by.
   let onFrame: (CGRect) -> Void
@@ -46,7 +48,12 @@ struct GoToFileBox: View {
     .task(id: model.query) {
       // The count, once typing pauses, so VoiceOver doesn't read one per keystroke.
       try? await Task.sleep(for: .milliseconds(350))
-      guard !Task.isCancelled, model.phase == .ready, !model.showsRecents else { return }
+      guard !Task.isCancelled else { return }
+      if model.isGoToLine {
+        if model.lineReveal != nil { GoToFileAnnouncer.announce(lineNote) }
+        return
+      }
+      guard model.phase == .ready, !model.showsRecents else { return }
       GoToFileAnnouncer.announce(model.countAnnouncement)
     }
   }
@@ -63,7 +70,7 @@ struct GoToFileBox: View {
         onCancel: onClose
       )
       .frame(maxWidth: .infinity)
-      if model.phase == .listing || model.phase == .resolving {
+      if !model.isGoToLine && (model.phase == .listing || model.phase == .resolving) {
         ProgressView().controlSize(.small)
           .accessibilityLabel("Listing files")
       }
@@ -74,7 +81,8 @@ struct GoToFileBox: View {
 
   /// Whether anything shows under the field.
   private var hasBody: Bool {
-    switch model.phase {
+    if model.isGoToLine { return true }
+    return switch model.phase {
     case .resolving: false
     case .ready: !model.rows.isEmpty || !model.query.isEmpty || model.showsEarlierListing
     default: true
@@ -82,6 +90,23 @@ struct GoToFileBox: View {
   }
 
   @ViewBuilder private var content: some View {
+    if model.isGoToLine {
+      note(lineNote)
+    } else {
+      fileContent
+    }
+  }
+
+  /// Go to Line's line under the field (#900): where Return goes, or what to type.
+  private var lineNote: String {
+    guard let reveal = model.lineReveal else { return "Type a line number, or line:column" }
+    if let column = reveal.column {
+      return "Go to line \(reveal.line.formatted()), column \(column.formatted())"
+    }
+    return "Go to line \(reveal.line.formatted())"
+  }
+
+  @ViewBuilder private var fileContent: some View {
     switch model.phase {
     case .resolving:
       EmptyView()
@@ -178,11 +203,16 @@ struct GoToFileBox: View {
   }
 
   private func openSelected() {
+    if model.isGoToLine {
+      if model.lineReveal != nil { onGoToLine() } else { NSSound.beep() }
+      return
+    }
     guard let path = model.selectedPath else { return }
     onOpen(path)
   }
 
   private func announce(_ phase: GoToFileModel.Phase) {
+    guard !model.isGoToLine else { return }
     switch phase {
     case .listing: GoToFileAnnouncer.announce("Listing files…")
     case .notARepository: GoToFileAnnouncer.announce("Not a git repository")
@@ -324,6 +354,10 @@ final class FocusingTextField: NSTextField {
     DispatchQueue.main.async { [weak self] in
       guard let self, self.window === window else { return }
       window.makeFirstResponder(self)
+      // The caret after what the field starts with (Go to Line's `:`), not all of it selected,
+      // so the line number is typed after it.
+      let end = (self.stringValue as NSString).length
+      self.currentEditor()?.selectedRange = NSRange(location: end, length: 0)
     }
   }
 }

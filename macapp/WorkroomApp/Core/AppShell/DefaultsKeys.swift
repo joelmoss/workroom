@@ -218,6 +218,18 @@ extension Defaults.Keys {
   /// Whether a file tab wraps long lines, unless View ▸ Soft Wrap says otherwise for it.
   static let editorSoftWrap = Key<Bool>(
     "editorSoftWrap", default: EditorTypography.defaults.softWrap, suite: .app)
+  /// Settings ▸ Editor's Indentation and On Save (#900), read through `EditorSettings.current`. A
+  /// workroom's `.editorconfig` overrides each of them (ADR 0091).
+  static let editorIndentStyle = Key<EditorIndentStyleSetting>(
+    "editorIndentStyle", default: .detect, suite: .app)
+  /// Columns per indent level; 0 is Detect.
+  static let editorIndentWidth = Key<Int>("editorIndentWidth", default: 0, suite: .app)
+  /// How many columns a tab is drawn across.
+  static let editorTabWidth = Key<Int>("editorTabWidth", default: 4, suite: .app)
+  static let editorTrimTrailingWhitespace = Key<Bool>(
+    "editorTrimTrailingWhitespace", default: false, suite: .app)
+  static let editorInsertFinalNewline = Key<Bool>(
+    "editorInsertFinalNewline", default: false, suite: .app)
   /// Whether a Markdown file opens rendered (its preview) rather than as source, unless its tab's
   /// Source/Preview switch says otherwise: Settings ▸ Editor.
   static let markdownOpensPreview = Key<Bool>("markdownOpensPreview", default: true, suite: .app)
