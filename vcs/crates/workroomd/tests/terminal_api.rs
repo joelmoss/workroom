@@ -7875,10 +7875,15 @@ fn opening_with(
 /// An app listening for file opens on `socket`'s daemon, on the Mac `hostname`: its connection and
 /// the stream its subscription answers on, past the snapshot.
 fn listening_app(socket: &Path, hostname: &str) -> (Api, u32) {
+    listening_app_as(socket, hostname, None)
+}
+
+/// [`listening_app`], saying it is the app instance `id` when given.
+fn listening_app_as(socket: &Path, hostname: &str, id: Option<&str>) -> (Api, u32) {
     let mut app = Api::connect(socket);
     let (stream, mut reply) = app.stream(
         "events.subscribe",
-        json!({"all": true, "types": ["file.opened"], "hostname": hostname}),
+        json!({"all": true, "types": ["file.opened"], "hostname": hostname, "app": id}),
     );
     while reply["result"]["event"] != "snapshot-complete" {
         assert!(reply.get("error").is_none(), "{reply}");
@@ -7966,6 +7971,7 @@ fn an_open_is_answered_by_the_listening_app() {
             "event": "file.opened", "boot": opened["boot"], "revision": opened["revision"],
             "request": request, "path": file, "line": 3, "column": 2, "split": "down",
             "wait": false, "new_file": false, "by": null, "workroom": null, "hostname": "mac-a",
+            "app": null,
         })
     );
     let reported = app.call(
@@ -8185,6 +8191,33 @@ fn attach_as_pane(socket: &Path, session: &str, hostname: &str) -> common::RpcCl
         wr_protocol::frame::Frame::new(wr_protocol::frame::FrameKind::Attach, request.encode()),
     );
     client
+}
+
+/// Two apps listening on one Mac (Release and Nightly side by side) both hear a request, and it
+/// names the first to subscribe, whose report answers it.
+#[test]
+fn of_two_apps_on_one_mac_the_first_to_subscribe_is_named() {
+    let workspace = Workspace::new("open-two-apps");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let file = file_in(&workspace.dir, "a.txt", "a\n");
+    let (mut first, first_stream) = listening_app_as(&socket, "mac-a", Some("a"));
+    let (mut second, second_stream) = listening_app_as(&socket, "mac-a", Some("b"));
+
+    let cli = opening(&socket, None, &[file.to_str().unwrap(), "--json"]);
+    let opened = next_opened(&mut first, first_stream);
+    assert_eq!(opened["hostname"], "mac-a", "{opened}");
+    assert_eq!(opened["app"], "a", "{opened}");
+    let heard = next_opened(&mut second, second_stream);
+    assert_eq!(heard["request"], opened["request"], "{heard}");
+    assert_eq!(heard["app"], "a", "{heard}");
+    first.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "opened", "workroom": null}),
+    );
+    let run = finished(cli);
+    assert_eq!(run.code, 0, "{} {}", run.stdout, run.stderr);
+    assert_eq!(run.envelope()["tab"], "opened", "{}", run.stdout);
 }
 
 /// The request goes to the Mac showing the caller's pane when that Mac's app listens, else to the

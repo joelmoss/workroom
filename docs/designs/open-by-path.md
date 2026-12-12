@@ -57,27 +57,37 @@ event: to the caller's scope, or to every subscriber when the request comes from
 {"event": "file.opened", "boot": "…", "revision": 12,
  "request": "<uuid>", "path": "/abs/path", "line": 42, "column": 7, "split": "right",
  "wait": true, "new_file": false, "by": "<caller session id or null>",
- "workroom": "<caller's scope id or null>", "hostname": "<Mac or null>"}
+ "workroom": "<caller's scope id or null>", "hostname": "<Mac or null>",
+ "app": "<app instance id or null>"}
 ```
 
 `hostname` names the Mac that is to open the tab. Every Mac hears the same event and reaches the same
-answer, so exactly one acts. The daemon picks it in this order:
+answer, so exactly one acts. The daemon picks it in this order, taking each step only when an app
+listens on that Mac:
 
 1. The caller's showing Mac (`lifecycle::showing_mac` over the caller's clients).
-2. Else the hostname of the earliest-attached live pane client among all sessions in the caller's
-   scope: the first Mac attached to the caller's workroom.
+2. Else the hostname of the earliest-attached live pane client, among all sessions in the caller's
+   scope, on a Mac where an app listens: the first such Mac attached to the caller's workroom.
 3. Else the earliest-subscribed listening app's hostname.
 
-A Mac acts when `hostname` is its own.
+`app` names which app on that Mac acts: of the listening apps with that `hostname`, the first to
+subscribe, as its subscription's `app` named it; null when it named none. Two apps on one Mac
+(Release and Nightly side by side) both hear the event, and only the one named acts.
 
 ### Listening apps
 
-`events.subscribe` takes a new optional `hostname` string, which the app sends. A subscription whose
-`types` include `file.opened` and that sends `hostname` is a **listening app**. The daemon keeps them
-in subscription order and drops one when its subscription ends.
+`events.subscribe` takes a new optional `hostname` string, which the app sends, and with it an
+optional `app` string: an opaque id for the app instance, which the Mac app sends as its bundle id.
+A subscription whose `types` include `file.opened` and that sends `hostname` is a **listening app**.
+The daemon keeps them in subscription order, each with its `hostname` and `app`, and drops one when
+its subscription ends.
 
-`file.open` with none is `AppNotListening` at once. If the Mac picked by steps 1 and 2 has no
-listening app (an older app is attached there), the daemon falls back to step 3.
+`file.open` with none is `AppNotListening` at once. If the Mac step 1 picks has no listening app (an
+older app is attached there), the daemon tries step 2, then step 3.
+
+The reports that count are those of the app the event names. The daemon takes as the answerer the
+listening subscription on the connection the report came on; failing that, the first listening app
+on the named Mac with the named `app`, then the first on that Mac.
 
 ### `file.report` (app → daemon; for the app, unstable)
 
@@ -108,8 +118,12 @@ request, and a later one is ignored. `closed` before any of them is taken as `op
 - `path:line[:col]`: the literal path is tried first. Only when it doesn't exist and has a trailing
   `:N` or `:N:M` is that suffix taken as the position. `~` is the shell's.
 - A relative path is joined to this process's folder, its `..` kept. The daemon canonicalizes the
-  folder, so `..` is resolved on disk as `cat` would (`link/../a` is beside where `link` leads),
-  not as the shell's `cd` would. The daemon's path lookups run bounded, like the file service's.
+  whole path of a file that exists, a link at the leaf included, so the event's `path` is the real
+  file (`config/app.yml -> /etc/app.yml` opens `/etc/app.yml`, and its owner is where it really
+  lives). For a new file, or a link to nothing, it canonicalizes the folder and keeps the name as
+  given. Either way `..` is resolved on disk as `cat` would (`link/../a` is beside where `link`
+  leads), not as the shell's `cd` would. The daemon's path lookups run bounded, like the file
+  service's.
 - `--timeout` without `--wait`, a bad `--split` or `--timeout`, a missing or second PATH, or a
   position of 0 or too large to count is a usage error, exit 1 (`InternalError`), as every
   command's is. A suffix that isn't digits is part of the path.
@@ -150,7 +164,7 @@ file service version 4"). The app probes 4 and falls back.
 
 ## App
 
-- **Subscription.** The app subscribes `file.opened` (with `hostname`) on this Mac's daemon from
+- **Subscription.** The app subscribes `file.opened` (with `hostname` and `app`, its bundle id) on this Mac's daemon from
   launch, not only once a pane mounts, and on each host it watches.
 - **Ownership.** A path belongs to the deepest root or workroom whose working tree holds it, on the
   daemon's host. Under `<root>/.git/worktrees/<name>/` it belongs to the workroom whose worktree that

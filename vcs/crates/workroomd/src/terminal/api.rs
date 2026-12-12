@@ -1816,7 +1816,15 @@ pub(crate) fn file_opened_event() -> Value {
         wait: false,
         timeout: None,
     };
-    file::event(&asked, "request", false, None, None, Some("mac"))
+    file::event(
+        &asked,
+        "request",
+        false,
+        None,
+        None,
+        Some("mac"),
+        Some("com.developwithstyle.workroom"),
+    )
 }
 mod hook;
 mod lifecycle;
