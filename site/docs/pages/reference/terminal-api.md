@@ -5,7 +5,7 @@ description: "Every method of the terminal API, with its parameters, result, err
 
 <!-- Generated from the workroom binary's commands by `make docs-cli`. Don't edit by hand. -->
 
-The terminal API is the daemon's public JSON service: what the `workroom` commands that drive terminals call, and what a script or coding agent can call itself with `workroom api call`. This page is generated from the methods and schemas the daemon serves, the ones `workroom api describe` shows. It describes revision 3.
+The terminal API is the daemon's public JSON service: what the `workroom` commands that drive terminals call, and what a script or coding agent can call itself with `workroom api call`. This page is generated from the methods and schemas the daemon serves, the ones `workroom api describe` shows. It describes revision 4.
 
 The API is a stable contract: a release only ever adds methods and fields, and never removes, renames or changes the meaning of one. `revision`, in every reply, counts the additions, so check it when you need one. Every method and field on this page arrived in revision 1, the first, unless its section names a later one. The daemon serves the same API on your Mac and on every remote host.
 
@@ -131,7 +131,7 @@ Its `result`, with the schemas it holds left out (`…`): they are what this pag
     }
   ],
   "request": "…",
-  "revision": 3
+  "revision": 4
 }
 ```
 
@@ -841,15 +841,113 @@ Its `result`:
 }
 ```
 
+### `file.open` {nightly}
+
+Opens a file in a file tab in the app, by its absolute path on the daemon's machine, at `line` and `column` when given, as a tab or with `split` a split beside the caller's pane: told as the `file.opened` event, which names the one Mac to open it (the one showing the caller's pane, else the first attached to the caller's workroom, else the first app listening), and answered once that app has opened it or focused a tab that already showed it. A folder is refused; a missing path in a folder that exists opens as a new file, and one whose folder doesn't exist is `NotFound`. With no app listening for file opens, or none answering within 15 s, `AppNotListening`. With `wait`, answered again, last, once no file tab shows the file, saying whether it was saved; `WaitTimeout` once `timeout_ms` passes, and `AppNotListening` if the app that opened it stops listening first.
+
+Since revision 4.
+
+**Parameters**
+
+| Field | Type | Required | Description |
+| ----- | ---- | -------- | ----------- |
+| `path` | string | yes | The file's absolute path on the daemon's machine; `workroom open` resolves a relative one against its folder. A folder is refused. A path that doesn't exist, in a folder that does, opens as a new file, which its first save creates; one whose folder doesn't exist is `NotFound`. |
+| `column` | integer |  | The caret's column on `line`, from 1. Only with `line`. At least 1. |
+| `line` | integer |  | The line to put the caret on, from 1. Past the file's end, its end. At least 1. |
+| `split` | string |  | Open the file tab as a split beside the caller's pane, on its right or below it, rather than as a tab in its tab strip. One of `right`, `down`. |
+| `timeout_ms` | integer |  | With `wait` only: end the wait with `WaitTimeout` once this many milliseconds have passed since the request. At least 0. |
+| `wait` | boolean |  | Answer again, last, once no file tab shows the file, saying whether it was saved: what `$EDITOR` needs. The first reply then says `more`. Default `false`. |
+
+**Result**
+
+| Field | Type | Required | Description |
+| ----- | ---- | -------- | ----------- |
+| `caller` | string or null | yes | The id of the session the request comes from: the session whose shell the connecting process descends from, else the request's `caller` when it names one of this daemon's sessions. Null for neither. |
+| `column` | integer or null | yes | The column asked for; null when none was. |
+| `line` | integer or null | yes | The line asked for; null when none was. |
+| `new_file` | boolean | yes | Whether nothing was at the path, so the tab is a new file, which its first save creates. |
+| `path` | string | yes | The file's path as opened: its folder's real path, links and `..` resolved, and its own name as given. |
+| `request` | string | yes | The request's id, as its `file.opened` event names it. |
+| `tab` | string | yes | `opened`: a new file tab. `focused`: a file tab already showed the file, and was focused and moved to the position instead. One of `opened`, `focused`. |
+| `workroom` | string or null | yes | The scope id of the root or workroom the app opened the file tab in, as a session's `scope.id` names a workroom; null for none, such as a standalone terminal's. |
+| `saved` | boolean |  | With `wait`, the last reply only, once no file tab shows the file: whether it was saved since it opened. False when it was closed without saving (Don't Save). |
+
+**Errors**: [`NotFound`](json-output.md#the-terminal-apis-kinds) (3), [`AppNotListening`](json-output.md#the-terminal-apis-kinds) (7), [`NoTarget`](json-output.md#the-terminal-apis-kinds) (3), [`WaitTimeout`](json-output.md#the-terminal-apis-kinds) (8), [`Busy`](json-output.md#the-terminal-apis-kinds) (3), and [`InvalidRequest`](json-output.md#the-terminal-apis-kinds) (2), [`TooLarge`](json-output.md#the-terminal-apis-kinds) (2), [`InternalError`](json-output.md#error-kinds) (1), which any method can return.
+
+**Example**
+
+```sh
+workroom api call file.open '{"line":1,"path":"/Users/you/workrooms/swift-meadow/.git/COMMIT_EDITMSG","timeout_ms":3600000,"wait":true}'
+```
+
+The same request as a command:
+
+```sh
+workroom open /Users/you/workrooms/swift-meadow/.git/COMMIT_EDITMSG:1 --wait --timeout 1h
+```
+
+Its `result`:
+
+```json
+{
+  "caller": "5a1e0f7e-0d6c-4c9f-9c3e-2b7f1d0a8e11",
+  "column": null,
+  "line": 1,
+  "new_file": false,
+  "path": "/Users/you/workrooms/swift-meadow/.git/COMMIT_EDITMSG",
+  "request": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "saved": true,
+  "tab": "opened",
+  "workroom": "4c0f5f2e-2b49-4c4d-9c1e-6a1b2b3c0d4e"
+}
+```
+
+### `file.report` {nightly}
+
+For the app, and unstable: answers a `file.opened` request, saying the file tab opened, was focused, couldn't be opened, or (for a `wait`) closed. Sent on the connection the app subscribed on, which tells the daemon which app answered. A request the daemon no longer holds is `TargetNotFound`.
+
+Since revision 4.
+
+**Parameters**
+
+| Field | Type | Required | Description |
+| ----- | ---- | -------- | ----------- |
+| `request` | string | yes | The `request` of the `file.opened` event answered. |
+| `state` | string | yes | `opened`: a new file tab shows the file. `focused`: one that already did was focused. `failed`: it couldn't be opened, as `error` says. `closed`: no file tab shows it any more, which ends a `wait`; before any of the others, taken as `opened` then `closed`. The first of `opened`, `focused` and `failed` answers the request; a later one is ignored. One of `opened`, `focused`, `closed`, `failed`. |
+| `error` | object |  | With `failed`: why, as the request's error. Another `kind` is taken as `InternalError`. |
+| `error.kind` | string | yes | One of `NoTarget`, `NotFound`, `InternalError`. |
+| `error.message` | string | yes |  |
+| `saved` | boolean |  | With `closed`: whether the file was saved since it opened. Default `false`. |
+| `workroom` | string or null |  | With `opened` and `focused`: the scope id of the root or workroom the tab opened in, null for none. |
+
+**Result**
+
+None.
+
+**Errors**: [`TargetNotFound`](json-output.md#the-terminal-apis-kinds) (3), and [`InvalidRequest`](json-output.md#the-terminal-apis-kinds) (2), [`TooLarge`](json-output.md#the-terminal-apis-kinds) (2), [`InternalError`](json-output.md#error-kinds) (1), which any method can return.
+
+**Example**
+
+```sh
+workroom api call file.report '{"request":"7c9e6679-7425-40de-944b-e07fc1f90ae7","state":"opened","workroom":"4c0f5f2e-2b49-4c4d-9c1e-6a1b2b3c0d4e"}'
+```
+
+Its `result`:
+
+```json
+{}
+```
+
 ### `events.subscribe`
 
-The daemon's events, streamed: the sessions as they are (one `session` event each, then `snapshot-complete`), then each session created, ended and moved to another workroom, each change of its coding agent's program status, each run state, each client attaching and detaching, each send typed into it and each label it is given, as they happen, every one with the `boot` and `revision` a caller resumes from with `since`. By default the caller's scope's; `workroom`, `all`, `session` and `types` say whose and which. The stream goes on until the caller hangs up. A connection and the daemon each hold a few subscriptions at once, and one past them is `Busy`.
+The daemon's events, streamed: the sessions as they are (one `session` event each, then `snapshot-complete`), then each session created, ended and moved to another workroom, each change of its coding agent's program status, each run state, each client attaching and detaching, each send typed into it and each label it is given, and each file `file.open` asks the app to open, as they happen, every one with the `boot` and `revision` a caller resumes from with `since`. By default the caller's scope's; `workroom`, `all`, `session` and `types` say whose and which. The stream goes on until the caller hangs up. A connection and the daemon each hold a few subscriptions at once, and one past them is `Busy`.
 
 **Parameters**
 
 | Field | Type | Required | Description |
 | ----- | ---- | -------- | ----------- |
 | `all` | boolean |  | `true`: every session's events, whatever the caller's scope. Default `false`. |
+| `hostname` | string |  | Nightly only. The Mac the subscriber is on, which the Workroom app sends: a subscription with it whose `types` include `file.opened` (or that names no `types`) is a listening app, which `file.open` asks to open files, until the subscription ends. Since revision 4. |
 | `session` | string |  | Only this session's events: a target, as `session.resolve` takes it, resolved once as the subscription starts. |
 | `since` | object |  | Resume after the last event the caller had: its `boot` and `revision`. Answered `resumed`, then every event after it that the filters pass, when this daemon still holds them (a hand-off keeps them); else a snapshot whose `snapshot-complete` says `gap`. |
 | `since.boot` | string | yes |  |
@@ -862,8 +960,9 @@ The daemon's events, streamed: the sessions as they are (one `session` event eac
 | Field | Type | Required | Description |
 | ----- | ---- | -------- | ----------- |
 | `boot` | string | yes | Names this daemon's numbering of events: kept across a hand-off, new when the daemon starts afresh. |
-| `event` | string | yes | `session`: one session as it is, in a snapshot. `snapshot-complete`: the snapshot's end; live events follow. `resumed`: the subscription went on after `since`; live events follow. `place`: where a filtered stream stands, once the events its filters skip have moved it on, at most once a second; a caller resumes from it, and `workroom events` never prints it. `session.created`, `session.ended`, `session.program_status` (its coding agent's state, program or waiting on the user changed, or its message did while it isn't working), `session.run_state` (each transition of a run, passing ones included), `session.moved` (tagged with another scope, sent to the subscribers of both), `client.attached` and `client.detached` (a client attached to the session, or left it; a session's end is its clients' too, with no `client.detached` each), `session.input` (`terminal.send` typed into it, from the session `sender` names) and `session.labelled` (given another label, by `session.label` or by a tab renamed in the app): live events. One of `session`, `snapshot-complete`, `resumed`, `place`, `session.created`, `session.ended`, `session.program_status`, `session.run_state`, `session.moved`, `client.attached`, `client.detached`, `session.input`, `session.labelled`. |
+| `event` | string | yes | `session`: one session as it is, in a snapshot. `snapshot-complete`: the snapshot's end; live events follow. `resumed`: the subscription went on after `since`; live events follow. `place`: where a filtered stream stands, once the events its filters skip have moved it on, at most once a second; a caller resumes from it, and `workroom events` never prints it. `session.created`, `session.ended`, `session.program_status` (its coding agent's state, program or waiting on the user changed, or its message did while it isn't working), `session.run_state` (each transition of a run, passing ones included), `session.moved` (tagged with another scope, sent to the subscribers of both), `client.attached` and `client.detached` (a client attached to the session, or left it; a session's end is its clients' too, with no `client.detached` each), `session.input` (`terminal.send` typed into it, from the session `sender` names) and `session.labelled` (given another label, by `session.label` or by a tab renamed in the app) and `file.opened` (`file.open` asked the app to open a file tab; no session's, so it has no `session` or `scope`, and is scoped by its `by` and `workroom`): live events. One of `session`, `snapshot-complete`, `resumed`, `place`, `session.created`, `session.ended`, `session.program_status`, `session.run_state`, `session.moved`, `client.attached`, `client.detached`, `session.input`, `session.labelled`, `file.opened`. |
 | `revision` | integer | yes | The event's place in its boot's numbering, daemon-wide, from 1: each live event's is higher than any before it, but a filtered stream skips those it doesn't pass, so it is not consecutive. A snapshot's sessions and its `snapshot-complete` have the revision the snapshot was taken at, `resumed` the one it resumed after, `place` the one the stream has reached. Not the reply's `revision`, the API's own, which it sits inside. |
+| `by` | string or null |  | Nightly only. `file.opened`: the id of the session the request came from, null for none. |
 | `bytes` | integer |  | `session.input`: how many bytes the send typed, its bracketed paste's markers included. Never the text. |
 | `client` | object |  | `client.attached` and `client.detached`: the client, as it attached. |
 | `client.attached_at_ms` | integer | yes | When it attached, in milliseconds since the Unix epoch. |
@@ -887,22 +986,31 @@ The daemon's events, streamed: the sessions as they are (one `session` event eac
 | `coding_agent.message` | string |  |  |
 | `coding_agent.state` | string |  | One of `idle`, `working`, `done`, `blocked`, `error`. |
 | `coding_agent.waiting_on_user` | boolean |  | Whether a report is blocked on the user. |
+| `column` | integer or null |  | Nightly only. `file.opened`: its column, null for none. |
 | `cwd` | string or null |  | `session` and `session.created`: as `session.list` gives it. |
 | `exit_code` | integer or null |  | `session` and `session.run_state`: the run's exit code, when it exited; `session.ended`: the shell's, when the daemon saw it. |
+| `hostname` | string or null |  | Nightly only. `file.opened`: the Mac that is to open the tab, as its app's subscription named it: the one showing the caller's pane, else the first attached to the caller's workroom, else the first app listening. Every other Mac does nothing. |
 | `label` | string or null |  | `session` and `session.created`: as `session.list` gives it; `session.labelled`: the label it was given, null when it was cleared. |
+| `line` | integer or null |  | Nightly only. `file.opened`: the line to put the caret on, null for none. |
+| `new_file` | boolean |  | Nightly only. `file.opened`: nothing is at the path, so it opens as a new file. |
 | `opened` | object or null |  | `session.created`, and `session.new`'s result: what `session.new` asked of the app, null for a session made any other way. The Mac `hostname` names shows it, beside the pane of the session `by` names, as a split when `split` asks for one and that pane is on screen, else as a tab; every other Mac lists it with the detached sessions. With `hostname` null, no Mac shows the caller's pane, and every one lists it as detached. |
 | `opened.by` | string or null | yes | The id of the session that asked for it; null from no pane. |
 | `opened.hostname` | string or null | yes | The Mac to show it, as its pane's attach named it: the caller's pane client that owns its size, else the one that attached last, of those still answering. Null when none. |
 | `opened.split` | string or null | yes | The split asked for, or null for a tab. One of `right`, `down`, `null`. |
+| `path` | string |  | Nightly only. `file.opened`: the file's absolute path on the daemon's machine. |
 | `previous_scope` | object or null |  | `session.moved`: the scope it moved from. |
 | `reason` | string |  | `snapshot-complete`: why the snapshot was sent. `subscribed`: the subscription started. `lagged`: the caller fell further behind than the daemon keeps, and events it was never sent were dropped. `gap`: `since` named a place this daemon doesn't hold (another boot's, or older than it keeps). After either of the last two, the snapshot replaces what the caller knew. One of `subscribed`, `lagged`, `gap`. |
+| `request` | string |  | Nightly only. `file.opened`: the request's id, which the app's `file.report` names. |
 | `run` | boolean |  | `session` and `session.created`: whether it is a run session. |
 | `run_state` | string or null |  | `session` and `session.created`: the run's state, null before its first or for a session that isn't a run; `session.run_state`: the state it moved to. One of `starting`, `running`, `stopping`, `stopped`, `exited`, `null`. |
 | `scope` | object or null |  | The session's scope, as `session.list` gives it; for `session.moved`, the one it moved to. |
 | `sender` | string or null |  | `session.input`: the id of the session the send came from, the caller as `terminal.send` found it; null for a send from no session. The session itself when it was sent to with `allow_self`. |
-| `session` | string |  | The session's id: every event but `snapshot-complete`, `resumed` and `place`. |
+| `session` | string |  | The session's id: every event but `snapshot-complete`, `resumed`, `place` and `file.opened`. |
 | `sessions` | array of string |  | `snapshot-complete`: the ids of the snapshot's sessions. |
+| `split` | string or null |  | Nightly only. `file.opened`: open it as a split beside the caller's pane; null for a tab. One of `right`, `down`, `null`. |
 | `title` | string or null |  | `session` and `session.created`: as `session.list` gives it. |
+| `wait` | boolean |  | Nightly only. `file.opened`: whether the caller waits for the tab to close, so the app reports `closed`, and comes to the front. |
+| `workroom` | string or null |  | Nightly only. `file.opened`: the scope id of the caller's session, null for none. The event goes to the subscribers of that scope, or to every subscriber when it is null. |
 
 **Errors**: [`TargetNotFound`](json-output.md#the-terminal-apis-kinds) (3), [`TargetAmbiguous`](json-output.md#the-terminal-apis-kinds) (3), [`Busy`](json-output.md#the-terminal-apis-kinds) (3), and [`InvalidRequest`](json-output.md#the-terminal-apis-kinds) (2), [`TooLarge`](json-output.md#the-terminal-apis-kinds) (2), [`InternalError`](json-output.md#error-kinds) (1), which any method can return.
 
@@ -994,14 +1102,16 @@ Its `result`:
 | `client.detached` | yes | A client left it. A session's end is its clients' too, with no `client.detached` each. | `session`, `scope`, `client` |
 | `session.input` | yes | `terminal.send` typed into it, or a command or prompt did. Never the text. | `session`, `scope`, `sender`, `bytes` |
 | `session.labelled` | yes | It was given another label, by `session.label` or by its tab renamed in the app. | `session`, `scope`, `label` |
+| `file.opened` | yes | Nightly only. `file.open` asked the app to open a file tab. No session's: it goes to the subscribers of its caller's scope, or to every subscriber when the request came from no session. The app on the Mac `hostname` names opens it, and answers with `file.report`. | `request`, `path`, `line`, `column`, `split`, `wait`, `new_file`, `by`, `workroom`, `hostname` |
 
 ### Event fields
 
 | Field | Type | Required | Description |
 | ----- | ---- | -------- | ----------- |
 | `boot` | string | yes | Names this daemon's numbering of events: kept across a hand-off, new when the daemon starts afresh. |
-| `event` | string | yes | `session`: one session as it is, in a snapshot. `snapshot-complete`: the snapshot's end; live events follow. `resumed`: the subscription went on after `since`; live events follow. `place`: where a filtered stream stands, once the events its filters skip have moved it on, at most once a second; a caller resumes from it, and `workroom events` never prints it. `session.created`, `session.ended`, `session.program_status` (its coding agent's state, program or waiting on the user changed, or its message did while it isn't working), `session.run_state` (each transition of a run, passing ones included), `session.moved` (tagged with another scope, sent to the subscribers of both), `client.attached` and `client.detached` (a client attached to the session, or left it; a session's end is its clients' too, with no `client.detached` each), `session.input` (`terminal.send` typed into it, from the session `sender` names) and `session.labelled` (given another label, by `session.label` or by a tab renamed in the app): live events. One of `session`, `snapshot-complete`, `resumed`, `place`, `session.created`, `session.ended`, `session.program_status`, `session.run_state`, `session.moved`, `client.attached`, `client.detached`, `session.input`, `session.labelled`. |
+| `event` | string | yes | `session`: one session as it is, in a snapshot. `snapshot-complete`: the snapshot's end; live events follow. `resumed`: the subscription went on after `since`; live events follow. `place`: where a filtered stream stands, once the events its filters skip have moved it on, at most once a second; a caller resumes from it, and `workroom events` never prints it. `session.created`, `session.ended`, `session.program_status` (its coding agent's state, program or waiting on the user changed, or its message did while it isn't working), `session.run_state` (each transition of a run, passing ones included), `session.moved` (tagged with another scope, sent to the subscribers of both), `client.attached` and `client.detached` (a client attached to the session, or left it; a session's end is its clients' too, with no `client.detached` each), `session.input` (`terminal.send` typed into it, from the session `sender` names) and `session.labelled` (given another label, by `session.label` or by a tab renamed in the app) and `file.opened` (`file.open` asked the app to open a file tab; no session's, so it has no `session` or `scope`, and is scoped by its `by` and `workroom`): live events. One of `session`, `snapshot-complete`, `resumed`, `place`, `session.created`, `session.ended`, `session.program_status`, `session.run_state`, `session.moved`, `client.attached`, `client.detached`, `session.input`, `session.labelled`, `file.opened`. |
 | `revision` | integer | yes | The event's place in its boot's numbering, daemon-wide, from 1: each live event's is higher than any before it, but a filtered stream skips those it doesn't pass, so it is not consecutive. A snapshot's sessions and its `snapshot-complete` have the revision the snapshot was taken at, `resumed` the one it resumed after, `place` the one the stream has reached. Not the reply's `revision`, the API's own, which it sits inside. |
+| `by` | string or null |  | Nightly only. `file.opened`: the id of the session the request came from, null for none. |
 | `bytes` | integer |  | `session.input`: how many bytes the send typed, its bracketed paste's markers included. Never the text. |
 | `client` | object |  | `client.attached` and `client.detached`: the client, as it attached. |
 | `client.attached_at_ms` | integer | yes | When it attached, in milliseconds since the Unix epoch. |
@@ -1025,22 +1135,31 @@ Its `result`:
 | `coding_agent.message` | string |  |  |
 | `coding_agent.state` | string |  | One of `idle`, `working`, `done`, `blocked`, `error`. |
 | `coding_agent.waiting_on_user` | boolean |  | Whether a report is blocked on the user. |
+| `column` | integer or null |  | Nightly only. `file.opened`: its column, null for none. |
 | `cwd` | string or null |  | `session` and `session.created`: as `session.list` gives it. |
 | `exit_code` | integer or null |  | `session` and `session.run_state`: the run's exit code, when it exited; `session.ended`: the shell's, when the daemon saw it. |
+| `hostname` | string or null |  | Nightly only. `file.opened`: the Mac that is to open the tab, as its app's subscription named it: the one showing the caller's pane, else the first attached to the caller's workroom, else the first app listening. Every other Mac does nothing. |
 | `label` | string or null |  | `session` and `session.created`: as `session.list` gives it; `session.labelled`: the label it was given, null when it was cleared. |
+| `line` | integer or null |  | Nightly only. `file.opened`: the line to put the caret on, null for none. |
+| `new_file` | boolean |  | Nightly only. `file.opened`: nothing is at the path, so it opens as a new file. |
 | `opened` | object or null |  | `session.created`, and `session.new`'s result: what `session.new` asked of the app, null for a session made any other way. The Mac `hostname` names shows it, beside the pane of the session `by` names, as a split when `split` asks for one and that pane is on screen, else as a tab; every other Mac lists it with the detached sessions. With `hostname` null, no Mac shows the caller's pane, and every one lists it as detached. |
 | `opened.by` | string or null | yes | The id of the session that asked for it; null from no pane. |
 | `opened.hostname` | string or null | yes | The Mac to show it, as its pane's attach named it: the caller's pane client that owns its size, else the one that attached last, of those still answering. Null when none. |
 | `opened.split` | string or null | yes | The split asked for, or null for a tab. One of `right`, `down`, `null`. |
+| `path` | string |  | Nightly only. `file.opened`: the file's absolute path on the daemon's machine. |
 | `previous_scope` | object or null |  | `session.moved`: the scope it moved from. |
 | `reason` | string |  | `snapshot-complete`: why the snapshot was sent. `subscribed`: the subscription started. `lagged`: the caller fell further behind than the daemon keeps, and events it was never sent were dropped. `gap`: `since` named a place this daemon doesn't hold (another boot's, or older than it keeps). After either of the last two, the snapshot replaces what the caller knew. One of `subscribed`, `lagged`, `gap`. |
+| `request` | string |  | Nightly only. `file.opened`: the request's id, which the app's `file.report` names. |
 | `run` | boolean |  | `session` and `session.created`: whether it is a run session. |
 | `run_state` | string or null |  | `session` and `session.created`: the run's state, null before its first or for a session that isn't a run; `session.run_state`: the state it moved to. One of `starting`, `running`, `stopping`, `stopped`, `exited`, `null`. |
 | `scope` | object or null |  | The session's scope, as `session.list` gives it; for `session.moved`, the one it moved to. |
 | `sender` | string or null |  | `session.input`: the id of the session the send came from, the caller as `terminal.send` found it; null for a send from no session. The session itself when it was sent to with `allow_self`. |
-| `session` | string |  | The session's id: every event but `snapshot-complete`, `resumed` and `place`. |
+| `session` | string |  | The session's id: every event but `snapshot-complete`, `resumed`, `place` and `file.opened`. |
 | `sessions` | array of string |  | `snapshot-complete`: the ids of the snapshot's sessions. |
+| `split` | string or null |  | Nightly only. `file.opened`: open it as a split beside the caller's pane; null for a tab. One of `right`, `down`, `null`. |
 | `title` | string or null |  | `session` and `session.created`: as `session.list` gives it. |
+| `wait` | boolean |  | Nightly only. `file.opened`: whether the caller waits for the tab to close, so the app reports `closed`, and comes to the front. |
+| `workroom` | string or null |  | Nightly only. `file.opened`: the scope id of the caller's session, null for none. The event goes to the subscribers of that scope, or to every subscriber when it is null. |
 
 Some events, as the daemon's schema gives them:
 
@@ -1066,6 +1185,10 @@ Some events, as the daemon's schema gives them:
 
 ```json
 {"boot":"9b2f6c1e-3d4a-4f5b-8c6d-7e8f9a0b1c2d","event":"session.labelled","label":"dev server","revision":46,"scope":{"id":"4c0f5f2e-2b49-4c4d-9c1e-6a1b2b3c0d4e","kind":"workroom"},"session":"c0ffee00-1111-4222-8333-44445555beef"}
+```
+
+```json
+{"boot":"9b2f6c1e-3d4a-4f5b-8c6d-7e8f9a0b1c2d","by":"5a1e0f7e-0d6c-4c9f-9c3e-2b7f1d0a8e11","column":7,"event":"file.opened","hostname":"joels-macbook.local","line":42,"new_file":false,"path":"/Users/you/workrooms/swift-meadow/src/app.ts","request":"7c9e6679-7425-40de-944b-e07fc1f90ae7","revision":47,"split":"right","wait":false,"workroom":"4c0f5f2e-2b49-4c4d-9c1e-6a1b2b3c0d4e"}
 ```
 
 ### Resuming, gaps and lagging

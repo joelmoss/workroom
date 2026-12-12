@@ -1,0 +1,1 @@
+{"cli_version":"dev","command":"open","error":{"kind":"DaemonUnreachable","message":"no daemon is listening on /Users/dev/none.sock: No such file or directory (os error 2)"},"ok":false,"schema_version":1}

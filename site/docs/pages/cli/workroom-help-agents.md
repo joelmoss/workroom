@@ -159,6 +159,18 @@ Flags:
 - `--cwd VALUE`: The folder it starts in; this command's folder when not given.
 - `--split VALUE`: Open it as a split beside this pane, right or down, when the pane is on screen; a tab otherwise.
 
+### `workroom open` {nightly}
+
+`workroom open PATH[:LINE[:COL]] [flags]`: Open a file in a file tab in the Workroom app.
+
+Opens a file in a file tab in the Workroom app, for the user to read or edit: as a tab beside your pane, or as a split with `--split right` or `--split down`. PATH is relative to this folder or absolute; `PATH:LINE` or `PATH:LINE:COL` puts the caret there. A path that doesn't exist, in a folder that does, opens as a new file that its first save creates. When a file tab already shows the file, that tab is focused instead. With `--wait` it returns once no file tab shows the file, saved or not; with `--json` the result's `saved` says which. Give a `--wait` a `--timeout` unless the user is the one closing the tab. Opening a file never changes it. It needs the app: `AppNotListening` (7) when no Workroom app on a Mac is listening, `NoTarget` (3) when run outside every pane for a path in no project the app knows, `NotFound` (3) when the path's folder doesn't exist.
+
+Flags:
+
+- `--split VALUE`: Open it as a split beside this pane, right or down, rather than as a tab.
+- `--wait`: Return once no file tab shows the file, saved or not, as $EDITOR needs.
+- `--timeout VALUE`: With --wait, give up after this long (such as 30s or 2m), exiting 8; no limit when not given.
+
 ### `workroom close`
 
 `workroom close TARGET [flags]`: Close a terminal session, and its tab or split in the app.
@@ -213,6 +225,9 @@ Raw access to every terminal API method on the daemon, for what no command above
 - `TooLarge` (2): More than one request carries (1 MiB of text or parameters), or than one reply holds (16 MiB, as `capture --lines` can ask; `--all` streams any length).
 - `DaemonUnreachable` (7): No daemon answers: outside a Workroom pane, or `WORKROOM_DAEMON` names none.
 - `DaemonTooOld` (7): The daemon is older than this `workroom`. Run `"$WORKROOM_DAEMON.bin/path/workroom"`, the one that matches it; if that says so too, the daemon needs updating, which updating the app does.
+- `AppNotListening` (7): `open` needs the Workroom app, and no app on a Mac is listening, or it went away mid-wait. The file was not opened, or its tab's close can't be waited for.
+- `NoTarget` (3): `open` ran outside every Workroom terminal, and the path is in no project or workroom the app knows, so it has nowhere to open it. Run it from a Workroom terminal.
+- `NotFound` (3): `open`: the path's folder doesn't exist, so there is nowhere to make a new file.
 - `WaitTimeout` (8): The `--timeout` passed first. What you waited on is still going.
 - `InternalError` (1): Anything else, a malformed command line included. Read the message.
 

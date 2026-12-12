@@ -52,6 +52,7 @@ mod list;
 mod log;
 mod namegen;
 mod needs_the_user;
+mod open;
 mod panel;
 pub(crate) mod prompt;
 mod prompt_agent;
@@ -879,6 +880,21 @@ const COMMANDS: &[Command] = &[
         arity: Arity::Own,
         operands: Operands::Nothing,
         implementation: lifecycle::run_new,
+    },
+    Command {
+        name: "open",
+        aliases: &[],
+        usage: "open PATH[:LINE[:COL]] [flags]",
+        short: "Open a file in a file tab in the Workroom app",
+        long: Some(open::LONG),
+        hidden: false,
+        mac_only: false,
+        flags: open::FLAGS,
+        subcommands: &[],
+        // One PATH, which `open::run` checks.
+        arity: Arity::Own,
+        operands: Operands::Files,
+        implementation: open::run,
     },
     Command {
         name: "prompt",

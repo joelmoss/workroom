@@ -205,6 +205,19 @@ restarts and stops it and `wait --run` waits on it. Follow it with `command` or 
 it printed. A `--cwd` that is no folder is `NotADirectory` (3).",
     },
     Guided {
+        command: "open",
+        says: "Opens a file in a file tab in the Workroom app, for the user to read or edit: as a \
+tab beside your pane, or as a split with `--split right` or `--split down`. PATH is relative to \
+this folder or absolute; `PATH:LINE` or `PATH:LINE:COL` puts the caret there. A path that doesn't \
+exist, in a folder that does, opens as a new file that its first save creates. When a file tab \
+already shows the file, that tab is focused instead. With `--wait` it returns once no file tab \
+shows the file, saved or not; with `--json` the result's `saved` says which. Give a `--wait` a \
+`--timeout` unless the user is the one closing the tab. Opening a file never changes it. It needs \
+the app: `AppNotListening` (7) when no Workroom app on a Mac is listening, `NoTarget` (3) when \
+run outside every pane for a path in no project the app knows, `NotFound` (3) when the path's \
+folder doesn't exist.",
+    },
+    Guided {
         command: "close",
         says: "Closes a session: its shell ends, and its tab or split closes in the app. It can't \
 be undone, so its TARGET is a session's id, the end of its id or its label, never its live \
@@ -298,6 +311,20 @@ pub(super) const KINDS: &[(Kind, &str)] = &[
         "The daemon is older than this `workroom`. Run `\"$WORKROOM_DAEMON.bin/path/workroom\"`, the \
          one that matches it; if that says so too, the daemon needs updating, which updating \
          the app does.",
+    ),
+    (
+        Kind::AppNotListening,
+        "`open` needs the Workroom app, and no app on a Mac is listening, or it went away \
+         mid-wait. The file was not opened, or its tab's close can't be waited for.",
+    ),
+    (
+        Kind::NoTarget,
+        "`open` ran outside every Workroom terminal, and the path is in no project or workroom \
+         the app knows, so it has nowhere to open it. Run it from a Workroom terminal.",
+    ),
+    (
+        Kind::NotFound,
+        "`open`: the path's folder doesn't exist, so there is nowhere to make a new file.",
     ),
     (
         Kind::WaitTimeout,

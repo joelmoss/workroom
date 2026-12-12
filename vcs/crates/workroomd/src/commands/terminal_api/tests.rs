@@ -239,6 +239,41 @@ fn new_starts_only_this_macs_own_daemon() {
     assert_eq!(daemon_to_ask(WAIT, None, never).ok(), Some((None, false)));
 }
 
+/// `open` (#906) asks this Mac's daemon from outside every pane too, but never starts one: a
+/// daemon started for it would have no app listening.
+#[test]
+fn open_asks_this_macs_daemon_and_never_starts_one() {
+    let never = || -> Result<Option<String>, CliError> { panic!("looked for this Mac's daemon") };
+    assert_eq!(
+        daemon_to_ask(OPEN, Some("/elsewhere.sock".into()), never).ok(),
+        Some((Some("/elsewhere.sock".into()), false))
+    );
+    assert_eq!(
+        daemon_to_ask(OPEN, None, || Ok(Some("/mac/workroomd".into()))).ok(),
+        Some((Some("/mac/workroomd".into()), false))
+    );
+    assert_eq!(
+        daemon_to_ask(OPEN, None, || Ok(None)).ok(),
+        Some((None, false))
+    );
+}
+
+/// An open is read for as long as the app may take to answer, and with `wait` for as long as the
+/// tab may stay open: its `timeout_ms` and that more, or with none, no limit, so a long `--wait`
+/// is never cut off by a read's timeout. Tested here rather than by a wait that outlasts it.
+#[test]
+fn an_open_is_read_for_the_apps_answer_and_its_wait() {
+    let open = |params: Value| answer_timeout(OPEN, &params);
+    let answer = crate::terminal::api::FILE_OPEN_ANSWER + TIMEOUT;
+    assert_eq!(open(json!({"path": "/a"})), Some(answer));
+    assert_eq!(open(json!({"path": "/a", "wait": false})), Some(answer));
+    assert_eq!(open(json!({"path": "/a", "wait": true})), None);
+    assert_eq!(
+        open(json!({"path": "/a", "wait": true, "timeout_ms": 3_600_000})),
+        Some(Duration::from_secs(3600) + answer)
+    );
+}
+
 /// The daemon `new` starts is given a login's variables and the locale, and nothing of the
 /// script's own.
 #[test]

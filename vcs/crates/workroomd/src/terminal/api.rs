@@ -56,8 +56,9 @@ use wr_protocol::terminal::parse_session_id;
 
 /// The terminal API's revision, in every reply and in `api.describe`: raised by each release that
 /// adds a method or a field, and never lowered. A caller that needs a later addition checks it.
-/// 2 adds `session.hook` (ADR 0084); 3 `session.hold` (#770).
-pub const REVISION: u32 = 3;
+/// 2 adds `session.hook` (ADR 0084); 3 `session.hold` (#770); 4 `file.open`, `file.report`, the
+/// `file.opened` event and `events.subscribe`'s `hostname` (#906).
+pub const REVISION: u32 = 4;
 
 /// The variable every session's shell is given its session's id in (#684), outside
 /// `WORKROOM_SESSION_*`, which a shell never sees.
@@ -114,6 +115,13 @@ pub mod kind {
     /// finished can succeed. A send during a hand-off is refused so too, and a command into a
     /// session whose shell is running one.
     pub const BUSY: &str = "Busy";
+    /// `file.open` with no Workroom app listening for file opens, none answering in time, or with
+    /// `wait`, the one that answered gone before the file tab closed (#906).
+    pub const APP_NOT_LISTENING: &str = "AppNotListening";
+    /// `file.open` from no session, of a path in no target the app knows (the app's report).
+    pub const NO_TARGET: &str = "NoTarget";
+    /// `file.open` of a path whose folder doesn't exist.
+    pub const NOT_FOUND: &str = "NotFound";
     /// Anything else, such as a screen the daemon has no copy of (a build without terminal-state,
     /// or a shadow terminal that failed) or one the formatter could not read.
     pub const INTERNAL_ERROR: &str = "InternalError";
@@ -214,6 +222,12 @@ enum Run {
     /// At once, or from a thread of its own once the request it holds is answered or released,
     /// ended with the connection: `session.hold` (`hold::start`).
     Hold,
+    /// From a thread of its own once the app has answered, and with `wait` again once the file
+    /// tab has closed, ended with the connection: `file.open` (`file::start`).
+    Open,
+    /// At once, knowing the connection's own subscriptions, which say which app answered:
+    /// `file.report` (`file::report`).
+    Report,
 }
 
 /// One request as a method sees it.
@@ -555,12 +569,47 @@ pub const METHODS: &[Method] = &[
         run: Run::Hold,
     },
     Method {
+        name: file::OPEN,
+        summary: "Opens a file in a file tab in the app, by its absolute path on the daemon's \
+                  machine, at `line` and `column` when given, as a tab or with `split` a split \
+                  beside the caller's pane: told as the `file.opened` event, which names the one \
+                  Mac to open it (the one showing the caller's pane, else the first attached to \
+                  the caller's workroom, else the first app listening), and answered once that \
+                  app has opened it or focused a tab that already showed it. A folder is \
+                  refused; a missing path in a folder that exists opens as a new file, and one \
+                  whose folder doesn't exist is `NotFound`. With no app listening for file \
+                  opens, or none answering within 15 s, `AppNotListening`. With `wait`, \
+                  answered again, last, once no file tab shows the file, saying whether it was \
+                  saved; `WaitTimeout` once `timeout_ms` passes, and `AppNotListening` if the \
+                  app that opened it stops listening first.",
+        input: file::open_input,
+        output: file::open_output,
+        errors: file::OPEN_ERRORS,
+        params_example: file::open_params_example,
+        result_example: file::open_result_example,
+        run: Run::Open,
+    },
+    Method {
+        name: file::REPORT,
+        summary: "For the app, and unstable: answers a `file.opened` request, saying the file \
+                  tab opened, was focused, couldn't be opened, or (for a `wait`) closed. Sent \
+                  on the connection the app subscribed on, which tells the daemon which app \
+                  answered. A request the daemon no longer holds is `TargetNotFound`.",
+        input: file::report_input,
+        output: file::report_output,
+        errors: file::REPORT_ERRORS,
+        params_example: file::report_params_example,
+        result_example: file::report_result_example,
+        run: Run::Report,
+    },
+    Method {
         name: events::NAME,
         summary: "The daemon's events, streamed: the sessions as they are (one `session` event \
                   each, then `snapshot-complete`), then each session created, ended and moved \
                   to another workroom, each change of its coding agent's program status, \
                   each run state, each client attaching and detaching, each send typed into \
-                  it and each label it is given, as they happen, every one with the `boot` and \
+                  it and each label it is given, and each file `file.open` asks the app to \
+                  open, as they happen, every one with the `boot` and \
                   `revision` a caller resumes \
                   from with `since`. By default the caller's scope's; `workroom`, `all`, `session` and \
                   `types` say whose and which. The stream goes on until the caller hangs up. A \
@@ -1471,9 +1520,16 @@ fn handle(sessions: &SessionStore, bytes: &[u8], peer: Option<i32>) -> Result<An
     match request.method.run {
         Run::Now(run) => run(&request.call(sessions)),
         Run::Thread(run) => run(&request.call(sessions)).map(Answer::One),
-        Run::Wait | Run::Command | Run::Events | Run::Prompt | Run::Unsubscribe | Run::Hold => Err(
-            ApiError::invalid("this method needs its connection, from `dispatch`"),
-        ),
+        Run::Wait
+        | Run::Command
+        | Run::Events
+        | Run::Prompt
+        | Run::Unsubscribe
+        | Run::Hold
+        | Run::Open
+        | Run::Report => Err(ApiError::invalid(
+            "this method needs its connection, from `dispatch`",
+        )),
     }
 }
 
@@ -1584,6 +1640,8 @@ pub struct Connection {
     subscriptions: events::Subscriptions,
     /// Its held requests, which end with no decision when it does.
     holds: hold::Holds,
+    /// Its `file.open` requests, which are dropped when it ends.
+    file_opens: file::Opens,
 }
 
 impl Connection {
@@ -1596,6 +1654,7 @@ impl Connection {
             waits: wait::Waits::default(),
             subscriptions: events::Subscriptions::closing(closer),
             holds: hold::Holds::default(),
+            file_opens: file::Opens::default(),
         }
     }
 }
@@ -1655,6 +1714,16 @@ pub fn dispatch(
                     writer,
                     envelope.stream,
                 ),
+                Run::Open => file::start(
+                    &mut connection.file_opens,
+                    &request.call(sessions),
+                    writer,
+                    envelope.stream,
+                ),
+                Run::Report => {
+                    let flags = connection.subscriptions.flags();
+                    send(reply(file::report(&request.call(sessions), &flags), false));
+                }
                 Run::Unsubscribe => {
                     let result =
                         events::unsubscribe(&mut connection.subscriptions, &request.call(sessions));
@@ -1728,7 +1797,27 @@ fn stream(
 
 mod command;
 mod events;
+mod file;
 mod hold;
+
+/// How long `file.open` waits for the app's first report, which the CLI waits out too.
+pub use file::ANSWER as FILE_OPEN_ANSWER;
+/// The store's file opens (#906): the apps listening, and the requests waiting on them.
+pub use file::FileOpens;
+
+/// A `file.opened` as `file.open` makes it, for the docs' test of every event's fields.
+#[cfg(test)]
+pub(crate) fn file_opened_event() -> Value {
+    let asked = file::Asked {
+        path: "/tmp/a.txt".into(),
+        line: Some(3),
+        column: None,
+        split: None,
+        wait: false,
+        timeout: None,
+    };
+    file::event(&asked, "request", false, None, None, Some("mac"))
+}
 mod hook;
 mod lifecycle;
 

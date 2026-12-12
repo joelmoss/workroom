@@ -9,9 +9,9 @@
 //! covers `version_`, `update_`, `daemon_` and `completion_`, which work anywhere, and CI's macOS
 //! `app` job runs the whole suite.
 //!
-//! Tests are named for their command group (`version_`, `update_`, `daemon_`, `list_`, `config_`,
-//! `include_archive_`, `base_`, `host_`, `trust_`, `completion_`, `add_project_`, `delete_`
-//! (whose filter takes `delete_project_` too), `delete_project_`, `claim_provisioned_`,
+//! Tests are named for their command group (`version_`, `update_`, `daemon_`, `open_`, `list_`,
+//! `config_`, `include_archive_`, `base_`, `host_`, `trust_`, `completion_`, `add_project_`,
+//! `delete_` (whose filter takes `delete_project_` too), `delete_project_`, `claim_provisioned_`,
 //! `create_`), so a change can run only its own group's names.
 //!
 //! The JSON goldens are `testdata/contracts`, the files the app's `CLIContractTests.swift` checks
@@ -896,6 +896,132 @@ fn daemon_restart_reports_usage_errors() {
         assert_eq!(envelope["error"]["message"], message, "{args:?}");
         assert!(envelope.get("command").is_none(), "{args:?}: {envelope}");
     }
+}
+
+// --- open (#906) ---
+
+impl Home {
+    /// Runs the binary under test as [`Home::run`] does, naming `socket` in `WORKROOM_DAEMON`, so
+    /// `open` asks only this test's daemon (or none), never the developer's.
+    fn run_naming<S: AsRef<OsStr>>(&self, cwd: &Path, socket: &Path, args: &[S]) -> Run {
+        let mut command = self.command(binary(), cwd);
+        command
+            .args(args)
+            .env("WORKROOM_DAEMON", socket)
+            .stdin(std::process::Stdio::null());
+        Run::from(args, outside::spawn(command, None).wait_with_output())
+    }
+}
+
+/// `open` takes one PATH, a position from 1, `--split` right or down and `--timeout` only with
+/// `--wait`: anything else is a usage error before any daemon is asked, with no command in the
+/// envelope.
+#[test]
+fn open_reports_usage_errors() {
+    let home = Home::new("open-usage");
+    let socket = home.path("none.sock");
+    for (args, message) in [
+        (
+            &["open", "--json"][..],
+            "`workroom open` needs a PATH: the file to open",
+        ),
+        (
+            &["open", "a", "b", "--json"],
+            "unknown command \"b\" for \"workroom open\": it opens one PATH",
+        ),
+        (
+            &["open", "a", "--split", "left", "--json"],
+            "`workroom open --split` is right or down, not \"left\"",
+        ),
+        (
+            &["open", "a", "--timeout", "2s", "--json"],
+            "`workroom open --timeout` goes only with --wait",
+        ),
+        (
+            &["open", "a", "--wait", "--timeout", "soon", "--json"],
+            "invalid argument \"soon\" for \"--timeout\" flag: time: invalid duration \"soon\"",
+        ),
+        (
+            &["open", "a.rs:0", "--json"],
+            "`workroom open` counts lines and columns from 1, so \"a.rs:0\" names no position",
+        ),
+    ] {
+        let run = home.run_naming(&home.dir, &socket, args);
+        run.assert_code(1).assert_quiet_stderr();
+        assert_eq!(run.error_kind(), "InternalError", "{args:?}");
+        let envelope = run.envelope();
+        assert_eq!(envelope["error"]["message"], message, "{args:?}");
+        assert!(envelope.get("command").is_none(), "{args:?}: {envelope}");
+    }
+    assert!(
+        home.run(&home.dir, &["--help"])
+            .stdout
+            .contains("\n  open ")
+    );
+}
+
+/// With no daemon on the socket it names, `open` is `DaemonUnreachable` (7) and starts none.
+#[test]
+fn open_json_with_no_daemon_is_daemon_unreachable() {
+    let home = Home::new("open-none");
+    let socket = home.path("none.sock");
+    let run = home.run_naming(&home.dir, &socket, &["open", "a.txt", "--json"]);
+    run.assert_code(7).assert_quiet_stderr();
+    assert_eq!(run.error_kind(), "DaemonUnreachable");
+    check_golden(
+        Owner::ThisSuite,
+        "open-daemon-unreachable.json",
+        &home.normalize(&normalize_version(&run.stdout)),
+    );
+    assert!(!socket.exists(), "open started a daemon");
+}
+
+/// Against a daemon of the test's own with no app listening: a relative PATH is resolved against
+/// the command's folder and its `:LINE:COL` taken off, so a path in a missing folder is `NotFound`
+/// (3) naming the absolute path; a new file in a folder that exists gets past that check to the
+/// app, `AppNotListening` (7); a folder is refused by the daemon (`InvalidRequest`, 2).
+#[test]
+fn open_json_resolves_a_relative_path_against_its_folder() {
+    // Short: the socket's path must fit a socket address (104 bytes on macOS).
+    let home = Home::new("op");
+    let socket = home.path("d.sock");
+    let run = home.run(
+        &home.dir,
+        &[
+            "daemon",
+            "restart",
+            "--json",
+            "--socket",
+            socket.to_str().unwrap(),
+        ],
+    );
+    run.assert_code(0).assert_quiet_stderr();
+    let _daemon = StartedDaemon(run.envelope()["pid"].as_i64().expect("pid") as i32);
+    let sub = home.path("sub");
+    std::fs::create_dir(&sub).unwrap();
+
+    let run = home.run_naming(&sub, &socket, &["open", "../missing/a.txt:3:4", "--json"]);
+    run.assert_code(3).assert_quiet_stderr();
+    assert_eq!(run.error_kind(), "NotFound");
+    check_golden(
+        Owner::ThisSuite,
+        "open-not-found.json",
+        &home.normalize(&normalize_version(&run.stdout)),
+    );
+
+    let run = home.run_naming(&sub, &socket, &["open", "fresh.txt:7", "--json"]);
+    run.assert_code(7).assert_quiet_stderr();
+    assert_eq!(run.error_kind(), "AppNotListening");
+    check_golden(
+        Owner::ThisSuite,
+        "open-app-not-listening.json",
+        &home.normalize(&normalize_version(&run.stdout)),
+    );
+    assert!(!sub.join("fresh.txt").exists(), "open created the file");
+
+    let run = home.run_naming(&sub, &socket, &["open", ".", "--json"]);
+    run.assert_code(2).assert_quiet_stderr();
+    assert_eq!(run.error_kind(), "InvalidRequest");
 }
 
 // --- list ---
@@ -9181,7 +9307,8 @@ fn shell_word(arg: &str) -> String {
 
 /// The commands the Rust CLI has and Go's doesn't: `api` (#685), `capture` (#686), `close`
 /// (#693), `command` (#691), `events` (#687), `new` (#693), `prompt` (#692), `run-control` (#693),
-/// `send` (#689), `sessions` (#683) and `wait` (#690), born in Rust for the terminal API.
+/// `send` (#689), `sessions` (#683), `wait` (#690) and `open` (#906), born in Rust for the
+/// terminal API.
 /// Completion offers each beside Go's commands, wherever it lists them (`''`, `help ''`, after a
 /// global flag), which Go's cobra, who wrote the golden, never did.
 const RUST_ONLY_COMMANDS: &[&str] = &[
@@ -9192,6 +9319,7 @@ const RUST_ONLY_COMMANDS: &[&str] = &[
     "daemon",
     "events",
     "new",
+    "open",
     "prompt",
     "run-control",
     "send",
