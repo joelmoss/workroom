@@ -372,6 +372,27 @@ final class WorkroomCLI: WorkroomCLIProtocol {
       .appendingPathComponent("Workroom/\(bundleID)/config.json").path
   }
 
+  /// What tells a `workroom` in a pane which daemon, pane, `workroom` and config are its own. An
+  /// app started from another Workroom's terminal (`make app-run`, `open` in a pane) inherits that
+  /// one's, which would reach every shell it starts without a daemon, and the daemon it starts.
+  static let inheritedPaneVariables = [
+    "WORKROOM_DAEMON", "WORKROOM_PANE", "WORKROOM_BIN_DIR", "WORKROOM_CONFIG",
+  ]
+
+  /// Drops what this process inherited of `inheritedPaneVariables`, then names its own config
+  /// (`configPath`), if it keeps one. Its daemon names itself and its `workroom` to each pane it
+  /// holds (`WORKROOM_DAEMON`, `WORKROOM_PANE`, `WORKROOM_BIN_DIR`); a shell with no daemon gets
+  /// none. `unsetenv`/`setenv` are safe only from `WorkroomApp.init`, before other threads read
+  /// the environment.
+  static func ownEnvironment(
+    config: String? = configPath(),
+    unset: (String) -> Void = { unsetenv($0) },
+    set: (String, String) -> Void = { setenv($0, $1, 1) }
+  ) {
+    for name in inheritedPaneVariables { unset(name) }
+    if let config { set("WORKROOM_CONFIG", config) }
+  }
+
   /// The config Release and Nightly share, and the CLI uses outside the app.
   static var sharedConfigPath: String {
     CLIConfig.defaultPath(home: NSHomeDirectory())

@@ -43,9 +43,11 @@ struct WorkroomApp: App {
     let pathInterval = LaunchSignposts.begin("Initial PATH floor")
     setenv("PATH", ShellEnvironment.path(), 1)
     LaunchSignposts.end("Initial PATH floor", pathInterval)
-    // A Dev build's own config, for the bundled CLI and for `workroom` in its terminals, which
-    // inherit this environment. Set here for the same reason as PATH above.
-    if let config = WorkroomCLI.configPath() { setenv("WORKROOM_CONFIG", config, 1) }
+    // Its own daemon, pane, `workroom` and config for its terminals, never those of a Workroom
+    // terminal this app was started from; a Dev build's own config for the bundled CLI and for
+    // `workroom` in its terminals, which inherit this environment. Set here for the same reason as
+    // PATH above.
+    WorkroomCLI.ownEnvironment()
 
     // UI-test launches only: a shell with Ghostty's integration but none of the developer's rc
     // files, so a test never depends on (or runs) someone's dotfiles. It is a `setenv`, so it
