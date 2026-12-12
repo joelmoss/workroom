@@ -91,6 +91,8 @@ The read just before a script waits 10 seconds for the shell. If the shell doesn
 
 The path of the config file to use in place of `~/.config/workroom/config.json`. Workroom doesn't need it for normal use. A Dev build of the app sets it so it keeps its own config. See [config.json](config-json.md).
 
+The app ignores a `WORKROOM_CONFIG` it was started with, for example by `open` in another Workroom's terminal. Its terminals use the app's own config, and its own daemon in `WORKROOM_DAEMON`.
+
 ### `EDITOR`
 
 When `workroom create` finishes in a terminal and `EDITOR` is set, it offers to open the new workroom in that editor. `--no-editor` and `--json` turn the offer off.
