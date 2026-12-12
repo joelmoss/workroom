@@ -15,7 +15,16 @@ final class AgentCardPanel: NSPanel {
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }
 
-  private var isExposed: Bool { AppEnvironment.current.isFixture }
+  /// Only a UI-test launch exposes the card to accessibility. `isFixture` exists only in Debug.
+  static var isExposed: Bool {
+    #if DEBUG
+      AppEnvironment.current.isFixture
+    #else
+      false
+    #endif
+  }
+
+  private var isExposed: Bool { Self.isExposed }
 
   override func isAccessibilityElement() -> Bool {
     isExposed && super.isAccessibilityElement()
@@ -431,7 +440,7 @@ private struct AgentCardRoot: View {
       .accessibilityLabel("Agent card")
       .accessibilityIdentifier(isPeek ? "agents.card.peek" : "agents.card")
       // VoiceOver hears all of it from the row; only a UI-test launch keeps it, for XCUITest.
-      .accessibilityHidden(!AppEnvironment.current.isFixture)
+      .accessibilityHidden(!AgentCardPanel.isExposed)
     }
   }
 }
