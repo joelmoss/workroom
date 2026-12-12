@@ -276,7 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       // shortcut but its own ⌘P is held back, so ⌘W or ⌘T can't change the tabs under it. Typing
       // and the standard keys (copy, paste, undo, select all, Quit) go on to its field and the
       // menus, as they do in the Agents panel.
-      if let match, match.action != .goToFile,
+      if let match, match.action != .goToFile, match.action != .goToLine,
         MainActor.assumeIsolated({
           GoToFilePresenter.shared.isShown(in: event.window ?? NSApp.keyWindow)
         })
@@ -492,6 +492,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // its item is off, so ⌘P still opens the box outside a repository to say so, and closes an
         // open box from its own field. A window with nothing to search passes the key on.
         let acted = MainActor.assumeIsolated { GoToFile.toggle(in: window) }
+        return acted ? nil : event
+      case .goToLine:
+        // Go to Line (#900): Go to File's box with `:` typed, over a file tab showing its text.
+        // Anywhere else the key goes on: ⌘L stays a terminal program's. Caught here so it also
+        // closes the box from its own field.
+        let acted = MainActor.assumeIsolated { GoToFile.toggleGoToLine(in: window) }
         return acted ? nil : event
       default:
         // Everything else is its menu item's. A binding with ⌘ reaches the menu the usual way, after

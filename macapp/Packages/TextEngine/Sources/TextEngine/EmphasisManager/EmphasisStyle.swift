@@ -15,6 +15,9 @@ public enum EmphasisStyle: Equatable {
   case underline(color: NSColor)
   /// Outline emphasis with a border color
   case outline(color: NSColor, fill: Bool = false)
+  /// A plain box of `color` under the text, which keeps its own colours: no shadow, no copy of
+  /// the text, nothing that moves. A file tab's matching brackets (#900).
+  case tint(color: NSColor)
 
   public static func == (lhs: EmphasisStyle, rhs: EmphasisStyle) -> Bool {
     switch (lhs, rhs) {
@@ -24,6 +27,8 @@ public enum EmphasisStyle: Equatable {
       return lhsColor == rhsColor
     case (.outline(let lhsColor, let lhsFill), .outline(let rhsColor, let rhsFill)):
       return lhsColor == rhsColor && lhsFill == rhsFill
+    case (.tint(let lhsColor), .tint(let rhsColor)):
+      return lhsColor == rhsColor
     default:
       return false
     }
@@ -37,6 +42,8 @@ public enum EmphasisStyle: Equatable {
       0
     case .outline:
       2.5
+    case .tint:
+      2
     }
   }
 }

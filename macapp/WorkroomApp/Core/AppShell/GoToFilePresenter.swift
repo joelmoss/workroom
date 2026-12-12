@@ -39,11 +39,15 @@ final class GoToFilePresenter: ObservableObject {
   /// The model of the box shown, for tests.
   var model: GoToFileModel? { shown?.model }
 
-  /// Open the box in `window` for `scope`, or close it when it is open there already.
-  func toggle(in window: NSWindow, scope: GoToFileScope, open: @escaping Open) {
+  /// Open the box in `window` for `scope`, or close it when it is open there already. `query` is
+  /// what its field starts with: `:` for Go to Line (#900), which `goToLine` carries out.
+  func toggle(
+    in window: NSWindow, scope: GoToFileScope, query: String = "",
+    goToLine: ((FileReveal) -> Void)? = nil, open: @escaping Open
+  ) {
     if isShown(in: window) { return close() }
     close()
-    let model = GoToFileModel(scope: scope)
+    let model = GoToFileModel(scope: scope, query: query, goToLine: goToLine)
     previousResponder = window.firstResponder
     boxFrame = .zero
     shown = Shown(window: window, model: model, open: open)
@@ -74,6 +78,15 @@ final class GoToFilePresenter: ObservableObject {
     let root = shown.model.fileRoot
     close()
     shown.open(path, root, reveal)
+  }
+
+  /// Go to Line's Return (#900): closes the box, giving the keyboard back to the file tab, and
+  /// moves its caret to the line asked for.
+  func goToLine() {
+    guard let shown, let reveal = shown.model.lineReveal, let goToLine = shown.model.goToLine
+    else { return }
+    close()
+    goToLine(reveal)
   }
 
   /// Close the box, giving the keyboard back to what had it.
@@ -114,6 +127,7 @@ struct GoToFileSlot: View {
         GoToFileBox(
           model: shown.model,
           onOpen: { presenter.open($0) },
+          onGoToLine: { presenter.goToLine() },
           onClose: { presenter.close() },
           onFrame: { presenter.boxFrame = $0 }
         )

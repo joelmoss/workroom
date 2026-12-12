@@ -1,5 +1,6 @@
 import Defaults
 import DesignSystem
+import EditorRules
 import SwiftUI
 import SyntaxHighlighting
 import WorkroomGit
@@ -91,6 +92,10 @@ struct DiffViewer: View {
   /// The global default diff layout (issue #66), used when this tab has no `viewModeOverride`. A
   /// narrow pane additionally falls back to unified (see `sideBySideMinWidth`).
   @Default(.diffViewMode) private var diffViewMode
+  /// Settings ▸ Editor's tab width (#900): a diff draws a file's tabs as its file tab does.
+  @Default(.editorTabWidth) private var editorTabWidth
+  /// The file's `.editorconfig` rules (#900), read when it shows.
+  @State private var editorConfig: EditorConfigProperties = .none
   @Environment(\.themeTokens) private var tokens
 
   /// Below this content width a side-by-side diff's two half-width columns wrap code into tall
@@ -130,6 +135,9 @@ struct DiffViewer: View {
     // made `applyHighlight` actually populate lines for a History file diff. A genuine file switch
     // changes the key; a tab reopen recreates the view (so the `@State` loader resets) — both
     // re-run. The guard itself is `DiffLoader.loadIfNeeded`'s.
+    .task(id: editorConfigKey) {
+      editorConfig = await EditorConfigReader.properties(for: editorConfigKey, router: .shared)
+    }
     .task(id: request.key) {
       guard await loader.loadIfNeeded(request) else { return }
       if isFocused { find.setSource(findLines(sideBySide: isSideBySideActive)) }
@@ -588,10 +596,51 @@ struct DiffViewer: View {
       base.foregroundColor = codeTextColor
     }
     let hits = findHits(for: line, sideBySide: sideBySide)
-    guard !hits.isEmpty else { return base }
-    return Self.applyFindHighlight(
-      base, hits: hits,
-      currentBg: tokens.accent.opacity(0.55), otherBg: tokens.accent.opacity(0.28))
+    if !hits.isEmpty {
+      base = Self.applyFindHighlight(
+        base, hits: hits,
+        currentBg: tokens.accent.opacity(0.55), otherBg: tokens.accent.opacity(0.28))
+    }
+    return Self.expandingTabs(base, tabWidth: tabWidth)
+  }
+
+  /// How wide the file's tabs are drawn: as wide as in its file tab (#900), from its
+  /// `.editorconfig`, else Settings ▸ Editor.
+  private var tabWidth: Int {
+    EditorRulesResolver.tabWidth(
+      config: editorConfig, settings: EditorSettings(tabWidth: editorTabWidth))
+  }
+
+  /// The file's `.editorconfig` rules, read when the diff shows it.
+  private var editorConfigKey: FileDocuments.Key {
+    FileDocuments.Key(
+      directory: descriptor.repositoryRoot ?? directory, path: descriptor.path,
+      location: descriptor.repositoryRoot == nil ? repositoryLocation : nil)
+  }
+
+  /// `text` with each tab as the spaces that reach the next stop every `tabWidth` columns, each
+  /// run keeping its colours. Called after syntax and find colour it, whose offsets count a tab
+  /// as one character. A `Text` draws tabs at stops of its own.
+  static func expandingTabs(_ text: AttributedString, tabWidth: Int) -> AttributedString {
+    guard text.characters.contains("\t") else { return text }
+    let width = max(1, tabWidth)
+    var result = AttributedString()
+    var column = 0
+    for run in text.runs {
+      var piece = ""
+      for character in text[run.range].characters {
+        if character == "\t" {
+          let spaces = width - column % width
+          piece += String(repeating: " ", count: spaces)
+          column += spaces
+        } else {
+          piece.append(character)
+          column = character.isNewline ? 0 : column + 1
+        }
+      }
+      result += AttributedString(piece, attributes: run.attributes)
+    }
+    return result
   }
 
   /// This line's find-match ranges (character offsets), or empty when there's nothing to highlight.

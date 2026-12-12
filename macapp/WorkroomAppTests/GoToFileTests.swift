@@ -237,6 +237,32 @@ final class GoToFileTests: XCTestCase {
     await waitUntil { goToFile.phase == .notARepository }
   }
 
+  /// Value: protects=⌘L's Go to Line in a file tab outside any repository; fails_when=`:42`
+  /// lists files, asks for a path, or Return doesn't move the caret; why_new=#900;
+  /// seam=GoToFileModel and GoToFilePresenter; no_claim=where the view puts the caret
+  func testGoToLineMovesTheCaretWithoutARepository() throws {
+    var went: [FileReveal] = []
+    let presenter = GoToFilePresenter()
+    let window = NSWindow()
+    presenter.toggle(
+      in: window, scope: GoToFileScope(repository: .none, target: target("/tmp")), query: ":",
+      goToLine: { went.append($0) }, open: { _, _, _ in XCTFail("no file opens") })
+    let model = try XCTUnwrap(presenter.model)
+    XCTAssertTrue(model.isGoToLine)
+    XCTAssertNil(model.lineReveal, "no line typed yet")
+    model.query = ":42:7"
+    XCTAssertEqual(model.lineReveal?.line, 42)
+    XCTAssertEqual(model.lineReveal?.column, 7)
+    presenter.goToLine()
+    XCTAssertEqual(went.map(\.line), [42])
+    XCTAssertNil(presenter.shown, "the box closes")
+
+    // Without a file tab, a bare line is Go to File's, which asks for a path first.
+    let goToFile = GoToFileModel(scope: GoToFileScope(repository: .none, target: target("/tmp")))
+    goToFile.query = ":42"
+    XCTAssertFalse(goToFile.isGoToLine)
+  }
+
   // MARK: Scope
 
   /// Value: protects=which repository a window searches; fails_when=a standalone terminal

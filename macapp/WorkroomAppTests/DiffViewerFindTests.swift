@@ -199,4 +199,17 @@ final class DiffViewerFindTests: XCTestCase {
     let result = DiffViewer.applyFindHighlight(base, hits: hit, currentBg: .red, otherBg: .blue)
     XCTAssertEqual(result, base)
   }
+
+  /// A diff draws a file's tabs as wide as its file tab does (#900): each tab becomes the spaces to
+  /// the next stop, and the colours of the run it was in stay on them.
+  func testTabsExpandToTheFileTabsWidthKeepingColours() {
+    var base = AttributedString("\tab")
+    base.foregroundColor = .red
+    var tail = AttributedString("\tc")
+    tail.foregroundColor = .blue
+    let result = DiffViewer.expandingTabs(base + tail, tabWidth: 4)
+    XCTAssertEqual(String(result.characters), "    ab  c")
+    let colours = result.runs.map(\.foregroundColor)
+    XCTAssertEqual(colours, [.red, .blue])
+  }
 }

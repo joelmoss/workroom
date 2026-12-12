@@ -1,7 +1,9 @@
 import Defaults
 import DesignSystem
+import EditorRules
 import SwiftUI
 import SyntaxHighlighting
+import TextEngine
 import WorkroomVCS
 
 /// A file tab: a working-tree file, shown in a content tab when a file is picked in the
@@ -51,6 +53,9 @@ struct PlainFileViewer: View {
   @Default(.editorCaretShape) private var editorCaretShape
   @Default(.editorCaretBlinks) private var editorCaretBlinks
   @Default(.editorSoftWrap) private var editorSoftWrap
+  @Default(.editorIndentStyle) private var editorIndentStyle
+  @Default(.editorIndentWidth) private var editorIndentWidth
+  @Default(.editorTabWidth) private var editorTabWidth
 
   /// Whether the Markdown preview has painted its first render. Until `__render` has run and WebKit
   /// has painted, the `WKWebView` is an empty rectangle, so the preview covers it with a themed panel.
@@ -83,6 +88,32 @@ struct PlainFileViewer: View {
     EditorTypography(
       family: editorFamily, size: editorSize, lineHeight: editorLineHeight,
       caretShape: editorCaretShape, caretBlinks: editorCaretBlinks, softWrap: editorSoftWrap)
+  }
+
+  /// How the file indents (#900): its `.editorconfig`, else Settings ▸ Editor where fixed, else
+  /// its own lines, else its language (ADR 0091). A change in Settings applies at once.
+  private func indentation(_ document: FileDocument) -> TextIndentation {
+    EditorRulesResolver.indentation(
+      path: descriptor.path, config: document.editorConfig,
+      settings: EditorSettings(
+        indentStyle: editorIndentStyle, indentWidth: editorIndentWidth, tabWidth: editorTabWidth,
+        trimTrailingWhitespace: false, insertFinalNewline: false),
+      detected: document.detectedIndent
+    ).textIndentation
+  }
+
+  /// The comment markers Toggle Comment uses: the file's grammar's (by name or shebang), else
+  /// those its name says.
+  private func commentStyle(_ document: FileDocument) -> CommentStyle? {
+    let syntax =
+      document.grammar.map(\.commentSyntax)
+      ?? SyntaxLanguage.commentSyntax(forPath: descriptor.path)
+    return syntax.map { syntax in
+      var style = CommentStyle(line: syntax.line)
+      style.blockStart = syntax.blockStart
+      style.blockEnd = syntax.blockEnd
+      return style
+    }
   }
 
   /// The disk bar the buffer shows (#897): none while it is in step with its file.
@@ -243,7 +274,8 @@ struct PlainFileViewer: View {
         themeGeneration: themeGeneration,
         label: (descriptor.path as NSString).lastPathComponent,
         find: find, findKey: findKey, isFocused: isFocused,
-        reveal: reveal, onRevealPlaced: onRevealPlaced)
+        reveal: reveal, onRevealPlaced: onRevealPlaced,
+        indentation: indentation(document), commentStyle: commentStyle(document))
     }
   }
 
