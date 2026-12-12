@@ -206,6 +206,15 @@ struct EditingCommandsTests {
     #expect(harness.textView.string == "  a {\n  }\n")
   }
 
+  @Test("A comment holding its start marker is unwrapped")
+  func unwrapAroundAStartMarker() {
+    let harness = harness(
+      "/* see img/*.png */", selection: NSRange(location: 0, length: 0),
+      comment: CommentStyle(block: ("/*", "*/")))
+    harness.textView.toggleComment(nil)
+    #expect(harness.textView.string == "see img/*.png")
+  }
+
   /// Block comments don't nest in CSS, HTML or Markdown: wrapping lines that already hold one
   /// would end the new comment at the inner one's end, leaving code live and a stray marker.
   @Test(

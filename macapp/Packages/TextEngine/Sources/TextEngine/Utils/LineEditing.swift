@@ -219,32 +219,14 @@ enum LineEditing {
     ]
   }
 
-  /// Whether the comment `region` opens with closes at its very end, its markers counted as if
-  /// they nested: `/* a */ x /* b */` is two comments, not one to unwrap.
+  /// Whether the comment `region` opens with closes at its very end, as block comments close, at
+  /// the first end marker: `/* a */ x /* b */` is two comments, not one to unwrap, and
+  /// `/* see img/*.png */` one.
   private static func closesAtEnd(_ region: NSString, start: String, end: String) -> Bool {
     let startLength = (start as NSString).length
     let endLength = (end as NSString).length
-    var depth = 0
-    var index = 0
-    func isAt(_ marker: String) -> Bool {
-      region.range(
-        of: marker, options: .anchored,
-        range: NSRange(location: index, length: region.length - index)
-      ).location != NSNotFound
-    }
-    while index < region.length {
-      if isAt(start) {
-        depth += 1
-        index += startLength
-      } else if isAt(end) {
-        depth -= 1
-        if depth == 0 { return index == region.length - endLength }
-        index += endLength
-      } else {
-        index += 1
-      }
-    }
-    return false
+    let after = NSRange(location: startLength, length: region.length - startLength)
+    return region.range(of: end, range: after).location == region.length - endLength
   }
 
   /// Where `offset` is after `edits`. `after`: text inserted exactly at it goes before it, as for
