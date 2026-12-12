@@ -1179,7 +1179,12 @@ extension View {
         } label: {
           Label("Open File in…", systemImage: "doc.text")
         }
-        .disabled(target.isMissing)
+        // A file opened by path on a host is a path there: no app on this Mac can open it.
+        .disabled(target.isMissing || (descriptor.byPath && target.remoteHost != nil))
+        .help(
+          descriptor.byPath && target.remoteHost != nil
+            ? "This file is on another host, so no app on this Mac can open it."
+            : "Open the file in another app")
         // Reveal in Files (#906): the file's row in this window's Files tree. A file opened by
         // path has no row there; one from a followed folder's tree isn't the target's.
         switch FileTabReveal.filesItem(for: descriptor, hasFilesTree: host.hasFilesTree) {

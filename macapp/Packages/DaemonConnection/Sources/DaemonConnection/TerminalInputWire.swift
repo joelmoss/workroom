@@ -68,11 +68,16 @@ public struct FileOpenRequest: Sendable, Equatable {
   public let workroom: String?
   /// The Mac to open it; every other Mac leaves it.
   public let hostname: String?
+  /// The app on that Mac to open it (the bundle id it subscribed with); every other app leaves it.
+  /// Nil when the daemon names none, which every app on the Mac takes as its own.
+  public let app: String?
 
   public init(
     request: String, path: String, line: Int?, column: Int?, split: TerminalOpenRequest.Split?,
-    wait: Bool, newFile: Bool, by: UUID?, workroom: String?, hostname: String?
+    wait: Bool, newFile: Bool, by: UUID?, workroom: String?, hostname: String?,
+    app: String? = nil
   ) {
+    self.app = app
     self.request = request
     self.path = path
     self.line = line
@@ -186,22 +191,27 @@ public enum TerminalInputEvent: Sendable, Equatable {
   public static let fileOpenedType = "file.opened"
 
   /// The subscribe request for `types` alone, as `subscribeRequest` asks for them all. With
-  /// `file.opened` among them it names this Mac (`hostname`), which makes the app one the daemon
-  /// asks to open files: a daemon that knows the type knows the field.
-  public static func subscribeRequest(types: [String], hostname: String? = nil) -> Data {
+  /// `file.opened` among them it names this Mac (`hostname`) and this app on it (`app`, its
+  /// bundle id), which makes the app one the daemon asks to open files: a daemon that knows the
+  /// type knows the fields.
+  public static func subscribeRequest(
+    types: [String], hostname: String? = nil, app: String? = nil
+  ) -> Data {
     struct Params: Encodable {
       let all = true
       let types: [String]
       let hostname: String?
+      let app: String?
     }
     struct Request: Encodable {
       let method = "events.subscribe"
       let params: Params
     }
-    let named = types.contains(fileOpenedType) ? hostname : nil
+    let listening = types.contains(fileOpenedType) && hostname != nil
+    let params = Params(
+      types: types, hostname: listening ? hostname : nil, app: listening ? app : nil)
     // Encoding strings can't fail.
-    return (try? JSONEncoder().encode(Request(params: Params(types: types, hostname: named))))
-      ?? Data()
+    return (try? JSONEncoder().encode(Request(params: params))) ?? Data()
   }
 
   /// `api.describe` for `events.subscribe`: what its `types` may name on the daemon asked.
@@ -293,10 +303,11 @@ public enum TerminalInputEvent: Sendable, Equatable {
     let by: String?
     let workroom: String?
     let hostname: String?
+    let app: String?
 
     enum CodingKeys: String, CodingKey {
       case event, session, sender, scope, label, run, opened, closed, request, path, line, column
-      case split, wait, by, workroom, hostname
+      case split, wait, by, workroom, hostname, app
       case newFile = "new_file"
     }
 
@@ -312,7 +323,7 @@ public enum TerminalInputEvent: Sendable, Equatable {
           request: request, path: path, line: line, column: column,
           split: split.flatMap(TerminalOpenRequest.Split.init(rawValue:)), wait: wait ?? false,
           newFile: newFile ?? false, by: by.flatMap(UUID.init(uuidString:)), workroom: workroom,
-          hostname: hostname))
+          hostname: hostname, app: app))
     }
 
     struct Opened: Decodable {
