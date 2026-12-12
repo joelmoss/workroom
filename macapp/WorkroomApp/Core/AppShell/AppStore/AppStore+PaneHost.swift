@@ -6,6 +6,7 @@ import WorkroomVCS
 extension AppStore: PaneHost {
   var cannedDiffs: AppServices.CannedDiffs? { services.cannedDiffs }
   var vcsReader: (@Sendable (URL) throws -> LocalVCSProviding)? { services.vcsReader }
+  var hasFilesTree: Bool { true }
 
   @discardableResult
   func investigate(
