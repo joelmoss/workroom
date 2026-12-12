@@ -123,14 +123,19 @@ final class RemotePaneLinks {
     var probed = Set<String>()
     let candidates = words.flatMap {
       TerminalLinkOpener.remoteHostPaths(for: $0, cwd: cwd, root: target.path)
-    }.filter { probed.insert($0.inRoot?.onHost ?? $0.path).inserted }
+    }.filter { probed.insert($0.inRoot?.onHost ?? $0.written ?? $0.path).inserted }
     guard !candidates.isEmpty, let files = try? await remoteFiles(location) else { return nil }
     let root = OpenByPathOwner.trimmed(target.path)
     for candidate in candidates {
       do {
         if candidate.path == root { return .folder(path: root, relative: "") }
         guard let inRoot = candidate.inRoot else {
-          if let hit = try await outsideHit(candidate, host: host) { return hit }
+          var outside = candidate
+          if let written = candidate.written {
+            guard let path = try await physical(written, host: host) else { continue }
+            outside = .init(path: path, line: candidate.line, column: candidate.column)
+          }
+          if let hit = try await outsideHit(outside, host: host) { return hit }
           continue
         }
         var path = inRoot.path
@@ -222,6 +227,24 @@ final class RemotePaneLinks {
     } catch is FileServiceError {
       return nil
     }
+  }
+
+  /// Absolute path `written` with each `..` taken where the folder before it really is on `host`,
+  /// links followed, as the kernel takes it; nil when that folder isn't one there. A hung mount, a
+  /// busy daemon or a lost connection throws, as `realPath`'s does.
+  private func physical(_ written: String, host: UUID) async throws -> String? {
+    var folders: [Substring] = []
+    for part in written.split(separator: "/") where part != "." {
+      guard part == ".." else {
+        folders.append(part)
+        continue
+      }
+      guard !folders.isEmpty else { continue }
+      guard let real = try await realPath(of: "/" + folders.joined(separator: "/"), host: host)
+      else { return nil }
+      folders = Array(real.split(separator: "/").dropLast())
+    }
+    return "/" + folders.joined(separator: "/")
   }
 
   /// What `candidate`, a path outside the workroom, is on `host`: asked of its own folder there.

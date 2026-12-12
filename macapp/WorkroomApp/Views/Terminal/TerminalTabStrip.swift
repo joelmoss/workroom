@@ -1230,7 +1230,7 @@ extension View {
       // A changeset (commit detail) tab has no per-file actions of its own, but still offers "Keep
       // Open" while previewed (issue #59) — same pin affordance as diff/file panes.
       if case .changeset = tab.content {
-        // Edit File (#906) for the commit's file on screen, once its diff has loaded.
+        // Edit File (#906) for the commit's file on screen.
         let position = DiffEditPosition.of(tab: tab.id)
         if let diff = position.descriptor {
           Button {

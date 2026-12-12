@@ -149,11 +149,10 @@ struct DiffViewer: View {
         await EditorConfigReader.properties(for: editorConfigKey, router: .shared) ?? .none
     }
     .task(id: request.key) {
-      guard await loader.loadIfNeeded(request) else { return }
-      if case .loaded(let diff) = loader.state {
-        editPosition?.descriptor = descriptor
-        editPosition?.diff = diff
-      }
+      editPosition?.shows(descriptor, .loading)
+      let loaded = await loader.loadIfNeeded(request)
+      editPosition?.shows(descriptor, loader.state)
+      guard loaded else { return }
       if isFocused { find.setSource(findLines(sideBySide: isSideBySideActive)) }
       #if DEBUG
         onCommit?(loader.state)

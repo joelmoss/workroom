@@ -44,6 +44,14 @@ final class DiffEditPosition {
 
   func clicked(hunk: Int, line: Int) { caret = (hunk, line) }
 
+  /// The diff viewer shows `descriptor`'s file, in `state`: every file it moves to is the one Edit
+  /// File opens, its diff or not. One with no diff on screen (binary, too large, empty, failed or
+  /// still loading) opens with no caret line.
+  func shows(_ descriptor: DiffDescriptor, _ state: LoadState<UnifiedDiff>) {
+    self.descriptor = descriptor
+    if case .loaded(let diff) = state { self.diff = diff } else { diff = nil }
+  }
+
   /// A click on `line` of hunk `hunk`, as the diff's rows know it: by its value, which its line
   /// numbers make unique in its hunk.
   func clicked(hunk: Int, line: UnifiedDiff.Line) {

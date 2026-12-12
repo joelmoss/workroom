@@ -61,6 +61,23 @@ final class DiffEditPositionTests: XCTestCase {
     XCTAssertEqual(position.line(in: diff), 2)
   }
 
+  /// Moving from a text file's diff to a binary file's leaves Edit File on the binary file, with no
+  /// line: the text file's diff and caret don't carry over.
+  func testAFileWithNoDiffOnScreenReplacesTheLastOne() {
+    let position = DiffEditPosition()
+    let text = DiffDescriptor(
+      path: "a.txt", change: .modified, source: .gitWorktree, isPreview: true)
+    let binary = DiffDescriptor(
+      path: "b.bin", change: .modified, source: .gitWorktree, isPreview: true)
+    position.shows(text, .loaded(diff))
+    position.clicked(hunk: 0, line: 2)
+    XCTAssertEqual(position.line, 2)
+    position.shows(binary, .binary)
+    XCTAssertEqual(position.descriptor?.path, "b.bin")
+    XCTAssertNil(position.diff)
+    XCTAssertNil(position.line)
+  }
+
   func testNoHunksIsNoLine() {
     XCTAssertNil(DiffEditPosition().line(in: UnifiedDiff(hunks: [], truncated: false)))
   }

@@ -341,6 +341,10 @@ enum TerminalLinkOpener {
     let line: Int?
     let column: Int?
     var inRoot: PathCandidate?
+    /// The absolute path as written, `..` and all, when a `..` in the word follows a folder it
+    /// names: that folder may be a link, so the host takes the `..` where it leads, as the program
+    /// that printed it did. Nil when `path` is the same on any host.
+    var written: String?
   }
 
   /// The paths a remote pane's ⌘-clicked `word` could name on the host, in the order to probe
@@ -373,6 +377,15 @@ enum TerminalLinkOpener {
       let absolute = "/" + resolved.joined(separator: "/")
       guard seen.insert(absolute).inserted else { return nil }
       var hostPath = HostPath(path: absolute, line: candidate.line, column: candidate.column)
+      var named = 0
+      for part in parts(candidate.path) {
+        if part != ".." {
+          named += 1
+        } else if named > 0 {
+          hostPath.written = "/" + joined.joined(separator: "/")
+          break
+        }
+      }
       guard resolved.count > rootParts.count, resolved.starts(with: rootParts) else {
         return hostPath
       }

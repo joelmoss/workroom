@@ -501,6 +501,29 @@ fn a_wait_answers_again_once_the_tab_has_closed() {
     assert_eq!(last.unwrap()["saved"], false);
 }
 
+/// The timeout counts from the request: an app that hasn't answered by then ends the wait with
+/// `WaitTimeout`, not `AppNotListening` once the longer answer deadline passes.
+#[test]
+fn a_wait_times_out_before_its_first_report() {
+    let (_dir, path) = temp_file();
+    let (sessions, _ended) = listening("mac");
+    let started = Instant::now();
+    let (sent, _) = opening(
+        &sessions,
+        json!({"path": path, "wait": true, "timeout_ms": 200}),
+        Duration::from_secs(30),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (reply, more) = next(&sent);
+    assert!(!more);
+    assert_eq!(reply.unwrap_err().kind, kind::WAIT_TIMEOUT);
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 #[test]
 fn a_wait_ends_at_its_timeout_or_when_its_app_stops_listening() {
     let (_dir, path) = temp_file();

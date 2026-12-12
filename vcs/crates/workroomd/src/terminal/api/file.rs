@@ -885,6 +885,18 @@ pub fn open(
                     reply["workroom"] = workroom.clone();
                     (Some((Ok(reply), asked.wait)), now)
                 }
+                // `timeout_ms` counts from the request, so it also bounds the wait for the
+                // first report: a slow open, or an app that never answers.
+                None if wait_until.is_some_and(|until| now >= until) => (
+                    Some((
+                        Err(ApiError::new(
+                            kind::WAIT_TIMEOUT,
+                            format!("no app had opened {} when the timeout passed", asked.path),
+                        )),
+                        false,
+                    )),
+                    now,
+                ),
                 None if now >= answer_by => (
                     Some((
                         Err(ApiError::new(
@@ -909,7 +921,10 @@ pub fn open(
                     )),
                     now,
                 ),
-                None => (None, answer_by.min(now + RECHECK)),
+                None => {
+                    let next = answer_by.min(now + RECHECK);
+                    (None, wait_until.map_or(next, |until| until.min(next)))
+                }
             },
             Some(first) => {
                 let gone = match &pending.answerer {
