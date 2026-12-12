@@ -126,6 +126,36 @@ Choose the editor in **Settings ▸ Terminal ▸ Open file paths in**. It lists 
 
 A <kbd>⌘</kbd>-click on anything else goes to the terminal as an ordinary click.
 
+### Open file paths in a file tab {nightly}
+
+In Nightly, <kbd>⌘</kbd>-clicking a file path opens the file in a file tab in Workroom, not in your editor, and the **Open file paths in** setting no longer applies to it. The tab opens at the line and column of a `file:line:column` path, and you can edit and save the file there. A path that a program broke over two lines, as Claude Code and Codex do, works too.
+
+- A file in a workroom's folder opens in that workroom. Any other file on the same machine opens too, in the terminal's own workroom. See [Files outside the workroom](inspector.md#files-outside-the-workroom).
+- If the file is already open in a tab, that tab comes to the front.
+- A file that a tab can't show, because it isn't text or is over 8 MB, opens in the app macOS opens it with. Workroom only does this for images, audio, video, PDFs and fonts. Any other such file is shown in Finder, so a click never runs a program, an installer or a script.
+- A folder in the workroom's folder is selected in **Files**, which opens the inspector. Any other folder opens in Finder.
+- A path where nothing exists does nothing.
+
+In a terminal on a remote host, the path is read on that host. Any file there opens in a file tab, at its line and column. A file that a tab can't show opens with a message saying so, because no app on this Mac can open it. A folder outside the workroom shows a short notice, **Not in this workroom**.
+
+## Open a file from the command line {nightly}
+
+`workroom open` opens a file in a file tab, from a Workroom terminal or anywhere else on your Mac:
+
+```sh
+workroom open app/models/user.rb:42
+```
+
+The file opens beside the terminal you ran it in. `--split right` or `--split down` opens it as a split beside that terminal instead of a tab. A path that doesn't exist yet opens as a new, empty file, as long as its folder exists. Saving it creates it, and closing it without saving creates nothing.
+
+With `--wait`, the command waits until you close the file's last tab, which makes Workroom usable as a Git editor:
+
+```sh
+git config --global core.editor "workroom open --wait"
+```
+
+Workroom never sets `$EDITOR` for you. See [`workroom open`](../cli/workroom-open.md) for every option, and its exit codes.
+
 To open the whole workroom, use **Room ▸ Open in** your editor, for example **Open in Zed** (<kbd>⇧⌘O</kbd>), or the editor button in the workroom's title bar. Its small arrow lets you pick a different editor. **Room ▸ Reveal in Finder** shows the workroom's folder in Finder. Click the folder path in a pane's footer to copy it or reveal it.
 
 The editor button may briefly show a generic app symbol while its icon loads. The button still opens your editor immediately.
