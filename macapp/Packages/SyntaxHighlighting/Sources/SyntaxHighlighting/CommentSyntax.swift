@@ -52,8 +52,10 @@ extension SyntaxLanguage {
       table[ext] = hash
     }
     for ext in ["lua", "hs", "elm", "ada", "adb", "ads"] { table[ext] = .line("--") }
-    for ext in ["clj", "cljs", "lisp", "el", "scm", "asm", "s"] { table[ext] = .line(";") }
-    for ext in ["tex", "sty", "erl", "hrl", "m4"] { table[ext] = .line("%") }
+    // Not `.s`: assembly's comment differs by target, and `;` separates statements in GNU as.
+    for ext in ["clj", "cljs", "lisp", "el", "scm", "asm"] { table[ext] = .line(";") }
+    for ext in ["tex", "sty", "erl", "hrl"] { table[ext] = .line("%") }
+    table["m4"] = hash
     for ext in ["xml", "svg", "plist", "xsl", "vue", "svelte"] { table[ext] = markup }
     table["vim"] = .line("\"")
     return table
@@ -68,18 +70,15 @@ extension SyntaxLanguage {
   ]
 
   /// The comments of the file at `path`: its grammar's (from its name, else its shebang), else
-  /// those its name says. A skip-listed file still comments as its extension says. Nil for a
-  /// language with none, or one Workroom doesn't know.
+  /// those its name says, as for JSON with comments, coloured as JSON. A skip-listed file still
+  /// comments as its extension says. Nil for a language with none, or one Workroom doesn't know.
   public static func commentSyntax(forPath path: String, firstLine: String? = nil)
     -> CommentSyntax?
   {
     let name = (path as NSString).lastPathComponent
-    if let grammar = grammar(forPath: path, firstLine: firstLine) ?? byFilename[name] {
-      return grammar.commentSyntax
-    }
-    if let syntax = commentsByFilename[name] { return syntax }
     let ext = (name as NSString).pathExtension.lowercased()
-    if let grammar = byExtension[ext] { return grammar.commentSyntax }
-    return commentsByExtension[ext]
+    let grammar =
+      grammar(forPath: path, firstLine: firstLine) ?? byFilename[name] ?? byExtension[ext]
+    return grammar?.commentSyntax ?? commentsByFilename[name] ?? commentsByExtension[ext]
   }
 }

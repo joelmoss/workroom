@@ -206,28 +206,22 @@ struct EditingCommandsTests {
     #expect(harness.textView.string == "  a {\n  }\n")
   }
 
-  @Test("Two block comments with code between them are wrapped, not unwrapped as one")
-  func twoBlockCommentsWrap() {
-    let text = "/* a */ x /* b */"
+  /// Block comments don't nest in CSS, HTML or Markdown: wrapping lines that already hold one
+  /// would end the new comment at the inner one's end, leaving code live and a stray marker.
+  @Test(
+    "Lines already holding a block comment beep, not wrap or unwrap",
+    arguments: ["a { color: red; /* note */ }", "/* a */ x /* b */"])
+  func blockCommentAroundAnInnerCommentBeeps(text: String) {
+    var beeps = 0
+    let saved = TextView.beep
+    TextView.beep = { beeps += 1 }
+    defer { TextView.beep = saved }
     let harness = harness(
       text, selection: NSRange(location: 0, length: 0),
       comment: CommentStyle(block: ("/*", "*/")))
-    harness.textView.toggleComment(nil)
-    #expect(harness.textView.string == "/* /* a */ x /* b */ */")
-    harness.textView.toggleComment(nil)
-    #expect(harness.textView.string == text, "and unwrapped again")
-  }
-
-  @Test("A line with a comment inside it is wrapped, and unwrapped again")
-  func blockCommentAroundAnInnerComment() {
-    let text = "a { color: red; /* note */ }"
-    let harness = harness(
-      text, selection: NSRange(location: 0, length: 0),
-      comment: CommentStyle(block: ("/*", "*/")))
-    harness.textView.toggleComment(nil)
-    #expect(harness.textView.string == "/* a { color: red; /* note */ } */")
     harness.textView.toggleComment(nil)
     #expect(harness.textView.string == text)
+    #expect(beeps == 1)
   }
 
   @Test("Toggle Comment beeps in a language with no comments")

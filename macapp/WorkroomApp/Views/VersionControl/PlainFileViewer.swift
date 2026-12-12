@@ -103,10 +103,10 @@ struct PlainFileViewer: View {
   }
 
   /// The comment markers Toggle Comment uses: the file's grammar's (by name or shebang), else
-  /// those its name says.
+  /// those its name says (JSON with comments, coloured as JSON, which has none).
   private func commentStyle(_ document: FileDocument) -> CommentStyle? {
     let syntax =
-      document.grammar.map(\.commentSyntax)
+      document.grammar.flatMap(\.commentSyntax)
       ?? SyntaxLanguage.commentSyntax(forPath: descriptor.path)
     return syntax.map { syntax in
       var style = CommentStyle(line: syntax.line)

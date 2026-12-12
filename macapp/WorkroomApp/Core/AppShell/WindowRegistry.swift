@@ -433,13 +433,13 @@ final class WindowRegistry: ObservableObject {
   }
 
   /// The host of the window in front: the Quick Terminal's while it is the key window.
-  var frontHost: (any NotifyingHost)? {
-    if let quickTerminal, let window = quickTerminal.currentWindow, keyWindow() === window,
-      let host = quickTerminal.host
-    {
-      return host
-    }
-    return keyStore
+  var frontHost: (any NotifyingHost)? { keyQuickTerminal ?? keyStore }
+
+  /// The Quick Terminal's host while its panel is the key window.
+  var keyQuickTerminal: QuickTerminalHost? {
+    guard let quickTerminal, let window = quickTerminal.currentWindow, keyWindow() === window
+    else { return nil }
+    return quickTerminal.host
   }
 
   // MARK: Window cycling (issue #87)

@@ -145,7 +145,8 @@ enum LineEditing {
     }
   }
 
-  /// Comments or uncomments `lines`: nil when `style` has no marker to do it with.
+  /// Comments or uncomments `lines`: nil when `style` has no marker to do it with, or has only
+  /// block markers and the lines already hold a comment.
   static func toggleComment(_ lines: [NSRange], in text: NSString, style: CommentStyle)
     -> [LineEdit]?
   {
@@ -183,9 +184,11 @@ enum LineEditing {
     }
   }
 
+  /// Nil, so Toggle Comment beeps, when the lines to wrap already hold an end marker: block
+  /// comments don't nest in CSS, HTML or Markdown, so the new comment would end there.
   private static func toggleBlockComment(
     _ lines: [NSRange], in text: NSString, start: String, end: String
-  ) -> [LineEdit] {
+  ) -> [LineEdit]? {
     guard let first = lines.first, let last = lines.last else { return [] }
     let from = leadingWhitespace(of: first, in: text).max
     var to = last.max
@@ -209,6 +212,7 @@ enum LineEditing {
         LineEdit(range: NSRange(location: closeStart, length: to - closeStart), string: ""),
       ]
     }
+    guard region.range(of: end).location == NSNotFound else { return nil }
     return [
       LineEdit(range: NSRange(location: from, length: 0), string: start + " "),
       LineEdit(range: NSRange(location: to, length: 0), string: " " + end),
@@ -216,8 +220,7 @@ enum LineEditing {
   }
 
   /// Whether the comment `region` opens with closes at its very end, its markers counted as if
-  /// they nested, as Toggle Comment's own wrapping makes them: `/* a */ x /* b */` is two
-  /// comments, `/* a /* b */ */` one.
+  /// they nested: `/* a */ x /* b */` is two comments, not one to unwrap.
   private static func closesAtEnd(_ region: NSString, start: String, end: String) -> Bool {
     let startLength = (start as NSString).length
     let endLength = (end as NSString).length

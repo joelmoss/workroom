@@ -15,21 +15,43 @@ extension AppStore {
     guard let target = selectedTarget, let tab = terminals.focusedTab(for: target) else {
       return nil
     }
-    return FileTabCommands(store: self, target: target, tab: tab)
+    return FileTabCommands(terminals: terminals, modals: modals, target: target, tab: tab)
   }
 
-  /// The file tab the View menu's file items act on: the key detached window's (#172), which
-  /// publishes no focused scene of its own, else `store`'s focused one. Nil when that tab isn't a
-  /// file tab showing its text, so a detached terminal keeps ⌘+ and ⌘- for itself.
+  /// The file tab the View and Editor menus' file items act on: the key detached window's (#172)
+  /// or the Quick Terminal's while its panel is key, neither of which publishes a focused scene,
+  /// else `store`'s focused one. Nil when that tab isn't a file tab showing its text, so a
+  /// terminal keeps ⌘+ and ⌘- for itself.
   static func fileTabCommands(
     store: AppStore?, detachedTabID: TerminalTab.ID?, in registry: WindowRegistry = .shared
   ) -> FileTabCommands? {
-    guard let detachedTabID else { return store?.focusedFileTabCommands }
-    guard let owner = registry.ownerOf(tabID: detachedTabID),
-      let target = owner.targetOwning(detachedTabID),
-      let tab = owner.terminals.tab(detachedTabID, for: target)
+    guard let key = keyTab(store: store, detachedTabID: detachedTabID, in: registry) else {
+      return nil
+    }
+    return FileTabCommands(
+      terminals: key.terminals, modals: key.modals, target: key.target, tab: key.tab)
+  }
+
+  /// The tab with the keyboard, and what holds it: the key detached window's, the Quick
+  /// Terminal's while its panel is key, else `store`'s focused tab.
+  private static func keyTab(
+    store: AppStore?, detachedTabID: TerminalTab.ID?, in registry: WindowRegistry
+  ) -> (terminals: TerminalPanes, modals: ModalState, target: TerminalTarget, tab: TerminalTab)? {
+    if let detachedTabID {
+      guard let owner = registry.ownerOf(tabID: detachedTabID),
+        let target = owner.targetOwning(detachedTabID),
+        let tab = owner.terminals.tab(detachedTabID, for: target)
+      else { return nil }
+      return (owner.terminals, owner.modals, target, tab)
+    }
+    if let host = registry.keyQuickTerminal {
+      guard let tab = host.terminals.focusedTab(for: host.target) else { return nil }
+      return (host.terminals, host.modals, host.target, tab)
+    }
+    guard let store, let target = store.selectedTarget,
+      let tab = store.terminals.focusedTab(for: target)
     else { return nil }
-    return FileTabCommands(store: owner, target: target, tab: tab)
+    return (store.terminals, store.modals, target, tab)
   }
 
   /// Every tab this window holds, popped-out panes included, with the workroom it is in: what
@@ -41,30 +63,17 @@ extension AppStore {
   }
 
   /// The buffer File ▸ Save saves (#896): the focused file tab's, the key detached window's
-  /// first (#172), whether it shows its text or a Markdown preview. Nil for any other tab, or a
-  /// file whose buffer isn't open yet.
+  /// (#172) or Quick Terminal's first, whether it shows its text or a Markdown preview, with the
+  /// modals of the window it is in. Nil for any other tab, or a file whose buffer isn't open yet.
   static func fileDocumentToSave(
     store: AppStore?, detachedTabID: TerminalTab.ID?, in registry: WindowRegistry = .shared,
     documents: FileDocuments = .shared
-  ) -> (store: AppStore, document: FileDocument)? {
-    let found: (AppStore, TerminalTarget, TerminalTab)?
-    if let detachedTabID {
-      guard let owner = registry.ownerOf(tabID: detachedTabID),
-        let target = owner.targetOwning(detachedTabID),
-        let tab = owner.terminals.tab(detachedTabID, for: target)
-      else { return nil }
-      found = (owner, target, tab)
-    } else if let store, let target = store.selectedTarget,
-      let tab = store.terminals.focusedTab(for: target)
-    {
-      found = (store, target, tab)
-    } else {
-      found = nil
-    }
-    guard let (owner, target, tab) = found, case .file(let file) = tab.content,
-      let document = documents.existing(FileDocuments.Key(file: file, in: target))
+  ) -> (modals: ModalState, document: FileDocument)? {
+    guard let key = keyTab(store: store, detachedTabID: detachedTabID, in: registry),
+      case .file(let file) = key.tab.content,
+      let document = documents.existing(FileDocuments.Key(file: file, in: key.target))
     else { return nil }
-    return (owner, document)
+    return (key.modals, document)
   }
 
   /// Whether the focused file tab wraps long lines; nil without one.
@@ -85,18 +94,20 @@ extension AppStore {
   }
 }
 
-/// A file tab showing its text, and the store and workroom that hold it: what View ▸ Zoom and
-/// Soft Wrap act on.
+/// A file tab showing its text, the panes and workroom that hold it, and the modals of the window
+/// it is in: what View ▸ Zoom and Soft Wrap and the Editor menu act on.
 @MainActor
 struct FileTabCommands {
-  let store: AppStore
+  let terminals: TerminalPanes
+  let modals: ModalState
   let target: TerminalTarget
   let tab: TerminalTab
 
   /// Nil unless `tab` is a file tab showing its text: not a Markdown file's rendered preview.
-  init?(store: AppStore, target: TerminalTarget, tab: TerminalTab) {
+  init?(terminals: TerminalPanes, modals: ModalState, target: TerminalTarget, tab: TerminalTab) {
     guard Self.showsText(tab) else { return nil }
-    self.store = store
+    self.terminals = terminals
+    self.modals = modals
     self.target = target
     self.tab = tab
   }
@@ -132,10 +143,10 @@ struct FileTabCommands {
 
   func zoom(_ step: FileZoomStep) {
     let zoom = EditorTypography.current.zoom(after: step, from: tab.fileZoom)
-    store.terminals.setFileZoom(zoom, forTab: tab.id, in: target)
+    terminals.setFileZoom(zoom, forTab: tab.id, in: target)
   }
 
   func toggleSoftWrap() {
-    store.terminals.setSoftWrap(!wraps, forTab: tab.id, in: target)
+    terminals.setSoftWrap(!wraps, forTab: tab.id, in: target)
   }
 }
