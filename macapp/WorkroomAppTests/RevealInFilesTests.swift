@@ -1,0 +1,298 @@
+import Synchronization
+import WorkroomSystem
+import WorkroomVCS
+import XCTest
+
+@testable import Workroom
+
+/// Reveal in Files (#906): which folders open for a path, a reveal waiting for its tree to list,
+/// and what drops it or clears the selection. The Files panel and the store only wire these up.
+@MainActor
+final class RevealInFilesTests: XCTestCase {
+  private var dirs: [String] = []
+  private var models: [FileTreeModel] = []
+
+  override func tearDown() async throws {
+    for model in models { model.activate(path: nil) }
+    for dir in dirs { try? FileManager.default.removeItem(atPath: dir) }
+  }
+
+  private func checkout() throws -> String {
+    let dir = NSTemporaryDirectory() + "reveal-\(UUID().uuidString)"
+    try makeGitCheckout(atPath: dir)
+    dirs.append(dir)
+    return dir
+  }
+
+  private func model(_ service: RevealFileService) -> FileTreeModel {
+    let router = RepositoryRouter(localFiles: { RevealFiles(context: $0, service: service) })
+    let model = FileTreeModel(router: router)
+    models.append(model)
+    return model
+  }
+
+  private func waitUntil(
+    _ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line
+  ) async throws {
+    let deadline = Date().addingTimeInterval(5)
+    while Date() < deadline {
+      if condition() { return }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTFail("condition not reached", file: file, line: line)
+  }
+
+  // MARK: Pure parts
+
+  func testTheFoldersThatOpenAreThePathsAncestorsNeverThePathItself() {
+    XCTAssertEqual(FileTreeModel.revealAncestors(of: "src/app/main.swift"), ["src", "src/app"])
+    XCTAssertEqual(FileTreeModel.revealAncestors(of: "src/app"), ["src"], "a folder stays shut")
+    XCTAssertEqual(FileTreeModel.revealAncestors(of: "README.md"), [])
+    XCTAssertEqual(FileTreeModel.revealAncestors(of: ""), [])
+    XCTAssertEqual(FileTreeModel.revealAncestors(of: "./src//app/main.swift"), ["src", "src/app"])
+    XCTAssertEqual(FileTreeModel.revealAncestors(of: "src/app/"), ["src"])
+    XCTAssertEqual(
+      FileTreeModel.revealAncestors(of: "src/app/main.swift", below: "src"), ["src/app"],
+      "the folder the tree shows, and those above it, are not rows")
+    XCTAssertEqual(FileTreeModel.revealAncestors(of: "lib/a.swift", below: "src"), [])
+    XCTAssertEqual(FileTreeModel.revealAncestors(of: "src", below: "src"), [])
+  }
+
+  func testALookUpWalksIntoWhatWasReadOfIgnoredFolders() {
+    let roots = FileTreeBuilder.build(
+      from: ["src/a.swift"], ignored: FileListing.parseIgnored("node_modules/\0"))
+    XCTAssertEqual(FileTreeModel.lookUp("src/a.swift", in: roots, folders: [:]), .found)
+    XCTAssertEqual(FileTreeModel.lookUp("src", in: roots, folders: [:]), .found)
+    XCTAssertEqual(FileTreeModel.lookUp("src/b.swift", in: roots, folders: [:]), .missing)
+    XCTAssertEqual(FileTreeModel.lookUp("src/a.swift/x", in: roots, folders: [:]), .missing)
+    XCTAssertEqual(
+      FileTreeModel.lookUp("node_modules/left-pad/index.js", in: roots, folders: [:]), .waiting,
+      "an ignored folder not read yet may hold it")
+    let read = FileTreeBuilder.ignoredNodes(
+      [FileDirectoryEntry(name: "left-pad", directory: true)], in: "node_modules")
+    XCTAssertEqual(
+      FileTreeModel.lookUp(
+        "node_modules/left-pad/index.js", in: roots, folders: ["node_modules": .loaded(read)]),
+      .waiting)
+    XCTAssertEqual(
+      FileTreeModel.lookUp(
+        "node_modules/gone.js", in: roots, folders: ["node_modules": .loaded(read)]),
+      .missing)
+  }
+
+  // MARK: The model
+
+  /// The store asks for a reveal as it points the tree at the target, before the tree has listed
+  /// it: the reveal waits, then opens the path's folders and selects its row.
+  func testARevealWaitsForTheTreeToListThenOpensItsFoldersAndSelectsIt() async throws {
+    let dir = try checkout()
+    let service = RevealFileService(gated: true)
+    let model = model(service)
+    model.activate(path: dir)
+    model.reveal("src/app/main.swift", root: .path(dir))
+    try await waitUntil { service.listings == 1 }
+    XCTAssertNil(model.selectedPath, "nothing is selected before the tree lists")
+    XCTAssertEqual(model.expanded, [])
+
+    service.release()
+    try await waitUntil { model.selectedPath == "src/app/main.swift" }
+    XCTAssertEqual(model.expanded, ["src", "src/app"])
+    XCTAssertEqual(model.revealScroll?.path, "src/app/main.swift")
+    XCTAssertTrue(model.rows.contains { $0.node.path == "src/app/main.swift" })
+    XCTAssertFalse(model.expanded.contains("src/app/main.swift"))
+  }
+
+  /// A reveal made while the tree shows another workroom waits for the store's activation of its
+  /// own, rather than opening folders in the tree shown.
+  func testARevealForAnotherTreeAppliesOnlyOnceTheTreeShowsIt() async throws {
+    let first = try checkout()
+    let second = try checkout()
+    let service = RevealFileService()
+    let model = model(service)
+    model.activate(path: first)
+    try await waitUntil { model.state == .loaded }
+
+    model.reveal("src/app/main.swift", root: .path(second))
+    XCTAssertNil(model.selectedPath)
+    XCTAssertEqual(model.expanded, [], "the tree shown is left as it was")
+
+    model.activate(path: second)
+    try await waitUntil { model.selectedPath == "src/app/main.swift" }
+    XCTAssertEqual(model.expanded, ["src", "src/app"])
+  }
+
+  /// A reveal still waiting when the tree moves to a folder it isn't for is dropped: coming back
+  /// later reveals nothing.
+  func testAWaitingRevealIsDroppedWhenTheTreeMovesElsewhere() async throws {
+    let first = try checkout()
+    let second = try checkout()
+    let service = RevealFileService(gated: true)
+    let model = model(service)
+    model.activate(path: first)
+    model.reveal("src/app/main.swift", root: .path(first))
+    try await waitUntil { service.listings == 1 }
+
+    model.activate(path: second)
+    service.release()
+    service.gated = false
+    service.release()
+    try await waitUntil { model.state == .loaded }
+    model.activate(path: first)
+    try await waitUntil { model.state == .loaded && service.listings >= 3 }
+    try await Task.sleep(for: .milliseconds(100))
+    XCTAssertNil(model.selectedPath)
+    XCTAssertFalse(model.expanded.contains("src"))
+  }
+
+  /// The selection belongs to the tree it was made in: another tree clears it, and the user
+  /// clicking another row does too.
+  func testTheSelectionClearsOnAnotherTreeAndOnAClickOnAnotherRow() async throws {
+    let first = try checkout()
+    let second = try checkout()
+    let service = RevealFileService()
+    let model = model(service)
+    model.activate(path: first)
+    model.reveal("src/lib.swift", root: .path(first))
+    try await waitUntil { model.selectedPath == "src/lib.swift" }
+
+    model.userSelected("src/lib.swift")
+    XCTAssertEqual(model.selectedPath, "src/lib.swift", "a click on the row itself keeps it")
+    model.userSelected("README.md")
+    XCTAssertNil(model.selectedPath)
+
+    model.reveal("src/lib.swift", root: .path(first))
+    XCTAssertEqual(model.selectedPath, "src/lib.swift", "a listed tree reveals at once")
+    model.activate(path: second)
+    XCTAssertNil(model.selectedPath)
+    XCTAssertNil(model.revealScroll)
+    model.activate(path: first)
+    try await waitUntil { model.state == .loaded }
+    XCTAssertNil(model.selectedPath, "returning to the tree doesn't bring the selection back")
+  }
+
+  /// A path the tree doesn't have selects nothing, with its folders open as far as they go.
+  func testAPathTheTreeLacksSelectsNothing() async throws {
+    let dir = try checkout()
+    let service = RevealFileService()
+    let model = model(service)
+    model.activate(path: dir)
+    try await waitUntil { model.state == .loaded }
+    model.reveal("src/app/gone.swift", root: .path(dir))
+    XCTAssertNil(model.selectedPath)
+    XCTAssertNil(model.revealScroll)
+    XCTAssertTrue(model.rows.contains { $0.node.path == "src/app/main.swift" })
+  }
+
+  /// Inside ignored folders the path shows one read at a time: the reveal waits for each read and
+  /// selects the row once the last lands.
+  func testARevealInsideIgnoredFoldersWaitsForTheirReads() async throws {
+    let dir = try checkout()
+    let service = RevealFileService()
+    let model = model(service)
+    model.activate(path: dir)
+    try await waitUntil { model.state == .loaded }
+    model.reveal("node_modules/left-pad/index.js", root: .path(dir))
+    try await waitUntil { model.selectedPath == "node_modules/left-pad/index.js" }
+    XCTAssertEqual(model.expanded, ["node_modules", "node_modules/left-pad"])
+    XCTAssertEqual(
+      Array(service.folderReads.prefix(2)), ["node_modules", "node_modules/left-pad"])
+    XCTAssertTrue(model.rows.contains { $0.node.path == "node_modules/left-pad/index.js" })
+  }
+
+  // MARK: The file tab's menu
+
+  func testRevealInFilesIsDisabledForAFileOpenedByPathAndHiddenWithoutATree() {
+    let inTree = FileDescriptor(path: "src/a.swift", isPreview: false)
+    let byPath = FileDescriptor.byPath("/etc/hosts")
+    let followed = FileDescriptor(path: "a.swift", isPreview: false, root: "/repo/sub")
+    XCTAssertEqual(FileTabReveal.filesItem(for: inTree, hasFilesTree: true), .enabled)
+    XCTAssertEqual(FileTabReveal.filesItem(for: byPath, hasFilesTree: true), .disabled)
+    XCTAssertEqual(FileTabReveal.filesItem(for: followed, hasFilesTree: true), .hidden)
+    XCTAssertEqual(FileTabReveal.filesItem(for: inTree, hasFilesTree: false), .hidden)
+  }
+
+  func testRevealInFinderNamesTheFileOnThisMacOnly() {
+    let inTree = FileDescriptor(path: "src/a.swift", isPreview: false)
+    let byPath = FileDescriptor.byPath("/etc/hosts")
+    let followed = FileDescriptor(path: "a.swift", isPreview: false, root: "/repo/sub")
+    XCTAssertEqual(
+      FileTabReveal.finderPath(for: inTree, targetPath: "/w/one", isLocal: true),
+      "/w/one/src/a.swift")
+    XCTAssertEqual(
+      FileTabReveal.finderPath(for: byPath, targetPath: "/w/one", isLocal: true), "/etc/hosts")
+    XCTAssertEqual(
+      FileTabReveal.finderPath(for: followed, targetPath: "/w/one", isLocal: true),
+      "/repo/sub/a.swift")
+    XCTAssertNil(FileTabReveal.finderPath(for: inTree, targetPath: "/w/one", isLocal: false))
+  }
+}
+
+/// What `RevealFiles` was asked, and the gate its listings wait at.
+private final class RevealFileService: Sendable {
+  private struct State {
+    var listings = 0
+    var folderReads: [String] = []
+    var gated: Bool
+    var waiters: [CheckedContinuation<Void, Never>] = []
+  }
+  private let state: Mutex<State>
+
+  init(gated: Bool = false) { state = Mutex(State(gated: gated)) }
+
+  var listings: Int { state.withLock { $0.listings } }
+  var folderReads: [String] { state.withLock { $0.folderReads } }
+  var gated: Bool {
+    get { state.withLock { $0.gated } }
+    set { state.withLock { $0.gated = newValue } }
+  }
+
+  func list() async {
+    let gated = state.withLock {
+      $0.listings += 1
+      return $0.gated
+    }
+    guard gated else { return }
+    await withCheckedContinuation { continuation in
+      state.withLock { $0.waiters.append(continuation) }
+    }
+  }
+
+  /// Let the oldest waiting listing finish.
+  func release() {
+    let next = state.withLock { $0.waiters.isEmpty ? nil : $0.waiters.removeFirst() }
+    next?.resume()
+  }
+
+  func read(_ path: String) { state.withLock { $0.folderReads.append(path) } }
+}
+
+/// A working tree holding `README.md`, `src/lib.swift` and `src/app/main.swift`, and an ignored
+/// `node_modules` holding `left-pad/index.js`.
+private struct RevealFiles: FileProviding {
+  let context: FileContext
+  let service: RevealFileService
+
+  private func output(_ stdout: String) -> CommandResult {
+    CommandResult(stdout: stdout, stderr: "", exitCode: 0, timedOut: false)
+  }
+  func list() async throws -> CommandResult {
+    await service.list()
+    return output("README.md\0src/lib.swift\0src/app/main.swift\0")
+  }
+  func listIgnored() async throws -> CommandResult { output("node_modules/\0") }
+  func listDirectory(path: String) async throws -> [FileDirectoryEntry] {
+    service.read(path)
+    switch path {
+    case "node_modules": return [FileDirectoryEntry(name: "left-pad", directory: true)]
+    case "node_modules/left-pad": return [FileDirectoryEntry(name: "index.js", directory: false)]
+    default: throw FileServiceError.notFound(path)
+    }
+  }
+  func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
+    throw FileServiceError.notFound(path)
+  }
+  func resolve(path: String) async throws -> String { path }
+  func watch(root: String, onEvent: @escaping @Sendable (FileWatchEvent) -> Void) async throws
+    -> FileWatchHandle?
+  { nil }
+}
