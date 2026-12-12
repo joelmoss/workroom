@@ -33,9 +33,9 @@ RULES = (
     ((".github/workflows/ci-rust.yml",), {"rust"}),
     ((".github/workflows/ci-app.yml", ".github/actions/setup-app-build/*"),
      {"packages", "app", "scripts", "builds"}),
-    ((".github/actions/setup-daemon-build/*",), {"app", "builds"}),
+    ((".github/actions/setup-daemon-build/*",), {"app", "scripts", "builds"}),
     ((".github/actions/install-zig/*", ".github/actions/install-cargo-zigbuild/*"),
-     {"rust", "app", "builds"}),
+     {"rust", "app", "scripts", "builds"}),
     ((".github/actions/install-cargo-about/*",), {"rust"}),
     # No pull request runs these, but test-invariants_test.sh (app-scripts) checks that both still
     # run the app's tests.
