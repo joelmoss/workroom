@@ -3103,6 +3103,134 @@ fn over_ssh_the_terminal_api_knows_which_pane_calls_it() {
     }
 }
 
+/// The next whole terminal API reply on `stream`, its chunks joined.
+fn api_reply(client: &mut Client, stream: u32) -> Value {
+    let mut assembled = Vec::new();
+    loop {
+        let envelope = client.envelope(Service::TerminalApi, stream, Duration::from_secs(20));
+        let (last, body) = envelope.payload.split_first().expect("empty reply chunk");
+        assembled.extend_from_slice(body);
+        if *last == 1 {
+            return serde_json::from_slice(&assembled).expect("a JSON reply");
+        }
+    }
+}
+
+/// `workroom open` on a host (#906), as a coding agent in a remote pane runs it. With no app
+/// listening it is `AppNotListening`, exit 7. Then an app listens for file opens on the host's
+/// daemon, through the relay as the Mac's app subscribes, naming its Mac: the open reaches it as a
+/// `file.opened` naming that Mac, with the path resolved against the pane's folder on the host, the
+/// line asked for and the pane as `by`, and the app's `file.report` answers it, exit 0.
+#[test]
+#[ignore = "needs the ssh container fixture: vcs/scripts/ssh-fixture/run.sh"]
+fn over_ssh_workroom_open_in_a_host_pane_reaches_the_app_listening_for_it() {
+    let Some(fixture) = plain_fixture() else {
+        return;
+    };
+    let session = "7e0e7e0e-0000-4000-8000-000000000906";
+    let workroom = "4c0f5f2e-2b49-4c4d-9c1e-6a1b2b3c0906";
+    let mac = "mac-906.local";
+    let mut pane = Pane::attach_with(
+        &fixture,
+        session,
+        false,
+        &format!("WORKROOM_SESSION_WORKROOM={workroom}"),
+    );
+    // A folder of this run's own on the host, made here and so removed at the end.
+    let dir = (0..)
+        .map(|attempt| format!("/tmp/wr-906-{}-{attempt}", std::process::id()))
+        .find(|dir| {
+            fixture
+                .ssh()
+                .arg(format!("mkdir {dir}"))
+                .status()
+                .is_ok_and(|status| status.success())
+        })
+        .expect("a folder on the host");
+    fixture.run(&format!("printf 'one\\ntwo\\nthree\\n' > {dir}/notes.md"));
+    // The marker is split in the line, so its echo is not mistaken for it.
+    pane.type_line(&format!("cd {dir} && echo \"PANE-\"\"IN\""));
+    assert!(
+        pane.read_until("PANE-IN\r\n", Duration::from_secs(30))
+            .contains("PANE-IN\r\n"),
+        "the pane's shell never reached the folder"
+    );
+    let read = |name: &str| fixture.run(&format!("cat {dir}/{name}"));
+    let open = format!("{INSTALLED_DAEMON} open notes.md:3 --json");
+
+    pane.type_line(&format!("{open} > refused; echo \"STATUS-$?-\"\"REFUSED\""));
+    let seen = pane.read_until("-REFUSED\r\n", Duration::from_secs(30));
+    assert!(seen.contains("STATUS-7-REFUSED\r\n"), "{seen}");
+    let refused: Value = serde_json::from_str(read("refused").trim()).expect("one envelope");
+    assert_eq!(refused["error"]["kind"], "AppNotListening", "{refused}");
+
+    // The Mac's app, listening on the host's daemon through the relay.
+    let mut relay = fixture.relay();
+    let app = &mut relay.client;
+    app.handshake();
+    let events = app.take_stream();
+    let mut reply = app.request(
+        Service::TerminalApi,
+        events,
+        &json!({
+            "method": "events.subscribe",
+            "params": {"all": true, "types": ["file.opened"], "hostname": mac},
+        }),
+    );
+    while reply["result"]["event"] != "snapshot-complete" {
+        assert!(reply.get("error").is_none(), "{reply}");
+        reply = api_reply(app, events);
+    }
+
+    pane.type_line(&format!("{open} > opened; echo \"STATUS-$?-\"\"OPENED\""));
+    let opened = loop {
+        let reply = api_reply(app, events);
+        if reply["result"]["event"] == "file.opened" {
+            break reply["result"].clone();
+        }
+    };
+    let request = opened["request"].as_str().expect("request").to_string();
+    assert_eq!(
+        opened,
+        json!({
+            "event": "file.opened", "boot": opened["boot"], "revision": opened["revision"],
+            "request": request, "path": format!("{dir}/notes.md"), "line": 3, "column": null,
+            "split": null, "wait": false, "new_file": false, "by": session,
+            "workroom": workroom, "hostname": mac,
+        })
+    );
+    let report = app.take_stream();
+    let reported = app.request(
+        Service::TerminalApi,
+        report,
+        &json!({
+            "method": "file.report",
+            "params": {"request": request, "state": "opened", "workroom": null},
+        }),
+    );
+    assert_eq!(reported["result"], json!({}), "{reported}");
+    let seen = pane.read_until("-OPENED\r\n", Duration::from_secs(30));
+    assert!(seen.contains("STATUS-0-OPENED\r\n"), "{seen}");
+    let result: Value = serde_json::from_str(read("opened").trim()).expect("one envelope");
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["command"], "open", "{result}");
+    assert_eq!(result["request"], request.as_str(), "{result}");
+    assert_eq!(result["path"], format!("{dir}/notes.md"), "{result}");
+    assert_eq!(result["line"], 3, "{result}");
+    assert_eq!(result["tab"], "opened", "{result}");
+    assert_eq!(result["workroom"], Value::Null, "{result}");
+    assert_eq!(result["new_file"], false, "{result}");
+    assert_eq!(result["caller"], session, "{result}");
+
+    drop(relay);
+    let _ = fixture.ssh().arg(format!("rm -r {dir}")).status();
+    pane.type_line("exit");
+    assert!(
+        pane.exit_code(Duration::from_secs(20)).is_some(),
+        "the pane's session did not end"
+    );
+}
+
 /// `workroom capture` on a host (#686), as a coding agent in a remote pane runs it, against a pane
 /// the Mac opened showing known content: the visible screen, rows of history, a wrapped line
 /// joined, and the whole scrollback streamed as envelopes, from the host's static musl daemon.
