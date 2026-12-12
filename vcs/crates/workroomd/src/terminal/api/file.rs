@@ -3,7 +3,8 @@
 //!
 //! **`file.open`** checks the path, then asks the app to open it: the `file.opened` event, which
 //! every Mac that listens hears, and which names the one Mac that is to act (`hostname`,
-//! [`choose_mac`]), so exactly one does. It then waits for that app's `file.report` and answers
+//! [`choose_mac`]) and the one app there (`app`, the first on that Mac to subscribe), so exactly
+//! one does. It then waits for that app's `file.report` and answers
 //! with what it said: the tab it opened or focused, or why it couldn't. With `wait` that first
 //! reply says `more`, and a last one follows once no file tab shows the file, saying whether it
 //! was saved. It is answered from a thread of its own, as `session.hold` is, and its connection
@@ -12,7 +13,8 @@
 //! that would open the file twice.
 //!
 //! **Listening apps.** An app says it listens by subscribing to the events with its `hostname`
-//! and a filter that passes `file.opened` (`events.subscribe`, [`FileOpens::listen`]). The daemon
+//! (and its `app`, an id for the app instance) and a filter that passes `file.opened`
+//! (`events.subscribe`, [`FileOpens::listen`]). The daemon
 //! keeps them in subscription order and forgets one once its subscription ends. With none that
 //! would hear the event, `file.open` is `AppNotListening` at once, rather than wait for an answer
 //! nobody will send; with no report within [`ANSWER`], the same. A wait whose answering app stops
@@ -25,7 +27,8 @@
 //! and before any of them is taken as `opened` then `closed`. A request the daemon no longer holds
 //! (answered, timed out, dropped) is `TargetNotFound`, which the app ignores. The app that answered
 //! is the listening subscription on the connection the report came on, else the first listening
-//! app on the Mac the event named, else the first that hears it: an app sends its reports on the
+//! app on the Mac the event named that is the `app` it named, else the first on that Mac, else
+//! the first that hears it: an app sends its reports on the
 //! connection it subscribed on.
 
 use std::collections::HashMap;
@@ -133,8 +136,9 @@ pub fn open_output() -> Value {
             },
             "path": {
                 "type": "string",
-                "description": "The file's path as opened: its folder's real path, links and `..` \
-                                resolved, and its own name as given.",
+                "description": "The file's path as opened: its real path, links (one at the file \
+                                itself too) and `..` resolved; for a new file, its folder's real \
+                                path and its own name as given.",
             },
             "line": position_or_null("The line asked for; null when none was."),
             "column": position_or_null("The column asked for; null when none was."),
@@ -297,7 +301,13 @@ pub fn event_properties() -> Value {
         "hostname": text_or_null(
             "Nightly only. `file.opened`: the Mac that is to open the tab, as its app's subscription named it: \
              the one showing the caller's pane, else the first attached to the caller's \
-             workroom, else the first app listening. Every other Mac does nothing."
+             workroom, else the first app listening, each only when an app listens there. \
+             Every other Mac does nothing."
+        ),
+        "app": text_or_null(
+            "Nightly only. `file.opened`: which app on that Mac opens the tab, as its \
+             subscription's `app` named it: the first on the Mac to subscribe; null when it named \
+             none. Every other app does nothing, so with two apps on one Mac only one acts."
         ),
     })
 }
@@ -318,6 +328,7 @@ pub fn event_example() -> Value {
         "by": "5a1e0f7e-0d6c-4c9f-9c3e-2b7f1d0a8e11",
         "workroom": "4c0f5f2e-2b49-4c4d-9c1e-6a1b2b3c0d4e",
         "hostname": "joels-macbook.local",
+        "app": "com.developwithstyle.workroom",
     })
 }
 
@@ -338,12 +349,21 @@ struct State {
     pending: HashMap<String, Pending>,
 }
 
-/// An app listening for `file.opened`: its subscription's hostname and filter, and the flag that
-/// says the subscription has ended.
+/// An app listening for `file.opened`: its subscription's hostname, app and filter, and the flag
+/// that says the subscription has ended.
 struct Listener {
     hostname: String,
+    /// The app instance it said it is (`events.subscribe`'s `app`), when it said one.
+    app: Option<String>,
     filter: Filter,
     ended: Arc<AtomicBool>,
+}
+
+/// An app that would hear an event: its Mac and the app it said it is.
+#[derive(Debug, Clone, PartialEq)]
+struct Hearer {
+    hostname: String,
+    app: Option<String>,
 }
 
 impl Listener {
@@ -374,23 +394,35 @@ impl FileOpens {
         lock_or_recover(&self.state)
     }
 
-    /// An app listens from now on, until `ended` is set: the subscription on `hostname` whose
-    /// filter is `filter` (`events.subscribe`).
-    pub(super) fn listen(&self, hostname: String, filter: Filter, ended: Arc<AtomicBool>) {
+    /// An app listens from now on, until `ended` is set: the subscription on `hostname`, from the
+    /// app instance `app` when it named one, whose filter is `filter` (`events.subscribe`).
+    pub(super) fn listen(
+        &self,
+        hostname: String,
+        app: Option<String>,
+        filter: Filter,
+        ended: Arc<AtomicBool>,
+    ) {
         let mut state = self.lock();
         state
             .listeners
             .retain(|listener| !listener.ended.load(Ordering::SeqCst));
         state.listeners.push(Listener {
             hostname,
+            app,
             filter,
             ended,
         });
     }
 
-    /// The hostnames of the apps that would hear `event`, in the order they subscribed.
-    fn hearing(&self, event: &Value) -> Vec<String> {
+    /// The apps that would hear `event`, in the order they subscribed.
+    fn hearing(&self, event: &Value) -> Vec<Hearer> {
         hearing(&self.lock(), event)
+            .map(|listener| Hearer {
+                hostname: listener.hostname.clone(),
+                app: listener.app.clone(),
+            })
+            .collect()
     }
 
     fn wake(&self) {
@@ -398,13 +430,29 @@ impl FileOpens {
     }
 }
 
-fn hearing(state: &State, event: &Value) -> Vec<String> {
+fn hearing<'a>(state: &'a State, event: &'a Value) -> impl Iterator<Item = &'a Listener> {
     state
         .listeners
         .iter()
         .filter(|listener| listener.hears(event))
-        .map(|listener| listener.hostname.clone())
-        .collect()
+}
+
+/// The Mac and app to act on a `file.opened`, among `hearing` (in subscription order): the Mac
+/// [`choose_mac`] picks, and of the apps there the first that subscribed. None when none hears it.
+fn choose(
+    caller: Option<&[ClientInfo]>,
+    scope: &[ClientInfo],
+    hearing: &[Hearer],
+) -> Option<Hearer> {
+    let macs: Vec<String> = hearing
+        .iter()
+        .map(|hearer| hearer.hostname.clone())
+        .collect();
+    let mac = choose_mac(caller, scope, &macs)?;
+    hearing
+        .iter()
+        .find(|hearer| hearer.hostname == mac)
+        .cloned()
 }
 
 /// One connection's `file.open` requests, each dropped when it closes: nobody is left to answer.
@@ -506,10 +554,11 @@ fn asked(params: &Value) -> Result<Asked, ApiError> {
     })
 }
 
-/// `path` as opened, and whether it is a new file: its folder's real path and its own name, a
-/// file or nothing in a folder that exists. A folder is refused, and so is a path whose folder
-/// doesn't exist (`NotFound`). Something there that can't be looked at (a folder on the way this
-/// user can't search) is opened as it is, for the app's read to say why.
+/// `path` as opened, and whether it is a new file: a file's real path, links (a link at the leaf
+/// too) and `..` resolved; or for nothing in a folder that exists (a new file, or a link to
+/// nothing), its folder's real path and its own name. A folder is refused, and so is a path whose
+/// folder doesn't exist (`NotFound`). Something there that can't be looked at (a folder on the
+/// way this user can't search) is opened as it is, for the app's read to say why.
 fn checked(path: &str) -> Result<(String, bool), ApiError> {
     let given = Path::new(path);
     let missing_folder = || {
@@ -539,26 +588,32 @@ fn checked(path: &str) -> Result<(String, bool), ApiError> {
     let (Some(folder), Some(leaf)) = (given.parent(), given.file_name()) else {
         return Err(ApiError::invalid(format!("{path:?} names no file")));
     };
+    // A file that is there is opened as the real file, a link at the leaf followed: the app reads
+    // it in its own folder, which a link leading elsewhere would leave.
+    if !new_file && let Ok(real) = std::fs::canonicalize(given) {
+        return Ok((real.to_string_lossy().into_owned(), false));
+    }
     let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
     Ok((folder.join(leaf).to_string_lossy().into_owned(), new_file))
 }
 
 /// The Mac to open the file tab on, among `listening` (the hostnames of the apps that would hear
-/// the event, in subscription order): the one showing the caller's pane (`caller`, its clients),
-/// else the first Mac attached to the caller's workroom (`scope`, the clients of every session in
-/// its scope: the earliest live pane client among them), when an app listens there; else the
-/// first app listening. None when none does.
+/// the event, in subscription order), each step taken only when an app listens there: the one
+/// showing the caller's pane (`caller`, its clients); else the first Mac attached to the caller's
+/// workroom (`scope`, the clients of every session in its scope: the earliest live pane client
+/// among them on a Mac where an app listens); else the first app listening. None when none does.
 pub fn choose_mac(
     caller: Option<&[ClientInfo]>,
     scope: &[ClientInfo],
     listening: &[String],
 ) -> Option<String> {
+    let listens = |mac: &String| listening.contains(mac);
     let first_attached = || {
         scope
             .iter()
             .filter(|client| {
                 client.identity.kind == Some(ClientKind::Pane)
-                    && client.identity.hostname.is_some()
+                    && client.identity.hostname.as_ref().is_some_and(listens)
                     && client.keepalive != KeepaliveState::Stale
             })
             .min_by_key(|client| (client.attached_at, client.id))
@@ -566,13 +621,13 @@ pub fn choose_mac(
     };
     caller
         .and_then(showing_mac)
+        .filter(listens)
         .or_else(first_attached)
-        .filter(|mac| listening.contains(mac))
         .or_else(|| listening.first().cloned())
 }
 
 /// The `file.opened` event of the request `id` for `asked`, its path checked: `new_file`, from
-/// the session `by` in `workroom`'s scope, to be opened on `hostname`.
+/// the session `by` in `workroom`'s scope, to be opened on `hostname` by the app `app` there.
 pub fn event(
     asked: &Asked,
     id: &str,
@@ -580,6 +635,7 @@ pub fn event(
     by: Option<&str>,
     workroom: Option<&str>,
     hostname: Option<&str>,
+    app: Option<&str>,
 ) -> Value {
     json!({
         "event": name::FILE_OPENED,
@@ -593,6 +649,7 @@ pub fn event(
         "by": by,
         "workroom": workroom,
         "hostname": hostname,
+        "app": app,
     })
 }
 
@@ -729,9 +786,17 @@ pub fn open(
     };
     let registry = &sessions.hooks().file_opens;
     let id = crate::terminal::program_status::new_boot().to_hyphenated();
-    let mut told = event(&asked, &id, new_file, caller, workroom.as_deref(), None);
+    let mut told = event(
+        &asked,
+        &id,
+        new_file,
+        caller,
+        workroom.as_deref(),
+        None,
+        None,
+    );
     let listening = registry.hearing(&told);
-    let Some(hostname) = choose_mac(
+    let Some(chosen) = choose(
         caller_session.map(|session| session.clients.as_slice()),
         &scope,
         &listening,
@@ -746,7 +811,8 @@ pub fn open(
         );
         return;
     };
-    told["hostname"] = json!(hostname);
+    told["hostname"] = json!(chosen.hostname);
+    told["app"] = json!(chosen.app);
     // Held before it is told, so a quick app's report finds it.
     registry.lock().pending.insert(
         id.clone(),
@@ -815,7 +881,7 @@ pub fn open(
                     )),
                     now,
                 ),
-                None if hearing(&state, &pending.event).is_empty() => (
+                None if hearing(&state, &pending.event).next().is_none() => (
                     Some((
                         Err(ApiError::new(
                             kind::APP_NOT_LISTENING,
@@ -830,7 +896,7 @@ pub fn open(
             Some(first) => {
                 let gone = match &pending.answerer {
                     Some(answerer) => answerer.load(Ordering::SeqCst),
-                    None => hearing(&state, &pending.event).is_empty(),
+                    None => hearing(&state, &pending.event).next().is_none(),
                 };
                 if let Some(saved) = pending.closed {
                     let mut last = first.clone();
@@ -983,20 +1049,24 @@ fn report_to(
 
 /// The ended flag of the subscription that answered `event`: the listening one among
 /// `subscriptions` (the reporting connection's), else the first listening on the Mac the event
-/// named, else the first that hears it.
+/// named that is the app it named, else the first on that Mac, else the first that hears it.
 fn answerer(
     listeners: &[Listener],
     event: &Value,
     subscriptions: &[Arc<AtomicBool>],
 ) -> Option<Arc<AtomicBool>> {
     let hearing = || listeners.iter().filter(|listener| listener.hears(event));
+    let on_mac = |listener: &&Listener| event["hostname"] == *listener.hostname.as_str();
     hearing()
         .find(|listener| {
             subscriptions
                 .iter()
                 .any(|flag| Arc::ptr_eq(flag, &listener.ended))
         })
-        .or_else(|| hearing().find(|listener| event["hostname"] == *listener.hostname.as_str()))
+        .or_else(|| {
+            hearing().find(|listener| on_mac(listener) && event["app"] == json!(listener.app))
+        })
+        .or_else(|| hearing().find(on_mac))
         .or_else(|| hearing().next())
         .map(|listener| Arc::clone(&listener.ended))
 }

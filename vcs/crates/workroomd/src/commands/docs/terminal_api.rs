@@ -180,11 +180,11 @@ const EVENTS: &[Event] = &[
         name: name::FILE_OPENED,
         says: "Nightly only. `file.open` asked the app to open a file tab. No session's: it goes to the \
                subscribers of its caller's scope, or to every subscriber when the request came \
-               from no session. The app on the Mac `hostname` names opens it, and answers with \
-               `file.report`.",
+               from no session. The app `app` names, on the Mac `hostname` names, opens it, and \
+               answers with `file.report`.",
         fields: &[
             "request", "path", "line", "column", "split", "wait", "new_file", "by", "workroom",
-            "hostname",
+            "hostname", "app",
         ],
     },
 ];

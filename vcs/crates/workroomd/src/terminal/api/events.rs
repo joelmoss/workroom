@@ -186,6 +186,15 @@ pub fn input() -> Value {
                                 asks to open files, until the subscription ends. Since revision \
                                 4.",
             },
+            "app": {
+                "type": "string",
+                "description": "Nightly only. With `hostname`: an opaque id for the app instance \
+                                subscribing, which the Workroom app sends as its bundle id. Of \
+                                the listening apps on the Mac a `file.opened` names, the first to \
+                                subscribe opens the file, and the event's `app` names it, so two \
+                                apps on one Mac (Release and Nightly) don't both act. Since \
+                                revision 4.",
+            },
             "since": {
                 "type": "object",
                 "required": ["boot", "revision"],
@@ -458,6 +467,7 @@ pub fn start(subscriptions: &mut Subscriptions, call: &Call, writer: &SharedWrit
         filter,
         start: begin,
         hostname,
+        app,
     } = match parse(call) {
         Ok(parsed) => parsed,
         Err(error) => {
@@ -563,6 +573,7 @@ pub fn start(subscriptions: &mut Subscriptions, call: &Call, writer: &SharedWrit
             if let Some(hostname) = listening {
                 call.sessions.hooks().file_opens.listen(
                     hostname,
+                    app,
                     listener_filter,
                     Arc::clone(&closed),
                 );
@@ -764,11 +775,13 @@ fn snapshot(
 }
 
 /// What a subscription asks for: its filter, where it starts, and the Mac it says it is on
-/// (`hostname`, #906), which makes it a listening app when its filter passes `file.opened`.
+/// (`hostname`, #906), which makes it a listening app when its filter passes `file.opened`, and
+/// the app instance it says it is (`app`).
 struct Asked {
     filter: Filter,
     start: Start,
     hostname: Option<String>,
+    app: Option<String>,
 }
 
 /// What `call`'s params ask for, or why they are refused: bad input first, then a `session` that
@@ -783,6 +796,7 @@ fn parse(call: &Call) -> Result<Asked, ApiError> {
     let workroom = text("workroom")?;
     let target = text("session")?;
     let hostname = text("hostname")?.filter(|hostname| !hostname.is_empty());
+    let app = text("app")?.filter(|app| !app.is_empty());
     let all = match params.get("all") {
         None | Some(Value::Null) => false,
         Some(Value::Bool(all)) => *all,
@@ -872,6 +886,7 @@ fn parse(call: &Call) -> Result<Asked, ApiError> {
         },
         start,
         hostname,
+        app,
     })
 }
 

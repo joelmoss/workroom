@@ -24,8 +24,8 @@ fn macs(names: &[&str]) -> Vec<String> {
 }
 
 /// The Mac showing the caller's pane opens the tab; with none, the first Mac attached to the
-/// caller's workroom; and when the Mac those pick has no app listening (an older app), or there
-/// is no caller, the first app listening. With no app listening, none.
+/// caller's workroom; each only when an app listens there (not an older app), else the next; with
+/// neither, or no caller, the first app listening. With no app listening, none.
 #[test]
 fn the_mac_is_the_callers_then_the_workrooms_first_then_the_first_listening() {
     let caller = [
@@ -49,9 +49,14 @@ fn the_mac_is_the_callers_then_the_workrooms_first_then_the_first_listening() {
         choose_mac(Some(&[]), &scope, &all).as_deref(),
         Some("mac-a")
     );
-    // The Mac picked has no app listening: the first that does.
+    // The showing Mac has no app listening: the first attached to the workroom that has one.
     assert_eq!(
         choose_mac(Some(&caller), &scope, &macs(&["mac-d", "mac-a"])).as_deref(),
+        Some("mac-a")
+    );
+    // Neither has one: the first app listening.
+    assert_eq!(
+        choose_mac(Some(&caller), &scope, &macs(&["mac-d"])).as_deref(),
         Some("mac-d")
     );
     // From no session.
@@ -62,6 +67,21 @@ fn the_mac_is_the_callers_then_the_workrooms_first_then_the_first_listening() {
     stale[1].keepalive = KeepaliveState::Stale;
     assert_eq!(
         choose_mac(Some(&[]), &stale, &all).as_deref(),
+        Some("mac-b")
+    );
+}
+
+/// When the showing Mac has no app listening, the workroom's attached Mac that has one is chosen
+/// before the first app listening, even when the showing Mac attached first.
+#[test]
+fn a_showing_mac_not_listening_falls_to_the_workrooms_attached_mac() {
+    let caller = [client(1, ClientKind::Pane, "mac-a", 10, true)];
+    let scope = [
+        client(1, ClientKind::Pane, "mac-a", 10, true),
+        client(2, ClientKind::Pane, "mac-b", 20, false),
+    ];
+    assert_eq!(
+        choose_mac(Some(&caller), &scope, &macs(&["mac-c", "mac-b"])).as_deref(),
         Some("mac-b")
     );
 }
@@ -101,7 +121,7 @@ fn a_requests_parameters_are_checked_before_anything_is_looked_up() {
     }
 }
 
-/// A file opens as it is, its folder's real path in front of its own name; a missing one in a
+/// A file opens as its real path, links on the way resolved; a missing one in a
 /// folder that exists is a new file; a folder is refused, and a missing folder is `NotFound`.
 #[test]
 fn a_path_is_a_file_a_new_file_or_refused() {
@@ -130,6 +150,30 @@ fn a_path_is_a_file_a_new_file_or_refused() {
     );
 }
 
+/// A link at the leaf to a file opens as the real file, wherever it leads; a link to nothing is
+/// a new file, its folder's real path in front of its own name.
+#[test]
+fn a_link_to_a_file_opens_as_the_real_file() {
+    let dir = crate::commands::Scratch::in_temp("wr-file-open-link");
+    let real = std::fs::canonicalize(&*dir).unwrap();
+    std::fs::create_dir(dir.join("a")).unwrap();
+    std::fs::create_dir(dir.join("b")).unwrap();
+    std::fs::write(dir.join("b/real.txt"), "real").unwrap();
+    std::os::unix::fs::symlink("../b/real.txt", dir.join("a/link.txt")).unwrap();
+    std::os::unix::fs::symlink("../b/none.txt", dir.join("a/dangling.txt")).unwrap();
+    let at = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let real_at = |name: &str| real.join(name).to_string_lossy().into_owned();
+
+    assert_eq!(
+        checked(&at("a/link.txt")),
+        Ok((real_at("b/real.txt"), false))
+    );
+    assert_eq!(
+        checked(&at("a/dangling.txt")),
+        Ok((real_at("a/dangling.txt"), true))
+    );
+}
+
 /// A `file.opened` from a session reaches the subscribers of its workroom and of every scope
 /// unfiltered, and one from no session reaches every subscriber.
 #[test]
@@ -139,7 +183,15 @@ fn a_file_opened_reaches_its_callers_scope_or_from_no_session_everyone() {
         scope: Some(json!({"kind": "workroom", "id": workroom})),
         ..Filter::default()
     };
-    let from_wr1 = event(&asked, "r", false, Some("s-1"), Some("wr-1"), Some("mac"));
+    let from_wr1 = event(
+        &asked,
+        "r",
+        false,
+        Some("s-1"),
+        Some("wr-1"),
+        Some("mac"),
+        None,
+    );
     assert!(scoped("wr-1").passes(&from_wr1, false));
     assert!(!scoped("wr-2").passes(&from_wr1, false));
     assert!(Filter::default().passes(&from_wr1, false));
@@ -149,7 +201,7 @@ fn a_file_opened_reaches_its_callers_scope_or_from_no_session_everyone() {
     };
     assert!(session("s-1").passes(&from_wr1, false));
     assert!(!session("s-2").passes(&from_wr1, false));
-    let outside = event(&asked, "r", false, None, None, Some("mac"));
+    let outside = event(&asked, "r", false, None, None, Some("mac"), None);
     assert!(scoped("wr-2").passes(&outside, false));
     assert!(session("s-2").passes(&outside, false));
     let other_types = Filter {
@@ -169,8 +221,75 @@ fn listening(mac: &str) -> (SessionStore, Arc<AtomicBool>) {
     sessions
         .hooks()
         .file_opens
-        .listen(mac.into(), Filter::default(), Arc::clone(&ended));
+        .listen(mac.into(), None, Filter::default(), Arc::clone(&ended));
     (sessions, ended)
+}
+
+/// Of two apps listening on one Mac, the first to subscribe is the one the event names; one that
+/// named no app is null.
+#[test]
+fn of_two_apps_on_the_mac_the_first_to_subscribe_is_named() {
+    let (_dir, path) = temp_file();
+    let sessions = SessionStore::new();
+    let registry = &sessions.hooks().file_opens;
+    let flag = || Arc::new(AtomicBool::new(false));
+    let (anon, a, b) = (flag(), flag(), flag());
+    registry.listen("mac-z".into(), None, Filter::default(), Arc::clone(&anon));
+    registry.listen(
+        "mac".into(),
+        Some("a".into()),
+        Filter::default(),
+        Arc::clone(&a),
+    );
+    registry.listen(
+        "mac".into(),
+        Some("b".into()),
+        Filter::default(),
+        Arc::clone(&b),
+    );
+    let hearing = registry.hearing(&json!({"event": name::FILE_OPENED, "by": null,
+                                           "workroom": null}));
+    let caller = [client(1, ClientKind::Pane, "mac", 10, true)];
+    assert_eq!(
+        choose(Some(&caller), &caller, &hearing),
+        Some(Hearer {
+            hostname: "mac".into(),
+            app: Some("a".into())
+        })
+    );
+    assert_eq!(
+        choose(None, &[], &hearing),
+        Some(Hearer {
+            hostname: "mac-z".into(),
+            app: None
+        })
+    );
+
+    // Through `open`: the event names "a", and a report from no listening connection is taken
+    // as a's.
+    anon.store(true, Ordering::SeqCst);
+    let (sent, id) = opening(
+        &sessions,
+        json!({"path": path, "wait": true}),
+        ANSWER,
+        Arc::new(AtomicBool::new(false)),
+    );
+    let id = id.expect("held");
+    let told = registry.lock().pending[&id].event.clone();
+    assert_eq!(told["hostname"], "mac");
+    assert_eq!(told["app"], "a");
+    report_of(&sessions, json!({"request": id, "state": "opened"})).unwrap();
+    assert!(next(&sent).1);
+    // b ending doesn't end the wait; a ending does.
+    b.store(true, Ordering::SeqCst);
+    assert!(
+        sent.recv_timeout(RECHECK * 3).is_err(),
+        "b ending ended the wait"
+    );
+    a.store(true, Ordering::SeqCst);
+    let (result, more) = next(&sent);
+    assert_eq!(result.unwrap_err().kind, kind::APP_NOT_LISTENING);
+    assert!(!more);
 }
 
 /// Runs `open` for `params` on a thread of its own, answering within `within`, and the request's
@@ -442,6 +561,7 @@ fn the_answering_app_is_the_reporting_connections_then_the_named_macs() {
     let (a, b, c) = (flag(), flag(), flag());
     let listener = |mac: &str, ended: &Arc<AtomicBool>| Listener {
         hostname: mac.into(),
+        app: None,
         filter: Filter::default(),
         ended: Arc::clone(ended),
     };

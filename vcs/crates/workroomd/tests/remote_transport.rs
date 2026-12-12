@@ -3196,7 +3196,7 @@ fn over_ssh_workroom_open_in_a_host_pane_reaches_the_app_listening_for_it() {
             "event": "file.opened", "boot": opened["boot"], "revision": opened["revision"],
             "request": request, "path": format!("{dir}/notes.md"), "line": 3, "column": null,
             "split": null, "wait": false, "new_file": false, "by": session,
-            "workroom": workroom, "hostname": mac,
+            "workroom": workroom, "hostname": mac, "app": null,
         })
     );
     let report = app.take_stream();
