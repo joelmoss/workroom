@@ -233,15 +233,18 @@ final class TerminalInputWireTests: XCTestCase {
     let types = TerminalInputEvent.subscribedTypes(hostname: "studio")
     let request = try XCTUnwrap(
       JSONSerialization.jsonObject(
-        with: TerminalInputEvent.subscribeRequest(types: types, hostname: "studio"))
+        with: TerminalInputEvent.subscribeRequest(
+          types: types, hostname: "studio", app: "com.example.app"))
         as? [String: Any])
     let params = try XCTUnwrap(request["params"] as? [String: Any])
     XCTAssertEqual(params["hostname"] as? String, "studio")
+    XCTAssertEqual(params["app"] as? String, "com.example.app")
     XCTAssertEqual((params["types"] as? [String])?.last, "file.opened")
 
     let unnamed = try XCTUnwrap(
       JSONSerialization.jsonObject(with: TerminalInputEvent.subscribeRequest) as? [String: Any])
     XCTAssertNil((unnamed["params"] as? [String: Any])?["hostname"])
+    XCTAssertNil((unnamed["params"] as? [String: Any])?["app"])
     XCTAssertEqual(
       TerminalInputEvent.subscribedTypes(hostname: nil), TerminalInputEvent.subscribedTypes)
   }
@@ -250,14 +253,15 @@ final class TerminalInputWireTests: XCTestCase {
   func testAFileOpenIsRead() throws {
     let id = session.uuidString.lowercased()
     let event =
-      #"{"event":"file.opened","boot":"b","revision":9,"request":"r1","path":"/w/app/main.rs","line":12,"column":4,"split":"right","wait":true,"new_file":false,"by":"\#(id)","workroom":"wr-1","hostname":"studio"}"#
+      #"{"event":"file.opened","boot":"b","revision":9,"request":"r1","path":"/w/app/main.rs","line":12,"column":4,"split":"right","wait":true,"new_file":false,"by":"\#(id)","workroom":"wr-1","hostname":"studio","app":"com.example.app"}"#
     XCTAssertEqual(
       try reply(#"{"revision":1,"more":true,"result":\#(event)}"#),
       .event(
         .fileOpened(
           FileOpenRequest(
             request: "r1", path: "/w/app/main.rs", line: 12, column: 4, split: .right, wait: true,
-            newFile: false, by: session, workroom: "wr-1", hostname: "studio")),
+            newFile: false, by: session, workroom: "wr-1", hostname: "studio",
+            app: "com.example.app")),
         more: true))
   }
 

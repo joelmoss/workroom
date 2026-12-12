@@ -737,9 +737,12 @@ public final class DaemonClient: @unchecked Sendable {
   ) async throws -> TerminalInputAvailability {
     guard helloVersion >= DaemonHandshake.minTerminalAPIVersion else { return .unsupported }
     let wanted = TerminalInputEvent.subscribedTypes(hostname: hostname)
+    // This app among any others on the same Mac (Release beside Nightly on one host's daemon):
+    // the daemon names the one that opens a file (`FileOpenRequest.app`).
+    let app = Bundle.main.bundleIdentifier
     let first = try await subscribe(
-      TerminalInputEvent.subscribeRequest(types: wanted, hostname: hostname), timeout: timeout,
-      onEvent: onEvent)
+      TerminalInputEvent.subscribeRequest(types: wanted, hostname: hostname, app: app),
+      timeout: timeout, onEvent: onEvent)
     guard first == .unsupported else { return first }
     // A daemon that knows one of the types refuses them all (one from before `session.labelled`,
     // #694, or before `session.input`): asked which it knows, it is subscribed to those, so one
@@ -753,8 +756,8 @@ public final class DaemonClient: @unchecked Sendable {
       "terminal API on \(String(describing: self.host), privacy: .public): subscribed to \(types.joined(separator: ","), privacy: .public), all this daemon has of \(wanted.joined(separator: ","), privacy: .public)"
     )
     return try await subscribe(
-      TerminalInputEvent.subscribeRequest(types: types, hostname: hostname), timeout: timeout,
-      onEvent: onEvent)
+      TerminalInputEvent.subscribeRequest(types: types, hostname: hostname, app: app),
+      timeout: timeout, onEvent: onEvent)
   }
 
   /// Tells the daemon how a `workroom open` went (`file.report`, #906): opened, focused, failed,
