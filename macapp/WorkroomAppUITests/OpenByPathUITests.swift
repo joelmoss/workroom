@@ -33,6 +33,7 @@ final class OpenByPathUITests: XCTestCase {
     if changesTab.waitForExistence(timeout: 10), !changesTab.isSelected { changesTab.click() }
     let row = element(app, id: "changes.file.\(path)")
     XCTAssertTrue(row.waitForExistence(timeout: 10), "Changes lists \(path)")
+    XCTAssertTrue(row.isHittable, "\(path)'s row is in view")
     row.click()
     let edit = element(app, id: "pane.toolbar.editFile")
     XCTAssertTrue(edit.waitForExistence(timeout: 10), "a diff offers Edit File")

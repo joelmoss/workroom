@@ -1841,7 +1841,9 @@ import os
         base.append(ChangedFile(path: conflictedFilePath, change: .conflicted))
       }
       if binaryFile {
-        base.append(ChangedFile(path: binaryFileName, change: .added))
+        // First, so its row is in view: the list's last rows sit under History, where a click
+        // opens a commit.
+        base.insert(ChangedFile(path: binaryFileName, change: .added), at: 0)
       }
       if hugeChangeSet {
         // Comfortably past `CommitSheet.renderCap` (200).
