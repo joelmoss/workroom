@@ -625,9 +625,14 @@ impl Web {
             .strip_prefix("http://")
             .and_then(|_| origin(releases))
             .map(str::to_string);
+        #[expect(
+            deprecated,
+            reason = "rustls 0.23.48 deprecates ring for lacking post-quantum key exchange; we keep ring (no aws-lc, see workroomd/Cargo.toml) until rustls 0.24 settles the provider split"
+        )]
+        let provider = rustls::crypto::ring::default_provider();
         let tls = ureq::tls::TlsConfig::builder()
             .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-            .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .unversioned_rustls_crypto_provider(Arc::new(provider))
             .build();
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)

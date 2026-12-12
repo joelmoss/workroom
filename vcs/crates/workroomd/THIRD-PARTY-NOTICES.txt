@@ -3863,7 +3863,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Rust crates under MIT: rustls 0.23.47, rustls-native-certs 0.8.5
+Rust crates under MIT: rustls 0.23.49, rustls-native-certs 0.8.5
 ------------------------------------------------------------------------------
 
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
@@ -4219,7 +4219,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-Rust crates under MIT: ureq 3.5.2
+Rust crates under MIT: ureq 3.6.0
 ------------------------------------------------------------------------------
 
 MIT License
