@@ -1694,6 +1694,10 @@ import os
       let seededMarkdown = workroomDir.appendingPathComponent(seededMarkdownFileName)
       try? seededMarkdownContent.write(to: seededMarkdown, atomically: true, encoding: .utf8)
       if goToFile { seedGoToFileListing(workroomDir.path) }
+      if binaryFile {
+        try? Data([0x89, 0x50, 0x4E, 0x47, 0x00, 0x00, 0x01, 0x02]).write(
+          to: workroomDir.appendingPathComponent(binaryFileName))
+      }
       return [Project(path: projectDir.path, vcs: vcs, workrooms: workrooms)]
     }
 
@@ -1703,6 +1707,14 @@ import os
     /// gets a listing of its own for Go to File to search: the two files seeded in it and a few
     /// that are only listed.
     static var goToFile: Bool { fixtureFlag && flag("WorkroomUITestGoToFile") }
+
+    /// When set (`-WorkroomUITestBinaryFile 1`), the fixture workroom holds a binary file,
+    /// `binaryFileName`, listed in Changes, so a file tab's placeholder and its actions (#906) are
+    /// reachable. Opt-in, as it adds a Changes row other tests count.
+    static var binaryFile: Bool { fixtureFlag && flag("WorkroomUITestBinaryFile") }
+
+    /// The binary file `binaryFile` seeds: the diff fixture reads it as binary too.
+    static let binaryFileName = "binary.bin"
 
     /// The paths the Go to File fixture lists, beside the seeded files.
     static let goToFileListedPaths = [
@@ -1827,6 +1839,9 @@ import os
       ]
       if conflicted {
         base.append(ChangedFile(path: conflictedFilePath, change: .conflicted))
+      }
+      if binaryFile {
+        base.append(ChangedFile(path: binaryFileName, change: .added))
       }
       if hugeChangeSet {
         // Comfortably past `CommitSheet.renderCap` (200).

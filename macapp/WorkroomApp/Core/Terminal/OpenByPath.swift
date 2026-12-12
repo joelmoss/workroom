@@ -173,9 +173,14 @@ final class OpenByPath {
       }
     case .file(let file):
       if TerminalLinkOpener.isUnshowable(file.path) {
-        // Never run what a terminal printed: a file whose app would run it shows in Finder.
+        // Never run what a terminal printed: only a file its app just shows is opened; any other
+        // shows in Finder.
         let url = URL(fileURLWithPath: file.path)
-        if TerminalLinkOpener.launchesCode(url) { revealInFinder(url) } else { openInDefaultApp(url) }
+        if let inert = TerminalLinkOpener.inertFile(url) {
+          openInDefaultApp(inert)
+        } else {
+          revealInFinder(url)
+        }
         return
       }
       let caller = Caller(holder: holder, target: target, tab: tabID, hadFocus: true)
