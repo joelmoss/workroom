@@ -19,6 +19,8 @@ struct PlainFileViewer: View {
   /// Where the file is read when it isn't a path on this Mac: a remote workroom's location on its
   /// host (#253). nil resolves `directory` locally.
   var repositoryLocation: RepositoryLocation? = nil
+  /// The name of the host a remote file is on, for the placeholder of a file it can't show.
+  var hostName: String? = nil
   /// Whether this pane holds focus — only the focused file viewer feeds the find model and shows the
   /// find bar / match highlights (the model is shared, since only one pane searches at a time).
   var isFocused: Bool = true
@@ -227,13 +229,38 @@ struct PlainFileViewer: View {
     case .ready:
       fileBody(document)
     case .binary:
-      MessageState("Binary file", systemImage: "doc.fill", detail: "No preview available.")
+      unshowable("Binary file", detail: "Workroom can't show binary files.")
     case .tooLarge:
-      MessageState(
-        "File too large to preview", systemImage: "doc.fill",
-        detail: "Open it in your editor (⌘-click in the Files list).")
+      unshowable("File too large to preview", detail: "Workroom can't show files over 8 MB.")
     case .failed(let reason):
       MessageState("Can't open file", systemImage: "exclamationmark.triangle", detail: reason)
+    }
+  }
+
+  /// The file's path on this Mac, or nil for a file on a host.
+  private var localURL: URL? {
+    guard repositoryLocation == nil else { return nil }
+    let path = descriptor.absolutePath ?? (directory as NSString).appendingPathComponent(descriptor.path)
+    return URL(fileURLWithPath: path)
+  }
+
+  /// A file a file tab can't show (#906): binary, or over 8 MB. On this Mac, it can still be opened
+  /// in the app macOS opens it with, or shown in Finder; on a host, no app on this Mac can open it.
+  @ViewBuilder private func unshowable(_ title: String, detail: String) -> some View {
+    if let url = localURL {
+      MessageState(title, systemImage: "doc.fill", detail: detail) {
+        Button("Open with Default App") { NSWorkspace.shared.open(url) }
+          .buttonStyle(.borderedProminent)
+          .help("Open the file in the app macOS opens it with")
+          .accessibilityIdentifier("file.unshowable.openDefault")
+        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+          .help("Show the file in Finder")
+          .accessibilityIdentifier("file.unshowable.revealInFinder")
+      }
+    } else {
+      MessageState(
+        title, systemImage: "doc.fill",
+        detail: "\(detail) It's on \(hostName ?? "its host"), so no app on this Mac can open it.")
     }
   }
 

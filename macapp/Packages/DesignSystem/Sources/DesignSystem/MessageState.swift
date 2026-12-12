@@ -2,16 +2,22 @@ import SwiftUI
 
 /// What a pane shows instead of its content when there is none to show, or it failed to load: a
 /// glyph, a title and an optional detail line, centred in all the space the pane has. Failures
-/// pass `exclamationmark.triangle`.
-public struct MessageState: View {
+/// pass `exclamationmark.triangle`. `actions`, when given, are buttons under the detail: what the
+/// user can do instead, the default one first.
+public struct MessageState<Actions: View>: View {
   let title: String
   let systemImage: String
   let detail: String?
+  let actions: Actions
 
-  public init(_ title: String, systemImage: String, detail: String? = nil) {
+  public init(
+    _ title: String, systemImage: String, detail: String? = nil,
+    @ViewBuilder actions: () -> Actions
+  ) {
     self.title = title
     self.systemImage = systemImage
     self.detail = detail
+    self.actions = actions()
   }
 
   public var body: some View {
@@ -22,9 +28,20 @@ public struct MessageState: View {
         Text(detail).font(FontRole.detail).foregroundStyle(.tertiary)
           .multilineTextAlignment(.center).lineLimit(3)
       }
+      if Actions.self != EmptyView.self {
+        HStack(spacing: Spacing.s) { actions }
+          .controlSize(.regular)
+          .padding(.top, Spacing.s)
+      }
     }
     .padding(Spacing.xxxl)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+  }
+}
+
+extension MessageState where Actions == EmptyView {
+  public init(_ title: String, systemImage: String, detail: String? = nil) {
+    self.init(title, systemImage: systemImage, detail: detail) { EmptyView() }
   }
 }
 

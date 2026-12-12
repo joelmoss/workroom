@@ -70,6 +70,11 @@ struct DiffViewer: View {
   var cannedDiffs: AppServices.CannedDiffs? = nil
   /// Compare's sides as they now are (#897): a change loads the diff again in place.
   var revision = 0
+  /// Where the tab's Edit File puts the caret (#906): fed the loaded diff, the line last clicked
+  /// and the hunks on screen. Nil keeps no position.
+  var editPosition: DiffEditPosition? = nil
+  /// The header's Edit File (#906), for a diff whose header shows (a commit's). Nil shows none.
+  var onEditFile: (() -> Void)? = nil
   #if DEBUG
     /// Test-only observation seam for the stale-load regression test — fires with the `LoadState`
     /// this SPECIFIC instance just committed. Per-instance (a `@MainActor` closure the test owns),
@@ -88,6 +93,10 @@ struct DiffViewer: View {
   /// side-by-side show the same lines in a different visual order (see `FindIndex`), so `⌘G` must
   /// step through whichever order is on screen right now.
   @State private var isSideBySideActive = false
+  /// The diff line under the pointer, and its hunk: what a click makes Edit File's caret line.
+  /// A line's text takes the click itself (`.textSelection`), so the click is heard by a monitor.
+  @State private var hoveredLine: (hunk: Int, line: UnifiedDiff.Line)?
+  @State private var clickMonitor: Any?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   /// The global default diff layout (issue #66), used when this tab has no `viewModeOverride`. A
   /// narrow pane additionally falls back to unified (see `sideBySideMinWidth`).
@@ -141,6 +150,10 @@ struct DiffViewer: View {
     }
     .task(id: request.key) {
       guard await loader.loadIfNeeded(request) else { return }
+      if case .loaded(let diff) = loader.state {
+        editPosition?.descriptor = descriptor
+        editPosition?.diff = diff
+      }
       if isFocused { find.setSource(findLines(sideBySide: isSideBySideActive)) }
       #if DEBUG
         onCommit?(loader.state)
@@ -152,6 +165,40 @@ struct DiffViewer: View {
     .task(id: highlightKey(for: request.key)) {
       await loader.applyHighlight(request, key: highlightKey(for: request.key), tokens: tokens)
     }
+    .onAppear { watchClicks() }
+    .onDisappear {
+      if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+      clickMonitor = nil
+    }
+  }
+
+  /// Hears a click on a diff line, which the line's selectable text takes before any gesture of
+  /// the row's could: the line under the pointer becomes Edit File's caret line. The event goes on
+  /// to the text as ever.
+  private func watchClicks() {
+    guard editPosition != nil, clickMonitor == nil else { return }
+    clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+      if let hovered = hoveredLine { editPosition?.clicked(hunk: hovered.hunk, line: hovered.line) }
+      return event
+    }
+  }
+
+  /// A diff row's part in Edit File's position (#906): which hunks are on screen, and which line
+  /// a click lands on.
+  private func editTracked<V: View>(_ row: V, hunk: Int, line: UnifiedDiff.Line?) -> some View {
+    row
+      .onAppear { editPosition?.appeared(hunk: hunk) }
+      .onDisappear { editPosition?.disappeared(hunk: hunk) }
+      .onContinuousHover { phase in
+        switch phase {
+        // Set only when it changes: this fires on every move of the pointer.
+        case .active:
+          if let line, hoveredLine?.hunk != hunk || hoveredLine?.line != line {
+            hoveredLine = (hunk, line)
+          }
+        case .ended: if hoveredLine?.line == line { hoveredLine = nil }
+        }
+      }
   }
 
   /// This view's inputs as the loader takes them.
@@ -183,7 +230,7 @@ struct DiffViewer: View {
     case .tooLarge:
       MessageState(
         "Diff too large to show", systemImage: "doc.fill",
-        detail: "Open the file in your editor (⌘-click in the Files list).")
+        detail: "Workroom can't show diffs over 3 MB. Edit File opens the file itself.")
     case .failed(let reason):
       MessageState("Diff unavailable", systemImage: "exclamationmark.triangle", detail: reason)
     }
@@ -226,6 +273,16 @@ struct DiffViewer: View {
       .accessibilityElement(children: .combine)
       if let binding = headerModeBinding {
         DiffModeSwitch(mode: binding.wrappedValue ?? diffViewMode) { binding.wrappedValue = $0 }
+      }
+      if let onEditFile {
+        let deleted = descriptor.change == .deleted
+        Button(action: onEditFile) {
+          Label("Edit File", systemImage: "pencil").labelStyle(.iconOnly)
+        }
+        .buttonStyle(.borderless)
+        .disabled(deleted)
+        .help(PaneTitleBar.editFileHelp(deleted: deleted))
+        .accessibilityIdentifier("diff.header.editFile")
       }
     }
     .padding(.horizontal, 10).padding(.vertical, 5)
@@ -306,8 +363,8 @@ struct DiffViewer: View {
           headerNote("Renamed from \(from)")
             .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
         }
-        ForEach(Array(diff.hunks.enumerated()), id: \.offset) { _, hunk in
-          hunkHeader(hunk.header)
+        ForEach(Array(diff.hunks.enumerated()), id: \.offset) { index, hunk in
+          editTracked(hunkHeader(hunk.header), hunk: index, line: nil)
             .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
           // `Identifiable`-based (not a second `.id()` modifier layered on an `id: \.offset` ForEach):
           // two identity mechanisms on the same rows made `List`/`ScrollViewReader` abandon lazy row
@@ -315,7 +372,7 @@ struct DiffViewer: View {
           // WORKROOM-2T class regression). One identity, used directly, keeps virtualization intact.
           ForEach(hunk.lines.map { IdentifiedDiffLine(id: DiffLineID.id(for: $0), line: $0) }) {
             item in
-            lineRow(item.line)
+            editTracked(lineRow(item.line), hunk: index, line: item.line)
               .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
           }
         }
@@ -344,7 +401,7 @@ struct DiffViewer: View {
             .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
         }
         ForEach(Array(diff.hunks.enumerated()), id: \.offset) { index, hunk in
-          hunkHeader(hunk.header)
+          editTracked(hunkHeader(hunk.header), hunk: index, line: nil)
             .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
           // See the matching comment in `unifiedBody`: `Identifiable`-based, not a second `.id()`.
           ForEach(
@@ -352,7 +409,8 @@ struct DiffViewer: View {
               IdentifiedSideBySideRow(id: Self.rowID(for: $0), row: $0)
             }
           ) { item in
-            sideBySideRow(item.row)
+            // The new side's line, the file's own, else the removed line on the old side.
+            editTracked(sideBySideRow(item.row), hunk: index, line: item.row.right ?? item.row.left)
               .listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
           }
         }

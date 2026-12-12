@@ -273,13 +273,12 @@ enum TabContent {
   }
 
   /// The file this content shows as an absolute path: under the folder it was opened from when
-  /// that isn't the target's own (a Quick Terminal's or terminal group's file tab, opened from a
-  /// terminal's repository), else under `target`'s folder. Nil where `filePath` is.
+  /// that isn't the target's own (`fileRoot`: a Quick Terminal's or terminal group's file tab
+  /// opened from a terminal's repository, a followed repository's diff, a file opened by path),
+  /// else under `target`'s folder. Nil where `filePath` is.
   func absoluteFilePath(in target: TerminalTarget) -> String? {
     guard let path = filePath else { return nil }
-    var folder = target.path
-    if case .file(let file) = self, let root = file.root { folder = root }
-    return (folder as NSString).appendingPathComponent(path)
+    return ((fileRoot ?? target.path) as NSString).appendingPathComponent(path)
   }
 
   /// The full repo-relative path of the file this content shows (issue #136) — see
@@ -296,6 +295,12 @@ enum TabContent {
     // names the selected file (`showsFileHeader`), so a footer path would just duplicate it.
     case .terminal, .changeset, .agents: return nil
     }
+  }
+
+  /// A file tab of a file opened by path from outside its target's working tree (#906).
+  var isOutsideWorkroom: Bool {
+    if case .file(let f) = self { return f.byPath }
+    return false
   }
 
   /// The folder `filePath` is relative to when it is not the tab's target's own: a followed
@@ -448,7 +453,8 @@ extension TabSession {
         file: FilePayload(
           path: descriptor.path, isPreview: descriptor.isPreview,
           markdownPreview: tab.markdownPreviewOverride, root: descriptor.root,
-          zoom: tab.fileZoom == 0 ? nil : tab.fileZoom, softWrap: tab.softWrapOverride))
+          zoom: tab.fileZoom == 0 ? nil : tab.fileZoom, softWrap: tab.softWrapOverride,
+          byPath: descriptor.byPath ? true : nil))
     case .changeset(let descriptor):
       self.init(
         key: key, kind: Self.changesetKind,
@@ -483,7 +489,9 @@ extension TabSession {
     case Self.fileKind:
       guard let payload = file else { return nil }
       return .file(
-        FileDescriptor(path: payload.path, isPreview: payload.isPreview, root: payload.root))
+        FileDescriptor(
+          path: payload.path, isPreview: payload.isPreview, root: payload.root,
+          byPath: payload.byPath ?? false))
     case Self.changesetKind:
       guard let payload = changeset else { return nil }
       return .changeset(
@@ -1281,6 +1289,7 @@ final class TerminalPanes {
   private func discard(_ tabID: TerminalTab.ID) {
     paneWillChange.send()
     tabRegistry.remove(tabID)
+    DiffEditPosition.forget(tab: tabID)
   }
 
   // MARK: Session capture (issue #46)

@@ -1132,27 +1132,20 @@ extension View {
         }
         .pickerStyle(.inline)
         Divider()
-        // Open the working file in the in-app viewer (issue #117), alongside the external-editor
-        // "Open File in…" below — mirrors the Changes-panel row menu. Both no-op / disabled for a
-        // deleted source (no working copy).
+        // Edit File (#906): the working file in a normal file tab, at the diff's line. Disabled for
+        // a deleted source, which has no working copy.
         //
         // `for: target`, like every other action in this menu: it is attached to a specific chip AND
         // to the pane body, so in a workroom split it can be raised on a workroom that isn't the
-        // selected one — and the no-target overload resolves `selectedTarget`, which would open the
-        // file into the other workroom's strip (issue #150).
+        // selected one (issue #150).
         Button {
-          host.openFilePreview(path: descriptor.path, root: descriptor.repositoryRoot, for: target)
+          host.editFile(
+            of: descriptor, atLine: DiffEditPosition.of(tab: tab.id).line, in: target)
         } label: {
-          Label("Open File", systemImage: "doc.text")
+          Label("Edit File", systemImage: "pencil")
         }
         .disabled(descriptor.change == .deleted)
-        Button {
-          host.openDiffTabFile(descriptor, for: target)
-        } label: {
-          Label("Open File in…", systemImage: "arrow.up.forward.app")
-        }
-        // A remote workroom's files aren't on this Mac.
-        .disabled(descriptor.change == .deleted || target.isMissing)
+        .help(PaneTitleBar.editFileHelp(deleted: descriptor.change == .deleted))
         if tab.isPreview {
           Button {
             panes.persist(tab.id, for: target)
@@ -1198,13 +1191,26 @@ extension View {
       }
       // A changeset (commit detail) tab has no per-file actions of its own, but still offers "Keep
       // Open" while previewed (issue #59) — same pin affordance as diff/file panes.
-      if case .changeset = tab.content, tab.isPreview {
-        Button {
-          panes.persist(tab.id, for: target)
-        } label: {
-          Label("Keep Open", systemImage: "pin")
+      if case .changeset = tab.content {
+        // Edit File (#906) for the commit's file on screen, once its diff has loaded.
+        let position = DiffEditPosition.of(tab: tab.id)
+        if let diff = position.descriptor {
+          Button {
+            host.editFile(of: diff, atLine: position.line, in: target)
+          } label: {
+            Label("Edit File", systemImage: "pencil")
+          }
+          .disabled(diff.change == .deleted)
+          .help(PaneTitleBar.editFileHelp(deleted: diff.change == .deleted))
         }
-        Divider()
+        if tab.isPreview {
+          Button {
+            panes.persist(tab.id, for: target)
+          } label: {
+            Label("Keep Open", systemImage: "pin")
+          }
+        }
+        if position.descriptor != nil || tab.isPreview { Divider() }
       }
       // Membership in ANY group — visible or hidden (a group persists while a solo tab is focused),
       // so "Remove from Split" still works for a member of an off-screen group.

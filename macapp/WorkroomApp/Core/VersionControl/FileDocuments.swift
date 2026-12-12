@@ -342,6 +342,14 @@ extension FileDocuments.Key {
   /// The file a file tab of `target` shows: under the descriptor's own root when it has one (a
   /// followed folder's file, #809), otherwise the target's, on the target's host.
   init(file descriptor: FileDescriptor, in target: TerminalTarget) {
+    if descriptor.byPath, let folder = descriptor.root {
+      // A file opened by path (#906) is on the target's machine, in its own folder there: read
+      // and saved with that folder as its root, so `.git/` is no part of the path it is judged by.
+      self.init(
+        directory: folder, path: descriptor.path,
+        location: target.remoteHost.flatMap { try? RepositoryLocation.remote(host: $0, path: folder) })
+      return
+    }
     self.init(
       directory: descriptor.root ?? target.path, path: descriptor.path,
       location: descriptor.root == nil ? target.remoteLocation : nil)
@@ -420,6 +428,10 @@ final class FileDocument {
   private(set) var access: FileAccess = .writable
   /// A save is under way. Typing goes on meanwhile.
   private(set) var isSaving = false
+  /// A **new file** (#906): opened by `workroom open` at a path that doesn't exist yet, in a folder
+  /// that does. It starts empty and clean, its first save creates the file (even while clean), and
+  /// closing it unsaved creates nothing. False once a save, or someone else, creates it.
+  private(set) var isNewFile = false
   /// Why the last save failed; nil once one succeeds. Each of the document's tabs shows it.
   private(set) var saveFailure: FileSaveFailure?
   /// Set when a save found the file changed on disk since it was loaded: the hash of what is there
@@ -596,8 +608,27 @@ final class FileDocument {
     }
   }
 
+  /// Makes the buffer a new file (#906): empty, clean and ready to type in, with no read of a file
+  /// that isn't there. A buffer that has read a file already is left as it is: the file exists.
+  func startAsNewFile() {
+    guard !hasRead || status != .ready else { return }
+    reading?.cancel()
+    reading = nil
+    isNewFile = true
+    hasRead = true
+    grammar = SyntaxLanguage.grammar(forPath: key.path, firstLine: nil)
+    savedText = ""
+    savedTextUnknown = false
+    savedSHA256 = FileContents.sha256(of: Data())
+    savedMode = nil
+    setAccess(.writable)
+    status = .ready
+    replaceText(with: "")
+    updateDirty()
+  }
+
   private func performRead() async {
-    guard !isDirty, !isSaving else { return }
+    guard !isDirty, !isSaving, !isNewFile else { return }
     let started = (revision: revision, saves: saves)
     let outcome = await readFile()
     // Typed into, or saved, while it was read, even if since saved clean again: what is on
@@ -777,6 +808,9 @@ final class FileDocument {
       return
     }
     switch outcome {
+    case .failure(FileServiceError.notFound) where isNewFile:
+      // A new file not saved yet: there is nothing on disk to be in step with.
+      settle(.inStep)
     case .failure(FileServiceError.notFound):
       // Only text that was shown can be saved again; a tab that never loaded keeps saying the
       // file is unavailable.
@@ -796,6 +830,8 @@ final class FileDocument {
 
   /// What a check read.
   private func took(_ contents: FileContents) {
+    // A new file someone else created: from now on it is the file there.
+    isNewFile = false
     if contents.sha256 == savedSHA256 || contents.sha256 == keptOver {
       settle(.inStep)
       // Its permissions may have changed alone: a file deleted later gets these back (#934 review).
@@ -1154,9 +1190,8 @@ final class FileDocument {
   /// its tabs show what was written, as one step that ⌘Z takes back.
   @discardableResult
   func save(overwriting diskSHA256: String? = nil) -> Task<Void, Never>? {
-    guard isEditable, !isSaving, isDirty || disk == .deleted || diskSHA256 != nil else {
-      return nil
-    }
+    guard isEditable, !isSaving, isDirty || disk == .deleted || isNewFile || diskSHA256 != nil
+    else { return nil }
     let key = key
     let router = owner?.router ?? .shared
     isSaving = true
@@ -1169,7 +1204,8 @@ final class FileDocument {
           config: self.editorConfig, settings: EditorSettings.current)
         self.applySaveEdits(rules.edits(for: self.text as String))
       }
-      let deleted = self.disk == .deleted
+      // A new file's first save creates it, as a deleted file's does (#906).
+      let deleted = self.disk == .deleted || self.isNewFile
       let snapshot = self.text.copy() as! NSString
       self.writesStarted &+= 1
       var bytes = self.byteOrderMark ? Self.byteOrderMarkBytes : Data()
@@ -1249,6 +1285,7 @@ final class FileDocument {
     switch result {
     case .success(let written):
       saves &+= 1
+      isNewFile = false
       savedSHA256 = written.sha256
       savedMode = written.mode
       savedText = snapshot

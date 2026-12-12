@@ -61,8 +61,8 @@ enum PaneToolbarPresentation {
 
   static func controls(for content: TabContent) -> Controls {
     switch content {
-    // A diff pane gets the unified/side-by-side switch and "Open File" (the working copy of the file
-    // being diffed, issue #117).
+    // A diff pane gets the unified/side-by-side switch and Edit File (the working copy of the file
+    // being diffed, in a file tab, #906).
     case .diff:
       return Controls(diffMode: true, openFile: true, markdownMode: false)
     // Only a MARKDOWN file has a rendered form to switch to; every other file shows source either way.
@@ -103,6 +103,13 @@ enum PaneTitlePresentation {
   static func title(for content: TabContent, tabTitle: String) -> Title {
     // A diff / file pane names its file by its full repo-relative path, directories dimmed. The path
     // is the pane's identity here: it is no longer in the status bar below (issue #150).
+    // A file opened by path from outside the working tree (#906) names its folder in full, `~` for
+    // this Mac's home.
+    if case .file(let file) = content, let absolute = file.absolutePath {
+      let shown = (absolute as NSString).abbreviatingWithTildeInPath
+      let name = (shown as NSString).lastPathComponent
+      return Title(prefix: String(shown.dropLast(name.count)), name: name, truncation: .head)
+    }
     if let path = content.filePath {
       let name = (path as NSString).lastPathComponent
       return Title(
@@ -139,6 +146,12 @@ struct PaneTitleBar: View {
   #if DEBUG
     static var bodyPasses = 0
   #endif
+  /// Edit File's tooltip (#906), in the title bar and the diff tab's menu.
+  static func editFileHelp(deleted: Bool) -> String {
+    deleted
+      ? "The file was deleted, so there's no file to edit"
+      : "Edit the file in a file tab, at this line"
+  }
   let content: TabContent
   /// Content-kind glyph from `TabContent.glyph` — nil for a terminal, matching the chip.
   let glyph: String?
@@ -291,6 +304,18 @@ struct PaneTitleBar: View {
             .help(help(content.fullTitle(text)))
           }
         }
+      if content.isOutsideWorkroom {
+        // A file opened by path that isn't in the workroom's working tree (#906).
+        Text("Outside workroom")
+          .font(.caption2).fontWeight(.medium)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .fixedSize()
+          .padding(.horizontal, 5).padding(.vertical, 1)
+          .background(.quaternary, in: Capsule())
+          .help("This file isn't in the workroom's working tree.")
+          .accessibilityIdentifier("file.outsideWorkroom")
+      }
       trailing(collapsed: collapsed)
     }
     .padding(.leading, PaneTitleBarMetrics.leadingInset)
@@ -314,8 +339,9 @@ struct PaneTitleBar: View {
         }
         if controls.openFile {
           PaneToolbarButton(
-            systemImage: "doc.text", help: "Open File", accessibilityLabel: "Open File",
-            identifier: "pane.toolbar.openFile", action: onOpenFile
+            systemImage: "pencil", help: Self.editFileHelp(deleted: !openFileEnabled),
+            accessibilityLabel: "Edit File", identifier: "pane.toolbar.editFile",
+            action: onOpenFile
           )
           .disabled(!openFileEnabled)
         }
@@ -378,8 +404,9 @@ struct PaneTitleBar: View {
         .pickerStyle(.inline)
       }
       if controls.openFile {
-        Button(action: onOpenFile) { Label("Open File", systemImage: "doc.text") }
+        Button(action: onOpenFile) { Label("Edit File", systemImage: "pencil") }
           .disabled(!openFileEnabled)
+          .help(Self.editFileHelp(deleted: !openFileEnabled))
       }
     } label: {
       VerticalEllipsis()

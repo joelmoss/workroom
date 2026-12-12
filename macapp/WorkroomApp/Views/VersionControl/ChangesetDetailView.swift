@@ -25,6 +25,10 @@ struct ChangesetDetailView: View {
   /// Show a file's diff: nil for the first file. Routed through the tab (which records a
   /// back/forward step), rather than a view-local `@State`.
   let onSelectFile: (String?) -> Void
+  /// Where the tab's Edit File puts the caret in the selected file (#906).
+  var editPosition: DiffEditPosition? = nil
+  /// Edit File in the selected file's diff header: that file in a file tab (#906).
+  var onEditFile: ((DiffDescriptor) -> Void)? = nil
 
   @State private var state: ChangesetLoad = .loading
   /// The id of whichever `.task(id:)` invocation most recently started a load at this
@@ -425,14 +429,18 @@ struct ChangesetDetailView: View {
       // Reuse the diff viewer unchanged: a `.commit` source routes through VCSProviding.fileDiff.
       // Retargeting `selectedPath` hands it a new descriptor; its own `.task(id:)` cancels the prior
       // load and re-fetches, so no bespoke cancellation is needed here.
+      let diff = DiffDescriptor(
+        path: file.path, change: Self.change(file.kind),
+        source: .commit(descriptor.commitID), isPreview: false,
+        repositoryRoot: descriptor.repositoryRoot)
       DiffViewer(
-        descriptor: DiffDescriptor(
-          path: file.path, change: Self.change(file.kind),
-          source: .commit(descriptor.commitID), isPreview: false),
+        descriptor: diff,
         directory: directory, repositoryLocation: repositoryLocation,
         showsFileHeader: true,
         headerModeBinding: $diffMode,
-        isFocused: isFocused, find: find, cannedDiffs: cannedDiffs)
+        isFocused: isFocused, find: find, cannedDiffs: cannedDiffs,
+        editPosition: editPosition,
+        onEditFile: onEditFile.map { edit in { edit(diff) } })
     } else {
       MessageState("Select a file", systemImage: "sidebar.left")
     }
