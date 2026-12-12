@@ -272,6 +272,16 @@ enum TabContent {
     return title
   }
 
+  /// The file this content shows as an absolute path: under the folder it was opened from when
+  /// that isn't the target's own (a Quick Terminal's or terminal group's file tab, opened from a
+  /// terminal's repository), else under `target`'s folder. Nil where `filePath` is.
+  func absoluteFilePath(in target: TerminalTarget) -> String? {
+    guard let path = filePath else { return nil }
+    var folder = target.path
+    if case .file(let file) = self, let root = file.root { folder = root }
+    return (folder as NSString).appendingPathComponent(path)
+  }
+
   /// The full repo-relative path of the file this content shows (issue #136) — see
   /// `TerminalTab.filePath`, which forwards here. Every kind that HAS a file already carries the
   /// whole path (`DiffDescriptor.path`, `FileDescriptor.path`), so nothing is resolved or rebuilt.
