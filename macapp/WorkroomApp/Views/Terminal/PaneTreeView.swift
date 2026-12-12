@@ -594,7 +594,8 @@ struct PaneLeafView: View {
         repositoryLocation: target.remoteLocation,
         viewModeOverride: tab?.diffViewModeOverride,
         isFocused: focused, find: host.contentFind, cannedDiffs: host.cannedDiffs,
-        revision: compareRevision(descriptor)
+        revision: compareRevision(descriptor),
+        editPosition: DiffEditPosition.of(tab: tabID)
       )
       if let tab {
         contentPanel(
@@ -609,6 +610,7 @@ struct PaneLeafView: View {
       let file = PlainFileViewer(
         descriptor: descriptor, directory: key.directory,
         repositoryLocation: key.location,
+        hostName: target.machineName ?? target.hostKind,
         isFocused: focused,
         previewOverride: tab?.markdownPreviewOverride,
         zoom: tab?.fileZoom ?? 0,
@@ -650,6 +652,10 @@ struct PaneLeafView: View {
         vcsReader: host.vcsReader, cannedDiffs: host.cannedDiffs,
         onSelectFile: { [host, tabID, target] path in
           host.selectChangesetFile(path, tab: tabID, in: target)
+        },
+        editPosition: DiffEditPosition.of(tab: tabID),
+        onEditFile: { [host, tabID, target] diff in
+          host.editFile(of: diff, atLine: DiffEditPosition.of(tab: tabID).line, in: target)
         })
       if let tab {
         contentPanel(
@@ -769,9 +775,11 @@ struct PaneLeafView: View {
       onSetDiffMode: { panes.setDiffViewMode($0, forTab: tabID, in: target) },
       onSetMarkdownPreview: { panes.setMarkdownPreview($0, forTab: tabID, in: target) },
       // The pane's OWN target, not `selectedTarget` — see `AppStore.openFilePreview(path:for:)`.
+      // Edit File (#906): the diff's file in a normal file tab, at the diff's line.
       onOpenFile: {
-        if let path = content.filePath {
-          host.openFilePreview(path: path, root: content.fileRoot, for: target)
+        if case .diff(let descriptor) = content {
+          host.editFile(
+            of: descriptor, atLine: DiffEditPosition.of(tab: tabID).line, in: target)
         }
       },
       onSplitRight: { panes.splitTab(tabID, on: .right, for: target) },
@@ -801,6 +809,9 @@ struct PaneLeafView: View {
   /// The bar's tooltip: the full title, plus the file's absolute path where there is one — so a name
   /// the pane was too narrow to show is still readable on hover.
   private func helpText(_ title: String) -> String {
+    if case .file(let file) = content, let absolute = file.absolutePath {
+      return (absolute as NSString).abbreviatingWithTildeInPath
+    }
     guard let path = content.absoluteFilePath(in: target) else { return title }
     return "\(title)\n\(path)"
   }

@@ -66,6 +66,12 @@ final class TabContentFilePathTests: XCTestCase {
     let diff = TabContent.diff(
       DiffDescriptor(path: "a.rb", change: .modified, source: .gitWorktree, isPreview: false))
     XCTAssertEqual(diff.absoluteFilePath(in: target), "/Users/me/a.rb")
+    var followed = DiffDescriptor(
+      path: "a.rb", change: .modified, source: .gitWorktree, isPreview: false)
+    followed.repositoryRoot = "/work/other"
+    XCTAssertEqual(TabContent.diff(followed).absoluteFilePath(in: target), "/work/other/a.rb")
+    let byPath = TabContent.file(FileDescriptor.byPath("/etc/hosts"))
+    XCTAssertEqual(byPath.absoluteFilePath(in: target), "/etc/hosts")
   }
 
   // MARK: Kinds that have NO file

@@ -450,6 +450,8 @@ struct FilePayload: Codable, Hashable, Sendable {
   var zoom: Double? = nil
   /// The tab's own soft wrap (#895); nil follows Settings ▸ Editor.
   var softWrap: Bool? = nil
+  /// A file opened by path (#906): `root` is its folder on the target's machine. Nil for false.
+  var byPath: Bool? = nil
 }
 
 struct ChangesetPayload: Codable, Hashable, Sendable {

@@ -134,7 +134,7 @@ extension AppStore {
   }
 
   /// Open a workroom-relative file in the configured "Open file paths in" editor — the single path
-  /// resolution shared by `openDiffTabFile` (#72) and `openChangedFileInEditor` (#93). Reuses
+  /// resolution of `openChangedFileInEditor` (#93) and the Files ⌘-click. Reuses
   /// `TerminalLinkOpener`, so it honours `Defaults[.filePathEditor]`; for a folder-capable editor CLI
   /// (VS Code/Zed/Xcode) the file opens *inside* the workroom folder window, while the default-app
   /// fallback just opens the file (no folder/window targeting). Fire-and-forget; a missing file
@@ -145,20 +145,6 @@ extension AppStore {
     guard !target.isMissing else { return }
     let absPath = (target.path as NSString).appendingPathComponent(relativePath)
     TerminalLinkOpener.openFilePath(absPath, cwd: nil, project: target.path)
-  }
-
-  /// Open a diff tab's underlying file in the configured editor (the tab toolbar / context-menu
-  /// "Open file in…", issue #72). Caller disables this for a deleted-source diff (the working file
-  /// is gone — `DiffDescriptor.change == .deleted`); for a commit diff it opens the working copy,
-  /// which may differ from the displayed revision (editing the live file is the useful action).
-  func openDiffTabFile(_ descriptor: DiffDescriptor, for target: TerminalTarget) {
-    if let root = descriptor.repositoryRoot, !target.isMissing {
-      // A followed repository's change is relative to its root (#807).
-      let absPath = (root as NSString).appendingPathComponent(descriptor.path)
-      TerminalLinkOpener.openFilePath(absPath, cwd: nil, project: root)
-      return
-    }
-    Self.openWorkroomFile(relativePath: descriptor.path, for: target)
   }
 
   /// Open a changed file's working copy in the configured editor — the Changes-panel row's ⌘-click

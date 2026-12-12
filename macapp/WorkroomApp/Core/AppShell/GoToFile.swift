@@ -191,4 +191,13 @@ extension PaneHost {
       if let reveal { terminals.setFileReveal(reveal, forTab: tabID, in: target) }
     }
   }
+
+  /// The diff viewer's Edit File (#906): the diff's file in a normal file tab of the same window,
+  /// its caret at `line` of the file as it is now (`DiffEditPosition`). A commit diff's line may be
+  /// past the end of a file changed since, which the file tab takes as its end.
+  func editFile(of diff: DiffDescriptor, atLine line: Int?, in target: TerminalTarget) {
+    openFoundFile(
+      path: diff.path, root: diff.repositoryRoot, reveal: line.map { FileReveal(line: $0) },
+      in: target)
+  }
 }

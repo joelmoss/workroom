@@ -24,12 +24,42 @@ struct FileDescriptor: Equatable, Hashable, Sendable {
   /// Files tree of a folder a terminal's inspector follows (#809), relative to its repository's
   /// root, or to a plain folder outside one. Nil: the target's.
   var root: String? = nil
+  /// A file opened by path (`workroom open`, ⌘-clicking a path in a terminal, #906) that isn't in
+  /// its target's working tree, or is inside a `.git/` folder: any file on the target's machine
+  /// (ADR 0091). `root` is then the file's folder there, and `path` its name. It is read and saved
+  /// on the target's host, never through a followed folder's, and inside `.git/` it can be edited.
+  var byPath = false
+
+  /// A file opened by path at `absolutePath`, a path on its target's machine.
+  /// The path is taken lexically, never through this Mac's filesystem, since it may be a host's:
+  /// `.` and `..` are resolved and repeated slashes dropped.
+  static func byPath(_ absolutePath: String) -> FileDescriptor {
+    var parts: [Substring] = []
+    for part in absolutePath.split(separator: "/", omittingEmptySubsequences: true) {
+      switch part {
+      case ".": continue
+      case "..": _ = parts.popLast()
+      default: parts.append(part)
+      }
+    }
+    let name = parts.popLast().map(String.init) ?? ""
+    return FileDescriptor(
+      path: name, isPreview: false, root: "/" + parts.joined(separator: "/"), byPath: true)
+  }
+
+  /// The file's absolute path on its target's machine, for a file opened by path; nil otherwise.
+  var absolutePath: String? {
+    guard byPath, let root else { return nil }
+    return root == "/" ? "/" + path : root + "/" + path
+  }
 
   /// Two descriptors address the *same* file tab when they point at the same file — the identity
   /// used to dedupe (re-select an already-open file) and to retarget the preview. The preview flag is
   /// deliberately excluded, mirroring `DiffDescriptor.sameFile`; the root is not, since one relative
   /// path in two folders is two files.
-  func sameFile(as other: FileDescriptor) -> Bool { path == other.path && root == other.root }
+  func sameFile(as other: FileDescriptor) -> Bool {
+    path == other.path && root == other.root && byPath == other.byPath
+  }
 }
 
 /// Where a file tab's caret goes when it opens (#903): a 1-based line, and a 1-based column on it

@@ -271,10 +271,6 @@ final class QuickTerminalHost: PaneHost, PaneNotifierHost, PaneDropZoneHost {
       FileDescriptor(path: path, isPreview: true, root: root), for: target)
   }
 
-  func openDiffTabFile(_ descriptor: DiffDescriptor, for target: TerminalTarget) {
-    AppStore.openWorkroomFile(relativePath: descriptor.path, for: target)
-  }
-
   /// The Files inspector's ⌘-click, which acts on a window's selected workroom; it has none.
   func openFileInEditor(path: String, root: String?) {}
 
