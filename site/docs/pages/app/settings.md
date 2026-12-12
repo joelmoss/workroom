@@ -97,7 +97,7 @@ A favourite whose theme file goes missing keeps its star, and is listed again wh
 | --- | --- |
 | **Copy on select** | Copies whatever you select in a terminal to the clipboard. On by default. |
 | **Confirm before closing a terminal** | Asks before closing a terminal, because that ends its shell and anything running in it, with no undo. |
-| **Open file paths in** | The app that opens a file path you <kbd>⌘</kbd>-click in a terminal: **Default App**, or one of Visual Studio Code, Zed and Xcode if installed. |
+| **Open file paths in** | The app that opens a file path you <kbd>⌘</kbd>-click in a terminal: **Default App**, or one of Visual Studio Code, Zed and Xcode if installed. In Nightly, a path <kbd>⌘</kbd>-clicked in a terminal opens in a [file tab](terminals-and-tabs.md#open-file-paths-in-a-file-tab) instead, and this setting applies only to <kbd>⌘</kbd>-clicking a file in **Files** or **Changes**. |
 
 ### Font and cursor
 
