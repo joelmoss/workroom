@@ -89,9 +89,43 @@ final class OpenByPathRequestTests: XCTestCase {
     let opening = OpenByPath.Opening(
       path: "/w/a/x.rb", host: .local, caller: pane, split: nil, focus: false, raise: false,
       newFile: false)
-    XCTAssertNotNil(opening.withoutGoneCaller().caller)
+    var click = opening
+    click.isClick = true
+    XCTAssertNotNil(opening.withoutGoneCaller()?.caller)
     holder.terminals.closeTab(tab.id, for: target)
-    XCTAssertNil(opening.withoutGoneCaller().caller)
+    XCTAssertNotNil(opening.withoutGoneCaller())
+    XCTAssertNil(opening.withoutGoneCaller()?.caller)
+    // A ⌘-click means its pane: with the pane gone, it opens nothing.
+    XCTAssertNil(click.withoutGoneCaller())
+  }
+
+  /// On a host, whose daemon says where the file really is: a link the tree holds opens by its own
+  /// name there, one leading out of the tree by where it leads.
+  func testOnAHostALinkOpensByTheTreesNameOrWhereItLeads() {
+    let host = HostID.remote(UUID())
+    let candidates = [OpenByPathOwner.Candidate(id: workroomID, folder: "/w/a", root: nil)]
+    func owner(_ path: String, real: String?) -> (TerminalTarget.ID, FileDescriptor)? {
+      OpenByPath().owner(
+        of: .init(
+          path: path, host: host, caller: nil, split: nil, focus: false, raise: false,
+          newFile: false, real: real),
+        among: candidates, resolved: nil)
+    }
+    let inside = owner("/w/a/lib/alias.rb", real: "/w/a/lib/user.rb")
+    XCTAssertEqual(inside?.0, workroomID)
+    XCTAssertEqual(inside?.1.path, "lib/alias.rb")
+    XCTAssertEqual(inside?.1.byPath, false)
+    let out = owner("/w/a/config/app.yml", real: "/etc/app.yml")
+    XCTAssertNil(out, "from no pane, a file in no target opens nowhere")
+    // Where it leads is weighed for its owner: a target there owns it, by its name there.
+    let elsewhere = TargetID.standalone(UUID())
+    let led = OpenByPath().owner(
+      of: .init(
+        path: "/w/a/config/app.yml", host: host, caller: nil, split: nil, focus: false,
+        raise: false, newFile: false, real: "/etc/app.yml"),
+      among: candidates + [.init(id: elsewhere, folder: "/etc", root: nil)], resolved: nil)
+    XCTAssertEqual(led?.0, elsewhere)
+    XCTAssertEqual(led?.1.path, "app.yml")
   }
 
   func testAnotherMacsOpenDoesNothingHere() async {

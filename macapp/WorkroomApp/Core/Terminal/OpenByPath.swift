@@ -85,13 +85,16 @@ final class OpenByPath {
     /// Where the file really is, as a host's daemon says (`FileOpenRequest.real`); this Mac's
     /// is read from the disk (`Resolved`).
     var real: String? = nil
+    /// A ⌘-click, which means its pane: once the pane has closed it opens nothing.
+    var isClick = false
 
-    /// This opening, its caller dropped when the caller's pane has closed meanwhile: it then
-    /// opens by the owner rule alone.
-    @MainActor func withoutGoneCaller() -> Opening {
+    /// This opening, its caller dropped when the caller's pane has closed meanwhile, so it opens
+    /// by the owner rule alone; nil for a click, which then opens nothing.
+    @MainActor func withoutGoneCaller() -> Opening? {
       guard let caller, caller.holder.terminals.tab(caller.tab, for: caller.target) == nil else {
         return self
       }
+      if isClick { return nil }
       var opening = self
       opening.caller = nil
       return opening
@@ -224,7 +227,7 @@ final class OpenByPath {
         Opening(
           path: FileDescriptor.byPath(file.path).absolutePath ?? file.path, line: file.line,
           column: file.column, host: .local, caller: caller, split: nil, focus: true,
-          raise: false, newFile: false)
+          raise: false, newFile: false, isClick: true)
       ) { _ in }
     }
   }
@@ -255,7 +258,7 @@ final class OpenByPath {
       open(
         Opening(
           path: path, line: line, column: column, host: target.hostID, caller: caller, split: nil,
-          focus: true, raise: false, newFile: false)
+          focus: true, raise: false, newFile: false, isClick: true)
       ) { _ in }
     }
   }
@@ -319,14 +322,12 @@ final class OpenByPath {
         Resolved.read(path: path)
       }
       let reals = await self?.realFolders(folders) ?? [:]
-      guard let self, var resolved = await file else {
-        self?.place(opening.withoutGoneCaller(), candidates: candidates, resolved: nil, done: done)
-        return
-      }
-      resolved.folders = reals
+      var resolved = await file
+      resolved?.folders = reals
       // The caller's pane may have closed while the disk was read.
-      self.place(
-        opening.withoutGoneCaller(), candidates: candidates, resolved: resolved, done: done)
+      guard let self else { return }
+      guard let opening = opening.withoutGoneCaller() else { return done(nil) }
+      self.place(opening, candidates: candidates, resolved: resolved, done: done)
     }
   }
 
