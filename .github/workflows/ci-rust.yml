@@ -39,9 +39,11 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
           rustup default 1.100.1
 
+      # Saved by master pushes only, as every cache here is (ci-app.yml says why).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: vcs
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
 
       # Ordered cheapest-first so a formatting nit doesn't wait on the crate graph.
       - name: Format
@@ -119,9 +121,11 @@ jobs:
           sha256: "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
 
       # Keyed on the pinned engine sha, so a bump refetches and rebuilds and nothing else does.
-      # Without this every run clones Ghostty and spends ~75s building the emulator.
-      - name: Cache libghostty-vt
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Without this every run clones Ghostty and spends ~75s building the emulator. Saved at the
+      # end of the job, by master pushes only, as every cache here is (ci-app.yml says why).
+      - name: Restore libghostty-vt
+        id: ghostty
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/workroom/ghostty-vt
           key: ghostty-vt-${{ runner.os }}-${{ hashFiles('vcs/scripts/build-ghostty-vt.sh') }}
@@ -129,6 +133,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: vcs
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
 
       - name: Clippy
         run: |
@@ -150,6 +155,13 @@ jobs:
         env:
           WORKROOMD_HAS_TERMINAL_STATE: "1"
         run: cargo nextest run --manifest-path vcs/Cargo.toml -p workroom --features terminal-state
+
+      - name: Save libghostty-vt
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.ghostty.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/workroom/ghostty-vt
+          key: ${{ steps.ghostty.outputs.cache-primary-key }}
 
   # The Linux daemons Workroom.app ships for remote hosts (issue #227), built the way the app bundle
   # builds them (cargo-zigbuild, static musl, terminal-state) and then RUN. The Mac-side check in
@@ -186,9 +198,11 @@ jobs:
           sha256: "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
 
       # Its own key per arch. Sharing `daemon-terminal-state`'s key would restore that job's glibc
-      # prefix, count as a hit, never save the musl one, and rebuild it on every run.
-      - name: Cache libghostty-vt
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # prefix, count as a hit, never save the musl one, and rebuild it on every run. Saved after
+      # the build, by master pushes only.
+      - name: Restore libghostty-vt
+        id: ghostty
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/workroom/ghostty-vt
           key: ghostty-vt-${{ runner.os }}-${{ env.TARGET }}-${{ hashFiles('vcs/scripts/build-ghostty-vt.sh') }}
@@ -197,6 +211,7 @@ jobs:
         with:
           workspaces: vcs
           key: ${{ env.TARGET }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
 
       # The version the app's daemon build uses, cached on it.
       - name: Install cargo-zigbuild
@@ -224,6 +239,14 @@ jobs:
           echo "$out"
           grep -q '^protocol ' <<<"$out"
           grep -qx 'terminal-state yes' <<<"$out"
+
+      # After the build that fills it, before the ssh fixtures, which do not touch it.
+      - name: Save libghostty-vt
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.ghostty.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/workroom/ghostty-vt
+          key: ${{ steps.ghostty.outputs.cache-primary-key }}
 
       # The fixture image's apt layer, cached in the Actions cache. A `run` step cannot reach that
       # cache on its own: buildx needs a docker-container builder, and the runtime token that the

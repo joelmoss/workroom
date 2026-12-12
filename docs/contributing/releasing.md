@@ -16,7 +16,8 @@ For a background watcher that reports check transitions and failures promptly, s
 `.github/workflows/ci.yml` runs on every push to `master` or a `release/**` maintenance branch,
 and every PR against either. It calls one workflow per language, each holding that language's jobs:
 `ci-actions.yml` (`workflows`), `ci-rust.yml` (`rust`,
-`daemon-terminal-state`, `daemon-linux`), `ci-app.yml` (`app-packages`, `app`, `app-scripts`) and
+`daemon-terminal-state`, `daemon-linux`), `ci-app.yml` (`app-packages`, `app`, `app-scripts`,
+`build-daemon`, `cli-archives`) and
 `ci-docs.yml` (`docs-deploy`, master pushes only). Each check is named `<call> / <job>`, such as
 `app / app`.
 

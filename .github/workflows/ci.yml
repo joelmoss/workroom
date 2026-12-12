@@ -45,6 +45,7 @@ jobs:
       packages: ${{ steps.areas.outputs.packages }}
       app: ${{ steps.areas.outputs.app }}
       scripts: ${{ steps.areas.outputs.scripts }}
+      builds: ${{ steps.areas.outputs.builds }}
     steps:
       # A pull request's run checks out GitHub's merge commit: its first parent is the base
       # branch's tip, so the diff between the two is exactly what merging the PR would change.
@@ -95,6 +96,7 @@ jobs:
       packages: ${{ needs.changes.outputs.packages != 'false' }}
       app: ${{ needs.changes.outputs.app != 'false' }}
       scripts: ${{ needs.changes.outputs.scripts != 'false' }}
+      builds: ${{ needs.changes.outputs.builds != 'false' }}
 
   # `needs` lists every other call, so a red master never publishes; add a new one here too. Not
   # `changes`, which a push skips. The `if` checks the needs' results itself: the implicit

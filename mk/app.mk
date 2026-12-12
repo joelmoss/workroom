@@ -363,7 +363,8 @@ app-test-preflight: ## Check Makefile/workflow invariants and benchmark failure 
 # Every macapp/Scripts/*_test.sh, found rather than listed, so a new script test cannot be left out.
 # test-invariants_test.sh is app-test-preflight's, which runs first as the prerequisite.
 # APP_SCRIPT_TESTS_SKIP names tests a caller already runs elsewhere: CI's app-scripts job skips
-# daemon-name_test.sh, which ci-actions.yml runs on every change.
+# daemon-name_test.sh, which ci-actions.yml runs on every change, and build-daemon_test.sh and
+# cli-archives_test.sh, which ci-app.yml's build-daemon and cli-archives jobs run.
 APP_SCRIPT_TESTS_SKIP ?=
 APP_SCRIPT_TESTS := $(sort $(filter-out macapp/Scripts/test-invariants_test.sh $(APP_SCRIPT_TESTS_SKIP),$(wildcard macapp/Scripts/*_test.sh)))
 
@@ -416,7 +417,7 @@ app-check: ## Format Swift in place, then lint it strictly (app-format + app-lin
 	$(MAKE) app-lint
 
 # `app-test-scripts` gates the release because it is the cheap half that catches an ARTIFACT bug
-# (the universal-arch cases) and needs no toolchain, no keychain and no Xcode.
+# (the bundled binary's layout, arch and stamp) and needs no keychain and no Xcode build.
 #
 # `app-test` is deliberately NOT a prerequisite here. It builds Debug, and Debug pins
 # `CODE_SIGN_STYLE: Automatic` + `CODE_SIGN_IDENTITY: "Apple Development"` (project.yml). The
