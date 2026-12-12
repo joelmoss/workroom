@@ -63,6 +63,10 @@ The files one commit changes, with its message and authors. The working tree's c
 **Diff**:
 The patch for one file in a changeset.
 
+**Files tree**:
+The inspector's tree of a workroom's working tree, folder by folder. Besides opening files, it creates, renames, duplicates and deletes them, one item at a time. On this Mac a delete moves the item to the Bin; a host has no Bin, so there a delete is permanent and asks first.
+_Avoid_: File browser, Files panel (the code's name for its view)
+
 **File tab**:
 A content tab showing one file, which the user can edit and save, on this Mac or on a host. Usually a working-tree file; a file opened by path (`workroom open`, ⌘-clicking a path in a terminal) can be any file on the terminal's machine (ADR 0091). Workroom opens files only in file tabs, never in an outside editor. Opening by path and the diff viewer's Edit File open a normal tab, never a preview tab.
 _Avoid_: File viewer, file editor, Open in Editor
@@ -234,7 +238,7 @@ The daemon's folder holding one link, `workroom`, to its copy of the binary it r
 _Avoid_: the Bin (which is the Trash)
 
 **The Bin**:
-Where a deleted project's files go: the macOS Trash, from which Finder's Put Back restores them.
+Where a deleted project's files, and a file or folder deleted from the Files tree on this Mac, go: the macOS Trash, from which Finder's Put Back restores them.
 _Avoid_: Bin folder (the daemon's folder of binaries)
 
 **Terminal API**:
