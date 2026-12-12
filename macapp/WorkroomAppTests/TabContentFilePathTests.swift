@@ -51,6 +51,23 @@ final class TabContentFilePathTests: XCTestCase {
     XCTAssertEqual(content.filePath, "app/models/user.rb")
   }
 
+  // MARK: Absolute paths, for the pane bar's tooltip
+
+  /// A file is under its target's folder, unless it was opened from another: a Quick Terminal's
+  /// file tab is under the folder its terminal was in, not the Quick Terminal's home folder.
+  func testAFileIsUnderTheFolderItWasOpenedFrom() {
+    let target = TerminalTarget(
+      id: .quickTerminal, title: "Quick Terminal", path: "/Users/me", isMissing: false)
+    let opened = TabContent.file(
+      FileDescriptor(path: "src/style.css", isPreview: true, root: "/work/room"))
+    XCTAssertEqual(opened.absoluteFilePath(in: target), "/work/room/src/style.css")
+    let own = TabContent.file(FileDescriptor(path: "src/style.css", isPreview: true))
+    XCTAssertEqual(own.absoluteFilePath(in: target), "/Users/me/src/style.css")
+    let diff = TabContent.diff(
+      DiffDescriptor(path: "a.rb", change: .modified, source: .gitWorktree, isPreview: false))
+    XCTAssertEqual(diff.absoluteFilePath(in: target), "/Users/me/a.rb")
+  }
+
   // MARK: Kinds that have NO file
 
   /// A changeset's in-pane `DiffViewer` header already names the selected file, so the footer stays
