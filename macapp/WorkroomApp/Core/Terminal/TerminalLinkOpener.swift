@@ -66,7 +66,7 @@ enum TerminalLinkOpener {
   }
 
   /// An existing file plus any 1-based line/column parsed from a `file:line[:col]` decoration.
-  struct ResolvedFile: Equatable {
+  struct ResolvedFile: Equatable, Sendable {
     let path: String
     let line: Int?
     let column: Int?
@@ -237,92 +237,17 @@ enum TerminalLinkOpener {
 
   // MARK: libghostty entry points (cwd from GHOSTTY_ACTION_PWD — CMT-1)
 
-  /// What a ⌘-click in a pane on this Mac finds (#906): a file, with the position its word carried,
-  /// or a folder.
-  enum LocalHit: Equatable {
+  /// What a ⌘-clicked path on this Mac is, and so what the click does (#906). Told by
+  /// `LocalFiles.classify`, off the main actor.
+  enum LocalHit: Equatable, Sendable {
+    /// A file a tab shows: it opens in one, at the position its word carried.
     case file(ResolvedFile)
+    /// A file a tab can't show (not text, or over 8 MB) whose default app only shows it: opened
+    /// there. The URL is the file links lead to, which is what LaunchServices opens.
+    case openInApp(URL)
+    /// A file a tab can't show that its default app might run: shown in Finder.
+    case revealInFinder(URL)
     case folder(String)
-  }
-
-  /// What a ⌘-click on `words` finds, its wrapped-path joins best first (`wrappedPathCandidates`):
-  /// the first that exists. Nil when none does, and the click does nothing (e.g. cwd unknown for a
-  /// relative path under ssh/tmux, plan CMT-1).
-  static func localHit(_ words: [String], cwd: String?) -> LocalHit? {
-    cmdClickFile(words, cwd: cwd).map(localHit(for:))
-  }
-
-  /// What libghostty's open-URL link `url` finds, once `isSystemHandledURL` has turned it down.
-  static func localHit(from url: URL, cwd: String?) -> LocalHit? {
-    resolveLocalFile(from: url, cwd: cwd).map(localHit(for:))
-  }
-
-  private static func localHit(for file: ResolvedFile) -> LocalHit {
-    var folder: ObjCBool = false
-    _ = FileManager.default.fileExists(atPath: file.path, isDirectory: &folder)
-    return folder.boolValue ? .folder(file.path) : .file(file)
-  }
-
-  /// Whether a file tab can't show the file at `path` on this Mac, as `FileDocument` judges it:
-  /// over 8 MB, or not text (a NUL in its first 8 KB). A ⌘-click opens such a file in its default
-  /// app instead (#906).
-  static func isUnshowable(_ path: String) -> Bool {
-    let url = URL(fileURLWithPath: path)
-    if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-      size > FileContentLoader.maxBytes
-    {
-      return true
-    }
-    guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
-    defer { try? handle.close() }
-    let head = (try? handle.read(upToCount: 8192)) ?? Data()
-    return head.contains(0)
-  }
-
-  /// The file `url` names, links and aliases followed, when its default app only shows it: an
-  /// image, audio or video, a PDF or a font, and not executable. Nil for anything else, which
-  /// Workroom shows in Finder instead of opening: a ⌘-click names whatever a terminal printed, a
-  /// repository's own files included, and opening an app, installer, script or location file
-  /// runs it. An allowlist, judged on the file itself, since a link named `logo.png` may lead to
-  /// `run.command`, and LaunchServices opens what it leads to.
-  static func inertFile(_ url: URL) -> URL? {
-    let resolved = resolvedFile(url)
-    guard !runsCode(resolved), let type = UTType(filenameExtension: resolved.pathExtension) else {
-      return nil
-    }
-    let inert: [UTType] = [.image, .audiovisualContent, .pdf, .font]
-    return inert.contains(where: { type.conforms(to: $0) }) ? resolved : nil
-  }
-
-  /// Whether opening `url` in its default app would run it, links and aliases followed: a folder
-  /// (an app is one), an executable, or an app, installer, script or location file by its type.
-  /// A file tab's Open with Default App, a deliberate click, is refused only for these.
-  static func runsCode(_ url: URL) -> Bool {
-    let resolved = resolvedFile(url)
-    var folder: ObjCBool = false
-    guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &folder),
-      !folder.boolValue, !FileManager.default.isExecutableFile(atPath: resolved.path)
-    else { return true }
-    let ext = resolved.pathExtension.lowercased()
-    if launchingExtensions.contains(ext) { return true }
-    guard let type = UTType(filenameExtension: ext) else { return false }
-    let runs: [UTType] = [
-      .executable, .application, .applicationBundle, .script, .package, .internetShortcut,
-    ]
-    return runs.contains { type.conforms(to: $0) }
-  }
-
-  /// Extensions whose app runs them, whatever type this Mac gives them.
-  private static let launchingExtensions: Set<String> = [
-    "app", "command", "tool", "terminal", "pkg", "mpkg", "webloc", "fileloc", "inetloc",
-    "workflow", "action", "scpt", "scptd", "applescript", "jar", "prefpane", "saver",
-    "systemextension", "kext", "shortcut", "url",
-  ]
-
-  /// `url` with its links and any Finder alias followed: what LaunchServices would open.
-  private static func resolvedFile(_ url: URL) -> URL {
-    let resolved = url.resolvingSymlinksInPath()
-    guard let alias = try? URL(resolvingAliasFileAt: resolved) else { return resolved }
-    return alias.resolvingSymlinksInPath()
   }
 
   /// The file a ⌘-click on `words` opens: the first that resolves, probing no further.

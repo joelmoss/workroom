@@ -62,6 +62,8 @@ struct PlainFileViewer: View {
   /// Whether the Markdown preview has painted its first render. Until `__render` has run and WebKit
   /// has painted, the `WKWebView` is an empty rectangle, so the preview covers it with a themed panel.
   @State private var previewRendered = false
+  /// Whether opening an unshowable file in its default app would run it, by file (#906).
+  @State private var runsCode: [URL: Bool] = [:]
   @Environment(\.themeTokens) private var tokens
   /// The theme's apply count, which keys the highlight and the Markdown render: a re-apply of the
   /// same theme still recolours them.
@@ -240,7 +242,8 @@ struct PlainFileViewer: View {
   /// The file's path on this Mac, or nil for a file on a host.
   private var localURL: URL? {
     guard repositoryLocation == nil else { return nil }
-    let path = descriptor.absolutePath ?? (directory as NSString).appendingPathComponent(descriptor.path)
+    let path =
+      descriptor.absolutePath ?? (directory as NSString).appendingPathComponent(descriptor.path)
     return URL(fileURLWithPath: path)
   }
 
@@ -249,13 +252,16 @@ struct PlainFileViewer: View {
   @ViewBuilder private func unshowable(_ title: String, detail: String) -> some View {
     if let url = localURL {
       // A file its app would run (an executable, an app, a script) is never opened from here: it
-      // could be anything a repository holds. Reveal in Finder becomes the default then.
-      let runs = TerminalLinkOpener.runsCode(url)
+      // could be anything a repository holds. Reveal in Finder becomes the default then. Told off
+      // the main actor; until it is, the button waits, off.
       MessageState(title, systemImage: "doc.fill", detail: detail) {
-        if runs {
+        if runsCode[url] != false {
           Button("Open with Default App") {}
             .disabled(true)
-            .help("Workroom doesn't open files that run when opened")
+            .help(
+              runsCode[url] == nil
+                ? "Checking the file…" : "Workroom doesn't open files that run when opened"
+            )
             .accessibilityIdentifier("file.unshowable.openDefault")
           Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             .buttonStyle(.borderedProminent)
@@ -270,6 +276,15 @@ struct PlainFileViewer: View {
             .help("Show the file in Finder")
             .accessibilityIdentifier("file.unshowable.revealInFinder")
         }
+      }
+      .task(id: url) {
+        guard runsCode[url] == nil else { return }
+        // A file that can't be told in time is treated as one that runs.
+        let runs =
+          await GitRepositoryProbe.blockingRead("runs-code\u{0}\(url.path)", timeout: 3) {
+            LocalFiles.runsCode(url)
+          } ?? true
+        runsCode[url] = runs
       }
     } else {
       MessageState(

@@ -377,7 +377,8 @@ final class RemotePaneLinksTests: XCTestCase {
   /// A folder in the working tree is one the Files tree can reveal; the tree itself is "".
   func testAFolderInTheWorkroomIsRevealable() async {
     let links = RemotePaneLinks(access: FakePaneTabs().access) { _, _, _ in }
-    links.remoteFiles = host(["/home/workroom/repo": files("/home/workroom/repo", folders: ["lib"])])
+    links.remoteFiles = host(["/home/workroom/repo": files("/home/workroom/repo", folders: ["lib"])]
+    )
     let lib = await links.remoteHit(["lib/"], cwd: nil, target: target)
     XCTAssertEqual(lib, .folder(path: "/home/workroom/repo/lib", relative: "lib"))
     let root = await links.remoteHit(["."], cwd: "/home/workroom/repo", target: target)
@@ -401,7 +402,8 @@ final class RemotePaneLinksTests: XCTestCase {
   func testNothingThereIsNoHit() async {
     let links = RemotePaneLinks(access: FakePaneTabs().access) { _, _, _ in }
     links.remoteFiles = host(["/home/workroom/repo": files("/home/workroom/repo")])
-    let missing = await links.remoteHit(["/opt/nowhere.rb", "nowhere.rb"], cwd: nil, target: target)
+    let missing = await links.remoteHit(
+      ["/opt/nowhere.rb", "nowhere.rb"], cwd: nil, target: target)
     XCTAssertNil(missing)
   }
 }
