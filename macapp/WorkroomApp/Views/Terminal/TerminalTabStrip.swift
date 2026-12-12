@@ -1180,12 +1180,45 @@ extension View {
           Label("Open File in…", systemImage: "doc.text")
         }
         .disabled(target.isMissing)
+        // Reveal in Files (#906): the file's row in this window's Files tree. A file opened by
+        // path has no row there; one from a followed folder's tree isn't the target's.
+        switch FileTabReveal.filesItem(for: descriptor, hasFilesTree: host.hasFilesTree) {
+        case .hidden:
+          EmptyView()
+        case .disabled:
+          Button {
+          } label: {
+            Label("Reveal in Files", systemImage: "sidebar.right")
+          }
+          .disabled(true)
+          .help(FileTabReveal.notInWorkingTreeHelp)
+        case .enabled:
+          Button {
+            host.revealInFiles(descriptor.path, of: target)
+          } label: {
+            Label("Reveal in Files", systemImage: "sidebar.right")
+          }
+          .help("Show this file in the inspector's Files tree")
+        }
+        // Reveal in Finder, for a file on this Mac.
+        if let path = FileTabReveal.finderPath(
+          for: descriptor, targetPath: target.path, isLocal: target.remoteHost == nil)
+        {
+          Button {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+          } label: {
+            Label("Reveal in Finder", systemImage: "folder")
+          }
+          .disabled(target.isMissing)
+          .help("Show this file in Finder")
+        }
         if tab.isPreview {
           Button {
             panes.persist(tab.id, for: target)
           } label: {
             Label("Keep Open", systemImage: "pin")
           }
+          .help("Keep this tab open when another file is previewed")
         }
         Divider()
       }

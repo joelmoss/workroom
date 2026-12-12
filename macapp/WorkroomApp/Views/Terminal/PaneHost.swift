@@ -40,6 +40,10 @@ protocol PaneHost: AnyObject, Sendable {
   /// `root`: the folder `path` is relative to when not `target`'s (`TabContent.fileRoot`).
   func openFilePreview(path: String, root: String?, for target: TerminalTarget)
   func openFileInEditor(path: String, root: String?)
+  /// Whether this window has a Files tree to reveal a file in (#906): the Quick Terminal has none.
+  var hasFilesTree: Bool { get }
+  /// Reveal `relativePath`, in `target`'s working tree, in this window's Files tree (#906).
+  func revealInFiles(_ relativePath: String, of target: TerminalTarget)
   func selectChangesetFile(_ path: String?, tab tabID: TerminalTab.ID, in target: TerminalTarget)
 
   // MARK: Status bar and coding agent
