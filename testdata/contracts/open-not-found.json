@@ -1,1 +1,1 @@
-{"cli_version":"dev","command":"open","error":{"kind":"NotFound","message":"\"/Users/dev/missing/a.txt\" is in a folder that doesn't exist"},"ok":false,"schema_version":1}
+{"cli_version":"dev","command":"open","error":{"kind":"NotFound","message":"\"/Users/dev/sub/../missing/a.txt\" is in a folder that doesn't exist"},"ok":false,"schema_version":1}
