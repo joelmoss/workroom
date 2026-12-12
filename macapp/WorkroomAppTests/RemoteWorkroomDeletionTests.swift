@@ -190,6 +190,18 @@ final class RemoteWorkroomDeletionTests: XCTestCase {
     }
   }
 
+  /// A fixture launch given a throwaway `HOME` keeps its config under that `HOME`, not in the
+  /// developer's real Library.
+  func testAFixtureLaunchKeepsItsConfigUnderItsHome() {
+    let id = "com.developwithstyle.workroom.dev.wr-a-1"
+    XCTAssertEqual(
+      WorkroomCLI.configPath(bundleID: id, home: "/tmp/qa-home"),
+      "/tmp/qa-home/Library/Application Support/Workroom/\(id)/config.json")
+    XCTAssertNil(WorkroomCLI.configPath(bundleID: "com.developwithstyle.workroom", home: "/tmp/h"))
+    // A unit-test process is no UI launch: it keeps the user's own Application Support.
+    XCTAssertNil(WorkroomCLI.launchHome)
+  }
+
   /// A Dev build takes what it made out of the shared config once a launch, and never from a
   /// test process or a Release or Nightly build. The once is per app lifecycle (`.shared` in the
   /// app), so this test makes its own.

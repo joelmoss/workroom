@@ -364,12 +364,27 @@ final class WorkroomCLI: WorkroomCLIProtocol {
 
   /// The config a Dev build keeps for itself, beside its sessions, so a workroom it creates never
   /// shows in Release or Nightly, nor theirs in it. Nil for those two, which share the CLI's own
-  /// (`sharedConfigPath`). Every Dev build has its own, a workroom's included.
-  static func configPath(bundleID: String? = Bundle.main.bundleIdentifier) -> String? {
+  /// (`sharedConfigPath`). Every Dev build has its own, a workroom's included. Under `home`'s
+  /// Application Support when given (`launchHome`), else the user's own.
+  static func configPath(
+    bundleID: String? = Bundle.main.bundleIdentifier, home: String? = launchHome
+  ) -> String? {
     let dev = "com.developwithstyle.workroom.dev"
     guard let bundleID, bundleID == dev || bundleID.hasPrefix(dev + ".") else { return nil }
-    return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("Workroom/\(bundleID)/config.json").path
+    let support =
+      home.map { URL(fileURLWithPath: $0).appendingPathComponent("Library/Application Support") }
+      ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    return support.appendingPathComponent("Workroom/\(bundleID)/config.json").path
+  }
+
+  /// The `HOME` a UI-test or fixture launch was given, nil for any other launch. Application
+  /// Support is found from the user's record, not `HOME`, so without it a fixture launched with a
+  /// throwaway `HOME` would still keep its config in the developer's real Library.
+  static var launchHome: String? {
+    guard AppEnvironment.isUILaunch,
+      let home = ProcessInfo.processInfo.environment["HOME"], home.hasPrefix("/")
+    else { return nil }
+    return home
   }
 
   /// What tells a `workroom` in a pane which daemon, pane, `workroom` and config are its own. An
