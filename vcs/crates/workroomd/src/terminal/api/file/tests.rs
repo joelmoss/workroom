@@ -385,15 +385,24 @@ fn an_open_is_answered_by_the_apps_first_report() {
     assert_eq!(reply["request"], id.as_str());
     assert_eq!(reply.get("saved"), None);
     // Answered: no longer held.
-    std::thread::sleep(Duration::from_millis(50));
-    assert_eq!(
-        report_of(
+    // Polled to a deadline, not slept on: the request is let go on the opener's thread.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let kind = loop {
+        let kind = report_of(
             &sessions,
-            json!({"request": id, "state": "closed", "saved": true})
+            json!({"request": id, "state": "closed", "saved": true}),
         )
-        .unwrap_err()
-        .kind,
-        kind::TARGET_NOT_FOUND
+        .err()
+        .map(|error| error.kind);
+        if kind == Some(kind::TARGET_NOT_FOUND) || Instant::now() > deadline {
+            break kind;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(
+        kind,
+        Some(kind::TARGET_NOT_FOUND),
+        "the answered request was still held after 5 s"
     );
 }
 
@@ -541,7 +550,11 @@ fn a_dropped_connection_drops_its_request() {
     );
     dropped.store(true, Ordering::SeqCst);
     sessions.hooks().file_opens.wake();
-    assert!(sent.recv_timeout(Duration::from_secs(2)).is_err());
+    // A check that nothing comes: a slow runner can only make it pass later, never fail it.
+    assert!(
+        sent.recv_timeout(Duration::from_secs(3)).is_err(),
+        "a reply went to a dropped connection within 3 s"
+    );
     assert_eq!(
         report_of(
             &sessions,

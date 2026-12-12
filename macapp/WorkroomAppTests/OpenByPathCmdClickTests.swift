@@ -134,7 +134,7 @@ final class OpenByPathCmdClickTests: XCTestCase {
     await click([outside.path])
     guard case .file(let file)? = fileTabs.first?.content else { return XCTFail("no file tab") }
     XCTAssertTrue(file.byPath)
-    XCTAssertEqual(file.absolutePath, outside.path)
+    XCTAssertEqual(file.absolutePath, Self.real(outside.path))
   }
 
   /// A folder outside the working tree shows in Finder; nothing there does nothing.
@@ -180,9 +180,20 @@ final class OpenByPathCmdClickTests: XCTestCase {
     XCTAssertNil(owner(link.path))
     let read = OpenByPath.Resolved.read(path: link.path, folders: [])
     XCTAssertEqual(read.real, Self.real(outside.path))
-    XCTAssertEqual(read.leadsTo, Self.real(outside.path))
-    // A file that is no link keeps the path it was given, even through a linked folder.
-    XCTAssertNil(OpenByPath.Resolved.read(path: "/etc/hosts", folders: []).leadsTo)
+  }
+
+  /// One file reached two ways (`/var/…` and `/private/var/…`) is one tab, as `workroom open`,
+  /// whose daemon sends the real path, would find it.
+  func testAFileReachedTwoWaysIsOneTab() async throws {
+    let outside = FileManager.default.temporaryDirectory
+      .appendingPathComponent("\(UUID().uuidString).txt")
+    try Data("x\n".utf8).write(to: outside)
+    defer { try? FileManager.default.removeItem(at: outside) }
+    let real = try XCTUnwrap(Self.real(outside.path))
+    XCTAssertNotEqual(outside.path, real, "the temporary folder is reached through a link")
+    await click([outside.path])
+    await click([real])
+    XCTAssertEqual(fileTabs.count, 1)
   }
 
   /// `path` with every link followed, as the disk has it (`/var` is `/private/var`).
