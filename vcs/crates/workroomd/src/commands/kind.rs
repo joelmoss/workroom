@@ -96,6 +96,15 @@ pub(crate) enum Kind {
     /// `daemon restart` of a daemon that can't keep its sessions, without `--end-sessions` (or with
     /// it, off a Mac, where it can't end one): nothing was changed.
     SessionsWouldEnd,
+    /// `open` (`file.open`) with no Workroom app listening to the daemon for file opens, or with
+    /// `--wait`, the one that answered stopped listening before the file tab closed (#906).
+    AppNotListening,
+    /// `open` from outside every Workroom terminal, of a path in no root or workroom the app
+    /// knows: it has nowhere to open the file tab (#906).
+    NoTarget,
+    /// A path whose folder doesn't exist (`open`, #906): there is nothing to open, and no folder
+    /// to make a new file in.
+    NotFound,
     /// Anything unclassified, a usage error included.
     InternalError,
 }
@@ -150,6 +159,9 @@ pub(crate) const ALL: &[Kind] = &[
     Kind::RefusedSelf,
     Kind::InvalidRequest,
     Kind::SessionsWouldEnd,
+    Kind::AppNotListening,
+    Kind::NoTarget,
+    Kind::NotFound,
     Kind::InternalError,
 ];
 
@@ -229,6 +241,10 @@ impl Kind {
             Kind::InvalidRequest => ("InvalidRequest", 2),
             // The restart can run, only not without ending the sessions: a precondition.
             Kind::SessionsWouldEnd => ("SessionsWouldEnd", 3),
+            // Nothing on the other end to do it, as a daemon out of reach is.
+            Kind::AppNotListening => ("AppNotListening", 7),
+            Kind::NoTarget => ("NoTarget", 3),
+            Kind::NotFound => ("NotFound", 3),
             Kind::InternalError => ("InternalError", 1),
         }
     }
@@ -423,6 +439,22 @@ impl Kind {
                  `sessions_busy`, `hand_off_in_progress`, `predates_hand_off`, `unresponsive` or \
                  `failed`), `detail` (the daemon's own words) and `pid` (the daemon's).",
             ),
+            Kind::AppNotListening => (
+                TerminalApi,
+                "Nightly only. `open` found no Workroom app listening to the daemon for file \
+                 opens, or none answered within 15 seconds; or with `--wait`, the app that opened \
+                 the file quit or let go of the daemon before the file tab closed.",
+            ),
+            Kind::NoTarget => (
+                TerminalApi,
+                "Nightly only. `open` ran outside every Workroom terminal, and the path is in no \
+                 project or workroom the app knows, so it has nowhere to open the file. Run it \
+                 from a Workroom terminal.",
+            ),
+            Kind::NotFound => (
+                TerminalApi,
+                "Nightly only. `open` named a path whose folder doesn't exist.",
+            ),
             Kind::InternalError => (Workroom, "Anything else."),
         }
     }
@@ -592,6 +624,9 @@ mod tests {
                 ("RefusedSelf", 3),
                 ("InvalidRequest", 2),
                 ("SessionsWouldEnd", 3),
+                ("AppNotListening", 7),
+                ("NoTarget", 3),
+                ("NotFound", 3),
                 ("InternalError", 1),
             ]
         );
@@ -633,6 +668,9 @@ mod tests {
             (Kind::DaemonUnreachable, "DaemonUnreachable", 7),
             (Kind::DaemonTooOld, "DaemonTooOld", 7),
             (Kind::WaitTimeout, "WaitTimeout", 8),
+            (Kind::AppNotListening, "AppNotListening", 7),
+            (Kind::NoTarget, "NoTarget", 3),
+            (Kind::NotFound, "NotFound", 3),
         ] {
             assert_eq!((kind.code(), kind.exit_code()), (code, exit));
             assert_eq!(Kind::from_code(code), kind);
@@ -658,6 +696,9 @@ mod tests {
             kind::NOT_A_DIRECTORY,
             kind::BUSY,
             kind::INTERNAL_ERROR,
+            kind::APP_NOT_LISTENING,
+            kind::NO_TARGET,
+            kind::NOT_FOUND,
         ] {
             assert_eq!(Kind::from_code(code).code(), code);
         }

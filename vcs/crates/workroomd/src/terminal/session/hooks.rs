@@ -36,6 +36,10 @@ pub struct Hooks {
     /// `events.subscribe`. Told only with every session lock released, as program status is, but a
     /// client's coming and going, told under the attachment lock that changed it.
     pub events: Arc<crate::terminal::events::Hub>,
+    /// The terminal API's file opens (#906): the apps listening for `file.opened`, and each
+    /// `file.open` waiting on an app's `file.report`. No session's state: kept here because it is
+    /// the store's, one per daemon, as the events are.
+    pub file_opens: Arc<crate::terminal::api::FileOpens>,
 }
 
 impl Hooks {

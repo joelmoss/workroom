@@ -60,6 +60,14 @@ const CLI: &[(&str, Option<&str>)] = &[
     ("session.hook", None),
     ("session.hold", None),
     (
+        "file.open",
+        Some(
+            "workroom open /Users/you/workrooms/swift-meadow/.git/COMMIT_EDITMSG:1 --wait \
+             --timeout 1h",
+        ),
+    ),
+    ("file.report", None),
+    (
         "events.subscribe",
         Some("workroom events --type session.program_status,session.run_state"),
     ),
@@ -167,6 +175,17 @@ const EVENTS: &[Event] = &[
         name: name::LABELLED,
         says: "It was given another label, by `session.label` or by its tab renamed in the app.",
         fields: &["session", "scope", "label"],
+    },
+    Event {
+        name: name::FILE_OPENED,
+        says: "Nightly only. `file.open` asked the app to open a file tab. No session's: it goes to the \
+               subscribers of its caller's scope, or to every subscriber when the request came \
+               from no session. The app on the Mac `hostname` names opens it, and answers with \
+               `file.report`.",
+        fields: &[
+            "request", "path", "line", "column", "split", "wait", "new_file", "by", "workroom",
+            "hostname",
+        ],
     },
 ];
 
@@ -338,10 +357,15 @@ fn dispatch_errors() -> String {
 /// One method's section.
 /// The methods that arrived after revision 1, with the revision each arrived in, which their
 /// sections say.
-const ADDED: &[(&str, u32)] = &[("session.hook", 2), ("session.hold", 3)];
+const ADDED: &[(&str, u32)] = &[
+    ("session.hook", 2),
+    ("session.hold", 3),
+    ("file.open", 4),
+    ("file.report", 4),
+];
 
 /// The methods no stable release has yet; drop one here when a release ships it.
-const NIGHTLY: &[&str] = &[];
+const NIGHTLY: &[&str] = &["file.open", "file.report"];
 
 fn method_section(method: &Method) -> String {
     // A method no stable release has yet is marked Nightly, its tables inside the mark.
@@ -615,6 +639,10 @@ mod tests {
         Millis(&'static str),
         /// A comma-separated flag, as a list (`events --type`).
         List(&'static str),
+        /// The nth word that is no flag, as a path without its `:line[:col]` (`open`'s).
+        Path(usize),
+        /// The line of the nth such word's `:line[:col]`.
+        Line(usize),
     }
 
     /// How each command in [`CLI`] makes its method's parameters, for the test that holds each
@@ -683,6 +711,15 @@ mod tests {
             &[("target", From::Word(0)), ("action", From::Word(1))],
         ),
         ("session.close", &[("target", From::Word(0))]),
+        (
+            "file.open",
+            &[
+                ("path", From::Path(0)),
+                ("line", From::Line(0)),
+                ("wait", From::Flag("wait")),
+                ("timeout_ms", From::Millis("timeout")),
+            ],
+        ),
         ("events.subscribe", &[("types", From::List("type"))]),
     ];
 
@@ -726,6 +763,18 @@ mod tests {
                         (parsed.positional.len() > *at).then(|| parsed.positional[*at..].join(" "))
                     }
                     From::Flag(name) | From::Millis(name) | From::List(name) => flag(name),
+                    // As `open` reads it with nothing at the literal path, as in the example.
+                    From::Path(at) => parsed
+                        .positional
+                        .get(*at)
+                        .and_then(|word| super::super::super::open::located(word, |_| false).ok())
+                        .map(|(path, _)| path),
+                    From::Line(at) => parsed
+                        .positional
+                        .get(*at)
+                        .and_then(|word| super::super::super::open::located(word, |_| false).ok())
+                        .and_then(|(_, position)| position)
+                        .map(|(line, _)| line.to_string()),
                 };
                 let Some(text) = text else { continue };
                 let value = match (from, &example[*param]) {
@@ -793,6 +842,12 @@ mod tests {
             include_str!("../../terminal/api/hold.rs"),
             &[],
         ),
+        (
+            "file.open",
+            FILE_SOURCE,
+            &["asked", "checked", "start", "open"],
+        ),
+        ("file.report", FILE_SOURCE, &["report", "report_to"]),
         ("events.subscribe", EVENTS_SOURCE, &[]),
         ("events.unsubscribe", EVENTS_SOURCE, &["unsubscribe"]),
     ];
@@ -800,6 +855,7 @@ mod tests {
     const API_SOURCE: &str = include_str!("../../terminal/api.rs");
     const LIFECYCLE_SOURCE: &str = include_str!("../../terminal/api/lifecycle.rs");
     const EVENTS_SOURCE: &str = include_str!("../../terminal/api/events.rs");
+    const FILE_SOURCE: &str = include_str!("../../terminal/api/file.rs");
 
     /// The kinds `source` names, in `functions` of it or all of it.
     fn kinds_of(source: &str, functions: &[&str]) -> Vec<String> {
@@ -1000,6 +1056,7 @@ mod tests {
         hub.rescoped(id, serde_json::json!({"kind": "workroom", "id": "wr-2"}));
         hub.labelled(id, Some("web"));
         assert!(hub.input(id, Value::Null, None, 3));
+        assert!(hub.file_opened(crate::terminal::api::file_opened_event()));
         hub.ended(id, Some(0));
 
         let mut sent: Vec<Value> = Vec::new();

@@ -131,6 +131,8 @@
       page: cli/workroom-events
     - title: workroom new
       page: cli/workroom-new
+    - title: workroom open
+      page: cli/workroom-open
     - title: workroom close
       page: cli/workroom-close
     - title: workroom run-control

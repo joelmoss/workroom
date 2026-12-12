@@ -101,7 +101,7 @@ fn front_matter(title: &str, description: &str) -> String {
 /// The top-level commands no stable release has yet, whose pages (their subcommands' too) are
 /// marked Nightly only (`site/README.md`). A command leaves this list with the release that ships
 /// it.
-const NIGHTLY: &[&str] = &["daemon"];
+const NIGHTLY: &[&str] = &["daemon", "open"];
 
 /// [`front_matter`], marking the page Nightly only when `nightly`.
 fn front_matter_marked(title: &str, description: &str, nightly: bool) -> String {
@@ -238,7 +238,16 @@ fn help_agents() -> String {
     );
     page += "## Synopsis\n\nWhat `workroom help agents` prints, and the Workroom skill for Claude \
              Code and Codex holds.\n\n```text\nworkroom help agents\n```\n\n";
-    page += &escaped_markdown(body);
+    let mut body = escaped_markdown(body);
+    // A nightly command's section is marked on the page alone: the skill an agent reads has no
+    // channels to tell apart.
+    for name in NIGHTLY {
+        body = body.replace(
+            &format!("\n### `workroom {name}`\n"),
+            &format!("\n### `workroom {name}` {{nightly}}\n"),
+        );
+    }
+    page += &body;
     page += "\n## See also\n\n";
     page += &see("workroom", "workroom.md", SHORT);
     page += &see_reference();

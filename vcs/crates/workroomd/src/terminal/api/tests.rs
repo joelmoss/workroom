@@ -202,6 +202,8 @@ fn describe_publishes_every_method_with_both_schemas() {
             "session.label",
             "session.hook",
             "session.hold",
+            "file.open",
+            "file.report",
             "events.subscribe",
             "events.unsubscribe"
         ]
@@ -212,7 +214,7 @@ fn describe_publishes_every_method_with_both_schemas() {
         }
         let namespace = method["name"].as_str().unwrap().split('.').next().unwrap();
         assert!(
-            ["api", "session", "terminal", "client", "events"].contains(&namespace),
+            ["api", "session", "terminal", "client", "file", "events"].contains(&namespace),
             "{method}"
         );
     }

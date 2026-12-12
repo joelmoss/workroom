@@ -75,6 +75,12 @@ impl Subscriptions {
         subscriptions
     }
 
+    /// The ended flag of each subscription the connection holds: what tells `file.report` which
+    /// listening app answered (#906).
+    pub fn flags(&self) -> Vec<Arc<AtomicBool>> {
+        self.held.iter().map(|(_, flag)| Arc::clone(flag)).collect()
+    }
+
     /// A connection's subscriptions under `limits`, counted against `daemon`, so a test reaches
     /// each bound with a few and its own counter.
     #[cfg(test)]
@@ -100,27 +106,39 @@ impl Drop for Subscriptions {
 
 /// What a subscription is sent: events of one session, of one scope and of some types.
 #[derive(Debug, Clone, Default, PartialEq)]
-struct Filter {
+pub(super) struct Filter {
     /// A session's id, hyphenated.
-    session: Option<String>,
+    pub(super) session: Option<String>,
     /// A scope, as a session's `scope` is: `{kind, id}`.
-    scope: Option<Value>,
+    pub(super) scope: Option<Value>,
     /// Live event names; every one when `None`.
-    types: Option<Vec<String>>,
+    pub(super) types: Option<Vec<String>>,
 }
 
 impl Filter {
     /// Whether an event about a session (its `session` and `scope`), named `event`, is sent.
     /// `snapshot` events (a snapshot's sessions) are sent whatever `types` names, and
     /// `session.moved` to a scope it leaves (`previous_scope`) as to the one it joins.
-    fn passes(&self, event: &Value, snapshot: bool) -> bool {
-        let session = self
-            .session
-            .as_ref()
-            .is_none_or(|id| event["session"] == *id.as_str());
+    ///
+    /// `file.opened` is no session's: it is scoped by its caller, `by` for `session` and its
+    /// `workroom` for the scope, and one from no session, or from one with no scope, passes
+    /// every subscriber.
+    pub(super) fn passes(&self, event: &Value, snapshot: bool) -> bool {
+        let file = event["event"] == name::FILE_OPENED;
+        let session = self.session.as_ref().is_none_or(|id| {
+            if file {
+                event["by"].is_null() || event["by"] == *id.as_str()
+            } else {
+                event["session"] == *id.as_str()
+            }
+        });
         let scope = self.scope.as_ref().is_none_or(|scope| {
-            event["scope"] == *scope
-                || (event["event"] == name::MOVED && event["previous_scope"] == *scope)
+            if file {
+                event["workroom"].is_null() || scope["id"] == event["workroom"]
+            } else {
+                event["scope"] == *scope
+                    || (event["event"] == name::MOVED && event["previous_scope"] == *scope)
+            }
         });
         let named = snapshot
             || self.types.as_ref().is_none_or(|types| {
@@ -160,6 +178,14 @@ pub fn input() -> Value {
                                 snapshot's sessions, `snapshot-complete` and `resumed` are always \
                                 sent.",
             },
+            "hostname": {
+                "type": "string",
+                "description": "Nightly only. The Mac the subscriber is on, which the Workroom app sends: a \
+                                subscription with it whose `types` include `file.opened` (or \
+                                that names no `types`) is a listening app, which `file.open` \
+                                asks to open files, until the subscription ends. Since revision \
+                                4.",
+            },
             "since": {
                 "type": "object",
                 "required": ["boot", "revision"],
@@ -189,7 +215,7 @@ pub fn output() -> Value {
     names.extend(name::LIVE);
     let session = super::session_schema();
     let client_identity = super::client_identity_schema();
-    json!({
+    let mut schema = json!({
         "type": "object",
         "required": ["event", "boot", "revision"],
         "description": "One event. Every one has `event`, `boot` and `revision`; the others are \
@@ -239,6 +265,7 @@ pub fn output() -> Value {
                 "scope": {"kind": "workroom", "id": "4c0f5f2e-2b49-4c4d-9c1e-6a1b2b3c0d4e"},
                 "label": "dev server",
             },
+            super::file::event_example(),
         ],
         "properties": {
             "event": {
@@ -261,7 +288,10 @@ pub fn output() -> Value {
                                 `client.detached` each), `session.input` (`terminal.send` \
                                 typed into it, from the session `sender` names) and \
                                 `session.labelled` (given another label, by `session.label` or \
-                                by a tab renamed in the app): live events.",
+                                by a tab renamed in the app) and `file.opened` (`file.open` asked \
+                                the app to open a file tab; no session's, so it has no `session` \
+                                or `scope`, and is scoped by its `by` and `workroom`): live \
+                                events.",
             },
             "boot": {
                 "type": "string",
@@ -281,7 +311,7 @@ pub fn output() -> Value {
             "session": {
                 "type": "string",
                 "description": "The session's id: every event but `snapshot-complete`, \
-                                `resumed` and `place`.",
+                                `resumed`, `place` and `file.opened`.",
             },
             "scope": {
                 "type": ["object", "null"],
@@ -370,7 +400,14 @@ pub fn output() -> Value {
                                 last two, the snapshot replaces what the caller knew.",
             },
         },
-    })
+    });
+    if let (Some(properties), Value::Object(file)) = (
+        schema["properties"].as_object_mut(),
+        super::file::event_properties(),
+    ) {
+        properties.extend(file);
+    }
+    schema
 }
 
 fn run_states() -> Vec<Value> {
@@ -417,13 +454,24 @@ pub fn start(subscriptions: &mut Subscriptions, call: &Call, writer: &SharedWrit
             super::send(&writer, stream, super::reply(result, more))
         }
     };
-    let (filter, begin) = match parse(call) {
+    let Asked {
+        filter,
+        start: begin,
+        hostname,
+    } = match parse(call) {
         Ok(parsed) => parsed,
         Err(error) => {
             send(Err(error), false);
             return;
         }
     };
+    let listening = hostname.filter(|_| {
+        filter
+            .types
+            .as_ref()
+            .is_none_or(|types| types.iter().any(|wanted| wanted == name::FILE_OPENED))
+    });
+    let listener_filter = filter.clone();
     subscriptions
         .held
         .retain(|(_, closed)| !closed.load(Ordering::SeqCst));
@@ -511,7 +559,16 @@ pub fn start(subscriptions: &mut Subscriptions, call: &Call, writer: &SharedWrit
             }
         });
     match spawned {
-        Ok(_) => subscriptions.held.push((stream, closed)),
+        Ok(_) => {
+            if let Some(hostname) = listening {
+                call.sessions.hooks().file_opens.listen(
+                    hostname,
+                    listener_filter,
+                    Arc::clone(&closed),
+                );
+            }
+            subscriptions.held.push((stream, closed));
+        }
         Err(error) => {
             crate::note!("terminal API: no thread for an events subscription: {error}");
             let writer = Arc::clone(writer);
@@ -706,9 +763,17 @@ fn snapshot(
     events
 }
 
-/// The filter and the place to start from that `call`'s params ask for, or why they are refused:
-/// bad input first, then a `session` that names no one session.
-fn parse(call: &Call) -> Result<(Filter, Start), ApiError> {
+/// What a subscription asks for: its filter, where it starts, and the Mac it says it is on
+/// (`hostname`, #906), which makes it a listening app when its filter passes `file.opened`.
+struct Asked {
+    filter: Filter,
+    start: Start,
+    hostname: Option<String>,
+}
+
+/// What `call`'s params ask for, or why they are refused: bad input first, then a `session` that
+/// names no one session.
+fn parse(call: &Call) -> Result<Asked, ApiError> {
     let params = call.params;
     let text = |key: &str| match params.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -717,6 +782,7 @@ fn parse(call: &Call) -> Result<(Filter, Start), ApiError> {
     };
     let workroom = text("workroom")?;
     let target = text("session")?;
+    let hostname = text("hostname")?.filter(|hostname| !hostname.is_empty());
     let all = match params.get("all") {
         None | Some(Value::Null) => false,
         Some(Value::Bool(all)) => *all,
@@ -798,14 +864,15 @@ fn parse(call: &Call) -> Result<(Filter, Start), ApiError> {
             .map(|session| session["scope"].clone())
             .filter(|scope| !scope.is_null()),
     };
-    Ok((
-        Filter {
+    Ok(Asked {
+        filter: Filter {
             session,
             scope,
             types,
         },
         start,
-    ))
+        hostname,
+    })
 }
 
 #[cfg(test)]

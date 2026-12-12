@@ -170,6 +170,25 @@ pub(super) fn stream(
                 }
                 // Never sent again: that would type the command a second time.
                 Err(Ended::HungUp) if method == COMMAND => return Err(cut_off(&socket)),
+                // Never sent again either, which would open the file twice: before its first
+                // reply the daemon is gone as far as this request knows, and after it a wait is
+                // cut off, as `wait`'s for an event is by a hand-off.
+                Err(Ended::HungUp) if method == OPEN && answered => {
+                    return Err(CliError::new(
+                        Kind::WaitInterrupted,
+                        format!(
+                            "the daemon on {socket} hung up while the file tab was open (a \
+                             hand-off to its update, or the daemon going away), so its close \
+                             can't be waited for; the tab stays open"
+                        ),
+                    ));
+                }
+                Err(Ended::HungUp) if method == OPEN => {
+                    return Err(unreachable(format!(
+                        "the daemon on {socket} hung up before it answered; the file is not asked \
+                         for again, and may have opened"
+                    )));
+                }
                 // Never sent again, which would type it a second time: once it was typed, its
                 // turn is waited on in the new program (`turn_resumed`).
                 Err(Ended::HungUp) if method == PROMPT && resumes < MAX_RESUMES => {
@@ -258,6 +277,8 @@ const PROMPT: &str = "terminal.prompt";
 
 const NEW: &str = "session.new";
 
+const OPEN: &str = "file.open";
+
 /// How long `new` waits for a daemon it started to take connections, as `attach` waits.
 const START_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -269,8 +290,9 @@ const RELEASE_BUNDLE: &str = "com.developwithstyle.workroom";
 const SUN_PATH_LIMIT: usize = 104;
 
 /// The daemon `method` asks, and whether one is started there when none answers: the one `named`
-/// (`WORKROOM_DAEMON`, or the daemon above), never started; else, for `new` alone, this Mac's
-/// own (`local`), started when it isn't running (#693).
+/// (`WORKROOM_DAEMON`, or the daemon above), never started; else, for `new`, this Mac's own
+/// (`local`), started when it isn't running (#693); and for `open` (#906) this Mac's own too,
+/// never started: a daemon started for it would have no app listening.
 pub(super) fn daemon_to_ask(
     method: &str,
     named: Option<String>,
@@ -283,6 +305,7 @@ pub(super) fn daemon_to_ask(
             let start = local.is_some();
             Ok((local, start))
         }
+        None if method == OPEN => Ok((local()?, false)),
         None => Ok((None, false)),
     }
 }
@@ -912,6 +935,19 @@ pub(super) fn answer_timeout(method: &str, params: &Value) -> Option<Duration> {
                 deadline.saturating_sub(crate::util::unix_millis())
             });
         return Some(Duration::from_millis(left) + TIMEOUT);
+    }
+    // An open answers once the app has, which the daemon gives `file::ANSWER`; with `wait`, again
+    // once the tab closes, which may be never, or by its `timeout_ms` from the request. Each
+    // read's timeout, so the first reply's arrival doesn't shorten the wait for the last.
+    if method == OPEN {
+        let answer = crate::terminal::api::FILE_OPEN_ANSWER + timeout();
+        if params.get("wait") != Some(&Value::Bool(true)) {
+            return Some(answer);
+        }
+        return match params.get("timeout_ms").map(Value::as_u64) {
+            None | Some(None) => None,
+            Some(Some(millis)) => Duration::from_millis(millis).checked_add(answer),
+        };
     }
     // A prompt types as a send does, and with `wait` waits as a wait does, so it gets both.
     if method == PROMPT && params.get("wait") != Some(&Value::Bool(true)) {

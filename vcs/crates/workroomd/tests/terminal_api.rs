@@ -208,7 +208,7 @@ const OTHER: &str = "0b9d33c1-7a44-4e1b-8f00-6c2a1d0abeef";
 const RUN: &str = "c0ffee00-1111-4222-8333-44445555beef";
 
 /// The terminal API's revision, in every reply (`terminal::api::REVISION`).
-const API_REVISION: u64 = 3;
+const API_REVISION: u64 = 4;
 
 #[test]
 fn sessions_json_lists_every_field_of_every_session() {
@@ -497,6 +497,10 @@ fn a_sessions_shell_sees_its_pane_and_daemon_and_no_session_variables() {
         ],
         "{env}"
     );
+    // Workroom never sets `EDITOR` (#906): `workroom open --wait` is the user's to choose. The
+    // shell has what this test's own environment had, or none.
+    let outside_editor: Vec<String> = std::env::var("EDITOR").ok().into_iter().collect();
+    assert_eq!(editor_of(&env), outside_editor, "{env}");
 
     // A run session's command too: it runs under the run supervisor, not a shell of its own.
     let ran = workspace.dir.join("run-env");
@@ -529,6 +533,15 @@ fn a_sessions_shell_sees_its_pane_and_daemon_and_no_session_variables() {
         ],
         "{env}"
     );
+    assert_eq!(editor_of(&env), outside_editor, "{env}");
+}
+
+/// The `EDITOR` lines of an `env` listing.
+fn editor_of(env: &str) -> Vec<String> {
+    env.lines()
+        .filter_map(|line| line.strip_prefix("EDITOR="))
+        .map(str::to_string)
+        .collect()
 }
 
 /// The bin folder of `socket`'s daemon (#695).
@@ -2607,6 +2620,16 @@ fn every_methods_reply_through_api_call_matches_what_api_describe_publishes() {
                    "payload": {"session_id": "s", "tool_name": "Bash",
                                "tool_input": {"command": "ls"}}}),
         ),
+        // No app listens here, so these two answer errors: their results are held to the
+        // schema by the tests that play the app (`an_open_is_answered_by_the_listening_app`).
+        (
+            "file.open",
+            json!({"path": workspace.dir.join("a.txt"), "line": 1}),
+        ),
+        (
+            "file.report",
+            json!({"request": "nobody", "state": "opened", "workroom": null}),
+        ),
         ("events.subscribe", json!({"all": true})),
         // From a connection of its own, which holds no subscription there: `ended` false.
         ("events.unsubscribe", json!({"stream": 1})),
@@ -2642,6 +2665,9 @@ fn every_methods_reply_through_api_call_matches_what_api_describe_publishes() {
         let described = api_json(&socket, &["describe", name]);
         let schema = &described["method"];
         assert_eq!(violation(&schema["input"], params, name), None);
+        if ["file.open", "file.report"].contains(&name) {
+            continue;
+        }
         let params = params.to_string();
         // A stream that goes on until its caller hangs up: its snapshot, one envelope a line,
         // each with `more`.
@@ -7809,4 +7835,492 @@ fn a_nested_run_in_the_pane_leaves_the_outer_conversation() {
     assert_eq!(cleared["agent"]["tool"], Value::Null, "{cleared}");
     assert_eq!(cleared["held"], Value::Null, "{cleared}");
     std::fs::write(dir.join("done"), "").unwrap();
+}
+
+// `workroom open` and `file.open` (#906). The app is played by a connection that subscribes to
+// `file.opened` with a `hostname`, as the app does from launch, and answers each request with
+// `file.report` on that same connection.
+
+/// `workroom open <args>` against `socket`'s daemon, started, as from the pane `pane` names (its
+/// `WORKROOM_PANE`), else from no pane.
+fn opening(socket: &Path, pane: Option<&str>, args: &[&str]) -> std::process::Child {
+    opening_with(socket, pane, args, &[])
+}
+
+/// [`opening`], with `env` too.
+fn opening_with(
+    socket: &Path,
+    pane: Option<&str>,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> std::process::Child {
+    let mut command = Command::new(common::daemon_binary());
+    command
+        .arg("open")
+        .args(args)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", std::env::temp_dir())
+        .env("WORKROOM_DAEMON", socket)
+        .envs(env.iter().copied())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(pane) = pane {
+        command.env("WORKROOM_PANE", pane);
+    }
+    command.spawn().expect("run workroom open")
+}
+
+/// An app listening for file opens on `socket`'s daemon, on the Mac `hostname`: its connection and
+/// the stream its subscription answers on, past the snapshot.
+fn listening_app(socket: &Path, hostname: &str) -> (Api, u32) {
+    let mut app = Api::connect(socket);
+    let (stream, mut reply) = app.stream(
+        "events.subscribe",
+        json!({"all": true, "types": ["file.opened"], "hostname": hostname}),
+    );
+    while reply["result"]["event"] != "snapshot-complete" {
+        assert!(reply.get("error").is_none(), "{reply}");
+        reply = app.reply_on(stream);
+    }
+    (app, stream)
+}
+
+/// The next `file.opened` on an app's subscription.
+fn next_opened(app: &mut Api, stream: u32) -> Value {
+    loop {
+        let reply = app.reply_on(stream);
+        if reply["result"]["event"] == "file.opened" {
+            return reply["result"].clone();
+        }
+    }
+}
+
+/// A file in `dir`, canonical, as the daemon sends its path.
+fn file_in(dir: &Path, name: &str, content: &str) -> std::path::PathBuf {
+    let path = std::fs::canonicalize(dir).unwrap().join(name);
+    std::fs::write(&path, content).unwrap();
+    path
+}
+
+/// With no app listening `open` is refused at once, exit 7, and nothing is opened; a path whose
+/// folder doesn't exist is `NotFound`, exit 3, and a folder is a request the daemon refuses.
+#[test]
+fn an_open_with_no_app_listening_is_refused() {
+    let workspace = Workspace::new("open-no-app");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let file = file_in(&workspace.dir, "a.txt", "a\n");
+
+    let run = finished(opening(&socket, None, &[file.to_str().unwrap(), "--json"]));
+    assert_eq!(run.code, 7, "{} {}", run.stdout, run.stderr);
+    assert_eq!(
+        run.envelope()["error"]["kind"],
+        "AppNotListening",
+        "{}",
+        run.stdout
+    );
+    assert_eq!(run.envelope()["command"], "open", "{}", run.stdout);
+
+    let missing = workspace.dir.join("no-such-folder/a.txt");
+    let run = finished(opening(
+        &socket,
+        None,
+        &[missing.to_str().unwrap(), "--json"],
+    ));
+    assert_eq!(run.code, 3, "{} {}", run.stdout, run.stderr);
+    assert_eq!(
+        run.envelope()["error"]["kind"],
+        "NotFound",
+        "{}",
+        run.stdout
+    );
+
+    let run = finished(opening(&socket, None, &[workspace.dir.to_str().unwrap()]));
+    assert_eq!(run.code, 2, "{} {}", run.stdout, run.stderr);
+    assert!(run.stderr.contains("folder"), "{}", run.stderr);
+}
+
+/// The listening app hears the request, with everything the command line asked, and its first
+/// report answers it: `opened` or `focused`, the result held to the published schema. Without
+/// `--json` success prints nothing.
+#[test]
+fn an_open_is_answered_by_the_listening_app() {
+    let workspace = Workspace::new("open-answered");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let file = file_in(&workspace.dir, "notes.md", "one\ntwo\nthree\n");
+    let (mut app, stream) = listening_app(&socket, "mac-a");
+    let described = api_json(&socket, &["describe", "file.open"]);
+    let events = events_schema(&socket);
+
+    let positioned = format!("{}:3:2", file.display());
+    let cli = opening(&socket, None, &[&positioned, "--split", "down", "--json"]);
+    let opened = next_opened(&mut app, stream);
+    assert_eq!(violation(&events, &opened, "file.opened"), None);
+    let request = opened["request"].as_str().expect("request").to_string();
+    assert_eq!(
+        opened,
+        json!({
+            "event": "file.opened", "boot": opened["boot"], "revision": opened["revision"],
+            "request": request, "path": file, "line": 3, "column": 2, "split": "down",
+            "wait": false, "new_file": false, "by": null, "workroom": null, "hostname": "mac-a",
+        })
+    );
+    let reported = app.call(
+        "file.report",
+        json!({"request": request, "state": "opened", "workroom": null}),
+    );
+    assert_eq!(reported["result"], json!({}), "{reported}");
+    let run = finished(cli);
+    assert_eq!(run.code, 0, "{} {}", run.stdout, run.stderr);
+    let result = run.envelope();
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["command"], "open", "{result}");
+    assert_eq!(result["tab"], "opened", "{result}");
+    assert_eq!(result["path"], json!(file), "{result}");
+    assert_eq!(result["new_file"], false, "{result}");
+
+    // The same through `api call`, its result held to the schema: a tab already showing it.
+    let called = started(
+        &socket,
+        &[
+            "api",
+            "call",
+            "file.open",
+            &json!({"path": file}).to_string(),
+        ],
+    );
+    let opened = next_opened(&mut app, stream);
+    app.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "focused", "workroom": "wr-1"}),
+    );
+    let run = finished(called);
+    assert_eq!(run.code, 0, "{} {}", run.stdout, run.stderr);
+    let called_out: Value = serde_json::from_str(&run.stdout).expect("a result");
+    assert_eq!(called_out["tab"], "focused", "{called_out}");
+    assert_eq!(called_out["workroom"], "wr-1", "{called_out}");
+    assert_eq!(
+        violation(&described["method"]["output"], &called_out, "file.open"),
+        None
+    );
+
+    // Without `--json`, nothing; a path that doesn't exist yet is a new file.
+    let fresh = std::fs::canonicalize(&workspace.dir)
+        .unwrap()
+        .join("fresh.txt");
+    let cli = opening(&socket, None, &[fresh.to_str().unwrap()]);
+    let opened = next_opened(&mut app, stream);
+    assert_eq!(opened["new_file"], true, "{opened}");
+    app.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "opened", "workroom": null}),
+    );
+    let run = finished(cli);
+    assert_eq!((run.code, run.stdout.as_str()), (0, ""), "{}", run.stderr);
+    assert!(!fresh.exists(), "opening a new file must not create it");
+
+    // A file whose name ends `:3` is that file, with no position: the literal path comes first.
+    let literal = file_in(&workspace.dir, "x.md:3", "x\n");
+    let cli = opening(&socket, None, &[literal.to_str().unwrap()]);
+    let opened = next_opened(&mut app, stream);
+    assert_eq!(opened["path"], json!(literal), "{opened}");
+    assert_eq!(opened["line"], Value::Null, "{opened}");
+    assert_eq!(opened["new_file"], false, "{opened}");
+    app.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "opened", "workroom": null}),
+    );
+    assert_eq!(finished(cli).code, 0);
+}
+
+/// An app's `failed` report is the request's error, in the kind the app gave.
+#[test]
+fn an_open_the_app_cannot_place_is_its_error() {
+    let workspace = Workspace::new("open-failed");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let file = file_in(&workspace.dir, "a.txt", "a\n");
+    let (mut app, stream) = listening_app(&socket, "mac-a");
+    let cli = opening(&socket, None, &[file.to_str().unwrap(), "--json"]);
+    let opened = next_opened(&mut app, stream);
+    app.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "failed",
+               "error": {"kind": "NoTarget", "message": "no project holds it"}}),
+    );
+    let run = finished(cli);
+    assert_eq!(run.code, 3, "{} {}", run.stdout, run.stderr);
+    let error = &run.envelope()["error"];
+    assert_eq!(error["kind"], "NoTarget", "{error}");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("no project holds it"),
+        "{error}"
+    );
+}
+
+/// `--wait` answers twice: once the tab opens, and again, last, once no tab shows the file, with
+/// `saved`; exit 0 either way. Its `--timeout` runs from the request and is `WaitTimeout`, exit 8.
+#[test]
+fn an_open_with_wait_returns_when_the_tab_closes_or_times_out() {
+    let workspace = Workspace::new("open-wait");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let file = file_in(&workspace.dir, "COMMIT_EDITMSG", "\n");
+    let (mut app, stream) = listening_app(&socket, "mac-a");
+
+    // Each read's timeout cut to 300 ms (a build with `test-support`): the tab stays open five
+    // times that, and the wait still ends with the close, not as a daemon gone quiet.
+    let cli = opening_with(
+        &socket,
+        None,
+        &[file.to_str().unwrap(), "--wait", "--json"],
+        &[("WORKROOMD_TEST_ANSWER_TIMEOUT_MS", "300")],
+    );
+    let opened = next_opened(&mut app, stream);
+    assert_eq!(opened["wait"], true, "{opened}");
+    app.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "opened", "workroom": null}),
+    );
+    std::thread::sleep(Duration::from_millis(1500));
+    app.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "closed", "saved": true}),
+    );
+    let run = finished(cli);
+    assert_eq!(run.code, 0, "{} {}", run.stdout, run.stderr);
+    let result = run.envelope();
+    assert_eq!(result["saved"], true, "{result}");
+    assert_eq!(result["tab"], "opened", "{result}");
+
+    // Closed unsaved: 0 still, `saved` false.
+    let cli = opening(&socket, None, &[file.to_str().unwrap(), "--wait", "--json"]);
+    let opened = next_opened(&mut app, stream);
+    app.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "closed"}),
+    );
+    let run = finished(cli);
+    assert_eq!(run.code, 0, "{} {}", run.stdout, run.stderr);
+    assert_eq!(run.envelope()["saved"], false, "{}", run.stdout);
+
+    let cli = opening(
+        &socket,
+        None,
+        &[
+            file.to_str().unwrap(),
+            "--wait",
+            "--timeout",
+            "1s",
+            "--json",
+        ],
+    );
+    let opened = next_opened(&mut app, stream);
+    app.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "opened", "workroom": null}),
+    );
+    let run = finished(cli);
+    assert_eq!(run.code, 8, "{} {}", run.stdout, run.stderr);
+    assert_eq!(
+        run.envelope()["error"]["kind"],
+        "WaitTimeout",
+        "{}",
+        run.stdout
+    );
+}
+
+/// An app that stops listening mid-wait (it quit, or its connection dropped) can never say the tab
+/// closed: the wait is `AppNotListening`, exit 7, so a `git commit` waiting on it aborts.
+#[test]
+fn a_wait_whose_app_stops_listening_is_app_not_listening() {
+    let workspace = Workspace::new("open-app-gone");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let file = file_in(&workspace.dir, "a.txt", "a\n");
+    let (mut app, stream) = listening_app(&socket, "mac-a");
+    let cli = opening(&socket, None, &[file.to_str().unwrap(), "--wait", "--json"]);
+    let opened = next_opened(&mut app, stream);
+    app.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "opened", "workroom": null}),
+    );
+    drop(app);
+    let run = finished(cli);
+    assert_eq!(run.code, 7, "{} {}", run.stdout, run.stderr);
+    assert_eq!(
+        run.envelope()["error"]["kind"],
+        "AppNotListening",
+        "{}",
+        run.stdout
+    );
+}
+
+/// A pane's attached client of the kind `pane` on a Mac, as the app's pane attaches one.
+fn attach_as_pane(socket: &Path, session: &str, hostname: &str) -> common::RpcClient {
+    let stream = UnixStream::connect(socket).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut client = common::RpcClient::over(stream.try_clone().unwrap(), stream);
+    client.handshake();
+    let request = wr_protocol::terminal::AttachRequest {
+        id: wr_protocol::terminal::parse_session_id(std::ffi::OsStr::new(session)),
+        shell: Some("/bin/sh".into()),
+        columns: 80,
+        rows: 24,
+        client: Some(wr_protocol::terminal::ClientKind::Pane),
+        hostname: Some(hostname.into()),
+        ..Default::default()
+    };
+    client.send(
+        Service::Terminal,
+        1,
+        wr_protocol::frame::Frame::new(wr_protocol::frame::FrameKind::Attach, request.encode()),
+    );
+    client
+}
+
+/// The request goes to the Mac showing the caller's pane when that Mac's app listens, else to the
+/// first app listening; it names the caller and its workroom, and reaches only the subscribers of
+/// that workroom.
+#[test]
+fn an_open_goes_to_the_mac_showing_the_callers_pane() {
+    let workspace = Workspace::new("open-hostname");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let _shell = open(&socket, SHELL, "server", "wr-1", &workspace.dir);
+    let _elsewhere = open(&socket, RUN, "server", "wr-2", &workspace.dir);
+    listing_until(&socket, |listing| listing.len() == 2);
+    let _pane = attach_as_pane(&socket, SHELL, "mac-b");
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            clients_of(&socket, SHELL)
+                .iter()
+                .any(|client| client["hostname"] == "mac-b")
+        }),
+        "the pane client never attached"
+    );
+    let file = file_in(&workspace.dir, "a.txt", "a\n");
+    let (mut first, first_stream) = listening_app(&socket, "mac-a");
+    let (mut showing, showing_stream) = listening_app(&socket, "mac-b");
+
+    let cli = opening(&socket, Some(SHELL), &[file.to_str().unwrap(), "--json"]);
+    let opened = next_opened(&mut showing, showing_stream);
+    assert_eq!(opened["hostname"], "mac-b", "{opened}");
+    assert_eq!(opened["by"], SHELL, "{opened}");
+    assert!(opened["workroom"].is_string(), "{opened}");
+    // Every listening app hears it, and only the one it names opens it.
+    let heard = next_opened(&mut first, first_stream);
+    assert_eq!(heard["request"], opened["request"], "{heard}");
+    showing.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "opened", "workroom": opened["workroom"]}),
+    );
+    let run = finished(cli);
+    assert_eq!(run.code, 0, "{} {}", run.stdout, run.stderr);
+    assert_eq!(run.envelope()["caller"], SHELL, "{}", run.stdout);
+
+    // With the showing Mac's app gone, the first app listening.
+    drop(showing);
+    let cli = opening(&socket, Some(SHELL), &[file.to_str().unwrap(), "--json"]);
+    let opened = next_opened(&mut first, first_stream);
+    assert_eq!(opened["hostname"], "mac-a", "{opened}");
+    first.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "opened", "workroom": null}),
+    );
+    assert_eq!(finished(cli).code, 0);
+
+    // A subscriber kept to the other workroom hears nothing of it.
+    let mut other = Api::connect(&socket);
+    let (other_stream, mut reply) = other.stream(
+        "events.subscribe",
+        json!({"session": RUN, "types": ["file.opened"], "hostname": "mac-c"}),
+    );
+    while reply["result"]["event"] != "snapshot-complete" {
+        reply = other.reply_on(other_stream);
+    }
+    let cli = opening(&socket, Some(SHELL), &[file.to_str().unwrap(), "--json"]);
+    let opened = next_opened(&mut first, first_stream);
+    assert_eq!(opened["hostname"], "mac-a", "{opened}");
+    first.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "opened", "workroom": null}),
+    );
+    assert_eq!(finished(cli).code, 0);
+    // It may be told a `place`, which keeps a filtered stream's position; never the open.
+    while let Some(heard) = other.0.next_on(
+        Service::TerminalApi,
+        other_stream,
+        Duration::from_millis(500),
+    ) {
+        let heard = String::from_utf8_lossy(&heard.payload).into_owned();
+        assert!(
+            !heard.contains("file.opened"),
+            "another workroom's subscriber heard the open: {heard}"
+        );
+    }
+}
+
+/// A hand-off ends an open's connection. After its first reply, the tab's close can't be waited for
+/// in the new program: `WaitInterrupted`, exit 3. Before it, the daemon is gone as far as the
+/// request knows: `DaemonUnreachable`, exit 7, and the file is never asked for again (sent again
+/// to the new program, where no app listens, it would be `AppNotListening`). Through `api call`,
+/// whose first reply is a line on stdout, so the hand-off comes only once it has been read; the
+/// stream is `workroom open`'s.
+#[test]
+fn an_open_across_a_hand_off_is_interrupted_and_never_sent_again() {
+    if !has_terminal_state() {
+        eprintln!("skipped: a hand-off needs a daemon built with terminal-state");
+        return;
+    }
+    let workspace = Workspace::new("open-handoff");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let file = file_in(&workspace.dir, "a.txt", "a\n");
+    let (mut app, stream) = listening_app(&socket, "mac-a");
+    let params = json!({"path": file, "wait": true}).to_string();
+    let mut cli = started(&socket, &["api", "call", "file.open", &params, "--json"]);
+    let opened = next_opened(&mut app, stream);
+    app.call(
+        "file.report",
+        json!({"request": opened["request"], "state": "opened", "workroom": null}),
+    );
+    let mut lines =
+        std::io::BufRead::lines(std::io::BufReader::new(cli.stdout.take().expect("stdout")));
+    let first: Value =
+        serde_json::from_str(&lines.next().expect("a first reply").expect("a line")).unwrap();
+    assert_eq!(first["more"], true, "{first}");
+    assert_eq!(first["result"]["tab"], "opened", "{first}");
+    // The app stays: the hand-off's exec ends both connections at once, so the old program never
+    // sees the app go before the CLI does.
+    hand_off(&socket, &workspace.dir);
+    let last: Value =
+        serde_json::from_str(&lines.next().expect("a last reply").expect("a line")).unwrap();
+    drop(lines);
+    let run = finished(cli);
+    assert_eq!(run.code, 3, "{last} {}", run.stderr);
+    assert_eq!(last["error"]["kind"], "WaitInterrupted", "{last}");
+    drop(app);
+
+    // Before the first reply: an app that hears the request and never answers it.
+    let (mut app, stream) = listening_app(&socket, "mac-a");
+    let cli = opening(&socket, None, &[file.to_str().unwrap(), "--json"]);
+    next_opened(&mut app, stream);
+    hand_off(&socket, &workspace.dir);
+    let run = finished(cli);
+    assert_eq!(run.code, 7, "{} {}", run.stdout, run.stderr);
+    assert_eq!(
+        run.envelope()["error"]["kind"],
+        "DaemonUnreachable",
+        "{}",
+        run.stdout
+    );
 }

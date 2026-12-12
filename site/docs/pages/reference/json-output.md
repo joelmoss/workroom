@@ -166,6 +166,9 @@ The commands that drive terminals (`sessions`, `capture`, `wait`, `send`, `comma
 | `Busy` | 3 | The terminal or the daemon is busy, such as a shell running another command, so try again shortly. |
 | `RefusedSelf` | 3 | The command named the terminal it runs in. Pass `--allow-self` to allow it. |
 | `InvalidRequest` | 2 | The daemon couldn't read the request: an unknown method, or parameters it refuses. |
+| `AppNotListening` | 7 | Nightly only. `open` found no Workroom app listening to the daemon for file opens, or none answered within 15 seconds; or with `--wait`, the app that opened the file quit or let go of the daemon before the file tab closed. |
+| `NoTarget` | 3 | Nightly only. `open` ran outside every Workroom terminal, and the path is in no project or workroom the app knows, so it has nowhere to open the file. Run it from a Workroom terminal. |
+| `NotFound` | 3 | Nightly only. `open` named a path whose folder doesn't exist. |
 
 <!-- End of the generated kinds. -->
 

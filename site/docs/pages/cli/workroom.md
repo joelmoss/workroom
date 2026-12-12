@@ -36,6 +36,7 @@ workroom [command]
 * [workroom events](workroom-events.md)	 - Stream terminal sessions' events as JSON lines: a snapshot, then live changes
 * [workroom list](workroom-list.md)	 - List all workrooms for the current project
 * [workroom new](workroom-new.md)	 - Open a new terminal beside this one, as a tab or a split in the app
+* [workroom open](workroom-open.md)	 - Open a file in a file tab in the Workroom app
 * [workroom prompt](workroom-prompt.md)	 - Give the coding agent in a terminal session a prompt
 * [workroom run-control](workroom-run-control.md)	 - Restart or stop the command of a run session
 * [workroom send](workroom-send.md)	 - Type text and keys into a terminal session

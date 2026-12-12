@@ -62,8 +62,11 @@ pub mod name {
     /// Where a filtered stream stands, when the events it skipped have moved its place on: never
     /// shown by the CLI, which resumes from it.
     pub const PLACE: &str = "place";
+    /// `file.open` asked the app to open a file tab (#906): no session's state, so it carries no
+    /// `session` or `scope`, and is scoped by its caller (`by`) and the caller's `workroom`.
+    pub const FILE_OPENED: &str = "file.opened";
     /// The live events, which `types` filters.
-    pub const LIVE: [&str; 9] = [
+    pub const LIVE: [&str; 10] = [
         CREATED,
         ENDED,
         PROGRAM_STATUS,
@@ -73,6 +76,7 @@ pub mod name {
         CLIENT_DETACHED,
         INPUT,
         LABELLED,
+        FILE_OPENED,
     ];
 }
 
@@ -495,6 +499,19 @@ impl Hub {
             "sender": sender,
             "bytes": bytes,
         });
+        self.publish(&mut state, json);
+        true
+    }
+
+    /// `file.open` asks the app to open a file tab (#906): `json` is its `file.opened`, without
+    /// `boot` and `revision`. It changes nothing the events add up to, so a snapshot never tells
+    /// it. False, and no event, while a hand-off has the ring sealed, as for [`Hub::input`]: the
+    /// event would never be sent, and the request would wait out its answer for nothing.
+    pub fn file_opened(&self, json: Value) -> bool {
+        let mut state = self.lock();
+        if state.sealed.is_some() {
+            return false;
+        }
         self.publish(&mut state, json);
         true
     }
