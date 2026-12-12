@@ -118,10 +118,10 @@ request, and a later one is ignored. `closed` before any of them is taken as `op
 - `path:line[:col]`: the literal path is tried first. Only when it doesn't exist and has a trailing
   `:N` or `:N:M` is that suffix taken as the position. `~` is the shell's.
 - A relative path is joined to this process's folder, its `..` kept. The daemon canonicalizes the
-  whole path of a file that exists, a link at the leaf included, so the event's `path` is the real
-  file (`config/app.yml -> /etc/app.yml` opens `/etc/app.yml`, and its owner is where it really
-  lives). For a new file, or a link to nothing, it canonicalizes the folder and keeps the name as
-  given. Either way `..` is resolved on disk as `cat` would (`link/../a` is beside where `link`
+  folder and keeps the name as given, so the event's `path` names a link in a working tree as the
+  tree's own file; for a file that exists, `real` canonicalizes the whole path, a link at the leaf
+  included (`config/app.yml -> /etc/app.yml` says `/etc/app.yml`), and the app opens a link that
+  leads out of its tree there. Either way `..` is resolved on disk as `cat` would (`link/../a` is beside where `link`
   leads), not as the shell's `cd` would. The daemon's path lookups run bounded, like the file
   service's.
 - `--timeout` without `--wait`, a bad `--split` or `--timeout`, a missing or second PATH, or a
@@ -175,11 +175,17 @@ file service version 4"). The app probes 4 and falls back.
 - **Focus.** The tab takes keyboard focus only when the caller's pane had it. The app comes to the
   front only for `wait`.
 - **Real paths.** On this Mac, ownership weighs where things really are, read off the main actor
-  and bounded: the file and each candidate's folder with links followed, so a project added through
-  a link still owns its files. A file opened by path is named by its real path, as the daemon names
-  it, so one file is one buffer however it was reached. A link in a working tree that leads out of
-  it opens by where it leads, since a file tab reads within its root; on a host, `stat`'s `real`
-  says where (and the root's own `real`, when the root is reached through a link).
+  and bounded: the file, and each candidate's folder with links followed (each folder read on its
+  own key and remembered a minute, so one on a stalled mount costs one wait, not one per open), so
+  a project added through a link still owns its files. A file a working tree holds opens by the
+  name the Files tree gives it, a link included, so it shares the tree's buffer. A link that leads
+  out of its tree opens by where it leads, since a file tab reads within its root. A file opened by
+  path is named by its real path, so one file is one buffer however it was reached. `file.opened`
+  carries `path` (its folder's links followed, its name kept) and `real` (where it really is); on a
+  host, `stat`'s `real` says the same for a ⌘-click, and the root's own `real` when the root is
+  reached through a link (a root that can't be stat'd leaves the file to open by where it leads).
+- **A caller gone meanwhile.** A caller whose pane closed while the disk was read is dropped: the
+  file opens by the owner rule alone.
 - **Never run what a terminal printed.** A ⌘-clicked file that a tab can't show opens in its
   default app only when it resolves (links and aliases followed) to an image, audio, video, PDF or
   font that isn't executable; anything else shows in Finder. The placeholder's Open with Default

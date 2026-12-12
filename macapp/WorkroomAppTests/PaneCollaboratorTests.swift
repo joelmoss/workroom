@@ -396,6 +396,13 @@ final class RemotePaneLinksTests: XCTestCase {
     links.remoteFiles = host(["/home/workroom/repo": repo, "/home/workroom": home])
     let plain = await links.remoteHit(["plain.rb"], cwd: nil, target: target)
     XCTAssertEqual(plain, .file(path: "/home/workroom/repo/plain.rb", line: nil, column: nil))
+    // The root's own real path can't be told (its parent refuses): the file still opens, by
+    // where it leads.
+    home.folders = []
+    home.failing = ["repo": FileServiceError.failed("permission denied")]
+    links.remoteFiles = host(["/home/workroom/repo": repo, "/home/workroom": home])
+    let refused = await links.remoteHit(["plain.rb"], cwd: nil, target: target)
+    XCTAssertEqual(refused, .file(path: "/data/repo/plain.rb", line: nil, column: nil))
   }
 
   /// A folder in the working tree is one the Files tree can reveal; the tree itself is "".

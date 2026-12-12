@@ -253,7 +253,7 @@ final class TerminalInputWireTests: XCTestCase {
   func testAFileOpenIsRead() throws {
     let id = session.uuidString.lowercased()
     let event =
-      #"{"event":"file.opened","boot":"b","revision":9,"request":"r1","path":"/w/app/main.rs","line":12,"column":4,"split":"right","wait":true,"new_file":false,"by":"\#(id)","workroom":"wr-1","hostname":"studio","app":"com.example.app"}"#
+      #"{"event":"file.opened","boot":"b","revision":9,"request":"r1","path":"/w/app/main.rs","real":"/w/shared/main.rs","line":12,"column":4,"split":"right","wait":true,"new_file":false,"by":"\#(id)","workroom":"wr-1","hostname":"studio","app":"com.example.app"}"#
     XCTAssertEqual(
       try reply(#"{"revision":1,"more":true,"result":\#(event)}"#),
       .event(
@@ -261,7 +261,7 @@ final class TerminalInputWireTests: XCTestCase {
           FileOpenRequest(
             request: "r1", path: "/w/app/main.rs", line: 12, column: 4, split: .right, wait: true,
             newFile: false, by: session, workroom: "wr-1", hostname: "studio",
-            app: "com.example.app")),
+            app: "com.example.app", real: "/w/shared/main.rs")),
         more: true))
   }
 

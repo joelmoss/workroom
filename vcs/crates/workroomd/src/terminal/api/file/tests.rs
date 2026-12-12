@@ -97,6 +97,7 @@ fn a_requests_parameters_are_checked_before_anything_is_looked_up() {
         ok,
         Asked {
             path: "/tmp/a".into(),
+            real: None,
             line: Some(3),
             column: Some(2),
             split: Some("down"),
@@ -121,8 +122,9 @@ fn a_requests_parameters_are_checked_before_anything_is_looked_up() {
     }
 }
 
-/// A file opens as its real path, links on the way resolved; a missing one in a
-/// folder that exists is a new file; a folder is refused, and a missing folder is `NotFound`.
+/// A file opens by its folder's real path and its own name, and says where it really is; a missing
+/// one in a folder that exists is a new file; a folder is refused, and a missing folder is
+/// `NotFound`.
 #[test]
 fn a_path_is_a_file_a_new_file_or_refused() {
     let dir = crate::commands::Scratch::in_temp("wr-file-open-path");
@@ -132,9 +134,13 @@ fn a_path_is_a_file_a_new_file_or_refused() {
     let at = |name: &str| dir.join(name).to_string_lossy().into_owned();
 
     let real_at = |name: &str| real.join(name).to_string_lossy().into_owned();
-    assert_eq!(checked(&at("a.txt")), Ok((real_at("a.txt"), false)));
-    assert_eq!(checked(&at("link/a.txt")), Ok((real_at("a.txt"), false)));
-    assert_eq!(checked(&at("new.txt")), Ok((real_at("new.txt"), true)));
+    let there = |name: &str| Ok((real_at(name), Some(real_at(name)), false));
+    assert_eq!(checked(&at("a.txt")), there("a.txt"));
+    assert_eq!(checked(&at("link/a.txt")), there("a.txt"));
+    assert_eq!(
+        checked(&at("new.txt")),
+        Ok((real_at("new.txt"), None, true))
+    );
     assert_eq!(
         checked(&at("link")).unwrap_err().kind,
         kind::INVALID_REQUEST
@@ -150,10 +156,10 @@ fn a_path_is_a_file_a_new_file_or_refused() {
     );
 }
 
-/// A link at the leaf to a file opens as the real file, wherever it leads; a link to nothing is
-/// a new file, its folder's real path in front of its own name.
+/// A link at the leaf keeps its own name, and says where it really leads, wherever that is; a link
+/// to nothing is a new file, its folder's real path in front of its own name.
 #[test]
-fn a_link_to_a_file_opens_as_the_real_file() {
+fn a_link_to_a_file_keeps_its_name_and_says_where_it_leads() {
     let dir = crate::commands::Scratch::in_temp("wr-file-open-link");
     let real = std::fs::canonicalize(&*dir).unwrap();
     std::fs::create_dir(dir.join("a")).unwrap();
@@ -166,11 +172,11 @@ fn a_link_to_a_file_opens_as_the_real_file() {
 
     assert_eq!(
         checked(&at("a/link.txt")),
-        Ok((real_at("b/real.txt"), false))
+        Ok((real_at("a/link.txt"), Some(real_at("b/real.txt")), false))
     );
     assert_eq!(
         checked(&at("a/dangling.txt")),
-        Ok((real_at("a/dangling.txt"), true))
+        Ok((real_at("a/dangling.txt"), None, true))
     );
 }
 

@@ -183,8 +183,8 @@ const EVENTS: &[Event] = &[
                from no session. The app `app` names, on the Mac `hostname` names, opens it, and \
                answers with `file.report`.",
         fields: &[
-            "request", "path", "line", "column", "split", "wait", "new_file", "by", "workroom",
-            "hostname", "app",
+            "request", "path", "real", "line", "column", "split", "wait", "new_file", "by",
+            "workroom", "hostname", "app",
         ],
     },
 ];

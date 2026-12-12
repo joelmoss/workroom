@@ -65,4 +65,4 @@ Terminal/LocalFiles.swift | classify | fileExists | off-main: OpenByPath.cmdClic
 Terminal/LocalFiles.swift | isUnshowable | resourceValues | off-main: only from classify, which runs in blockingRead
 Terminal/LocalFiles.swift | runsCode | fileExists | off-main: from classify, and PlainFileViewer's placeholder task, both in blockingRead
 Terminal/LocalFiles.swift | resolvedFile | resolvingSymlinksInPath | off-main: only from inertFile and runsCode, which run in blockingRead
-Terminal/OpenByPath.swift | real | realpath | off-main: Resolved.read, which OpenByPath.open runs in GitRepositoryProbe.blockingRead
+Terminal/OpenByPath.swift | realPath | realpath | off-main: Resolved.read and realFolders, each run in GitRepositoryProbe.blockingRead

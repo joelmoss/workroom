@@ -999,8 +999,9 @@ The daemon's events, streamed: the sessions as they are (one `session` event eac
 | `opened.by` | string or null | yes | The id of the session that asked for it; null from no pane. |
 | `opened.hostname` | string or null | yes | The Mac to show it, as its pane's attach named it: the caller's pane client that owns its size, else the one that attached last, of those still answering. Null when none. |
 | `opened.split` | string or null | yes | The split asked for, or null for a tab. One of `right`, `down`, `null`. |
-| `path` | string |  | Nightly only. `file.opened`: the file's absolute path on the daemon's machine. |
+| `path` | string |  | Nightly only. `file.opened`: the file's absolute path on the daemon's machine, its folder's links followed and its name as given. |
 | `previous_scope` | object or null |  | `session.moved`: the scope it moved from. |
+| `real` | string or null |  | Nightly only. `file.opened`: where the file really is, a link at its name followed too; null for a new file. The app opens a link that leads out of its working tree here. |
 | `reason` | string |  | `snapshot-complete`: why the snapshot was sent. `subscribed`: the subscription started. `lagged`: the caller fell further behind than the daemon keeps, and events it was never sent were dropped. `gap`: `since` named a place this daemon doesn't hold (another boot's, or older than it keeps). After either of the last two, the snapshot replaces what the caller knew. One of `subscribed`, `lagged`, `gap`. |
 | `request` | string |  | Nightly only. `file.opened`: the request's id, which the app's `file.report` names. |
 | `run` | boolean |  | `session` and `session.created`: whether it is a run session. |
@@ -1104,7 +1105,7 @@ Its `result`:
 | `client.detached` | yes | A client left it. A session's end is its clients' too, with no `client.detached` each. | `session`, `scope`, `client` |
 | `session.input` | yes | `terminal.send` typed into it, or a command or prompt did. Never the text. | `session`, `scope`, `sender`, `bytes` |
 | `session.labelled` | yes | It was given another label, by `session.label` or by its tab renamed in the app. | `session`, `scope`, `label` |
-| `file.opened` | yes | Nightly only. `file.open` asked the app to open a file tab. No session's: it goes to the subscribers of its caller's scope, or to every subscriber when the request came from no session. The app `app` names, on the Mac `hostname` names, opens it, and answers with `file.report`. | `request`, `path`, `line`, `column`, `split`, `wait`, `new_file`, `by`, `workroom`, `hostname`, `app` |
+| `file.opened` | yes | Nightly only. `file.open` asked the app to open a file tab. No session's: it goes to the subscribers of its caller's scope, or to every subscriber when the request came from no session. The app `app` names, on the Mac `hostname` names, opens it, and answers with `file.report`. | `request`, `path`, `real`, `line`, `column`, `split`, `wait`, `new_file`, `by`, `workroom`, `hostname`, `app` |
 
 ### Event fields
 
@@ -1149,8 +1150,9 @@ Its `result`:
 | `opened.by` | string or null | yes | The id of the session that asked for it; null from no pane. |
 | `opened.hostname` | string or null | yes | The Mac to show it, as its pane's attach named it: the caller's pane client that owns its size, else the one that attached last, of those still answering. Null when none. |
 | `opened.split` | string or null | yes | The split asked for, or null for a tab. One of `right`, `down`, `null`. |
-| `path` | string |  | Nightly only. `file.opened`: the file's absolute path on the daemon's machine. |
+| `path` | string |  | Nightly only. `file.opened`: the file's absolute path on the daemon's machine, its folder's links followed and its name as given. |
 | `previous_scope` | object or null |  | `session.moved`: the scope it moved from. |
+| `real` | string or null |  | Nightly only. `file.opened`: where the file really is, a link at its name followed too; null for a new file. The app opens a link that leads out of its working tree here. |
 | `reason` | string |  | `snapshot-complete`: why the snapshot was sent. `subscribed`: the subscription started. `lagged`: the caller fell further behind than the daemon keeps, and events it was never sent were dropped. `gap`: `since` named a place this daemon doesn't hold (another boot's, or older than it keeps). After either of the last two, the snapshot replaces what the caller knew. One of `subscribed`, `lagged`, `gap`. |
 | `request` | string |  | Nightly only. `file.opened`: the request's id, which the app's `file.report` names. |
 | `run` | boolean |  | `session` and `session.created`: whether it is a run session. |
@@ -1191,7 +1193,7 @@ Some events, as the daemon's schema gives them:
 ```
 
 ```json
-{"app":"com.developwithstyle.workroom","boot":"9b2f6c1e-3d4a-4f5b-8c6d-7e8f9a0b1c2d","by":"5a1e0f7e-0d6c-4c9f-9c3e-2b7f1d0a8e11","column":7,"event":"file.opened","hostname":"joels-macbook.local","line":42,"new_file":false,"path":"/Users/you/workrooms/swift-meadow/src/app.ts","request":"7c9e6679-7425-40de-944b-e07fc1f90ae7","revision":47,"split":"right","wait":false,"workroom":"4c0f5f2e-2b49-4c4d-9c1e-6a1b2b3c0d4e"}
+{"app":"com.developwithstyle.workroom","boot":"9b2f6c1e-3d4a-4f5b-8c6d-7e8f9a0b1c2d","by":"5a1e0f7e-0d6c-4c9f-9c3e-2b7f1d0a8e11","column":7,"event":"file.opened","hostname":"joels-macbook.local","line":42,"new_file":false,"path":"/Users/you/workrooms/swift-meadow/src/app.ts","real":"/Users/you/workrooms/swift-meadow/src/app.ts","request":"7c9e6679-7425-40de-944b-e07fc1f90ae7","revision":47,"split":"right","wait":false,"workroom":"4c0f5f2e-2b49-4c4d-9c1e-6a1b2b3c0d4e"}
 ```
 
 ### Resuming, gaps and lagging

@@ -266,8 +266,13 @@ pub fn event_properties() -> Value {
         },
         "path": {
             "type": "string",
-            "description": "Nightly only. `file.opened`: the file's absolute path on the daemon's machine.",
+            "description": "Nightly only. `file.opened`: the file's absolute path on the daemon's machine, its \
+                            folder's links followed and its name as given.",
         },
+        "real": text_or_null(
+            "Nightly only. `file.opened`: where the file really is, a link at its name followed too; null \
+             for a new file. The app opens a link that leads out of its working tree here."
+        ),
         "line": {
             "type": ["integer", "null"],
             "description": "Nightly only. `file.opened`: the line to put the caret on, null for none.",
@@ -320,6 +325,7 @@ pub fn event_example() -> Value {
         "revision": 47,
         "request": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
         "path": "/Users/you/workrooms/swift-meadow/src/app.ts",
+        "real": "/Users/you/workrooms/swift-meadow/src/app.ts",
         "line": 42,
         "column": 7,
         "split": "right",
@@ -477,6 +483,9 @@ impl Drop for Opens {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Asked {
     pub path: String,
+    /// Where `path` really is, a link at its name followed: set once the path is checked, and
+    /// None for a new file.
+    pub real: Option<String>,
     pub line: Option<u64>,
     pub column: Option<u64>,
     pub split: Option<&'static str>,
@@ -546,6 +555,7 @@ fn asked(params: &Value) -> Result<Asked, ApiError> {
     };
     Ok(Asked {
         path,
+        real: None,
         line,
         column,
         split,
@@ -559,7 +569,7 @@ fn asked(params: &Value) -> Result<Asked, ApiError> {
 /// nothing), its folder's real path and its own name. A folder is refused, and so is a path whose
 /// folder doesn't exist (`NotFound`). Something there that can't be looked at (a folder on the
 /// way this user can't search) is opened as it is, for the app's read to say why.
-fn checked(path: &str) -> Result<(String, bool), ApiError> {
+fn checked(path: &str) -> Result<(String, Option<String>, bool), ApiError> {
     let given = Path::new(path);
     let missing_folder = || {
         ApiError::new(
@@ -588,13 +598,19 @@ fn checked(path: &str) -> Result<(String, bool), ApiError> {
     let (Some(folder), Some(leaf)) = (given.parent(), given.file_name()) else {
         return Err(ApiError::invalid(format!("{path:?} names no file")));
     };
-    // A file that is there is opened as the real file, a link at the leaf followed: the app reads
-    // it in its own folder, which a link leading elsewhere would leave.
-    if !new_file && let Ok(real) = std::fs::canonicalize(given) {
-        return Ok((real.to_string_lossy().into_owned(), false));
-    }
+    // The path keeps its name, so a link the working tree holds opens as the tree's own file
+    // (one buffer with the Files tree's); `real` says where a file that is there really is, a
+    // link at its name followed, so the app opens one that leads out of its tree there.
+    let real = (!new_file)
+        .then(|| std::fs::canonicalize(given).ok())
+        .flatten()
+        .map(|real| real.to_string_lossy().into_owned());
     let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
-    Ok((folder.join(leaf).to_string_lossy().into_owned(), new_file))
+    Ok((
+        folder.join(leaf).to_string_lossy().into_owned(),
+        real,
+        new_file,
+    ))
 }
 
 /// The Mac to open the file tab on, among `listening` (the hostnames of the apps that would hear
@@ -641,6 +657,7 @@ pub fn event(
         "event": name::FILE_OPENED,
         "request": id,
         "path": asked.path,
+        "real": asked.real,
         "line": asked.line,
         "column": asked.column,
         "split": asked.split,
@@ -734,7 +751,7 @@ pub fn open(
     // Bounded as the file service's own calls are: a path on a mount that has stopped answering
     // must not hold this request, or the worker, forever.
     let given = asked.path.clone();
-    let (path, new_file) = match crate::vcs::file::bounded(move || checked(&given)) {
+    let (path, real, new_file) = match crate::vcs::file::bounded(move || checked(&given)) {
         Ok(Ok(checked)) => checked,
         Ok(Err(error)) => {
             send(Err(error), false);
@@ -757,6 +774,7 @@ pub fn open(
     }
     let asked = Asked {
         path,
+        real,
         ..asked.clone()
     };
     let described = sessions.described();

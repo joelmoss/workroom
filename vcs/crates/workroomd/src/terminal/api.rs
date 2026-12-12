@@ -1810,6 +1810,7 @@ pub use file::FileOpens;
 pub(crate) fn file_opened_event() -> Value {
     let asked = file::Asked {
         path: "/tmp/a.txt".into(),
+        real: Some("/private/tmp/a.txt".into()),
         line: Some(3),
         column: None,
         split: None,
