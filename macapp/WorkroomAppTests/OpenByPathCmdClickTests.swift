@@ -229,6 +229,25 @@ final class OpenByPathCmdClickTests: XCTestCase {
     XCTAssertEqual(file.absolutePath, Self.real(outside.path))
   }
 
+  /// A `..` after a link is resolved on the disk, as the shell that printed it would read it:
+  /// `lib/linked/../note.txt` is the note beside where `linked` leads, not `lib/note.txt`.
+  func testADotDotAfterALinkIsResolvedOnTheDisk() async throws {
+    let fm = FileManager.default
+    let elsewhere = root.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(
+      at: elsewhere.appendingPathComponent("sub"), withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: elsewhere) }
+    try Data("there\n".utf8).write(to: elsewhere.appendingPathComponent("note.txt"))
+    try Data("here\n".utf8).write(to: root.appendingPathComponent("lib/note.txt"))
+    try fm.createSymbolicLink(
+      at: root.appendingPathComponent("lib/linked"),
+      withDestinationURL: elsewhere.appendingPathComponent("sub"))
+    await click([root.path + "/lib/linked/../note.txt"])
+    guard case .file(let file)? = fileTabs.first?.content else { return XCTFail("no file tab") }
+    XCTAssertTrue(file.byPath)
+    XCTAssertEqual(file.absolutePath, Self.real(elsewhere.appendingPathComponent("note.txt").path))
+  }
+
   func testTreeRelativeLeavesGitOut() async {
     XCTAssertEqual(OpenByPath.treeRelative(root.path, in: target), "")
     XCTAssertEqual(OpenByPath.treeRelative(root.path + "/lib", in: target), "lib")

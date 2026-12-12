@@ -232,6 +232,8 @@ final class OpenByPathRequestTests: XCTestCase {
       opener.documents.existing(FileDocuments.Key(file: file, in: target)))
     XCTAssertTrue(document.isNewFile)
     XCTAssertFalse(opener.documents.isDirty(FileDocuments.Key(file: file, in: target)))
+    // Clean, it can still be saved: its save creates the (empty) file, as File ▸ Save offers.
+    XCTAssertTrue(document.hasSomethingToSave)
   }
 
   /// `--wait` is reported closed once no tab shows the file, unsaved here.

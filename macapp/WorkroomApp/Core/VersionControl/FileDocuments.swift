@@ -442,6 +442,9 @@ final class FileDocument {
   /// that does. It starts empty and clean, its first save creates the file (even while clean), and
   /// closing it unsaved creates nothing. False once a save, or someone else, creates it.
   private(set) var isNewFile = false
+  /// Whether a save has something to do: changes, or a file to create, because it was deleted on
+  /// disk (#897) or is new (#906), even while the buffer is clean. File ▸ Save's precondition.
+  var hasSomethingToSave: Bool { isDirty || disk == .deleted || isNewFile }
   /// Why the last save failed; nil once one succeeds. Each of the document's tabs shows it.
   private(set) var saveFailure: FileSaveFailure?
   /// Set when a save found the file changed on disk since it was loaded: the hash of what is there
@@ -1200,8 +1203,7 @@ final class FileDocument {
   /// its tabs show what was written, as one step that ⌘Z takes back.
   @discardableResult
   func save(overwriting diskSHA256: String? = nil) -> Task<Void, Never>? {
-    guard isEditable, !isSaving, isDirty || disk == .deleted || isNewFile || diskSHA256 != nil
-    else { return nil }
+    guard isEditable, !isSaving, hasSomethingToSave || diskSHA256 != nil else { return nil }
     let key = key
     let router = owner?.router ?? .shared
     isSaving = true

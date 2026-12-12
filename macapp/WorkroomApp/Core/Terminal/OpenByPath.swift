@@ -228,7 +228,8 @@ final class OpenByPath {
       let caller = Caller(holder: holder, target: target, tab: tabID, hadFocus: true)
       open(
         Opening(
-          path: FileDescriptor.byPath(file.path).absolutePath ?? file.path, line: file.line,
+          // As clicked: `..` after a link is resolved on the disk (`Resolved`), not lexically.
+          path: file.path, line: file.line,
           column: file.column, host: .local, caller: caller, split: nil, focus: true,
           raise: false, newFile: false, isClick: true)
       ) { _ in }
