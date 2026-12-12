@@ -99,9 +99,37 @@ struct DaemonFileProvider: FileProviding {
       .path
   }
 
+  /// `stat` from version 4 (#906); an older daemon is probed as every provider is (the default,
+  /// a one-byte read).
+  func stat(path: String) async throws -> FileStat {
+    guard connection.fileVersion >= DaemonFileVersion.stat else {
+      do {
+        _ = try await read(path: path, symlinks: .followWithinRoot, maxBytes: 1)
+        return .file(size: nil)
+      } catch FileServiceError.tooLarge {
+        return .file(size: nil)
+      } catch FileServiceError.notFound, FileServiceError.refused {
+        return .missing
+      }
+    }
+    let request = DaemonFileRequest(method: "stat", root: context.location.path, path: path)
+    let stat = try DaemonFileReply<DaemonFileStat>.decode(await connection.fileRequest(request))
+    switch stat.kind {
+    case "file": return .file(size: stat.size)
+    case "directory": return .directory
+    default: return .missing
+    }
+  }
+
   func watch(root: String, onEvent: @escaping @Sendable (FileWatchEvent) -> Void) async throws
     -> FileWatchHandle?
   { try await connection.watch(root: root, onEvent: onEvent) }
+}
+
+private struct DaemonFileStat: Decodable {
+  /// `file`, `directory` or `missing`.
+  let kind: String
+  var size: Int?
 }
 
 private struct DaemonFileListing: Decodable {

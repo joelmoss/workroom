@@ -91,7 +91,7 @@ struct NativeFileProvider: FileProviding {
       if name == "." || name == ".." { continue }
       var type = Int32(entry.pointee.d_type)
       if type == DT_UNKNOWN {
-        var info = stat()
+        var info = Darwin.stat()
         if fstatat(dirfd(stream), name, &info, AT_SYMLINK_NOFOLLOW) == 0 {
           switch info.st_mode & S_IFMT {
           case S_IFDIR: type = DT_DIR
@@ -226,7 +226,7 @@ struct NativeFileProvider: FileProviding {
       throw FileServiceError.refused("outside the repository root")
     }
 
-    var info = stat()
+    var info = Darwin.stat()
     guard fstat(descriptor, &info) == 0 else {
       throw FileServiceError.failed(String(cString: strerror(errno)))
     }
@@ -332,6 +332,14 @@ struct LocalFallbackFileProvider: FileProviding {
     }
   }
 
+  func stat(path: String) async throws -> FileStat {
+    do {
+      return try await primary.stat(path: path)
+    } catch is HostConnectionError {
+      return try await fallback.stat(path: path)
+    }
+  }
+
   func watch(root: String, onEvent: @escaping @Sendable (FileWatchEvent) -> Void) async throws
     -> FileWatchHandle?
   { try await primary.watch(root: root, onEvent: onEvent) }
@@ -409,6 +417,9 @@ struct HostFileProvider: FileProviding {
   }
   func resolve(path: String) async throws -> String {
     try await manager.perform(on: lease) { try await service.resolve(path: path) }
+  }
+  func stat(path: String) async throws -> FileStat {
+    try await manager.perform(on: lease) { try await service.stat(path: path) }
   }
   func watch(root: String, onEvent: @escaping @Sendable (FileWatchEvent) -> Void) async throws
     -> FileWatchHandle?

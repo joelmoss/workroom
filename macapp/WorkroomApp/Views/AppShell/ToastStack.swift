@@ -74,6 +74,17 @@ struct ToastStack: View {
         )
         .transition(.move(edge: .trailing).combined(with: .opacity))
       }
+      ForEach(model.notices) { notice in
+        NoticeToastView(
+          notice: notice,
+          onDismiss: {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+              actions.dismissNotice(notice.id)
+            }
+          }
+        )
+        .transition(.move(edge: .trailing).combined(with: .opacity))
+      }
     }
     .padding(16)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -88,6 +99,10 @@ struct ToastStack: View {
     .animation(
       reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82),
       value: model.toolWarnings
+    )
+    .animation(
+      reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82),
+      value: model.notices.map(\.id)
     )
     // An empty stack must not eat clicks meant for the content beneath it.
     .allowsHitTesting(!model.isEmpty)
@@ -120,8 +135,12 @@ struct ToastStackModel: Equatable {
   /// was edge-revealed because that panel WAS the notifications surface — is gone; a focused arrival
   /// always toasts now (see `recordNotification`).
   var toasts: [Toast] = []
+  /// Short-lived notices (#906), below the notification toasts.
+  var notices: [PaneNotifier.Notice] = []
 
-  var isEmpty: Bool { toolWarnings.isEmpty && runToasts.isEmpty && toasts.isEmpty }
+  var isEmpty: Bool {
+    toolWarnings.isEmpty && runToasts.isEmpty && toasts.isEmpty && notices.isEmpty
+  }
 }
 
 /// What a toast's controls do. Animation stays with `ToastStack`; these only change the model.
@@ -136,6 +155,8 @@ struct ToastStackActions {
   var openToast: (WorkroomNotification) -> Void
   /// Drop a notification toast, leaving its notification in place.
   var dismissToast: (WorkroomNotification.ID) -> Void
+  /// Drop a notice.
+  var dismissNotice: (UUID) -> Void = { _ in }
 }
 
 /// Builds `ToastStack`'s model and actions from the window's pane host (its `AppStore`).
@@ -165,7 +186,8 @@ struct ToastStackAdapter: View {
       runToasts: host.runToastItems.map { item in
         .init(item: item, source: resolvedSource(forTargetID: item.targetID, fallback: item.source))
       },
-      toasts: host.toasts.map { .init(item: $0, source: resolvedNotificationSource(host, $0)) }
+      toasts: host.toasts.map { .init(item: $0, source: resolvedNotificationSource(host, $0)) },
+      notices: host.notices
     )
   }
 
@@ -188,7 +210,8 @@ struct ToastStackAdapter: View {
         host.dismissToast(toast.id)
         WindowRegistry.shared.open(toast)
       },
-      dismissToast: { [host] id in host.dismissToast(id) }
+      dismissToast: { [host] id in host.dismissToast(id) },
+      dismissNotice: { [host] id in host.dismissNotice(id) }
     )
   }
 }
@@ -483,6 +506,81 @@ private struct RunToastView: View {
   }
 }
 
+/// A notice (#906): word that something the user just did did nothing, and why. Styled as the tool
+/// warning, with an info glyph, and gone after 5 s unless the pointer is over it. VoiceOver reads it
+/// as it appears, since nothing else changed on screen.
+private struct NoticeToastView: View {
+  let notice: PaneNotifier.Notice
+  let onDismiss: () -> Void
+
+  @State private var hovering = false
+  @State private var dismissTask: Task<Void, Never>?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.themeTokens) private var tokens
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 10) {
+      Image(systemName: "info.circle.fill")
+        .font(.system(size: 15))
+        .foregroundStyle(.secondary)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(notice.title).font(.callout).fontWeight(.semibold).lineLimit(2)
+        Text(notice.detail).font(.caption).foregroundStyle(.secondary).lineLimit(4)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 10)
+    .frame(width: 300, alignment: .leading)
+    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.l))
+    .overlay(RoundedRectangle(cornerRadius: Radius.l).strokeBorder(tokens.border, lineWidth: 0.5))
+    .overlay(alignment: .topTrailing) { closeButton }
+    .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
+    .onHover { hovering = $0 }
+    .onChange(of: hovering) { _, isHovering in
+      if isHovering { dismissTask?.cancel() } else { armDismiss() }
+    }
+    .onAppear {
+      armDismiss()
+      AccessibilityNotification.Announcement("\(notice.title). \(notice.detail)").post()
+    }
+    .onDisappear { dismissTask?.cancel() }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(notice.title). \(notice.detail)")
+    .accessibilityAction(named: "Dismiss") { onDismiss() }
+    .accessibilityIdentifier("toast.notice")
+  }
+
+  private var closeButton: some View {
+    Button(action: onDismiss) {
+      Image(systemName: "xmark")
+        .font(.system(size: 9, weight: .bold))
+        .foregroundStyle(.secondary)
+        .frame(width: 18, height: 18)
+        .background(.regularMaterial, in: Circle())
+        .overlay(Circle().strokeBorder(tokens.border, lineWidth: 0.5))
+        .contentShape(Circle())
+    }
+    .buttonStyle(.plain)
+    .padding(6)
+    .opacity(hovering ? 1 : 0)
+    .allowsHitTesting(hovering)
+    .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: hovering)
+    .help("Dismiss")
+    .accessibilityHidden(true)
+  }
+
+  private func armDismiss() {
+    dismissTask?.cancel()
+    dismissTask = Task { @MainActor in
+      try? await Task.sleep(for: .seconds(5))
+      if Task.isCancelled || hovering { return }
+      onDismiss()
+    }
+  }
+}
+
 #if DEBUG
   #Preview("Toasts") {
     let target = TerminalTarget.ID.workroom(project: "platform", name: "fix-auth")
@@ -506,6 +604,11 @@ private struct RunToastView: View {
               id: UUID(), targetID: target, tabID: UUID(), source: "platform / fix-auth",
               title: "Build finished", body: "All 212 tests passed.", date: .now, count: 1),
             source: "platform / fix-auth")
+        ],
+        notices: [
+          .init(
+            title: "Not in this workroom",
+            detail: "/etc/nginx is a folder on build-box, outside this workroom's working tree.")
         ]
       ),
       actions: ToastStackActions(

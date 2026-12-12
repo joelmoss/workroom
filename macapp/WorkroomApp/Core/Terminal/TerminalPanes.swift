@@ -1119,8 +1119,9 @@ final class TerminalPanes {
     access: tabAccess, sessionService: { [weak self] in self?.sessionService ?? .shared })
   /// ⌘-click in a remote pane (#254, C7).
   @ObservationIgnored
-  private lazy var remoteLinks = RemotePaneLinks(access: tabAccess) { [weak self] file, target in
-    _ = self?.openFilePreview(file, for: target)
+  private lazy var remoteLinks = RemotePaneLinks(access: tabAccess) { [weak self] hit, tab, target in
+    guard let self else { return }
+    OpenByPath.shared.remoteClick(hit, from: tab, in: target, panes: self)
   }
 
   /// What the collaborators may do with this window's tabs. Every write goes through
@@ -3356,9 +3357,31 @@ final class TerminalPanes {
     view.resolveCmdHoverFile = { [weak view] word in
       TerminalLinkOpener.resolvesToFile(word, cwd: view?.lastKnownCwd ?? projectPath)
     }
-    view.onOpenURL = { [weak view] url in
-      TerminalLinkOpener.handleOpenURL(url, cwd: view?.lastKnownCwd ?? projectPath)
+    // Three outcomes: a URL whose scheme an installed app claims goes to that app; anything else
+    // that names a file or folder here opens as a ⌘-click does; text that is neither is dropped,
+    // silently for the user. The scheme test runs FIRST, and that order is load-bearing: a real
+    // URL must never be offered to filesystem resolution, or a repo-controlled file can shadow it
+    // (`TerminalLinkOpener.resolveLocalFile`). Always handled: there's no engine-side fallback.
+    view.onOpenURL = { [weak self, weak view] url in
+      if TerminalLinkOpener.isSystemHandledURL(url) {
+        NSWorkspace.shared.open(url)
+      } else if let hit = TerminalLinkOpener.localHit(
+        from: url, cwd: view?.lastKnownCwd ?? projectPath)
+      {
+        self?.openLocalHit(hit, from: tabID, in: target)
+      } else {
+        // A dropped click is otherwise indistinguishable from a broken app.
+        NSLog("Workroom: ignoring unopenable terminal link %@", url.absoluteString)
+      }
+      return true
     }
+  }
+
+  /// A ⌘-click from pane `tabID` found `hit` on this Mac (#906).
+  private func openLocalHit(
+    _ hit: TerminalLinkOpener.LocalHit, from tabID: TerminalTab.ID, in target: TerminalTarget
+  ) {
+    OpenByPath.shared.cmdClick(hit, from: tabID, in: target, panes: self)
   }
 
   /// One surface event from tab `tabID`'s surface, handled inline as it is raised (ADR 0021).
@@ -3406,8 +3429,8 @@ final class TerminalPanes {
     case .cmdClickFile(let words, let cwd):
       if target.remoteHost != nil {
         remoteLinks.openCmdClick(words, tab: tabID, target: target)
-      } else {
-        TerminalLinkOpener.handleCmdClickFile(words, cwd: cwd ?? target.path)
+      } else if let hit = TerminalLinkOpener.localHit(words, cwd: cwd ?? target.path) {
+        openLocalHit(hit, from: tabID, in: target)
       }
     }
   }

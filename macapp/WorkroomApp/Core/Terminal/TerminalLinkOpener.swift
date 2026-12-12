@@ -1,13 +1,14 @@
 import AppKit
 import Defaults
 
-/// ⌘-clicking a *file path* in a terminal opens it in the editor chosen in the "Open File Paths In"
-/// menu — by default the file's default app (`open <path>`), or a specific editor
-/// (`open -b <bundleID> <path>`). A trailing `:line[:col]` (compiler/Rails style) seeks to that
-/// line in editors that support it (VS Code, Zed, Xcode); other editors open the file at the top.
-/// Web URLs open via `NSWorkspace`. Driven by `GhosttySurfaceView`'s ⌘-click (for bare paths) and
-/// libghostty's open-URL action; relative paths resolve against the surface's
-/// `GHOSTTY_ACTION_PWD`-tracked cwd (see plan CMT-1).
+/// Finding what a *path* in a terminal names. A ⌘-click opens a file in a file tab at its
+/// `:line[:col]` (#906, `OpenByPath.cmdClick`), and reveals a folder; web URLs open via
+/// `NSWorkspace`. Driven by `GhosttySurfaceView`'s ⌘-click (for bare paths) and libghostty's
+/// open-URL action; relative paths resolve against the surface's `GHOSTTY_ACTION_PWD`-tracked cwd
+/// (see plan CMT-1).
+///
+/// The Changes panel's ⌘-click still opens a file in the editor chosen in the "Open File Paths In"
+/// menu (`openFilePath`), until that menu goes (#907).
 enum TerminalLinkOpener {
   /// Web URL schemes we leave to the browser/mail handler (not treated as file paths).
   private static let passthroughSchemes = [
@@ -235,13 +236,45 @@ enum TerminalLinkOpener {
 
   // MARK: libghostty entry points (cwd from GHOSTTY_ACTION_PWD — CMT-1)
 
-  /// ⌘-clicked a word (from `ghostty_surface_quicklook_word`): open the first of `words`, its
-  /// wrapped-path joins best first (`wrappedPathCandidates`), that resolves to a real file, in the
-  /// configured editor. No-op if none does (e.g. cwd unknown for a relative path under ssh/tmux —
-  /// see plan CMT-1).
-  static func handleCmdClickFile(_ words: [String], cwd: String?) {
-    guard let resolved = cmdClickFile(words, cwd: cwd) else { return }
-    openFile(resolved)
+  /// What a ⌘-click in a pane on this Mac finds (#906): a file, with the position its word carried,
+  /// or a folder.
+  enum LocalHit: Equatable {
+    case file(ResolvedFile)
+    case folder(String)
+  }
+
+  /// What a ⌘-click on `words` finds, its wrapped-path joins best first (`wrappedPathCandidates`):
+  /// the first that exists. Nil when none does, and the click does nothing (e.g. cwd unknown for a
+  /// relative path under ssh/tmux, plan CMT-1).
+  static func localHit(_ words: [String], cwd: String?) -> LocalHit? {
+    cmdClickFile(words, cwd: cwd).map(localHit(for:))
+  }
+
+  /// What libghostty's open-URL link `url` finds, once `isSystemHandledURL` has turned it down.
+  static func localHit(from url: URL, cwd: String?) -> LocalHit? {
+    resolveLocalFile(from: url, cwd: cwd).map(localHit(for:))
+  }
+
+  private static func localHit(for file: ResolvedFile) -> LocalHit {
+    var folder: ObjCBool = false
+    _ = FileManager.default.fileExists(atPath: file.path, isDirectory: &folder)
+    return folder.boolValue ? .folder(file.path) : .file(file)
+  }
+
+  /// Whether a file tab can't show the file at `path` on this Mac, as `FileDocument` judges it:
+  /// over 8 MB, or not text (a NUL in its first 8 KB). A ⌘-click opens such a file in its default
+  /// app instead (#906).
+  static func isUnshowable(_ path: String) -> Bool {
+    let url = URL(fileURLWithPath: path)
+    if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+      size > FileContentLoader.maxBytes
+    {
+      return true
+    }
+    guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+    defer { try? handle.close() }
+    let head = (try? handle.read(upToCount: 8192)) ?? Data()
+    return head.contains(0)
   }
 
   /// The file a ⌘-click on `words` opens: the first that resolves, probing no further.
@@ -312,26 +345,6 @@ enum TerminalLinkOpener {
     resolveExistingFile(word, cwd: cwd) != nil
   }
 
-  /// Handle libghostty's `GHOSTTY_ACTION_OPEN_URL`. Three outcomes: a URL whose scheme an installed
-  /// app claims goes to that app; anything else that resolves to a file on disk opens in the
-  /// configured editor; text that is neither is dropped **silently** (see `isSystemHandledURL`).
-  /// Returns true (we are the apprt — always handle, since there's no engine-side fallback).
-  ///
-  /// The scheme test runs FIRST, and that order is load-bearing: a real URL must never be offered to
-  /// filesystem resolution, or a repo-controlled file can shadow it (see `resolveLocalFile`).
-  static func handleOpenURL(_ url: URL, cwd: String?) -> Bool {
-    if isSystemHandledURL(url) {
-      NSWorkspace.shared.open(url)
-    } else if let resolved = resolveLocalFile(from: url, cwd: cwd) {
-      openFile(resolved)
-    } else {
-      // Silent for the user (the text was never a link), but not silent in the log: a dropped click
-      // is otherwise indistinguishable from a broken app, and there is no other diagnostic.
-      NSLog("Workroom: ignoring unopenable terminal link %@", url.absoluteString)
-    }
-    return true
-  }
-
   // MARK: Remote panes (#254, C7)
 
   /// The workroom-relative files a remote pane's ⌘-clicked `word` could name, in the order to probe
@@ -343,6 +356,24 @@ enum TerminalLinkOpener {
   /// workroom's root. So is a `~` path: `~` is this Mac's home, not the host's. A link that names a
   /// URL rather than a path gives none, through the same `filePath(from:)` a local pane uses.
   static func remoteCandidates(for word: String, cwd: String?, root: String) -> [PathCandidate] {
+    remoteHostPaths(for: word, cwd: cwd, root: root).compactMap(\.inRoot)
+  }
+
+  /// A path a remote pane's ⌘-clicked word could name on the host (#906): absolute, with `.` and
+  /// `..` taken lexically, and the position its word carried. `inRoot` is the same path as
+  /// `remoteCandidates` gives it when it is in the workroom, which the host resolves through any
+  /// symlink (#327); a path outside it is any file on the host (ADR 0091).
+  struct HostPath: Equatable {
+    let path: String
+    let line: Int?
+    let column: Int?
+    var inRoot: PathCandidate?
+  }
+
+  /// The paths a remote pane's ⌘-clicked `word` could name on the host, in the order to probe
+  /// them. `cwd` and `root` are paths on the HOST, as for `remoteCandidates`. A `~` path gives none:
+  /// `~` is this Mac's home, not the host's.
+  static func remoteHostPaths(for word: String, cwd: String?, root: String) -> [HostPath] {
     guard let path = filePath(from: word), root.hasPrefix("/") else { return [] }
     // Split into components, never through `URL`: Foundation decomposes Unicode filenames
     // (`é` → `e` + U+0301), which a Linux host reads as another name. Empty and `.` components
@@ -366,9 +397,13 @@ enum TerminalLinkOpener {
       for part in joined {
         if part == ".." { _ = resolved.popLast() } else { resolved.append(part) }
       }
-      guard resolved.count > rootParts.count, resolved.starts(with: rootParts) else { return nil }
+      let absolute = "/" + resolved.joined(separator: "/")
+      guard seen.insert(absolute).inserted else { return nil }
+      var hostPath = HostPath(path: absolute, line: candidate.line, column: candidate.column)
+      guard resolved.count > rootParts.count, resolved.starts(with: rootParts) else {
+        return hostPath
+      }
       let relative = resolved.dropFirst(rootParts.count).joined(separator: "/")
-      guard !relative.isEmpty, seen.insert(relative).inserted else { return nil }
       var onHost: String?
       if joined.starts(with: rootParts) {
         let written = joined.dropFirst(rootParts.count)
@@ -379,20 +414,22 @@ enum TerminalLinkOpener {
         }
         if depth >= 0, written.contains("..") { onHost = written.joined(separator: "/") }
       }
-      return PathCandidate(
+      hostPath.inRoot = PathCandidate(
         path: relative, line: candidate.line, column: candidate.column, onHost: onHost)
+      return hostPath
     }
   }
 
   /// Whether a remote pane's ⌘-hover cursor and ⌘-click gate pass `word` (#254), decided without
-  /// the host: it names a candidate in the workroom (`remoteCandidates`) and looks like a path,
+  /// the host: it names a path on the host (`remoteHostPaths`, in the workroom or not, #906) and
+  /// looks like a path,
   /// with a `/`, a `name.ext` (a dotfile such as `.env` counts) or a `:line`. The click then asks
   /// the host. The costs: a path-shaped word with no file behind it shows the hand and its click
   /// opens nothing, and a bare name with none of the three (`Gemfile`) isn't clickable in a remote
   /// pane.
   static func looksLikeRemotePath(_ word: String, cwd: String?, root: String) -> Bool {
     guard let path = filePath(from: word),
-      !remoteCandidates(for: word, cwd: cwd, root: root).isEmpty
+      !remoteHostPaths(for: word, cwd: cwd, root: root).isEmpty
     else { return false }
     return path.contains("/")
       || path.range(of: "(^|[A-Za-z0-9_-])\\.[A-Za-z0-9]", options: .regularExpression) != nil

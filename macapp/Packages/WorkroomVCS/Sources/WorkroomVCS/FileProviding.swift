@@ -47,8 +47,38 @@ public protocol FileProviding: Sendable {
   /// the way (#327). `path` may hold `..`, but never one that climbs above the root as written.
   func resolve(path: String) async throws -> String
 
+  /// What `path` (relative to the root) is on the host that holds it (#906): a file, a folder, or
+  /// nothing there. A link counts as what it leads to. The default (below) probes with a one-byte
+  /// read, which can't tell a folder from nothing; a daemon of file service version 4 answers
+  /// `stat` itself.
+  func stat(path: String) async throws -> FileStat
+
   /// Subscribe to changes under `root`. `nil` means this provider cannot watch — the native one —
   /// and the caller uses local FSEvents instead.
   func watch(root: String, onEvent: @escaping @Sendable (FileWatchEvent) -> Void) async throws
     -> FileWatchHandle?
+}
+
+/// What a path is on its host (`FileProviding.stat`, #906).
+public enum FileStat: Equatable, Sendable {
+  /// A file, and its size in bytes when the host said.
+  case file(size: Int?)
+  case directory
+  /// Nothing there, or nothing the host will say is there.
+  case missing
+}
+
+extension FileProviding {
+  /// A one-byte read: a file answers with its byte or `.tooLarge`; anything else, a folder included,
+  /// reads as nothing there.
+  public func stat(path: String) async throws -> FileStat {
+    do {
+      _ = try await read(path: path, symlinks: .followWithinRoot, maxBytes: 1)
+      return .file(size: nil)
+    } catch FileServiceError.tooLarge {
+      return .file(size: nil)
+    } catch FileServiceError.notFound, FileServiceError.refused {
+      return .missing
+    }
+  }
 }

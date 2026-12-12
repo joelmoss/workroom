@@ -81,6 +81,8 @@ protocol PaneHost: AnyObject, Sendable {
 
   var toasts: [WorkroomNotification] { get }
   func dismissToast(_ id: UUID)
+  var notices: [PaneNotifier.Notice] { get }
+  func dismissNotice(_ id: UUID)
   var runToastItems: [RunCommandController.RunToastItem] { get }
   func openRunToast(for targetID: TerminalTarget.ID)
   var vcsToolWarnings: [VCSToolVersions.ToolWarning] { get }
