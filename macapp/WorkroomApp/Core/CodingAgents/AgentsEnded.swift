@@ -358,7 +358,7 @@ final class AgentsEndedStore {
     bundleID: String? = Bundle.main.bundleIdentifier
   ) -> URL? {
     guard !AppEnvironment.current.isTestProcess else { return nil }
-    return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    return FileManager.default.applicationSupport()
       .appendingPathComponent("Workroom", isDirectory: true)
       .appendingPathComponent(bundleID ?? "unknown-bundle", isDirectory: true)
       .appendingPathComponent("agents-ended.json")

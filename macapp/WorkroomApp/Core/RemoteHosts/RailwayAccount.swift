@@ -52,7 +52,7 @@ final class RailwayAccount: Sendable {
   /// project, environment, key and hosts though each signs in itself (ADR 0073); a Dev build's
   /// own. A test process gets a folder of its own, so no test reads or writes the developer's.
   static let directory: URL = {
-    let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    let base = FileManager.default.applicationSupport()
       .appendingPathComponent("Workroom", isDirectory: true)
     #if DEBUG
       if AppEnvironment.current.isTestProcess {
@@ -96,7 +96,7 @@ final class RailwayAccount: Sendable {
   /// The lock this build refreshes its sign-in under. Each build's sign-in is its own
   /// authorization at Railway, so only this build's processes share it.
   private static var refreshLockPath: URL {
-    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    FileManager.default.applicationSupport()
       .appendingPathComponent("Workroom", isDirectory: true)
       .appendingPathComponent(bundleID, isDirectory: true)
       .appendingPathComponent("railway-refresh.lock")

@@ -28,8 +28,8 @@ final class ClaudeUsageBridge: ObservableObject {
     }
   }
 
-  nonisolated static let defaultDirectory = FileManager.default.homeDirectoryForCurrentUser
-    .appendingPathComponent("Library/Application Support/Workroom/Agent Usage", isDirectory: true)
+  nonisolated static let defaultDirectory = FileManager.default.applicationSupport()
+    .appendingPathComponent("Workroom/Agent Usage", isDirectory: true)
 
   @Published private(set) var state: State = .disabled
 

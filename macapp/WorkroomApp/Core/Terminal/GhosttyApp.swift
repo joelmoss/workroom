@@ -342,7 +342,7 @@ final class GhosttyApp {
     bundleID: String? = Bundle.main.bundleIdentifier,
     fileManager: FileManager = .default
   ) -> URL {
-    fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    fileManager.applicationSupport()
       .appendingPathComponent("Workroom", isDirectory: true)
       .appendingPathComponent(bundleID ?? "unknown-bundle", isDirectory: true)
       .appendingPathComponent("ghostty.conf")

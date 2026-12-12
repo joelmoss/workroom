@@ -187,10 +187,18 @@ enum PersistentSessionPaths {
 
   static func preferredSocketPath(
     fileManager: FileManager = .default,
+    home: String? = AppEnvironment.launchHome,
     backend: SessionBackend
   ) throws -> String {
-    let support = try fileManager.url(
-      for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    // Under a fixture's own `HOME` when it was given one (`AppEnvironment.launchHome`).
+    let support: URL
+    if let home {
+      support = fileManager.applicationSupport(home: home)
+      try fileManager.createDirectory(at: support, withIntermediateDirectories: true)
+    } else {
+      support = try fileManager.url(
+        for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    }
     let bundle = Bundle.main.bundleIdentifier ?? "com.developwithstyle.workroom"
     let directory = support.appendingPathComponent(bundle, isDirectory: true)
       .appendingPathComponent("sessions", isDirectory: true)

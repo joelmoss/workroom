@@ -20,7 +20,7 @@ enum UnrecognizedToolUsage {
     // A missing bundle id should never fall back to the real production identifier — that would
     // silently redirect an oddly-configured process into the shipped app's own usage file instead
     // of an obviously-scoped one (review finding).
-    fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    fileManager.applicationSupport()
       .appendingPathComponent("Workroom", isDirectory: true)
       .appendingPathComponent(bundleID ?? "unknown-bundle", isDirectory: true)
       .appendingPathComponent("unrecognized-tool-usage.json")
