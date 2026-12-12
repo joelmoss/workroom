@@ -31,7 +31,8 @@ struct EditorConfigGlob: Sendable {
   func matches(_ path: String) -> Bool {
     let target = matchesNameOnly ? String(path.split(separator: "/").last ?? "") : path
     let input = Array(target)
-    return Self.match(nodes, 0, input, 0) { $0 == input.count }
+    let run = Run(input: input)
+    return run.match(nodes, 0, 0, context: 0) { $0 == input.count }
   }
 
   // MARK: Parsing
@@ -209,67 +210,103 @@ struct EditorConfigGlob: Sendable {
 
   // MARK: Matching
 
-  private static func match(
-    _ nodes: [Node], _ index: Int, _ input: [Character], _ pos: Int, _ then: (Int) -> Bool
-  ) -> Bool {
-    guard index < nodes.count else { return then(pos) }
-    switch nodes[index] {
-    case .literal(let c):
-      guard pos < input.count, input[pos] == c else { return false }
-      return match(nodes, index + 1, input, pos + 1, then)
-    case .question:
-      guard pos < input.count, input[pos] != "/" else { return false }
-      return match(nodes, index + 1, input, pos + 1, then)
-    case .set(let pairs, let negated):
-      guard pos < input.count else { return false }
-      let c = input[pos]
-      let inSet = pairs.contains { $0.0 <= c && c <= $0.1 }
-      guard inSet != negated, !(negated && c == "/") else { return false }
-      return match(nodes, index + 1, input, pos + 1, then)
-    case .star, .globstar:
-      var isGlobstar = false
-      if case .globstar = nodes[index] { isGlobstar = true }
-      var limit = pos
-      while limit < input.count, isGlobstar || input[limit] != "/" { limit += 1 }
-      var length = limit - pos
-      while length >= 0 {
-        if match(nodes, index + 1, input, pos + length, then) { return true }
-        length -= 1
-      }
+  /// One match of a path, remembering every state that failed so none is tried twice: a
+  /// repository's `.editorconfig` is not trusted, and plain backtracking takes exponential time
+  /// on a pattern like `*a*a*a*a*a*a*a*b`. A state is a node in one node list, at one place in
+  /// the path, with one continuation after the list ends. A continuation is fixed by the chain of
+  /// alternatives that led to the list, so that chain is its `context`, numbered as first met.
+  private final class Run {
+    let input: [Character]
+    private var failed: Set<State> = []
+    private var contexts: [ContextKey: Int] = [:]
+
+    private struct State: Hashable {
+      let context: Int
+      let index: Int
+      let pos: Int
+    }
+
+    private struct ContextKey: Hashable {
+      let parent: Int
+      let index: Int
+      let branch: Int
+    }
+
+    init(input: [Character]) { self.input = input }
+
+    func match(
+      _ nodes: [Node], _ index: Int, _ pos: Int, context: Int, _ then: (Int) -> Bool
+    ) -> Bool {
+      guard index < nodes.count else { return then(pos) }
+      let state = State(context: context, index: index, pos: pos)
+      if failed.contains(state) { return false }
+      if step(nodes, index, pos, context: context, then) { return true }
+      failed.insert(state)
       return false
-    case .globstarSlash:
-      if match(nodes, index + 1, input, pos, then) { return true }
-      var p = pos
-      while p < input.count {
-        if input[p] == "/", match(nodes, index + 1, input, p + 1, then) { return true }
-        p += 1
-      }
-      return false
-    case .alternatives(let branches):
-      for branch in branches {
-        let found = match(branch, 0, input, pos) { end in
-          match(nodes, index + 1, input, end, then)
+    }
+
+    private func step(
+      _ nodes: [Node], _ index: Int, _ pos: Int, context: Int, _ then: (Int) -> Bool
+    ) -> Bool {
+      func next(_ pos: Int) -> Bool { match(nodes, index + 1, pos, context: context, then) }
+      switch nodes[index] {
+      case .literal(let c):
+        guard pos < input.count, input[pos] == c else { return false }
+        return next(pos + 1)
+      case .question:
+        guard pos < input.count, input[pos] != "/" else { return false }
+        return next(pos + 1)
+      case .set(let pairs, let negated):
+        guard pos < input.count else { return false }
+        let c = input[pos]
+        let inSet = pairs.contains { $0.0 <= c && c <= $0.1 }
+        guard inSet != negated, !(negated && c == "/") else { return false }
+        return next(pos + 1)
+      case .star, .globstar:
+        var isGlobstar = false
+        if case .globstar = nodes[index] { isGlobstar = true }
+        var limit = pos
+        while limit < input.count, isGlobstar || input[limit] != "/" { limit += 1 }
+        var length = limit - pos
+        while length >= 0 {
+          if next(pos + length) { return true }
+          length -= 1
         }
-        if found { return true }
-      }
-      return false
-    case .numberRange(let low, let high):
-      var end = pos
-      if end < input.count, input[end] == "-" { end += 1 }
-      let digitsStart = end
-      while end < input.count, input[end].isASCII, input[end].isNumber { end += 1 }
-      guard end > digitsStart else { return false }
-      var stop = end
-      while stop > digitsStart {
-        let text = String(input[pos..<stop])
-        if let value = Int(text), String(value) == text, value >= low, value <= high,
-          match(nodes, index + 1, input, stop, then)
-        {
-          return true
+        return false
+      case .globstarSlash:
+        if next(pos) { return true }
+        var p = pos
+        while p < input.count {
+          if input[p] == "/", next(p + 1) { return true }
+          p += 1
         }
-        stop -= 1
+        return false
+      case .alternatives(let branches):
+        for (number, branch) in branches.enumerated() {
+          let key = ContextKey(parent: context, index: index, branch: number)
+          let inner = contexts[key] ?? (contexts.count + 1)
+          contexts[key] = inner
+          if match(branch, 0, pos, context: inner, { next($0) }) { return true }
+        }
+        return false
+      case .numberRange(let low, let high):
+        var end = pos
+        if end < input.count, input[end] == "-" { end += 1 }
+        let digitsStart = end
+        while end < input.count, input[end].isASCII, input[end].isNumber { end += 1 }
+        guard end > digitsStart else { return false }
+        var stop = end
+        while stop > digitsStart {
+          let text = String(input[pos..<stop])
+          if let value = Int(text), String(value) == text, value >= low, value <= high,
+            next(stop)
+          {
+            return true
+          }
+          stop -= 1
+        }
+        return false
       }
-      return false
     }
   }
 }

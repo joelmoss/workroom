@@ -71,6 +71,20 @@ final class GoToFilePresenter: ObservableObject {
     model.start()
   }
 
+  /// ⌘L (#900): opens Go to Line's box, with `:` typed. Over it, closes it; over Go to File's,
+  /// turns it into Go to Line's.
+  func toggleGoToLine(
+    in window: NSWindow, scope: GoToFileScope, goToLine: @escaping (FileReveal) -> Void,
+    open: @escaping Open
+  ) {
+    if isShown(in: window) {
+      let wasGoToLine = shown?.model.isGoToLine ?? false
+      close()
+      if wasGoToLine { return }
+    }
+    toggle(in: window, scope: scope, query: ":", goToLine: goToLine, open: open)
+  }
+
   /// Open the file the box chose, closing the box first.
   func open(_ path: String) {
     guard let shown else { return }

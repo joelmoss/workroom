@@ -79,14 +79,14 @@ enum EditorConfigReader {
   /// The most of an `.editorconfig` read.
   static let maxBytes = 64 * 1024
 
-  /// The properties `key`'s `.editorconfig` files give it: none when there are none, or the
-  /// workroom can't be reached.
-  static func properties(for key: FileDocuments.Key, router: RepositoryRouter) async
-    -> EditorConfigProperties
-  {
+  /// The properties `key`'s `.editorconfig` files give it: none when there are none; nil when the
+  /// workroom can't be reached, or, not `connecting`, its host isn't connected.
+  static func properties(
+    for key: FileDocuments.Key, router: RepositoryRouter, connecting: Bool = true
+  ) async -> EditorConfigProperties? {
     guard let location = try? await FileDocument.location(of: key),
-      let files = try? await router.files(for: location)
-    else { return .none }
+      let files = try? await router.files(for: location, connecting: connecting)
+    else { return nil }
     let folders = EditorConfig.folders(above: key.path)
     let texts = await withTaskGroup(of: (Int, String?).self) { group in
       for (index, folder) in folders.enumerated() {

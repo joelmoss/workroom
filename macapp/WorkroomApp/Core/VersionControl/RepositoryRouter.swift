@@ -270,14 +270,21 @@ final class RepositoryRouter: @unchecked Sendable {
   /// which failures fall back. Only cancellation propagates.
   ///
   /// A REMOTE host has no native path: its unavailability is an explicit failure, never empty data.
+  /// One that isn't connected is connected first; with `connecting` false it fails at once, as
+  /// `.hostOffline`, as a save's does (`fileWriter(for:)`).
   func files(
-    for location: RepositoryLocation, runner: StatusCommandRunning = StatusCommandRunner()
+    for location: RepositoryLocation, connecting: Bool = true,
+    runner: StatusCommandRunning = StatusCommandRunner()
   ) async throws -> FileProviding {
     let context = FileContext(
       location: location, sharedLocation: entry(for: location)?.sharedLocation)
     guard location.host == .local else {
       guard let connections else { throw RepositoryRoutingError.unavailable(location.host) }
-      try await connectRemote?(location.host)
+      if connecting {
+        try await connectRemote?(location.host)
+      } else if await connections.snapshot(for: location.host).status != .connected {
+        throw FileSaveFailure.hostOffline
+      }
       return try await connections.files(context: context)
     }
     let native = NativeFileProvider(context: context, runner: runner)

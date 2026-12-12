@@ -291,4 +291,24 @@ final class EditorConfigPropertiesTests: XCTestCase {
   func testNoFilesGiveNoProperties() {
     XCTAssertEqual(props("a", []), .none)
   }
+
+  /// A repository's `.editorconfig` is not trusted: a width past 32 is skipped, so Tab can't be
+  /// made to insert a gigabyte of spaces.
+  func testAWidthPast32IsSkipped() {
+    let p = props("a", [("", "[*]\nindent_size = 1000000000\ntab_width = 33")])
+    XCTAssertNil(p.indentSize)
+    XCTAssertNil(p.tabWidth)
+    XCTAssertEqual(props("a", [("", "[*]\ntab_width = 32")]).tabWidth, 32)
+  }
+
+  /// Nor is its glob: one built to backtrack still answers at once. Plain backtracking takes
+  /// minutes on this one.
+  func testAPatternBuiltToBacktrackAnswersAtOnce() {
+    let pattern = String(repeating: "*a", count: 14) + "b"
+    let path = String(repeating: "a", count: 60)
+    let started = ContinuousClock.now
+    XCTAssertFalse(EditorConfigGlob(pattern).matches(path))
+    XCTAssertFalse(EditorConfigGlob("{" + pattern + ",x}").matches(path))
+    XCTAssertLessThan(ContinuousClock.now - started, .seconds(1))
+  }
 }

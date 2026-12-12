@@ -98,7 +98,8 @@ struct FileTextView: NSViewRepresentable {
       coordinator.themeGeneration = themeGeneration
       coordinator.highlighter?.setTokens(tokens)
     }
-    if textView.indentation != indentation {
+    // Set even when equal to the engine's default, which until set draws Core Text's stops.
+    if textView.indentation != indentation || !textView.drawsTabStops {
       textView.indentation = indentation
       coordinator.redrawFind()
     }
@@ -329,6 +330,8 @@ struct FileTextView: NSViewRepresentable {
       let layoutWidth: CGFloat
       let fontSize: CGFloat
       let lineHeight: CGFloat
+      /// Whether each was laid out: a mark made off it has no place until a scroll lays it out.
+      let laidOut: [Bool]
     }
     private var drawnBrackets: DrawnBrackets?
 
@@ -340,9 +343,13 @@ struct FileTextView: NSViewRepresentable {
         return
       }
       let pair = bracketPair(in: textView)
+      let near = pair == nil ? nil : Self.laidOutRange(textView)
       let drawn = DrawnBrackets(
         first: pair?.0, second: pair?.1, layoutWidth: textView.layoutManager.maxLineLayoutWidth,
-        fontSize: textView.font.pointSize, lineHeight: textView.lineHeight)
+        fontSize: textView.font.pointSize, lineHeight: textView.lineHeight,
+        laidOut: pair.map { pair in
+          [pair.0, pair.1].map { offset in near.map { NSLocationInRange(offset, $0) } ?? false }
+        } ?? [])
       guard drawn != drawnBrackets else { return }
       drawnBrackets = drawn
       let style = EmphasisStyle.tint(color: bracketColour)

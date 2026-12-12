@@ -311,7 +311,7 @@ open class TextView: NSView, NSTextContent {
 
   /// Whether the text draws its tabs `indentation.tabWidth` wide: once `indentation` is set.
   /// Until then Core Text's own stops apply.
-  var drawsTabStops = false
+  public internal(set) var drawsTabStops = false
 
   /// The language's comment markers, for Toggle Comment (#900); nil beeps.
   public var commentStyle: CommentStyle?

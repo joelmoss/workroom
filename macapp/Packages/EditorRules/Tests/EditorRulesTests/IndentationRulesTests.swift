@@ -153,6 +153,15 @@ struct SaveRulesTests {
     #expect(SaveRules.applying(rules.edits(for: "a\r\nb"), to: "a\r\nb") == "a\r\nb\r\n")
     #expect(rules.edits(for: "a\n").isEmpty)
     #expect(rules.edits(for: "").isEmpty, "an empty file stays empty")
+    #expect(SaveRules.applying(rules.edits(for: "a 😀"), to: "a 😀") == "a 😀\n")
+  }
+
+  @Test("Trimming a last line of only spaces leaves the line ending before it as the final one")
+  func trimThenFinalNewline() {
+    let rules = SaveRules(true, true)
+    #expect(SaveRules.applying(rules.edits(for: "}\n    "), to: "}\n    ") == "}\n")
+    #expect(SaveRules.applying(rules.edits(for: "a  "), to: "a  ") == "a\n")
+    #expect(SaveRules.applying(rules.edits(for: "   "), to: "   ") == "")
   }
 
   @Test("Off, nothing changes")
