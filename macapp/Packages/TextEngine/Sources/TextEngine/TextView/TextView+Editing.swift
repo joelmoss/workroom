@@ -75,6 +75,7 @@ extension TextView {
       insertText(first)
       return
     }
+    guard isEditable else { return }
     let ranges = selectionManager.textSelections.map(\.range)
     let edits = zip(ranges, strings).map { LineEdit(range: $0, string: $1) }
     applyLineEdits(edits.sorted { $0.range.location < $1.range.location }, caretsAfter: true)

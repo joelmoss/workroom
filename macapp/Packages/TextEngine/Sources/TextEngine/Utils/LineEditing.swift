@@ -150,11 +150,12 @@ enum LineEditing {
     -> [LineEdit]?
   {
     let filled = lines.filter { !isBlankLine($0, in: text) }
+    guard !filled.isEmpty else { return [] }
     if let marker = style.line, !marker.isEmpty {
-      return filled.isEmpty ? [] : toggleLineComment(filled, in: text, marker: marker)
+      return toggleLineComment(filled, in: text, marker: marker)
     }
     if let start = style.blockStart, let end = style.blockEnd, !start.isEmpty, !end.isEmpty {
-      return filled.isEmpty ? [] : toggleBlockComment(filled, in: text, start: start, end: end)
+      return toggleBlockComment(filled, in: text, start: start, end: end)
     }
     return nil
   }
@@ -192,11 +193,8 @@ enum LineEditing {
     let region = text.substring(with: NSRange(location: from, length: to - from)) as NSString
     let startLength = (start as NSString).length
     let endLength = (end as NSString).length
-    // One comment only: its first closer is the region's last, so `/* a */ x /* b */` is two.
     if region.length >= startLength + endLength, region.hasPrefix(start), region.hasSuffix(end),
-      region.range(
-        of: end, range: NSRange(location: startLength, length: region.length - startLength)
-      ).location == region.length - endLength
+      closesAtEnd(region, start: start, end: end)
     {
       var openLength = startLength
       if from + openLength < to - endLength, text.character(at: from + openLength) == 0x20 {
@@ -215,6 +213,35 @@ enum LineEditing {
       LineEdit(range: NSRange(location: from, length: 0), string: start + " "),
       LineEdit(range: NSRange(location: to, length: 0), string: " " + end),
     ]
+  }
+
+  /// Whether the comment `region` opens with closes at its very end, its markers counted as if
+  /// they nested, as Toggle Comment's own wrapping makes them: `/* a */ x /* b */` is two
+  /// comments, `/* a /* b */ */` one.
+  private static func closesAtEnd(_ region: NSString, start: String, end: String) -> Bool {
+    let startLength = (start as NSString).length
+    let endLength = (end as NSString).length
+    var depth = 0
+    var index = 0
+    func isAt(_ marker: String) -> Bool {
+      region.range(
+        of: marker, options: .anchored,
+        range: NSRange(location: index, length: region.length - index)
+      ).location != NSNotFound
+    }
+    while index < region.length {
+      if isAt(start) {
+        depth += 1
+        index += startLength
+      } else if isAt(end) {
+        depth -= 1
+        if depth == 0 { return index == region.length - endLength }
+        index += endLength
+      } else {
+        index += 1
+      }
+    }
+    return false
   }
 
   /// Where `offset` is after `edits`. `after`: text inserted exactly at it goes before it, as for

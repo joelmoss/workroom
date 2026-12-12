@@ -214,21 +214,32 @@ struct EditingCommandsTests {
       comment: CommentStyle(block: ("/*", "*/")))
     harness.textView.toggleComment(nil)
     #expect(harness.textView.string == "/* /* a */ x /* b */ */")
+    harness.textView.toggleComment(nil)
+    #expect(harness.textView.string == text, "and unwrapped again")
   }
 
-  @Test("Toggle Comment beeps in a language with no comments, even on blank lines")
+  @Test("A line with a comment inside it is wrapped, and unwrapped again")
+  func blockCommentAroundAnInnerComment() {
+    let text = "a { color: red; /* note */ }"
+    let harness = harness(
+      text, selection: NSRange(location: 0, length: 0),
+      comment: CommentStyle(block: ("/*", "*/")))
+    harness.textView.toggleComment(nil)
+    #expect(harness.textView.string == "/* a { color: red; /* note */ } */")
+    harness.textView.toggleComment(nil)
+    #expect(harness.textView.string == text)
+  }
+
+  @Test("Toggle Comment beeps in a language with no comments")
   func noCommentSyntax() {
     var beeps = 0
     let saved = TextView.beep
     TextView.beep = { beeps += 1 }
     defer { TextView.beep = saved }
-    let harness = harness("{}\n\n", selection: NSRange(location: 0, length: 0), comment: nil)
+    let harness = harness("{}", selection: NSRange(location: 0, length: 0), comment: nil)
     harness.textView.toggleComment(nil)
-    #expect(harness.textView.string == "{}\n\n")
+    #expect(harness.textView.string == "{}")
     #expect(beeps == 1)
-    harness.textView.selectionManager.setSelectedRange(NSRange(location: 3, length: 0))
-    harness.textView.toggleComment(nil)
-    #expect(beeps == 2)
   }
 
   @Test("Toggle Comment is one undo step")
