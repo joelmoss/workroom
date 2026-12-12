@@ -56,7 +56,8 @@ final class OpenByPath {
   var waitCheckInterval: Duration = .milliseconds(400)
   var documents: FileDocuments = .shared
 
-  nonisolated static let logger = Logger(subsystem: "com.developwithstyle.workroom", category: "open-by-path")
+  nonisolated static let logger = Logger(
+    subsystem: "com.developwithstyle.workroom", category: "open-by-path")
 
   /// A pane the open came from: the tab, its target and its holder.
   struct Caller {
@@ -122,7 +123,9 @@ final class OpenByPath {
           request.by == nil
           ? "\(request.path) is in no project or workroom Workroom knows. Run `workroom open` from a Workroom terminal to open any file."
           : "There was nowhere to open \(request.path)."
-        self.report(host, id, .failed(kind: request.by == nil ? "NoTarget" : "InternalError", message: message))
+        self.report(
+          host, id,
+          .failed(kind: request.by == nil ? "NoTarget" : "InternalError", message: message))
         return
       }
       let scope = opened.target.sessionWorkroomKey
@@ -155,11 +158,30 @@ final class OpenByPath {
 
   // MARK: ⌘-click
 
-  /// A ⌘-click in pane `tabID` of `target`, held by `panes`, found `hit` on this Mac (#906). A file
-  /// opens in a file tab at its position, by the rule above, and takes the keyboard; one a file tab
-  /// can't show opens in its default app instead. A folder in the pane's working tree is revealed
-  /// in the Files tree; any other opens in Finder.
+  /// The latest local ⌘-click being classified. Tests await it.
+  private(set) var localClick: Task<Void, Never>?
+
+  /// A ⌘-click in pane `tabID` of `target`, held by `panes`, found `file` on this Mac (#906). What
+  /// it is is told off the main actor (`LocalFiles.classify`), bounded, as a hung mount must not
+  /// hang the app. A file opens in a file tab at its position, by the rule above, and takes the
+  /// keyboard; one a file tab can't show opens in its default app when that only shows it, else
+  /// shows in Finder, so a click never runs what a terminal printed. A folder in the pane's working
+  /// tree is revealed in the Files tree; any other opens in Finder.
   func cmdClick(
+    _ file: TerminalLinkOpener.ResolvedFile, from tabID: TerminalTab.ID,
+    in target: TerminalTarget, panes: TerminalPanes
+  ) {
+    localClick = Task { [weak self, weak panes] in
+      let hit = await GitRepositoryProbe.blockingRead("cmd-click\u{0}\(file.path)", timeout: 3) {
+        LocalFiles.classify(file)
+      }
+      // A path that can't be told in time, or a pane closed meanwhile, does nothing.
+      guard let self, let panes, let hit, panes.tab(tabID, for: target) != nil else { return }
+      self.handle(hit, from: tabID, in: target, panes: panes)
+    }
+  }
+
+  private func handle(
     _ hit: TerminalLinkOpener.LocalHit, from tabID: TerminalTab.ID, in target: TerminalTarget,
     panes: TerminalPanes
   ) {
@@ -171,18 +193,11 @@ final class OpenByPath {
       } else {
         revealInFinder(URL(fileURLWithPath: path))
       }
+    case .openInApp(let url):
+      openInDefaultApp(url)
+    case .revealInFinder(let url):
+      revealInFinder(url)
     case .file(let file):
-      if TerminalLinkOpener.isUnshowable(file.path) {
-        // Never run what a terminal printed: only a file its app just shows is opened; any other
-        // shows in Finder.
-        let url = URL(fileURLWithPath: file.path)
-        if let inert = TerminalLinkOpener.inertFile(url) {
-          openInDefaultApp(inert)
-        } else {
-          revealInFinder(url)
-        }
-        return
-      }
       let caller = Caller(holder: holder, target: target, tab: tabID, hadFocus: true)
       open(
         Opening(
@@ -362,7 +377,8 @@ final class OpenByPath {
         let workrooms = project.workrooms.map { $0.target(inProject: project.path) }
         for target in [root] + workrooms
         where target.hostID == opening.host && seen.insert(target.id).inserted {
-          let rootFolder = target.id == root.id ? nil : (root.hostID == target.hostID ? root.path : nil)
+          let rootFolder =
+            target.id == root.id ? nil : (root.hostID == target.hostID ? root.path : nil)
           candidates.append(.init(id: target.id, folder: target.path, root: rootFolder))
         }
       }

@@ -61,3 +61,7 @@ VersionControl/FileBackups.swift | load | attributesOfItem | off-main: as load's
 VersionControl/FileBackups.swift | writeNow | fileExists | off-main: runs on FileBackupStore's own queue (#899)
 VersionControl/FileBackups.swift | writeNow | attributesOfItem | off-main: as writeNow's fileExists
 VersionControl/FileBackups.swift | isOurs | attributesOfItem | off-main: called on FileBackupStore's own queue, by remove and writeNow
+Terminal/LocalFiles.swift | classify | fileExists | off-main: OpenByPath.cmdClick runs classify in GitRepositoryProbe.blockingRead
+Terminal/LocalFiles.swift | isUnshowable | resourceValues | off-main: only from classify, which runs in blockingRead
+Terminal/LocalFiles.swift | runsCode | fileExists | off-main: from classify, and PlainFileViewer's placeholder task, both in blockingRead
+Terminal/LocalFiles.swift | resolvedFile | resolvingSymlinksInPath | off-main: only from inertFile and runsCode, which run in blockingRead

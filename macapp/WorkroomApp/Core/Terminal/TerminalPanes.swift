@@ -1119,7 +1119,8 @@ final class TerminalPanes {
     access: tabAccess, sessionService: { [weak self] in self?.sessionService ?? .shared })
   /// ⌘-click in a remote pane (#254, C7).
   @ObservationIgnored
-  private lazy var remoteLinks = RemotePaneLinks(access: tabAccess) { [weak self] hit, tab, target in
+  private lazy var remoteLinks = RemotePaneLinks(access: tabAccess) {
+    [weak self] hit, tab, target in
     guard let self else { return }
     OpenByPath.shared.remoteClick(hit, from: tab, in: target, panes: self)
   }
@@ -3365,10 +3366,10 @@ final class TerminalPanes {
     view.onOpenURL = { [weak self, weak view] url in
       if TerminalLinkOpener.isSystemHandledURL(url) {
         NSWorkspace.shared.open(url)
-      } else if let hit = TerminalLinkOpener.localHit(
+      } else if let file = TerminalLinkOpener.resolveLocalFile(
         from: url, cwd: view?.lastKnownCwd ?? projectPath)
       {
-        self?.openLocalHit(hit, from: tabID, in: target)
+        self?.openLocalFile(file, from: tabID, in: target)
       } else {
         // A dropped click is otherwise indistinguishable from a broken app.
         NSLog("Workroom: ignoring unopenable terminal link %@", url.absoluteString)
@@ -3377,11 +3378,11 @@ final class TerminalPanes {
     }
   }
 
-  /// A ⌘-click from pane `tabID` found `hit` on this Mac (#906).
-  private func openLocalHit(
-    _ hit: TerminalLinkOpener.LocalHit, from tabID: TerminalTab.ID, in target: TerminalTarget
+  /// A ⌘-click from pane `tabID` found `file` on this Mac (#906).
+  private func openLocalFile(
+    _ file: TerminalLinkOpener.ResolvedFile, from tabID: TerminalTab.ID, in target: TerminalTarget
   ) {
-    OpenByPath.shared.cmdClick(hit, from: tabID, in: target, panes: self)
+    OpenByPath.shared.cmdClick(file, from: tabID, in: target, panes: self)
   }
 
   /// One surface event from tab `tabID`'s surface, handled inline as it is raised (ADR 0021).
@@ -3429,8 +3430,8 @@ final class TerminalPanes {
     case .cmdClickFile(let words, let cwd):
       if target.remoteHost != nil {
         remoteLinks.openCmdClick(words, tab: tabID, target: target)
-      } else if let hit = TerminalLinkOpener.localHit(words, cwd: cwd ?? target.path) {
-        openLocalHit(hit, from: tabID, in: target)
+      } else if let file = TerminalLinkOpener.cmdClickFile(words, cwd: cwd ?? target.path) {
+        openLocalFile(file, from: tabID, in: target)
       }
     }
   }

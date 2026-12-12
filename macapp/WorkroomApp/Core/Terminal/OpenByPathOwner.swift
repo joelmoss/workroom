@@ -36,12 +36,14 @@ enum OpenByPathOwner {
     let wanted = trimmed(path)
     let holding = candidates.filter {
       let folder = trimmed($0.folder)
-      return !folder.isEmpty && (wanted == folder || wanted.hasPrefix(folder == "/" ? "/" : folder + "/"))
+      return !folder.isEmpty
+        && (wanted == folder || wanted.hasPrefix(folder == "/" ? "/" : folder + "/"))
     }
     guard let deepest = holding.max(by: { trimmed($0.folder).count < trimmed($1.folder).count })
     else { return nil }
     let folder = trimmed(deepest.folder)
-    let relative = wanted == folder ? "" : String(wanted.dropFirst(folder == "/" ? 1 : folder.count + 1))
+    let relative =
+      wanted == folder ? "" : String(wanted.dropFirst(folder == "/" ? 1 : folder.count + 1))
     let parts = relative.split(separator: "/", omittingEmptySubsequences: true)
     guard let git = parts.firstIndex(of: ".git") else {
       return Owned(id: deepest.id, relative: relative.isEmpty ? nil : relative)

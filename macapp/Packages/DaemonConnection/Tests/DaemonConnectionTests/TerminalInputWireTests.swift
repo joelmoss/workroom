@@ -242,7 +242,8 @@ final class TerminalInputWireTests: XCTestCase {
     let unnamed = try XCTUnwrap(
       JSONSerialization.jsonObject(with: TerminalInputEvent.subscribeRequest) as? [String: Any])
     XCTAssertNil((unnamed["params"] as? [String: Any])?["hostname"])
-    XCTAssertEqual(TerminalInputEvent.subscribedTypes(hostname: nil), TerminalInputEvent.subscribedTypes)
+    XCTAssertEqual(
+      TerminalInputEvent.subscribedTypes(hostname: nil), TerminalInputEvent.subscribedTypes)
   }
 
   /// The design's `file.opened` example, read whole.

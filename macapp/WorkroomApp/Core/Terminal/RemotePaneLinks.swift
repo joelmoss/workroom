@@ -106,8 +106,9 @@ final class RemotePaneLinks {
   func remoteFile(_ words: [String], cwd: String?, target: TerminalTarget) async
     -> TerminalLinkOpener.PathCandidate?
   {
-    guard case .file(let path, let line, let column)? = await remoteHit(
-      words, cwd: cwd, target: target),
+    guard
+      case .file(let path, let line, let column)? = await remoteHit(
+        words, cwd: cwd, target: target),
       let relative = OpenByPath.treeRelative(path, in: target), !relative.isEmpty
     else { return nil }
     return TerminalLinkOpener.PathCandidate(path: relative, line: line, column: column)

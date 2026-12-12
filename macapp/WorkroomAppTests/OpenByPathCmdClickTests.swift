@@ -46,6 +46,13 @@ final class OpenByPathCmdClickTests: XCTestCase {
     try? FileManager.default.removeItem(at: root)
   }
 
+  /// ⌘-clicks `words`, then waits for the click, whose file is told off the main actor.
+  private func click(_ words: [String]) async {
+    let before = OpenByPath.shared.localClick
+    view.onEvent?(.cmdClickFile(words, cwd: nil))
+    if let task = OpenByPath.shared.localClick, task != before { await task.value }
+  }
+
   private var fileTabs: [TerminalTab] {
     panes.tabs(for: target).filter {
       if case .file = $0.content { return true }
@@ -53,8 +60,8 @@ final class OpenByPathCmdClickTests: XCTestCase {
     }
   }
 
-  func testAFileOpensInANormalTabAtItsPosition() throws {
-    view.onEvent?(.cmdClickFile(["lib/user.rb:2:3"], cwd: nil))
+  func testAFileOpensInANormalTabAtItsPosition() async throws {
+    await click(["lib/user.rb:2:3"])
     let tab = try XCTUnwrap(fileTabs.first)
     guard case .file(let file) = tab.content else { return XCTFail("not a file tab") }
     XCTAssertEqual(file.path, "lib/user.rb")
@@ -66,80 +73,80 @@ final class OpenByPathCmdClickTests: XCTestCase {
   }
 
   /// A second click on the same file focuses its tab rather than opening another.
-  func testASecondClickFocusesTheSameTab() {
-    view.onEvent?(.cmdClickFile(["lib/user.rb"], cwd: nil))
-    view.onEvent?(.cmdClickFile(["lib/user.rb:3"], cwd: nil))
+  func testASecondClickFocusesTheSameTab() async {
+    await click(["lib/user.rb"])
+    await click(["lib/user.rb:3"])
     XCTAssertEqual(fileTabs.count, 1)
     XCTAssertEqual(fileTabs.first?.fileReveal?.line, 3)
   }
 
-  func testAFileATabCantShowOpensInItsDefaultApp() {
-    view.onEvent?(.cmdClickFile(["logo.png"], cwd: nil))
+  func testAFileATabCantShowOpensInItsDefaultApp() async {
+    await click(["logo.png"])
     XCTAssertEqual(fileTabs.count, 0)
     XCTAssertEqual(defaultApp, [root.appendingPathComponent("logo.png").path])
   }
 
   /// What a terminal printed is never run: an executable or a file whose app runs it is shown in
   /// Finder instead of opened.
-  func testAFileThatWouldRunCodeShowsInFinder() throws {
+  func testAFileThatWouldRunCodeShowsInFinder() async throws {
     let script = root.appendingPathComponent("run.command")
     try Data([0x00]).write(to: script)
     let binary = root.appendingPathComponent("tool")
     try Data([0xCF, 0xFA, 0xED, 0xFE, 0x00]).write(to: binary)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
-    view.onEvent?(.cmdClickFile(["run.command"], cwd: nil))
-    view.onEvent?(.cmdClickFile(["tool"], cwd: nil))
+    await click(["run.command"])
+    await click(["tool"])
     XCTAssertEqual(defaultApp, [])
     XCTAssertEqual(finder, [script.path, binary.path])
   }
 
   /// A link with an inert name that leads to a script is judged by what it leads to.
-  func testALinkIsJudgedByWhatItLeadsTo() throws {
+  func testALinkIsJudgedByWhatItLeadsTo() async throws {
     let script = root.appendingPathComponent("run.command")
     try Data([0x00]).write(to: script)
     let link = root.appendingPathComponent("logo2.png")
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: script)
-    XCTAssertNil(TerminalLinkOpener.inertFile(link))
-    XCTAssertTrue(TerminalLinkOpener.runsCode(link))
-    view.onEvent?(.cmdClickFile(["logo2.png"], cwd: nil))
+    XCTAssertNil(LocalFiles.inertFile(link))
+    XCTAssertTrue(LocalFiles.runsCode(link))
+    await click(["logo2.png"])
     XCTAssertEqual(defaultApp, [])
     XCTAssertEqual(finder, [link.path])
     // An image is inert; a package and an unknown binary are not.
     XCTAssertEqual(
-      TerminalLinkOpener.inertFile(root.appendingPathComponent("logo.png"))?.path,
+      LocalFiles.inertFile(root.appendingPathComponent("logo.png"))?.path,
       root.appendingPathComponent("logo.png").path)
     let pkg = root.appendingPathComponent("a.pkg")
     try Data([0x00]).write(to: pkg)
-    XCTAssertTrue(TerminalLinkOpener.runsCode(pkg))
+    XCTAssertTrue(LocalFiles.runsCode(pkg))
     let blob = root.appendingPathComponent("data.bin")
     try Data([0x00]).write(to: blob)
-    XCTAssertNil(TerminalLinkOpener.inertFile(blob))
-    XCTAssertFalse(TerminalLinkOpener.runsCode(blob))
+    XCTAssertNil(LocalFiles.inertFile(blob))
+    XCTAssertFalse(LocalFiles.runsCode(blob))
   }
 
   /// A file outside every working tree opens by its path, in the pane's target.
-  func testAFileOutsideTheTreeOpensByItsPath() throws {
+  func testAFileOutsideTheTreeOpensByItsPath() async throws {
     let outside = FileManager.default.temporaryDirectory
       .appendingPathComponent("\(UUID().uuidString).txt").resolvingSymlinksInPath()
     try Data("x\n".utf8).write(to: outside)
     defer { try? FileManager.default.removeItem(at: outside) }
-    view.onEvent?(.cmdClickFile([outside.path], cwd: nil))
+    await click([outside.path])
     guard case .file(let file)? = fileTabs.first?.content else { return XCTFail("no file tab") }
     XCTAssertTrue(file.byPath)
     XCTAssertEqual(file.absolutePath, outside.path)
   }
 
   /// A folder outside the working tree shows in Finder; nothing there does nothing.
-  func testAFolderOutsideTheTreeShowsInFinderAndNothingDoesNothing() {
+  func testAFolderOutsideTheTreeShowsInFinderAndNothingDoesNothing() async {
     let parent = root.deletingLastPathComponent().path
-    view.onEvent?(.cmdClickFile([parent], cwd: nil))
+    await click([parent])
     XCTAssertEqual(finder, [parent])
-    view.onEvent?(.cmdClickFile(["lib/nowhere.rb"], cwd: nil))
+    await click(["lib/nowhere.rb"])
     XCTAssertEqual(fileTabs.count, 0)
     XCTAssertEqual(defaultApp, [])
   }
 
-  func testTreeRelativeLeavesGitOut() {
+  func testTreeRelativeLeavesGitOut() async {
     XCTAssertEqual(OpenByPath.treeRelative(root.path, in: target), "")
     XCTAssertEqual(OpenByPath.treeRelative(root.path + "/lib", in: target), "lib")
     XCTAssertNil(OpenByPath.treeRelative(root.path + "/.git/hooks", in: target))

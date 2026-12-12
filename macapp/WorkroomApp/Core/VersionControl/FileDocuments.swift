@@ -355,7 +355,9 @@ extension FileDocuments.Key {
       // and saved with that folder as its root, so `.git/` is no part of the path it is judged by.
       self.init(
         directory: folder, path: descriptor.path,
-        location: target.remoteHost.flatMap { try? RepositoryLocation.remote(host: $0, path: folder) })
+        location: target.remoteHost.flatMap {
+          try? RepositoryLocation.remote(host: $0, path: folder)
+        })
       return
     }
     self.init(
