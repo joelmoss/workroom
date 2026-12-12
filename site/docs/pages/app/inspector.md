@@ -184,7 +184,7 @@ The **Editor** menu works on the file tab you are typing in. Its items are off i
 
 | Item | Keys | What it does |
 | --- | --- | --- |
-| **Go to Line…** | <kbd>⌘L</kbd> | Opens the [Go to File](#go-to-file) box with `:` typed. Type a line, or `42:7` for a line and column, and press <kbd>Return</kbd>. The line is centred; a line past the end goes to the last line. Typing `:42` in the box after <kbd>⌘P</kbd> does the same. |
+| **Go to Line…** | <kbd>⌘L</kbd> | Opens the [Go to File](#go-to-file) box with `:` typed. Type a line, or `42:7` for a line and column, and press <kbd>Return</kbd>. The line is centred; a line past the end goes to the last line. Typing `:42` in the box after <kbd>⌘P</kbd> does the same, and <kbd>⌘L</kbd> in an open Go to File box switches it to Go to Line. |
 | **Toggle Comment** | <kbd>⌘/</kbd> | Comments out the selected lines, or uncomments them when every one is already commented. |
 | **Indent** | none | Indents the selected lines one level. |
 | **Outdent** | none | Outdents the selected lines one level. |

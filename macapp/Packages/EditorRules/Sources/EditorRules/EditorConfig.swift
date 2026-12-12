@@ -69,8 +69,15 @@ public struct EditorConfigProperties: Sendable, Equatable, Hashable {
     }
   }
 
+  /// The widest indent or tab an `.editorconfig` may set. A repository's file is not trusted: a
+  /// width of a billion would make one Tab insert a gigabyte of spaces.
+  public static let maximumWidth = 32
+
+  /// A width from 1 to `maximumWidth`; anything else is skipped, as a broken value is.
   private static func positiveInteger(_ s: String) -> Int? {
-    guard !s.isEmpty, s.allSatisfy({ $0.isASCII && $0.isNumber }), let n = Int(s), n > 0 else {
+    guard s.count <= 3, !s.isEmpty, s.allSatisfy({ $0.isASCII && $0.isNumber }), let n = Int(s),
+      (1...maximumWidth).contains(n)
+    else {
       return nil
     }
     return n

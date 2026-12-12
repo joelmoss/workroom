@@ -240,7 +240,14 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     let remote = try await DaemonClient.connect(
       host: .remote(hostID), socketPath: daemons.last!.socketPath)
     _ = try await manager.connect(host: .remote(hostID)) { remote }
-    let router = RepositoryRouter(connections: manager)
+    // As the app's: a read of an offline host's files waits for it to connect again.
+    let router = RepositoryRouter(
+      connections: manager,
+      connectRemote: { host in
+        if await manager.snapshot(for: host).status != .connected {
+          try await Task.sleep(for: .seconds(60))
+        }
+      })
     let location = try RepositoryLocation.remote(host: hostID, path: root.path)
     try router.register(.init(location: location, sharedLocation: location))
     let documents = FileDocuments(router: router)
@@ -253,7 +260,10 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     }
     XCTAssertTrue(offline)
     document.edit(in: NSRange(location: 0, length: 0), with: "x")
+    let started = ContinuousClock.now
     await saved(document)
+    XCTAssertLessThan(
+      ContinuousClock.now - started, .seconds(10), "its .editorconfig waits for no reconnect")
     XCTAssertEqual(document.saveFailure, .hostOffline)
     XCTAssertEqual(document.saveFailure?.message, "Couldn't save: host is offline")
     XCTAssertTrue(document.isDirty)

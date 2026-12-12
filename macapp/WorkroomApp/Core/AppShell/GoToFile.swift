@@ -78,16 +78,18 @@ enum GoToFile {
   @discardableResult
   static func toggleGoToLine(in window: NSWindow?, registry: WindowRegistry = .shared) -> Bool {
     guard let window else { return false }
-    if GoToFilePresenter.shared.isShown(in: window) {
-      GoToFilePresenter.shared.close()
+    let presenter = GoToFilePresenter.shared
+    guard let line = lineTarget(for: window, in: registry) else {
+      // Not over a file tab's text: an open box only closes.
+      guard presenter.isShown(in: window) else { return false }
+      presenter.close()
       return true
     }
-    guard let line = lineTarget(for: window, in: registry) else { return false }
     // Typing a path after all still finds a file, where there is a repository to search.
     let context = context(for: window, in: registry)
-    GoToFilePresenter.shared.toggle(
+    presenter.toggleGoToLine(
       in: window, scope: context?.scope ?? GoToFileScope(repository: .none, target: line.target),
-      query: ":", goToLine: line.go, open: context?.open ?? { _, _, _ in })
+      goToLine: line.go, open: context?.open ?? { _, _, _ in })
     return true
   }
 

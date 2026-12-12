@@ -49,6 +49,22 @@ struct EditingCommandsTests {
     #expect(harness.textView.string == "  \n    x")
   }
 
+  @Test("Return over several selections with different indents leaves a caret after each")
+  func returnOverSeveralSelections() {
+    let harness = harness("  ab\n    cd", selection: NSRange(location: 2, length: 1))
+    harness.textView.selectionManager.setSelectedRanges([
+      NSRange(location: 2, length: 1), NSRange(location: 9, length: 1),
+    ])
+    harness.textView.insertNewline(nil)
+    #expect(harness.textView.string == "  \n  b\n    \n    d")
+    #expect(
+      selected(harness.textView) == [
+        NSRange(location: 5, length: 0), NSRange(location: 16, length: 0),
+      ])
+    harness.textView.undo(nil)
+    #expect(harness.textView.string == "  ab\n    cd")
+  }
+
   // MARK: Tab
 
   @Test("Tab with no selection inserts spaces to the next indent stop")
@@ -190,16 +206,29 @@ struct EditingCommandsTests {
     #expect(harness.textView.string == "  a {\n  }\n")
   }
 
-  @Test("Toggle Comment beeps in a language with no comments")
+  @Test("Two block comments with code between them are wrapped, not unwrapped as one")
+  func twoBlockCommentsWrap() {
+    let text = "/* a */ x /* b */"
+    let harness = harness(
+      text, selection: NSRange(location: 0, length: 0),
+      comment: CommentStyle(block: ("/*", "*/")))
+    harness.textView.toggleComment(nil)
+    #expect(harness.textView.string == "/* /* a */ x /* b */ */")
+  }
+
+  @Test("Toggle Comment beeps in a language with no comments, even on blank lines")
   func noCommentSyntax() {
     var beeps = 0
     let saved = TextView.beep
     TextView.beep = { beeps += 1 }
     defer { TextView.beep = saved }
-    let harness = harness("{}", selection: NSRange(location: 0, length: 0), comment: nil)
+    let harness = harness("{}\n\n", selection: NSRange(location: 0, length: 0), comment: nil)
     harness.textView.toggleComment(nil)
-    #expect(harness.textView.string == "{}")
+    #expect(harness.textView.string == "{}\n\n")
     #expect(beeps == 1)
+    harness.textView.selectionManager.setSelectedRange(NSRange(location: 3, length: 0))
+    harness.textView.toggleComment(nil)
+    #expect(beeps == 2)
   }
 
   @Test("Toggle Comment is one undo step")

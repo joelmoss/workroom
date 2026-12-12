@@ -594,11 +594,16 @@ final class FileDocument {
     hasRead = true
   }
 
-  /// Reads the `.editorconfig` files that apply to the file again (#900).
-  func readEditorConfig() async {
-    let properties = await EditorConfigReader.properties(
-      for: key, router: owner?.router ?? .shared)
-    if properties != editorConfig { editorConfig = properties }
+  /// Reads the `.editorconfig` files that apply to the file again (#900). When they can't be
+  /// reached, those last read still apply. Not `connecting`, an offline host isn't connected
+  /// first: a save fails at once instead (ADR 0088).
+  func readEditorConfig(connecting: Bool = true) async {
+    guard
+      let properties = await EditorConfigReader.properties(
+        for: key, router: owner?.router ?? .shared, connecting: connecting),
+      properties != editorConfig
+    else { return }
+    editorConfig = properties
   }
 
   /// Looks for the file's indentation in its text, the first time it has text (#900).
@@ -1087,7 +1092,7 @@ final class FileDocument {
     conflict = nil
     let task = Task { [weak self] in
       guard let self else { return }
-      await self.readEditorConfig()
+      await self.readEditorConfig(connecting: false)
       if self.isEditable {
         let rules = EditorRulesResolver.saveRules(
           config: self.editorConfig, settings: EditorSettings.current)

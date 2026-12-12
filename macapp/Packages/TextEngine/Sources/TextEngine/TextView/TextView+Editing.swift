@@ -75,12 +75,9 @@ extension TextView {
       insertText(first)
       return
     }
-    _undoManager?.beginUndoGrouping()
     let ranges = selectionManager.textSelections.map(\.range)
-    for (range, string) in zip(ranges, strings).sorted(by: { $0.0.location > $1.0.location }) {
-      replaceCharacters(in: range, with: string)
-    }
-    _undoManager?.endUndoGrouping()
+    let edits = zip(ranges, strings).map { LineEdit(range: $0, string: $1) }
+    applyLineEdits(edits.sorted { $0.range.location < $1.range.location }, caretsAfter: true)
   }
 
   // MARK: Line commands
@@ -119,8 +116,9 @@ extension TextView {
   }
 
   /// Makes `edits` as one replacement of the text they span, one undo step and one edit for the
-  /// buffer's other views, then puts each selection back on its text.
-  func applyLineEdits(_ edits: [LineEdit]) {
+  /// buffer's other views, then puts each selection back on its text; with `caretsAfter`, which
+  /// is for edits made over the selections themselves, a caret after each one's new text.
+  func applyLineEdits(_ edits: [LineEdit], caretsAfter: Bool = false) {
     guard let first = edits.first, let last = edits.last else { return }
     let text = textStorage.mutableString as NSString
     let span = NSRange(
@@ -128,6 +126,9 @@ extension TextView {
     let replacement = LineEditing.apply(edits, to: text, in: span)
     let selections = selectionManager.textSelections.map { selection -> NSRange in
       let range = selection.range
+      if caretsAfter {
+        return NSRange(location: LineEditing.map(range.max, through: edits, after: true), length: 0)
+      }
       let start = LineEditing.map(range.location, through: edits, after: range.isEmpty)
       let end = range.isEmpty ? start : LineEditing.map(range.max, through: edits, after: true)
       return NSRange(location: start, length: max(end - start, 0))

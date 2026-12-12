@@ -157,15 +157,21 @@ public struct SaveRules: Equatable, Sendable {
         start = end
       }
     }
-    if insertFinalNewline, string.length > 0,
-      let last = UnicodeScalar(string.character(at: string.length - 1)),
-      !CharacterSet.newlines.contains(last)
-    {
+    // What the text ends with once trimmed: a last line of only spaces is gone by then.
+    var end = string.length
+    if let last = edits.last, NSMaxRange(last.range) == end { end = last.range.location }
+    if insertFinalNewline, end > 0, !Self.lineBreaks.contains(string.character(at: end - 1)) {
       edits.append(
         Edit(range: NSRange(location: string.length, length: 0), string: lineEnding(of: string)))
     }
     return edits
   }
+
+  /// The UTF-16 units that end a line (`CharacterSet.newlines`). None is half of a surrogate
+  /// pair, so a text ending in an emoji counts as not ending its line.
+  private static let lineBreaks: Set<unichar> = [
+    0x0A, 0x0B, 0x0C, 0x0D, 0x85, 0x2028, 0x2029,
+  ]
 
   /// The first line ending in `text`; a line feed when it has none.
   private func lineEnding(of text: NSString) -> String {

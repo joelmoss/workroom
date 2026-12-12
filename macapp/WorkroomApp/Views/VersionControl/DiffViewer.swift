@@ -136,7 +136,8 @@ struct DiffViewer: View {
     // changes the key; a tab reopen recreates the view (so the `@State` loader resets) — both
     // re-run. The guard itself is `DiffLoader.loadIfNeeded`'s.
     .task(id: editorConfigKey) {
-      editorConfig = await EditorConfigReader.properties(for: editorConfigKey, router: .shared)
+      editorConfig =
+        await EditorConfigReader.properties(for: editorConfigKey, router: .shared) ?? .none
     }
     .task(id: request.key) {
       guard await loader.loadIfNeeded(request) else { return }

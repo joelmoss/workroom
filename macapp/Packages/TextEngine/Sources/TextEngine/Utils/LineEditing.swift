@@ -150,12 +150,11 @@ enum LineEditing {
     -> [LineEdit]?
   {
     let filled = lines.filter { !isBlankLine($0, in: text) }
-    guard !filled.isEmpty else { return [] }
     if let marker = style.line, !marker.isEmpty {
-      return toggleLineComment(filled, in: text, marker: marker)
+      return filled.isEmpty ? [] : toggleLineComment(filled, in: text, marker: marker)
     }
     if let start = style.blockStart, let end = style.blockEnd, !start.isEmpty, !end.isEmpty {
-      return toggleBlockComment(filled, in: text, start: start, end: end)
+      return filled.isEmpty ? [] : toggleBlockComment(filled, in: text, start: start, end: end)
     }
     return nil
   }
@@ -193,7 +192,12 @@ enum LineEditing {
     let region = text.substring(with: NSRange(location: from, length: to - from)) as NSString
     let startLength = (start as NSString).length
     let endLength = (end as NSString).length
-    if region.length >= startLength + endLength, region.hasPrefix(start), region.hasSuffix(end) {
+    // One comment only: its first closer is the region's last, so `/* a */ x /* b */` is two.
+    if region.length >= startLength + endLength, region.hasPrefix(start), region.hasSuffix(end),
+      region.range(
+        of: end, range: NSRange(location: startLength, length: region.length - startLength)
+      ).location == region.length - endLength
+    {
       var openLength = startLength
       if from + openLength < to - endLength, text.character(at: from + openLength) == 0x20 {
         openLength += 1

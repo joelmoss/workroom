@@ -263,6 +263,23 @@ final class GoToFileTests: XCTestCase {
     XCTAssertFalse(goToFile.isGoToLine)
   }
 
+  /// Value: protects=⌘L over an open ⌘P box; fails_when=⌘L closes Go to File instead of turning
+  /// it into Go to Line, or a second ⌘L leaves Go to Line open; why_new=#900;
+  /// seam=GoToFilePresenter; no_claim=the key monitor's routing
+  func testGoToLineOverGoToFileSwitchesTheBoxAndAgainClosesIt() throws {
+    let presenter = GoToFilePresenter()
+    let window = NSWindow()
+    let scope = GoToFileScope(repository: .none, target: target("/tmp"))
+    presenter.toggle(in: window, scope: scope, goToLine: { _ in }, open: { _, _, _ in })
+    XCTAssertFalse(try XCTUnwrap(presenter.model).isGoToLine)
+    presenter.toggleGoToLine(in: window, scope: scope, goToLine: { _ in }, open: { _, _, _ in })
+    let model = try XCTUnwrap(presenter.model)
+    XCTAssertTrue(model.isGoToLine)
+    XCTAssertEqual(model.query, ":")
+    presenter.toggleGoToLine(in: window, scope: scope, goToLine: { _ in }, open: { _, _, _ in })
+    XCTAssertNil(presenter.shown, "⌘L again closes it")
+  }
+
   // MARK: Scope
 
   /// Value: protects=which repository a window searches; fails_when=a standalone terminal
