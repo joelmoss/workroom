@@ -97,7 +97,8 @@ extension TextView {
   }
 
   /// Editor ▸ Toggle Comment: comments the selected lines in ``commentStyle``, or uncomments them
-  /// when every one is commented. Beeps where the language has no comments.
+  /// when every one is commented. Beeps where the language has no comments, or only block
+  /// comments and the lines already hold one.
   @objc public func toggleComment(_ sender: Any?) {
     guard !refusesEdit() else { return }
     let text = textStorage.mutableString as NSString

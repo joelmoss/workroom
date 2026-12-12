@@ -130,9 +130,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     if let tabID = (window as? DetachedPaneWindow)?.tabID {
       guard
         let fileTab = AppStore.fileTabCommands(store: nil, detachedTabID: tabID, in: registry),
-        !fileTab.store.modals.hasModalPresentation
+        !fileTab.modals.hasModalPresentation
       else { return nil }
       return fileTab
+    }
+    // The Quick Terminal's panel is in no registered window either: its host's focused tab.
+    if let window, let quickTerminal = registry.quickTerminal, quickTerminal.owns(window) {
+      guard let host = quickTerminal.host, !host.modals.hasModalPresentation,
+        let tab = host.terminals.focusedTab(for: host.target)
+      else { return nil }
+      return FileTabCommands(
+        terminals: host.terminals, modals: host.modals, target: host.target, tab: tab)
     }
     guard case .act(let store) = switcherGate(for: window, in: registry) else { return nil }
     return store.focusedFileTabCommands

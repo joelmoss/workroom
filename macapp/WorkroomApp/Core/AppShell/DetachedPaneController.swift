@@ -21,6 +21,9 @@ final class DetachedPaneFocus: ObservableObject {
 
   /// The detached pane that is key, or nil when the key window is anything else.
   @Published private(set) var keyTabID: TerminalTab.ID?
+  /// Whether the Quick Terminal's panel is key: another window that is no scene, whose file tab
+  /// the View and Editor menus and File ▸ Save then act on (#900).
+  @Published private(set) var quickTerminalIsKey = false
 
   private var observers: [NSObjectProtocol] = []
 
@@ -39,6 +42,8 @@ final class DetachedPaneFocus: ObservableObject {
   func refresh() {
     let tabID = (NSApp.keyWindow as? DetachedPaneWindow)?.tabID
     if keyTabID != tabID { keyTabID = tabID }
+    let quickTerminal = WindowRegistry.shared.keyQuickTerminal != nil
+    if quickTerminalIsKey != quickTerminal { quickTerminalIsKey = quickTerminal }
   }
 }
 

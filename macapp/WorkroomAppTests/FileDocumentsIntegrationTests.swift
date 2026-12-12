@@ -6,6 +6,7 @@ import WorkroomDomain
 import WorkroomGit
 import WorkroomVCS
 import XCTest
+import os
 
 @testable import Workroom
 
@@ -198,6 +199,40 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
         document.text as String, expected, "\(route): the buffer shows what was written")
       XCTAssertFalse(document.isDirty, "\(route)")
     }
+  }
+
+  /// A buffer whose first read failed (a tab restored while its host was offline) reads its
+  /// `.editorconfig` once the file reads, not only at its next save.
+  func testTheEditorConfigIsReadOnceAFailedFileReads() async throws {
+    let root = try gitRepo()
+    try Data("root = true\n[*]\nindent_style = tab\n".utf8)
+      .write(to: root.appendingPathComponent(".editorconfig"))
+    try Data("one\n".utf8).write(to: root.appendingPathComponent("a.txt"))
+    _ = try await startDaemon()
+    let hostID = UUID()
+    let manager = HostConnectionManager()
+    let remote = try await DaemonClient.connect(
+      host: .remote(hostID), socketPath: daemons.last!.socketPath)
+    connections.append(remote)
+    _ = try await manager.connect(host: .remote(hostID)) { remote }
+    // The host can't be reached until the test says so.
+    let offline = OSAllocatedUnfairLock(initialState: true)
+    let router = RepositoryRouter(
+      connections: manager,
+      connectRemote: { _ in
+        if offline.withLock({ $0 }) { throw FileSaveFailure.hostOffline }
+      })
+    let location = try RepositoryLocation.remote(host: hostID, path: root.path)
+    try router.register(.init(location: location, sharedLocation: location))
+    let documents = FileDocuments(router: router)
+    let document = await open("a.txt", documents, root, location)
+    XCTAssertEqual(document.status, .failed("File unavailable"))
+
+    offline.withLock { $0 = false }
+    await document.checkDisk()
+    XCTAssertEqual(document.status, .ready)
+    let read = await waitUntil { await document.editorConfig.indentStyle == .tab }
+    XCTAssertTrue(read, "read with the file, not left for a save")
   }
 
   /// With no `.editorconfig`, Settings ▸ Editor's On Save settings apply; off, nothing changes.

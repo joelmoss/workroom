@@ -485,6 +485,9 @@ final class FileDocument {
   /// Bumped by each save that lands: a read begun before one is stale.
   @ObservationIgnored private var saves = 0
   @ObservationIgnored private var hasRead = false
+  /// Whether an `.editorconfig` read has reached the workroom, and the first such read under way.
+  @ObservationIgnored private var hasReadEditorConfig = false
+  @ObservationIgnored private var readingEditorConfig: Task<Void, Never>?
   /// What a file changed on disk holds, for Reload.
   @ObservationIgnored private var diskContents: FileContents?
   /// The hash Keep Mine chose to replace: the next save's guard, until the file changes again.
@@ -573,12 +576,21 @@ final class FileDocument {
     return location
   }
 
-  /// The file's bytes as they are now, or why there are none.
+  /// The file's bytes as they are now, or why there are none. The first read that reaches the
+  /// file reads its `.editorconfig` too, and each one after until that read does: a tab restored
+  /// while its host was offline gets it once the host is back, not at its next save.
   private func readFile() async -> Result<FileContents, Error> {
     do {
       let location = try await Self.location(of: key)
       let files = try await (owner?.router ?? .shared).files(for: location)
-      return .success(try await files.readContents(path: key.path, maxBytes: Self.maxBytes))
+      let contents = try await files.readContents(path: key.path, maxBytes: Self.maxBytes)
+      if !hasReadEditorConfig, readingEditorConfig == nil {
+        readingEditorConfig = Task {
+          await readEditorConfig()
+          readingEditorConfig = nil
+        }
+      }
+      return .success(contents)
     } catch {
       return .failure(error)
     }
@@ -596,7 +608,6 @@ final class FileDocument {
     case .failure: if !hasRead || status != .ready { setStatus(.failed("File unavailable")) }
     case .success(let contents): apply(contents)
     }
-    if !hasRead { Task { await readEditorConfig() } }
     hasRead = true
   }
 
@@ -606,10 +617,10 @@ final class FileDocument {
   func readEditorConfig(connecting: Bool = true) async {
     guard
       let properties = await EditorConfigReader.properties(
-        for: key, router: owner?.router ?? .shared, connecting: connecting),
-      properties != editorConfig
+        for: key, router: owner?.router ?? .shared, connecting: connecting)
     else { return }
-    editorConfig = properties
+    hasReadEditorConfig = true
+    if properties != editorConfig { editorConfig = properties }
   }
 
   /// Looks for the file's indentation in its text, the first time it has text (#900).
@@ -1016,7 +1027,6 @@ final class FileDocument {
   private func performRestore(_ backup: FileBackup) async {
     let outcome = await readFile()
     hasRead = true
-    Task { await readEditorConfig() }
     if case .success(let contents) = outcome, contents.sha256 == backup.baseSHA256,
       !backup.deleted
     {

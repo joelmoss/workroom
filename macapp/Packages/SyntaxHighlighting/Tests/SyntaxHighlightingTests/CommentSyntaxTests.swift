@@ -27,6 +27,21 @@ final class CommentSyntaxTests: XCTestCase {
     XCTAssertNil(SyntaxLanguage.commentSyntax(forPath: "notes.txt"))
   }
 
+  /// JSON with comments is coloured as JSON, which has none: its own name says how it comments.
+  func testJSONWithCommentsCommentsAsItsNameSays() {
+    XCTAssertEqual(SyntaxLanguage.grammar(forPath: "tsconfig.jsonc"), .json)
+    XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "tsconfig.jsonc")?.line, "//")
+    XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "a.json5")?.line, "//")
+    XCTAssertNil(SyntaxLanguage.commentSyntax(forPath: "package.json"))
+  }
+
+  /// Only markers that are comments wherever the extension is used: m4's is `#`, and assembly
+  /// (`.s`) differs by target, so it has none.
+  func testExtensionsWhoseCommentsDifferAreLeftOut() {
+    XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "configure.m4")?.line, "#")
+    XCTAssertNil(SyntaxLanguage.commentSyntax(forPath: "start.s"))
+  }
+
   func testSkipListedFilesStillComment() {
     XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "dist/app.min.js")?.line, "//")
     XCTAssertNil(SyntaxLanguage.commentSyntax(forPath: "package-lock.json"))

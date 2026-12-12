@@ -149,24 +149,29 @@ struct WorkroomCommands: Commands {
     return auxiliary && (GoToFile.context(for: window)?.scope.isRepository ?? false)
   }
 
-  /// The gate for the View menu's file-tab items, Zoom and Soft Wrap (#895). What they act on is
-  /// found for the key window itself (`AppStore.fileTabCommands`), a popped-out pane's own tab
-  /// included, so unlike `workroomCommandEnabled` they stay on while one is key: the item's own
-  /// precondition, and no modal over the window whose tab it is.
+  /// A key window that publishes no focused scene but holds file tabs: a popped-out pane's (#172)
+  /// or the Quick Terminal's panel. `modalPresented` is then the last scene's, not its own.
+  private var sceneLessWindowKey: Bool { detachedWindowKey || detachedFocus.quickTerminalIsKey }
+
+  /// The gate for the View menu's file-tab items, Zoom and Soft Wrap (#895), and the Editor
+  /// menu's (#900). What they act on is found for the key window itself
+  /// (`AppStore.fileTabCommands`), a popped-out pane's or the Quick Terminal's tab included, so
+  /// unlike `workroomCommandEnabled` they stay on while one is key: the item's own precondition,
+  /// and no modal over the window whose tab it is.
   private func fileTabCommandEnabled(_ flag: Bool?, for fileTab: FileTabCommands?) -> Bool {
     guard flag == true else { return false }
-    guard detachedWindowKey else { return !modalBlocked }
-    return fileTab?.store.modals.hasModalPresentation == false
+    guard sceneLessWindowKey else { return !modalBlocked }
+    return fileTab?.modals.hasModalPresentation == false
   }
 
   /// File ▸ Save's precondition (#896): a buffer with changes it can save, or whose file was
   /// deleted on disk, which a save creates again (#897), and no dialog over the window it is in.
-  private func saveEnabled(_ saving: (store: AppStore, document: FileDocument)?) -> Bool {
+  private func saveEnabled(_ saving: (modals: ModalState, document: FileDocument)?) -> Bool {
     guard let saving, saving.document.isDirty || saving.document.disk == .deleted,
       saving.document.isEditable
     else { return false }
-    guard detachedWindowKey else { return !modalBlocked }
-    return !saving.store.modals.hasModalPresentation
+    guard sceneLessWindowKey else { return !modalBlocked }
+    return !saving.modals.hasModalPresentation
   }
 
   /// ⌘T's precondition: a selection that opens terminals, or one that opens none (a project's row,
@@ -590,7 +595,8 @@ struct WorkroomCommands: Commands {
       // The focused file tab's text size and wrap (#895). Off unless a file tab shows its text, so
       // in a terminal ⌘+, ⌘- and ⌘0 reach it and change its own font size (they don't reserve
       // their keys from it). What they read is read here, in the body, so Observation re-runs it.
-      // A file tab in its own window is the one while that window is key (#172).
+      // A file tab in its own window (#172), or in the Quick Terminal, is the one while that
+      // window is key.
       Divider()
       let fileTab = AppStore.fileTabCommands(store: store, detachedTabID: detachedFocus.keyTabID)
       // Read here, not in the binding's getter, which runs too late to be observed. The default
@@ -639,7 +645,8 @@ struct WorkroomCommands: Commands {
     // The Editor menu (#900): a file tab's code-editor commands. Each is on only while a file tab
     // showing its text has focus, and the three that edit only while it can be edited, so in a
     // terminal ⌘L and ⌘/ go on to it (they don't reserve their keys from it). The monitor catches
-    // ⌘L itself, as it does ⌘P. A file tab in its own window is the one while that window is key.
+    // ⌘L itself, as it does ⌘P. A file tab in its own window, or in the Quick Terminal, is the one
+    // while that window is key.
     CommandMenu("Editor") {
       let fileTab = AppStore.fileTabCommands(store: store, detachedTabID: detachedFocus.keyTabID)
       let editable = fileTab?.isEditable ?? false
