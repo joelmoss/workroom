@@ -394,7 +394,7 @@ final class DaemonVCSProtocolTests: XCTestCase {
       }
     }
     for text in [
-      "not JSON", #"{"version":4,"result":"x"}"#, #"{"version":0,"result":"x"}"#,
+      "not JSON", #"{"version":5,"result":"x"}"#, #"{"version":0,"result":"x"}"#,
       #"{"version":1,"error":{"Mystery":"?"}}"#,
       #"{"version":1,"error":{}}"#, #"{"version":1}"#,
     ] {
