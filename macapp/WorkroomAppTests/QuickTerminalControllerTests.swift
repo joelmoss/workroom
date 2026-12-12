@@ -665,6 +665,15 @@ final class QuickTerminalControllerTests: XCTestCase {
     AppDelegate.zoomAliasTarget(for: window, in: registry)?.zoom(.zoomIn)
     XCTAssertEqual(host.terminals.tab(tab.id, for: host.target)?.fileZoom, 2, "⌘= in its panel")
 
+    // File ▸ Save saves its buffer.
+    guard case .file(let file) = tab.content else { return XCTFail("a file tab") }
+    let documents = FileDocuments()
+    let document = documents.document(for: FileDocuments.Key(file: file, in: host.target))
+    XCTAssertTrue(
+      AppStore.fileDocumentToSave(
+        store: nil, detachedTabID: nil, in: registry, documents: documents)?.document
+        === document)
+
     registry.keyWindow = { nil }
     XCTAssertNil(
       AppStore.fileTabCommands(store: nil, detachedTabID: nil, in: registry),
