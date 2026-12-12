@@ -337,7 +337,7 @@ struct FileTextView: NSViewRepresentable {
 
     /// Marks the bracket beside the caret and its partner, both on a tint from the theme, or takes
     /// the marks away when there is no such pair. Brackets in strings and comments don't count,
-    /// so in a file with a grammar the marks wait for its parse after an edit.
+    /// known from the last parse, shifted past the edits since while the next is waited for.
     func drawBrackets() {
       guard let textView = container?.textView, let manager = textView.emphasisManager else {
         return
@@ -370,14 +370,13 @@ struct FileTextView: NSViewRepresentable {
       }
       var skipped: [NSRange] = []
       if document.grammar != nil {
-        guard let syntax = document.syntax, syntax.utf16Length == text.length else { return nil }
         let reach = Self.bracketReach + 1
         let window = NSRange(
           location: max(caret.location - reach, 0),
           length: min(caret.location + reach, text.length) - max(caret.location - reach, 0))
-        skipped = syntax.captures(in: window)
-          .filter { $0.capture.contains("string") || $0.capture.contains("comment") }
-          .map(\.range)
+        // While an edit waits to be parsed again, the last parse's, so the marks stay put.
+        guard let found = document.stringsAndComments(in: window) else { return nil }
+        skipped = found
       }
       return BracketMatching.pair(
         in: text, caret: caret.location, skipping: skipped, limit: Self.bracketReach)

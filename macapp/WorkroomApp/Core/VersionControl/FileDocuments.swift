@@ -473,6 +473,12 @@ final class FileDocument {
   /// The parse of the text as of `syntaxRevision`, nil while an edit waits to be parsed again.
   @ObservationIgnored private(set) var syntax: SyntaxDocument?
   @ObservationIgnored private var syntaxRevision = -1
+  /// The last parse, kept through the edits since it (`editsSinceParse`, oldest first: each
+  /// range in the text as it then was, and the length that replaced it), for what can go on it
+  /// until the next: bracket matching's strings and comments (#900). Nil after a read, or an edit
+  /// not recorded.
+  @ObservationIgnored private var lastParse: SyntaxDocument?
+  @ObservationIgnored private var editsSinceParse: [(range: NSRange, length: Int)] = []
   @ObservationIgnored private var parse: Task<Void, Never>?
   @ObservationIgnored private var reading: Task<Void, Never>?
   @ObservationIgnored private var saving: Task<Void, Never>?
@@ -867,6 +873,7 @@ final class FileDocument {
     undoManager.clearStack()
     syntax = nil
     syntaxRevision = -1
+    lastParse = nil
     for view in views {
       guard let listener = view.listener else { continue }
       listener.documentDidReplaceText(self)
@@ -899,7 +906,7 @@ final class FileDocument {
       guard let other = view.textView, other !== source else { continue }
       other.applyMirroredEdit(in: range, with: string)
     }
-    edited()
+    edited(change: (range, (string as NSString).length))
   }
 
   /// An edit made other than by typing in a view (a test, or a command): applied to the text and
@@ -909,10 +916,17 @@ final class FileDocument {
     for view in views {
       view.textView?.applyMirroredEdit(in: range, with: string)
     }
-    edited()
+    edited(change: (range, (string as NSString).length))
   }
 
-  private func edited() {
+  /// `change`: the range the edit replaced and its new text's length, which the last parse is
+  /// kept through; nil for one that isn't recorded, which drops it until the next.
+  private func edited(change: (range: NSRange, length: Int)? = nil) {
+    if let change, lastParse != nil, editsSinceParse.count < Self.maxEditsSinceParse {
+      editsSinceParse.append(change)
+    } else {
+      lastParse = nil
+    }
     revision &+= 1
     // A reload from disk changes the text but is no edit of the user's (#897).
     if !isReloading { edits &+= 1 }
@@ -1063,8 +1077,55 @@ final class FileDocument {
       guard let self, !Task.isCancelled, self.revision == revision else { return }
       self.syntax = parsed
       self.syntaxRevision = revision
+      self.lastParse = parsed
+      self.editsSinceParse = []
       self.notifySyntax()
     }
+  }
+
+  /// The most edits the last parse is kept through: past them, waiting for the next is cheaper.
+  static let maxEditsSinceParse = 1_000
+
+  /// The strings and comments in `window` of the text (#900): the parse's, or while an edit waits
+  /// to be parsed again the last parse's, shifted past the edits since. A string an edit went
+  /// across is left out. Nil when there is no parse to go on.
+  func stringsAndComments(in window: NSRange) -> [NSRange]? {
+    func skipped(_ parse: SyntaxDocument, in range: NSRange) -> [NSRange] {
+      parse.captures(in: range)
+        .filter { $0.capture.contains("string") || $0.capture.contains("comment") }
+        .map(\.range)
+    }
+    if let syntax, syntax.utf16Length == text.length { return skipped(syntax, in: window) }
+    guard let lastParse else { return nil }
+    // Where `window` was before the edits: as far back as they added, as far on as they took.
+    var added = 0
+    var taken = 0
+    for edit in editsSinceParse {
+      added += max(edit.length - edit.range.length, 0)
+      taken += max(edit.range.length - edit.length, 0)
+    }
+    guard lastParse.utf16Length + added - taken == text.length else { return nil }
+    let start = max(window.location - added, 0)
+    let then = NSRange(
+      location: start, length: min(window.max + taken, lastParse.utf16Length) - start)
+    return skipped(lastParse, in: then).compactMap { range in
+      editsSinceParse.reduce(Optional(range)) { range, edit in
+        range.flatMap { Self.shift($0, past: edit) }
+      }
+    }
+  }
+
+  /// Where `range` is after `edit`: moved by one before it (text typed at its start too), longer
+  /// or shorter by one inside it, as it was for one after it (text typed at its end too); nil
+  /// for one across its start or end.
+  static func shift(_ range: NSRange, past edit: (range: NSRange, length: Int)) -> NSRange? {
+    let delta = edit.length - edit.range.length
+    if edit.range.max <= range.location {
+      return NSRange(location: range.location + delta, length: range.length)
+    }
+    if edit.range.location >= range.max { return range }
+    guard edit.range.location >= range.location, edit.range.max <= range.max else { return nil }
+    return NSRange(location: range.location, length: range.length + delta)
   }
 
   // MARK: Saving

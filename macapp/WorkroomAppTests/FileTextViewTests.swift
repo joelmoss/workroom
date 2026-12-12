@@ -256,6 +256,42 @@ final class FileTextViewTests: XCTestCase {
       "the closing brace is marked where it is drawn")
   }
 
+  /// Typing beside a bracket keeps its marks while the edit waits to be parsed again (#900):
+  /// brackets in strings are still skipped, by the last parse's strings shifted past the edit.
+  func testBracketMarksStayThroughAnEditBeforeTheNextParse() throws {
+    // The `)` in the string is no partner: the `(` at 1 pairs with the `)` at the end.
+    let text = "f(\")\")"
+    let document = Workroom.FileDocument(
+      key: .init(directory: "/nowhere", path: "a.rb", location: nil), owner: nil)
+    document.apply(FileContents(data: Data(text.utf8), access: .writable))
+    let view = FileTextView(
+      document: document, isEditable: true, typography: EditorTypography(size: 12),
+      tokens: ThemeTokens(preview: nil), themeGeneration: 0, label: "a.rb",
+      find: FileFindModel(), findKey: 1, isFocused: true)
+    let host = NSHostingView(rootView: view)
+    host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let textView = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self)).textView
+    let parsed = Date().addingTimeInterval(5)
+    while document.syntax == nil, Date() < parsed {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+    XCTAssertNotNil(document.syntax)
+    func marks() -> [NSRange] {
+      textView.emphasisManager?.getEmphases(for: FileTextView.Coordinator.bracketGroup)
+        .map(\.range).sorted { $0.location < $1.location } ?? []
+    }
+    textView.selectionManager.setSelectedRange(NSRange(location: 5, length: 0))
+    XCTAssertEqual(marks(), [NSRange(location: 1, length: 1), NSRange(location: 5, length: 1)])
+
+    textView.insertText("x")
+    XCTAssertNil(document.syntax, "the edit waits to be parsed again")
+    XCTAssertEqual(
+      marks(), [NSRange(location: 1, length: 1), NSRange(location: 6, length: 1)],
+      "the marks stay on the pair, the string's `)` still skipped")
+  }
+
   /// The caret is drawn in the theme's text colour, and follows a theme change: the engine's own
   /// default resolved once, to white in a light theme on a Mac in Dark Mode.
   func testTheCaretIsTheThemesTextColour() throws {
