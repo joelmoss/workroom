@@ -47,6 +47,78 @@ public struct TerminalOpenRequest: Sendable, Equatable {
   }
 }
 
+/// What `workroom open` asked the app to open (#906): a `file.opened` event. The daemon's side is
+/// `vcs/crates/workroomd/src/terminal/api/file.rs`; the contract is `docs/designs/open-by-path.md`.
+public struct FileOpenRequest: Sendable, Equatable {
+  /// The request's id, which the app's `file.report` names.
+  public let request: String
+  /// The file, an absolute path on the daemon's machine.
+  public let path: String
+  public let line: Int?
+  public let column: Int?
+  /// A split beside the asking pane, nil for a tab.
+  public let split: TerminalOpenRequest.Split?
+  /// Whether `workroom open --wait` waits for the file's tabs to close.
+  public let wait: Bool
+  /// The path doesn't exist yet: its first save creates it.
+  public let newFile: Bool
+  /// The session that asked, nil from no pane.
+  public let by: UUID?
+  /// The asking session's scope id, nil for none.
+  public let workroom: String?
+  /// The Mac to open it; every other Mac leaves it.
+  public let hostname: String?
+
+  public init(
+    request: String, path: String, line: Int?, column: Int?, split: TerminalOpenRequest.Split?,
+    wait: Bool, newFile: Bool, by: UUID?, workroom: String?, hostname: String?
+  ) {
+    self.request = request
+    self.path = path
+    self.line = line
+    self.column = column
+    self.split = split
+    self.wait = wait
+    self.newFile = newFile
+    self.by = by
+    self.workroom = workroom
+    self.hostname = hostname
+  }
+}
+
+/// What the app tells the daemon of a `workroom open` (`file.report`, #906).
+public enum FileOpenReport: Sendable, Equatable {
+  /// A new tab shows the file, in the target whose scope id is `workroom` (nil for none).
+  case opened(workroom: String?)
+  /// A tab already showing it was focused.
+  case focused(workroom: String?)
+  /// No tab shows its buffer now, in any window; `saved` when it was saved while open.
+  case closed(saved: Bool)
+  /// It couldn't be opened: `kind` is `NoTarget`, `NotFound` or `InternalError`.
+  case failed(kind: String, message: String)
+
+  /// The `file.report` request for `request`.
+  public func request(_ request: String) -> Data {
+    var params: [String: Any] = ["request": request]
+    switch self {
+    case .opened(let workroom):
+      params["state"] = "opened"
+      params["workroom"] = workroom ?? NSNull()
+    case .focused(let workroom):
+      params["state"] = "focused"
+      params["workroom"] = workroom ?? NSNull()
+    case .closed(let saved):
+      params["state"] = "closed"
+      params["saved"] = saved
+    case .failed(let kind, let message):
+      params["state"] = "failed"
+      params["error"] = ["kind": kind, "message": message]
+    }
+    let body: [String: Any] = ["method": "file.report", "params": params]
+    return (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data()
+  }
+}
+
 /// What the app hears of the terminal API's events.
 public enum TerminalInputEvent: Sendable, Equatable {
   /// `sender` is typing into `session`: the session the send came from, or nil for a send from no
@@ -62,6 +134,8 @@ public enum TerminalInputEvent: Sendable, Equatable {
   /// `session`'s label as a snapshot gives it (its `session` event), when the subscription starts
   /// or after it fell behind (#694): what a Mac that wasn't listening catches up from.
   case listed(session: UUID, label: String?)
+  /// `workroom open` asks the app to open a file (#906).
+  case fileOpened(FileOpenRequest)
   /// The connection ended. Never on the wire: delivered once by the connection itself, as
   /// `ProgramStatusEvent.lost` is, so the subscriber knows to subscribe again on the next one.
   case lost
@@ -102,18 +176,32 @@ public enum TerminalInputEvent: Sendable, Equatable {
     "session.input", "session.created", "session.ended", "session.labelled",
   ]
 
-  /// The subscribe request for `types` alone, as `subscribeRequest` asks for them all.
-  public static func subscribeRequest(types: [String]) -> Data {
+  /// Every event type the app reads when it names its Mac (`hostname`): `subscribedTypes`, and
+  /// `file.opened`.
+  public static func subscribedTypes(hostname: String?) -> [String] {
+    hostname == nil ? subscribedTypes : subscribedTypes + [fileOpenedType]
+  }
+
+  /// `workroom open`'s event (#906), which only an app that names its Mac listens for.
+  public static let fileOpenedType = "file.opened"
+
+  /// The subscribe request for `types` alone, as `subscribeRequest` asks for them all. With
+  /// `file.opened` among them it names this Mac (`hostname`), which makes the app one the daemon
+  /// asks to open files: a daemon that knows the type knows the field.
+  public static func subscribeRequest(types: [String], hostname: String? = nil) -> Data {
     struct Params: Encodable {
       let all = true
       let types: [String]
+      let hostname: String?
     }
     struct Request: Encodable {
       let method = "events.subscribe"
       let params: Params
     }
+    let named = types.contains(fileOpenedType) ? hostname : nil
     // Encoding strings can't fail.
-    return (try? JSONEncoder().encode(Request(params: Params(types: types)))) ?? Data()
+    return (try? JSONEncoder().encode(Request(params: Params(types: types, hostname: named))))
+      ?? Data()
   }
 
   /// `api.describe` for `events.subscribe`: what its `types` may name on the daemon asked.
@@ -194,9 +282,37 @@ public enum TerminalInputEvent: Sendable, Equatable {
     let run: Bool?
     let opened: Opened?
     let closed: Bool?
+    // `file.opened` (#906).
+    let request: String?
+    let path: String?
+    let line: Int?
+    let column: Int?
+    let split: String?
+    let wait: Bool?
+    let newFile: Bool?
+    let by: String?
+    let workroom: String?
+    let hostname: String?
+
+    enum CodingKeys: String, CodingKey {
+      case event, session, sender, scope, label, run, opened, closed, request, path, line, column
+      case split, wait, by, workroom, hostname
+      case newFile = "new_file"
+    }
 
     struct Scope: Decodable {
       let id: String?
+    }
+
+    /// A `file.opened`, which names no session of its own.
+    var fileOpened: TerminalInputEvent? {
+      guard let request, let path, path.hasPrefix("/") else { return nil }
+      return .fileOpened(
+        FileOpenRequest(
+          request: request, path: path, line: line, column: column,
+          split: split.flatMap(TerminalOpenRequest.Split.init(rawValue:)), wait: wait ?? false,
+          newFile: newFile ?? false, by: by.flatMap(UUID.init(uuidString:)), workroom: workroom,
+          hostname: hostname))
     }
 
     struct Opened: Decodable {
@@ -206,6 +322,7 @@ public enum TerminalInputEvent: Sendable, Equatable {
     }
 
     var input: TerminalInputEvent? {
+      if event == TerminalInputEvent.fileOpenedType { return fileOpened }
       guard let session = session.flatMap(UUID.init(uuidString:)) else { return nil }
       switch event {
       case "session.input":

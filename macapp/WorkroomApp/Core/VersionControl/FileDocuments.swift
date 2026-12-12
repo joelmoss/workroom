@@ -50,6 +50,14 @@ final class FileDocuments {
   /// Whether the file's buffer has unsaved changes.
   func isDirty(_ key: Key) -> Bool { dirtyKeys.contains(key) }
 
+  /// How many saves of each file have landed this run, kept after its buffer goes: what
+  /// `workroom open --wait` reports as `saved` (#906).
+  @ObservationIgnored private var saveCounts: [Key: Int] = [:]
+
+  func saveCount(_ key: Key) -> Int { saveCounts[key] ?? 0 }
+
+  fileprivate func noteSaved(_ key: Key) { saveCounts[key, default: 0] += 1 }
+
   fileprivate func setDirty(_ key: Key, _ dirty: Bool) {
     if dirty { dirtyKeys.insert(key) } else { dirtyKeys.remove(key) }
     #if DEBUG
@@ -1286,6 +1294,7 @@ final class FileDocument {
     case .success(let written):
       saves &+= 1
       isNewFile = false
+      owner?.noteSaved(key)
       savedSHA256 = written.sha256
       savedMode = written.mode
       savedText = snapshot

@@ -224,4 +224,81 @@ final class TerminalInputWireTests: XCTestCase {
         .event(expected, more: true), event)
     }
   }
+
+  // MARK: workroom open (#906)
+
+  /// An app that names its Mac asks for `file.opened` too, and says which Mac it is; one that
+  /// names none asks for neither.
+  func testNamingTheMacAsksForFileOpens() throws {
+    let types = TerminalInputEvent.subscribedTypes(hostname: "studio")
+    let request = try XCTUnwrap(
+      JSONSerialization.jsonObject(
+        with: TerminalInputEvent.subscribeRequest(types: types, hostname: "studio"))
+        as? [String: Any])
+    let params = try XCTUnwrap(request["params"] as? [String: Any])
+    XCTAssertEqual(params["hostname"] as? String, "studio")
+    XCTAssertEqual((params["types"] as? [String])?.last, "file.opened")
+
+    let unnamed = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: TerminalInputEvent.subscribeRequest) as? [String: Any])
+    XCTAssertNil((unnamed["params"] as? [String: Any])?["hostname"])
+    XCTAssertEqual(TerminalInputEvent.subscribedTypes(hostname: nil), TerminalInputEvent.subscribedTypes)
+  }
+
+  /// The design's `file.opened` example, read whole.
+  func testAFileOpenIsRead() throws {
+    let id = session.uuidString.lowercased()
+    let event =
+      #"{"event":"file.opened","boot":"b","revision":9,"request":"r1","path":"/w/app/main.rs","line":12,"column":4,"split":"right","wait":true,"new_file":false,"by":"\#(id)","workroom":"wr-1","hostname":"studio"}"#
+    XCTAssertEqual(
+      try reply(#"{"revision":1,"more":true,"result":\#(event)}"#),
+      .event(
+        .fileOpened(
+          FileOpenRequest(
+            request: "r1", path: "/w/app/main.rs", line: 12, column: 4, split: .right, wait: true,
+            newFile: false, by: session, workroom: "wr-1", hostname: "studio")),
+        more: true))
+  }
+
+  /// One from no pane, with no position: nothing but its request and path.
+  func testAFileOpenFromNoPaneHasOnlyItsPath() throws {
+    let event =
+      #"{"event":"file.opened","boot":"b","revision":9,"request":"r2","path":"/tmp/new.txt","line":null,"column":null,"split":null,"wait":false,"new_file":true,"by":null,"workroom":null,"hostname":"studio"}"#
+    XCTAssertEqual(
+      try reply(#"{"revision":1,"more":true,"result":\#(event)}"#),
+      .event(
+        .fileOpened(
+          FileOpenRequest(
+            request: "r2", path: "/tmp/new.txt", line: nil, column: nil, split: nil, wait: false,
+            newFile: true, by: nil, workroom: nil, hostname: "studio")),
+        more: true))
+  }
+
+  /// A path that isn't absolute is no open the app can act on.
+  func testAFileOpenWithARelativePathIsPassedOver() throws {
+    let event = #"{"event":"file.opened","request":"r3","path":"main.rs","hostname":"studio"}"#
+    XCTAssertEqual(
+      try reply(#"{"revision":1,"more":true,"result":\#(event)}"#), .event(nil, more: true))
+  }
+
+  /// Each report says its state, with what that state carries.
+  func testEachReportSaysItsState() throws {
+    func params(_ report: FileOpenReport) throws -> [String: Any] {
+      let request = try XCTUnwrap(
+        JSONSerialization.jsonObject(with: report.request("r1")) as? [String: Any])
+      XCTAssertEqual(request["method"] as? String, "file.report")
+      return try XCTUnwrap(request["params"] as? [String: Any])
+    }
+    let opened = try params(.opened(workroom: "wr-1"))
+    XCTAssertEqual(opened["request"] as? String, "r1")
+    XCTAssertEqual(opened["state"] as? String, "opened")
+    XCTAssertEqual(opened["workroom"] as? String, "wr-1")
+    XCTAssertTrue(try params(.focused(workroom: nil))["workroom"] is NSNull)
+    let closed = try params(.closed(saved: true))
+    XCTAssertEqual(closed["state"] as? String, "closed")
+    XCTAssertEqual(closed["saved"] as? Bool, true)
+    let failed = try params(.failed(kind: "NoTarget", message: "nowhere"))
+    XCTAssertEqual(failed["state"] as? String, "failed")
+    XCTAssertEqual((failed["error"] as? [String: String])?["kind"], "NoTarget")
+  }
 }

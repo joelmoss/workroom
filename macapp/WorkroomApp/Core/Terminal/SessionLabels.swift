@@ -200,7 +200,7 @@ final class SessionLabels {
     switch event {
     case .labelled(let session, let label): heard(label, of: session, on: host, live: true)
     case .listed(let session, let label): heard(label, of: session, on: host, live: false)
-    case .input, .opened, .closed, .lost: break
+    case .input, .opened, .closed, .fileOpened, .lost: break
     }
   }
 

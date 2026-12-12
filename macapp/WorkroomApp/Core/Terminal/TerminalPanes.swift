@@ -1839,6 +1839,51 @@ final class TerminalPanes {
     return newTab
   }
 
+  /// A file opened by path (#906, `workroom open` and ⌘-click): a normal tab, never a preview, next
+  /// to `anchor` when given, or with `edge` a split beside it when it fits. A file a tab already
+  /// shows is that tab, made normal. The tab is focused only with `focus`, and its caret goes to
+  /// `reveal`. Returns the tab, and whether it was already open.
+  @discardableResult
+  func openFileByPath(
+    _ descriptor: FileDescriptor, beside anchor: TerminalTab.ID?, on edge: PaneEdge?,
+    focus: Bool, reveal: FileReveal?, for target: TerminalTarget
+  ) -> (tab: TerminalTab.ID, existed: Bool) {
+    var desc = descriptor
+    desc.isPreview = false
+    let opened: (tab: TerminalTab.ID, existed: Bool)
+    if let existing = contentTab(matching: desc, in: target.id) {
+      persist(existing, for: target)
+      if focus {
+        self.focus(existing, for: target)
+        onEvent?(.tabContentChanged(target.id, existing))
+      }
+      opened = (existing, true)
+    } else {
+      recordRecentFile(desc, in: target)
+      let tab = TerminalTab(content: desc.makeTabContent())
+      if let anchor, let edge, let anchorTab = record(anchor, in: target.id),
+        fits(splitting: anchorTab, orientation: edge.orientation, for: target)
+      {
+        store(tab)
+        setSplits(
+          splitGroups(target.id).inserting(
+            tab.id, beside: anchor, edge: edge, policy: splitPolicy(for: target.id)),
+          for: target.id)
+        insertID(tab.id, after: anchor, for: target)
+      } else {
+        insert(tab, for: target)
+        if let anchor, record(anchor, in: target.id) != nil {
+          insertID(tab.id, after: anchor, for: target)
+        }
+      }
+      if focus { setFocused(tab.id, for: target.id) }
+      reconcileOcclusion(for: target)
+      opened = (tab.id, false)
+    }
+    if let reveal { setFileReveal(reveal, forTab: opened.tab, in: target) }
+    return opened
+  }
+
   /// Wait for a pane's branch read in flight. For tests.
   func liveBranchRead(forTab tabID: TerminalTab.ID) async {
     await liveState.branchRead(forTab: tabID)
