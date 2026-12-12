@@ -161,7 +161,7 @@ final class RemotePaneLinks {
           // leads, as a file opened by path.
           var leadsOut = real.map { !Self.holds(root, $0) }
           // A root reached through a link of its own holds its files under where it leads.
-          if leadsOut == true, let real, let realRoot = await realPath(of: root, host: host) {
+          if leadsOut == true, let real, let realRoot = try await realPath(of: root, host: host) {
             leadsOut = !Self.holds(realRoot, real)
           }
           return .file(
@@ -199,19 +199,29 @@ final class RemotePaneLinks {
     path == root || path.hasPrefix(root == "/" ? "/" : root + "/")
   }
 
-  /// Where folder `path` on `host` really is, asked of its parent; nil when it can't be told (a
-  /// parent that can't be searched, a busy or slow daemon), which leaves the file it was asked
-  /// for to open by where it leads.
-  private func realPath(of path: String, host: UUID) async -> String? {
+  /// Where folder `path` on `host` really is, asked of its parent; nil when the daemon says it
+  /// can't be told (a parent that can't be searched), which leaves the file it was asked for to
+  /// open by where it leads. A hung mount, a busy daemon or a lost connection throws, and ends
+  /// the click as any other probe's does.
+  private func realPath(of path: String, host: UUID) async throws -> String? {
     let parent = (path as NSString).deletingLastPathComponent
     let name = (path as NSString).lastPathComponent
     guard !name.isEmpty, path != "/",
       let location = try? RepositoryLocation.remote(host: host, path: parent)
     else { return nil }
-    guard case .directory(let real)? = try? await remoteFiles(location).stat(path: name) else {
+    do {
+      guard case .directory(let real) = try await remoteFiles(location).stat(path: name) else {
+        return nil
+      }
+      return real
+    } catch FileServiceError.failed(let message)
+      where message.hasPrefix(DaemonFileProvider.readOpenTimedOut)
+      || message == DaemonFileProvider.filesystemOperationsBusy
+    {
+      throw FileServiceError.failed(message)
+    } catch is FileServiceError {
       return nil
     }
-    return real
   }
 
   /// What `candidate`, a path outside the workroom, is on `host`: asked of its own folder there.

@@ -126,6 +126,17 @@ final class OpenByPathRequestTests: XCTestCase {
       among: candidates + [.init(id: elsewhere, folder: "/etc", root: nil)], resolved: nil)
     XCTAssertEqual(led?.0, elsewhere)
     XCTAssertEqual(led?.1.path, "app.yml")
+    // A name in another case is no link: it is the disk's name, one buffer with the tree's.
+    XCTAssertEqual(owner("/w/a/lib/User.rb", real: "/w/a/lib/user.rb")?.1.path, "lib/user.rb")
+    // A link into a nested target is that target's file.
+    let nested = TargetID.workroom(project: "/p", name: "inner")
+    let deeper = OpenByPath().owner(
+      of: .init(
+        path: "/w/a/lib/a.rb", host: host, caller: nil, split: nil, focus: false, raise: false,
+        newFile: false, real: "/w/a/inner/lib/a.rb"),
+      among: candidates + [.init(id: nested, folder: "/w/a/inner", root: nil)], resolved: nil)
+    XCTAssertEqual(deeper?.0, nested)
+    XCTAssertEqual(deeper?.1.path, "lib/a.rb")
   }
 
   func testAnotherMacsOpenDoesNothingHere() async {
