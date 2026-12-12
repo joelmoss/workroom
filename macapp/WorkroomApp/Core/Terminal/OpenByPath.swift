@@ -141,8 +141,11 @@ final class OpenByPath {
     open(opening) { [weak self] opened in
       guard let self else { return }
       guard let opened else {
-        // Nowhere to open it is NoTarget whenever no pane here called, from a terminal or not:
-        // only with no caller can a path be in no target.
+        // Nowhere to open it is NoTarget whenever no pane here called, from a terminal or not, or
+        // the pane that did has closed since: only with no caller can a path be in no target.
+        let caller = caller.flatMap {
+          $0.holder.terminals.tab($0.tab, for: $0.target) == nil ? nil : $0
+        }
         let message =
           caller == nil
           ? "\(request.path) is in no project or workroom Workroom knows. Run `workroom open` from a Workroom terminal to open any file."
@@ -514,10 +517,11 @@ final class OpenByPath {
     // A file a working tree holds opens as the tree's own, by the name the Files tree gives it,
     // a link included: one buffer with the tree's. A link that leads out of its tree, which a
     // file tab (reading within its tree) can't follow, opens by where it leads.
-    if let owned = owner(named), let relative = owned.relative,
-      let folder = weighed.first(where: { $0.id == owned.id })?.folder,
-      OpenByPathOwner.owner(of: real, among: [.init(id: owned.id, folder: folder, root: nil)])
-        != nil
+    // A name that differs from where it leads only in case or Unicode form (`lib/User.rb` on a
+    // case-insensitive volume) is no link: it is named as the disk names it.
+    let isLink = named.compare(real, options: [.caseInsensitive]) != .orderedSame
+    if isLink, let owned = owner(named), let relative = owned.relative,
+      owner(real)?.id == owned.id
     {
       return (owned.id, FileDescriptor(path: relative, isPreview: false))
     }
