@@ -266,7 +266,7 @@ final class RemotePaneLinksTests: XCTestCase {
   /// #788: a remote pane can't check a wrapped-path join on this Mac, so the click hands the host
   /// every join in order, and the word the user clicked opens when the longer join is no file there.
   func testARemoteClickFallsBackToTheClickedWordWhenTheJoinIsNoFileOnTheHost() async {
-    let links = RemotePaneLinks(access: FakePaneTabs().access) { _, _ in }
+    let links = RemotePaneLinks(access: FakePaneTabs().access) { _, _, _ in }
     links.remoteFiles = { self.hostFiles($0) }
     let found = await links.remoteFile(["a.rbtoday,", "a.rb"], cwd: nil, target: target)
     XCTAssertEqual(found, .init(path: "a.rb", line: nil, column: nil))
@@ -278,7 +278,9 @@ final class RemotePaneLinksTests: XCTestCase {
   func testAClickWhosePaneClosedWhileTheHostAnsweredOpensNothing() async throws {
     let tabs = FakePaneTabs()
     var opened: [String] = []
-    let links = RemotePaneLinks(access: tabs.access) { file, _ in opened.append(file.path) }
+    let links = RemotePaneLinks(access: tabs.access) { hit, _, _ in
+      if case .file(let path, _, _) = hit { opened.append(path) }
+    }
     let gate = OpenGate()
     links.remoteFiles = { location in
       await gate.wait()
@@ -298,14 +300,16 @@ final class RemotePaneLinksTests: XCTestCase {
   func testAClickFromAnOpenPaneOpensTheFile() async throws {
     let tabs = FakePaneTabs()
     var opened: [String] = []
-    let links = RemotePaneLinks(access: tabs.access) { file, _ in opened.append(file.path) }
+    let links = RemotePaneLinks(access: tabs.access) { hit, _, _ in
+      if case .file(let path, _, _) = hit { opened.append(path) }
+    }
     links.remoteFiles = { self.hostFiles($0) }
     let tab = tabs.add(to: target.id, sessionID: UUID())
 
     links.open(["a.rb"], tab: tab, target: target)
     try await waitFor(tries: 200) { !opened.isEmpty }
 
-    XCTAssertEqual(opened, ["a.rb"])
+    XCTAssertEqual(opened, ["/home/workroom/repo/a.rb"])
   }
 
   /// Value: protects=a slow answer never retargets the preview after a newer click's;
@@ -314,7 +318,9 @@ final class RemotePaneLinksTests: XCTestCase {
   func testANewerClickReplacesAnOlderSlowerOne() async throws {
     let tabs = FakePaneTabs()
     var opened: [String] = []
-    let links = RemotePaneLinks(access: tabs.access) { file, _ in opened.append(file.path) }
+    let links = RemotePaneLinks(access: tabs.access) { hit, _, _ in
+      if case .file(let path, _, _) = hit { opened.append(path) }
+    }
     let gate = OpenGate()
     var asks = 0
     links.remoteFiles = { location in
@@ -330,6 +336,72 @@ final class RemotePaneLinksTests: XCTestCase {
     await gate.open()
     try await waitForLateAnswers(keeping: links)
 
-    XCTAssertEqual(opened, ["b.rb"])
+    XCTAssertEqual(opened, ["/home/workroom/repo/b.rb"])
+  }
+
+  // MARK: Any file on the host (#906)
+
+  /// Each folder's files on the host, for a click that names a path outside the workroom: a
+  /// path outside it is asked of its own folder.
+  private func host(_ folders: [String: HostFiles]) -> (RepositoryLocation) -> FileProviding {
+    { location in
+      folders[location.path]
+        ?? HostFiles(context: FileContext(location: location, sharedLocation: nil), files: [:])
+    }
+  }
+
+  private func files(
+    _ path: String, _ files: [String: Data] = [:], folders: Set<String> = []
+  ) -> HostFiles {
+    let location = try! RepositoryLocation.remote(host: target.remoteHost!, path: path)
+    var host = HostFiles(
+      context: FileContext(location: location, sharedLocation: nil), files: files)
+    host.folders = folders
+    return host
+  }
+
+  /// A file outside the workroom is any file on the host: it opens by its path there, with its
+  /// position.
+  func testAFileOutsideTheWorkroomIsFoundOnTheHost() async {
+    let links = RemotePaneLinks(access: FakePaneTabs().access) { _, _, _ in }
+    links.remoteFiles = host([
+      "/home/workroom/repo": files("/home/workroom/repo"),
+      "/etc": files("/etc", ["hosts": Data("127.0.0.1\n".utf8)]),
+    ])
+    let hit = await links.remoteHit(["/etc/hosts:3:2"], cwd: nil, target: target)
+    XCTAssertEqual(hit, .file(path: "/etc/hosts", line: 3, column: 2))
+    let relative = await links.remoteHit(["../../../etc/hosts"], cwd: nil, target: target)
+    XCTAssertEqual(relative, .file(path: "/etc/hosts", line: nil, column: nil))
+  }
+
+  /// A folder in the working tree is one the Files tree can reveal; the tree itself is "".
+  func testAFolderInTheWorkroomIsRevealable() async {
+    let links = RemotePaneLinks(access: FakePaneTabs().access) { _, _, _ in }
+    links.remoteFiles = host(["/home/workroom/repo": files("/home/workroom/repo", folders: ["lib"])])
+    let lib = await links.remoteHit(["lib/"], cwd: nil, target: target)
+    XCTAssertEqual(lib, .folder(path: "/home/workroom/repo/lib", relative: "lib"))
+    let root = await links.remoteHit(["."], cwd: "/home/workroom/repo", target: target)
+    XCTAssertEqual(root, .folder(path: "/home/workroom/repo", relative: ""))
+  }
+
+  /// A folder outside the working tree, or inside its `.git`, has no place in the Files tree.
+  func testAFolderOutsideTheTreeOrInGitIsNot() async {
+    let links = RemotePaneLinks(access: FakePaneTabs().access) { _, _, _ in }
+    links.remoteFiles = host([
+      "/home/workroom/repo": files("/home/workroom/repo", folders: [".git/hooks"]),
+      "/var": files("/var", folders: ["log"]),
+    ])
+    let outside = await links.remoteHit(["/var/log"], cwd: nil, target: target)
+    XCTAssertEqual(outside, .folder(path: "/var/log", relative: nil))
+    let git = await links.remoteHit([".git/hooks"], cwd: nil, target: target)
+    XCTAssertEqual(git, .folder(path: "/home/workroom/repo/.git/hooks", relative: nil))
+  }
+
+  /// A path with nothing there opens nothing.
+  func testNothingThereIsNoHit() async {
+    let links = RemotePaneLinks(access: FakePaneTabs().access) { _, _, _ in }
+    links.remoteFiles = host(["/home/workroom/repo": files("/home/workroom/repo")])
+    let missing = await links.remoteHit(["/opt/nowhere.rb", "nowhere.rb"], cwd: nil, target: target)
+    XCTAssertNil(missing)
   }
 }

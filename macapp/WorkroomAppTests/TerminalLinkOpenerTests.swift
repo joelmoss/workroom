@@ -852,19 +852,19 @@ final class TerminalLinkOpenerTests: XCTestCase {
   }
 
   /// The remote ⌘-click gate decides from the word alone (#254): a path-shaped candidate passes
-  /// (a `/`, a `name.ext` or a `:line`), and anything else falls through to the terminal: a plain
-  /// word, a dotless bare name, a URL, a path outside the workroom.
+  /// (a `/`, a `name.ext` or a `:line`), in the workroom or anywhere else on the host (#906), and
+  /// anything else falls through to the terminal: a plain word, a dotless bare name, a URL, a
+  /// path in this Mac's home.
   func testTheRemoteClickGateTakesPathShapedWordsOnly() {
     let root = "/home/workroom/repo"
     for word in [
       "lib/user.rb", "user.rb", "user.rb:5", "Makefile:12", "./bin/dev", "a.b.c", ".gitignore",
-      ".env",
+      ".env", "/etc/passwd", "../../elsewhere/a.rb",
     ] {
       XCTAssertTrue(TerminalLinkOpener.looksLikeRemotePath(word, cwd: root, root: root), word)
     }
     for word in [
-      "hello", "Gemfile", "done.", "https://example.com/a.rb", "/etc/passwd", "~/notes.txt",
-      "../../elsewhere/a.rb",
+      "hello", "Gemfile", "done.", "https://example.com/a.rb", "~/notes.txt",
     ] {
       XCTAssertFalse(TerminalLinkOpener.looksLikeRemotePath(word, cwd: root, root: root), word)
     }
@@ -1083,6 +1083,15 @@ struct HostFiles: FileProviding {
   var failing: [String: Error] = [:]
   /// What `resolve` answers, by the path it is sent. Anything else is not found.
   var resolved: [String: String] = [:]
+  /// Folders, by path relative to the root, which `stat` answers as folders (#906).
+  var folders: Set<String> = []
+
+  func stat(path: String) async throws -> FileStat {
+    if folders.contains(path) { return .directory }
+    if let error = failing[path] { throw error }
+    guard let data = files[path] else { return .missing }
+    return .file(size: data.count)
+  }
 
   func list() async throws -> CommandResult {
     CommandResult(stdout: "", stderr: "", exitCode: 0, timedOut: false)

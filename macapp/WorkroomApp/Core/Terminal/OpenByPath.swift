@@ -48,6 +48,10 @@ final class OpenByPath {
   var windowsChanged: () -> AnyPublisher<Void, Never> = {
     WindowRegistry.shared.$windowsChanged.dropFirst().map { _ in () }.eraseToAnyPublisher()
   }
+  /// Opens a file of this Mac in its default app. A seam for tests.
+  var openInDefaultApp: (URL) -> Void = { NSWorkspace.shared.open($0) }
+  /// Shows a file or folder of this Mac in Finder. A seam for tests.
+  var revealInFinder: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
   /// How often a `--wait` checks whether its file is still shown.
   var waitCheckInterval: Duration = .milliseconds(400)
   var documents: FileDocuments = .shared
@@ -147,6 +151,111 @@ final class OpenByPath {
       chosen.key && chosen.onScreen && NSApp.isActive
       && holder.terminals.focusedTab(for: target)?.id == chosen.tab
     return Caller(holder: holder, target: target, tab: chosen.tab, hadFocus: focused)
+  }
+
+  // MARK: ⌘-click
+
+  /// A ⌘-click in pane `tabID` of `target`, held by `panes`, found `hit` on this Mac (#906). A file
+  /// opens in a file tab at its position, by the rule above, and takes the keyboard; one a file tab
+  /// can't show opens in its default app instead. A folder in the pane's working tree is revealed
+  /// in the Files tree; any other opens in Finder.
+  func cmdClick(
+    _ hit: TerminalLinkOpener.LocalHit, from tabID: TerminalTab.ID, in target: TerminalTarget,
+    panes: TerminalPanes
+  ) {
+    let holder = holder(of: panes, showing: target)
+    switch hit {
+    case .folder(let path):
+      if let relative = Self.treeRelative(path, in: target), let store = holder as? AppStore {
+        store.revealInFiles(relative, of: target)
+      } else {
+        revealInFinder(URL(fileURLWithPath: path))
+      }
+    case .file(let file):
+      if TerminalLinkOpener.isUnshowable(file.path) {
+        openInDefaultApp(URL(fileURLWithPath: file.path))
+        return
+      }
+      let caller = Caller(holder: holder, target: target, tab: tabID, hadFocus: true)
+      open(
+        Opening(
+          path: FileDescriptor.byPath(file.path).absolutePath ?? file.path, line: file.line,
+          column: file.column, host: .local, caller: caller, split: nil, focus: true,
+          raise: false, newFile: false)
+      ) { _ in }
+    }
+  }
+
+  /// A ⌘-click in remote pane `tabID` of `target`, held by `panes`, found `hit` on its host
+  /// (#906). A file opens in a file tab at its position, by the rule above, and takes the keyboard;
+  /// one a file tab can't show opens with its placeholder, since no app on this Mac can open it. A
+  /// folder in the pane's working tree is revealed in the Files tree; for any other, a notice says
+  /// why nothing opened.
+  func remoteClick(
+    _ hit: RemotePaneLinks.Hit, from tabID: TerminalTab.ID, in target: TerminalTarget,
+    panes: TerminalPanes
+  ) {
+    let holder = holder(of: panes, showing: target)
+    switch hit {
+    case .folder(let path, let relative):
+      if let relative, let store = holder as? AppStore {
+        store.revealInFiles(relative, of: target)
+      } else if let notifying = holder as? any PaneNotifierHost {
+        let host = target.machineName ?? "its host"
+        notifying.postNotice(
+          title: "Not in this workroom",
+          detail: "\(path) is a folder on \(host). Only folders in this workroom's working tree"
+            + " can be shown.")
+      }
+    case .file(let path, let line, let column):
+      let caller = Caller(holder: holder, target: target, tab: tabID, hadFocus: true)
+      open(
+        Opening(
+          path: path, line: line, column: column, host: target.hostID, caller: caller, split: nil,
+          focus: true, raise: false, newFile: false)
+      ) { _ in }
+    }
+  }
+
+  /// The holder whose tabs `panes` are: its window's store, or the Quick Terminal's host; else
+  /// `panes` alone, showing `target` (panes no window registered, as a test's are).
+  private func holder(of panes: TerminalPanes, showing target: TerminalTarget)
+    -> any TerminalRequestHolder
+  {
+    holders().first { $0.terminals === panes } ?? PanesOnly(terminals: panes, target: target)
+  }
+
+  /// Panes in no registered holder: they show the one target a click came from, in no window.
+  private final class PanesOnly: TerminalRequestHolder {
+    let terminals: TerminalPanes
+    let target: TerminalTarget
+
+    init(terminals: TerminalPanes, target: TerminalTarget) {
+      self.terminals = terminals
+      self.target = target
+    }
+
+    func terminalTarget(forID targetID: TerminalTarget.ID) -> TerminalTarget? {
+      targetID == target.id ? target : nil
+    }
+    func isShowingTarget(_ targetID: TerminalTarget.ID) -> Bool { false }
+    var isKeyHolder: Bool { false }
+    func showRequestedSession(
+      _ session: UUID, label: String?, caller: TerminalTab.ID, in target: TerminalTarget,
+      split edge: PaneEdge?, unplaced: @escaping () -> Void
+    ) { unplaced() }
+    func closeRequestedTab(_ tabID: TerminalTab.ID, in target: TerminalTarget) {}
+  }
+
+  /// `path` relative to `target`'s working tree, "" for the tree itself; nil outside it or inside
+  /// a `.git` folder, which the Files tree doesn't list.
+  nonisolated static func treeRelative(_ path: String, in target: TerminalTarget) -> String? {
+    let folder = OpenByPathOwner.trimmed(target.path)
+    let wanted = OpenByPathOwner.trimmed(path)
+    if wanted == folder { return "" }
+    guard wanted.hasPrefix(folder == "/" ? "/" : folder + "/") else { return nil }
+    let relative = String(wanted.dropFirst(folder == "/" ? 1 : folder.count + 1))
+    return relative.split(separator: "/").contains(".git") ? nil : relative
   }
 
   // MARK: Opening
@@ -250,6 +359,13 @@ final class OpenByPath {
           candidates.append(.init(id: target.id, folder: target.path, root: rootFolder))
         }
       }
+    }
+    // The caller's own target always counts, listed by a project or not (a standalone terminal's,
+    // a followed folder's).
+    if let caller = opening.caller, caller.target.hostID == opening.host,
+      seen.insert(caller.target.id).inserted
+    {
+      candidates.append(.init(id: caller.target.id, folder: caller.target.path, root: nil))
     }
     let local = opening.host == .local
     let owned = OpenByPathOwner.owner(of: opening.path, among: candidates) { root, name in

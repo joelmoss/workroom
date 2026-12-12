@@ -63,6 +63,15 @@ extension PaneNotifierHost {
   /// notification is dismissed elsewhere (`ToastStack` prunes those).
   func dismissToast(_ id: UUID) { paneNotifier.dismissToast(id) }
 
+  /// The host's notices (`PaneNotifier.notices`), observed as `toasts` is.
+  var notices: [PaneNotifier.Notice] { paneNotifier.notices }
+
+  func postNotice(title: String, detail: String) {
+    paneNotifier.post(PaneNotifier.Notice(title: title, detail: detail))
+  }
+
+  func dismissNotice(_ id: UUID) { paneNotifier.dismissNotice(id) }
+
   /// Where this host's in-app toasts go instead of its own `toasts` (`PaneNotifier.forwardToast`).
   var forwardToast: ((WorkroomNotification) -> Void)? {
     get { paneNotifier.forwardToast }
@@ -333,4 +342,25 @@ final class PaneNotifier {
   /// Remove a toast by id — on tap (after `openTerminal`), on auto-dismiss, or when its underlying
   /// notification is dismissed elsewhere (`ToastStack` prunes those).
   func dismissToast(_ id: UUID) { toasts.removeAll { $0.id == id } }
+
+  // MARK: Notices
+
+  /// Short-lived word on something the user just did that did nothing (#906: a ⌘-clicked folder on
+  /// a host, outside the workroom): no terminal to open, no notification kept. Newest last, capped
+  /// as toasts are; each goes on its own after 5 s.
+  private(set) var notices: [Notice] = []
+
+  /// One notice: a title and a line of detail.
+  struct Notice: Identifiable, Equatable {
+    let id = UUID()
+    let title: String
+    let detail: String
+  }
+
+  func post(_ notice: Notice) {
+    notices.append(notice)
+    if notices.count > Self.maxToasts { notices.removeFirst(notices.count - Self.maxToasts) }
+  }
+
+  func dismissNotice(_ id: UUID) { notices.removeAll { $0.id == id } }
 }
