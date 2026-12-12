@@ -367,9 +367,9 @@ fn malformed_and_foreign_version_requests_get_typed_errors_through_dispatch() {
     let root = scratch("malformed");
     for payload in [
         br#"{not json"#.to_vec(),
-        br#"{"version":4,"method":"capabilities"}"#.to_vec(),
+        br#"{"version":5,"method":"capabilities"}"#.to_vec(),
         // watch and unwatch skip `handle`, so they need their own version gate proof.
-        br#"{"version":4,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
+        br#"{"version":5,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
         br#"{"version":1,"method":"watch","root":"/tmp"}"#.to_vec(),
         serde_json::to_vec(&json!({"version":1,"method":"read","root":root})).unwrap(),
         serde_json::to_vec(&json!({"version":1,"method":"list","root":root})).unwrap(),
@@ -997,12 +997,12 @@ fn write_needs_version_two_and_each_reply_answers_in_the_version_asked() {
     );
     assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"x");
 
-    for version in [1, 2, 3] {
+    for version in [1, 2, 3, 4] {
         let capabilities = client.request(&json!({"version": version, "method": "capabilities"}));
         assert_eq!(capabilities["version"], version, "{capabilities}");
         assert_eq!(capabilities["result"]["version"], version);
     }
-    let foreign = client.request(&json!({"version": 4, "method": "capabilities"}));
+    let foreign = client.request(&json!({"version": 5, "method": "capabilities"}));
     assert_eq!(foreign["version"], 1, "{foreign}");
     assert_eq!(
         foreign["error"]["Unsupported"],
@@ -1018,4 +1018,24 @@ fn ending_the_connection_stops_its_watchers() {
     // Dropping the client closes the socket and joins the server thread: if a subscription kept the
     // connection alive (or its thread blocked on the dead socket) this would hang the test.
     drop(client);
+}
+
+/// `stat` over the wire (#906): the app's ⌘-click on a host asks it with the path's own folder as
+/// the root, to tell a folder, which it reveals, from a missing path; a file answers its size.
+#[test]
+fn stat_tells_a_folder_from_a_missing_path_over_the_wire() {
+    let root = scratch("stat");
+    std::fs::write(root.join("notes.md"), b"twelve bytes").unwrap();
+    std::fs::create_dir(root.join("src")).unwrap();
+    let mut client = Client::connect();
+    let mut stat = |path: &str| {
+        let reply = client.request(&json!({
+            "version": 4, "method": "stat", "root": root.to_str().unwrap(), "path": path,
+        }));
+        assert_eq!(reply["version"], 4, "{reply}");
+        reply["result"].clone()
+    };
+    assert_eq!(stat("notes.md"), json!({"kind": "file", "size": 12}));
+    assert_eq!(stat("src"), json!({"kind": "directory", "size": null}));
+    assert_eq!(stat("nothing"), json!({"kind": "missing", "size": null}));
 }

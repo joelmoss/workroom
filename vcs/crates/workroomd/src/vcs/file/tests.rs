@@ -630,7 +630,7 @@ fn a_resolve_is_refused_busy_while_every_read_slot_is_held() {
 fn unknown_fields_methods_and_versions_are_typed_errors() {
     for request in [
         json!({"version": 1, "method": "nope"}),
-        json!({"version": 4, "method": "capabilities"}),
+        json!({"version": 5, "method": "capabilities"}),
         json!({"version": 0, "method": "capabilities"}),
         json!({"version": 1, "method": "capabilities", "argv": ["x"]}),
     ] {
@@ -938,4 +938,57 @@ fn a_folder_over_the_entry_cap_is_refused_rather_than_cut_short() {
         read_directory(&root, "many", 4),
         Err(FileError::ListingTruncated(_))
     ));
+}
+
+/// `stat` (#906) tells a file, with its size, from a folder and from nothing, following links
+/// wherever they lead, a link to nothing being nothing; it takes `read`'s path rule, and needs
+/// version 4.
+#[test]
+fn stat_tells_a_file_from_a_folder_and_from_nothing() {
+    let root = scratch("stat");
+    let outside = scratch("stat-outside");
+    std::fs::write(root.join("a.txt"), b"hello").unwrap();
+    std::fs::create_dir(root.join("src")).unwrap();
+    symlink(&*outside, root.join("out")).unwrap();
+    symlink(root.join("gone"), root.join("dangling")).unwrap();
+    let stat = |path: &str, version: u32| {
+        execute(
+            &serde_json::to_vec(&json!({"version": version, "method": "stat",
+                                        "root": root.to_str().unwrap(), "path": path}))
+            .unwrap(),
+        )
+    };
+    let kind = |path: &str| stat(path, 4)["result"].clone();
+    assert_eq!(kind("a.txt"), json!({"kind": "file", "size": 5}));
+    assert_eq!(kind("src"), json!({"kind": "directory", "size": null}));
+    assert_eq!(kind("out"), json!({"kind": "directory", "size": null}));
+    assert_eq!(kind("missing"), json!({"kind": "missing", "size": null}));
+    assert_eq!(
+        kind("a.txt/missing"),
+        json!({"kind": "missing", "size": null})
+    );
+    assert_eq!(kind("dangling"), json!({"kind": "missing", "size": null}));
+    for refused in ["../a.txt", "/etc/hosts", "src/../a.txt", ""] {
+        assert!(
+            stat(refused, 4)["error"]["Unsupported"].is_string(),
+            "{refused}"
+        );
+    }
+    // The app asks with the path's own folder as the root: a folder that is gone is nothing there.
+    let gone = execute(
+        &serde_json::to_vec(&json!({"version": 4, "method": "stat",
+                                    "root": root.join("gone").to_str().unwrap(), "path": "a"}))
+        .unwrap(),
+    );
+    assert_eq!(
+        gone["result"],
+        json!({"kind": "missing", "size": null}),
+        "{gone}"
+    );
+    let old = stat("a.txt", 3);
+    assert_eq!(old["version"], 3);
+    assert_eq!(
+        old["error"]["Unsupported"],
+        "stat needs file service version 4"
+    );
 }
