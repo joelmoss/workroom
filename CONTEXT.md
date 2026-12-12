@@ -64,7 +64,7 @@ The files one commit changes, with its message and authors. The working tree's c
 The patch for one file in a changeset.
 
 **File tab**:
-A content tab showing one working-tree file, which the user can edit and save, on this Mac or on a host. Workroom opens files only in file tabs, never in an outside editor.
+A content tab showing one file, which the user can edit and save, on this Mac or on a host. Usually a working-tree file; a file opened by path (`workroom open`, ⌘-clicking a path in a terminal) can be any file on the terminal's machine (ADR 0091). Workroom opens files only in file tabs, never in an outside editor. Opening by path and the diff viewer's Edit File open a normal tab, never a preview tab.
 _Avoid_: File viewer, file editor, Open in Editor
 
 **Buffer**:
@@ -86,11 +86,14 @@ _Avoid_: Dirty files sheet (the file on disk isn't what's dirty)
 A dirty buffer whose file something else changed since the buffer loaded it, such as an agent, a git command or another editor. The user chooses Reload (take the file), Keep Mine (the next save replaces the file) or Compare. A clean buffer never is changed on disk: it reloads.
 _Avoid_: Conflict (that is the save refused because the file changed)
 
+**New file** (buffer):
+A buffer for a path that doesn't exist yet, opened with `workroom open` into a folder that does (⌘-clicking a missing path opens nothing). It starts empty, its first save creates the file, and closing it without saving creates nothing.
+
 **Deleted on disk**:
 A buffer whose file was removed while it was open. The buffer keeps its text, and saving it recreates the file in its folder.
 
 **Read-only file tab**:
-A file tab that refuses typing because Workroom won't write the file: no write permission, inside `.git/`, not UTF-8, or on a host whose daemon is too old to save. A lock takes the place of the file icon in its title bar.
+A file tab that refuses typing because Workroom won't write the file: no write permission, inside `.git/` (unless it was opened by path with `workroom open`, as `git commit` does with `workroom open --wait` as its editor), not UTF-8, or on a host whose daemon is too old to save. A lock takes the place of the file icon in its title bar.
 
 **Go to File**:
 Finding a file by typing part of its path, and opening it in a file tab. It searches the focused target's repository: a workroom's or project's working tree, or, for a standalone terminal, the git repository containing its folder. Files inside ignored folders are never found.
@@ -264,6 +267,10 @@ Giving the coding agent in a session a prompt in one step (`workroom prompt`): i
 **Opening a terminal** (through the terminal API):
 `workroom new`: a session made as the caller's pane was, in its workroom, that the Mac showing that pane opens as a tab, or a split beside it; every other Mac lists it with the detached sessions. `workroom close` ends one, and the app closes its tab or split; `workroom run-control` restarts or stops a run session's command (ADR 0079).
 _Avoid_: Spawn, create (a workroom is created; a terminal is opened)
+
+**Opening a file** (through the terminal API):
+`workroom open <path>[:line[:col]]`: a file tab for that path, at that position, that the Mac showing the caller's pane opens as a tab, or a split beside it; a file already shown is focused there instead. The file belongs to the root or workroom whose working tree holds it, and its tab opens where that target is shown; any other file belongs to the caller's target (ADR 0091). A file Workroom can't show opens as a file tab with its placeholder; only ⌘-clicking one on this Mac opens it in the default app instead. A relative path is from the caller's folder. `--wait` returns once no file tab shows the file. A position past the file's end goes to its end. Workroom never sets `$EDITOR`; a user may set it to `workroom open --wait`.
+_Avoid_: Edit, launch (it opens a file tab, nothing else)
 
 **Turn** (of a coding agent):
 What one prompt sets a coding agent doing: from the `working` it reports, to the first program status after it that isn't `working` (done, blocked, idle or error), or to the agent's stop as Workroom's hooks report it when that stop leaves background work running, whichever comes first. A turn can end with **background work** still running, the shells and subagents the agent left going; when that work wakes the agent, what it does is a turn of its own. `prompt --wait` and `wait --turn` wait for one to end, never taking the status the last turn left for this one's end (ADR 0079).
