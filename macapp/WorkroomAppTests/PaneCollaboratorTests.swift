@@ -374,6 +374,22 @@ final class RemotePaneLinksTests: XCTestCase {
     XCTAssertEqual(relative, .file(path: "/etc/hosts", line: nil, column: nil))
   }
 
+  /// A `..` after a link outside the workroom is taken where the link leads, on the host, as the
+  /// program that printed it read it: `/srv/current/../config.yml`, with `current` leading to
+  /// `/releases/v1`, is `/releases/config.yml`, not `/srv/config.yml`.
+  func testADotDotAfterALinkOutsideTheWorkroomIsResolvedOnTheHost() async {
+    let links = RemotePaneLinks(access: FakePaneTabs().access) { _, _, _ in }
+    var srv = files("/srv", ["config.yml": Data("wrong\n".utf8)], folders: ["current"])
+    srv.reals = ["current": "/releases/v1"]
+    links.remoteFiles = host([
+      "/home/workroom/repo": files("/home/workroom/repo"),
+      "/srv": srv,
+      "/releases": files("/releases", ["config.yml": Data("right\n".utf8)]),
+    ])
+    let hit = await links.remoteHit(["/srv/current/../config.yml:2"], cwd: nil, target: target)
+    XCTAssertEqual(hit, .file(path: "/releases/config.yml", line: 2, column: nil))
+  }
+
   /// A link in the working tree that leads out of it opens by where it leads, which a file tab can
   /// read; one that stays in it, or in a root reached through a link, opens by its path in it.
   func testALinkThatLeadsOutOfTheTreeOpensByWhereItLeads() async {
