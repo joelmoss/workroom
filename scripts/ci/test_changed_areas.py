@@ -92,9 +92,10 @@ class ChangedAreasTests(unittest.TestCase):
     def test_each_composite_runs_the_jobs_that_use_it(self):
         cases = {
             ".github/actions/setup-app-build/action.yml": {"packages", "app", "scripts", "builds"},
-            ".github/actions/setup-daemon-build/action.yml": {"app", "builds"},
-            ".github/actions/install-zig/action.yml": {"rust", "app", "builds"},
-            ".github/actions/install-cargo-zigbuild/action.yml": {"rust", "app", "builds"},
+            ".github/actions/setup-daemon-build/action.yml": {"app", "scripts", "builds"},
+            ".github/actions/install-zig/action.yml": {"rust", "app", "scripts", "builds"},
+            ".github/actions/install-cargo-zigbuild/action.yml":
+                {"rust", "app", "scripts", "builds"},
             ".github/actions/import-signing-certificate/action.yml": set(),
         }
         for path, jobs in cases.items():

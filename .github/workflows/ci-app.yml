@@ -388,7 +388,7 @@ jobs:
   # their own jobs below (`build-daemon`, `cli-archives`), in parallel, and only when a change
   # touches what they build from (`builds` in scripts/ci/changed_areas.py): in one job they were
   # 1300-2200s of this one's 1400-2400s (measured 2026-12-12), and an app-only change reran them.
-  # This job runs every other script test, which need no Rust, Zig or cargo cache.
+  # This job runs every other script test, which need no cargo or libghostty-vt cache.
   #
   # If required status checks are ever configured for master, list this job (`app / app-scripts`),
   # `app / build-daemon` and `app / cli-archives` beside `app / app`: the script tests no longer
@@ -418,6 +418,15 @@ jobs:
         uses: ./.github/actions/setup-app-build
         with:
           formulae: ""
+
+      # The pinned Zig, Rust and cargo-zigbuild, though nothing here builds the crate:
+      # build-ghostty-vt_test.sh runs build-ghostty-vt.sh, which stops without Zig before it
+      # reaches the cases the test checks. No cargo or libghostty-vt cache, which only the builds
+      # below read. Only this Mac's target: the musl ones are the Linux builds'.
+      - name: Set up the daemon build
+        uses: ./.github/actions/setup-daemon-build
+        with:
+          targets: aarch64-apple-darwin
 
       # daemon-name_test.sh is skipped: ci-actions.yml runs it on every change. build-daemon_test.sh
       # and cli-archives_test.sh run in the jobs below.
