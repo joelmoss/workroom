@@ -238,6 +238,20 @@ struct ReadOnlySelectionTests {
     click(textView, at: 20)
     #expect(redraws.count > before)
   }
+
+  /// A caret put in place by code (`workroom open file:3` into a tab without focus) moves the
+  /// current line's highlight with it: the view draws again though it has no caret view to move.
+  @Test("A caret set in code on an unfocused view draws the view again")
+  func aCaretSetInCodeRedrawsAnUnfocusedView() {
+    let harness = readOnly()
+    let textView = harness.textView
+    textView.window?.makeFirstResponder(nil)
+    #expect(!textView.isFirstResponder)
+    let redraws = RedrawCounter(textView: textView)
+    textView.selectionManager.delegate = redraws
+    textView.selectionManager.setSelectedRange(NSRange(location: 20, length: 0))
+    #expect(redraws.count > 0)
+  }
 }
 
 /// Counts the redraws the selection manager asks of its text view, and passes them on.

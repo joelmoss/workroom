@@ -104,6 +104,9 @@ public class TextSelectionManager: NSObject {
     textSelections = [selection]
     updateSelectionViews()
     postSelectionChanged()
+    // As `setSelectedRanges` does: a view without focus moves no caret view, so nothing else
+    // draws its current line where the caret now is.
+    delegate?.setNeedsDisplay()
   }
 
   /// Tells accessibility clients of a change to an element; a test records it instead.
