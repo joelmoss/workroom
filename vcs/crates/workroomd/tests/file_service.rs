@@ -1035,7 +1035,23 @@ fn stat_tells_a_folder_from_a_missing_path_over_the_wire() {
         assert_eq!(reply["version"], 4, "{reply}");
         reply["result"].clone()
     };
-    assert_eq!(stat("notes.md"), json!({"kind": "file", "size": 12}));
-    assert_eq!(stat("src"), json!({"kind": "directory", "size": null}));
-    assert_eq!(stat("nothing"), json!({"kind": "missing", "size": null}));
+    let real = |path: &str| {
+        std::fs::canonicalize(root.join(path))
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(
+        stat("notes.md"),
+        json!({"kind": "file", "size": 12, "real": real("notes.md")})
+    );
+    assert_eq!(
+        stat("src"),
+        json!({"kind": "directory", "size": null, "real": real("src")})
+    );
+    assert_eq!(
+        stat("nothing"),
+        json!({"kind": "missing", "size": null, "real": null})
+    );
 }

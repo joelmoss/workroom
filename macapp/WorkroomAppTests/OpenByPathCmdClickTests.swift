@@ -51,6 +51,7 @@ final class OpenByPathCmdClickTests: XCTestCase {
     let before = OpenByPath.shared.localClick
     view.onEvent?(.cmdClickFile(words, cwd: nil))
     if let task = OpenByPath.shared.localClick, task != before { await task.value }
+    await OpenByPath.shared.resolving?.value
   }
 
   private var fileTabs: [TerminalTab] {
@@ -144,6 +145,65 @@ final class OpenByPathCmdClickTests: XCTestCase {
     await click(["lib/nowhere.rb"])
     XCTAssertEqual(fileTabs.count, 0)
     XCTAssertEqual(defaultApp, [])
+  }
+
+  /// Ownership weighs where things really are: a project added by a path through a link owns the
+  /// files under where it leads, and a link in a tree that leads out of it opens by where it
+  /// leads, which a file tab (reading within its root) can read.
+  func testOwnershipWeighsRealPaths() throws {
+    let fm = FileManager.default
+    let alias = root.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+    try fm.createSymbolicLink(at: alias, withDestinationURL: root)
+    let outside = root.deletingLastPathComponent().appendingPathComponent(
+      "\(UUID().uuidString).yml")
+    try Data("x: 1\n".utf8).write(to: outside)
+    defer {
+      try? fm.removeItem(at: alias)
+      try? fm.removeItem(at: outside)
+    }
+    let link = root.appendingPathComponent("lib/app.yml")
+    try fm.createSymbolicLink(at: link, withDestinationURL: outside)
+    let candidates = [OpenByPathOwner.Candidate(id: target.id, folder: alias.path, root: nil)]
+    let owner = { (path: String) in
+      OpenByPath.shared.owner(
+        of: .init(
+          path: path, host: .local, caller: nil, split: nil, focus: false, raise: false,
+          newFile: false),
+        among: candidates,
+        resolved: OpenByPath.Resolved.read(path: path, folders: [alias.path]))
+    }
+    let user = try XCTUnwrap(owner(root.appendingPathComponent("lib/user.rb").path))
+    XCTAssertEqual(user.0, target.id)
+    XCTAssertEqual(user.1.path, "lib/user.rb")
+    XCTAssertFalse(user.1.byPath)
+    // Unowned and from no pane: nowhere, rather than a tab that can't read its file.
+    XCTAssertNil(owner(link.path))
+    let read = OpenByPath.Resolved.read(path: link.path, folders: [])
+    XCTAssertEqual(read.real, Self.real(outside.path))
+    XCTAssertEqual(read.leadsTo, Self.real(outside.path))
+    // A file that is no link keeps the path it was given, even through a linked folder.
+    XCTAssertNil(OpenByPath.Resolved.read(path: "/etc/hosts", folders: []).leadsTo)
+  }
+
+  /// `path` with every link followed, as the disk has it (`/var` is `/private/var`).
+  private static func real(_ path: String) -> String? {
+    guard let resolved = realpath(path, nil) else { return nil }
+    defer { free(resolved) }
+    return String(cString: resolved)
+  }
+
+  /// ⌘-clicking a link in the tree that leads out of it opens the file it leads to, by its path.
+  func testAClickedLinkOutOfTheTreeOpensWhereItLeads() async throws {
+    let outside = root.deletingLastPathComponent().appendingPathComponent(
+      "\(UUID().uuidString).yml")
+    try Data("x: 1\n".utf8).write(to: outside)
+    defer { try? FileManager.default.removeItem(at: outside) }
+    try FileManager.default.createSymbolicLink(
+      at: root.appendingPathComponent("lib/app.yml"), withDestinationURL: outside)
+    await click(["lib/app.yml:1"])
+    guard case .file(let file)? = fileTabs.first?.content else { return XCTFail("no file tab") }
+    XCTAssertTrue(file.byPath)
+    XCTAssertEqual(file.absolutePath, Self.real(outside.path))
   }
 
   func testTreeRelativeLeavesGitOut() async {

@@ -27,6 +27,8 @@ final class OpenByPath {
 
   /// This Mac's name as its subscriptions give it to a daemon. A seam for tests.
   var thisMac: () -> String? = { SSHTransport.macHostname }
+  /// This app's id among others on the same Mac, as it subscribes (`DaemonClient`).
+  var thisApp: () -> String? = { Bundle.main.bundleIdentifier }
   /// Every holder of tabs: each window's store, then the Quick Terminal's. A seam for tests.
   var holders: () -> [any TerminalRequestHolder] = { TerminalRequests.shared.holders() }
   /// Tells `host`'s daemon how a request went. A seam for tests.
@@ -105,9 +107,12 @@ final class OpenByPath {
 
   // MARK: workroom open
 
-  /// One `file.opened` from `host`'s daemon. Only the Mac it names acts on it.
+  /// One `file.opened` from `host`'s daemon. Only the Mac it names acts on it, and only the app
+  /// on that Mac it names, when it names one.
   func handle(_ request: FileOpenRequest, from host: HostID) {
-    guard let asked = request.hostname, let me = thisMac(), asked == me else { return }
+    guard let asked = request.hostname, let me = thisMac(), asked == me,
+      request.app == nil || request.app == thisApp()
+    else { return }
     let caller = request.by.flatMap { callerPane(of: $0) }
     let opening = Opening(
       path: request.path, line: request.line, column: request.column, host: host,
@@ -119,13 +124,15 @@ final class OpenByPath {
     open(opening) { [weak self] opened in
       guard let self else { return }
       guard let opened else {
+        // Nowhere to open it is NoTarget whenever no pane here called, from a terminal or not:
+        // only with no caller can a path be in no target.
         let message =
-          request.by == nil
+          caller == nil
           ? "\(request.path) is in no project or workroom Workroom knows. Run `workroom open` from a Workroom terminal to open any file."
           : "There was nowhere to open \(request.path)."
         self.report(
           host, id,
-          .failed(kind: request.by == nil ? "NoTarget" : "InternalError", message: message))
+          .failed(kind: caller == nil ? "NoTarget" : "InternalError", message: message))
         return
       }
       let scope = opened.target.sessionWorkroomKey
@@ -285,17 +292,55 @@ final class OpenByPath {
   /// Opens `opening` by the rule above, then calls `done` with where, or nil when there is
   /// nowhere: from no pane, a path in no target this Mac lists.
   func open(_ opening: Opening, done: @escaping (Opened?) -> Void) {
-    // A file in a linked worktree's Git folder (`<root>/.git/worktrees/<name>/…`, such as the
-    // commit message `git commit` edits) belongs to the workroom checked out there, which its
-    // `gitdir` names: read off the main actor, bounded, as a checkout can be on a stalled mount.
-    guard opening.host == .local, let (root, name) = Self.linkedWorktree(of: opening.path) else {
-      return place(opening, worktreeFolder: nil, done: done)
+    // On this Mac, what ownership weighs is read off the main actor, bounded, as a checkout can
+    // be on a stalled mount (`Resolved`). A host's daemon already sends the real file.
+    guard opening.host == .local else {
+      return place(opening, candidates: candidates(for: opening), resolved: nil, done: done)
     }
-    Task { [weak self] in
-      let folder = await GitRepositoryProbe.blockingRead(
-        "worktree-gitdir\u{0}\(root)\u{0}\(name)", timeout: 3
-      ) { OpenByPathOwner.localWorktreeFolder(root: root, name: name) }
-      self?.place(opening, worktreeFolder: folder ?? nil, done: done)
+    let candidates = candidates(for: opening)
+    let folders = Array(Set(candidates.flatMap { [$0.folder] + ($0.root.map { [$0] } ?? []) }))
+    let path = opening.path
+    resolving = Task { [weak self] in
+      let resolved = await GitRepositoryProbe.blockingRead("open-by-path\u{0}\(path)", timeout: 3) {
+        Resolved.read(path: path, folders: folders)
+      }
+      self?.place(opening, candidates: candidates, resolved: resolved, done: done)
+    }
+  }
+
+  /// The latest `open` on this Mac reading what it weighs. Tests await it.
+  private(set) var resolving: Task<Void, Never>?
+
+  /// What ownership weighs of a path on this Mac, read from the disk: where the file really is,
+  /// links followed, so a link that leads out of a working tree opens by where it leads (a file
+  /// tab reads within its tree); where each candidate's folder really is, so a project added by a
+  /// path through a link still owns the real files in it; and where a linked worktree the path is
+  /// in (`<root>/.git/worktrees/<name>/`) is checked out, as its `gitdir` says.
+  struct Resolved: Sendable {
+    var real: String?
+    /// Where the file is when it is a link that leads out of its own folder, which a tab opened
+    /// by its path (rooted at that folder) could not read; nil when the path as given will do.
+    var leadsTo: String?
+    var folders: [String: String] = [:]
+    var worktreeFolder: String?
+
+    nonisolated static func read(path: String, folders: [String]) -> Resolved {
+      func real(_ path: String) -> String? {
+        guard let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
+      }
+      var resolved = Resolved(real: real(path))
+      let folder = real((path as NSString).deletingLastPathComponent)
+      if let file = resolved.real, (file as NSString).deletingLastPathComponent != folder {
+        resolved.leadsTo = file
+      }
+      for folder in folders { resolved.folders[folder] = real(folder) }
+      if let (root, name) = OpenByPath.linkedWorktree(of: resolved.real ?? path) {
+        resolved.worktreeFolder = OpenByPathOwner.localWorktreeFolder(root: root, name: name)
+          .map { real($0) ?? $0 }
+      }
+      return resolved
     }
   }
 
@@ -309,11 +354,11 @@ final class OpenByPath {
   }
 
   private func place(
-    _ opening: Opening, worktreeFolder: String?, done: @escaping (Opened?) -> Void
+    _ opening: Opening, candidates: [OpenByPathOwner.Candidate], resolved: Resolved?,
+    done: @escaping (Opened?) -> Void
   ) {
-    guard let (ownerID, descriptor) = owner(of: opening, worktreeFolder: worktreeFolder) else {
-      return done(nil)
-    }
+    guard let (ownerID, descriptor) = owner(of: opening, among: candidates, resolved: resolved)
+    else { return done(nil) }
     let reveal = opening.line.map { FileReveal(line: $0, column: opening.column) }
     let show: (any TerminalRequestHolder, TerminalTarget, TerminalTab.ID?, PaneEdge?) -> Opened = {
       [documents] holder, target, anchor, edge in
@@ -395,11 +440,35 @@ final class OpenByPath {
   }
 
   /// The target that owns `opening`'s file, and how its tab names it; nil from no pane for a
-  /// path in no target this Mac lists. `worktreeFolder` is where the linked worktree the path is
-  /// in is checked out, already read (`open`).
-  func owner(of opening: Opening, worktreeFolder: String? = nil) -> (
-    TerminalTarget.ID, FileDescriptor
-  )? {
+  /// path in no target this Mac lists. `candidates` are the roots and workrooms on its host
+  /// (`candidates(for:)`); `resolved` is what the disk says of them on this Mac, read (`open`),
+  /// nil on a host, whose daemon sends the real file.
+  func owner(
+    of opening: Opening, among candidates: [OpenByPathOwner.Candidate], resolved: Resolved?
+  ) -> (TerminalTarget.ID, FileDescriptor)? {
+    let path = resolved?.real ?? opening.path
+    let real = { (folder: String) in resolved?.folders[folder] ?? folder }
+    let weighed = candidates.map {
+      OpenByPathOwner.Candidate(id: $0.id, folder: real($0.folder), root: $0.root.map(real))
+    }
+    let worktree = Self.linkedWorktree(of: path)
+    let owned = OpenByPathOwner.owner(of: path, among: weighed) { root, name in
+      worktree.map { OpenByPathOwner.trimmed($0.root) == root && $0.name == name } == true
+        ? resolved?.worktreeFolder : nil
+    }
+    // Opened by its path, a file keeps the path it was given, unless it is a link its tab could
+    // not read.
+    let byPath = FileDescriptor.byPath(resolved?.leadsTo ?? opening.path)
+    if let owned {
+      return (owned.id, owned.relative.map { FileDescriptor(path: $0, isPreview: false) } ?? byPath)
+    }
+    guard let caller = opening.caller else { return nil }
+    return (caller.target.id, byPath)
+  }
+
+  /// The roots and workrooms on `opening`'s host that could own its file: every project's, and
+  /// the caller's own target.
+  func candidates(for opening: Opening) -> [OpenByPathOwner.Candidate] {
     var seen: Set<TerminalTarget.ID> = []
     var candidates: [OpenByPathOwner.Candidate] = []
     for store in holders().compactMap({ $0 as? AppStore }) {
@@ -421,19 +490,7 @@ final class OpenByPath {
     {
       candidates.append(.init(id: caller.target.id, folder: caller.target.path, root: nil))
     }
-    let worktree = Self.linkedWorktree(of: opening.path)
-    let owned = OpenByPathOwner.owner(of: opening.path, among: candidates) { root, name in
-      worktree.map { OpenByPathOwner.trimmed($0.root) == root && $0.name == name } == true
-        ? worktreeFolder : nil
-    }
-    if let owned {
-      let descriptor =
-        owned.relative.map { FileDescriptor(path: $0, isPreview: false) }
-        ?? .byPath(opening.path)
-      return (owned.id, descriptor)
-    }
-    guard let caller = opening.caller else { return nil }
-    return (caller.target.id, .byPath(opening.path))
+    return candidates
   }
 
   private static func raise(_ holder: any TerminalRequestHolder) {

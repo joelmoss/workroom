@@ -928,7 +928,8 @@ pub(crate) fn bounded<T: Send + 'static>(
     })
 }
 
-/// What is at a path under the root (#906): `{"kind": "file"|"directory"|"missing", "size"}`.
+/// What is at a path under the root (#906): `{"kind": "file"|"directory"|"missing", "size",
+/// "real"}`, `real` being the absolute path it resolves to, links followed (null when missing).
 /// ⌘-click on a host asks it to tell a folder, which the Files tree reveals, from a missing path,
 /// which does nothing; the app asks with the path's own folder as the root and its name as the
 /// path. Version 4 only.
@@ -955,14 +956,23 @@ fn stat(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fil
         return Err(error);
     }
     with_deadline(FILESYSTEM_TIMEOUT, STAT_TIMED_OUT, abandoned, move || {
+        // Where the path really is, its links followed: a file tab reads a file within its root,
+        // so the app opens a link that leads out of it by where it leads.
+        let real = || {
+            std::fs::canonicalize(&path)
+                .ok()
+                .map(|real| real.to_string_lossy().into_owned())
+        };
         Ok(match std::fs::metadata(&path) {
-            Ok(metadata) if metadata.is_dir() => json!({"kind": "directory", "size": null}),
-            Ok(metadata) => json!({"kind": "file", "size": metadata.len()}),
+            Ok(metadata) if metadata.is_dir() => {
+                json!({"kind": "directory", "size": null, "real": real()})
+            }
+            Ok(metadata) => json!({"kind": "file", "size": metadata.len(), "real": real()}),
             Err(error)
                 if error.kind() == std::io::ErrorKind::NotFound
                     || matches!(error.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) =>
             {
-                json!({"kind": "missing", "size": null})
+                json!({"kind": "missing", "size": null, "real": null})
             }
             Err(error) => return Err(error.into()),
         })

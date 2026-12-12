@@ -374,6 +374,30 @@ final class RemotePaneLinksTests: XCTestCase {
     XCTAssertEqual(relative, .file(path: "/etc/hosts", line: nil, column: nil))
   }
 
+  /// A link in the working tree that leads out of it opens by where it leads, which a file tab can
+  /// read; one that stays in it, or in a root reached through a link, opens by its path in it.
+  func testALinkThatLeadsOutOfTheTreeOpensByWhereItLeads() async {
+    let links = RemotePaneLinks(access: FakePaneTabs().access) { _, _, _ in }
+    var repo = files(
+      "/home/workroom/repo",
+      ["out.yml": Data("x\n".utf8), "in.rb": Data("y\n".utf8), "plain.rb": Data("z\n".utf8)])
+    repo.reals = [
+      "out.yml": "/etc/app.yml", "in.rb": "/home/workroom/repo/lib/in.rb",
+      "plain.rb": "/data/repo/plain.rb",
+    ]
+    var home = files("/home/workroom", folders: ["repo"])
+    links.remoteFiles = host(["/home/workroom/repo": repo, "/home/workroom": home])
+    let out = await links.remoteHit(["out.yml:4"], cwd: nil, target: target)
+    XCTAssertEqual(out, .file(path: "/etc/app.yml", line: 4, column: nil))
+    let inside = await links.remoteHit(["in.rb"], cwd: nil, target: target)
+    XCTAssertEqual(inside, .file(path: "/home/workroom/repo/in.rb", line: nil, column: nil))
+    // The root itself is a link to /data/repo: its files are still in it.
+    home.reals = ["repo": "/data/repo"]
+    links.remoteFiles = host(["/home/workroom/repo": repo, "/home/workroom": home])
+    let plain = await links.remoteHit(["plain.rb"], cwd: nil, target: target)
+    XCTAssertEqual(plain, .file(path: "/home/workroom/repo/plain.rb", line: nil, column: nil))
+  }
+
   /// A folder in the working tree is one the Files tree can reveal; the tree itself is "".
   func testAFolderInTheWorkroomIsRevealable() async {
     let links = RemotePaneLinks(access: FakePaneTabs().access) { _, _, _ in }

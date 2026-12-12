@@ -561,11 +561,13 @@ const SERVICES: &[JsonService] = &[
             Request {
                 method: "stat",
                 shape: "Nightly only. Version 4. `root`, `path` (relative, `read`'s rule) → \
-                        `kind` (`file`, `directory` or `missing`) and `size` (a file's bytes, \
-                        else null). Links are followed wherever they lead; a link to nothing is \
+                        `kind` (`file`, `directory` or `missing`), `size` (a file's bytes, \
+                        else null) and `real` (the absolute path it resolves to, else null). \
+                        Links are followed wherever they lead; a link to nothing is \
                         `missing`, and anything there that is no folder is a `file`.",
                 app: "Telling a folder from a missing path when a path is ⌘-clicked on a host, \
-                      asked with the path's own folder as `root`.",
+                      asked with the path's own folder as `root`, and opening a link that \
+                      leads out of the working tree by where it leads.",
             },
             Request {
                 method: "watch",

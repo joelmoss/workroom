@@ -156,8 +156,17 @@ final class RemotePaneLinks {
         }
         let absolute = root == "/" ? "/" + path : root + "/" + path
         switch try await files.stat(path: path) {
-        case .file:
-          return .file(path: absolute, line: candidate.line, column: candidate.column)
+        case .file(_, let real):
+          // A file tab reads within its tree: a link that leads out of it opens by where it
+          // leads, as a file opened by path.
+          var leadsOut = real.map { !Self.holds(root, $0) }
+          // A root reached through a link of its own holds its files under where it leads.
+          if leadsOut == true, let real, let realRoot = try await realPath(of: root, host: host) {
+            leadsOut = !Self.holds(realRoot, real)
+          }
+          return .file(
+            path: leadsOut == true ? real ?? absolute : absolute, line: candidate.line,
+            column: candidate.column)
         case .directory:
           return .folder(path: absolute, relative: OpenByPath.treeRelative(absolute, in: target))
         case .missing:
@@ -185,6 +194,24 @@ final class RemotePaneLinks {
     return nil
   }
 
+  /// Whether folder `root` holds `path`, both absolute.
+  static func holds(_ root: String, _ path: String) -> Bool {
+    path == root || path.hasPrefix(root == "/" ? "/" : root + "/")
+  }
+
+  /// Where folder `path` on `host` really is, asked of its parent; nil when it can't be told.
+  private func realPath(of path: String, host: UUID) async throws -> String? {
+    let parent = (path as NSString).deletingLastPathComponent
+    let name = (path as NSString).lastPathComponent
+    guard !name.isEmpty, path != "/",
+      let location = try? RepositoryLocation.remote(host: host, path: parent)
+    else { return nil }
+    guard case .directory(let real) = try await remoteFiles(location).stat(path: name) else {
+      return nil
+    }
+    return real
+  }
+
   /// What `candidate`, a path outside the workroom, is on `host`: asked of its own folder there.
   private func outsideHit(_ candidate: TerminalLinkOpener.HostPath, host: UUID) async throws
     -> Hit?
@@ -195,7 +222,9 @@ final class RemotePaneLinks {
       let location = try? RepositoryLocation.remote(host: host, path: folder)
     else { return nil }
     switch try await remoteFiles(location).stat(path: name) {
-    case .file: return .file(path: candidate.path, line: candidate.line, column: candidate.column)
+    case .file(_, let real):
+      // By where it leads, which a by-path tab (rooted at its folder) can read.
+      return .file(path: real ?? candidate.path, line: candidate.line, column: candidate.column)
     case .directory: return .folder(path: candidate.path, relative: nil)
     case .missing: return nil
     }
