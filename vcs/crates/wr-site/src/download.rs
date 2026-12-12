@@ -100,11 +100,14 @@ fn fetch(url: &str) -> Result<String, Error> {
              local appcast.xml."
         ))
     };
+    #[expect(
+        deprecated,
+        reason = "rustls 0.23.48 deprecates ring for lacking post-quantum key exchange; we keep ring (no aws-lc, see workroomd/Cargo.toml) until rustls 0.24 settles the provider split"
+    )]
+    let provider = rustls::crypto::ring::default_provider();
     let tls = ureq::tls::TlsConfig::builder()
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-        .unversioned_rustls_crypto_provider(std::sync::Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
+        .unversioned_rustls_crypto_provider(std::sync::Arc::new(provider))
         .build();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(true)
