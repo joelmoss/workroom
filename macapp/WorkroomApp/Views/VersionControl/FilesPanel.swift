@@ -202,7 +202,7 @@ struct FilesPanel: View {
           FileTreeRowView(
             row: row, isExpanded: model.expanded.contains(path),
             isReading: row.node.isLazyFolder && model.isReadingFolder(path),
-            isSelected: path == selected,
+            isSelected: path == selected, hasKeyboard: treeFocused,
             onToggle: {
               select(path)
               model.toggle(row.node)
@@ -415,6 +415,8 @@ struct FileTreeRowView: View, Equatable {
   let isReading: Bool
   /// The row Reveal in Files selected (#906).
   var isSelected = false
+  /// The tree has the keyboard: a selected row wears the accent (`InspectorRowHighlight`).
+  var hasKeyboard = false
   let onToggle: () -> Void
   let onOpenPreview: () -> Void
   let onOpenPersistent: () -> Void
@@ -435,7 +437,8 @@ struct FileTreeRowView: View, Equatable {
   /// `[store, row.node]`, so two rows differing only in closure identity are behaviourally identical.
   nonisolated static func == (lhs: FileTreeRowView, rhs: FileTreeRowView) -> Bool {
     lhs.row == rhs.row && lhs.isExpanded == rhs.isExpanded && lhs.isReading == rhs.isReading
-      && lhs.isSelected == rhs.isSelected && lhs.canOpenInEditor == rhs.canOpenInEditor
+      && lhs.isSelected == rhs.isSelected && lhs.hasKeyboard == rhs.hasKeyboard
+      && lhs.canOpenInEditor == rhs.canOpenInEditor
       && lhs.isBusy == rhs.isBusy && lhs.operations?.values == rhs.operations?.values
   }
 
@@ -443,7 +446,13 @@ struct FileTreeRowView: View, Equatable {
   /// shows ignored files, and stay readable.
   private var isIgnored: Bool { node.isIgnored }
 
-  private var iconColor: Color { Self.iconColor(for: node, tokens: tokens) }
+  private var highlight: InspectorRowHighlight {
+    InspectorRowHighlight(selected: isSelected, hasKeyboard: hasKeyboard, hovering: hovering)
+  }
+
+  private var iconColor: Color {
+    highlight.foreground(tokens) ?? Self.iconColor(for: node, tokens: tokens)
+  }
 
   /// The row's icon colour: the theme's tertiary text colour for an ignored entry, else the accent
   /// for a folder and secondary text for a file.
@@ -544,7 +553,9 @@ struct FileTreeRowView: View, Equatable {
       ZStack {
         Image(systemName: "chevron.right")
           .font(.system(size: 9, weight: .semibold))
-          .foregroundStyle(.secondary)
+          .foregroundStyle(
+            highlight.foreground(tokens).map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary)
+          )
           .rotationEffect(.degrees(isExpanded ? 90 : 0))
           .opacity(node.isDirectory && !isReading && !isBusy ? 1 : 0)
         if isReading || isBusy {
@@ -558,8 +569,8 @@ struct FileTreeRowView: View, Equatable {
       Text(node.name)
         .font(.callout)
         .foregroundStyle(
-          Self.nameColor(for: node, tokens: tokens).map { AnyShapeStyle($0) }
-            ?? AnyShapeStyle(.primary)
+          (highlight.foreground(tokens) ?? Self.nameColor(for: node, tokens: tokens))
+            .map { AnyShapeStyle($0) } ?? AnyShapeStyle(.primary)
         )
         .lineLimit(1).truncationMode(.middle)
       Spacer(minLength: 0)
@@ -569,7 +580,7 @@ struct FileTreeRowView: View, Equatable {
     .background(
       // The selection and hover fills of the inspector's other rows (Changes, History).
       Rectangle()
-        .fill(isSelected ? tokens.rowSelection : (hovering ? tokens.rowHover : .clear))
+        .fill(highlight.fill(tokens))
         .padding(.horizontal, -12)
     )
     .contentShape(Rectangle())

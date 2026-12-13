@@ -32,7 +32,18 @@ struct ChangedFileRow: View, Equatable {
   /// What a click, the hover toolbar and the context menu do. Behaviour-constant (the file and its
   /// source are arguments, not captures), which is what lets `==` leave it out.
   let actions: ChangedFileActions
+  /// The list has the keyboard: a selected row wears the accent (`InspectorRowHighlight`).
+  var hasKeyboard = false
   @State private var hovering = false
+
+  private var highlight: InspectorRowHighlight {
+    InspectorRowHighlight(selected: isSelected, hasKeyboard: hasKeyboard, hovering: hovering)
+  }
+
+  /// `style`, or the colour a selected row with the keyboard gives all its text.
+  private func onRow(_ style: some ShapeStyle) -> AnyShapeStyle {
+    highlight.foreground(tokens).map { AnyShapeStyle($0) } ?? AnyShapeStyle(style)
+  }
 
   #if DEBUG
     /// Body evaluations across all rows this process — the Changes-panel counterpart of
@@ -55,11 +66,11 @@ struct ChangedFileRow: View, Equatable {
     return HStack(alignment: .firstTextBaseline, spacing: 6) {
       Text(letter)
         .font(.system(.callout, design: .monospaced))
-        .foregroundStyle(color)
+        .foregroundStyle(onRow(color))
         .frame(width: 14, alignment: .leading)
       Text(name)
         .font(.callout)
-        .foregroundStyle(isSelected ? tokens.accent : .primary)
+        .foregroundStyle(onRow(isSelected ? AnyShapeStyle(tokens.accent) : AnyShapeStyle(.primary)))
         .lineLimit(1).truncationMode(.middle)
         .layoutPriority(1)
       if !dir.isEmpty {
@@ -75,7 +86,7 @@ struct ChangedFileRow: View, Equatable {
         // inline dir would clip both ends and leave the least useful segment.
         Text(dir)
           .font(.system(.caption, design: .monospaced))
-          .foregroundStyle(.tertiary)
+          .foregroundStyle(onRow(.tertiary))
           .lineLimit(1).truncationMode(.head)
       }
       Spacer(minLength: 0)
@@ -87,7 +98,7 @@ struct ChangedFileRow: View, Equatable {
       // Square, full-width band (no corner radius): bleed past the section's 12pt inset so the
       // hover/selection highlight fills the inspector width edge-to-edge (issue #93 feedback).
       Rectangle()
-        .fill(isSelected ? tokens.rowSelection : (hovering ? tokens.rowHover : .clear))
+        .fill(highlight.fill(tokens))
         .padding(.horizontal, -12)
     )
     // The row's tooltip describes its click action (open the diff). Applied BEFORE the hover overlay
@@ -157,7 +168,7 @@ struct ChangedFileRow: View, Equatable {
         // The same opaque token the row fills its highlight with — solid (occludes the path text) and
         // identical in colour to the row by construction.
         RoundedRectangle(cornerRadius: 5)
-          .fill(isSelected ? tokens.rowSelection : tokens.rowHover)
+          .fill(isSelected ? highlight.fill(tokens) : tokens.rowHover)
       )
       .fixedSize()
     }
@@ -189,7 +200,7 @@ struct ChangedFileRow: View, Equatable {
   /// past the gate.
   nonisolated static func == (lhs: ChangedFileRow, rhs: ChangedFileRow) -> Bool {
     lhs.file == rhs.file && lhs.source == rhs.source && lhs.isSelected == rhs.isSelected
-      && lhs.targetIsMissing == rhs.targetIsMissing
+      && lhs.targetIsMissing == rhs.targetIsMissing && lhs.hasKeyboard == rhs.hasKeyboard
   }
 
   // Letter / colour / word live in `ChangeBadge` (Core) so the mapping is unit-testable — see its
