@@ -602,15 +602,17 @@ const SERVICES: &[JsonService] = &[
                         extension (what follows the last dot that doesn't lead the name; a \
                         folder has none), then copy 2 and on, at the first number free. A \
                         file keeps its permission bits, never set-user-ID or set-group-ID; a \
-                        folder is copied whole, a link as a link. A FIFO, socket or device in \
-                        it is refused, and the partial copy removed.",
+                        folder is copied whole, a link as a link. The copy is made under a \
+                        hidden name and appears at its own name only once it is whole. A FIFO, \
+                        socket or device in it is refused, and the partial copy removed.",
                 app: "Duplicating an item in the Files tree.",
             },
             Request {
                 method: "delete",
                 shape: "Nightly only. Version 5. `root`, `path` → `path`: deletes permanently, a \
                         folder with everything in it. A link is deleted, never followed. A \
-                        folder too big to delete within the app's wait still finishes.",
+                        folder that is a mount, or holds one, is refused before anything is \
+                        deleted. A folder too big to delete within the app's wait still finishes.",
                 app: "Deleting an item in the Files tree.",
             },
             Request {

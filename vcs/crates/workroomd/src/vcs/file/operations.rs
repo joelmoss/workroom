@@ -24,9 +24,18 @@
 //!
 //! **What a delete or a failed duplicate removes.** A delete removes exactly the item named, and a
 //! folder's contents by walking it through descriptors, never following a link and never opening
-//! anything but a folder (with `O_NOFOLLOW`), so a FIFO is judged by `fstatat` alone. A duplicate
-//! that fails part way removes its own copy and nothing else: it made that copy's top-level entry
-//! with `O_EXCL`, `mkdirat` or `symlinkat` in this call, which is the proof it is ours.
+//! anything but a folder (with `O_NOFOLLOW`), so a FIFO is judged by `fstatat` alone. It walks the
+//! folder once before removing anything, and refuses when any folder in it is on another device
+//! than the item's parent folder, or (on Linux) is a mount root: a volume a devcontainer mounts
+//! inside the workspace (`node_modules`, a cache) is never emptied through the mount.
+//!
+//! A duplicate makes its copy under a hidden staging name in the same folder
+//! (`.workroom-copy-<16 random hex>`), created with `O_EXCL`, `mkdirat` or `symlinkat` in this
+//! call, which is the proof it is ours; and only once it is whole publishes it at its own name
+//! with an exclusive rename, which never replaces (or, on a volume without one, a hard link or a
+//! checked folder rename, see `publish`). One that fails part way removes the staging
+//! entry and nothing else, checked by the device and inode it was made with (`Copy`); the copy's
+//! own name, where a user or a build could already be writing, is never removed.
 
 use super::*;
 use std::ffi::{CStr, CString, OsString};
@@ -37,6 +46,12 @@ const OPERATION_OPEN_TIMED_OUT: &str = "opening a folder timed out";
 
 /// The highest `copy N` a duplicate tries before giving up.
 const MAX_COPY_NUMBER: u32 = 10_000;
+
+/// How a duplicate's staging name begins: hidden, and followed by 16 random hex digits.
+const STAGING_PREFIX: &str = ".workroom-copy-";
+
+/// Fresh staging names a duplicate draws before giving up, each clash being one in 2^64.
+const MAX_STAGING_ATTEMPTS: u32 = 8;
 
 /// Flags for opening a folder to work in, without following a link at the leaf.
 const FOLDER_NOFOLLOW: libc::c_int =
@@ -508,12 +523,19 @@ pub(super) fn rename(
 /// which answer `EINVAL` to the flag; SMB, NFS or exFAT on macOS, `ENOTSUP`) says so, rather than
 /// with the system's bare error: Workroom never falls back to a rename that could replace.
 fn rename_error(error: std::io::Error) -> FileError {
-    match error.raw_os_error() {
-        Some(libc::EINVAL | libc::ENOTSUP | libc::ENOSYS) => {
-            FileError::Refused("this volume can't rename without risking replacing a file".into())
-        }
-        _ => write_error(error),
+    if no_exclusive_rename(&error) {
+        FileError::Refused("this volume can't rename without risking replacing a file".into())
+    } else {
+        write_error(error)
     }
+}
+
+/// Whether an exclusive rename failed because the volume has none (see `rename_error`).
+fn no_exclusive_rename(error: &std::io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(libc::EINVAL | libc::ENOTSUP | libc::ENOSYS)
+    )
 }
 
 /// A failed read of what is being copied: a source the daemon may not read says that, not that
@@ -546,13 +568,14 @@ fn copy_name(name: &[u8], folder: bool, number: u32) -> Vec<u8> {
     }
 }
 
-/// The copy a duplicate has made, removed when dropped unless kept. Made only once the copy's
-/// top-level entry was created by this call (`O_EXCL`, `mkdirat` or `symlinkat`), and holding the
-/// device and inode it was given then. A copy is visible at its name while it is made, so the
-/// user may move it aside and put something else there: what the name holds at cleanup is
-/// removed only while it is still that same entry, which is the proof that it is this call's own.
-/// What is inside it goes with it: a copy being made is the copy's, and something the user adds
-/// inside it before it fails goes too.
+/// The copy a duplicate is making, under its staging name, removed when dropped unless kept (once
+/// published). Made only once the staging entry was created by this call (`O_EXCL`, `mkdirat` or
+/// `symlinkat` on a fresh random name), which is the proof it is ours, and holding the device and
+/// inode it was given then. Only the staging name is ever removed, never the copy's published
+/// name, which the user or a build may be writing into once it appears. Should the staging entry
+/// be moved aside and something else put at its name, what the name holds at cleanup is removed
+/// only while it is still that same entry. What is inside it goes with it: nothing but this call
+/// knows the hidden name while the copy is made.
 struct Copy<'a> {
     folder: &'a File,
     name: &'a CStr,
@@ -595,16 +618,33 @@ fn not_copyable(shown: &str) -> FileError {
     FileError::Refused(format!("{shown} is not a regular file, folder or link"))
 }
 
-/// Copy the item at `path` beside itself, under the first free name of `copy_name`'s sequence,
-/// claimed atomically: a name taken (`EEXIST`) moves on to the next number. A file's bytes and
+/// Copy the item at `path` beside itself, under the first free name of `copy_name`'s sequence. The
+/// copy is made under a hidden staging name (`staging_name`) and, once whole, published with an
+/// exclusive rename: a name taken (`EEXIST`) moves on to the next number. A file's bytes and
 /// permission bits are copied (never set-user-ID or set-group-ID); a folder is copied whole, its
 /// folders, files and links, a link as a link with the same target text, never followed; a link
 /// is copied as a link. A FIFO, socket or device anywhere in it is refused, naming its
 /// repository-relative path, and the partial copy removed. See the module doc for why that
-/// removal is safe, and why the copy isn't bounded by the deadline.
+/// removal is safe, and why the copy isn't bounded by the deadline. On a volume that can't rename
+/// without replacing, the copy is published another way that never replaces (`publish`).
 pub(super) fn duplicate(
     request: &Request,
     abandoned: &'static AtomicUsize,
+) -> Result<Value, FileError> {
+    duplicate_with(request, abandoned, &|| {}, &rename_exclusive)
+}
+
+/// An exclusive rename within or between open folders: `rename_exclusive`, or a test's.
+type ExclusiveRename<'a> = &'a dyn Fn(&File, &CStr, &File, &CStr) -> std::io::Result<()>;
+
+/// `duplicate`, calling `copied` once the copy is whole and before it is published, so a test can
+/// take a name meanwhile, and publishing through `rename`, so a test can make the volume one
+/// without an exclusive rename.
+fn duplicate_with(
+    request: &Request,
+    abandoned: &'static AtomicUsize,
+    copied: &dyn Fn(),
+    rename: ExclusiveRename,
 ) -> Result<Value, FileError> {
     needs_version_five(request, "duplicate")?;
     let (root, relative) = root_and_path(request)?;
@@ -628,6 +668,67 @@ pub(super) fn duplicate(
         Kind::Link => Source::Link(read_link_at(folder, leaf).map_err(read_error(relative))?),
         Kind::Other => return Err(not_copyable(relative)),
     };
+    // Claim a staging name: a fresh random one, so a clash (`EEXIST`) only draws another.
+    let (staging, made) = 'claim: {
+        for _ in 0..MAX_STAGING_ATTEMPTS {
+            let staging = staging_name()?;
+            let claimed = match &source {
+                Source::File(_) => open_at(
+                    folder,
+                    &staging,
+                    libc::O_CREAT
+                        | libc::O_EXCL
+                        | libc::O_WRONLY
+                        | libc::O_NOFOLLOW
+                        | libc::O_CLOEXEC,
+                    0o600,
+                )
+                .map(Some),
+                Source::Folder(_) => make_folder_at(folder, &staging, 0o700).map(|()| None),
+                Source::Link(target) => link_at(target, folder, &staging).map(|()| None),
+            };
+            match claimed {
+                Ok(made) => break 'claim (staging, made),
+                Err(error) if error.raw_os_error() == Some(libc::EEXIST) => continue,
+                Err(error) => return Err(write_error(error)),
+            }
+        }
+        return Err(FileError::Io(format!(
+            "{relative}'s copy found no free staging name"
+        )));
+    };
+    // What was just made, by the descriptor it was made with where there is one. Should even that
+    // fail, the entry is left as it is: nothing proves it is still this call's.
+    let identity = match &made {
+        Some(file) => identity_of(file),
+        None => identity_at(folder, &staging),
+    }
+    .map_err(write_error)?;
+    let mut copy = Copy {
+        folder,
+        name: &staging,
+        identity,
+        kept: false,
+    };
+    match (&source, made) {
+        (Source::File(from), Some(to)) => copy_file(from, &to, entry.mode)?,
+        (Source::Folder(from), _) => {
+            let to = open_at(folder, &staging, FOLDER_NOFOLLOW, 0).map_err(write_error)?;
+            // The folder opened is the one made, not one moved in under its name since.
+            if identity_of(&to).map_err(write_error)? != identity {
+                return Err(FileError::Io(format!(
+                    "{relative}'s copy was moved while it was being made"
+                )));
+            }
+            copy_tree(from, &to, relative)?;
+            to.set_permissions(std::fs::Permissions::from_mode(entry.mode & !SET_ID_BITS))
+                .map_err(write_error)?;
+        }
+        _ => {}
+    }
+    copied();
+    // Publish the whole copy under the first free name, never replacing: a name taken, even one
+    // taken while the copy was made, moves on to the next number.
     for number in 1..=MAX_COPY_NUMBER {
         let name = CString::new(copy_name(
             leaf.to_bytes(),
@@ -635,52 +736,17 @@ pub(super) fn duplicate(
             number,
         ))
         .expect("a copy's name holds no NUL byte");
-        let claimed = match &source {
-            Source::File(_) => open_at(
-                folder,
-                &name,
-                libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-                0o600,
-            )
-            .map(Some),
-            Source::Folder(_) => make_folder_at(folder, &name, 0o700).map(|()| None),
-            Source::Link(target) => link_at(target, folder, &name).map(|()| None),
-        };
-        let made = match claimed {
-            Ok(made) => made,
+        match publish(folder, &staging, &name, entry.kind == Kind::Folder, rename) {
+            Ok(()) => {}
             Err(error) if error.raw_os_error() == Some(libc::EEXIST) => continue,
-            Err(error) => return Err(write_error(error)),
-        };
-        // What was just made, by the descriptor it was made with where there is one. Should even
-        // that fail, the entry is left as it is: nothing proves it is still this call's.
-        let identity = match &made {
-            Some(file) => identity_of(file),
-            None => identity_at(folder, &name),
+            Err(error) => return Err(rename_error(error)),
         }
-        .map_err(write_error)?;
-        let mut copy = Copy {
-            folder,
-            name: &name,
-            identity,
-            kept: false,
-        };
-        match (&source, made) {
-            (Source::File(from), Some(to)) => copy_file(from, &to, entry.mode)?,
-            (Source::Folder(from), _) => {
-                let to = open_at(folder, &name, FOLDER_NOFOLLOW, 0).map_err(write_error)?;
-                // The folder opened is the one made, not one moved in under its name since.
-                if identity_of(&to).map_err(write_error)? != identity {
-                    return Err(FileError::Io(format!(
-                        "{relative}'s copy was moved while it was being made"
-                    )));
-                }
-                copy_tree(from, &to, relative)?;
-                to.set_permissions(std::fs::Permissions::from_mode(entry.mode & !SET_ID_BITS))
-                    .map_err(write_error)?;
-            }
-            _ => {}
-        }
-        copy.kept = true;
+        // Published. Only a link-and-unlink publish whose unlink failed leaves the staging name
+        // still on this call's entry: then the guard removes that extra name, never the copy's.
+        copy.kept = !matches!(
+            entry_at(folder, &staging),
+            Ok(Some(found)) if (found.device, found.inode) == identity
+        );
         let name =
             String::from_utf8(name.to_bytes().to_vec()).expect("a copy of a UTF-8 name is UTF-8");
         return answer(&match relative.rsplit_once('/') {
@@ -691,6 +757,88 @@ pub(super) fn duplicate(
     Err(FileError::Io(format!(
         "{relative} has {MAX_COPY_NUMBER} copies already"
     )))
+}
+
+/// A fresh staging name for a duplicate's copy: hidden, of a fixed length whatever the item's
+/// name (which may already be near `NAME_MAX`), and random, so no one else's entry has it by
+/// design. Ownership is still proved by creating it exclusively, never by its shape.
+fn staging_name() -> Result<CString, FileError> {
+    let hex = crate::util::random_hex(8)
+        .ok_or_else(|| FileError::Io("the system's randomness failed".into()))?;
+    Ok(CString::new(format!("{STAGING_PREFIX}{hex}")).expect("a staging name holds no NUL byte"))
+}
+
+/// Publish the whole copy at `staging` as `name`, both in `folder`, never replacing anything: a
+/// name taken answers `EEXIST`. By `rename` (an exclusive rename) where the volume has one. Where
+/// it doesn't (`no_exclusive_rename`: NFS and 9p on Linux, SMB, NFS and exFAT on macOS), which is
+/// judged from this attempt's error, never by probing the volume:
+///
+/// - a file or link is hard-linked to `name` with `linkat`, which never replaces, and the staging
+///   name then unlinked. `linkat` with no flags links a link itself, never its target, on macOS and
+///   Linux alike. A volume without hard links either (exFAT) answers `ENOTSUP`, which
+///   `rename_error` turns into its refusal.
+/// - a folder is moved with a plain `renameat`, after checking that nothing has `name`. That is
+///   safe only because a folder can replace nothing but an EMPTY folder: one with anything in it
+///   answers `EEXIST` or `ENOTEMPTY`, a file or link `ENOTDIR`, all taken as `EEXIST`. So the
+///   worst the window between the check and the rename allows is an empty folder made in it,
+///   replaced.
+fn publish(
+    folder: &File,
+    staging: &CStr,
+    name: &CStr,
+    is_folder: bool,
+    rename: ExclusiveRename,
+) -> std::io::Result<()> {
+    match rename(folder, staging, folder, name) {
+        Err(error) if no_exclusive_rename(&error) => {}
+        other => return other,
+    }
+    let taken = || std::io::Error::from_raw_os_error(libc::EEXIST);
+    if is_folder {
+        if entry_at(folder, name)?.is_some() {
+            return Err(taken());
+        }
+        return rename_replacing(folder, staging, folder, name).map_err(|error| {
+            match error.raw_os_error() {
+                Some(libc::ENOTEMPTY | libc::ENOTDIR) => taken(),
+                _ => error,
+            }
+        });
+    }
+    hard_link_at(folder, staging, folder, name).map_err(|error| match error.raw_os_error() {
+        Some(code) if code == libc::EPERM || code == libc::ENOTSUP || code == libc::EOPNOTSUPP => {
+            std::io::Error::from_raw_os_error(libc::ENOTSUP)
+        }
+        _ => error,
+    })?;
+    // Should this fail, the staging name stays a second name of the copy, which `duplicate`'s
+    // guard then removes by identity.
+    let _ = unlink_at(folder, staging, 0);
+    Ok(())
+}
+
+/// `linkat(2)` with no flags: `to` in `to_folder` as a new name of `from` in `from_folder`, a link
+/// itself rather than its target. Fails with `EEXIST` rather than replace.
+fn hard_link_at(
+    from_folder: &File,
+    from: &CStr,
+    to_folder: &File,
+    to: &CStr,
+) -> std::io::Result<()> {
+    // SAFETY: both folders are open and both names NUL-terminated, all outliving the call.
+    let linked = unsafe {
+        libc::linkat(
+            from_folder.as_raw_fd(),
+            from.as_ptr(),
+            to_folder.as_raw_fd(),
+            to.as_ptr(),
+            0,
+        )
+    };
+    if linked != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Open the regular file `name` in `folder` for reading, never following a link, and check that a
@@ -877,19 +1025,153 @@ fn remove_at(folder: &File, name: &CStr, own: bool) -> std::io::Result<()> {
     unlink_at(folder, name, libc::AT_REMOVEDIR)
 }
 
+/// Where a delete's walk found a mount.
+#[derive(Debug, PartialEq)]
+enum Mount {
+    None,
+    /// The item named is itself mounted.
+    Itself,
+    /// A folder inside the item is.
+    Inside,
+}
+
+/// Whether a folder entry is a mount: on another device than `device` (the deleted item's parent
+/// folder's), or, on Linux, a mount root, which a bind mount from the same filesystem is without
+/// changing device. `folder` holds the entry as `name`.
+fn is_mount(folder: &File, name: &CStr, entry: &Entry, device: u64) -> std::io::Result<bool> {
+    Ok(entry.device != device || is_mount_root(folder, name)?)
+}
+
+/// Whether `name` in `folder` is the root of a mount, by `statx`'s `STATX_ATTR_MOUNT_ROOT`. A
+/// kernel that doesn't report the attribute (before 5.8), or answers no `statx` at all (`ENOSYS`,
+/// or `EPERM` from an old seccomp profile), leaves only the device check.
+#[cfg(target_os = "linux")]
+fn is_mount_root(folder: &File, name: &CStr) -> std::io::Result<bool> {
+    Ok(mount_root_attribute(folder, name)?.unwrap_or(false))
+}
+
+/// `statx`'s `STATX_ATTR_MOUNT_ROOT` for `name` in `folder`, not following a link; `None` when the
+/// kernel doesn't report it or refuses `statx`.
+#[cfg(target_os = "linux")]
+fn mount_root_attribute(folder: &File, name: &CStr) -> std::io::Result<Option<bool>> {
+    let mount_root = libc::STATX_ATTR_MOUNT_ROOT as u64;
+    // SAFETY: `folder` is open, `name` NUL-terminated, and `stat` is written before it is read;
+    // `statx` takes exactly these five arguments. The raw system call, as `rename_exclusive`'s, so
+    // as not to depend on the C library having a wrapper (musl's is recent).
+    let stat = unsafe {
+        let mut stat: libc::statx = std::mem::zeroed();
+        if libc::syscall(
+            libc::SYS_statx,
+            folder.as_raw_fd(),
+            name.as_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW | libc::AT_NO_AUTOMOUNT,
+            libc::STATX_TYPE,
+            &mut stat as *mut libc::statx,
+        ) != 0
+        {
+            let error = std::io::Error::last_os_error();
+            return match error.raw_os_error() {
+                Some(libc::ENOSYS | libc::EPERM) => Ok(None),
+                _ => Err(error),
+            };
+        }
+        stat
+    };
+    Ok((stat.stx_attributes_mask & mount_root != 0)
+        .then_some(stat.stx_attributes & mount_root != 0))
+}
+
+/// No mount root to tell apart on macOS, which has no bind mounts: a volume mounted there is on a
+/// device of its own.
+#[cfg(not(target_os = "linux"))]
+fn is_mount_root(_folder: &File, _name: &CStr) -> std::io::Result<bool> {
+    Ok(false)
+}
+
+/// The predicate `find_mount` judges each folder entry by: `is_mount`, or a test's.
+type MountCheck<'a> = &'a dyn Fn(&File, &CStr, &Entry, u64) -> std::io::Result<bool>;
+
+/// Walk the item `name` in `folder` as `remove_at` would, through descriptors opened with
+/// `O_NOFOLLOW` and never following a link, and answer whether it is, or any folder in it is, a
+/// mount by `mounted`. Changes nothing.
+fn find_mount(
+    folder: &File,
+    name: &CStr,
+    device: u64,
+    mounted: MountCheck,
+) -> std::io::Result<Mount> {
+    fn walk(folder: &File, name: &CStr, device: u64, mounted: MountCheck) -> std::io::Result<bool> {
+        let Some(entry) = entry_at(folder, name)? else {
+            return Ok(false);
+        };
+        if entry.kind != Kind::Folder {
+            return Ok(false);
+        }
+        if mounted(folder, name, &entry, device)? {
+            return Ok(true);
+        }
+        let inner = open_at(folder, name, FOLDER_NOFOLLOW, 0)?;
+        for child in entry_names(&inner)? {
+            if walk(&inner, &child, device, mounted)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    let Some(entry) = entry_at(folder, name)? else {
+        return Ok(Mount::None);
+    };
+    if entry.kind != Kind::Folder {
+        return Ok(Mount::None);
+    }
+    if mounted(folder, name, &entry, device)? {
+        return Ok(Mount::Itself);
+    }
+    let inner = open_at(folder, name, FOLDER_NOFOLLOW, 0)?;
+    for child in entry_names(&inner)? {
+        if walk(&inner, &child, device, mounted)? {
+            return Ok(Mount::Inside);
+        }
+    }
+    Ok(Mount::None)
+}
+
 /// Delete the item at `path` permanently. A file or link is unlinked, a link never followed, so
 /// its target stays; a folder is deleted with everything in it, never following a link inside it
-/// (see `remove_at`, and the module doc for why it isn't bounded by the deadline). A missing item
-/// is `NotFound`.
+/// (see `remove_at`, and the module doc for why it isn't bounded by the deadline). A folder that is
+/// a mount, or holds one anywhere in it, is refused before anything is removed (`find_mount`); a
+/// Git repository nested in it is deleted, as `rm -rf` deletes one. A missing item is `NotFound`.
 pub(super) fn delete(
     request: &Request,
     abandoned: &'static AtomicUsize,
+) -> Result<Value, FileError> {
+    delete_with(request, abandoned, &is_mount)
+}
+
+/// `delete`, judging mounts by `mounted`.
+fn delete_with(
+    request: &Request,
+    abandoned: &'static AtomicUsize,
+    mounted: MountCheck,
 ) -> Result<Value, FileError> {
     needs_version_five(request, "delete")?;
     let (root, relative) = root_and_path(request)?;
     let target = target(&root, relative, false, abandoned)?;
     if target.entry.is_none() {
         return Err(not_found(relative));
+    }
+    let (device, _) = identity_of(&target.folder).map_err(write_error)?;
+    let shown = target.leaf.to_string_lossy();
+    match find_mount(&target.folder, &target.leaf, device, mounted).map_err(write_error)? {
+        Mount::None => {}
+        Mount::Itself => {
+            return Err(FileError::Refused(format!("“{shown}” is a mounted folder")));
+        }
+        Mount::Inside => {
+            return Err(FileError::Refused(format!(
+                "“{shown}” has a mounted folder inside it, which Files won't delete"
+            )));
+        }
     }
     remove_at(&target.folder, &target.leaf, false).map_err(write_error)?;
     answer(relative)

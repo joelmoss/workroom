@@ -289,4 +289,4 @@ Open tabs follow the change. A renamed file's tabs show its new name and keep it
 
 #### On a remote host
 
-A host has no Bin, so the menu says **Delete…** and the delete is permanent. Workroom asks first: **Delete "name"?**, with **Delete** and **Cancel**. The question also lists any files with unsaved changes that the delete would lose. A host whose Workroom is too old to change files has these items off, and their tooltip says to update Workroom on the host.
+A host has no Bin, so the menu says **Delete…** and the delete is permanent. Workroom asks first: **Delete "name"?**, or **Delete "name" and everything in it?** for a folder, with **Delete** and **Cancel**. The question also lists any files with unsaved changes that the delete would lose. A folder with a mounted folder inside it, such as a container volume, isn't deleted, and an alert says so, so a volume's files are never deleted along with it. If the host is reconnecting, after your Mac wakes or its network changes, Workroom waits for it before making the change. A host whose Workroom is too old to change files has these items off, and their tooltip says to update Workroom on the host.
