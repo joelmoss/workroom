@@ -67,6 +67,19 @@ final class FileTabKeyboardTests: XCTestCase {
     XCTAssertEqual(panes.tab(first, for: room)?.takesKeyboard, false)
   }
 
+  /// A preview that replaces one whose request was never used (Changes' Open File on a Markdown
+  /// file, which opens rendered) doesn't inherit it: a single click in Files then leaves the
+  /// keyboard in the tree.
+  func testAPreviewReplacingAnUnusedRequestDropsIt() {
+    let panes = panes()
+    let id = panes.openFilePreview(
+      file("README.md", preview: true), takesKeyboard: true, for: room)
+    XCTAssertEqual(panes.tab(id, for: room)?.takesKeyboard, true)
+
+    XCTAssertEqual(panes.openFilePreview(file("a.swift", preview: true), for: room), id)
+    XCTAssertEqual(panes.tab(id, for: room)?.takesKeyboard, false)
+  }
+
   /// A preview opened without asking leaves the keyboard alone.
   func testAPreviewWithoutTheRequestDoesNotAsk() {
     let panes = panes()

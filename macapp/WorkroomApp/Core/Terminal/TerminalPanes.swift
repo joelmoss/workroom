@@ -1955,6 +1955,9 @@ final class TerminalPanes {
         return preview.id
       }
       tab.content = desc.makeTabContent()
+      // The keyboard request was for what the tab showed (a Markdown preview never uses it): the
+      // new content asks again only when its opener does.
+      tab.takesKeyboard = false
       update(tab, in: target.id)
       focus(previewID, for: target)
       // The content moved but the focus did not, so `.focusChanged` will not fire — this is the one
