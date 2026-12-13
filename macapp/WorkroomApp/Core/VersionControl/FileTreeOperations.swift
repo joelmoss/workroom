@@ -283,6 +283,12 @@ final class FileTreeOperations {
       return "It's no longer there. The Files tree now shows what's on disk."
     case FileServiceError.refused(let reason) where reason == "not writable":
       return "You don't have permission to change it."
+    case FileServiceError.refused(let reason) where reason.hasSuffix(" is not readable"):
+      let path = reason.dropLast(" is not readable".count)
+      return "You don't have permission to read “\(path)”."
+    case FileServiceError.refused(let reason) where reason.hasPrefix("this volume can't rename"):
+      return "Its volume can't rename without risking replacing another file, so Workroom "
+        + "doesn't rename there."
     case HostConnectionError.requestTimedOut:
       return "The host didn't answer in time. It may still be finishing: the Files tree shows "
         + "what's there now."

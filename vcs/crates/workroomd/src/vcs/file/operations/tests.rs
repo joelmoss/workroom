@@ -614,3 +614,51 @@ fn delete_in_an_unwritable_folder_is_refused_as_not_writable() {
     assert_eq!(created["error"]["Refused"], "not writable", "{created}");
     assert_eq!(names(&root.join("sealed")), ["a"]);
 }
+
+#[test]
+fn duplicating_an_unreadable_item_says_it_is_not_readable_and_leaves_no_copy() {
+    // SAFETY: `geteuid` has no preconditions.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let root = scratch("duplicate-unreadable");
+    std::fs::write(root.join("secret"), b"s").unwrap();
+    std::fs::set_permissions(root.join("secret"), std::fs::Permissions::from_mode(0o000)).unwrap();
+    std::fs::create_dir_all(root.join("tree/locked")).unwrap();
+    std::fs::write(root.join("tree/locked/a"), b"a").unwrap();
+    std::fs::set_permissions(
+        root.join("tree/locked"),
+        std::fs::Permissions::from_mode(0o000),
+    )
+    .unwrap();
+    let file = operate(&root, "duplicate", "secret");
+    let folder = operate(&root, "duplicate", "tree");
+    std::fs::set_permissions(root.join("secret"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::fs::set_permissions(
+        root.join("tree/locked"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    assert_eq!(file["error"]["Refused"], "secret is not readable", "{file}");
+    assert_eq!(
+        folder["error"]["Refused"], "tree/locked is not readable",
+        "{folder}"
+    );
+    assert_eq!(names(&root), ["secret", "tree"], "no partial copy is left");
+}
+
+#[test]
+fn a_volume_without_an_exclusive_rename_says_so() {
+    for code in [libc::EINVAL, libc::ENOTSUP, libc::ENOSYS] {
+        let error = rename_error(std::io::Error::from_raw_os_error(code));
+        assert_eq!(
+            serde_json::to_value(&error).unwrap()["Refused"],
+            "this volume can't rename without risking replacing a file"
+        );
+    }
+    let denied = rename_error(std::io::Error::from_raw_os_error(libc::EACCES));
+    assert_eq!(
+        serde_json::to_value(&denied).unwrap()["Refused"],
+        "not writable"
+    );
+}
