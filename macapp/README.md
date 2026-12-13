@@ -76,8 +76,9 @@ Every configuration (Debug, Release and Nightly) signs with
 because macOS attributes what a terminal child does to the app that owns the terminal, so the
 app has to declare it:
 
-- `com.apple.security.automation.apple-events` + `NSAppleEventsUsageDescription`: ⌘-clicking a
-  path runs `/usr/bin/open`, which sends an Apple Event.
+- `com.apple.security.automation.apple-events` + `NSAppleEventsUsageDescription` let macOS
+  ask for permission when a local terminal command or script uses Apple Events to control
+  another app, for example when `osascript` asks Finder about a folder.
 - `com.apple.security.device.audio-input` + `NSMicrophoneUsageDescription`: the microphone grant
   covers every program Workroom runs with itself as responsible process: terminal commands,
   repository setup scripts and agent CLIs (Claude Code's voice mode is the motivating case).
@@ -86,8 +87,8 @@ app has to declare it:
   declare the same pair.
 
 Usage strings live in `project.yml`'s `info.properties`; `make app-generate` renders them into
-the checked-in `Info.plist`. `Scripts/test-invariants_test.sh` pins both halves of the
-microphone pair. Terminals keep running under the session helper the previous version
+the checked-in `Info.plist`. `Scripts/test-invariants_test.sh` checks both entitlements and
+their usage descriptions. Terminals keep running under the session helper the previous version
 started, and new terminals do too while that helper lives, so an update does not change which
 app instance macOS attributes them to. The helper stays alive while Workroom is open, so if
 voice input does not prompt after an update, close every terminal, quit Workroom, wait about
