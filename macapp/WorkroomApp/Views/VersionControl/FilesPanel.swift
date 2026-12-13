@@ -1,3 +1,4 @@
+import AppKit
 import DesignSystem
 import SwiftUI
 
@@ -130,6 +131,7 @@ struct FilesPanel: View {
                   .onKeyPress(phases: .down) { press in
                     handleKey(press, rows: rows, proxy: proxy) ? .handled : .ignored
                   }
+                  .background { if treeFocused { deleteKey(rows) } }
                 // Empty space below the rows: New File and New Folder at the tree's top.
                 Color.clear
                   .frame(maxWidth: .infinity, minHeight: 60)
@@ -299,6 +301,24 @@ struct FilesPanel: View {
   /// ← closes it (or goes to its folder), Return opens the selected file or folder, ⌘⌫ deletes the
   /// selected item. Not shortcuts in the registry: they act only on the tree with the keyboard, as
   /// Finder's do on its list, and a terminal keeps its own ⌘⌫ (#902).
+  /// ⌘⌫ while the tree has the keyboard: a key equivalent, which reaches the window's buttons and
+  /// menus, never `onKeyPress`. Shown only while the tree is focused, so a terminal or a file tab
+  /// keeps its own ⌘⌫.
+  private func deleteKey(_ rows: [FileTreeRow]) -> some View {
+    Button("Delete Selected Item") {
+      guard editing.draft == nil, editing.unavailableReason == nil,
+        let path = model.selectedPath,
+        let node = rows.first(where: { $0.note == nil && $0.node.path == path })?.node,
+        FileTreeRowOperations.canChange(node), !editing.isBusy(path)
+      else { return NSSound.beep() }
+      store.deleteInFileTree(node)
+    }
+    .keyboardShortcut(.delete, modifiers: .command)
+    .frame(width: 0, height: 0)
+    .opacity(0)
+    .accessibilityHidden(true)
+  }
+
   private func handleKey(_ press: KeyPress, rows: [FileTreeRow], proxy: ScrollViewProxy) -> Bool {
     guard editing.draft == nil else { return false }
     let items = rows.filter { $0.note == nil }
@@ -307,21 +327,23 @@ struct FilesPanel: View {
       model.userSelected(row.node.path)
       proxy.scrollTo(row.id)
     }
+    // An arrow's press carries the function and numeric pad flags: only ⌘, ⌥, ⌃ and ⇧ count.
+    let plain = press.modifiers.isDisjoint(with: [.command, .option, .control, .shift])
     switch press.key {
-    case .downArrow where press.modifiers.isEmpty:
+    case .downArrow where plain:
       guard let next = index.map({ $0 + 1 }) ?? (items.isEmpty ? nil : 0), next < items.count
       else { return true }
       move(to: items[next])
       return true
-    case .upArrow where press.modifiers.isEmpty:
+    case .upArrow where plain:
       guard let index, index > 0 else { return true }
       move(to: items[index - 1])
       return true
-    case .rightArrow where press.modifiers.isEmpty:
+    case .rightArrow where plain:
       guard let index, items[index].node.isDirectory, items[index].node.opens else { return true }
       if !model.expanded.contains(items[index].node.path) { model.toggle(items[index].node) }
       return true
-    case .leftArrow where press.modifiers.isEmpty:
+    case .leftArrow where plain:
       guard let index else { return true }
       let node = items[index].node
       if node.isDirectory, model.expanded.contains(node.path) {
@@ -331,16 +353,10 @@ struct FilesPanel: View {
         if let row = items.first(where: { $0.node.path == parent }) { move(to: row) }
       }
       return true
-    case .return where press.modifiers.isEmpty:
+    case .return where plain:
       guard let index, items[index].node.opens else { return true }
       let node = items[index].node
       if node.isDirectory { model.toggle(node) } else { store.openFilePersistent(path: node.path) }
-      return true
-    case .delete where press.modifiers == .command:
-      guard let index, editing.unavailableReason == nil,
-        FileTreeRowOperations.canChange(items[index].node), !editing.isBusy(items[index].node.path)
-      else { return true }
-      store.deleteInFileTree(items[index].node)
       return true
     default:
       return false
