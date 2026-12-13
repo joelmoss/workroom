@@ -147,8 +147,8 @@ struct WorkroomMenuModel: Equatable {
   /// "Move to New Window" (#444) shows wherever the workroom has terminals in this window, so there
   /// is something to move.
   var showsMoveToNewWindow = false
-  /// …and is enabled when `AppStore.canMoveWorkroom` says so: not while a create is still setting
-  /// it up, nor for a window's only workroom, which would leave its window empty.
+  /// …and is enabled when `AppStore.canMoveWorkroomToNewWindow` says so: not during setup
+  /// or for a window's only workroom.
   var canMoveWorkroom = false
   /// Nil for a project root.
   var workroom: WorkroomState? = nil
@@ -386,7 +386,7 @@ extension WorkroomMenuModel {
       showsMoveToNewWindow: store.target(for: sid).map {
         store.terminals.tabCount(forTargetID: $0.id) > 0
       } ?? false,
-      canMoveWorkroom: store.canMoveWorkroom(sid),
+      canMoveWorkroom: store.canMoveWorkroomToNewWindow(sid),
       workroom: pair.map {
         WorkroomState(
           hasLabel: $0.workroom.label != nil,

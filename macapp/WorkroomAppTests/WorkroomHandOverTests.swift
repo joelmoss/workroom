@@ -43,8 +43,8 @@ final class WorkroomHandOverTests: XCTestCase {
     return store
   }
 
-  /// A window with a terminal open in the other workroom, so the one under test is not its only
-  /// workroom, which never moves.
+  /// A window with a terminal open in the other workroom too, so the one under test is not its only
+  /// workroom.
   private func makeOrigin() -> AppStore {
     let store = makeStore()
     _ = store.terminals.addTab(for: target(store, otherSid))
@@ -622,20 +622,29 @@ final class WorkroomHandOverTests: XCTestCase {
 
   // MARK: When a move applies
 
-  /// A window's only workroom never moves, by drag or menu: it would leave an empty window behind.
-  /// The second one can, and the first then can too.
-  func testAWindowsOnlyWorkroomDoesNotMove() {
+  private final class SourceWindow: NSWindow {
+    var onClose: (() -> Void)?
+    override func performClose(_ sender: Any?) { onClose?() }
+  }
+
+  /// #790: a window's last workroom joins another window, and the window it left stays open, empty,
+  /// for the user to decide on. It still cannot be torn off into a new window of its own.
+  func testAWindowsLastWorkroomJoinsAnotherWindowAndLeavesItsWindowOpen() {
     let origin = makeStore()
     let destination = makeStore()
+    let window = SourceWindow()
+    origin.hostWindow = window
     let tab = origin.terminals.addTab(for: target(origin))
-    XCTAssertFalse(origin.canMoveWorkroom(sid))
+    var closes = 0
+    window.onClose = { closes += 1 }
+    XCTAssertTrue(origin.canMoveWorkroom(sid), "a window's last workroom can join another")
+    XCTAssertFalse(origin.canMoveWorkroomToNewWindow(sid), "but not tear off into a new one")
 
     origin.moveWorkroom(sid, to: destination)
-    XCTAssertTrue(origin.terminals.containsTab(tab.id), "it stays where it is")
-    XCTAssertFalse(destination.terminals.containsTab(tab.id))
-
-    _ = origin.terminals.addTab(for: target(origin, otherSid))
-    XCTAssertTrue(origin.canMoveWorkroom(sid))
+    XCTAssertFalse(origin.terminals.containsTab(tab.id))
+    XCTAssertTrue(destination.terminals.containsTab(tab.id))
+    XCTAssertTrue(origin.terminals.activeTargetIDs.isEmpty, "the window it left is empty")
+    XCTAssertEqual(closes, 0, "and stays open")
   }
 
   func testAWorkroomWithNoTerminalsHereDoesNotMove() {

@@ -25,13 +25,15 @@ enum WorkroomWindowDrag {
       show(
         IncomingWorkroomDrop(slot: destination.incomingWorkroomSlot(at: screen), width: width),
         on: destination)
-    } else {
+    } else if store.hasWorkroomTarget(otherThan: sid) {
       show(nil, on: nil)
       // The window to come at the size it opens at: the standard size, framed as this window is.
       let content = NSRect(origin: .zero, size: AppStore.newWindowContentSize)
       DetachedPaneDragPreview.shared.show(
         title: target.title, glyph: target.workroomGlyph, at: screen,
         size: store.hostWindow.map { $0.frameRect(forContentRect: content).size } ?? content.size)
+    } else {
+      cancel()
     }
   }
 
@@ -55,7 +57,7 @@ enum WorkroomWindowDrag {
   }
 
   /// The other Workroom window under `screen`, if any. The window the drag started in is not one:
-  /// a drop over one of its own torn-off panes opens a new window like any other empty spot.
+  /// a drop over one of its own torn-off panes counts as an empty spot.
   private static func joinable(at screen: CGPoint, from store: AppStore) -> AppStore? {
     WindowRegistry.shared.dropStore(at: screen).flatMap { $0 === store ? nil : $0 }
   }
