@@ -165,6 +165,22 @@ final class FileTreeOperationsTests: XCTestCase {
   }
 
   /// A failure that isn't the name's is an alert, and the row goes.
+  /// The daemon's refusals read as sentences, not as its wire text.
+  func testTheDaemonsRefusalsReadAsSentences() {
+    XCTAssertEqual(
+      FileTreeOperations.message(for: FileServiceError.refused("tree/locked is not readable")),
+      "You don't have permission to read “tree/locked”.")
+    XCTAssertEqual(
+      FileTreeOperations.message(
+        for: FileServiceError.refused(
+          "this volume can't rename without risking replacing a file")),
+      "Its volume can't rename without risking replacing another file, so Workroom doesn't "
+        + "rename there.")
+    XCTAssertEqual(
+      FileTreeOperations.message(for: FileServiceError.refused("not writable")),
+      "You don't have permission to change it.")
+  }
+
   func testAnOfflineHostIsAnAlert() async {
     host.answer = { _ in throw FileSaveFailure.hostOffline }
     tree.editing.begin(.new(folder: "", kind: .file))

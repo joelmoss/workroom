@@ -500,7 +500,28 @@ pub(super) fn rename(
             .map_err(write_error)?;
             answer(to)
         }
-        Err(error) => Err(write_error(error)),
+        Err(error) => Err(rename_error(error)),
+    }
+}
+
+/// A failed exclusive rename. A volume that can't rename without replacing (NFS or 9p on Linux,
+/// which answer `EINVAL` to the flag; SMB, NFS or exFAT on macOS, `ENOTSUP`) says so, rather than
+/// with the system's bare error: Workroom never falls back to a rename that could replace.
+fn rename_error(error: std::io::Error) -> FileError {
+    match error.raw_os_error() {
+        Some(libc::EINVAL | libc::ENOTSUP | libc::ENOSYS) => {
+            FileError::Refused("this volume can't rename without risking replacing a file".into())
+        }
+        _ => write_error(error),
+    }
+}
+
+/// A failed read of what is being copied: a source the daemon may not read says that, not that
+/// the copy's folder isn't writable.
+fn read_error(shown: &str) -> impl Fn(std::io::Error) -> FileError + '_ {
+    move |error| match error.raw_os_error() {
+        Some(libc::EACCES | libc::EPERM) => FileError::Refused(format!("{shown} is not readable")),
+        _ => write_error(error),
     }
 }
 
@@ -573,11 +594,11 @@ pub(super) fn duplicate(
         Link(CString),
     }
     let source = match entry.kind {
-        Kind::File => Source::File(open_regular_at(folder, leaf).map_err(write_error)?),
+        Kind::File => Source::File(open_regular_at(folder, leaf).map_err(read_error(relative))?),
         Kind::Folder => {
-            Source::Folder(open_at(folder, leaf, FOLDER_NOFOLLOW, 0).map_err(write_error)?)
+            Source::Folder(open_at(folder, leaf, FOLDER_NOFOLLOW, 0).map_err(read_error(relative))?)
         }
-        Kind::Link => Source::Link(read_link_at(folder, leaf).map_err(write_error)?),
+        Kind::Link => Source::Link(read_link_at(folder, leaf).map_err(read_error(relative))?),
         Kind::Other => return Err(not_copyable(relative)),
     };
     for number in 1..=MAX_COPY_NUMBER {
@@ -694,7 +715,7 @@ fn copy_tree(from: &File, to: &File, shown: &str) -> Result<(), FileError> {
         };
         match entry.kind {
             Kind::File => {
-                let source = open_regular_at(from, &name).map_err(write_error)?;
+                let source = open_regular_at(from, &name).map_err(read_error(&shown))?;
                 let copy = open_at(
                     to,
                     &name,
@@ -710,14 +731,15 @@ fn copy_tree(from: &File, to: &File, shown: &str) -> Result<(), FileError> {
             }
             Kind::Folder => {
                 make_folder_at(to, &name, 0o700).map_err(write_error)?;
-                let source = open_at(from, &name, FOLDER_NOFOLLOW, 0).map_err(write_error)?;
+                let source =
+                    open_at(from, &name, FOLDER_NOFOLLOW, 0).map_err(read_error(&shown))?;
                 let copy = open_at(to, &name, FOLDER_NOFOLLOW, 0).map_err(write_error)?;
                 copy_tree(&source, &copy, &shown)?;
                 copy.set_permissions(std::fs::Permissions::from_mode(entry.mode & !SET_ID_BITS))
                     .map_err(write_error)?;
             }
             Kind::Link => {
-                let target = read_link_at(from, &name).map_err(write_error)?;
+                let target = read_link_at(from, &name).map_err(read_error(&shown))?;
                 link_at(&target, to, &name).map_err(write_error)?;
             }
             Kind::Other => return Err(not_copyable(&shown)),
