@@ -80,7 +80,15 @@ final class FileTreeEditing: ObservableObject {
   }
 
   /// The tree shows another folder: nothing in progress there is shown here any more.
+  /// Bumped by each `reset()`: an operation that started before one finds the tree it changed
+  /// is no longer shown, and leaves the tree shown now alone.
+  private(set) var session = 0
+
+  /// What the tree says of anything inside `.git`, which Workroom never changes.
+  nonisolated static let gitProblem = "Workroom doesn't change anything inside .git."
+
   func reset() {
+    session &+= 1
     draft = nil
     committing = false
     busy = []
@@ -104,7 +112,7 @@ final class FileTreeEditing: ObservableObject {
       return "“.” and “..” can't be used as names."
     }
     if parts.contains(where: { $0.caseInsensitiveCompare(".git") == .orderedSame }) {
-      return "Workroom doesn't change anything inside .git."
+      return gitProblem
     }
     if parts.contains(where: { $0.utf8.count > 255 }) { return "That name is too long." }
     return nil

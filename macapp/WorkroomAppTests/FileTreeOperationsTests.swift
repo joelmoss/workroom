@@ -15,20 +15,23 @@ final class FileTreeOperationsTests: XCTestCase {
     var calls: [String] = []
     var canOperate = true
     var answer: (String) throws -> String = { $0.components(separatedBy: " ").last ?? "" }
+    /// Runs before each answer: a slow host.
+    var gate: (@MainActor () async -> Void)?
 
-    private func call(_ text: String) throws -> String {
+    @MainActor private func call(_ text: String) async throws -> String {
       calls.append(text)
+      await gate?()
       return try answer(text)
     }
-    func createFile(path: String) async throws -> String { try call("createFile \(path)") }
+    func createFile(path: String) async throws -> String { try await call("createFile \(path)") }
     func createDirectory(path: String) async throws -> String {
-      try call("createDirectory \(path)")
+      try await call("createDirectory \(path)")
     }
     func rename(path: String, to: String) async throws -> String {
-      try call("rename \(path) \(to)")
+      try await call("rename \(path) \(to)")
     }
-    func duplicate(path: String) async throws -> String { try call("duplicate \(path)") }
-    func delete(path: String) async throws -> String { try call("delete \(path)") }
+    func duplicate(path: String) async throws -> String { try await call("duplicate \(path)") }
+    func delete(path: String) async throws -> String { try await call("delete \(path)") }
   }
 
   private final class Tabs: FileTreeTabs {
@@ -85,8 +88,10 @@ final class FileTreeOperationsTests: XCTestCase {
     }
     environment.showError = { [weak self] in self?.errors.append(($0, $1)) }
     environment.announce = { [weak self] in self?.announced.append($0) }
-    environment.openFile = { [weak self] in self?.opened.append($0) }
+    environment.openFile = { [weak self] path, _ in self?.opened.append(path) }
     operations = FileTreeOperations(tree: tree, environment: environment)
+    // The tree shows the files each test acts on, as the window's does (`fileTreeScope`).
+    tree.activate(location: localLocation)
   }
 
   override func tearDown() async throws {
@@ -183,6 +188,7 @@ final class FileTreeOperationsTests: XCTestCase {
 
   func testAnOfflineHostIsAnAlert() async {
     host.answer = { _ in throw FileSaveFailure.hostOffline }
+    tree.activate(location: remote.location)
     tree.editing.begin(.new(folder: "", kind: .file))
     tree.editing.field.name = "b.rb"
     await operations.commitDraft(remote)
@@ -225,6 +231,46 @@ final class FileTreeOperationsTests: XCTestCase {
     XCTAssertNotNil(documents.existing(local.key("srcs/d.rb")), "a sibling's name only starts so")
     XCTAssertTrue(documents.isDirty(local.key("app/a.rb")))
     for key in documents.keys(at: "", in: root.path, location: nil) { documents.discard(key) }
+  }
+
+  /// A buffer with unsaved changes already at the new name refuses it, before anything moves.
+  func testRenameOntoAnUnsavedBufferIsRefused() async {
+    dirty("src/b.rb", in: local)
+    tree.editing.begin(.rename(path: "src/a.rb", isFolder: false), name: "a.rb")
+    tree.editing.field.name = "b.rb"
+    await operations.commitDraft(local)
+    XCTAssertEqual(
+      tree.editing.field.error,
+      "“b.rb” has unsaved changes in an open tab. Close it, or choose another name.")
+    XCTAssertEqual(host.calls, [])
+    documents.discard(local.key("src/b.rb"))
+  }
+
+  /// The user moves to another workroom while a host makes the file: the file is made there, but
+  /// the tree shown now, its name row and its tabs are left alone.
+  func testMovingToAnotherTreeMidOperationLeavesItAlone() async throws {
+    var release: CheckedContinuation<Void, Never>?
+    host.gate = { await withCheckedContinuation { release = $0 } }
+    tree.editing.begin(.new(folder: "src", kind: .file))
+    tree.editing.field.name = "b.rb"
+    let commit = Task { await operations.commitDraft(local) }
+    while release == nil { await Task.yield() }
+
+    let other = FileManager.default.temporaryDirectory
+      .appendingPathComponent("FileTreeOperationsTests-other-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: other) }
+    tree.activate(location: try await RepositoryLocation.local(other.path))
+    tree.editing.begin(.new(folder: "", kind: .folder))
+    tree.editing.field.name = "half-typed"
+    release?.resume()
+    await commit.value
+
+    XCTAssertEqual(host.calls, ["createFile src/b.rb"])
+    XCTAssertEqual(opened, [], "no tab opens in the other workroom")
+    XCTAssertEqual(tree.editing.draft, .new(folder: "", kind: .folder), "its draft stays")
+    XCTAssertEqual(tree.editing.field.name, "half-typed")
+    XCTAssertEqual(announced, ["Created b.rb"])
   }
 
   func testRenameRefusesASlashAndKeepsAnUnchangedName() async {
@@ -292,6 +338,7 @@ final class FileTreeOperationsTests: XCTestCase {
 
   /// One question, which lists the unsaved files the delete drops (Q6, Q18).
   func testAHostDeleteAsksOnceListingUnsavedFiles() async {
+    tree.activate(location: remote.location)
     dirty("src/a.rb", in: remote)
     deleteAnswer = false
     await operations.delete("src", isFolder: true, remote)

@@ -68,8 +68,9 @@ final class FileTreeOperations {
           .priority: NSAccessibilityPriorityLevel.high.rawValue,
         ])
     }
-    /// Opens a file the tree made in a normal file tab, its editor focused.
-    var openFile: (String) -> Void = { _ in }
+    /// Opens a file the tree made in a normal file tab, its editor focused: the tree-relative
+    /// path, and the buffer's key.
+    var openFile: (String, FileDocuments.Key) -> Void = { _, _ in }
   }
 
   let tree: FileTreeModel
@@ -81,6 +82,22 @@ final class FileTreeOperations {
   }
 
   private var editing: FileTreeEditing { tree.editing }
+
+  /// What an operation started on: the tree it showed, and the editing session then. The user
+  /// may move to another workroom while it runs; the tree, its name row and the tabs opened are
+  /// then left alone, while the buffers and the tabs of the files it changed still follow.
+  private struct Origin {
+    let location: RepositoryLocation
+    let session: Int
+  }
+
+  private func origin(_ scope: FileTreeScope) -> Origin {
+    Origin(location: scope.location, session: editing.session)
+  }
+
+  private func stillShows(_ origin: Origin) -> Bool {
+    tree.operationLocation == origin.location && editing.session == origin.session
+  }
 
   // MARK: Availability
 
@@ -118,6 +135,7 @@ final class FileTreeOperations {
   }
 
   private func create(_ path: String, kind: FileTreeEditing.Kind, _ scope: FileTreeScope) async {
+    let origin = origin(scope)
     editing.startCommit()
     do {
       let operating = try await environment.fileOperator(scope.location)
@@ -126,47 +144,61 @@ final class FileTreeOperations {
         case .file: try await operating.createFile(path: path)
         case .folder: try await operating.createDirectory(path: path)
         }
-      editing.finish(error: nil)
-      // Every folder on its way, which git lists nothing in until it holds a file.
-      for folder in FileTreeModel.revealAncestors(of: made) { tree.noteCreatedFolder(folder) }
-      if kind == .folder { tree.noteCreatedFolder(made) }
-      tree.reload()
-      tree.selectAfterListing(made)
-      if kind == .file { environment.openFile(made) }
       environment.announce("Created \(Self.name(of: made))")
+      guard stillShows(origin) else { return }
+      editing.finish(error: nil)
+      tree.noteCreated(made, isFolder: kind == .folder)
+      // A new file's editor takes the focus, so its row doesn't.
+      tree.selectAfterListing(made, focus: kind == .folder)
+      tree.reload()
+      if kind == .file { environment.openFile(made, scope.key(made)) }
     } catch {
       failedDraft(
-        error, title: kind == .file ? "Couldn't create the file" : "Couldn't create the folder")
+        error, origin,
+        title: kind == .file ? "Couldn't create the file" : "Couldn't create the folder")
     }
   }
 
   private func rename(_ path: String, isFolder: Bool, to new: String, _ scope: FileTreeScope)
     async
   {
+    // A buffer with unsaved changes already at the new name (its file deleted on disk, its tab
+    // still open) would meet the moved one: the name is refused before anything moves.
+    let waiting = environment.documents.keys(
+      at: new, in: scope.documentDirectory, location: scope.documentLocation
+    ).filter(environment.documents.isDirty)
+    if !waiting.isEmpty {
+      return editing.finish(
+        error: "“\(Self.name(of: new))” has unsaved changes in an open tab. Close it, or choose "
+          + "another name.")
+    }
+    let origin = origin(scope)
     editing.startCommit()
     do {
       let operating = try await environment.fileOperator(scope.location)
       let renamed = try await operating.rename(path: path, to: new)
-      editing.finish(error: nil)
       // The buffers first, so a tab pointed at the new path finds its buffer there, edits and all.
       environment.documents.move(
         from: path, to: renamed, in: scope.documentDirectory, location: scope.documentLocation)
       environment.tabs.retarget(in: scope, from: path, to: renamed)
-      tree.noteRenamed(from: path, to: renamed)
-      tree.reload()
-      tree.selectAfterListing(renamed)
       environment.announce("Renamed to \(Self.name(of: renamed))")
+      guard stillShows(origin) else { return }
+      editing.finish(error: nil)
+      tree.noteRenamed(from: path, to: renamed)
+      tree.selectAfterListing(renamed)
+      tree.reload()
     } catch {
-      failedDraft(error, title: "Couldn't rename “\(Self.name(of: path))”")
+      failedDraft(error, origin, title: "Couldn't rename “\(Self.name(of: path))”")
     }
   }
 
   /// A name the user can fix is said under the field; anything else in an alert, and the tree is
-  /// listed again, as it is on disk now.
-  private func failedDraft(_ error: Error, title: String) {
+  /// listed again, as it is on disk now. Once the tree has moved on, every failure is an alert.
+  private func failedDraft(_ error: Error, _ origin: Origin, title: String) {
+    guard stillShows(origin) else { return failed(error, origin, title: title) }
     if let problem = Self.nameProblem(error) { return editing.finish(error: problem) }
     editing.finish(error: nil)
-    failed(error, title: title)
+    failed(error, origin, title: title)
   }
 
   /// A failure that is the name's own: taken, or refused for where it would go.
@@ -175,7 +207,7 @@ final class FileTreeOperations {
     case FileServiceError.exists(let path):
       "“\(name(of: path))” already exists. Choose another name."
     case FileServiceError.refused(let reason) where reason == "inside .git":
-      "Workroom doesn't change anything inside .git."
+      FileTreeEditing.gitProblem
     default: nil
     }
   }
@@ -184,19 +216,20 @@ final class FileTreeOperations {
 
   func duplicate(_ path: String, _ scope: FileTreeScope) async {
     guard !editing.isBusy(path) else { return }
+    let origin = origin(scope)
+    let isFolder = tree.rows.contains { $0.node.path == path && $0.node.isDirectory }
     editing.setBusy(path, true)
-    defer { editing.setBusy(path, false) }
+    defer { if stillShows(origin) { editing.setBusy(path, false) } }
     do {
       let operating = try await environment.fileOperator(scope.location)
       let copy = try await operating.duplicate(path: path)
-      if tree.rows.contains(where: { $0.node.path == path && $0.node.isDirectory }) {
-        tree.noteCreatedFolder(copy)
-      }
-      tree.reload()
-      tree.selectAfterListing(copy)
       environment.announce("Created \(Self.name(of: copy))")
+      guard stillShows(origin) else { return }
+      tree.noteCreated(copy, isFolder: isFolder)
+      tree.selectAfterListing(copy)
+      tree.reload()
     } catch {
-      failed(error, title: "Couldn't duplicate “\(Self.name(of: path))”")
+      failed(error, origin, title: "Couldn't duplicate “\(Self.name(of: path))”")
     }
   }
 
@@ -220,8 +253,9 @@ final class FileTreeOperations {
       else { return }
       discarding = unsaved.map(\.key)
     }
+    let origin = origin(scope)
     editing.setBusy(path, true)
-    defer { editing.setBusy(path, false) }
+    defer { if stillShows(origin) { editing.setBusy(path, false) } }
     do {
       if scope.isOnThisMac {
         // On GCD: a slow or stalled volume never holds the main actor. The trasher is only read
@@ -235,7 +269,7 @@ final class FileTreeOperations {
       }
     } catch {
       // The buffers stay, changes and all, for the item that stays.
-      return failed(error, title: "Couldn't delete “\(name)”")
+      return failed(error, origin, title: "Couldn't delete “\(name)”")
     }
     // The item is gone: its tabs close and its buffers go, the discarded changes with them.
     environment.tabs.close(in: scope, at: path)
@@ -245,9 +279,10 @@ final class FileTreeOperations {
     where !environment.documents.isDirty(key) {
       environment.documents.discard(key)
     }
+    environment.announce(scope.isOnThisMac ? "Moved \(name) to the Bin" : "Deleted \(name)")
+    guard stillShows(origin) else { return }
     tree.noteDeleted(path)
     tree.reload()
-    environment.announce(scope.isOnThisMac ? "Moved \(name) to the Bin" : "Deleted \(name)")
   }
 
   /// The dirty buffers of the files at `path`, as the unsaved changes question lists them.
@@ -268,8 +303,8 @@ final class FileTreeOperations {
 
   // MARK: Failures
 
-  private func failed(_ error: Error, title: String) {
-    tree.reload()
+  private func failed(_ error: Error, _ origin: Origin, title: String) {
+    if stillShows(origin) { tree.reload() }
     environment.showError(title, Self.message(for: error))
     environment.announce(title)
   }

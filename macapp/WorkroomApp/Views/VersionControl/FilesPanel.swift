@@ -20,6 +20,8 @@ struct FilesPanel: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   /// The tree has the keyboard: arrows move the selection, Return opens, ⌘⌫ deletes (#902).
   @FocusState private var treeFocused: Bool
+  /// The row VoiceOver is on, moved to the item an operation made or renamed (#902, Q15).
+  @AccessibilityFocusState private var accessibilityRow: String?
 
   init(model: FileTreeModel) {
     self.model = model
@@ -51,6 +53,12 @@ struct FilesPanel: View {
     .onDisappear { model.pause() }
     // Whether the tree's host can do its operations, for the items it disables (#902).
     .task(id: model.operationLocation) { await store.checkFileTreeOperations() }
+    .onChange(of: model.focusedAfterReveal) { _, path in
+      guard let path else { return }
+      model.focusedAfterReveal = nil
+      treeFocused = true
+      accessibilityRow = path
+    }
   }
 
   /// The section's loader: while the tree lists, and once a followed folder's repository has been
@@ -214,6 +222,7 @@ struct FilesPanel: View {
             operations: rowOperations(for: row.node, values: operations)
           )
           .equatable()
+          .accessibilityFocused($accessibilityRow, equals: path)
           // A new item in this folder: its row is the folder's first child.
           if case .new(let folder, let kind) = draft, folder == path, row.node.isDirectory {
             nameRow(depth: row.depth + 1, isFolder: kind == .folder, isRename: false)
@@ -371,7 +380,7 @@ struct FileTreeRowOperations {
     return "“\(node.name)” is a link to a folder. New files and folders aren't made through links."
   }
 
-  static let gitProblem = "Workroom doesn't change anything inside .git."
+  static let gitProblem = FileTreeEditing.gitProblem
 }
 
 /// One row of the Files tree: an indented directory (with a disclosure chevron) or file. Its own

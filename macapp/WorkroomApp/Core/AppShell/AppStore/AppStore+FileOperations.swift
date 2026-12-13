@@ -15,7 +15,10 @@ extension AppStore {
       modals.errorTitle = title
       modals.errorMessage = message
     }
-    environment.openFile = { [weak self] path in self?.openFilePersistent(path: path) }
+    environment.openFile = { [weak self] path, key in
+      FileEditorFocus.request(key)
+      self?.openFilePersistent(path: path)
+    }
     #if DEBUG
       UITestFixture.configureFileTreeOperations(&environment)
     #endif
@@ -67,9 +70,18 @@ extension AppStore {
   /// Whether a delete from the tree moves the item to the Bin (this Mac) or deletes it for good.
   var fileTreeDeletesToBin: Bool { fileTree.operationLocation?.host == .local }
 
-  /// Learns whether the tree's host can do the operations, for the menu items it disables.
+  /// Learns whether the tree's host can do the operations, for the menu items it disables: now,
+  /// and again each time a remote host connects, since an update of Workroom there (which the
+  /// tooltip asks for) or a reconnect to an older one changes the answer. Runs until cancelled.
   func checkFileTreeOperations() async {
     guard let scope = fileTreeScope else { return }
     await fileTreeOperations.checkAvailability(scope)
+    guard !scope.isOnThisMac else { return }
+    var lease: HostConnectionManager.Lease?
+    for await snapshot in await HostConnectionManager.shared.updates(for: scope.location.host)
+    where snapshot.status == .connected && snapshot.lease != lease {
+      lease = snapshot.lease
+      await fileTreeOperations.checkAvailability(scope)
+    }
   }
 }

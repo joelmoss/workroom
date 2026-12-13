@@ -91,6 +91,8 @@ struct FileTextView: NSViewRepresentable {
       coordinator.showText(of: document, tokens: tokens)
       coordinator.themeGeneration = themeGeneration
       document.attach(textView, listener: coordinator)
+      // A file the Files tree just made: its editor takes the keyboard as it shows (#902).
+      if FileEditorFocus.take(document.key) { container.focusTextWhenShown() }
     } else if fontChanged {
       // Zoom, or Settings ▸ Editor: every line at the new size, and coloured again.
       textView.setFont(font, textColor: tokens.nsFg)
@@ -596,6 +598,25 @@ final class FileTextContainerView: NSView {
         caretProbe = probe
       }
     #endif
+  }
+
+  /// Whether the text takes the keyboard once the view is in a window (`focusTextWhenShown`).
+  private var focusesWhenShown = false
+
+  /// The text takes the keyboard now, or as soon as the view is in a window.
+  func focusTextWhenShown() {
+    if let window {
+      DispatchQueue.main.async { [textView] in window.makeFirstResponder(textView) }
+    } else {
+      focusesWhenShown = true
+    }
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    guard focusesWhenShown, let window else { return }
+    focusesWhenShown = false
+    DispatchQueue.main.async { [textView] in window.makeFirstResponder(textView) }
   }
 
   /// Where a caret request put the caret, for the UI tests (#903): the fixture's only.

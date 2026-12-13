@@ -185,7 +185,13 @@ final class FileTreeModel: ObservableObject {
     let id: UUID
     let location: RepositoryLocation
     let task: Task<Void, Never>
+    /// Its place among the reads started (`readsStarted`).
+    let number: Int
   }
+  /// How many listings and plain reads have started, and the latest-started of those that have
+  /// landed: a reveal for an item an operation made waits for a read started after it (#902).
+  private var readsStarted = 0
+  private var readsLanded = 0
   private var listing: Listing?
   /// A reload arrived while `listing` was in flight for the same location: run exactly one more when
   /// it finishes, so the tree still ends up reflecting the LAST change.
@@ -553,6 +559,8 @@ final class FileTreeModel: ObservableObject {
 
   private func startListing(_ location: RepositoryLocation) {
     let id = UUID()
+    readsStarted += 1
+    let number = readsStarted
     let previous = listingSignature
     let listings = listings
     let task = Task { [weak self] in
@@ -561,15 +569,16 @@ final class FileTreeModel: ObservableObject {
         await listings.list(location), to: previous, in: listings, location)
       self?.finishListing(id: id, location: location, result: result)
     }
-    listing = Listing(id: id, location: location, task: task)
+    listing = Listing(id: id, location: location, task: task, number: number)
   }
 
   private func finishListing(id: UUID, location: RepositoryLocation, result: TreeListing) {
     // Keyed by id, not just location: a listing that was cancelled and replaced by a fresh one for
     // the SAME location (switch away and back) must not paint or retire its successor. A target that
     // has since been replaced is dropped too.
-    guard listing?.id == id, currentLocation == location else { return }
+    guard let landed = listing, landed.id == id, currentLocation == location else { return }
     listing = nil
+    readsLanded = max(readsLanded, landed.number)
     apply(result, at: location)
     if followUp {
       followUp = false
@@ -600,6 +609,11 @@ final class FileTreeModel: ObservableObject {
       listingSignature = built.signature
       listedDirectories = built.directories
       listedIgnored = built.ignored
+      // A folder the tree made that git lists now (it holds a file) needs no adding: a later
+      // listing then shows it gone when it goes, on a host as on this Mac.
+      createdFolders = createdFolders.filter {
+        Self.lookUp($0, in: built.roots, folders: [:]) == .missing
+      }
       if state != .loaded { state = .loaded }
       reroot()
       pruneCreatedFolders(at: location)
@@ -803,6 +817,10 @@ final class FileTreeModel: ObservableObject {
     let path: String
     /// Nil: the tree shown now, whatever it is (an item a Files tree operation made, #902).
     let root: RevealRoot?
+    /// An item an operation made: only a read started after this many (`readsStarted`) can say
+    /// it isn't there, and once found the row takes the keyboard and VoiceOver's focus (`focus`).
+    var after: Int? = nil
+    var focus = false
   }
   private var pendingReveal: PendingReveal?
   /// The root the tree shows, as reveals name it, when last noted (`noteRevealRoot`).
@@ -885,14 +903,18 @@ final class FileTreeModel: ObservableObject {
   var shownFolder: String { subfolder }
 
   /// Selects `path` and scrolls to it once a listing shows it: the item an operation made or
-  /// renamed. The listing that lands next decides, so one already under way doesn't drop it.
-  func selectAfterListing(_ path: String) {
+  /// renamed. Call it before `reload()`: only a read started after it decides the item isn't
+  /// there, so one already under way, which may not have it, doesn't drop it. With `focus`, the
+  /// row then takes the keyboard and VoiceOver's focus (`focusedAfterReveal`).
+  func selectAfterListing(_ path: String, focus: Bool = true) {
     let path = Self.revealPath(path)
     guard !path.isEmpty else { return }
-    pendingReveal = PendingReveal(path: path, root: nil)
-    listedSinceReveal = false
+    pendingReveal = PendingReveal(path: path, root: nil, after: readsStarted, focus: focus)
     applyPendingReveal()
   }
+
+  /// The row an operation revealed, for the panel to focus; the panel clears it once it has.
+  @Published var focusedAfterReveal: String?
 
   /// Clears the selection: its item went.
   func clearSelection() {
@@ -900,9 +922,17 @@ final class FileTreeModel: ObservableObject {
     if selectedPath != nil { selectedPath = nil }
   }
 
-  /// The folder the tree made at `path` shows from now on, empty or not.
-  func noteCreatedFolder(_ path: String) {
-    createdFolders.insert(path)
+  /// The tree made the item at `path`: each folder on its way, and `path` itself when it is a
+  /// folder, that the listing lacks shows from now on, empty or not, since git lists nothing in
+  /// an empty folder. A tree read from disk (a plain folder, or a subfolder git lists nothing in)
+  /// shows empty folders as they are, so it adds none.
+  func noteCreated(_ path: String, isFolder: Bool) {
+    guard !isPlain, !readsSubfolderFromDisk else { return }
+    let folders = (Self.revealAncestors(of: path) + (isFolder ? [path] : [])).filter {
+      Self.lookUp($0, in: listedRoots, folders: [:]) == .missing
+    }
+    guard !folders.isEmpty else { return }
+    createdFolders.formUnion(folders)
     reroot()
   }
 
@@ -1034,11 +1064,20 @@ final class FileTreeModel: ObservableObject {
       pendingReveal = nil
       if selectedPath != pending.path { selectedPath = pending.path }
       revealScroll = RevealScroll(path: pending.path)
+      if pending.focus { focusedAfterReveal = pending.path }
     case .waiting:
       break
     case .missing:
-      if selectedPath != nil { selectedPath = nil }
-      if listedSinceReveal { pendingReveal = nil }
+      if let after = pending.after {
+        // The selection stays where the operation put it until a read that started after it
+        // says the item isn't there.
+        guard readsLanded > after else { break }
+        pendingReveal = nil
+        if selectedPath == pending.path { selectedPath = nil }
+      } else {
+        if selectedPath != nil { selectedPath = nil }
+        if listedSinceReveal { pendingReveal = nil }
+      }
     }
   }
 
@@ -1149,6 +1188,8 @@ final class FileTreeModel: ObservableObject {
     let wanted = directories.sorted()
     let key = (["plain", location.path] + wanted).joined(separator: "\u{0}")
     let id = UUID()
+    readsStarted += 1
+    let number = readsStarted
     plainTaskID = id
     let ignored = readsIgnoredSubfolder
     let base = diskBase ?? ""
@@ -1191,6 +1232,8 @@ final class FileTreeModel: ObservableObject {
       }
       self.setRoots(self.plainTree(base))
       if self.state != .loaded { self.state = .loaded }
+      self.readsLanded = max(self.readsLanded, number)
+      self.applyPendingReveal()
       // A folder left open in an ignored one reads now it shows again.
       if ignored { self.readOpenIgnoredFolders(unreadOnly: true) }
     }

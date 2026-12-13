@@ -170,6 +170,52 @@ final class RevealInFilesTests: XCTestCase {
     XCTAssertNil(model.selectedPath, "returning to the tree doesn't bring the selection back")
   }
 
+  /// An item a Files tree operation made (#902) is selected once a listing shows it, though a
+  /// listing that started before the operation, and lacks it, lands first.
+  func testAnOperationsItemWaitsForAListingStartedAfterIt() async throws {
+    let first = try checkout()
+    let service = RevealFileService()
+    let model = model(service)
+    model.activate(path: first)
+    try await waitUntil { model.state == .loaded }
+    service.gated = true
+    model.reload()
+    try await waitUntil { service.listings == 2 }
+
+    // The operation: the file is made, then the tree is asked to show it.
+    service.extra = ["src/new.swift"]
+    model.selectAfterListing("src/new.swift")
+    model.reload()
+    service.release()
+    try await Task.sleep(for: .milliseconds(100))
+    XCTAssertNil(model.selectedPath, "the stale listing lacks it")
+    try await waitUntil { service.listings == 3 }
+    service.release()
+    try await waitUntil { model.selectedPath == "src/new.swift" }
+    XCTAssertEqual(model.focusedAfterReveal, "src/new.swift", "the row takes the focus")
+  }
+
+  /// A folder the tree made shows until a listing has it, then the listing shows it, gone too.
+  func testAMadeFolderShowsEmptyUntilTheListingHasIt() async throws {
+    let first = try checkout()
+    let service = RevealFileService()
+    let model = model(service)
+    model.activate(path: first)
+    try await waitUntil { model.state == .loaded }
+    model.expanded = ["src", "lib"]
+    model.noteCreated("lib/new.swift", isFolder: false)
+    XCTAssertTrue(model.rows.contains { $0.node.path == "lib" }, "the empty folder on its way")
+    XCTAssertFalse(
+      model.rows.contains { $0.node.path == "src" && $0.node.children?.isEmpty == true },
+      "a folder the listing has is never added again")
+    service.extra = ["lib/new.swift"]
+    model.reload()
+    try await waitUntil { model.rows.contains { $0.node.path == "lib/new.swift" } }
+    service.extra = []
+    model.reload()
+    try await waitUntil { !model.rows.contains { $0.node.path == "lib" } }
+  }
+
   /// A path the tree doesn't have selects nothing, with its folders open as far as they go.
   func testAPathTheTreeLacksSelectsNothing() async throws {
     let dir = try checkout()
@@ -234,6 +280,8 @@ private final class RevealFileService: Sendable {
     var folderReads: [String] = []
     var gated: Bool
     var waiters: [CheckedContinuation<Void, Never>] = []
+    /// Files on disk besides the fixed ones, as a listing STARTED now sees them.
+    var extra: [String] = []
   }
   private let state: Mutex<State>
 
@@ -246,15 +294,22 @@ private final class RevealFileService: Sendable {
     set { state.withLock { $0.gated = newValue } }
   }
 
-  func list() async {
-    let gated = state.withLock {
+  var extra: [String] {
+    get { state.withLock { $0.extra } }
+    set { state.withLock { $0.extra = newValue } }
+  }
+
+  /// The extra files a listing started now lists, once it is let finish.
+  func list() async -> [String] {
+    let (gated, extra) = state.withLock {
       $0.listings += 1
-      return $0.gated
+      return ($0.gated, $0.extra)
     }
-    guard gated else { return }
+    guard gated else { return extra }
     await withCheckedContinuation { continuation in
       state.withLock { $0.waiters.append(continuation) }
     }
+    return extra
   }
 
   /// Let the oldest waiting listing finish.
@@ -276,8 +331,9 @@ private struct RevealFiles: FileProviding {
     CommandResult(stdout: stdout, stderr: "", exitCode: 0, timedOut: false)
   }
   func list() async throws -> CommandResult {
-    await service.list()
-    return output("README.md\0src/lib.swift\0src/app/main.swift\0")
+    let extra = await service.list()
+    return output(
+      "README.md\0src/lib.swift\0src/app/main.swift\0" + extra.map { $0 + "\0" }.joined())
   }
   func listIgnored() async throws -> CommandResult { output("node_modules/\0") }
   func listDirectory(path: String) async throws -> [FileDirectoryEntry] {
