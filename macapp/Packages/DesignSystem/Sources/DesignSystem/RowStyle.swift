@@ -75,3 +75,39 @@ extension View {
   .padding(Spacing.xxl)
   .frame(width: 300)
 }
+
+/// How an inspector list row (Files, Changes, History) is highlighted.
+public enum InspectorRowHighlight: Equatable, Sendable {
+  case none
+  case hovered
+  /// Selected while the list doesn't have the keyboard: the soft `rowSelection` fill.
+  case selected
+  /// Selected while the list has the keyboard: the accent fill, its text in `accentForeground`, as
+  /// Finder and Xcode show the row the keys act on.
+  case selectedWithKeyboard
+
+  public init(selected: Bool, hasKeyboard: Bool, hovering: Bool) {
+    if selected {
+      self = hasKeyboard ? .selectedWithKeyboard : .selected
+    } else {
+      self = hovering ? .hovered : .none
+    }
+  }
+
+  /// The row's fill: opaque, so a toolbar painted over the row in the same colour matches it.
+  public func fill(_ tokens: ThemeTokens) -> Color {
+    switch self {
+    case .none: .clear
+    case .hovered: tokens.rowHover
+    case .selected: tokens.rowSelection
+    case .selectedWithKeyboard: tokens.accent
+    }
+  }
+
+  /// The colour every text and icon on the row takes in place of its own, or nil to keep its own.
+  /// On the accent fill a row's own colours (a folder's accent icon, a status letter) can't be
+  /// read, so all of it takes the accent's contrasting colour.
+  public func foreground(_ tokens: ThemeTokens) -> Color? {
+    self == .selectedWithKeyboard ? tokens.accentForeground : nil
+  }
+}

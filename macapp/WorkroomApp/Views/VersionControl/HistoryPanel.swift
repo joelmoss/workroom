@@ -345,7 +345,19 @@ struct HistoryRow: View, Equatable {
   /// the realized page stays elided.
   nonisolated static func == (lhs: HistoryRow, rhs: HistoryRow) -> Bool {
     lhs.commit == rhs.commit && lhs.pushScope == rhs.pushScope
-      && lhs.isSelected == rhs.isSelected
+      && lhs.isSelected == rhs.isSelected && lhs.hasKeyboard == rhs.hasKeyboard
+  }
+
+  /// The list has the keyboard: a selected row wears the accent (`InspectorRowHighlight`).
+  var hasKeyboard = false
+
+  private var highlight: InspectorRowHighlight {
+    InspectorRowHighlight(selected: isSelected, hasKeyboard: hasKeyboard, hovering: hovering)
+  }
+
+  /// `style`, or the colour a selected row with the keyboard gives all its text.
+  private func onRow(_ style: some ShapeStyle) -> AnyShapeStyle {
+    highlight.foreground(tokens).map { AnyShapeStyle($0) } ?? AnyShapeStyle(style)
   }
 
   #if DEBUG
@@ -371,7 +383,10 @@ struct HistoryRow: View, Equatable {
             .font(.callout)
             .lineLimit(1)
             .foregroundStyle(
-              isSelected ? tokens.accent : (commit.summary.isEmpty ? .secondary : .primary))
+              onRow(
+                isSelected
+                  ? AnyShapeStyle(tokens.accent)
+                  : AnyShapeStyle(commit.summary.isEmpty ? .secondary : .primary)))
           Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
@@ -401,7 +416,7 @@ struct HistoryRow: View, Equatable {
           // Styled as the changeset detail's header writes it: monospaced, blue.
           Text(commit.shortID)
             .font(.system(.caption, design: .monospaced))
-            .foregroundStyle(.blue)
+            .foregroundStyle(onRow(.blue))
             .lineLimit(1)
             .fixedSize()
           if !commit.authors.isEmpty {
@@ -411,12 +426,14 @@ struct HistoryRow: View, Equatable {
           let names = commit.authorNamesDisplay
           Text(relative)
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(onRow(.secondary))
             .lineLimit(1)
             .fixedSize()
             .help(commit.timestamp.formatted(date: .complete, time: .shortened))
             .accessibilityLabel(names.isEmpty ? relative : "\(names), \(relative)")
-          if !commit.refs.isEmpty { HistoryRefChips(refs: commit.refs) }
+          if !commit.refs.isEmpty {
+            HistoryRefChips(refs: commit.refs, onAccent: highlight.foreground(tokens))
+          }
           if commit.showsUnpushedBadge { unpushedBadge }
           Spacer(minLength: 6)
         }
@@ -427,9 +444,7 @@ struct HistoryRow: View, Equatable {
         // Square, full-width band (no corner radius): bleed past the section's 12pt inset so the
         // hover/selection highlight fills the inspector width edge-to-edge (mirrors `ChangedFileRow`).
         Rectangle()
-          .fill(
-            isSelected ? tokens.rowSelection : (hovering ? tokens.rowHover : .clear)
-          )
+          .fill(highlight.fill(tokens))
           .padding(.horizontal, -12)
       )
       .contentShape(Rectangle())
@@ -464,6 +479,9 @@ struct HistoryRow: View, Equatable {
 /// them). A chip is never shortened, which left a row of empty capsules when there were many.
 struct HistoryRefChips: View {
   let refs: [String]
+  /// The text colour of a row on the accent fill (`InspectorRowHighlight.foreground`): the chips
+  /// take it, on a light wash of it, since the grey capsule reads dark there. Nil keeps their own.
+  var onAccent: Color? = nil
 
   /// The most chips a row ever shows: more never fit the inspector's width. It bounds the layouts
   /// `ViewThatFits` builds, which would otherwise be every count from all of them down to none,
@@ -498,7 +516,10 @@ struct HistoryRefChips: View {
       .font(.caption2)
       .lineLimit(1)
       .padding(.horizontal, 5).padding(.vertical, 1)
-      .background(.quaternary, in: Capsule())
+      .foregroundStyle(onAccent.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.primary))
+      .background(
+        onAccent.map { AnyShapeStyle($0.opacity(0.25)) } ?? AnyShapeStyle(.quaternary),
+        in: Capsule())
   }
 }
 
