@@ -60,6 +60,21 @@ final class FileTreeEditingTests: XCTestCase {
     XCTAssertNil(tree.selectedPath)
   }
 
+  /// A deleted item's selection goes to the row after it and everything in it, or else the row
+  /// before it, so ⌘⌫ again deletes the next item.
+  func testADeletedItemsSelectionGoesToItsNeighbour() {
+    let roots = FileTreeBuilder.build(
+      from: ["lib/x.rb", "src/a.rb", "src/b.rb", "README"], ignored: [])
+    let rows = FileTreeBuilder.flatten(roots, expanded: ["src"])
+    XCTAssertEqual(FileTreeModel.neighbour(of: "src", in: rows), "README")
+    XCTAssertEqual(FileTreeModel.neighbour(of: "src/a.rb", in: rows), "src/b.rb")
+    XCTAssertEqual(FileTreeModel.neighbour(of: "README", in: rows), "src/b.rb")
+    XCTAssertEqual(FileTreeModel.neighbour(of: "lib", in: rows), "src")
+    let one = FileTreeBuilder.flatten(
+      FileTreeBuilder.build(from: ["only"], ignored: []), expanded: [])
+    XCTAssertNil(FileTreeModel.neighbour(of: "only", in: one))
+  }
+
   // MARK: File tabs in every window
 
   func testRenameRetargetsAndDeleteClosesTheTabsOfThatFolder() throws {

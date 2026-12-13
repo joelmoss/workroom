@@ -958,12 +958,29 @@ final class FileTreeModel: ObservableObject {
     }
   }
 
-  /// The item at `path` is gone: nothing in it stays open, selected or shown.
+  /// The item at `path` is gone: nothing in it stays open, selected or shown. A selection in it
+  /// moves to the row after it, or else the row before it, and that row takes the keyboard, as in
+  /// Xcode's navigator: ⌘⌫ again deletes the next item, and the keyboard never drops out of the
+  /// tree with the row it was on.
   func noteDeleted(_ path: String) {
-    createdFolders = createdFolders.filter { !FileDocuments.path($0, isAtOrUnder: path) }
-    let kept = expanded.filter { !FileDocuments.path($0, isAtOrUnder: path) }
+    let inside = { (other: String) in FileDocuments.path(other, isAtOrUnder: path) }
+    let selectionWent = selectedPath.map(inside) ?? false
+    let neighbour = selectionWent ? Self.neighbour(of: path, in: rows) : nil
+    createdFolders = createdFolders.filter { !inside($0) }
+    let kept = expanded.filter { !inside($0) }
     if kept != expanded { expanded = kept }
-    if let selectedPath, FileDocuments.path(selectedPath, isAtOrUnder: path) { clearSelection() }
+    guard selectionWent else { return }
+    clearSelection()
+    if let neighbour { selectAfterListing(neighbour, focus: true) }
+  }
+
+  /// The row after `path` and everything in it, or else the row before it: where the selection
+  /// goes when the item at `path` does.
+  nonisolated static func neighbour(of path: String, in rows: [FileTreeRow]) -> String? {
+    let items = rows.filter { $0.note == nil }.map(\.node.path)
+    guard let index = items.firstIndex(of: path) else { return nil }
+    let after = items[(index + 1)...].first { !FileDocuments.path($0, isAtOrUnder: path) }
+    return after ?? (index > 0 ? items[index - 1] : nil)
   }
 
   /// The folders the tree made. One removed outside the app goes at the next listing
