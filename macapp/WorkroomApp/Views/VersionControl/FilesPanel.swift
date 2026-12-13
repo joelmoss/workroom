@@ -155,6 +155,16 @@ struct FilesPanel: View {
                 }
                 model.didScrollToReveal(scroll)
               }
+              // A name row starts where it may be scrolled away (the top of a long tree, the first
+              // child of a folder far above): it is brought into view, so the list builds it and
+              // it takes the keyboard.
+              .onChange(of: editing.draft) { _, draft in
+                guard let draft else { return }
+                let (target, anchor) = Self.nameRowScroll(draft, shownFolder: model.shownFolder)
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                  proxy.scrollTo(target, anchor: anchor)
+                }
+              }
             }
           }
         }
@@ -186,11 +196,13 @@ struct FilesPanel: View {
     let selected = model.selectedPath
     let draft = editing.draft
     let operations = FileTreeRowOperations.Values(
-      deletesToBin: store.fileTreeDeletesToBin, unavailableReason: editing.unavailableReason)
+      deletesToBin: store.fileTreeDeletesToBin, unavailableReason: editing.unavailableReason,
+      naming: editing.committing)
     return LazyVStack(alignment: .leading, spacing: 0) {
       // A new item in the tree's top folder: its row comes first.
       if case .new(let folder, let kind) = draft, folder == model.shownFolder {
         nameRow(depth: 0, isFolder: kind == .folder, isRename: false)
+          .id(Self.topNameRowID)
       }
       ForEach(capped, id: \.id) { row in
         if let note = row.note {
@@ -243,6 +255,21 @@ struct FilesPanel: View {
 
   // MARK: Operations (#902)
 
+  /// The id of a new item's name row at the tree's top: no listed row has it, as no path is empty.
+  static let topNameRowID = ""
+
+  /// Where the list scrolls when `draft` starts: its name row at the tree's top, the folder whose
+  /// first child it is, or the row it renames.
+  nonisolated static func nameRowScroll(_ draft: FileTreeEditing.Draft, shownFolder: String)
+    -> (id: String, anchor: UnitPoint)
+  {
+    switch draft {
+    case .new(let folder, _) where folder == shownFolder: (topNameRowID, .top)
+    case .new(let folder, _): (folder, .center)
+    case .rename(let path, _): (path, .center)
+    }
+  }
+
   /// A click selects the row and gives the tree the keyboard.
   private func select(_ path: String) {
     model.userSelected(path)
@@ -277,7 +304,8 @@ struct FilesPanel: View {
 
   /// The menu of the tree's empty space: a new item at its top.
   @ViewBuilder private var emptySpaceMenu: some View {
-    let reason = editing.unavailableReason
+    let reason =
+      editing.unavailableReason ?? (editing.committing ? FileTreeRowOperations.namingProblem : nil)
     let top = model.shownFolder
     Button {
       store.beginNewFileTreeItem(.file, in: top)
@@ -297,10 +325,6 @@ struct FilesPanel: View {
     .accessibilityIdentifier("files.menu.newFolder")
   }
 
-  /// The tree's keys while it has the keyboard: ↑ and ↓ move the selection, → opens a folder and
-  /// ← closes it (or goes to its folder), Return opens the selected file or folder, ⌘⌫ deletes the
-  /// selected item. Not shortcuts in the registry: they act only on the tree with the keyboard, as
-  /// Finder's do on its list, and a terminal keeps its own ⌘⌫ (#902).
   /// ⌘⌫ while the tree has the keyboard: a key equivalent, which reaches the window's buttons and
   /// menus, never `onKeyPress`. Shown only while the tree is focused, so a terminal or a file tab
   /// keeps its own ⌘⌫.
@@ -319,6 +343,10 @@ struct FilesPanel: View {
     .accessibilityHidden(true)
   }
 
+  /// The tree's keys while it has the keyboard: ↑ and ↓ move the selection, → opens a folder and
+  /// ← closes it (or goes to its folder), Return opens the selected file or folder (⌘⌫ is
+  /// `deleteKey`). Not shortcuts in the registry: they act only on the tree with the keyboard, as
+  /// Finder's do on its list (#902).
   private func handleKey(_ press: KeyPress, rows: [FileTreeRow], proxy: ScrollViewProxy) -> Bool {
     guard editing.draft == nil else { return false }
     let items = rows.filter { $0.note == nil }
@@ -373,7 +401,12 @@ struct FileTreeRowOperations {
     var deletesToBin: Bool
     /// Why nothing is offered: the host's Workroom is too old.
     var unavailableReason: String?
+    /// A new or changed name is being saved: no other name row starts until it is
+    /// (`FileTreeEditing.begin`).
+    var naming = false
   }
+
+  static let namingProblem = "Wait for the name being saved."
 
   let values: Values
   let newFile: () -> Void
@@ -553,9 +586,7 @@ struct FileTreeRowView: View, Equatable {
       ZStack {
         Image(systemName: "chevron.right")
           .font(.system(size: 9, weight: .semibold))
-          .foregroundStyle(
-            highlight.foreground(tokens).map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary)
-          )
+          .foregroundStyle(highlight.style(.secondary, tokens))
           .rotationEffect(.degrees(isExpanded ? 90 : 0))
           .opacity(node.isDirectory && !isReading && !isBusy ? 1 : 0)
         if isReading || isBusy {
@@ -618,7 +649,9 @@ struct FileTreeRowView: View, Equatable {
       operations.values.unavailableReason
       ?? (canChange ? nil : FileTreeRowOperations.gitProblem)
       ?? (isBusy ? "Wait for the operation on “\(node.name)” to finish." : nil)
-    let newItemProblem = blocked ?? FileTreeRowOperations.newItemProblem(node)
+    let naming = operations.values.naming ? FileTreeRowOperations.namingProblem : nil
+    let newItemProblem = blocked ?? naming ?? FileTreeRowOperations.newItemProblem(node)
+    let renameProblem = blocked ?? naming
     Button(action: operations.newFile) {
       Label("New File", systemImage: "doc.badge.plus")
     }
@@ -635,8 +668,8 @@ struct FileTreeRowView: View, Equatable {
     Button(action: operations.rename) {
       Label("Rename", systemImage: "pencil")
     }
-    .disabled(blocked != nil)
-    .help(blocked ?? "Rename “\(node.name)”")
+    .disabled(renameProblem != nil)
+    .help(renameProblem ?? "Rename “\(node.name)”")
     .accessibilityIdentifier("files.menu.rename")
     Button(action: operations.duplicate) {
       Label("Duplicate", systemImage: "plus.square.on.square")

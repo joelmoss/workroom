@@ -129,6 +129,8 @@ final class RemoteWorkroomRoutingTests: XCTestCase {
       { _ = try await router.reader(for: remote) },
       { _ = try await router.files(for: remote) },
       { _ = try await router.writer(for: remote) },
+      // A Files tree operation (#902): the user asked for it, so a reconnect is joined.
+      { _ = try await router.fileOperator(for: remote) },
     ]
     for attempt in attempts {
       do {
@@ -140,7 +142,7 @@ final class RemoteWorkroomRoutingTests: XCTestCase {
     }
     _ = try await router.files(for: local)
     let hosts = await connects.hosts
-    XCTAssertEqual(hosts, [remote.host, remote.host, remote.host])
+    XCTAssertEqual(hosts, [remote.host, remote.host, remote.host, remote.host])
   }
 
   // Value: protects=an asleep boxd box reads as asleep (moon, no alarm), not as a broken repository;

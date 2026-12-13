@@ -216,6 +216,43 @@ final class RevealInFilesTests: XCTestCase {
     try await waitUntil { !model.rows.contains { $0.node.path == "lib" } }
   }
 
+  /// An empty folder the tree made moves and goes with a rename or a delete at once: git never
+  /// lists it, so no listing would take the old row away.
+  func testAMadeFolderFollowsItsRenameAndDelete() async throws {
+    let dir = try checkout()
+    let service = RevealFileService()
+    let model = model(service)
+    model.activate(path: dir)
+    try await waitUntil { model.state == .loaded }
+    model.noteCreated("made", isFolder: true)
+    XCTAssertTrue(model.rows.contains { $0.node.path == "made" })
+    model.noteRenamed(from: "made", to: "named")
+    XCTAssertFalse(model.rows.contains { $0.node.path == "made" }, "the old row goes")
+    XCTAssertTrue(model.rows.contains { $0.node.path == "named" }, "the new one shows")
+    model.noteDeleted("named")
+    XCTAssertFalse(model.rows.contains { $0.node.path == "named" })
+  }
+
+  /// The row after a deleted item takes the selection, and the keyboard, even when a listing
+  /// without the item lands while the delete runs: the neighbour is read before it starts.
+  func testADeleteSelectsTheNextRowThoughAListingLandsFirst() async throws {
+    let dir = try checkout()
+    let service = RevealFileService()
+    service.extra = ["a1.txt", "a2.txt"]
+    let model = model(service)
+    model.activate(path: dir)
+    try await waitUntil { model.rows.contains { $0.node.path == "a2.txt" } }
+    model.userSelected("a1.txt")
+    let neighbour = model.neighbourIfDeleted("a1.txt")
+    XCTAssertEqual(neighbour, "a2.txt")
+    service.extra = ["a2.txt"]
+    model.reload()
+    try await waitUntil { !model.rows.contains { $0.node.path == "a1.txt" } }
+    model.noteDeleted("a1.txt", neighbour: neighbour)
+    try await waitUntil { model.selectedPath == "a2.txt" }
+    XCTAssertEqual(model.focusedAfterReveal, "a2.txt")
+  }
+
   /// A path the tree doesn't have selects nothing, with its folders open as far as they go.
   func testAPathTheTreeLacksSelectsNothing() async throws {
     let dir = try checkout()

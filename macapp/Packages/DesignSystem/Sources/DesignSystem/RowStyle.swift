@@ -110,4 +110,9 @@ public enum InspectorRowHighlight: Equatable, Sendable {
   public func foreground(_ tokens: ThemeTokens) -> Color? {
     self == .selectedWithKeyboard ? tokens.accentForeground : nil
   }
+
+  /// A text or icon's style on the row: `own`, or the accent's contrasting colour on the accent.
+  public func style(_ own: some ShapeStyle, _ tokens: ThemeTokens) -> AnyShapeStyle {
+    foreground(tokens).map { AnyShapeStyle($0) } ?? AnyShapeStyle(own)
+  }
 }

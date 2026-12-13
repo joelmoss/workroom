@@ -181,6 +181,23 @@ final class FollowedFilesTests: XCTestCase {
     XCTAssertEqual(store.fileTree.focusedAfterReveal, "src/made.swift")
   }
 
+  /// Value: protects=an operation's item in a tree shown at an ignored folder (#902 review);
+  /// fails_when=the git listing the operation starts lands before the disk read and drops the
+  /// item as missing; why_new=review; seam=AppStore + FileTreeModel; no_claim=the scroll
+  func testAnOperationsItemIsSelectedInATreeShownAtAnIgnoredFolder() async throws {
+    let store = makeStore()
+    let tab = try await openTerminal(store)
+    let root = repo("app")
+    sh("mkdir -p build && printf 'build/\\n' > .gitignore", in: root)
+    try await cd(store, tab, root + "/build")
+
+    write(root + "/build/made.txt")
+    store.fileTree.selectAfterListing("build/made.txt")
+    store.fileTree.reloadAfterChange()
+    await eventually { store.fileTree.selectedPath == "build/made.txt" }
+    XCTAssertEqual(store.fileTree.focusedAfterReveal, "build/made.txt")
+  }
+
   /// Value: protects=Files re-rooting when the followed folder becomes its own repository (Codex
   /// on #812); fails_when=a `git init` in a followed subfolder leaves Files' activation key alone
   /// (same folder, same path shown), so the tree stays rooted in the parent repository while file

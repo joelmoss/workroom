@@ -192,6 +192,10 @@ final class FileTreeModel: ObservableObject {
   /// landed: a reveal for an item an operation made waits for a read started after it (#902).
   private var readsStarted = 0
   private var readsLanded = 0
+  /// The latest-started plain read that has landed. A tree shown at a folder git lists nothing in
+  /// (`readsSubfolderFromDisk`) learns what it holds only from these: a git listing landing first
+  /// says nothing about an item made there.
+  private var plainReadsLanded = 0
   private var listing: Listing?
   /// A reload arrived while `listing` was in flight for the same location: run exactly one more when
   /// it finishes, so the tree still ends up reflecting the LAST change.
@@ -950,7 +954,7 @@ final class FileTreeModel: ObservableObject {
     func moved(_ path: String) -> String {
       FileDocuments.path(path, isAtOrUnder: old) ? new + path.dropFirst(old.count) : path
     }
-    createdFolders = Set(createdFolders.map(moved))
+    setCreatedFolders(Set(createdFolders.map(moved)))
     let renamed = Set(expanded.map(moved))
     if renamed != expanded { expanded = renamed }
     if let selectedPath, FileDocuments.path(selectedPath, isAtOrUnder: old) {
@@ -958,20 +962,36 @@ final class FileTreeModel: ObservableObject {
     }
   }
 
+  /// Where the selection goes if the item at `path` goes: read before the operation starts, while
+  /// the tree still shows the item, since a listing may land first and take its row away.
+  func neighbourIfDeleted(_ path: String) -> String? {
+    guard let selectedPath, FileDocuments.path(selectedPath, isAtOrUnder: path) else { return nil }
+    return Self.neighbour(of: path, in: rows)
+  }
+
   /// The item at `path` is gone: nothing in it stays open, selected or shown. A selection in it
-  /// moves to the row after it, or else the row before it, and that row takes the keyboard, as in
-  /// Xcode's navigator: ⌘⌫ again deletes the next item, and the keyboard never drops out of the
-  /// tree with the row it was on.
-  func noteDeleted(_ path: String) {
+  /// moves to `neighbour` (`neighbourIfDeleted`, read before the delete), and that row takes the
+  /// keyboard, as in Xcode's navigator: ⌘⌫ again deletes the next item, and the keyboard never
+  /// drops out of the tree with the row it was on.
+  func noteDeleted(_ path: String, neighbour: String? = nil) {
     let inside = { (other: String) in FileDocuments.path(other, isAtOrUnder: path) }
-    let selectionWent = selectedPath.map(inside) ?? false
-    let neighbour = selectionWent ? Self.neighbour(of: path, in: rows) : nil
-    createdFolders = createdFolders.filter { !inside($0) }
+    // A neighbour says the selection was in the item when the delete started: a listing that
+    // landed since may have cleared it already.
+    let selectionWent = neighbour != nil || (selectedPath.map(inside) ?? false)
+    setCreatedFolders(createdFolders.filter { !inside($0) })
     let kept = expanded.filter { !inside($0) }
     if kept != expanded { expanded = kept }
     guard selectionWent else { return }
-    clearSelection()
+    if selectedPath.map(inside) ?? false { clearSelection() }
     if let neighbour { selectAfterListing(neighbour, focus: true) }
+  }
+
+  /// The folders the tree made are now `folders`: the tree is built again when they changed, since
+  /// a listing never names an empty folder, and so never shows one going or moving (#902).
+  private func setCreatedFolders(_ folders: Set<String>) {
+    guard folders != createdFolders else { return }
+    createdFolders = folders
+    reroot()
   }
 
   /// The row after `path` and everything in it, or else the row before it: where the selection
@@ -1107,7 +1127,7 @@ final class FileTreeModel: ObservableObject {
       if let after = pending.after {
         // The selection stays where the operation put it until a read that started after it
         // says the item isn't there.
-        guard readsLanded > after else { break }
+        guard (readsSubfolderFromDisk ? plainReadsLanded : readsLanded) > after else { break }
         pendingReveal = nil
         if selectedPath == pending.path { selectedPath = nil }
       } else {
@@ -1269,6 +1289,7 @@ final class FileTreeModel: ObservableObject {
       self.setRoots(self.plainTree(base))
       if self.state != .loaded { self.state = .loaded }
       self.readsLanded = max(self.readsLanded, number)
+      self.plainReadsLanded = max(self.plainReadsLanded, number)
       self.applyPendingReveal()
       // A folder left open in an ignored one reads now it shows again.
       if ignored { self.readOpenIgnoredFolders(unreadOnly: true) }

@@ -40,10 +40,7 @@ struct ChangedFileRow: View, Equatable {
     InspectorRowHighlight(selected: isSelected, hasKeyboard: hasKeyboard, hovering: hovering)
   }
 
-  /// `style`, or the colour a selected row with the keyboard gives all its text.
-  private func onRow(_ style: some ShapeStyle) -> AnyShapeStyle {
-    highlight.foreground(tokens).map { AnyShapeStyle($0) } ?? AnyShapeStyle(style)
-  }
+  private func onRow(_ own: some ShapeStyle) -> AnyShapeStyle { highlight.style(own, tokens) }
 
   #if DEBUG
     /// Body evaluations across all rows this process — the Changes-panel counterpart of

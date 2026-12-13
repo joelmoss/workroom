@@ -40,7 +40,10 @@ final class FileTreeEditing: ObservableObject {
   /// The name row's text and error.
   let field = FileTreeNameField()
 
+  /// Starts `draft`, unless one is being committed: its reply would end the new one, or show its
+  /// error under it. New File, New Folder and Rename are offered again once it ends.
   func begin(_ draft: Draft, name: String = "") {
+    guard !committing else { return }
     self.draft = draft
     committing = false
     field.start(name)
