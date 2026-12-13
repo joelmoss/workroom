@@ -4,9 +4,11 @@ import AppKit
 /// `NSTextView` does: with wrap on, a line that wraps is several (#894).
 ///
 /// A line's rows are its fragments when it is laid out at the current width. A line out of view is
-/// typeset to count them, without being laid out, and a long line's rows are all broken, so no
-/// count comes from an estimate. That costs about 80 ms a megabyte of code, once: the count of rows
-/// before each line is kept, and an edit forgets it only from the edited line on.
+/// broken into rows to count them, without being laid out, and a long line's rows are broken as
+/// far as asked, so no count comes from an estimate. The first ask at the end of a file costs about
+/// 35 ms a megabyte of code (200 of mixed scripts), once: the count of rows before each line is
+/// kept, and an edit forgets it only from the edited line on. A long line keeps its rows up to an
+/// edit in it.
 final class AccessibilityRows {
   /// What a line's rows depend on, besides its text: a change forgets every count.
   struct Key: Equatable {
@@ -24,18 +26,74 @@ final class AccessibilityRows {
   var rowsBefore: [Int] = [0]
   /// The rows of the line asked about last, by line, in offsets from its start.
   var lastLine: (line: TextLine, rows: [NSRange])?
+  /// The rows of the long line asked about last, broken from its start as far as was asked, and
+  /// kept through an edit up to a little before it: typing in a minified file breaks only the
+  /// rows from the edit to the caret, not the whole line, each keystroke.
+  var longLine: LongLine?
 
-  /// Forgets the rows of line `index` and every line after it.
+  struct LongLine {
+    let line: TextLine
+    /// Where the line starts in the text, and its length with its line break.
+    var location: Int
+    var length: Int
+    var lengths: [Int]
+    /// Whether `lengths` run to the line's end.
+    var isComplete: Bool
+
+    var broken: Int { lengths.reduce(0, +) }
+  }
+
+  /// Forgets the rows of line `index` and every line after it, and a long line's rows.
   func invalidate(fromLine index: Int) {
     if rowsBefore.count > index + 1 {
       rowsBefore.removeSubrange((index + 1)...)
     }
     lastLine = nil
+    longLine = nil
+  }
+
+  /// After an edit that replaced `replaced` (in the text before it) with text `delta` longer, in
+  /// line `index` (`line`, now at `lineRange`): forgets the rows from that line on,
+  /// but a long line keeps its rows: all of them for an edit in a line before or after it, and
+  /// those that end well before the edit for one in it. Any edit that joins it to another line or
+  /// splits it forgets them.
+  func edited(line: TextLine?, index: Int, lineRange: NSRange, replaced: NSRange, delta: Int) {
+    let kept = longLine
+    invalidate(fromLine: index)
+    guard var long = kept else { return }
+    let location = replaced.location
+    if long.line === line {
+      // Its own edit, within it: a merge with the line before keeps one of their lines but starts
+      // elsewhere, and one that takes its line break joins the next line to it.
+      guard lineRange.location == long.location, replaced.max < long.location + long.length
+      else { return }
+      // Return in it ends it sooner: the rest is a new line.
+      long.length = lineRange.length
+      // A row's break reads a little past its end, to shape the text there.
+      let offset = location - lineRange.location
+      var end = 0
+      var count = 0
+      for length in long.lengths {
+        guard end + length + LongLineRows.shapingContext < offset else { break }
+        end += length
+        count += 1
+      }
+      long.lengths.removeSubrange(count...)
+      long.isComplete = false
+    } else if replaced.max < long.location {
+      // In a line before it, short of the line break that ends that line.
+      long.location += delta
+    } else if location < long.location + long.length {
+      // Over its start or into it from another line: a line joined to it or split from it.
+      return
+    }
+    longLine = long
   }
 
   func removeAll() {
     rowsBefore = [0]
     lastLine = nil
+    longLine = nil
     key = nil
   }
 }
@@ -48,8 +106,9 @@ extension TextLayoutManager {
       let position = lineStorage.getLine(atOffset: offset) ?? lineStorage.last
     else { return nil }
     let before = rowsBefore(line: position.index)
-    let rows = rowRanges(of: position)
     let inLine = offset - position.range.location
+    // Only as far as the offset: typing in a long line breaks only the rows from the edit on.
+    let rows = rowRanges(of: position, through: inLine)
     let row = rows.lastIndex { $0.location <= inLine } ?? 0
     return before + row
   }
@@ -132,14 +191,65 @@ extension TextLayoutManager {
     return rowRanges(of: position).count
   }
 
-  /// The rows of a line, in offsets from its start: always at least one.
-  func rowRanges(of position: TextLineStorage<TextLine>.TextLinePosition) -> [NSRange] {
+  /// The rows of a line, in offsets from its start: always at least one. With `through`, a long
+  /// line's rows may stop after the one holding that offset: the rest aren't broken.
+  func rowRanges(
+    of position: TextLineStorage<TextLine>.TextLinePosition, through offset: Int? = nil
+  ) -> [NSRange] {
     validateAccessibilityKey()
     let line = position.data
     if let last = accessibilityRows.lastLine, last.line === line { return last.rows }
+    if let rows = longLineRows(of: position, through: offset) { return rows }
     let rows = measureRows(of: position)
     accessibilityRows.lastLine = (line, rows)
     return rows
+  }
+
+  /// A line laid out a row at a time: its rows, broken as it breaks them, from those kept since it
+  /// was last asked about. Nil for any other line.
+  private func longLineRows(
+    of position: TextLineStorage<TextLine>.TextLinePosition, through offset: Int?
+  ) -> [NSRange]? {
+    guard let textStorage, position.range.length > 0 else { return nil }
+    let line = position.data
+    let displayData = TextLine.DisplayData(
+      maxWidth: maxLineLayoutWidth, lineHeightMultiplier: lineHeightMultiplier,
+      estimatedLineHeight: estimateLineHeight(), breakStrategy: lineBreakStrategy)
+    let lineAttachments = attachments.getAttachmentsStartingIn(position.range)
+    guard
+      TextLine.laysOutRows(
+        length: position.range.length, displayData: displayData, attachments: lineAttachments,
+        hasRows: line.longRows != nil)
+    else { return nil }
+    let location = position.range.location
+    let total = position.range.length
+    let text: Typesetter.LineText = {
+      textStorage.attributedSubstring(from: $0.translate(location: location))
+    }
+    var long = accessibilityRows.longLine
+    if long.map({ $0.line !== line || $0.location != location || $0.length != total }) ?? true {
+      long = AccessibilityRows.LongLine(
+        line: line, location: location, length: total, lengths: [], isComplete: false)
+    }
+    guard var long else { return nil }
+    let broken = long.broken
+    if !long.isComplete, broken <= offset ?? total {
+      let breakWidth =
+        displayData.maxWidth < .greatestFiniteMagnitude
+        ? displayData.maxWidth : TextLine.wideWrapWidth(of: text)
+      long.lengths += LongLineRows(
+        rows: TextLineStorage<LineFragment>(), length: total, displayData: displayData,
+        breakWidth: breakWidth
+      ).rowLengths(text: text, from: broken, through: offset)
+      long.isComplete = long.broken >= total
+    }
+    accessibilityRows.longLine = long
+    if long.isComplete { return Self.ranges(lengths: long.lengths, total: total) }
+    var start = 0
+    return long.lengths.map { length in
+      defer { start += length }
+      return NSRange(location: start, length: length)
+    }
   }
 
   private func measureRows(of position: TextLineStorage<TextLine>.TextLinePosition) -> [NSRange] {
@@ -153,20 +263,6 @@ extension TextLayoutManager {
     let location = position.range.location
     let text: Typesetter.LineText = {
       textStorage.attributedSubstring(from: $0.translate(location: location))
-    }
-    // A line laid out a row at a time: all its rows, broken as it breaks them.
-    if TextLine.laysOutRows(
-      length: position.range.length, displayData: displayData, attachments: lineAttachments,
-      hasRows: line.longRows != nil)
-    {
-      let breakWidth =
-        displayData.maxWidth < .greatestFiniteMagnitude
-        ? displayData.maxWidth : TextLine.wideWrapWidth(of: text)
-      let lengths = LongLineRows(
-        rows: TextLineStorage<LineFragment>(), length: position.range.length,
-        displayData: displayData, breakWidth: breakWidth
-      ).allRowLengths(text: text)
-      return Self.ranges(lengths: lengths, total: position.range.length)
     }
     if !wrapLines { return whole }
     // A line laid out at this width has its rows already. Exactly this width: layout counts a line

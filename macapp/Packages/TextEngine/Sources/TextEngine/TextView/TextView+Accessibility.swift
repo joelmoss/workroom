@@ -185,13 +185,36 @@ extension TextView {
     layoutManager.accessibilityRange(ofRow: line) ?? .notFound
   }
 
-  /// The character at a point on the screen; the end of a row past its last character.
+  /// The character whose glyph is under a point on the screen, as `NSTextView` finds it: either
+  /// half of the glyph. None past a row's last character or a line's end, where `NSTextView`
+  /// answers with an empty range.
   override open func accessibilityRange(for point: NSPoint) -> NSRange {
     guard let window else { return .notFound }
     let local = convert(window.convertPoint(fromScreen: point), from: nil)
-    guard let location = layoutManager.textOffsetAtPoint(local) else { return .notFound }
-    guard location < documentRange.length else { return NSRange(location: location, length: 0) }
-    return textStorage.mutableString.rangeOfComposedCharacterSequence(at: location)
+    // The caret's hit test gives the boundary nearest the point: the character under it is the
+    // one after that boundary or the one before.
+    guard let boundary = layoutManager.textOffsetAtPoint(local) else { return .notFound }
+    let text = textStorage.mutableString
+    var candidates: [NSRange] = []
+    if boundary < text.length {
+      candidates.append(text.rangeOfComposedCharacterSequence(at: boundary))
+    }
+    if boundary > 0 { candidates.append(text.rangeOfComposedCharacterSequence(at: boundary - 1)) }
+    for character in candidates {
+      // A line break draws nothing: a point past a line's end is on no character.
+      if text.character(at: character.location) == 0x0A
+        || text.character(at: character.location) == 0x0D
+      {
+        continue
+      }
+      for rect in layoutManager.rectsFor(range: character)
+      where rect.minX <= local.x && local.x < rect.maxX && rect.minY <= local.y
+        && local.y < rect.maxY
+      {
+        return character
+      }
+    }
+    return .notFound
   }
 
   override open func accessibilityRange(for index: Int) -> NSRange {

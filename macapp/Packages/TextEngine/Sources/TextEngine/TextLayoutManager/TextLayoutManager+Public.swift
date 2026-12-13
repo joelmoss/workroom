@@ -311,7 +311,7 @@ extension TextLayoutManager {
         CGRect(
           x: edgeInsets.left, y: line.yPos + top, width: rows.breakWidth, height: bottom - top))
     }
-    return rects.boundingRect()
+    return rects.unionRect()
   }
 
   /// The parts of `line` in and near the view, from the line's top: where a long line's rows are

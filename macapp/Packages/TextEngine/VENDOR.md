@@ -86,27 +86,38 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   (#894):
   - Lines are rows on screen, counted in UTF-16 units. `AccessibilityRows` keeps the count of rows
     before each line, cut back from an edited line and dropped when the width, break strategy or
-    line height changes. A line laid out at the width uses its fragments, a long line its
-    `LongLineRows.allRowLengths`, and any other line breaks with `RowBreaker` alone, which
-    breaks where the typesetter does. Upstream answered lines as text lines, and from estimates.
-  - Frames are in screen coordinates (upstream gave the view's), an empty range's is the caret's,
-    and `CGRect` arrays' `boundingRect()` takes every rect's edges (upstream took the right edge
-    from the lowest rect). `rowsFor(range:in:)` clips the range to the line, so a range over
-    several lines keeps the rows after the first.
+    line height changes. A line laid out at the width uses its fragments; a short ASCII line
+    narrower than the width at the font's widest glyph is one row; a long line breaks with
+    `LongLineRows.rowLengths` (new) only as far as asked, keeping its rows up to an edit in it; and
+    any other line breaks with `RowBreaker` alone, which breaks where the typesetter does.
+    Upstream answered lines as text lines, and from estimates.
+  - Frames are in screen coordinates (upstream gave the view's), and an empty range's is the
+    caret's. They are the new `unionRect()` of the rows, which takes every rect's edges;
+    `boundingRect()`, which takes the right edge from the lowest rect, stays as upstream has it for
+    scrolling a selection into view. `rowsFor(range:in:)` clips the range to the line, so a range
+    over several lines keeps the rows after the first.
+  - A point finds the character whose glyph is under it, either half, and none past a row or a
+    line's end. Upstream gave the caret's nearest boundary.
   - The attributed string carries the AX keys another process can read: font, the syntax colour
     from the `ColourTable` (or the text colour) and a composition's underlines. AppKit's keys made
     `AXAttributedStringForRange` fail outside the app. The style range is the colour run, found by
-    stepping across lines in the tree (`TextLineStorage.position(before:)`) and kept until the
-    colour or text changes.
+    stepping across lines in the tree and kept until the colour or text changes.
+    `TextLineStorage.position(before:)` is new for it: the in-order predecessor, as
+    `position(after:)` is the successor.
   - `AXTextInputMarkedRange` (the legacy attribute API, as `NSTextView`), no label of its own (the
     app sets it), a value set only when editable and undoable, and the insertion point's line
     `NSNotFound` for a selection.
   - Notifications: `.valueChanged` once an edit and when the text is replaced, `.layoutChanged`
-    when the rows move (`takeRowsChanged`, from `layout()`).
+    when the rows move (`takeRowsChanged`, from `layout()`). The edit's comes through a new
+    `TextLayoutManagerDelegate.layoutManagerDidEditText()`, empty by default, which the layout
+    manager calls after each character edit.
 - Marked text keeps the input method's clauses: `setMarkedText` keeps each run's underline style
-  and colour (`MarkedTextManager.setClauses`), and they are drawn at draw time, never stored. A
-  composition without them gets one underline in the text colour, as before. The selection
-  inside the composition is the input method's, not its end, and an empty composition ends it.
+  and colour (`MarkedTextManager.setClauses`), and they are drawn at draw time, never stored.
+  `MarkedRanges` holds `runs` (a range and its attributes each) where upstream held `ranges` and
+  one set of attributes; `TextLine` and `Typesetter` apply each run's. A composition without
+  clauses gets one underline in the text colour, as before. The selection inside the composition
+  is the input method's, not its end, for a screen reader, but draws no fill there: the clause
+  being converted shows by its thick underline, as in `NSTextView`. An empty composition ends it.
 - Page Up, Page Down, Home and End without Shift scroll and leave the selection, as in
   `NSTextView` (`scrollPageUp`, `scrollPageDown`, `scrollToBeginningOfDocument`,
   `scrollToEndOfDocument`). Upstream had none of them, and nothing else on the responder chain

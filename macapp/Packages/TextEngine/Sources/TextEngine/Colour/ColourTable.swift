@@ -331,12 +331,12 @@ struct LineColour {
     }
   }
 
-  /// Whether the chunk has been coloured since it was last cleared, with spans or without.
   /// Whether no span colours any of the line: it draws in the text's own colour throughout.
   var hasNoSpans: Bool {
     chunks.allSatisfy { $0?.isEmpty ?? true }
   }
 
+  /// Whether the chunk has been coloured since it was last cleared, with spans or without.
   func hasColour(chunk: Int) -> Bool {
     chunk < chunks.count && chunks[chunk] != nil
   }

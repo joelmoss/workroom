@@ -88,7 +88,15 @@ extension TextSelectionManager {
     let fillRects = getFillRects(in: rect, for: textSelection)
     textSelection.boundingRect = fillRects.boundingRect()
 
-    context.fill(fillRects)
+    // The clause an input method converts is selected, for a screen reader, but drawn only with
+    // its thick underline, as NSTextView draws it (#894).
+    let isInComposition =
+      layoutManager?.markedTextManager.markedRanges.contains {
+        $0.location <= textSelection.range.location && textSelection.range.max <= $0.max
+      } ?? false
+    if !isInComposition {
+      context.fill(fillRects)
+    }
     context.restoreGState()
   }
 

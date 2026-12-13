@@ -40,8 +40,12 @@ extension TextLayoutManager: NSTextStorageDelegate {
     // Every line before the edit keeps its rows; the text view tells a screen reader of the new
     // value, as NSTextView does (#894).
     defer {
-      accessibilityRows.invalidate(
-        fromLine: lineStorage.getLine(atOffset: editedRange.location)?.index ?? 0)
+      let edited = lineStorage.getLine(atOffset: editedRange.location)
+      accessibilityRows.edited(
+        line: edited?.data, index: edited?.index ?? 0,
+        lineRange: edited?.range ?? NSRange(location: 0, length: 0),
+        replaced: NSRange(location: editedRange.location, length: editedRange.length - delta),
+        delta: delta)
       colourTable.lastRun = nil
       delegate?.layoutManagerDidEditText()
     }
