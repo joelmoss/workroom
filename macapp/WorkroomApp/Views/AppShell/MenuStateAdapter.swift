@@ -88,7 +88,8 @@ struct MenuStateAdapter: ViewModifier {
           // workroom opening or emptying re-runs this body, and its tabs' titles, agents and
           // progress do not.
           canSwitchWorkrooms: QuickSwitcher.canSwitchWorkrooms() && !modal,
-          canMoveWorkroom: store.selectedTargetID.map(store.canMoveWorkroom) == true && !modal,
+          canMoveWorkroom: store.selectedTargetID.map(store.canMoveWorkroomToNewWindow) == true
+            && !modal,
           modalPresented: modal))
   }
 

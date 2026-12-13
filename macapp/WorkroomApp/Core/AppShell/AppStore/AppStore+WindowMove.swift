@@ -246,16 +246,20 @@ extension AppStore {
 }
 
 extension AppStore {
-  /// Whether `sid`'s workroom can move to another window: it has terminals here, no create is still
-  /// setting it up (#444 Q18), and it is not this window's only workroom, which would only leave an
-  /// empty window behind. Every route asks this: the drags and every menu item.
+  /// Whether `sid`'s workroom can move into another window: it has terminals here, and no create is
+  /// still setting it up (#444 Q18). A window's last workroom can too, leaving its window empty
+  /// (#790). Every route asks this: the drags and every menu item.
   func canMoveWorkroom(_ sid: SidebarID) -> Bool {
     guard let target = target(for: sid) else { return false }
     // Not while its host is still asked for its layout: that answer restores into this window.
     return terminals.tabCount(forTargetID: target.id) > 0
       && !lifecycle.isCreationBlocking(target.id)
       && !hostLayouts.fetching.contains(target.id)
-      && hasWorkroomTarget(otherThan: sid)
+  }
+
+  /// Tearing off the only workroom would just replace its window with another one.
+  func canMoveWorkroomToNewWindow(_ sid: SidebarID) -> Bool {
+    canMoveWorkroom(sid) && hasWorkroomTarget(otherThan: sid)
   }
 
   /// The size a workroom's new window opens at, whatever window it left: a move is a request for a
@@ -267,7 +271,9 @@ extension AppStore {
   /// where AppKit places a new window. The window is opened first and takes the workroom when it is
   /// up (`WorkroomHandOffs`).
   func moveWorkroomToNewWindow(_ sid: SidebarID, at topLeft: CGPoint? = nil) {
-    guard canMoveWorkroom(sid), let openWindow = WindowRegistry.shared.openWindow else { return }
+    guard canMoveWorkroomToNewWindow(sid), let openWindow = WindowRegistry.shared.openWindow else {
+      return
+    }
     let id = WorkroomHandOffs.shared.request(.init(origin: self, sid: sid, topLeft: topLeft))
     openWindow(WindowSeed(id: UUID(), restore: false, handOff: id))
   }
@@ -285,6 +291,7 @@ extension AppStore {
       target: target.id, from: ObjectIdentifier(self), to: ObjectIdentifier(destination))
     destination.adoptWorkroom(handOff, at: index)
     markSessionDirty()
+    // A window its last workroom left stays open, empty, for the user to use or close (#790).
   }
 
   /// Lift the workroom out of this window. Its run pointer goes first: the `.tabsRemoved` the

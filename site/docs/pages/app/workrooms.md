@@ -121,7 +121,9 @@ You can give a workroom a window of its own, or move it into another Workroom wi
 - Right-click the workroom, in the sidebar or on its tab, and choose **Move to New Window**.
 - Use **Room ▸ Move Workroom into New Window** for the selected workroom.
 
-A window's only workroom cannot move, because that would leave an empty window. The items are also off while the workroom is still being created.
+**Move to New Window** and **Room ▸ Move Workroom into New Window** are off for a window's only workroom, which already has a window of its own. A workroom cannot move while it is still being created.
+
+Nightly only. You can drag a window's only workroom into another Workroom window. The window it left stays open, empty, so you can open something else in it or close it. Dropping it anywhere else leaves it where it is.
 
 ## Delete a workroom
 

@@ -2,11 +2,8 @@ import XCTest
 
 /// Moving a workroom into a window of its own (issue #444).
 ///
-/// Driven through the Room menu item, not a drag past the window edge, for the reason
-/// `DetachedPaneUITests` gives: synthetic drags around the title bar do not behave like a real mouse
-/// here. Where a drag lands is pure logic and covered by `WorkroomHandOverTests`; what this proves is
-/// the part only the real app can show, that a second window appears holding the workroom with its
-/// terminal still mounted, and that the first window no longer has it.
+/// Tear off through the Room menu, then drag the lone workroom back into the original window (#790),
+/// which leaves the window it came from open and empty.
 final class WorkroomWindowMoveUITests: XCTestCase {
   override func setUpWithError() throws { continueAfterFailure = false }
 
@@ -67,5 +64,22 @@ final class WorkroomWindowMoveUITests: XCTestCase {
     // The new window now holds one workroom; moving it on would just give it the same window.
     let only = app.menuBars.menuBarItems["Room"].menuItems["Move Workroom into New Window"]
     XCTAssertFalse(only.isEnabled, "a window's only workroom does not move from the menu")
+
+    // Expose the original window even when the two started directly on top of each other.
+    let front = app.windows.firstMatch
+    let back = app.windows.element(boundBy: 1)
+    let title = front.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0))
+      .withOffset(CGVector(dx: 0, dy: 3))
+    title.click(forDuration: 0.25, thenDragTo: title.withOffset(CGVector(dx: 240, dy: 0)))
+    let drop = back.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.5))
+    XCTAssertFalse(front.frame.contains(drop.screenPoint))
+    let chip = moved.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    chip.click(forDuration: 0.25, thenDragTo: drop)
+    // The window it joined comes forward holding both; the one it left stays open, empty.
+    XCTAssertTrue(waitForCount(chips(in: app.windows.firstMatch), 2), "it joined the other window")
+    XCTAssertTrue(waitForCount(moved, 1))
+    XCTAssertEqual(app.windows.count, windowsBefore + 1, "the window it left stays open")
+    XCTAssertTrue(
+      waitForCount(chips(in: app.windows.element(boundBy: 1)), 0), "and holds no workroom")
   }
 }
