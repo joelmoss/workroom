@@ -60,6 +60,32 @@ final class FileTreeEditingTests: XCTestCase {
     XCTAssertNil(tree.selectedPath)
   }
 
+  /// No name row starts while another's name is being saved: the first reply would end the new
+  /// one, or show its error under it.
+  func testNoNameRowStartsWhileOneIsBeingSaved() {
+    let editing = FileTreeEditing()
+    editing.begin(.rename(path: "a.rb", isFolder: false), name: "b.rb")
+    editing.startCommit()
+    editing.begin(.new(folder: "src", kind: .file))
+    XCTAssertEqual(editing.draft, .rename(path: "a.rb", isFolder: false))
+    XCTAssertEqual(editing.field.name, "b.rb")
+    editing.finish(error: nil)
+    editing.begin(.new(folder: "src", kind: .file))
+    XCTAssertEqual(editing.draft, .new(folder: "src", kind: .file))
+  }
+
+  /// A name row starting scrolls to where it shows: the tree's top, its folder, or the row renamed.
+  func testANameRowScrollsIntoView() {
+    XCTAssertEqual(
+      FilesPanel.nameRowScroll(.new(folder: "", kind: .file), shownFolder: "").id,
+      FilesPanel.topNameRowID)
+    XCTAssertEqual(
+      FilesPanel.nameRowScroll(.new(folder: "src", kind: .folder), shownFolder: "").id, "src")
+    XCTAssertEqual(
+      FilesPanel.nameRowScroll(.rename(path: "src/a.rb", isFolder: false), shownFolder: "src").id,
+      "src/a.rb")
+  }
+
   /// A deleted item's selection goes to the row after it and everything in it, or else the row
   /// before it, so ⌘⌫ again deletes the next item.
   func testADeletedItemsSelectionGoesToItsNeighbour() {

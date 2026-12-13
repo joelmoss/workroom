@@ -355,10 +355,7 @@ struct HistoryRow: View, Equatable {
     InspectorRowHighlight(selected: isSelected, hasKeyboard: hasKeyboard, hovering: hovering)
   }
 
-  /// `style`, or the colour a selected row with the keyboard gives all its text.
-  private func onRow(_ style: some ShapeStyle) -> AnyShapeStyle {
-    highlight.foreground(tokens).map { AnyShapeStyle($0) } ?? AnyShapeStyle(style)
-  }
+  private func onRow(_ own: some ShapeStyle) -> AnyShapeStyle { highlight.style(own, tokens) }
 
   #if DEBUG
     /// How many times ANY row's body has been evaluated this process — the measurement behind the

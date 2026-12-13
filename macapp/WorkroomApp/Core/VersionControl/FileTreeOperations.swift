@@ -254,6 +254,8 @@ final class FileTreeOperations {
       discarding = unsaved.map(\.key)
     }
     let origin = origin(scope)
+    // Before the delete: a listing that lands while it runs takes the item's row away.
+    let neighbour = tree.neighbourIfDeleted(path)
     editing.setBusy(path, true)
     defer { if stillShows(origin) { editing.setBusy(path, false) } }
     do {
@@ -281,7 +283,7 @@ final class FileTreeOperations {
     }
     environment.announce(scope.isOnThisMac ? "Moved \(name) to the Bin" : "Deleted \(name)")
     guard stillShows(origin) else { return }
-    tree.noteDeleted(path)
+    tree.noteDeleted(path, neighbour: neighbour)
     tree.reloadAfterChange()
   }
 

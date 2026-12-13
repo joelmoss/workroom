@@ -328,7 +328,12 @@ final class RepositoryRouter: @unchecked Sendable {
   /// The Files tree's operations on `location`'s files (#902): through the same daemon, and with
   /// the same failures, as a save (`fileWriter(for:)`). A daemon from before them is
   /// `FileServiceError.operationsUnsupported`.
+  ///
+  /// Unlike a save, an operation brings a remote host's connection up first, as the inspector's
+  /// other writes do: the user asked for it, and nothing has been sent yet, so a reconnect under
+  /// way after a wake or a network change is joined rather than failed (docs/remote-host-states.md).
   func fileOperator(for location: RepositoryLocation) async throws -> FileOperating {
+    if location.host != .local { try await connectRemote?(location.host) }
     let writer: FileWriting
     do {
       writer = try await fileWriter(for: location)
