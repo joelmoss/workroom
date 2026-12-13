@@ -251,4 +251,24 @@ final class OpenByPathRequestTests: XCTestCase {
     opener.checkWaits()
     XCTAssertEqual(reports.count, 2, "a wait was reported twice")
   }
+
+  /// A Files rename of the file a `--wait` waits on keeps the wait going at its new path, until
+  /// its tab closes (Codex on #945).
+  func testAWaitFollowsARenameOfItsFile() async throws {
+    let holder = Holder(target: target)
+    _ = holder.terminals.addTab(for: target, sessionID: caller)
+    let opener = opener([holder])
+    await handle(opener, request("/w/a/x.rb", wait: true, by: caller))
+    let tab = try XCTUnwrap(fileTabs(holder).first)
+    guard case .file(let file) = tab.content else { return XCTFail("not a file tab") }
+    let old = FileDocuments.Key(file: file, in: target)
+    let new = FileDocuments.Key(directory: old.directory, path: "y.rb", location: old.location)
+    holder.terminals.retargetFile(forTab: tab.id, in: target, to: "y.rb")
+    opener.moved([(old, new)])
+    opener.checkWaits()
+    XCTAssertEqual(reports.count, 1, "reported closed though its tab shows it renamed")
+    holder.terminals.closeTab(tab.id, for: target)
+    opener.checkWaits()
+    XCTAssertEqual(reports.last?.1, .closed(saved: false))
+  }
 }

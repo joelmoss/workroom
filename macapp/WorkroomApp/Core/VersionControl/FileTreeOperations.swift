@@ -61,6 +61,10 @@ final class FileTreeOperations {
     var trasher: Trashing = SystemTrasher()
     var documents: FileDocuments = .shared
     var tabs: FileTreeTabs = WindowFileTabs()
+    /// Buffers a rename moved, for the `workroom open --wait`s on them.
+    var movedBuffers: ([(from: FileDocuments.Key, to: FileDocuments.Key)]) -> Void = {
+      OpenByPath.shared.moved($0)
+    }
     /// The unsaved changes question before a Move to Bin.
     var askUnsaved: FileCloseGuard.Asker = { await FileCloseGuard.ask($0) }
     /// A host's delete question: true for Delete.
@@ -184,8 +188,9 @@ final class FileTreeOperations {
       let operating = try await environment.fileOperator(scope.location)
       let renamed = try await operating.rename(path: path, to: new)
       // The buffers first, so a tab pointed at the new path finds its buffer there, edits and all.
-      environment.documents.move(
+      let moved = environment.documents.move(
         from: path, to: renamed, in: scope.documentDirectory, location: scope.documentLocation)
+      environment.movedBuffers(moved)
       environment.tabs.retarget(in: scope, from: path, to: renamed)
       environment.announce("Renamed to \(Self.name(of: renamed))")
       guard stillShows(origin) else { return }
