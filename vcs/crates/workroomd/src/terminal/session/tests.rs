@@ -1632,6 +1632,33 @@ fn the_tick_promotes_a_running_sender_but_never_the_shell() {
     assert_eq!(command, Some(true), "a run command's program");
 }
 
+/// A client that attaches to a live session, as the app does to each of its terminals when it
+/// starts again, is given the title the program set: a terminal's screen alone left the app's tab
+/// on its default name ("claude"), and without the coding agent it names (Claude Code's star),
+/// until the program next set its title.
+/// Value: protects=a reattached tab keeps its program's title and icon; fails_when=the live replay leaves the title out; why_new=only the hand-off's frozen screen carried the title; seam=none
+#[cfg(feature = "terminal-state")]
+#[test]
+fn a_reattach_is_given_the_programs_title() {
+    let store = SessionStore::new();
+    let args = [
+        OsString::from("-c"),
+        OsString::from("printf '\\033]2;Claude Code\\007READY'; sleep 5"),
+    ];
+    let e = env();
+    store.create(spec(id(121), &args, &e)).expect("create");
+    let replay = wait_for_bytes(b"READY", || store.replay_bytes(id(121)));
+    store.kill_all();
+    assert!(
+        has(&replay, b"READY"),
+        "fixture: the program never wrote; got {replay:?}"
+    );
+    assert!(
+        has(&replay, b"\x1b]2;Claude Code\x07"),
+        "the replay left out the program's title; got {replay:?}"
+    );
+}
+
 /// A program killed or crashed mid-turn never sends its REMOVE. The app clears its spinner at
 /// the shell's next command end (OSC 133 D); `/bin/sh` sends none, so the replay says idle
 /// once the program that sent the report no longer owns the pty (#359).

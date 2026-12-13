@@ -510,7 +510,17 @@ pub(super) fn keep_applied_size(pty: &Pty, held: &mut Attached) {
 /// that reported busy still owns the pty (`Shadow::replay_for`). `attach` and `replay_bytes` share
 /// it, so the tests that read the one cover the other.
 fn live_replay(pty: &Pty, shadow: &Mutex<Shadow>) -> Vec<u8> {
-    lock_or_recover(shadow).replay_for(pty.foreground_pgid())
+    let shadow = lock_or_recover(shadow);
+    let mut replay = shadow.replay_for(pty.foreground_pgid());
+    // The live title first, as a hand-off's frozen screen has it: libghostty's formatter gives
+    // none, and without it a client that attaches again (the app after it restarts) showed the
+    // tab's default name, and no coding agent's icon, until the program set its title again.
+    if !replay.is_empty()
+        && let Some(title) = shadow.title()
+    {
+        replay.splice(0..0, crate::terminal::shadow::title_sequence(&title));
+    }
+    replay
 }
 
 /// One step of the image transfers on this session, for the reader between reads: at ground, a
