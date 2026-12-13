@@ -129,22 +129,22 @@ struct FilesPanel: View {
                   .contextMenu { emptySpaceMenu }
                   .accessibilityHidden(true)
               }
-                .inspectorScrollMemory(
-                  key: store.inspectorMemoryKey(for: .files), in: store.inspectorScrollMemory
-                )
-                // Reveal in Files (#906): to the revealed row once it shows, which may be a read
-                // or a listing after the reveal.
-                .task(id: revealScroll(in: rows)) {
-                  guard let scroll = revealScroll(in: rows) else { return }
-                  // After the scroll memory's own restore, which runs a yield after the view
-                  // shows a tree, so the restore doesn't undo it.
-                  try? await Task.sleep(for: .milliseconds(50))
-                  guard !Task.isCancelled else { return }
-                  withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                    proxy.scrollTo(scroll.path, anchor: .center)
-                  }
-                  model.didScrollToReveal(scroll)
+              .inspectorScrollMemory(
+                key: store.inspectorMemoryKey(for: .files), in: store.inspectorScrollMemory
+              )
+              // Reveal in Files (#906): to the revealed row once it shows, which may be a read
+              // or a listing after the reveal.
+              .task(id: revealScroll(in: rows)) {
+                guard let scroll = revealScroll(in: rows) else { return }
+                // After the scroll memory's own restore, which runs a yield after the view
+                // shows a tree, so the restore doesn't undo it.
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                  proxy.scrollTo(scroll.path, anchor: .center)
                 }
+                model.didScrollToReveal(scroll)
+              }
             }
           }
         }
@@ -619,7 +619,8 @@ struct FileTreeRowView: View, Equatable {
       blocked
         ?? (toBin
           ? "Move “\(node.name)” to the Bin. Finder's Put Back restores it."
-          : "Delete “\(node.name)” from the host for good, after asking."))
+          : "Delete “\(node.name)” from the host for good, after asking.")
+    )
     .accessibilityIdentifier("files.menu.delete")
   }
 

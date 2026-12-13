@@ -344,8 +344,7 @@ final class FileDocuments {
   /// its text, unsaved changes, undo history and backup, so nothing typed is lost. A buffer already
   /// open at a new path (one deleted on disk, say) is a file the rename replaced nothing of: a
   /// clean one is let go for the moved one, a dirty one stays and the moved one keeps its old path.
-  func move(from old: String, to new: String, in directory: String, location: RepositoryLocation?)
-  {
+  func move(from old: String, to new: String, in directory: String, location: RepositoryLocation?) {
     for key in keys(at: old, in: directory, location: location) {
       let moved = Key(
         directory: directory, path: new + key.path.dropFirst(old.count), location: location)

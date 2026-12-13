@@ -12,8 +12,9 @@ final class FileTreeEditingTests: XCTestCase {
     XCTAssertNil(FileTreeEditing.problem(with: ".env", allowsFolders: false))
     XCTAssertNil(FileTreeEditing.problem(with: "a/b/c.rb", allowsFolders: true))
     XCTAssertNotNil(FileTreeEditing.problem(with: "a/b", allowsFolders: false))
-    for name in ["", " ", "/", ".", "..", "a/./b", ".git", "a/.Git", String(repeating: "x", count: 256)]
-    {
+    for name in [
+      "", " ", "/", ".", "..", "a/./b", ".git", "a/.Git", String(repeating: "x", count: 256),
+    ] {
       XCTAssertNotNil(FileTreeEditing.problem(with: name, allowsFolders: true), name)
     }
     XCTAssertEqual(FileTreeEditing.path("/a//b/", in: "src"), "src/a/b")

@@ -588,6 +588,7 @@ final class FileTreeModel: ObservableObject {
       } else if state != .loaded {
         state = .loaded
       }
+      pruneCreatedFolders(at: location)
       // The listing names an ignored folder, never what is in it: open ones are read again.
       readOpenIgnoredFolders()
       listedSinceReveal = true
@@ -601,6 +602,7 @@ final class FileTreeModel: ObservableObject {
       listedIgnored = built.ignored
       if state != .loaded { state = .loaded }
       reroot()
+      pruneCreatedFolders(at: location)
       Self.releaseOffMain(replaced)
       readOpenIgnoredFolders()
       listedSinceReveal = true
@@ -926,18 +928,38 @@ final class FileTreeModel: ObservableObject {
     if let selectedPath, FileDocuments.path(selectedPath, isAtOrUnder: path) { clearSelection() }
   }
 
-  /// The folders the tree made, less any a local listing finds gone from disk since.
-  private var shownCreatedFolders: Set<String> {
-    guard !createdFolders.isEmpty else { return [] }
-    if let location = currentLocation, location.host == .local {
-      let root = location.path as NSString
-      createdFolders = createdFolders.filter {
-        var isFolder: ObjCBool = false
-        return FileManager.default.fileExists(
-          atPath: root.appendingPathComponent($0), isDirectory: &isFolder) && isFolder.boolValue
-      }
+  /// The folders the tree made. One removed outside the app goes at the next listing
+  /// (`pruneCreatedFolders`).
+  private var shownCreatedFolders: Set<String> { createdFolders }
+
+  /// Drops the folders the tree made that a local listing finds gone from disk since: Finder or a
+  /// shell removed them. Read off the main actor, bounded as every listing read is; a host's tree
+  /// keeps them until it moves, since it has no cheap way to look.
+  private func pruneCreatedFolders(at location: RepositoryLocation) {
+    guard !createdFolders.isEmpty, location.host == .local else { return }
+    let folders = createdFolders
+    let root = location.path
+    Task { [weak self] in
+      let present = await GitRepositoryProbe.blockingRead(
+        "created\u{0}\(root)\u{0}\(folders.sorted().joined(separator: "\u{0}"))", timeout: 3
+      ) { Self.presentFolders(folders, under: root) }
+      guard let self, let present, self.currentLocation == location else { return }
+      let kept = self.createdFolders.filter { !folders.contains($0) || present.contains($0) }
+      guard kept != self.createdFolders else { return }
+      self.createdFolders = kept
+      self.reroot()
     }
-    return createdFolders
+  }
+
+  /// Which of `folders`, relative to `root`, are folders on disk. Blocking: run off the main actor.
+  nonisolated static func presentFolders(_ folders: Set<String>, under root: String) -> Set<String>
+  {
+    folders.filter {
+      var isFolder: ObjCBool = false
+      return FileManager.default.fileExists(
+        atPath: (root as NSString).appendingPathComponent($0), isDirectory: &isFolder)
+        && isFolder.boolValue
+    }
   }
 
   /// The panel scrolled to the revealed row.

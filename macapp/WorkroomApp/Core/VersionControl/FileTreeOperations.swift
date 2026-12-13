@@ -1,5 +1,6 @@
 import AppKit
 import DaemonConnection
+import WorkroomSystem
 import WorkroomVCS
 
 /// Where the Files tree's operations act (#902): the tree's files on their host, and the names
@@ -111,7 +112,8 @@ final class FileTreeOperations {
       if let problem = FileTreeEditing.problem(with: name, allowsFolders: false) {
         return editing.finish(error: problem)
       }
-      await rename(path, isFolder: isFolder, to: FileTreeEditing.path(name, in: draft.folder), scope)
+      await rename(
+        path, isFolder: isFolder, to: FileTreeEditing.path(name, in: draft.folder), scope)
     }
   }
 
@@ -133,7 +135,8 @@ final class FileTreeOperations {
       if kind == .file { environment.openFile(made) }
       environment.announce("Created \(Self.name(of: made))")
     } catch {
-      failedDraft(error, title: kind == .file ? "Couldn't create the file" : "Couldn't create the folder")
+      failedDraft(
+        error, title: kind == .file ? "Couldn't create the file" : "Couldn't create the folder")
     }
   }
 
@@ -169,7 +172,8 @@ final class FileTreeOperations {
   /// A failure that is the name's own: taken, or refused for where it would go.
   nonisolated static func nameProblem(_ error: Error) -> String? {
     switch error {
-    case FileServiceError.exists(let path): "“\(name(of: path))” already exists. Choose another name."
+    case FileServiceError.exists(let path):
+      "“\(name(of: path))” already exists. Choose another name."
     case FileServiceError.refused(let reason) where reason == "inside .git":
       "Workroom doesn't change anything inside .git."
     default: nil
@@ -220,8 +224,11 @@ final class FileTreeOperations {
     defer { editing.setBusy(path, false) }
     do {
       if scope.isOnThisMac {
-        // A move within the volume, as Finder's Move to Trash is: quick enough for the main actor.
-        try FilesBin(root: scope.location.path, trasher: environment.trasher).moveToBin(path: path)
+        // On GCD: a slow or stalled volume never holds the main actor. The trasher is only read
+        // there, while this awaits.
+        nonisolated(unsafe) let bin = FilesBin(
+          root: scope.location.path, trasher: environment.trasher)
+        try await runBlocking { try bin.moveToBin(path: path) }
       } else {
         let operating = try await environment.fileOperator(scope.location)
         _ = try await operating.delete(path: path)

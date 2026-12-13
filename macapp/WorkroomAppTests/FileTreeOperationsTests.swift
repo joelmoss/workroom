@@ -21,7 +21,9 @@ final class FileTreeOperationsTests: XCTestCase {
       return try answer(text)
     }
     func createFile(path: String) async throws -> String { try call("createFile \(path)") }
-    func createDirectory(path: String) async throws -> String { try call("createDirectory \(path)") }
+    func createDirectory(path: String) async throws -> String {
+      try call("createDirectory \(path)")
+    }
     func rename(path: String, to: String) async throws -> String {
       try call("rename \(path) \(to)")
     }
