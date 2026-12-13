@@ -82,8 +82,8 @@ final public class Typesetter {
   {
     if let markedRanges {
       let mutableString = NSMutableAttributedString(attributedString: string)
-      for markedRange in markedRanges.ranges {
-        mutableString.addAttributes(markedRanges.attributes, range: markedRange)
+      for run in markedRanges.runs {
+        mutableString.addAttributes(run.attributes, range: run.range)
       }
       return mutableString
     }

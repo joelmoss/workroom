@@ -272,6 +272,27 @@ final class LongLineRows {
     return broken.lengths
   }
 
+  /// The length of every row of the line, from its start, broken as `breakRows` breaks them but
+  /// keeping nothing: the rows already here and the typesetters stay as they are. Accessibility
+  /// counts a long line's rows with it, never from estimates (#894).
+  func allRowLengths(text: Typesetter.LineText) -> [Int] {
+    let level = embeddingLevel(text: text)
+    var lengths: [Int] = []
+    var start = 0
+    while start < length {
+      let broken = breaker.broken(
+        in: text, length: length, from: start,
+        after: clusterStart(max(start - Self.shapingContext, 0), text: text),
+        chunkLength: Self.maxChunkLength,
+        prepare: { Self.directed($0, rightToLeft: level == 1) })
+      let advance = broken.lengths.reduce(0, +)
+      guard advance > 0 else { break }
+      lengths.append(contentsOf: broken.lengths)
+      start += advance
+    }
+    return lengths
+  }
+
   /// How many typesetters `breakRows` keeps: enough for the rows in view of a few long lines.
   static let keptTypesetters = 48
   /// The most text a chunk is sized to, before it doubles for a longer row. Chunks are about eight

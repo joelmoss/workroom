@@ -175,6 +175,23 @@ public final class TextLineStorage<Data: Identifiable> {
       textPos: position.textPos + position.node.length, index: position.index + 1)
   }
 
+  /// The line before `position`, from its node's in-order predecessor, as ``position(after:)``.
+  func position(before position: NodePosition) -> NodePosition? {
+    var previous: Node<Data>
+    if let left = position.node.left {
+      previous = left
+      while let right = previous.right { previous = right }
+    } else {
+      var child = position.node
+      while let parent = child.parent, parent.left === child { child = parent }
+      guard let parent = child.parent else { return nil }
+      previous = parent
+    }
+    return NodePosition(
+      node: previous, yPos: position.yPos - previous.height,
+      textPos: position.textPos - previous.length, index: position.index - 1)
+  }
+
   func search(forYPosition posY: CGFloat) -> NodePosition? {
     guard posY < height else {
       return lastNode

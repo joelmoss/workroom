@@ -345,6 +345,26 @@ final class FileTextViewTests: XCTestCase {
     XCTAssertEqual(style.defaultTabInterval, space * 4, accuracy: 0.01)
   }
 
+  /// VoiceOver calls the text by its file's name, and says when it is read-only (#894); the label
+  /// follows the file becoming writable.
+  func testVoiceOverNamesTheTextByItsFileAndSaysWhenItIsReadOnly() throws {
+    func view(isEditable: Bool) -> FileTextView {
+      FileTextView(
+        document: document, isEditable: isEditable, typography: EditorTypography(size: 12),
+        tokens: ThemeTokens(preview: nil), themeGeneration: 0, label: "lines.txt",
+        find: FileFindModel(), findKey: 1, isFocused: true)
+    }
+    let host = NSHostingView(rootView: view(isEditable: false))
+    host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let textView = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self)).textView
+    XCTAssertEqual(textView.accessibilityLabel(), "lines.txt, read-only")
+    host.rootView = view(isEditable: true)
+    host.layoutSubtreeIfNeeded()
+    XCTAssertEqual(textView.accessibilityLabel(), "lines.txt")
+  }
+
   /// Settings ▸ Editor's line height and caret reach a file already shown: the engine takes each,
   /// and a block draws its character in the theme's background.
   func testTheLineHeightAndCaretSettingsReachTheText() throws {

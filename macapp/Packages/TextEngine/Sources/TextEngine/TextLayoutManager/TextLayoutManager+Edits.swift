@@ -32,8 +32,18 @@ extension TextLayoutManager: NSTextStorageDelegate {
     guard editedMask.contains(.editedCharacters) else {
       if editedMask.contains(.editedAttributes) && delta == 0 {
         invalidateLayoutForRange(editedRange)
+        accessibilityRows.invalidate(
+          fromLine: lineStorage.getLine(atOffset: editedRange.location)?.index ?? 0)
       }
       return
+    }
+    // Every line before the edit keeps its rows; the text view tells a screen reader of the new
+    // value, as NSTextView does (#894).
+    defer {
+      accessibilityRows.invalidate(
+        fromLine: lineStorage.getLine(atOffset: editedRange.location)?.index ?? 0)
+      colourTable.lastRun = nil
+      delegate?.layoutManagerDidEditText()
     }
 
     let insertedStringRange = NSRange(

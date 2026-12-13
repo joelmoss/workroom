@@ -7,18 +7,17 @@
 
 import AppKit
 
-/// # Notes
+/// The text view is one accessibility element, a text area, as `NSTextView` is: a screen reader
+/// reads it through the text attributes below rather than through elements for lines or rows,
+/// which would need hit testing.
 ///
-/// ~~This implementation considers the entire document as one element, ignoring all subviews and lines.
-/// Another idea would be to make each line fragment an accessibility element, with options for navigating through
-/// lines from there. The text view would then only handle text input, and lines would handle reading out useful data
-/// to the user.
-/// More research needs to be done for the best option here.~~
+/// Every answer is `NSTextView`'s for the same text (#894), measured from another process with the
+/// accessibility API: ranges and counts in UTF-16 units, lines as the rows on screen, and frames
+/// in screen coordinates. Upstream counted graphemes, gave lines as the text's own lines and frames
+/// in view coordinates, and lacked the attributed string, style range and marked range.
 ///
-/// Consider that the system has access to the ``TextView/accessibilityVisibleCharacterRange`` and
-/// ``TextView/accessibilityString(for:)`` methods. These can combine to allow an accessibility system to efficiently
-/// query the text view's contents. Adding accessibility elements to line fragments would require hit testing them,
-/// which will cause performance degradation.
+/// It has no label of its own: the app names it (a file tab, by its file). Upstream called every
+/// one "Text Editor".
 extension TextView {
   override open func isAccessibilityElement() -> Bool {
     true
@@ -37,10 +36,6 @@ extension TextView {
     window?.makeFirstResponder(self)
   }
 
-  override open func accessibilityLabel() -> String? {
-    "Text Editor"
-  }
-
   override open func accessibilityRole() -> NSAccessibility.Role? {
     .textArea
   }
@@ -49,12 +44,18 @@ extension TextView {
     string
   }
 
+  /// Replaces the whole text, as an edit typed would: undoable, and refused when the text is
+  /// read-only, where the value isn't settable at all (``isAccessibilitySelectorAllowed(_:)``).
   override open func setAccessibilityValue(_ accessibilityValue: Any?) {
-    guard let string = accessibilityValue as? String else {
+    guard isEditable, let string = accessibilityValue as? String else {
       return
     }
+    replaceCharacters(in: documentRange, with: string)
+  }
 
-    self.string = string
+  override open func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+    if selector == #selector(setAccessibilityValue(_:)) { return isEditable }
+    return super.isAccessibilitySelectorAllowed(selector)
   }
 
   override open func accessibilityString(for range: NSRange) -> String? {
@@ -65,6 +66,54 @@ extension TextView {
     return textStorage.substring(
       from: textStorage.mutableString.rangeOfComposedCharacterSequences(for: range)
     )
+  }
+
+  /// The text of `range` with the font and colour it draws in, as `NSTextView` gives it: syntax
+  /// colour from the ``ColourTable``, the text's own colour where it has none yet, and the
+  /// underline of text an input method is composing.
+  ///
+  /// In accessibility's own keys and values (a font as a dictionary, colours as `CGColor`), as
+  /// `NSTextView`'s are: AppKit can't send AppKit's to another process, and answers it an error.
+  override open func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
+    guard let part = documentRange.intersection(range), part == range else { return nil }
+    let result = NSMutableAttributedString(
+      string: textStorage.mutableString.substring(with: part),
+      attributes: [
+        .accessibilityFont: Self.accessibilityFont(font),
+        .accessibilityForegroundColor: textColor.cgColor,
+      ])
+    for run in layoutManager.colourTable.runs(in: part) {
+      guard let colour = run.colour else { continue }
+      result.addAttribute(
+        .accessibilityForegroundColor, value: colour.cgColor,
+        range: run.range.translate(location: -part.location))
+    }
+    for clause in layoutManager.markedTextManager.clauses(in: part) {
+      let range = clause.range.translate(location: -part.location)
+      if let style = clause.attributes[.underlineStyle] as? Int {
+        result.addAttribute(.accessibilityUnderline, value: style, range: range)
+      }
+      if let colour = clause.attributes[.underlineColor] as? NSColor {
+        result.addAttribute(.accessibilityUnderlineColor, value: colour.cgColor, range: range)
+      }
+    }
+    return result
+  }
+
+  /// A font as accessibility describes it, as `NSTextView` gives it.
+  static func accessibilityFont(_ font: NSFont) -> [NSAccessibility.FontAttributeKey: Any] {
+    [
+      .fontName: font.fontName,
+      .fontFamily: font.familyName ?? font.fontName,
+      .visibleName: font.displayName ?? font.fontName,
+      .fontSize: font.pointSize,
+    ]
+  }
+
+  /// The range of text around `index` drawn in the same style: the run of its colour, over every
+  /// line it runs across, as `NSTextView` finds the run of its attributes.
+  override open func accessibilityStyleRange(for index: Int) -> NSRange {
+    layoutManager.colourTable.run(at: index)?.range ?? .notFound
   }
 
   // MARK: Selections
@@ -103,14 +152,13 @@ extension TextView {
     }
   }
 
+  /// The row the caret is on, as a line: with wrap on, a wrapped line's rows count apart. A
+  /// selection has no insertion point, and no line, as `NSTextView` answers.
   override open func accessibilityInsertionPointLineNumber() -> Int {
     let selectedRange = accessibilitySelectedTextRange()
-    guard selectedRange != .notFound,
-      let linePosition = layoutManager.textLineForOffset(selectedRange.location)
-    else {
-      return -1
-    }
-    return linePosition.index
+    guard selectedRange != .notFound else { return -1 }
+    guard selectedRange.isEmpty else { return NSNotFound }
+    return layoutManager.accessibilityRow(forOffset: selectedRange.location) ?? -1
   }
 
   override open func setAccessibilitySelectedTextRange(_ accessibilitySelectedTextRange: NSRange) {
@@ -126,22 +174,24 @@ extension TextView {
 
   // MARK: Text Ranges
 
+  /// In UTF-16 units, as every range is: upstream counted graphemes, one short for each emoji.
   override open func accessibilityNumberOfCharacters() -> Int {
-    string.count
+    textStorage.length
   }
 
+  /// Row `line`'s range, with the line break after it when it ends a line. Past the last row,
+  /// no range: `NSTextView` answers with an error there.
   override open func accessibilityRange(forLine line: Int) -> NSRange {
-    guard line >= 0 && layoutManager.lineStorage.count > line,
-      let linePosition = layoutManager.textLineForIndex(line)
-    else {
-      return .zero
-    }
-    return linePosition.range
+    layoutManager.accessibilityRange(ofRow: line) ?? .notFound
   }
 
+  /// The character at a point on the screen; the end of a row past its last character.
   override open func accessibilityRange(for point: NSPoint) -> NSRange {
-    guard let location = layoutManager.textOffsetAtPoint(point) else { return .zero }
-    return NSRange(location: location, length: 0)
+    guard let window else { return .notFound }
+    let local = convert(window.convertPoint(fromScreen: point), from: nil)
+    guard let location = layoutManager.textOffsetAtPoint(local) else { return .notFound }
+    guard location < documentRange.length else { return NSRange(location: location, length: 0) }
+    return textStorage.mutableString.rangeOfComposedCharacterSequence(at: location)
   }
 
   override open func accessibilityRange(for index: Int) -> NSRange {
@@ -153,23 +203,60 @@ extension TextView {
     visibleTextRange ?? .notFound
   }
 
-  /// The line index for a given character offset.
+  /// The row holding the character at `index`, counted as lines on screen.
   override open func accessibilityLine(for index: Int) -> Int {
-    guard index <= textStorage.length,
-      let textLine = layoutManager.textLineForOffset(index)
-    else {
-      return -1
-    }
-    return textLine.index
+    layoutManager.accessibilityRow(forOffset: index) ?? -1
   }
 
+  /// Where `range` is drawn, on the screen: for an empty range, the caret there, no wider than a
+  /// line, as `NSTextView` gives it.
   override open func accessibilityFrame(for range: NSRange) -> NSRect {
-    guard documentRange.intersection(range) == range else {
-      return .zero
-    }
+    guard let part = documentRange.intersection(range), part == range else { return .zero }
+    let local: CGRect
     if range.isEmpty {
-      return .zero
+      // Aligned as a character's bounds are, so the caret sits on its row.
+      guard let rect = layoutManager.rectForOffset(range.location)?.pixelAligned else {
+        return .zero
+      }
+      local = CGRect(x: rect.minX, y: rect.minY, width: 0, height: rect.height)
+    } else {
+      local = layoutManager.boundsFor(range: range)
     }
-    return layoutManager.boundsFor(range: range)
+    guard let window else { return .zero }
+    return window.convertToScreen(convert(local, to: nil))
+  }
+
+  // MARK: Marked text
+
+  /// `AXTextInputMarkedRange`: the text an input method is composing, which VoiceOver reads as
+  /// it is composed. It has no `NSAccessibility` method, so it is answered as an attribute.
+  override open func accessibilityAttributeNames() -> [NSAccessibility.Attribute] {
+    var names = super.accessibilityAttributeNames()
+    if !names.contains(Self.markedRangeAttribute) { names.append(Self.markedRangeAttribute) }
+    return names
+  }
+
+  override open func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
+    guard attribute == Self.markedRangeAttribute else {
+      return super.accessibilityAttributeValue(attribute)
+    }
+    return NSValue(range: accessibilityMarkedRange)
+  }
+
+  static let markedRangeAttribute = NSAccessibility.Attribute(rawValue: "AXTextInputMarkedRange")
+
+  /// The marked text's range; with none, an empty range at the end of the text, as `NSTextView`
+  /// answers.
+  var accessibilityMarkedRange: NSRange {
+    layoutManager.markedTextManager.markedRanges.first
+      ?? NSRange(location: documentRange.length, length: 0)
+  }
+
+  // MARK: Notifications
+
+  /// The rows moved without an edit: the text wraps at a new width, or draws at a new font or line
+  /// height. A screen reader then asks again where things are.
+  func postAccessibilityLayoutChanged() {
+    TextSelectionManager.postAccessibility(self, .layoutChanged)
   }
 }

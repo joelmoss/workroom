@@ -11,6 +11,8 @@ extension TextView {
   override public func layout() {
     super.layout()
     layoutManager.layoutLines()
+    // Rows laid out at a new width, or a new font or line height, moved (#894).
+    if layoutManager.takeRowsChanged() { postAccessibilityLayoutChanged() }
     selectionManager.updateSelectionViews(skipTimerReset: true)
     // A selection's fill covers a long line's rows only near the view when it is drawn, and AppKit
     // keeps what it drew past the view ahead of a scroll: rows shown since then need it drawn.

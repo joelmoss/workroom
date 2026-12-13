@@ -100,5 +100,7 @@ extension TextView {
     textStorage.delegate = storageDelegate
     needsDisplay = true
     needsLayout = true
+    // A new text is a new value, though no edit made it (#894).
+    TextSelectionManager.postAccessibility(self, .valueChanged)
   }
 }
