@@ -201,7 +201,6 @@ targets:
         LSApplicationCategoryType: public.app-category.developer-tools
         # Shown once by the Automation TCC prompt when ⌘-clicking a file path in the terminal opens
         # it via `/usr/bin/open` (see CODE_SIGN_ENTITLEMENTS below).
-        NSAppleEventsUsageDescription: "Workroom uses Apple Events to open files you ⌘-click in the terminal with your chosen editor."
         # Shown once by the Microphone TCC prompt when a program opens the mic. Attributed to us
         # because children inherit the app as their responsible process (see CODE_SIGN_ENTITLEMENTS
         # below).

@@ -8,7 +8,7 @@ import XCTest
 /// A detached pane is not a SwiftUI scene, so `@FocusedValue` keeps reporting the last scene's store
 /// — every workroom-scoped `Commands` item stays enabled and aimed at a window the user is not
 /// looking at. ⇧⌘P is the sharp end (Push against the origin's selected workroom, which can be a
-/// different repository entirely), but Back/Forward, Open in Editor, Close Other Tabs and the tab
+/// different repository entirely), but Back/Forward, Close Other Tabs and the tab
 /// cyclers all move a window that is not in front of the user.
 ///
 /// The fix is `workroomCommandEnabled`, and the failure mode is that it gets applied to *most* items:

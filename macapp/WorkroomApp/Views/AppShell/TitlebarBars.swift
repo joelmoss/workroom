@@ -134,7 +134,7 @@ struct LeadingTitlebarBar: View {
 
 /// Trailing title-bar controls: the update pill, **window-level** and shown only while an update
 /// waits. Everything else has left: notifications moved to the window footer, inspector visibility
-/// to the activity bar, and issue #139 moved the selected target's run/open-in actions into each
+/// to the activity bar, and issue #139 moved the selected target's run actions into each
 /// workroom pane's own title bar, where a co-displayed split member's are reachable too. The
 /// appearance and theme controls moved to the activity bar too (`ActivityBarAppearanceControls`),
 /// above its Settings gear, and so did Quick Terminal, above those, over a divider, and Agents, at

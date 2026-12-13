@@ -1,9 +1,7 @@
 import Foundation
 import WorkroomVCS
 
-/// Opening diff, file and changeset content tabs, and opening a workroom's files in the external
-/// editor. Moved out of `AppStore.swift` as is; the openers hold no state of their own. They lean on
-/// three things that stay on `AppStore`: `selectedTarget` (which workroom a panel's click acts on),
+/// Opening diff, file and changeset tabs uses `selectedTarget` (the workroom a click acts on),
 /// `whenHostLayoutRestored` (holds an open until a remote host has returned its layout, see
 /// `AppStore+HostLayout.swift`), and `terminals`, which owns the tabs.
 extension AppStore {
@@ -115,52 +113,8 @@ extension AppStore {
     terminals.setChangesetSelectedPath(path, forTab: tabID, in: target)
   }
 
-  /// Open a repo file in the configured external editor (⌘-click / context menu in the Files
-  /// section), reusing the shared editor path. No-op if nothing's selected.
-  func openFileInEditor(path: String) {
-    openFileInEditor(path: path, root: filesFileRoot)
-  }
-
-  /// Open a file in the external editor, relative to `root` when given (a file of a followed
-  /// folder's tree, #809), else to the selected target's folder.
-  func openFileInEditor(path: String, root: String?) {
-    if let root {
-      TerminalLinkOpener.openFilePath(
-        (root as NSString).appendingPathComponent(path), cwd: nil, project: root)
-      return
-    }
-    guard let target = selectedTarget else { return }
-    Self.openWorkroomFile(relativePath: path, for: target)
-  }
-
-  /// Open a workroom-relative file in the configured "Open file paths in" editor — the single path
-  /// resolution of `openChangedFileInEditor` (#93) and the Files ⌘-click. Reuses
-  /// `TerminalLinkOpener`, so it honours `Defaults[.filePathEditor]`; for a folder-capable editor CLI
-  /// (VS Code/Zed/Xcode) the file opens *inside* the workroom folder window, while the default-app
-  /// fallback just opens the file (no folder/window targeting). Fire-and-forget; a missing file
-  /// no-ops in `openFilePath`. Static: it reads only `target`, so the Quick Terminal's host opens
-  /// its files the same way.
-  static func openWorkroomFile(relativePath: String, for target: TerminalTarget) {
-    // A remote workroom's path is a path on its host: on this Mac it is nothing, or another file.
-    guard !target.isMissing else { return }
-    let absPath = (target.path as NSString).appendingPathComponent(relativePath)
-    TerminalLinkOpener.openFilePath(absPath, cwd: nil, project: target.path)
-  }
-
-  /// Open a changed file's working copy in the configured editor — the Changes-panel row's ⌘-click
-  /// and the row context-menu "Open File in …" (issue #93). No-op when nothing's selected or the
-  /// file was deleted (no working file to open — see `resolveOpenTarget`).
-  func openChangedFileInEditor(_ file: ChangedFile) {
-    // A followed repository's change is relative to its root, not the terminal's folder (#807).
-    let target = followedRepositoryRoot != nil ? inspectorHistoryTarget : selectedTarget
-    guard let target, let rel = Self.resolveOpenTarget(file: file) else { return }
-    Self.openWorkroomFile(relativePath: rel, for: target)
-  }
-
-  /// Open a changed file's working copy in the in-app viewer as a preview tab — the Changes-panel
-  /// hover-toolbar button and the row context-menu "Open File" (issue #117). No-op when nothing's
-  /// selected or the file was deleted (no working copy — see `resolveOpenTarget`). Shares the single
-  /// preview slot with diffs, so it recycles the row's diff preview (a persisted diff tab is kept).
+  /// Open the working copy from Changes (⌘-click, hover button or Open File).
+  /// File and diff tabs share a preview slot, so this replaces a diff preview.
   func openChangedFileInApp(_ file: ChangedFile) {
     guard let target = selectedTarget, let rel = Self.resolveOpenTarget(file: file) else { return }
     // Relative to the repository Changes lists, as its diff is (#807), never Files' root: a

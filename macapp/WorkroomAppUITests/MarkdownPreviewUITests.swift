@@ -68,7 +68,7 @@ final class MarkdownPreviewUITests: XCTestCase {
     XCTAssertTrue(row.waitForExistence(timeout: 10), "the \(markdownFile) row should render")
     row.rightClick()
 
-    let openFile = app.menuItems["Open File"]  // exact title — not "Open File in <editor>"
+    let openFile = app.menuItems["Open File"]
     XCTAssertTrue(openFile.waitForExistence(timeout: 6), "the context menu offers Open File")
     openFile.click()
   }

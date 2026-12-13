@@ -1649,7 +1649,7 @@ final class GhosttySurfaceView: NSView {
     guard let surface else { return }
     let pt = mousePoint(from: event)
     ghostty_surface_mouse_pos(surface, pt.x, pt.y, modsFromEvent(event))
-    // ⌘-click a (non-OSC8) word that RESOLVES TO A REAL FILE → open in the configured editor and
+    // ⌘-click a (non-OSC8) word that RESOLVES TO A REAL FILE → open in a file tab and
     // consume the gesture (suppress the matching mouseUp). Any other ⌘-click falls through to a
     // normal terminal press, so plain-text ⌘-clicks aren't swallowed and the press/release balance.
     if event.modifierFlags.contains(.command), !hasOSC8LinkUnderCursor,

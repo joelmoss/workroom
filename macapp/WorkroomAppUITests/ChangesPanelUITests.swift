@@ -126,8 +126,7 @@ final class ChangesPanelUITests: XCTestCase {
   /// The fixture seeds a real `Gemfile` (`UITestFixture.seededFileContent`) carrying this marker.
   private let fileMarker = "UITEST_FILE_MARKER"
 
-  /// The row context menu's "Open File" opens the changed file in the in-app viewer — the
-  /// keyboard-reachable path, distinct from the sibling "Open File in <editor>" (external) item. The
+  /// The row context menu's Open File offers a keyboard route to the working copy. The
   /// hover-toolbar button routes through the SAME `openChangedFileInApp`, but SwiftUI `.onHover`
   /// doesn't fire under XCUITest's synthetic hover, so the button is covered by manual QA (issue #117
   /// review). We assert the viewer rendered the file's REAL content — the seeded marker appears only
@@ -142,7 +141,7 @@ final class ChangesPanelUITests: XCTestCase {
     XCTAssertTrue(row.waitForExistence(timeout: 10), "the Gemfile row should render")
     row.rightClick()
 
-    let openFile = app.menuItems["Open File"]  // exact title — not "Open File in <editor>"
+    let openFile = app.menuItems["Open File"]
     XCTAssertTrue(openFile.waitForExistence(timeout: 6), "the context menu offers Open File")
     openFile.click()
 

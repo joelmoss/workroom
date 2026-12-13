@@ -331,7 +331,7 @@ private struct WorkroomPaneLeaf: View {
     // Alone, the drag only moves the workroom out of the window (#444), to another window or a new
     // one as its tab does; rearranging needs a split. `including:` stays `.all`, never `.none`:
     // `GestureMask.none` disables every gesture in the SUBVIEW hierarchy as well as the added one,
-    // which would kill this bar's own Run / Open-in buttons in exactly the single-workroom case issue
+    // which would kill this bar's own Run buttons in exactly the single-workroom case issue
     // #139 exists to serve, while `ToolbarIconButtonStyle`'s `.onHover` well kept them looking alive.
     .gesture(
       DragGesture(minimumDistance: 6, coordinateSpace: .global)
@@ -397,7 +397,7 @@ private struct WorkroomPaneLeaf: View {
   /// Whether this card wears the focused treatment — derived ONCE here so the frame, the fill and the
   /// shadow cannot disagree about it. Deliberately narrower than `focused`, which still drives the
   /// title bar's colours and `TargetTerminalDetail(surfaceActive:)` (liveness, not emphasis: a solo
-  /// pane's own Run / Open-in controls must stay full strength, and its terminal stays active).
+  /// pane's own Run controls must stay full strength, and its terminal stays active).
   private var highlighted: Bool {
     WorkroomPaneCardBorder.isHighlighted(focused: focused, multi: multi)
   }
@@ -407,13 +407,10 @@ private struct WorkroomPaneLeaf: View {
   /// the run controls' `hasRunCommand` check.
   private var projectPath: String? { AppStore.projectPath(of: sid) }
 
-  /// Which trailing controls the header shows — resolved in one pass so the group's divider can't
-  /// disagree with the buttons on either side of it. The editor list is cached, so this is cheap enough
-  /// to compute per render.
   private var toolbarControls: WorkroomPaneToolbarPresentation.Controls {
     WorkroomPaneToolbarPresentation.controls(
-      isMissing: target.isMissing, opensTerminals: target.opensTerminals, projectPath: projectPath,
-      hasEditor: !ExternalEditor.installed.isEmpty, multi: multi,
+      opensTerminals: target.opensTerminals, projectPath: projectPath,
+      multi: multi,
       // The same predicate `startRunCommand` guards on, so the button and the action can't disagree
       // about whether a run could start (issue #171).
       isCreating: store.lifecycle.isRunBlocked(target.id))
@@ -500,17 +497,9 @@ struct WorkroomPaneCardBorder: View {
 /// `WorkroomSplitTitlePresentation`) so the matrix — a missing directory has nothing to open, a target
 /// with no owning project has no run command to look up, and only a real split member can be removed
 /// from one — is unit-testable without instantiating SwiftUI.
-///
-/// It takes the "is there anything to show" facts as inputs rather than letting each control decide for
-/// itself, because the group divider depends on **both** its neighbours: a separator with nothing on one
-/// side of it is worse than no separator. Deriving every flag here, in one pass, is what makes it
-/// impossible for the divider to disagree with the buttons it separates.
 enum WorkroomPaneToolbarPresentation {
   struct Controls: Equatable {
     let run: Bool
-    let openIn: Bool
-    /// The rule between the run group and "Open in…" — only when both are actually there.
-    let divider: Bool
     /// "Close all tabs in this workroom" — moved here from the terminal tab strip's toolbar when that
     /// toolbar was emptied (issue #150). It belongs on the WORKROOM's bar because it acts on the whole
     /// workroom, not on one pane; every per-pane action went to the panes instead.
@@ -518,47 +507,40 @@ enum WorkroomPaneToolbarPresentation {
     let removeFromSplit: Bool
   }
 
-  /// `opensTerminals`: a pane can open here, which a remote workroom's can although its path is
-  /// not on this Mac (`isMissing`); its run runs on its host (#522).
+  /// Remote workrooms can run commands on their host whenever they can open terminals.
   static func controls(
-    isMissing: Bool, opensTerminals: Bool, projectPath: String?, hasEditor: Bool, multi: Bool,
+    opensTerminals: Bool, projectPath: String?, multi: Bool,
     isCreating: Bool
   ) -> Controls {
     // Run is deliberately NOT gated on a configured command: the button is always there for a present
     // target, and pressing it with nothing configured opens Project Settings with the warning, the same
     // as ⌘R (issue #139 follow-up). It still needs an owning project, since that's what a command would
-    // be keyed to. "Open in…" is gated, because with no editor installed there is nowhere to open.
+    // be keyed to.
     //
     // `isCreating` is the one gate that IS about the command running: `startRunCommand` refuses a
     // workroom whose setup script is still writing the worktree (issue #167), so a Run button there
     // looks alive and silently does nothing. Barely visible until issue #171 put the focused create
     // inside its pane — where the create now sits under a full title bar for the whole script.
-    // "Open in…" stays: opening the half-built tree in an editor is a real action that really happens.
     let run = opensTerminals && projectPath != nil && !isCreating
-    let openIn = !isMissing && hasEditor
-    // Close-all is the one control NOT gated on the directory, and deliberately so. Its neighbours are
-    // gated because a vanished directory gives them nothing to act on — there is nowhere to run and
-    // nothing to open. Tabs are different: they live in `TerminalPanes`, not on disk, so a workroom
-    // whose directory disappears keeps every terminal it had open.
+    // Tabs survive a missing directory, so Close All must stay available.
     //
     // And a missing target is exactly where they get stranded. `TargetTerminalDetail` withholds
     // `WorkroomTerminalsView` for a missing directory, which takes the tab strip, the chip context
     // menu and `focusedSceneValue(\.hasTerminal)` with it — so File ▸ Close All Tabs is disabled too.
     // This button is then the only bulk-close left. Ungated it is harmless where there is nothing to
     // close, which is already true of a present workroom with no tabs.
-    return Controls(
-      run: run, openIn: openIn, divider: run && openIn, closeAll: true, removeFromSplit: multi)
+    return Controls(run: run, closeAll: true, removeFromSplit: multi)
   }
 }
 
 /// The header atop **every** workroom pane (issue #110 for split members, issue #139 for all of them):
 /// a leading identity glyph, the `project / workroom` label (matching the tab chip's format), and a
-/// trailing toolbar carrying this workroom's own actions — "Open in…", run/stop/restart, and (for a
+/// trailing toolbar carrying this workroom's own actions — run/stop/restart, and (for a
 /// real split member) the remove-from-split ✕. It spans the pane's full width and, together with the
 /// leaf's rounded card, makes each pane read as a distinct, identifiable unit. Reflects focus by colour
 /// (accent + full-strength text when focused, muted otherwise), the pane's selection signal.
 ///
-/// The run/open-in controls used to live in the window title bar keyed on the *selected* target, so a
+/// The run controls used to live in the window title bar keyed on the *selected* target, so a
 /// co-displayed split member's were unreachable; here each pane owns its own and acts on its own
 /// target.
 private struct WorkroomPaneTitleBar: View {
@@ -652,12 +634,8 @@ private struct WorkroomPaneTitleBar: View {
         if controls.run, let projectPath {
           RunControls(target: target, projectPath: projectPath)
         }
-        // Only when there is something on both sides of it — a rule with nothing to separate reads as a
-        // stray mark, and either group can be absent (no run command configured, no editor installed).
-        if controls.divider { TitlebarDivider() }
-        if controls.openIn { OpenInControl(path: target.path) }
         if controls.closeAll {
-          if controls.run || controls.openIn { TitlebarDivider() }
+          if controls.run { TitlebarDivider() }
           // Shares `PaneToolbarButton` with the detail-panel title bar below this one, so both bars'
           // buttons carry the same hover well and the same tooltip tracking.
           PaneToolbarButton(

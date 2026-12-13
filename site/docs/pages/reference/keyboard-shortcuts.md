@@ -42,7 +42,7 @@ The **Global** shortcuts work from any app; every other shortcut works while Wor
 | New Workroom (split right) | <kbd>⌥⌘N</kbd> |
 | Open Workroom… | <kbd>⌘O</kbd> |
 | Open Workroom (split right) | <kbd>⌥⌘O</kbd> |
-| Open in Editor | <kbd>⇧⌘O</kbd> |
+| Open in Editor (stable only) | <kbd>⇧⌘O</kbd> is unassigned in Nightly. |
 
 <!-- stable -->
 ## Workroom Tabs

@@ -52,8 +52,8 @@ final class AppShortcutReservationTests: XCTestCase {
   // MARK: Regression guard for the combinations already reserved
 
   func testExistingShiftCommandShortcutsStayReserved() {
-    // o = Room ▸ Open in <editor>: an agent TUI swallowed it, so Open in did nothing.
-    for key in ["d", "g", "k", "l", "m", "n", "o", "r"] {
+    XCTAssertFalse(reserved("o", [.command, .shift]), "⇧⌘O is unassigned")
+    for key in ["d", "g", "k", "l", "m", "n", "r"] {
       XCTAssertTrue(reserved(key, [.command, .shift]), "⇧⌘\(key.uppercased())")
     }
   }

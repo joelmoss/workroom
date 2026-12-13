@@ -1,5 +1,4 @@
 import AppKit
-import Defaults
 import UniformTypeIdentifiers
 
 /// Finding what a *path* in a terminal names. A ⌘-click opens a file in a file tab at its
@@ -7,9 +6,6 @@ import UniformTypeIdentifiers
 /// `NSWorkspace`. Driven by `GhosttySurfaceView`'s ⌘-click (for bare paths) and libghostty's
 /// open-URL action; relative paths resolve against the surface's `GHOSTTY_ACTION_PWD`-tracked cwd
 /// (see plan CMT-1).
-///
-/// The Changes panel's ⌘-click still opens a file in the editor chosen in the "Open File Paths In"
-/// menu (`openFilePath`), until that menu goes (#907).
 enum TerminalLinkOpener {
   /// Web URL schemes we leave to the browser/mail handler (not treated as file paths).
   private static let passthroughSchemes = [
@@ -55,9 +51,7 @@ enum TerminalLinkOpener {
   /// Resolve `path` (absolute, ~-relative, or cwd-relative) to an absolute path. Returns nil for a
   /// relative path when the working directory is unknown — or is itself relative, which is the same
   /// thing: `lastKnownCwd` is whatever OSC 7 reported and is never validated, and an empty or
-  /// relative cwd would leave the result relative. That matters past mere correctness, because the
-  /// result becomes an argv element: a file named `--locale=en` reached as `<abs cwd>/--locale=en` is
-  /// a path, but reached bare it is a flag the editor CLI would parse.
+  /// relative cwd would resolve against the app's own working directory.
   static func absolutePath(for path: String, cwd: String?) -> String? {
     if path.hasPrefix("/") { return path }
     if path.hasPrefix("~") { return (path as NSString).expandingTildeInPath }
@@ -70,169 +64,6 @@ enum TerminalLinkOpener {
     let path: String
     let line: Int?
     let column: Int?
-  }
-
-  /// Bundle ids of the editors the ⌘-click picker offers (see `ExternalEditor.supported`). Only
-  /// these can be driven to a specific line; any other choice opens the file at the top.
-  private enum EditorBundleID {
-    static let vscode = "com.microsoft.VSCode"
-    static let zed = "dev.zed.Zed"
-    static let xcode = "com.apple.dt.Xcode"
-  }
-
-  /// Open `file` — in the chosen editor (seeking to `file.line` when one was parsed and that editor
-  /// can seek), or the file's default app (double-click-in-Finder behaviour) when none is set.
-  /// Fire-and-forget.
-  ///
-  /// Security: the path is passed as a literal argv element / percent-encoded URL — never handed to
-  /// a shell — so a maliciously-named file (e.g. `a$(touch x).txt`, which filenames may legally
-  /// contain) can't be re-parsed into a command. We use the `open` CLI rather than
-  /// `NSWorkspace.open(_:)` because the latter returns a bare `-50` for some files.
-  private static func openFile(_ file: ResolvedFile, project: String? = nil) {
-    let editorBundleID = Defaults[.filePathEditor]
-    let installed =
-      !editorBundleID.isEmpty
-      && NSWorkspace.shared.urlForApplication(withBundleIdentifier: editorBundleID) != nil
-    let zedCLI = (installed && editorBundleID == EditorBundleID.zed) ? zedCLIPath() : nil
-    let vscodeCLI = (installed && editorBundleID == EditorBundleID.vscode) ? vscodeCLIPath() : nil
-    let invocations = launchInvocations(
-      file: file, project: project, editorBundleID: editorBundleID, editorInstalled: installed,
-      vscodeCLIPath: vscodeCLI, zedCLIPath: zedCLI)
-    for invocation in invocations {
-      let task = Process()
-      task.executableURL = URL(fileURLWithPath: invocation.executable)
-      task.arguments = invocation.arguments
-      do { try task.run() } catch { NSLog("Workroom: failed to open \(file.path): \(error)") }
-    }
-  }
-
-  /// The launch plan for opening `file`, optionally **inside** `project` (the workroom directory).
-  ///
-  /// With a `project` and a folder-capable editor CLI, we open the **workroom folder + the file in
-  /// one window** so the file lands in (or focuses) the workroom's window instead of whatever editor
-  /// window was frontmost — and the editor reuses an already-open folder window rather than
-  /// duplicating it. Support varies by editor:
-  ///   • VS Code / Zed — one CLI call opens the folder and seeks to the file's line.
-  ///   • Xcode — `xed --line` works only on a lone file, so it's two calls: open the folder *first*
-  ///     (so the file attaches to that window), then the file.
-  /// Falls back to the plain file-only `launchInvocation` when there's no project, no chosen editor,
-  /// the editor's CLI is missing, or it's the file's default app (which has no folder concept).
-  static func launchInvocations(
-    file: ResolvedFile, project: String?, editorBundleID: String?, editorInstalled: Bool,
-    vscodeCLIPath: String?, zedCLIPath: String?
-  ) -> [(executable: String, arguments: [String])] {
-    func fileOnly() -> [(executable: String, arguments: [String])] {
-      [
-        launchInvocation(
-          file: file, editorBundleID: editorBundleID, editorInstalled: editorInstalled,
-          vscodeCLIPath: vscodeCLIPath, zedCLIPath: zedCLIPath)
-      ]
-    }
-    guard let project, let id = editorBundleID, !id.isEmpty, editorInstalled else {
-      return fileOnly()
-    }
-    switch id {
-    case EditorBundleID.vscode:
-      if let cli = vscodeCLIPath { return [(cli, [project, "--goto", positionSuffixed(file)])] }
-    case EditorBundleID.zed:
-      if let cli = zedCLIPath { return [(cli, [project, positionSuffixed(file)])] }
-    case EditorBundleID.xcode:
-      let fileArgs = file.line.map { ["--line", String($0), file.path] } ?? [file.path]
-      return [("/usr/bin/xed", [project]), ("/usr/bin/xed", fileArgs)]
-    default:
-      break
-    }
-    // Chosen editor can't be driven to a folder (CLI missing / unknown) → at least open the file.
-    return fileOnly()
-  }
-
-  /// The command to launch for `file`: an editor-specific invocation that seeks to `file.line` when
-  /// one was parsed and the chosen editor is installed and can seek; otherwise `/usr/bin/open` with
-  /// `openArguments` (the file's default app, or `-b <bundleID>` opened at the top).
-  ///
-  /// `editorInstalled` / `vscodeCLIPath` / `zedCLIPath` are resolved by the caller (Launch Services /
-  /// filesystem lookups) and injected, so this stays a pure, unit-testable mapping.
-  static func launchInvocation(
-    file: ResolvedFile, editorBundleID: String?, editorInstalled: Bool, vscodeCLIPath: String?,
-    zedCLIPath: String?
-  ) -> (executable: String, arguments: [String]) {
-    let fallback = (
-      executable: "/usr/bin/open",
-      arguments: openArguments(path: file.path, editorBundleID: editorBundleID)
-    )
-    guard let line = file.line, let id = editorBundleID, !id.isEmpty, editorInstalled else {
-      return fallback
-    }
-    switch id {
-    case EditorBundleID.vscode:
-      // `code --goto` first, the `vscode://` URL only when the bundled CLI is missing. The URL was
-      // reported not to seek (the file opens at the top); `--goto` is the same flag the
-      // project-aware branch above already ships and seeks with, so prefer the path we know works.
-      if let vscodeCLIPath { return (vscodeCLIPath, ["--goto", positionSuffixed(file)]) }
-      return ("/usr/bin/open", [vscodeFileURL(path: file.path, line: line, column: file.column)])
-    case EditorBundleID.zed:
-      guard let zedCLIPath else { return fallback }  // CLI helper missing → open at the top
-      return (zedCLIPath, [zedPositionArgument(path: file.path, line: line, column: file.column)])
-    case EditorBundleID.xcode:
-      return ("/usr/bin/xed", ["--line", String(line), file.path])  // xed has no column option
-    default:
-      return fallback
-    }
-  }
-
-  /// VS Code's documented open-at-position URL: `vscode://file/<path>:<line>:<col>`. The path is
-  /// percent-encoded (keeping `/`); the `:line:col` suffix is literal. Only used when the bundled
-  /// `code` CLI is missing — see `launchInvocation` for why the CLI is preferred. The column is always
-  /// written, defaulting to 1, to match the documented form; whether a `:line`-only URL would seek is
-  /// untested, since this branch stopped running on any machine that has VS Code installed.
-  static func vscodeFileURL(path: String, line: Int, column: Int?) -> String {
-    let encoded = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path
-    return "vscode://file\(encoded):\(line):\(column ?? 1)"
-  }
-
-  /// Zed CLI positional argument: `<path>:<line>[:<col>]`.
-  static func zedPositionArgument(path: String, line: Int, column: Int?) -> String {
-    column.map { "\(path):\(line):\($0)" } ?? "\(path):\(line)"
-  }
-
-  /// `path`, `path:line`, or `path:line:col` — the position-suffix form that VS Code's `--goto` and
-  /// Zed's CLI both accept. Just the path when no line was parsed.
-  static func positionSuffixed(_ file: ResolvedFile) -> String {
-    guard let line = file.line else { return file.path }
-    return file.column.map { "\(file.path):\(line):\($0)" } ?? "\(file.path):\(line)"
-  }
-
-  /// Zed's bundled CLI helper (`Zed.app/Contents/MacOS/cli`) — the same binary the `zed` PATH
-  /// command symlinks to. Invoked by absolute path so line-seeking works without the CLI on PATH.
-  private static func zedCLIPath() -> String? {
-    guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: EditorBundleID.zed)
-    else { return nil }
-    let cli = app.appendingPathComponent("Contents/MacOS/cli").path
-    return FileManager.default.isExecutableFile(atPath: cli) ? cli : nil
-  }
-
-  /// VS Code's bundled CLI (`Visual Studio Code.app/Contents/Resources/app/bin/code`) — the same
-  /// binary the `code` PATH command points at. Lets us open a folder + file (and seek) in one call;
-  /// the `vscode://` URL scheme can't target a folder. Invoked by absolute path, no PATH needed.
-  private static func vscodeCLIPath() -> String? {
-    guard
-      let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: EditorBundleID.vscode)
-    else { return nil }
-    let cli = app.appendingPathComponent("Contents/Resources/app/bin/code").path
-    return FileManager.default.isExecutableFile(atPath: cli) ? cli : nil
-  }
-
-  /// `open` argv: `-b <bundleID> <path>` when `editorBundleID` names an installed app, else just
-  /// `<path>` (the file's default app). Falls back to the default app if the chosen editor was
-  /// since uninstalled. The bundle id comes from our own picker and `path` is a literal argv
-  /// element, so neither is shell-interpreted.
-  static func openArguments(path: String, editorBundleID: String?) -> [String] {
-    if let id = editorBundleID, !id.isEmpty,
-      NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) != nil
-    {
-      return ["-b", id, path]
-    }
-    return [path]
   }
 
   // MARK: libghostty entry points (cwd from GHOSTTY_ACTION_PWD — CMT-1)
@@ -256,18 +87,6 @@ enum TerminalLinkOpener {
       if let resolved = resolveExistingFile(word, cwd: cwd) { return resolved }
     }
     return nil
-  }
-
-  /// Open the file at `path` (absolute or `cwd`-relative) in the configured editor / default app.
-  /// The plain-click entry point — used by the Changes panel (a single click), where there's no
-  /// modifier involved; the terminal's ⌘-click handler delegates here too.
-  ///
-  /// Pass `project` (the workroom directory) to open the file *inside that folder's editor window*
-  /// rather than whatever window is frontmost — see `launchInvocations`. The Changes panel sets it;
-  /// terminal ⌘-click leaves it nil (its tracked cwd isn't necessarily the workroom root).
-  static func openFilePath(_ path: String, cwd: String?, project: String? = nil) {
-    guard let resolved = resolveExistingFile(path, cwd: cwd) else { return }
-    openFile(resolved, project: project)
   }
 
   /// How many rows above and below the clicked word `wrappedPathCandidates` looks at. The ⌘-hover
@@ -455,10 +274,7 @@ enum TerminalLinkOpener {
   private static func resolveExistingFile(_ word: String, cwd: String?) -> ResolvedFile? {
     guard let path = filePath(from: word) else { return nil }
     for candidate in pathCandidates(from: path) {
-      // `abs.hasPrefix("/")` enforces the absolute-path invariant at the one place every resolution
-      // leaves through, rather than trusting each producer: the result becomes an argv element, and a
-      // relative one is a FLAG to an editor CLI, not a filename. `absolutePath` already refuses a
-      // relative cwd; this also catches `~nobody/x`, which `expandingTildeInPath` leaves as-is.
+      // Tilde expansion can leave an unknown user's path relative.
       if let abs = absolutePath(for: candidate.path, cwd: cwd), abs.hasPrefix("/"),
         FileManager.default.fileExists(atPath: abs)
       {
@@ -483,7 +299,7 @@ enum TerminalLinkOpener {
   /// "decorations" terminals routinely render onto a path stripped — a trailing `.` (sentence
   /// punctuation that ran up against the path) and/or a `:line`/`:line:col` suffix (compiler- and
   /// Rails-style). The candidate whose suffix was stripped carries the parsed line/column so the
-  /// editor can seek there. Probing the literal first means a file legitimately named with a `:` or
+  /// file tab can seek there. Probing the literal first means a file legitimately named with a `:` or
   /// a trailing `.` still resolves before those characters are treated as decoration.
   static func pathCandidates(from path: String) -> [PathCandidate] {
     let position = lineColumn(in: path)
@@ -527,7 +343,7 @@ enum TerminalLinkOpener {
   }
 
   /// A resolved local file from a libghostty open-URL, or nil when the link is a URL rather than a
-  /// path. `internal`, not `private`, so the tests can drive this path without launching an editor.
+  /// path.
   ///
   /// Two filters stand between a link and the filesystem, and `URL.scheme` is deliberately not one of
   /// them: a bare `file:line` decoration parses *as* a scheme, because a filename is a legal scheme

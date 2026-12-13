@@ -1,5 +1,4 @@
 import AppKit
-import Defaults
 import SwiftUI
 
 /// Icon metrics for the workroom pane header's action group (issue #139). One place, because "every
@@ -11,103 +10,6 @@ enum PaneToolbarIcon {
   /// group so each glyph inherits it; matches the ambient size these buttons had in the window title
   /// bar, so moving them into the header didn't resize them.
   static let glyph: CGFloat = 13
-
-  /// Side of the app-icon bitmap in "Open in…". **Deliberately larger than `glyph`.** A macOS app icon
-  /// is drawn with transparent margin around its artwork (roughly a fifth of the canvas), so rendered at
-  /// the symbols' point size it reads visibly smaller than they do. This is the size at which it *looks*
-  /// like its neighbours, and looking equal is the only equal a user can see. Equal numbers here would be
-  /// the wrong kind of consistency.
-  ///
-  /// **Headroom, since this is the number most likely to be retuned:**
-  /// - **22pt** is the practical ceiling. `ToolbarIconButtonStyle`'s 22pt well is a `minWidth`/`minHeight`,
-  ///   not a cap, so a label larger than that grows its own well — and the run buttons' wells stay 22pt,
-  ///   so this button would become visibly taller than its neighbours.
-  /// - **24pt** still fits `WorkroomPaneTitleBar`'s 28pt row with 2pt of clearance; 26pt leaves 1pt; past
-  ///   28pt the row clips or has to grow.
-  /// - `EditorIconCache` rasterizes at 20pt nominal, so going much beyond that also wants that render
-  ///   size raised to match.
-  /// - For *exact optical parity* with the 13pt symbols the number is ~16-17pt (13 ÷ 0.8, the artwork's
-  ///   usable fraction). 18pt sits just past parity, chosen by eye against a real editor icon.
-  static let appIcon: CGFloat = 18
-
-  /// The "Open in…" disclosure chevron. Deliberately **smaller** than `glyph`, and the one glyph here
-  /// that isn't sized with the rest: it's not an action icon but a hint that the button beside it has a
-  /// menu behind it. Sized up to match the group once, and at 13pt it competed with the very icons it
-  /// annotates. `OpenInControl`'s -8pt well overlap is tuned against this size.
-  static let disclosure: CGFloat = 8
-}
-
-/// The "Open in…" editor control for a workroom: a menu whose primary action reopens in the
-/// last-picked editor. A plain `View` (not `ToolbarContent`) so it composes into its host bar as a
-/// sibling of the other controls, sharing its `.borderless` button style. (Renders nothing when no
-/// editors are installed.)
-///
-/// Hosted in the **workroom pane title bar** (`WorkroomPaneTitleBar`) since issue #139 — it used to
-/// sit in the window title bar keyed on the *selected* target, which left a co-displayed split
-/// member's path unreachable. Now each visible workroom carries its own.
-struct OpenInControl: View {
-  let path: String
-
-  /// Bundle id of the last editor picked from the "Open in…" menu — the primary action reopens in it.
-  @Default(.lastEditor) private var lastEditorID
-
-  var body: some View {
-    let editors = ExternalEditor.installed
-    if !editors.isEmpty {
-      let remembered = editors.first { $0.id == lastEditorID } ?? editors[0]
-      // Two SEPARATE controls in one tight group: an icon Button that opens in the remembered editor
-      // on a single click (also ⇧⌘O / the Go-menu item), and a chevron Menu to pick a different one.
-      // Both inherit the bar's `ToolbarIconButtonStyle`, so each gets its own hover well. Negative
-      // spacing pulls the two 22pt-min wells together so the small chevron sits snug against the icon
-      // (each well only paints on its own hover, so the slight overlap never shows two at once).
-      HStack(spacing: -8) {
-        Button {
-          remembered.open(path)
-        } label: {
-          // Sized DIRECTLY, not by overlaying a hidden SF Symbol. That trick — a `.hidden()`
-          // `arrow.up.forward.app` with the real icon in an `.overlay`, wrapped in a `.frame` — silently
-          // ignored the frame: an overlay takes the size of the view it is attached to, and a bare Image
-          // is fixed-size, so the icon rendered at whatever the ambient FONT made the hidden symbol
-          // (~13pt) and the frame merely centred it in a larger box. Every attempt to resize it did
-          // nothing. `.resizable().scaledToFit()` then a `.frame` sizes the icon itself.
-          // `PaneToolbarIcon.appIcon`, not `.glyph` — see there for why the bitmap needs a bigger box
-          // than the symbols to read the same size as them.
-          ExternalEditorIcon(editor: remembered, size: PaneToolbarIcon.appIcon)
-        }
-        .help("Open in \(remembered.name)" + Shortcuts.shared.table.hint(for: .openInEditor))
-        .accessibilityLabel("Open in \(remembered.name)")
-        // A stable id beside the (editor-dependent) label, so a test can find this button without
-        // knowing which editors the machine has installed — the reason it had no coverage before.
-        .accessibilityIdentifier("openIn.primary")
-
-        Menu {
-          ForEach(editors) { editor in
-            Button {
-              lastEditorID = editor.id
-              editor.open(path)
-            } label: {
-              Label {
-                Text(editor.name)
-              } icon: {
-                ExternalEditorIcon(editor: editor)
-              }
-            }
-          }
-        } label: {
-          Image(systemName: "chevron.down")
-            .font(.system(size: PaneToolbarIcon.disclosure, weight: .semibold))
-            .foregroundStyle(.secondary)
-        }
-        .menuStyle(.button)
-        // We draw the chevron ourselves, so hide the system disclosure indicator.
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Open in… (choose editor)")
-        .accessibilityLabel("Choose editor")
-        .accessibilityIdentifier("openIn.menu")
-      }
-    }
-  }
 }
 
 /// The run-command controls for one workroom (issue #7): a Run button that becomes Restart + Stop
@@ -134,9 +36,7 @@ struct RunControls: View {
   @EnvironmentObject var runCommand: RunCommandController
   @EnvironmentObject var runCommands: RunCommands
 
-  /// Gap between Restart and Stop. Tighter than the 6pt the header puts between its controls, because
-  /// these two are one pair rather than two neighbours — the same reason "Open in…" tucks its chevron
-  /// against its icon. Each well already carries 3pt of its own padding, so the glyphs sit 8pt apart.
+  /// Restart and Stop form a pair. Each well adds 3pt of padding, so the glyphs sit 8pt apart.
   private static let pairSpacing: CGFloat = 2
 
   /// Width held constant across run states: two wells plus the pair's gap. Without this the group is 1

@@ -324,7 +324,7 @@ struct PaneLeafView: View {
   /// its `DiffResolver` runs against the right repo), and it routes the diff pane's context-menu actions.
   let target: TerminalTarget
   let panes: TerminalPanes
-  /// Routes the diff pane's reused tab context menu (issue #72: "Open File in…", split, close group).
+  /// Routes the diff pane's reused tab context menu (issue #72: "Edit File", split, close group).
   @Environment(\.paneHost) private var host
   @EnvironmentObject var modals: ModalState
   /// The inline terminal agent (issue #49); its per-tab state drives the auto-diagnose opt-in dialog.

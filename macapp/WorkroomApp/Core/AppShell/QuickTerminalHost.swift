@@ -271,9 +271,6 @@ final class QuickTerminalHost: PaneHost, PaneNotifierHost, PaneDropZoneHost {
       FileDescriptor(path: path, isPreview: true, root: root), for: target)
   }
 
-  /// The Files inspector's ⌘-click, which acts on a window's selected workroom; it has none.
-  func openFileInEditor(path: String, root: String?) {}
-
   /// The Quick Terminal has no inspector, so no Files tree; its menus leave Reveal in Files out.
   var hasFilesTree: Bool { false }
   func revealInFiles(_ relativePath: String, of target: TerminalTarget) {}
