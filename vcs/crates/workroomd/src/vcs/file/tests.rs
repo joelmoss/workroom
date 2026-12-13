@@ -718,6 +718,32 @@ fn git_listing_matches_git_ls_files_including_untracked_and_awkward_names() {
     assert!(!names.contains(&"ignored.txt"), "{names:?}");
 }
 
+/// A tracked file deleted from the working tree, which `--cached` still names, is not listed: a
+/// delete from Files (or a shell) takes its row away at once (#902). A tracked file still there,
+/// and an untracked one, still are.
+#[test]
+fn a_deleted_tracked_file_is_not_listed() {
+    let root = scratch("list-deleted");
+    git(&root, &["init", "-q", "-b", "main"]);
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::write(root.join("src/gone.rb"), b"a").unwrap();
+    std::fs::write(root.join("kept.rb"), b"b").unwrap();
+    git(&root, &["add", "src/gone.rb", "kept.rb"]);
+    std::fs::remove_file(root.join("src/gone.rb")).unwrap();
+    std::fs::write(root.join("new.rb"), b"c").unwrap();
+    let request = json!({"version": 1, "method": "list", "backend": "git", "root": root});
+    let reply = execute(&serde_json::to_vec(&request).unwrap());
+    assert_eq!(reply["result"]["exit_code"], 0, "{reply}");
+    let mut names: Vec<&str> = reply["result"]["stdout"]
+        .as_str()
+        .unwrap()
+        .split('\0')
+        .filter(|name| !name.is_empty())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["kept.rb", "new.rb"], "{reply}");
+}
+
 /// The app still sends `shared_root` on every listing (a jj-era field the daemon ignores);
 /// `Request` is `deny_unknown_fields`, so losing the ignored field would reject every listing.
 #[test]

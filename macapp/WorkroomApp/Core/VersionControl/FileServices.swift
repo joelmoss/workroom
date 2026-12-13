@@ -15,7 +15,16 @@ struct NativeFileProvider: FileProviding {
     let result = await runner.run(
       command.executable, command.args, in: context.location.path, timeout: FileListing.timeout)
     if result.stdoutTruncated { throw FileServiceError.listingTruncated }
-    return result
+    guard result.exitCode == 0, !result.timedOut else { return result }
+    // The tracked files deleted from the working tree, which `--cached` still names: the daemon's
+    // `without_deleted`, which this must stay in step with (#902).
+    let deleted = FileListing.deletedCommand
+    let gone = await runner.run(
+      deleted.executable, deleted.args, in: context.location.path, timeout: FileListing.timeout)
+    guard gone.exitCode == 0, !gone.timedOut, !gone.stdoutTruncated else { return result }
+    return CommandResult(
+      stdout: FileListing.without(deleted: gone.stdout, in: result.stdout), stderr: result.stderr,
+      exitCode: result.exitCode, timedOut: result.timedOut, signaled: result.signaled)
   }
 
   func listIgnored() async throws -> CommandResult {

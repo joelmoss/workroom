@@ -477,7 +477,8 @@ private final class GoToFileListingRunner: StatusCommandRunning, Sendable {
   func run(_ executable: String, _ args: [String], in directory: String, timeout: TimeInterval)
     async -> CommandResult
   {
-    if args.contains("--ignored") {
+    // The ignored listing (#901) and the listing's deleted files (#902): none, not counted.
+    if args.contains("--ignored") || args.contains("--deleted") {
       return CommandResult(stdout: "", stderr: "", exitCode: 0, timedOut: false)
     }
     started.withLock { $0 += 1 }

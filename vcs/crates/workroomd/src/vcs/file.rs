@@ -524,7 +524,54 @@ fn list(request: &Request) -> Result<Value, FileError> {
     request
         .backend
         .ok_or_else(|| unsupported("missing backend"))?;
-    run_listing(&root_of(request)?, listing_command())
+    let root = root_of(request)?;
+    let mut reply = run_listing(&root, listing_command())?;
+    if reply["exit_code"] == 0
+        && let Some(listed) = reply["stdout"]
+            .as_str()
+            .and_then(|stdout| without_deleted(&root, stdout))
+    {
+        reply["stdout"] = Value::String(listed);
+    }
+    Ok(reply)
+}
+
+/// The tracked files deleted from the working tree, FIXED here like `listing_command`;
+/// `FileListing.deletedCommand` (Swift) is the native path's copy (#902).
+fn deleted_listing_command() -> (&'static str, Vec<String>) {
+    git_ls_files(&["--deleted", "-z"])
+}
+
+/// `listed` without the tracked files deleted from the working tree, which `--cached` still names
+/// until the deletion is committed: a file deleted from Files, or a shell, goes from the tree at
+/// once (#902). `None` keeps the listing as it is, when the deleted ones can't be read.
+fn without_deleted(root: &Path, listed: &str) -> Option<String> {
+    let (executable, args) = deleted_listing_command();
+    let environment = listing_environment();
+    let env: Vec<(&str, &str)> = environment
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    let captured = exec::run_exec(root, executable, &args, LIST_TIMEOUT, None, &env).ok()?;
+    if captured.exit_code != 0 || captured.timed_out || captured.stdout_truncated {
+        return None;
+    }
+    if captured.stdout.is_empty() {
+        return Some(listed.to_owned());
+    }
+    let deleted: std::collections::HashSet<&[u8]> = captured
+        .stdout
+        .split(|&byte| byte == 0)
+        .filter(|path| !path.is_empty())
+        .collect();
+    let mut kept = String::with_capacity(listed.len());
+    for path in listed.split('\0').filter(|path| !path.is_empty()) {
+        if !deleted.contains(path.as_bytes()) {
+            kept.push_str(path);
+            kept.push('\0');
+        }
+    }
+    Some(kept)
 }
 
 /// The repository's ignored files and folders (#901), in the same reply shape as `list`. A folder

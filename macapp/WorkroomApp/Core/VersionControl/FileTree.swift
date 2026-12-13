@@ -394,6 +394,22 @@ enum FileListing {
     ]
   )
 
+  /// The tracked files deleted from the working tree, which `command`'s `--cached` still names
+  /// until the deletion is committed (#902). `deleted_listing_command` in the daemon's `file.rs` is
+  /// the same command.
+  static let deletedCommand: (executable: String, args: [String]) = (
+    "git", GitCommand.hardening + ["ls-files", "--deleted", "-z"]
+  )
+
+  /// `listed`, NUL-separated, without the paths `deleted` (the same) names.
+  /// The paths as git wrote them, as the daemon keeps them, so both paths answer the same text.
+  static func without(deleted: String, in listed: String) -> String {
+    let gone = Set(deleted.split(separator: "\0", omittingEmptySubsequences: true))
+    guard !gone.isEmpty else { return listed }
+    return listed.split(separator: "\0", omittingEmptySubsequences: true)
+      .filter { !gone.contains($0) }.map { $0 + "\0" }.joined()
+  }
+
   /// The ignored listing (#901): ignored files, and each ignored folder ONCE with a trailing `/`,
   /// never walked (`--directory`), so a big `node_modules` costs one entry. Not
   /// `--no-empty-directory`, which also drops real ignored files inside an untracked folder.
