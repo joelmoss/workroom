@@ -53,6 +53,14 @@ final class FileTreeModel: ObservableObject {
     let id = UUID()
   }
 
+  /// What the Files tree's operations are making or renaming, and what they are busy with (#902).
+  /// Its own object, so a keystroke in a name field redraws the field, not the tree.
+  let editing = FileTreeEditing()
+
+  /// Folders the tree made that a listing may not show (#902): git lists nothing in an empty
+  /// folder, so a new one is added to the tree until it holds a file. Repository-relative.
+  private var createdFolders: Set<String> = []
+
   /// Max rows the panel renders at once (a guard for pathologically large trees); the panel notes
   /// any overflow rather than silently truncating.
   static let renderCap = 4000
@@ -407,6 +415,8 @@ final class FileTreeModel: ObservableObject {
     // A remote tree is keyed by its location, so it is kept before that changes.
     rememberExpansion()
     currentLocation = location
+    createdFolders = []
+    editing.reset()
     retryAttempts = 0
     plainListings = [:]
     forgetIgnoredFolders()
@@ -720,7 +730,7 @@ final class FileTreeModel: ObservableObject {
   /// isn't; its paths stay relative to the repository's root.
   private func reroot() {
     defer { updateWatchScope() }
-    var nodes: [FileNode]? = listedRoots
+    var nodes: [FileNode]? = FileTreeBuilder.adding(folders: shownCreatedFolders, to: listedRoots)
     var walked = ""
     var inIgnored = false
     for component in subfolder.split(separator: "/").map(String.init) {
@@ -789,7 +799,8 @@ final class FileTreeModel: ObservableObject {
   /// A reveal waiting for its tree to list, or for the ignored folders on its way to be read.
   private struct PendingReveal {
     let path: String
-    let root: RevealRoot
+    /// Nil: the tree shown now, whatever it is (an item a Files tree operation made, #902).
+    let root: RevealRoot?
   }
   private var pendingReveal: PendingReveal?
   /// The root the tree shows, as reveals name it, when last noted (`noteRevealRoot`).
@@ -855,11 +866,78 @@ final class FileTreeModel: ObservableObject {
     applyPendingReveal()
   }
 
-  /// The user clicked the row at `path`: any other selected row is no longer selected, and a
-  /// reveal still waiting is dropped.
+  /// The user clicked the row at `path`: it is the selected row, and a reveal still waiting is
+  /// dropped. The selection is what the keyboard (#902) and the Files tree's operations act on.
   func userSelected(_ path: String) {
     pendingReveal = nil
-    if selectedPath != path, selectedPath != nil { selectedPath = nil }
+    if selectedPath != path { selectedPath = path }
+  }
+
+  // MARK: Operations (#902)
+
+  /// Where the tree's files are: what the Files tree's operations act on. Nil while it shows none.
+  var operationLocation: RepositoryLocation? { currentLocation }
+
+  /// The folder the tree starts at, tree-relative ("" for the whole repository or folder): where
+  /// New File and New Folder make an item from empty space.
+  var shownFolder: String { subfolder }
+
+  /// Selects `path` and scrolls to it once a listing shows it: the item an operation made or
+  /// renamed. The listing that lands next decides, so one already under way doesn't drop it.
+  func selectAfterListing(_ path: String) {
+    let path = Self.revealPath(path)
+    guard !path.isEmpty else { return }
+    pendingReveal = PendingReveal(path: path, root: nil)
+    listedSinceReveal = false
+    applyPendingReveal()
+  }
+
+  /// Clears the selection: its item went.
+  func clearSelection() {
+    pendingReveal = nil
+    if selectedPath != nil { selectedPath = nil }
+  }
+
+  /// The folder the tree made at `path` shows from now on, empty or not.
+  func noteCreatedFolder(_ path: String) {
+    createdFolders.insert(path)
+    reroot()
+  }
+
+  /// The item at `old` is now at `new`: the folders open in it, and the empty folders the tree
+  /// made in it, stay open and shown under their new paths.
+  func noteRenamed(from old: String, to new: String) {
+    func moved(_ path: String) -> String {
+      FileDocuments.path(path, isAtOrUnder: old) ? new + path.dropFirst(old.count) : path
+    }
+    createdFolders = Set(createdFolders.map(moved))
+    let renamed = Set(expanded.map(moved))
+    if renamed != expanded { expanded = renamed }
+    if let selectedPath, FileDocuments.path(selectedPath, isAtOrUnder: old) {
+      self.selectedPath = moved(selectedPath)
+    }
+  }
+
+  /// The item at `path` is gone: nothing in it stays open, selected or shown.
+  func noteDeleted(_ path: String) {
+    createdFolders = createdFolders.filter { !FileDocuments.path($0, isAtOrUnder: path) }
+    let kept = expanded.filter { !FileDocuments.path($0, isAtOrUnder: path) }
+    if kept != expanded { expanded = kept }
+    if let selectedPath, FileDocuments.path(selectedPath, isAtOrUnder: path) { clearSelection() }
+  }
+
+  /// The folders the tree made, less any a local listing finds gone from disk since.
+  private var shownCreatedFolders: Set<String> {
+    guard !createdFolders.isEmpty else { return [] }
+    if let location = currentLocation, location.host == .local {
+      let root = location.path as NSString
+      createdFolders = createdFolders.filter {
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(
+          atPath: root.appendingPathComponent($0), isDirectory: &isFolder) && isFolder.boolValue
+      }
+    }
+    return createdFolders
   }
 
   /// The panel scrolled to the revealed row.
@@ -918,7 +996,9 @@ final class FileTreeModel: ObservableObject {
   /// for a listing when the tree shown came from the cache without it; a path the tree doesn't
   /// have selects nothing, leaving its folders open as far as they go.
   private func applyPendingReveal() {
-    guard let pending = pendingReveal, pending.root == revealRoot, state == .loaded else { return }
+    guard let pending = pendingReveal, pending.root == nil || pending.root == revealRoot,
+      state == .loaded
+    else { return }
     let opening = Self.revealAncestors(of: pending.path).filter { !expanded.contains($0) }
     if !opening.isEmpty {
       expanded.formUnion(opening)

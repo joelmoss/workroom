@@ -4,7 +4,8 @@ import Foundation
 /// Saving one file of a repository, on whichever host holds it (#896, ADR 0088). The seam beside
 /// `FileProviding`, as `VCSWriting` sits beside `VCSProviding`. Only the daemon's File service
 /// writes: there is no native writer, local or not, so a save never takes a second route after a
-/// failure that may already have written.
+/// failure that may already have written. (The one change the app makes itself is the Files tree's
+/// Move to Bin on this Mac, #902: see `FileOperating`.)
 public protocol FileWriting: Sendable {
   var context: FileContext { get }
 

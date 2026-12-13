@@ -387,6 +387,37 @@ struct HostFileWriter: FileWriting {
   }
 }
 
+/// The Files tree's operations on a host (#902), bound to the lease as a save is. A service that
+/// can't do them is `operationsUnsupported`.
+extension HostFileWriter: FileOperating {
+  var canOperate: Bool { (service as? FileOperating)?.canOperate ?? false }
+
+  func createFile(path: String) async throws -> String {
+    try await perform { try await $0.createFile(path: path) }
+  }
+  func createDirectory(path: String) async throws -> String {
+    try await perform { try await $0.createDirectory(path: path) }
+  }
+  func rename(path: String, to: String) async throws -> String {
+    try await perform { try await $0.rename(path: path, to: to) }
+  }
+  func duplicate(path: String) async throws -> String {
+    try await perform { try await $0.duplicate(path: path) }
+  }
+  func delete(path: String) async throws -> String {
+    try await perform { try await $0.delete(path: path) }
+  }
+
+  private func perform(_ operation: @escaping @Sendable (FileOperating) async throws -> String)
+    async throws -> String
+  {
+    guard let operating = service as? FileOperating else {
+      throw FileServiceError.operationsUnsupported
+    }
+    return try await manager.perform(on: lease) { try await operation(operating) }
+  }
+}
+
 /// Retains the connection generation that produced the service, like `HostRepositoryReader`: a call
 /// on a lease the manager has since invalidated fails rather than running against a replaced
 /// connection. Reacquiring is an explicit caller decision, never a retry.

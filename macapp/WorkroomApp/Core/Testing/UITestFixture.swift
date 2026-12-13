@@ -110,6 +110,31 @@ import os
     /// The text the fixture's other program writes to the seeded file.
     static let changedOnDiskContent = "# UITEST_CHANGED_ON_DISK\n" + seededFileContent
 
+    /// Under the fixture, the Files tree's Move to Bin (#902) moves the item into
+    /// `fixtureBinURL`, never the Mac's Trash: a UI test never fills the real one, and can look
+    /// for what it moved there.
+    @MainActor static func configureFileTreeOperations(
+      _ environment: inout FileTreeOperations.Environment
+    ) {
+      guard fixtureFlag else { return }
+      environment.trasher = FixtureTrasher()
+    }
+
+    /// Where the fixture's Move to Bin puts things (`configureFileTreeOperations`).
+    static var fixtureBinURL: URL {
+      hermeticRoot.appendingPathComponent("workroom-tests-bin", isDirectory: true)
+    }
+
+    private struct FixtureTrasher: Trashing {
+      func trash(_ url: URL) throws {
+        let bin = UITestFixture.fixtureBinURL.appendingPathComponent(
+          UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.moveItem(
+          at: url, to: bin.appendingPathComponent(url.lastPathComponent))
+      }
+    }
+
     /// Called as a buffer gets unsaved changes: under `changesFileOnDisk` or `deletesFileOnDisk`,
     /// changes or deletes the seeded file on disk once, a moment later.
     @MainActor static func bufferDirtied(_ key: FileDocuments.Key) {

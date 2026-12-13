@@ -1,0 +1,331 @@
+import AppKit
+import DaemonConnection
+import WorkroomVCS
+
+/// Where the Files tree's operations act (#902): the tree's files on their host, and the names
+/// their file tabs and buffers know them by.
+struct FileTreeScope: Equatable {
+  /// The repository, or plain folder, the tree lists: every operation's root.
+  let location: RepositoryLocation
+  /// `FileDocuments.Key.directory` and `.location` of the tree's files, as a file opened from the
+  /// tree names it (`FileDocuments.Key(file:in:)`).
+  let documentDirectory: String
+  let documentLocation: RepositoryLocation?
+
+  /// On this Mac, a delete moves the item to the Bin; a host has none, so there it is permanent.
+  var isOnThisMac: Bool { location.host == .local }
+
+  func key(_ path: String) -> FileDocuments.Key {
+    FileDocuments.Key(directory: documentDirectory, path: path, location: documentLocation)
+  }
+
+  func covers(_ key: FileDocuments.Key) -> Bool {
+    key.directory == documentDirectory && key.location == documentLocation
+  }
+}
+
+/// The file tabs of every window, as the Files tree's operations change them (#902): a rename
+/// points them at the new path, and a delete closes them.
+@MainActor
+protocol FileTreeTabs {
+  func retarget(in scope: FileTreeScope, from old: String, to new: String)
+  func close(in scope: FileTreeScope, at path: String)
+}
+
+/// What a permanent delete on a host asks (Q6, Q18 of #902): one alert, listing the files whose
+/// unsaved changes the delete drops.
+struct FileDeleteQuestion: Equatable {
+  let name: String
+  let isFolder: Bool
+  let unsaved: [FileCloseGuard.Row]
+}
+
+/// The Files tree's New File, New Folder, Rename, Duplicate and Delete (#902), for one window's
+/// tree: each through the daemon of the host that holds the files (`FileOperating`), except Move
+/// to Bin on this Mac (`FilesBin`). Each keeps the tree, the file tabs and their buffers in step,
+/// and says what it did to VoiceOver.
+@MainActor
+final class FileTreeOperations {
+  @MainActor
+  struct Environment {
+    var fileOperator: (RepositoryLocation) async throws -> FileOperating = {
+      try await RepositoryRouter.shared.fileOperator(for: $0)
+    }
+    var trasher: Trashing = SystemTrasher()
+    var documents: FileDocuments = .shared
+    var tabs: FileTreeTabs = WindowFileTabs()
+    /// The unsaved changes question before a Move to Bin.
+    var askUnsaved: FileCloseGuard.Asker = { await FileCloseGuard.ask($0) }
+    /// A host's delete question: true for Delete.
+    var confirmDelete: (FileDeleteQuestion) async -> Bool = { await FileDeleteAlert.ask($0) }
+    var showError: (_ title: String, _ message: String) -> Void = { _, _ in }
+    var announce: (String) -> Void = { message in
+      NSAccessibility.post(
+        element: NSApp as Any, notification: .announcementRequested,
+        userInfo: [
+          .announcement: message,
+          .priority: NSAccessibilityPriorityLevel.high.rawValue,
+        ])
+    }
+    /// Opens a file the tree made in a normal file tab, its editor focused.
+    var openFile: (String) -> Void = { _ in }
+  }
+
+  let tree: FileTreeModel
+  var environment: Environment
+
+  init(tree: FileTreeModel, environment: Environment = Environment()) {
+    self.tree = tree
+    self.environment = environment
+  }
+
+  private var editing: FileTreeEditing { tree.editing }
+
+  // MARK: Availability
+
+  /// Learns whether the tree's host can do the operations, for the items it disables. An offline
+  /// host says nothing: its items stay on, and an operation says why it failed.
+  func checkAvailability(_ scope: FileTreeScope) async {
+    let operating = try? await environment.fileOperator(scope.location)
+    guard tree.operationLocation == scope.location else { return }
+    editing.unavailableReason =
+      operating.map { $0.canOperate } == false
+      ? FileServiceError.operationsUnsupported.errorDescription : nil
+  }
+
+  // MARK: New File, New Folder and Rename
+
+  /// Commits the name field: makes the new item, or renames.
+  func commitDraft(_ scope: FileTreeScope) async {
+    guard let draft = editing.draft, !editing.committing else { return }
+    let name = editing.field.name
+    switch draft {
+    case .new(let folder, let kind):
+      if let problem = FileTreeEditing.problem(with: name, allowsFolders: true) {
+        return editing.finish(error: problem)
+      }
+      await create(FileTreeEditing.path(name, in: folder), kind: kind, scope)
+    case .rename(let path, let isFolder):
+      let current = (path as NSString).lastPathComponent
+      if name == current { return editing.cancel() }
+      if let problem = FileTreeEditing.problem(with: name, allowsFolders: false) {
+        return editing.finish(error: problem)
+      }
+      await rename(path, isFolder: isFolder, to: FileTreeEditing.path(name, in: draft.folder), scope)
+    }
+  }
+
+  private func create(_ path: String, kind: FileTreeEditing.Kind, _ scope: FileTreeScope) async {
+    editing.startCommit()
+    do {
+      let operating = try await environment.fileOperator(scope.location)
+      let made =
+        switch kind {
+        case .file: try await operating.createFile(path: path)
+        case .folder: try await operating.createDirectory(path: path)
+        }
+      editing.finish(error: nil)
+      // Every folder on its way, which git lists nothing in until it holds a file.
+      for folder in FileTreeModel.revealAncestors(of: made) { tree.noteCreatedFolder(folder) }
+      if kind == .folder { tree.noteCreatedFolder(made) }
+      tree.reload()
+      tree.selectAfterListing(made)
+      if kind == .file { environment.openFile(made) }
+      environment.announce("Created \(Self.name(of: made))")
+    } catch {
+      failedDraft(error, title: kind == .file ? "Couldn't create the file" : "Couldn't create the folder")
+    }
+  }
+
+  private func rename(_ path: String, isFolder: Bool, to new: String, _ scope: FileTreeScope)
+    async
+  {
+    editing.startCommit()
+    do {
+      let operating = try await environment.fileOperator(scope.location)
+      let renamed = try await operating.rename(path: path, to: new)
+      editing.finish(error: nil)
+      // The buffers first, so a tab pointed at the new path finds its buffer there, edits and all.
+      environment.documents.move(
+        from: path, to: renamed, in: scope.documentDirectory, location: scope.documentLocation)
+      environment.tabs.retarget(in: scope, from: path, to: renamed)
+      tree.noteRenamed(from: path, to: renamed)
+      tree.reload()
+      tree.selectAfterListing(renamed)
+      environment.announce("Renamed to \(Self.name(of: renamed))")
+    } catch {
+      failedDraft(error, title: "Couldn't rename “\(Self.name(of: path))”")
+    }
+  }
+
+  /// A name the user can fix is said under the field; anything else in an alert, and the tree is
+  /// listed again, as it is on disk now.
+  private func failedDraft(_ error: Error, title: String) {
+    if let problem = Self.nameProblem(error) { return editing.finish(error: problem) }
+    editing.finish(error: nil)
+    failed(error, title: title)
+  }
+
+  /// A failure that is the name's own: taken, or refused for where it would go.
+  nonisolated static func nameProblem(_ error: Error) -> String? {
+    switch error {
+    case FileServiceError.exists(let path): "“\(name(of: path))” already exists. Choose another name."
+    case FileServiceError.refused(let reason) where reason == "inside .git":
+      "Workroom doesn't change anything inside .git."
+    default: nil
+    }
+  }
+
+  // MARK: Duplicate
+
+  func duplicate(_ path: String, _ scope: FileTreeScope) async {
+    guard !editing.isBusy(path) else { return }
+    editing.setBusy(path, true)
+    defer { editing.setBusy(path, false) }
+    do {
+      let operating = try await environment.fileOperator(scope.location)
+      let copy = try await operating.duplicate(path: path)
+      if tree.rows.contains(where: { $0.node.path == path && $0.node.isDirectory }) {
+        tree.noteCreatedFolder(copy)
+      }
+      tree.reload()
+      tree.selectAfterListing(copy)
+      environment.announce("Created \(Self.name(of: copy))")
+    } catch {
+      failed(error, title: "Couldn't duplicate “\(Self.name(of: path))”")
+    }
+  }
+
+  // MARK: Delete
+
+  /// Moves the item to the Bin on this Mac, asking first only about unsaved changes it would drop;
+  /// deletes it for good on a host, after one question that lists them (Q6, Q7, Q18 of #902).
+  func delete(_ path: String, isFolder: Bool, _ scope: FileTreeScope) async {
+    guard !editing.isBusy(path) else { return }
+    let name = Self.name(of: path)
+    let unsaved = unsavedEntries(at: path, scope)
+    let discarding: [FileDocuments.Key]
+    if scope.isOnThisMac {
+      guard let decided = await decideUnsaved(unsaved) else { return }
+      discarding = decided
+    } else {
+      let rows = unsaved.map { FileCloseGuard.Row(key: $0.key) }
+      guard
+        await environment.confirmDelete(
+          FileDeleteQuestion(name: name, isFolder: isFolder, unsaved: rows))
+      else { return }
+      discarding = unsaved.map(\.key)
+    }
+    editing.setBusy(path, true)
+    defer { editing.setBusy(path, false) }
+    do {
+      if scope.isOnThisMac {
+        // A move within the volume, as Finder's Move to Trash is: quick enough for the main actor.
+        try FilesBin(root: scope.location.path, trasher: environment.trasher).moveToBin(path: path)
+      } else {
+        let operating = try await environment.fileOperator(scope.location)
+        _ = try await operating.delete(path: path)
+      }
+    } catch {
+      // The buffers stay, changes and all, for the item that stays.
+      return failed(error, title: "Couldn't delete “\(name)”")
+    }
+    // The item is gone: its tabs close and its buffers go, the discarded changes with them.
+    environment.tabs.close(in: scope, at: path)
+    for key in discarding { environment.documents.discard(key) }
+    for key in environment.documents.keys(
+      at: path, in: scope.documentDirectory, location: scope.documentLocation)
+    where !environment.documents.isDirty(key) {
+      environment.documents.discard(key)
+    }
+    tree.noteDeleted(path)
+    tree.reload()
+    environment.announce(scope.isOnThisMac ? "Moved \(name) to the Bin" : "Deleted \(name)")
+  }
+
+  /// The dirty buffers of the files at `path`, as the unsaved changes question lists them.
+  private func unsavedEntries(at path: String, _ scope: FileTreeScope) -> [FileCloseGuard.Entry] {
+    environment.documents.keys(
+      at: path, in: scope.documentDirectory, location: scope.documentLocation
+    )
+    .filter(environment.documents.isDirty)
+    .compactMap { environment.documents.existing($0).map { FileCloseGuard.Entry(document: $0) } }
+  }
+
+  /// Discard or Cancel for the unsaved changes a Move to Bin drops: the keys to discard, nil for
+  /// Cancel.
+  private func decideUnsaved(_ unsaved: [FileCloseGuard.Entry]) async -> [FileDocuments.Key]? {
+    guard !unsaved.isEmpty else { return [] }
+    return await FileCloseGuard.decide(unsaved, for: .moveToBin, ask: environment.askUnsaved)
+  }
+
+  // MARK: Failures
+
+  private func failed(_ error: Error, title: String) {
+    tree.reload()
+    environment.showError(title, Self.message(for: error))
+    environment.announce(title)
+  }
+
+  /// What an alert says of a failure.
+  nonisolated static func message(for error: Error) -> String {
+    switch error {
+    case FileSaveFailure.hostOffline, RepositoryRoutingError.unavailable(_):
+      return "The host is offline. Try again once it's connected."
+    case FileServiceError.notFound:
+      return "It's no longer there. The Files tree now shows what's on disk."
+    case FileServiceError.refused(let reason) where reason == "not writable":
+      return "You don't have permission to change it."
+    case HostConnectionError.requestTimedOut:
+      return "The host didn't answer in time. It may still be finishing: the Files tree shows "
+        + "what's there now."
+    case let error as LocalizedError:
+      return error.errorDescription ?? "\(error)"
+    default:
+      return "\(error)"
+    }
+  }
+
+  nonisolated static func name(of path: String) -> String {
+    (path as NSString).lastPathComponent
+  }
+}
+
+/// `FileTreeTabs` over every window's tabs and the Quick Terminal's.
+@MainActor
+struct WindowFileTabs: FileTreeTabs {
+  var holders: () -> [any TerminalRequestHolder] = { TerminalRequests.shared.holders() }
+
+  func retarget(in scope: FileTreeScope, from old: String, to new: String) {
+    for (holder, target, tab, file) in fileTabs(in: scope, at: old) {
+      let moved = new + file.path.dropFirst(old.count)
+      holder.terminals.retargetFile(forTab: tab.id, in: target, to: moved)
+    }
+  }
+
+  func close(in scope: FileTreeScope, at path: String) {
+    for (holder, target, tab, _) in fileTabs(in: scope, at: path) {
+      holder.terminals.closeTab(tab.id, for: target)
+    }
+  }
+
+  private func fileTabs(in scope: FileTreeScope, at path: String)
+    -> [(any TerminalRequestHolder, TerminalTarget, TerminalTab, FileDescriptor)]
+  {
+    var found: [(any TerminalRequestHolder, TerminalTarget, TerminalTab, FileDescriptor)] = []
+    for holder in holders() {
+      for targetID in holder.terminals.heldTargetIDs {
+        guard let target = holder.terminalTarget(forID: targetID) else { continue }
+        for tab in holder.terminals.allTabs(for: target) {
+          guard case .file(let file) = tab.content else { continue }
+          let key = FileDocuments.Key(file: file, in: target)
+          guard scope.covers(key), FileDocuments.path(key.path, isAtOrUnder: path) else {
+            continue
+          }
+          found.append((holder, target, tab, file))
+        }
+      }
+    }
+    return found
+  }
+}

@@ -386,6 +386,8 @@ final class DaemonVCSProtocolTests: XCTestCase {
       (#"{"Busy":"full"}"#, FileServiceError.failed("full")),
       (#"{"LockContention":"held"}"#, VCSError.lockContention),
       (#"{"Conflict":"abc123"}"#, FileServiceError.conflict(diskSHA256: "abc123")),
+      // A name a create, rename or duplicate would take is taken (#902).
+      (#"{"Exists":"src/a.rb"}"#, FileServiceError.exists("src/a.rb")),
     ]
     for (failure, expected) in cases {
       let text = #"{"version":1,"error":"# + failure + "}"
@@ -394,7 +396,7 @@ final class DaemonVCSProtocolTests: XCTestCase {
       }
     }
     for text in [
-      "not JSON", #"{"version":5,"result":"x"}"#, #"{"version":0,"result":"x"}"#,
+      "not JSON", #"{"version":6,"result":"x"}"#, #"{"version":0,"result":"x"}"#,
       #"{"version":1,"error":{"Mystery":"?"}}"#,
       #"{"version":1,"error":{}}"#, #"{"version":1}"#,
     ] {
@@ -434,6 +436,10 @@ final class DaemonVCSProtocolTests: XCTestCase {
     XCTAssertEqual(
       try keys(create),
       ["version", "method", "root", "path", "content", "expect_absent", "mode"])
+    // A rename's destination (#902).
+    var rename = DaemonFileRequest(method: "rename", root: "/r", path: "a")
+    rename.to = "b"
+    XCTAssertEqual(try keys(rename), ["version", "method", "root", "path", "to"])
     XCTAssertEqual(FileSymlinkPolicy.followWithinRoot.rawValue, "follow_within_root")
     XCTAssertEqual(FileSymlinkPolicy.follow.rawValue, "follow")
     XCTAssertEqual(FileSymlinkPolicy.refuse.rawValue, "refuse")

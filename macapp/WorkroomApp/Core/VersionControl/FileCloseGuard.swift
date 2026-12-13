@@ -24,10 +24,15 @@ enum FileCloseGuard {
     case quit
     /// Deleting a workroom, or a project with its workrooms: the files go, so there is no Save.
     case delete(project: Bool)
+    /// Moving a file or folder to the Bin from the Files tree (#902): the Bin takes the file as it
+    /// is on disk, so there is no Save.
+    case moveToBin
 
     var offersSave: Bool {
-      if case .delete = self { return false }
-      return true
+      switch self {
+      case .delete, .moveToBin: false
+      default: true
+      }
     }
 
     /// Whether one file gets the sheet too: closing a workroom, whose sheet is its confirm.
@@ -82,7 +87,7 @@ enum FileCloseGuard {
     /// A delete leaves its file on disk (`Row.survives`).
     var survives = false
 
-    var key: FileDocuments.Key { document.key }
+    @MainActor var key: FileDocuments.Key { document.key }
   }
 
   // MARK: What would be dropped
