@@ -273,3 +273,20 @@ Add a line number to open the file at that line: `routes.rb:42`, or `routes.rb:4
 An ignored folder, such as `node_modules` or `target`, is one row. Workroom reads what is inside it only when you expand it, one level at a time, so a large ignored folder does not slow the list down. A folder is read again each time you expand it, and while it is open, each time the list refreshes. A spinner shows in place of the arrow while it is read for the first time. An empty ignored folder says **Empty folder**. A folder with more than 20,000 entries says **Too many files to list**.
 
 A symbolic link inside an ignored folder shows with a small arrow on its icon, and its tooltip says where it leads. A link to a file or folder inside the workroom opens like the file or folder it leads to, so the packages pnpm links into `node_modules` can be browsed and opened. A link that leads outside the workroom, or to nothing, shows with a link icon and doesn't open.
+
+### Make, rename and delete files {nightly}
+
+Right-click a row in **Files** for **New File**, **New Folder**, **Rename**, **Duplicate** and **Move to Bin**. Right-click the empty space below the list for **New File** and **New Folder** at the top of the tree. They work the same in every **Files** list: a workroom's, a project's, and a standalone terminal's folder. Each acts on one item at a time.
+
+- **New File** and **New Folder** add a row at the top of the folder you right-clicked, or of the folder the file you right-clicked is in. Type a name and press <kbd>Return</kbd>, or <kbd>Esc</kbd> to cancel. A name with slashes, such as `components/Button.tsx`, makes the folders on the way too. A new file opens in a tab, ready to type in. A new, empty folder shows in the list even though Git doesn't track empty folders.
+- **Rename** edits the name in place, with the part before the extension selected. Press <kbd>Return</kbd> to rename, or <kbd>Esc</kbd> to keep the old name. A rename doesn't move an item to another folder, so a name can't contain `/`. When you change the extension, an open tab colours the file for its new language.
+- **Duplicate** makes a copy beside the original, named the way Finder names copies: `app copy.rb`, then `app copy 2.rb`. It copies folders too.
+- **Move to Bin** moves the item to the macOS Bin, where Finder's **Put Back** restores it. It doesn't ask first. You can also press <kbd>⌘⌫</kbd> when the list has the keyboard.
+
+Nothing is ever replaced. A name that is already taken stays in the row, with the reason under it, so you can choose another. Any other problem, such as a missing permission or an offline host, shows in an alert, and the list then shows what is on disk. Workroom never changes anything inside `.git`, so those items are off in the menu. On a link to a folder, **New File** and **New Folder** are off, since Workroom doesn't make files through links. **Rename**, **Duplicate** and **Delete** act on the link itself, never on what it points to.
+
+Open tabs follow the change. A renamed file's tabs show its new name and keep its unsaved changes. A deleted file's tabs close. If a file you delete has unsaved changes, Workroom asks first, with **Discard** and **Cancel**. There is no Save, since the file goes to the Bin as it is on disk.
+
+#### On a remote host
+
+A host has no Bin, so the menu says **Delete…** and the delete is permanent. Workroom asks first: **Delete "name"?**, with **Delete** and **Cancel**. The question also lists any files with unsaved changes that the delete would lose. A host whose Workroom is too old to change files has these items off, and their tooltip says to update Workroom on the host.
