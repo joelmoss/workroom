@@ -547,20 +547,46 @@ fn copy_name(name: &[u8], folder: bool, number: u32) -> Vec<u8> {
 }
 
 /// The copy a duplicate has made, removed when dropped unless kept. Made only once the copy's
-/// top-level entry was created by this call (`O_EXCL`, `mkdirat` or `symlinkat`), which is the
-/// proof that it, and everything under it, is this call's own.
+/// top-level entry was created by this call (`O_EXCL`, `mkdirat` or `symlinkat`), and holding the
+/// device and inode it was given then. A copy is visible at its name while it is made, so the
+/// user may move it aside and put something else there: what the name holds at cleanup is
+/// removed only while it is still that same entry, which is the proof that it, and everything
+/// under it, is this call's own.
 struct Copy<'a> {
     folder: &'a File,
     name: &'a CStr,
+    identity: (u64, u64),
     kept: bool,
 }
 
 impl Drop for Copy<'_> {
     fn drop(&mut self) {
-        if !self.kept {
+        if self.kept {
+            return;
+        }
+        let ours = matches!(
+            entry_at(self.folder, self.name),
+            Ok(Some(found)) if (found.device, found.inode) == self.identity
+        );
+        if ours {
             let _ = remove_at(self.folder, self.name, true);
         }
     }
+}
+
+/// The device and inode of `name` in `folder`, not following a link.
+fn identity_at(folder: &File, name: &CStr) -> std::io::Result<(u64, u64)> {
+    match entry_at(folder, name)? {
+        Some(entry) => Ok((entry.device, entry.inode)),
+        None => Err(std::io::Error::from_raw_os_error(libc::ENOENT)),
+    }
+}
+
+/// The device and inode of an open file or folder.
+fn identity_of(file: &File) -> std::io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata()?;
+    Ok((metadata.dev(), metadata.ino()))
 }
 
 /// `"<shown> is not a regular file, folder or link"`.
@@ -624,15 +650,29 @@ pub(super) fn duplicate(
             Err(error) if error.raw_os_error() == Some(libc::EEXIST) => continue,
             Err(error) => return Err(write_error(error)),
         };
+        // What was just made, by the descriptor it was made with where there is one. Should even
+        // that fail, the entry is left as it is: nothing proves it is still this call's.
+        let identity = match &made {
+            Some(file) => identity_of(file),
+            None => identity_at(folder, &name),
+        }
+        .map_err(write_error)?;
         let mut copy = Copy {
             folder,
             name: &name,
+            identity,
             kept: false,
         };
         match (&source, made) {
             (Source::File(from), Some(to)) => copy_file(from, &to, entry.mode)?,
             (Source::Folder(from), _) => {
                 let to = open_at(folder, &name, FOLDER_NOFOLLOW, 0).map_err(write_error)?;
+                // The folder opened is the one made, not one moved in under its name since.
+                if identity_of(&to).map_err(write_error)? != identity {
+                    return Err(FileError::Io(format!(
+                        "{relative}'s copy was moved while it was being made"
+                    )));
+                }
                 copy_tree(from, &to, relative)?;
                 to.set_permissions(std::fs::Permissions::from_mode(entry.mode & !SET_ID_BITS))
                     .map_err(write_error)?;
@@ -774,9 +814,16 @@ fn entry_names(folder: &File) -> std::io::Result<Vec<CString>> {
     unsafe { libc::rewinddir(stream.0) };
     let mut names = Vec::new();
     loop {
+        // `readdir` answers null both at the end and on an error, which only errno tells apart:
+        // a listing cut short by a failing volume must fail, not pass as the whole folder.
+        set_errno(0);
         // SAFETY: `readdir` on a live stream; the entry it returns is read before the next call.
         let entry = unsafe { libc::readdir(stream.0) };
         if entry.is_null() {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error().is_some_and(|code| code != 0) {
+                return Err(error);
+            }
             break;
         }
         // SAFETY: `d_name` is a NUL-terminated name inside the entry `readdir` just returned.
@@ -786,6 +833,20 @@ fn entry_names(folder: &File) -> std::io::Result<Vec<CString>> {
         }
     }
     Ok(names)
+}
+
+/// Set this thread's errno, which the libc crate locates differently per platform.
+fn set_errno(value: i32) {
+    // SAFETY: `__error` returns this thread's errno location, always valid to write.
+    #[cfg(target_vendor = "apple")]
+    unsafe {
+        *libc::__error() = value;
+    }
+    // SAFETY: `__errno_location` returns this thread's errno location, always valid to write.
+    #[cfg(not(target_vendor = "apple"))]
+    unsafe {
+        *libc::__errno_location() = value;
+    }
 }
 
 // MARK: Deleting
