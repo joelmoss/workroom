@@ -240,7 +240,12 @@ extension TextLayoutManager {
   private func rowsFor(
     range: NSRange, in line: borrowing TextLineStorage<TextLine>.TextLinePosition
   ) -> [(range: NSRange, rect: CGRect)] {
-    guard let textStorage = textStorage?.text else { return [] }
+    // The part of `range` in this line: from an earlier line, `range` starts at a negative offset
+    // from this one's start, which finds none of its rows (#894: a range's bounds were its first
+    // line's).
+    guard let textStorage = textStorage?.text,
+      let range = range.intersection(line.range), range.length > 0
+    else { return [] }
 
     // Don't make rects in between characters
     let realRangeStart = textStorage.rangeOfComposedCharacterSequence(at: range.lowerBound)

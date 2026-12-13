@@ -34,6 +34,12 @@ extension TextView: TextLayoutManagerDelegate {
     NotificationCenter.default.post(name: Self.linesDidLayOutNotification, object: self)
   }
 
+  /// Tells a screen reader the text changed, as NSTextView does after each edit (#894): typing,
+  /// a paste, an input method's composition, undo, or an edit in another view of the same buffer.
+  public func layoutManagerDidEditText() {
+    TextSelectionManager.postAccessibility(self, .valueChanged)
+  }
+
   public func layoutManagerYAdjustment(_ yAdjustment: CGFloat) {
     var point = scrollView?.documentVisibleRect.origin ?? .zero
     point.y += yAdjustment

@@ -191,11 +191,11 @@ public final class TextLine: Identifiable, Equatable {
         markedRanges.ranges.contains(where: { NSIntersectionRange($0, run).length > 0 })
       else { return text }
       let marked = NSMutableAttributedString(attributedString: text)
-      for markedRange in markedRanges.ranges {
-        let overlap = NSIntersectionRange(markedRange, run)
+      for markedRun in markedRanges.runs {
+        let overlap = NSIntersectionRange(markedRun.range, run)
         guard overlap.length > 0 else { continue }
         marked.addAttributes(
-          markedRanges.attributes, range: overlap.translate(location: -run.location))
+          markedRun.attributes, range: overlap.translate(location: -run.location))
       }
       return marked
     }

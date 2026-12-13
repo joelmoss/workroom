@@ -109,19 +109,35 @@ extension TextView: NSTextInputClient {
     } else {
       replaceCharacters(in: layoutManager.markedTextManager.markedRanges, with: insertString)
     }
+    let insertLength = (insertString as NSString).length
     layoutManager.markedTextManager.updateMarkedRanges(
-      insertLength: (insertString as NSString).length,
+      insertLength: insertLength,
       textSelections: selectionCopies
     )
+    // Each clause keeps the underline the input method gave it (#894).
+    layoutManager.markedTextManager.setClauses(from: string)
     layoutManager.invalidateLayout(forMarked: layoutManager.markedTextManager.markedRanges)
 
-    // Reset the selected ranges to reflect the replaced text.
+    // The selection the input method asks for, in the marked text, as NSTextView places it: a
+    // Japanese conversion selects the clause being converted. At the end when it asks for none
+    // that fits.
+    let inMarked =
+      selectedRange.location != NSNotFound && selectedRange.max <= insertLength
+      ? selectedRange : NSRange(location: insertLength, length: 0)
     selectionManager.setSelectedRanges(
-      layoutManager.markedTextManager.markedRanges.map({
-        NSRange(location: $0.max, length: 0)
-      }))
+      layoutManager.markedTextManager.markedRanges.map {
+        inMarked.translate(location: $0.location)
+      })
 
     _undoManager?.enable()
+
+    // Nothing left to compose (every character deleted): the text is no longer marked, as
+    // NSTextView ends it.
+    if insertLength == 0 {
+      layoutManager.markedTextManager.removeAll()
+      layoutManager.setNeedsLayout()
+      needsLayout = true
+    }
   }
 
   /// Unmarks text and causes layout if needed after a selection update.

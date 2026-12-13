@@ -29,7 +29,12 @@ public final class ColourTable {
 
   /// Weak: a highlighter may keep the table, and finish a parse after its text view has gone. Then
   /// setting or clearing colour does nothing.
-  private weak var layoutManager: TextLayoutManager?
+  private(set) weak var layoutManager: TextLayoutManager?
+
+  /// The last run ``run(at:)`` found: a screen reader asks again for each character it reads, and
+  /// in text with no colour the run is the whole text, every line of it walked. Any change of
+  /// colour or text forgets it.
+  var lastRun: Run?
 
   init(layoutManager: TextLayoutManager) {
     self.layoutManager = layoutManager
@@ -205,7 +210,9 @@ public final class ColourTable {
   /// starts, to draw again: one pass over the parts and one over the views, however many lines
   /// were coloured.
   private func redraw(_ parts: [(line: TextLine, lineRange: NSRange)]) {
-    guard !parts.isEmpty, let layoutManager else { return }
+    guard !parts.isEmpty else { return }
+    lastRun = nil
+    guard let layoutManager else { return }
     var changed: [ObjectIdentifier: [NSRange]] = [:]
     for part in parts {
       changed[ObjectIdentifier(part.line), default: []].append(part.lineRange)
@@ -325,6 +332,11 @@ struct LineColour {
   }
 
   /// Whether the chunk has been coloured since it was last cleared, with spans or without.
+  /// Whether no span colours any of the line: it draws in the text's own colour throughout.
+  var hasNoSpans: Bool {
+    chunks.allSatisfy { $0?.isEmpty ?? true }
+  }
+
   func hasColour(chunk: Int) -> Bool {
     chunk < chunks.count && chunks[chunk] != nil
   }

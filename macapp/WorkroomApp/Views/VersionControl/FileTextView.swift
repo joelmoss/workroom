@@ -45,6 +45,12 @@ struct FileTextView: NSViewRepresentable {
 
   func makeCoordinator() -> Coordinator { Coordinator() }
 
+  /// What VoiceOver calls the text (#894): the file's name, and whether it can be edited, before
+  /// its role ("text area"): "main.swift, read-only, text area".
+  static func accessibilityLabel(_ name: String, isEditable: Bool) -> String {
+    isEditable ? name : "\(name), read-only"
+  }
+
   func makeNSView(context: Context) -> FileTextContainerView {
     let container = FileTextContainerView()
     let textView = container.textView
@@ -70,7 +76,7 @@ struct FileTextView: NSViewRepresentable {
     container.gutter.fill = fill
     container.gutter.numberColour = NSColor(tokens.fgMuted)
     container.gutter.ruleColour = NSColor(tokens.fgMuted).withAlphaComponent(0.15)
-    textView.setAccessibilityLabel(label)
+    textView.setAccessibilityLabel(Self.accessibilityLabel(label, isEditable: isEditable))
 
     let font = typography.font(zoom: zoom)
     let fontChanged = textView.font != font

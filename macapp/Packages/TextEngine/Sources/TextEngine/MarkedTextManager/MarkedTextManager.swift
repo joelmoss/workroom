@@ -12,10 +12,20 @@ class MarkedTextManager {
   /// All marked ranges being tracked.
   private(set) var markedRanges: [NSRange] = []
 
-  /// The attributes to use for marked text. Defaults to a single underline when `nil`
+  /// The attributes marked text draws with when its input method gives none: a single underline,
+  /// in the colour of the text it marks.
   var markedTextAttributes: [NSAttributedString.Key: Any] = [
     .underlineStyle: NSUnderlineStyle.single.rawValue
   ]
+
+  /// The clauses of the text being composed, in offsets from its start, with the underline each
+  /// draws with: as the input method gave them, as `NSTextView` draws them (#894). Japanese input
+  /// underlines the clause being converted thick and the others thin. Every marked range (one for
+  /// each caret) has the same clauses. Empty: the whole of it draws with ``markedTextAttributes``.
+  private(set) var clauses: [MarkedRanges.Run] = []
+
+  /// The attributes of marked text kept from an input method's: those that draw its underline.
+  static let clauseAttributes: [NSAttributedString.Key] = [.underlineStyle, .underlineColor]
 
   /// True if there is marked text being tracked.
   var hasMarkedText: Bool {
@@ -25,6 +35,57 @@ class MarkedTextManager {
   /// Removes all marked ranges.
   func removeAll() {
     markedRanges.removeAll()
+    clauses.removeAll()
+  }
+
+  /// Keeps the clauses of `string`, the text an input method marked: each run's underline, and a
+  /// single underline for a run with none, so every clause stays marked. A plain string has none.
+  func setClauses(from string: Any) {
+    guard let attributed = string as? NSAttributedString else {
+      clauses = []
+      return
+    }
+    var runs: [MarkedRanges.Run] = []
+    var gaveUnderline = false
+    attributed.enumerateAttributes(
+      in: NSRange(location: 0, length: attributed.length), options: []
+    ) { attributes, range, _ in
+      var kept: [NSAttributedString.Key: Any] = [:]
+      for key in Self.clauseAttributes {
+        if let value = attributes[key] { kept[key] = value }
+      }
+      if (kept[.underlineStyle] as? Int ?? 0) == 0 {
+        kept[.underlineStyle] = NSUnderlineStyle.single.rawValue
+      } else {
+        gaveUnderline = true
+      }
+      runs.append(MarkedRanges.Run(range: range, attributes: kept))
+    }
+    // An input method that underlines nothing gets the default, as a plain string does.
+    clauses = gaveUnderline ? runs : []
+  }
+
+  /// The runs of marked text in `range` of the document, in document offsets, with the attributes
+  /// each draws with.
+  func clauses(in range: NSRange) -> [MarkedRanges.Run] {
+    var runs: [MarkedRanges.Run] = []
+    for marked in markedRanges {
+      let parts =
+        clauses.isEmpty
+        ? [
+          MarkedRanges.Run(
+            range: NSRange(location: 0, length: marked.length),
+            attributes: markedTextAttributes)
+        ]
+        : clauses
+      for clause in parts {
+        let inDocument = clause.range.translate(location: marked.location)
+        let overlap = NSIntersectionRange(inDocument, range)
+        guard overlap.length > 0 else { continue }
+        runs.append(MarkedRanges.Run(range: overlap, attributes: clause.attributes))
+      }
+    }
+    return runs
   }
 
   /// Updates the stored marked ranges.
@@ -63,16 +124,11 @@ class MarkedTextManager {
   /// - Returns: A `MarkedRange` struct with information about attributes and ranges. `nil` if there is no marked
   ///            text for this line.
   func markedRanges(in lineRange: NSRange) -> MarkedRanges? {
-    let ranges = markedRanges.compactMap {
-      $0.intersection(lineRange)
-    }.map {
-      NSRange(location: $0.location - lineRange.location, length: $0.length)
+    let runs = clauses(in: lineRange).map {
+      MarkedRanges.Run(
+        range: $0.range.translate(location: -lineRange.location), attributes: $0.attributes)
     }
-    if ranges.isEmpty {
-      return nil
-    } else {
-      return MarkedRanges(ranges: ranges, attributes: markedTextAttributes)
-    }
+    return runs.isEmpty ? nil : MarkedRanges(runs: runs)
   }
 
   /// Updates marked text ranges for a new set of selections.

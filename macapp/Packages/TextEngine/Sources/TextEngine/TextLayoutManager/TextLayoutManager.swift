@@ -84,6 +84,8 @@ public class TextLayoutManager: NSObject {
   weak var textStorage: NSTextStorage?
   public var lineStorage: TextLineStorage<TextLine> = TextLineStorage()
   var markedTextManager: MarkedTextManager = MarkedTextManager()
+  /// The rows accessibility counts lines in (#894).
+  let accessibilityRows = AccessibilityRows()
   let viewReuseQueue: ViewReuseQueue<LineFragmentView, LineFragment.ID> = ViewReuseQueue()
   let lineFragmentRenderer: LineFragmentRenderer
 
@@ -268,6 +270,8 @@ public class TextLayoutManager: NSObject {
     lineWidths.removeAll()
     maxLineWidth = 0
     markedTextManager.removeAll()
+    accessibilityRows.removeAll()
+    colourTable.lastRun = nil
     lineFragmentRenderer.textStorage = textStorage
     prepareTextLines()
     setNeedsLayout()

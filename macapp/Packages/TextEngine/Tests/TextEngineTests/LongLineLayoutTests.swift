@@ -132,13 +132,18 @@ struct LongLineLayoutTests {
     harness.layoutManager.worksBetweenFrames = false
     let rows = try #require(rows(harness))
     let broken = Array(rows.rows).filter { !$0.data.isEstimate }.count
-    let frame = harness.textView.accessibilityFrame(for: NSRange(location: 800_000, length: 10))
+    // Accessibility frames are on the screen (#894): back in the view's coordinates to compare.
+    func inView(_ range: NSRange) -> NSRect {
+      let screen = harness.textView.accessibilityFrame(for: range)
+      return harness.textView.convert(harness.window.convertFromScreen(screen), from: nil)
+    }
+    let frame = inView(NSRange(location: 800_000, length: 10))
     let y = rows.y(ofOffset: 800_000)
     #expect(frame.height > 0 && frame.width > 0)
     #expect(abs(frame.minY - y) <= rows.rowHeight)
     #expect(Array(rows.rows).filter { !$0.data.isEstimate }.count == broken)
     // Text in view is measured as it is drawn.
-    let near = harness.textView.accessibilityFrame(for: NSRange(location: 100, length: 5))
+    let near = inView(NSRange(location: 100, length: 5))
     let drawn = try #require(harness.layoutManager.rectForOffset(100))
     #expect(abs(near.minX - drawn.minX) < 0.5 && abs(near.minY - drawn.minY) < 0.5)
   }

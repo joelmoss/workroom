@@ -54,9 +54,10 @@ struct AccessibilityTests {
     #expect(textView.isAccessibilityEnabled())
   }
 
+  /// No label of its own, as NSTextView has none: the app names it (#894).
   @Test
   func accessibilityLabel() {
-    #expect(textView.accessibilityLabel() == "Text Editor")
+    #expect(textView.accessibilityLabel() == nil)
   }
 
   @Test
@@ -235,13 +236,13 @@ struct AccessibilityTests {
   @Test
   func accessibilityRangeForInvalidLine() {
     let range = textView.accessibilityRange(forLine: 100)
-    #expect(range == .zero)
+    #expect(range == .notFound)
   }
 
   @Test
   func accessibilityRangeForNegativeLine() {
     let range = textView.accessibilityRange(forLine: -1)
-    #expect(range == .zero)
+    #expect(range == .notFound)
   }
 
   @Test
@@ -289,17 +290,19 @@ struct AccessibilityTests {
     #expect(range.length == 0)
   }
 
+  /// A point is on the screen: a view in no window is on none, and has nothing at any point.
   @Test
-  func accessibilityRangeForInvalidPoint() {
+  func accessibilityRangeForPointWithoutWindow() {
     let point = NSPoint(x: -100, y: -100)
     let range = textView.accessibilityRange(for: point)
-    #expect(range == .zero)
+    #expect(range == .notFound)
   }
 
   @Test
   func accessibilityFrameForRange() {
+    let harness = EngineHarness(text: sampleText, wrap: false)
     let range = NSRange(location: 0, length: 6)
-    let frame = textView.accessibilityFrame(for: range)
+    let frame = harness.textView.accessibilityFrame(for: range)
     #expect(frame.size.width > 0)
     #expect(frame.size.height > 0)
   }
