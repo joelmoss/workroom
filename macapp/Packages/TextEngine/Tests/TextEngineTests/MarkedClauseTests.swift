@@ -116,8 +116,12 @@ struct MarkedClauseTests {
 
   @Test("The clause being converted is drawn with a thick underline, the others thin")
   func drawsClauses() {
+    // Large enough that a thick underline is wider than a single one in whole pixels at 1x, as a
+    // CI runner's screen draws: at 12 points both are one pixel there.
+    let font = NSFont.monospacedSystemFont(ofSize: 40, weight: .regular)
     func underlineInk(_ marked: NSAttributedString) -> Int {
       let harness = EngineHarness(text: "x\n", wrap: false)
+      harness.textView.setFont(font, textColor: harness.textView.textColor)
       harness.textView.selectionManager.setSelectedRange(NSRange(location: 0, length: 0))
       harness.textView.setMarkedText(
         marked, selectedRange: Self.notFound, replacementRange: Self.notFound)
@@ -132,11 +136,14 @@ struct MarkedClauseTests {
       range: NSRange(location: 0, length: 4))
     // The same text typed, not composed: no underline at all.
     let typed = EngineHarness(text: "x\nかなかん", wrap: false)
+    typed.textView.setFont(font, textColor: typed.textView.textColor)
+    typed.frame()
     let typedRect = typed.layoutManager.rectsFor(range: NSRange(location: 2, length: 2)).first!
     let plain = typed.render().inkPixels(in: typedRect.insetBy(dx: 0, dy: -2))
     let single = underlineInk(thin)
+    let thick = underlineInk(Self.composition())
     #expect(single > plain)
-    #expect(underlineInk(Self.composition()) > single)
+    #expect(thick > single)
   }
 
   @Test("The clause being converted is selected but drawn without a selection fill")
