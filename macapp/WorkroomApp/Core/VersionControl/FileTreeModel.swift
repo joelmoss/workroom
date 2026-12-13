@@ -916,6 +916,14 @@ final class FileTreeModel: ObservableObject {
   /// The row an operation revealed, for the panel to focus; the panel clears it once it has.
   @Published var focusedAfterReveal: String?
 
+  /// Lists again after the tree's own change on disk (#902). The shared listing under way may have
+  /// read the disk before the change, and a host's tree has no watcher to say so: it is marked
+  /// stale first, so this listing waits for a fresh one rather than joining it.
+  func reloadAfterChange() {
+    if let currentLocation, !isPlain { listings.noteChange(currentLocation) }
+    reload()
+  }
+
   /// Clears the selection: its item went.
   func clearSelection() {
     pendingReveal = nil
@@ -1019,12 +1027,19 @@ final class FileTreeModel: ObservableObject {
 
   /// Where `path` is among `roots`, walking through `folders` (what was read of ignored folders)
   /// where the listing stops.
+  /// `below` is the folder `roots` are the children of ("" for the top): a tree shown at a
+  /// subfolder lists only what is in it, by paths from the top.
   nonisolated static func lookUp(
-    _ path: String, in roots: [FileNode], folders: [String: IgnoredFolder]
+    _ path: String, in roots: [FileNode], folders: [String: IgnoredFolder], below: String = ""
   ) -> RevealLookup {
     var nodes = roots
-    var walked = ""
-    for part in path.split(separator: "/").map(String.init) {
+    var walked = below
+    var rest = Substring(path)
+    if !below.isEmpty {
+      guard path.hasPrefix(below + "/") else { return .missing }
+      rest = path.dropFirst(below.count + 1)
+    }
+    for part in rest.split(separator: "/").map(String.init) {
       walked = walked.isEmpty ? part : walked + "/" + part
       let current = walked
       guard let node = nodes.first(where: { $0.path == current }) else { return .missing }
@@ -1051,7 +1066,11 @@ final class FileTreeModel: ObservableObject {
     guard let pending = pendingReveal, pending.root == nil || pending.root == revealRoot,
       state == .loaded
     else { return }
-    let opening = Self.revealAncestors(of: pending.path).filter { !expanded.contains($0) }
+    // A reveal of the tree shown now (an operation's) walks from the folder the tree is at.
+    let below = pending.root == nil ? subfolder : ""
+    let opening = Self.revealAncestors(of: pending.path, below: below).filter {
+      !expanded.contains($0)
+    }
     if !opening.isEmpty {
       expanded.formUnion(opening)
       let allLazy = opening.allSatisfy { folder in
@@ -1059,7 +1078,7 @@ final class FileTreeModel: ObservableObject {
       }
       didOpen(opening, allLazy: allLazy)
     }
-    switch Self.lookUp(pending.path, in: roots, folders: ignoredFolders) {
+    switch Self.lookUp(pending.path, in: roots, folders: ignoredFolders, below: below) {
     case .found:
       pendingReveal = nil
       if selectedPath != pending.path { selectedPath = pending.path }

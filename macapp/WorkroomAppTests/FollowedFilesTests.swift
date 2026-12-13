@@ -164,6 +164,23 @@ final class FollowedFilesTests: XCTestCase {
     XCTAssertEqual(names(store), ["docs", "src", "README.md"])
   }
 
+  /// Value: protects=an item a Files tree operation made is selected in a tree shown at a
+  /// subfolder (#902, a standalone terminal's tree); fails_when=the reveal walks from the
+  /// repository's top while the rows start at the subfolder, so it never finds the item;
+  /// why_new=review; seam=FileTreeModel.selectAfterListing; no_claim=the operation itself
+  func testAnOperationsItemIsSelectedInATreeShownAtASubfolder() async throws {
+    let store = makeStore()
+    let tab = try await openTerminal(store)
+    let root = repo("app")
+    try await cd(store, tab, root + "/src")
+
+    write(root + "/src/made.swift")
+    store.fileTree.selectAfterListing("src/made.swift")
+    store.fileTree.reloadAfterChange()
+    await eventually { store.fileTree.selectedPath == "src/made.swift" }
+    XCTAssertEqual(store.fileTree.focusedAfterReveal, "src/made.swift")
+  }
+
   /// Value: protects=Files re-rooting when the followed folder becomes its own repository (Codex
   /// on #812); fails_when=a `git init` in a followed subfolder leaves Files' activation key alone
   /// (same folder, same path shown), so the tree stays rooted in the parent repository while file

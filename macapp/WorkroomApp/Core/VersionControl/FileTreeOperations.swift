@@ -150,7 +150,7 @@ final class FileTreeOperations {
       tree.noteCreated(made, isFolder: kind == .folder)
       // A new file's editor takes the focus, so its row doesn't.
       tree.selectAfterListing(made, focus: kind == .folder)
-      tree.reload()
+      tree.reloadAfterChange()
       if kind == .file { environment.openFile(made, scope.key(made)) }
     } catch {
       failedDraft(
@@ -186,7 +186,7 @@ final class FileTreeOperations {
       editing.finish(error: nil)
       tree.noteRenamed(from: path, to: renamed)
       tree.selectAfterListing(renamed)
-      tree.reload()
+      tree.reloadAfterChange()
     } catch {
       failedDraft(error, origin, title: "Couldn't rename “\(Self.name(of: path))”")
     }
@@ -227,7 +227,7 @@ final class FileTreeOperations {
       guard stillShows(origin) else { return }
       tree.noteCreated(copy, isFolder: isFolder)
       tree.selectAfterListing(copy)
-      tree.reload()
+      tree.reloadAfterChange()
     } catch {
       failed(error, origin, title: "Couldn't duplicate “\(Self.name(of: path))”")
     }
@@ -282,7 +282,7 @@ final class FileTreeOperations {
     environment.announce(scope.isOnThisMac ? "Moved \(name) to the Bin" : "Deleted \(name)")
     guard stillShows(origin) else { return }
     tree.noteDeleted(path)
-    tree.reload()
+    tree.reloadAfterChange()
   }
 
   /// The dirty buffers of the files at `path`, as the unsaved changes question lists them.
@@ -304,7 +304,7 @@ final class FileTreeOperations {
   // MARK: Failures
 
   private func failed(_ error: Error, _ origin: Origin, title: String) {
-    if stillShows(origin) { tree.reload() }
+    if stillShows(origin) { tree.reloadAfterChange() }
     environment.showError(title, Self.message(for: error))
     environment.announce(title)
   }
