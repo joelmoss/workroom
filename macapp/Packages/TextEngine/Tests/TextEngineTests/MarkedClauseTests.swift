@@ -139,6 +139,31 @@ struct MarkedClauseTests {
     #expect(underlineInk(Self.composition()) > single)
   }
 
+  @Test("The clause being converted is selected but drawn without a selection fill")
+  func noFillInComposition() {
+    let fill = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+    let harness = EngineHarness(text: "x\nyy", wrap: false)
+    let view = harness.textView
+    harness.window.makeFirstResponder(view)
+    view.selectionManager.selectionBackgroundColor = fill
+    view.selectionManager.setSelectedRange(NSRange(location: 2, length: 0))
+    view.setMarkedText(
+      Self.composition(), selectedRange: NSRange(location: 2, length: 2),
+      replacementRange: Self.notFound)
+    harness.frame()
+    #expect(view.selectionManager.textSelections.map(\.range) == [NSRange(location: 4, length: 2)])
+    let clause = harness.layoutManager.rectsFor(range: NSRange(location: 4, length: 2)).first!
+    // AppKit draws the selection in the view's `draw(_:)`: a snapshot draws it.
+    #expect(harness.snapshot().pixels(in: clause, like: fill) == 0)
+    // The control: the same text typed, not composed, and the same characters selected.
+    let typed = EngineHarness(text: view.string, wrap: false)
+    typed.window.makeFirstResponder(typed.textView)
+    typed.textView.selectionManager.selectionBackgroundColor = fill
+    typed.textView.selectionManager.setSelectedRange(NSRange(location: 4, length: 2))
+    typed.frame()
+    #expect(typed.snapshot().pixels(in: clause, like: fill) > 0)
+  }
+
   @Test("An accessibility client reads each clause's underline in the attributed string")
   func accessibilityClauses() throws {
     let harness = EngineHarness(text: "ab", wrap: false)

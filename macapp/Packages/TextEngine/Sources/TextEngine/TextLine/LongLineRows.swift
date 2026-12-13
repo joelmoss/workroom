@@ -272,18 +272,28 @@ final class LongLineRows {
     return broken.lengths
   }
 
-  /// The length of every row of the line, from its start, broken as `breakRows` breaks them but
-  /// keeping nothing: the rows already here and the typesetters stay as they are. Accessibility
-  /// counts a long line's rows with it, never from estimates (#894).
-  func allRowLengths(text: Typesetter.LineText) -> [Int] {
+  /// The length of each row of the line from `start` (a row's start), broken as `breakRows` breaks
+  /// them but keeping nothing: the rows already here and the typesetters stay as they are. Up to
+  /// the row holding `through`, a chunk or so past it, or to the line's end with none.
+  /// Accessibility counts a long line's rows with it, never from estimates (#894).
+  func rowLengths(text: Typesetter.LineText, from start: Int = 0, through end: Int? = nil)
+    -> [Int]
+  {
     let level = embeddingLevel(text: text)
     var lengths: [Int] = []
-    var start = 0
-    while start < length {
+    var start = start
+    while start < length, start <= end ?? length {
+      // To an offset, a chunk only a little past it: a caret a few rows past the rows kept since
+      // an edit breaks those few rows, not eight of the longest.
+      let chunk =
+        end.map {
+          min(max($0 - start + Self.minChunkLength, Self.minChunkLength), Self.maxChunkLength)
+        }
+        ?? Self.maxChunkLength
       let broken = breaker.broken(
         in: text, length: length, from: start,
         after: clusterStart(max(start - Self.shapingContext, 0), text: text),
-        chunkLength: Self.maxChunkLength,
+        chunkLength: chunk,
         prepare: { Self.directed($0, rightToLeft: level == 1) })
       let advance = broken.lengths.reduce(0, +)
       guard advance > 0 else { break }

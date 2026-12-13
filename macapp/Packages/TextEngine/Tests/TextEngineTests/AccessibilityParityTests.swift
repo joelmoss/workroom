@@ -167,6 +167,46 @@ struct AccessibilityParityTests {
     }
   }
 
+  @Test(
+    "A long line's rows kept through an edit are the rows counted afresh",
+    arguments: [true, false])
+  func longLineRowsThroughEdits(wrap: Bool) {
+    let unit = "var a = function(b) { return b + 1 }; "
+    let long = String(repeating: unit, count: 600)  // About 23,000 characters: a long line.
+    let text = "short\n" + long + "\nafter\n"
+    let engine = EngineHarness(text: text, wrap: wrap, size: NSSize(width: 300, height: 200))
+    let view = engine.textView
+    let manager = engine.layoutManager
+    let start = 6
+    func check(_ what: String, near caret: Int) {
+      let length = view.textStorage.length
+      let offsets = [0, 3, start, caret - 40, caret, caret + 40, length / 2, length - 3, length]
+        .filter { $0 >= 0 && $0 <= length }
+      // As kept: the caret first, as VoiceOver asks, then the rest.
+      let kept = offsets.map { manager.accessibilityRow(forOffset: $0) }
+      let keptRow = manager.accessibilityRange(ofRow: 40)
+      manager.accessibilityRows.removeAll()
+      let fresh = offsets.map { manager.accessibilityRow(forOffset: $0) }
+      #expect(kept == fresh, "\(what): rows")
+      #expect(keptRow == manager.accessibilityRange(ofRow: 40), "\(what): row 40")
+    }
+    func edit(_ what: String, _ range: NSRange, _ string: String) {
+      // Ask at the caret first, so the long line's rows are kept up to it.
+      _ = manager.accessibilityRow(forOffset: range.location)
+      view.replaceCharacters(in: range, with: string)
+      check(what, near: range.location + (string as NSString).length)
+    }
+    edit("typing far into it", NSRange(location: start + 15_000, length: 0), "x")
+    edit("typing near its start", NSRange(location: start + 10, length: 0), "yy")
+    edit("deleting in it", NSRange(location: start + 12_000, length: 5), "")
+    edit("an edit in the line before", NSRange(location: 2, length: 1), "OO")
+    edit("Return in it", NSRange(location: start + 1 + 18_000, length: 0), "\n")
+    edit("joining it to the line before", NSRange(location: start + 1 - 1, length: 1), "")
+    let joined = (view.string as NSString).range(of: "\nafter").location
+    edit("an edit in the line after", NSRange(location: joined + 3, length: 0), "z")
+    edit("joining the line after to it", NSRange(location: joined, length: 1), "")
+  }
+
   @Test("The caret's line is its row; a selection has none, as NSTextView's has none")
   func insertionPointLine() {
     let engine = EngineHarness(text: Self.text, wrap: false)
@@ -201,6 +241,35 @@ struct AccessibilityParityTests {
   }
 
   // MARK: - Frames
+
+  @Test("A selection's bounding rect ends at its last row, which scrolling it into view follows")
+  func selectionBoundsFollowItsLastRow() throws {
+    // With wrap off, the middle rows of a selection over several lines fill to the edge of what
+    // is drawn, which can be past the view; scrolling the selection into view after Shift-Down
+    // must not jump sideways to that edge. Only accessibility's bounds take every row's edge.
+    let text = "short\n" + String(repeating: "wide ", count: 60) + "\nend of it\n"
+    let engine = EngineHarness(text: text, wrap: false, size: NSSize(width: 300, height: 200))
+    engine.frame()
+    let view = engine.textView
+    let selected = NSRange(location: 2, length: (text as NSString).length - 6)
+    view.selectionManager.setSelectedRange(selected)
+    let drawn = NSRect(x: 0, y: 0, width: 2_000, height: view.frame.height)
+    let rep = try #require(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 10, pixelsHigh: 10, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0))
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    view.selectionManager.drawSelections(in: drawn)
+    NSGraphicsContext.restoreGraphicsState()
+    let selection = try #require(view.selectionManager.textSelections.first)
+    let lastRow = try #require(
+      view.selectionManager.getFillRects(in: drawn, for: selection).max { $0.maxY < $1.maxY })
+    #expect(selection.boundingRect.maxX == lastRow.maxX)
+    #expect(selection.boundingRect.maxX < view.visibleRect.maxX)
+    #expect(view.layoutManager.boundsFor(range: selected).maxX > view.visibleRect.maxX)
+  }
 
   @Test("A range's bounds are on the screen, over every row it covers")
   func boundsOnScreen() throws {
@@ -238,6 +307,44 @@ struct AccessibilityParityTests {
     let character = view.accessibilityFrame(for: NSRange(location: 13, length: 1))
     let range = view.accessibilityRange(for: NSPoint(x: character.midX, y: character.midY))
     #expect(range == NSRange(location: 13, length: 1))
+  }
+
+  @Test("A point finds the character under it as NSTextView does: either half, and past a row")
+  func rangeForPointsAroundCharacters() throws {
+    // "aaaa bbbb cccc …" wraps at 100 points; with no padding both views put each character at
+    // the same x.
+    let text = String(repeating: "word ", count: 8) + "\nshort\n"
+    let width: CGFloat = 100
+    let engine = EngineHarness(text: text, wrap: true, size: NSSize(width: width, height: 200))
+    let reference = Reference(text: text, width: width, wrap: true)
+    let view = engine.textView
+    let advance = ("w" as NSString).size(withAttributes: [.font: view.font]).width
+    func answer(_ textView: NSView, row: Int, x: CGFloat) -> NSRange {
+      let lineHeight =
+        textView === view
+        ? engine.layoutManager.estimateLineHeight()
+        : reference.textView.layoutManager!.defaultLineHeight(for: reference.textView.font!)
+      let local = NSPoint(x: x, y: (CGFloat(row) + 0.5) * lineHeight)
+      let window = try! #require(textView.window)
+      let screen = window.convertPoint(toScreen: textView.convert(local, to: nil))
+      return textView.accessibilityRange(for: screen)
+    }
+    for (row, x, what) in [
+      (0, advance * 1.25, "left quarter of the second character"),
+      (0, advance * 1.75, "right quarter of the second character"),
+      (1, advance * 0.9, "right edge of a wrapped row's first character"),
+    ] {
+      #expect(answer(view, row: row, x: x) == answer(reference.textView, row: row, x: x), "\(what)")
+    }
+    // On no character, NSTextView answers with an empty range ({0, 0} in its own process, an
+    // error to another); the engine with none, as for a line that isn't there.
+    for (row, x, what) in [
+      (0, width - 2, "past the first row's last character"),
+      (2, width - 2, "past a line's end"),
+    ] {
+      #expect(answer(reference.textView, row: row, x: x).length == 0, "\(what)")
+      #expect(answer(view, row: row, x: x) == .notFound, "\(what)")
+    }
   }
 
   // MARK: - Style

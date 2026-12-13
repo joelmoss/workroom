@@ -68,6 +68,40 @@ struct AccessibilityPerformanceTests {
     #expect(summary.p99 <= AccessibilityBudget.editThenAskP99, "\(label): edit then ask \(summary)")
   }
 
+  /// Typing in a long line, such as a minified file's, each keystroke followed by the ask for the
+  /// caret's line: only the rows from the edit to the caret are broken again, not the line.
+  @Test(arguments: [LongLineFixture.oneLine4MB, .mixed], [true, false])
+  func typingInALongLine(fixture: LongLineFixture, wrap: Bool) throws {
+    let (text, longLines) = fixture.make()
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
+    let textView = TextView(string: text, wrapLines: wrap)
+    scrollView.documentView = textView
+    window.contentView = scrollView
+    textView.updateFrameIfNeeded()
+    textView.layout()
+    let label = "\(fixture) wrap \(wrap ? "on" : "off")"
+    let longest = try #require(longLines.max { $0.length < $1.length })
+    var samples: [Double] = []
+    for place in [longest.location + 1_000, longest.location + longest.length / 2] {
+      textView.selectionManager.setSelectedRange(NSRange(location: place, length: 0))
+      _ = textView.accessibilityInsertionPointLineNumber()
+      for _ in 0..<100 {
+        samples.append(
+          Self.milliseconds {
+            textView.insertText("x")
+            _ = textView.accessibilityInsertionPointLineNumber()
+          })
+      }
+    }
+    let summary = Summary(samples)
+    print("\(label): typing in a long line, then the ask \(summary)")
+    #expect(summary.p99 <= Budget.typingP99, "\(label): typing in a long line \(summary)")
+  }
+
   static func milliseconds(_ work: () -> Void) -> Double {
     let start = DispatchTime.now().uptimeNanoseconds
     work()
