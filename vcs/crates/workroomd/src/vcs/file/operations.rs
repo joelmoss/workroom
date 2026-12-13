@@ -550,8 +550,9 @@ fn copy_name(name: &[u8], folder: bool, number: u32) -> Vec<u8> {
 /// top-level entry was created by this call (`O_EXCL`, `mkdirat` or `symlinkat`), and holding the
 /// device and inode it was given then. A copy is visible at its name while it is made, so the
 /// user may move it aside and put something else there: what the name holds at cleanup is
-/// removed only while it is still that same entry, which is the proof that it, and everything
-/// under it, is this call's own.
+/// removed only while it is still that same entry, which is the proof that it is this call's own.
+/// What is inside it goes with it: a copy being made is the copy's, and something the user adds
+/// inside it before it fails goes too.
 struct Copy<'a> {
     folder: &'a File,
     name: &'a CStr,
@@ -747,9 +748,9 @@ fn copy_file(from: &File, to: &File, mode: u32) -> Result<(), FileError> {
 /// Copy everything in the folder `from` into the empty folder `to`. `shown` is `from`'s
 /// repository-relative path, for a refusal to name what it refused.
 fn copy_tree(from: &File, to: &File, shown: &str) -> Result<(), FileError> {
-    for name in entry_names(from).map_err(write_error)? {
+    for name in entry_names(from).map_err(read_error(shown))? {
         let shown = format!("{shown}/{}", name.to_string_lossy());
-        let Some(entry) = entry_at(from, &name).map_err(write_error)? else {
+        let Some(entry) = entry_at(from, &name).map_err(read_error(&shown))? else {
             // Gone since the folder was read.
             continue;
         };
