@@ -1333,8 +1333,9 @@ private final class ListingRunner: StatusCommandRunning, Sendable {
   func run(_ executable: String, _ args: [String], in directory: String, timeout: TimeInterval)
     async -> CommandResult
   {
-    // The ignored listing beside each listing (#901) lists nothing here, and isn't counted.
-    if args.contains("--ignored") {
+    // The ignored listing beside each listing (#901), and the deleted files after it (#902), list
+    // nothing here, and aren't counted.
+    if args.contains("--ignored") || args.contains("--deleted") {
       return CommandResult(stdout: "", stderr: "", exitCode: 0, timedOut: false)
     }
     started.withLock { $0 += 1 }
