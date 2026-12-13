@@ -20,8 +20,14 @@ struct FileTreeScope: Equatable {
     FileDocuments.Key(directory: documentDirectory, path: path, location: documentLocation)
   }
 
-  func covers(_ key: FileDocuments.Key) -> Bool {
-    key.directory == documentDirectory && key.location == documentLocation
+  /// Where the item at `path` is on its host.
+  func absolutePath(_ path: String) -> String { FileDocuments.Key.join(documentDirectory, path) }
+
+  /// Whether `key`'s file is the item at `path`, or in it: on the same host, wherever the tab was
+  /// opened from (a subfolder's tree, a breadcrumb away).
+  func contains(_ key: FileDocuments.Key, at path: String) -> Bool {
+    key.host == FileDocuments.Key.host(of: documentLocation)
+      && FileDocuments.path(key.absolutePath, isAtOrUnder: absolutePath(path))
   }
 }
 
@@ -347,9 +353,16 @@ struct WindowFileTabs: FileTreeTabs {
   var holders: () -> [any TerminalRequestHolder] = { TerminalRequests.shared.holders() }
 
   func retarget(in scope: FileTreeScope, from old: String, to new: String) {
+    let (oldItem, newItem) = (scope.absolutePath(old), scope.absolutePath(new))
     for (holder, target, tab, file) in fileTabs(in: scope, at: old) {
-      let moved = new + file.path.dropFirst(old.count)
-      holder.terminals.retargetFile(forTab: tab.id, in: target, to: moved)
+      let key = FileDocuments.Key(file: file, in: target)
+      guard let moved = key.moved(from: oldItem, to: newItem) else { continue }
+      // The folder the tab's path is relative to moved with the rename: the tab names it. A host
+      // terminal's own folder isn't named that way (a named root is this Mac's), so it stays.
+      let rootMoved = moved.directory != key.directory
+      guard !rootMoved || file.root != nil || target.remoteHost == nil else { continue }
+      let root = rootMoved ? moved.directory : nil
+      holder.terminals.retargetFile(forTab: tab.id, in: target, to: moved.path, root: root)
     }
   }
 
@@ -369,9 +382,7 @@ struct WindowFileTabs: FileTreeTabs {
         for tab in holder.terminals.allTabs(for: target) {
           guard case .file(let file) = tab.content else { continue }
           let key = FileDocuments.Key(file: file, in: target)
-          guard scope.covers(key), FileDocuments.path(key.path, isAtOrUnder: path) else {
-            continue
-          }
+          guard scope.contains(key, at: path) else { continue }
           found.append((holder, target, tab, file))
         }
       }

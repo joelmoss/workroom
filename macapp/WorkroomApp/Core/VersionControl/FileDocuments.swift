@@ -330,14 +330,16 @@ final class FileDocuments {
     path == item || path.hasPrefix(item + "/")
   }
 
-  /// The buffers of the item at `path` in the working copy at `directory` on `location`'s host
-  /// (nil: this Mac): the file's, or every file's in the folder.
+  /// The buffers of the item at `path` in the folder `directory` on `location`'s host (nil: this
+  /// Mac): the file's, or every file's in the folder. Matched by where each file is on its host,
+  /// not by the folder it was opened under, so a file opened from a subfolder's tree is found from
+  /// its parent's too (#902).
   func keys(at path: String, in directory: String, location: RepositoryLocation?) -> [Key] {
-    documents.keys.filter {
-      $0.directory == directory && $0.location == location
-        && Self.path($0.path, isAtOrUnder: path)
+    let (item, host) = (Key.join(directory, path), Key.host(of: location))
+    return documents.keys.filter {
+      $0.host == host && Self.path($0.absolutePath, isAtOrUnder: item)
     }
-    .sorted { $0.path < $1.path }
+    .sorted { $0.absolutePath < $1.absolutePath }
   }
 
   /// The item at `old` was renamed to `new` (#902): each of its buffers moves to its new path with
@@ -345,9 +347,9 @@ final class FileDocuments {
   /// open at a new path (one deleted on disk, say) is a file the rename replaced nothing of: a
   /// clean one is let go for the moved one, a dirty one stays and the moved one keeps its old path.
   func move(from old: String, to new: String, in directory: String, location: RepositoryLocation?) {
+    let (oldItem, newItem) = (Key.join(directory, old), Key.join(directory, new))
     for key in keys(at: old, in: directory, location: location) {
-      let moved = Key(
-        directory: directory, path: new + key.path.dropFirst(old.count), location: location)
+      guard let moved = key.moved(from: oldItem, to: newItem) else { continue }
       if documents[moved] != nil {
         guard !isDirty(moved) else { continue }
         discard(moved)
@@ -397,6 +399,46 @@ final class FileDocuments {
 }
 
 extension FileDocuments.Key {
+  /// `path` under `directory`, as one path on the host.
+  nonisolated static func join(_ directory: String, _ path: String) -> String {
+    if path.isEmpty { return directory }
+    return directory.hasSuffix("/") ? directory + path : directory + "/" + path
+  }
+
+  /// Where the file is on its host.
+  nonisolated var absolutePath: String { Self.join(directory, path) }
+
+  /// The host the file is on; nil for this Mac.
+  nonisolated var host: UUID? { Self.host(of: location) }
+
+  /// The host `location` is on; nil for this Mac.
+  nonisolated static func host(of location: RepositoryLocation?) -> UUID? {
+    guard case .remote(let id) = location?.host else { return nil }
+    return id
+  }
+
+  /// This key once the item at `oldItem` (a path on its host) is at `newItem`, or nil when the file
+  /// isn't in it. The folder it is relative to moves too when the rename takes it along.
+  nonisolated func moved(from oldItem: String, to newItem: String) -> Self? {
+    func rebased(_ path: String) -> String? {
+      guard FileDocuments.path(path, isAtOrUnder: oldItem) else { return nil }
+      return newItem + path.dropFirst(oldItem.count)
+    }
+    if let movedDirectory = rebased(directory) {
+      // A file opened by path on a host names its folder in its location too.
+      var movedLocation = location
+      if let host, location?.path == directory {
+        movedLocation = try? RepositoryLocation.remote(host: host, path: movedDirectory)
+      }
+      return Self(directory: movedDirectory, path: path, location: movedLocation)
+    }
+    guard let movedFile = rebased(absolutePath) else { return nil }
+    let prefix = directory.hasSuffix("/") ? directory : directory + "/"
+    guard movedFile.hasPrefix(prefix) else { return nil }
+    return Self(
+      directory: directory, path: String(movedFile.dropFirst(prefix.count)), location: location)
+  }
+
   /// The file a file tab of `target` shows: under the descriptor's own root when it has one (a
   /// followed folder's file, #809), otherwise the target's, on the target's host.
   init(file descriptor: FileDescriptor, in target: TerminalTarget) {

@@ -217,6 +217,40 @@ final class FileTreeOperationsTests: XCTestCase {
     documents.discard(local.key("src/b.py"))
   }
 
+  /// A buffer opened from a subfolder's tree (a breadcrumb away from the tree that renames it) is
+  /// the same file, so it follows the rename; one opened under the renamed folder itself has that
+  /// folder move under it (Codex on #945).
+  func testRenameFindsBuffersOpenedFromAnotherFolderOfTheTree() async {
+    func key(_ directory: String, _ path: String) -> FileDocuments.Key {
+      FileDocuments.Key(directory: directory, path: path, location: nil)
+    }
+    let sub = root.path + "/src"
+    let fromSubfolder = documents.document(for: key(sub, "a.rb"))
+    fromSubfolder.apply(FileContents(data: Data("text\n".utf8), access: .writable))
+    fromSubfolder.edit(in: NSRange(location: 0, length: 0), with: "more ")
+    tree.editing.begin(.rename(path: "src/a.rb", isFolder: false), name: "a.rb")
+    tree.editing.field.name = "b.rb"
+    await operations.commitDraft(local)
+    XCTAssertTrue(documents.isDirty(key(sub, "b.rb")), "the subfolder's buffer moved")
+    XCTAssertEqual(fromSubfolder.key, key(sub, "b.rb"))
+
+    tree.editing.begin(.rename(path: "src", isFolder: true), name: "src")
+    tree.editing.field.name = "lib"
+    await operations.commitDraft(local)
+    XCTAssertEqual(fromSubfolder.key, key(root.path + "/lib", "b.rb"), "its folder moved with it")
+    documents.discard(fromSubfolder.key)
+  }
+
+  /// The key of a file opened from a folder follows a rename of the file, of a folder it is in,
+  /// and of the folder its path is relative to.
+  func testAKeyFollowsARenameFromAnyFolder() {
+    let file = FileDocuments.Key(directory: "/s/sub", path: "a.txt", location: nil)
+    XCTAssertEqual(file.moved(from: "/s/sub/a.txt", to: "/s/sub/b.txt")?.path, "b.txt")
+    XCTAssertEqual(file.moved(from: "/s/sub", to: "/s/top")?.directory, "/s/top")
+    XCTAssertNil(file.moved(from: "/s/subway", to: "/s/x"), "a name that only starts the same")
+    XCTAssertNil(file.moved(from: "/s/sub/a.txt.bak", to: "/s/x"))
+  }
+
   /// A renamed folder takes every buffer inside it along.
   func testRenamingAFolderMovesEveryBufferInIt() async {
     dirty("src/a.rb", in: local)

@@ -2221,11 +2221,16 @@ final class TerminalPanes {
 
   /// Point file tab `tabID` at `path`, its file's new path after a rename from the Files tree
   /// (#902), in place: its id, slot and split stay. No-op for a missing or non-file tab.
-  func retargetFile(forTab tabID: TerminalTab.ID, in target: TerminalTarget, to path: String) {
+  /// Points file tab `tabID` at `path`, relative to `root` when given (a rename moved the folder the
+  /// tab's path was relative to, #902).
+  func retargetFile(
+    forTab tabID: TerminalTab.ID, in target: TerminalTarget, to path: String, root: String? = nil
+  ) {
     guard var tab = record(tabID, in: target.id), case .file(var file) = tab.content,
-      file.path != path
+      file.path != path || (root != nil && file.root != root)
     else { return }
     file.path = path
+    if let root { file.root = root }
     tab.content = .file(file)
     update(tab, in: target.id)
   }
