@@ -144,8 +144,8 @@ final class RevealInFilesTests: XCTestCase {
     XCTAssertFalse(model.expanded.contains("src"))
   }
 
-  /// The selection belongs to the tree it was made in: another tree clears it, and the user
-  /// clicking another row does too.
+  /// The selection belongs to the tree it was made in: another tree clears it. A click on another
+  /// row moves it there, so ⌘⌫ and the arrow keys act on the row clicked (#902).
   func testTheSelectionClearsOnAnotherTreeAndOnAClickOnAnotherRow() async throws {
     let first = try checkout()
     let second = try checkout()
@@ -158,7 +158,7 @@ final class RevealInFilesTests: XCTestCase {
     model.userSelected("src/lib.swift")
     XCTAssertEqual(model.selectedPath, "src/lib.swift", "a click on the row itself keeps it")
     model.userSelected("README.md")
-    XCTAssertNil(model.selectedPath)
+    XCTAssertEqual(model.selectedPath, "README.md", "a click on another row selects it")
 
     model.reveal("src/lib.swift", root: .path(first))
     XCTAssertEqual(model.selectedPath, "src/lib.swift", "a listed tree reveals at once")
