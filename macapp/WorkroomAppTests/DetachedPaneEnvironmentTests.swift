@@ -281,7 +281,7 @@ final class DetachedPaneEnvironmentTests: XCTestCase {
   /// Every view under `Views/` asks its window through `\.paneHost` unless it is main-window only, so
   /// the detached and Quick Terminal windows, which inject no store, can render any of them. Scanned
   /// per type, not per file: `TitlebarBars.swift` and `TargetDetailToolbar.swift` hold both chrome
-  /// that reads the store and controls the pane title bar uses (`TitlebarDivider`, `OpenInControl`).
+  /// that reads the store and controls the pane title bar uses (`TitlebarDivider`, `RunControls`).
   func testOnlyMainWindowViewsTakeTheStoreFromTheEnvironment() throws {
     let views = macappRoot.appendingPathComponent("WorkroomApp/Views")
     let files =

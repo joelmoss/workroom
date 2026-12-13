@@ -1086,7 +1086,7 @@ private struct ChipClick {
 
 extension View {
   /// The right-click menu for a tab chip — **also reused on the diff pane body** (issue #72), so a
-  /// diff panel and its tab offer the same actions. Diff (content) tabs lead with "Open File in…"
+  /// diff panel and its tab offer the same actions. Diff (content) tabs lead with "Edit File"
   /// (disabled when the source was deleted — review D4) and, while still a preview, "Keep Open"
   /// (promotes it to persisted, #66). Both tab types then get the split items — disabled for a tab
   /// outside the currently visible split so it can't silently dissolve it (review D5) — and the close
@@ -1155,8 +1155,6 @@ extension View {
         }
         Divider()
       }
-      // A file tab gets the same actions as a diff tab (open in editor, pin a preview), so the new
-      // file panes right-click like diff panes (they share this menu via PaneTreeView).
       if case .file(let descriptor) = tab.content {
         // Rendered preview / source for a markdown file — the menu route for the pane title bar's
         // other mode switch (issue #150). Markdown-only, like the switch: nothing else has a rendered
@@ -1174,17 +1172,6 @@ extension View {
           .pickerStyle(.inline)
           Divider()
         }
-        Button {
-          host.openFileInEditor(path: descriptor.path, root: descriptor.root)
-        } label: {
-          Label("Open File in…", systemImage: "doc.text")
-        }
-        // A file opened by path on a host is a path there: no app on this Mac can open it.
-        .disabled(target.isMissing || (descriptor.byPath && target.remoteHost != nil))
-        .help(
-          descriptor.byPath && target.remoteHost != nil
-            ? "This file is on another host, so no app on this Mac can open it."
-            : "Open the file in another app")
         // Reveal in Files (#906): the file's row in this window's Files tree. A file opened by
         // path has no row there; one from a followed folder's tree isn't the target's.
         switch FileTabReveal.filesItem(for: descriptor, hasFilesTree: host.hasFilesTree) {

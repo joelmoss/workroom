@@ -65,7 +65,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   // Global
   case showHideWorkroom, quickTerminal, agentsPanel
   // Projects & Workrooms
-  case newProject, newWorkroom, newWorkroomSplit, openWorkroom, openWorkroomSplit, openInEditor
+  case newProject, newWorkroom, newWorkroomSplit, openWorkroom, openWorkroomSplit
   case revealInFinder, editLabel, removeLabel, moveWorkroomToNewWindow, deleteWorkroom
   // Workroom Tabs
   case switchToWorkroomTab1, switchToWorkroomTab2, switchToWorkroomTab3, switchToWorkroomTab4
@@ -111,7 +111,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     switch self {
     case .showHideWorkroom, .quickTerminal, .agentsPanel: .global
     case .newProject, .newWorkroom, .newWorkroomSplit, .openWorkroom, .openWorkroomSplit,
-      .openInEditor, .revealInFinder, .editLabel, .removeLabel, .moveWorkroomToNewWindow,
+      .revealInFinder, .editLabel, .removeLabel, .moveWorkroomToNewWindow,
       .deleteWorkroom:
       .workrooms
     case .switchToWorkroomTab1, .switchToWorkroomTab2, .switchToWorkroomTab3, .switchToWorkroomTab4,
@@ -175,7 +175,6 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .newWorkroomSplit: "New Workroom (split right)"
     case .openWorkroom: "Open Workroom…"
     case .openWorkroomSplit: "Open Workroom (split right)"
-    case .openInEditor: "Open in Editor"
     case .revealInFinder: "Reveal in Finder"
     case .editLabel: "Set or Edit Label…"
     case .removeLabel: "Remove Label"
@@ -273,7 +272,6 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .newWorkroomSplit: "Create a workroom beside the current one."
     case .openWorkroom: "Switch to a project's root or one of its workrooms."
     case .openWorkroomSplit: "Open a workroom beside the current one."
-    case .openInEditor: "Open the selected workroom in your editor."
     case .revealInFinder: "Show the selected workroom's folder in Finder."
     case .editLabel: "Give the selected workroom a label, or change it."
     case .removeLabel: "Take the selected workroom's label off."
@@ -378,7 +376,6 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .newWorkroomSplit: return key("n", [.command, .option])
     case .openWorkroom: return key("o", .command)
     case .openWorkroomSplit: return key("o", [.command, .option])
-    case .openInEditor: return key("o", [.command, .shift])
     case .switchToWorkroomTab1, .switchToWorkroomTab2, .switchToWorkroomTab3, .switchToWorkroomTab4,
       .switchToWorkroomTab5, .switchToWorkroomTab6, .switchToWorkroomTab7, .switchToWorkroomTab8,
       .switchToWorkroomTab9:
@@ -492,7 +489,6 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .showAgentsView: [SidebarView.agents.title]
     // Go ▸ Agents.
     case .agentsTab: ["Agents"]
-    case .openInEditor: ExternalEditor.allTitles
     // The app menu names it after the app: Workroom, Workroom Dev or Workroom Nightly.
     case .showHideWorkroom: ["Show/Hide \(Self.appName)"]
     default: [label]

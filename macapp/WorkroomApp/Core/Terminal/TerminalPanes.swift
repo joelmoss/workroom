@@ -2178,7 +2178,7 @@ final class TerminalPanes {
   /// Refresh an open diff tab's change kind in place, leaving everything else about the tab alone.
   ///
   /// `DiffDescriptor.change` is captured when the tab opens but is not inert — `DiffViewer` paints it as
-  /// the header letter and the tab strip disables "Open file in…" for a `.deleted` source — so it has to
+  /// the header letter and the tab strip disables "Edit File" for a `.deleted` source — so it has to
   /// follow the working copy while the tab sits open. Called by `AppStore.refreshOpenDiffChangeKinds`
   /// off the status sweep.
   ///

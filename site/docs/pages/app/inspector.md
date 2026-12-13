@@ -64,15 +64,15 @@ Workroom remembers where you were in each repository you visit. Go away and come
 **Changes** lists the files with uncommitted changes in the workroom, with a count in its header and the lines added in green and removed in red. It is live: it updates as you or a coding agent edit files. When nothing has changed it says **No uncommitted changes**.
 
 - Click a file to open its diff in a preview tab. Click again quickly to keep the tab open.
-- <kbd>⌘</kbd>-click a file to open the file itself in your editor.
-- Hover a row for a button that opens the file in the app. Right-click for **Open File** and **Open File in…**.
+- Hover a row and click **Open File**, or choose **Open File** from its context menu, to open the working copy.
+- In Nightly, <kbd>⌘</kbd>-click opens the working copy in a file tab. In the stable release it opens in your editor, as does **Open File in…**.
 - The refresh button in the header reads the status again.
 
 ### Read a diff
 
 A diff opens as a tab beside your terminals. The view is **Unified** by default. Switch to **Side by Side** from the diff pane's title bar, or from **Settings ▸ Appearance ▸ Diff view**, which sets the layout for diffs you open afterwards. With **Side by Side** set in Settings, a pane that is too narrow falls back to unified. A diff you switch from its title bar keeps the layout you chose at any width.
 
-Right-click a diff tab to switch the view, **Open File**, **Open File in…**, or **Keep Open**.
+In the stable release, right-click a diff tab to switch the view, **Open File**, **Open File in…**, or **Keep Open**.
 
 #### Edit File {nightly}
 
@@ -138,7 +138,7 @@ To check CI again right away, click the refresh button in the **Changes** header
 
 ## Files
 
-**Files** shows the workroom's working tree as a list you can expand. A click on a file opens it in the main pane, in a preview tab. Click again quickly to keep it open. <kbd>⌘</kbd>-click opens it in your editor. Markdown files open as a rendered preview, with a switch to the source. [Settings ▸ Editor](settings.md#editor) can open them as source instead. A `mermaid` code block is drawn as a diagram in the preview. A diagram Workroom cannot draw shows its source instead. A diagram is drawn in your theme's colours, so a theme change recolours it at once. Files are shown with syntax highlighting.
+**Files** shows the workroom's working tree as a list you can expand. A click on a file opens it in the main pane, in a preview tab. Click again quickly to keep it open. In Nightly, <kbd>⌘</kbd>-click opens a file in a tab that stays open. In the stable release it opens in your editor. Markdown files open as a rendered preview, with a switch to the source. [Settings ▸ Editor](settings.md#editor) can open them as source instead. A `mermaid` code block is drawn as a diagram in the preview. A diagram Workroom cannot draw shows its source instead. A diagram is drawn in your theme's colours, so a theme change recolours it at once. Files are shown with syntax highlighting.
 
 A very large tree is cut off, with a line that says how many more there are.
 

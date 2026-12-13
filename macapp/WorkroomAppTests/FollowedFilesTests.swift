@@ -297,25 +297,6 @@ final class FollowedFilesTests: XCTestCase {
     XCTAssertEqual(try fileTabs(store).map(\.root), [root])
   }
 
-  /// Value: protects=Changes' "Open File in …" for a followed repository (Codex on #812);
-  /// fails_when=the row is disabled because a followed folder has no sidebar target, though the
-  /// open reads the repository's root; why_new=review; seam=ChangesPanelAdapter.inputs(store:);
-  /// no_claim=the editor launch
-  func testAFollowedRepositorysChangedFileCanOpenInTheEditor() async throws {
-    let store = makeStore()
-    let tab = try await openTerminal(store)
-    try await cd(store, tab, repo("app") + "/src")
-
-    XCTAssertFalse(ChangesPanelAdapter.inputs(store: store).fileTargetIsMissing)
-    XCTAssertNotNil(store.inspectorHistoryTarget, "what the open reads")
-
-    let plain = scratch.appendingPathComponent("plain").path
-    try FileManager.default.createDirectory(atPath: plain, withIntermediateDirectories: true)
-    try await cd(store, tab, plain)
-    XCTAssertTrue(
-      ChangesPanelAdapter.inputs(store: store).fileTargetIsMissing, "no repository, no open")
-  }
-
   /// Value: protects=a followed repository's diff pane opening its working file from that
   /// repository (final pass of #803); fails_when=the pane's "Open File" drops the diff's root, so
   /// the file tab reads the terminal's own folder; why_new=#807 handoff; seam=AppStore +

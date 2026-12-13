@@ -278,12 +278,6 @@ extension Defaults.Keys {
   /// and "Create new directory…" creates in, and where "Choose…" opens (#620); "" = the home folder.
   static let defaultProjectFolder = Key<String>("defaultProjectFolder", default: "", suite: .app)
 
-  /// Bundle id of the editor for ⌘-clicked file paths; "" = the file's default app.
-  static let filePathEditor = Key<String>("filePathEditorBundleID", default: "", suite: .app)
-
-  /// Bundle id of the last editor picked from the toolbar "Open in…" menu; "" = none yet.
-  static let lastEditor = Key<String>("openInEditorBundleID", default: "", suite: .app)
-
   /// Dim every pane that isn't the focused one (issue #162). On by default — the scrim is what makes
   /// the active terminal read instantly in a split; off keeps every pane at full contrast.
   static let dimUnfocusedPanes = Key<Bool>("dimUnfocusedPanes", default: true, suite: .app)

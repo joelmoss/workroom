@@ -88,8 +88,6 @@ struct MenuStateAdapter: ViewModifier {
           // workroom opening or emptying re-runs this body, and its tabs' titles, agents and
           // progress do not.
           canSwitchWorkrooms: QuickSwitcher.canSwitchWorkrooms() && !modal,
-          // Go-menu "Open in…" + ⌘O — enabled only with an editor and a valid selection.
-          canOpenInEditor: store.canOpenInEditor && !modal,
           canMoveWorkroom: store.selectedTargetID.map(store.canMoveWorkroom) == true && !modal,
           modalPresented: modal))
   }
@@ -147,7 +145,6 @@ private struct MenuStateValues: ViewModifier {
   let multipleWorkroomTabs: Bool
   let workroomTabTitles: [String]
   let canSwitchWorkrooms: Bool
-  let canOpenInEditor: Bool
   let canMoveWorkroom: Bool
   /// Published for the items that have no other boolean to fold it into (see `ModalPresentedKey`).
   /// The booleans above already have it ANDed in at the call site, so they need nothing here.
@@ -175,7 +172,6 @@ private struct MenuStateValues: ViewModifier {
       .focusedSceneValue(\.multipleWorkroomTabs, multipleWorkroomTabs)
       .focusedSceneValue(\.workroomTabTitles, workroomTabTitles)
       .focusedSceneValue(\.canSwitchWorkrooms, canSwitchWorkrooms)
-      .focusedSceneValue(\.canOpenInEditor, canOpenInEditor)
       .focusedSceneValue(\.canMoveWorkroom, canMoveWorkroom)
   }
 }

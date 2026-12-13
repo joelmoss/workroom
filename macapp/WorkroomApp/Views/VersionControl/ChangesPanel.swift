@@ -1,5 +1,4 @@
 import AppKit
-import Defaults
 import DesignSystem
 import SwiftUI
 import WorkroomDomain
@@ -26,9 +25,6 @@ struct ChangedFileRow: View, Equatable {
   /// (`FocusedTabSelection.changedFileRoot`): nil for the target's own. Reaches `==` through
   /// `isSelected`.
   var root: String? = nil
-  /// Whether the inspector's workroom has no directory on this Mac (a remote or missing one), which
-  /// disables "Open File in…". Part of the equality gate: it is the one window state the row shows.
-  let targetIsMissing: Bool
   /// What a click, the hover toolbar and the context menu do. Behaviour-constant (the file and its
   /// source are arguments, not captures), which is what lets `==` leave it out.
   let actions: ChangedFileActions
@@ -47,10 +43,6 @@ struct ChangedFileRow: View, Equatable {
     /// `HistoryRow.bodyPasses`, read by `ChangedFileRowInvalidationTests`.
     static var bodyPasses = 0
   #endif
-  /// Observed so the hover toolbar / context-menu "Open file in <editor>" label updates live when
-  /// the user changes Settings → "Open file paths in" (issue #93); otherwise it'd be stale until an
-  /// unrelated redraw.
-  @Default(.filePathEditor) private var filePathEditorID
   @Environment(\.themeTokens) private var tokens
 
   var body: some View {
@@ -107,13 +99,13 @@ struct ChangedFileRow: View, Equatable {
     .help(file.oldPath == nil ? "Open diff" : "Open diff — \(renamePath)")
     // Hover toolbar (issue #93): a content-sized cluster pinned to the trailing edge, painted over
     // the path. Only the button area intercepts clicks (it opens the file) — the rest of the row
-    // still opens the diff. Built only while hovering, so the editor-name lookup runs on hover only.
+    // still opens the diff.
     .overlay(alignment: .trailing) { if hovering { rowToolbar } }
     .contentShape(Rectangle())
     .onHover { hovering = $0 }
     .onTapGesture {
       if NSEvent.modifierFlags.contains(.command) {
-        actions.openInEditor(file)  // ⌘-click → open the file, not the diff (issue #93)
+        actions.openInApp(file)
         return
       }
       // Eager: the first click previews immediately; a double-click's second click persists.
@@ -125,9 +117,7 @@ struct ChangedFileRow: View, Equatable {
     .accessibilityLabel(
       accessibilityLabel(name: name, dir: dir)
     )
-    // A non-pointer path to the open-file actions (the hover toolbar is mouse-only): keyboard /
-    // VoiceOver reach them here. "Open File" opens the in-app viewer (issue #117); "Open File in …"
-    // keeps the external-editor path (issue #93). Both no-op for a deleted file (no working copy).
+    // A keyboard and VoiceOver route to the hover button.
     .contextMenu {
       Button {
         actions.openInApp(file)
@@ -135,13 +125,6 @@ struct ChangedFileRow: View, Equatable {
         Label("Open File", systemImage: "doc.text")
       }
       .disabled(file.change == .deleted)
-      Button {
-        actions.openInEditor(file)
-      } label: {
-        Label("Open File in \(openFileEditorName)", systemImage: "arrow.up.forward.app")
-      }
-      // A remote workroom's files aren't on this Mac.
-      .disabled(file.change == .deleted || targetIsMissing)
     }
   }
 
@@ -171,13 +154,6 @@ struct ChangedFileRow: View, Equatable {
     }
   }
 
-  /// Display name of the editor the "Open file in…" action targets — the Settings "Open file paths
-  /// in" choice (`ExternalEditor.forFilePaths`), or "your default app" when unset. Recomputes when
-  /// `filePathEditorID` changes (issue #93).
-  private var openFileEditorName: String {
-    ExternalEditor.forFilePaths?.name ?? "your default app"
-  }
-
   /// True when the focused content tab is this row — either its diff (opened by a row click) or its
   /// file (opened by the in-app "Open File", issue #117) — so the row that's showing in the pane reads
   /// as selected. The matching rule itself lives in `FocusedTabSelection.selectsChangedFile` now, next
@@ -190,14 +166,10 @@ struct ChangedFileRow: View, Equatable {
 
   /// The equality gate behind `.equatable()` in `fileList`: a panel body pass that rebuilds the rows,
   /// such as a status sweep that changes one file, re-creates every row value, and only the ones whose
-  /// file, group, selected-ness or target availability actually changed get a body. `@State` and
-  /// `@Default` still invalidate past this gate, so hover and the editor-preference label are
-  /// unaffected. A theme change needs no input here, unlike `HistoryRow`'s: every row reads `tokens`
-  /// outside any ternary (the change letter's `color`), so the theme environment repaints each row
-  /// past the gate.
+  /// file, group or selection changed get a body. Hover and theme changes still repaint the row.
   nonisolated static func == (lhs: ChangedFileRow, rhs: ChangedFileRow) -> Bool {
     lhs.file == rhs.file && lhs.source == rhs.source && lhs.isSelected == rhs.isSelected
-      && lhs.targetIsMissing == rhs.targetIsMissing && lhs.hasKeyboard == rhs.hasKeyboard
+      && lhs.hasKeyboard == rhs.hasKeyboard
   }
 
   // Letter / colour / word live in `ChangeBadge` (Core) so the mapping is unit-testable — see its
@@ -219,13 +191,11 @@ struct ChangedFileRow: View, Equatable {
   }
 }
 
-/// What a changed-file row's clicks do: open its diff (as a preview, or persisted), open the file in
-/// the app, or in the external editor.
+/// A changed-file row opens either the diff or the working copy.
 struct ChangedFileActions {
   /// The diff of `file` from `source`; `persist` keeps the tab rather than previewing it.
   var openDiff: (_ file: ChangedFile, _ source: DiffSource, _ persist: Bool) -> Void
   var openInApp: (ChangedFile) -> Void
-  var openInEditor: (ChangedFile) -> Void
 }
 
 /// What the Changes panel shows from the window: the inspector's subject and, read lazily, the
@@ -242,9 +212,6 @@ struct ChangesPanelInputs {
   /// Whether a followed folder's repository has been pending long enough to show the loader
   /// (`AppStore.followedFolderLoaderShown`); before that the pane stays blank.
   var showsPendingLoader = false
-
-  /// Whether a changed file has nowhere to open: what disables its "Open File in …".
-  var fileTargetIsMissing: Bool { target?.isMissing != false }
 }
 
 /// The Changes section body: the selected workroom's branch, sync state, working-tree changes
@@ -359,12 +326,11 @@ struct ChangesPanel: View {
     // row rebuilds (`ChangedFileRowInvalidationTests`).
     let selection = inputs.selection()
     let root = FocusedTabSelection.changedFileRoot(for: inputs.subject)
-    let targetIsMissing = inputs.fileTargetIsMissing
     VStack(alignment: .leading, spacing: 1) {
       ForEach(shown) { file in
         ChangedFileRow(
           file: file, source: source, selection: selection, root: root,
-          targetIsMissing: targetIsMissing, actions: actions
+          actions: actions
         )
         .equatable()
       }
@@ -441,8 +407,7 @@ struct ChangesPanelAdapter: View {
           store.openDiffPreview(file, source: source)
         }
       },
-      openInApp: { [store] file in store.openChangedFileInApp(file) },
-      openInEditor: { [store] file in store.openChangedFileInEditor(file) }
+      openInApp: { [store] file in store.openChangedFileInApp(file) }
     )
   }
 }
@@ -501,7 +466,7 @@ func inspectorCheckingMessage(help: String) -> some View {
         subject: .target(sid), target: target,
         selection: { .diff(path: "Sources/Auth/Token.swift", source: .gitWorktree) }),
       actions: ChangedFileActions(
-        openDiff: { _, _, _ in }, openInApp: { _ in }, openInEditor: { _ in })
+        openDiff: { _, _, _ in }, openInApp: { _ in })
     )
     .environmentObject(status)
     .themeTokensRoot()

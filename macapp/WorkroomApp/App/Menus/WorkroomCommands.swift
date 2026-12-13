@@ -56,7 +56,6 @@ struct WorkroomCommands: Commands {
   @FocusedValue(\.multipleTerminalTabs) private var multipleTerminalTabs
   @FocusedValue(\.multipleWorkroomTabs) private var multipleWorkroomTabs
   @FocusedValue(\.canSwitchWorkrooms) private var canSwitchWorkrooms
-  @FocusedValue(\.canOpenInEditor) private var canOpenInEditor
   @FocusedValue(\.canMoveWorkroom) private var canMoveWorkroom
   @FocusedValue(\.modalPresented) private var modalPresented
   // Shared with RootView's inspector + toolbar toggle (same key) so all three stay in sync.
@@ -129,8 +128,8 @@ struct WorkroomCommands: Commands {
   ///
   /// "Workroom-scoped" means the action reads the ORIGIN window's selected workroom or focused pane
   /// — which is not what the user is looking at while a popped-out pane holds key. Push against the
-  /// origin's selection is the sharp end of that (a wrong-repo push), but Back/Forward, Open in
-  /// Editor, Close Other Tabs and the tab cyclers all move a window the user is not in. Items that
+  /// origin's selection is the sharp end of that (a wrong-repo push), but Back/Forward,
+  /// Close Other Tabs and the tab cyclers all move a window the user is not in. Items that
   /// are genuinely app-level (New Project, Quick Terminal, Settings, theme, Check for Updates) and
   /// the window-chrome toggles stay ungated: they mean the same thing whichever window is key.
   ///
@@ -369,8 +368,8 @@ struct WorkroomCommands: Commands {
         .shortcut(.newWorkroomSplit)
         .disabled(hasProjects != true || !workroomCommandEnabled(hasWorkroomAnchor))
       // Open workroom… (⌘O, issue #94): raises the open-existing picker (RootView observes
-      // `requestOpenWorkroomPicker`); picking a root/workroom switches + focuses it. ⌘O moved here
-      // from the Go-menu "Open in Editor" (which keeps its menu item, no shortcut). Disabled with no
+      // `requestOpenWorkroomPicker`); picking a root/workroom switches + focuses it.
+      // Disabled with no
       // projects and no terminals, so ⌘O is a silent no-op rather than an empty picker; a window with
       // only terminals still has those to open (#662).
       Button("Open Workroom…") { store?.raiseWorkroomPicker(.open) }
@@ -731,15 +730,7 @@ struct WorkroomCommands: Commands {
       Divider()
       inspectorPaneToggles(InspectorPanes(store), shortcuts: false)
 
-      // Open the selected target in the remembered external editor (the toolbar's open button, ⇧⌘O),
-      // or show its folder in Finder. Disabled when nothing's selected or its directory is missing
-      // (a remote workroom's), and Open in when no editor is installed.
       Divider()
-      Button("Open in \(ExternalEditor.remembered?.name ?? "Editor")") {
-        store?.openSelectedInEditor()
-      }
-      .shortcut(.openInEditor)
-      .disabled(!workroomCommandEnabled(canOpenInEditor))
       Button("Reveal in Finder") {
         if let path = store?.selectedTarget?.path {
           NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])

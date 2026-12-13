@@ -980,8 +980,6 @@ private struct TerminalSettingsPane: View {
 
   @Default(.copyOnSelect) private var copyOnSelect
   @Default(.confirmOnCloseTerminal) private var confirmOnCloseTerminal
-  // Bundle id of the editor for ⌘-clicked file paths; "" = the file's default app.
-  @Default(.filePathEditor) private var pathEditor
   @Default(.terminalReportsGhostty) private var reportsGhostty
   // ADR 0082, #827: `ProgramResume` is where the rest of the app reads it.
   @Default(.resumePrograms) private var resumePrograms
@@ -1079,14 +1077,6 @@ private struct TerminalSettingsPane: View {
             .accessibilityIdentifier("settings.control.resumeProgramsNotice")
           }
         }
-
-        Picker("Open file paths in", selection: $pathEditor) {
-          Text("Default App").tag("")
-          ForEach(ExternalEditor.installed) { editor in
-            Text(editor.name).tag(editor.id)
-          }
-        }
-        .help("The app used to open ⌘-clicked file paths.")
 
         VStack(alignment: .leading, spacing: 4) {
           Toggle("Report terminal as Ghostty", isOn: $reportsGhostty)

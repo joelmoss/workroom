@@ -51,11 +51,6 @@ enum PaneToolbarPresentation {
     /// Whether anything at all sits before the split/close group. Drives BOTH the rule between the
     /// two groups (a separator with nothing on one side of it is worse than no separator) and the
     /// overflow menu (with nothing to collapse, the narrow layout is the wide one).
-    ///
-    /// Deliberately computed rather than a stored `divider` flag, unlike its model
-    /// `WorkroomPaneToolbarPresentation.Controls`: that bar separates TWO independently-absent groups,
-    /// so its `divider` is `run && openIn` and carries real information. Here there is one optional
-    /// group, so a stored flag would be a second name for this exact expression.
     var hasOptional: Bool { diffMode || openFile || markdownMode }
   }
 
@@ -412,8 +407,6 @@ struct PaneTitleBar: View {
       VerticalEllipsis()
         .foregroundStyle(.secondary)
     }
-    // `.button`, NOT `.borderlessButton` — the same call the Changes panel's row menu documents
-    // (`ChangesPanel.swift:268`) and `OpenInControl` makes (`TargetDetailToolbar.swift:105`).
     // `.borderlessButton` is AppKit-backed and never reports hover, so this trigger would be the one
     // control in the bar with no hover well and a glyph-sized hit area, while its neighbours light up
     // at 22pt. As a real SwiftUI button it inherits the group's `ToolbarIconButtonStyle` for free.

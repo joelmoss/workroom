@@ -529,7 +529,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       }
     }
 
-    // ⌘-click-to-open-in-editor and copy-on-select now live inside GhosttySurfaceView (we own the
+    // ⌘-click-to-open and copy-on-select now live inside GhosttySurfaceView (we own the
     // NSView), so the SwiftTerm-era NSEvent monitors that worked around its public-not-open methods
     // are gone.
 

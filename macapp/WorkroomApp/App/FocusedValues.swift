@@ -154,12 +154,6 @@ struct CanSwitchWorkroomsKey: FocusedValueKey {
   typealias Value = Bool
 }
 
-/// Whether the selected target can be opened in an external editor — published by RootView, so the
-/// Go-menu "Open in…" item (⌘O) disables when there's no selection / a missing dir / no editor.
-struct CanOpenInEditorKey: FocusedValueKey {
-  typealias Value = Bool
-}
-
 /// Whether a modal presentation owns the focused window (`ModalState.hasModalPresentation`). Backs the
 /// menu items that have no other enablement boolean to fold it into — the `@Default`-bound toggles
 /// (⌘B, ⌥⌘C/F/Y/P, ⇧⌘K, ⇧⌘L) and Quick Terminal, which is "always enabled" and whose ⌥§ carries no
@@ -248,10 +242,6 @@ extension FocusedValues {
   var canSwitchWorkrooms: Bool? {
     get { self[CanSwitchWorkroomsKey.self] }
     set { self[CanSwitchWorkroomsKey.self] = newValue }
-  }
-  var canOpenInEditor: Bool? {
-    get { self[CanOpenInEditorKey.self] }
-    set { self[CanOpenInEditorKey.self] = newValue }
   }
   var modalPresented: Bool? {
     get { self[ModalPresentedKey.self] }

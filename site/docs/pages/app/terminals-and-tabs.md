@@ -1,6 +1,6 @@
 ---
 title: Terminals and tabs
-description: Use Workroom's terminals and tabs, open file paths in your editor, find text, run a project command and use the Quick Terminal.
+description: Use Workroom's terminals and tabs, open file paths, find text, run a project command and use the Quick Terminal.
 ---
 
 Every workroom opens with a real terminal in its directory. This page covers opening and managing terminals and tabs, the Run command, the Quick Terminal and what to know about shell integration.
@@ -120,15 +120,15 @@ The marker fades out 3 seconds after the last keystroke. Hover over it to read w
 
 ## Open file paths in your editor
 
-<kbd>⌘</kbd>-click a file path in a terminal to open that file in your editor. It works on paths that point at a real file, including relative paths, and on `file:line:column` forms. VS Code, Zed and Xcode open the file at that line.
+In the stable release, <kbd>⌘</kbd>-click a file path in a terminal to open that file in your editor. It works on paths that point at a real file, including relative paths, and on `file:line:column` forms. VS Code, Zed and Xcode open the file at that line.
 
-Choose the editor in **Settings ▸ Terminal ▸ Open file paths in**. It lists **Default App** and whichever of Visual Studio Code, Zed and Xcode you have installed. **Default App** opens the file as Finder would.
+On that release, choose the editor in **Settings ▸ Terminal ▸ Open file paths in**. It lists **Default App** and whichever of Visual Studio Code, Zed and Xcode you have installed. **Default App** opens the file as Finder would.
 
 A <kbd>⌘</kbd>-click on anything else goes to the terminal as an ordinary click.
 
 ### Open file paths in a file tab {nightly}
 
-In Nightly, <kbd>⌘</kbd>-clicking a file path opens the file in a file tab in Workroom, not in your editor, and the **Open file paths in** setting no longer applies to it. The tab opens at the line and column of a `file:line:column` path, and you can edit and save the file there. A path that a program broke over two lines, as Claude Code and Codex do, works too.
+In Nightly, <kbd>⌘</kbd>-click a path to open it in a file tab. You can edit and save the file there. A path such as `main.swift:42:7` takes you to line 42, column 7. A path that a program broke over two lines, as Claude Code and Codex do, works too.
 
 - A file in a workroom's folder opens in that workroom. Any other file on the same machine opens too, in the terminal's own workroom. See [Files outside the workroom](inspector.md#files-outside-the-workroom).
 - If the file is already open in a tab, that tab comes to the front.
@@ -156,9 +156,7 @@ git config --global core.editor "workroom open --wait"
 
 Workroom never sets `$EDITOR` for you. See [`workroom open`](../cli/workroom-open.md) for every option, and its exit codes.
 
-To open the whole workroom, use **Room ▸ Open in** your editor, for example **Open in Zed** (<kbd>⇧⌘O</kbd>), or the editor button in the workroom's title bar. Its small arrow lets you pick a different editor. **Room ▸ Reveal in Finder** shows the workroom's folder in Finder. Click the folder path in a pane's footer to copy it or reveal it.
-
-The editor button may briefly show a generic app symbol while its icon loads. The button still opens your editor immediately.
+In Nightly, the **Room ▸ Open in** command and the title bar’s editor button are gone. To open the whole workroom in an IDE, run `xed .`, `code .` or `zed .` from the workroom’s root folder in a terminal on your Mac. **Room ▸ Reveal in Finder** shows the folder in Finder. You can also click the folder path in a pane's footer to copy it or reveal it.
 
 ## Shell integration
 

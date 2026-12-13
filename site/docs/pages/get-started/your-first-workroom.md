@@ -43,7 +43,7 @@ see its output. When the list is done, click **Done** to open the workroom's ter
 ## Work in the terminal
 
 The terminal is already in the workroom's folder. Use it as you would any terminal: run your tests,
-start a coding agent such as `claude` or `codex`, or edit files in your editor.
+start a coding agent such as `claude` or `codex`, or edit files. In Nightly, you can edit and save files directly in [file tabs](../app/inspector.md#files).
 
 To run something alongside it, press <kbd>⌘D</kbd> to split the pane and get a second
 terminal, for a dev server say. Press <kbd>⌘T</kbd> for a new tab instead.

@@ -1599,22 +1599,6 @@ final class AppStore: ObservableObject {
     focusRemoteStateIfShown()
   }
 
-  /// Whether there's a usable editor and a valid selected target to open — drives the ⌘O command and
-  /// Go-menu item's enabled state (and matches when the toolbar's open button is meaningful).
-  var canOpenInEditor: Bool {
-    guard let target = selectedTarget, !target.isMissing else { return false }
-    return ExternalEditor.remembered != nil
-  }
-
-  /// Open the selected target's directory in the remembered editor (the toolbar's primary open action,
-  /// also bound to ⌘O and the Go-menu item). No-op when nothing's selected, the directory is missing,
-  /// or no editor is installed.
-  func openSelectedInEditor() {
-    guard let target = selectedTarget, !target.isMissing, let editor = ExternalEditor.remembered
-    else { return }
-    editor.open(target.path)
-  }
-
   /// This window's title — the selected project and workroom (issue #70). Hidden from the title bar
   /// (`titleVisibility = .hidden`), so it only feeds the native Window menu's open-window list and
   /// Mission Control, letting you tell windows apart and switch between them. A workroom reads

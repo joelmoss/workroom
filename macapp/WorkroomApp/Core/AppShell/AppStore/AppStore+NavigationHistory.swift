@@ -153,7 +153,7 @@ extension AppStore {
   /// store.
   ///
   /// Needed because `DiffDescriptor.change` is not inert: `DiffViewer` paints it as the header letter
-  /// and the tab strip disables "Open file in…" when it is `.deleted`. A record-time value could offer
+  /// and the tab strip disables "Edit File" when it is `.deleted`. A record-time value could offer
   /// to open a file that has since been deleted, or refuse one that has since come back.
   nonisolated static func liveChangeKind(
     for descriptor: DiffDescriptor, in status: WorkroomStatus?

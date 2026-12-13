@@ -532,7 +532,7 @@ final class AppStoreContentNavigationTests: XCTestCase {
   }
 
   /// An OPEN diff tab follows the working copy: deleting the file it shows repaints its header letter and
-  /// disables "Open file in…", without the tab being touched. This is the half the earlier replay-only
+  /// disables "Edit File", without the tab being touched. This is the half the earlier replay-only
   /// refresh never covered — Back was correct while a tab left open stayed stale, which is backwards.
   func testOpenDiffTabFollowsTheWorkingCopy() {
     let store = makeStore([project("/a", workrooms: ["main"])])

@@ -26,8 +26,7 @@ final class StatusBarCwdUITests: XCTestCase {
   }
 
   /// Type-agnostic on purpose: the segment is a `Button` today and resolves under `.buttons`, but it
-  /// has already been a SwiftUI `Menu` (which doesn't — see `openIn.menu` in
-  /// `WorkroomPaneHeaderUITests`), and this test cares about the identifier, not the element type.
+  /// has also been a SwiftUI `Menu`, which exposes a different element type.
   private func cwdSegment(_ app: XCUIApplication) -> XCUIElement {
     app.descendants(matching: .any).matching(identifier: "terminal.statusBar.cwd").firstMatch
   }

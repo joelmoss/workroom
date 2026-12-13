@@ -1,7 +1,7 @@
 import XCTest
 
 /// The always-on workroom pane header (issue #139). Before it, a workroom only got a title bar when it
-/// was part of a split group, and its run / "Open in…" controls lived in the window title bar keyed on
+/// was part of a split group, and its run controls lived in the window title bar keyed on
 /// the *selected* target — so a co-displayed split member's were unreachable. These tests pin down the
 /// three things that changed: a solo pane has a header, that header (not the title bar) hosts the
 /// actions, and every member of a split gets its own set.
@@ -74,20 +74,11 @@ final class WorkroomPaneHeaderUITests: XCTestCase {
   /// 2. The Run button lives INSIDE the workroom pane, not in the window title bar. Scoping the query to
   ///    the `workroom.pane` element is the assertion: a button still sitting in the title-bar accessory
   ///    would satisfy a bare `app.buttons[…]` lookup and fail this one.
-  /// 3. The "Open in…" chevron is a SwiftUI `Menu` in the same bar, so it would be dead under a
-  ///    `GestureMask.none` (see the type doc). Opening it, rather than clicking the primary button,
-  ///    proves the menu works without launching an external editor. Two query notes, both learned the
-  ///    hard way. The step keys on `openIn.primary` — a plain `Button`, so `.buttons` resolves it —
-  ///    because that is the honest test of "did `OpenInControl` render at all"; keying it on the menu
-  ///    instead made this test skip on a machine that *does* have an editor, silently retiring the
-  ///    assertion. And the menu itself needs a **type-agnostic** lookup: a SwiftUI `Menu` with
-  ///    `.menuStyle(.button)` does not surface as `.buttons` in the accessibility tree. With no editor
-  ///    installed only this step is skipped; the skip is thrown LAST so it cannot retire later steps.
-  /// 4. Right-click still raises the workroom menu with the bar's new buttons in place. The buttons are
+  /// 3. Right-click still raises the workroom menu with the bar's new buttons in place. The buttons are
   ///    their own hit targets, so aim at the leading label region — that is where the menu lives.
-  /// 5. Solo, the group-drag is masked off — there is no group to move within. Dragging the header must
+  /// 4. Solo, the group-drag is masked off — there is no group to move within. Dragging the header must
   ///    not conjure a split.
-  /// 6. **The gesture-mask guard.** Click the solo pane's Run button and require the run to actually
+  /// 5. **The gesture-mask guard.** Click the solo pane's Run button and require the run to actually
   ///    start — Stop replaces Run. It is last because it starts a process and flips the bar to Stop. If
   ///    the header's drag gesture were masked with `.none` instead of `.subviews`, this button would be
   ///    inert while still existing, being hittable, and lighting its hover well, so nothing short of a
@@ -113,28 +104,7 @@ final class WorkroomPaneHeaderUITests: XCTestCase {
       pane.buttons["runCommand.run"].waitForExistence(timeout: 8),
       "the workroom's Run button should be a descendant of its own pane")
 
-    // 3. "Open in…" menu opens, then is dismissed before the next step.
-    var openInMissing = false
-    if pane.buttons["openIn.primary"].waitForExistence(timeout: 4) {
-      let menu = pane.descendants(matching: .any).matching(identifier: "openIn.menu").firstMatch
-      XCTAssertTrue(
-        menu.waitForExistence(timeout: 4), "the editor chooser should render beside the icon")
-      menu.click()
-
-      // Existence, not `isHittable`: on macOS 27 an open `Menu`'s items are in the tree but report
-      // not hittable, which read as "no editors installed" and was never about the machine (#269).
-      XCTAssertTrue(
-        menu.menuItems.firstMatch.waitForExistence(timeout: 4),
-        "the editor menu should list at least the installed editor")
-      app.typeKey(.escape, modifierFlags: [])
-      XCTAssertTrue(
-        menu.menuItems.firstMatch.waitForNonExistence(timeout: 4),
-        "the editor menu should be closed before the next step")
-    } else {
-      openInMissing = true
-    }
-
-    // 4. Right-click context menu (matched by title among hittable items only: "Close" also exists
+    // 3. Right-click context menu (matched by title among hittable items only: "Close" also exists
     // in the menu bar as a collapsed zero-frame item).
     XCTAssertTrue(bar.waitForExistence(timeout: 8))
     // 15% across the bar: past the leading glyph, well clear of the trailing controls.
@@ -147,26 +117,20 @@ final class WorkroomPaneHeaderUITests: XCTestCase {
       app.waitForNoHittableMenuItem(titled: "Close"),
       "the context menu should be closed before the next step")
 
-    // 5. Dragging a solo header must not form a split.
+    // 4. Dragging a solo header must not form a split.
     let from = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
     from.click(forDuration: 0.2, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 120)))
     assertCount(titlebars(app), reaches: 1)
     XCTAssertFalse(
       app.buttons["workroom.pane.close"].exists, "dragging a solo header must not form a split")
 
-    // 6. A real click on Run starts the command: Stop replaces Run.
+    // 5. A real click on Run starts the command: Stop replaces Run.
     let run = pane.buttons["runCommand.run"]
     XCTAssertTrue(run.waitForExistence(timeout: 8), "Run should render in the solo pane header")
     run.click()
     XCTAssertTrue(
       pane.buttons["runCommand.stop"].waitForExistence(timeout: 15),
       "clicking Run must start the command — Stop replaces it once it's running")
-
-    // Last, so a skip cannot hide any step above.
-    if openInMissing {
-      throw XCTSkip(
-        "no supported editor installed, so OpenInControl renders nothing (step 3 not run)")
-    }
   }
 
   /// The per-member point of the change: in a split, EVERY visible member carries its own run control,

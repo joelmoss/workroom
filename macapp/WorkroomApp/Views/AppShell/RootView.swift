@@ -617,7 +617,7 @@ struct RootView: View {
       // being created is the same shape since issue #171: its pane owns its loader / setup dialog, so
       // a create that landed beside an anchor keeps BOTH panes on screen while it runs.
       //
-      // The run/stop/restart + "Open in…" controls live in each workroom pane's own title bar
+      // The run/stop/restart controls live in each workroom pane's own title bar
       // (`WorkroomPaneTitleBar`), not the window title bar and not a detail `.toolbar`. The window
       // title/subtitle are dropped too — the workroom tabs already name the current workroom.
       workroomSplitBody

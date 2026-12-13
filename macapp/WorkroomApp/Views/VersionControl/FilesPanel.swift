@@ -4,9 +4,8 @@ import SwiftUI
 
 /// The inspector's **Files** section body: the selected repo's working tree as a collapsible,
 /// indented list (it lives inside the inspector's own scroll view, so it flattens the tree to rows
-/// itself rather than hosting a `List`/`OutlineGroup`). A single click on a file opens it read-only
-/// in the main pane (preview), a quick second click persists it, and ⌘-click opens it in the
-/// external editor — mirroring the Changes panel. Directory rows toggle expansion.
+/// itself rather than hosting a `List`/`OutlineGroup`). A click previews a file. A quick second
+/// click or ⌘-click keeps it open. Directory rows toggle expansion.
 ///
 /// For a folder a terminal's inspector follows (#809) the tree is rooted at that folder, and a
 /// breadcrumb pinned above it (`FilesBreadcrumbBar`) walks from its repository's root, or `~`, down
@@ -188,10 +187,6 @@ struct FilesPanel: View {
   /// own `ScrollView` (see the type doc), which is what makes a `LazyVStack` here lazy at all instead
   /// of behaving like `VStack` with no viewport to bound against.
   private func fileList(_ rows: [FileTreeRow]) -> some View {
-    // Once per list, not per row: resolving the target can stat its directory. A followed folder
-    // is always this Mac's.
-    let canOpenInEditor =
-      store.filesFileRoot != nil || store.inspectorTarget?.isMissing == false
     let capped = Array(rows.prefix(FileTreeModel.renderCap))
     let selected = model.selectedPath
     let draft = editing.draft
@@ -227,11 +222,6 @@ struct FilesPanel: View {
               select(path)
               store.openFilePersistent(path: path)
             },
-            onOpenInEditor: {
-              select(path)
-              store.openFileInEditor(path: path)
-            },
-            canOpenInEditor: canOpenInEditor,
             isBusy: editing.isBusy(path),
             operations: rowOperations(for: row.node, values: operations)
           )
@@ -244,7 +234,7 @@ struct FilesPanel: View {
         }
       }
       if rows.count > capped.count {
-        Text("+\(rows.count - capped.count) more — narrow the tree or open in your editor.")
+        Text("+\(rows.count - capped.count) more — narrow the tree.")
           .font(.caption)
           .foregroundStyle(.secondary)
           .padding(.vertical, 4).padding(.horizontal, 8)
@@ -453,9 +443,6 @@ struct FileTreeRowView: View, Equatable {
   let onToggle: () -> Void
   let onOpenPreview: () -> Void
   let onOpenPersistent: () -> Void
-  let onOpenInEditor: () -> Void
-  /// False for a target whose files aren't on this Mac, such as a remote workroom's.
-  let canOpenInEditor: Bool
   /// A Duplicate or Delete of the item, or of a folder it is in, is under way (#902): a spinner
   /// stands in for its chevron, and its menu offers nothing more.
   var isBusy = false
@@ -471,7 +458,6 @@ struct FileTreeRowView: View, Equatable {
   nonisolated static func == (lhs: FileTreeRowView, rhs: FileTreeRowView) -> Bool {
     lhs.row == rhs.row && lhs.isExpanded == rhs.isExpanded && lhs.isReading == rhs.isReading
       && lhs.isSelected == rhs.isSelected && lhs.hasKeyboard == rhs.hasKeyboard
-      && lhs.canOpenInEditor == rhs.canOpenInEditor
       && lhs.isBusy == rhs.isBusy && lhs.operations?.values == rhs.operations?.values
   }
 
@@ -619,15 +605,7 @@ struct FileTreeRowView: View, Equatable {
     .onTapGesture { handleTap() }
     .help(tooltip)
     .contextMenu {
-      if !node.isDirectory, node.opens, canOpenInEditor {
-        Button {
-          onOpenInEditor()
-        } label: {
-          Label("Open in \(ExternalEditor.remembered?.name ?? "Editor")", systemImage: "doc.text")
-        }
-      }
       if let operations {
-        if !node.isDirectory, node.opens, canOpenInEditor { Divider() }
         operationItems(operations)
       }
     }
@@ -707,13 +685,11 @@ struct FileTreeRowView: View, Equatable {
       onToggle()
       return
     }
-    if NSEvent.modifierFlags.contains(.command) {
-      onOpenInEditor()  // ⌘-click → external editor, not the in-app viewer
-      return
+    if NSEvent.modifierFlags.contains(.command) || RepeatClick.isCurrentRepeat {
+      onOpenPersistent()
+    } else {
+      onOpenPreview()
     }
-    // Eager: the first click shows the read-only preview immediately; a double-click's second click
-    // persists it (the `RepeatClick` gate the Changes panel uses).
-    if RepeatClick.isCurrentRepeat { onOpenPersistent() } else { onOpenPreview() }
   }
 }
 
