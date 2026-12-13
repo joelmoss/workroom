@@ -68,6 +68,11 @@ public enum FileServiceError: Error, Equatable, Sendable, LocalizedError {
   case writeUnsupported
   /// The host's daemon predates creating a file that was deleted on disk (version 3, #897).
   case createUnsupported
+  /// A create, rename or duplicate would take a name that is already taken (#902): the
+  /// repository-relative path that is.
+  case exists(String)
+  /// The host's daemon predates the Files tree's operations (version 5, #902).
+  case operationsUnsupported
   case failed(String)
 
   public var errorDescription: String? {
@@ -80,6 +85,10 @@ public enum FileServiceError: Error, Equatable, Sendable, LocalizedError {
     case .writeUnsupported: return "The host's Workroom is too old to save files."
     case .createUnsupported:
       return "The host's Workroom is too old to create a file that was deleted."
+    case .exists(let path):
+      return "“\((path as NSString).lastPathComponent)” already exists."
+    case .operationsUnsupported:
+      return "The host's Workroom is too old to change files. Update Workroom on the host."
     case .failed(let detail): return detail
     }
   }

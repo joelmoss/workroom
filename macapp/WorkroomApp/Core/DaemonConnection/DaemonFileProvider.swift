@@ -183,3 +183,47 @@ extension DaemonFileProvider: FileWriting {
     return try DaemonFileReply<FileWriteResult>.decode(await connection.fileRequest(request))
   }
 }
+
+/// The Files tree's operations (#902): File service version 5. An older daemon is
+/// `operationsUnsupported`, said before anything is sent.
+extension DaemonFileProvider: FileOperating {
+  var canOperate: Bool { connection.fileVersion >= DaemonFileVersion.operations }
+
+  func createFile(path: String) async throws -> String {
+    try await operation("create_file", path: path)
+  }
+
+  func createDirectory(path: String) async throws -> String {
+    try await operation("create_directory", path: path)
+  }
+
+  func rename(path: String, to: String) async throws -> String {
+    try await operation("rename", path: path, to: to)
+  }
+
+  func duplicate(path: String) async throws -> String {
+    try await operation("duplicate", path: path, timeout: Self.folderOperationTimeout)
+  }
+
+  func delete(path: String) async throws -> String {
+    try await operation("delete", path: path, timeout: Self.folderOperationTimeout)
+  }
+
+  /// A duplicate or delete of a big folder (a `node_modules`) copies or removes every file in it,
+  /// on the daemon's request thread after its checks, so it gets longer than a read's 45s. One
+  /// that outlasts even this may still finish on the host: the tree lists again either way.
+  static let folderOperationTimeout: TimeInterval = 300
+
+  private func operation(
+    _ method: String, path: String, to: String? = nil, timeout: TimeInterval = 45
+  ) async throws -> String {
+    guard canOperate else {
+      throw FileServiceError.operationsUnsupported
+    }
+    var request = DaemonFileRequest(method: method, root: context.location.path, path: path)
+    request.to = to
+    return try DaemonFileReply<DaemonFileResolved>.decode(
+      await connection.fileRequest(request, timeout: timeout)
+    ).path
+  }
+}

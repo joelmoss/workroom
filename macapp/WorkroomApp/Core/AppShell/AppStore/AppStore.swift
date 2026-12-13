@@ -716,6 +716,9 @@ final class AppStore: ObservableObject {
   /// directory whenever the selection changes (see `selectionDidChange(from:)`); the `FilesPanel`
   /// observes it. Owned here so it survives inspector re-renders and tracks selection centrally.
   let fileTree = FileTreeModel(listings: .shared)
+  /// The Files tree's New File, New Folder, Rename, Duplicate and Delete (#902), wired to this
+  /// window: its alerts, its Bin and its file tabs (`AppStore+FileOperations`).
+  @ObservationIgnored lazy var fileTreeOperations = makeFileTreeOperations()
   /// Store-owned commit-history state for the History inspector section (issue #59); re-pointed on
   /// selection by `HistoryPanel`, mirroring `fileTree`. Named `commitHistory` — `history` is the
   /// browser-style `NavigationHistory`. In UI-test fixture mode it reads canned commits (the fake

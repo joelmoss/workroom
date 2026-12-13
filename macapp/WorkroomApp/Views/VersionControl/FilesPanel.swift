@@ -13,8 +13,18 @@ import SwiftUI
 struct FilesPanel: View {
   @EnvironmentObject var store: AppStore
   @ObservedObject var model: FileTreeModel
+  /// The tree's New File, New Folder, Rename, Duplicate and Delete (#902): its name row and busy
+  /// rows.
+  @ObservedObject private var editing: FileTreeEditing
   @Environment(\.themeTokens) private var tokens
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  /// The tree has the keyboard: arrows move the selection, Return opens, ⌘⌫ deletes (#902).
+  @FocusState private var treeFocused: Bool
+
+  init(model: FileTreeModel) {
+    self.model = model
+    editing = model.editing
+  }
 
   var body: some View {
     let breadcrumb = store.filesBreadcrumb
@@ -39,6 +49,8 @@ struct FilesPanel: View {
       model.resume()
     }
     .onDisappear { model.pause() }
+    // Whether the tree's host can do its operations, for the items it disables (#902).
+    .task(id: model.operationLocation) { await store.checkFileTreeOperations() }
   }
 
   /// The section's loader: while the tree lists, and once a followed folder's repository has been
@@ -94,12 +106,29 @@ struct FilesPanel: View {
             followed ? "Folder unavailable" : "Not a repository",
             systemImage: "folder.badge.questionmark")
         case .loaded:
-          if model.roots.isEmpty {
+          if model.roots.isEmpty, editing.draft == nil {
             InlineMessage(followed ? "Empty folder" : "No files", systemImage: "folder")
+              .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+              .contentShape(Rectangle())
+              .contextMenu { emptySpaceMenu }
           } else {
             let rows = model.rows
             ScrollViewReader { proxy in
-              ScrollView { fileList(rows) }
+              ScrollView {
+                fileList(rows)
+                  .focusable()
+                  .focused($treeFocused)
+                  .focusEffectDisabled()
+                  .onKeyPress(phases: .down) { press in
+                    handleKey(press, rows: rows, proxy: proxy) ? .handled : .ignored
+                  }
+                // Empty space below the rows: New File and New Folder at the tree's top.
+                Color.clear
+                  .frame(maxWidth: .infinity, minHeight: 60)
+                  .contentShape(Rectangle())
+                  .contextMenu { emptySpaceMenu }
+                  .accessibilityHidden(true)
+              }
                 .inspectorScrollMemory(
                   key: store.inspectorMemoryKey(for: .files), in: store.inspectorScrollMemory
                 )
@@ -145,10 +174,19 @@ struct FilesPanel: View {
       store.filesFileRoot != nil || store.inspectorTarget?.isMissing == false
     let capped = Array(rows.prefix(FileTreeModel.renderCap))
     let selected = model.selectedPath
+    let draft = editing.draft
+    let operations = FileTreeRowOperations.Values(
+      deletesToBin: store.fileTreeDeletesToBin, unavailableReason: editing.unavailableReason)
     return LazyVStack(alignment: .leading, spacing: 0) {
+      // A new item in the tree's top folder: its row comes first.
+      if case .new(let folder, let kind) = draft, folder == model.shownFolder {
+        nameRow(depth: 0, isFolder: kind == .folder, isRename: false)
+      }
       ForEach(capped, id: \.id) { row in
         if let note = row.note {
           FileTreeNoteRow(note: note, depth: row.depth, folder: row.node.path)
+        } else if case .rename(let path, let isFolder) = draft, path == row.node.path {
+          nameRow(depth: row.depth, isFolder: isFolder, isRename: true)
         } else {
           let path = row.node.path
           FileTreeRowView(
@@ -156,24 +194,30 @@ struct FilesPanel: View {
             isReading: row.node.isLazyFolder && model.isReadingFolder(path),
             isSelected: path == selected,
             onToggle: {
-              model.userSelected(path)
+              select(path)
               model.toggle(row.node)
             },
             onOpenPreview: {
-              model.userSelected(path)
+              select(path)
               store.openFilePreview(path: path)
             },
             onOpenPersistent: {
-              model.userSelected(path)
+              select(path)
               store.openFilePersistent(path: path)
             },
             onOpenInEditor: {
-              model.userSelected(path)
+              select(path)
               store.openFileInEditor(path: path)
             },
-            canOpenInEditor: canOpenInEditor
+            canOpenInEditor: canOpenInEditor,
+            isBusy: editing.isBusy(path),
+            operations: rowOperations(for: row.node, values: operations)
           )
           .equatable()
+          // A new item in this folder: its row is the folder's first child.
+          if case .new(let folder, let kind) = draft, folder == path, row.node.isDirectory {
+            nameRow(depth: row.depth + 1, isFolder: kind == .folder, isRename: false)
+          }
         }
       }
       if rows.count > capped.count {
@@ -185,6 +229,149 @@ struct FilesPanel: View {
     }
     .padding(.vertical, 2)
   }
+
+  // MARK: Operations (#902)
+
+  /// A click selects the row and gives the tree the keyboard.
+  private func select(_ path: String) {
+    model.userSelected(path)
+    treeFocused = true
+  }
+
+  private func nameRow(depth: Int, isFolder: Bool, isRename: Bool) -> some View {
+    FileTreeNameRow(
+      field: editing.field, depth: depth, isFolder: isFolder, isRename: isRename,
+      committing: editing.committing,
+      commit: { store.commitFileTreeDraft() },
+      cancel: {
+        editing.cancel()
+        treeFocused = true
+      })
+  }
+
+  /// What a row's menu offers, and what each item does to the row's item.
+  private func rowOperations(for node: FileNode, values: FileTreeRowOperations.Values)
+    -> FileTreeRowOperations
+  {
+    // New File and New Folder make the item in a folder's own row, else beside the file.
+    let folder = node.isDirectory ? node.path : (node.path as NSString).deletingLastPathComponent
+    return FileTreeRowOperations(
+      values: values,
+      newFile: { store.beginNewFileTreeItem(.file, in: folder) },
+      newFolder: { store.beginNewFileTreeItem(.folder, in: folder) },
+      rename: { store.beginRenameInFileTree(node) },
+      duplicate: { store.duplicateInFileTree(node) },
+      delete: { store.deleteInFileTree(node) })
+  }
+
+  /// The menu of the tree's empty space: a new item at its top.
+  @ViewBuilder private var emptySpaceMenu: some View {
+    let reason = editing.unavailableReason
+    let top = model.shownFolder
+    Button {
+      store.beginNewFileTreeItem(.file, in: top)
+    } label: {
+      Label("New File", systemImage: "doc.badge.plus")
+    }
+    .disabled(reason != nil)
+    .help(reason ?? "Make a new file here")
+    .accessibilityIdentifier("files.menu.newFile")
+    Button {
+      store.beginNewFileTreeItem(.folder, in: top)
+    } label: {
+      Label("New Folder", systemImage: "folder.badge.plus")
+    }
+    .disabled(reason != nil)
+    .help(reason ?? "Make a new folder here")
+    .accessibilityIdentifier("files.menu.newFolder")
+  }
+
+  /// The tree's keys while it has the keyboard: ↑ and ↓ move the selection, → opens a folder and
+  /// ← closes it (or goes to its folder), Return opens the selected file or folder, ⌘⌫ deletes the
+  /// selected item. Not shortcuts in the registry: they act only on the tree with the keyboard, as
+  /// Finder's do on its list, and a terminal keeps its own ⌘⌫ (#902).
+  private func handleKey(_ press: KeyPress, rows: [FileTreeRow], proxy: ScrollViewProxy) -> Bool {
+    guard editing.draft == nil else { return false }
+    let items = rows.filter { $0.note == nil }
+    let index = model.selectedPath.flatMap { path in items.firstIndex { $0.node.path == path } }
+    func move(to row: FileTreeRow) {
+      model.userSelected(row.node.path)
+      proxy.scrollTo(row.id)
+    }
+    switch press.key {
+    case .downArrow where press.modifiers.isEmpty:
+      guard let next = index.map({ $0 + 1 }) ?? (items.isEmpty ? nil : 0), next < items.count
+      else { return true }
+      move(to: items[next])
+      return true
+    case .upArrow where press.modifiers.isEmpty:
+      guard let index, index > 0 else { return true }
+      move(to: items[index - 1])
+      return true
+    case .rightArrow where press.modifiers.isEmpty:
+      guard let index, items[index].node.isDirectory, items[index].node.opens else { return true }
+      if !model.expanded.contains(items[index].node.path) { model.toggle(items[index].node) }
+      return true
+    case .leftArrow where press.modifiers.isEmpty:
+      guard let index else { return true }
+      let node = items[index].node
+      if node.isDirectory, model.expanded.contains(node.path) {
+        model.toggle(node)
+      } else {
+        let parent = (node.path as NSString).deletingLastPathComponent
+        if let row = items.first(where: { $0.node.path == parent }) { move(to: row) }
+      }
+      return true
+    case .return where press.modifiers.isEmpty:
+      guard let index, items[index].node.opens else { return true }
+      let node = items[index].node
+      if node.isDirectory { model.toggle(node) } else { store.openFilePersistent(path: node.path) }
+      return true
+    case .delete where press.modifiers == .command:
+      guard let index, editing.unavailableReason == nil,
+        FileTreeRowOperations.canChange(items[index].node), !editing.isBusy(items[index].node.path)
+      else { return true }
+      store.deleteInFileTree(items[index].node)
+      return true
+    default:
+      return false
+    }
+  }
+}
+
+/// The Files tree's operations on one row (#902): what its menu offers, and the store's actions
+/// for its item, as plain closures so the row observes nothing.
+struct FileTreeRowOperations {
+  /// What decides the menu: the same for every row of a tree at one moment.
+  struct Values: Equatable {
+    /// This Mac's files go to the Bin; a host's are deleted for good.
+    var deletesToBin: Bool
+    /// Why nothing is offered: the host's Workroom is too old.
+    var unavailableReason: String?
+  }
+
+  let values: Values
+  let newFile: () -> Void
+  let newFolder: () -> Void
+  let rename: () -> Void
+  let duplicate: () -> Void
+  let delete: () -> Void
+
+  /// Whether Workroom changes the item at all: never inside `.git`.
+  nonisolated static func canChange(_ node: FileNode) -> Bool {
+    !node.path.split(separator: "/").contains {
+      $0.caseInsensitiveCompare(".git") == .orderedSame
+    }
+  }
+
+  /// Why New File and New Folder are off on `node`'s row, or nil when they're on: a link to a
+  /// folder, through which Workroom makes nothing.
+  nonisolated static func newItemProblem(_ node: FileNode) -> String? {
+    guard node.isDirectory, node.link != nil else { return nil }
+    return "“\(node.name)” is a link to a folder. New files and folders aren't made through links."
+  }
+
+  static let gitProblem = "Workroom doesn't change anything inside .git."
 }
 
 /// One row of the Files tree: an indented directory (with a disclosure chevron) or file. Its own
@@ -209,6 +396,11 @@ struct FileTreeRowView: View, Equatable {
   let onOpenInEditor: () -> Void
   /// False for a target whose files aren't on this Mac, such as a remote workroom's.
   let canOpenInEditor: Bool
+  /// A Duplicate or Delete of the item, or of a folder it is in, is under way (#902): a spinner
+  /// stands in for its chevron, and its menu offers nothing more.
+  var isBusy = false
+  /// New File, New Folder, Rename, Duplicate and Delete (#902); nil offers none.
+  var operations: FileTreeRowOperations?
   @State private var hovering = false
   @Environment(\.themeTokens) private var tokens
 
@@ -219,6 +411,7 @@ struct FileTreeRowView: View, Equatable {
   nonisolated static func == (lhs: FileTreeRowView, rhs: FileTreeRowView) -> Bool {
     lhs.row == rhs.row && lhs.isExpanded == rhs.isExpanded && lhs.isReading == rhs.isReading
       && lhs.isSelected == rhs.isSelected && lhs.canOpenInEditor == rhs.canOpenInEditor
+      && lhs.isBusy == rhs.isBusy && lhs.operations?.values == rhs.operations?.values
   }
 
   /// Ignored by git (#901): the name and icon take the theme's tertiary text colour, as an editor
@@ -328,8 +521,8 @@ struct FileTreeRowView: View, Equatable {
           .font(.system(size: 9, weight: .semibold))
           .foregroundStyle(.secondary)
           .rotationEffect(.degrees(isExpanded ? 90 : 0))
-          .opacity(node.isDirectory && !isReading ? 1 : 0)
-        if isReading {
+          .opacity(node.isDirectory && !isReading && !isBusy ? 1 : 0)
+        if isReading || isBusy {
           ProgressView()
             .controlSize(.mini)
             .scaleEffect(0.7)
@@ -366,6 +559,10 @@ struct FileTreeRowView: View, Equatable {
           Label("Open in \(ExternalEditor.remembered?.name ?? "Editor")", systemImage: "doc.text")
         }
       }
+      if let operations {
+        if !node.isDirectory, node.opens, canOpenInEditor { Divider() }
+        operationItems(operations)
+      }
     }
     .accessibilityElement(children: .ignore)
     .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
@@ -373,7 +570,64 @@ struct FileTreeRowView: View, Equatable {
       "files.\(node.isDirectory ? "dir" : "file").\(node.path)"
     )
     .accessibilityLabel(accessibilityText)
-    .accessibilityValue(isReading ? "Reading" : "")
+    .accessibilityValue(isReading ? "Reading" : (isBusy ? "Busy" : ""))
+  }
+
+  /// The row's New File, New Folder, Rename, Duplicate and Delete (#902), each off with a tooltip
+  /// saying why when it can't be done here.
+  @ViewBuilder private func operationItems(_ operations: FileTreeRowOperations) -> some View {
+    let canChange = FileTreeRowOperations.canChange(node)
+    // Why everything is off, if it is: the host, `.git`, or an operation already under way.
+    let blocked =
+      operations.values.unavailableReason
+      ?? (canChange ? nil : FileTreeRowOperations.gitProblem)
+      ?? (isBusy ? "Wait for the operation on “\(node.name)” to finish." : nil)
+    let newItemProblem = blocked ?? FileTreeRowOperations.newItemProblem(node)
+    Button(action: operations.newFile) {
+      Label("New File", systemImage: "doc.badge.plus")
+    }
+    .disabled(newItemProblem != nil)
+    .help(newItemProblem ?? "Make a new file in \(newItemFolderName)")
+    .accessibilityIdentifier("files.menu.newFile")
+    Button(action: operations.newFolder) {
+      Label("New Folder", systemImage: "folder.badge.plus")
+    }
+    .disabled(newItemProblem != nil)
+    .help(newItemProblem ?? "Make a new folder in \(newItemFolderName)")
+    .accessibilityIdentifier("files.menu.newFolder")
+    Divider()
+    Button(action: operations.rename) {
+      Label("Rename", systemImage: "pencil")
+    }
+    .disabled(blocked != nil)
+    .help(blocked ?? "Rename “\(node.name)”")
+    .accessibilityIdentifier("files.menu.rename")
+    Button(action: operations.duplicate) {
+      Label("Duplicate", systemImage: "plus.square.on.square")
+    }
+    .disabled(blocked != nil)
+    .help(blocked ?? "Make a copy of “\(node.name)” beside it")
+    .accessibilityIdentifier("files.menu.duplicate")
+    Divider()
+    let toBin = operations.values.deletesToBin
+    Button(role: .destructive, action: operations.delete) {
+      Label(toBin ? "Move to Bin" : "Delete…", systemImage: "trash")
+    }
+    .keyboardShortcut(.delete, modifiers: .command)
+    .disabled(blocked != nil)
+    .help(
+      blocked
+        ?? (toBin
+          ? "Move “\(node.name)” to the Bin. Finder's Put Back restores it."
+          : "Delete “\(node.name)” from the host for good, after asking."))
+    .accessibilityIdentifier("files.menu.delete")
+  }
+
+  /// The folder New File and New Folder make the item in, by name: the row's own, or the file's.
+  private var newItemFolderName: String {
+    if node.isDirectory { return "“\(node.name)”" }
+    let parent = (node.path as NSString).deletingLastPathComponent
+    return parent.isEmpty ? "the top folder" : "“\((parent as NSString).lastPathComponent)”"
   }
 
   private func handleTap() {

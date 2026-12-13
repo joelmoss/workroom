@@ -323,6 +323,57 @@ final class FileDocuments {
     unwatchIfUnused(key)
   }
 
+  // MARK: Renamed and deleted from the Files tree (#902)
+
+  /// Whether `path` is the item at `item`, or inside it when it is a folder.
+  nonisolated static func path(_ path: String, isAtOrUnder item: String) -> Bool {
+    path == item || path.hasPrefix(item + "/")
+  }
+
+  /// The buffers of the item at `path` in the working copy at `directory` on `location`'s host
+  /// (nil: this Mac): the file's, or every file's in the folder.
+  func keys(at path: String, in directory: String, location: RepositoryLocation?) -> [Key] {
+    documents.keys.filter {
+      $0.directory == directory && $0.location == location
+        && Self.path($0.path, isAtOrUnder: path)
+    }
+    .sorted { $0.path < $1.path }
+  }
+
+  /// The item at `old` was renamed to `new` (#902): each of its buffers moves to its new path with
+  /// its text, unsaved changes, undo history and backup, so nothing typed is lost. A buffer already
+  /// open at a new path (one deleted on disk, say) is a file the rename replaced nothing of: a
+  /// clean one is let go for the moved one, a dirty one stays and the moved one keeps its old path.
+  func move(from old: String, to new: String, in directory: String, location: RepositoryLocation?)
+  {
+    for key in keys(at: old, in: directory, location: location) {
+      let moved = Key(
+        directory: directory, path: new + key.path.dropFirst(old.count), location: location)
+      if documents[moved] != nil {
+        guard !isDirty(moved) else { continue }
+        discard(moved)
+      }
+      guard let document = documents.removeValue(forKey: key) else { continue }
+      let dirty = isDirty(key)
+      setDirty(key, false)
+      backups?.remove(key)
+      if let disk = diskStates.removeValue(forKey: key) {
+        diskStates[moved] = disk
+        // A Compare tab names the old path.
+        NotificationCenter.default.post(name: Self.compareEnded, object: key)
+      }
+      used = used.map { $0 == key ? moved : $0 }
+      if let saves = saveCounts.removeValue(forKey: key) { saveCounts[moved] = saves }
+      documents[moved] = document
+      document.moved(to: moved)
+      if dirty {
+        setDirty(moved, true)
+        document.backUpNow()
+      }
+      Task { await document.checkDisk() }
+    }
+  }
+
   private func touch(_ key: Key) {
     used.removeAll { $0 == key }
     used.append(key)
@@ -424,7 +475,8 @@ final class FileDocument {
     case failed(String)
   }
 
-  let key: FileDocuments.Key
+  /// Changed only when its file is renamed from the Files tree (#902, `FileDocuments.move`).
+  private(set) var key: FileDocuments.Key
   /// The read: its text, or why there is none. An empty file is an empty text.
   private(set) var status: Status = .loading
   /// Bumped by every change to the text, an edit or a read that replaced it.
@@ -1332,6 +1384,25 @@ final class FileDocument {
 
   /// Closes a save failure's banner. It comes back if the next save fails too.
   func dismissSaveFailure() { saveFailure = nil }
+
+  /// Its file was renamed from the Files tree (#902): the buffer is now `newKey`'s, with its text,
+  /// its unsaved changes and its undo history, and takes the colour of its new name. Its file on
+  /// disk is checked again at the new path: a watch that saw the old path go first may have found
+  /// it deleted.
+  fileprivate func moved(to newKey: FileDocuments.Key) {
+    key = newKey
+    guard status == .ready else { return }
+    let renamed = SyntaxLanguage.grammar(
+      forPath: key.path, firstLine: FileContentLoader.shebang(of: text as String))
+    guard renamed != grammar else { return }
+    grammar = renamed
+    parse?.cancel()
+    syntax = nil
+    lastParse = nil
+    editsSinceParse = []
+    notifySyntax()
+    scheduleParse(after: .zero)
+  }
 
   /// The document is let go: its parse stops, and its views stop mirroring.
   func close() {

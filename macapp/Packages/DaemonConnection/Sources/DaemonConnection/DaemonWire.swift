@@ -24,6 +24,8 @@ public struct DaemonFileRequest: Encodable, Sendable {
   public var expectAbsent: Bool?
   /// With `expectAbsent`: the permission bits the created file gets (#897).
   public var mode: UInt32?
+  /// A `rename`'s destination, repository-relative, from version 5 (#902).
+  public var to: String?
 
   public init(
     method: String, backend: String? = nil, root: String? = nil, sharedRoot: String? = nil,
@@ -48,16 +50,19 @@ public struct DaemonFileRequest: Encodable, Sendable {
 public enum DaemonFileVersion {
   /// What this client asks for first: 2 adds `write`, the read reply's `sha256`, `mode` and
   /// `writable`, and chunked requests (#896); 3 adds `write`'s `expect_absent` (#897); 4 adds
-  /// `stat` (#906).
-  public static let current = 4
+  /// `stat` (#906); 5 adds `create_file`, `create_directory`, `rename`, `duplicate` and `delete`,
+  /// and the `Exists` failure (#902).
+  public static let current = 5
   /// The first version with `write`.
   public static let write = 2
   /// The first version whose `write` can create a file that must not exist.
   public static let create = 3
   /// The first version with `stat`.
   public static let stat = 4
+  /// The first version with the Files tree's operations (#902).
+  public static let operations = 5
   /// Each version asked in turn until a daemon answers: newest first, down to 1.
-  public static let asked = [current, create, write, 1]
+  public static let asked = [current, stat, create, write, 1]
   /// What a daemon that predates version 2 refuses a newer request with (`parse` in `file.rs`).
   public static let unsupportedVersion = "unsupported file service version"
 }
@@ -135,6 +140,7 @@ public struct DaemonFileReply<T: Decodable>: Decodable {
       case "NotFound": throw FileServiceError.notFound(message)
       case "ListingTruncated": throw FileServiceError.listingTruncated
       case "Conflict": throw FileServiceError.conflict(diskSHA256: message)
+      case "Exists": throw FileServiceError.exists(message)
       case "LockContention": throw VCSError.lockContention
       case "Unsupported", "Io", "Busy": throw FileServiceError.failed(message)
       default: throw HostConnectionError.serviceUnavailable("Unknown daemon failure: \(kind)")

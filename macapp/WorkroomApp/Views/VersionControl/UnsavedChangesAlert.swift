@@ -75,7 +75,7 @@ struct UnsavedChangesAlert {
         let discard = add("Discard", .dontSave)
         discard.hasDestructiveAction = true
         discardKey(discard)
-      case .delete:
+      case .delete, .moveToBin:
         alert.messageText = "Discard unsaved changes?"
         alert.informativeText = "\(count) unsaved changes. " + deleteDetail(purpose, count: 2)
         addDeleteButtons(add)
@@ -119,6 +119,11 @@ struct UnsavedChangesAlert {
   }
 
   private static func deleteDetail(_ purpose: FileCloseGuard.Purpose, count: Int) -> String {
+    if purpose == .moveToBin {
+      return count == 1
+        ? "The file goes to the Bin as it is on disk, without your changes."
+        : "The files go to the Bin as they are on disk, without your changes."
+    }
     let what = purpose == .delete(project: true) ? "project" : "workroom"
     return count == 1
       ? "The file is in the \(what) you are deleting, so its changes can't be saved."

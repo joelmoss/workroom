@@ -325,6 +325,22 @@ final class RepositoryRouter: @unchecked Sendable {
     return try await connections.fileWriter(context: context)
   }
 
+  /// The Files tree's operations on `location`'s files (#902): through the same daemon, and with
+  /// the same failures, as a save (`fileWriter(for:)`). A daemon from before them is
+  /// `FileServiceError.operationsUnsupported`.
+  func fileOperator(for location: RepositoryLocation) async throws -> FileOperating {
+    let writer: FileWriting
+    do {
+      writer = try await fileWriter(for: location)
+    } catch FileServiceError.writeUnsupported {
+      throw FileServiceError.operationsUnsupported
+    }
+    guard let operating = writer as? FileOperating else {
+      throw FileServiceError.operationsUnsupported
+    }
+    return operating
+  }
+
   private func registeredEntry(for location: RepositoryLocation) throws -> Entry {
     guard let entry = entry(for: location) else {
       if location.host == .local { throw RepositoryRoutingError.registrationRequired }

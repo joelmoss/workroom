@@ -213,6 +213,39 @@ enum FileTreeBuilder {
     return root.sortedChildren()
   }
 
+  /// `roots` with an empty folder at each of `folders` the tree doesn't have yet: the folders the
+  /// Files tree made (#902), which git lists nothing in until they hold a file. Nothing goes inside
+  /// an ignored folder, whose contents are read from disk, or where a file has the folder's name.
+  static func adding(folders: Set<String>, to roots: [FileNode]) -> [FileNode] {
+    guard !folders.isEmpty else { return roots }
+    var roots = roots
+    for folder in folders.sorted() {
+      roots = adding(components(folder)[...], under: "", to: roots)
+    }
+    return roots
+  }
+
+  private static func adding(_ components: ArraySlice<String>, under parent: String, to nodes: [FileNode])
+    -> [FileNode]
+  {
+    guard let name = components.first else { return nodes }
+    let path = parent.isEmpty ? name : parent + "/" + name
+    let rest = components.dropFirst()
+    if let index = nodes.firstIndex(where: { $0.name == name }) {
+      let node = nodes[index]
+      guard node.isDirectory, !node.isIgnored, !rest.isEmpty else { return nodes }
+      var nodes = nodes
+      nodes[index] = FileNode(
+        name: node.name, path: node.path, isDirectory: true,
+        children: adding(rest, under: path, to: node.children ?? []), isIgnored: node.isIgnored,
+        link: node.link)
+      return nodes
+    }
+    let folder = FileNode(
+      name: name, path: path, isDirectory: true, children: adding(rest, under: path, to: []))
+    return sorted(nodes + [folder])
+  }
+
   private static func components(_ raw: String) -> [String] {
     raw.split(separator: "/").map(String.init).filter { $0 != "." && !$0.isEmpty }
   }

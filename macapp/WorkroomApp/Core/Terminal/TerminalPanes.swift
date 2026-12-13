@@ -2219,6 +2219,17 @@ final class TerminalPanes {
     update(tab, in: target.id)
   }
 
+  /// Point file tab `tabID` at `path`, its file's new path after a rename from the Files tree
+  /// (#902), in place: its id, slot and split stay. No-op for a missing or non-file tab.
+  func retargetFile(forTab tabID: TerminalTab.ID, in target: TerminalTarget, to path: String) {
+    guard var tab = record(tabID, in: target.id), case .file(var file) = tab.content,
+      file.path != path
+    else { return }
+    file.path = path
+    tab.content = .file(file)
+    update(tab, in: target.id)
+  }
+
   /// Set a file tab's soft wrap (View ▸ Soft Wrap). No-op for a missing or non-file tab.
   func setSoftWrap(_ wrap: Bool, forTab tabID: TerminalTab.ID, in target: TerminalTarget) {
     guard var tab = record(tabID, in: target.id), case .file = tab.content else { return }
