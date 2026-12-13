@@ -852,8 +852,9 @@ private final class GatedRunner: StatusCommandRunning, Sendable {
   func run(_ executable: String, _ args: [String], in directory: String, timeout: TimeInterval)
     async -> CommandResult
   {
-    // The ignored listing runs beside each listing (#901); only the listing itself is gated.
-    if args.contains("--ignored") {
+    // The ignored listing runs beside each listing (#901), and the deleted files after it (#902);
+    // only the listing itself is gated.
+    if args.contains("--ignored") || args.contains("--deleted") {
       return CommandResult(stdout: "", stderr: "", exitCode: 0, timedOut: false)
     }
     started.withLock { $0 += 1 }
@@ -968,7 +969,11 @@ private struct StubRunner: StatusCommandRunning {
   func run(_ executable: String, _ args: [String], in directory: String, timeout: TimeInterval)
     async -> CommandResult
   {
-    byExecutable[executable]
+    // The listing's deleted files (#902): none, so the canned listing stands as it is.
+    if args.contains("--deleted"), byExecutable[executable]?.exitCode == 0 {
+      return CommandResult(stdout: "", stderr: "", exitCode: 0, timedOut: false)
+    }
+    return byExecutable[executable]
       ?? CommandResult(stdout: "", stderr: "", exitCode: 127, timedOut: false)
   }
 }

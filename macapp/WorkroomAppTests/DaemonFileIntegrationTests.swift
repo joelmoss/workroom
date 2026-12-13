@@ -290,7 +290,12 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     }
     try "x".write(
       to: root.appendingPathComponent(".build/ignored.o"), atomically: true, encoding: .utf8)
-    try run("git", ["add", ".gitignore", "tracked.txt"], at: root)
+    // A tracked file deleted from the working tree (#902): `--cached` still names it, and both
+    // paths leave it out.
+    try "x".write(
+      to: root.appendingPathComponent("gone café.txt"), atomically: true, encoding: .utf8)
+    try run("git", ["add", ".gitignore", "tracked.txt", "gone café.txt"], at: root)
+    try FileManager.default.removeItem(at: root.appendingPathComponent("gone café.txt"))
 
     let context = try await context(root)
     let daemon = try connection.files(context: context)
@@ -300,6 +305,8 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertEqual(viaDaemon.exitCode, 0)
     XCTAssertEqual(
       FileListing.parse(viaDaemon.stdout), FileListing.parse(viaNative.stdout))
+    XCTAssertFalse(viaDaemon.stdout.contains("gone"), "a deleted tracked file isn't listed")
+    XCTAssertTrue(viaDaemon.stdout.contains("tracked.txt"))
     XCTAssertFalse(viaDaemon.stdout.contains("ignored.o"))
     XCTAssertTrue(viaDaemon.stdout.contains("with\nnewline.txt"))
   }
