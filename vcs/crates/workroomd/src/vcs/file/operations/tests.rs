@@ -519,14 +519,39 @@ fn removing_a_failed_copy_removes_its_read_only_folders_too() {
     )
     .unwrap();
     let folder = File::open(&*root).unwrap();
+    let identity = identity_at(&folder, c"pkg copy").unwrap();
     {
         let _copy = Copy {
             folder: &folder,
             name: c"pkg copy",
+            identity,
             kept: false,
         };
     }
     assert!(names(&root).is_empty());
+}
+
+/// A copy is visible while it is made: one the user moved aside, with something of theirs put at
+/// its name, is not this call's to remove.
+#[test]
+fn a_failed_copy_never_removes_what_was_put_at_its_name() {
+    let root = scratch("dup-replaced");
+    std::fs::create_dir(root.join("pkg copy")).unwrap();
+    let folder = File::open(&*root).unwrap();
+    let identity = identity_at(&folder, c"pkg copy").unwrap();
+    std::fs::rename(root.join("pkg copy"), root.join("moved")).unwrap();
+    std::fs::create_dir(root.join("pkg copy")).unwrap();
+    std::fs::write(root.join("pkg copy/mine"), b"mine").unwrap();
+    {
+        let _copy = Copy {
+            folder: &folder,
+            name: c"pkg copy",
+            identity,
+            kept: false,
+        };
+    }
+    assert_eq!(names(&root.join("pkg copy")), ["mine"]);
+    assert_eq!(names(&root), ["moved", "pkg copy"]);
 }
 
 #[test]
