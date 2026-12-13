@@ -477,6 +477,53 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     }
   }
 
+  // Value: protects=the Files tree's operations (#902) and the daemon agree on the wire: each
+  // method's name, its `to`, the `{"path"}` reply and the `Exists` refusal the name row shows;
+  // fails_when=a method name, key or error tag drifts from what `DaemonFileProvider` sends and
+  // decodes; why_new=the operation tests script `FileOperating`, and only the shipped daemon can
+  // pin the wire; seam=none
+  func testTheFilesTreeOperationsRoundTripThroughTheDaemon() async throws {
+    let (connection, _) = try await connect()
+    let root = try gitRepo()
+    try "a\n".write(to: root.appendingPathComponent("a.rb"), atomically: true, encoding: .utf8)
+    let provider = try await daemonFiles(root, connection: connection)
+    let files = try XCTUnwrap(provider as? FileOperating)
+    XCTAssertTrue(files.canOperate)
+    let fm = FileManager.default
+    func exists(_ path: String) -> Bool {
+      fm.fileExists(atPath: root.appendingPathComponent(path).path)
+    }
+
+    let made = try await files.createFile(path: "lib/tasks/new.rb")
+    XCTAssertEqual(made, "lib/tasks/new.rb")
+    XCTAssertTrue(exists("lib/tasks/new.rb"), "with the folders on its way")
+    _ = try await files.createDirectory(path: "empty")
+    XCTAssertTrue(exists("empty"))
+    do {
+      _ = try await files.createFile(path: "a.rb")
+      XCTFail("a taken name was replaced")
+    } catch FileServiceError.exists(let path) {
+      XCTAssertEqual(path, "a.rb")
+    }
+    XCTAssertEqual(
+      try String(contentsOf: root.appendingPathComponent("a.rb"), encoding: .utf8), "a\n")
+
+    let renamed = try await files.rename(path: "a.rb", to: "b.py")
+    XCTAssertEqual(renamed, "b.py")
+    XCTAssertFalse(exists("a.rb"))
+    let copy = try await files.duplicate(path: "b.py")
+    XCTAssertEqual(copy, "b copy.py")
+    let second = try await files.duplicate(path: "b.py")
+    XCTAssertEqual(second, "b copy 2.py")
+    _ = try await files.delete(path: "lib")
+    XCTAssertFalse(exists("lib"), "a folder goes with everything in it")
+    do {
+      _ = try await files.delete(path: ".git/HEAD")
+      XCTFail("a path in .git was deleted")
+    } catch FileServiceError.refused {}
+    XCTAssertTrue(exists(".git/HEAD"))
+  }
+
   // Value: protects=the app tells a daemon that predates `resolve` from one that failed, by the
   // daemon's own reply to a method it doesn't know; fails_when=the daemon's wording drifts from
   // `DaemonFileProvider.unknownMethod`, so an old daemon's clicks stop falling back; why_new=the
