@@ -161,6 +161,16 @@ final class OpenByPath {
     }
   }
 
+  /// Files renamed their buffers (#902): a wait on one goes on waiting on it at its new path, so it
+  /// ends when its tab closes, not at the rename.
+  func moved(_ keys: [(from: FileDocuments.Key, to: FileDocuments.Key)]) {
+    for (from, to) in keys {
+      for (id, wait) in waiting where wait.key == from {
+        waiting[id] = Waiting(host: wait.host, key: to, saves: wait.saves)
+      }
+    }
+  }
+
   /// `host`'s subscription ended: its daemon fails the waits it held, so they are forgotten here.
   func lost(_ host: HostID) {
     waiting = waiting.filter { $0.value.host != host }

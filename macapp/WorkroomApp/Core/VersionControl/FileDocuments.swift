@@ -346,8 +346,20 @@ final class FileDocuments {
   /// its text, unsaved changes, undo history and backup, so nothing typed is lost. A buffer already
   /// open at a new path (one deleted on disk, say) is a file the rename replaced nothing of: a
   /// clean one is let go for the moved one, a dirty one stays and the moved one keeps its old path.
-  func move(from old: String, to new: String, in directory: String, location: RepositoryLocation?) {
+  /// Returns each buffer's old and new key.
+  @discardableResult
+  func move(from old: String, to new: String, in directory: String, location: RepositoryLocation?)
+    -> [(from: Key, to: Key)]
+  {
     let (oldItem, newItem) = (Key.join(directory, old), Key.join(directory, new))
+    var movedKeys: [(from: Key, to: Key)] = []
+    defer {
+      // A buffer whose folder moved is watched there now (Codex on #945).
+      for (from, to) in movedKeys {
+        watch(to)
+        unwatchIfUnused(from)
+      }
+    }
     for key in keys(at: old, in: directory, location: location) {
       guard let moved = key.moved(from: oldItem, to: newItem) else { continue }
       if documents[moved] != nil {
@@ -367,12 +379,14 @@ final class FileDocuments {
       if let saves = saveCounts.removeValue(forKey: key) { saveCounts[moved] = saves }
       documents[moved] = document
       document.moved(to: moved)
+      movedKeys.append((key, moved))
       if dirty {
         setDirty(moved, true)
         document.backUpNow()
       }
       Task { await document.checkDisk() }
     }
+    return movedKeys
   }
 
   private func touch(_ key: Key) {

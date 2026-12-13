@@ -59,6 +59,7 @@ final class FileTreeOperationsTests: XCTestCase {
   private var deleteAnswer = false
   private var errors: [(String, String)] = []
   private var announced: [String] = []
+  private var movedBuffers: [(from: FileDocuments.Key, to: FileDocuments.Key)] = []
   private var opened: [String] = []
   private var tree: FileTreeModel!
   private var localLocation: RepositoryLocation!
@@ -78,6 +79,7 @@ final class FileTreeOperationsTests: XCTestCase {
     environment.trasher = trasher
     environment.documents = documents
     environment.tabs = tabs
+    environment.movedBuffers = { [weak self] in self?.movedBuffers += $0 }
     environment.askUnsaved = { [weak self] question in
       self?.asked.append(question)
       return self?.unsavedAnswer ?? .cancel
@@ -213,6 +215,7 @@ final class FileTreeOperationsTests: XCTestCase {
     XCTAssertEqual(document.grammar, .python, "it colours by its new name (Q16)")
     XCTAssertEqual(tabs.retargeted.map(\.0), ["src/a.rb"])
     XCTAssertEqual(tabs.retargeted.map(\.1), ["src/b.py"])
+    XCTAssertEqual(movedBuffers.map(\.to), [local.key("src/b.py")], "the waits on it follow")
     XCTAssertEqual(announced, ["Renamed to b.py"])
     documents.discard(local.key("src/b.py"))
   }
