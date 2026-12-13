@@ -475,12 +475,13 @@ const SERVICES: &[JsonService] = &[
         name: "File",
         wire: "JSON on the VCS service's chunked envelope: \
                `{\"version\": 1, \"method\", \"root\", …}` with `path`, `symlinks`, `max_bytes`, \
-               `subscription`, `content`, `expected_sha256` and `expect_absent` as it needs them. \
-               Paths are relative \
+               `subscription`, `content`, `expected_sha256`, `expect_absent`, `mode` and `to` as \
+               it needs them. Paths are relative \
                to the repository and resolved where its files are. The app sends it as it sends VCS \
-               requests, falling back to reading a local workroom's files itself; a save has no \
-               such fallback. Nightly only: the daemon takes versions 1 to 4 (2 adds `write`, 3 \
-               its `expect_absent`, 4 `stat`) and \
+               requests, falling back to reading a local workroom's files itself; a save or a file \
+               operation has no such fallback. Nightly only: the daemon takes versions 1 to 5 (2 \
+               adds `write`, 3 its `expect_absent`, 4 `stat`, 5 the file operations \
+               `create_file`, `create_directory`, `rename`, `duplicate` and `delete`) and \
                answers each request in the version it was asked in, so an app that knows only 1 \
                still gets 1; a request it can't parse is answered at 1. A request too large for one \
                envelope may come in chunks, as a VCS request does: each payload starts `0x02`, then \
@@ -568,6 +569,49 @@ const SERVICES: &[JsonService] = &[
                 app: "Telling a folder from a missing path when a path is ⌘-clicked on a host, \
                       asked with the path's own folder as `root`, and opening a link that \
                       leads out of the working tree by where it leads.",
+            },
+            Request {
+                method: "create_file",
+                shape: "Nightly only. Version 5. `root`, `path` → `path`: makes an empty file, \
+                        permission bits 0644, and any folders missing on the way. Anything \
+                        already by that name is an `Exists` error whose text is `path`. A path \
+                        out of the repository, through `.git`, or naming the repository itself \
+                        is refused; only the folder a path is in is resolved through links, \
+                        never its last name, so every file operation acts on a link itself.",
+                app: "Making a new file in the Files tree.",
+            },
+            Request {
+                method: "create_directory",
+                shape: "Nightly only. Version 5. `root`, `path` → `path`: makes a folder, \
+                        permission bits 0755, and any folders missing on the way. Anything \
+                        already by that name is an `Exists` error.",
+                app: "Making a new folder in the Files tree.",
+            },
+            Request {
+                method: "rename",
+                shape: "Nightly only. Version 5. `root`, `path`, `to` → `path` (the new one): \
+                        renames without ever replacing; a name already taken is an `Exists` \
+                        error whose text is `to`, except a change of case alone on a \
+                        filesystem that ignores case. The folder `to` names must exist.",
+                app: "Renaming an item in the Files tree.",
+            },
+            Request {
+                method: "duplicate",
+                shape: "Nightly only. Version 5. `root`, `path` → `path` of the copy, made beside \
+                        the item and named as Finder names a copy: the word copy before the \
+                        extension (what follows the last dot that doesn't lead the name; a \
+                        folder has none), then copy 2 and on, at the first number free. A \
+                        file keeps its permission bits, never set-user-ID or set-group-ID; a \
+                        folder is copied whole, a link as a link. A FIFO, socket or device in \
+                        it is refused, and the partial copy removed.",
+                app: "Duplicating an item in the Files tree.",
+            },
+            Request {
+                method: "delete",
+                shape: "Nightly only. Version 5. `root`, `path` → `path`: deletes permanently, a \
+                        folder with everything in it. A link is deleted, never followed. A \
+                        folder too big to delete within the app's wait still finishes.",
+                app: "Deleting an item in the Files tree.",
             },
             Request {
                 method: "watch",

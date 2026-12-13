@@ -28,6 +28,10 @@
 //!   the way, and return the repository-relative path it names (#327).
 //! - `stat` — whether a path under the root is a file, a folder or nothing, following links, and
 //!   a file's size (#906). Version 4 only.
+//! - `create_file`, `create_directory`, `rename`, `duplicate`, `delete` — the Files tree's file
+//!   operations (#902): make an empty file or a folder (and any folders missing on the way),
+//!   rename without ever replacing, copy an item beside itself under Finder's `copy` names, and
+//!   delete permanently. Version 5 only; see `operations.rs`.
 //! - `watch` / `unwatch` — subscribe to filesystem changes; see `watch.rs`.
 //!
 //! **Errors are this crate's own [`FileError`]**, not `wr_vcs_model::VcsError`: it is a type only this
@@ -52,7 +56,9 @@ use wr_vcs_model::VcsError;
 /// The newest wire version of this service. Separate from `PROTOCOL_VERSION`, which says whether
 /// the service exists at all. Version 2 adds `write` (#896). Version 3 adds `write`'s
 /// `expect_absent`, which creates a file that must not exist (#897). Version 4 adds `stat`, which
-/// tells a file from a folder or nothing (#906).
+/// tells a file from a folder or nothing (#906). Version 5 adds the Files tree's file operations
+/// (#902): `create_file`, `create_directory`, `rename` (with its `to`), `duplicate` and `delete`,
+/// and the `Exists` error a name clash answers.
 ///
 /// **Each request is answered in the version it was asked in**, from `MIN_FILE_SERVICE_VERSION` up
 /// to this: the reply envelope's `version`, and `capabilities`' own `version`, are the request's.
@@ -61,7 +67,7 @@ use wr_vcs_model::VcsError;
 /// beside a Nightly one on the same host, or a second Mac. A plain bump would take that app's file
 /// service away. A new app probes `capabilities` at 2 and falls back to 1 when an older daemon
 /// answers `Unsupported`.
-pub const FILE_SERVICE_VERSION: u32 = 4;
+pub const FILE_SERVICE_VERSION: u32 = 5;
 
 /// The oldest wire version this daemon still answers, and the version a request that can't be
 /// parsed is answered at (it has no version of its own to echo).
@@ -140,6 +146,10 @@ pub enum FileError {
     /// `expected_sha256`. The payload is exactly the lowercase hex SHA-256 of the bytes on disk now
     /// and nothing else, so the app can send it back as `expected_sha256` to overwrite them.
     Conflict(String),
+    /// The name a `create_file`, `create_directory`, `rename` or `duplicate` would make is taken
+    /// (version 5). The payload is exactly the repository-relative path that is taken, as the
+    /// request wrote it.
+    Exists(String),
 }
 
 impl From<VcsError> for FileError {
@@ -219,6 +229,9 @@ struct Request {
     /// private. Without it the file is made `0o644`.
     #[serde(default)]
     mode: Option<u32>,
+    /// A `rename`'s destination, from version 5: a repository-relative path, judged as `path` is.
+    #[serde(default)]
+    to: Option<String>,
 }
 
 /// What a save requires of the file it replaces.
@@ -355,10 +368,20 @@ pub fn dispatch(
             // resolve or file open holds one just as long; a filesystem operation hung on a mount
             // can't stretch that past `FILESYSTEM_TIMEOUT` (see `resolve` and `read_file_with`). It
             // buffers nothing, so the memory rationale is a read's alone. A save takes one as a read
-            // does: it holds up to `MAX_READ_BYTES` and the base64 they came in.
+            // does: it holds up to `MAX_READ_BYTES` and the base64 they came in. A file operation
+            // (version 5) takes one too: its lookups run under the deadline as a save's do, and a
+            // duplicate or delete of a big folder works on its request thread for a while.
             let slot = if matches!(
                 request.method.as_str(),
-                "read" | "resolve" | "write" | "stat"
+                "read"
+                    | "resolve"
+                    | "write"
+                    | "stat"
+                    | "create_file"
+                    | "create_directory"
+                    | "rename"
+                    | "duplicate"
+                    | "delete"
             ) {
                 match ReadSlot::acquire() {
                     Ok(slot) => Some(slot),
@@ -436,6 +459,11 @@ fn handle_with(request: &Request, abandoned: &'static AtomicUsize) -> Result<Val
         "resolve" => resolve(request, abandoned),
         "write" => write(request, abandoned),
         "stat" => stat(request, abandoned),
+        "create_file" => operations::create_file(request, abandoned),
+        "create_directory" => operations::create_directory(request, abandoned),
+        "rename" => operations::rename(request, abandoned),
+        "duplicate" => operations::duplicate(request, abandoned),
+        "delete" => operations::delete(request, abandoned),
         _ => Err(unsupported("unsupported file method")),
     }
 }
@@ -924,7 +952,8 @@ pub(crate) fn bounded<T: Send + 'static>(
         | FileError::ListingTruncated(message)
         | FileError::LockContention(message)
         | FileError::Busy(message)
-        | FileError::Conflict(message) => message,
+        | FileError::Conflict(message)
+        | FileError::Exists(message) => message,
     })
 }
 
@@ -1557,6 +1586,13 @@ fn open_checked_folder(real_root: &Path, parent: &Path) -> Result<std::fs::File,
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NONBLOCK | libc::O_NOCTTY)
         .open(parent)?;
+    check_opened_folder(real_root, &folder)?;
+    Ok(folder)
+}
+
+/// That the folder `folder` actually is lies under `real_root` (by component) and runs through no
+/// `.git`, asked of its descriptor.
+fn check_opened_folder(real_root: &Path, folder: &std::fs::File) -> Result<(), FileError> {
     let folder_path = descriptor_path(folder.as_raw_fd())?;
     let folder_inside = folder_path
         .strip_prefix(real_root)
@@ -1564,7 +1600,7 @@ fn open_checked_folder(real_root: &Path, parent: &Path) -> Result<std::fs::File,
     if has_git_component(folder_inside) {
         return Err(FileError::Refused("inside .git".into()));
     }
-    Ok(folder)
+    Ok(())
 }
 
 /// Create the file at `relative` under `root` holding `content`, where there must be none: a file
@@ -1855,6 +1891,8 @@ fn link_new_at(
     let _ = folder.sync_all();
     Ok(true)
 }
+
+mod operations;
 
 #[cfg(test)]
 mod tests;
