@@ -531,8 +531,7 @@ fn removing_a_failed_copy_removes_its_read_only_folders_too() {
     assert!(names(&root).is_empty());
 }
 
-/// A copy is visible while it is made: one the user moved aside, with something of theirs put at
-/// its name, is not this call's to remove.
+/// A staging entry moved aside, with something else put at its name, is not this call's to remove.
 #[test]
 fn a_failed_copy_never_removes_what_was_put_at_its_name() {
     let root = scratch("dup-replaced");
@@ -552,6 +551,208 @@ fn a_failed_copy_never_removes_what_was_put_at_its_name() {
     }
     assert_eq!(names(&root.join("pkg copy")), ["mine"]);
     assert_eq!(names(&root), ["moved", "pkg copy"]);
+}
+
+/// What `operate` sends, parsed, for calling an operation's `_with` form directly.
+fn request(root: &Path, method: &str, path: &str) -> Request {
+    parse(
+        &serde_json::to_vec(
+            &json!({"version": 5, "method": method, "root": root.to_str().unwrap(), "path": path}),
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_successful_duplicate_leaves_no_staging_entry() {
+    let root = scratch("dup-no-staging");
+    std::fs::write(root.join("a.txt"), b"a").unwrap();
+    std::fs::create_dir_all(root.join("pkg/sub")).unwrap();
+    std::fs::write(root.join("pkg/sub/b"), b"b").unwrap();
+    symlink("a.txt", root.join("alias")).unwrap();
+    for path in ["a.txt", "pkg", "alias"] {
+        assert!(operate(&root, "duplicate", path)["result"].is_object());
+    }
+    // `names` lists hidden entries too.
+    assert_eq!(
+        names(&root),
+        [
+            "a copy.txt",
+            "a.txt",
+            "alias",
+            "alias copy",
+            "pkg",
+            "pkg copy"
+        ]
+    );
+    assert_eq!(names(&root.join("pkg copy")), ["sub"]);
+}
+
+#[test]
+fn a_failed_duplicate_leaves_no_staging_entry_and_no_copy() {
+    let root = scratch("dup-failed-staging");
+    std::fs::create_dir_all(root.join("pkg/sub")).unwrap();
+    std::fs::write(root.join("pkg/a.txt"), b"a").unwrap();
+    make_fifo(&root.join("pkg/sub/pipe"));
+    let answer = operate(&root, "duplicate", "pkg");
+    assert!(answer["error"]["Refused"].is_string(), "{answer}");
+    assert_eq!(names(&root), ["pkg"], "no staging entry and no `pkg copy`");
+}
+
+/// The copy is published under the first name free once it is whole, not the one free when it
+/// started: a `pkg copy` made meanwhile is left alone and the copy becomes `pkg copy 2`.
+#[test]
+fn a_name_taken_while_the_copy_is_made_publishes_under_the_next() {
+    let root = scratch("dup-taken");
+    std::fs::create_dir(root.join("pkg")).unwrap();
+    std::fs::write(root.join("pkg/a"), b"a").unwrap();
+    std::fs::write(root.join("notes.txt"), b"n").unwrap();
+    let take = |name: &'static str| {
+        let root = root.to_path_buf();
+        move || {
+            std::fs::create_dir(root.join(name)).unwrap();
+            std::fs::write(root.join(name).join("mine"), b"mine").unwrap();
+        }
+    };
+    let folder = duplicate_with(
+        &request(&root, "duplicate", "pkg"),
+        &ABANDONED_FILESYSTEM_OPERATIONS,
+        &take("pkg copy"),
+        &rename_exclusive,
+    )
+    .unwrap();
+    assert_eq!(folder["path"], "pkg copy 2");
+    let file = duplicate_with(
+        &request(&root, "duplicate", "notes.txt"),
+        &ABANDONED_FILESYSTEM_OPERATIONS,
+        &take("notes copy.txt"),
+        &rename_exclusive,
+    )
+    .unwrap();
+    assert_eq!(file["path"], "notes copy 2.txt");
+    assert_eq!(names(&root.join("pkg copy")), ["mine"]);
+    assert_eq!(names(&root.join("pkg copy 2")), ["a"]);
+    assert_eq!(std::fs::read(root.join("notes copy 2.txt")).unwrap(), b"n");
+    assert_eq!(
+        names(&root),
+        [
+            "notes copy 2.txt",
+            "notes copy.txt",
+            "notes.txt",
+            "pkg",
+            "pkg copy",
+            "pkg copy 2"
+        ]
+    );
+}
+
+/// `duplicate` on a volume whose exclusive rename fails with `code`, as NFS's does.
+fn duplicate_without_exclusive_rename(root: &Path, path: &str, code: i32) -> Value {
+    duplicate_with(
+        &request(root, "duplicate", path),
+        &ABANDONED_FILESYSTEM_OPERATIONS,
+        &|| {},
+        &|_, _, _, _| Err(std::io::Error::from_raw_os_error(code)),
+    )
+    .unwrap()
+}
+
+/// Without an exclusive rename, a file and a link are published by hard link and a folder by a
+/// checked rename, each skipping a taken name and replacing nothing.
+#[test]
+fn a_volume_without_an_exclusive_rename_still_duplicates_without_replacing() {
+    let root = scratch("dup-no-excl");
+    std::fs::write(root.join("a.sh"), b"#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(root.join("a.sh"), std::fs::Permissions::from_mode(0o750)).unwrap();
+    std::fs::create_dir_all(root.join("pkg/sub")).unwrap();
+    std::fs::write(root.join("pkg/sub/b"), b"b").unwrap();
+    std::fs::write(root.join("target.txt"), b"t").unwrap();
+    symlink("target.txt", root.join("alias")).unwrap();
+    // Each first name is taken: a file by a file, a folder's by a folder with something in it and
+    // its second by a file, a link's by an empty folder.
+    std::fs::write(root.join("a copy.sh"), b"mine").unwrap();
+    std::fs::create_dir(root.join("pkg copy")).unwrap();
+    std::fs::write(root.join("pkg copy/mine"), b"mine").unwrap();
+    std::fs::write(root.join("pkg copy 2"), b"mine").unwrap();
+    std::fs::create_dir(root.join("alias copy")).unwrap();
+
+    assert_eq!(
+        duplicate_without_exclusive_rename(&root, "a.sh", libc::EINVAL)["path"],
+        "a copy 2.sh"
+    );
+    assert_eq!(
+        duplicate_without_exclusive_rename(&root, "pkg", libc::ENOTSUP)["path"],
+        "pkg copy 3"
+    );
+    assert_eq!(
+        duplicate_without_exclusive_rename(&root, "alias", libc::ENOSYS)["path"],
+        "alias copy 2"
+    );
+
+    assert_eq!(
+        std::fs::read(root.join("a copy 2.sh")).unwrap(),
+        b"#!/bin/sh\n"
+    );
+    assert_eq!(mode_of(&root.join("a copy 2.sh")), 0o750);
+    assert_eq!(names(&root.join("pkg copy 3")), ["sub"]);
+    assert_eq!(std::fs::read(root.join("pkg copy 3/sub/b")).unwrap(), b"b");
+    // The link was linked as a link, never followed to its target.
+    assert!(
+        std::fs::symlink_metadata(root.join("alias copy 2"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        std::fs::read_link(root.join("alias copy 2")).unwrap(),
+        Path::new("target.txt")
+    );
+    // What had the names is as it was, and no staging name is left.
+    assert_eq!(std::fs::read(root.join("a copy.sh")).unwrap(), b"mine");
+    assert_eq!(names(&root.join("pkg copy")), ["mine"]);
+    assert_eq!(std::fs::read(root.join("pkg copy 2")).unwrap(), b"mine");
+    assert!(names(&root.join("alias copy")).is_empty());
+    assert_eq!(
+        names(&root),
+        [
+            "a copy 2.sh",
+            "a copy.sh",
+            "a.sh",
+            "alias",
+            "alias copy",
+            "alias copy 2",
+            "pkg",
+            "pkg copy",
+            "pkg copy 2",
+            "pkg copy 3",
+            "target.txt"
+        ]
+    );
+    // The copied file is a file of its own, not a second name of the source.
+    use std::os::unix::fs::MetadataExt;
+    assert_eq!(
+        std::fs::metadata(root.join("a copy 2.sh")).unwrap().nlink(),
+        1
+    );
+}
+
+/// A failure other than the volume lacking an exclusive rename is not a reason to fall back.
+#[test]
+fn another_publish_failure_removes_the_staging_entry_and_publishes_nothing() {
+    let root = scratch("dup-publish-fails");
+    std::fs::write(root.join("a.txt"), b"a").unwrap();
+    let answer = duplicate_with(
+        &request(&root, "duplicate", "a.txt"),
+        &ABANDONED_FILESYSTEM_OPERATIONS,
+        &|| {},
+        &|_, _, _, _| Err(std::io::Error::from_raw_os_error(libc::EACCES)),
+    );
+    assert!(
+        matches!(&answer, Err(FileError::Refused(reason)) if reason == "not writable"),
+        "{answer:?}"
+    );
+    assert_eq!(names(&root), ["a.txt"]);
 }
 
 #[test]
@@ -613,6 +814,98 @@ fn delete_of_a_folder_holding_a_link_out_leaves_the_outside_folder_intact() {
     assert!(names(&root).is_empty());
     assert_eq!(names(&outside), ["nested"]);
     assert_eq!(std::fs::read(outside.join("nested/keep")).unwrap(), b"k");
+}
+
+#[test]
+fn delete_removes_a_nested_folder_and_a_nested_git_repository() {
+    let root = scratch("delete-nested");
+    std::fs::create_dir_all(root.join("dir/a/b/c")).unwrap();
+    std::fs::write(root.join("dir/a/b/c/f"), b"f").unwrap();
+    std::fs::create_dir_all(root.join("dir/vendor/lib/.git/objects")).unwrap();
+    std::fs::write(root.join("dir/vendor/lib/.git/HEAD"), b"ref").unwrap();
+    assert_eq!(
+        find_mount(
+            &File::open(&*root).unwrap(),
+            c"dir",
+            identity_of(&File::open(&*root).unwrap()).unwrap().0,
+            &is_mount,
+        )
+        .unwrap(),
+        Mount::None,
+        "one filesystem holds no mount"
+    );
+    assert_eq!(operate(&root, "delete", "dir")["result"]["path"], "dir");
+    assert!(names(&root).is_empty());
+}
+
+/// A different device or a mount root can't be made portably in a test, so the walk is driven
+/// with a check that names one folder by its inode as the mount.
+#[test]
+fn delete_refuses_a_folder_that_is_or_holds_a_mount_and_removes_nothing() {
+    use std::os::unix::fs::MetadataExt;
+    let root = scratch("delete-mount");
+    std::fs::create_dir_all(root.join("app/node_modules/pkg")).unwrap();
+    std::fs::write(root.join("app/index.js"), b"i").unwrap();
+    std::fs::write(root.join("app/node_modules/pkg/x.js"), b"x").unwrap();
+    // A link to the mount is never followed: only the folder itself counts.
+    symlink("node_modules", root.join("app/alias")).unwrap();
+    let mount = std::fs::metadata(root.join("app/node_modules"))
+        .unwrap()
+        .ino();
+    let mounted = move |_: &File, _: &CStr, entry: &Entry, _: u64| Ok(entry.inode == mount);
+    let delete = |path: &str| {
+        delete_with(
+            &request(&root, "delete", path),
+            &ABANDONED_FILESYSTEM_OPERATIONS,
+            &mounted,
+        )
+    };
+    let refused = |result: Result<Value, FileError>| match result {
+        Err(FileError::Refused(reason)) => reason,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        refused(delete("app")),
+        "“app” has a mounted folder inside it, which Files won't delete"
+    );
+    assert_eq!(
+        refused(delete("app/node_modules")),
+        "“node_modules” is a mounted folder"
+    );
+    assert_eq!(
+        names(&root.join("app")),
+        ["alias", "index.js", "node_modules"]
+    );
+    assert_eq!(names(&root.join("app/node_modules/pkg")), ["x.js"]);
+    // What holds no mount is deleted as ever, a link to the mount included.
+    assert_eq!(delete("app/alias").unwrap()["path"], "app/alias");
+    assert_eq!(delete("app/index.js").unwrap()["path"], "app/index.js");
+    assert_eq!(names(&root.join("app")), ["node_modules"]);
+}
+
+#[test]
+fn a_folder_on_another_device_is_a_mount() {
+    let root = scratch("mount-device");
+    std::fs::create_dir(root.join("dir")).unwrap();
+    let folder = File::open(&*root).unwrap();
+    let entry = entry_at(&folder, c"dir").unwrap().unwrap();
+    assert!(!is_mount(&folder, c"dir", &entry, entry.device).unwrap());
+    assert!(is_mount(&folder, c"dir", &entry, entry.device.wrapping_add(1)).unwrap());
+}
+
+/// `/proc` is a mount root in any Linux system or container; a folder this test makes is not. A
+/// kernel too old to report the attribute (`None`) is skipped, as `is_mount_root` then is.
+#[cfg(target_os = "linux")]
+#[test]
+fn statx_tells_a_mount_root_from_an_ordinary_folder() {
+    let slash = File::open("/").unwrap();
+    let proc_root = mount_root_attribute(&slash, c"proc").unwrap();
+    eprintln!("statx mount root of /proc: {proc_root:?}");
+    assert_ne!(proc_root, Some(false));
+    let root = scratch("mount-root");
+    std::fs::create_dir(root.join("dir")).unwrap();
+    let folder = File::open(&*root).unwrap();
+    assert_ne!(mount_root_attribute(&folder, c"dir").unwrap(), Some(true));
 }
 
 #[test]

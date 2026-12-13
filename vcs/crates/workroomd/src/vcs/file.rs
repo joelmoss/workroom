@@ -86,6 +86,11 @@ pub const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
 /// written, and a hung walk can't stretch that past `FILESYSTEM_TIMEOUT`.
 const MAX_CONCURRENT_READS: usize = 4;
 
+/// Duplicates and deletes in flight at once, in a pool of their own. Their recursive work over a big
+/// folder is not bounded by `FILESYSTEM_TIMEOUT` (see `file::operations`), so in the read slots two
+/// long ones would hold half of them, and four every one, for as long as the folders take.
+const MAX_CONCURRENT_TREE_OPERATIONS: usize = 2;
+
 /// How long path resolution and file opening wait before answering that they timed out (#334/#343).
 /// The same 10s as a listing, and well under `DaemonClient.fileRequest`'s 45s, so the app
 /// hears this answer rather than its own timeout.
@@ -111,7 +116,8 @@ const FILESYSTEM_OPERATIONS_BUSY: &str = "too many earlier filesystem operations
 /// can't stop a thread, so each one left behind is a parked thread. Once this many are counted,
 /// `resolve` and `read` answer `Busy` without starting another. The check isn't an atomic admit:
 /// operations already waiting when the count reaches it can still be left behind, so up to
-/// `MAX_ABANDONED_FILESYSTEM_OPERATIONS - 1 + MAX_CONCURRENT_READS` (7) can be parked. While they
+/// `MAX_ABANDONED_FILESYSTEM_OPERATIONS - 1 + MAX_CONCURRENT_READS + MAX_CONCURRENT_TREE_OPERATIONS`
+/// (9) can be parked, a duplicate's or delete's lookups counting as a read's do. While they
 /// are parked, a filesystem request that would have been quick is refused too.
 const MAX_ABANDONED_FILESYSTEM_OPERATIONS: usize = 4;
 
@@ -368,30 +374,21 @@ pub fn dispatch(
             // resolve or file open holds one just as long; a filesystem operation hung on a mount
             // can't stretch that past `FILESYSTEM_TIMEOUT` (see `resolve` and `read_file_with`). It
             // buffers nothing, so the memory rationale is a read's alone. A save takes one as a read
-            // does: it holds up to `MAX_READ_BYTES` and the base64 they came in. A file operation
-            // (version 5) takes one too: its lookups run under the deadline as a save's do, and a
-            // duplicate or delete of a big folder works on its request thread for a while.
-            let slot = if matches!(
-                request.method.as_str(),
-                "read"
-                    | "resolve"
-                    | "write"
-                    | "stat"
-                    | "create_file"
-                    | "create_directory"
-                    | "rename"
-                    | "duplicate"
-                    | "delete"
-            ) {
-                match ReadSlot::acquire() {
+            // does: it holds up to `MAX_READ_BYTES` and the base64 they came in. A short file
+            // operation (version 5: create, rename) takes one too: its lookups run under the
+            // deadline as a save's do. A duplicate or delete of a big folder works on its request
+            // thread for as long as the folder takes, so those two take a slot of their own pool
+            // (`MAX_CONCURRENT_TREE_OPERATIONS`) instead: a long one never holds up a read, a save
+            // or a rename (`slot_pool`).
+            let slot = match slot_pool(request.method.as_str()) {
+                Some((counter, max, busy)) => match ReadSlot::acquire_in(counter, max, busy) {
                     Ok(slot) => Some(slot),
                     Err(error) => {
                         send(version, reply(version, Err(error)));
                         return;
                     }
-                }
-            } else {
-                None
+                },
+                None => None,
             };
             let writer = std::sync::Arc::clone(writer);
             std::thread::spawn(move || {
@@ -845,22 +842,57 @@ fn where_link_leads(path: &Path, real_root: &Path) -> (DirectoryLink, bool) {
 
 static READS: AtomicUsize = AtomicUsize::new(0);
 
+static TREE_OPERATIONS: AtomicUsize = AtomicUsize::new(0);
+
+/// What a request refused by the read slots' cap is told.
+const READS_BUSY: &str = "too many reads in flight";
+/// What a duplicate or delete refused by `MAX_CONCURRENT_TREE_OPERATIONS` is told.
+const TREE_OPERATIONS_BUSY: &str = "too many duplicates and deletes in flight";
+
+/// The slots a request's method takes, if any: its counter, its cap and what a refused request is
+/// told. See `dispatch` for why each takes what it does.
+fn slot_pool(method: &str) -> Option<(&'static AtomicUsize, usize, &'static str)> {
+    match method {
+        "read" | "resolve" | "write" | "stat" | "create_file" | "create_directory" | "rename" => {
+            Some((&READS, MAX_CONCURRENT_READS, READS_BUSY))
+        }
+        "duplicate" | "delete" => Some((
+            &TREE_OPERATIONS,
+            MAX_CONCURRENT_TREE_OPERATIONS,
+            TREE_OPERATIONS_BUSY,
+        )),
+        _ => None,
+    }
+}
+
 struct ReadSlot(&'static AtomicUsize);
 
 impl ReadSlot {
+    /// A read slot, as `dispatch` takes one through `slot_pool`.
+    #[cfg(test)]
     fn acquire() -> Result<Self, FileError> {
         Self::acquire_from(&READS, MAX_CONCURRENT_READS)
     }
 
     /// Take a slot from `counter` if fewer than `max` are held. Split out so a test can exercise the
     /// cap against its own counter instead of racing every other read test for the shared one.
+    #[cfg(test)]
     fn acquire_from(counter: &'static AtomicUsize, max: usize) -> Result<Self, FileError> {
+        Self::acquire_in(counter, max, READS_BUSY)
+    }
+
+    /// `acquire_from`, refusing with `busy`.
+    fn acquire_in(
+        counter: &'static AtomicUsize,
+        max: usize,
+        busy: &'static str,
+    ) -> Result<Self, FileError> {
         counter
             .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 (count < max).then_some(count + 1)
             })
             .map(|_| ReadSlot(counter))
-            .map_err(|_| FileError::Busy("too many reads in flight".into()))
+            .map_err(|_| FileError::Busy(busy.into()))
     }
 }
 

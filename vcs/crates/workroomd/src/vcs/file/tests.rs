@@ -221,6 +221,44 @@ fn concurrent_reads_are_capped_and_a_finished_read_frees_its_slot() {
 }
 
 #[test]
+fn a_full_tree_operation_pool_leaves_the_read_slots_free() {
+    // The read slots are the shared `READS`, which the resolve cap test fills while it holds this.
+    let _walks = walks_lock();
+    let (tree, tree_max, tree_busy) = slot_pool("duplicate").unwrap();
+    assert_eq!(tree_max, MAX_CONCURRENT_TREE_OPERATIONS);
+    let held: Vec<_> = (0..tree_max)
+        .map(|_| ReadSlot::acquire_in(tree, tree_max, tree_busy).unwrap())
+        .collect();
+    for method in ["duplicate", "delete"] {
+        let (counter, max, busy) = slot_pool(method).unwrap();
+        assert!(
+            matches!(
+                ReadSlot::acquire_in(counter, max, busy),
+                Err(FileError::Busy(message)) if message == TREE_OPERATIONS_BUSY
+            ),
+            "{method} waits on the full tree pool"
+        );
+    }
+    for method in [
+        "read",
+        "resolve",
+        "write",
+        "stat",
+        "create_file",
+        "create_directory",
+        "rename",
+    ] {
+        let (counter, max, busy) = slot_pool(method).unwrap();
+        assert!(
+            ReadSlot::acquire_in(counter, max, busy).is_ok(),
+            "{method} still gets a slot"
+        );
+    }
+    drop(held);
+    assert!(slot_pool("list").is_none());
+}
+
+#[test]
 fn a_relative_path_that_climbs_is_rejected_before_any_io() {
     let root = scratch("climb");
     for path in ["../x", "a/../../x", "/etc/passwd", "", "a\0b"] {
