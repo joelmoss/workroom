@@ -205,7 +205,7 @@ if [ "$(grep -cF "\$(WORKROOM_DEV_ID_SUFFIX)" "$PROJECT_YML")" -ne 1 ]; then
   fails=$((fails + 1))
 fi
 
-# --- Terminal programs can reach the microphone --------------------------------------------
+# --- Terminal programs can request Automation and microphone access -----------------------
 # A program in a Workroom terminal (Claude Code's voice mode first of all) opens the mic, and
 # macOS attributes that to the terminal app: the hardened runtime needs OUR audio-input
 # entitlement before audio input is allowed at all, and TCC needs OUR usage string to show a
@@ -220,19 +220,20 @@ if ! grep -A1 '<key>com.apple.security.device.audio-input</key>' "$ENTITLEMENTS"
   echo "      hardened runtime blocks the microphone for every program in a Workroom terminal."
   fails=$((fails + 1))
 fi
-if ! grep -q '^[[:space:]]*NSMicrophoneUsageDescription: "[^"]' "$PROJECT_YML"; then
-  echo "FAIL: project.yml's Info.plist properties no longer set NSMicrophoneUsageDescription —"
-  echo "      TCC cannot show a microphone prompt for Workroom and denies the request."
+if ! grep -A1 '<key>com.apple.security.automation.apple-events</key>' "$ENTITLEMENTS" | grep -q '<true/>'; then
+  echo "FAIL: Workroom.entitlements no longer grants Apple Events to terminal commands."
   fails=$((fails + 1))
 fi
-mic_value="$(sed -n 's/^[[:space:]]*NSMicrophoneUsageDescription: "\(.*\)"[[:space:]]*$/\1/p' "$PROJECT_YML")"
-mic_line="<string>${mic_value}</string>"
-if [ -z "$mic_value" ] \
-  || ! grep -A1 '<key>NSMicrophoneUsageDescription</key>' "$INFO_PLIST" | grep -qF "$mic_line"; then
-  echo "FAIL: the checked-in Info.plist's NSMicrophoneUsageDescription is missing or differs from project.yml —"
-  echo "      project.yml changed without 'make app-generate', so the committed plist is stale."
-  fails=$((fails + 1))
-fi
+for usage_key in NSAppleEventsUsageDescription NSMicrophoneUsageDescription; do
+  usage_value="$(sed -n "s/^[[:space:]]*$usage_key: \"\(.*\)\"[[:space:]]*$/\1/p" "$PROJECT_YML")"
+  if [ -z "$usage_value" ]; then
+    echo "FAIL: project.yml must set $usage_key so macOS can ask for permission."
+    fails=$((fails + 1))
+  elif ! grep -A1 -F "<key>$usage_key</key>" "$INFO_PLIST" | grep -qF "<string>$usage_value</string>"; then
+    echo "FAIL: Info.plist's $usage_key is missing or differs from project.yml. Run make app-generate."
+    fails=$((fails + 1))
+  fi
+done
 if ! grep -q '^[[:space:]]*CODE_SIGN_ENTITLEMENTS: WorkroomApp/Workroom.entitlements$' "$PROJECT_YML" \
   || [ "$(grep -c '^[[:space:]]*CODE_SIGN_ENTITLEMENTS:' "$PROJECT_YML")" -ne 1 ]; then
   echo "FAIL: project.yml no longer signs every configuration with WorkroomApp/Workroom.entitlements"
