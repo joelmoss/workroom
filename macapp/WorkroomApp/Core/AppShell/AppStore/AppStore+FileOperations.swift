@@ -15,10 +15,9 @@ extension AppStore {
       modals.errorTitle = title
       modals.errorMessage = message
     }
-    environment.openFile = { [weak self] path, key in
-      FileEditorFocus.request(key)
-      self?.openFilePersistent(path: path)
-    }
+    // A file the tree just made opens with its text taking the keyboard, as any file opened from
+    // the tree to keep does (`openFilePersistent(path:)`).
+    environment.openFile = { [weak self] path, _ in self?.openFilePersistent(path: path) }
     #if DEBUG
       UITestFixture.configureFileTreeOperations(&environment)
     #endif
