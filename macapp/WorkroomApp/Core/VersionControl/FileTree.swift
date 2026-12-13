@@ -225,7 +225,9 @@ enum FileTreeBuilder {
     return roots
   }
 
-  private static func adding(_ components: ArraySlice<String>, under parent: String, to nodes: [FileNode])
+  private static func adding(
+    _ components: ArraySlice<String>, under parent: String, to nodes: [FileNode]
+  )
     -> [FileNode]
   {
     guard let name = components.first else { return nodes }
