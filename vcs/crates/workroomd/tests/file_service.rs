@@ -367,9 +367,9 @@ fn malformed_and_foreign_version_requests_get_typed_errors_through_dispatch() {
     let root = scratch("malformed");
     for payload in [
         br#"{not json"#.to_vec(),
-        br#"{"version":5,"method":"capabilities"}"#.to_vec(),
+        br#"{"version":6,"method":"capabilities"}"#.to_vec(),
         // watch and unwatch skip `handle`, so they need their own version gate proof.
-        br#"{"version":5,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
+        br#"{"version":6,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
         br#"{"version":1,"method":"watch","root":"/tmp"}"#.to_vec(),
         serde_json::to_vec(&json!({"version":1,"method":"read","root":root})).unwrap(),
         serde_json::to_vec(&json!({"version":1,"method":"list","root":root})).unwrap(),
@@ -997,17 +997,61 @@ fn write_needs_version_two_and_each_reply_answers_in_the_version_asked() {
     );
     assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"x");
 
-    for version in [1, 2, 3, 4] {
+    for version in [1, 2, 3, 4, 5] {
         let capabilities = client.request(&json!({"version": version, "method": "capabilities"}));
         assert_eq!(capabilities["version"], version, "{capabilities}");
         assert_eq!(capabilities["result"]["version"], version);
     }
-    let foreign = client.request(&json!({"version": 5, "method": "capabilities"}));
+    let foreign = client.request(&json!({"version": 6, "method": "capabilities"}));
     assert_eq!(foreign["version"], 1, "{foreign}");
     assert_eq!(
         foreign["error"]["Unsupported"],
         "unsupported file service version"
     );
+}
+
+/// The Files tree's operations (#902) over the daemon's own socket: each answers its path, a name
+/// clash is `Exists`, and version 4 doesn't know them.
+#[test]
+fn file_operations_round_trip_over_the_wire() {
+    let root = scratch("operations");
+    let mut client = Client::connect();
+    let mut operate = |method: &str, path: &str, extra: Value| {
+        let mut request = json!({"version": 5, "method": method, "root": root, "path": path});
+        if let (Some(request), Some(extra)) = (request.as_object_mut(), extra.as_object()) {
+            request.extend(extra.clone());
+        }
+        client.request(&request)
+    };
+    let ok = |reply: Value, path: &str| {
+        assert_eq!(reply, json!({"version": 5, "result": {"path": path}}));
+    };
+    ok(operate("create_file", "src/a.txt", json!({})), "src/a.txt");
+    ok(operate("create_directory", "src/lib", json!({})), "src/lib");
+    assert_eq!(
+        operate("create_file", "src/a.txt", json!({})),
+        json!({"version": 5, "error": {"Exists": "src/a.txt"}})
+    );
+    ok(
+        operate("duplicate", "src/a.txt", json!({})),
+        "src/a copy.txt",
+    );
+    ok(
+        operate("rename", "src/a copy.txt", json!({"to": "src/b.txt"})),
+        "src/b.txt",
+    );
+    assert_eq!(
+        operate("rename", "src/b.txt", json!({"to": "src/a.txt"}))["error"]["Exists"],
+        "src/a.txt"
+    );
+    ok(operate("delete", "src/lib", json!({})), "src/lib");
+    assert_eq!(names(&root.join("src")), ["a.txt", "b.txt"]);
+    let old = operate("delete", "src/a.txt", json!({"version": 4}));
+    assert_eq!(
+        old,
+        json!({"version": 4, "error": {"Unsupported": "delete needs file service version 5"}})
+    );
+    assert!(root.join("src/a.txt").exists());
 }
 
 #[test]
