@@ -56,6 +56,14 @@ struct TerminalTab: Identifiable {
   /// caret where the user moved it. Never saved. Only meaningful for a `.file` tab.
   var fileReveal: FileReveal?
 
+  /// Whether a file tab's text takes the keyboard once it shows: a file the user just opened to
+  /// work on (Go to File, a kept-open click or Return in Files, Changes' Open File, `workroom open`,
+  /// a new file in Files). On the tab, not in the view, so setting it redraws a tab already on
+  /// screen, and it waits while the file loads. The view that takes the keyboard clears it, and
+  /// so does focus moving to another tab, so it never takes the keyboard later. Never saved. Only
+  /// meaningful for a `.file` tab.
+  var takesKeyboard = false
+
   /// What the tab strip displays: a terminal's live/idle title, or a content tab's own title (a
   /// diff's filename). A view reads it through `TabTitleReader`, in a leaf, as a terminal's title
   /// changes many times a second.
@@ -1843,8 +1851,8 @@ final class TerminalPanes {
 
   /// A file opened by path (#906, `workroom open` and ⌘-click): a normal tab, never a preview, next
   /// to `anchor` when given, or with `edge` a split beside it when it fits. A file a tab already
-  /// shows is that tab, made normal. The tab is focused only with `focus`, and its caret goes to
-  /// `reveal`. Returns the tab, and whether it was already open.
+  /// shows is that tab, made normal. The tab is focused only with `focus`, its text then taking the
+  /// keyboard, and its caret goes to `reveal`. Returns the tab, and whether it was already open.
   @discardableResult
   func openFileByPath(
     _ descriptor: FileDescriptor, beside anchor: TerminalTab.ID?, on edge: PaneEdge?,
@@ -1883,6 +1891,7 @@ final class TerminalPanes {
       opened = (tab.id, false)
     }
     if let reveal { setFileReveal(reveal, forTab: opened.tab, in: target) }
+    if focus { setTakesKeyboard(true, forTab: opened.tab, in: target) }
     return opened
   }
 
@@ -2037,18 +2046,26 @@ final class TerminalPanes {
   /// Open a file as the target's single PREVIEW content tab (VS-Code semantics), read-only. Shares
   /// the preview slot with diffs — opening a file preview retargets the lone preview tab whatever it
   /// showed. Mirrors `openDiffPreview`.
+  /// With `takesKeyboard`, its text takes the keyboard once it shows.
   @discardableResult
-  func openFilePreview(_ descriptor: FileDescriptor, for target: TerminalTarget) -> TerminalTab.ID {
-    openContentPreview(descriptor, for: target)
+  func openFilePreview(
+    _ descriptor: FileDescriptor, takesKeyboard: Bool = false, for target: TerminalTarget
+  ) -> TerminalTab.ID {
+    let tabID = openContentPreview(descriptor, for: target)
+    if takesKeyboard { setTakesKeyboard(true, forTab: tabID, in: target) }
+    return tabID
   }
 
   /// Open a file as a PERSISTED content tab (double-click in the Files panel). Promotes an existing
-  /// tab for the same file, else appends a persisted one. Mirrors `openDiffPersistent`.
+  /// tab for the same file, else appends a persisted one. Mirrors `openDiffPersistent`. With
+  /// `takesKeyboard`, its text takes the keyboard once it shows.
   @discardableResult
-  func openFilePersistent(_ descriptor: FileDescriptor, for target: TerminalTarget)
-    -> TerminalTab.ID
-  {
-    openContentPersistent(descriptor, for: target)
+  func openFilePersistent(
+    _ descriptor: FileDescriptor, takesKeyboard: Bool = false, for target: TerminalTarget
+  ) -> TerminalTab.ID {
+    let tabID = openContentPersistent(descriptor, for: target)
+    if takesKeyboard { setTakesKeyboard(true, forTab: tabID, in: target) }
+    return tabID
   }
 
   /// Name a terminal tab (Rename…). The name is trimmed; an empty one clears it, which brings the
@@ -2261,6 +2278,16 @@ final class TerminalPanes {
   ) {
     guard let tab = record(tabID, in: target.id), tab.fileReveal == reveal else { return }
     setFileReveal(nil, forTab: tabID, in: target)
+  }
+
+  /// Ask file tab `tabID`'s text to take the keyboard once it shows (`TerminalTab.takesKeyboard`),
+  /// or, with `false`, drop the request: its view took the keyboard.
+  func setTakesKeyboard(_ takes: Bool, forTab tabID: TerminalTab.ID, in target: TerminalTarget) {
+    guard var tab = record(tabID, in: target.id), case .file = tab.content,
+      tab.takesKeyboard != takes
+    else { return }
+    tab.takesKeyboard = takes
+    update(tab, in: target.id)
   }
 
   /// Put `payload` back into a SPECIFIC tab, in place — back/forward replay's landing primitive, and the
@@ -2912,6 +2939,14 @@ final class TerminalPanes {
     // slot's leaf never hosts the surface (`mayHostSurface`), so this cannot pull the libghostty
     // view out of the pane's own window.
     guard let panes = targets[targetID], panes.state.focused != tabID else { return }
+    // A keyboard request the tab losing focus never used (a Markdown preview, or a file left while
+    // it loaded) goes: it must not take the keyboard when the user comes back to the tab.
+    if let previous = panes.state.focused, var tab = record(previous, in: targetID),
+      tab.takesKeyboard
+    {
+      tab.takesKeyboard = false
+      update(tab, in: targetID)
+    }
     panes.updateState { $0.focused = tabID }
     guard notify else { return }
     recency.recordPane(tabID)

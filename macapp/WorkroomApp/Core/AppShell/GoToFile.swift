@@ -183,11 +183,12 @@ extension AppStore {
 
 extension PaneHost {
   /// Open a file Go to File found (#903) in `target`: a persisted file tab, or the tab already
-  /// showing it, with its caret at `reveal` when the query named a line.
+  /// showing it, with its caret at `reveal` when the query named a line, and its text taking the
+  /// keyboard.
   func openFoundFile(path: String, root: String?, reveal: FileReveal?, in target: TerminalTarget) {
     whenHostLayoutRestored(target) { [terminals] target in
       let tabID = terminals.openFilePersistent(
-        FileDescriptor(path: path, isPreview: false, root: root), for: target)
+        FileDescriptor(path: path, isPreview: false, root: root), takesKeyboard: true, for: target)
       if let reveal { terminals.setFileReveal(reveal, forTab: tabID, in: target) }
     }
   }

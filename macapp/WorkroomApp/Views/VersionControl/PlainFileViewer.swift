@@ -36,6 +36,10 @@ struct PlainFileViewer: View {
   /// there.
   var reveal: FileReveal? = nil
   var onRevealPlaced: ((FileReveal) -> Void)? = nil
+  /// Whether the text takes the keyboard once it shows (`TerminalTab.takesKeyboard`), and who
+  /// hears it has. It waits while the file loads.
+  var takesKeyboard = false
+  var onKeyboardTaken: (() -> Void)? = nil
   /// The shared in-file find state (owned by `AppStore`). The focused viewer feeds it its text.
   @ObservedObject var find: FileFindModel
   /// Called when the file's buffer is edited, here or in another tab of it: keeps a preview tab
@@ -331,6 +335,7 @@ struct PlainFileViewer: View {
         label: (descriptor.path as NSString).lastPathComponent,
         find: find, findKey: findKey, isFocused: isFocused,
         reveal: reveal, onRevealPlaced: onRevealPlaced,
+        takesKeyboard: takesKeyboard, onKeyboardTaken: onKeyboardTaken,
         indentation: indentation(document), commentStyle: commentStyle(document))
     }
   }

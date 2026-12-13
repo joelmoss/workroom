@@ -619,6 +619,10 @@ struct PaneLeafView: View {
         onRevealPlaced: { [panes, tabID, target] reveal in
           panes.fileRevealPlaced(reveal, forTab: tabID, in: target)
         },
+        takesKeyboard: tab?.takesKeyboard ?? false,
+        onKeyboardTaken: { [panes, tabID, target] in
+          panes.setTakesKeyboard(false, forTab: tabID, in: target)
+        },
         find: host.contentFind,
         // An edit to the file, in any of its tabs, keeps this tab open if it's the preview (#896).
         // `persist` leaves any other tab as it is.

@@ -365,6 +365,103 @@ final class FileTextViewTests: XCTestCase {
     XCTAssertEqual(textView.accessibilityLabel(), "lines.txt")
   }
 
+  // MARK: - Taking the keyboard
+
+  /// How many times the view told its tab it took the keyboard.
+  private var keyboardTakenCount = 0
+
+  private func focusView(isFocused: Bool, takesKeyboard: Bool) -> FileTextView {
+    FileTextView(
+      document: document, isEditable: true, typography: EditorTypography(size: 12),
+      tokens: ThemeTokens(preview: nil), themeGeneration: 0, label: "lines.txt",
+      find: FileFindModel(), findKey: 1, isFocused: isFocused,
+      takesKeyboard: takesKeyboard,
+      onKeyboardTaken: { [weak self] in self?.keyboardTakenCount += 1 })
+  }
+
+  /// Spins the run loop until `done`, or about a second.
+  private func spin(until done: () -> Bool) {
+    let deadline = Date().addingTimeInterval(1)
+    while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+  }
+
+  /// The view in a window beside a text field holding the keyboard, as a terminal or the Files
+  /// tree would.
+  private func show(_ view: FileTextView) throws -> (
+    host: NSHostingView<FileTextView>, text: TextView, other: NSTextField
+  ) {
+    let other = NSTextField()
+    let host = NSHostingView(rootView: view)
+    host.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+    let root = NSView(frame: host.frame)
+    root.addSubview(other)
+    root.addSubview(host)
+    window.contentView = root
+    window.makeFirstResponder(other)
+    host.layoutSubtreeIfNeeded()
+    let text = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self)).textView
+    return (host, text, other)
+  }
+
+  private func holdsKeyboard(_ responder: NSResponder) -> Bool {
+    window.firstResponder === responder
+      || (window.firstResponder as? NSText)?.delegate === responder
+  }
+
+  /// A file opened in a new tab takes the keyboard as its text shows, so typing edits it, and
+  /// tells its tab once.
+  func testAFileJustOpenedTakesTheKeyboard() throws {
+    let shown = try show(focusView(isFocused: true, takesKeyboard: true))
+    spin { holdsKeyboard(shown.text) && keyboardTakenCount > 0 }
+    XCTAssertTrue(holdsKeyboard(shown.text))
+    XCTAssertEqual(keyboardTakenCount, 1)
+  }
+
+  /// A file already on screen and focused that is opened again (Return on it in Files, ⌘P to it)
+  /// takes the keyboard when its tab asks, with nothing else about the view changed. An unfocused
+  /// view of it takes nothing and leaves the request standing.
+  func testAFileAlreadyShownTakesTheKeyboardWhenItsTabAsks() throws {
+    let shown = try show(focusView(isFocused: false, takesKeyboard: false))
+    shown.host.rootView = focusView(isFocused: false, takesKeyboard: true)
+    shown.host.layoutSubtreeIfNeeded()
+    spin { holdsKeyboard(shown.text) }
+    XCTAssertFalse(holdsKeyboard(shown.text), "an unfocused view takes nothing")
+    XCTAssertEqual(keyboardTakenCount, 0)
+
+    shown.host.rootView = focusView(isFocused: true, takesKeyboard: false)
+    shown.host.layoutSubtreeIfNeeded()
+    spin { holdsKeyboard(shown.text) }
+    XCTAssertFalse(holdsKeyboard(shown.text), "no request, no keyboard")
+
+    shown.host.rootView = focusView(isFocused: true, takesKeyboard: true)
+    shown.host.layoutSubtreeIfNeeded()
+    spin { holdsKeyboard(shown.text) }
+    XCTAssertTrue(holdsKeyboard(shown.text))
+  }
+
+  /// Once the text has taken the keyboard, a redraw before the tab has stopped asking doesn't take
+  /// it back from where the user moved it, such as find's field opened at once.
+  func testARequestTakesTheKeyboardOnce() throws {
+    let shown = try show(focusView(isFocused: true, takesKeyboard: true))
+    spin { holdsKeyboard(shown.text) }
+    XCTAssertTrue(holdsKeyboard(shown.text))
+
+    window.makeFirstResponder(shown.other)
+    shown.host.rootView = focusView(isFocused: true, takesKeyboard: true)
+    shown.host.layoutSubtreeIfNeeded()
+    spin { holdsKeyboard(shown.text) }
+    XCTAssertFalse(holdsKeyboard(shown.text))
+    XCTAssertEqual(keyboardTakenCount, 1)
+  }
+
+  /// A view of the file that shows with no request leaves the keyboard where it is.
+  func testAFileShownWithoutARequestLeavesTheKeyboard() throws {
+    let shown = try show(focusView(isFocused: true, takesKeyboard: false))
+    spin { holdsKeyboard(shown.text) }
+    XCTAssertFalse(holdsKeyboard(shown.text))
+    XCTAssertTrue(holdsKeyboard(shown.other))
+  }
+
   /// Settings ▸ Editor's line height and caret reach a file already shown: the engine takes each,
   /// and a block draws its character in the theme's background.
   func testTheLineHeightAndCaretSettingsReachTheText() throws {

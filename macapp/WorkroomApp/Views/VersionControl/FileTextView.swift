@@ -37,6 +37,11 @@ struct FileTextView: NSViewRepresentable {
   /// is there, so the tab can stop asking.
   var reveal: FileReveal? = nil
   var onRevealPlaced: ((FileReveal) -> Void)? = nil
+  /// Whether the text takes the keyboard (`TerminalTab.takesKeyboard`): a file just opened to work
+  /// on. Taken only while the pane is focused; `onKeyboardTaken` hears it was, so the tab stops
+  /// asking.
+  var takesKeyboard = false
+  var onKeyboardTaken: (() -> Void)? = nil
   /// How the file indents (#900): `.editorconfig`, Settings ▸ Editor, its own lines or its
   /// language, in that order (ADR 0091).
   var indentation: TextIndentation = .tabs(4)
@@ -91,8 +96,6 @@ struct FileTextView: NSViewRepresentable {
       coordinator.showText(of: document, tokens: tokens)
       coordinator.themeGeneration = themeGeneration
       document.attach(textView, listener: coordinator)
-      // A file the Files tree just made: its editor takes the keyboard as it shows (#902).
-      if FileEditorFocus.take(document.key) { container.focusTextWhenShown() }
     } else if fontChanged {
       // Zoom, or Settings ▸ Editor: every line at the new size, and coloured again.
       textView.setFont(font, textColor: tokens.nsFg)
@@ -139,6 +142,19 @@ struct FileTextView: NSViewRepresentable {
       textView.updateFrameIfNeeded()
     }
     container.layoutGutter()
+
+    // A file just opened to work on, or made in the Files tree (#902): its text takes the keyboard
+    // as it shows, or now when it was on screen already. Only the focused pane's. Asked once: the
+    // tab stops asking, so a later redraw leaves the keyboard where the user has moved it.
+    if takesKeyboard, isFocused, !coordinator.tookKeyboard {
+      coordinator.tookKeyboard = true
+      container.focusTextWhenShown()
+      let onKeyboardTaken = onKeyboardTaken
+      // Told after this update, which must not change the state it is drawn from.
+      DispatchQueue.main.async { onKeyboardTaken?() }
+    } else if !takesKeyboard {
+      coordinator.tookKeyboard = false
+    }
 
     if let reveal, coordinator.placedReveal != reveal {
       coordinator.placedReveal = reveal
@@ -239,6 +255,9 @@ struct FileTextView: NSViewRepresentable {
     var themeGeneration = -1
     /// The caret request last placed, so each is placed once.
     var placedReveal: FileReveal?
+    /// Whether the text took the keyboard for the tab's request still standing: the tab hears it
+    /// a turn later, and updates before then must not take it again.
+    var tookKeyboard = false
     var highlighter: FileTabHighlighter?
     private var tokens: ThemeTokens?
     private var observers: [NSObjectProtocol] = []

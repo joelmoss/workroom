@@ -64,14 +64,14 @@ extension AppStore {
     }
   }
 
-  /// Open a repo file as a *persisted* content tab (double-click in the Files section). No-op if
-  /// nothing's selected.
+  /// Open a repo file as a *persisted* content tab (double-click or Return in the Files section),
+  /// its text taking the keyboard. No-op if nothing's selected.
   func openFilePersistent(path: String) {
     guard let target = selectedTarget else { return }
     let root = filesFileRoot
     whenHostLayoutRestored(target) { [terminals] target in
       terminals.openFilePersistent(
-        FileDescriptor(path: path, isPreview: false, root: root), for: target)
+        FileDescriptor(path: path, isPreview: false, root: root), takesKeyboard: true, for: target)
     }
   }
 
@@ -113,13 +113,17 @@ extension AppStore {
     terminals.setChangesetSelectedPath(path, forTab: tabID, in: target)
   }
 
-  /// Open the working copy from Changes (⌘-click, hover button or Open File).
-  /// File and diff tabs share a preview slot, so this replaces a diff preview.
+  /// Open the working copy from Changes (⌘-click, hover button or Open File), its text taking the
+  /// keyboard. File and diff tabs share a preview slot, so this replaces a diff preview.
   func openChangedFileInApp(_ file: ChangedFile) {
     guard let target = selectedTarget, let rel = Self.resolveOpenTarget(file: file) else { return }
     // Relative to the repository Changes lists, as its diff is (#807), never Files' root: a
     // browse can leave that on another folder.
-    openFilePreview(path: rel, root: followedRepositoryRoot, for: target)
+    let root = followedRepositoryRoot
+    whenHostLayoutRestored(target) { [terminals] target in
+      terminals.openFilePreview(
+        FileDescriptor(path: rel, isPreview: true, root: root), takesKeyboard: true, for: target)
+    }
   }
 
   /// The repo-relative path to open for a changed file, or nil when there's nothing to open (a
