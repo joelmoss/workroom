@@ -42,6 +42,30 @@ let isEnabled: Bool = {
   .enabled(if: isEnabled, "TEXT_ENGINE_PERF=1 in a release build: make app-bench-text-engine"))
 @MainActor
 struct TextEnginePerformanceTests {
+  /// The synchronous part of a file tab's reparse, before the new captures are queried. A screen
+  /// and its neighbours stay coloured, but a screen visited earlier must lose its old colour.
+  @Test
+  func invalidateOffscreenColours() {
+    let view = TextView(string: Fixtures.text(.swift8MB), wrapLines: true)
+    let table = view.layoutManager.colourTable
+    let length = view.documentRange.length
+    let near = NSRange(location: length / 2, length: 12_000)
+    let away = NSRange(0..<12_000)
+    var samples: [Double] = []
+    for _ in 0..<200 {
+      table.setColours([ColourSpan(range: near, colour: .red)], in: near)
+      table.setColours([ColourSpan(range: away, colour: .blue)], in: away)
+      let start = DispatchTime.now().uptimeNanoseconds
+      table.invalidateColours(keeping: near)
+      samples.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+      #expect(table.colour(at: near.location) == .red)
+      #expect(table.colour(at: 0) == nil)
+    }
+    let summary = Summary(samples)
+    print("swift_8mb invalidate offscreen colours: \(summary)")
+    #expect(summary.p99 <= Budget.recolourP99)
+  }
+
   @Test(arguments: Fixtures.Kind.allCases, [true, false])
   func budgets(fixture: Fixtures.Kind, wrap: Bool) {
     // TEXT_ENGINE_FIXTURE=swift_8mb runs one fixture, to profile it.

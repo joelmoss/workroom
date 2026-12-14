@@ -16,7 +16,7 @@ public final class TextLine: Identifiable, Equatable {
   /// The width the layout manager's ``LineWidths`` counts this line at, once it is laid out.
   var countedWidth: CGFloat?
   private(set) var typesetter: Typesetter = Typesetter()
-  /// This line's syntax colour, kept by the ``ColourTable``. An edit to the line clears it.
+  /// This line's syntax colour. Only the ``ColourTable`` knows which chunks are current.
   var colour = LineColour()
 
   /// A long line's rows, broken and typeset only near where they are looked at (#893), when lines

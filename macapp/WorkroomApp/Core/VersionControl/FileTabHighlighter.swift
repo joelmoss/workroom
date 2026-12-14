@@ -13,8 +13,7 @@ import TextEngine
 /// colours it a moment later, and the cost of colouring follows what is on screen, not the file's
 /// size: every file a file tab opens, up to 8 MB, is highlighted.
 ///
-/// A theme change colours what is near the view again in place, and clears the rest, to be
-/// coloured in the new theme as it comes near.
+/// A theme change drops the old palette immediately and colours the lines in view first.
 @MainActor
 final class FileTabHighlighter {
   private weak var textView: TextView?
@@ -22,12 +21,13 @@ final class FileTabHighlighter {
   private var tokens: ThemeTokens
   /// A capture's colour in `tokens`, nil when the theme gives it none.
   private var colours: [String: NSColor?] = [:]
-  /// Bumped by a theme change and by `stop`: a query started before it is dropped.
+  /// Bumped by a parse or theme change and by `stop`: a query started before it is dropped.
   private var generation = 0
   private var isQuerying = false
   private var isScheduled = false
-  /// A theme change is waiting to colour the text near the view again.
-  private var recolourNearView = false
+  /// The chunks still showing their previous colour while the new parse is queried. Query this
+  /// exact range even if the view scrolls before the query starts, then catch up with the scroll.
+  private var recolourRange: NSRange?
   private var observers: [NSObjectProtocol] = []
 
   /// The lines in view are coloured when the view next lays its lines out: a file parsed before
@@ -55,8 +55,10 @@ final class FileTabHighlighter {
   func setParse(_ parsed: SyntaxDocument?) {
     generation &+= 1
     document = parsed
-    guard parsed != nil else { return }
-    recolourNearView = true
+    recolourRange = nil
+    guard parsed != nil, let textView else { return }
+    recolourRange = textView.layoutManager.colourTable.invalidateColours(
+      keeping: Self.rangeNearView(textView))
     scheduleColouring()
   }
 
@@ -89,8 +91,11 @@ final class FileTabHighlighter {
     self.tokens = tokens
     colours = [:]
     generation &+= 1
-    recolourNearView = true
-    scheduleColouring()
+    recolourRange = nil
+    // There may be no parse to query until typing pauses. Never draw or report the old theme
+    // against the new background in the meantime.
+    textView?.layoutManager.colourTable.invalidateColours()
+    if document != nil { colourInView() }
   }
 
   /// Stops colouring, for good: the file tab is gone or shows another file.
@@ -145,20 +150,14 @@ final class FileTabHighlighter {
   }
 
   private func colourNearView() {
-    guard !isQuerying, let document, let textView, let near = Self.rangeNearView(textView)
-    else { return }
-    let table = textView.layoutManager.colourTable
+    guard !isQuerying, let document, let textView else { return }
     let ranges: [NSRange]
-    if recolourNearView {
-      recolourNearView = false
-      let extent = table.extent(of: near)
-      if extent.location > 0 { table.clearColours(in: NSRange(0..<extent.location)) }
-      if extent.max < textView.documentRange.length {
-        table.clearColours(in: NSRange(extent.max..<textView.documentRange.length))
-      }
-      ranges = [extent]
+    if let recolourRange {
+      self.recolourRange = nil
+      ranges = [recolourRange]
     } else {
-      ranges = table.uncolouredRanges(in: near)
+      guard let near = Self.rangeNearView(textView) else { return }
+      ranges = textView.layoutManager.colourTable.uncolouredRanges(in: near)
     }
     guard !ranges.isEmpty else { return }
 

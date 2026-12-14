@@ -28,7 +28,7 @@ extension ColourTable {
         let lineStart = position.range.location
         var at = part.location
         let inLine = NSRange(location: part.location - lineStart, length: part.length)
-        for span in position.data.colour.spans(overlapping: inLine) {
+        for span in spans(of: position.data, overlapping: inLine) {
           let start = max(span.start + lineStart, part.location)
           let end = min(span.end + lineStart, part.max)
           guard end > start else { continue }
@@ -96,7 +96,9 @@ extension ColourTable {
 
   /// A line's first or last run: the whole line for one with no colour, without listing its runs.
   private func edgeRun(of line: TextLineStorage<TextLine>.TextLinePosition, last: Bool) -> Run? {
-    if line.data.colour.hasNoSpans { return Run(range: line.range, colour: nil) }
+    if line.data.colour.hasNoSpans(generation: generation) {
+      return Run(range: line.range, colour: nil)
+    }
     let lineRuns = runs(in: line.range)
     return last ? lineRuns.last : lineRuns.first
   }
