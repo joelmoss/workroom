@@ -228,7 +228,7 @@ struct AgentRightNowLine: View {
     case .waiting: tokens.warning
     case .failed: tokens.failure
     case .finished: tokens.fg
-    case .tool, .ended: tokens.fgMuted
+    case .tool, .ended: rightNow.isLast ? tokens.fgDim : tokens.fgMuted
     }
   }
 
@@ -243,7 +243,8 @@ struct AgentRightNowLine: View {
         .lineLimit(1)
         .truncationMode(.tail)
     }
-    .accessibilityElement(children: .combine)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(rightNow.spoken)
   }
 
   @ViewBuilder private var glyph: some View {

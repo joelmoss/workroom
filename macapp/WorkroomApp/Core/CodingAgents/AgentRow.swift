@@ -176,7 +176,8 @@ struct AgentPlace: Equatable, Sendable {
 
 /// A screen-read stand-in for a working row's right-now line, for a program whose hooks say
 /// nothing of what it runs (Codex, or one not hooked): read from its terminal's screen. Nil when it
-/// has nothing, and the row has no right-now line: its Working section says it already.
+/// has nothing, and the row shows the tool it ran last this turn, dimmed, or no right-now line: its
+/// Working section says it already.
 protocol RightNowReader {
   func rightNow(for session: AgentSession) -> String?
 }
@@ -300,6 +301,11 @@ struct AgentRow: Identifiable, Equatable {
   struct RightNow: Equatable {
     var tone: RightNowTone
     var text: String
+    /// The tool a working agent ran last, shown dimmed between its tools so the row holds still.
+    var isLast = false
+
+    /// What VoiceOver says of it: a last tool says it ran, not that it runs now.
+    var spoken: String { isLast ? "Last ran \(text)" : text }
   }
 
   /// A subagent the coding agent runs, with its current tool on one line.
@@ -624,7 +630,9 @@ struct AgentRow: Identifiable, Equatable {
       if let line = subagentsLine(status.backgroundSubagents) {
         return RightNow(tone: .tool, text: line)
       }
-      return reader.rightNow(for: session).map { RightNow(tone: .tool, text: $0) }
+      if let line = reader.rightNow(for: session) { return RightNow(tone: .tool, text: line) }
+      // Between tools: the last one, dimmed, so the line doesn't come and go with each tool.
+      return session.lastTool.map { RightNow(tone: .tool, text: toolLine($0), isLast: true) }
     case .idle, .ended:
       return nil
     }
@@ -771,7 +779,7 @@ struct AgentRow: Identifiable, Equatable {
     var parts = [program.name, title.text]
     let state = group.headline(kind: waitKind).lowercased()
     parts.append(state)
-    if let rightNow, rightNow.text.lowercased() != state { parts.append(rightNow.text) }
+    if let rightNow, rightNow.text.lowercased() != state { parts.append(rightNow.spoken) }
     if let backgroundShells { parts.append(backgroundShells) }
     if let since { parts.append("for \(AgentDuration.spoken(from: since, to: now))") }
     if isStale { parts.append(ProgramStatusPresentation.mayBeOutOfDate) }

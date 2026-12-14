@@ -264,5 +264,17 @@ final class AgentsListTests: XCTestCase {
     XCTAssertEqual(
       row?.since, Date(timeIntervalSince1970: 940),
       "a minute before the host's now, counted from when this Mac received it")
+
+    // Its PostToolUse clears the tool while the turn works on: the directory keeps the last one.
+    connection.push(
+      .status(
+        boot: "b", session: id, revision: 4, reporting: true, records: working,
+        detail: ProgramStatusDetail(
+          changedAt: 1_060_000, now: 1_120_000, agent: ProgramStatusAgent(program: "claude"))))
+    await until(directory.session(id)?.detail.agent?.tool == nil)
+    let between = directory.session(id).map { F.row($0) }
+    XCTAssertEqual(
+      between?.rightNow,
+      AgentRow.RightNow(tone: .tool, text: "Bash: swift build", isLast: true))
   }
 }
