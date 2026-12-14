@@ -121,19 +121,31 @@ public final class ColourTable {
     line.colour.spans(overlapping: lineRange)
   }
 
-  /// An edit replaced `old` of `line`'s text, in place, with `newLength` units: its colour is
-  /// cleared until it is coloured again. The other lines an edit touches are replaced, with new
-  /// lines that have no colour, and the lines it leaves as they were keep theirs
-  /// (``TextLineStorage/LineEdit``).
-  ///
-  /// A long line's rows outside the edit keep their views and images (#893), so it keeps the
-  /// colour they were drawn in: before the edit where it was, after it moved with its text. Only
-  /// what the edit put has none. Nothing is drawn again until a highlighter changes it.
+  /// An edit replaced `old` of `line`'s text, in place, with `newLength` units: the colour before
+  /// it stays where it was, the colour after it moves with its text, and only what the edit put
+  /// has none, until a highlighter colours the line again. So typing doesn't flash the line plain
+  /// while the text is parsed again (a long line's rows have always kept theirs, #893). Nothing is
+  /// drawn again until a highlighter changes it.
   func edited(_ line: TextLine, replacing old: NSRange, with newLength: Int) {
-    if line.longRows == nil {
-      line.colour = LineColour()
+    line.colour.edited(replacing: old, with: newLength)
+  }
+
+  /// An edit replaced lines with new ones (Return, a line break deleted, a paste over lines): the
+  /// new lines take the colour the old ones had either side of it, as ``edited(_:replacing:with:)``
+  /// keeps a line's. `firstNew` takes `first`'s colour before `before`; the line `lastNew` takes
+  /// `last`'s colour after `after`, from `offset` in it. They may be one line, and so may the old
+  /// ones. Lines in between, and what the edit put, have none until a highlighter colours them.
+  func replaced(
+    first: TextLine, before: Int, last: TextLine, after: Int,
+    into firstNew: TextLine, lastNew: TextLine, at offset: Int
+  ) {
+    let head = first.colour.spans(before: before)
+    let tail = last.colour.spans(after: after).map { $0.moved(by: offset) }
+    if firstNew === lastNew {
+      firstNew.colour = LineColour(head + tail, at: 0)
     } else {
-      line.colour.edited(replacing: old, with: newLength)
+      firstNew.colour = LineColour(head, at: 0)
+      lastNew.colour = LineColour(tail, at: 0)
     }
   }
 
@@ -283,6 +295,23 @@ struct LineColour {
   /// `spans` moved by `offset`, as the colour of a line that holds them there.
   init(_ spans: [Span], at offset: Int) {
     put(spans.map { $0.moved(by: offset) })
+  }
+
+  /// The spans before `offset`, cut there, in offsets from the line's start.
+  func spans(before offset: Int) -> [Span] {
+    chunks.lazy.compactMap { $0 }.joined().compactMap { span in
+      span.start < offset
+        ? Span(start: span.start, end: min(span.end, offset), colour: span.colour) : nil
+    }
+  }
+
+  /// The spans after `offset`, cut there, in offsets from it.
+  func spans(after offset: Int) -> [Span] {
+    chunks.lazy.compactMap { $0 }.joined().compactMap { span in
+      span.end > offset
+        ? Span(start: max(span.start, offset) - offset, end: span.end - offset, colour: span.colour)
+        : nil
+    }
   }
 
   init() {}

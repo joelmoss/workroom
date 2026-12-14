@@ -21,8 +21,11 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   for one `Deque`. `Extensions/TextMutation.swift` has our own versions, and the view reuse queue
   is an array.
 - Syntax colour is applied at draw time (ADR 0087). `ColourTable` keeps colour spans per line, on
-  the `TextLine`, in offsets from the line's start and in 4 KB chunks for long lines; every edit
-  clears the lines it touches. `GlyphDrawing` draws each fragment's glyphs with Core Text, takes
+  the `TextLine`, in offsets from the line's start and in 4 KB chunks for long lines. An edit
+  leaves the colour before it in place and moves the colour after it with its text, across lines
+  it splits or joins (Return, Backspace at a line's start), so only what it put is plain until a
+  highlighter colours it again: a line doesn't flash plain while the text is parsed again (ADR
+  0087, amended 2026-12-14). `GlyphDrawing` draws each fragment's glyphs with Core Text, takes
   colour from the table, and skips glyphs outside the visible rect. Colour emoji draw as runs,
   where Core Text puts them. Colour never enters the text storage.
 - A highlighter colours only what is near the view (#895). `ColourTable.uncolouredRanges(in:)`
