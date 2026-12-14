@@ -261,6 +261,7 @@ struct EditorSettingsPane: View {
 /// text files. What it shows is read from Launch Services each time the pane appears and the app
 /// becomes active, so a change made in Finder's Get Info shows too.
 private struct DefaultAppSection: View {
+  @Environment(\.themeTokens) private var tokens
   @State private var defaults = TextFileDefaults()
   @State private var state: TextFileDefaults.State = .off
   @State private var working = false
@@ -309,7 +310,7 @@ private struct DefaultAppSection: View {
               + "use Get Info in Finder.", systemImage: "exclamationmark.triangle"
           )
           .font(.caption)
-          .foregroundStyle(.orange)
+          .foregroundStyle(tokens.warning)
           .accessibilityIdentifier("settings.textFilesDefaultApp.failed")
         }
       }
@@ -325,13 +326,16 @@ private struct DefaultAppSection: View {
 
   private var caption: String {
     guard defaults.isAllowed else {
-      return "Only Workroom and Workroom Nightly can open text files from Finder. This is "
-        + "\(appName)."
+      return "A development build can't be the default app for text files. Workroom and "
+        + "Workroom Nightly can."
     }
     switch state {
-    case .on, .off:
-      return "Finder and the open command will open text files in a file tab. Turning it off "
-        + "gives each type back to the app it had."
+    case .on:
+      return "Finder and the open command open text files in a file tab. Turning it off gives "
+        + "each type back to the app it had."
+    case .off:
+      return "Turn it on to open text files from Finder and the open command in a file tab. "
+        + "Workroom keeps the app each type has now, to give it back."
     case .mixed(let claimed, let total):
       return "\(appName) opens \(claimed) of the \(total) text file types. Another app, or "
         + "Get Info in Finder, has the rest."

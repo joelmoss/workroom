@@ -42,8 +42,8 @@ final class ProjectStore: ObservableObject {
   @ObservationIgnored private(set) var hasPublishedProjects = false
   @ObservationIgnored private var onFirstPublish: [() -> Void] = []
 
-  /// Runs `body` once a project list has been published, or now when one has. Run on the next turn
-  /// of the main actor, never inside the write that publishes it.
+  /// Runs `body` once a project list has been published: at once when one has been, else on the
+  /// main actor's next turn after the first, never inside the write that publishes it.
   func whenProjectsPublished(_ body: @escaping () -> Void) {
     guard hasPublishedProjects else { return onFirstPublish.append(body) }
     body()
@@ -291,6 +291,10 @@ final class ProjectStore: ObservableObject {
     // launch that was supposed to bring it back. Freezing keeps the file intact for the next launch.
     let incomplete = outstandingRestores > 0 || !unclaimedSessionWindows.isEmpty
     isRestoringSession = false
+    // However it ended, timed out included: what waits for the windows to settle goes on now.
+    let ended = restoreEndObservers
+    restoreEndObservers = []
+    for body in ended { body() }
     unclaimedSessionWindows.removeAll()
     dispatchedSessionKeys.removeAll()
     claimedSessions.removeAll()
@@ -326,6 +330,15 @@ final class ProjectStore: ObservableObject {
       body()
     }
   }
+
+  /// Runs `body` once the saved session's restore has ended, whether every window came back or
+  /// the watchdog gave up on it, or now when none is under way. Unlike `whenSessionRestored`, a
+  /// restore that timed out runs it too: a file from another app (#949) must still open.
+  func whenSessionRestoreEnded(_ body: @escaping () -> Void) {
+    guard isRestoringSession else { return body() }
+    restoreEndObservers.append(body)
+  }
+  @ObservationIgnored private var restoreEndObservers: [() -> Void] = []
 
   private func loadSessionIfNeeded() {
     guard !didLoadSession else { return }

@@ -457,6 +457,12 @@ final class MultiWindowTests: XCTestCase {
       guardDelegate.forwardingTarget(
         for: #selector(NSWindowDelegate.windowWillResize(_:to:))),
       "a delegate message with a result is not taken")
+    XCTAssertNil(
+      guardDelegate.forwardingTarget(
+        for: #selector(NSWindowDelegate.windowWillReturnUndoManager(_:))),
+      "nor one with one argument that returns something")
+    XCTAssertNil(
+      guardDelegate.forwardingTarget(for: #selector(NSWindowDelegate.windowShouldClose(_:))))
   }
 
   // New-window sizing (issue #70) opens a window at the current window's size from the first frame

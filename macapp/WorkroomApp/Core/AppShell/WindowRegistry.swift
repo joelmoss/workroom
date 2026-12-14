@@ -271,6 +271,9 @@ final class WindowRegistry: ObservableObject {
       dropNotifications(raisedBy: closing)
       // The window's standalone terminals end with it (confirmed in `WindowCloseGuard`).
       Task { await closing.endStandaloneTerminalsOnClose() }
+      // The task above keeps the store alive a while: a closed window is never the front one
+      // (#949, where a file from another app went into a window already closed).
+      if lastActiveStore === closing { lastActiveStore = nil }
     }
     removeEntries { $0.window === window || $0.window == nil }
     windowsChanged += 1
@@ -605,15 +608,18 @@ final class WindowCloseGuard: NSObject, NSWindowDelegate {
   }
 }
 
-/// Takes a window delegate's notification messages, `window…:` with one argument and no result,
-/// and does nothing with them: what a gone delegate would have done with one it ignored.
+/// Takes a window delegate's notification messages, `windowDid…:` and `windowWill…:` with one
+/// argument and no result, and does nothing with them: what a gone delegate would have done with
+/// one it ignored. A message that returns something (`windowWillReturnUndoManager:`) is never
+/// taken, since an empty answer would be garbage to AppKit.
 final class NotificationSink: NSObject, Sendable {
   static let shared = NotificationSink()
 
   static func handles(_ selector: Selector) -> Bool {
     let name = NSStringFromSelector(selector)
-    return name.hasPrefix("window") && name.hasSuffix(":")
-      && name.filter { $0 == ":" }.count == 1
+    guard name.hasSuffix(":"), name.filter({ $0 == ":" }).count == 1 else { return false }
+    if name.hasPrefix("windowDid") { return true }
+    return name.hasPrefix("windowWill") && !name.hasPrefix("windowWillReturn")
   }
 
   override class func resolveInstanceMethod(_ selector: Selector!) -> Bool {

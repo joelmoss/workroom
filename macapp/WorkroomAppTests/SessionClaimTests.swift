@@ -289,6 +289,28 @@ final class SessionClaimTests: XCTestCase {
       "the saved session must survive a launch that failed to restore it")
   }
 
+  /// A restore the watchdog gave up on still ends for what waits on it ending (#949: files from
+  /// other apps), while `whenSessionRestored`'s observers stay unrun, as #899's backups need.
+  func testARestoreThatTimesOutStillEnds() {
+    let key = UUID()
+    let store = makeProjectStore(windows: [window(key: key)])
+    store.sessionRestoreTimeout = 0.1
+    XCTAssertNotNil(store.claimSession(for: key, isLaunchWindow: true))
+    var ended = false
+    var restored = false
+    store.whenSessionRestoreEnded { ended = true }
+    store.whenSessionRestored { restored = true }
+    XCTAssertFalse(ended)
+
+    pump(0.6)
+
+    XCTAssertTrue(ended, "a timed-out restore never ended for files from other apps")
+    XCTAssertFalse(restored, "a timed-out restore ran #899's observers")
+    var later = false
+    store.whenSessionRestoreEnded { later = true }
+    XCTAssertTrue(later, "once ended, it runs at once")
+  }
+
   /// The watchdog firing AFTER a clean restore is a no-op — it must not freeze a healthy session.
   func testWatchdogAfterACompletedRestoreLeavesSavingEnabled() {
     let key = UUID()

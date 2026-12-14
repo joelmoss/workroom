@@ -50,6 +50,7 @@ final class OpenByPathRequestTests: XCTestCase {
   private func opener(_ holders: [Holder], thisMac: String = "laptop") -> OpenByPath {
     let opener = OpenByPath()
     opener.holders = { holders }
+    opener.projectStores = { [] }
     opener.thisMac = { thisMac }
     opener.documents = FileDocuments()
     opener.report = { [weak self] _, id, report in self?.reports.append((id, report)) }
@@ -297,6 +298,24 @@ final class OpenByPathRequestTests: XCTestCase {
     opener.open(opening) { nowhere = $0 }
     await opener.resolving?.value
     XCTAssertNil(nowhere)
+  }
+
+  /// With every window closed, the app's own project list still names a file's owner, so it opens
+  /// in a new window for its workroom rather than as nobody's (#949).
+  func testWithNoWindowTheProjectListStillNamesTheOwner() {
+    let projects = ProjectStore()
+    projects.projects = [
+      Project(
+        path: "/p", vcs: "git",
+        workrooms: [Workroom(name: "a", path: "/w/a", vcsName: "a", warnings: [])])
+    ]
+    let opener = opener([])
+    opener.projectStores = { [projects] }
+    let opening = FilesFromOtherApps.opening("/w/a/lib/x.rb", adopter: nil)
+    let candidates = opener.candidates(for: opening)
+    XCTAssertTrue(candidates.contains { $0.folder == "/w/a" })
+    XCTAssertEqual(
+      opener.owner(of: opening, among: candidates, resolved: nil)?.1.path, "lib/x.rb")
   }
 
   /// The working tree that holds a file owns it, adopter or not: one buffer per file.
