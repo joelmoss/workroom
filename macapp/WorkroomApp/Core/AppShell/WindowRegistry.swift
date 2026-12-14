@@ -594,7 +594,33 @@ final class WindowCloseGuard: NSObject, NSWindowDelegate {
     super.responds(to: aSelector) || (forwarding?.responds(to: aSelector) ?? false)
   }
 
-  override func forwardingTarget(for aSelector: Selector!) -> Any? { forwarding }
+  /// SwiftUI's delegate, or, once it is gone, a sink for the notifications AppKit still sends
+  /// (#949). AppKit asks `responds(to:)` once, when the delegate is set, and observes each
+  /// `window…:` notification the answer named; SwiftUI can free its delegate later, and a window
+  /// made key after that (`makeKeyAndOrderFront`, as a file from another app raises it) sent
+  /// `windowDidBecomeKey:` to nothing, an unrecognized selector that ended the app.
+  override func forwardingTarget(for aSelector: Selector!) -> Any? {
+    if let forwarding { return forwarding }
+    return NotificationSink.handles(aSelector) ? NotificationSink.shared : nil
+  }
+}
+
+/// Takes a window delegate's notification messages, `window…:` with one argument and no result,
+/// and does nothing with them: what a gone delegate would have done with one it ignored.
+final class NotificationSink: NSObject, Sendable {
+  static let shared = NotificationSink()
+
+  static func handles(_ selector: Selector) -> Bool {
+    let name = NSStringFromSelector(selector)
+    return name.hasPrefix("window") && name.hasSuffix(":")
+      && name.filter { $0 == ":" }.count == 1
+  }
+
+  override class func resolveInstanceMethod(_ selector: Selector!) -> Bool {
+    guard let selector, handles(selector) else { return super.resolveInstanceMethod(selector) }
+    let ignore: @convention(block) (AnyObject, AnyObject?) -> Void = { _, _ in }
+    return class_addMethod(self, selector, imp_implementationWithBlock(ignore), "v@:@")
+  }
 }
 
 /// Bridges a SwiftUI view to its hosting `NSWindow`. Drop it in a `.background(...)`; it resolves
