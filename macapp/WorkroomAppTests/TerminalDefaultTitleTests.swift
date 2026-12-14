@@ -93,13 +93,18 @@ final class TerminalDefaultTitleTests: XCTestCase {
     XCTAssertFalse(ProcessEnvironment.isInterpreter("vim"))
   }
 
-  /// An `argv[0]` is compared exactly, as workroomd compares it; a `proc_name` case aside.
-  func testInterpreterCaseIsIgnoredOnlyWhenAsked() {
-    XCTAssertFalse(ProcessEnvironment.isInterpreter("Python"))
-    XCTAssertEqual(ProcessEnvironment.command(fromArgv: ["Python", "app.py"]), "Python")
-    XCTAssertTrue(
-      ProcessEnvironment.isInterpreter("Python", ignoringCase: true), "framework Python's proc_name"
-    )
+  /// Framework Python (Homebrew's, Xcode's) runs as `…/Python.app/Contents/MacOS/Python`: its
+  /// script, aider's say, is the program, as workroomd reads it.
+  func testFrameworkPythonsScriptIsTheProgram() {
+    let python =
+      "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/"
+      + "Resources/Python.app/Contents/MacOS/Python"
+    XCTAssertTrue(ProcessEnvironment.isInterpreter(python))
+    XCTAssertEqual(
+      ProcessEnvironment.command(fromArgv: [python, "/Users/me/.local/bin/aider"]),
+      "/Users/me/.local/bin/aider")
+    // Negative control: a program merely named like one is not an interpreter.
+    XCTAssertFalse(ProcessEnvironment.isInterpreter("Pythonista"))
   }
 
   func testADaemonBackedPanesProgramIsItsSessionsCommand() {

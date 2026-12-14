@@ -78,6 +78,10 @@ final class GhosttySurfaceView: NSView {
   /// Unit-test seam for foreground-process recognition. Production always leaves this nil and asks
   /// libghostty for the PTY foreground process group.
   var foregroundProcessNameForTesting: String?
+  /// Unit-test seam for the pane's foreground program read (`PaneLiveState.
+  /// refreshForegroundProgram`): its daemon's session command for a daemon-backed pane, whose own
+  /// pty runs only the attach helper. Nil reads `foregroundProcessNameForTesting` instead.
+  var foregroundProgramForTesting: String?
 
   /// The basename of the PTY's current foreground process, or nil (no surface, dead pid, name
   /// unresolved). Resolved via `proc_name`, not the argv0-based lookup the daemon's reattach path
@@ -105,7 +109,7 @@ final class GhosttySurfaceView: NSView {
       return nil
     }
     let name = String(cString: buffer)
-    guard readingScript, ProcessEnvironment.isInterpreter(name, ignoringCase: true) else {
+    guard readingScript, ProcessEnvironment.isInterpreter(name) else {
       return (name, nil)
     }
     return (name, ProcessEnvironment.command(pid: pid).flatMap(TerminalState.programName))

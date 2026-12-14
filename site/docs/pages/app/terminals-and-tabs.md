@@ -17,6 +17,8 @@ A workroom can hold as many terminals as you like. They sit in a tab strip that 
 
 For long titles, the pane's title bar provides more room than the tab. Hover over the pane title to read it in full.
 
+While a well-known program runs, its tab shows its logo: coding agents such as Claude Code, Codex, OpenCode, Pi, Gemini CLI, Amp, Aider, Cursor CLI, GitHub Copilot CLI, Qwen Code, Droid, Crush, Auggie and Kiro CLI, and tools such as git, gh, Docker, Vim and npm. Nightly only. A coding agent that runs under Node or Python, such as Gemini CLI or Aider, shows its own logo, not Node's or Python's.
+
 A workroom or a project's root with two or more terminals can list them under its row in the sidebar. Hover over the row and click the arrow that takes the place of its icon to show them or fold them away, or right-click the row and choose **Expand** or **Collapse**, which VoiceOver also offers as an action on the row. A click anywhere on the row opens it and shows its terminals, and a click on it while they show folds them away. While its terminals are listed, the row shows no marks or controls of its own: each terminal's row shows its own.
 
 ### Terminal names

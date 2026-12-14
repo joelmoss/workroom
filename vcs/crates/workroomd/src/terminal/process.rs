@@ -37,9 +37,21 @@ const INTERPRETERS: &[&str] = &[
     "fish", "dash", "env",
 ];
 
+/// Case aside: framework Python on macOS (Homebrew's, Xcode's) runs as
+/// `…/Python.app/Contents/MacOS/Python`, so its `argv[0]` names it "Python". The app's
+/// `ProcessEnvironment.isInterpreter` matches the same way.
 pub(crate) fn is_interpreter(name: &str) -> bool {
-    let trimmed = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-    INTERPRETERS.contains(&name) || INTERPRETERS.contains(&trimmed)
+    let family = interpreter_family(name);
+    let lower = name.to_ascii_lowercase();
+    INTERPRETERS.contains(&lower.as_str()) || INTERPRETERS.contains(&family.as_str())
+}
+
+/// `name` in lower case with any trailing version stripped: "Python" and "python3.12" are
+/// "python"/"python3" as [`INTERPRETERS`] and [`takes_code`] name them.
+fn interpreter_family(name: &str) -> String {
+    name.to_ascii_lowercase()
+        .trim_end_matches(|c: char| c.is_ascii_digit() || c == '.')
+        .to_string()
 }
 
 /// The rule that matters is never returning an empty name: a caller's `if let Some(name)` would
@@ -216,9 +228,9 @@ fn takes_code(interpreter: &str, flag: &str) -> bool {
         return matches!(long, "eval" | "print" | "command");
     }
     let letters = &flag[1..];
-    let family = interpreter.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    let family = interpreter_family(interpreter);
     let any = |set: &[char]| letters.chars().any(|letter| set.contains(&letter));
-    match family {
+    match family.as_str() {
         "sh" | "bash" | "zsh" | "fish" | "dash" => any(&['c']),
         "python" => any(&['c', 'm']),
         "node" | "deno" | "bun" => any(&['e', 'p']),
