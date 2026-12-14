@@ -21,10 +21,11 @@
 # identical to a correct one to this script. If you run a full refresh, re-eyeball these two
 # specifically against what's already committed (`git diff` the imageset PNGs) before pushing.
 #
-# Same risk, hand-made — copilot, auggie: their marks are black on transparent, invisible on a dark
-# chip, so each was drawn on a white rounded tile at 32 and 64 px by hand. copilot is GitHub's
-# `copilot` octicon (primer/octicons icons/copilot-24.svg); its site only yields the Octocat.
-# auggie is https://www.augmentcode.com/apple-touch-icon.png. Don't refresh either with this script.
+# Same risk, hand-made — gh, copilot, auggie: their marks are black on transparent, invisible on a
+# dark chip, so each was drawn on a white rounded tile at 32 and 64 px by hand. gh and copilot are
+# GitHub's `mark-github` and `copilot` octicons (primer/octicons icons/<name>-24.svg); copilot's site
+# only yields the Octocat. auggie is https://www.augmentcode.com/apple-touch-icon.png. Don't refresh
+# any of the three with this script.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REGISTRY="$DIR/Resources/tool-logos/registry.json"
