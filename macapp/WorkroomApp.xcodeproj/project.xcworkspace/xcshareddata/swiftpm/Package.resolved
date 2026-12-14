@@ -1,5 +1,5 @@
 {
-  "originHash" : "45121fbc17454bf0f9f34be4a2d9e036c34bb309696a5cc1fc5641e926d92c36",
+  "originHash" : "67ddc6a21d8041b1769386c9edf1f1052c189a123516cba4baedaceaaccd9e48",
   "pins" : [
     {
       "identity" : "defaults",
@@ -67,6 +67,14 @@
       "location" : "https://github.com/tree-sitter/tree-sitter-json",
       "state" : {
         "revision" : "254c42a6476413b776221e03982ac8ae159eeb72"
+      }
+    },
+    {
+      "identity" : "tree-sitter-make",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/tree-sitter-grammars/tree-sitter-make",
+      "state" : {
+        "revision" : "5e9e8f8ff3387b0edcaa90f46ddf3629f4cfeb1d"
       }
     },
     {

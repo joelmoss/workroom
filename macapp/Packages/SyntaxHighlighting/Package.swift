@@ -63,6 +63,11 @@ let package = Package(
     .package(
       url: "https://github.com/tree-sitter-grammars/tree-sitter-markdown",
       revision: "41ff24a6c775492c543b09228aeb98d1cd2b3a0f"),
+    // v1.1.1 of the maintained fork (tree-sitter-grammars). No external scanner, and its manifest
+    // lists `src/parser.c` outright, so SwiftPM builds it from here as it is.
+    .package(
+      url: "https://github.com/tree-sitter-grammars/tree-sitter-make",
+      revision: "5e9e8f8ff3387b0edcaa90f46ddf3629f4cfeb1d"),
     .package(
       url: "https://github.com/tree-sitter/tree-sitter-html",
       revision: "73a3947324f6efddf9e17c0ea58d454843590cc0"),
@@ -91,6 +96,7 @@ let package = Package(
         .product(name: "TreeSitterYAML", package: "tree-sitter-yaml"),
         .product(name: "TreeSitterTOML", package: "tree-sitter-toml"),
         .product(name: "TreeSitterMarkdown", package: "tree-sitter-markdown"),
+        .product(name: "TreeSitterMake", package: "tree-sitter-make"),
         .product(name: "TreeSitterHTML", package: "tree-sitter-html"),
         .product(name: "TreeSitterCSS", package: "tree-sitter-css"),
         .product(name: "TreeSitterSql", package: "tree-sitter-sql"),

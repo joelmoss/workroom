@@ -67,6 +67,7 @@ final class SyntaxHighlighterTests: XCTestCase {
       .html: "<div class=\"a\">hi</div>\n",
       .css: "a { color: red; }\n",
       .sql: "SELECT id FROM users;\n",
+      .make: "CC := clang\nall: main.o\n\t$(CC) -o app main.o\n",
     ]
     // Every case must have a snippet (guards against forgetting one when a grammar is added).
     XCTAssertEqual(Set(snippets.keys), Set(GrammarID.allCases))
@@ -145,6 +146,40 @@ final class SyntaxHighlighterTests: XCTestCase {
 
   func testGrammarForPathByFilename() {
     XCTAssertEqual(SyntaxLanguage.grammar(forPath: "home/.bashrc"), .bash)
+  }
+
+  /// Make's files by their names and its include files' extensions; a Markdown fence names it
+  /// `make` or `makefile`.
+  func testMakefilesAreMake() {
+    for path in ["Makefile", "src/makefile", "GNUmakefile", "mk/app.mk", "rules.mak"] {
+      XCTAssertEqual(SyntaxLanguage.grammar(forPath: path), .make, path)
+    }
+    XCTAssertEqual(SyntaxLanguage.grammar(forInjectionName: "makefile"), .make)
+    XCTAssertEqual(SyntaxLanguage.grammar(forInjectionName: "make"), .make)
+    XCTAssertNil(SyntaxLanguage.grammar(forPath: "Makefile.am"), "automake isn't Make")
+  }
+
+  /// A Makefile's parts: a comment, a variable it defines, one of Make's own, and a function.
+  func testAMakefileIsColouredAsMake() {
+    let makefile = "# Build\nOUT := app\n$(OUT): main.o\n\t$(CC) -o $@ $(wildcard *.o)\n"
+    let spans = SyntaxHighlighter.shared.spans(for: makefile, grammar: .make)
+    XCTAssertEqual(capture(at: 0, in: spans), "comment")
+    XCTAssertEqual(capture(at: 8, in: spans), "constant", "OUT, the variable defined")
+    let cc = makefile.utf8.count - "CC) -o $@ $(wildcard *.o)\n".utf8.count
+    XCTAssertEqual(capture(at: cc, in: spans), "constant.builtin", "CC, Make's own")
+    let wildcard = makefile.utf8.count - "wildcard *.o)\n".utf8.count
+    XCTAssertEqual(capture(at: wildcard, in: spans), "keyword.function")
+  }
+
+  /// A pattern capturing one node twice (Make's `((word) @clean @string.regex (#match? …))`, its
+  /// `@clean` there only for the predicate) gives the node its later capture: the same "later
+  /// wins" the resolver applies between patterns, whatever order the sort leaves equal captures.
+  func testANodeCapturedTwiceByOnePatternTakesTheLaterCapture() {
+    let makefile = "%.o: %.c\n\tcc -c $<\n"
+    for _ in 0..<20 {
+      let spans = SyntaxHighlighter.shared.computeSpans(for: makefile, grammar: .make)
+      XCTAssertEqual(capture(at: 0, in: spans), "string.regex")
+    }
   }
 
   func testGrammarForPathUnknownIsNil() {

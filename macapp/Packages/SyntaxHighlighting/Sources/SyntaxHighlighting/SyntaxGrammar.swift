@@ -9,6 +9,7 @@ import TreeSitterGo
 import TreeSitterHTML
 import TreeSitterJSON
 import TreeSitterJavaScript
+import TreeSitterMake
 import TreeSitterMarkdown
 import TreeSitterMarkdownInline
 import TreeSitterPython
@@ -24,7 +25,7 @@ import TreeSitterYAML
 /// the colours. Phase 1 ships ~14 languages; everything else (and the skip-list) renders plain.
 public enum GrammarID: String, CaseIterable, Sendable {
   case swift, go, ruby, javascript, typescript, tsx, python, json, yaml, toml, markdown, bash, html,
-    css, sql
+    css, sql, make
   /// Markdown's inline grammar (emphasis, code spans, links): never a file's own, only run inside
   /// a Markdown file's paragraphs and headings by its injections. Named as the injection names it.
   case markdownInline = "markdown_inline"
@@ -54,6 +55,7 @@ public enum GrammarID: String, CaseIterable, Sendable {
     case .html: return tree_sitter_html()
     case .css: return tree_sitter_css()
     case .sql: return tree_sitter_sql()
+    case .make: return tree_sitter_make()
     }
   }
 
@@ -78,6 +80,7 @@ public enum GrammarID: String, CaseIterable, Sendable {
     case .html: return "TreeSitterHTML_TreeSitterHTML"
     case .css: return "TreeSitterCSS_TreeSitterCSS"
     case .sql: return "TreeSitterSql_TreeSitterSql"
+    case .make: return "TreeSitterMake_TreeSitterMake"
     }
   }
 }
@@ -107,6 +110,7 @@ public enum SyntaxLanguage {
     "html": .html, "htm": .html, "xhtml": .html,
     "css": .css,
     "sql": .sql,
+    "mk": .make, "mak": .make, "make": .make,
   ]
 
   /// Exact (case-sensitive) filename → grammar, for extension-less or specially-named files.
@@ -114,6 +118,7 @@ public enum SyntaxLanguage {
     "Gemfile": .ruby, "Rakefile": .ruby, "Guardfile": .ruby, "Podfile": .ruby, "Brewfile": .ruby,
     ".bashrc": .bash, ".bash_profile": .bash, ".zshrc": .bash, ".zprofile": .bash,
     ".profile": .bash,
+    "Makefile": .make, "makefile": .make, "GNUmakefile": .make,
   ]
 
   /// Exact filenames that must render plain even though their extension would otherwise match a
@@ -164,6 +169,7 @@ public enum SyntaxLanguage {
   /// file extensions.
   static let injectionAliases: [String: GrammarID] = [
     "shell": .bash, "console": .bash, "golang": .go, "node": .javascript, "jsonc": .json,
+    "makefile": .make,
   ]
 
   /// The grammar an injection names: a code fence's language (`swift`, `js`, `Python`) or a query's
