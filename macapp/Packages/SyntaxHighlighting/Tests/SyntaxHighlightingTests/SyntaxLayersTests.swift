@@ -116,19 +116,54 @@ final class SyntaxLayersTests: XCTestCase {
     }
   }
 
-  /// A file tab asks for the part in view: only the regions a range reaches are parsed, so a large
-  /// Markdown file's cost follows the range rather than its thousands of paragraphs.
-  func testARegionIsParsedOnlyWhenARangeReachesIt() throws {
+  /// A file tab asks for the part in view: a paragraph's inline text is parsed only when a range
+  /// reaches it, so a large Markdown file's cost follows the range rather than its thousands of
+  /// paragraphs. A code fence is parsed up front, with the file, off the main thread: a range on
+  /// the main thread never waits for a fence of thousands of lines.
+  func testFencesAreParsedUpFrontAndInlineTextWhenARangeReachesIt() throws {
     let bytes = Array(markdown.utf8)
     let layers = try XCTUnwrap(
       SyntaxLayers(bytes: bytes, grammar: .markdown, highlighter: .shared))
-    XCTAssertTrue(layers.injected.isEmpty, "nothing parsed before a range asks")
+    XCTAssertEqual(
+      layers.injected.map(\.loaded.grammar), [.swift], "the swift fence; klingon isn't bundled")
     let heading = markdown.utf8.distance(
       from: markdown.startIndex, to: try XCTUnwrap(markdown.firstIndex(of: "\n")))
     _ = layers.spans(in: 0..<heading)
-    XCTAssertEqual(layers.injected.count, 1, "only the heading's inline text")
+    XCTAssertEqual(
+      layers.injected.map(\.loaded.grammar), [.markdownInline, .swift], "and the heading's text")
     _ = layers.spans()
     XCTAssertGreaterThan(layers.injected.count, 4, "every region, once the whole file is asked")
+  }
+
+  /// A capture the inline grammar makes across a quote's line break spans the `>` it skipped:
+  /// that marker keeps the block grammar's colour.
+  func testAWrappedCaptureInAQuoteLeavesTheMarkerItSkipped() {
+    let quote = "> **first\n> second**\n"
+    XCTAssertEqual(capture(of: "first", in: quote), "text.strong")
+    XCTAssertEqual(capture(of: "> second", in: quote), "punctuation.special")
+    XCTAssertEqual(capture(of: "second", in: quote), "text.strong")
+  }
+
+  /// Italic inside bold keeps its own colour: the innermost capture paints last, and its `_`
+  /// markers go with it.
+  func testItalicInsideBoldIsItalic() {
+    let text = "**a _b_ c**\n"
+    XCTAssertEqual(capture(of: "**a", in: text), "text.strong")
+    XCTAssertEqual(capture(of: "_b_", in: text), "text.emphasis", "its opening marker")
+    XCTAssertEqual(capture(of: "b_", in: text), "text.emphasis")
+    XCTAssertEqual(capture(of: " c", in: text), "text.strong")
+    // Negative control: a code span's backticks inside bold are still punctuation.
+    XCTAssertEqual(capture(of: "`x", in: "**a `x` c**\n"), "punctuation.delimiter")
+  }
+
+  func testCutKeepsOnlyTheIncludedParts() {
+    let spans = [HighlightSpan(byteRange: 0..<20, capture: "text.strong")]
+    XCTAssertEqual(
+      SyntaxLayers.cut(spans, to: [0..<8, 12..<20]),
+      [
+        HighlightSpan(byteRange: 0..<8, capture: "text.strong"),
+        HighlightSpan(byteRange: 12..<20, capture: "text.strong"),
+      ])
   }
 
   /// Negative control: a grammar that runs no injections parses one layer, so its spans are

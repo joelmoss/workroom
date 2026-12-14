@@ -11,9 +11,13 @@ import TreeSitter
 /// fence's contents (`@none`) so the language's colours start from plain; where its language isn't
 /// bundled, the contents stay plain.
 ///
-/// The regions are found when it is made, but each is parsed only when a range first asks for it:
-/// a Markdown file has one inline region per paragraph, thousands to a megabyte, and a file tab
-/// asks for the part in view, so its cost follows the range, as the host's does.
+/// The regions are found when it is made. A code fence, or any other region in a language of its
+/// own, is parsed then too, off the main thread with the host: one can hold thousands of lines,
+/// and a range that first reached it on the main thread (a file tab colouring what is in view, or
+/// bracket matching at the caret) would wait for the whole parse. A paragraph's inline text is
+/// parsed only when a range first asks for it: a Markdown file has one per paragraph, thousands to
+/// a megabyte, each microseconds to parse, so a file tab's cost follows the range, as the host's
+/// does.
 ///
 /// Not thread-safe: its trees are queried, and its regions parsed, by one thread at a time
 /// (`SyntaxDocument` locks).
@@ -23,15 +27,27 @@ final class SyntaxLayers {
     let tree: OpaquePointer
     /// The bytes it reads, from its first included range's start to its last's end.
     let extent: Range<Int>
+    /// The bytes it reads, ascending: its spans are cut to them, so a capture across a gap (an
+    /// emphasis wrapped onto a quote's next line, over its `>`) leaves the gap the host's colour.
+    let included: [Range<Int>]
   }
 
-  /// An embedded region, parsed the first time a range reaches it.
+  /// An embedded region, and how far it has got.
   private struct Region {
+    enum State {
+      case pending
+      case parsed(Layer)
+      /// Its grammar didn't load or its parse failed: the host's colour shows there.
+      case failed
+    }
     let injection: Injection
     let extent: Range<Int>
-    /// Nil until parsed; stays nil when its grammar or its parse failed.
-    var layer: Layer?
-    var tried = false
+    var state = State.pending
+
+    var layer: Layer? {
+      if case .parsed(let layer) = state { return layer }
+      return nil
+    }
   }
 
   let host: Layer
@@ -50,7 +66,7 @@ final class SyntaxLayers {
     else { return nil }
     self.bytes = bytes
     self.highlighter = highlighter
-    host = Layer(loaded: loaded, tree: tree, extent: 0..<bytes.count)
+    host = Layer(loaded: loaded, tree: tree, extent: 0..<bytes.count, included: [0..<bytes.count])
     regions = Self.injections(loaded, root: ts_tree_root_node(tree), bytes: bytes)
       .compactMap { injection in
         guard let first = injection.ranges.first, let last = injection.ranges.last else {
@@ -60,6 +76,9 @@ final class SyntaxLayers {
           injection: injection, extent: Int(first.start_byte)..<Int(last.end_byte))
       }
       .sorted { $0.extent.lowerBound < $1.extent.lowerBound }
+    for index in regions.indices where regions[index].injection.grammar != .markdownInline {
+      _ = layer(at: index)
+    }
   }
 
   deinit {
@@ -72,7 +91,7 @@ final class SyntaxLayers {
   var injected: [Layer] { regions.compactMap(\.layer) }
 
   /// The resolved spans in `range` (the whole file when nil): ascending, not overlapping, cut to it.
-  /// Parses the embedded regions it reaches that no earlier range did.
+  /// Parses the inline regions it reaches that no earlier range did.
   func spans(in range: Range<Int>? = nil) -> [HighlightSpan] {
     let range = (range ?? 0..<bytes.count).clamped(to: 0..<bytes.count)
     let base = SyntaxHighlighter.resolve(
@@ -80,23 +99,47 @@ final class SyntaxLayers {
     var top: [HighlightSpan] = []
     for index in regions.indices where regions[index].extent.overlaps(range) {
       guard let layer = layer(at: index) else { continue }
-      top += SyntaxHighlighter.resolve(
+      let spans = SyntaxHighlighter.resolve(
         layer.loaded, root: ts_tree_root_node(layer.tree), bytes: bytes,
         in: layer.extent.clamped(to: range))
+      top += Self.cut(spans, to: layer.included)
     }
     return Self.overlay(top, on: base, in: range)
   }
 
   /// Region `index`'s layer, parsing it the first time.
   private func layer(at index: Int) -> Layer? {
-    if regions[index].tried { return regions[index].layer }
-    regions[index].tried = true
+    switch regions[index].state {
+    case .parsed(let layer): return layer
+    case .failed: return nil
+    case .pending: break
+    }
     if parser == nil { parser = ts_parser_new() }
-    guard let parser else { return nil }
     let region = regions[index]
-    regions[index].layer = Self.parse(
-      region.injection, extent: region.extent, with: parser, bytes, highlighter)
-    return regions[index].layer
+    let layer = parser.flatMap {
+      Self.parse(region.injection, extent: region.extent, with: $0, bytes, highlighter)
+    }
+    regions[index].state = layer.map(Region.State.parsed) ?? .failed
+    return layer
+  }
+
+  /// `spans`, both ascending, cut to the parts inside `included`.
+  static func cut(_ spans: [HighlightSpan], to included: [Range<Int>]) -> [HighlightSpan] {
+    guard included.count > 1 else { return spans }
+    var cut: [HighlightSpan] = []
+    var first = 0
+    for span in spans {
+      while first < included.count, included[first].upperBound <= span.byteRange.lowerBound {
+        first += 1
+      }
+      var index = first
+      while index < included.count, included[index].lowerBound < span.byteRange.upperBound {
+        let part = span.byteRange.clamped(to: included[index])
+        if !part.isEmpty { cut.append(HighlightSpan(byteRange: part, capture: span.capture)) }
+        index += 1
+      }
+    }
+    return cut
   }
 
   // MARK: Finding the layers
@@ -131,7 +174,8 @@ final class SyntaxLayers {
         ts_parser_parse_string(parser, nil, $0.baseAddress, UInt32(bytes.count))
       }
     }
-    return tree.map { Layer(loaded: language, tree: $0, extent: extent) }
+    let ranges = injection.ranges.map { Int($0.start_byte)..<Int($0.end_byte) }
+    return tree.map { Layer(loaded: language, tree: $0, extent: extent, included: ranges) }
   }
 
   /// The regions `loaded`'s injections query names in the tree at `root`, in the order found.
@@ -175,34 +219,25 @@ final class SyntaxLayers {
   /// grammar needs them.
   static func contentRanges(_ node: TSNode, includingChildren: Bool) -> [TSRange] {
     let count = ts_node_named_child_count(node)
-    guard !includingChildren, count > 0 else { return [range(of: node)] }
+    let nodeStart = (ts_node_start_byte(node), ts_node_start_point(node))
+    let nodeEnd = (ts_node_end_byte(node), ts_node_end_point(node))
+    guard !includingChildren, count > 0 else { return [range(from: nodeStart, to: nodeEnd)] }
     var ranges: [TSRange] = []
-    var start = (ts_node_start_byte(node), ts_node_start_point(node))
+    var start = nodeStart
     for index in 0..<count {
       let child = ts_node_named_child(node, index)
-      let childStart = ts_node_start_byte(child)
-      if childStart > start.0 {
-        ranges.append(
-          TSRange(
-            start_point: start.1, end_point: ts_node_start_point(child), start_byte: start.0,
-            end_byte: childStart))
-      }
+      let childStart = (ts_node_start_byte(child), ts_node_start_point(child))
+      if childStart.0 > start.0 { ranges.append(range(from: start, to: childStart)) }
       start = (ts_node_end_byte(child), ts_node_end_point(child))
     }
-    let end = ts_node_end_byte(node)
-    if end > start.0 {
-      ranges.append(
-        TSRange(
-          start_point: start.1, end_point: ts_node_end_point(node), start_byte: start.0,
-          end_byte: end))
-    }
+    if nodeEnd.0 > start.0 { ranges.append(range(from: start, to: nodeEnd)) }
     return ranges
   }
 
-  private static func range(of node: TSNode) -> TSRange {
-    TSRange(
-      start_point: ts_node_start_point(node), end_point: ts_node_end_point(node),
-      start_byte: ts_node_start_byte(node), end_byte: ts_node_end_byte(node))
+  private static func range(
+    from start: (UInt32, TSPoint), to end: (UInt32, TSPoint)
+  ) -> TSRange {
+    TSRange(start_point: start.1, end_point: end.1, start_byte: start.0, end_byte: end.0)
   }
 
   private static func text(of node: TSNode, in bytes: [UInt8]) -> String {

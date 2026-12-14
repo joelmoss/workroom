@@ -20,6 +20,7 @@ public final class SyntaxHighlighter: @unchecked Sendable {
   /// A compiled query is read-only, so concurrent highlights share it; each gets its own parser and
   /// cursor.
   struct Loaded {
+    let grammar: GrammarID
     let language: OpaquePointer
     let query: OpaquePointer
     /// Capture names by capture id, in the order `highlights.scm` introduces them.
@@ -81,7 +82,7 @@ public final class SyntaxHighlighter: @unchecked Sendable {
 
   /// Bumped if the resolver's capture semantics change, so cached spans from an older build are
   /// never reused. Part of the spans-cache key.
-  public static let queryVersion = 4
+  public static let queryVersion = 5
 
   // Grammars + their queries are expensive to load (query compilation reads the bundle), so cache
   // per grammar. A present-but-nil entry records a load *failure* so we don't re-attempt (and
@@ -185,7 +186,7 @@ public final class SyntaxHighlighter: @unchecked Sendable {
         .flatMap { compile($0, language: language) }.map(injectionQuery)
       : nil
     return Loaded(
-      language: language, query: query, captureNames: captureNames(of: query),
+      grammar: grammar, language: language, query: query, captureNames: captureNames(of: query),
       predicates: predicates, injections: injections)
   }
 
@@ -355,6 +356,13 @@ public final class SyntaxHighlighter: @unchecked Sendable {
     ts_query_cursor_set_byte_range(cursor, UInt32(range.lowerBound), UInt32(range.upperBound))
     ts_query_cursor_exec(cursor, loaded.query, root)
 
+    // A grammar's own paint rules (`GrammarID.underlaidNodeTypes` and its kin); a node's type is
+    // read only for a grammar that has any.
+    let grammar = loaded.grammar
+    let underlaid = grammar.underlaidNodeTypes
+    let skipped = grammar.skippedNodeTypes
+    let readsTypes = !underlaid.isEmpty || !skipped.isEmpty
+
     var caps: [Cap] = []
     var match = TSQueryMatch()
     while ts_query_cursor_next_match(cursor, &match) {
@@ -369,19 +377,26 @@ public final class SyntaxHighlighter: @unchecked Sendable {
         let end = Int(ts_node_end_byte(capture.node))
         let lo = max(start, range.lowerBound)
         let hi = min(end, range.upperBound)
-        if lo < hi {
-          caps.append(
-            Cap(
-              lo: lo, hi: hi, pattern: pattern, length: end - start,
-              id: UInt16(capture.index + 1), order: caps.count))
+        guard lo < hi else { continue }
+        var paintedAs = pattern
+        if readsTypes, let type = ts_node_type(capture.node).map({ String(cString: $0) }) {
+          if skipped.contains(type) { continue }
+          if underlaid.contains(type) { paintedAs = -1 }
         }
+        caps.append(
+          Cap(
+            lo: lo, hi: hi, pattern: paintedAs, length: end - start,
+            id: UInt16(capture.index + 1), order: caps.count))
       }
     }
     guard !caps.isEmpty else { return [] }
 
     // Winner painted last: lower pattern first, and within a pattern the shorter range first so the
-    // longer one overwrites it, then the order found.
+    // longer one overwrites it, then the order found. A grammar that paints innermost last orders
+    // by length first, longest first, so a nested capture paints over the one it is in.
+    let innermostLast = grammar.paintsInnermostLast
     caps.sort { a, b in
+      if innermostLast, a.length != b.length { return a.length > b.length }
       if a.pattern != b.pattern { return a.pattern < b.pattern }
       if a.length != b.length { return a.length < b.length }
       return a.order < b.order

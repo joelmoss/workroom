@@ -36,6 +36,19 @@ public enum GrammarID: String, CaseIterable, Sendable {
   /// run their own injections.
   var runsInjections: Bool { self == .markdown }
 
+  /// Nodes whose captures paint beneath every other capture of the grammar, wherever their pattern
+  /// sits in its query: Make's query captures a whole value or argument (`text`) as a string after
+  /// its brackets and `$`, so without this `$(wildcard …)` inside a value is all string, its
+  /// brackets coloured as one and skipped by bracket matching.
+  var underlaidNodeTypes: Set<String> { self == .make ? ["text"] : [] }
+
+  /// The grammar's nested captures paint innermost last, whatever their patterns' order: Markdown's
+  /// inline query lists `(emphasis)` before `(strong_emphasis)`, so italic inside bold would take
+  /// the bold colour. Captures of `skippedNodeTypes` are left out, so an emphasis's `*` and `_`
+  /// take its colour rather than painting over it as punctuation.
+  var paintsInnermostLast: Bool { self == .markdownInline }
+  var skippedNodeTypes: Set<String> { self == .markdownInline ? ["emphasis_delimiter"] : [] }
+
   /// The tree-sitter `TSLanguage` pointer from the grammar's C entry point.
   var tsLanguage: OpaquePointer {
     switch self {
