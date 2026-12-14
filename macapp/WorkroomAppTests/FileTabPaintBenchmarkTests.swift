@@ -131,6 +131,62 @@ final class FileTabPaintBenchmarkTests: XCTestCase {
     Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
   }
 
+  /// Include the typing debounce and publishing the new parse, not just tree construction.
+  func testEditToNewSyntax() async throws {
+    let document = Workroom.FileDocument(
+      key: .init(directory: "/nowhere", path: "bench.swift", location: nil), owner: nil)
+    defer { document.close() }
+    let text = sourceUnderOneMegabyte()
+    document.apply(FileContents(data: Data(text.utf8), access: .writable))
+    try await document.waitForParse("the initial Swift benchmark parse")
+    let line = (text as NSString).lineRange(for: NSRange(location: document.length / 2, length: 0))
+    var samples: [Double] = []
+    for _ in 0..<Self.samples {
+      let start = DispatchTime.now()
+      document.edit(in: NSRange(location: line.location, length: 0), with: " ")
+      try await document.waitForParse("the benchmark edit")
+      samples.append(Self.milliseconds(since: start))
+      XCTAssertEqual(document.syntax?.utf16Length, document.length)
+    }
+    print(
+      "file tab edit to syntax including debounce: median \(samples.sorted()[Self.samples / 2]) ms")
+  }
+
+  /// Switch away and back without changing the document. Include SwiftUI mount, line indexing
+  /// and the first visible rows. A plain file keeps background parsing out of this measurement.
+  func testReturningToALargeFile() throws {
+    let document = Workroom.FileDocument(
+      key: .init(directory: "/nowhere", path: "bench.txt", location: nil), owner: nil)
+    defer { document.close() }
+    let text = String(repeating: sourceUnderOneMegabyte(), count: 4)
+    document.apply(FileContents(data: Data(text.utf8), access: .writable))
+    let tab = UUID()
+    defer { TerminalTabs.shared.fileEditors.remove(tab) }
+    let editor = FileTextView(
+      document: document, isEditable: true, typography: .defaults,
+      tokens: ThemeService.shared.tokens,
+      themeGeneration: 0, label: "bench.txt", find: FileFindModel(), findKey: 1, isFocused: true,
+      tabID: tab)
+    let host = NSHostingView(rootView: AnyView(EmptyView()))
+    host.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
+    var samples: [Double] = []
+    for index in 0...Self.samples {
+      let start = DispatchTime.now()
+      host.rootView = AnyView(editor.themeTokensRoot())
+      host.layoutSubtreeIfNeeded()
+      let container = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self))
+      container.textView.layout()
+      if let layer = container.layer { Self.displayLayers(layer) }
+      if index > 0 { samples.append(Self.milliseconds(since: start)) }
+      XCTAssertEqual(container.textView.documentRange.length, document.length)
+      host.rootView = AnyView(EmptyView())
+      host.layoutSubtreeIfNeeded()
+      XCTAssertNil(host.firstSubview(of: FileTextContainerView.self))
+    }
+    print(
+      "file tab return, \(text.utf8.count) bytes: median \(samples.sorted()[Self.samples / 2]) ms")
+  }
+
   /// Scrolling generates layout notifications without moving the caret. Time the same redraw
   /// at a bracket with a known partner, once on arrival and again on each layout pass.
   func testRepeatedBracketLayout() async throws {

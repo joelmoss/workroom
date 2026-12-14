@@ -47,6 +47,7 @@ struct FileTextView: NSViewRepresentable {
   var indentation: TextIndentation = .tabs(4)
   /// The language's comment markers, for Toggle Comment; nil beeps.
   var commentStyle: CommentStyle? = nil
+  var tabID: UUID?
 
   func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -56,20 +57,37 @@ struct FileTextView: NSViewRepresentable {
     isEditable ? name : "\(name), read-only"
   }
 
-  func makeNSView(context: Context) -> FileTextContainerView {
-    let container = FileTextContainerView()
+  func makeNSView(context: Context) -> NSView {
+    let coordinator = context.coordinator
+    coordinator.tabID = tabID
+    let cached = tabID.flatMap {
+      TerminalTabs.shared.fileEditors.take(
+        $0, for: document, theme: themeGeneration, owner: coordinator)
+    }
+    let container = cached ?? FileTextContainerView()
+    // SwiftUI owns a fresh mount each time. Only its AppKit child can move between mounts.
+    let mount = NSView(frame: container.frame)
+    container.autoresizingMask = [.width, .height]
+    mount.addSubview(container)
     let textView = container.textView
-    textView.isEditable = false
-    textView.isSelectable = true
-    textView.overscrollAmount = 0
-    textView.edgeInsets = HorizontalEdgeInsets(left: Self.textInset, right: Self.textInset)
-    context.coordinator.container = container
-    context.coordinator.observe(container)
+    coordinator.container = container
+    coordinator.observe(container)
+    if cached != nil {
+      coordinator.document = document
+      coordinator.themeGeneration = themeGeneration
+      coordinator.resume(document, tokens: tokens)
+      document.attach(textView, listener: coordinator)
+    } else {
+      textView.isSelectable = true
+      textView.overscrollAmount = 0
+      textView.edgeInsets = HorizontalEdgeInsets(left: Self.textInset, right: Self.textInset)
+    }
     update(container, context: context)
-    return container
+    return mount
   }
 
-  func updateNSView(_ container: FileTextContainerView, context: Context) {
+  func updateNSView(_ mount: NSView, context: Context) {
+    guard let container = context.coordinator.container else { return }
     update(container, context: context)
   }
 
@@ -182,8 +200,9 @@ struct FileTextView: NSViewRepresentable {
       container.window != nil && container.scrollView.contentView.bounds.height > 1
       && (container.textView.layoutManager?.lineCount ?? 0) > 0
     guard shown || attempts == 0 else {
+      let generation = container.generation
       DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(16)) { [weak container] in
-        guard let container else { return }
+        guard let container, generation == container.generation else { return }
         placeWhenShown(reveal, in: container, attempts: attempts - 1)
       }
       return
@@ -235,9 +254,21 @@ struct FileTextView: NSViewRepresentable {
     return end - range.location
   }
 
-  static func dismantleNSView(_ container: FileTextContainerView, coordinator: Coordinator) {
-    coordinator.document?.detach(container.textView)
+  static func dismantleNSView(_ mount: NSView, coordinator: Coordinator) {
+    guard let container = coordinator.container else { return }
+    let textView = container.textView
+    container.removeFromSuperview()
+    container.cancelRequests()
+    coordinator.document?.detach(textView)
     coordinator.stop()
+    textView.delegate = nil
+    if let tab = coordinator.tabID {
+      coordinator.resetFind()
+      textView.setUndoManager(CEUndoManager())
+      TerminalTabs.shared.fileEditors.park(tab, owner: coordinator)
+    }
+    coordinator.container = nil
+    coordinator.document = nil
   }
 
   /// Space between the gutter and the text, and on the text's right.
@@ -250,6 +281,7 @@ struct FileTextView: NSViewRepresentable {
 
   @MainActor final class Coordinator: @MainActor TextViewDelegate, FileDocumentView {
     weak var container: FileTextContainerView?
+    var tabID: UUID?
     /// The buffer the text view shows (#896).
     var document: FileDocument?
     var themeGeneration = -1
@@ -266,11 +298,10 @@ struct FileTextView: NSViewRepresentable {
     func showText(of document: FileDocument, tokens: ThemeTokens) {
       guard let container else { return }
       let textView = container.textView
-      self.tokens = tokens
       bracketMatch = nil
       drawnBrackets = nil
       highlighter?.stop()
-      textView.delegate = self
+      container.cancelRequests()
       // Not clearing the history: until `attach` gives the view this document's, the one it holds
       // may be another document's, which that file's other tabs still undo through. A document
       // clears its own when a read replaces its text.
@@ -280,9 +311,16 @@ struct FileTextView: NSViewRepresentable {
       let clip = container.scrollView.contentView
       clip.scroll(to: NSPoint(x: 0, y: -container.scrollView.contentInsets.top))
       container.scrollView.reflectScrolledClipView(clip)
-      highlighter = FileTabHighlighter(textView: textView, tokens: tokens, parsed: document.syntax)
+      resume(document, tokens: tokens)
       resetFind()
       container.layoutGutter()
+    }
+
+    func resume(_ document: FileDocument, tokens: ThemeTokens) {
+      guard let textView = container?.textView else { return }
+      self.tokens = tokens
+      textView.delegate = self
+      highlighter = FileTabHighlighter(textView: textView, tokens: tokens, parsed: document.syntax)
     }
 
     // MARK: FileDocumentView
@@ -644,11 +682,22 @@ final class FileTextContainerView: NSView {
 
   /// Whether the text takes the keyboard once the view is in a window (`focusTextWhenShown`).
   private var focusesWhenShown = false
+  private(set) var generation = 0
+
+  func cancelRequests() {
+    generation &+= 1
+    focusesWhenShown = false
+  }
 
   /// The text takes the keyboard now, or as soon as the view is in a window.
   func focusTextWhenShown() {
     if let window {
-      DispatchQueue.main.async { [textView] in window.makeFirstResponder(textView) }
+      DispatchQueue.main.async { [weak self, weak window, generation] in
+        guard let self, let window, self.window === window, self.generation == generation else {
+          return
+        }
+        window.makeFirstResponder(self.textView)
+      }
     } else {
       focusesWhenShown = true
     }
@@ -656,9 +705,9 @@ final class FileTextContainerView: NSView {
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    guard focusesWhenShown, let window else { return }
+    guard focusesWhenShown, window != nil else { return }
     focusesWhenShown = false
-    DispatchQueue.main.async { [textView] in window.makeFirstResponder(textView) }
+    focusTextWhenShown()
   }
 
   /// Where a caret request put the caret, for the UI tests (#903): the fixture's only.

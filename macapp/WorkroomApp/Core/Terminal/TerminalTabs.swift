@@ -21,6 +21,7 @@ final class TerminalTabs {
 
   private let records = TabRecords<TerminalTab, UUID>()
   private var surfaces = SurfaceRegistry()
+  let fileEditors = FileEditorCache()
   /// Run tabs' and Investigate tabs' bookkeeping (`RunCommands.TabRun`), beside the record rather than
   /// in it: a run's status changes often, and a record write marks the session dirty and redraws the
   /// tab. It goes with the tab, as the surface does.
@@ -76,6 +77,7 @@ final class TerminalTabs {
   /// bookkeeping survives a move and ends with a close.
   func remove(_ id: TerminalTab.ID) {
     records.remove(id)
+    fileEditors.remove(id)
     surfaces.remove(id)
     runs[id] = nil
   }
@@ -94,6 +96,7 @@ final class TerminalTabs {
   /// `holder`'s window has gone: drop every tab it held, record, surface and run.
   func removeAll(heldBy holder: UUID) {
     for id in records.removeAll(heldBy: holder) {
+      fileEditors.remove(id)
       surfaces.remove(id)
       runs[id] = nil
     }

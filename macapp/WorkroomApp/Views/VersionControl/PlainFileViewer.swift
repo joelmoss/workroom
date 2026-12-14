@@ -51,6 +51,7 @@ struct PlainFileViewer: View {
   var onCloseTab: (() -> Void)? = nil
   /// The buffers of every file tab (#896).
   var documents: FileDocuments = .shared
+  var tabID: UUID?
 
   // Settings ▸ Editor: read in `body`, so a change there redraws the text at once.
   @Default(.editorFontFamily) private var editorFamily
@@ -166,6 +167,7 @@ struct PlainFileViewer: View {
       previewRendered = false  // a new file means a new render to wait for
       // Read again each time the tab shows: a clean buffer takes what is on disk now.
       await document.read()
+      guard !Task.isCancelled else { return }
       // Search it once it's on screen.
       if isFocused { find.setSource(text: document.snapshot, key: findKey) }
     }
@@ -340,7 +342,7 @@ struct PlainFileViewer: View {
         find: find, findKey: findKey, isFocused: isFocused,
         reveal: reveal, onRevealPlaced: onRevealPlaced,
         takesKeyboard: takesKeyboard, onKeyboardTaken: onKeyboardTaken,
-        indentation: indentation(document), commentStyle: commentStyle(document))
+        indentation: indentation(document), commentStyle: commentStyle(document), tabID: tabID)
     }
   }
 

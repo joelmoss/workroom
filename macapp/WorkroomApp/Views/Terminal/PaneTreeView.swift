@@ -637,7 +637,8 @@ struct PaneLeafView: View {
             for: target)
         },
         // Deleted on disk's Close Tab: asks first when the buffer has unsaved changes.
-        onCloseTab: { [host, target, tabID] in host.requestCloseTerminalTab(tabID, for: target) }
+        onCloseTab: { [host, target, tabID] in host.requestCloseTerminalTab(tabID, for: target) },
+        tabID: tabID
       )
       if let tab {
         contentPanel(
