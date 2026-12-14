@@ -84,7 +84,7 @@ final class FileTabPaintBenchmarkTests: XCTestCase {
       )
 
       let start = DispatchTime.now()
-      let host = NSHostingView(rootView: editor)
+      let host = NSHostingView(rootView: editor.themeTokensRoot())
       window.contentView = host
       window.layoutIfNeeded()
       host.layoutSubtreeIfNeeded()
@@ -139,11 +139,7 @@ final class FileTabPaintBenchmarkTests: XCTestCase {
     defer { document.close() }
     let text = "f(\")\")\n" + BenchmarkFixtures.swiftSource(lines: 1_000)
     document.apply(FileContents(data: Data(text.utf8), access: .writable))
-    let deadline = ContinuousClock.now + .seconds(5)
-    while document.syntax == nil, ContinuousClock.now < deadline {
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    XCTAssertNotNil(document.syntax)
+    try await document.waitForParse("bracket benchmark's initial parse")
     let container = FileTextContainerView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
     let coordinator = FileTextView.Coordinator()
     coordinator.container = container
@@ -186,7 +182,8 @@ final class FileTabPaintBenchmarkTests: XCTestCase {
       rootView: FileTextView(
         document: document, isEditable: true, typography: .defaults,
         tokens: ThemeService.shared.tokens, themeGeneration: 0, label: "bench.swift",
-        find: FileFindModel(), findKey: 1, isFocused: true))
+        find: FileFindModel(), findKey: 1, isFocused: true
+      ).themeTokensRoot())
     host.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
     host.layoutSubtreeIfNeeded()
     let view = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self)).textView

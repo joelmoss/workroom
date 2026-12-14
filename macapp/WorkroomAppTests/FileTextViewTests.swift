@@ -7,6 +7,18 @@ import XCTest
 
 @testable import Workroom
 
+extension Workroom.FileDocument {
+  func waitForParse(_ operation: String, file: StaticString = #filePath, line: UInt = #line)
+    async throws
+  {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while syntax == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    _ = try XCTUnwrap(syntax, "timed out waiting for \(operation)", file: file, line: line)
+  }
+}
+
 /// The file tab's text view (#895): find's matches are drawn only near the view (a file can have
 /// thousands, and each is a layer), the current one in its own group and scrolled to; the line
 /// numbers' gutter is as wide as the last line's number.
@@ -300,14 +312,7 @@ final class FileTextViewTests: XCTestCase {
     coordinator.document = file
     coordinator.showText(of: file, tokens: ThemeTokens(preview: nil))
     file.attach(container.textView, listener: coordinator)
-    func waitForParse() async throws {
-      let deadline = ContinuousClock.now + .seconds(5)
-      while file.syntax == nil, ContinuousClock.now < deadline {
-        try await Task.sleep(for: .milliseconds(10))
-      }
-      XCTAssertNotNil(file.syntax)
-    }
-    try await waitForParse()
+    try await file.waitForParse("the initial parse of f(1)")
     let group = FileTextView.Coordinator.bracketGroup
     container.textView.selectionManager.setSelectedRange(NSRange(location: 1, length: 0))
     XCTAssertEqual(emphases(group).map(\.location).sorted(), [1, 3])
@@ -317,7 +322,7 @@ final class FileTextViewTests: XCTestCase {
     file.edit(in: NSRange(location: 3, length: 0), with: " // )\n")
     coordinator.drawBrackets()
     XCTAssertEqual(emphases(group).map(\.location).sorted(), [1, 7])
-    try await waitForParse()
+    try await file.waitForParse("the reparse after inserting a comment")
     XCTAssertEqual(emphases(group).map(\.location).sorted(), [1, 9])
   }
 

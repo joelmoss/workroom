@@ -1,3 +1,4 @@
+import DesignSystem
 import SwiftUI
 import WorkroomVCS
 
@@ -257,7 +258,7 @@ struct PaneTitleBar: View {
   /// narrow pane; the collapsed candidate passes nil so it can always render.
   private func row(titleMinWidth: CGFloat?, collapsed: Bool) -> some View {
     let glyphWidth: CGFloat? = if case .file = content { ActivityDots.side } else { nil }
-    return HStack(spacing: 6) {
+    return HStack(spacing: Spacing.s) {
       if let readOnly {
         // Not a button: it only says why typing does nothing.
         Image(systemName: "lock.fill")
