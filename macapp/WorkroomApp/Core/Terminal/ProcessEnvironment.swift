@@ -52,9 +52,11 @@ enum ProcessEnvironment {
   ]
 
   /// Whether a program name or path is one of `interpreters`, a version suffix aside
-  /// ("python3.12" is "python"), case aside: framework Python's `proc_name` is "Python".
-  static func isInterpreter(_ program: String) -> Bool {
-    let name = (program as NSString).lastPathComponent.lowercased()
+  /// ("python3.12" is "python"). Exact, as workroomd compares an `argv[0]`; `ignoringCase` for a
+  /// `proc_name`, which framework Python's is "Python".
+  static func isInterpreter(_ program: String, ignoringCase: Bool = false) -> Bool {
+    let last = (program as NSString).lastPathComponent
+    let name = ignoringCase ? last.lowercased() : last
     let trimmed = String(name.reversed().drop { $0.isNumber || $0 == "." }.reversed())
     return interpreters.contains(name) || interpreters.contains(trimmed)
   }

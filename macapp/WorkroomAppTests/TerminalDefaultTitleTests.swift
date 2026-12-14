@@ -86,12 +86,20 @@ final class TerminalDefaultTitleTests: XCTestCase {
     XCTAssertEqual(ProcessEnvironment.command(fromArgv: ["vim", "notes.txt"]), "vim")
   }
 
-  func testInterpretersAreKnownWhateverTheirVersionOrCase() {
+  func testInterpretersAreKnownWhateverTheirVersion() {
     XCTAssertTrue(ProcessEnvironment.isInterpreter("node"))
     XCTAssertTrue(ProcessEnvironment.isInterpreter("/opt/homebrew/bin/python3.12"))
-    XCTAssertTrue(ProcessEnvironment.isInterpreter("Python"), "framework Python's proc_name")
     XCTAssertFalse(ProcessEnvironment.isInterpreter("gemini"))
     XCTAssertFalse(ProcessEnvironment.isInterpreter("vim"))
+  }
+
+  /// An `argv[0]` is compared exactly, as workroomd compares it; a `proc_name` case aside.
+  func testInterpreterCaseIsIgnoredOnlyWhenAsked() {
+    XCTAssertFalse(ProcessEnvironment.isInterpreter("Python"))
+    XCTAssertEqual(ProcessEnvironment.command(fromArgv: ["Python", "app.py"]), "Python")
+    XCTAssertTrue(
+      ProcessEnvironment.isInterpreter("Python", ignoringCase: true), "framework Python's proc_name"
+    )
   }
 
   func testADaemonBackedPanesProgramIsItsSessionsCommand() {

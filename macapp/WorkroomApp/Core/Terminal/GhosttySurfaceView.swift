@@ -97,20 +97,25 @@ final class GhosttySurfaceView: NSView {
   /// so callers ask for it only while they still need it.
   func foregroundExecutable(readingScript: Bool) -> (name: String, script: String?)? {
     if let foregroundProcessNameForTesting {
-      return (foregroundProcessNameForTesting, foregroundScriptForTesting)
+      if readingScript { scriptReadsForTesting += 1 }
+      return (foregroundProcessNameForTesting, readingScript ? foregroundScriptForTesting : nil)
     }
     var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
     guard let pid = foregroundPID, proc_name(pid, &buffer, UInt32(buffer.count)) > 0 else {
       return nil
     }
     let name = String(cString: buffer)
-    guard readingScript, ProcessEnvironment.isInterpreter(name) else { return (name, nil) }
+    guard readingScript, ProcessEnvironment.isInterpreter(name, ignoringCase: true) else {
+      return (name, nil)
+    }
     return (name, ProcessEnvironment.command(pid: pid).flatMap(TerminalState.programName))
   }
 
   /// Unit-test seam for the script an interpreter in the foreground runs; read only with
-  /// `foregroundProcessNameForTesting`.
+  /// `foregroundProcessNameForTesting`, and only when asked for, as a real read is.
   var foregroundScriptForTesting: String?
+  /// How many times the seam was asked for the script: a test that it is asked only while needed.
+  private(set) var scriptReadsForTesting = 0
 
   /// The PTY's foreground program by its short name ("zsh", "vim"), for the tab's default title:
   /// from its exec-time `argv[0]` (what workroomd reads too), else `proc_name`. For a daemon-backed
