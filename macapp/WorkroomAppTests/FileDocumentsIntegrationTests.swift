@@ -85,6 +85,58 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
 
   // MARK: Saving
 
+  /// Include the daemon round trip, but distinguish time waiting for it from time the editor
+  /// can't respond. Each sample changes one character near EOF in a file with save rules.
+  func testLargeFileSaveAndReloadBenchmark() async throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["WORKROOM_BENCH"] == "1")
+    let line = "let text = \"こんにちは κόσμε 👋\"\n"
+    let body = String(repeating: line, count: 4_000_000 / line.utf8.count)
+    let original = Data((body + "a\n").utf8)
+    let (documents, root, location) = try await documents(
+      [
+        "bench.txt": original,
+        ".editorconfig": Data("root = true\n[*]\ntrim_trailing_whitespace = true\n".utf8),
+      ], route: .local)
+    let document = await open("bench.txt", documents, root, location)
+    let url = root.appendingPathComponent("bench.txt")
+    let end = NSRange(location: document.length - 2, length: 1)
+    var timings: [String: [Double]] = [:]
+    func time(_ name: String, _ operation: @MainActor () async -> Void) async {
+      var previous = DispatchTime.now().uptimeNanoseconds
+      let start = previous
+      var longest: UInt64 = 0
+      func tick() {
+        let now = DispatchTime.now().uptimeNanoseconds
+        longest = max(longest, now - previous)
+        previous = now
+      }
+      let ticker = Task { @MainActor in
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .milliseconds(1))
+          tick()
+        }
+      }
+      await operation()
+      tick()
+      ticker.cancel()
+      timings[name + " total", default: []].append(Double(previous - start) / 1e6)
+      timings[name + " longest main actor gap", default: []].append(Double(longest) / 1e6)
+      await ticker.value
+    }
+    for _ in 0..<7 {
+      document.edit(in: end, with: "b  ")
+      await time("save") { await self.saved(document) }
+      XCTAssertFalse(document.isDirty)
+      XCTAssertEqual(document.text.substring(from: end.location), "b\n")
+      try original.write(to: url)
+      await time("reload") { await document.checkDisk() }
+      XCTAssertEqual(document.text.substring(from: end.location), "a\n")
+    }
+    for (key, samples) in timings.sorted(by: { $0.key < $1.key }) {
+      print("file tab \(key), \(original.count) bytes: median \(samples.sorted()[3]) ms")
+    }
+  }
+
   /// Hold the daemon write until the test has edited the buffer and requested any follow-up.
   private func duringFirstWrite(
     _ document: FileDocument, gate: AsyncStream<Void>.Continuation, edit: () -> Void
@@ -899,6 +951,30 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     let (pair, swapped) = FileDocument.difference(from: "x\u{1F600}", to: "x\u{1F400}")
     XCTAssertEqual(pair.length, 2)
     XCTAssertEqual(swapped, "\u{1F400}")
+  }
+
+  func testReloadAfterFurtherTypingDiscardsTheOldComparisonAndUndoRestoresTheLatestText()
+    async throws
+  {
+    let prefix = String(repeating: "a", count: 4095)
+    let suffix = String(repeating: "b", count: 8192)
+    let text = prefix + "😀" + suffix
+    let (documents, root, location) = try await documents(["a.txt": Data(text.utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    let view = View(document)
+    document.edit(in: NSRange(location: 4095, length: 2), with: "😁")
+    let disk = prefix + "😇" + suffix
+    try write(disk, to: "a.txt", in: root)
+    await document.checkDisk()
+    XCTAssertEqual(document.diskText, disk)
+    document.edit(in: NSRange(location: 0, length: 0), with: "new ")
+    let latest = document.snapshot
+    document.reloadFromDisk()
+    XCTAssertEqual(view.textView.string, disk)
+    XCTAssertFalse(document.isDirty)
+    view.textView.perform(NSSelectorFromString("undo:"), with: nil)
+    XCTAssertEqual(document.snapshot, latest)
+    XCTAssertTrue(document.isDirty)
   }
 
   /// Undone back to clean while changed on disk: the bar goes and the buffer takes the file
