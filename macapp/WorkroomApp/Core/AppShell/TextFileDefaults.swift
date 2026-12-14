@@ -115,11 +115,12 @@ struct TextFileDefaults {
   @discardableResult
   func turnOn() async -> Int {
     guard isAllowed else { return types.count }
-    var before = Defaults[saved]
     var failed = 0
     for type in types where !isOurs(type) {
+      // Kept before the change, each one: a quit part way through (macOS may ask to confirm each
+      // type) leaves every type changed so far able to go back.
       if let current = services.handler(type), !Self.isWorkroom(services.bundleID(current)) {
-        before[type.identifier] = current.path
+        Defaults[saved][type.identifier] = current.path
       }
       do {
         try await services.setHandler(app, type)
@@ -127,7 +128,6 @@ struct TextFileDefaults {
         failed += 1
       }
     }
-    Defaults[saved] = before
     return failed
   }
 

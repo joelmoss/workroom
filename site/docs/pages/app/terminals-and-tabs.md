@@ -156,6 +156,8 @@ git config --global core.editor "workroom open --wait"
 
 Workroom never sets `$EDITOR` for you. See [`workroom open`](../cli/workroom-open.md) for every option, and its exit codes.
 
+In Nightly, the **Room ▸ Open in** command and the title bar’s editor button are gone. To open the whole workroom in an IDE, run `xed .`, `code .` or `zed .` from the workroom’s root folder in a terminal on your Mac. **Room ▸ Reveal in Finder** shows the folder in Finder. You can also click the folder path in a pane's footer to copy it or reveal it.
+
 ## Open text files from Finder {nightly}
 
 Workroom is listed under **Open With** for every text file in Finder. To make it the app that opens text files when you double-click them, or run `open notes.md`, turn on **Settings ▸ Editor ▸ Open text files in Workroom**. It covers plain text, source code, scripts, JSON, YAML, XML and Markdown. Workroom adds its own file types for common extensions macOS doesn't know, such as `.toml`, `.tsx`, `.go` and `.rs`. macOS treats `.ts` files as video, so they keep their own app.
@@ -166,11 +168,9 @@ A file opened this way opens in a file tab, and Workroom comes to the front:
 
 - A file in a project's folder or a workroom's opens in that workroom, in the window showing it, or in a new window.
 - Any other file opens in the workroom or terminal selected in the frontmost window. If that is a workroom on a remote host, or nothing is selected, the file opens beside a new standalone terminal.
-- Files opened while Workroom isn't running open once your windows are back.
+- Files opened while Workroom isn't running open once your windows are back. During first-run setup, they open when its main window does.
 
 A file that a tab can't show, because it isn't text or is over 8 MB, offers **Open with Default App**. That never opens Workroom again: it uses the next app macOS lists for the file, or shows the file in Finder.
-
-In Nightly, the **Room ▸ Open in** command and the title bar’s editor button are gone. To open the whole workroom in an IDE, run `xed .`, `code .` or `zed .` from the workroom’s root folder in a terminal on your Mac. **Room ▸ Reveal in Finder** shows the folder in Finder. You can also click the folder path in a pane's footer to copy it or reveal it.
 
 ## Shell integration
 

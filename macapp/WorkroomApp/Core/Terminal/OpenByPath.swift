@@ -45,6 +45,8 @@ final class OpenByPath {
       }
     }
   }
+  /// The project lists ownership is weighed against besides the windows' own. A seam for tests.
+  var projectStores: () -> [ProjectStore] = { [ProjectStore.shared] }
   /// How a new window opens, nil before the first window is up. A seam for tests.
   var newWindowOpener: () -> ((WindowSeed) -> Void)? = { WindowRegistry.shared.openWindow }
   /// Ticks as windows come and go. A seam for tests.
@@ -330,9 +332,24 @@ final class OpenByPath {
 
   // MARK: Opening
 
+  /// Why an open found nowhere to go.
+  enum Failure: Error {
+    /// No target owns the file and nothing adopts it: from no pane, a path in no target this Mac
+    /// lists.
+    case noOwner
+    /// A target owns it but couldn't be shown: its new window never came up or doesn't list it,
+    /// or the pane a click came from has closed.
+    case nowhereToShow
+  }
+
   /// Opens `opening` by the rule above, then calls `done` with where, or nil when there is
   /// nowhere: from no pane, a path in no target this Mac lists.
   func open(_ opening: Opening, done: @escaping (Opened?) -> Void) {
+    open(reporting: opening) { done(try? $0.get()) }
+  }
+
+  /// Opens `opening` by the rule above, then says where, or why there was nowhere.
+  func open(reporting opening: Opening, _ done: @escaping (Result<Opened, Failure>) -> Void) {
     // On this Mac, what ownership weighs is read off the main actor, bounded, as a checkout can
     // be on a stalled mount (`Resolved`). A host's daemon sends where the file really is.
     guard opening.host == .local else {
@@ -350,7 +367,7 @@ final class OpenByPath {
       resolved?.folders = reals
       // The caller's pane may have closed while the disk was read.
       guard let self else { return }
-      guard let opening = opening.withoutGoneCaller() else { return done(nil) }
+      guard let opening = opening.withoutGoneCaller() else { return done(.failure(.nowhereToShow)) }
       self.place(opening, candidates: candidates, resolved: resolved, done: done)
     }
   }
@@ -430,10 +447,13 @@ final class OpenByPath {
 
   private func place(
     _ opening: Opening, candidates: [OpenByPathOwner.Candidate], resolved: Resolved?,
-    done: @escaping (Opened?) -> Void
+    done finish: @escaping (Result<Opened, Failure>) -> Void
   ) {
     guard let (ownerID, descriptor) = owner(of: opening, among: candidates, resolved: resolved)
-    else { return done(nil) }
+    else { return finish(.failure(.noOwner)) }
+    let done = { (opened: Opened?) in
+      finish(opened.map { .success($0) } ?? .failure(.nowhereToShow))
+    }
     let reveal = opening.line.map { FileReveal(line: $0, column: opening.column) }
     let show: (any TerminalRequestHolder, TerminalTarget, TerminalTab.ID?, PaneEdge?) -> Opened = {
       [documents] holder, target, anchor, edge in
@@ -469,32 +489,98 @@ final class OpenByPath {
       return deferred(holder, target) { done(show(holder, target, nil, nil)) }
     }
     // A new window for the owner.
-    let asked = inNewWindow { [weak self] store in
-      guard let target = store.terminalTarget(forID: ownerID),
-        let sid = store.sidebarID(for: ownerID)
-      else { return done(nil) }
-      store.applyLocation(target: sid, tab: nil, recordHistory: true)
-      self?.deferred(store, target) { done(show(store, target, nil, nil)) }
-    }
+    let asked = inNewWindow(
+      { [weak self] store in
+        guard let target = store.terminalTarget(forID: ownerID),
+          let sid = store.sidebarID(for: ownerID)
+        else { return done(nil) }
+        store.applyLocation(target: sid, tab: nil, recordHistory: true)
+        self?.deferred(store, target) { done(show(store, target, nil, nil)) }
+      }, failed: { done(nil) })
     if !asked { done(nil) }
   }
 
-  /// Opens a new window and runs `open` with its store once it is up, in the order windows were
-  /// asked for. False, running nothing, before the first window is up.
+  /// How long a new window is waited for before an open gives up on it.
+  var newWindowTimeout: Duration = .seconds(10)
+
+  /// Opens a new window and runs `open` with its store once it is up and on screen, in the order
+  /// windows were asked for; `failed` instead when it hasn't come up within `newWindowTimeout`.
+  /// False, running neither, before the first window is up.
   @discardableResult
-  func inNewWindow(_ open: @escaping (AppStore) -> Void) -> Bool {
+  func inNewWindow(_ open: @escaping (AppStore) -> Void, failed: @escaping () -> Void = {})
+    -> Bool
+  {
     guard let openWindow = newWindowOpener() else { return false }
     let before = Set(holders().compactMap { ($0 as? AppStore).map(ObjectIdentifier.init) })
-    pendingWindows.append(PendingWindow(before: before, open: open))
+    let id = UUID()
+    pendingWindows.append(
+      PendingWindow(id: id, before: before) { store in
+        // Content put in a window before it shows never appears in it: its views' tasks never run
+        // (#949). A window up but not shown yet is waited for.
+        Self.whenShown(store.hostWindow) { open(store) }
+      })
     if newWindow == nil {
       newWindow = windowsChanged().sink { [weak self] in self?.windowsCameUp() }
     }
-    openWindow(WindowSeed(id: UUID(), restore: false))
+    Task { [weak self, newWindowTimeout] in
+      try? await Task.sleep(for: newWindowTimeout)
+      guard let self, let index = self.pendingWindows.firstIndex(where: { $0.id == id }) else {
+        return
+      }
+      self.pendingWindows.remove(at: index)
+      if self.pendingWindows.isEmpty { self.newWindow = nil }
+      Self.logger.error("open: a new window didn't come up; giving up on it")
+      failed()
+    }
+    openWindow(WindowSeed(id: id, restore: false))
     return true
   }
 
-  /// A new window waited for: the stores that were up when it was asked, and what opens in it.
+  /// Runs `body` once `window` is on screen, or now when it is (or there is none); after
+  /// `timeout` whatever it is, so nothing waits forever on a window that never shows.
+  static func whenShown(
+    _ window: NSWindow?, timeout: Duration = .seconds(5), _ body: @escaping () -> Void
+  ) {
+    guard let window, !window.isVisible else { return body() }
+    let once = ShownOnce(body)
+    for name in [
+      NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification,
+      NSWindow.didChangeOcclusionStateNotification, NSWindow.didUpdateNotification,
+    ] {
+      once.tokens.append(
+        NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) {
+          [weak window, once] _ in
+          MainActor.assumeIsolated {
+            if window?.isVisible != false { once.fire() }
+          }
+        })
+    }
+    Task { @MainActor [once] in
+      try? await Task.sleep(for: timeout)
+      once.fire()
+    }
+  }
+
+  /// `whenShown`'s body, run once, and the observers waiting to run it.
+  @MainActor private final class ShownOnce: Sendable {
+    private var body: (() -> Void)?
+    var tokens: [NSObjectProtocol] = []
+
+    init(_ body: @escaping () -> Void) { self.body = body }
+
+    func fire() {
+      for token in tokens { NotificationCenter.default.removeObserver(token) }
+      tokens = []
+      let body = self.body
+      self.body = nil
+      body?()
+    }
+  }
+
+  /// A new window waited for: its seed's id, the stores that were up when it was asked, and what
+  /// opens in it.
   private struct PendingWindow {
+    let id: UUID
     let before: Set<ObjectIdentifier>
     let open: (AppStore) -> Void
   }
@@ -576,9 +662,16 @@ final class OpenByPath {
   func candidates(for opening: Opening) -> [OpenByPathOwner.Candidate] {
     var seen: Set<TerminalTarget.ID> = []
     var candidates: [OpenByPathOwner.Candidate] = []
-    for store in holders().compactMap({ $0 as? AppStore }) {
-      for project in store.projectStore.projects {
-        let root = store.projectStore.rootTarget(path: project.path, name: project.displayName)
+    // The windows' project lists, and the app's own with every window closed (#949): a file of a
+    // project opens in a new window for it, not as nobody's.
+    var lists: [ProjectStore] = []
+    for list in holders().compactMap({ ($0 as? AppStore)?.projectStore }) + projectStores()
+    where !lists.contains(where: { $0 === list }) {
+      lists.append(list)
+    }
+    for list in lists {
+      for project in list.projects {
+        let root = list.rootTarget(path: project.path, name: project.displayName)
         let workrooms = project.workrooms.map { $0.target(inProject: project.path) }
         for target in [root] + workrooms
         where target.hostID == opening.host && seen.insert(target.id).inserted {

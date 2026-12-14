@@ -108,6 +108,23 @@ final class TextFileDefaultsTests: XCTestCase {
     XCTAssertEqual(handlers[UTType.plainText.identifier], zed)
   }
 
+  /// Each type's earlier app is kept before that type changes: a quit part way through still
+  /// leaves every changed type able to go back.
+  func testEachEarlierAppIsKeptBeforeItsTypeChanges() async {
+    handlers = [UTType.plainText.identifier: zed, UTType.json.identifier: xcode]
+    var defaults = defaults([.plainText, .json])
+    var keptWhenChanged: [String: [String: String]] = [:]
+    let set = defaults.services.setHandler
+    defaults.services.setHandler = { [key] app, type in
+      keptWhenChanged[type.identifier] = Defaults[key]
+      try await set(app, type)
+    }
+    await defaults.turnOn()
+    XCTAssertEqual(
+      keptWhenChanged[UTType.plainText.identifier]?[UTType.plainText.identifier], zed.path)
+    XCTAssertEqual(keptWhenChanged[UTType.json.identifier]?[UTType.json.identifier], xcode.path)
+  }
+
   /// A type Launch Services refuses is counted, and kept for the next try.
   func testATypeThatCantBeSetIsCounted() async {
     handlers = [UTType.json.identifier: xcode]
