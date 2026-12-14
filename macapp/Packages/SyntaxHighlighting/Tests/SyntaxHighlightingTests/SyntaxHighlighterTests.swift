@@ -171,6 +171,21 @@ final class SyntaxHighlighterTests: XCTestCase {
     XCTAssertEqual(capture(at: wildcard, in: spans), "keyword.function")
   }
 
+  /// Make's query captures a whole value or argument as a string, after its brackets: the
+  /// brackets and `$` inside one still paint as themselves, so bracket matching, which skips
+  /// strings, still finds them.
+  func testBracketsInsideAMakeValueAreBrackets() {
+    let makefile = "OBJS := $(patsubst %.c,%.o,$(wildcard src/*.c))\n"
+    let spans = SyntaxHighlighter.shared.spans(for: makefile, grammar: .make)
+    let bytes = Array(makefile.utf8)
+    for (index, byte) in bytes.enumerated()
+    where byte == UInt8(ascii: "(") || byte == UInt8(ascii: ")") {
+      XCTAssertEqual(capture(at: index, in: spans), "punctuation.bracket", "byte \(index)")
+    }
+    XCTAssertEqual(capture(at: 8, in: spans), "punctuation.special", "the $")
+    XCTAssertEqual(capture(at: 19, in: spans), "string", "%.c stays a string")
+  }
+
   /// A pattern capturing one node twice (Make's `((word) @clean @string.regex (#match? …))`, its
   /// `@clean` there only for the predicate) gives the node its later capture: the same "later
   /// wins" the resolver applies between patterns, whatever order the sort leaves equal captures.
