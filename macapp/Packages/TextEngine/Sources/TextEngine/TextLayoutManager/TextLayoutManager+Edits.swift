@@ -109,35 +109,28 @@ extension TextLayoutManager: NSTextStorageDelegate {
     invalidateLayoutForRange(insertedStringRange, keeping: keptRows)
   }
 
-  /// The old lines whose colour the new lines take, and where in them the edit starts and ends.
-  struct CarriedColour {
-    let first: TextLine
-    let before: Int
-    let last: TextLine
-    let after: Int
-  }
-
   /// What ``carryColour(_:of:to:)`` needs of the lines `edit` touches, read before it is applied.
   /// `old` is the text replaced, in the text before the edit. The text after the edit comes from
   /// the line the replaced text ends in; a line after it that the edit joined on (a "\n" after a
   /// "\r") is left without colour.
   private func colourCarried(
     by edit: TextLineStorage<TextLine>.LineEdit, replacing old: NSRange
-  ) -> CarriedColour? {
+  ) -> ColourTable.ReplacedLines? {
     guard let first = edit.touched.first,
       let last = edit.touched.last(where: { $0.textPos <= old.max })
     else { return nil }
-    return CarriedColour(
-      first: first.node.data, before: old.location - first.textPos,
-      last: last.node.data, after: old.max - last.textPos)
+    return ColourTable.ReplacedLines(
+      first: first.node.data, startOffset: old.location - first.textPos,
+      last: last.node.data, endOffset: old.max - last.textPos)
   }
 
   /// The new lines `edit` put in place of the lines it touched take those lines' colour either
-  /// side of it (``ColourTable/replaced(first:before:last:after:into:lastNew:at:)``): Return at the
-  /// end of a line, or Backspace joining two, leaves both coloured until the text is parsed again.
-  /// `new` is the text that replaced the old.
+  /// side of it (``ColourTable/replaced(_:into:lastNew:at:)``): Return at the end of a line, or
+  /// Backspace joining two, leaves both coloured until the text is parsed again. `new` is the text
+  /// that replaced the old.
   private func carryColour(
-    _ carried: CarriedColour, of edit: TextLineStorage<TextLine>.LineEdit, to new: NSRange
+    _ carried: ColourTable.ReplacedLines, of edit: TextLineStorage<TextLine>.LineEdit,
+    to new: NSRange
   ) {
     let lastIndex = edit.index + edit.lengths.count - 1
     guard !edit.lengths.isEmpty,
@@ -152,12 +145,12 @@ extension TextLayoutManager: NSTextStorageDelegate {
       ?? (new.max >= lineStorage.length ? lineStorage.getLine(atIndex: lineStorage.count - 1) : nil)
     if let end, end.index >= edit.index, end.index <= lastIndex {
       colourTable.replaced(
-        first: carried.first, before: carried.before, last: carried.last, after: carried.after,
-        into: firstNew.data, lastNew: end.data, at: new.max - end.range.location)
+        carried, into: firstNew.data, lastNew: end.data, at: new.max - end.range.location)
     } else {
-      colourTable.replaced(
-        first: carried.first, before: carried.before, last: carried.last, after: Int.max,
-        into: firstNew.data, lastNew: lastLine.data, at: 0)
+      let nothingAfter = ColourTable.ReplacedLines(
+        first: carried.first, startOffset: carried.startOffset, last: carried.last,
+        endOffset: Int.max)
+      colourTable.replaced(nothingAfter, into: firstNew.data, lastNew: lastLine.data, at: 0)
     }
   }
 

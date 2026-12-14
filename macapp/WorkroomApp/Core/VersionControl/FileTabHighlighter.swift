@@ -50,8 +50,8 @@ final class FileTabHighlighter {
   /// The text was parsed again after an edit, or was edited and waits to be (nil): colours from
   /// the new parse, the text near the view again in place, the rest as it comes near. While there
   /// is none, the colour already drawn stays (an edit moves its own lines' with their text, and
-  /// leaves only what it put plain: `ColourTable`), and nothing new is
-  /// coloured from a parse of other text.
+  /// leaves only what it put plain: `ColourTable`), and nothing new is coloured from a parse of
+  /// other text.
   func setParse(_ parsed: SyntaxDocument?) {
     generation &+= 1
     document = parsed
