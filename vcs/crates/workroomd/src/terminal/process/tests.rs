@@ -310,6 +310,26 @@ fn versioned_interpreters_are_recognised() {
     assert!(!is_interpreter("claude"));
 }
 
+/// Framework Python (Homebrew's, Xcode's) runs as `…/Python.app/Contents/MacOS/Python`: its
+/// script is the program, and its `-c` code still isn't one.
+#[test]
+fn framework_pythons_script_is_the_program() {
+    const PYTHON: &str = "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/\
+                          Versions/3.15/Resources/Python.app/Contents/MacOS/Python";
+    assert!(is_interpreter("Python"));
+    assert!(!is_interpreter("Pythonista"));
+    let script = argv(&[PYTHON, "/Users/u/.local/bin/aider"]);
+    assert_eq!(name_from_argv(&script, &any).as_deref(), Some("aider"));
+    for flag in ["-c", "-m"] {
+        let inline = argv(&[PYTHON, flag, "/Users/u/.local/bin/aider"]);
+        assert_eq!(
+            name_from_argv(&inline, &any).as_deref(),
+            Some("Python"),
+            "{flag}"
+        );
+    }
+}
+
 /// The invariant is "never empty", not "matches Swift byte for byte" — see `basename`'s doc.
 #[test]
 fn basename_never_returns_an_empty_name() {

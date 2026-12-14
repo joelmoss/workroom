@@ -168,13 +168,16 @@ final class PaneLiveState {
     // by its process name, under a title it did not change, is picked up at its next title.
     // A tool run by an interpreter (gemini, pi under node; aider under python) is known by its
     // script, read only while the tab has no tool yet; the interpreter's own entry still covers
-    // `node server.js`.
+    // `node server.js`. This reads the app's own pty, so it reaches only a pane with no daemon
+    // session; a daemon-backed pane's program is recognised when its daemon names it
+    // (`recogniseProgram`).
     let foreground =
       s.liveTitle == trimmed
       ? nil : access.surface(tabID)?.foregroundExecutable(readingScript: s.activeTool == nil)
     let foregroundExecutableName = foreground?.name
     let detectedCodingAgent =
-      CodingAgentProcessRecognition.backend(forProcessName: foregroundExecutableName)
+      CodingAgentProcessRecognition.backend(forProcessName: foreground?.script)
+      ?? CodingAgentProcessRecognition.backend(forProcessName: foregroundExecutableName)
       ?? CodingAgentTitleRecognition.backend(for: trimmed)
     let detectedTool =
       ToolLogoRegistry.tool(forExecutableName: foreground?.script)
@@ -354,7 +357,9 @@ final class PaneLiveState {
     guard let s = access.state(tabID, target) else { return }
     programQueries[tabID]?.cancel()
     let read: @Sendable () async -> String?
-    if let seeded = access.surface(tabID)?.foregroundProcessNameForTesting {
+    if let surface = access.surface(tabID),
+      let seeded = surface.foregroundProgramForTesting ?? surface.foregroundProcessNameForTesting
+    {
       read = { seeded }  // the tests' seam, as `foregroundExecutableName` reads it
     } else if let session = s.sessionID {
       if let host = sessionService.remoteHost(of: session) {
@@ -387,11 +392,34 @@ final class PaneLiveState {
         do { try await Task.sleep(for: delay) } catch { return }
       }
       let program = await read()
-      guard let self, !Task.isCancelled, let program,
-        self.access.state(tabID, target)?.foregroundProgram != program
-      else { return }
-      self.access.mutate(tabID, target) { $0.foregroundProgram = program }
+      guard let self, !Task.isCancelled, let program else { return }
+      if self.access.state(tabID, target)?.foregroundProgram != program {
+        self.access.mutate(tabID, target) { $0.foregroundProgram = program }
+      }
+      self.recogniseProgram(program, tab: tabID, target: target)
     }
+  }
+
+  /// A command's program, as its foreground program read names it, gives a tab with no tool or
+  /// coding agent yet the one it is. That read is the daemon's for a daemon-backed pane (every
+  /// ordinary terminal), whose pty runs the shell: it names an interpreter's script ("gemini" for
+  /// `node …/bin/gemini`, "aider" under framework Python), where the app's own pty sees only the
+  /// attach helper. Only while a command runs: at the prompt the program is the shell.
+  private func recogniseProgram(
+    _ program: String, tab tabID: TerminalTab.ID, target: TerminalTarget.ID
+  ) {
+    guard let s = access.state(tabID, target), s.liveTitle != nil else { return }
+    let newAgent =
+      s.activeCodingAgentBackend == nil
+      ? CodingAgentProcessRecognition.backend(forProcessName: program) : nil
+    let newTool =
+      s.activeTool == nil ? ToolLogoRegistry.tool(forExecutableName: program) : nil
+    guard newAgent != nil || newTool != nil else { return }
+    access.mutate(tabID, target) {
+      if $0.activeCodingAgentBackend == nil { $0.activeCodingAgentBackend = newAgent }
+      if $0.activeTool == nil { $0.activeTool = newTool }
+    }
+    if newAgent == .claude { readClaudeProfile(forTab: tabID, target: target) }
   }
 
   /// The program a session descriptor names (its `command`), by its short name.

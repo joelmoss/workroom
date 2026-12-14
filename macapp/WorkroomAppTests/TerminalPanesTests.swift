@@ -717,6 +717,38 @@ final class TerminalPanesTests: XCTestCase {
     XCTAssertEqual(s.tabs(for: target).first?.recognizedTool?.id, "node")
   }
 
+  /// A daemon-backed pane (every ordinary terminal) sees only the attach helper in its own pty:
+  /// its tool and coding agent are known when its daemon names the program, which it reads
+  /// through an interpreter to the script: gemini, or the npm-installed codex, under a title that
+  /// names neither.
+  func testADaemonBackedPanesToolAndAgentAreKnownFromItsDaemonsProgram() async throws {
+    let s = makeSessions()
+    s.addTab(for: target)
+    let view = s.surface(s.tabs(for: target).first)!
+    view.foregroundProcessNameForTesting = "workroom"  // the attach helper
+    view.foregroundProgramForTesting = "gemini"
+    view.handleTitleChange("◇  Ready (workroom)")
+    try await waitUntil { s.tabs(for: target).first?.recognizedTool?.id == "gemini" }
+
+    view.handleCommandFinished(rawExitCode: 0)
+    view.foregroundProgramForTesting = "codex"
+    view.handleTitleChange("cx")
+    try await waitUntil { self.activeCodingAgent(in: s) == .codex }
+  }
+
+  /// Negative control: at the prompt the program read names the shell, or a program that has
+  /// just ended: it gives the tab no tool, since no command runs.
+  func testTheProgramReadAtThePromptGivesNoTool() async throws {
+    let s = makeSessions()
+    s.addTab(for: target)
+    let view = s.surface(s.tabs(for: target).first)!
+    view.foregroundProcessNameForTesting = "workroom"
+    view.foregroundProgramForTesting = "gemini"
+    view.handleCommandFinished(rawExitCode: 0)
+    try await waitUntil { self.foregroundProgram(in: s) == "gemini" }
+    XCTAssertNil(s.tabs(for: target).first?.recognizedTool)
+  }
+
   /// A foreground command not in the curated `ToolLogoRegistry` (issue #141 follow-up) is tallied
   /// exactly once per new title — not per repaint of the same still-unrecognized command — and a
   /// recognized command (e.g. "git") is never tallied at all.
@@ -1711,6 +1743,20 @@ final class TerminalPanesTests: XCTestCase {
   private func activeCodingAgent(in sessions: TerminalPanes) -> CodingAgent? {
     guard case .terminal(let state)? = sessions.tabs(for: target).first?.content else { return nil }
     return state.activeCodingAgentBackend
+  }
+
+  /// Waits up to 5 s for `condition`: the foreground program read lands a turn or more later.
+  private func waitUntil(_ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !condition() {
+      guard ContinuousClock.now < deadline else { return XCTFail("timed out") }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+  }
+
+  private func foregroundProgram(in sessions: TerminalPanes) -> String? {
+    guard case .terminal(let state)? = sessions.tabs(for: target).first?.content else { return nil }
+    return state.foregroundProgram
   }
 }
 
