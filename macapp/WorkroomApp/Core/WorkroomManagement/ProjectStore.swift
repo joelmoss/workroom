@@ -291,10 +291,14 @@ final class ProjectStore: ObservableObject {
     // launch that was supposed to bring it back. Freezing keeps the file intact for the next launch.
     let incomplete = outstandingRestores > 0 || !unclaimedSessionWindows.isEmpty
     isRestoringSession = false
-    // However it ended, timed out included: what waits for the windows to settle goes on now.
-    let ended = restoreEndObservers
-    restoreEndObservers = []
-    for body in ended { body() }
+    // However it ended, timed out included, what waits for the windows to settle goes on, once
+    // the restore is done with them: last, after the key window is back in front, so a file from
+    // another app (#949) is adopted by the window the user left in front.
+    defer {
+      let ended = restoreEndObservers
+      restoreEndObservers = []
+      for body in ended { body() }
+    }
     unclaimedSessionWindows.removeAll()
     dispatchedSessionKeys.removeAll()
     claimedSessions.removeAll()

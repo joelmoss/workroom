@@ -311,6 +311,20 @@ final class SessionClaimTests: XCTestCase {
     XCTAssertTrue(later, "once ended, it runs at once")
   }
 
+  /// A completed restore ends for files from other apps last, once the restore is done with the
+  /// windows (the key one brought back to the front first), so a file is adopted by the window the
+  /// user left in front (#949).
+  func testARestoreEndsForWaitersLast() {
+    let key = UUID()
+    let store = makeProjectStore(windows: [window(key: key)])
+    _ = store.claimSession(for: key, isLaunchWindow: true)
+    var order: [String] = []
+    store.whenSessionRestoreEnded { order.append("ended") }
+    store.whenSessionRestored { order.append("restored") }
+    store.finishSessionRestore()
+    XCTAssertEqual(order, ["restored", "ended"])
+  }
+
   /// The watchdog firing AFTER a clean restore is a no-op — it must not freeze a healthy session.
   func testWatchdogAfterACompletedRestoreLeavesSavingEnabled() {
     let key = UUID()
