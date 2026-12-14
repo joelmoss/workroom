@@ -87,11 +87,30 @@ final class GhosttySurfaceView: NSView {
   /// match (`ToolLogoRegistry.tool(forExecutableName:)`) and the usage-tracking raw name from the
   /// same read — a second live PID read would reopen the TOCTOU gap a review caught and closed.
   var foregroundExecutableName: String? {
-    if let foregroundProcessNameForTesting { return foregroundProcessNameForTesting }
-    var name = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-    guard let pid = foregroundPID, proc_name(pid, &name, UInt32(name.count)) > 0 else { return nil }
-    return String(cString: name)
+    foregroundExecutable(readingScript: false)?.name
   }
+
+  /// The foreground process's `proc_name` and, when `readingScript` and that process is an
+  /// interpreter (`ProcessEnvironment.interpreters`), the short name of the script it runs from its
+  /// argv: "gemini" for `node /opt/homebrew/bin/gemini`, whose `proc_name` is "node". One read of
+  /// the pid serves both, so they can't name two different processes. The argv read is a sysctl,
+  /// so callers ask for it only while they still need it.
+  func foregroundExecutable(readingScript: Bool) -> (name: String, script: String?)? {
+    if let foregroundProcessNameForTesting {
+      return (foregroundProcessNameForTesting, foregroundScriptForTesting)
+    }
+    var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+    guard let pid = foregroundPID, proc_name(pid, &buffer, UInt32(buffer.count)) > 0 else {
+      return nil
+    }
+    let name = String(cString: buffer)
+    guard readingScript, ProcessEnvironment.isInterpreter(name) else { return (name, nil) }
+    return (name, ProcessEnvironment.command(pid: pid).flatMap(TerminalState.programName))
+  }
+
+  /// Unit-test seam for the script an interpreter in the foreground runs; read only with
+  /// `foregroundProcessNameForTesting`.
+  var foregroundScriptForTesting: String?
 
   /// The PTY's foreground program by its short name ("zsh", "vim"), for the tab's default title:
   /// from its exec-time `argv[0]` (what workroomd reads too), else `proc_name`. For a daemon-backed

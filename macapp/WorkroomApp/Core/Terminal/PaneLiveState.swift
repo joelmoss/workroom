@@ -166,13 +166,19 @@ final class PaneLiveState {
     // a title the pane already shows: programs resend their title on every redraw, and the read
     // takes the engine's render lock and a `proc_name` call each time. A program recognised only
     // by its process name, under a title it did not change, is picked up at its next title.
-    let foregroundExecutableName =
-      s.liveTitle == trimmed ? nil : access.surface(tabID)?.foregroundExecutableName
+    // A tool run by an interpreter (gemini, pi under node; aider under python) is known by its
+    // script, read only while the tab has no tool yet; the interpreter's own entry still covers
+    // `node server.js`.
+    let foreground =
+      s.liveTitle == trimmed
+      ? nil : access.surface(tabID)?.foregroundExecutable(readingScript: s.activeTool == nil)
+    let foregroundExecutableName = foreground?.name
     let detectedCodingAgent =
       CodingAgentProcessRecognition.backend(forProcessName: foregroundExecutableName)
       ?? CodingAgentTitleRecognition.backend(for: trimmed)
     let detectedTool =
-      ToolLogoRegistry.tool(forExecutableName: foregroundExecutableName)
+      ToolLogoRegistry.tool(forExecutableName: foreground?.script)
+      ?? ToolLogoRegistry.tool(forExecutableName: foregroundExecutableName)
       ?? ToolLogoRegistry.tool(forTitle: trimmed)
     guard
       s.liveTitle != trimmed || (s.activeCodingAgentBackend == nil && detectedCodingAgent != nil)

@@ -17,6 +17,20 @@ final class ToolLogoRegistryTests: XCTestCase {
     XCTAssertEqual(ToolLogoRegistry.matchingEntry(forExecutableName: "DOCKER")?.id, "docker")
   }
 
+  /// Coding agent CLIs beyond Claude Code and Codex, by the executable each installs: each must
+  /// resolve to its own bundled logo, or its tab shows none.
+  func testOtherCodingAgentsResolveBundledLogos() {
+    let agents = [
+      "opencode": "opencode", "pi": "pi", "gemini": "gemini", "amp": "amp", "aider": "aider",
+      "cursor-agent": "cursor-agent", "copilot": "copilot", "qwen": "qwen", "droid": "droid",
+      "crush": "crush", "auggie": "auggie", "kiro-cli": "kiro",
+    ]
+    for (executable, id) in agents {
+      XCTAssertEqual(
+        ToolLogoRegistry.tool(forExecutableName: executable)?.id, id, "no bundled logo for \(id)")
+    }
+  }
+
   func testMatchesTitleFirstTokenAndRejectsProseFalsePositives() {
     XCTAssertEqual(ToolLogoRegistry.matchingEntry(forTitle: "claude --resume abc")?.id, "claude")
     XCTAssertEqual(ToolLogoRegistry.matchingEntry(forTitle: "Claude Code")?.id, "claude")
