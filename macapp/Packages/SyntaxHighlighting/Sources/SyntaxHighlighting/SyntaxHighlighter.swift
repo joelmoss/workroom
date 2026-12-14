@@ -81,7 +81,7 @@ public final class SyntaxHighlighter: @unchecked Sendable {
 
   /// Bumped if the resolver's capture semantics change, so cached spans from an older build are
   /// never reused. Part of the spans-cache key.
-  public static let queryVersion = 3
+  public static let queryVersion = 4
 
   // Grammars + their queries are expensive to load (query compilation reads the bundle), so cache
   // per grammar. A present-but-nil entry records a load *failure* so we don't re-attempt (and
@@ -344,6 +344,9 @@ public final class SyntaxHighlighter: @unchecked Sendable {
       let length: Int
       /// The query's capture id + 1; 0 is "no capture" in the paint below.
       let id: UInt16
+      /// Its place among all the captures found: of two equal ones (one pattern capturing a node
+      /// twice), the later wins, as between patterns. The sort isn't stable without it.
+      let order: Int
     }
 
     let range = (range ?? 0..<bytes.count).clamped(to: 0..<bytes.count)
@@ -370,16 +373,18 @@ public final class SyntaxHighlighter: @unchecked Sendable {
           caps.append(
             Cap(
               lo: lo, hi: hi, pattern: pattern, length: end - start,
-              id: UInt16(capture.index + 1)))
+              id: UInt16(capture.index + 1), order: caps.count))
         }
       }
     }
     guard !caps.isEmpty else { return [] }
 
     // Winner painted last: lower pattern first, and within a pattern the shorter range first so the
-    // longer one overwrites it.
+    // longer one overwrites it, then the order found.
     caps.sort { a, b in
-      a.pattern != b.pattern ? a.pattern < b.pattern : a.length < b.length
+      if a.pattern != b.pattern { return a.pattern < b.pattern }
+      if a.length != b.length { return a.length < b.length }
+      return a.order < b.order
     }
 
     // The paint covers the range only, so a range in view costs what it holds, not the file.

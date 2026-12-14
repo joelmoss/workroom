@@ -12,7 +12,7 @@ final class CommentSyntaxTests: XCTestCase {
       .python: .line("#"), .json: nil, .yaml: .line("#"), .toml: .line("#"),
       .markdown: .block("<!--", "-->"), .markdownInline: .block("<!--", "-->"),
       .bash: .line("#"), .html: .block("<!--", "-->"),
-      .css: .block("/*", "*/"), .sql: .line("--", block: ("/*", "*/")),
+      .css: .block("/*", "*/"), .sql: .line("--", block: ("/*", "*/")), .make: .line("#"),
     ]
     for grammar in GrammarID.allCases {
       XCTAssertEqual(grammar.commentSyntax, expected[grammar] ?? nil, "\(grammar)")
@@ -21,7 +21,7 @@ final class CommentSyntaxTests: XCTestCase {
 
   func testFilesWithNoGrammarFallBackByName() {
     XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "src/lib.rs")?.line, "//")
-    XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "Makefile")?.line, "#")
+    XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "Justfile")?.line, "#")
     XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "Dockerfile")?.line, "#")
     XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "init.lua")?.line, "--")
     XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "a.xml")?.blockStart, "<!--")

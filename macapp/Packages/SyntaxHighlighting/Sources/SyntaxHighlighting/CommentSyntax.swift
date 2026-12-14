@@ -21,7 +21,7 @@ extension GrammarID {
   public var commentSyntax: CommentSyntax? {
     switch self {
     case .swift, .go, .javascript, .typescript, .tsx: .line("//", block: ("/*", "*/"))
-    case .ruby, .python, .yaml, .toml, .bash: .line("#")
+    case .ruby, .python, .yaml, .toml, .bash, .make: .line("#")
     case .sql: .line("--", block: ("/*", "*/"))
     case .markdown, .markdownInline, .html: .block("<!--", "-->")
     case .css: .block("/*", "*/")
@@ -46,7 +46,7 @@ extension SyntaxLanguage {
       table[ext] = cStyle
     }
     for ext in [
-      "pl", "pm", "r", "mk", "cmake", "nix", "ex", "exs", "cr", "coffee", "ps1", "fish", "conf",
+      "pl", "pm", "r", "cmake", "nix", "ex", "exs", "cr", "coffee", "ps1", "fish", "conf",
       "cfg", "ini", "env", "dockerfile", "tcl", "awk", "jl", "nim", "gitignore", "gitattributes",
     ] {
       table[ext] = hash
@@ -63,7 +63,7 @@ extension SyntaxLanguage {
 
   /// Names of files no grammar colours, and their comments.
   static let commentsByFilename: [String: CommentSyntax] = [
-    "Makefile": hash, "makefile": hash, "GNUmakefile": hash, "Dockerfile": hash,
+    "Dockerfile": hash,
     "Containerfile": hash, "Procfile": hash, "Vagrantfile": hash, "CMakeLists.txt": hash,
     ".gitignore": hash, ".gitattributes": hash, ".dockerignore": hash, ".editorconfig": hash,
     ".env": hash, "Justfile": hash, "justfile": hash,
