@@ -399,14 +399,119 @@ final class FileTextViewTests: XCTestCase {
     XCTAssertEqual(textView.accessibilityLabel(), "lines.txt")
   }
 
+  // MARK: - Switching tabs
+
+  func testReturningToTheSameTabReusesItsSelectionScrollAndSharedHistory() throws {
+    let tab = UUID()
+    defer { TerminalTabs.shared.fileEditors.remove(tab) }
+    var editor = focusView(isFocused: true, takesKeyboard: false)
+    editor.tabID = tab
+    let host = NSHostingView(rootView: AnyView(editor))
+    host.frame = window.contentView!.bounds
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let first = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self))
+    let view = first.textView
+    view.layout()
+    view.insertText("A")
+    let selection = NSRange(location: 4000, length: 3)
+    view.selectionManager.setSelectedRange(selection)
+    view.scrollToRange(selection, center: true)
+    view.layout()
+    let top = first.scrollView.contentView.bounds.minY
+    XCTAssertGreaterThan(top, 0)
+
+    host.rootView = AnyView(EmptyView())
+    host.layoutSubtreeIfNeeded()
+    XCTAssertNil(first.window)
+    XCTAssertNil(view.delegate)
+    XCTAssertFalse(view.undoManager === document.undoManager)
+    var readOnly = focusView(isFocused: true, takesKeyboard: false, isEditable: false)
+    readOnly.tabID = tab
+    host.rootView = AnyView(readOnly)
+    host.layoutSubtreeIfNeeded()
+    let returned = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self))
+    XCTAssertTrue(returned === first)
+    XCTAssertEqual(view.selectionManager.textSelections.map(\.range), [selection])
+    XCTAssertEqual(returned.scrollView.contentView.bounds.minY, top, accuracy: 1)
+    XCTAssertEqual(view.accessibilityLabel(), "lines.txt, read-only")
+    XCTAssertFalse(view.isEditable)
+    XCTAssertTrue(view.undoManager === document.undoManager)
+    host.rootView = AnyView(editor)
+    host.layoutSubtreeIfNeeded()
+    view.selectionManager.setSelectedRange(NSRange(location: 1, length: 0))
+    view.insertText("B")
+    view.perform(NSSelectorFromString("undo:"), with: nil)
+    XCTAssertEqual(document.snapshot, "A" + source, "typing before switching is a separate edit")
+    view.perform(NSSelectorFromString("undo:"), with: nil)
+    XCTAssertEqual(document.snapshot, source)
+  }
+
+  func testEditingWhileHiddenInvalidatesTheParkedEditorEvenAtTheSameLength() throws {
+    let tab = UUID()
+    defer { TerminalTabs.shared.fileEditors.remove(tab) }
+    var editor = focusView(isFocused: true, takesKeyboard: false)
+    editor.tabID = tab
+    let host = NSHostingView(rootView: AnyView(editor))
+    host.frame = window.contentView!.bounds
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    let first = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self))
+    host.rootView = AnyView(EmptyView())
+    host.layoutSubtreeIfNeeded()
+    XCTAssertTrue(document.isEvictable)
+    document.edit(in: NSRange(location: 0, length: 4), with: "LINE")
+    XCTAssertTrue(first.textView.string.hasPrefix("line"), "a parked editor isn't mirrored")
+    host.rootView = AnyView(editor)
+    host.layoutSubtreeIfNeeded()
+    let next = try XCTUnwrap(host.firstSubview(of: FileTextContainerView.self))
+    XCTAssertFalse(first === next)
+    XCTAssertTrue(next.textView.string.hasPrefix("LINE"))
+  }
+
+  func testClosedAndSupersededEditorsCannotReturnToTheCache() {
+    let cache = FileEditorCache()
+    let tab = UUID()
+    let replacement = FileTextView.Coordinator()
+    let old = FileTextView.Coordinator()
+    old.container = container
+    old.document = document
+    old.themeGeneration = 0
+    XCTAssertNil(cache.take(tab, for: document, theme: 0, owner: old))
+    XCTAssertNil(cache.take(tab, for: document, theme: 0, owner: replacement))
+    cache.park(tab, owner: old)
+    XCTAssertNil(cache.take(tab, for: document, theme: 0, owner: old))
+    cache.remove(tab)
+    cache.park(tab, owner: old)
+    XCTAssertNil(cache.take(tab, for: document, theme: 0, owner: replacement))
+  }
+
+  func testOnlyFourRecentlyHiddenEditorsAreKept() {
+    let cache = FileEditorCache()
+    let tabs = (0..<5).map { _ in UUID() }
+    coordinator.document = document
+    coordinator.themeGeneration = 0
+    for tab in tabs {
+      let editor = FileTextContainerView()
+      coordinator.container = editor
+      _ = cache.take(tab, for: document, theme: 0, owner: coordinator)
+      withExtendedLifetime(editor) { cache.park(tab, owner: coordinator) }
+    }
+    XCTAssertNil(cache.take(tabs[0], for: document, theme: 0, owner: coordinator))
+    XCTAssertNotNil(cache.take(tabs[1], for: document, theme: 0, owner: coordinator))
+    XCTAssertNil(cache.take(tabs[2], for: document, theme: 1, owner: coordinator))
+  }
+
   // MARK: - Taking the keyboard
 
   /// How many times the view told its tab it took the keyboard.
   private var keyboardTakenCount = 0
 
-  private func focusView(isFocused: Bool, takesKeyboard: Bool) -> FileTextView {
+  private func focusView(isFocused: Bool, takesKeyboard: Bool, isEditable: Bool = true)
+    -> FileTextView
+  {
     FileTextView(
-      document: document, isEditable: true, typography: EditorTypography(size: 12),
+      document: document, isEditable: isEditable, typography: EditorTypography(size: 12),
       tokens: ThemeTokens(preview: nil), themeGeneration: 0, label: "lines.txt",
       find: FileFindModel(), findKey: 1, isFocused: isFocused,
       takesKeyboard: takesKeyboard,
