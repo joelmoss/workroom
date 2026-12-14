@@ -481,9 +481,8 @@ struct AgentRow: Identifiable, Equatable {
     return "\(location) · \(now)"
   }
 
-  /// The row as it shows under a heading that names no status (By project's): a Working,
-  /// Finished or Failed row with nothing more to say says its state in words, since no heading
-  /// says it there. Any other row is as it is.
+  /// Under a project or a previous status, the heading doesn't say the row's current state.
+  /// A Working, Finished or Failed row with nothing more to say says it in words.
   func outsideStatusSection() -> AgentRow {
     guard rightNow == nil else { return self }
     var row = self
