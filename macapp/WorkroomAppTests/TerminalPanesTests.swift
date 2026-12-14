@@ -688,6 +688,23 @@ final class TerminalPanesTests: XCTestCase {
     XCTAssertEqual(s.tabs(for: target).first?.recognizedTool?.id, "gemini")
   }
 
+  /// The script is read (a sysctl) only while the tab has no tool: a TUI that animates its title
+  /// sends one per frame, and a recognised tool is latched until its command finishes.
+  func testTheScriptIsReadOnlyWhileTheTabHasNoTool() {
+    let s = makeSessions()
+    s.addTab(for: target)
+    let view = s.surface(s.tabs(for: target).first)!
+
+    view.foregroundProcessNameForTesting = "node"
+    view.foregroundScriptForTesting = "gemini"
+    view.handleTitleChange("◇  Ready (workroom)")
+    XCTAssertEqual(view.scriptReadsForTesting, 1)
+    view.handleTitleChange("✦  Working (workroom)")
+    view.handleTitleChange("◇  Ready again (workroom)")
+    XCTAssertEqual(view.scriptReadsForTesting, 1, "not once the tab has its tool")
+    XCTAssertEqual(s.tabs(for: target).first?.recognizedTool?.id, "gemini")
+  }
+
   /// Negative control: a script that is no curated tool leaves the interpreter's own logo.
   func testInterpreterRunningAnUnknownScriptKeepsItsOwnLogo() {
     let s = makeSessions()
