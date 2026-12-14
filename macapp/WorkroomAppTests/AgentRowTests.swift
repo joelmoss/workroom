@@ -185,19 +185,27 @@ final class AgentRowTests: XCTestCase {
     XCTAssertEqual(F.row(session).rightNow?.text, "Waiting for your permission")
   }
 
-  func testFailedAndFinishedRowsSayTheirMessage() {
+  /// With no message, their section's heading says it all, so the row doesn't say it again.
+  func testFailedAndFinishedRowsSayTheirMessageElseNothing() {
     XCTAssertEqual(
       F.row(F.session(error: F.record(.error, message: "API Error: 529"))).rightNow,
       AgentRow.RightNow(tone: .failed, text: "API Error: 529"))
-    XCTAssertEqual(
-      F.row(F.session(error: F.record(.error))).rightNow?.text, AgentRow.reportedAnError)
+    XCTAssertNil(F.row(F.session(error: F.record(.error))).rightNow)
     XCTAssertEqual(
       F.row(F.session(done: F.record(.done, message: "Opened PR #212"))).rightNow?.text,
       "Opened PR #212")
-    XCTAssertEqual(F.row(F.session(done: F.record(.done))).rightNow?.text, "Finished its turn")
+    XCTAssertNil(F.row(F.session(done: F.record(.done))).rightNow)
   }
 
-  func testAWorkingRowSaysItsToolElseASubagentsElseTheScreenElseWorking() {
+  /// An ended conversation's section says it ended, so the row doesn't say it again.
+  func testAnEndedRowHasNoRightNowLine() {
+    let agent = ProgramStatusAgent(program: "claude", ended: true)
+    let row = F.row(F.session(agent: agent))
+    XCTAssertEqual(row.group, .ended)
+    XCTAssertNil(row.rightNow)
+  }
+
+  func testAWorkingRowSaysItsToolElseASubagentsElseTheScreenElseNothing() {
     let sub = ProgramStatusSubagent(
       id: "a1", type: "Explore", tool: ProgramStatusAgentTool(name: "Grep", summary: "waitForURL"))
     var agent = ProgramStatusAgent(
@@ -218,7 +226,7 @@ final class AgentRowTests: XCTestCase {
         session: session, place: .fallback(for: session, hasTab: true),
         reader: ScreenReader(line: "Running cargo test")
       ).rightNow?.text, "Running cargo test")
-    XCTAssertEqual(F.row(session).rightNow?.text, "Working")
+    XCTAssertNil(F.row(session).rightNow, "its Working section says it already")
     XCTAssertEqual(
       AgentRow.toolLine(ProgramStatusAgentTool(name: "TodoWrite", summary: "TodoWrite")),
       "TodoWrite", "a summary that is only the tool's name")
