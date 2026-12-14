@@ -56,14 +56,19 @@ extension TextLayoutManager: NSTextStorageDelegate {
     if let edit = lineStorage.lineEdit(
       replacing: insertedStringRange, with: editedRange, in: textStorage.text)
     {
-      // Read before the edit is applied: the line's node changes in place.
+      // Read before the edit is applied: the line's node changes in place, and deleting lines
+      // can move another line's data into a node.
       let firstLength = edit.touched.first?.node.length ?? 0
+      let carried = colourCarried(by: edit, replacing: insertedStringRange)
       let applied =
         rebuildsLines(touched: edit.touched.count, inserted: edit.lengths.count)
         ? lineStorage.rebuild(edit, estimatedLineHeight: estimateLineHeight())
         : lineStorage.apply(
           edit, estimatedLineHeight: estimateLineHeight(), splitAt: insertedStringRange.location)
       for line in applied.gone { lineWidths.remove(line) }
+      if applied.edited == nil, let carried {
+        carryColour(carried, of: edit, to: editedRange)
+      }
       if let line = applied.edited {
         // A long line laid out a row at a time keeps its rows outside the edit (#893).
         let start = insertedStringRange.location - edit.start
@@ -102,6 +107,58 @@ extension TextLayoutManager: NSTextStorageDelegate {
     attachments.textUpdated(atOffset: editedRange.location, delta: delta)
 
     invalidateLayoutForRange(insertedStringRange, keeping: keptRows)
+  }
+
+  /// The old lines whose colour the new lines take, and where in them the edit starts and ends.
+  struct CarriedColour {
+    let first: TextLine
+    let before: Int
+    let last: TextLine
+    let after: Int
+  }
+
+  /// What ``carryColour(_:of:to:)`` needs of the lines `edit` touches, read before it is applied.
+  /// `old` is the text replaced, in the text before the edit. The text after the edit comes from
+  /// the line the replaced text ends in; a line after it that the edit joined on (a "\n" after a
+  /// "\r") is left without colour.
+  private func colourCarried(
+    by edit: TextLineStorage<TextLine>.LineEdit, replacing old: NSRange
+  ) -> CarriedColour? {
+    guard let first = edit.touched.first,
+      let last = edit.touched.last(where: { $0.textPos <= old.max })
+    else { return nil }
+    return CarriedColour(
+      first: first.node.data, before: old.location - first.textPos,
+      last: last.node.data, after: old.max - last.textPos)
+  }
+
+  /// The new lines `edit` put in place of the lines it touched take those lines' colour either
+  /// side of it (``ColourTable/replaced(first:before:last:after:into:lastNew:at:)``): Return at the
+  /// end of a line, or Backspace joining two, leaves both coloured until the text is parsed again.
+  /// `new` is the text that replaced the old.
+  private func carryColour(
+    _ carried: CarriedColour, of edit: TextLineStorage<TextLine>.LineEdit, to new: NSRange
+  ) {
+    let lastIndex = edit.index + edit.lengths.count - 1
+    guard !edit.lengths.isEmpty,
+      let firstNew = lineStorage.getLine(atIndex: edit.index),
+      let lastLine = lineStorage.getLine(atIndex: lastIndex)
+    else { return }
+    // The new line the text after the edit starts in. At the very end of the text no line holds
+    // the offset: the last line ends there. When the edit ends with a line break of its own, the
+    // text after it is a line the edit left as it was, so no new line has any.
+    let end =
+      lineStorage.getLine(atOffset: new.max)
+      ?? (new.max >= lineStorage.length ? lineStorage.getLine(atIndex: lineStorage.count - 1) : nil)
+    if let end, end.index >= edit.index, end.index <= lastIndex {
+      colourTable.replaced(
+        first: carried.first, before: carried.before, last: carried.last, after: carried.after,
+        into: firstNew.data, lastNew: end.data, at: new.max - end.range.location)
+    } else {
+      colourTable.replaced(
+        first: carried.first, before: carried.before, last: carried.last, after: Int.max,
+        into: firstNew.data, lastNew: lastLine.data, at: 0)
+    }
   }
 
   /// Whether an edit that replaces `touched` lines with `inserted` is cheaper done by building the

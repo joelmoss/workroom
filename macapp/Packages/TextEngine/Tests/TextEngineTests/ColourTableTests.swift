@@ -53,8 +53,10 @@ struct ColourTableTests {
     #expect(storage.string == "let a = 1\nlet b = 2\nlet c = 3\n")
   }
 
-  @Test("An edit clears only the lines it touches, and later lines keep their colour in place")
-  func editClearsOnlyTouchedLines() {
+  /// An edit leaves the colour either side of it where its text went, so a line doesn't flash
+  /// plain while the text is parsed again: only what the edit put has none.
+  @Test("An edit keeps the colour around it, moved with its text, and later lines keep theirs")
+  func editKeepsTheColourAroundIt() {
     let harness = EngineHarness(text: "aaa\nbbb\nccc\n")
     harness.colourTable.setColours(
       [
@@ -63,21 +65,47 @@ struct ColourTableTests {
         ColourSpan(range: NSRange(location: 8, length: 3), colour: Self.blue),
       ], in: NSRange(location: 0, length: 12))
 
-    // Typing on the first line clears it; the others shift with the text.
+    // Typing inside the first line: its span is cut around what was typed, which has none.
     harness.textView.replaceCharacters(in: NSRange(location: 1, length: 0), with: "XY")
-    #expect(spans(harness, line: 0).isEmpty)
+    #expect(
+      spans(harness, line: 0) == [NSRange(location: 0, length: 1), NSRange(location: 3, length: 2)])
     #expect(spans(harness, line: 1) == [NSRange(location: 6, length: 3)])
     #expect(spans(harness, line: 2) == [NSRange(location: 10, length: 3)])
 
-    // A newline splits line 1: both halves are touched, line 3 (was 2) keeps its colour.
+    // A newline splits line 1 ("bbb" at 6): each half keeps its part, line 3 (was 2) its own.
     harness.textView.replaceCharacters(in: NSRange(location: 7, length: 0), with: "\n")
-    #expect(spans(harness, line: 1).isEmpty)
-    #expect(spans(harness, line: 2).isEmpty)
+    #expect(spans(harness, line: 1) == [NSRange(location: 6, length: 1)])
+    #expect(spans(harness, line: 2) == [NSRange(location: 8, length: 2)])
     #expect(spans(harness, line: 3) == [NSRange(location: 11, length: 3)])
 
-    // Deleting the newline at the end of a line joins it with the next: that line is cleared.
-    harness.textView.replaceCharacters(in: NSRange(location: 10, length: 1), with: "")
-    #expect(spans(harness, line: 2).isEmpty)
+    // Deleting that newline joins the halves again, colour and all.
+    harness.textView.replaceCharacters(in: NSRange(location: 7, length: 1), with: "")
+    #expect(
+      spans(harness, line: 1) == [NSRange(location: 6, length: 1), NSRange(location: 7, length: 2)])
+  }
+
+  /// As a file tab was seen doing: Return at the end of a line, then Backspace, each took the
+  /// line's colour off until the next parse.
+  @Test("Return at the end of a line, and Backspace after it, keep the line's colour")
+  func returnAndBackspaceAtALinesEndKeepItsColour() {
+    let harness = EngineHarness(text: "let a = 1\nlet b = 2\n")
+    let colour = [
+      ColourSpan(range: NSRange(location: 0, length: 3), colour: Self.red),
+      ColourSpan(range: NSRange(location: 8, length: 1), colour: Self.blue),
+      ColourSpan(range: NSRange(location: 10, length: 3), colour: Self.red),
+    ]
+    harness.colourTable.setColours(colour, in: NSRange(location: 0, length: 20))
+
+    harness.textView.replaceCharacters(in: NSRange(location: 9, length: 0), with: "\n")
+    #expect(
+      spans(harness, line: 0) == [NSRange(location: 0, length: 3), NSRange(location: 8, length: 1)])
+    #expect(spans(harness, line: 1).isEmpty, "the new, empty line")
+    #expect(spans(harness, line: 2) == [NSRange(location: 11, length: 3)])
+
+    harness.textView.replaceCharacters(in: NSRange(location: 9, length: 1), with: "")
+    #expect(
+      spans(harness, line: 0) == [NSRange(location: 0, length: 3), NSRange(location: 8, length: 1)])
+    #expect(spans(harness, line: 1) == [NSRange(location: 10, length: 3)])
   }
 
   /// The lines an edit leaves as they were keep their colour, so a highlighter that recolours only
@@ -107,7 +135,9 @@ struct ColourTableTests {
     #expect(spans(harness, line: 0) == [NSRange(location: 0, length: 3)])
   }
 
-  @Test("Typing at the start or end of a line clears that line, not its neighbour")
+  /// What is typed has no colour until it is parsed; the line keeps the rest, and its neighbour
+  /// is untouched.
+  @Test("Typing at the start or end of a line leaves what was typed plain, not its neighbour")
   func typingAtLineEdges() {
     let harness = EngineHarness(text: "aaa\nbbb\nccc")
     func colourAll() {
@@ -121,12 +151,12 @@ struct ColourTableTests {
     colourAll()
     harness.textView.replaceCharacters(in: NSRange(location: 4, length: 0), with: "x")
     #expect(spans(harness, line: 0) == [NSRange(location: 0, length: 3)])
-    #expect(spans(harness, line: 1).isEmpty)
+    #expect(spans(harness, line: 1) == [NSRange(location: 5, length: 3)], "after the x")
     harness.textView.replaceCharacters(in: NSRange(location: 4, length: 1), with: "")
 
     colourAll()
     harness.textView.replaceCharacters(in: NSRange(location: 3, length: 0), with: "x")
-    #expect(spans(harness, line: 0).isEmpty)
+    #expect(spans(harness, line: 0) == [NSRange(location: 0, length: 3)], "before the x")
     #expect(spans(harness, line: 1) == [NSRange(location: 5, length: 3)])
     harness.textView.replaceCharacters(in: NSRange(location: 3, length: 1), with: "")
 
@@ -134,7 +164,7 @@ struct ColourTableTests {
     colourAll()
     harness.textView.replaceCharacters(in: NSRange(location: 11, length: 0), with: "x")
     #expect(spans(harness, line: 1) == [NSRange(location: 4, length: 3)])
-    #expect(spans(harness, line: 2).isEmpty)
+    #expect(spans(harness, line: 2) == [NSRange(location: 8, length: 3)], "before the x")
   }
 
   @Test("Setting colour replaces whole lines and clips spans to them")
