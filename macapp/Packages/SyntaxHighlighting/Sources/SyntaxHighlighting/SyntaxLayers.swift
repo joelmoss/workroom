@@ -81,10 +81,31 @@ final class SyntaxLayers {
     }
   }
 
+  /// Only made at last release, when no query can still use these pointers. Hand off the
+  /// regions array as-is so even finding the lazily parsed trees happens off the main thread.
+  private struct Cleanup: @unchecked Sendable {
+    let tree: OpaquePointer
+    let regions: [Region]
+    let parser: OpaquePointer?
+
+    func destroy() {
+      ts_tree_delete(tree)
+      for region in regions { if let layer = region.layer { ts_tree_delete(layer.tree) } }
+      if let parser { ts_parser_delete(parser) }
+    }
+  }
+
+  private static let cleanupQueue = DispatchQueue(
+    label: "SyntaxHighlighting.treeCleanup", qos: .utility)
+
   deinit {
-    ts_tree_delete(host.tree)
-    for region in regions { if let layer = region.layer { ts_tree_delete(layer.tree) } }
-    if let parser { ts_parser_delete(parser) }
+    let cleanup = Cleanup(tree: host.tree, regions: regions, parser: parser)
+    if Thread.isMainThread {
+      Self.cleanupQueue.async { cleanup.destroy() }
+    } else {
+      // Background parses can reclaim their memory immediately, without queuing behind others.
+      cleanup.destroy()
+    }
   }
 
   /// The embedded layers parsed so far, ascending. For tests.

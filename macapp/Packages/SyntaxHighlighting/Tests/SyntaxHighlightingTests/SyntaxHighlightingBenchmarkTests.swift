@@ -86,6 +86,7 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
   // range highlights to nothing; why_new=file tabs query a range of a parsed document, which the
   // whole-file timing above doesn't time; seam=none; no_claim=any speed threshold.
   func testDocumentRangeTimings() throws {
+    XCTAssertTrue(Thread.isMainThread, "The last release must run on the editor's thread")
     let fixtures: [(name: String, grammar: GrammarID, source: (Int) -> String, bytes: Int)] = [
       ("swift 1 MB", .swift, Self.swiftSource, 1_000_000),
       ("swift 8 MB", .swift, Self.swiftSource, 8_000_000),
@@ -113,6 +114,14 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
         XCTAssertGreaterThan(captureCount, 0, "\(name) at \(location) highlighted to nothing")
       }
       record("\(name) range of 8 KB", elapsed, spans: captureCount)
+
+      // What the editor waits for when it replaces a parse, including any lazy layers above.
+      let isReleased = { [weak document] in document == nil }
+      let drop = DispatchTime.now()
+      withExtendedLifetime(consume document) {}
+      let release = Double(DispatchTime.now().uptimeNanoseconds - drop.uptimeNanoseconds) / 1e6
+      XCTAssertTrue(isReleased())
+      record("\(name) main-thread release", [release], spans: 0)
     }
     print("\n=== Syntax document benchmark (release) ===")
     for line in lines { print(line) }
