@@ -51,13 +51,17 @@ enum ProcessEnvironment {
     "fish", "dash", "env",
   ]
 
+  /// Whether a program name or path is one of `interpreters`, a version suffix aside
+  /// ("python3.12" is "python"), case aside: framework Python's `proc_name` is "Python".
+  static func isInterpreter(_ program: String) -> Bool {
+    let name = (program as NSString).lastPathComponent.lowercased()
+    let trimmed = String(name.reversed().drop { $0.isNumber || $0 == "." }.reversed())
+    return interpreters.contains(name) || interpreters.contains(trimmed)
+  }
+
   static func command(fromArgv argv: [String]) -> String? {
     guard let first = argv.first else { return nil }
-    let name = (first as NSString).lastPathComponent
-    let trimmed = String(name.reversed().drop { $0.isNumber || $0 == "." }.reversed())
-    if interpreters.contains(name) || interpreters.contains(trimmed),
-      let script = argv.dropFirst().first(where: { !$0.hasPrefix("-") })
-    {
+    if isInterpreter(first), let script = argv.dropFirst().first(where: { !$0.hasPrefix("-") }) {
       return script
     }
     return first

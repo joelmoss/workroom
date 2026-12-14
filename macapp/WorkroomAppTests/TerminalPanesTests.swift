@@ -675,6 +675,31 @@ final class TerminalPanesTests: XCTestCase {
     XCTAssertNil(s.tabs(for: target).first?.recognizedTool, "command_finished clears the icon")
   }
 
+  /// A coding agent shipped as a node script (gemini, pi) has `proc_name` "node": its tab shows the
+  /// script's logo, not Node's, even under a title of its own that names neither.
+  func testToolRunByAnInterpreterIsKnownByItsScript() {
+    let s = makeSessions()
+    s.addTab(for: target)
+    let view = s.surface(s.tabs(for: target).first)!
+
+    view.foregroundProcessNameForTesting = "node"
+    view.foregroundScriptForTesting = "gemini"
+    view.handleTitleChange("◇  Ready (workroom)")
+    XCTAssertEqual(s.tabs(for: target).first?.recognizedTool?.id, "gemini")
+  }
+
+  /// Negative control: a script that is no curated tool leaves the interpreter's own logo.
+  func testInterpreterRunningAnUnknownScriptKeepsItsOwnLogo() {
+    let s = makeSessions()
+    s.addTab(for: target)
+    let view = s.surface(s.tabs(for: target).first)!
+
+    view.foregroundProcessNameForTesting = "node"
+    view.foregroundScriptForTesting = "server.js"
+    view.handleTitleChange("node server.js")
+    XCTAssertEqual(s.tabs(for: target).first?.recognizedTool?.id, "node")
+  }
+
   /// A foreground command not in the curated `ToolLogoRegistry` (issue #141 follow-up) is tallied
   /// exactly once per new title — not per repaint of the same still-unrecognized command — and a
   /// recognized command (e.g. "git") is never tallied at all.

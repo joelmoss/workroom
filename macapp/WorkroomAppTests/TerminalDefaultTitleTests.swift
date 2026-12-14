@@ -86,6 +86,14 @@ final class TerminalDefaultTitleTests: XCTestCase {
     XCTAssertEqual(ProcessEnvironment.command(fromArgv: ["vim", "notes.txt"]), "vim")
   }
 
+  func testInterpretersAreKnownWhateverTheirVersionOrCase() {
+    XCTAssertTrue(ProcessEnvironment.isInterpreter("node"))
+    XCTAssertTrue(ProcessEnvironment.isInterpreter("/opt/homebrew/bin/python3.12"))
+    XCTAssertTrue(ProcessEnvironment.isInterpreter("Python"), "framework Python's proc_name")
+    XCTAssertFalse(ProcessEnvironment.isInterpreter("gemini"))
+    XCTAssertFalse(ProcessEnvironment.isInterpreter("vim"))
+  }
+
   func testADaemonBackedPanesProgramIsItsSessionsCommand() {
     let descriptor = SessionDescriptor(
       identifier: SessionIdentifier(UUID()), shellProcessID: 1, ttyDevice: 0,
