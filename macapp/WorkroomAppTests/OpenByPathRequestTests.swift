@@ -271,4 +271,48 @@ final class OpenByPathRequestTests: XCTestCase {
     opener.checkWaits()
     XCTAssertEqual(reports.last?.1, .closed(saved: false))
   }
+
+  // MARK: A file from another app (#949, ADR 0092)
+
+  /// With no pane calling, a file in no working tree opens by its path in the adopting target,
+  /// where it would otherwise open nowhere.
+  func testAFileFromAnotherAppOpensInItsAdopter() async throws {
+    let holder = Holder(target: target)
+    let opener = opener([holder])
+    var opening = FilesFromOtherApps.opening(
+      "/etc/hosts", adopter: .init(holder: holder, target: target))
+    var landed: OpenByPath.Opened?
+    opener.open(opening) { landed = $0 }
+    await opener.resolving?.value
+    XCTAssertEqual(landed?.target.id, target.id)
+    guard case .file(let file)? = fileTabs(holder).first?.content else {
+      return XCTFail("no file tab")
+    }
+    XCTAssertTrue(file.byPath)
+    XCTAssertFalse(file.isPreview)
+
+    // Without the adopter, as from no pane, it opens nowhere.
+    opening.adopter = nil
+    var nowhere: OpenByPath.Opened? = landed
+    opener.open(opening) { nowhere = $0 }
+    await opener.resolving?.value
+    XCTAssertNil(nowhere)
+  }
+
+  /// The working tree that holds a file owns it, adopter or not: one buffer per file.
+  func testAWorkingTreeOwnsAFileBeforeTheAdopter() {
+    let adopting = TerminalTarget(
+      id: .standalone(UUID()), title: "Terminal", path: "/Users/me", isMissing: false)
+    let holder = Holder(target: adopting)
+    let opening = FilesFromOtherApps.opening(
+      "/w/a/lib/x.rb", adopter: .init(holder: holder, target: adopting))
+    let opener = opener([])
+    let candidates = opener.candidates(for: opening)
+    XCTAssertEqual(candidates.map(\.id), [adopting.id], "the adopter's target is weighed")
+    let owner = opener.owner(
+      of: opening,
+      among: candidates + [.init(id: workroomID, folder: "/w/a", root: nil)], resolved: nil)
+    XCTAssertEqual(owner?.0, workroomID)
+    XCTAssertEqual(owner?.1.path, "lib/x.rb")
+  }
 }

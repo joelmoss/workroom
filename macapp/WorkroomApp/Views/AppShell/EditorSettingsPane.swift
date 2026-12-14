@@ -46,6 +46,8 @@ struct EditorSettingsPane: View {
 
   var body: some View {
     Form {
+      DefaultAppSection()
+
       Section {
         Picker("Font", selection: shownFamily) {
           // As Settings ▸ Terminal lists it: the font Workroom bundles, first.
@@ -252,6 +254,112 @@ struct EditorSettingsPane: View {
     families = await Task.detached(priority: .userInitiated) {
       TerminalFontCatalog.monospacedFamilies()
     }.value
+  }
+}
+
+/// Settings ▸ Editor's Default app group (#949, ADR 0092): this build as the Mac's default app for
+/// text files. What it shows is read from Launch Services each time the pane appears and the app
+/// becomes active, so a change made in Finder's Get Info shows too.
+private struct DefaultAppSection: View {
+  @State private var defaults = TextFileDefaults()
+  @State private var state: TextFileDefaults.State = .off
+  @State private var working = false
+  @State private var failed = 0
+
+  private var appName: String {
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Workroom"
+  }
+
+  private var isOn: Binding<Bool> {
+    Binding(
+      get: { state != .off },
+      set: { on in apply { on ? await defaults.turnOn() : await defaults.turnOff() } })
+  }
+
+  var body: some View {
+    Section {
+      VStack(alignment: .leading, spacing: Spacing.xs) {
+        HStack(spacing: Spacing.s) {
+          Toggle("Open text files in \(appName)", isOn: isOn)
+            .disabled(!defaults.isAllowed || working)
+            .help(
+              defaults.isAllowed
+                ? "Make \(appName) the app that opens text and source code files."
+                : "A development build can't be the default app for text files."
+            )
+            .accessibilityValue(Text(accessibilityState))
+            .accessibilityIdentifier("settings.control.textFilesDefaultApp")
+          if working {
+            ProgressView().controlSize(.small).accessibilityLabel("Changing the default app")
+          }
+        }
+        Text(caption)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+        if case .mixed = state, defaults.isAllowed {
+          Button("Set for All Text Files") { apply { await defaults.turnOn() } }
+            .disabled(working)
+            .help("Make \(appName) the default for the text file types it doesn't open yet.")
+            .accessibilityIdentifier("settings.control.textFilesDefaultAppAll")
+        }
+        if failed > 0 {
+          Label(
+            "\(failed) file \(failed == 1 ? "type" : "types") couldn't be changed. Try again, or "
+              + "use Get Info in Finder.", systemImage: "exclamationmark.triangle"
+          )
+          .font(.caption)
+          .foregroundStyle(.orange)
+          .accessibilityIdentifier("settings.textFilesDefaultApp.failed")
+        }
+      }
+    } header: {
+      Text("Default App")
+    }
+    .onAppear(perform: refresh)
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
+    {
+      _ in refresh()
+    }
+  }
+
+  private var caption: String {
+    guard defaults.isAllowed else {
+      return "Only Workroom and Workroom Nightly can open text files from Finder. This is "
+        + "\(appName)."
+    }
+    switch state {
+    case .on, .off:
+      return "Finder and the open command will open text files in a file tab. Turning it off "
+        + "gives each type back to the app it had."
+    case .mixed(let claimed, let total):
+      return "\(appName) opens \(claimed) of the \(total) text file types. Another app, or "
+        + "Get Info in Finder, has the rest."
+    }
+  }
+
+  private var accessibilityState: String {
+    switch state {
+    case .on: return "On"
+    case .off: return "Off"
+    case .mixed(let claimed, let total): return "On for \(claimed) of \(total) file types"
+    }
+  }
+
+  private func refresh() {
+    guard !working else { return }
+    state = defaults.state
+  }
+
+  private func apply(_ change: @escaping () async -> Int) {
+    guard !working else { return }
+    working = true
+    failed = 0
+    Task {
+      failed = await change()
+      working = false
+      state = defaults.state
+    }
   }
 }
 

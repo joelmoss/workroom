@@ -12,7 +12,8 @@ import WorkroomVCS
 ///
 /// - **Owner.** The file belongs to the root or workroom whose working tree holds it
 ///   (`OpenByPathOwner`), and opens where that target is shown. A path in no working tree belongs
-///   to the caller's target; from no pane, it opens nowhere (`NoTarget`).
+///   to the caller's target; a file from another app's, to its adopter (`FilesFromOtherApps`,
+///   ADR 0092); from no pane, it opens nowhere (`NoTarget`).
 /// - **Window.** Beside the caller's pane when the owner is the caller's target: a tab in its
 ///   strip, or a split beside it. Else the frontmost window showing the owner. Else a new window
 ///   for the owner (owner decision, 2026-12-12).
@@ -50,8 +51,8 @@ final class OpenByPath {
   var windowsChanged: () -> AnyPublisher<Void, Never> = {
     WindowRegistry.shared.$windowsChanged.dropFirst().map { _ in () }.eraseToAnyPublisher()
   }
-  /// Opens a file of this Mac in its default app. A seam for tests.
-  var openInDefaultApp: (URL) -> Void = { NSWorkspace.shared.open($0) }
+  /// Opens a file of this Mac in its default app, never Workroom (ADR 0092). A seam for tests.
+  var openInDefaultApp: (URL) -> Void = { TextFileDefaults.openOutsideWorkroom($0) }
   /// Shows a file or folder of this Mac in Finder. A seam for tests.
   var revealInFinder: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
   /// How often a `--wait` checks whether its file is still shown.
@@ -87,6 +88,15 @@ final class OpenByPath {
     var real: String? = nil
     /// A ⌘-click, which means its pane: once the pane has closed it opens nothing.
     var isClick = false
+    /// A file from another app, which no pane calls (ADR 0092): the target that takes it when no
+    /// working tree holds it, as a caller's target would. Nil for every other open.
+    var adopter: Adopter? = nil
+
+    /// The target a file from another app opens in when no working tree holds it, and its holder.
+    struct Adopter {
+      let holder: any TerminalRequestHolder
+      let target: TerminalTarget
+    }
 
     /// This opening, its caller dropped when the caller's pane has closed meanwhile, so it opens
     /// by the owner rule alone; nil for a click, which then opens nothing.
@@ -440,6 +450,11 @@ final class OpenByPath {
     if let caller = opening.caller, caller.target.id == ownerID {
       return done(show(caller.holder, caller.target, caller.tab, opening.split))
     }
+    if let adopter = opening.adopter, adopter.target.id == ownerID {
+      return deferred(adopter.holder, adopter.target) {
+        done(show(adopter.holder, adopter.target, nil, nil))
+      }
+    }
     // The frontmost window showing the owner.
     let order = NSApp.orderedWindows
     let showing = holders().compactMap { holder -> (any TerminalRequestHolder, Int)? in
@@ -454,20 +469,28 @@ final class OpenByPath {
       return deferred(holder, target) { done(show(holder, target, nil, nil)) }
     }
     // A new window for the owner.
-    guard let openWindow = newWindowOpener() else { return done(nil) }
+    let asked = inNewWindow { [weak self] store in
+      guard let target = store.terminalTarget(forID: ownerID),
+        let sid = store.sidebarID(for: ownerID)
+      else { return done(nil) }
+      store.applyLocation(target: sid, tab: nil, recordHistory: true)
+      self?.deferred(store, target) { done(show(store, target, nil, nil)) }
+    }
+    if !asked { done(nil) }
+  }
+
+  /// Opens a new window and runs `open` with its store once it is up, in the order windows were
+  /// asked for. False, running nothing, before the first window is up.
+  @discardableResult
+  func inNewWindow(_ open: @escaping (AppStore) -> Void) -> Bool {
+    guard let openWindow = newWindowOpener() else { return false }
     let before = Set(holders().compactMap { ($0 as? AppStore).map(ObjectIdentifier.init) })
-    pendingWindows.append(
-      PendingWindow(before: before) { [weak self] store in
-        guard let target = store.terminalTarget(forID: ownerID),
-          let sid = store.sidebarID(for: ownerID)
-        else { return done(nil) }
-        store.applyLocation(target: sid, tab: nil, recordHistory: true)
-        self?.deferred(store, target) { done(show(store, target, nil, nil)) }
-      })
+    pendingWindows.append(PendingWindow(before: before, open: open))
     if newWindow == nil {
       newWindow = windowsChanged().sink { [weak self] in self?.windowsCameUp() }
     }
     openWindow(WindowSeed(id: UUID(), restore: false))
+    return true
   }
 
   /// A new window waited for: the stores that were up when it was asked, and what opens in it.
@@ -542,7 +565,9 @@ final class OpenByPath {
     if let owned = owner(real) {
       return (owned.id, owned.relative.map { FileDescriptor(path: $0, isPreview: false) } ?? byPath)
     }
-    guard let caller = opening.caller else { return nil }
+    guard let caller = opening.caller else {
+      return opening.adopter.map { ($0.target.id, byPath) }
+    }
     return (caller.target.id, byPath)
   }
 
@@ -569,6 +594,12 @@ final class OpenByPath {
       seen.insert(caller.target.id).inserted
     {
       candidates.append(.init(id: caller.target.id, folder: caller.target.path, root: nil))
+    }
+    // So does a file from another app's adopting target.
+    if let adopter = opening.adopter, adopter.target.hostID == opening.host,
+      seen.insert(adopter.target.id).inserted
+    {
+      candidates.append(.init(id: adopter.target.id, folder: adopter.target.path, root: nil))
     }
     return candidates
   }

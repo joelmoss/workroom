@@ -233,6 +233,11 @@ extension Defaults.Keys {
   /// Whether a Markdown file opens rendered (its preview) rather than as source, unless its tab's
   /// Source/Preview switch says otherwise: Settings ▸ Editor.
   static let markdownOpensPreview = Key<Bool>("markdownOpensPreview", default: true, suite: .app)
+  /// The app each text file type had before Settings ▸ Editor's Open text files in Workroom made
+  /// Workroom its default, by type identifier, as the app's path: turning it off gives each back
+  /// (#949, ADR 0092).
+  static let textFileAppsBefore = Key<[String: String]>(
+    "textFileAppsBefore", default: [:], suite: .app)
 
   /// The host options every boxd and exe.dev workroom is created with (#575, ADR 0065), keyed by
   /// `HostKind.hostOptionsKey`: Settings ▸ Remote Hosts.

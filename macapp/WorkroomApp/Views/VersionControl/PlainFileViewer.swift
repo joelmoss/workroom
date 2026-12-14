@@ -272,7 +272,8 @@ struct PlainFileViewer: View {
             .help("Show the file in Finder")
             .accessibilityIdentifier("file.unshowable.revealInFinder")
         } else {
-          Button("Open with Default App") { NSWorkspace.shared.open(url) }
+          // Never Workroom itself, when it is the default (ADR 0092): the file would come back here.
+          Button("Open with Default App") { TextFileDefaults.openOutsideWorkroom(url) }
             .buttonStyle(.borderedProminent)
             .help("Open the file in the app macOS opens it with")
             .accessibilityIdentifier("file.unshowable.openDefault")
