@@ -362,7 +362,11 @@ final class AgentsList {
     var placed = Set<UUID>()
     var held = previous.map { section -> Section in
       var section = section
-      section.rows = section.rows.compactMap { fresh[$0.id] }
+      section.rows = section.rows.compactMap { previous in
+        guard let row = fresh[previous.id] else { return nil }
+        // Until the row moves, its old heading may name the wrong status.
+        return section.status == row.group ? row : row.outsideStatusSection()
+      }
       placed.formUnion(section.rows.map(\.id))
       return section
     }

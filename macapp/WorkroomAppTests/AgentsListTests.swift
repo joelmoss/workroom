@@ -189,9 +189,38 @@ final class AgentsListTests: XCTestCase {
     list.update([answered, second, working, newcomer])
     XCTAssertEqual(ids(list), [[first.id, second.id, newcomer.id], [working.id]])
     XCTAssertEqual(list.sections[0].rows[0].group, .working, "its content is fresh")
+    XCTAssertEqual(list.sections[0].rows[0].rightNow?.text, AgentRow.working)
 
     list.isPointerInside = false
     XCTAssertEqual(ids(list), [[newcomer.id, second.id], [first.id, working.id]])
+  }
+
+  func testRowsSayTheirNewStatusWhileHeldUnderWorking() {
+    let finished = F.session(working: true)
+    let failed = F.session(working: true)
+    let opened = F.session(working: true)
+    let working = F.session(working: true)
+    let list = list()
+    list.update([finished, failed, opened, working])
+    list.isPointerInside = true
+    list.update([
+      F.session(id: finished.id, done: F.record(.done)),
+      F.session(id: failed.id, error: F.record(.error)),
+      F.session(id: opened.id, done: F.record(.done, message: "Opened PR #212")),
+      working,
+    ])
+
+    XCTAssertEqual(list.sections.map(\.status), [.working])
+    let held = list.sections.flatMap(\.rows)
+    XCTAssertEqual(held.first { $0.id == finished.id }?.rightNow?.text, AgentRow.finishedItsTurn)
+    XCTAssertEqual(held.first { $0.id == failed.id }?.rightNow?.text, AgentRow.reportedAnError)
+    XCTAssertEqual(held.first { $0.id == opened.id }?.rightNow?.text, "Opened PR #212")
+    XCTAssertNil(held.first { $0.id == working.id }?.rightNow)
+
+    list.isPointerInside = false
+    XCTAssertEqual(list.sections.map(\.status), [.failed, .working, .finished])
+    XCTAssertEqual(
+      list.sections.flatMap(\.rows).compactMap(\.rightNow).map(\.text), ["Opened PR #212"])
   }
 
   // MARK: Clear All
