@@ -617,7 +617,7 @@ final class FileDocument {
   @ObservationIgnored private var reading: Task<Void, Never>?
   @ObservationIgnored private var saving: Task<Void, Never>?
   @ObservationIgnored private var writingRevision: Int?
-  @ObservationIgnored private var saveAgain = false
+  @ObservationIgnored private var pendingSave: SaveRequest?
   /// Bumped by each save that lands: a read begun before one is stale.
   @ObservationIgnored private var saves = 0
   @ObservationIgnored private var hasRead = false
@@ -646,8 +646,7 @@ final class FileDocument {
   @ObservationIgnored private var hasBackup = false
   /// The restore of a backup, from launch.
   @ObservationIgnored private var restoringBackup: Task<Void, Never>?
-  /// Bumped as each save takes the text it writes, after the save rules' edits: an edit after it
-  /// is not in that save. For tests.
+  /// Bumped as each write starts, after the save rules' edits. For tests.
   @ObservationIgnored private(set) var writesStarted = 0
   /// Whether the file's indentation has been looked for: once, when it opens.
   @ObservationIgnored private var hasDetectedIndent = false
@@ -715,11 +714,17 @@ final class FileDocument {
     return location
   }
 
+  struct DecodedText: Sendable {
+    let text: String
+    let byteOrderMark: Bool
+    let roundTrips: Bool
+  }
+
   /// The immutable result of a read. Decode, check the encoding and sample indentation together,
   /// before returning to the main actor. A later Reload can reuse the same decoded text.
   struct PreparedFile: Sendable {
     let contents: FileContents
-    let decoded: (text: String, byteOrderMark: Bool, roundTrips: Bool)?
+    let decoded: DecodedText?
     let indent: DetectedIndent?
 
     nonisolated init(_ contents: FileContents, detectIndent: Bool) {
@@ -1044,20 +1049,19 @@ final class FileDocument {
   /// What a file's bytes show as. Nil for a file that isn't text (a NUL in its first 8 KB). A UTF-8
   /// file's text is exact, its byte order mark set aside; any other is shown as Windows Latin 1,
   /// read-only, since a save of it couldn't give back the same bytes (`roundTrips`).
-  nonisolated static func decode(_ data: Data) -> (
-    text: String, byteOrderMark: Bool, roundTrips: Bool
-  )? {
+  nonisolated static func decode(_ data: Data) -> DecodedText? {
     if data.prefix(8192).contains(0) { return nil }
     let byteOrderMark = data.starts(with: byteOrderMarkBytes)
     let body = byteOrderMark ? data.dropFirst(byteOrderMarkBytes.count) : data[...]
     if let text = String(data: body, encoding: .utf8) {
       // `String` keeps every byte of valid UTF-8 (CR, CRLF, no final newline), but check, since a
       // save writes the text back.
-      return (text, byteOrderMark, Data(text.utf8) == body)
+      return DecodedText(
+        text: text, byteOrderMark: byteOrderMark, roundTrips: Data(text.utf8) == body)
     }
     let text =
       String(data: data, encoding: .windowsCP1252) ?? String(decoding: data, as: UTF8.self)
-    return (text, false, false)
+    return DecodedText(text: text, byteOrderMark: false, roundTrips: false)
   }
 
   /// The whole text, from a read: every view takes it, and the undo history goes, since its edits
@@ -1140,7 +1144,7 @@ final class FileDocument {
     // Undo can return to the previous disk text while a different snapshot is on its way.
     // Keep the buffer in the close guard until we know which bytes actually landed.
     let dirty =
-      writingRevision != nil || savedTextUnknown || text.length != savedText.length
+      isSaving || savedTextUnknown || text.length != savedText.length
       || !text.isEqual(to: savedText as String)
     defer { backupChanged() }
     guard dirty != isDirty else { return }
@@ -1335,6 +1339,13 @@ final class FileDocument {
 
   // MARK: Saving
 
+  /// The latest explicit Save not yet sent to the writer. A slow .editorconfig read or a
+  /// previous write must never pull subsequent typing into this request.
+  private struct SaveRequest {
+    let revision: Int
+    let text: String
+  }
+
   /// Saves the text: through the daemon of the host that holds the file, guarded by the hash of
   /// what it last loaded or saved (ADR 0088). Typing goes on while it runs. Its dirty mark goes
   /// only once the write is confirmed and the text still matches what was written.
@@ -1344,21 +1355,21 @@ final class FileDocument {
   /// A file deleted on disk is created again, clean buffer or not, in its folder if that is still
   /// there (#897). After Keep Mine, the file it kept over is what the save replaces.
   ///
-  /// First it reads the `.editorconfig` files again, and makes the edits the save rules ask for
-  /// (#900): trailing whitespace trimmed, a final newline added. They are made to the buffer, so
-  /// its tabs show what was written, as one step that ⌘Z takes back.
+  /// It reads the `.editorconfig` files again and applies their rules to the requested text
+  /// (#900). If the buffer still holds that revision, its tabs show those edits as one undo step.
   @discardableResult
   func save(overwriting diskSHA256: String? = nil) -> Task<Void, Never>? {
     guard isEditable else { return nil }
     if let saving {
-      // While reading .editorconfig the save will already include every edit. After the
-      // snapshot, coalesce explicit requests only; typing alone never requests a write.
-      if let writingRevision, revision != writingRevision, diskSHA256 == nil { saveAgain = true }
+      if diskSHA256 == nil, revision != (pendingSave?.revision ?? writingRevision) {
+        pendingSave = SaveRequest(revision: revision, text: snapshot)
+      }
       return saving
     }
     guard hasSomethingToSave || diskSHA256 != nil else { return nil }
     let key = key
     let router = owner?.router ?? .shared
+    pendingSave = SaveRequest(revision: revision, text: snapshot)
     isSaving = true
     conflict = nil
     let task = Task { [weak self] in
@@ -1374,7 +1385,9 @@ final class FileDocument {
         self.showsSaving = false
         self.saving = nil
         self.isSaving = false
-        self.saveAgain = false
+        self.pendingSave = nil
+        self.writingRevision = nil
+        self.updateDirty()
         if self.checkAfterSave {
           self.checkAfterSave = false
           Task { await self.checkDisk() }
@@ -1383,11 +1396,10 @@ final class FileDocument {
       // One task for the entire sequence, so a close waits for the last acknowledgement.
       var overwrite = diskSHA256
       repeat {
-        self.saveAgain = false
         guard await self.write(key: key, router: router, overwriting: overwrite) else { return }
         // A follow-up always guards against the bytes just confirmed, never an old override.
         overwrite = nil
-      } while self.saveAgain && self.isDirty && self.key == key
+      } while self.pendingSave != nil && self.key == key
     }
     saving = task
     return task
@@ -1430,17 +1442,24 @@ final class FileDocument {
     key: FileDocuments.Key, router: RepositoryRouter, overwriting overwrite: String?
   ) async -> Bool {
     await readEditorConfig(connecting: false)
-    guard isEditable, self.key == key else { return false }
+    guard isEditable, self.key == key, let request = pendingSave else { return false }
+    pendingSave = nil
     let rules = EditorRulesResolver.saveRules(
       config: editorConfig, settings: EditorSettings.current)
-    if rules.trimTrailingWhitespace || rules.insertFinalNewline {
-      applySaveEdits(rules.edits(for: text as String))
+    let edits = rules.edits(for: request.text)
+    let snapshot: String
+    if !edits.isEmpty, revision == request.revision {
+      applySaveEdits(edits)
+      snapshot = text as String
+      writingRevision = revision
+    } else {
+      // The edit ranges belong to the requested revision, not the newer live buffer.
+      snapshot = edits.isEmpty ? request.text : SaveRules.applying(edits, to: request.text)
+      writingRevision = request.revision
     }
-    let snapshot = text.copy() as! NSString
-    writingRevision = revision
     writesStarted &+= 1
     var bytes = byteOrderMark ? Self.byteOrderMarkBytes : Data()
-    bytes.append(contentsOf: (snapshot as String).utf8)
+    bytes.append(contentsOf: snapshot.utf8)
     let expected: FileWriteGuard
     if let overwrite {
       expected = .sha256(overwrite)
@@ -1458,8 +1477,6 @@ final class FileDocument {
     } catch {
       result = .failure(error)
     }
-    let editedDuringWrite = writingRevision != revision
-    writingRevision = nil
     switch result {
     case .success(let written):
       saves &+= 1
@@ -1467,14 +1484,13 @@ final class FileDocument {
       owner?.noteSaved(self.key)
       savedSHA256 = written.sha256
       savedMode = written.mode
-      savedText = snapshot
+      savedText = snapshot as NSString
       savedTextUnknown = false
       saveFailure = nil
       conflict = nil
       keptOver = nil
       keptOverUnread = false
       settle(.inStep)
-      updateDirty()
       return true
     case .failure(FileServiceError.conflict(let diskSHA256)):
       // Kept over a file too large to read, whose hash was unknown, this asks: the file may have
@@ -1488,7 +1504,6 @@ final class FileDocument {
     case .failure(let error):
       saveFailure = FileSaveFailure(error)
     }
-    if editedDuringWrite { updateDirty() }
     return false
   }
 
@@ -1524,7 +1539,7 @@ final class FileDocument {
 
   /// The document is let go: its parse stops, and its views stop mirroring.
   func close() {
-    saveAgain = false
+    pendingSave = nil
     backingUp?.cancel()
     backingUp = nil
     parse?.cancel()

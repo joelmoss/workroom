@@ -19,7 +19,8 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
 
   /// A repository holding `files`, and a `FileDocuments` whose router reaches it by `route`.
   private func documents(
-    _ files: [String: Data], route: Route, backups: FileBackupStore? = nil
+    _ files: [String: Data], route: Route, backups: FileBackupStore? = nil,
+    writeGate: AsyncStream<Void>? = nil
   ) async throws -> (FileDocuments, URL, RepositoryLocation?) {
     func made(_ router: RepositoryRouter) -> FileDocuments {
       FileDocuments(router: router, backups: backups, backupInterval: .milliseconds(100))
@@ -36,7 +37,10 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     case .local:
       let router = RepositoryRouter(
         localFiles: { try connection.files(context: $0) },
-        localFileWriter: { try XCTUnwrap(connection.files(context: $0) as? FileWriting) })
+        localFileWriter: { context in
+          if let writeGate { for await _ in writeGate {} }
+          return try XCTUnwrap(connection.files(context: context) as? FileWriting)
+        })
       return (made(router), root, nil)
     case .host:
       let hostID = UUID()
@@ -80,6 +84,19 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
   }
 
   // MARK: Saving
+
+  /// Hold the daemon write until the test has edited the buffer and requested any follow-up.
+  private func duringFirstWrite(
+    _ document: FileDocument, gate: AsyncStream<Void>.Continuation, edit: () -> Void
+  ) async throws -> Task<Void, Never> {
+    defer { gate.finish() }
+    let first = try XCTUnwrap(document.save())
+    let started = await waitUntil { document.writesStarted == 1 }
+    XCTAssertTrue(started, "timed out waiting for the first write to start")
+    XCTAssertTrue(document.isSaving)
+    edit()
+    return first
+  }
 
   func testASaveWritesTheBufferAndKeepsLineEndingsFinalNewlineAndMode() async throws {
     for route in [Route.local, .host] {
@@ -155,8 +172,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     document.edit(in: NSRange(location: 0, length: 0), with: "1")
     let save = document.save()
     XCTAssertTrue(document.isSaving)
-    // Once the save has read the `.editorconfig` files and taken its text (#900).
-    while document.isSaving && document.writesStarted == 0 { await Task.yield() }
+    // Edit before the save can even start its .editorconfig read.
     document.edit(in: NSRange(location: 0, length: 0), with: "2")
     await save?.value
     XCTAssertTrue(document.isDirty, "typed after the save's snapshot")
@@ -167,16 +183,17 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
   }
 
   func testRepeatedSaveWritesNewEditsOnceAndWaitsForBothWrites() async throws {
+    let gate = AsyncStream<Void>.makeStream()
     let (documents, root, location) = try await documents(
-      ["a.txt": Data("one\n".utf8)], route: .host)
+      ["a.txt": Data("one\n".utf8)], route: .local, writeGate: gate.stream)
     let document = await open("a.txt", documents, root, location)
     document.edit(in: NSRange(location: 0, length: 0), with: "1")
-    let first = document.save()
-    while document.isSaving && document.writesStarted == 0 { await Task.yield() }
-    document.edit(in: NSRange(location: 0, length: 0), with: "2")
-    document.save()
-    document.save()
-    await first?.value
+    let first = try await duringFirstWrite(document, gate: gate.continuation) {
+      document.edit(in: NSRange(location: 0, length: 0), with: "2")
+      document.save()
+      document.save()
+    }
+    await first.value
     XCTAssertEqual(document.writesStarted, 2)
     XCTAssertFalse(document.isSaving)
     XCTAssertFalse(document.isDirty)
@@ -184,17 +201,57 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
       try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8), "21one\n")
   }
 
-  func testRepeatedSaveStopsAtAConflict() async throws {
+  func testSaveBeforeTheHostReadsEditorConfigReplacesThePendingRequest() async throws {
+    let (documents, root, location) = try await documents(["a.txt": Data()], route: .host)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "A")
+    let first = document.save()
+    document.edit(in: NSRange(location: 1, length: 0), with: "B")
+    document.save()
+    document.edit(in: NSRange(location: 2, length: 0), with: "C")
+    await first?.value
+    XCTAssertEqual(document.writesStarted, 1)
+    XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("a.txt")), Data("AB".utf8))
+    XCTAssertTrue(document.isDirty)
+    XCTAssertEqual(document.snapshot, "ABC")
+  }
+
+  func testQueuedSaveFormatsOnlyTheLastRequestedTextAndLeavesLaterTypingDirty() async throws {
+    let gate = AsyncStream<Void>.makeStream()
+    let config = "root = true\n[*]\ntrim_trailing_whitespace = true\ninsert_final_newline = true"
     let (documents, root, location) = try await documents(
-      ["a.txt": Data("one\n".utf8)], route: .local)
+      [".editorconfig": Data(config.utf8), "a.txt": Data()], route: .local, writeGate: gate.stream)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "A\n")
+    let first = try await duringFirstWrite(document, gate: gate.continuation) {
+      document.edit(in: NSRange(location: 2, length: 0), with: "B")
+      document.save()
+      document.edit(in: NSRange(location: 3, length: 0), with: "2  ")
+      document.save()
+      document.edit(in: NSRange(location: 6, length: 0), with: "C")
+    }
+    await first.value
+    XCTAssertEqual(document.writesStarted, 2)
+    XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("a.txt")), Data("A\nB2\n".utf8))
+    XCTAssertEqual(document.snapshot, "A\nB2  C")
+    XCTAssertTrue(documents.isDirty(document.key))
+    await saved(document)
+    XCTAssertFalse(document.isDirty)
+    XCTAssertEqual(document.snapshot, "A\nB2  C\n")
+  }
+
+  func testRepeatedSaveStopsAtAConflict() async throws {
+    let gate = AsyncStream<Void>.makeStream()
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local, writeGate: gate.stream)
     let document = await open("a.txt", documents, root, location)
     let url = root.appendingPathComponent("a.txt")
     try Data("theirs".utf8).write(to: url)
     document.edit(in: NSRange(location: 0, length: 0), with: "1")
-    document.save()
-    while document.isSaving && document.writesStarted == 0 { await Task.yield() }
-    document.edit(in: NSRange(location: 0, length: 0), with: "2")
-    document.save()
+    _ = try await duringFirstWrite(document, gate: gate.continuation) {
+      document.edit(in: NSRange(location: 0, length: 0), with: "2")
+      document.save()
+    }
     await document.saveSettled()
     XCTAssertEqual(document.writesStarted, 1)
     XCTAssertNotNil(document.conflict)
@@ -203,16 +260,17 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
   }
 
   func testSavingAnUndoBackToTheOriginalTextKeepsCloseWaiting() async throws {
+    let gate = AsyncStream<Void>.makeStream()
     let (documents, root, location) = try await documents(
-      ["a.txt": Data("one\n".utf8)], route: .local)
+      ["a.txt": Data("one\n".utf8)], route: .local, writeGate: gate.stream)
     let document = await open("a.txt", documents, root, location)
     document.edit(in: NSRange(location: 0, length: 0), with: "1")
-    document.save()
-    while document.isSaving && document.writesStarted == 0 { await Task.yield() }
-    document.edit(in: NSRange(location: 0, length: 1), with: "")
-    XCTAssertTrue(documents.isDirty(document.key))
-    XCTAssertTrue(document.hasSomethingToSave)
-    document.save()
+    _ = try await duringFirstWrite(document, gate: gate.continuation) {
+      document.edit(in: NSRange(location: 0, length: 1), with: "")
+      XCTAssertTrue(documents.isDirty(document.key))
+      XCTAssertTrue(document.hasSomethingToSave)
+      document.save()
+    }
     let closes = await FileCloseGuard.resolve([.init(document: document)], documents: documents) {
       _ in
       XCTFail("the close should wait for the undo to land")
@@ -238,7 +296,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     document.save()
     XCTAssertFalse(document.showsSaving, "a quick save shouldn't flash the indicator")
     let pending = await waitUntil { document.showsSaving && document.writesStarted == 1 }
-    XCTAssertTrue(pending)
+    XCTAssertTrue(pending, "timed out waiting for the slow-save indicator during the first write")
     document.edit(in: NSRange(location: 3, length: 0), with: "!")
     document.save()
     gate.continuation.finish()
