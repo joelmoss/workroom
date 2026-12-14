@@ -62,6 +62,7 @@ final class SyntaxHighlighterTests: XCTestCase {
       .yaml: "name: workroom\nport: 42\n",
       .toml: "name = \"workroom\"\nport = 42\n",
       .markdown: "# Title\n\nSome **text**.\n",
+      .markdownInline: "Some **text** and `code`.\n",
       .bash: "set -e\necho hi\n",
       .html: "<div class=\"a\">hi</div>\n",
       .css: "a { color: red; }\n",

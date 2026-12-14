@@ -26,6 +26,24 @@ public final class SyntaxHighlighter: @unchecked Sendable {
     let captureNames: [String]
     /// The predicates each pattern gates its matches with, by pattern index; mostly empty.
     let predicates: [[Predicate]]
+    /// Its compiled `injections.scm`, for a grammar that runs it (`GrammarID.runsInjections`).
+    let injections: InjectionQuery?
+  }
+
+  /// A grammar's `injections.scm`: which nodes hold another language, and which language.
+  struct InjectionQuery {
+    let query: OpaquePointer
+    /// `@injection.content`'s capture id: the node whose text is the other language.
+    let content: UInt32?
+    /// `@injection.language`'s capture id: a node whose text names it (a code fence's info).
+    let language: UInt32?
+    /// Each pattern's `#set! injection.language "<name>"`, by pattern index.
+    let setLanguage: [String?]
+    /// Each pattern's `#set! injection.include-children`: its content keeps its child nodes'
+    /// text. Without it a child (a block quote's `>` inside a paragraph) is cut out.
+    let includeChildren: [Bool]
+    /// The predicates each pattern gates its matches with, as `Loaded.predicates`.
+    let predicates: [[Predicate]]
   }
 
   /// One `#eq?` / `#match?` test from `highlights.scm`, parsed once at load. tree-sitter leaves
@@ -63,7 +81,7 @@ public final class SyntaxHighlighter: @unchecked Sendable {
 
   /// Bumped if the resolver's capture semantics change, so cached spans from an older build are
   /// never reused. Part of the spans-cache key.
-  public static let queryVersion = 2
+  public static let queryVersion = 3
 
   // Grammars + their queries are expensive to load (query compilation reads the bundle), so cache
   // per grammar. A present-but-nil entry records a load *failure* so we don't re-attempt (and
@@ -118,15 +136,9 @@ public final class SyntaxHighlighter: @unchecked Sendable {
 
   /// `spans` without the cache: what a miss costs. Internal for the benchmark.
   func computeSpans(for content: String, grammar: GrammarID) -> [HighlightSpan] {
-    guard let loaded = load(grammar) else { return [] }
-
     // Parse the UTF-8 bytes so every node range is in UTF-8 byte offsets, which is what the line
-    // mapping expects.
-    let bytes = Array(content.utf8)
-    guard let tree = Self.parse(bytes, language: loaded.language) else { return [] }
-    defer { ts_tree_delete(tree) }
-
-    return Self.resolve(loaded, root: ts_tree_root_node(tree), bytes: bytes)
+    // mapping expects. The layers add any languages embedded in it (`SyntaxLayers`).
+    SyntaxLayers(bytes: Array(content.utf8), grammar: grammar, highlighter: self)?.spans() ?? []
   }
 
   /// Parse `bytes` as UTF-8 into a tree the caller deletes, or nil when there is nothing to parse
@@ -160,26 +172,75 @@ public final class SyntaxHighlighter: @unchecked Sendable {
     // `Contents/PlugIns/`, but a hosted test's grammar bundle lives in the app's
     // `Contents/Resources/`). Searching the candidate containers ourselves works in both the real
     // app and under test.
-    guard let scm = highlightsQueryData(forBundleNamed: grammar.queryBundleName) else { return nil }
+    guard
+      let scm = queryData(forBundleNamed: grammar.queryBundleName, resource: "highlights")
+    else { return nil }
     let language = grammar.tsLanguage
+    guard let query = compile(scm, language: language) else { return nil }
+    let predicates = (0..<ts_query_pattern_count(query)).map { predicates(of: query, pattern: $0) }
+    // A grammar whose injections don't load still highlights its own text.
+    let injections =
+      grammar.runsInjections
+      ? queryData(forBundleNamed: grammar.queryBundleName, resource: "injections")
+        .flatMap { compile($0, language: language) }.map(injectionQuery)
+      : nil
+    return Loaded(
+      language: language, query: query, captureNames: captureNames(of: query),
+      predicates: predicates, injections: injections)
+  }
+
+  private static func compile(_ scm: Data, language: OpaquePointer) -> OpaquePointer? {
     var errorOffset: UInt32 = 0
     var error = TSQueryErrorNone
-    let compiled = scm.withUnsafeBytes { raw -> OpaquePointer? in
+    return scm.withUnsafeBytes { raw -> OpaquePointer? in
       guard let base = raw.baseAddress else { return nil }
       return ts_query_new(
         language, base.assumingMemoryBound(to: CChar.self), UInt32(scm.count), &errorOffset,
         &error)
     }
-    guard let query = compiled else { return nil }
-    let captureNames = (0..<ts_query_capture_count(query)).map { id -> String in
+  }
+
+  private static func captureNames(of query: OpaquePointer) -> [String] {
+    (0..<ts_query_capture_count(query)).map { id -> String in
       var length: UInt32 = 0
       guard let name = ts_query_capture_name_for_id(query, id, &length) else { return "" }
       return String(
         decoding: UnsafeRawBufferPointer(start: name, count: Int(length)), as: UTF8.self)
     }
-    let predicates = (0..<ts_query_pattern_count(query)).map { predicates(of: query, pattern: $0) }
-    return Loaded(
-      language: language, query: query, captureNames: captureNames, predicates: predicates)
+  }
+
+  private static func injectionQuery(_ query: OpaquePointer) -> InjectionQuery {
+    let names = captureNames(of: query)
+    let patterns = 0..<ts_query_pattern_count(query)
+    let settings = patterns.map { settings(of: query, pattern: $0) }
+    return InjectionQuery(
+      query: query,
+      content: names.firstIndex(of: "injection.content").map(UInt32.init),
+      language: names.firstIndex(of: "injection.language").map(UInt32.init),
+      setLanguage: settings.map { $0["injection.language"] ?? nil },
+      includeChildren: settings.map { $0.keys.contains("injection.include-children") },
+      predicates: patterns.map { predicates(of: query, pattern: $0) })
+  }
+
+  /// One pattern's `#set! key` and `#set! key "value"` properties.
+  private static func settings(of query: OpaquePointer, pattern: UInt32) -> [String: String?] {
+    var count: UInt32 = 0
+    let steps = UnsafeBufferPointer(
+      start: ts_query_predicates_for_pattern(query, pattern, &count), count: Int(count))
+    var settings: [String: String?] = [:]
+    var step = steps.startIndex
+    while step < steps.endIndex {
+      let end =
+        steps[step...].firstIndex { $0.type == TSQueryPredicateStepTypeDone } ?? steps.endIndex
+      defer { step = end + 1 }
+      let args = Array(steps[step..<end])
+      guard args.count >= 2, args.allSatisfy({ $0.type == TSQueryPredicateStepTypeString }),
+        string(args[0].value_id, in: query) == "set!"
+      else { continue }
+      settings[string(args[1].value_id, in: query)] =
+        args.count > 2 ? string(args[2].value_id, in: query) : nil
+    }
+    return settings
   }
 
   /// Parse one pattern's predicate steps: `name arg arg … done`, repeated. `#eq?` and `#match?`
@@ -227,12 +288,12 @@ public final class SyntaxHighlighter: @unchecked Sendable {
     return String(decoding: UnsafeRawBufferPointer(start: value, count: Int(length)), as: UTF8.self)
   }
 
-  /// Find a grammar's `queries/highlights.scm` inside its SPM resource bundle (named
+  /// Find a grammar's `queries/<resource>.scm` inside its SPM resource bundle (named
   /// `<package>_<target>`, e.g. `TreeSitterJSON_TreeSitterJSON`) and return its bytes. Searches
   /// `Bundle.main` (the app — also the test host), the bundle that owns this class, every loaded
   /// bundle, and the directory beside this class's bundle, so it resolves as the app, as a hosted
   /// test, and under `swift test`. `nil` ⇒ render plain.
-  private static func highlightsQueryData(forBundleNamed bundleName: String) -> Data? {
+  private static func queryData(forBundleNamed bundleName: String, resource: String) -> Data? {
     var containers: [URL] = []
     if let u = Bundle.main.resourceURL { containers.append(u) }
     containers.append(Bundle.main.bundleURL)
@@ -248,7 +309,7 @@ public final class SyntaxHighlighter: @unchecked Sendable {
       guard let bundle = Bundle(url: bundleURL) else { continue }
       // `Bundle` resolves the platform layout (macOS `Contents/Resources/queries`) for us.
       if let url = bundle.url(
-        forResource: "highlights", withExtension: "scm", subdirectory: "queries"),
+        forResource: resource, withExtension: "scm", subdirectory: "queries"),
         let data = try? Data(contentsOf: url)
       {
         return data

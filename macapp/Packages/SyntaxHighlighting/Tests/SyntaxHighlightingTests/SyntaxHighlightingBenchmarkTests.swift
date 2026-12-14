@@ -55,6 +55,9 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
       ("swift 70 KB", .swift, Self.swiftSource(bytes: 70_000), "//"),
       ("swift 1.9 MB (byte cap)", .swift, Self.swiftSource(bytes: 1_900_000), "//"),
       ("python 70 KB", .python, Self.pythonSource(bytes: 70_000), "#"),
+      // Markdown parses each paragraph and code fence again with its own grammar (`SyntaxLayers`).
+      ("markdown 70 KB", .markdown, Self.markdownSource(bytes: 70_000), "Paragraph"),
+      ("markdown 1.9 MB (byte cap)", .markdown, Self.markdownSource(bytes: 1_900_000), "Paragraph"),
     ]
     for fixture in fixtures {
       // The first call of a grammar pays its load and query compile; keep that out of the samples.
@@ -83,13 +86,20 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
   // range highlights to nothing; why_new=file tabs query a range of a parsed document, which the
   // whole-file timing above doesn't time; seam=none; no_claim=any speed threshold.
   func testDocumentRangeTimings() throws {
-    for (name, bytes) in [("1 MB", 1_000_000), ("8 MB", 8_000_000)] {
-      let source = Self.swiftSource(bytes: bytes)
-      _ = SyntaxHighlighter.shared.spans(for: "x", grammar: .swift)
+    let fixtures: [(name: String, grammar: GrammarID, source: (Int) -> String, bytes: Int)] = [
+      ("swift 1 MB", .swift, Self.swiftSource, 1_000_000),
+      ("swift 8 MB", .swift, Self.swiftSource, 8_000_000),
+      ("markdown 1 MB", .markdown, Self.markdownSource, 1_000_000),
+      ("markdown 8 MB", .markdown, Self.markdownSource, 8_000_000),
+    ]
+    for fixture in fixtures {
+      let name = fixture.name
+      let source = fixture.source(fixture.bytes)
+      _ = SyntaxHighlighter.shared.spans(for: "x", grammar: fixture.grammar)
       let start = DispatchTime.now()
-      let document = try XCTUnwrap(SyntaxDocument(content: source, grammar: .swift))
+      let document = try XCTUnwrap(SyntaxDocument(content: source, grammar: fixture.grammar))
       let parse = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6
-      record("swift \(name) parse", [parse], spans: 0)
+      record("\(name) parse", [parse], spans: 0)
 
       // A screen and its margin: about 8 KB, at places spread through the file.
       var elapsed: [Double] = []
@@ -102,7 +112,7 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
         elapsed.append(Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6)
         XCTAssertGreaterThan(captureCount, 0, "\(name) at \(location) highlighted to nothing")
       }
-      record("swift \(name) range of 8 KB", elapsed, spans: captureCount)
+      record("\(name) range of 8 KB", elapsed, spans: captureCount)
     }
     print("\n=== Syntax document benchmark (release) ===")
     for line in lines { print(line) }
@@ -145,6 +155,44 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
             if items.isEmpty { throw CocoaError(.fileNoSuchFile) }
           }
         }
+
+
+        """
+      n += 1
+    }
+    return out
+  }
+
+  /// Repeats a varied Markdown snippet until `bytes` is reached: headings, paragraphs with code
+  /// spans, links and emphasis, a list, a quote, and fenced code in a bundled language and an
+  /// unknown one, so every layer `SyntaxLayers` makes is timed.
+  private static func markdownSource(bytes: Int) -> String {
+    var out = "# Notes\n\n"
+    var n = 0
+    while out.utf8.count < bytes {
+      out += """
+        ## Section \(n): the `item\(n)` API
+
+        Call `load(\(n))` first, then read [the guide](https://example.com/\(n)) for **why** it
+        matters. A _second_ sentence wraps onto a new line, as prose in a README does.
+
+        - one `flag\(n)` set
+        - two **bold** words
+        - three [links][ref\(n)]
+
+        > A quote with `code` in it,
+        > over two lines.
+
+        ```swift
+        let item\(n) = Item(id: \(n), name: "item \(n)")
+        print(item\(n).describe(width: 80))
+        ```
+
+        ```text
+        plain output \(n)
+        ```
+
+        [ref\(n)]: https://example.com/ref/\(n)
 
 
         """

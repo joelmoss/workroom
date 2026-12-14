@@ -25,29 +25,22 @@ public struct SyntaxCapture: Equatable, Sendable {
 /// Thread-safe: queries share the tree under a lock, since a tree-sitter tree isn't safe to query
 /// from two threads at once.
 public final class SyntaxDocument: @unchecked Sendable {
-  private let loaded: SyntaxHighlighter.Loaded
-  private let bytes: [UInt8]
-  private let tree: OpaquePointer
+  private let layers: SyntaxLayers
   private let offsets: TextOffsetIndex
   private let lock = NSLock()
 
   /// The document's length in UTF-16 units.
   public var utf16Length: Int { offsets.utf16Length }
 
-  /// Parses `content` with `grammar`. Nil when there is nothing to parse, or the grammar doesn't
-  /// load or the parse fails: the text then shows plain. Blocking: call it off the main thread.
+  /// Parses `content` with `grammar`, and any languages embedded in it with theirs. Nil when there
+  /// is nothing to parse, or the grammar doesn't load or the parse fails: the text then shows
+  /// plain. Blocking: call it off the main thread.
   public init?(content: String, grammar: GrammarID, highlighter: SyntaxHighlighter = .shared) {
-    guard let loaded = highlighter.load(grammar) else { return nil }
     let bytes = Array(content.utf8)
-    guard let tree = SyntaxHighlighter.parse(bytes, language: loaded.language) else { return nil }
-    self.loaded = loaded
-    self.bytes = bytes
-    self.tree = tree
+    guard let layers = SyntaxLayers(bytes: bytes, grammar: grammar, highlighter: highlighter)
+    else { return nil }
+    self.layers = layers
     offsets = TextOffsetIndex(bytes)
-  }
-
-  deinit {
-    ts_tree_delete(tree)
   }
 
   /// The captures in `range` (UTF-16), ascending, not overlapping, and cut to it.
@@ -59,8 +52,7 @@ public final class SyntaxDocument: @unchecked Sendable {
     let byteUpper = offsets.utf8Offset(forUTF16: upper, roundingUp: true)
 
     lock.lock()
-    let spans = SyntaxHighlighter.resolve(
-      loaded, root: ts_tree_root_node(tree), bytes: bytes, in: byteLower..<byteUpper)
+    let spans = layers.spans(in: byteLower..<byteUpper)
     lock.unlock()
 
     // Spans ascend, so one cursor walks the range once.

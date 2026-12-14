@@ -23,7 +23,7 @@ extension GrammarID {
     case .swift, .go, .javascript, .typescript, .tsx: .line("//", block: ("/*", "*/"))
     case .ruby, .python, .yaml, .toml, .bash: .line("#")
     case .sql: .line("--", block: ("/*", "*/"))
-    case .markdown, .html: .block("<!--", "-->")
+    case .markdown, .markdownInline, .html: .block("<!--", "-->")
     case .css: .block("/*", "*/")
     case .json: nil
     }

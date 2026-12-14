@@ -243,6 +243,22 @@ final class ThemeTokensTests: XCTestCase {
     XCTAssertNil(ThemeTokens.category(for: ""))
   }
 
+  /// Markdown's captures name a family by a later word: `text.title` and `markup.heading.1` are
+  /// headings, `markup.link.url` a URL though it is also a link. Emphasis has no colour.
+  func testProseMarkupCapturesMapByTheirKind() {
+    XCTAssertEqual(ThemeTokens.category(for: "text.title"), .keyword)
+    XCTAssertEqual(ThemeTokens.category(for: "markup.heading.1"), .keyword)
+    XCTAssertEqual(ThemeTokens.category(for: "text.literal"), .string)
+    XCTAssertEqual(ThemeTokens.category(for: "markup.raw.block"), .string)
+    XCTAssertEqual(ThemeTokens.category(for: "text.uri"), .attribute)
+    XCTAssertEqual(ThemeTokens.category(for: "markup.link.url"), .attribute)
+    XCTAssertEqual(ThemeTokens.category(for: "text.reference"), .function)
+    XCTAssertEqual(ThemeTokens.category(for: "markup.link.label"), .function)
+    XCTAssertNil(ThemeTokens.category(for: "text.strong"))
+    XCTAssertNil(ThemeTokens.category(for: "text.emphasis"))
+    XCTAssertNil(ThemeTokens.category(for: "text"))
+  }
+
   func testSyntaxColoursDeriveFromPalette() {
     let t = ThemeTokens(preview: full(bg: "#1c1c1e", fg: "#d8d8dc", accent4: "#3b9ec4"))
     // string → palette[2] (green), keyword → palette[5] (the full() default grey #808080).
