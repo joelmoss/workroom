@@ -33,14 +33,63 @@ public final class SyntaxDocument: @unchecked Sendable {
   public var utf16Length: Int { offsets.utf16Length }
 
   /// Parses `content` with `grammar`, and any languages embedded in it with theirs. Nil when there
-  /// is nothing to parse, or the grammar doesn't load or the parse fails: the text then shows
-  /// plain. Blocking: call it off the main thread.
-  public init?(content: String, grammar: GrammarID, highlighter: SyntaxHighlighter = .shared) {
+  /// is nothing to parse, the grammar doesn't load, the parse fails or the task is cancelled.
+  /// Pass the last displayed snapshot to reuse unchanged syntax, even if several edits have
+  /// happened since then. Blocking: call it off the main thread.
+  public init?(
+    content: String, grammar: GrammarID, highlighter: SyntaxHighlighter = .shared,
+    previous: SyntaxDocument? = nil
+  ) {
+    guard !Task.isCancelled, !content.isEmpty, content.utf8.count < UInt32.max else { return nil }
     let bytes = Array(content.utf8)
-    guard let layers = SyntaxLayers(bytes: bytes, grammar: grammar, highlighter: highlighter)
+    let reuse = previous.flatMap {
+      SyntaxLayers.Previous($0.layers, lock: $0.lock, grammar: grammar, bytes: bytes)
+    }
+    guard !Task.isCancelled,
+      let layers = SyntaxLayers(
+        bytes: bytes, grammar: grammar, highlighter: highlighter, previous: reuse,
+        cancellable: true),
+      !Task.isCancelled
     else { return nil }
     self.layers = layers
     offsets = TextOffsetIndex(bytes)
+    if Task.isCancelled { return nil }
+  }
+
+  /// A single replacement covers all differences. Compare bytes, not canonically equivalent
+  /// strings, and widen both ends to scalar boundaries if the changed scalars share bytes.
+  static func edit(from old: [UInt8], to new: [UInt8]) -> TSInputEdit? {
+    let limit = min(old.count, new.count)
+    var start = 0
+    while start < limit, old[start] == new[start] { start += 1 }
+    if start == old.count, start == new.count { return nil }
+    while start > 0, start < limit, old[start] & 0xC0 == 0x80 { start -= 1 }
+    var oldEnd = old.count
+    var newEnd = new.count
+    while oldEnd > start, newEnd > start, old[oldEnd - 1] == new[newEnd - 1] {
+      oldEnd -= 1
+      newEnd -= 1
+    }
+    while oldEnd < old.count, old[oldEnd] & 0xC0 == 0x80 {
+      oldEnd += 1
+      newEnd += 1
+    }
+
+    // Tree-sitter counts LF rows and byte columns, including the CR in a CRLF.
+    func point(after bytes: ArraySlice<UInt8>, from point: TSPoint) -> TSPoint {
+      var row = point.row
+      var lineStart = bytes.startIndex - Int(point.column)
+      for index in bytes.indices where bytes[index] == 10 {
+        row += 1
+        lineStart = index + 1
+      }
+      return TSPoint(row: row, column: UInt32(bytes.endIndex - lineStart))
+    }
+    let origin = point(after: old[..<start], from: TSPoint())
+    return TSInputEdit(
+      start_byte: UInt32(start), old_end_byte: UInt32(oldEnd), new_end_byte: UInt32(newEnd),
+      start_point: origin, old_end_point: point(after: old[start..<oldEnd], from: origin),
+      new_end_point: point(after: new[start..<newEnd], from: origin))
   }
 
   /// The captures in `range` (UTF-16), ascending, not overlapping, and cut to it.

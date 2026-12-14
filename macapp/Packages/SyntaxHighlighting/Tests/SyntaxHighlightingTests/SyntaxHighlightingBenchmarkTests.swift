@@ -128,6 +128,60 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
     try writeReport()
   }
 
+  /// A keystroke in a Swift number, inside a code fence for Markdown. Keep the displayed
+  /// document alive and time just the next snapshot's construction, off the main thread.
+  func testDocumentEditTimings() async throws {
+    for grammar: GrammarID in [.swift, .markdown] {
+      for size in [1, 8] {
+        let bytes = size * 1_000_000
+        let name = "\(grammar) \(size) MB"
+        let source =
+          grammar == .swift ? Self.swiftSource(bytes: bytes) : Self.markdownSource(bytes: bytes)
+        let previous = try XCTUnwrap(SyntaxDocument(content: source, grammar: grammar))
+        let middle = source.index(source.startIndex, offsetBy: source.count / 2)
+        let marker = grammar == .swift ? "width: Int = " : "width: "
+        let match = try XCTUnwrap(source.range(of: marker, range: middle..<source.endIndex))
+        let number = match.upperBound
+        var edited = source
+        edited.insert("1", at: number)
+        let location = number.utf16Offset(in: source)
+        let range = NSRange(location: location, length: 3)
+        var elapsed: [Double] = []
+        for _ in 0..<Self.samples {
+          let start = DispatchTime.now()
+          let document = SyntaxDocument(content: edited, grammar: grammar, previous: previous)
+          elapsed.append(
+            Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6)
+          let result = try XCTUnwrap(document)
+          XCTAssertEqual(result.utf16Length, previous.utf16Length + 1)
+          XCTAssertTrue(result.captures(in: range).contains { $0.capture.hasPrefix("number") })
+        }
+        record("\(name) single edit", elapsed, spans: 0)
+
+        // Supersede a cold parse after it has started. Time only the wait after cancel().
+        var waits: [Double] = []
+        for _ in 0..<3 {
+          let (started, signal) = AsyncStream<Void>.makeStream()
+          let task = Task.detached {
+            signal.finish()
+            return SyntaxDocument(content: source, grammar: grammar)
+          }
+          for await _ in started {}
+          try await Task.sleep(for: .milliseconds(25))
+          let start = DispatchTime.now()
+          task.cancel()
+          let cancelled = await task.value
+          waits.append(Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6)
+          XCTAssertNil(cancelled)
+        }
+        record("\(name) cancel after 25 ms", waits, spans: 0)
+      }
+    }
+    print("\n=== Syntax document edits (release) ===")
+    for line in lines { print(line) }
+    try writeReport()
+  }
+
   // MARK: - Fixtures
 
   /// Repeats a varied Swift snippet, each copy with its own names, until `bytes` is reached.

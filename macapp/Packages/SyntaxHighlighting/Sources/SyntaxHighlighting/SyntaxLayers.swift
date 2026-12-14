@@ -57,27 +57,102 @@ final class SyntaxLayers {
   private var regions: [Region]
   private var parser: OpaquePointer?
 
+  /// Lives only for the next parse. Lock the displayed document only to look up and shallow-copy
+  /// its trees. Neither the byte comparison nor editing and parsing the copies holds that lock.
+  final class Previous {
+    let tree: OpaquePointer
+    private let layers: SyntaxLayers
+    private let lock: NSLock
+    private let edit: TSInputEdit?
+
+    init?(_ layers: SyntaxLayers, lock: NSLock, grammar: GrammarID, bytes: [UInt8]) {
+      guard grammar == layers.host.loaded.grammar else { return nil }
+      let edit = SyntaxDocument.edit(from: layers.bytes, to: bytes)
+      guard !Task.isCancelled, let copy = lock.withLock({ ts_tree_copy(layers.host.tree) })
+      else { return nil }
+      self.layers = layers
+      self.lock = lock
+      self.edit = edit
+      tree = copy
+      if var edit { ts_tree_edit(copy, &edit) }
+    }
+
+    deinit { ts_tree_delete(tree) }
+
+    /// Re-run the host's injections query: changing the fence above a region can change its
+    /// grammar without touching the region. Only reuse regions wholly outside the edit with
+    /// the same language, bytes, gaps (quote markers, for example) and starting columns.
+    fileprivate func copyLayer(for injection: Injection) -> Layer? {
+      guard let first = injection.ranges.first, let last = injection.ranges.last else { return nil }
+      let extent = Int(first.start_byte)..<Int(last.end_byte)
+      var delta = 0
+      var shift: TSInputEdit?
+      if let edit, last.end_byte >= edit.start_byte {
+        guard first.start_byte > edit.new_end_byte else { return nil }
+        delta = Int(edit.old_end_byte) - Int(edit.new_end_byte)
+        shift = edit
+      }
+      let start = extent.lowerBound + delta
+      let candidate: Region? = lock.withLock {
+        let regions = layers.regions
+        var low = 0
+        var high = regions.count
+        while low < high {
+          let mid = (low + high) / 2
+          if regions[mid].extent.lowerBound < start { low = mid + 1 } else { high = mid }
+        }
+        return low < regions.count ? regions[low] : nil
+      }
+      guard let candidate, candidate.extent.lowerBound == start,
+        candidate.injection.grammar == injection.grammar,
+        candidate.injection.ranges.count == injection.ranges.count,
+        let layer = candidate.layer
+      else { return nil }
+      for (old, new) in zip(candidate.injection.ranges, injection.ranges) {
+        guard Int(old.start_byte) == Int(new.start_byte) + delta,
+          Int(old.end_byte) == Int(new.end_byte) + delta,
+          old.start_point.column == new.start_point.column
+        else { return nil }
+      }
+      guard let tree = lock.withLock({ ts_tree_copy(layer.tree) }) else { return nil }
+      if var shift { ts_tree_edit(tree, &shift) }
+      let included = injection.ranges.map { Int($0.start_byte)..<Int($0.end_byte) }
+      return Layer(loaded: layer.loaded, tree: tree, extent: extent, included: included)
+    }
+  }
+
   /// Parses `bytes` with `grammar`, and finds the regions its injections name. Nil when the
   /// grammar doesn't load or the parse fails. A region whose language isn't bundled, or whose
   /// parse fails, is left to the host.
-  init?(bytes: [UInt8], grammar: GrammarID, highlighter: SyntaxHighlighter) {
+  init?(
+    bytes: [UInt8], grammar: GrammarID, highlighter: SyntaxHighlighter,
+    previous: Previous? = nil, cancellable: Bool = false
+  ) {
     guard let loaded = highlighter.load(grammar),
-      let tree = SyntaxHighlighter.parse(bytes, language: loaded.language)
+      let tree = SyntaxHighlighter.parse(
+        bytes, language: loaded.language, oldTree: previous?.tree, cancellable: cancellable)
     else { return nil }
     self.bytes = bytes
     self.highlighter = highlighter
     host = Layer(loaded: loaded, tree: tree, extent: 0..<bytes.count, included: [0..<bytes.count])
-    regions = Self.injections(loaded, root: ts_tree_root_node(tree), bytes: bytes)
-      .compactMap { injection in
-        guard let first = injection.ranges.first, let last = injection.ranges.last else {
-          return nil
-        }
-        return Region(
-          injection: injection, extent: Int(first.start_byte)..<Int(last.end_byte))
+    regions = Self.injections(
+      loaded, root: ts_tree_root_node(tree), bytes: bytes, cancellable: cancellable
+    )
+    .compactMap { injection in
+      guard let first = injection.ranges.first, let last = injection.ranges.last else {
+        return nil
       }
-      .sorted { $0.extent.lowerBound < $1.extent.lowerBound }
+      return Region(
+        injection: injection, extent: Int(first.start_byte)..<Int(last.end_byte))
+    }
+    .sorted { $0.extent.lowerBound < $1.extent.lowerBound }
     for index in regions.indices where regions[index].injection.grammar != .markdownInline {
-      _ = layer(at: index)
+      if cancellable && Task.isCancelled { break }
+      if let copy = previous?.copyLayer(for: regions[index].injection) {
+        regions[index].state = .parsed(copy)
+      } else {
+        _ = layer(at: index, cancellable: cancellable)
+      }
     }
   }
 
@@ -129,7 +204,7 @@ final class SyntaxLayers {
   }
 
   /// Region `index`'s layer, parsing it the first time.
-  private func layer(at index: Int) -> Layer? {
+  private func layer(at index: Int, cancellable: Bool = false) -> Layer? {
     switch regions[index].state {
     case .parsed(let layer): return layer
     case .failed: return nil
@@ -138,7 +213,9 @@ final class SyntaxLayers {
     if parser == nil { parser = ts_parser_new() }
     let region = regions[index]
     let layer = parser.flatMap {
-      Self.parse(region.injection, extent: region.extent, with: $0, bytes, highlighter)
+      Self.parse(
+        region.injection, extent: region.extent, with: $0, bytes, highlighter,
+        cancellable: cancellable)
     }
     regions[index].state = layer.map(Region.State.parsed) ?? .failed
     return layer
@@ -181,7 +258,7 @@ final class SyntaxLayers {
   /// or the parse fails.
   private static func parse(
     _ injection: Injection, extent: Range<Int>, with parser: OpaquePointer, _ bytes: [UInt8],
-    _ highlighter: SyntaxHighlighter
+    _ highlighter: SyntaxHighlighter, cancellable: Bool
   ) -> Layer? {
     guard let language = highlighter.load(injection.grammar),
       ts_parser_set_language(parser, language.language)
@@ -190,11 +267,7 @@ final class SyntaxLayers {
       ts_parser_set_included_ranges(parser, $0.baseAddress, UInt32($0.count))
     }
     guard included else { return nil }
-    let tree = bytes.withUnsafeBufferPointer { buffer in
-      buffer.withMemoryRebound(to: CChar.self) {
-        ts_parser_parse_string(parser, nil, $0.baseAddress, UInt32(bytes.count))
-      }
-    }
+    let tree = SyntaxHighlighter.parse(bytes, with: parser, cancellable: cancellable)
     let ranges = injection.ranges.map { Int($0.start_byte)..<Int($0.end_byte) }
     return tree.map { Layer(loaded: language, tree: $0, extent: extent, included: ranges) }
   }
@@ -202,7 +275,7 @@ final class SyntaxLayers {
   /// The regions `loaded`'s injections query names in the tree at `root`, in the order found.
   /// Each match is a region of its own: none of the queries run combines matches.
   static func injections(
-    _ loaded: SyntaxHighlighter.Loaded, root: TSNode, bytes: [UInt8]
+    _ loaded: SyntaxHighlighter.Loaded, root: TSNode, bytes: [UInt8], cancellable: Bool = false
   ) -> [Injection] {
     guard let injections = loaded.injections, let contentID = injections.content,
       let cursor = ts_query_cursor_new()
@@ -210,20 +283,26 @@ final class SyntaxLayers {
     defer { ts_query_cursor_delete(cursor) }
     ts_query_cursor_exec(cursor, injections.query, root)
 
+    // Resolve the query's fixed language names once, not once per Markdown paragraph.
+    let fixed = injections.setLanguage.map { name in
+      name.flatMap { SyntaxLanguage.grammar(forInjectionName: $0) }
+    }
     var found: [Injection] = []
     var match = TSQueryMatch()
     while ts_query_cursor_next_match(cursor, &match) {
+      if cancellable && Task.isCancelled { return [] }
       let captures = UnsafeBufferPointer(start: match.captures, count: Int(match.capture_count))
       let pattern = Int(match.pattern_index)
       guard injections.predicates[pattern].allSatisfy({ $0.allows(captures, in: bytes) }) else {
         continue
       }
-      let named = captures.first { $0.index == injections.language }.map {
-        text(of: $0.node, in: bytes)
+      let language: GrammarID?
+      if let named = captures.first(where: { $0.index == injections.language }) {
+        language = SyntaxLanguage.grammar(forInjectionName: text(of: named.node, in: bytes))
+      } else {
+        language = fixed[pattern]
       }
-      guard let name = named ?? injections.setLanguage[pattern],
-        let grammar = SyntaxLanguage.grammar(forInjectionName: name)
-      else { continue }
+      guard let grammar = language else { continue }
       for capture in captures where capture.index == contentID {
         let ranges = contentRanges(
           capture.node, includingChildren: injections.includeChildren[pattern])
