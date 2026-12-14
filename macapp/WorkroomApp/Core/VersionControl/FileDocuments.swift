@@ -621,7 +621,7 @@ final class FileDocument {
   @ObservationIgnored private var hasReadEditorConfig = false
   @ObservationIgnored private var readingEditorConfig: Task<Void, Never>?
   /// What a file changed on disk holds, for Reload.
-  @ObservationIgnored private var diskContents: FileContents?
+  @ObservationIgnored private var diskContents: PreparedFile?
   /// The hash Keep Mine chose to replace: the next save's guard, until the file changes again.
   @ObservationIgnored private var keptOver: String?
   /// Keep Mine was chosen over a file too large to read, whose hash is unknown (#897).
@@ -670,6 +670,9 @@ final class FileDocument {
 
   /// The text's length in UTF-16 units.
   var length: Int { text.length }
+  /// A clean buffer already has an immutable copy. Reuse it for the editor and Find instead
+  /// of bridging the mutable text for each one on open.
+  var snapshot: String { (isDirty || savedTextUnknown ? text : savedText) as String }
   /// Whether typing may change it.
   var isEditable: Bool { status == .ready && access == .writable }
   /// Whether `FileDocuments` may let it go: clean, no view showing it, no save running.
@@ -708,10 +711,31 @@ final class FileDocument {
     return location
   }
 
+  /// The immutable result of a read. Decode, check the encoding and sample indentation together,
+  /// before returning to the main actor. A later Reload can reuse the same decoded text.
+  struct PreparedFile: Sendable {
+    let contents: FileContents
+    let decoded: (text: String, byteOrderMark: Bool, roundTrips: Bool)?
+    let indent: DetectedIndent?
+
+    nonisolated init(_ contents: FileContents, detectIndent: Bool) {
+      self.contents = contents
+      decoded = FileDocument.decode(contents.data)
+      indent = detectIndent ? decoded.flatMap { IndentDetection.detect($0.text) } : nil
+    }
+  }
+
+  func prepare(_ contents: FileContents) async -> PreparedFile {
+    let detect = !hasDetectedIndent
+    return await Task.detached(priority: .userInitiated) {
+      PreparedFile(contents, detectIndent: detect)
+    }.value
+  }
+
   /// The file's bytes as they are now, or why there are none. The first read that reaches the
   /// file reads its `.editorconfig` too, and each one after until that read does: a tab restored
   /// while its host was offline gets it once the host is back, not at its next save.
-  private func readFile() async -> Result<FileContents, Error> {
+  private func readFile() async -> Result<PreparedFile, Error> {
     do {
       let location = try await Self.location(of: key)
       let files = try await (owner?.router ?? .shared).files(for: location)
@@ -722,7 +746,7 @@ final class FileDocument {
           readingEditorConfig = nil
         }
       }
-      return .success(contents)
+      return .success(await prepare(contents))
     } catch {
       return .failure(error)
     }
@@ -753,7 +777,9 @@ final class FileDocument {
     let outcome = await readFile()
     // Typed into, or saved, while it was read, even if since saved clean again: what is on
     // screen wins, and the bytes read may predate the save.
-    guard !isDirty, !isSaving, revision == started.revision, saves == started.saves else { return }
+    guard !Task.isCancelled, !isDirty, !isSaving, revision == started.revision,
+      saves == started.saves
+    else { return }
     switch outcome {
     case .failure(FileServiceError.tooLarge): setStatus(.tooLarge)
     case .failure: if !hasRead || status != .ready { setStatus(.failed("File unavailable")) }
@@ -774,13 +800,6 @@ final class FileDocument {
     if properties != editorConfig { editorConfig = properties }
   }
 
-  /// Looks for the file's indentation in its text, the first time it has text (#900).
-  private func detectIndentOnce() {
-    guard !hasDetectedIndent, status == .ready else { return }
-    hasDetectedIndent = true
-    detectedIndent = IndentDetection.detect(text as String)
-  }
-
   private func setStatus(_ status: Status) {
     guard self.status != status else { return }
     self.status = status
@@ -795,15 +814,19 @@ final class FileDocument {
     updateDirty()
   }
 
-  /// Takes a read's bytes: its text, or why it has none. Internal for tests, which show a buffer
-  /// without a read.
+  /// Tests show a buffer synchronously without a file service.
+  func apply(_ contents: FileContents) {
+    apply(PreparedFile(contents, detectIndent: !hasDetectedIndent))
+  }
+
+  /// Takes a read's text, or why it has none.
   ///
   /// `reloading`: the file changed on disk under text already shown (#897). Only the part that
   /// differs changes, as one edit that undo takes back, so every view keeps its selections and
   /// scroll.
-  func apply(_ contents: FileContents, reloading: Bool = false) {
-    let decoded = Self.decode(contents.data)
-    guard let decoded else {
+  func apply(_ file: PreparedFile, reloading: Bool = false) {
+    let contents = file.contents
+    guard let decoded = file.decoded else {
       setStatus(contents.data.count > Self.maxBytes ? .tooLarge : .binary)
       savedSHA256 = contents.sha256
       return
@@ -826,7 +849,7 @@ final class FileDocument {
     } else if reloading && shown {
       reload(with: decoded.text as NSString)
     } else {
-      replaceText(with: decoded.text)
+      replaceText(with: decoded.text, indent: file.indent)
     }
   }
 
@@ -949,14 +972,15 @@ final class FileDocument {
   }
 
   /// What a check read.
-  private func took(_ contents: FileContents) {
+  private func took(_ file: PreparedFile) {
+    let contents = file.contents
     // A new file someone else created: from now on it is the file there.
     isNewFile = false
     if contents.sha256 == savedSHA256 || contents.sha256 == keptOver {
       settle(.inStep)
       // Its permissions may have changed alone: a file deleted later gets these back (#934 review).
       if let mode = contents.mode { savedMode = mode }
-      if contents.sha256 == savedSHA256, let decoded = Self.decode(contents.data) {
+      if contents.sha256 == savedSHA256, let decoded = file.decoded {
         setAccess(decoded.roundTrips ? contents.access : .readOnly(.notUTF8))
       }
       return
@@ -965,17 +989,17 @@ final class FileDocument {
     keptOverUnread = false
     guard isDirty, status == .ready else {
       settle(.inStep)
-      apply(contents, reloading: true)
+      apply(file, reloading: true)
       return
     }
-    let decoded = Self.decode(contents.data)
+    let decoded = file.decoded
     if let decoded, text.isEqual(to: decoded.text) {
       // The file holds the buffer's text: nothing to choose between.
       settle(.inStep)
-      apply(contents)
+      apply(file)
       return
     }
-    diskContents = contents
+    diskContents = file
     diskText = decoded?.text
     disk = .changed(contents.sha256)
   }
@@ -1034,7 +1058,7 @@ final class FileDocument {
 
   /// The whole text, from a read: every view takes it, and the undo history goes, since its edits
   /// were to a text that is no longer there.
-  private func replaceText(with string: String) {
+  private func replaceText(with string: String, indent: DetectedIndent? = nil) {
     text = NSMutableString(string: string)
     revision &+= 1
     undoManager.clearStack()
@@ -1045,8 +1069,11 @@ final class FileDocument {
       guard let listener = view.listener else { continue }
       listener.documentDidReplaceText(self)
     }
-    detectIndentOnce()
-    scheduleParse(after: .zero)
+    if !hasDetectedIndent, status == .ready {
+      hasDetectedIndent = true
+      detectedIndent = indent
+    }
+    scheduleParse(after: .zero, source: string)
   }
 
   // MARK: Views
@@ -1182,24 +1209,27 @@ final class FileDocument {
   /// deleted on disk. A file that can't be read (a host offline) is checked once it can be.
   private func performRestore(_ backup: FileBackup) async {
     let outcome = await readFile()
-    hasRead = true
-    if case .success(let contents) = outcome, contents.sha256 == backup.baseSHA256,
+    guard !Task.isCancelled else { return }
+    defer { hasRead = true }
+    if case .success(let file) = outcome, file.contents.sha256 == backup.baseSHA256,
       !backup.deleted
     {
-      apply(contents)
+      apply(file)
       if status == .ready {
         byteOrderMark = backup.byteOrderMark
         reload(with: backup.text as NSString, restoring: true)
         return
       }
     }
-    showRestored(backup)
+    let indent = await Task.detached { IndentDetection.detect(backup.text) }.value
+    guard !Task.isCancelled else { return }
+    showRestored(backup, indent: indent)
     switch outcome {
-    case .success(let contents):
-      if let decoded = Self.decode(contents.data), decoded.roundTrips {
-        setAccess(contents.access)
+    case .success(let file):
+      if let decoded = file.decoded, decoded.roundTrips {
+        setAccess(file.contents.access)
       }
-      took(contents)
+      took(file)
     case .failure(FileServiceError.notFound): settle(.deleted)
     case .failure(FileServiceError.tooLarge): settle(.changed(nil))
     case .failure: break
@@ -1207,7 +1237,7 @@ final class FileDocument {
   }
 
   /// The backup's text, dirty, with no text known to have been edited from.
-  private func showRestored(_ backup: FileBackup) {
+  private func showRestored(_ backup: FileBackup, indent: DetectedIndent?) {
     status = .ready
     grammar = SyntaxLanguage.grammar(
       forPath: key.path, firstLine: FileContentLoader.shebang(of: backup.text))
@@ -1216,7 +1246,7 @@ final class FileDocument {
     byteOrderMark = backup.byteOrderMark
     savedText = ""
     savedTextUnknown = true
-    replaceText(with: backup.text)
+    replaceText(with: backup.text, indent: indent)
     edits &+= 1
     updateDirty()
   }
@@ -1228,15 +1258,18 @@ final class FileDocument {
   }
 
   /// Parses the text off the main thread once typing has paused, and hands the parse to the views.
-  private func scheduleParse(after delay: Duration) {
+  private func scheduleParse(after delay: Duration, source: String? = nil) {
     parse?.cancel()
     guard let grammar, status == .ready, text.length > 0 else { return }
     let revision = revision
-    let snapshot = text as String
     parse = Task { [weak self] in
       if delay > .zero {
         guard (try? await Task.sleep(for: delay)) != nil else { return }
       }
+      // Bridging a mutable multilingual buffer copies the whole file. Only the surviving
+      // request pays for that copy, and an initial read already has an immutable string.
+      guard !Task.isCancelled, self?.revision == revision, let snapshot = source ?? self?.snapshot
+      else { return }
       let parsed = await Task.detached(priority: .userInitiated) {
         SyntaxDocument(content: snapshot, grammar: grammar)
       }.value

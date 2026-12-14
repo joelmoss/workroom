@@ -86,6 +86,17 @@ struct FileTextView: NSViewRepresentable {
     let font = typography.font(zoom: zoom)
     let fontChanged = textView.font != font
     if fontChanged { container.gutter.font = Self.numberFont(for: font) }
+    // Both setters rebuild the line index. On first mount configure the empty storage, before
+    // showText builds the index for the file. Setting the font also updates the tab stops.
+    if textView.indentation != indentation || !textView.drawsTabStops {
+      textView.indentation = indentation
+      coordinator.redrawFind()
+    }
+    let lineHeight = CGFloat(typography.effectiveLineHeight)
+    if textView.lineHeight != lineHeight {
+      textView.lineHeight = lineHeight
+      coordinator.redrawFind()
+    }
     if coordinator.document !== document {
       // Another file in this pane: the last one's view lets go of its document.
       if let previous = coordinator.document { previous.detach(textView) }
@@ -109,21 +120,10 @@ struct FileTextView: NSViewRepresentable {
       coordinator.themeGeneration = themeGeneration
       coordinator.highlighter?.setTokens(tokens)
     }
-    // Set even when equal to the engine's default, which until set draws Core Text's stops.
-    if textView.indentation != indentation || !textView.drawsTabStops {
-      textView.indentation = indentation
-      coordinator.redrawFind()
-    }
     if textView.commentStyle != commentStyle { textView.commentStyle = commentStyle }
     coordinator.bracketColour = NSColor(tokens.fgMuted).withAlphaComponent(0.25)
     // Read-only until the file is known to be writable (#896): a lock in the title bar says why.
     if textView.isEditable != isEditable { textView.isEditable = isEditable }
-    let lineHeight = CGFloat(typography.effectiveLineHeight)
-    if textView.lineHeight != lineHeight {
-      // Every line at the new height, those out of view too; find's matches move with them.
-      textView.lineHeight = lineHeight
-      coordinator.redrawFind()
-    }
     // The caret in the text's colour: the engine's default resolves the system's label colour
     // once, white in a light theme while the Mac is in Dark Mode. A block draws the character it
     // covers in the background's, as a terminal does.
@@ -267,12 +267,14 @@ struct FileTextView: NSViewRepresentable {
       guard let container else { return }
       let textView = container.textView
       self.tokens = tokens
+      bracketMatch = nil
+      drawnBrackets = nil
       highlighter?.stop()
       textView.delegate = self
       // Not clearing the history: until `attach` gives the view this document's, the one it holds
       // may be another document's, which that file's other tabs still undo through. A document
       // clears its own when a read replaces its text.
-      textView.setText(document.text as String, clearingUndo: false)
+      textView.setText(document.snapshot, clearingUndo: false)
       // At its top, the top inset above it: the clip view starts at 0 until it is scrolled,
       // which put the text 8 points higher than after any later scroll or zoom.
       let clip = container.scrollView.contentView
@@ -296,6 +298,7 @@ struct FileTextView: NSViewRepresentable {
 
     func documentDidChangeSyntax(_ document: FileDocument) {
       guard document === self.document else { return }
+      bracketMatch = nil
       highlighter?.setParse(document.syntax)
       drawBrackets()
     }
@@ -361,6 +364,9 @@ struct FileTextView: NSViewRepresentable {
       let laidOut: [Bool]
     }
     private var drawnBrackets: DrawnBrackets?
+    // Layout can change where to paint a pair without changing which brackets match. A new
+    // document or parse clears this; a text edit changes the revision even between parses.
+    private var bracketMatch: (revision: Int, caret: Int, pair: (Int, Int)?)?
 
     /// Marks the bracket beside the caret and its partner, both on a tint from the theme, or takes
     /// the marks away when there is no such pair. Brackets in strings and comments don't count,
@@ -391,8 +397,16 @@ struct FileTextView: NSViewRepresentable {
       guard selections.count == 1, let caret = selections.first?.range, caret.length == 0 else {
         return nil
       }
-      let text = textView.textStorage.mutableString as NSString
-      guard BracketMatching.isBesideBracket(caret.location, in: text), let document else {
+      guard let document else { return nil }
+      if let bracketMatch, bracketMatch.revision == document.revision,
+        bracketMatch.caret == caret.location
+      {
+        return bracketMatch.pair
+      }
+      // NSTextStorage's mutableString proxy can bridge the whole string for a single
+      // character. The document already holds the same UTF-16 text directly.
+      let text = document.text
+      guard BracketMatching.isBesideBracket(caret.location, in: text) else {
         return nil
       }
       var skipped: [NSRange] = []
@@ -405,8 +419,10 @@ struct FileTextView: NSViewRepresentable {
         guard let found = document.stringsAndComments(in: window) else { return nil }
         skipped = found
       }
-      return BracketMatching.pair(
+      let pair = BracketMatching.pair(
         in: text, caret: caret.location, skipping: skipped, limit: Self.bracketReach)
+      bracketMatch = (document.revision, caret.location, pair)
+      return pair
     }
 
     /// How far either way a matching bracket is looked for.
@@ -414,6 +430,13 @@ struct FileTextView: NSViewRepresentable {
 
     func observe(_ container: FileTextContainerView) {
       let center = NotificationCenter.default
+      // A mirrored edit can lay out with the same caret before the document bumps its revision.
+      observers.append(
+        center.addObserver(
+          forName: TextView.textWillChangeNotification, object: container.textView, queue: nil
+        ) { [weak self] _ in
+          MainActor.assumeIsolated { self?.bracketMatch = nil }
+        })
       observers.append(
         center.addObserver(
           forName: TextView.linesDidLayOutNotification, object: container.textView, queue: nil
