@@ -170,7 +170,7 @@ A file you open to work on takes the keyboard, so you can start typing at once. 
 - A tab with unsaved changes shows a dot in place of its file icon.
 - The same file open in two tabs, splits or windows is one set of changes: an edit shows in each, and **Edit ▸ Undo** undoes the last edit whichever tab made it. Each tab keeps its own cursor and scroll position.
 - A save keeps the file's line endings (LF or CRLF), whether it ends in a newline, and its permissions, except the setuid and setgid bits, which a save clears. It replaces the file in one step, so nothing ever reads a half-written file. It does not keep the file's owner, extended attributes or ACLs, and a file with hard links is replaced by a new file. A symbolic link stays a link, and the file it points to is saved.
-- Saving never stops you typing. If a save takes a moment, three dots appear beside the file name in the pane’s title bar. If you edit the file and press <kbd>⌘S</kbd> again, Workroom saves the newer changes once the first save succeeds.
+- Saving never stops you typing. If a save takes a moment, three dots appear beside the file name in the pane’s title bar. If you edit the file and press <kbd>⌘S</kbd> again during a write, Workroom saves the newer changes once that write succeeds. Anything you type after the last <kbd>⌘S</kbd> stays unsaved.
 - If a save fails, a bar at the top of the tab says why, with **Retry**, and the changes stay unsaved. A workroom whose host is offline says **Couldn't save: host is offline**. Nothing is saved on its own when the host comes back.
 - If the file changed on disk since you opened it, Workroom asks before it saves. **Overwrite** replaces it with your changes; **Cancel** keeps editing.
 - Closing, quitting or deleting never drops unsaved changes without asking. See [Unsaved changes](#unsaved-changes).
@@ -218,7 +218,7 @@ Each file tab works out how to indent, and how wide to draw a tab, from the firs
 
 Workroom reads every `.editorconfig` from the file's folder up to the workroom's folder, and stops early at one that says `root = true`. It never reads `~/.editorconfig`. It uses `indent_style`, `indent_size`, `tab_width`, `trim_trailing_whitespace` and `insert_final_newline`. It reads them when the file opens and again each time you save it. A file it can't read is skipped.
 
-When `trim_trailing_whitespace` or `insert_final_newline` is on, in `.editorconfig` or in Settings, saving makes the change in the tab too, and one **Edit ▸ Undo** takes it back.
+When `trim_trailing_whitespace` or `insert_final_newline` is on, in `.editorconfig` or in Settings, saving makes the change in the tab too, and one **Edit ▸ Undo** takes it back. If you’ve already edited the text when the rules arrive, Workroom applies them only to the copy it saves.
 
 #### Changes on disk
 
