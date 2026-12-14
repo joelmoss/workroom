@@ -276,6 +276,10 @@ _Avoid_: Spawn, create (a workroom is created; a terminal is opened)
 `workroom open <path>[:line[:col]]`: a file tab for that path, at that position, that the Mac showing the caller's pane opens as a tab, or a split beside it; a file already shown is focused there instead. The file belongs to the root or workroom whose working tree holds it, and its tab opens where that target is shown; any other file belongs to the caller's target (ADR 0091). A file Workroom can't show opens as a file tab with its placeholder; only ⌘-clicking one on this Mac opens it in the default app instead. A relative path is from the caller's folder. `--wait` returns once no file tab shows the file. A position past the file's end goes to its end. Workroom never sets `$EDITOR`; a user may set it to `workroom open --wait`.
 _Avoid_: Edit, launch (it opens a file tab, nothing else)
 
+**Opening a file from another app**:
+A file on this Mac that Finder, `open` or another app hands to Workroom, with no pane calling. It opens a normal file tab where the root or workroom whose working tree holds it is shown; any other file belongs to the frontmost window's selected target (ADR 0092). Settings ▸ Editor's **Open text files in Workroom** makes the running build the system's default app for text files; Workroom is otherwise only listed under Open With.
+_Avoid_: Default editor, Open in Editor (Workroom opens nothing in an outside editor; this is the other way round)
+
 **Turn** (of a coding agent):
 What one prompt sets a coding agent doing: from the `working` it reports, to the first program status after it that isn't `working` (done, blocked, idle or error), or to the agent's stop as Workroom's hooks report it when that stop leaves background work running, whichever comes first. A turn can end with **background work** still running, the shells and subagents the agent left going; when that work wakes the agent, what it does is a turn of its own. `prompt --wait` and `wait --turn` wait for one to end, never taking the status the last turn left for this one's end (ADR 0079).
 

@@ -228,6 +228,126 @@ targets:
         SUPublicEDKey: "JUdX5urBRS1a/heb5qKRuxdxQtHXS3WLGYd0+qI9P6k="
         SUEnableAutomaticChecks: true
         SUScheduledCheckInterval: 86400
+        # Text files (#949, ADR 0092): Workroom is listed under Open With for every text file, at
+        # rank Alternate, so it never takes a type over by being installed. Settings ▸ Editor's
+        # Open text files in Workroom makes it the default (`TextFileDefaults`).
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Text File
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.text
+              - public.plain-text
+              - public.source-code
+              - public.script
+              - public.shell-script
+              - public.json
+              - public.yaml
+              - public.xml
+              - net.daringfireball.markdown
+        # Types for text files macOS gives none, so they count as text and can be claimed. Imported:
+        # a type the system or another app declares for the same extension comes first.
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.config
+            UTTypeDescription: Configuration File
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeTagSpecification: { public.filename-extension: [conf, ini, cfg] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.toml
+            UTTypeDescription: TOML File
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeTagSpecification: { public.filename-extension: [toml] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.env
+            UTTypeDescription: Environment File
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeTagSpecification: { public.filename-extension: [env] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.jsonc
+            UTTypeDescription: JSON with Comments
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification: { public.filename-extension: [jsonc] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.fish
+            UTTypeDescription: Fish Script
+            UTTypeConformsTo: [public.shell-script]
+            UTTypeTagSpecification: { public.filename-extension: [fish] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.erb
+            UTTypeDescription: ERB Template
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [erb] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.rake
+            UTTypeDescription: Rake File
+            UTTypeConformsTo: [public.ruby-script]
+            UTTypeTagSpecification: { public.filename-extension: [rake] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.javascript
+            UTTypeDescription: JavaScript Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [cjs, jsx] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.typescript
+            UTTypeDescription: TypeScript Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [tsx, cts] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.go
+            UTTypeDescription: Go Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [go] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.rust
+            UTTypeDescription: Rust Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [rs] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.kotlin
+            UTTypeDescription: Kotlin Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [kt, kts] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.stylesheet
+            UTTypeDescription: Style Sheet Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [scss, sass, less] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.lua
+            UTTypeDescription: Lua Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [lua] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.elixir
+            UTTypeDescription: Elixir Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [ex, exs] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.erlang
+            UTTypeDescription: Erlang Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [erl] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.haskell
+            UTTypeDescription: Haskell Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [hs] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.ocaml
+            UTTypeDescription: OCaml Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [ml] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.scala
+            UTTypeDescription: Scala Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [scala] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.clojure
+            UTTypeDescription: Clojure Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [clj] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.dart
+            UTTypeDescription: Dart Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [dart] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.component
+            UTTypeDescription: Component Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [vue, svelte] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.graphql
+            UTTypeDescription: GraphQL Source
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [graphql] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.terraform
+            UTTypeDescription: Terraform File
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [tf] }
+          - UTTypeIdentifier: com.developwithstyle.workroom.type.nix
+            UTTypeDescription: Nix File
+            UTTypeConformsTo: [public.source-code]
+            UTTypeTagSpecification: { public.filename-extension: [nix] }
         # Login with Railway (ADR 0073): the client ID of Workroom's Native (Public) OAuth app.
         # Public by design: a Native app has no secret and signs in with PKCE.
         RailwayOAuthClientID: "rlwy_oaci_H1zdJw3FGIwJ4Uyzuvb6HQNu"

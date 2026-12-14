@@ -160,6 +160,7 @@ How file tabs show text. These are the editor's own: the Terminal pane's font, s
 
 | Setting | What it does |
 | --- | --- |
+| **Open text files in Workroom** | Makes Workroom the app macOS opens text and source code files with, so Finder and the `open` command open them in a file tab. Off by default. See [Open text files from Finder](terminals-and-tabs.md#open-text-files-from-finder). |
 | **Font** | The font file tabs show text in: **JetBrains Mono (Built-in)**, or any monospaced font installed on your Mac. |
 | **Size** | The font size in points, from 6 to 72. 13 by default. |
 | **Line height** | The space each line takes, from 0.8 to 2 times the font's own. |

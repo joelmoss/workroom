@@ -904,6 +904,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     group.notify(queue: .main) { MainActor.assumeIsolated { done() } }
   }
 
+  /// Files Finder, `open` or another app hands Workroom (#949, ADR 0092): each opens in a file
+  /// tab, once the projects are listed and the saved windows are back.
+  func application(_ application: NSApplication, open urls: [URL]) {
+    MainActor.assumeIsolated { FilesFromOtherApps.shared.receive(urls) }
+  }
+
   /// Reactivation (Dock click, or clicking a notification while the app is inactive): bring an
   /// EXISTING window forward rather than letting AppKit open a brand-new one (issue #70). A
   /// value-based `WindowGroup` otherwise spawns a fresh window on reopen — so a notification click

@@ -32,9 +32,32 @@ final class ProjectStore: ObservableObject {
     set {
       storedProjects = newValue
       recheckMissingRoots()
+      if !hasPublishedProjects { publishedFirst() }
     }
   }
   private var storedProjects: [Project] = []
+
+  /// Whether a project list has been published since launch: until then, an empty `projects`
+  /// says nothing about what is configured.
+  @ObservationIgnored private(set) var hasPublishedProjects = false
+  @ObservationIgnored private var onFirstPublish: [() -> Void] = []
+
+  /// Runs `body` once a project list has been published, or now when one has. Run on the next turn
+  /// of the main actor, never inside the write that publishes it.
+  func whenProjectsPublished(_ body: @escaping () -> Void) {
+    guard hasPublishedProjects else { return onFirstPublish.append(body) }
+    body()
+  }
+
+  private func publishedFirst() {
+    hasPublishedProjects = true
+    let waiting = onFirstPublish
+    onFirstPublish = []
+    guard !waiting.isEmpty else { return }
+    Task { @MainActor in
+      for body in waiting { body() }
+    }
+  }
 
   /// The listed projects whose root folder is gone, by id, as of the last publish of `projects` or
   /// the last `recheckMissingRoot`. The filesystem can't be observed, so the sidebar reads this
