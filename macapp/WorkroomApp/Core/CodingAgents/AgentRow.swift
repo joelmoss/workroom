@@ -285,6 +285,8 @@ struct AgentRequest: Equatable {
 /// One Agents row: everything a surface draws of one session, already worded.
 struct AgentRow: Identifiable, Equatable {
   static let noTabOpen = "no tab open"
+  static let working = "Working"
+  static let finishedItsTurn = "Finished its turn"
   static let reportedAnError = "The program reported an error"
 
   /// The task title, and whether it is only the workroom's name (drawn weak).
@@ -304,7 +306,8 @@ struct AgentRow: Identifiable, Equatable {
     /// The tool a working agent ran last, shown dimmed between its tools so the row holds still.
     var isLast = false
 
-    /// What VoiceOver says of it: a last tool says it ran, not that it runs now.
+    /// It in words that stand alone, for VoiceOver and for a line that can't dim it (the Agents
+    /// panel's list): a last tool says it ran, not that it runs now.
     var spoken: String { isLast ? "Last ran \(text)" : text }
   }
 
@@ -330,8 +333,9 @@ struct AgentRow: Identifiable, Equatable {
   let place: AgentPlace
   /// Nil for an Idle row: its section already says it is at its prompt, so the row shows its
   /// background shells line in this one's place, or nothing. Nil too for a Working, Finished,
-  /// Failed or Ended row with nothing to say beyond its section's heading.
-  let rightNow: RightNow?
+  /// Failed or Ended row with nothing to say beyond its section's heading; under a heading that
+  /// names no status (By project), `outsideStatusSection()` puts its state in words.
+  private(set) var rightNow: RightNow?
   /// The last prompt the user gave it, on one line.
   let prompt: String?
   let subagents: [Subagent]
@@ -467,6 +471,30 @@ struct AgentRow: Identifiable, Equatable {
   }
 
   static let terminalEnded = "Its terminal ended"
+
+  /// The Agents panel list's second line: "acme-app / vivid-wheat · Wants to Bash: npm test"; an
+  /// Idle row names its background shells, or only where it is. A last tool says it ran ("Last
+  /// ran Bash: npm test"), since this line has no dimmer style for it.
+  var panelLine: String {
+    let location = place.workroomPath ?? place.terminal
+    guard let now = rightNow?.spoken ?? backgroundShells else { return location }
+    return "\(location) · \(now)"
+  }
+
+  /// The row as it shows under a heading that names no status (By project's): a Working,
+  /// Finished or Failed row with nothing more to say says its state in words, since no heading
+  /// says it there. Any other row is as it is.
+  func outsideStatusSection() -> AgentRow {
+    guard rightNow == nil else { return self }
+    var row = self
+    switch group {
+    case .working: row.rightNow = RightNow(tone: .tool, text: Self.working)
+    case .finished: row.rightNow = RightNow(tone: .finished, text: Self.finishedItsTurn)
+    case .failed: row.rightNow = RightNow(tone: .failed, text: Self.reportedAnError)
+    case .needsYou, .idle, .ended: return self
+    }
+    return row
+  }
 
   /// Whether `session` belongs in the Agents list at all: its coding agent has reported through
   /// its hooks, or a program in it reports status. A shell whose only report is a command result

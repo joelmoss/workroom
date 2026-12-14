@@ -115,6 +115,34 @@ final class AgentsListTests: XCTestCase {
     XCTAssertEqual(list.sections.map(\.title), ["Needs you", "Working"])
   }
 
+  /// A project's heading names no status, so under it a Working, Finished or Failed row with
+  /// nothing more to say says its state in words; By status, its heading says it, and the row
+  /// doesn't again.
+  func testByProjectRowsSayTheirStateInWords() {
+    let workroom = TargetID.workroom(project: "/src/acme", name: "w").encoded
+    let working = F.session(working: true, workroom: workroom, project: "/src/acme")
+    let finished = F.session(done: F.record(.done), workroom: workroom, project: "/src/acme")
+    let failed = F.session(error: F.record(.error), workroom: workroom, project: "/src/acme")
+    // Negative control: a row with something of its own to say keeps it.
+    let opened = F.session(
+      done: F.record(.done, message: "Opened PR #212"), workroom: workroom, project: "/src/acme")
+    let list = list()
+    list.grouping = .byProject
+    list.update([working, finished, failed, opened])
+    let lines = Dictionary(
+      uniqueKeysWithValues: list.sections.flatMap(\.rows).map { ($0.id, $0.rightNow?.text) })
+    XCTAssertEqual(lines[working.id], AgentRow.working)
+    XCTAssertEqual(lines[finished.id], AgentRow.finishedItsTurn)
+    XCTAssertEqual(lines[failed.id], AgentRow.reportedAnError)
+    XCTAssertEqual(lines[opened.id], "Opened PR #212")
+
+    list.grouping = .byStatus
+    let byStatus = list.sections.flatMap(\.rows)
+    XCTAssertTrue(
+      byStatus.filter { $0.id != opened.id }.allSatisfy { $0.rightNow == nil },
+      "under a status heading the row doesn't say it again")
+  }
+
   /// By project lists Ended after the projects, as By status does (2026-11-28): an ended row
   /// leaves its project for Ended, which keeps its id (so its fold), starts folded, and filters.
   func testByProjectListsEndedAfterTheProjects() {

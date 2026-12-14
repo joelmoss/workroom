@@ -41,6 +41,8 @@ The tab's header shows how many coding agents need you, have failed, are working
 - **By status** lists **Needs you**, **Failed**, **Working**, **Finished**, **Idle** and **Ended**, then [Running elsewhere](#running-elsewhere). The agent that has waited longest comes first in Needs you; in every other group the most recent change comes first.
 - **By project** lists a group per project, by name, with agents in no project after them, then the same **Ended** and **Running elsewhere** as By status, folded and counted the same way. An ended conversation is listed in Ended, not under its project.
 
+A row says what its agent is doing right now when that adds to its group's name: the tool it runs, its message, or what it waits for. Between two tools, a working agent's row keeps the last tool it ran, dimmed; VoiceOver and the Agents panel's list say **Last ran** before it. Grouped by project, where no group names a status, a row with nothing more to say says **Working**, **Finished its turn** or **The program reported an error**. Nightly only.
+
 A Claude Code turn that ends with a background subagent still running stays in **Working** until the subagent ends: it wakes Claude Code with a turn of its own. Background shells don't, since a dev server or a watcher may never end, so an agent that left only shells running is **Finished**, then **Idle**, and its row names them on a line of its own: "2 shells running: npm run dev, Watch PR 847's checks".
 
 Ended and Running elsewhere start folded. Click a group's heading to fold or open it. **Clear All** in Finished marks every finished agent as seen, and they move to Idle. The tab keeps its grouping and which groups are folded.

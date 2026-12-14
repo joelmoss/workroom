@@ -329,7 +329,8 @@ final class AgentsList {
       }
     case .byProject:
       let ended = shown.filter { $0.group == .ended }
-      let live = shown.filter { $0.group != .ended }
+      // A project's heading names no status, so a row says its own state in words.
+      let live = shown.filter { $0.group != .ended }.map { $0.outsideStatusSection() }
       let byProject = Dictionary(grouping: live) { $0.place.project ?? "" }
       let names = byProject.keys.filter { !$0.isEmpty }.sorted {
         $0.localizedStandardCompare($1) == .orderedAscending
