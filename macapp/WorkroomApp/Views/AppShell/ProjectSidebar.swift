@@ -618,6 +618,8 @@ extension RunningSpinner {
 struct ActivityDots: View {
   /// The dots' colour: the secondary label colour unless a row gives its own (a stopping run).
   var tint: Color? = nil
+  /// A short operation may finish before the first dot reaches full brightness.
+  var restingOpacity = ActivityDots.dim
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   /// One full wave, slow enough to read as calm.
@@ -635,7 +637,7 @@ struct ActivityDots: View {
         dots { _ in 0.6 }
       } else {
         KeyframeAnimator(initialValue: 0.0, repeating: true) { phase in
-          dots { Self.opacity(phase: phase, index: $0) }
+          dots { Self.opacity(phase: phase, index: $0, resting: restingOpacity) }
         } keyframes: { _ in
           LinearKeyframe(1.0, duration: Self.period)
         }
@@ -659,7 +661,7 @@ struct ActivityDots: View {
 
   /// A dot's opacity at `phase` (0–1 through the wave): it eases up to full over the first 30% of
   /// its own turn, back down over the next 30%, and rests dim for the remainder.
-  nonisolated static func opacity(phase: Double, index: Int) -> Double {
+  nonisolated static func opacity(phase: Double, index: Int, resting: Double = dim) -> Double {
     var t = (phase - Double(index) * stagger).truncatingRemainder(dividingBy: 1)
     if t < 0 { t += 1 }
     let rise: Double
@@ -669,7 +671,7 @@ struct ActivityDots: View {
     default: rise = 0
     }
     let eased = rise * rise * (3 - 2 * rise)
-    return dim + (1 - dim) * eased
+    return resting + (1 - resting) * eased
   }
 }
 

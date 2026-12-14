@@ -742,16 +742,9 @@ struct PaneLeafView: View {
     return multiPane ? "\(base), pane \(paneIndex) of \(paneCount)" : base
   }
 
-  /// Why this pane's file won't be written, when it shows a read-only file tab (#896): its title
-  /// bar shows a lock in place of the file's glyph. Nil for anything else, and while the file is
-  /// still being read.
-  private var readOnlyReason: FileReadOnlyReason? {
+  private var fileDocument: FileDocument? {
     guard case .file(let descriptor) = content else { return nil }
-    let document = FileDocuments.shared.document(for: .init(file: descriptor, in: target))
-    guard document.status == .ready, case .readOnly(let reason) = document.access else {
-      return nil
-    }
-    return reason
+    return FileDocuments.shared.document(for: .init(file: descriptor, in: target))
   }
 
   /// This pane's own title bar (issue #150) — its identity and its actions, acting on THIS tab rather
@@ -764,10 +757,15 @@ struct PaneLeafView: View {
   private func titleBar(_ tab: TerminalTab?) -> some View {
     // The bar reads the changing title only in its text and accessibility leaves, keeping its
     // adaptive toolbar and action closures out of every spinner frame.
+    let document = fileDocument
+    let readOnly: FileReadOnlyReason? =
+      if document?.status == .ready, case .readOnly(let reason) = document?.access {
+        reason
+      } else { nil }
     return PaneTitleBar(
       content: content,
       glyph: content.glyph,
-      readOnly: readOnlyReason,
+      readOnly: readOnly, showsSaving: document?.showsSaving == true,
       controls: PaneToolbarPresentation.controls(for: content),
       diffMode: tab?.diffViewModeOverride ?? defaultDiffViewMode,
       markdownPreview: tab?.markdownPreviewOverride ?? markdownOpensPreview,
