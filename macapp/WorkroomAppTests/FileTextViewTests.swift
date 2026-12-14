@@ -292,6 +292,35 @@ final class FileTextViewTests: XCTestCase {
       "the marks stay on the pair, the string's `)` still skipped")
   }
 
+  func testStationaryCaretRechecksThePartnerAfterAnEditAndAReparse() async throws {
+    let file = Workroom.FileDocument(
+      key: .init(directory: "/nowhere", path: "a.swift", location: nil), owner: nil)
+    defer { file.close() }
+    file.apply(FileContents(data: Data("f(1)".utf8), access: .writable))
+    coordinator.document = file
+    coordinator.showText(of: file, tokens: ThemeTokens(preview: nil))
+    file.attach(container.textView, listener: coordinator)
+    func waitForParse() async throws {
+      let deadline = ContinuousClock.now + .seconds(5)
+      while file.syntax == nil, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      XCTAssertNotNil(file.syntax)
+    }
+    try await waitForParse()
+    let group = FileTextView.Coordinator.bracketGroup
+    container.textView.selectionManager.setSelectedRange(NSRange(location: 1, length: 0))
+    XCTAssertEqual(emphases(group).map(\.location).sorted(), [1, 3])
+
+    // Another tab adds a comment containing a close paren. Until the parse arrives, that
+    // paren looks like the partner. The caret stays at 1 throughout.
+    file.edit(in: NSRange(location: 3, length: 0), with: " // )\n")
+    coordinator.drawBrackets()
+    XCTAssertEqual(emphases(group).map(\.location).sorted(), [1, 7])
+    try await waitForParse()
+    XCTAssertEqual(emphases(group).map(\.location).sorted(), [1, 9])
+  }
+
   /// The caret is drawn in the theme's text colour, and follows a theme change: the engine's own
   /// default resolved once, to white in a light theme on a Mac in Dark Mode.
   func testTheCaretIsTheThemesTextColour() throws {
@@ -731,7 +760,7 @@ final class FileTextViewTests: XCTestCase {
 
 extension NSView {
   /// The first view of type `T` in this view's subtree, depth first.
-  fileprivate func firstSubview<T: NSView>(of type: T.Type) -> T? {
+  func firstSubview<T: NSView>(of type: T.Type) -> T? {
     for subview in subviews {
       if let found = subview as? T ?? subview.firstSubview(of: type) { return found }
     }

@@ -28,28 +28,24 @@ public enum IndentDetection {
     text.enumerateLines { line, stop in
       seen += 1
       if seen >= maxLines { stop = true }
-      let units = Array(line.utf16)
-      guard units.contains(where: { $0 != 0x20 && $0 != 0x09 }) else { return }
-      switch units.first {
-      case 0x09:
-        tabLines += 1
-        previousSpaces = nil
-        return
-      case 0x20:
-        spaceLines += 1
-      default:
-        break
-      }
-      let spaces = units.prefix { $0 == 0x20 }.count
-      if units.count > spaces, units[spaces] == 0x09 {
+      // Only the leading ASCII whitespace matters. Don't copy a whole (possibly huge) line.
+      let bytes = line.utf8
+      let spaces = bytes.prefix { $0 == 0x20 }
+      let rest = bytes[spaces.endIndex...]
+      guard let first = rest.first else { return }
+      if first == 0x09 {
+        guard rest.contains(where: { $0 != 0x20 && $0 != 0x09 }) else { return }
+        if spaces.isEmpty { tabLines += 1 } else { spaceLines += 1 }
         previousSpaces = nil
         return
       }
-      if let previousSpaces, spaces > previousSpaces {
-        let step = spaces - previousSpaces
+      let width = spaces.count
+      if width > 0 { spaceLines += 1 }
+      if let previousSpaces, width > previousSpaces {
+        let step = width - previousSpaces
         if [2, 4, 8].contains(step) { steps[step, default: 0] += 1 }
       }
-      previousSpaces = spaces
+      previousSpaces = width
     }
     guard tabLines + spaceLines >= minimumIndentedLines else { return nil }
     if tabLines > spaceLines { return DetectedIndent(usesTabs: true, width: nil) }

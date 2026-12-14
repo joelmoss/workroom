@@ -167,25 +167,25 @@ struct PlainFileViewer: View {
       // Read again each time the tab shows: a clean buffer takes what is on disk now.
       await document.read()
       // Search it once it's on screen.
-      if isFocused { find.setSource(text: document.text as String, key: findKey) }
+      if isFocused { find.setSource(text: document.snapshot, key: findKey) }
     }
     // Feed the find model this file's text when focus arrives, so a search runs against what's
     // actually on screen.
     .onChange(of: isFocused) { _, focused in
-      if focused { find.setSource(text: document.text as String, key: findKey) }
+      if focused { find.setSource(text: document.snapshot, key: findKey) }
     }
     // Any change to the buffer, here or in another tab of the file, keeps a preview tab open
     // (#896); and find searches the text as it now is.
     .onChange(of: document.edits) { _, _ in onEdit?() }
     .onChange(of: document.revision) { _, _ in
       if isFocused, find.isOpen {
-        find.updateSource(text: document.text as String, key: findKey)
+        find.updateSource(text: document.snapshot, key: findKey)
       }
     }
     // Edits made while find was closed aren't fed to it, to spare a copy of the text per
     // keystroke: opening it takes the text as it now is.
     .onChange(of: find.isOpen) { _, open in
-      if open, isFocused { find.updateSource(text: document.text as String, key: findKey) }
+      if open, isFocused { find.updateSource(text: document.snapshot, key: findKey) }
     }
     // Toggling Source/Preview swaps which branch of `fileBody` exists, so returning to Preview
     // builds a new preview, which has a render to wait for — the loader has to come back with it.
@@ -305,7 +305,7 @@ struct PlainFileViewer: View {
       // buffer, so unsaved changes show (#896): `revision` says when it changed.
       let _ = document.revision
       MarkdownWebView(
-        markdown: document.text as String, tokens: tokens, generation: themeGeneration,
+        markdown: document.snapshot, tokens: tokens, generation: themeGeneration,
         onFirstRender: {
           // The UI-test seam pins the loading state on screen; the real loader is far too
           // short-lived for XCUITest to catch reliably (see UITestFixture.holdPreviewLoader).

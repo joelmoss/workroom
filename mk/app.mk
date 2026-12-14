@@ -183,11 +183,10 @@ app-bench-markdown: ## Benchmark the Markdown preview (shows a window while it r
 	TEST_RUNNER_WORKROOM_BENCH=1 TEST_RUNNER_WORKROOM_BENCH_OUT="$(BENCH_OUT)" \
 	  $(MAKE) app-test APP_TEST_FLAGS="-only-testing:WorkroomAppTests/MarkdownPreviewBenchmarkTests"
 
-# Times a file tab's first paint (FileTabPaintBenchmarkTests): a generated Swift file just under
-# 1 MB set into the text engine, laid out and drawn, in the app test host (a Debug build). Fails
-# when the median misses the 50 ms budget. Prints a line and writes JSON to BENCH_OUT, by default
-# a timestamped file in macapp/DerivedData/Benchmarks.
-app-bench-file-tab: ## Benchmark a file tab's first paint of a 1 MB file (app test host) [BENCH_OUT=file.json]
+# FileTabPaintBenchmarkTests mounts the editor in the Debug app test host. The first-paint
+# report (including document preparation) goes to BENCH_OUT, by default a timestamped file in
+# macapp/DerivedData/Benchmarks. Typing and bracket layout print their own timings.
+app-bench-file-tab: ## Benchmark file tab paint, typing and bracket layout (app test host) [BENCH_OUT=file.json]
 	TEST_RUNNER_WORKROOM_BENCH=1 TEST_RUNNER_WORKROOM_BENCH_OUT="$(BENCH_OUT)" \
 	  $(MAKE) app-test APP_TEST_FLAGS="-only-testing:WorkroomAppTests/FileTabPaintBenchmarkTests"
 
