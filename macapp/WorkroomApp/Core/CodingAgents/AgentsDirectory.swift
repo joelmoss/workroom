@@ -36,6 +36,10 @@ struct AgentSession: Identifiable, Equatable {
   /// daemon that predates answering), until its next subscription's snapshot. Every surface hides
   /// the answer buttons while it is false, and offers Go to Terminal.
   var canAnswer = true
+  /// The tool its coding agent ran last in this turn, kept between tools (its hooks clear
+  /// `detail.agent.tool` after each one) so a Working row's right-now line holds still; nil once
+  /// the turn stops working.
+  var lastTool: ProgramStatusAgentTool?
 }
 
 /// A tab showing a session: where `AgentsNavigator` goes first.
@@ -206,6 +210,7 @@ final class AgentsDirectory {
       }
       var entry = Self.entry(id, status: status, rollup: rollup, descriptor: descriptors[id])
       entry.canAnswer = !cannotAnswer.contains(status.host)
+      entry.lastTool = Self.lastTool(entry, before: entries[id])
       entries[id] = entry
       // A Resume of its conversation is no longer under way once it runs here (#772).
       if let agent = entry.detail.agent, !agent.ended {
@@ -250,9 +255,19 @@ final class AgentsDirectory {
       described.detail = entry.detail
       described.clock = entry.clock
       described.canAnswer = entry.canAnswer
+      described.lastTool = entry.lastTool
       entries[id] = described
     }
     publish()
+  }
+
+  /// `entry`'s tool, else the one it ran last while its turn is still working; nil once it stops,
+  /// so the next turn never shows the last one's tool.
+  nonisolated static func lastTool(
+    _ entry: AgentSession, before: AgentSession?
+  ) -> ProgramStatusAgentTool? {
+    if let tool = entry.detail.agent?.tool { return tool }
+    return entry.rollup.working ? before?.lastTool : nil
   }
 
   private static func entry(

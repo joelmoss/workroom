@@ -17,6 +17,14 @@ import WorkroomWire
       UserDefaults.standard.bool(forKey: "WorkroomUITestAgents")
     }
 
+    /// `-WorkroomUITestAgentsBetweenTools 1` (with `-WorkroomUITestAgents 1`): once the Agents
+    /// list has the working agent's tool, it ends that tool as Claude Code's `PostToolUse` does,
+    /// with the turn still working, so its row shows the tool it ran last, dimmed. For looking at
+    /// it by eye; no UI test passes it.
+    static var agentsBetweenTools: Bool {
+      UserDefaults.standard.bool(forKey: "WorkroomUITestAgentsBetweenTools")
+    }
+
     /// The fixture agents' fixed session ids, so a test can name a row
     /// (`agents.row.<uuid>`).
     enum AgentID {
@@ -303,6 +311,29 @@ import WorkroomWire
         project.workrooms.first.map { $0.target(inProject: project.path).path } ?? project.path
       pastFolders = (root: project.path, workroom: workroomPath)
       seedEnded(projectPath: project.path, workroom: workroom, store: .shared)
+      if agentsBetweenTools { endWorkingAgentsTool(monitor: .shared, directory: .shared) }
+    }
+
+    /// `agentsBetweenTools`: waits (up to 30 seconds) for the directory, which starts listening
+    /// only once the Labs switch is read, to keep the working agent's tool, then reports that
+    /// agent with no tool running, its subagents' too (a subagent's tool outranks the last one).
+    @MainActor
+    private static func endWorkingAgentsTool(
+      monitor: ProgramStatusMonitor, directory: AgentsDirectory
+    ) {
+      Task { @MainActor in
+        for _ in 0..<300 where directory.session(AgentID.working)?.lastTool == nil {
+          try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard directory.session(AgentID.working)?.lastTool != nil,
+          var fixture = agentSessions().first(where: { $0.id == AgentID.working })
+        else { return }
+        fixture.agent.tool = nil
+        fixture.agent.subagents = fixture.agent.subagents.map {
+          ProgramStatusSubagent(id: $0.id, type: $0.type)
+        }
+        seed(fixture, changedAt: Date().addingTimeInterval(-fixture.ago), in: monitor)
+      }
     }
 
     /// Puts the fixture agents in `monitor` as their daemon would, in the root and `workroom` of the

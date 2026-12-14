@@ -197,6 +197,40 @@ final class AgentRowTests: XCTestCase {
     XCTAssertNil(F.row(F.session(done: F.record(.done))).rightNow)
   }
 
+  /// Claude Code's hooks clear its tool after each one: between tools the row keeps the last one,
+  /// dimmed, so its line doesn't come and go and move every row under it.
+  func testAWorkingRowBetweenToolsShowsItsLastToolDimmed() {
+    let bash = ProgramStatusAgentTool(name: "Bash", summary: "npm test")
+    var session = F.session(working: true, agent: ProgramStatusAgent(program: "claude"))
+    session.lastTool = bash
+    let row = F.row(session)
+    XCTAssertEqual(
+      row.rightNow, AgentRow.RightNow(tone: .tool, text: "Bash: npm test", isLast: true))
+    XCTAssertEqual(row.rightNow?.spoken, "Last ran Bash: npm test")
+    XCTAssertTrue(row.accessibilityLabel(now: F.base).contains("Last ran Bash: npm test"))
+
+    // A tool running now is said as running, not as the last.
+    session.detail.agent?.tool = ProgramStatusAgentTool(name: "Read", summary: "README.md")
+    XCTAssertEqual(F.row(session).rightNow, AgentRow.RightNow(tone: .tool, text: "Read: README.md"))
+  }
+
+  /// The directory keeps the last tool between tools of a working turn, and drops it once the
+  /// turn stops, so the next turn never starts with the last one's tool.
+  func testTheLastToolIsKeptWhileWorkingAndDroppedAfter() {
+    let bash = ProgramStatusAgentTool(name: "Bash", summary: "npm test")
+    let running = F.session(
+      working: true, agent: ProgramStatusAgent(program: "claude", tool: bash))
+    var before = running
+    before.lastTool = AgentsDirectory.lastTool(running, before: nil)
+    XCTAssertEqual(before.lastTool, bash, "the tool running now")
+
+    let between = F.session(working: true, agent: ProgramStatusAgent(program: "claude"))
+    XCTAssertEqual(AgentsDirectory.lastTool(between, before: before), bash, "kept between tools")
+
+    let stopped = F.session(done: F.record(.done), agent: ProgramStatusAgent(program: "claude"))
+    XCTAssertNil(AgentsDirectory.lastTool(stopped, before: before), "dropped when the turn stops")
+  }
+
   /// An ended conversation's section says it ended, so the row doesn't say it again.
   func testAnEndedRowHasNoRightNowLine() {
     let agent = ProgramStatusAgent(program: "claude", ended: true)
