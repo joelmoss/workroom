@@ -302,4 +302,10 @@ public class CEUndoManager: UndoManager {
     }
     self.textView = newTextView
   }
+
+  /// A detached editor can outlive its tab's presentation. Don't replay into its stale storage
+  /// or coalesce typing on opposite sides of a tab switch if the same view comes back.
+  public func detach(_ view: TextView) {
+    if textView === view { textView = nil }
+  }
 }

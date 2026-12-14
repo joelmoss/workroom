@@ -31,7 +31,11 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
 - A highlighter colours only what is near the view (#895). `ColourTable.uncolouredRanges(in:)`
   says which lines, or chunks of a long line, in a range have no colour yet, as `setColours`
   grows them; `extent(of:)` is the range `setColours` grows a range to, for colouring it again in
-  place; `colour(at:)` reads the colour at an offset. The layout manager tells its delegate when
+  place; `colour(at:)` reads the colour at an offset. `invalidateColours(keeping:)` advances a
+  generation and stamps only the chunks to keep while a new parse is queried. Every other chunk
+  reads as plain to drawing, editing and accessibility, without walking the file. New colour
+  replaces the chunk's old spans, so a chunk never holds more than one generation.
+  The layout manager tells its delegate when
   it has laid lines out (`layoutManagerDidLayOutLines`), in a frame or between frames, and the
   view posts `TextView.linesDidLayOutNotification`, so a highlighter and a line-number gutter
   follow what is in view.
@@ -243,7 +247,8 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   responder chain) point the manager at the view they reach before replaying through it, so the
   replay calls that view's delegate and its selection moves. `replaceCharacters` points it at the
   editing view before registering the edit. `setTextView` is public, and an edit from a different
-  view than the last starts a new undo group. `setText(_:clearingUndo:)` and
+  view than the last starts a new undo group. `detach(_:)` forgets a parked view so a later
+  edit cannot join the last group through a reused editor. `setText(_:clearingUndo:)` and
   `setTextStorage(_:clearingUndo:)` can keep the history: upstream always cleared it.
 - `lineEnding` reads and sets the line ending Return types. Upstream already chose it from the
   text's lines when text is set (`prepareTextLines`); nothing converts a line ending.

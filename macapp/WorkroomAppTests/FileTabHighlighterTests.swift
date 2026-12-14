@@ -79,6 +79,17 @@ final class FileTabHighlighterTests: XCTestCase {
     try await waitUntil("line 2,900's `let` coloured") {
       table.colour(at: offset(of: "let value2900 ")) == keyword
     }
+
+    // Waiting for the parse leaves both screens coloured. Its arrival keeps just this one.
+    highlighter.setParse(nil)
+    XCTAssertEqual(table.colour(at: 0), keyword)
+    highlighter.setParse(try parse())
+    XCTAssertNil(table.colour(at: 0))
+    XCTAssertEqual(table.colour(at: offset(of: "let value2900 ")), keyword)
+    scrollView.contentView.scroll(to: .zero)
+    scrollView.reflectScrolledClipView(scrollView.contentView)
+    textView.layout()
+    try await waitUntil("the first screen coloured again") { table.colour(at: 0) == keyword }
   }
 
   /// A file parsed before (a tab switched back to) is coloured before its first frame draws: the
@@ -139,6 +150,12 @@ final class FileTabHighlighterTests: XCTestCase {
     try await waitUntil("coloured") { table.colour(at: 0) == firstKeyword }
     highlighter.setTokens(second)
     try await waitUntil("`let` in the new theme's colour") { table.colour(at: 0) == secondKeyword }
+
+    highlighter.setParse(nil)
+    highlighter.setTokens(first)
+    XCTAssertNil(table.colour(at: 0), "no old palette while waiting for the parse")
+    highlighter.setParse(try parse())
+    try await waitUntil("`let` back in the first theme") { table.colour(at: 0) == firstKeyword }
   }
 
   func testWithNoGrammarTheTextStaysPlain() async throws {

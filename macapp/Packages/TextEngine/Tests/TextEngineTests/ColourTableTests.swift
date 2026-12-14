@@ -256,6 +256,76 @@ struct ColourTableTests {
     #expect(table.uncolouredRanges(in: NSRange(location: 4, length: 1)) == [NSRange(4..<8)])
   }
 
+  @Test("A reparse keeps the near rows drawn and expires the others, including cached styles")
+  func reparseKeepsOnlyNearColour() throws {
+    let harness = EngineHarness(text: "aaa\nbbb\nccc", renderDelegate: CountingRenderDelegate())
+    let table = harness.colourTable
+    let all = harness.textView.documentRange
+    let middle = NSRange(4..<8)
+    let red = ColourSpan(range: all, colour: Self.red)
+    table.setColours([red], in: all)
+    #expect(table.run(at: 0)?.range == all)
+    let before = try #require(harness.views(ofLine: 0).first as? CountingFragmentView)
+    let kept = try #require(harness.views(ofLine: 1).first as? CountingFragmentView)
+    before.redrawRequests = 0
+    kept.redrawRequests = 0
+
+    #expect(table.invalidateColours(keeping: NSRange(5..<6)) == middle)
+    #expect(table.run(at: 0) == ColourTable.Run(range: NSRange(0..<4), colour: nil))
+    #expect(table.run(at: 5) == ColourTable.Run(range: middle, colour: Self.red))
+    let end = NSRange(8..<11)
+    #expect(table.runs(in: end) == [ColourTable.Run(range: end, colour: nil)])
+    #expect(table.uncolouredRanges(in: all) == [NSRange(0..<4), NSRange(8..<11)])
+    table.setColours([red], in: middle)
+    #expect(kept.redrawRequests == 0)
+    #expect(before.redrawRequests > 0)
+
+    // The first line shows plain now. Even identical spans must draw again on re-entry.
+    before.redrawRequests = 0
+    table.setColours([red], in: NSRange(0..<4))
+    #expect(before.redrawRequests > 0)
+    #expect(table.run(at: 5)?.range == NSRange(0..<8))
+    table.invalidateColours()
+    #expect(table.run(at: 5) == ColourTable.Run(range: all, colour: nil))
+  }
+
+  @Test("An edit joining a kept line to an expired one carries only the kept colour")
+  func joiningDoesNotRestoreOldColour() {
+    let harness = EngineHarness(text: "aaa\nbbb")
+    let table = harness.colourTable
+    let all = harness.textView.documentRange
+    table.setColours([ColourSpan(range: all, colour: Self.red)], in: all)
+    table.invalidateColours(keeping: NSRange(4..<7))
+    harness.textView.replaceCharacters(in: NSRange(3..<4), with: "")
+    #expect(spans(harness, line: 0) == [NSRange(3..<6)])
+  }
+
+  @Test("Keeping part of a long line cannot revive a stale chunk, even on the next reparse")
+  func reparseKeepsOnlyCurrentChunks() {
+    let size = ColourTable.chunkLength
+    let harness = EngineHarness(text: String(repeating: "x", count: size * 3))
+    let table = harness.colourTable
+    let all = harness.textView.documentRange
+    let first = NSRange(0..<size)
+    let middle = NSRange(size..<(2 * size))
+    let last = NSRange((2 * size)..<(3 * size))
+    table.setColours([ColourSpan(range: all, colour: Self.blue)], in: all)
+    table.setColours([], in: last)
+    #expect(table.invalidateColours(keeping: NSRange(location: size, length: 1)) == middle)
+    #expect(table.uncolouredRanges(in: all) == [first, last])
+    table.invalidateColours(keeping: all)
+    #expect(table.uncolouredRanges(in: all) == [first, last])
+    #expect(spans(harness, line: 0) == [middle])
+
+    // Move the kept span across a chunk boundary. Neither expired neighbour comes with it.
+    harness.textView.replaceCharacters(in: NSRange(1..<1), with: "x")
+    #expect(table.colour(at: 2) == nil)
+    #expect(table.colour(at: size) == nil)
+    #expect(table.colour(at: size + 1) == Self.blue)
+    #expect(table.colour(at: 2 * size) == Self.blue)
+    #expect(table.colour(at: 2 * size + 1) == nil)
+  }
+
   @Test("A range's extent is what setColours grows it to: whole lines, or a long line's chunks")
   func extentOfARange() {
     let chunk = ColourTable.chunkLength
