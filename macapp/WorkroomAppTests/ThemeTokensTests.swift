@@ -244,8 +244,19 @@ final class ThemeTokensTests: XCTestCase {
   }
 
   /// Markdown's captures name a family by a later word: `text.title` and `markup.heading.1` are
-  /// headings, `markup.link.url` a URL though it is also a link. Emphasis has no colour.
+  /// headings, `markup.link.url` a URL though it is also a link. Bold and italic take a colour
+  /// each, distinct from each other and from code.
   func testProseMarkupCapturesMapByTheirKind() {
+    // Six kinds, six different palette slots, so none reads as another.
+    let kinds =
+      ["text.title", "text.literal", "text.reference", "text.uri", "text.strong"]
+      + ["text.emphasis"]
+    let palette = ThemeTokens(preview: full(bg: "#1c1c1e", fg: "#d8d8dc", accent4: "#3b9ec4"))
+    let colours = kinds.compactMap {
+      ThemeTokens.category(for: $0).flatMap { palette.syntaxByCategory[$0] }
+    }
+    XCTAssertEqual(colours.count, kinds.count)
+    XCTAssertEqual(Set(colours).count, kinds.count, "each Markdown kind has its own colour")
     XCTAssertEqual(ThemeTokens.category(for: "text.title"), .keyword)
     XCTAssertEqual(ThemeTokens.category(for: "markup.heading.1"), .keyword)
     XCTAssertEqual(ThemeTokens.category(for: "text.literal"), .string)
@@ -254,9 +265,12 @@ final class ThemeTokensTests: XCTestCase {
     XCTAssertEqual(ThemeTokens.category(for: "markup.link.url"), .attribute)
     XCTAssertEqual(ThemeTokens.category(for: "text.reference"), .function)
     XCTAssertEqual(ThemeTokens.category(for: "markup.link.label"), .function)
-    XCTAssertNil(ThemeTokens.category(for: "text.strong"))
-    XCTAssertNil(ThemeTokens.category(for: "text.emphasis"))
+    XCTAssertEqual(ThemeTokens.category(for: "text.strong"), .tag)
+    XCTAssertEqual(ThemeTokens.category(for: "markup.strong"), .tag)
+    XCTAssertEqual(ThemeTokens.category(for: "text.emphasis"), .constant)
+    XCTAssertEqual(ThemeTokens.category(for: "markup.italic"), .constant)
     XCTAssertNil(ThemeTokens.category(for: "text"))
+    XCTAssertNil(ThemeTokens.category(for: "text.strike"))
   }
 
   func testSyntaxColoursDeriveFromPalette() {

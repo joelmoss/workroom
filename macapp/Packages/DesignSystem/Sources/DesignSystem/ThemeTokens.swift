@@ -426,8 +426,8 @@ public struct ThemeTokens: Sendable {
     let parts = capture.split(separator: ".").map(String.init)
     let head = parts.first ?? capture
     // Prose markup (Markdown's queries) names a family by its second word: `text.title` and
-    // `markup.heading` are headings, `text.literal` and `markup.raw` code. Emphasis and strong
-    // carry no colour of their own (their `*` and `_` are punctuation).
+    // `markup.heading` are headings, `text.literal` and `markup.raw` code. Bold and italic take a
+    // colour each, since the renderers set colours, not faces.
     // The most specific known word wins: `markup.link.url` is a URL, `markup.heading.1` a heading.
     if head == "text" || head == "markup" {
       return parts.dropFirst().reversed().lazy.compactMap(markupCategory).first
@@ -477,6 +477,10 @@ public struct ThemeTokens: Sendable {
     case "reference", "link": .function
     case "quote": .comment
     case "list": .punctuation
+    // Bold and italic take palette slots no other Markdown capture uses (red and cyan), so they
+    // stand apart from headings (magenta), code (green), link text (blue) and URLs (yellow).
+    case "strong", "bold": .tag
+    case "emphasis", "italic": .constant
     default: nil
     }
   }

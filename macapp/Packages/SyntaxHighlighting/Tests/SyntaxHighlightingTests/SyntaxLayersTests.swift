@@ -24,6 +24,7 @@ final class SyntaxLayersTests: XCTestCase {
     > and `more` here
 
     - a **bold** item
+    - an _italic_ item
 
     """
 
@@ -78,11 +79,14 @@ final class SyntaxLayersTests: XCTestCase {
     XCTAssertEqual(capture(of: "> and", in: markdown), "punctuation.special")
   }
 
-  /// The inline query lists `(strong_emphasis) @text.strong` after its delimiters' pattern, and
-  /// the later pattern wins: the whole of `**bold**` is strong, which carries no colour.
-  func testStrongEmphasisIsOneSpanMarkersIncluded() {
+  /// The inline query lists `(strong_emphasis) @text.strong` and `(emphasis) @text.emphasis`
+  /// after its delimiters' pattern, and the later pattern wins: the whole of `**bold**` is strong
+  /// and `_italic_` emphasis, markers included, so each is coloured as one run.
+  func testBoldAndItalicAreEachOneSpanMarkersIncluded() {
     XCTAssertEqual(capture(of: "**bold", in: markdown), "text.strong")
     XCTAssertEqual(capture(of: "bold**", in: markdown), "text.strong")
+    XCTAssertEqual(capture(of: "_italic", in: markdown), "text.emphasis")
+    XCTAssertEqual(capture(of: "italic_", in: markdown), "text.emphasis")
     XCTAssertNil(capture(of: "item", in: markdown))
   }
 
