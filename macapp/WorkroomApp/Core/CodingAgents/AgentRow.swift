@@ -176,7 +176,7 @@ struct AgentPlace: Equatable, Sendable {
 
 /// A screen-read stand-in for a working row's right-now line, for a program whose hooks say
 /// nothing of what it runs (Codex, or one not hooked): read from its terminal's screen. Nil when it
-/// has nothing, and the row says "Working".
+/// has nothing, and the row has no right-now line: its Working section says it already.
 protocol RightNowReader {
   func rightNow(for session: AgentSession) -> String?
 }
@@ -284,10 +284,7 @@ struct AgentRequest: Equatable {
 /// One Agents row: everything a surface draws of one session, already worded.
 struct AgentRow: Identifiable, Equatable {
   static let noTabOpen = "no tab open"
-  static let working = "Working"
-  static let finishedItsTurn = "Finished its turn"
   static let reportedAnError = "The program reported an error"
-  static let ended = "Ended"
 
   /// The task title, and whether it is only the workroom's name (drawn weak).
   struct Title: Equatable {
@@ -326,7 +323,8 @@ struct AgentRow: Identifiable, Equatable {
   let fullTitle: String
   let place: AgentPlace
   /// Nil for an Idle row: its section already says it is at its prompt, so the row shows its
-  /// background shells line in this one's place, or nothing.
+  /// background shells line in this one's place, or nothing. Nil too for a Working, Finished,
+  /// Failed or Ended row with nothing to say beyond its section's heading.
   let rightNow: RightNow?
   /// The last prompt the user gave it, on one line.
   let prompt: String?
@@ -608,10 +606,12 @@ struct AgentRow: Identifiable, Equatable {
         reader.rightNow(for: session)
         ?? ProgramStatusPresentation.sentence(status.blocked?.kind ?? .permission)
       return RightNow(tone: .waiting, text: text)
+    // A line that would only say what its section's heading and the row's mark already say
+    // ("Working", "Finished its turn") is left out, as an Idle row's is.
     case .failed:
-      return RightNow(tone: .failed, text: status.line ?? reportedAnError)
+      return status.line.map { RightNow(tone: .failed, text: $0) }
     case .finished:
-      return RightNow(tone: .finished, text: status.line ?? finishedItsTurn)
+      return status.line.map { RightNow(tone: .finished, text: $0) }
     case .working:
       if let tool = agent?.tool { return RightNow(tone: .tool, text: toolLine(tool)) }
       if let subagent = agent?.subagents.first(where: { $0.tool != nil }), let tool = subagent.tool
@@ -624,11 +624,9 @@ struct AgentRow: Identifiable, Equatable {
       if let line = subagentsLine(status.backgroundSubagents) {
         return RightNow(tone: .tool, text: line)
       }
-      return RightNow(tone: .tool, text: reader.rightNow(for: session) ?? working)
-    case .idle:
+      return reader.rightNow(for: session).map { RightNow(tone: .tool, text: $0) }
+    case .idle, .ended:
       return nil
-    case .ended:
-      return RightNow(tone: .ended, text: ended)
     }
   }
 
