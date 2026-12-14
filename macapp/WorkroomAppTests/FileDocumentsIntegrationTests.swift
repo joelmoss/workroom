@@ -156,7 +156,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     let save = document.save()
     XCTAssertTrue(document.isSaving)
     // Once the save has read the `.editorconfig` files and taken its text (#900).
-    while document.writesStarted == 0 { await Task.yield() }
+    while document.isSaving && document.writesStarted == 0 { await Task.yield() }
     document.edit(in: NSRange(location: 0, length: 0), with: "2")
     await save?.value
     XCTAssertTrue(document.isDirty, "typed after the save's snapshot")
@@ -164,6 +164,90 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
       try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8), "1one\n")
     await saved(document)
     XCTAssertFalse(document.isDirty)
+  }
+
+  func testRepeatedSaveWritesNewEditsOnceAndWaitsForBothWrites() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .host)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "1")
+    let first = document.save()
+    while document.isSaving && document.writesStarted == 0 { await Task.yield() }
+    document.edit(in: NSRange(location: 0, length: 0), with: "2")
+    document.save()
+    document.save()
+    await first?.value
+    XCTAssertEqual(document.writesStarted, 2)
+    XCTAssertFalse(document.isSaving)
+    XCTAssertFalse(document.isDirty)
+    XCTAssertEqual(
+      try String(contentsOf: root.appendingPathComponent("a.txt"), encoding: .utf8), "21one\n")
+  }
+
+  func testRepeatedSaveStopsAtAConflict() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    let url = root.appendingPathComponent("a.txt")
+    try Data("theirs".utf8).write(to: url)
+    document.edit(in: NSRange(location: 0, length: 0), with: "1")
+    document.save()
+    while document.isSaving && document.writesStarted == 0 { await Task.yield() }
+    document.edit(in: NSRange(location: 0, length: 0), with: "2")
+    document.save()
+    await document.saveSettled()
+    XCTAssertEqual(document.writesStarted, 1)
+    XCTAssertNotNil(document.conflict)
+    XCTAssertTrue(document.isDirty)
+    XCTAssertEqual(try Data(contentsOf: url), Data("theirs".utf8))
+  }
+
+  func testSavingAnUndoBackToTheOriginalTextKeepsCloseWaiting() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "1")
+    document.save()
+    while document.isSaving && document.writesStarted == 0 { await Task.yield() }
+    document.edit(in: NSRange(location: 0, length: 1), with: "")
+    XCTAssertTrue(documents.isDirty(document.key))
+    XCTAssertTrue(document.hasSomethingToSave)
+    document.save()
+    let closes = await FileCloseGuard.resolve([.init(document: document)], documents: documents) {
+      _ in
+      XCTFail("the close should wait for the undo to land")
+      return .cancel
+    }
+    XCTAssertTrue(closes)
+    XCTAssertEqual(document.writesStarted, 2)
+    XCTAssertFalse(document.isDirty)
+    XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("a.txt")), Data("one\n".utf8))
+  }
+
+  func testASlowFailedSaveShowsActivityAndDoesNotReplayTheQueuedSave() async throws {
+    let root = try gitRepo()
+    let gate = AsyncStream<Void>.makeStream()
+    let router = RepositoryRouter(localFileWriter: { _ in
+      for await _ in gate.stream {}
+      throw FileSaveFailure.hostOffline
+    })
+    let documents = FileDocuments(router: router)
+    let document = documents.document(for: key("a.txt", root, nil))
+    document.apply(FileContents(data: Data(), access: .writable))
+    document.edit(in: NSRange(location: 0, length: 0), with: "one")
+    document.save()
+    XCTAssertFalse(document.showsSaving, "a quick save shouldn't flash the indicator")
+    let pending = await waitUntil { document.showsSaving && document.writesStarted == 1 }
+    XCTAssertTrue(pending)
+    document.edit(in: NSRange(location: 3, length: 0), with: "!")
+    document.save()
+    gate.continuation.finish()
+    await document.saveSettled()
+    XCTAssertFalse(document.showsSaving)
+    XCTAssertEqual(document.writesStarted, 1)
+    XCTAssertEqual(document.saveFailure, .hostOffline)
+    XCTAssertTrue(document.isDirty)
+    XCTAssertEqual(document.snapshot, "one!")
   }
 
   // MARK: Editing tools (#900)

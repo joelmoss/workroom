@@ -152,6 +152,7 @@ struct PaneTitleBar: View {
   let glyph: String?
   /// Set for a read-only file tab (#896): a lock takes the glyph's place, its tooltip saying why.
   var readOnly: FileReadOnlyReason? = nil
+  var showsSaving = false
   let controls: PaneToolbarPresentation.Controls
   /// This pane's effective diff mode / markdown mode — the lit segment. Resolved by the leaf from the
   /// tab's override and the global default.
@@ -255,7 +256,8 @@ struct PaneTitleBar: View {
   /// One complete row. `titleMinWidth` is what makes the full-toolbar candidate fail to fit in a
   /// narrow pane; the collapsed candidate passes nil so it can always render.
   private func row(titleMinWidth: CGFloat?, collapsed: Bool) -> some View {
-    HStack(spacing: 6) {
+    let glyphWidth: CGFloat? = if case .file = content { ActivityDots.side } else { nil }
+    return HStack(spacing: 6) {
       if let readOnly {
         // Not a button: it only says why typing does nothing.
         Image(systemName: "lock.fill")
@@ -266,9 +268,15 @@ struct PaneTitleBar: View {
           .accessibilityLabel("Read-only")
           .accessibilityValue(readOnly.help)
           .accessibilityIdentifier("file.readOnly")
+      } else if showsSaving {
+        ActivityDots(tint: tokens.fg, restingOpacity: 0.6)
+          .help("Saving…")
+          .accessibilityLabel("Saving")
+          .accessibilityIdentifier("file.saving")
       } else if let glyph {
         Image(systemName: glyph)
           .font(.system(size: 10))
+          .frame(width: glyphWidth)
           .foregroundStyle(focused ? tokens.accent : tokens.fgMuted)
           // The title carries the same information to VoiceOver; a second announcement of "document"
           // before every file name is noise.

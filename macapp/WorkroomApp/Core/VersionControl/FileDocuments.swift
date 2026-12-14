@@ -545,6 +545,8 @@ final class FileDocument {
   private(set) var access: FileAccess = .writable
   /// A save is under way. Typing goes on meanwhile.
   private(set) var isSaving = false
+  /// The pane shows activity only for writes slow enough to notice.
+  private(set) var showsSaving = false
   /// A **new file** (#906): opened by `workroom open` at a path that doesn't exist yet, in a folder
   /// that does. It starts empty and clean, its first save creates the file (even while clean), and
   /// closing it unsaved creates nothing. False once a save, or someone else, creates it.
@@ -614,6 +616,8 @@ final class FileDocument {
   @ObservationIgnored private var parse: Task<Void, Never>?
   @ObservationIgnored private var reading: Task<Void, Never>?
   @ObservationIgnored private var saving: Task<Void, Never>?
+  @ObservationIgnored private var writingRevision: Int?
+  @ObservationIgnored private var saveAgain = false
   /// Bumped by each save that lands: a read begun before one is stale.
   @ObservationIgnored private var saves = 0
   @ObservationIgnored private var hasRead = false
@@ -1133,8 +1137,10 @@ final class FileDocument {
   }
 
   private func updateDirty() {
+    // Undo can return to the previous disk text while a different snapshot is on its way.
+    // Keep the buffer in the close guard until we know which bytes actually landed.
     let dirty =
-      savedTextUnknown || text.length != savedText.length
+      writingRevision != nil || savedTextUnknown || text.length != savedText.length
       || !text.isEqual(to: savedText as String)
     defer { backupChanged() }
     guard dirty != isDirty else { return }
@@ -1343,34 +1349,45 @@ final class FileDocument {
   /// its tabs show what was written, as one step that ⌘Z takes back.
   @discardableResult
   func save(overwriting diskSHA256: String? = nil) -> Task<Void, Never>? {
-    guard isEditable, !isSaving, hasSomethingToSave || diskSHA256 != nil else { return nil }
+    guard isEditable else { return nil }
+    if let saving {
+      // While reading .editorconfig the save will already include every edit. After the
+      // snapshot, coalesce explicit requests only; typing alone never requests a write.
+      if let writingRevision, revision != writingRevision, diskSHA256 == nil { saveAgain = true }
+      return saving
+    }
+    guard hasSomethingToSave || diskSHA256 != nil else { return nil }
     let key = key
     let router = owner?.router ?? .shared
     isSaving = true
     conflict = nil
     let task = Task { [weak self] in
       guard let self else { return }
-      await self.readEditorConfig(connecting: false)
-      if self.isEditable {
-        let rules = EditorRulesResolver.saveRules(
-          config: self.editorConfig, settings: EditorSettings.current)
-        self.applySaveEdits(rules.edits(for: self.text as String))
-      }
-      // A new file's first save creates it, as a deleted file's does (#906).
-      let deleted = self.disk == .deleted || self.isNewFile
-      let snapshot = self.text.copy() as! NSString
-      self.writesStarted &+= 1
-      var bytes = self.byteOrderMark ? Self.byteOrderMarkBytes : Data()
-      bytes.append(contentsOf: (snapshot as String).utf8)
-      let expected: FileWriteGuard =
-        if let diskSHA256 {
-          .sha256(diskSHA256)
-        } else if deleted {
-          .absent(mode: self.savedMode)
-        } else {
-          .sha256(self.keptOver ?? self.savedSHA256)
+      let feedback = Task {
+        guard (try? await Task.sleep(for: .milliseconds(150))) != nil, !Task.isCancelled else {
+          return
         }
-      await self.write(bytes, snapshot: snapshot, expected: expected, key: key, router: router)
+        self.showsSaving = true
+      }
+      defer {
+        feedback.cancel()
+        self.showsSaving = false
+        self.saving = nil
+        self.isSaving = false
+        self.saveAgain = false
+        if self.checkAfterSave {
+          self.checkAfterSave = false
+          Task { await self.checkDisk() }
+        }
+      }
+      // One task for the entire sequence, so a close waits for the last acknowledgement.
+      var overwrite = diskSHA256
+      repeat {
+        self.saveAgain = false
+        guard await self.write(key: key, router: router, overwriting: overwrite) else { return }
+        // A follow-up always guards against the bytes just confirmed, never an old override.
+        overwrite = nil
+      } while self.saveAgain && self.isDirty && self.key == key
     }
     saving = task
     return task
@@ -1408,10 +1425,30 @@ final class FileDocument {
     edited()
   }
 
+  /// One attempt. Only a confirmed write can be followed by another one.
   private func write(
-    _ bytes: Data, snapshot: NSString, expected: FileWriteGuard, key: FileDocuments.Key,
-    router: RepositoryRouter
-  ) async {
+    key: FileDocuments.Key, router: RepositoryRouter, overwriting overwrite: String?
+  ) async -> Bool {
+    await readEditorConfig(connecting: false)
+    guard isEditable, self.key == key else { return false }
+    let rules = EditorRulesResolver.saveRules(
+      config: editorConfig, settings: EditorSettings.current)
+    if rules.trimTrailingWhitespace || rules.insertFinalNewline {
+      applySaveEdits(rules.edits(for: text as String))
+    }
+    let snapshot = text.copy() as! NSString
+    writingRevision = revision
+    writesStarted &+= 1
+    var bytes = byteOrderMark ? Self.byteOrderMarkBytes : Data()
+    bytes.append(contentsOf: (snapshot as String).utf8)
+    let expected: FileWriteGuard
+    if let overwrite {
+      expected = .sha256(overwrite)
+    } else if disk == .deleted || isNewFile {
+      expected = .absent(mode: savedMode)
+    } else {
+      expected = .sha256(keptOver ?? savedSHA256)
+    }
     let result: Result<FileWriteResult, Error>
     do {
       let location = try await Self.location(of: key)
@@ -1421,24 +1458,13 @@ final class FileDocument {
     } catch {
       result = .failure(error)
     }
-    finishSave(result, snapshot: snapshot, expected: expected)
-  }
-
-  /// Waits for a save under way, if there is one.
-  func saveSettled() async {
-    await saving?.value
-  }
-
-  private func finishSave(
-    _ result: Result<FileWriteResult, Error>, snapshot: NSString, expected: FileWriteGuard
-  ) {
-    isSaving = false
-    saving = nil
+    let editedDuringWrite = writingRevision != revision
+    writingRevision = nil
     switch result {
     case .success(let written):
       saves &+= 1
       isNewFile = false
-      owner?.noteSaved(key)
+      owner?.noteSaved(self.key)
       savedSHA256 = written.sha256
       savedMode = written.mode
       savedText = snapshot
@@ -1449,6 +1475,7 @@ final class FileDocument {
       keptOverUnread = false
       settle(.inStep)
       updateDirty()
+      return true
     case .failure(FileServiceError.conflict(let diskSHA256)):
       // Kept over a file too large to read, whose hash was unknown, this asks: the file may have
       // changed again since Keep Mine (#897 review).
@@ -1461,10 +1488,13 @@ final class FileDocument {
     case .failure(let error):
       saveFailure = FileSaveFailure(error)
     }
-    if checkAfterSave {
-      checkAfterSave = false
-      Task { await checkDisk() }
-    }
+    if editedDuringWrite { updateDirty() }
+    return false
+  }
+
+  /// Waits for a save under way, including a requested follow-up.
+  func saveSettled() async {
+    await saving?.value
   }
 
   /// Closes the "changed on disk" sheet without saving: the buffer stays dirty.
@@ -1494,6 +1524,7 @@ final class FileDocument {
 
   /// The document is let go: its parse stops, and its views stop mirroring.
   func close() {
+    saveAgain = false
     backingUp?.cancel()
     backingUp = nil
     parse?.cancel()

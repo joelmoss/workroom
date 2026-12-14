@@ -177,6 +177,9 @@ struct PlainFileViewer: View {
     // Any change to the buffer, here or in another tab of the file, keeps a preview tab open
     // (#896); and find searches the text as it now is.
     .onChange(of: document.edits) { _, _ in onEdit?() }
+    .onChange(of: document.showsSaving) { _, showing in
+      if showing, isFocused { AccessibilityNotification.Announcement("Saving…").post() }
+    }
     .onChange(of: document.revision) { _, _ in
       if isFocused, find.isOpen {
         find.updateSource(text: document.snapshot, key: findKey)
