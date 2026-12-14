@@ -144,13 +144,46 @@ public final class SyntaxHighlighter: @unchecked Sendable {
 
   /// Parse `bytes` as UTF-8 into a tree the caller deletes, or nil when there is nothing to parse
   /// or the parse fails.
-  static func parse(_ bytes: [UInt8], language: OpaquePointer) -> OpaquePointer? {
+  static func parse(
+    _ bytes: [UInt8], language: OpaquePointer, oldTree: OpaquePointer?, cancellable: Bool
+  ) -> OpaquePointer? {
     guard !bytes.isEmpty, let parser = ts_parser_new() else { return nil }
     defer { ts_parser_delete(parser) }
     guard ts_parser_set_language(parser, language) else { return nil }
+    if let oldTree {
+      if let tree = parse(bytes, with: parser, oldTree: oldTree, cancellable: cancellable) {
+        return tree
+      }
+      if cancellable && Task.isCancelled { return nil }
+      ts_parser_reset(parser)
+    }
+    return parse(bytes, with: parser, cancellable: cancellable)
+  }
+
+  /// The string convenience API has no progress callback. Give the parser the same contiguous
+  /// UTF-8 input for the duration of the synchronous call, with cancellation for file tab builds.
+  /// Whole-file diff results and lazy inline trees are cached, so never interrupt those.
+  static func parse(
+    _ bytes: [UInt8], with parser: OpaquePointer, oldTree: OpaquePointer? = nil, cancellable: Bool
+  ) -> OpaquePointer? {
     return bytes.withUnsafeBufferPointer { buffer in
-      buffer.withMemoryRebound(to: CChar.self) {
-        ts_parser_parse_string(parser, nil, $0.baseAddress, UInt32(bytes.count))
+      buffer.withMemoryRebound(to: CChar.self) { chars in
+        if !cancellable {
+          return ts_parser_parse_string(parser, oldTree, chars.baseAddress, UInt32(chars.count))
+        }
+        return withUnsafePointer(to: chars) { pointer in
+          var input = TSInput()
+          input.encoding = TSInputEncodingUTF8
+          input.payload = UnsafeMutableRawPointer(mutating: pointer)
+          input.read = { payload, offset, _, length in
+            let buffer = payload!.assumingMemoryBound(to: UnsafeBufferPointer<CChar>.self).pointee
+            let index = min(Int(offset), buffer.count)
+            length?.pointee = UInt32(buffer.count - index)
+            return buffer.baseAddress?.advanced(by: index)
+          }
+          let options = TSParseOptions(payload: nil, progress_callback: { _ in Task.isCancelled })
+          return ts_parser_parse_with_options(parser, oldTree, input, options)
+        }
       }
     }
   }

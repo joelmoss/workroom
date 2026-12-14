@@ -84,6 +84,102 @@ final class SyntaxDocumentTests: XCTestCase {
     XCTAssertNil(SyntaxDocument(content: "", grammar: .swift))
   }
 
+  func testEditBoundariesCountUTF8ColumnsAndLFRowsAcrossSharedScalarBytes() throws {
+    // é and ê share their first byte, 😀 and 🌀 their last.
+    let edit = try XCTUnwrap(
+      SyntaxDocument.edit(
+        from: Array("x\r\n😀é😀!".utf8), to: Array("x\r\n😀ê\r\n🌀!".utf8)))
+    XCTAssertEqual(edit.start_byte, 7)
+    XCTAssertEqual(edit.start_point.row, 1)
+    XCTAssertEqual(edit.start_point.column, 4)
+    XCTAssertEqual(edit.old_end_byte, 13)
+    XCTAssertEqual(edit.old_end_point.row, 1)
+    XCTAssertEqual(edit.old_end_point.column, 10)
+    XCTAssertEqual(edit.new_end_byte, 15)
+    XCTAssertEqual(edit.new_end_point.row, 2)
+    XCTAssertEqual(edit.new_end_point.column, 4)
+  }
+
+  func testEditsMatchFreshParsesAndLeavePreviousSnapshotsQueryable() throws {
+    var previous = try XCTUnwrap(SyntaxDocument(content: source, grammar: .swift))
+    for text in [
+      source, "/*" + source, "/*" + source + "*/", source + "let x = 1",
+      source.replacingOccurrences(of: "é", with: "e\u{301}"),
+      "let value = \"😀\"\r\n" + source + "/* unfinished", "let x = 2\n",
+    ] {
+      let whole = NSRange(location: 0, length: previous.utf16Length)
+      let before = previous.captures(in: whole)
+      let next = try XCTUnwrap(SyntaxDocument(content: text, grammar: .swift, previous: previous))
+      XCTAssertEqual(previous.captures(in: whole), before)
+      XCTAssertEqual(next.utf16Length, text.utf16.count)
+      XCTAssertEqual(
+        next.captures(in: NSRange(location: 0, length: text.utf16.count)),
+        wholeFileCaptures(text, grammar: .swift))
+      previous = next
+    }
+    XCTAssertNil(SyntaxDocument(content: "", grammar: .swift, previous: previous))
+    let switched = try XCTUnwrap(
+      SyntaxDocument(content: "let x = 2\n", grammar: .markdown, previous: previous))
+    XCTAssertEqual(switched.captures(in: NSRange(location: 0, length: 10)), [])
+  }
+
+  func testMarkdownUpdatesFenceLanguageBodyAndPositionsThroughSuccessiveEdits() throws {
+    let first = "```swift\nlet value = 42\nprint(value)\n```\n\n"
+    let second = "```swift\nlet other = true\n```\n"
+    let inline = "> **one\n> two** and `three`\n\n"
+    var previous = try XCTUnwrap(SyntaxDocument(content: first + second, grammar: .markdown))
+    for text in [
+      inline + first + second, inline + second,
+      inline + first.replacingOccurrences(of: "swift", with: "python") + second,
+      inline + first.replacingOccurrences(of: "42", with: "\"😀\"") + second,
+      inline + first.replacingOccurrences(of: "```\n\n", with: "") + second,
+      first + second, first + second.replacingOccurrences(of: "swift", with: "unknown"),
+    ] {
+      let next = try XCTUnwrap(
+        SyntaxDocument(content: text, grammar: .markdown, previous: previous))
+      let whole = NSRange(location: 0, length: text.utf16.count)
+      XCTAssertEqual(next.captures(in: whole), wholeFileCaptures(text, grammar: .markdown), text)
+      previous = next
+    }
+  }
+
+  func testParallelEditsAndFirstInlineQueriesCanShareADisplayedDocument() throws {
+    let text = String(repeating: "A **word**.\n\n```swift\nlet n = 42\nprint(n)\n```\n\n", count: 8)
+    let previous = try XCTUnwrap(SyntaxDocument(content: text, grammar: .markdown))
+    let inserted = "New paragraph.\n\n" + text
+    let deleted = String(text.dropFirst("A **word**.\n\n".count))
+    let variants = [text, inserted, deleted]
+    let expected = variants.map { wholeFileCaptures($0, grammar: .markdown) }
+    DispatchQueue.concurrentPerform(iterations: 24) { index in
+      let i = index % variants.count
+      let snapshot =
+        i == 0
+        ? previous
+        : SyntaxDocument(content: variants[i], grammar: .markdown, previous: previous)
+      let range = NSRange(location: 0, length: variants[i].utf16.count)
+      XCTAssertEqual(snapshot?.captures(in: range), expected[i])
+    }
+  }
+
+  func testCancelledBuildDoesNotPoisonLazyInlineParsingOrDiffCache() async throws {
+    let text = "Try `load()` here.\n\n```swift\nlet n = 12\n```\n"
+    let previous = try XCTUnwrap(SyntaxDocument(content: text, grammar: .markdown))
+    let range = NSRange(location: 0, length: text.utf16.count)
+    let task = Task.detached {
+      withUnsafeCurrentTask { $0?.cancel() }
+      XCTAssertNil(SyntaxDocument(content: text + "x", grammar: .markdown, previous: previous))
+      XCTAssertNil(SyntaxDocument(content: text, grammar: .markdown))
+      _ = previous.captures(in: range)
+      _ = SyntaxHighlighter.shared.spans(for: text, grammar: .markdown)
+    }
+    await task.value
+    let expected = wholeFileCaptures(text, grammar: .markdown)
+    XCTAssertEqual(previous.captures(in: range), expected)
+    XCTAssertEqual(
+      SyntaxHighlighter.shared.spans(for: text, grammar: .markdown),
+      SyntaxHighlighter.shared.computeSpans(for: text, grammar: .markdown))
+  }
+
   /// A one-line file far longer than an offset checkpoint: an offset deep in it still converts
   /// exactly, with multi-byte text before it.
   func testOffsetsDeepInALongLineConvertExactly() throws {
