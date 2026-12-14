@@ -59,8 +59,9 @@ struct TextFileDefaults {
 
   /// The types the toggle makes Workroom the default for: the system's text types named below,
   /// then whatever type this Mac gives each extension below, when it is text. Checked as text so a
-  /// `.ts` this Mac calls a video is never claimed. Each type once, in that order.
-  static var claimedTypes: [UTType] {
+  /// `.ts` this Mac calls a video is never claimed. Each type once, in that order. Read once: the
+  /// Settings pane makes a `TextFileDefaults` each time it redraws.
+  static let claimedTypes: [UTType] = {
     let named = [
       "public.plain-text", "public.source-code", "public.script", "public.shell-script",
       "public.json", "public.yaml", "public.xml", "net.daringfireball.markdown",
@@ -69,7 +70,7 @@ struct TextFileDefaults {
       .filter { $0.conforms(to: .text) && !$0.conforms(to: .html) }
     var seen: Set<String> = []
     return (named + byExtension).filter { seen.insert($0.identifier).inserted }
-  }
+  }()
 
   /// Extensions of text files a developer opens, whatever types this Mac gives them. Workroom
   /// declares its own type for the ones macOS doesn't know (`project.yml`).

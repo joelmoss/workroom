@@ -528,6 +528,7 @@ final class OpenByPath {
         return
       }
       self.pendingWindows.remove(at: index)
+      self.abandonedSeeds.insert(id)
       if self.pendingWindows.isEmpty { self.newWindow = nil }
       Self.logger.error("open: a new window didn't come up; giving up on it")
       failed()
@@ -536,12 +537,13 @@ final class OpenByPath {
     return true
   }
 
-  /// Runs `body` once `window` is on screen, or now when it is (or there is none); after
-  /// `timeout` whatever it is, so nothing waits forever on a window that never shows.
+  /// Runs `body` once `window` is on screen, or now when it is (or there is none, or it is in the
+  /// Dock, which bringing it forward restores); after `timeout` whatever it is, so nothing waits
+  /// forever on a window that never shows.
   static func whenShown(
     _ window: NSWindow?, timeout: Duration = .seconds(5), _ body: @escaping () -> Void
   ) {
-    guard let window, !window.isVisible else { return body() }
+    guard let window, !window.isVisible, !window.isMiniaturized else { return body() }
     let once = ShownOnce(body)
     for name in [
       NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification,
@@ -587,7 +589,9 @@ final class OpenByPath {
   private var pendingWindows: [PendingWindow] = []
   private var claimedWindows: Set<ObjectIdentifier> = []
 
-  /// Hands each new window to the oldest open waiting for one, in the order they were asked.
+  /// Hands each new window to the oldest open waiting for one, in the order they were asked. A
+  /// window that comes up after its open gave up on it (its seed's id, the store's `sessionKey`,
+  /// among `abandonedSeeds`) goes to no other open: that open's own window is still coming.
   private func windowsCameUp() {
     let stores = holders().compactMap { $0 as? AppStore }
     claimedWindows.formIntersection(stores.map(ObjectIdentifier.init))
@@ -595,6 +599,7 @@ final class OpenByPath {
       let store = stores.first(where: {
         let id = ObjectIdentifier($0)
         return !pending.before.contains(id) && !claimedWindows.contains(id)
+          && !abandonedSeeds.contains($0.sessionKey)
       })
     {
       pendingWindows.removeFirst()
@@ -603,6 +608,9 @@ final class OpenByPath {
     }
     if pendingWindows.isEmpty { newWindow = nil }
   }
+
+  /// The seeds of new windows an open gave up waiting for.
+  private var abandonedSeeds: Set<UUID> = []
 
   /// Runs `open` once `holder` can take a tab of `target`: a remote workroom's restored layout
   /// first, which would otherwise replace it.

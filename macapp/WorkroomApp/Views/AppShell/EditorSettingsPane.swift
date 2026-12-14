@@ -261,7 +261,6 @@ struct EditorSettingsPane: View {
 /// text files. What it shows is read from Launch Services each time the pane appears and the app
 /// becomes active, so a change made in Finder's Get Info shows too.
 private struct DefaultAppSection: View {
-  @Environment(\.themeTokens) private var tokens
   @State private var defaults = TextFileDefaults()
   @State private var state: TextFileDefaults.State = .off
   @State private var working = false
@@ -274,7 +273,13 @@ private struct DefaultAppSection: View {
   private var isOn: Binding<Bool> {
     Binding(
       get: { state != .off },
-      set: { on in apply { on ? await defaults.turnOn() : await defaults.turnOff() } })
+      set: { on in
+        // Shown at once, while Launch Services (and maybe a confirmation per type) catches up;
+        // its answer replaces it when the change is done.
+        apply(showing: on ? .on : .off) {
+          on ? await defaults.turnOn() : await defaults.turnOff()
+        }
+      })
   }
 
   var body: some View {
@@ -299,18 +304,17 @@ private struct DefaultAppSection: View {
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
         if case .mixed = state, defaults.isAllowed {
-          Button("Set for All Text Files") { apply { await defaults.turnOn() } }
+          Button("Set for All Text Files") { apply(showing: .on) { await defaults.turnOn() } }
             .disabled(working)
             .help("Make \(appName) the default for the text file types it doesn't open yet.")
             .accessibilityIdentifier("settings.control.textFilesDefaultAppAll")
         }
         if failed > 0 {
-          Label(
+          WarningLabel(
             "\(failed) file \(failed == 1 ? "type" : "types") couldn't be changed. Try again, or "
-              + "use Get Info in Finder.", systemImage: "exclamationmark.triangle"
+              + "use Get Info in Finder."
           )
           .font(.caption)
-          .foregroundStyle(tokens.warning)
           .accessibilityIdentifier("settings.textFilesDefaultApp.failed")
         }
       }
@@ -335,7 +339,7 @@ private struct DefaultAppSection: View {
         + "each type back to the app it had."
     case .off:
       return "Turn it on to open text files from Finder and the open command in a file tab. "
-        + "Workroom keeps the app each type has now, to give it back."
+        + "The app each type has now is kept, to give it back."
     case .mixed(let claimed, let total):
       return "\(appName) opens \(claimed) of the \(total) text file types. Another app, or "
         + "Get Info in Finder, has the rest."
@@ -355,10 +359,13 @@ private struct DefaultAppSection: View {
     state = defaults.state
   }
 
-  private func apply(_ change: @escaping () async -> Int) {
+  private func apply(
+    showing intended: TextFileDefaults.State? = nil, _ change: @escaping () async -> Int
+  ) {
     guard !working else { return }
     working = true
     failed = 0
+    if let intended { state = intended }
     Task {
       failed = await change()
       working = false
