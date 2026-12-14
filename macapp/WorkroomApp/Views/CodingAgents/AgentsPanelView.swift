@@ -289,7 +289,7 @@ private struct AgentsPanelRow: View {
               color: onAccent.map { $0.opacity(0.75) })
           }
           .frame(height: 17)
-          Text(secondLine)
+          Text(row.panelLine)
             .font(.system(size: 11))
             .foregroundStyle(onAccent.map { $0.opacity(0.75) } ?? tokens.fgDim)
             .lineLimit(1)
@@ -315,14 +315,6 @@ private struct AgentsPanelRow: View {
     .accessibilityHint("Chooses it. Double-click goes to its terminal.")
     .accessibilityAction(named: "Go to Terminal", open)
     .accessibilityIdentifier("agents.panel.row.\(row.id.uuidString)")
-  }
-
-  /// "acme-app / vivid-wheat · Wants to Bash: npm test"; an Idle row names its background shells,
-  /// or only where it is.
-  private var secondLine: String {
-    let place = row.place.workroomPath ?? row.place.terminal
-    guard let now = row.rightNow?.text ?? row.backgroundShells else { return place }
-    return "\(place) · \(now)"
   }
 }
 

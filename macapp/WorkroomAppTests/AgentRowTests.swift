@@ -208,6 +208,8 @@ final class AgentRowTests: XCTestCase {
       row.rightNow, AgentRow.RightNow(tone: .tool, text: "Bash: npm test", isLast: true))
     XCTAssertEqual(row.rightNow?.spoken, "Last ran Bash: npm test")
     XCTAssertTrue(row.accessibilityLabel(now: F.base).contains("Last ran Bash: npm test"))
+    // The Agents panel's list can't dim it, so it says it ran there too.
+    XCTAssertTrue(row.panelLine.hasSuffix(" · Last ran Bash: npm test"), row.panelLine)
 
     // A tool running now is said as running, not as the last.
     session.detail.agent?.tool = ProgramStatusAgentTool(name: "Read", summary: "README.md")
