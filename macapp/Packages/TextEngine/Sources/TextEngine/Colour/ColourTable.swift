@@ -130,17 +130,25 @@ public final class ColourTable {
     line.colour.edited(replacing: old, with: newLength)
   }
 
+  /// The old lines an edit replaced, read before it is applied, and where in them it starts and
+  /// ends: what their colour either side of it is taken from.
+  struct ReplacedLines {
+    /// The line the edit starts in, and the edit's start in it.
+    let first: TextLine
+    let startOffset: Int
+    /// The line the replaced text ends in, and the edit's end in it.
+    let last: TextLine
+    let endOffset: Int
+  }
+
   /// An edit replaced lines with new ones (Return, a line break deleted, a paste over lines): the
   /// new lines take the colour the old ones had either side of it, as ``edited(_:replacing:with:)``
-  /// keeps a line's. `firstNew` takes `first`'s colour before `before`; the line `lastNew` takes
-  /// `last`'s colour after `after`, from `offset` in it. They may be one line, and so may the old
-  /// ones. Lines in between, and what the edit put, have none until a highlighter colours them.
-  func replaced(
-    first: TextLine, before: Int, last: TextLine, after: Int,
-    into firstNew: TextLine, lastNew: TextLine, at offset: Int
-  ) {
-    let head = first.colour.spans(before: before)
-    let tail = last.colour.spans(after: after).map { $0.moved(by: offset) }
+  /// keeps a line's. `firstNew` takes `old.first`'s colour before the edit; the line `lastNew`
+  /// takes `old.last`'s colour after it, from `offset` in it. They may be one line, and so may the
+  /// old ones. Lines in between, and what the edit put, have none until a highlighter colours them.
+  func replaced(_ old: ReplacedLines, into firstNew: TextLine, lastNew: TextLine, at offset: Int) {
+    let head = old.first.colour.spans(before: old.startOffset)
+    let tail = old.last.colour.spans(after: old.endOffset).map { $0.moved(by: offset) }
     if firstNew === lastNew {
       firstNew.colour = LineColour(head + tail, at: 0)
     } else {
@@ -299,7 +307,7 @@ struct LineColour {
 
   /// The spans before `offset`, cut there, in offsets from the line's start.
   func spans(before offset: Int) -> [Span] {
-    chunks.lazy.compactMap { $0 }.joined().compactMap { span in
+    allSpans.compactMap { span in
       span.start < offset
         ? Span(start: span.start, end: min(span.end, offset), colour: span.colour) : nil
     }
@@ -307,11 +315,16 @@ struct LineColour {
 
   /// The spans after `offset`, cut there, in offsets from it.
   func spans(after offset: Int) -> [Span] {
-    chunks.lazy.compactMap { $0 }.joined().compactMap { span in
+    allSpans.compactMap { span in
       span.end > offset
         ? Span(start: max(span.start, offset) - offset, end: span.end - offset, colour: span.colour)
         : nil
     }
+  }
+
+  /// Every span of every chunk, in order.
+  private var allSpans: some Sequence<Span> {
+    chunks.lazy.compactMap { $0 }.joined()
   }
 
   init() {}
