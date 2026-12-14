@@ -119,29 +119,30 @@ struct MarkedClauseTests {
     // Large enough that a thick underline is wider than a single one in whole pixels at 1x, as a
     // CI runner's screen draws: at 12 points both are one pixel there.
     let font = NSFont.monospacedSystemFont(ofSize: 40, weight: .regular)
-    func underlineInk(_ marked: NSAttributedString) -> Int {
-      let harness = EngineHarness(text: "x\n", wrap: false)
-      harness.textView.setFont(font, textColor: harness.textView.textColor)
+    let composition = Self.composition()
+    let secondClause = NSRange(location: 2, length: 2)
+    func ink(_ marked: NSAttributedString?) -> Int {
+      let harness = EngineHarness(text: "x\n", wrap: false, font: font)
+      // A dark current-line highlight counts as ink across the entire row.
+      harness.textView.selectionManager.selectedLineBackgroundColor = .clear
       harness.textView.selectionManager.setSelectedRange(NSRange(location: 0, length: 0))
-      harness.textView.setMarkedText(
-        marked, selectedRange: Self.notFound, replacementRange: Self.notFound)
+      if let marked {
+        harness.textView.setMarkedText(
+          marked, selectedRange: Self.notFound, replacementRange: Self.notFound)
+      } else {
+        harness.textView.insertText(composition.string)
+      }
       harness.frame()
-      let rect = harness.layoutManager.rectsFor(range: NSRange(location: 2, length: 2)).first!
-      // The second clause's row: its glyphs are the same in each, its underline not.
+      // Measure the same two glyphs on the same row in all three renders.
+      let rect = harness.layoutManager.rectsFor(range: secondClause).first!
       return harness.render().inkPixels(in: rect.insetBy(dx: 0, dy: -2))
     }
-    let thin = NSMutableAttributedString(string: "かなかん")
+    let thin = NSMutableAttributedString(attributedString: composition)
     thin.addAttribute(
-      .underlineStyle, value: NSUnderlineStyle.single.rawValue,
-      range: NSRange(location: 0, length: 4))
-    // The same text typed, not composed: no underline at all.
-    let typed = EngineHarness(text: "x\nかなかん", wrap: false)
-    typed.textView.setFont(font, textColor: typed.textView.textColor)
-    typed.frame()
-    let typedRect = typed.layoutManager.rectsFor(range: NSRange(location: 2, length: 2)).first!
-    let plain = typed.render().inkPixels(in: typedRect.insetBy(dx: 0, dy: -2))
-    let single = underlineInk(thin)
-    let thick = underlineInk(Self.composition())
+      .underlineStyle, value: NSUnderlineStyle.single.rawValue, range: secondClause)
+    let plain = ink(nil)
+    let single = ink(thin)
+    let thick = ink(composition)
     #expect(single > plain)
     #expect(thick > single)
   }
