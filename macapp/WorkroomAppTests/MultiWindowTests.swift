@@ -428,6 +428,37 @@ final class MultiWindowTests: XCTestCase {
       "with no live run command the window closes immediately — no confirm, no stop")
   }
 
+  /// SwiftUI can free its window delegate after the guard wraps it, while AppKit still sends the
+  /// notifications it registered for: they go nowhere, and the app goes on (#949). A message with
+  /// a result is still answered as not handled.
+  func testCloseGuardOutlivesTheDelegateItForwardsTo() {
+    final class Forwarded: NSObject, NSWindowDelegate {
+      var keyed = 0
+      func windowDidBecomeKey(_ notification: Notification) { keyed += 1 }
+    }
+    let store = AppStore(projectStore: ProjectStore())
+    let becameKey = #selector(NSWindowDelegate.windowDidBecomeKey(_:))
+    let note = Notification(name: NSWindow.didBecomeKeyNotification)
+    weak var gone: Forwarded?
+    let guardDelegate: WindowCloseGuard = autoreleasepool {
+      let forwarded = Forwarded()
+      gone = forwarded
+      let guardDelegate = WindowCloseGuard(store: store, forwarding: forwarded)
+      XCTAssertTrue(guardDelegate.responds(to: becameKey))
+      guardDelegate.perform(becameKey, with: note)
+      XCTAssertEqual(forwarded.keyed, 1)
+      return guardDelegate
+    }
+    XCTAssertNil(gone, "the delegate it forwards to is freed")
+
+    guardDelegate.perform(becameKey, with: note)
+    guardDelegate.perform(#selector(NSWindowDelegate.windowDidResignKey(_:)), with: note)
+    XCTAssertNil(
+      guardDelegate.forwardingTarget(
+        for: #selector(NSWindowDelegate.windowWillResize(_:to:))),
+      "a delegate message with a result is not taken")
+  }
+
   // New-window sizing (issue #70) opens a window at the current window's size from the first frame
   // (RootWindow's idealWidth/Height ← WindowRegistry.preferredNewWindowContentSize). It reads live
   // NSWindows from the shared registry — which the unit-test host app itself populates with a window —
