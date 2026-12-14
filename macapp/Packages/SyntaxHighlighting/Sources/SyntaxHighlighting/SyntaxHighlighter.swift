@@ -178,6 +178,9 @@ public final class SyntaxHighlighter: @unchecked Sendable {
     else { return nil }
     let language = grammar.tsLanguage
     guard let query = compile(scm, language: language) else { return nil }
+    // Swift and SQL tag comments `@comment @spell`. A spelling hint isn't a colour: if it
+    // wins the tie, bracket matching also stops recognising the comment.
+    ts_query_disable_capture(query, "spell", 5)
     let predicates = (0..<ts_query_pattern_count(query)).map { predicates(of: query, pattern: $0) }
     // A grammar whose injections don't load still highlights its own text.
     let injections =

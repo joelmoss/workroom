@@ -44,6 +44,13 @@ final class SyntaxHighlighterTests: XCTestCase {
     XCTAssertTrue(SyntaxHighlighter.shared.spans(for: "", grammar: .json).isEmpty)
   }
 
+  func testSpellCheckingHintsDoNotMaskComments() {
+    for (grammar, source) in [(GrammarID.swift, "// )\n"), (.sql, "-- )\n")] {
+      let spans = SyntaxHighlighter.shared.spans(for: source, grammar: grammar)
+      XCTAssertEqual(capture(at: 3, in: spans), "comment", grammar.rawValue)
+    }
+  }
+
   /// The grammar+query "CI check": every bundled grammar must load its parser, link its external
   /// scanner, find its `highlights.scm`, and produce spans for a representative snippet. A miss here
   /// (mis-named query bundle, missing scanner symbol, absent highlights.scm) means that language
