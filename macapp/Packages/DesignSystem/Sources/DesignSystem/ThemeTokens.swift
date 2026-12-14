@@ -423,7 +423,15 @@ public struct ThemeTokens: Sendable {
   /// foreground). This is the whole capture→colour vocabulary — grammar-specific leaf captures fold
   /// into their family.
   public static func category(for capture: String) -> SyntaxCategory? {
-    let head = capture.split(separator: ".").first.map(String.init) ?? capture
+    let parts = capture.split(separator: ".").map(String.init)
+    let head = parts.first ?? capture
+    // Prose markup (Markdown's queries) names a family by its second word: `text.title` and
+    // `markup.heading` are headings, `text.literal` and `markup.raw` code. Emphasis and strong
+    // carry no colour of their own (their `*` and `_` are punctuation).
+    // The most specific known word wins: `markup.link.url` is a URL, `markup.heading.1` a heading.
+    if head == "text" || head == "markup" {
+      return parts.dropFirst().reversed().lazy.compactMap(markupCategory).first
+    }
     switch head {
     case "keyword", "conditional", "repeat", "include", "exception", "define", "storageclass",
       "modifier", "operator":
@@ -457,6 +465,19 @@ public struct ThemeTokens: Sendable {
       return .escape
     default:
       return nil
+    }
+  }
+
+  /// A `text.<kind>` or `markup.<kind>` capture's colour, by one word of its kind.
+  private static func markupCategory(_ kind: String) -> SyntaxCategory? {
+    switch kind {
+    case "title", "heading": .keyword
+    case "literal", "raw": .string
+    case "uri", "url": .attribute
+    case "reference", "link": .function
+    case "quote": .comment
+    case "list": .punctuation
+    default: nil
     }
   }
 

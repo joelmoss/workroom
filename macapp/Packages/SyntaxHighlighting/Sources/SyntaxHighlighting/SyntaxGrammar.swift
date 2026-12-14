@@ -10,6 +10,7 @@ import TreeSitterHTML
 import TreeSitterJSON
 import TreeSitterJavaScript
 import TreeSitterMarkdown
+import TreeSitterMarkdownInline
 import TreeSitterPython
 import TreeSitterRuby
 import TreeSitterSql
@@ -24,6 +25,15 @@ import TreeSitterYAML
 public enum GrammarID: String, CaseIterable, Sendable {
   case swift, go, ruby, javascript, typescript, tsx, python, json, yaml, toml, markdown, bash, html,
     css, sql
+  /// Markdown's inline grammar (emphasis, code spans, links): never a file's own, only run inside
+  /// a Markdown file's paragraphs and headings by its injections. Named as the injection names it.
+  case markdownInline = "markdown_inline"
+
+  /// Whether the grammar's `injections.scm` is run: other languages embedded in its files are
+  /// parsed with their own grammars and coloured over it. Only Markdown's so far: its paragraphs
+  /// need the inline grammar, and its fenced code blocks name their language. Injected layers don't
+  /// run their own injections.
+  var runsInjections: Bool { self == .markdown }
 
   /// The tree-sitter `TSLanguage` pointer from the grammar's C entry point.
   var tsLanguage: OpaquePointer {
@@ -39,6 +49,7 @@ public enum GrammarID: String, CaseIterable, Sendable {
     case .yaml: return tree_sitter_yaml()
     case .toml: return tree_sitter_toml()
     case .markdown: return tree_sitter_markdown()
+    case .markdownInline: return tree_sitter_markdown_inline()
     case .bash: return tree_sitter_bash()
     case .html: return tree_sitter_html()
     case .css: return tree_sitter_css()
@@ -62,6 +73,7 @@ public enum GrammarID: String, CaseIterable, Sendable {
     case .yaml: return "TreeSitterYAML_TreeSitterYAML"
     case .toml: return "TreeSitterTOML_TreeSitterTOML"
     case .markdown: return "TreeSitterMarkdown_TreeSitterMarkdown"
+    case .markdownInline: return "TreeSitterMarkdown_TreeSitterMarkdownInline"
     case .bash: return "TreeSitterBash_TreeSitterBash"
     case .html: return "TreeSitterHTML_TreeSitterHTML"
     case .css: return "TreeSitterCSS_TreeSitterCSS"
@@ -146,6 +158,22 @@ public enum SyntaxLanguage {
     if name.hasPrefix("ruby") { return .ruby }
     if name.hasPrefix("node") || name == "nodejs" { return .javascript }
     return nil
+  }
+
+  /// Names a Markdown code fence gives a language that are neither a grammar's name nor one of its
+  /// file extensions.
+  static let injectionAliases: [String: GrammarID] = [
+    "shell": .bash, "console": .bash, "golang": .go, "node": .javascript, "jsonc": .json,
+  ]
+
+  /// The grammar an injection names: a code fence's language (`swift`, `js`, `Python`) or a query's
+  /// `#set! injection.language`. Its first word, case aside; nil for a language not bundled.
+  public static func grammar(forInjectionName name: String) -> GrammarID? {
+    guard
+      let word = name.split(whereSeparator: { $0.isWhitespace || $0 == "{" || $0 == "," }).first
+    else { return nil }
+    let key = word.lowercased()
+    return GrammarID(rawValue: key) ?? byExtension[key] ?? injectionAliases[key]
   }
 
   /// Grammar for a single path, honouring the skip-list. `nil` if skip-listed or unknown.

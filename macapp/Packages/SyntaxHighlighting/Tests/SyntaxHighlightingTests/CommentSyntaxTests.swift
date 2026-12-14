@@ -10,7 +10,8 @@ final class CommentSyntaxTests: XCTestCase {
       .ruby: .line("#"), .javascript: .line("//", block: ("/*", "*/")),
       .typescript: .line("//", block: ("/*", "*/")), .tsx: .line("//", block: ("/*", "*/")),
       .python: .line("#"), .json: nil, .yaml: .line("#"), .toml: .line("#"),
-      .markdown: .block("<!--", "-->"), .bash: .line("#"), .html: .block("<!--", "-->"),
+      .markdown: .block("<!--", "-->"), .markdownInline: .block("<!--", "-->"),
+      .bash: .line("#"), .html: .block("<!--", "-->"),
       .css: .block("/*", "*/"), .sql: .line("--", block: ("/*", "*/")),
     ]
     for grammar in GrammarID.allCases {

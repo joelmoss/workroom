@@ -1,0 +1,254 @@
+import Foundation
+import TreeSitter
+
+/// A file parsed with its grammar, and the other languages embedded in it parsed with theirs (a
+/// Markdown file's paragraphs with the inline grammar, its code fences with the language each
+/// names). Each embedded region is a layer of its own: a tree over the whole file's bytes that only
+/// reads that region, so its nodes carry the file's own byte offsets.
+///
+/// A range's spans are the host's, with each layer's painted over them where the layer captures
+/// something: the convention the bundled queries are written for. Markdown's own query clears a code
+/// fence's contents (`@none`) so the language's colours start from plain; where its language isn't
+/// bundled, the contents stay plain.
+///
+/// The regions are found when it is made, but each is parsed only when a range first asks for it:
+/// a Markdown file has one inline region per paragraph, thousands to a megabyte, and a file tab
+/// asks for the part in view, so its cost follows the range, as the host's does.
+///
+/// Not thread-safe: its trees are queried, and its regions parsed, by one thread at a time
+/// (`SyntaxDocument` locks).
+final class SyntaxLayers {
+  struct Layer {
+    let loaded: SyntaxHighlighter.Loaded
+    let tree: OpaquePointer
+    /// The bytes it reads, from its first included range's start to its last's end.
+    let extent: Range<Int>
+  }
+
+  /// An embedded region, parsed the first time a range reaches it.
+  private struct Region {
+    let injection: Injection
+    let extent: Range<Int>
+    /// Nil until parsed; stays nil when its grammar or its parse failed.
+    var layer: Layer?
+    var tried = false
+  }
+
+  let host: Layer
+  let bytes: [UInt8]
+  private let highlighter: SyntaxHighlighter
+  /// Ascending by where each starts.
+  private var regions: [Region]
+  private var parser: OpaquePointer?
+
+  /// Parses `bytes` with `grammar`, and finds the regions its injections name. Nil when the
+  /// grammar doesn't load or the parse fails. A region whose language isn't bundled, or whose
+  /// parse fails, is left to the host.
+  init?(bytes: [UInt8], grammar: GrammarID, highlighter: SyntaxHighlighter) {
+    guard let loaded = highlighter.load(grammar),
+      let tree = SyntaxHighlighter.parse(bytes, language: loaded.language)
+    else { return nil }
+    self.bytes = bytes
+    self.highlighter = highlighter
+    host = Layer(loaded: loaded, tree: tree, extent: 0..<bytes.count)
+    regions = Self.injections(loaded, root: ts_tree_root_node(tree), bytes: bytes)
+      .compactMap { injection in
+        guard let first = injection.ranges.first, let last = injection.ranges.last else {
+          return nil
+        }
+        return Region(
+          injection: injection, extent: Int(first.start_byte)..<Int(last.end_byte))
+      }
+      .sorted { $0.extent.lowerBound < $1.extent.lowerBound }
+  }
+
+  deinit {
+    ts_tree_delete(host.tree)
+    for region in regions { if let layer = region.layer { ts_tree_delete(layer.tree) } }
+    if let parser { ts_parser_delete(parser) }
+  }
+
+  /// The embedded layers parsed so far, ascending. For tests.
+  var injected: [Layer] { regions.compactMap(\.layer) }
+
+  /// The resolved spans in `range` (the whole file when nil): ascending, not overlapping, cut to it.
+  /// Parses the embedded regions it reaches that no earlier range did.
+  func spans(in range: Range<Int>? = nil) -> [HighlightSpan] {
+    let range = (range ?? 0..<bytes.count).clamped(to: 0..<bytes.count)
+    let base = SyntaxHighlighter.resolve(
+      host.loaded, root: ts_tree_root_node(host.tree), bytes: bytes, in: range)
+    var top: [HighlightSpan] = []
+    for index in regions.indices where regions[index].extent.overlaps(range) {
+      guard let layer = layer(at: index) else { continue }
+      top += SyntaxHighlighter.resolve(
+        layer.loaded, root: ts_tree_root_node(layer.tree), bytes: bytes,
+        in: layer.extent.clamped(to: range))
+    }
+    return Self.overlay(top, on: base, in: range)
+  }
+
+  /// Region `index`'s layer, parsing it the first time.
+  private func layer(at index: Int) -> Layer? {
+    if regions[index].tried { return regions[index].layer }
+    regions[index].tried = true
+    if parser == nil { parser = ts_parser_new() }
+    guard let parser else { return nil }
+    let region = regions[index]
+    regions[index].layer = Self.parse(
+      region.injection, extent: region.extent, with: parser, bytes, highlighter)
+    return regions[index].layer
+  }
+
+  // MARK: Finding the layers
+
+  /// One region the injections query found: the language, and the byte ranges it reads.
+  struct Injection: Equatable {
+    let grammar: GrammarID
+    let ranges: [TSRange]
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.grammar == rhs.grammar
+        && lhs.ranges.map { $0.start_byte..<$0.end_byte }
+          == rhs.ranges.map { $0.start_byte..<$0.end_byte }
+    }
+  }
+
+  /// `injection` parsed with its grammar over its ranges only; nil when the grammar doesn't load
+  /// or the parse fails.
+  private static func parse(
+    _ injection: Injection, extent: Range<Int>, with parser: OpaquePointer, _ bytes: [UInt8],
+    _ highlighter: SyntaxHighlighter
+  ) -> Layer? {
+    guard let language = highlighter.load(injection.grammar),
+      ts_parser_set_language(parser, language.language)
+    else { return nil }
+    let included = injection.ranges.withUnsafeBufferPointer {
+      ts_parser_set_included_ranges(parser, $0.baseAddress, UInt32($0.count))
+    }
+    guard included else { return nil }
+    let tree = bytes.withUnsafeBufferPointer { buffer in
+      buffer.withMemoryRebound(to: CChar.self) {
+        ts_parser_parse_string(parser, nil, $0.baseAddress, UInt32(bytes.count))
+      }
+    }
+    return tree.map { Layer(loaded: language, tree: $0, extent: extent) }
+  }
+
+  /// The regions `loaded`'s injections query names in the tree at `root`, in the order found.
+  /// Each match is a region of its own: none of the queries run combines matches.
+  static func injections(
+    _ loaded: SyntaxHighlighter.Loaded, root: TSNode, bytes: [UInt8]
+  ) -> [Injection] {
+    guard let injections = loaded.injections, let contentID = injections.content,
+      let cursor = ts_query_cursor_new()
+    else { return [] }
+    defer { ts_query_cursor_delete(cursor) }
+    ts_query_cursor_exec(cursor, injections.query, root)
+
+    var found: [Injection] = []
+    var match = TSQueryMatch()
+    while ts_query_cursor_next_match(cursor, &match) {
+      let captures = UnsafeBufferPointer(start: match.captures, count: Int(match.capture_count))
+      let pattern = Int(match.pattern_index)
+      guard injections.predicates[pattern].allSatisfy({ $0.allows(captures, in: bytes) }) else {
+        continue
+      }
+      let named = captures.first { $0.index == injections.language }.map {
+        text(of: $0.node, in: bytes)
+      }
+      guard let name = named ?? injections.setLanguage[pattern],
+        let grammar = SyntaxLanguage.grammar(forInjectionName: name)
+      else { continue }
+      for capture in captures where capture.index == contentID {
+        let ranges = contentRanges(
+          capture.node, includingChildren: injections.includeChildren[pattern])
+        if !ranges.isEmpty { found.append(Injection(grammar: grammar, ranges: ranges)) }
+      }
+    }
+    return found
+  }
+
+  /// The ranges of `node` a layer reads: all of it, or with `includingChildren` false, the gaps
+  /// between its named children (a block quote's `>` markers, `block_continuation` nodes inside a
+  /// paragraph's `inline`, are no part of its inline text). Anonymous children stay: Markdown's
+  /// block grammar marks an `inline`'s backticks and brackets as tokens of its own, and the inline
+  /// grammar needs them.
+  static func contentRanges(_ node: TSNode, includingChildren: Bool) -> [TSRange] {
+    let count = ts_node_named_child_count(node)
+    guard !includingChildren, count > 0 else { return [range(of: node)] }
+    var ranges: [TSRange] = []
+    var start = (ts_node_start_byte(node), ts_node_start_point(node))
+    for index in 0..<count {
+      let child = ts_node_named_child(node, index)
+      let childStart = ts_node_start_byte(child)
+      if childStart > start.0 {
+        ranges.append(
+          TSRange(
+            start_point: start.1, end_point: ts_node_start_point(child), start_byte: start.0,
+            end_byte: childStart))
+      }
+      start = (ts_node_end_byte(child), ts_node_end_point(child))
+    }
+    let end = ts_node_end_byte(node)
+    if end > start.0 {
+      ranges.append(
+        TSRange(
+          start_point: start.1, end_point: ts_node_end_point(node), start_byte: start.0,
+          end_byte: end))
+    }
+    return ranges
+  }
+
+  private static func range(of node: TSNode) -> TSRange {
+    TSRange(
+      start_point: ts_node_start_point(node), end_point: ts_node_end_point(node),
+      start_byte: ts_node_start_byte(node), end_byte: ts_node_end_byte(node))
+  }
+
+  private static func text(of node: TSNode, in bytes: [UInt8]) -> String {
+    let lo = Int(ts_node_start_byte(node))
+    let hi = min(Int(ts_node_end_byte(node)), bytes.count)
+    return lo < hi ? String(decoding: bytes[lo..<hi], as: UTF8.self) : ""
+  }
+
+  // MARK: Painting the layers together
+
+  /// `top` painted over `base` within `range`: where a top span is, it wins; elsewhere `base`
+  /// shows. Both ascending and cut to `range`; the result is too, and coalesced.
+  static func overlay(
+    _ top: [HighlightSpan], on base: [HighlightSpan], in range: Range<Int>
+  ) -> [HighlightSpan] {
+    guard !top.isEmpty, !range.isEmpty else { return base }
+    var names: [String] = []
+    var ids: [String: UInt16] = [:]
+    var paint = [UInt16](repeating: 0, count: range.count)
+    for span in base + top {
+      let id: UInt16
+      if let known = ids[span.capture] {
+        id = known
+      } else {
+        names.append(span.capture)
+        id = UInt16(names.count)
+        ids[span.capture] = id
+      }
+      let lo = max(span.byteRange.lowerBound, range.lowerBound) - range.lowerBound
+      let hi = min(span.byteRange.upperBound, range.upperBound) - range.lowerBound
+      if lo < hi { for i in lo..<hi { paint[i] = id } }
+    }
+    var spans: [HighlightSpan] = []
+    var i = 0
+    while i < paint.count {
+      let id = paint[i]
+      var j = i + 1
+      while j < paint.count, paint[j] == id { j += 1 }
+      if id != 0 {
+        spans.append(
+          HighlightSpan(
+            byteRange: range.lowerBound + i..<range.lowerBound + j,
+            capture: names[Int(id) - 1]))
+      }
+      i = j
+    }
+    return spans
+  }
+}
