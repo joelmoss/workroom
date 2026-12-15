@@ -89,6 +89,7 @@ final class FileEditorTransferBenchmarkTests: DaemonFileIntegrationTestCase {
 
   struct Exchange: Decodable {
     let method: String
+    let payload: String?
     let start, sent, reply, delivered: Double
     let size: Int
   }
@@ -164,7 +165,10 @@ final class FileEditorTransferBenchmarkTests: DaemonFileIntegrationTestCase {
         let write = try XCTUnwrap(exchanges.first { $0.method == "write" })
         let config = try XCTUnwrap(exchanges.first { $0.method == "read_configs" })
         if format { XCTAssertLessThanOrEqual(config.delivered, write.start) }
-        if size > 65_536 { XCTAssertLessThan(write.size, saved.count) }
+        if size > 65_536 {
+          XCTAssertEqual(write.payload, "delta")
+          XCTAssertLessThan(write.size, saved.count)
+        }
         samples.add("config_ms", (config.delivered - config.start) * 1000)
         samples.add("after_config_before_upload_ms", max(0, write.start - config.delivered) * 1000)
         samples.add(
@@ -184,7 +188,8 @@ final class FileEditorTransferBenchmarkTests: DaemonFileIntegrationTestCase {
 
   /// Echo a single bulk payload, charging one RTT and one transfer. Read concurrently with
   /// writing so neither socket buffer has to hold the entire file.
-  nonisolated static func transfer(_ data: Data, on stream: HostStream) async throws -> Data {
+  private nonisolated static func transfer(_ data: Data, on stream: HostStream) async throws -> Data
+  {
     let fd = stream.descriptor
     async let send: Void = runBlocking {
       try FileHandle(fileDescriptor: fd, closeOnDealloc: false).write(contentsOf: data)

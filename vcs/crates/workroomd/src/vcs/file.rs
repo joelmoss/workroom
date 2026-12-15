@@ -63,7 +63,8 @@ use wr_vcs_model::VcsError;
 /// and the `Exists` error a name clash answers. Version 6 adds `read`'s `known_sha256` and
 /// `read_configs`. Version 7 permits binary `read` replies and `write` requests:
 /// JSON, one NUL, then raw bytes or a single raw LZ4 block. Sizes and hashes always
-/// name the original bytes. Errors and unchanged replies remain JSON alone.
+/// name the original bytes. Errors and unchanged replies remain JSON alone. Version 8
+/// adds `delta` writes against `expected_sha256`, with the final file's size and hash.
 ///
 /// **Each request is answered in the version it was asked in**, from `MIN_FILE_SERVICE_VERSION` up
 /// to this: the reply envelope's `version`, and `capabilities`' own `version`, are the request's.
@@ -72,7 +73,7 @@ use wr_vcs_model::VcsError;
 /// beside a Nightly one on the same host, or a second Mac. A plain bump would take that app's file
 /// service away. A newer app can probe `capabilities` and fall back when an older daemon answers
 /// `Unsupported`.
-pub const FILE_SERVICE_VERSION: u32 = 7;
+pub const FILE_SERVICE_VERSION: u32 = 8;
 
 /// The oldest wire version this daemon still answers, and the version a request that can't be
 /// parsed is answered at (it has no version of its own to echo).
@@ -212,6 +213,7 @@ pub enum Symlinks {
 enum Payload {
     Raw,
     Lz4,
+    Delta,
 }
 
 impl Payload {
@@ -537,6 +539,11 @@ fn parse(bytes: &[u8]) -> Result<Request, FileError> {
         if request.version < 7 || request.payload.is_none() || request.content.is_some() {
             return Err(unsupported("invalid binary file request"));
         }
+        if matches!(request.payload, Some(Payload::Delta))
+            && (request.version < 8 || request.method != "write")
+        {
+            return Err(unsupported("delta requires a version 8 write"));
+        }
         match (
             request.method.as_str(),
             body,
@@ -545,6 +552,9 @@ fn parse(bytes: &[u8]) -> Result<Request, FileError> {
         ) {
             ("read", None, None, None) => {}
             ("write", Some(data), Some(size), Some(hash)) if is_sha256_hex(hash) => {
+                if matches!(request.payload, Some(Payload::Delta)) && data.len() > delta::MAX_BODY {
+                    return Err(FileError::TooLarge("delta exceeds 64 KiB".into()));
+                }
                 if size > MAX_READ_BYTES || data.len() as u64 > MAX_READ_BYTES {
                     return Err(FileError::TooLarge("binary file exceeds size limit".into()));
                 }
@@ -1716,15 +1726,22 @@ fn write(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fi
     };
     let content = write_content(request)?;
     let relative = write_path(relative)?;
-    if content.len() as u64 > MAX_READ_BYTES {
+    if let WriteContent::Full(bytes) = &content
+        && bytes.len() as u64 > MAX_READ_BYTES
+    {
         return Err(FileError::TooLarge(format!(
             "{} bytes exceeds {MAX_READ_BYTES}",
-            content.len()
+            bytes.len()
         )));
     }
-    let written = match guard {
-        Guard::Hash(expected) => write_file(&root, relative, &content, expected, abandoned)?,
-        Guard::Absent => create_file(
+    let written = match (guard, content) {
+        (Guard::Hash(expected), content) => {
+            write_file(&root, relative, content, expected, abandoned)?
+        }
+        (Guard::Absent, WriteContent::Delta(_)) => {
+            return Err(unsupported("delta requires expected_sha256"));
+        }
+        (Guard::Absent, WriteContent::Full(content)) => create_file(
             &root,
             relative,
             &content,
@@ -1739,9 +1756,14 @@ fn write(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fi
     }))
 }
 
+enum WriteContent<'a> {
+    Full(std::borrow::Cow<'a, [u8]>),
+    Delta(delta::Delta<'a>),
+}
+
 /// Decode only on the request worker, under the file slot limit. Never allocate
 /// from an unchecked length, or replace a file with a short or corrupt payload.
-fn write_content(request: &Request) -> Result<std::borrow::Cow<'_, [u8]>, FileError> {
+fn write_content(request: &Request) -> Result<WriteContent<'_>, FileError> {
     use std::borrow::Cow;
     let Some(payload) = request.payload else {
         let content = request
@@ -1749,7 +1771,7 @@ fn write_content(request: &Request) -> Result<std::borrow::Cow<'_, [u8]>, FileEr
             .as_deref()
             .ok_or_else(|| unsupported("missing content"))?;
         return crate::util::base64_decode(content)
-            .map(Cow::Owned)
+            .map(|bytes| WriteContent::Full(Cow::Owned(bytes)))
             .ok_or_else(|| unsupported("content is not base64"));
     };
     let data = request
@@ -1760,7 +1782,12 @@ fn write_content(request: &Request) -> Result<std::borrow::Cow<'_, [u8]>, FileEr
         .payload_size
         .filter(|&n| n <= MAX_READ_BYTES)
         .ok_or_else(|| unsupported("invalid binary size"))? as usize;
+    let hash = request
+        .payload_sha256
+        .as_deref()
+        .ok_or_else(|| unsupported("missing payload_sha256"))?;
     let content = match payload {
+        Payload::Delta => return delta::Delta::parse(data, size, hash).map(WriteContent::Delta),
         Payload::Raw => Cow::Borrowed(data),
         Payload::Lz4 => {
             let mut bytes = vec![0; size];
@@ -1770,10 +1797,10 @@ fn write_content(request: &Request) -> Result<std::borrow::Cow<'_, [u8]>, FileEr
             Cow::Owned(bytes)
         }
     };
-    if content.len() != size || request.payload_sha256.as_deref() != Some(&sha256_hex(&content)) {
+    if content.len() != size || hash != sha256_hex(&content) {
         return Err(unsupported("file payload size or hash mismatch"));
     }
-    Ok(content)
+    Ok(WriteContent::Full(content))
 }
 
 /// A save's path, judged as written before anything is looked up. `read`'s rule
@@ -1814,8 +1841,9 @@ struct WriteTarget {
 /// **The guard.** The file is opened without following a link, hashed whole, and compared with
 /// `expected`. A file that already holds `content` answers success without writing: a retry of a
 /// save whose answer the app never heard converges. Any other difference is `Conflict`, carrying
-/// the hash on disk. A file changed between the hash and the rename is not caught; the window is
-/// one write and one rename long.
+/// the hash on disk. A delta is applied only to the very bytes hashed. A file changed between
+/// the hash and the rename is not caught; the window includes verifying the new content,
+/// one write and one rename.
 ///
 /// **The write.** A temporary file is created exclusively (`O_EXCL`) in the same folder, given the
 /// old file's permission bits less set-user-ID and set-group-ID, written, synced, and renamed over
@@ -1830,7 +1858,7 @@ struct WriteTarget {
 fn write_file(
     root: &Path,
     relative: &str,
-    content: &[u8],
+    content: WriteContent<'_>,
     expected: &str,
     abandoned: &'static AtomicUsize,
 ) -> Result<Written, FileError> {
@@ -1861,9 +1889,25 @@ fn write_file(
     if !metadata.is_file() {
         return Err(FileError::Refused("not a regular file".into()));
     }
-    let on_disk = hash_reader(&mut current)?;
+    let (on_disk, base, new) = match &content {
+        WriteContent::Full(bytes) => (hash_reader(&mut current)?, Vec::new(), sha256_hex(bytes)),
+        WriteContent::Delta(delta) => {
+            let (hash, base) = delta.read_base(&mut current)?;
+            (hash, base, delta.sha256.to_owned())
+        }
+    };
     drop(current);
-    let new = sha256_hex(content);
+    if on_disk != expected && on_disk != new {
+        return Err(FileError::Conflict(on_disk));
+    }
+    let content = match content {
+        WriteContent::Full(bytes) => bytes,
+        WriteContent::Delta(delta) if on_disk == expected => delta.apply(&base)?.into(),
+        // A retry: we have the target, not the original ranges' base. Check both
+        // target fields against the bytes actually read before reporting success.
+        WriteContent::Delta(delta) if base.len() == delta.size => base.into(),
+        WriteContent::Delta(_) => return Err(unsupported("delta target size mismatch")),
+    };
     let mode = metadata.permissions().mode() & 0o7777;
     if on_disk == new {
         return Ok(Written {
@@ -1872,9 +1916,6 @@ fn write_file(
             mode,
         });
     }
-    if on_disk != expected {
-        return Err(FileError::Conflict(on_disk));
-    }
     // The rename needs only the folder's write permission, so a file made read-only since its tab
     // opened would be replaced: asked again here, as a read would report it.
     // SAFETY: `folder` is open and `leaf` NUL-terminated, both outliving the call.
@@ -1882,7 +1923,7 @@ fn write_file(
         return Err(FileError::Refused("not writable".into()));
     }
     let mode = mode & !SET_ID_BITS;
-    replace_at(&folder, &leaf, content, mode)?;
+    replace_at(&folder, &leaf, &content, mode)?;
     Ok(Written {
         size: content.len(),
         sha256: new,
@@ -2225,6 +2266,7 @@ fn link_new_at(
     Ok(true)
 }
 
+mod delta;
 mod operations;
 
 #[cfg(test)]

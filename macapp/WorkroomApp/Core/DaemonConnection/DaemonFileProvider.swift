@@ -237,6 +237,8 @@ private struct DaemonFileContent: Decodable {
     else { throw malformed }
     let bytes: Data
     switch payload {
+    case .delta:
+      throw malformed  // Only a write can refer to a previous revision.
     case .raw:
       guard body.count == size else { throw malformed }
       bytes = Data(body)  // Rebase the slice so a file's first byte is at index zero.
@@ -292,9 +294,9 @@ private struct DaemonFileContent: Decodable {
 /// host. Only a version-2 daemon has it: an older one is `writeUnsupported`, said before anything
 /// is sent.
 extension DaemonFileProvider: FileWriting {
-  func write(path: String, content: Data, expecting: FileWriteGuard) async throws
-    -> FileWriteResult
-  {
+  func write(
+    path: String, content: Data, expecting: FileWriteGuard, base: (@Sendable () -> Data)?
+  ) async throws -> FileWriteResult {
     let version = connection.fileVersion
     guard version >= DaemonFileVersion.write else { throw FileServiceError.writeUnsupported }
     var request = DaemonFileRequest(method: "write", root: context.location.path, path: path)
@@ -307,7 +309,7 @@ extension DaemonFileProvider: FileWriting {
     }
     do {
       return try DaemonFileReply<FileWriteResult>.decode(
-        await connection.fileRequest(request, writeContent: content))
+        await connection.fileRequest(request, writeContent: content, writeBase: base))
     } catch FileServiceError.busy(let detail)
       where version < 7 && detail == "too many reads in flight"
     {

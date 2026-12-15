@@ -1769,12 +1769,27 @@ final class FileDocument {
     } else {
       expected = .sha256(keptOver ?? savedSHA256)
     }
+    // Use the last confirmed save, not the text when a queued request was captured.
+    // Only the writer that can use it materialises this immutable base, off the main actor.
+    let base: (@Sendable () -> Data)?
+    if let location = key.location, location.host != .local, !savedTextUnknown,
+      expected == .sha256(savedSHA256), overwrite == nil, keptOver == nil
+    {
+      base = { [saved = savedText as String, byteOrderMark] in
+        var data = byteOrderMark ? FileDocument.byteOrderMarkBytes : Data()
+        data.append(contentsOf: saved.utf8)
+        return data
+      }
+    } else {
+      base = nil
+    }
     let result: Result<FileWriteResult, Error>
     do {
       let location = try await Self.location(of: key)
       let writer = try await router.fileWriter(for: location)
       func submit() async throws -> FileWriteResult {
-        try await writer.write(path: key.path, content: prepared.bytes, expecting: expected)
+        try await writer.write(
+          path: key.path, content: prepared.bytes, expecting: expected, base: base)
       }
       do {
         result = .success(try await submit())

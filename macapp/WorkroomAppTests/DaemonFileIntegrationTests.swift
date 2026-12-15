@@ -724,7 +724,7 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     let connection = try await DaemonClient.connect(
       host: .remote(id), socketPath: daemon.socketPath)
     connections.append(connection)
-    XCTAssertEqual(connection.fileVersion, 7)
+    XCTAssertEqual(connection.fileVersion, DaemonFileVersion.current)
     let folder = try gitRepo().resolvingSymlinksInPath()
     let location = try RepositoryLocation.remote(host: id, path: folder.path)
     let files = try connection.files(context: FileContext(location: location, sharedLocation: nil))
@@ -763,6 +763,65 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
         path: path, maxBytes: bytes.count, knownSHA256: String(repeating: "0", count: 64))
       XCTAssertEqual(changed, .changed(file))
     }
+  }
+
+  @MainActor
+  func testQueuedRemoteDeltaUsesTheConfirmedBaseAndFormatsOnlyTheRequestedRevision() async throws {
+    let id = UUID()
+    let location = try RepositoryLocation.remote(host: id, path: root().path)
+    let text = String(repeating: "café\r\n", count: 32_000)
+    let original = Data(("\u{feff}" + text).utf8)
+    let a = original + Data("A\r\n".utf8)
+    let b = a + Data("B\r\n".utf8)
+    let config = Data("root=true\n[*]\ntrim_trailing_whitespace=true\n".utf8).base64EncodedString()
+    let gate = DispatchSemaphore(value: 0)
+    defer { gate.signal() }
+    let writes = Mutex(0)
+    let (_, connection) = try await scriptedFiles(version: 8, host: location.host) { request in
+      switch request["method"] as? String {
+      case "read_configs": return #""result":{"contents":["\#(config)"]}"#
+      case "write":
+        let first = writes.withLock { count in
+          count += 1
+          return count == 1
+        }
+        let base = first ? original : a
+        let target = first ? a : b
+        XCTAssertEqual(request["payload"] as? String, "delta")
+        XCTAssertEqual(request["expected_sha256"] as? String, FileContents.sha256(of: base))
+        let hash = FileContents.sha256(of: target)
+        XCTAssertEqual(request["payload_sha256"] as? String, hash)
+        if first { XCTAssertEqual(gate.wait(timeout: .now() + 10), .success) }
+        return #""result":{"size":\#(target.count),"sha256":"\#(hash)","mode":420}"#
+      default: return #""error":{"Unsupported":"no watch"}"#
+      }
+    }
+    let manager = HostConnectionManager()
+    _ = try await manager.connect(host: location.host) { connection }
+    let documents = FileDocuments(router: RepositoryRouter(connections: manager))
+    let key = FileDocuments.Key(directory: location.path, path: "test.txt", location: location)
+    let document = documents.document(for: key)
+    defer { documents.discard(key) }
+    document.apply(FileContents(data: original, access: .writable))
+    func append(_ string: String) {
+      document.edit(in: NSRange(location: document.length, length: 0), with: string)
+    }
+    append("A\r\n")
+    let saving = try XCTUnwrap(document.save())
+    let deadline = ContinuousClock.now + .seconds(5)
+    while writes.withLock({ $0 == 0 }), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    XCTAssertEqual(writes.withLock { $0 }, 1)
+    append("B  \r\n")
+    document.save()
+    append("C")
+    gate.signal()
+    await saving.value
+    XCTAssertEqual(writes.withLock { $0 }, 2)
+    XCTAssertEqual(document.savedSHA256, FileContents.sha256(of: b))
+    XCTAssertEqual(document.snapshot, text + "A\r\nB  \r\nC")
+    XCTAssertTrue(document.isDirty)
   }
 
   @MainActor

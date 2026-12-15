@@ -481,10 +481,10 @@ const SERVICES: &[JsonService] = &[
                `expect_absent`, `mode` and `to` as it needs them. Paths are relative \
                to the repository and resolved where its files are. The app sends it as it sends VCS \
                requests, falling back to reading a local workroom's files itself; a save or a file \
-               operation has no such fallback. Nightly only: the daemon takes versions 1 to 7 (2 \
+               operation has no such fallback. Nightly only: the daemon takes versions 1 to 8 (2 \
                adds `write`, 3 its `expect_absent`, 4 `stat`, 5 the file operations \
                `create_file`, `create_directory`, `rename`, `duplicate` and `delete`, 6 \
-               `known_sha256` and `read_configs`, and 7 binary file transfers) and \
+               `known_sha256` and `read_configs`, 7 binary file transfers and 8 delta writes) and \
                answers each request in the version it was asked in, so an app that knows only 1 \
                still gets 1; a request it can't parse is answered at 1. A request too large for one \
                envelope may come in chunks, as a VCS request does: each payload starts `0x02`, then \
@@ -574,8 +574,13 @@ const SERVICES: &[JsonService] = &[
                         file found there is a `Conflict` with its hash, unless it holds `content`; \
                         a missing folder is `NotFound`. Version 7 also accepts a binary body \
                         instead of `content`, with `payload`, `payload_size` and \
-                        `payload_sha256` (lowercase hex). The daemon verifies the body \
-                        before checking the existing file. From version 7, `WriteSlotBusy` \
+                        `payload_sha256` (lowercase hex). Version 8 accepts `payload: delta` \
+                        with `expected_sha256`. The body holds 1 to 128 ordered, non-overlapping \
+                        replacements in at most 64 KiB. Each starts with three big-endian \
+                        unsigned 32-bit integers: start and exclusive end byte offsets in the \
+                        original, then the number of replacement bytes that follow. The daemon \
+                        checks the original hash and verifies the complete result's size and hash \
+                        before replacing the file. From version 7, `WriteSlotBusy` \
                         means the daemon refused the write before starting a worker because \
                         every read and write slot was occupied.",
                 app: "Saving a file tab, and saving one whose file was deleted.",

@@ -56,7 +56,7 @@ public struct DaemonFileRequest: Encodable, Sendable {
 }
 
 public enum DaemonFilePayload: String, Codable, Sendable {
-  case raw, lz4
+  case raw, lz4, delta
 
   /// `MAX_READ_BYTES` in `file.rs` caps both reads and writes before compression.
   public static let maxBytes = 8 * 1024 * 1024
@@ -68,8 +68,8 @@ public enum DaemonFileVersion {
   /// `writable`, and chunked requests (#896); 3 adds `write`'s `expect_absent` (#897); 4 adds
   /// `stat` (#906); 5 adds `create_file`, `create_directory`, `rename`, `duplicate` and `delete`,
   /// and the `Exists` failure (#902); 6 adds conditional `read` and `read_configs`; 7 adds
-  /// optional raw or LZ4 block payloads to `read` and `write`.
-  public static let current = 7
+  /// optional raw or LZ4 block payloads to `read` and `write`; 8 adds delta writes.
+  public static let current = 8
   /// The first version with `write`.
   public static let write = 2
   /// The first version whose `write` can create a file that must not exist.
@@ -81,6 +81,7 @@ public enum DaemonFileVersion {
   /// The first version with conditional reads and batched editor configuration reads.
   public static let editorReads = 6
   public static let binaryPayloads = 7
+  public static let deltaWrites = 8
   /// Each version asked in turn until a daemon answers: newest first, down to 1.
   public static let asked = Array((1...current).reversed())
   /// What a daemon that predates version 2 refuses a newer request with (`parse` in `file.rs`).

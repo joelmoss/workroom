@@ -5,6 +5,45 @@ import WorkroomVCS
 import XCTest
 
 final class DaemonFileWireTests: XCTestCase {
+  func testOnlySupportedRemoteReplacementsUseTheSavedBytes() async throws {
+    let base = Data(repeating: 65, count: 256_000)
+    let hash = FileContents.sha256(of: base)
+    var target = base
+    target[123] = 66
+    let cases: [(HostID, Int, String?, Data, String)] = [
+      (.remote(UUID()), 8, hash, target, "delta"),
+      (.remote(UUID()), 8, hash, base + Data(repeating: 65, count: 16_384), "lz4"),
+      (.remote(UUID()), 7, hash, target, "lz4"),
+      (.local, 8, hash, target, "raw"),
+      (.remote(UUID()), 8, String(repeating: "0", count: 64), target, "lz4"),
+      (.remote(UUID()), 8, nil, target, "lz4"),
+    ]
+    for (host, version, guardHash, target, payload) in cases {
+      let fake = try FakeDaemon(
+        version: DaemonHandshake.minFileVersion,
+        fileReplying: { _ in
+          #"{"version":\#(version),"result":{"version":\#(version),"#
+            + #""max_read_bytes":8388608,"max_subscriptions":64}}"#
+        })
+      defer { fake.stop() }
+      let connection = try await DaemonClient.connect(host: host, socketPath: fake.socketPath)
+      let request = DaemonFileRequest(
+        method: "write", root: "/", path: "a", expectedSha256: guardHash,
+        expectAbsent: guardHash == nil ? true : nil)
+      _ = try await connection.fileRequest(request, writeContent: target) {
+        XCTAssertTrue(version >= 8 && host != .local && guardHash != nil)
+        return base
+      }
+      let sent = try XCTUnwrap(fake.receivedFileRequests.last)
+      let json = try JSONSerialization.jsonObject(with: Data(sent.utf8.prefix { $0 != 0 }))
+      let header = try XCTUnwrap(json as? [String: Any])
+      XCTAssertEqual(header["payload"] as? String, payload)
+      XCTAssertEqual(header["payload_size"] as? Int, target.count)
+      XCTAssertEqual(header["payload_sha256"] as? String, FileContents.sha256(of: target))
+      await connection.close()
+    }
+  }
+
   func testOnlyLargeRemoteWritesUseCompression() async throws {
     for host in [HostID.local, .remote(UUID())] {
       let fake = try FakeDaemon(

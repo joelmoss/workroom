@@ -407,11 +407,11 @@ struct HostFileWriter: FileWriting {
   let manager: HostConnectionManager
   let lease: HostConnectionManager.Lease
 
-  func write(path: String, content: Data, expecting: FileWriteGuard) async throws
-    -> FileWriteResult
-  {
+  func write(
+    path: String, content: Data, expecting: FileWriteGuard, base: (@Sendable () -> Data)?
+  ) async throws -> FileWriteResult {
     try await manager.perform(on: lease) {
-      try await service.write(path: path, content: content, expecting: expecting)
+      try await service.write(path: path, content: content, expecting: expecting, base: base)
     }
   }
 }

@@ -420,6 +420,29 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertTrue(document.isDirty)
   }
 
+  func testLargeRemoteEditsPreserveBytesAndDetectExternalChanges() async throws {
+    let text = String(repeating: "line 👋\r\n", count: 20_000)
+    let original = Data(("\u{feff}" + text).utf8)
+    let (documents, root, location) = try await documents(["a.txt": original], route: .host)
+    let url = root.appendingPathComponent("a.txt")
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 4), with: "first")
+    document.edit(in: NSRange(location: document.length, length: 0), with: "last\r\n")
+    await saved(document)
+    XCTAssertFalse(document.isDirty)
+    let expected = Data("\u{feff}first".utf8) + original.dropFirst(7) + Data("last\r\n".utf8)
+    XCTAssertEqual(try Data(contentsOf: url), expected)
+    document.edit(in: NSRange(location: 0, length: 5), with: "other")
+    try original.write(to: url)
+    await saved(document)
+    XCTAssertEqual(document.conflict, FileContents.sha256(of: original))
+    XCTAssertTrue(document.isDirty)
+    XCTAssertEqual(try Data(contentsOf: url), original)
+    await saved(document, overwriting: document.conflict)
+    XCTAssertFalse(document.isDirty)
+    XCTAssertEqual(try Data(contentsOf: url), Data(("\u{feff}" + document.snapshot).utf8))
+  }
+
   func testQueuedSaveFormatsOnlyTheLastRequestedTextAndLeavesLaterTypingDirty() async throws {
     let gate = AsyncStream<Void>.makeStream()
     let config = "root = true\n[*]\ntrim_trailing_whitespace = true\ninsert_final_newline = true"

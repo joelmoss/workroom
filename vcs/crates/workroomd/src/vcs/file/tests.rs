@@ -31,6 +31,13 @@ fn execute(bytes: &[u8]) -> Value {
     }
 }
 
+fn send_binary(header: &Value, data: &[u8]) -> Value {
+    let mut bytes = serde_json::to_vec(header).unwrap();
+    bytes.push(0);
+    bytes.extend_from_slice(data);
+    execute(&bytes)
+}
+
 // Value: protects=an invalid or truncated binary save never reaches a filesystem mutation;
 // fails_when=decoding trusts a declared size, mixed representation, hash or stale disk guard;
 // seam=the same parse and request worker as dispatch, with real replacements in a scratch repo
@@ -46,12 +53,6 @@ fn binary_saves_validate_the_body_before_atomic_replacement() {
         "expected_sha256": sha256_hex(b"base"), "payload": "lz4",
         "payload_size": next.len(), "payload_sha256": sha256_hex(&next),
     });
-    let send = |header: &Value, data: &[u8]| {
-        let mut bytes = serde_json::to_vec(header).unwrap();
-        bytes.push(0);
-        bytes.extend_from_slice(data);
-        execute(&bytes)
-    };
     for (key, value) in [
         ("version", json!(6)),
         ("content", json!("")),
@@ -63,9 +64,16 @@ fn binary_saves_validate_the_body_before_atomic_replacement() {
     ] {
         let mut bad = header.clone();
         bad[key] = value;
-        assert!(send(&bad, &compressed).get("error").is_some(), "{bad}");
+        assert!(
+            send_binary(&bad, &compressed).get("error").is_some(),
+            "{bad}"
+        );
     }
-    assert!(send(&header, &compressed[..10]).get("error").is_some());
+    assert!(
+        send_binary(&header, &compressed[..10])
+            .get("error")
+            .is_some()
+    );
     assert!(
         execute(&serde_json::to_vec(&header).unwrap())
             .get("error")
@@ -74,15 +82,193 @@ fn binary_saves_validate_the_body_before_atomic_replacement() {
     let mut conflict = header.clone();
     conflict["expected_sha256"] = json!(sha256_hex(b"stale"));
     assert_eq!(
-        send(&conflict, &compressed)["error"]["Conflict"],
+        send_binary(&conflict, &compressed)["error"]["Conflict"],
         sha256_hex(b"base")
     );
     assert_eq!(std::fs::read(&path).unwrap(), b"base");
     assert_eq!(
-        send(&header, &compressed)["result"]["sha256"],
+        send_binary(&header, &compressed)["result"]["sha256"],
         sha256_hex(&next)
     );
     assert_eq!(std::fs::read(&path).unwrap(), next);
+}
+
+fn delta_header(root: &Path, base: &[u8], target: &[u8]) -> Value {
+    json!({
+        "version": 8, "method": "write", "root": root, "path": "file",
+        "expected_sha256": sha256_hex(base), "payload": "delta",
+        "payload_size": target.len(), "payload_sha256": sha256_hex(target),
+    })
+}
+
+fn edit(start: u32, end: u32, replacement: &[u8]) -> Vec<u8> {
+    let mut bytes = start.to_be_bytes().to_vec();
+    bytes.extend(end.to_be_bytes());
+    bytes.extend((replacement.len() as u32).to_be_bytes());
+    bytes.extend_from_slice(replacement);
+    bytes
+}
+
+// Value: protects=disjoint changes use original byte offsets and a lost reply is safe to retry;
+// fails_when=an earlier insertion shifts a later range, the link is replaced, or a retry
+// applies the same edits again; seam=real atomic replacement through a symlink
+#[test]
+fn a_delta_replaces_the_link_target_once_and_preserves_its_mode() {
+    use std::os::unix::fs::MetadataExt;
+    let root = scratch("delta-save");
+    let path = root.join("target");
+    let base = b"abCDxy98765tail";
+    let target = b"!ab\0xytail";
+    std::fs::write(&path, base).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750)).unwrap();
+    symlink("target", root.join("file")).unwrap();
+    let original = path.metadata().unwrap().ino();
+    let header = delta_header(&root, base, target);
+    let body = [edit(0, 0, b"!"), edit(2, 4, b"\0"), edit(6, 11, b"")].concat();
+    let reply = send_binary(&header, &body);
+    assert_eq!(
+        reply,
+        json!({"version": 8, "result": {
+            "size": target.len(), "sha256": sha256_hex(target), "mode": 0o750,
+        }})
+    );
+    assert!(root.join("file").is_symlink());
+    let saved = path.metadata().unwrap();
+    assert_ne!(saved.ino(), original);
+    assert_eq!(saved.mode() & 0o7777, 0o750);
+    assert_eq!(std::fs::read(&path).unwrap(), target);
+    // The last deletion now extends beyond EOF. Only the original base had those bytes.
+    assert_eq!(send_binary(&header, &body), reply);
+    let mut wrong_size = header.clone();
+    wrong_size["payload_size"] = json!(target.len() + 1);
+    assert!(send_binary(&wrong_size, &body)["error"]["Unsupported"].is_string());
+    let truncated = &body[..body.len() - 1];
+    assert!(send_binary(&header, truncated)["error"]["Unsupported"].is_string());
+    assert_eq!(path.metadata().unwrap().ino(), saved.ino());
+}
+
+// Value: protects=only a version 8 save against an existing file can use a delta;
+// fails_when=read negotiation, a version 7 request or an absent guard admits it;
+// seam=the wire parser and save worker
+#[test]
+fn deltas_require_version_eight_write_and_a_base_hash() {
+    let root = scratch("delta-version");
+    let mut header = delta_header(&root, b"", b"new");
+    let body = edit(0, 0, b"new");
+    let read = json!({
+        "version": 8, "method": "read", "root": root, "path": "file",
+        "symlinks": "follow", "max_bytes": MAX_READ_BYTES, "payload": "delta",
+    });
+    assert!(execute(&serde_json::to_vec(&read).unwrap())["error"]["Unsupported"].is_string());
+    for (key, value) in [
+        ("version", json!(7)),
+        ("expected_sha256", json!(null)),
+        ("expected_sha256", json!("bad")),
+        ("expect_absent", json!(true)),
+        ("content", json!("")),
+    ] {
+        let mut bad = header.clone();
+        bad[key] = value;
+        assert!(send_binary(&bad, &body)["error"]["Unsupported"].is_string());
+    }
+    assert!(send_binary(&header, &body)["error"]["NotFound"].is_string());
+    header.as_object_mut().unwrap().remove("expected_sha256");
+    header["expect_absent"] = json!(true);
+    assert!(send_binary(&header, &body)["error"]["Unsupported"].is_string());
+    assert!(!root.join("file").exists());
+}
+
+// Value: protects=neither malformed records nor an incorrect final size or hash can replace a file;
+// fails_when=the decoder ignores a suffix, wraps a length, trusts a range or skips verification;
+// seam=the request worker on a matching disk base
+#[test]
+fn invalid_deltas_leave_the_original_file_intact() {
+    let root = scratch("delta-invalid");
+    let path = root.join("file");
+    std::fs::write(&path, b"base").unwrap();
+    let header = delta_header(&root, b"base", b"b!e");
+    let valid = edit(1, 3, b"!");
+    let mut huge_count = valid.clone();
+    huge_count[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+    for body in [
+        vec![],
+        valid[..11].to_vec(),
+        valid[..12].to_vec(),
+        [valid.clone(), vec![0]].concat(),
+        huge_count,
+        edit(3, 1, b"!"),
+        edit(1, 5, b"!"),
+        edit(1, u32::MAX, b"!"),
+        [valid.clone(), edit(2, 4, b"")].concat(),
+        [valid.clone(), edit(0, 0, b"")].concat(),
+    ] {
+        let reply = send_binary(&header, &body);
+        assert!(
+            reply["error"]["Unsupported"].is_string(),
+            "{body:?}: {reply}"
+        );
+    }
+    for (key, value) in [
+        ("payload_size", json!(1)),
+        ("payload_size", json!(4)),
+        ("payload_sha256", json!(sha256_hex(b"bad"))),
+    ] {
+        let mut bad = header.clone();
+        bad[key] = value;
+        assert!(send_binary(&bad, &valid)["error"]["Unsupported"].is_string());
+    }
+    let mut too_large = header;
+    too_large["payload_size"] = json!(MAX_READ_BYTES + 1);
+    assert!(send_binary(&too_large, &valid)["error"]["TooLarge"].is_string());
+    assert_eq!(std::fs::read(&path).unwrap(), b"base");
+}
+
+// Value: protects=both delta limits are inclusive and independent of the final file size;
+// fails_when=the decoder counts only replacements or accepts a 129th complete record;
+// seam=valid writes differing only at each limit
+#[test]
+fn a_delta_accepts_at_most_128_edits_and_64_kib_including_headers() {
+    let root = scratch("delta-limits");
+    let path = root.join("file");
+    let base = [b'a'; 129];
+    std::fs::write(&path, base).unwrap();
+    let edits = |count: u32| {
+        (0..count)
+            .flat_map(|i| edit(i, i + 1, b""))
+            .collect::<Vec<_>>()
+    };
+    let header = delta_header(&root, &base, b"");
+    assert!(send_binary(&header, &edits(129))["error"]["Unsupported"].is_string());
+    let header = delta_header(&root, &base, b"a");
+    assert_eq!(send_binary(&header, &edits(128))["result"]["size"], 1);
+    let mut target = vec![b'x'; 64 * 1024 - 12 + 1];
+    let save = |bytes: &[u8]| send_binary(&delta_header(&root, b"a", bytes), &edit(0, 1, bytes));
+    assert!(save(&target)["error"]["TooLarge"].is_string());
+    target.pop();
+    assert_eq!(save(&target)["result"]["size"], target.len());
+    assert_eq!(std::fs::read(path).unwrap(), target);
+}
+
+// Value: protects=external changes produce a usable conflict hash, even after the file grows;
+// fails_when=the daemon hashes only a bounded prefix or applies stale ranges to changed bytes;
+// seam=an edit inside the replaced range and an oversized file with a different final byte
+#[test]
+fn a_delta_checks_the_whole_base_even_when_the_disk_file_has_grown_too_large() {
+    let root = scratch("delta-conflict");
+    let path = root.join("file");
+    let header = delta_header(&root, b"base", b"b!e");
+    let body = edit(1, 3, b"!");
+    // Applying the delta to these bytes would still produce the right target hash.
+    std::fs::write(&path, b"bXXe").unwrap();
+    let reply = send_binary(&header, &body);
+    assert_eq!(reply["error"]["Conflict"], sha256_hex(b"bXXe"));
+    assert_eq!(std::fs::read(&path).unwrap(), b"bXXe");
+    let mut external = vec![0; MAX_READ_BYTES as usize];
+    external.push(1);
+    std::fs::write(&path, &external).unwrap();
+    let reply = send_binary(&header, &body);
+    assert_eq!(reply["error"]["Conflict"], sha256_hex(&external));
+    assert_eq!(std::fs::read(path).unwrap(), external);
 }
 
 // Value: protects=only opt-in reads send a binary body and only useful compression is used;
@@ -972,7 +1158,7 @@ fn a_write_into_an_unwritable_folder_is_refused_and_leaves_nothing() {
     let result = write_file(
         &root,
         "sealed/a.txt",
-        b"new",
+        WriteContent::Full(std::borrow::Cow::Borrowed(b"new")),
         &sha256_hex(b"old"),
         &ABANDONED_FILESYSTEM_OPERATIONS,
     );
