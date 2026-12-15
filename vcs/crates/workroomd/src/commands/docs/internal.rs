@@ -66,6 +66,8 @@ fn quoted_constant(name: &str) -> u64 {
         "MAX_RESPONSE" => crate::daemon::rpc::MAX_RESPONSE as u64,
         "MAX_REQUEST" => crate::daemon::rpc::MAX_REQUEST as u64,
         "MAX_READ_BYTES" => crate::vcs::file::MAX_READ_BYTES,
+        "MAX_CONFIG_PATHS" => crate::vcs::file::MAX_CONFIG_PATHS as u64,
+        "MAX_CONFIG_BYTES" => crate::vcs::file::MAX_CONFIG_BYTES,
         "MAX_PAYLOAD_SIZE" => wr_protocol::frame::MAX_PAYLOAD_SIZE as u64,
         "MAX_ENVELOPE_PAYLOAD" => envelope::MAX_ENVELOPE_PAYLOAD as u64,
         "SERVICE_DEADLINE" => crate::daemon::serve::SERVICE_DEADLINE.as_secs(),
@@ -475,13 +477,14 @@ const SERVICES: &[JsonService] = &[
         name: "File",
         wire: "JSON on the VCS service's chunked envelope: \
                `{\"version\": 1, \"method\", \"root\", …}` with `path`, `symlinks`, `max_bytes`, \
-               `subscription`, `content`, `expected_sha256`, `expect_absent`, `mode` and `to` as \
-               it needs them. Paths are relative \
+               `known_sha256`, `paths`, `subscription`, `content`, `expected_sha256`, \
+               `expect_absent`, `mode` and `to` as it needs them. Paths are relative \
                to the repository and resolved where its files are. The app sends it as it sends VCS \
                requests, falling back to reading a local workroom's files itself; a save or a file \
-               operation has no such fallback. Nightly only: the daemon takes versions 1 to 5 (2 \
+               operation has no such fallback. Nightly only: the daemon takes versions 1 to 6 (2 \
                adds `write`, 3 its `expect_absent`, 4 `stat`, 5 the file operations \
-               `create_file`, `create_directory`, `rename`, `duplicate` and `delete`) and \
+               `create_file`, `create_directory`, `rename`, `duplicate` and `delete`, and 6 \
+               `known_sha256` and `read_configs`) and \
                answers each request in the version it was asked in, so an app that knows only 1 \
                still gets 1; a request it can't parse is answered at 1. A request too large for one \
                envelope may come in chunks, as a VCS request does: each payload starts `0x02`, then \
@@ -521,7 +524,7 @@ const SERVICES: &[JsonService] = &[
             },
             Request {
                 method: "read",
-                shape: "`root`, `path`, optional `max_bytes`, and `symlinks`: \
+                shape: "`root`, `path`, `max_bytes`, and `symlinks`: \
                         `follow_within_root` (the file viewer: a link is followed only to a \
                         target inside the root), `refuse` (a diff, where a link is its target's \
                         path) or, Nightly only, `follow` (a file tab: a link is followed \
@@ -531,8 +534,19 @@ const SERVICES: &[JsonService] = &[
                         bits), `writable`, and, when it isn't, `unwritable`: `git` (the file is \
                         inside `.git`), `file` (the file isn't writable), `folder` (its folder \
                         isn't, and a save renames into it) or `outside` (a link led outside the \
-                        root).",
-                app: "Opening a file, and the files of a diff.",
+                        root). Version 6 takes an optional `known_sha256` (lowercase hex). If \
+                        the bytes still match, the reply has `unchanged: true` instead of \
+                        `content`, with the file's current metadata.",
+                app: "Opening or rechecking a file, and reading the files of a diff.",
+            },
+            Request {
+                method: "read_configs",
+                shape: "Nightly only. Version 6. `root`, `paths` (1 to $n{MAX_CONFIG_PATHS} \
+                        relative paths named .editorconfig) → `contents`, in request order: \
+                        each file's bytes in base64, or `null` for a missing or unreadable \
+                        file or one larger than $size{MAX_CONFIG_BYTES}. Links are followed \
+                        as in a `read` with `follow`.",
+                app: "Reading the EditorConfig files that apply to a file tab.",
             },
             Request {
                 method: "write",

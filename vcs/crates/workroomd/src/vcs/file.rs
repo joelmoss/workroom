@@ -20,8 +20,10 @@
 //!   (#901), and return its raw result.
 //! - `list_directory` — one level of a folder under the root, read from disk: an ignored folder's
 //!   contents, as the app's tree opens it (#901).
-//! - `read` — return one regular file's bytes, base64, under one of two symlink policies, with
-//!   their SHA-256, the file's permission bits and whether a save could replace it.
+//! - `read` — return one regular file's bytes, base64, under the requested symlink policy, with
+//!   their SHA-256, the file's permission bits and whether a save could replace it. From version 6,
+//!   omit the bytes if the caller already has them.
+//! - `read_configs` — read up to 16 `.editorconfig` files in one request, from version 6.
 //! - `write` — save a file tab's buffer over an existing file, atomically and only when the file
 //!   still hashes to what the app loaded (#896, ADR 0088). Version 2 only.
 //! - `resolve` — resolve a relative path that may hold `..` ON THIS HOST, through any symlink on
@@ -58,16 +60,17 @@ use wr_vcs_model::VcsError;
 /// `expect_absent`, which creates a file that must not exist (#897). Version 4 adds `stat`, which
 /// tells a file from a folder or nothing (#906). Version 5 adds the Files tree's file operations
 /// (#902): `create_file`, `create_directory`, `rename` (with its `to`), `duplicate` and `delete`,
-/// and the `Exists` error a name clash answers.
+/// and the `Exists` error a name clash answers. Version 6 adds `read`'s `known_sha256` and
+/// `read_configs`.
 ///
 /// **Each request is answered in the version it was asked in**, from `MIN_FILE_SERVICE_VERSION` up
 /// to this: the reply envelope's `version`, and `capabilities`' own `version`, are the request's.
 /// Every app shipped before version 2 requires exactly 1 in both places (`DaemonWire.swift`,
 /// `DaemonClient`'s capabilities probe), and an older app can meet a newer daemon: a stable app
 /// beside a Nightly one on the same host, or a second Mac. A plain bump would take that app's file
-/// service away. A new app probes `capabilities` at 2 and falls back to 1 when an older daemon
-/// answers `Unsupported`.
-pub const FILE_SERVICE_VERSION: u32 = 5;
+/// service away. A newer app can probe `capabilities` and fall back when an older daemon answers
+/// `Unsupported`.
+pub const FILE_SERVICE_VERSION: u32 = 6;
 
 /// The oldest wire version this daemon still answers, and the version a request that can't be
 /// parsed is answered at (it has no version of its own to echo).
@@ -79,6 +82,10 @@ pub const MIN_FILE_SERVICE_VERSION: u32 = 1;
 /// (10.7 MiB) stays under the 16 MiB reply ceiling, which is what lets `send`'s oversize branch be
 /// unreachable for this service.
 pub const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
+
+/// A whole `read_configs` holds at most 1 MiB before base64, even when every file is at the limit.
+pub(crate) const MAX_CONFIG_PATHS: usize = 16;
+pub(crate) const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
 /// Reads in flight at once. Each buffers up to `MAX_READ_BYTES` and then its base64, so this bounds
 /// the daemon's worst-case read memory at roughly 4 × (8 + 10.7) MiB rather than 32 ×. A `resolve`
@@ -218,6 +225,12 @@ struct Request {
     symlinks: Option<Symlinks>,
     #[serde(default)]
     max_bytes: Option<u64>,
+    /// The bytes the caller already has, for a conditional `read` from version 6.
+    #[serde(default, deserialize_with = "known_hash")]
+    known_sha256: Option<String>,
+    /// `read_configs` only, from version 6.
+    #[serde(default, deserialize_with = "config_paths")]
+    paths: Option<Vec<String>>,
     #[serde(default)]
     subscription: Option<u64>,
     /// A save's new bytes, standard base64 with padding.
@@ -238,6 +251,46 @@ struct Request {
     /// A `rename`'s destination, from version 5: a repository-relative path, judged as `path` is.
     #[serde(default)]
     to: Option<String>,
+}
+
+/// Optional, but when present it must be a string, never `null`.
+fn known_hash<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
+}
+
+/// Stop at the limit during decoding: a 16 MiB request of tiny strings could otherwise allocate
+/// millions of `String`s on the connection thread before the request even takes a slot.
+fn config_paths<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    struct Paths;
+    impl<'de> serde::de::Visitor<'de> for Paths {
+        type Value = Vec<String>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(formatter, "1 to {MAX_CONFIG_PATHS} config paths")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut paths = Vec::new();
+            while let Some(path) = seq.next_element::<String>()? {
+                if paths.len() == MAX_CONFIG_PATHS {
+                    return Err(serde::de::Error::invalid_length(paths.len() + 1, &self));
+                }
+                paths.push(path);
+            }
+            if paths.is_empty() {
+                return Err(serde::de::Error::invalid_length(0, &self));
+            }
+            Ok(paths)
+        }
+    }
+    deserializer.deserialize_seq(Paths).map(Some)
 }
 
 /// What a save requires of the file it replaces.
@@ -428,11 +481,16 @@ fn unsubscribe(request: &Request, subscriptions: &Subscriptions) -> Result<Value
 fn parse(bytes: &[u8]) -> Result<Request, FileError> {
     let request = serde_json::from_slice::<Request>(bytes)
         .map_err(|error| FileError::Unsupported(error.to_string()))?;
-    if (MIN_FILE_SERVICE_VERSION..=FILE_SERVICE_VERSION).contains(&request.version) {
-        Ok(request)
-    } else {
-        Err(unsupported("unsupported file service version"))
+    if !(MIN_FILE_SERVICE_VERSION..=FILE_SERVICE_VERSION).contains(&request.version) {
+        return Err(unsupported("unsupported file service version"));
     }
+    if request.known_sha256.is_some() && request.method != "read" {
+        return Err(unsupported("known_sha256 is only valid for read"));
+    }
+    if request.paths.is_some() && request.method != "read_configs" {
+        return Err(unsupported("paths is only valid for read_configs"));
+    }
+    Ok(request)
 }
 
 fn handle(request: &Request) -> Result<Value, FileError> {
@@ -453,6 +511,7 @@ fn handle_with(request: &Request, abandoned: &'static AtomicUsize) -> Result<Val
         "list_ignored" => list_ignored(request),
         "list_directory" => list_directory(request, abandoned),
         "read" => read(request, abandoned),
+        "read_configs" => read_configs(request, abandoned),
         "resolve" => resolve(request, abandoned),
         "write" => write(request, abandoned),
         "stat" => stat(request, abandoned),
@@ -853,9 +912,8 @@ const TREE_OPERATIONS_BUSY: &str = "too many duplicates and deletes in flight";
 /// told. See `dispatch` for why each takes what it does.
 fn slot_pool(method: &str) -> Option<(&'static AtomicUsize, usize, &'static str)> {
     match method {
-        "read" | "resolve" | "write" | "stat" | "create_file" | "create_directory" | "rename" => {
-            Some((&READS, MAX_CONCURRENT_READS, READS_BUSY))
-        }
+        "read" | "read_configs" | "resolve" | "write" | "stat" | "create_file"
+        | "create_directory" | "rename" => Some((&READS, MAX_CONCURRENT_READS, READS_BUSY)),
         "duplicate" | "delete" => Some((
             &TREE_OPERATIONS,
             MAX_CONCURRENT_TREE_OPERATIONS,
@@ -903,6 +961,14 @@ impl Drop for ReadSlot {
 }
 
 fn read(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, FileError> {
+    if let Some(known) = &request.known_sha256 {
+        if request.version < 6 {
+            return Err(unsupported("known_sha256 needs file service version 6"));
+        }
+        if !is_sha256_hex(known) {
+            return Err(unsupported("known_sha256 is not 64 lowercase hex digits"));
+        }
+    }
     let root = root_of(request)?;
     let relative = request
         .path
@@ -930,17 +996,60 @@ fn read(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fil
     )?;
     // `sha256` is what a save sends back as `expected_sha256`; `writable` says whether to offer one.
     // Both are answered at every version: an older app ignores keys it doesn't know.
+    let sha256 = sha256_hex(&file.bytes);
+    let unchanged = request.known_sha256.as_ref() == Some(&sha256);
     let mut value = json!({
         "size": file.bytes.len(),
-        "content": crate::util::base64(&file.bytes),
-        "sha256": sha256_hex(&file.bytes),
+        "sha256": sha256,
         "mode": file.mode,
         "writable": file.unwritable.is_none(),
     });
+    if unchanged {
+        value["unchanged"] = Value::Bool(true);
+    } else {
+        value["content"] = Value::String(crate::util::base64(&file.bytes));
+    }
     if let Some(reason) = file.unwritable {
         value["unwritable"] = json!(reason.as_str());
     }
     Ok(value)
+}
+
+/// One slot and one deadline for the whole batch, including the small payload reads. A hung mount
+/// can leave behind only one counted worker, which won't start another path when it returns.
+/// As with the app's individual `follow` reads, an unreadable file contributes no rules.
+fn read_configs(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, FileError> {
+    if request.version < 6 {
+        return Err(unsupported("read_configs needs file service version 6"));
+    }
+    let root = root_of(request)?;
+    let paths = request
+        .paths
+        .as_ref()
+        .ok_or_else(|| unsupported("missing paths"))?;
+    for path in paths {
+        if exec::relative(path).is_err() || path.rsplit('/').next() != Some(".editorconfig") {
+            return Err(unsupported("expected a relative .editorconfig path"));
+        }
+    }
+    if let Some(error) = filesystem_capacity_error(abandoned, FILESYSTEM_OPERATIONS_BUSY) {
+        return Err(error);
+    }
+    let paths = paths.clone();
+    const TIMED_OUT: &str = "reading config files timed out";
+    let deadline = std::time::Instant::now() + FILESYSTEM_TIMEOUT;
+    with_deadline(FILESYSTEM_TIMEOUT, TIMED_OUT, abandoned, move || {
+        let mut contents = Vec::with_capacity(paths.len());
+        for path in paths {
+            if std::time::Instant::now() >= deadline {
+                return Err(FileError::Io(TIMED_OUT.into()));
+            }
+            let read = open_read_file(&root, &path, Symlinks::Follow, MAX_CONFIG_BYTES)
+                .and_then(|opened| opened.read(MAX_CONFIG_BYTES));
+            contents.push(read.ok().map(|file| crate::util::base64(&file.bytes)));
+        }
+        Ok(json!({"contents": contents}))
+    })
 }
 
 // MARK: Resolving
@@ -1271,24 +1380,10 @@ fn read_file_with(
     }
     let root = root.to_path_buf();
     let relative = relative.to_owned();
-    let OpenedRead {
-        mut file,
-        size,
-        mode,
-        unwritable,
-    } = with_deadline(timeout, READ_OPEN_TIMED_OUT, abandoned, move || {
+    with_deadline(timeout, READ_OPEN_TIMED_OUT, abandoned, move || {
         open(&root, &relative, mode, max_bytes)
-    })?;
-    let mut bytes = Vec::with_capacity(size as usize);
-    (&mut file).take(max_bytes + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > max_bytes {
-        return Err(FileError::TooLarge(format!("more than {max_bytes} bytes")));
-    }
-    Ok(ReadFile {
-        bytes,
-        mode,
-        unwritable,
-    })
+    })?
+    .read(max_bytes)
 }
 
 /// What a read answers: the bytes, and what a save of them would meet.
@@ -1357,14 +1452,28 @@ fn filesystem_capacity_error(abandoned: &AtomicUsize, message: &'static str) -> 
         .then(|| FileError::Busy(message.into()))
 }
 
-/// Open and validate the descriptor before returning it to the request thread. The deadline
-/// bounds the mount operations in canonicalize, open and descriptor lookup; the size-limited byte
-/// read stays on the request thread so the per-read memory budget remains tied to its slot.
+/// An open, validated descriptor and the metadata taken from it.
 struct OpenedRead {
     file: std::fs::File,
     size: u64,
     mode: u32,
     unwritable: Option<Unwritable>,
+}
+
+impl OpenedRead {
+    /// Bound the read itself too, in case the file grew since the descriptor check.
+    fn read(self, max_bytes: u64) -> Result<ReadFile, FileError> {
+        let mut bytes = Vec::with_capacity(self.size as usize);
+        self.file.take(max_bytes + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > max_bytes {
+            return Err(FileError::TooLarge(format!("more than {max_bytes} bytes")));
+        }
+        Ok(ReadFile {
+            bytes,
+            mode: self.mode,
+            unwritable: self.unwritable,
+        })
+    }
 }
 
 fn open_read_file(

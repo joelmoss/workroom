@@ -207,6 +207,108 @@ fn read_replies_carry_the_size_and_base64_content() {
 }
 
 #[test]
+fn conditional_reads_and_config_batches_need_version_six() {
+    let root = scratch("read-versions");
+    std::fs::write(root.join("f"), b"x").unwrap();
+    for version in 1..6 {
+        for request in [
+            json!({
+                "version": version, "method": "read", "root": root, "path": "f",
+                "symlinks": "follow", "max_bytes": 1, "known_sha256": sha256_hex(b"x"),
+            }),
+            json!({
+                "version": version, "method": "read_configs", "root": root,
+                "paths": [".editorconfig"],
+            }),
+        ] {
+            let reply = execute(&serde_json::to_vec(&request).unwrap());
+            assert_eq!(reply["version"], version, "{reply}");
+            assert!(reply["error"]["Unsupported"].is_string(), "{reply}");
+        }
+    }
+}
+
+#[test]
+fn a_conditional_read_requires_a_valid_hash_and_still_checks_size() {
+    let root = scratch("read-known-hash");
+    std::fs::write(root.join("f"), b"x").unwrap();
+    let mut request = json!({
+        "version": 6, "method": "read", "root": root, "path": "f",
+        "symlinks": "follow", "max_bytes": 1,
+    });
+    for hash in [json!(null), json!(1), json!(""), json!("A".repeat(64))] {
+        request["known_sha256"] = hash;
+        let reply = execute(&serde_json::to_vec(&request).unwrap());
+        assert!(reply["error"]["Unsupported"].is_string(), "{request}");
+    }
+    request["known_sha256"] = json!(sha256_hex(b"x"));
+    request["max_bytes"] = json!(0);
+    let reply = execute(&serde_json::to_vec(&request).unwrap());
+    assert!(reply["error"]["TooLarge"].is_string(), "{reply}");
+}
+
+#[test]
+fn a_config_batch_requires_one_to_sixteen_relative_editorconfig_paths() {
+    let root = scratch("config-paths");
+    let mut request = json!({"version": 6, "method": "read_configs", "root": root});
+    let refused = |request: &Value| {
+        let reply = execute(&serde_json::to_vec(request).unwrap());
+        assert!(reply["error"]["Unsupported"].is_string(), "{request}");
+    };
+    refused(&request);
+    for paths in [
+        json!([]),
+        json!(vec![".editorconfig"; 17]),
+        json!(".editorconfig"),
+        json!([null]),
+        json!([".editorconfig", "x.editorconfig"]),
+        json!(["/.editorconfig"]),
+        json!(["a/../.editorconfig"]),
+        json!(["a/./.editorconfig"]),
+        json!(["a\0/.editorconfig"]),
+        json!([".editorconfig/"]),
+    ] {
+        request["paths"] = paths;
+        refused(&request);
+    }
+    request["paths"] = json!([".editorconfig"]);
+    request["root"] = json!("relative");
+    refused(&request);
+}
+
+#[test]
+fn a_config_batch_follows_links_and_keeps_a_place_for_each_unreadable_file() {
+    let root = scratch("config-files");
+    let outside = scratch("config-link");
+    std::fs::write(outside.join("target"), b"shared").unwrap();
+    symlink(outside.join("target"), root.join(".editorconfig")).unwrap();
+    for folder in ["broken", "large", "empty", "pipe", "sub"] {
+        std::fs::create_dir(root.join(folder)).unwrap();
+    }
+    symlink("missing", root.join("broken/.editorconfig")).unwrap();
+    std::fs::write(root.join("large/.editorconfig"), vec![0; 64 * 1024 + 1]).unwrap();
+    std::fs::write(root.join("empty/.editorconfig"), b"").unwrap();
+    let fifo =
+        std::ffi::CString::new(root.join("pipe/.editorconfig").as_os_str().as_bytes()).unwrap();
+    // SAFETY: `fifo` is NUL-terminated and outlives the call.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    std::fs::write(root.join("sub/.editorconfig"), b"\xff").unwrap();
+    let request = json!({
+        "version": 6, "method": "read_configs", "root": root,
+        "paths": ["broken/.editorconfig", ".editorconfig", "missing/.editorconfig",
+                  "large/.editorconfig", "empty/.editorconfig", "pipe/.editorconfig",
+                  "sub/.editorconfig"],
+    });
+    let reply = execute(&serde_json::to_vec(&request).unwrap());
+    assert_eq!(
+        reply,
+        json!({"version": 6, "result": {
+            "contents": [null, "c2hhcmVk", null, null, "", null, "/w=="],
+        }})
+    );
+}
+
+#[test]
 fn concurrent_reads_are_capped_and_a_finished_read_frees_its_slot() {
     static LOCAL: AtomicUsize = AtomicUsize::new(0);
     let held: Vec<_> = (0..MAX_CONCURRENT_READS)
@@ -241,6 +343,7 @@ fn a_full_tree_operation_pool_leaves_the_read_slots_free() {
     }
     for method in [
         "read",
+        "read_configs",
         "resolve",
         "write",
         "stat",
@@ -463,9 +566,9 @@ fn a_read_whose_open_stalls_answers_at_its_deadline() {
     );
 }
 
-// Value: protects=at the cap of workers left behind, a resolve and a read are both refused
-// before they start another worker, through the routing a request takes, and both go through
-// again once one returns; fails_when=either method skips the cap, or the cap is not lifted;
+// Value: protects=at the cap of workers left behind, resolves, reads and config batches are
+// refused before they start another worker and go through again once one returns;
+// fails_when=a method skips the cap, or the cap is not lifted;
 // seam=the count is passed in, so the shared one other tests read is never moved
 #[test]
 fn at_the_worker_cap_resolves_and_reads_are_refused_until_one_returns() {
@@ -482,6 +585,9 @@ fn at_the_worker_cap_resolves_and_reads_are_refused_until_one_returns() {
         "version": 1, "method": "read", "root": root, "path": "f",
         "symlinks": "follow_within_root", "max_bytes": 10,
     });
+    let configs = json!({
+        "version": 6, "method": "read_configs", "root": root, "paths": [".editorconfig"],
+    });
 
     COUNT.store(MAX_ABANDONED_FILESYSTEM_OPERATIONS, Ordering::Release);
     // The literal texts, not the constants: the app matches them (`DaemonFileProvider`).
@@ -493,10 +599,15 @@ fn at_the_worker_cap_resolves_and_reads_are_refused_until_one_returns() {
         ask(&read)["error"]["Busy"],
         "too many earlier filesystem operations are still pending"
     );
+    assert_eq!(
+        ask(&configs)["error"]["Busy"],
+        "too many earlier filesystem operations are still pending"
+    );
 
     COUNT.store(MAX_ABANDONED_FILESYSTEM_OPERATIONS - 1, Ordering::Release);
     assert_eq!(ask(&resolve)["result"]["path"], "f");
     assert_eq!(ask(&read)["result"]["size"], 2);
+    assert_eq!(ask(&configs)["result"]["contents"], json!([null]));
 }
 
 /// #327: `link/..` is the link TARGET's parent, which only the host can know.
@@ -614,14 +725,14 @@ fn resolve_keeps_what_follows_the_last_parent_traversal_as_written() {
     );
 }
 
-// Value: protects=a `resolve` request counts against the same MAX_CONCURRENT_READS cap as a
-// `read`, because it canonicalizes through links that can sit on a hung network mount;
-// fails_when=`dispatch` stops taking a `ReadSlot` for "resolve", so a resolve is no longer
+// Value: protects=`resolve` and `read_configs` count against the same MAX_CONCURRENT_READS cap as
+// `read`, because they follow links that can sit on a hung network mount;
+// fails_when=`dispatch` stops taking a `ReadSlot` for either, so the request is no longer
 // refused `Busy` while every slot is held; why_new=the other cap test drives `acquire_from` on
 // its own counter and `execute` skips `dispatch`, so nothing pins which methods take a slot;
-// seam=none (no other lib test reaches the global `READS`; only this one calls `dispatch`)
+// seam=none (the tests that fill the shared slots hold `walks_lock`)
 #[test]
-fn a_resolve_is_refused_busy_while_every_read_slot_is_held() {
+fn a_resolve_and_a_config_batch_are_refused_busy_while_every_read_slot_is_held() {
     // A resolve admitted here would read `ABANDONED_FILESYSTEM_OPERATIONS`, and the cap test's
     // `Busy` must not stand in for this one's.
     let _walks = walks_lock();
@@ -644,24 +755,29 @@ fn a_resolve_is_refused_busy_while_every_read_slot_is_held() {
     let _held: Vec<_> = (0..MAX_CONCURRENT_READS)
         .map(|_| ReadSlot::acquire().unwrap())
         .collect();
-    // The root does not exist: were the resolve admitted it would answer `NotFound`, never `Busy`.
+    // If admitted, these would answer `NotFound` or `[null]`, never `Busy`.
     let root = std::env::temp_dir().join("wr-file-test-resolve-busy-no-such-root");
-    let request = json!({"version": 1, "method": "resolve", "root": root, "path": "f"});
-    let envelope = Envelope::new(Service::File, 1, serde_json::to_vec(&request).unwrap());
-    dispatch(
-        &mut rpc::PartialRequests::default(),
-        &envelope,
-        &writer,
-        &subscriptions,
-    );
-    let mut decoder = wr_protocol::envelope::EnvelopeDecoder::new();
-    decoder.push(&capture.0.lock().unwrap());
-    let reply = decoder
-        .next_envelope()
-        .unwrap()
-        .expect("the refusal is written before dispatch returns");
-    let reply: Value = serde_json::from_slice(&reply.payload[1..]).unwrap();
-    assert!(reply["error"]["Busy"].is_string(), "{reply}");
+    for request in [
+        json!({"version": 1, "method": "resolve", "root": root, "path": "f"}),
+        json!({"version": 6, "method": "read_configs", "root": root, "paths": [".editorconfig"]}),
+    ] {
+        capture.0.lock().unwrap().clear();
+        let envelope = Envelope::new(Service::File, 1, serde_json::to_vec(&request).unwrap());
+        dispatch(
+            &mut rpc::PartialRequests::default(),
+            &envelope,
+            &writer,
+            &subscriptions,
+        );
+        let mut decoder = wr_protocol::envelope::EnvelopeDecoder::new();
+        decoder.push(&capture.0.lock().unwrap());
+        let reply = decoder
+            .next_envelope()
+            .unwrap()
+            .expect("the refusal is written before dispatch returns");
+        let reply: Value = serde_json::from_slice(&reply.payload[1..]).unwrap();
+        assert_eq!(reply["error"]["Busy"], READS_BUSY, "{reply}");
+    }
 }
 
 #[test]

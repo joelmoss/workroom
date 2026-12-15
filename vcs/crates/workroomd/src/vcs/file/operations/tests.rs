@@ -81,18 +81,6 @@ fn every_new_method_needs_version_five() {
 }
 
 #[test]
-fn version_five_is_answered_in_five_and_six_is_foreign() {
-    let five = execute(&json!({"version": 5, "method": "capabilities"}));
-    assert_eq!(five["version"], 5);
-    assert_eq!(five["result"]["version"], 5);
-    let six = execute(&json!({"version": 6, "method": "capabilities"}));
-    assert_eq!(
-        six["error"]["Unsupported"],
-        "unsupported file service version"
-    );
-}
-
-#[test]
 fn an_exists_error_is_externally_tagged_with_the_path() {
     let root = scratch("exists-wire");
     std::fs::write(root.join("a.txt"), b"").unwrap();

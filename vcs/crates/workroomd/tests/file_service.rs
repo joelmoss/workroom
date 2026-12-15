@@ -367,9 +367,9 @@ fn malformed_and_foreign_version_requests_get_typed_errors_through_dispatch() {
     let root = scratch("malformed");
     for payload in [
         br#"{not json"#.to_vec(),
-        br#"{"version":6,"method":"capabilities"}"#.to_vec(),
+        br#"{"version":7,"method":"capabilities"}"#.to_vec(),
         // watch and unwatch skip `handle`, so they need their own version gate proof.
-        br#"{"version":6,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
+        br#"{"version":7,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
         br#"{"version":1,"method":"watch","root":"/tmp"}"#.to_vec(),
         serde_json::to_vec(&json!({"version":1,"method":"read","root":root})).unwrap(),
         serde_json::to_vec(&json!({"version":1,"method":"list","root":root})).unwrap(),
@@ -624,13 +624,14 @@ fn a_read_reply_carries_the_hash_mode_and_whether_the_file_is_writable() {
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join(".git/config"), b"[core]").unwrap();
     let mut client = Client::connect();
-    for version in [1, 2] {
+    for version in 1..=6 {
         let mut request = read_request(&root, "a.txt");
         request["version"] = json!(version);
         let read = client.request(&request);
         assert_eq!(read["version"], version, "{read}");
         assert_eq!(read["result"]["size"], 5);
         assert_eq!(read["result"]["content"], "aGVsbG8=");
+        assert!(read["result"].get("unchanged").is_none(), "{read}");
         assert_eq!(read["result"]["sha256"], sha256(b"hello"));
         assert_eq!(read["result"]["mode"], 0o640);
         assert_eq!(read["result"]["writable"], true);
@@ -639,6 +640,53 @@ fn a_read_reply_carries_the_hash_mode_and_whether_the_file_is_writable() {
     let git = client.request(&read_request(&root, ".git/config"));
     assert_eq!(git["result"]["writable"], false, "{git}");
     assert_eq!(git["result"]["unwritable"], "git");
+}
+
+#[test]
+fn a_conditional_read_refreshes_metadata_and_detects_a_same_size_rewrite() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = scratch("read-conditional");
+    let path = root.join("a.txt");
+    std::fs::write(&path, b"hello").unwrap();
+    let mut client = Client::connect();
+    let mut request = read_request(&root, "a.txt");
+    request["version"] = json!(6);
+    let first = client.request(&request);
+    request["known_sha256"] = first["result"]["sha256"].clone();
+
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        client.request(&request),
+        json!({"version": 6, "result": {
+            "size": 5, "sha256": sha256(b"hello"), "mode": 0o700,
+            "writable": true, "unchanged": true,
+        }})
+    );
+
+    std::fs::write(&path, b"world").unwrap();
+    assert_eq!(
+        client.request(&request),
+        json!({"version": 6, "result": {
+            "size": 5, "sha256": sha256(b"world"), "mode": 0o700,
+            "writable": true, "content": base64_encode(b"world"),
+        }})
+    );
+}
+
+#[test]
+fn a_full_config_batch_round_trips_across_envelopes() {
+    let root = scratch("read-configs");
+    let bytes = vec![b'x'; 64 * 1024];
+    std::fs::write(root.join(".editorconfig"), &bytes).unwrap();
+    let mut client = Client::connect();
+    let reply = client.request(&json!({
+        "version": 6, "method": "read_configs", "root": root, "paths": vec![".editorconfig"; 16],
+    }));
+    assert_eq!(reply["version"], 6);
+    let contents = reply["result"]["contents"].as_array().unwrap();
+    assert_eq!(contents.len(), 16);
+    let expected = base64_encode(&bytes);
+    assert!(contents.iter().all(|value| value == &expected));
 }
 
 /// A file tab follows a link out of the workroom (`"follow"`) and opens its target read-only;
@@ -660,6 +708,18 @@ fn a_link_out_of_the_root_reads_its_target_as_unwritable_when_followed() {
 
     let within = client.request(&read_request(&root, "link.txt"));
     assert!(within["error"]["Refused"].is_string(), "{within}");
+    follow["version"] = json!(6);
+    follow["known_sha256"] = read["result"]["sha256"].clone();
+    let unchanged = client.request(&follow);
+    assert_eq!(unchanged["result"]["unchanged"], true, "{unchanged}");
+    assert!(unchanged["result"].get("content").is_none());
+    assert_eq!(unchanged["result"]["writable"], false);
+    assert_eq!(unchanged["result"]["unwritable"], "outside");
+    for policy in ["follow_within_root", "refuse"] {
+        follow["symlinks"] = json!(policy);
+        let refused = client.request(&follow);
+        assert!(refused["error"]["Refused"].is_string(), "{refused}");
+    }
     let write = client.request(&write_request(&root, "link.txt", b"x", &sha256(b"shared")));
     assert!(write["error"]["Refused"].is_string(), "{write}");
     assert_eq!(
@@ -997,12 +1057,12 @@ fn write_needs_version_two_and_each_reply_answers_in_the_version_asked() {
     );
     assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"x");
 
-    for version in [1, 2, 3, 4, 5] {
+    for version in 1..=6 {
         let capabilities = client.request(&json!({"version": version, "method": "capabilities"}));
         assert_eq!(capabilities["version"], version, "{capabilities}");
         assert_eq!(capabilities["result"]["version"], version);
     }
-    let foreign = client.request(&json!({"version": 6, "method": "capabilities"}));
+    let foreign = client.request(&json!({"version": 7, "method": "capabilities"}));
     assert_eq!(foreign["version"], 1, "{foreign}");
     assert_eq!(
         foreign["error"]["Unsupported"],
