@@ -1,5 +1,5 @@
 //! `Service::File`: directory listing, raw file reads, saves and change notification, served by the
-//! host that owns the files. Requests and replies are JSON on the same chunked envelope as
+//! host that owns the files. Requests and replies start with JSON on the same chunked envelope as
 //! `Service::Vcs` (first payload byte 0 = continuation, 1 = final). A request is one envelope, or,
 //! like a VCS request, a run of `rpc::REQUEST_CHUNK_MARKER` chunks reassembled up to
 //! `rpc::MAX_REQUEST` (16 MiB): an 8 MiB save is 10.7 MiB of base64, and one envelope carries 1 MiB.
@@ -20,7 +20,7 @@
 //!   (#901), and return its raw result.
 //! - `list_directory` — one level of a folder under the root, read from disk: an ignored folder's
 //!   contents, as the app's tree opens it (#901).
-//! - `read` — return one regular file's bytes, base64, under the requested symlink policy, with
+//! - `read` — return one regular file's bytes under the requested symlink policy, with
 //!   their SHA-256, the file's permission bits and whether a save could replace it. From version 6,
 //!   omit the bytes if the caller already has them.
 //! - `read_configs` — read up to 16 `.editorconfig` files in one request, from version 6.
@@ -61,7 +61,9 @@ use wr_vcs_model::VcsError;
 /// tells a file from a folder or nothing (#906). Version 5 adds the Files tree's file operations
 /// (#902): `create_file`, `create_directory`, `rename` (with its `to`), `duplicate` and `delete`,
 /// and the `Exists` error a name clash answers. Version 6 adds `read`'s `known_sha256` and
-/// `read_configs`.
+/// `read_configs`. Version 7 permits binary `read` replies and `write` requests:
+/// JSON, one NUL, then raw bytes or a single raw LZ4 block. Sizes and hashes always
+/// name the original bytes. Errors and unchanged replies remain JSON alone.
 ///
 /// **Each request is answered in the version it was asked in**, from `MIN_FILE_SERVICE_VERSION` up
 /// to this: the reply envelope's `version`, and `capabilities`' own `version`, are the request's.
@@ -70,7 +72,7 @@ use wr_vcs_model::VcsError;
 /// beside a Nightly one on the same host, or a second Mac. A plain bump would take that app's file
 /// service away. A newer app can probe `capabilities` and fall back when an older daemon answers
 /// `Unsupported`.
-pub const FILE_SERVICE_VERSION: u32 = 6;
+pub const FILE_SERVICE_VERSION: u32 = 7;
 
 /// The oldest wire version this daemon still answers, and the version a request that can't be
 /// parsed is answered at (it has no version of its own to echo).
@@ -203,6 +205,27 @@ pub enum Symlinks {
     Refuse,
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Payload {
+    Raw,
+    Lz4,
+}
+
+impl Payload {
+    /// The client asks for LZ4 only over a remote link. Small or poorly compressible
+    /// files use raw bytes even then, as in DaemonFileProvider.
+    fn encode(self, bytes: Vec<u8>) -> (Self, Vec<u8>) {
+        if matches!(self, Self::Lz4) && bytes.len() >= 64 * 1024 {
+            let compressed = lz4_flex::block::compress(&bytes);
+            if compressed.len() <= bytes.len() * 9 / 10 {
+                return (Self::Lz4, compressed);
+            }
+        }
+        (Self::Raw, bytes)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
@@ -236,6 +259,12 @@ struct Request {
     /// A save's new bytes, standard base64 with padding.
     #[serde(default)]
     content: Option<String>,
+    /// v7: acceptable read encoding, or the actual encoding of the attached write body.
+    payload: Option<Payload>,
+    payload_size: Option<u64>,
+    payload_sha256: Option<String>,
+    #[serde(skip)]
+    body: Option<Vec<u8>>,
     /// A save's guard: the lowercase hex SHA-256 of the bytes the app loaded.
     #[serde(default)]
     expected_sha256: Option<String>,
@@ -377,8 +406,7 @@ pub fn dispatch(
             return;
         }
     };
-    // Whole, a request is a JSON object. Refusing anything else here answers instead of parsing
-    // garbage.
+    // Even a binary write starts with a JSON object.
     if bytes.first() != Some(&b'{') {
         send(
             MIN_FILE_SERVICE_VERSION,
@@ -399,7 +427,7 @@ pub fn dispatch(
             return;
         }
     };
-    // Dropped before the request's thread starts: a save's base64 is read from `request.content`.
+    // Drop the reassembly buffer before starting a worker.
     drop(bytes);
     let version = request.version;
     match request.method.as_str() {
@@ -447,11 +475,13 @@ pub fn dispatch(
             std::thread::spawn(move || {
                 let _permit = permit;
                 let _slot = slot;
-                rpc::send_with(
+                let (result, body) = handle(&request);
+                rpc::send_with_body(
                     &writer,
                     Service::File,
                     stream,
-                    reply(version, handle(&request)),
+                    reply(version, result),
+                    body,
                     too_large(version),
                 );
             });
@@ -479,10 +509,38 @@ fn unsubscribe(request: &Request, subscriptions: &Subscriptions) -> Result<Value
 /// Parse one request and check its version. The single place either happens, so `dispatch` and the
 /// tests' `execute` cannot disagree about what a malformed or foreign-version request is.
 fn parse(bytes: &[u8]) -> Result<Request, FileError> {
-    let request = serde_json::from_slice::<Request>(bytes)
+    let (header, body) = match memchr::memchr(0, bytes) {
+        Some(n) => (&bytes[..n], Some(&bytes[n + 1..])),
+        None => (bytes, None),
+    };
+    let mut request = serde_json::from_slice::<Request>(header)
         .map_err(|error| FileError::Unsupported(error.to_string()))?;
     if !(MIN_FILE_SERVICE_VERSION..=FILE_SERVICE_VERSION).contains(&request.version) {
         return Err(unsupported("unsupported file service version"));
+    }
+    if request.payload.is_some()
+        || body.is_some()
+        || request.payload_size.is_some()
+        || request.payload_sha256.is_some()
+    {
+        if request.version < 7 || request.payload.is_none() || request.content.is_some() {
+            return Err(unsupported("invalid binary file request"));
+        }
+        match (
+            request.method.as_str(),
+            body,
+            request.payload_size,
+            request.payload_sha256.as_deref(),
+        ) {
+            ("read", None, None, None) => {}
+            ("write", Some(data), Some(size), Some(hash)) if is_sha256_hex(hash) => {
+                if size > MAX_READ_BYTES || data.len() as u64 > MAX_READ_BYTES {
+                    return Err(FileError::TooLarge("binary file exceeds size limit".into()));
+                }
+                request.body = Some(data.to_vec());
+            }
+            _ => return Err(unsupported("invalid binary file metadata")),
+        }
     }
     if request.known_sha256.is_some() && request.method != "read" {
         return Err(unsupported("known_sha256 is only valid for read"));
@@ -493,14 +551,18 @@ fn parse(bytes: &[u8]) -> Result<Request, FileError> {
     Ok(request)
 }
 
-fn handle(request: &Request) -> Result<Value, FileError> {
+fn handle(request: &Request) -> (Result<Value, FileError>, Option<Vec<u8>>) {
     handle_with(request, &ABANDONED_FILESYSTEM_OPERATIONS)
 }
 
 /// `handle`, with the count of filesystem workers left behind passed in, so a test can hold a count
 /// at its cap without refusing other tests' reads and resolves.
-fn handle_with(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, FileError> {
-    match request.method.as_str() {
+fn handle_with(
+    request: &Request,
+    abandoned: &'static AtomicUsize,
+) -> (Result<Value, FileError>, Option<Vec<u8>>) {
+    let mut body = None;
+    let result = match request.method.as_str() {
         // The version asked in, not `FILE_SERVICE_VERSION`: an app before #896 requires exactly 1.
         "capabilities" => Ok(json!({
             "version": request.version,
@@ -510,7 +572,7 @@ fn handle_with(request: &Request, abandoned: &'static AtomicUsize) -> Result<Val
         "list" => list(request),
         "list_ignored" => list_ignored(request),
         "list_directory" => list_directory(request, abandoned),
-        "read" => read(request, abandoned),
+        "read" => read(request, abandoned, &mut body),
         "read_configs" => read_configs(request, abandoned),
         "resolve" => resolve(request, abandoned),
         "write" => write(request, abandoned),
@@ -521,7 +583,8 @@ fn handle_with(request: &Request, abandoned: &'static AtomicUsize) -> Result<Val
         "duplicate" => operations::duplicate(request, abandoned),
         "delete" => operations::delete(request, abandoned),
         _ => Err(unsupported("unsupported file method")),
-    }
+    };
+    (result, body)
 }
 
 // MARK: Listing
@@ -960,7 +1023,11 @@ impl Drop for ReadSlot {
     }
 }
 
-fn read(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, FileError> {
+fn read(
+    request: &Request,
+    abandoned: &'static AtomicUsize,
+    body: &mut Option<Vec<u8>>,
+) -> Result<Value, FileError> {
     if let Some(known) = &request.known_sha256 {
         if request.version < 6 {
             return Err(unsupported("known_sha256 needs file service version 6"));
@@ -1006,6 +1073,10 @@ fn read(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fil
     });
     if unchanged {
         value["unchanged"] = Value::Bool(true);
+    } else if let Some(payload) = request.payload {
+        let (encoding, data) = payload.encode(file.bytes);
+        value["payload"] = json!(encoding);
+        *body = Some(data);
     } else {
         value["content"] = Value::String(crate::util::base64(&file.bytes));
     }
@@ -1615,10 +1686,6 @@ fn write(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fi
         .path
         .as_deref()
         .ok_or_else(|| unsupported("missing path"))?;
-    let content = request
-        .content
-        .as_deref()
-        .ok_or_else(|| unsupported("missing content"))?;
     let guard = match (request.expected_sha256.as_deref(), request.expect_absent) {
         (Some(_), Some(true)) => {
             return Err(unsupported("expect_absent excludes expected_sha256"));
@@ -1635,8 +1702,7 @@ fn write(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fi
         }
         (None, _) => return Err(unsupported("missing expected_sha256")),
     };
-    let content =
-        crate::util::base64_decode(content).ok_or_else(|| unsupported("content is not base64"))?;
+    let content = write_content(request)?;
     let relative = write_path(relative)?;
     if content.len() as u64 > MAX_READ_BYTES {
         return Err(FileError::TooLarge(format!(
@@ -1659,6 +1725,43 @@ fn write(request: &Request, abandoned: &'static AtomicUsize) -> Result<Value, Fi
         "sha256": written.sha256,
         "mode": written.mode,
     }))
+}
+
+/// Decode only on the request worker, under the file slot limit. Never allocate
+/// from an unchecked length, or replace a file with a short or corrupt payload.
+fn write_content(request: &Request) -> Result<std::borrow::Cow<'_, [u8]>, FileError> {
+    use std::borrow::Cow;
+    let Some(payload) = request.payload else {
+        let content = request
+            .content
+            .as_deref()
+            .ok_or_else(|| unsupported("missing content"))?;
+        return crate::util::base64_decode(content)
+            .map(Cow::Owned)
+            .ok_or_else(|| unsupported("content is not base64"));
+    };
+    let data = request
+        .body
+        .as_deref()
+        .ok_or_else(|| unsupported("missing binary body"))?;
+    let size = request
+        .payload_size
+        .filter(|&n| n <= MAX_READ_BYTES)
+        .ok_or_else(|| unsupported("invalid binary size"))? as usize;
+    let content = match payload {
+        Payload::Raw => Cow::Borrowed(data),
+        Payload::Lz4 => {
+            let mut bytes = vec![0; size];
+            if lz4_flex::block::decompress_into(data, &mut bytes).ok() != Some(size) {
+                return Err(unsupported("invalid LZ4 file payload"));
+            }
+            Cow::Owned(bytes)
+        }
+    };
+    if content.len() != size || request.payload_sha256.as_deref() != Some(&sha256_hex(&content)) {
+        return Err(unsupported("file payload size or hash mismatch"));
+    }
+    Ok(content)
 }
 
 /// A save's path, judged as written before anything is looked up. `read`'s rule

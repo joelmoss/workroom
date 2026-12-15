@@ -1,3 +1,4 @@
+import Compression
 import DaemonConnection
 import Foundation
 import WorkroomSystem
@@ -27,6 +28,8 @@ struct DaemonFileProvider: FileProviding {
 
   /// A read refused because too many earlier opens are still stuck on mounts (#343).
   static let filesystemOperationsBusy = "too many earlier filesystem operations are still pending"
+  /// `READS_BUSY` in file.rs: refused by the slot pool before the write worker starts.
+  static let slotsBusy = "too many reads in flight"
 
   let context: FileContext
   let connection: DaemonClient
@@ -59,18 +62,24 @@ struct DaemonFileProvider: FileProviding {
   }
 
   func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
-    let request = DaemonFileRequest(
-      method: "read", root: context.location.path, path: path, symlinks: symlinks.rawValue,
-      maxBytes: maxBytes)
-    let file = try DaemonFileReply<DaemonFileContent>.decode(await connection.fileRequest(request))
-    return try file.bytes(maxBytes: maxBytes)
+    try await readFile(path: path, symlinks: symlinks, maxBytes: maxBytes).data
   }
 
   /// A file tab's read. A daemon from before version 2 says nothing of the file's access, and
   /// can't save it: its files open read-only (#896).
   func readContents(path: String, maxBytes: Int) async throws -> FileContents {
-    let file = try await readFile(path: path, maxBytes: maxBytes, knownSHA256: nil)
-    return try file.contents(maxBytes: maxBytes, canWrite: canWrite)
+    try await readFile(path: path, symlinks: editorSymlinks, maxBytes: maxBytes)
+  }
+
+  private func readFile(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws
+    -> FileContents
+  {
+    let reply = try await requestRead(
+      path: path, symlinks: symlinks, maxBytes: maxBytes, knownSHA256: nil)
+    guard case .changed(let file) = reply else {
+      throw FileServiceError.failed("Malformed file reply.")
+    }
+    return file
   }
 
   func checkContents(path: String, maxBytes: Int, knownSHA256: String) async throws
@@ -80,26 +89,48 @@ struct DaemonFileProvider: FileProviding {
       let file = try await readContents(path: path, maxBytes: maxBytes)
       return file.checked(against: knownSHA256)
     }
-    let file = try await readFile(path: path, maxBytes: maxBytes, knownSHA256: knownSHA256)
-    if file.unchanged == true {
-      return try file.match(knownSHA256: knownSHA256, maxBytes: maxBytes)
-    }
-    return .changed(try file.contents(maxBytes: maxBytes, canWrite: true))
+    return try await requestRead(
+      path: path, symlinks: editorSymlinks, maxBytes: maxBytes, knownSHA256: knownSHA256)
   }
 
   private var canWrite: Bool { connection.fileVersion >= DaemonFileVersion.write }
 
-  private func readFile(path: String, maxBytes: Int, knownSHA256: String?) async throws
-    -> DaemonFileContent
-  {
-    // A connection that can save follows a link out of the workroom, to open its target
-    // read-only; an older daemon knows only the viewer's rule.
-    let symlinks: FileSymlinkPolicy = canWrite ? .follow : .followWithinRoot
+  /// A connection that can save follows a link out of the workroom, to open its target
+  /// read-only; an older daemon knows only the viewer's rule.
+  private var editorSymlinks: FileSymlinkPolicy { canWrite ? .follow : .followWithinRoot }
+
+  private func requestRead(
+    path: String, symlinks: FileSymlinkPolicy, maxBytes: Int, knownSHA256: String?
+  ) async throws -> FileContentsCheck {
     var request = DaemonFileRequest(
       method: "read", root: context.location.path, path: path,
       symlinks: symlinks.rawValue, maxBytes: maxBytes)
     request.knownSha256 = knownSHA256
-    return try DaemonFileReply<DaemonFileContent>.decode(await connection.fileRequest(request))
+    let version = connection.fileVersion
+    if version >= DaemonFileVersion.binaryPayloads {
+      guard (0...DaemonFilePayload.maxBytes).contains(maxBytes) else {
+        throw FileServiceError.tooLarge
+      }
+      request.payload = connection.host == .local ? .raw : .lz4
+    }
+    let reply = try await connection.fileRequest(request)
+    typealias Reply = DaemonFileReply<DaemonFileContent>
+    if let accepting = request.payload, let separator = reply.firstIndex(of: 0) {
+      // Errors and matches have no separator, even for an empty file. An error header with
+      // trailing bytes isn't a trustworthy refusal (in particular, not a missing file).
+      guard let file = try? Reply.decode(reply[..<separator], expectedVersion: version) else {
+        throw FileServiceError.failed("Malformed file reply.")
+      }
+      let bytes = try file.binary(
+        reply[(separator + 1)...], accepting: accepting, maxBytes: maxBytes)
+      return .changed(file.contents(bytes, canWrite: canWrite))
+    }
+    let file = try Reply.decode(reply, expectedVersion: request.payload == nil ? nil : version)
+    if file.unchanged == true, let knownSHA256 {
+      return try file.match(knownSHA256: knownSHA256, maxBytes: maxBytes)
+    }
+    guard request.payload == nil else { throw FileServiceError.failed("Malformed file reply.") }
+    return .changed(file.contents(try file.bytes(maxBytes: maxBytes), canWrite: canWrite))
   }
 
   func readConfigs(paths: [String]) async throws -> [Data?] {
@@ -185,6 +216,7 @@ private struct DaemonFileConfigs: Decodable {
 private struct DaemonFileContent: Decodable {
   let size: Int
   let content: String?
+  let payload: DaemonFilePayload?
   let unchanged: Bool?
   // Version 2's (#896); a daemon from before it sends none of them.
   var sha256: String?
@@ -194,10 +226,42 @@ private struct DaemonFileContent: Decodable {
   var unwritable: String?
 
   func bytes(maxBytes: Int) throws -> Data {
-    guard unchanged != true, size <= maxBytes, let content,
+    guard payload == nil, unchanged != true, size <= maxBytes, let content,
       let data = Data(base64Encoded: content), data.count == size
     else { throw FileServiceError.failed("Malformed file reply.") }
     return data
+  }
+
+  func binary(_ body: Data, accepting: DaemonFilePayload, maxBytes: Int) throws -> Data {
+    let malformed = FileServiceError.failed("Malformed file reply.")
+    guard unchanged != true, content == nil, let payload, let sha256,
+      size >= 0, size <= maxBytes, maxBytes <= DaemonFilePayload.maxBytes
+    else { throw malformed }
+    let bytes: Data
+    switch payload {
+    case .raw:
+      guard body.count == size else { throw malformed }
+      bytes = Data(body)  // Rebase the slice so a file's first byte is at index zero.
+    case .lz4:
+      guard accepting == .lz4, size > 0, !body.isEmpty else { throw malformed }
+      // A full buffer can mean truncation. Leave one spare byte so even a valid prefix
+      // with the advertised hash can't pass for the complete file.
+      var output = Data(count: size + 1)
+      let count = output.withUnsafeMutableBytes { destination in
+        body.withUnsafeBytes { source in
+          guard let dst = destination.bindMemory(to: UInt8.self).baseAddress,
+            let src = source.bindMemory(to: UInt8.self).baseAddress
+          else { return 0 }
+          return compression_decode_buffer(
+            dst, destination.count, src, source.count, nil, COMPRESSION_LZ4_RAW)
+        }
+      }
+      guard count == size else { throw malformed }
+      output.count = size
+      bytes = output
+    }
+    guard FileContents.sha256(of: bytes) == sha256 else { throw malformed }
+    return bytes
   }
 
   private var access: FileAccess {
@@ -208,15 +272,15 @@ private struct DaemonFileContent: Decodable {
     }
   }
 
-  func contents(maxBytes: Int, canWrite: Bool) throws -> FileContents {
+  func contents(_ bytes: Data, canWrite: Bool) -> FileContents {
     // Even a newer daemon may report write access on a version 1 connection that can't save.
     FileContents(
-      data: try bytes(maxBytes: maxBytes), sha256: sha256, mode: mode,
+      data: bytes, sha256: sha256, mode: mode,
       access: canWrite ? access : .readOnly(.hostTooOld))
   }
 
   func match(knownSHA256: String, maxBytes: Int) throws -> FileContentsCheck {
-    guard content == nil, size >= 0, size <= maxBytes, sha256 == knownSHA256,
+    guard payload == nil, content == nil, size >= 0, size <= maxBytes, sha256 == knownSHA256,
       knownSHA256.utf8.count == 64,
       knownSHA256.allSatisfy({ $0.isASCII && $0.isHexDigit && !$0.isUppercase }),
       let mode, mode <= 0o7777, let writable,
@@ -235,9 +299,7 @@ extension DaemonFileProvider: FileWriting {
   {
     let version = connection.fileVersion
     guard version >= DaemonFileVersion.write else { throw FileServiceError.writeUnsupported }
-    var request = DaemonFileRequest(
-      method: "write", root: context.location.path, path: path,
-      content: content.base64EncodedString())
+    var request = DaemonFileRequest(method: "write", root: context.location.path, path: path)
     switch expecting {
     case .sha256(let hash): request.expectedSha256 = hash
     case .absent(let mode):
@@ -245,7 +307,8 @@ extension DaemonFileProvider: FileWriting {
       request.expectAbsent = true
       request.mode = mode
     }
-    return try DaemonFileReply<FileWriteResult>.decode(await connection.fileRequest(request))
+    return try DaemonFileReply<FileWriteResult>.decode(
+      await connection.fileRequest(request, writeContent: content))
   }
 }
 

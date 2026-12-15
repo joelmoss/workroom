@@ -10,7 +10,7 @@ fn scratch(name: &str) -> crate::commands::Scratch {
 /// A request as `dispatch` answers it, without a socket.
 fn execute(request: &Value) -> Value {
     match parse(&serde_json::to_vec(request).unwrap()) {
-        Ok(request) => reply(request.version, handle(&request)),
+        Ok(request) => reply(request.version, handle(&request).0),
         Err(error) => reply(MIN_FILE_SERVICE_VERSION, Err(error)),
     }
 }

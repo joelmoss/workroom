@@ -397,6 +397,29 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertEqual(document.snapshot, "ABC")
   }
 
+  func testRemoteSaveOfAlreadyFormattedTextRefreshesRulesAndKeepsLaterTypingDirty() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("\u{feff}one\r\n".utf8), ".editorconfig": Data("root=true\n".utf8)],
+      route: .host)
+    let document = await open("a.txt", documents, root, location)
+    await document.readEditorConfig()
+    let config =
+      "root=true\n[*]\nindent_size=7\ntrim_trailing_whitespace=true\ninsert_final_newline=true"
+    try Data(config.utf8).write(to: root.appendingPathComponent(".editorconfig"))
+    document.edit(in: NSRange(location: 0, length: 0), with: "A")
+    let first = try XCTUnwrap(document.save())
+    document.edit(in: NSRange(location: 1, length: 0), with: "B")
+    document.save()
+    document.edit(in: NSRange(location: 2, length: 0), with: "C")
+    await first.value
+    XCTAssertNil(document.saveFailure)
+    XCTAssertEqual(document.editorConfig.indentSize, .columns(7))
+    XCTAssertEqual(
+      try Data(contentsOf: root.appendingPathComponent("a.txt")), Data("\u{feff}ABone\r\n".utf8))
+    XCTAssertEqual(document.snapshot, "ABCone\r\n")
+    XCTAssertTrue(document.isDirty)
+  }
+
   func testQueuedSaveFormatsOnlyTheLastRequestedTextAndLeavesLaterTypingDirty() async throws {
     let gate = AsyncStream<Void>.makeStream()
     let config = "root = true\n[*]\ntrim_trailing_whitespace = true\ninsert_final_newline = true"

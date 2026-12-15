@@ -160,8 +160,10 @@ pub(super) fn struct_fields(source: &str, name: &str) -> Vec<String> {
     let body = &source[open + 1..closing(&code, open)];
     let mut fields = Vec::new();
     let mut rename: Option<String> = None;
+    let mut skip = false;
     for line in body.lines().map(str::trim) {
         if line.starts_with("#[serde(") {
+            skip |= line == "#[serde(skip)]";
             if let Some(at) = line.find("rename = \"") {
                 let rest = &line[at + "rename = \"".len()..];
                 rename = rest.split('"').next().map(str::to_string);
@@ -175,7 +177,11 @@ pub(super) fn struct_fields(source: &str, name: &str) -> Vec<String> {
         if let Some((field, _)) = line.split_once(':')
             && field.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         {
-            fields.push(rename.take().unwrap_or_else(|| field.to_string()));
+            if !skip {
+                fields.push(rename.take().unwrap_or_else(|| field.to_string()));
+            }
+            skip = false;
+            rename = None;
         }
     }
     fields

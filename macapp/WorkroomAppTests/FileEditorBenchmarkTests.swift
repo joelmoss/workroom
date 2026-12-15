@@ -258,11 +258,7 @@ final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
     daemons.append(daemon)
     let local = try await DaemonClient.connect(host: .local, socketPath: daemon.socketPath)
     connections.append(local)
-    let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .deletingLastPathComponent().appendingPathComponent("Scripts/file-benchmark-relay.py")
-    let stream = try HostStream.spawn(
-      URL(fileURLWithPath: "/usr/bin/python3"), [script.path, daemon.socketPath, "50", "50"],
-      environment: [:], handshakeTimeout: 10, purpose: .connection)
+    let stream = try FileBenchmarkLink.standard.spawn(daemon.socketPath)
     let id = UUID()
     let remote = try await DaemonClient.connect(host: .remote(id), stream: stream)
     connections.append(remote)
@@ -270,7 +266,7 @@ final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
     _ = try await manager.connect(host: .remote(id)) { remote }
     for connection in [local, remote] {
       let slow = connection === remote
-      let label = slow ? "50ms 50Mbps" : "local"
+      let label = slow ? FileBenchmarkLink.standard.label : "local"
       let location = slow ? try RepositoryLocation.remote(host: id, path: folder.path) : nil
       let router = RepositoryRouter(
         connections: manager, localFiles: { try local.files(context: $0) })

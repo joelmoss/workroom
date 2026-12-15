@@ -36,6 +36,9 @@ final class FileDocuments {
   @ObservationIgnored let router: RepositoryRouter
   /// The most text kept in clean documents no view shows, in UTF-16 units.
   @ObservationIgnored let byteBudget: Int
+  /// Trees can cost many times their source. Keep a separate allowance for recently hidden
+  /// files, including dirty ones, measured in UTF-16 units of the parsed snapshot.
+  @ObservationIgnored let syntaxBudget: Int
   /// Where dirty buffers are backed up (#899); nil keeps no backups.
   @ObservationIgnored let backups: FileBackupStore?
   /// The longest a dirty buffer goes without a backup of its latest text.
@@ -89,10 +92,12 @@ final class FileDocuments {
 
   init(
     router: RepositoryRouter = .shared, byteBudget: Int = 32 * 1024 * 1024,
+    syntaxBudget: Int = 2 * 1024 * 1024,
     backups: FileBackupStore? = nil, backupInterval: Duration = .seconds(2)
   ) {
     self.router = router
     self.byteBudget = byteBudget
+    self.syntaxBudget = syntaxBudget
     self.backups = backups
     self.backupInterval = backupInterval
   }
@@ -394,19 +399,32 @@ final class FileDocuments {
     used.append(key)
   }
 
-  /// Lets go of the clean documents no view shows, oldest first, while they hold more than
-  /// `byteBudget`.
+  /// Keep the most recent clean buffers and, independently, the most recent trees that fit.
+  /// An oversized tree shouldn't displace all the smaller files when its tab goes away.
   func evict() {
     var kept = 0
+    var remaining = syntaxBudget
     for key in used.reversed() {
-      guard let document = documents[key], document.isEvictable else { continue }
-      kept += document.length
-      if kept > byteBudget {
-        documents[key] = nil
-        used.removeAll { $0 == key }
-        document.close()
-        diskStates[key] = nil  // a clean buffer of a deleted file
-        unwatchIfUnused(key)
+      guard let document = documents[key], !document.hasViews else { continue }
+      if document.isEvictable {
+        kept += document.length
+        if kept > byteBudget {
+          documents[key] = nil
+          used.removeAll { $0 == key }
+          document.close()
+          diskStates[key] = nil  // a clean buffer of a deleted file
+          unwatchIfUnused(key)
+          continue
+        }
+      }
+      // During a typing pause the old tree is still held for incremental parsing, even
+      // after a deletion that left the buffer itself much smaller.
+      if let seed = document.parseSeed {
+        if seed.utf16Length > remaining {
+          document.releaseSyntax()
+        } else {
+          remaining -= seed.utf16Length
+        }
       }
     }
   }
@@ -662,8 +680,11 @@ final class FileDocument {
     weak var listener: (any FileDocumentView)?
   }
 
-  /// How long typing must pause before the text is parsed again.
-  static let reparseDelay: Duration = .milliseconds(250)
+  /// Larger snapshots cost more to copy and parse. Use the buffer's constant-time length
+  /// rather than counting bytes on every keystroke.
+  var reparseDelay: Duration {
+    length <= 1024 * 1024 ? .milliseconds(100) : .milliseconds(250)
+  }
   /// The largest file read: `FileContentLoader.maxBytes`, the File service's ceiling.
   static let maxBytes = FileContentLoader.maxBytes
   nonisolated static let byteOrderMarkBytes = Data([0xEF, 0xBB, 0xBF])
@@ -681,7 +702,8 @@ final class FileDocument {
   /// Whether typing may change it.
   var isEditable: Bool { status == .ready && access == .writable }
   /// Whether `FileDocuments` may let it go: clean, no view showing it, no save running.
-  var isEvictable: Bool { !isDirty && !isSaving && views.allSatisfy { $0.textView == nil } }
+  var isEvictable: Bool { !isDirty && !isSaving && !hasViews }
+  fileprivate var hasViews: Bool { views.contains { $0.textView != nil } }
 
   // MARK: Reading
 
@@ -1204,9 +1226,7 @@ final class FileDocument {
     text = NSMutableString(string: string)
     revision &+= 1
     undoManager.clearStack()
-    syntax = nil
-    parseSeed = nil
-    editsSinceParse = nil
+    releaseSyntax()
     for view in views {
       guard let listener = view.listener else { continue }
       listener.documentDidReplaceText(self)
@@ -1223,15 +1243,22 @@ final class FileDocument {
   /// Shows the document in `textView`: it takes the text and the shared undo history, and its
   /// edits come back through `didEdit`. `listener` hears of a new text or parse.
   func attach(_ textView: TextView, listener: any FileDocumentView) {
+    let first = !hasViews
     views.removeAll { $0.textView == nil || $0.textView === textView }
     views.append(Attached(textView: textView, listener: listener))
     textView.isEditable = isEditable
     textView.shareUndoManager(undoManager)
+    // Both a fresh editor and a parked one come through here. Leave its text, selection and
+    // existing colours in place while the first parse or a cancelled reparse catches up.
+    if first, grammar != nil, syntax == nil, parse == nil {
+      scheduleParse(after: .zero, source: isDirty ? nil : snapshot)
+    }
   }
 
   func detach(_ textView: TextView) {
     undoManager.detach(textView)
     views.removeAll { $0.textView == nil || $0.textView === textView }
+    if !hasViews { cancelParse() }
     owner?.evict()
   }
 
@@ -1278,7 +1305,7 @@ final class FileDocument {
     }
     // Formatting and reloads already have the complete immutable text. Only typing needs
     // to wait for a pause before taking another snapshot.
-    scheduleParse(after: source == nil ? Self.reparseDelay : .zero, source: source)
+    scheduleParse(after: source == nil ? reparseDelay : .zero, source: source)
   }
 
   private func updateDirty(
@@ -1461,10 +1488,25 @@ final class FileDocument {
     }
   }
 
+  private func cancelParse() {
+    parse?.cancel()
+    parse = nil
+  }
+
+  fileprivate func releaseSyntax() {
+    cancelParse()
+    syntax = nil
+    parseSeed = nil
+    editsSinceParse = nil
+  }
+
   /// Parses the text off the main thread once typing has paused, and hands the parse to the views.
   private func scheduleParse(after delay: Duration, source: String? = nil) {
-    parse?.cancel()
+    cancelParse()
     guard let grammar, status == .ready, text.length > 0 else { return }
+    // A read, restore or save can change a hidden buffer. Wait for its first view rather
+    // than rebuilding a tree outside the cache budget. Standalone documents parse on demand.
+    guard owner == nil || hasViews else { return }
     let revision = revision
     parse = Task { [weak self] in
       if delay > .zero {
@@ -1485,6 +1527,7 @@ final class FileDocument {
         worker.cancel()
       }
       guard let self, !Task.isCancelled, self.revision == revision else { return }
+      self.parse = nil
       self.syntax = parsed
       self.parseSeed = parsed
       self.editsSinceParse = parsed == nil ? nil : []
@@ -1644,19 +1687,43 @@ final class FileDocument {
     edited(source: save.text)
   }
 
+  /// For a remote source file already clean under both possible edits, the response cannot
+  /// affect the saved bytes. Bound the extra scan to small and medium files.
+  private func preparedWithoutRules() async -> PreparedSave? {
+    guard let location = key.location, location.host != .local,
+      key.path.split(separator: "/").last != ".editorconfig",
+      let candidate = pendingSave, candidate.text.length <= 256 * 1024
+    else { return nil }
+    return await Task.detached(priority: .userInitiated) { [byteOrderMark] () -> PreparedSave? in
+      guard SaveRules(true, true).edits(for: candidate.text as String).isEmpty else { return nil }
+      return PreparedSave(candidate, rules: SaveRules(false, false), bom: byteOrderMark)
+    }.value
+  }
+
   /// One attempt. Only a confirmed write can be followed by another one.
   private func write(
     key: FileDocuments.Key, router: RepositoryRouter, overwriting overwrite: String?
   ) async -> Bool {
-    await readEditorConfig(connecting: false)
+    // Always refresh the rules, including indentation. Another explicit Save may replace
+    // the pending snapshot during the scan, in which case wait for the rules as usual.
+    async let refresh: Void = readEditorConfig(connecting: false)
+    let candidate = pendingSave?.revision
+    var ready = await preparedWithoutRules()
+    if candidate != pendingSave?.revision { ready = nil }
+    if ready == nil { await refresh }
     guard isEditable, self.key == key, let request = pendingSave else { return false }
     pendingSave = nil
     writingRevision = request.revision
-    let rules = EditorRulesResolver.saveRules(
-      config: editorConfig, settings: EditorSettings.current)
-    let prepared = await Task.detached(priority: .userInitiated) { [byteOrderMark] in
-      PreparedSave(request, rules: rules, bom: byteOrderMark)
-    }.value
+    let prepared: PreparedSave
+    if let ready {
+      prepared = ready
+    } else {
+      let rules = EditorRulesResolver.saveRules(
+        config: editorConfig, settings: EditorSettings.current)
+      prepared = await Task.detached(priority: .userInitiated) { [byteOrderMark] in
+        PreparedSave(request, rules: rules, bom: byteOrderMark)
+      }.value
+    }
     guard isEditable, self.key == key else { return false }
     if let owner, owner.existingDocument(for: key) !== self { return false }
     if revision == request.revision {
@@ -1676,11 +1743,24 @@ final class FileDocument {
     do {
       let location = try await Self.location(of: key)
       let writer = try await router.fileWriter(for: location)
-      result = .success(
-        try await writer.write(path: key.path, content: prepared.bytes, expecting: expected))
+      func submit() async throws -> FileWriteResult {
+        try await writer.write(path: key.path, content: prepared.bytes, expecting: expected)
+      }
+      do {
+        result = .success(try await submit())
+      } catch FileServiceError.busy(DaemonFileProvider.slotsBusy) where ready != nil {
+        // Our parallel lookup can take the last slot. Only this explicit pre-dispatch
+        // refusal is safe to resubmit, once, on the same lease with the same guard.
+        await refresh
+        try Task.checkCancellation()
+        guard isEditable, self.key == key else { return false }
+        if let owner, owner.existingDocument(for: key) !== self { return false }
+        result = .success(try await submit())
+      }
     } catch {
       result = .failure(error)
     }
+    await refresh
     switch result {
     case .success(let written):
       saves &+= 1
@@ -1733,10 +1813,7 @@ final class FileDocument {
       forPath: key.path, firstLine: FileContentLoader.shebang(of: text as String))
     guard renamed != grammar else { return }
     grammar = renamed
-    parse?.cancel()
-    syntax = nil
-    parseSeed = nil
-    editsSinceParse = nil
+    releaseSyntax()
     notifySyntax()
     scheduleParse(after: .zero)
   }
@@ -1746,7 +1823,7 @@ final class FileDocument {
     pendingSave = nil
     backingUp?.cancel()
     backingUp = nil
-    parse?.cancel()
+    releaseSyntax()
     reading?.cancel()
     checking?.cancel()
     views = []
