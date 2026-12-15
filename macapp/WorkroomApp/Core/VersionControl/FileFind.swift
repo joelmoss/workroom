@@ -68,9 +68,13 @@ enum FileFind {
         guard !Task.isCancelled else { return [] }
         let length = min(units.count, hit.location - counted)
         text.getCharacters(&units, range: NSRange(location: counted, length: length))
-        for offset in 0..<length where units[offset] == 0x0A {
-          line += 1
-          lineStart = counted + offset + 1
+        var offset = 0
+        while offset < length {
+          if units[offset] == 0x0A {
+            line += 1
+            lineStart = counted + offset + 1
+          }
+          offset += 1
         }
         counted += length
       }
