@@ -598,6 +598,9 @@ final class FileDocument {
   @ObservationIgnored private(set) var text = NSMutableString()
   /// The text as last loaded or saved: what `isDirty` compares with.
   @ObservationIgnored private var savedText: NSString = ""
+  /// Only this span of the current text can differ from the saved text. Outside it the
+  /// prefix and suffix still match, even while the lengths differ. Nil means no proof.
+  @ObservationIgnored private var editedSpan: NSRange?
   /// The hash of the bytes on disk as last loaded or saved: a save's guard.
   @ObservationIgnored private(set) var savedSHA256 = FileContents.sha256(of: Data())
   /// The file's permission bits as last loaded or saved: what a deleted file gets back (#897).
@@ -1214,7 +1217,7 @@ final class FileDocument {
     revision &+= 1
     // A reload from disk changes the text but is no edit of the user's (#897).
     if !isReloading { edits &+= 1 }
-    updateDirty(confirmedRevision: isReloading ? revision : nil)
+    updateDirty(confirmedRevision: isReloading ? revision : nil, change: change)
     if syntax != nil {
       syntax = nil
       notifySyntax()
@@ -1224,12 +1227,21 @@ final class FileDocument {
     scheduleParse(after: source == nil ? Self.reparseDelay : .zero, source: source)
   }
 
-  private func updateDirty(confirmedRevision: Int? = nil) {
+  private func updateDirty(
+    confirmedRevision: Int? = nil, change: (range: NSRange, length: Int)? = nil
+  ) {
+    // Union in the coordinates before the edit, then move the end by the length change.
+    // A read, save or untracked replacement invalidates the proof.
+    editedSpan = change.flatMap { change in
+      guard let span = isDirty ? editedSpan?.union(change.range) : change.range else { return nil }
+      return NSRange(
+        location: span.location, length: span.length - change.range.length + change.length)
+    }
     // Undo can return to the previous disk text while a different snapshot is on its way.
     // Keep the buffer in the close guard until we know which bytes actually landed.
     let dirty =
       isSaving || savedTextUnknown || text.length != savedText.length
-      || (confirmedRevision != revision && !text.isEqual(to: savedText as String))
+      || (confirmedRevision != revision && !matchesSavedText())
     defer { backupChanged() }
     guard dirty != isDirty else { return }
     isDirty = dirty
@@ -1237,6 +1249,18 @@ final class FileDocument {
     // Undone back to clean while changed on disk: there is nothing left to choose between, so
     // the buffer takes the file, as a clean one does (#897 review).
     if !dirty, case .changed = disk { Task { await checkDisk() } }
+  }
+
+  /// Called only at equal lengths. Compare UTF-16 units literally, even when the edge of
+  /// the edit is inside a composed character. Most replacements and undos touch one unit.
+  private func matchesSavedText() -> Bool {
+    guard let span = editedSpan, span.length <= 4096 else {
+      return text.isEqual(to: savedText as String)
+    }
+    for i in span.location..<span.upperBound where text.character(at: i) != savedText.character(at: i) {
+      return false
+    }
+    return true
   }
 
   // MARK: Backups (#899)
