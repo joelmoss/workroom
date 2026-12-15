@@ -477,6 +477,8 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
   /// The workroom's `.editorconfig` is read through the host's file service, when the buffer
   /// opens and on save, and the save makes its rules' edits in the buffer before writing it.
   func testASaveTrimsAndEndsTheFileAsTheEditorConfigSays() async throws {
+    // More folders than a single batch: the root rules still reach both open and save.
+    let path = String(repeating: "sub/", count: 17) + "a.txt"
     for route in [Route.local, .host] {
       let config = """
         root = true
@@ -484,9 +486,9 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
         indent_style = tab
         """
       let (documents, root, location) = try await documents(
-        [".editorconfig": Data(config.utf8), "sub/a.txt": Data("one  \n  two  \nthree".utf8)],
+        [".editorconfig": Data(config.utf8), path: Data("one  \n  two  \nthree".utf8)],
         route: route)
-      let document = await open("sub/a.txt", documents, root, location)
+      let document = await open(path, documents, root, location)
       await document.readEditorConfig()
       XCTAssertEqual(document.editorConfig.indentStyle, .tab, "\(route): read when it opens")
       XCTAssertEqual(
@@ -499,7 +501,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
       XCTAssertNil(document.saveFailure, "\(route)")
       let expected = "1one\n  two\nthree\n"
       XCTAssertEqual(
-        try String(contentsOf: root.appendingPathComponent("sub/a.txt"), encoding: .utf8),
+        try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8),
         expected, "\(route): read again on save")
       XCTAssertEqual(
         document.text as String, expected, "\(route): the buffer shows what was written")
@@ -641,6 +643,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertEqual(config.access, .readOnly(.gitDirectory))
 
     let notUTF8 = await open("latin1.txt", documents, root, location)
+    await notUTF8.checkDisk()
     XCTAssertEqual(notUTF8.status, .ready)
     XCTAssertEqual(notUTF8.access, .readOnly(.notUTF8))
     XCTAssertEqual(notUTF8.text as String, "café\n")
@@ -1552,6 +1555,30 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertTrue(store.flush())
     let none = await backedUp(store)
     XCTAssertEqual(none, [])
+  }
+
+  func testTextKeptOverBinaryContentsStillSavesAfterRestore() async throws {
+    let store = try backupStore()
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local, backups: store)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "mine ")
+    let binary = Data([0, 1, 2])
+    try binary.write(to: root.appendingPathComponent("a.txt"))
+    await document.checkDisk()
+    XCTAssertEqual(document.disk, .changed(FileContents.sha256(of: binary)))
+    document.keepMine()
+    XCTAssertTrue(documents.flushBackups())
+
+    let again = relaunch(documents, store)
+    _ = await again.restoreBackups { { _ in .restore } }.value
+    let restored = await open("a.txt", again, root, location)
+    XCTAssertTrue(restored.isEditable)
+    XCTAssertTrue(restored.isDirty)
+    XCTAssertEqual(restored.disk, .inStep)
+    await saved(restored)
+    XCTAssertFalse(restored.isDirty)
+    XCTAssertEqual(try disk("a.txt", in: root), "mine one\n")
   }
 
   /// A host that can't be reached at launch: the text comes back, dirty, and is checked against
