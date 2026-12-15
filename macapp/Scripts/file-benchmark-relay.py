@@ -38,10 +38,11 @@ class SaveTrace:
                 if service == 3 and stream:
                     if client:
                         # Only writes are chunked. Never parse the file content as JSON.
-                        method = "write" if buffer[9] == 2 else json.loads(
-                            buffer[9:end].split(b"\0", 1)[0])["method"]
+                        header = {"method": "write"} if buffer[9] == 2 else json.loads(
+                            buffer[9:end].split(b"\0", 1)[0])
                         row = self.requests.setdefault(
-                            stream, dict(method=method, start=start, size=0))
+                            stream, dict(method=header["method"], payload=header.get("payload"),
+                                         start=start, size=0))
                         row.update(sent=forwarded, size=row["size"] + end)
                     elif buffer[9] == 1:
                         row = self.requests.pop(stream)

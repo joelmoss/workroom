@@ -482,7 +482,8 @@ public final class DaemonClient: @unchecked Sendable {
   /// (`FileListing.timeout`), so the client never gives up on a listing the daemon is still running
   /// and leaves its shared request slot busy while the caller starts another.
   public func fileRequest(
-    _ request: DaemonFileRequest, writeContent: Data? = nil, timeout: TimeInterval = 45
+    _ request: DaemonFileRequest, writeContent: Data? = nil,
+    writeBase: (@Sendable () -> Data)? = nil, timeout: TimeInterval = 45
   ) async throws -> Data {
     var request = request
     request.version = fileVersion
@@ -491,14 +492,32 @@ public final class DaemonClient: @unchecked Sendable {
         guard writeContent.count <= DaemonFilePayload.maxBytes else {
           throw FileServiceError.tooLarge
         }
-        let compressed = host == .local ? nil : Self.compressedFile(writeContent)
+        // Decide before dispatch. A failed request may already have written the file.
+        let delta: Data?
         request.content = nil
-        request.payload = compressed == nil ? .raw : .lz4
+        if host != .local, request.version >= DaemonFileVersion.deltaWrites,
+          writeContent.count >= 128 * 1024, let expected = request.expectedSha256, let writeBase
+        {
+          delta = FileDelta.encode(from: writeBase(), expecting: expected, to: writeContent)
+        } else {
+          delta = nil
+        }
+        let body: Data
+        if host != .local, let compressed = Self.compressedFile(writeContent, limit: delta?.count) {
+          request.payload = .lz4
+          body = compressed
+        } else if let delta {
+          request.payload = .delta
+          body = delta
+        } else {
+          request.payload = .raw
+          body = writeContent
+        }
         request.payloadSize = writeContent.count
         request.payloadSha256 = FileContents.sha256(of: writeContent)
         var bytes = try Self.encode(request)
         bytes.append(0)
-        bytes.append(compressed ?? writeContent)
+        bytes.append(body)
         return try await self.request(bytes: bytes, timeout: timeout, service: .file)
       }
       request.content = writeContent.base64EncodedString()
@@ -506,11 +525,14 @@ public final class DaemonClient: @unchecked Sendable {
     return try await self.request(request, timeout: timeout, service: .file)
   }
 
-  /// The buffer API returns zero if the block won't fit. Give it only enough room for a
-  /// saving of at least 10%, and use the unframed block format the daemon speaks.
-  private static func compressedFile(_ content: Data) -> Data? {
+  /// A large paste into repetitive text can be bigger than the compressed file. Bound the
+  /// output by the delta if present. Skip compression for tiny deltas: even a single LZ4
+  /// match needs a length extension byte per 255 bytes, plus the token and offset.
+  private static func compressedFile(_ content: Data, limit: Int?) -> Data? {
     guard content.count >= 65_536 else { return nil }
-    var output = Data(count: content.count * 9 / 10)
+    let capacity = min(limit ?? content.count, content.count * 9 / 10)
+    guard capacity > content.count / 256 else { return nil }
+    var output = Data(count: capacity)
     let count = output.withUnsafeMutableBytes { destination in
       content.withUnsafeBytes { source in
         guard let dst = destination.bindMemory(to: UInt8.self).baseAddress,

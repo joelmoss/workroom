@@ -17,8 +17,20 @@ public protocol FileWriting: Sendable {
   /// there now; sending that hash back as `.sha256` overwrites it. When the disk already holds
   /// `content`, it succeeds without writing, so a retry after a save whose answer was lost
   /// converges.
-  func write(path: String, content: Data, expecting: FileWriteGuard) async throws
+  ///
+  /// `base` supplies the original bytes for a smaller transfer, only if the writer can use
+  /// them. It captures an immutable snapshot and never changes the guard or the saved bytes.
+  func write(
+    path: String, content: Data, expecting: FileWriteGuard, base: (@Sendable () -> Data)?
+  ) async throws -> FileWriteResult
+}
+
+extension FileWriting {
+  public func write(path: String, content: Data, expecting: FileWriteGuard) async throws
     -> FileWriteResult
+  {
+    try await write(path: path, content: content, expecting: expecting, base: nil)
+  }
 }
 
 /// What a save requires of the file it writes.
