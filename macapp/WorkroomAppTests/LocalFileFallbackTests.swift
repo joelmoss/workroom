@@ -56,6 +56,11 @@ final class LocalFileFallbackTests: XCTestCase {
       XCTAssertEqual(listing.stdout, "native", "\(failure)")
       let data = try await files.read(path: "a", symlinks: .refuse, maxBytes: 1)
       XCTAssertEqual(data, Data("native".utf8), "\(failure)")
+      let check = try await files.checkContents(
+        path: "a", maxBytes: 100, knownSHA256: FileContents.sha256(of: data))
+      XCTAssertEqual(check, .unchanged(mode: nil, access: .writable), "\(failure)")
+      let configs = try await files.readConfigs(paths: [".editorconfig"])
+      XCTAssertEqual(configs, [data], "\(failure)")
       let resolved = try await files.resolve(path: "a/../b")
       XCTAssertEqual(resolved, "native", "\(failure)")
     }
@@ -128,6 +133,10 @@ final class LocalFileFallbackTests: XCTestCase {
     do {
       _ = try await cancelled.list()
       XCTFail("a cancelled request must not be retried")
+    } catch { XCTAssertTrue(error is CancellationError) }
+    do {
+      _ = try await cancelled.readConfigs(paths: [".editorconfig"])
+      XCTFail("cancellation must not look like missing rules or retry natively")
     } catch { XCTAssertTrue(error is CancellationError) }
   }
 

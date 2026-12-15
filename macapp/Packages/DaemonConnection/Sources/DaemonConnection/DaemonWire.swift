@@ -26,6 +26,10 @@ public struct DaemonFileRequest: Encodable, Sendable {
   public var mode: UInt32?
   /// A `rename`'s destination, repository-relative, from version 5 (#902).
   public var to: String?
+  /// Version 6: omit a `read`'s content when its bytes still hash to this.
+  public var knownSha256: String?
+  /// Version 6: repository-relative `.editorconfig` paths for `read_configs`.
+  public var paths: [String]?
 
   public init(
     method: String, backend: String? = nil, root: String? = nil, sharedRoot: String? = nil,
@@ -51,8 +55,8 @@ public enum DaemonFileVersion {
   /// What this client asks for first: 2 adds `write`, the read reply's `sha256`, `mode` and
   /// `writable`, and chunked requests (#896); 3 adds `write`'s `expect_absent` (#897); 4 adds
   /// `stat` (#906); 5 adds `create_file`, `create_directory`, `rename`, `duplicate` and `delete`,
-  /// and the `Exists` failure (#902).
-  public static let current = 5
+  /// and the `Exists` failure (#902); 6 adds conditional `read` and `read_configs`.
+  public static let current = 6
   /// The first version with `write`.
   public static let write = 2
   /// The first version whose `write` can create a file that must not exist.
@@ -61,8 +65,10 @@ public enum DaemonFileVersion {
   public static let stat = 4
   /// The first version with the Files tree's operations (#902).
   public static let operations = 5
+  /// The first version with conditional reads and batched editor configuration reads.
+  public static let editorReads = 6
   /// Each version asked in turn until a daemon answers: newest first, down to 1.
-  public static let asked = [current, stat, create, write, 1]
+  public static let asked = Array((1...current).reversed())
   /// What a daemon that predates version 2 refuses a newer request with (`parse` in `file.rs`).
   public static let unsupportedVersion = "unsupported file service version"
 }
@@ -124,7 +130,7 @@ public struct DaemonFileReply<T: Decodable>: Decodable {
   public enum CodingKeys: CodingKey { case version, result, error }
   public init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
-    // The daemon answers in the version it was asked in (#896): 1, or 2 once negotiated.
+    // The daemon answers in the version it was asked in (#896).
     guard (1...DaemonFileVersion.current).contains(try values.decode(Int.self, forKey: .version))
     else {
       throw HostConnectionError.serviceUnavailable("Unsupported file response version.")

@@ -114,6 +114,10 @@ public final class FakeDaemon: @unchecked Sendable {
   /// Answer the File-service `capabilities` probe `connect()` sends to a protocol-3+ peer. Off, the
   /// probe waits out its whole handshake timeout (2s), which only the tests of that case want.
   private let files: Bool
+  /// A scripted File peer, including its replies to version negotiation.
+  private let fileReplying: (@Sendable (String) -> String)?
+  private var fileRequests: [String] = []
+  public var receivedFileRequests: [String] { lock.withLock { fileRequests } }
 
   public init(
     version: UInt16, forward: Bool = false, forwardRefusal: String? = nil,
@@ -124,13 +128,15 @@ public final class FakeDaemon: @unchecked Sendable {
     programStatusResult: String? = nil,
     programStatusReplying: (@Sendable (String) -> String?)? = nil,
     terminalAPIReplies: [String]? = nil,
-    terminalAPIReplying: (@Sendable (String) -> [String])? = nil, files: Bool = true
+    terminalAPIReplying: (@Sendable (String) -> [String])? = nil, files: Bool = true,
+    fileReplying: (@Sendable (String) -> String)? = nil
   ) throws {
     self.programStatusResult = programStatusResult
     self.programStatusReplying = programStatusReplying
     self.terminalAPIReplies = terminalAPIReplies
     self.terminalAPIReplying = terminalAPIReplying
     self.files = files
+    self.fileReplying = fileReplying
     self.capabilities = Data(capabilities.utf8)
     self.execResult = execResult.map { #"{"version":1,"result":\#($0)}"# }
     self.stallAfterCapabilities = stallAfterCapabilities
@@ -286,21 +292,26 @@ public final class FakeDaemon: @unchecked Sendable {
             payload: Data([1]) + Data(#"{"version":1,"result":\#(programStatusResult)}"#.utf8))
           continue
         }
-        let isFileProbe = bytes[0] == 3 && files && request.contains("capabilities")
-        guard bytes[0] == 2 || isFileProbe else { continue }
+        guard bytes[0] == 2 || (bytes[0] == 3 && files) else { continue }
         let isCapabilities = request.contains("capabilities")
-        if !isCapabilities { lock.withLock { execs.append(request) } }
         let body: Data
-        if isFileProbe {
-          body = Data(
-            #"{"version":1,"result":{"version":1,"max_read_bytes":1048576,"max_subscriptions":64}}"#
-              .utf8)
+        if bytes[0] == 3 {
+          lock.withLock { fileRequests.append(request) }
+          if let fileReplying {
+            body = Data(fileReplying(request).utf8)
+          } else if isCapabilities {
+            body = Data(
+              #"{"version":1,"result":{"version":1,"max_read_bytes":1048576,"max_subscriptions":64}}"#
+                .utf8)
+          } else {
+            continue
+          }
         } else if isCapabilities {
           body = capabilities
-        } else if let execResult {
-          body = Data(execResult.utf8)
         } else {
-          continue
+          lock.withLock { execs.append(request) }
+          guard let execResult else { continue }
+          body = Data(execResult.utf8)
         }
         var reply = Data([bytes[0]])
         for value in [stream, UInt32(body.count + 1)] {
