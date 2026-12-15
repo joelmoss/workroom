@@ -167,30 +167,23 @@ struct PlainFileViewer: View {
       previewRendered = false  // a new file means a new render to wait for
       // Read again each time the tab shows: a clean buffer takes what is on disk now.
       await document.read()
-      guard !Task.isCancelled else { return }
-      // Search it once it's on screen.
-      if isFocused { find.setSource(text: document.snapshot, key: findKey) }
     }
-    // Feed the find model this file's text when focus arrives, so a search runs against what's
-    // actually on screen.
-    .onChange(of: isFocused) { _, focused in
-      if focused { find.setSource(text: document.snapshot, key: findKey) }
+    // Focus can move during read(). Only the viewer focused now may supply the shared search.
+    // A newly loaded file scrolls to its first hit; an edit keeps the caret in view.
+    .onChange(of: isFocused ? FindSource(document) : nil, initial: true) { old, new in
+      guard let new else { return }
+      // SwiftUI supplies equal values on initial appearance.
+      if old == new || old?.id != new.id || old?.ready != new.ready {
+        find.setSource(document: document, key: new.id)
+      } else if find.isOpen {
+        find.updateSource(document: document, key: new.id)
+      }
     }
     // Any change to the buffer, here or in another tab of the file, keeps a preview tab open
-    // (#896); and find searches the text as it now is.
+    // (#896).
     .onChange(of: document.edits) { _, _ in onEdit?() }
     .onChange(of: document.showsSaving) { _, showing in
       if showing, isFocused { AccessibilityNotification.Announcement("Saving…").post() }
-    }
-    .onChange(of: document.revision) { _, _ in
-      if isFocused, find.isOpen {
-        find.updateSource(text: document.snapshot, key: findKey)
-      }
-    }
-    // Edits made while find was closed aren't fed to it, to spare a copy of the text per
-    // keystroke: opening it takes the text as it now is.
-    .onChange(of: find.isOpen) { _, open in
-      if open, isFocused { find.updateSource(text: document.snapshot, key: findKey) }
     }
     // Toggling Source/Preview swaps which branch of `fileBody` exists, so returning to Preview
     // builds a new preview, which has a render to wait for — the loader has to come back with it.
@@ -225,10 +218,16 @@ struct PlainFileViewer: View {
       set: { if !$0 { document.dismissConflict() } })
   }
 
-  /// Whose text find searches: this viewer's buffer. Unique across files, and across reads that
-  /// replaced the text.
-  private var findKey: AnyHashable {
-    AnyHashable([ObjectIdentifier(document).hashValue])
+  private struct FindSource: Equatable {
+    let id: ObjectIdentifier
+    let ready: Bool
+    let revision: Int
+
+    @MainActor init(_ document: FileDocument) {
+      id = ObjectIdentifier(document)
+      ready = document.status == .ready
+      revision = document.revision
+    }
   }
 
   // MARK: Body
@@ -339,7 +338,7 @@ struct PlainFileViewer: View {
         typography: editor, zoom: zoom, softWrapOverride: softWrapOverride, tokens: tokens,
         themeGeneration: themeGeneration,
         label: (descriptor.path as NSString).lastPathComponent,
-        find: find, findKey: findKey, isFocused: isFocused,
+        find: find, findKey: ObjectIdentifier(document), isFocused: isFocused,
         reveal: reveal, onRevealPlaced: onRevealPlaced,
         takesKeyboard: takesKeyboard, onKeyboardTaken: onKeyboardTaken,
         indentation: indentation(document), commentStyle: commentStyle(document), tabID: tabID)
