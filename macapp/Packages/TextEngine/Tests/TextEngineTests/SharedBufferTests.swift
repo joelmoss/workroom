@@ -256,7 +256,7 @@ struct SharedBufferTests {
     defer { withExtendedLifetime(mirror) {} }
     viewB.selectionManager.setSelectedRange(NSRange(location: 1, length: 0))
 
-    // As the app reloads a file from disk (#897): every view takes the edit, one records it.
+    // As the app formats on save: every view takes the edits, one records them.
     manager.beginUndoGrouping()
     viewA.applyMirroredEdit(in: NSRange(location: 4, length: 3), with: "TWO", registersUndo: true)
     viewB.applyMirroredEdit(in: NSRange(location: 4, length: 3), with: "TWO")
@@ -275,9 +275,9 @@ struct SharedBufferTests {
   func detachedEdit() {
     let manager = CEUndoManager()
     // The buffer was "one two three"; a reload from disk changed it with no view open (#897).
-    manager.registerDetachedMutation(
+    manager.registerBufferMutation(
       TextMutation(string: "TWO", range: NSRange(location: 4, length: 3), limit: 13),
-      replaced: "two")
+      replaced: "two", isDiskReload: true)
     #expect(manager.undoCount == 1)
     let view = TextView(string: "one TWO three")
     view.shareUndoManager(manager)

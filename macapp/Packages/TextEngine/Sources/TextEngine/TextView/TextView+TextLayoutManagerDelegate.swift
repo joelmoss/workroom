@@ -39,7 +39,7 @@ extension TextView: TextLayoutManagerDelegate {
   public func layoutManagerDidEditText() {
     // Undoing or redoing a reload can change the line endings in every attached view.
     // The editing view's line index isn't current until its outer edit group ends.
-    if let manager = _undoManager, manager.isUndoing || manager.isRedoing {
+    if _undoManager?.isReplayingDiskReload == true {
       layoutManager.refreshLineEnding()
     }
     TextSelectionManager.postAccessibility(self, .valueChanged)

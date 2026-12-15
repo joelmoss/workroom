@@ -12,9 +12,8 @@ extension TextView {
   /// the view that made it. The text at the top of the view stays there when the edit is above
   /// it, and the view doesn't scroll to its caret.
   ///
-  /// `registersUndo`: the edit is one no view made, the file's text reloaded from disk (#897), and
-  /// this view's undo manager records it, so ⌘Z takes it back. Pass it to one view of a buffer,
-  /// since its views share the manager.
+  /// `registersUndo`: this view records the edit (for example, one of a batch of save-rule
+  /// edits). Pass it to just one view, and only if the buffer hasn't recorded the edit itself.
   public func applyMirroredEdit(in range: NSRange, with string: String, registersUndo: Bool = false)
   {
     let length = (string as NSString).length
