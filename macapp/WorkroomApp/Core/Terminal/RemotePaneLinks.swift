@@ -148,15 +148,6 @@ final class RemotePaneLinks {
             // A daemon from before `resolve`: probe the lexical path, as every daemon did before
             // #327. Any other failure (busy, unreadable, a loop) skips the candidate below, since
             // the lexical path is the wrong file whenever the host's answer would differ.
-          } catch FileServiceError.failed(let message)
-            where message.hasPrefix(DaemonFileProvider.resolveTimedOut)
-            || message == DaemonFileProvider.resolveWalksBusy
-          {
-            // The path walk hung on a mount, or earlier ones still are (#334). The other
-            // candidates would resolve the same prefix or open through the same link, so nothing
-            // more in this click goes to the host.
-            NSLog("Workroom: resolving %@ on the host: %@", onHost, message)
-            return nil
           }
         }
         let absolute = root == "/" ? "/" + path : root + "/" + path
@@ -177,13 +168,8 @@ final class RemotePaneLinks {
         case .missing:
           continue
         }
-      } catch FileServiceError.failed(let message)
-        where message.hasPrefix(DaemonFileProvider.readOpenTimedOut)
-        || message == DaemonFileProvider.filesystemOperationsBusy
-      {
-        // Another candidate could open through the same hung mount, so don't spend another
-        // deadline or leave another filesystem worker behind for this click.
-        NSLog("Workroom: opening %@ on the host: %@", candidate.path, message)
+      } catch let error as FileServiceError where Self.stalled(error) {
+        NSLog("Workroom: opening %@ on the host: %@", candidate.path, error.localizedDescription)
         return nil
       } catch is FileServiceError {
         // About this path: missing, refused, or an error reading it (too long, not a directory
@@ -197,6 +183,21 @@ final class RemotePaneLinks {
       }
     }
     return nil
+  }
+
+  /// Another candidate may walk the same hung mount. End the click on a deadline
+  /// or a refusal because earlier workers are stuck, but not ordinary slot contention.
+  private static func stalled(_ error: FileServiceError) -> Bool {
+    switch error {
+    case .busy(let message):
+      message == DaemonFileProvider.resolveWalksBusy
+        || message == DaemonFileProvider.filesystemOperationsBusy
+    case .failed(let message):
+      message.hasPrefix(DaemonFileProvider.resolveTimedOut)
+        || message.hasPrefix(DaemonFileProvider.readOpenTimedOut)
+        || message.hasPrefix(DaemonFileProvider.statTimedOut)
+    default: false
+    }
   }
 
   /// Whether folder `root` holds `path`, both absolute.
@@ -219,12 +220,8 @@ final class RemotePaneLinks {
         return nil
       }
       return real
-    } catch FileServiceError.failed(let message)
-      where message.hasPrefix(DaemonFileProvider.readOpenTimedOut)
-      || message == DaemonFileProvider.filesystemOperationsBusy
-    {
-      throw FileServiceError.failed(message)
-    } catch is FileServiceError {
+    } catch let error as FileServiceError {
+      if Self.stalled(error) { throw error }
       return nil
     }
   }

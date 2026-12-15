@@ -415,6 +415,17 @@ final class TerminalLinkOpenerTests: XCTestCase {
       }
     }
 
+    func busy(_ message: String) throws -> FileServiceError {
+      let reply = #"{"version":6,"error":{"Busy":"\#(message)"}}"#
+      do {
+        _ = try DaemonFileReply<String>.decode(Data(reply.utf8))
+        XCTFail("decoded a Busy reply as a success")
+        return .failed(message)
+      } catch let error as FileServiceError {
+        return error
+      }
+    }
+
     sessions.remoteFiles = provider(resolved: ["link/../file.rb": "nested/file.rb"])
     let resolved = await sessions.remoteFile("link/../file.rb:4", cwd: nil, target: target)
     XCTAssertEqual(resolved, .init(path: "nested/file.rb", line: 4, column: nil))
@@ -459,27 +470,31 @@ final class TerminalLinkOpenerTests: XCTestCase {
     XCTAssertNil(timedOutRead, "a click probed another candidate after its read open timed out")
 
     sessions.remoteFiles = provider(
-      failing: [
-        "file.rb:4": FileServiceError.failed(
-          DaemonFileProvider.filesystemOperationsBusy)
-      ])
+      failing: ["file.rb:4": FileServiceError.failed("looking a path up timed out after 10s")])
+    let timedOutStat = await sessions.remoteFile("file.rb:4", cwd: nil, target: target)
+    XCTAssertNil(timedOutStat, "a stat timeout ends the click too")
+
+    sessions.remoteFiles = provider(failing: ["file.rb:4": try busy("too many reads in flight")])
+    let transient = await sessions.remoteFile("file.rb:4", cwd: nil, target: target)
+    XCTAssertEqual(transient?.path, "file.rb", "ordinary contention skips only this candidate")
+
+    let stuck = try busy(DaemonFileProvider.filesystemOperationsBusy)
+    sessions.remoteFiles = provider(failing: ["file.rb:4": stuck])
     let busyRead = await sessions.remoteFile("file.rb:4", cwd: nil, target: target)
     XCTAssertNil(busyRead, "a click probed another candidate after file opens reached their cap")
 
     // So does the daemon's refusal while too many earlier walks are stuck: the next candidate of
     // `link/file.rb:12/../t.rb` is plain `link/file.rb`, a read through the same hung link with no
     // deadline (#343). It exists here, so reading it would return it.
+    let walks = try busy(DaemonFileProvider.resolveWalksBusy)
     sessions.remoteFiles = { location in
       HostFiles(
         context: FileContext(location: location, sharedLocation: nil),
         files: ["link/file.rb": Data("x\n".utf8)],
-        failing: [
-          "link/file.rb:12/../t.rb": FileServiceError.failed(
-            DaemonFileProvider.resolveWalksBusy)
-        ])
+        failing: ["link/file.rb:12/../t.rb": walks])
     }
-    let busy = await sessions.remoteFile("link/file.rb:12/../t.rb", cwd: nil, target: target)
-    XCTAssertNil(busy, "a click read through the hung link after the daemon refused its resolve")
+    let capped = await sessions.remoteFile("link/file.rb:12/../t.rb", cwd: nil, target: target)
+    XCTAssertNil(capped, "a click read through the hung link after the daemon refused its resolve")
   }
 
   /// Only what the host's file service can read: nothing outside the workroom's root, no `~` (this

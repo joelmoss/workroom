@@ -18,6 +18,7 @@ struct DaemonFileProvider: FileProviding {
   static let resolveTimedOut = "resolving timed out"
   /// The daemon timed out while opening and checking a file on a remote mount (#343).
   static let readOpenTimedOut = "opening file timed out"
+  static let statTimedOut = "looking a path up timed out"
 
   /// The daemon's `Busy` answer to a `resolve` while too many earlier walks are still stuck (#334).
   /// A click ends on it as on a timeout: its other candidates could open through the same hung
