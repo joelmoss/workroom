@@ -23,14 +23,25 @@ struct TextOffsetIndex: Sendable {
     var utf8 = 0
     var utf16 = 0
     var next = spacing
-    while utf8 < bytes.count {
-      let (length, units) = Self.scalar(at: utf8, in: bytes)
-      utf8 += length
-      utf16 += units
-      if utf16 >= next, utf8 < bytes.count {
-        utf16Marks.append(utf16)
-        utf8Marks.append(utf8)
-        next = utf16 + spacing
+    bytes.withUnsafeBytes { buffer in
+      while utf8 < buffer.count {
+        // Eight ASCII bytes are also eight UTF-16 units. Stop at a checkpoint or the first
+        // word with a high bit set, where the usual scalar walk handles the entire character.
+        if utf8 + 8 <= buffer.count, utf16 + 8 <= next,
+          buffer.loadUnaligned(fromByteOffset: utf8, as: UInt64.self) & 0x8080_8080_8080_8080 == 0
+        {
+          utf8 += 8
+          utf16 += 8
+        } else {
+          let (length, units) = Self.scalar(at: utf8, in: bytes)
+          utf8 += length
+          utf16 += units
+        }
+        if utf16 >= next, utf8 < buffer.count {
+          utf16Marks.append(utf16)
+          utf8Marks.append(utf8)
+          next = utf16 + spacing
+        }
       }
     }
     self.utf16Marks = utf16Marks

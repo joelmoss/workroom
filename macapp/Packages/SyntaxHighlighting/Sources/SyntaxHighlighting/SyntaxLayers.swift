@@ -32,29 +32,35 @@ final class SyntaxLayers {
     let included: [Range<Int>]
   }
 
-  /// An embedded region, and how far it has got.
-  private struct Region {
+  /// An embedded region's immutable geometry. Its parse state is kept separately by index.
+  fileprivate struct Region {
     enum State {
       case pending
       case parsed(Layer)
       /// Its grammar didn't load or its parse failed: the host's colour shows there.
       case failed
+
+      var layer: Layer? {
+        if case .parsed(let layer) = self { return layer }
+        return nil
+      }
     }
     let injection: Injection
     let extent: Range<Int>
-    var state = State.pending
 
-    var layer: Layer? {
-      if case .parsed(let layer) = state { return layer }
-      return nil
+    init(_ injection: Injection) {
+      self.injection = injection
+      // The query drops captures with no included ranges.
+      extent = Int(injection.ranges[0].start_byte)..<Int(injection.ranges.last!.end_byte)
     }
   }
 
   let host: Layer
   let bytes: [UInt8]
   private let highlighter: SyntaxHighlighter
-  /// Ascending by where each starts.
-  private var regions: [Region]
+  /// Geometry is immutable so the next parse can read it while the view fills in lazy layers.
+  private let regions: [Region]
+  private var states: [Region.State]
   private var parser: OpaquePointer?
 
   /// Lives only for the next parse. Lock the displayed document only to look up and shallow-copy
@@ -79,45 +85,170 @@ final class SyntaxLayers {
 
     deinit { ts_tree_delete(tree) }
 
-    /// Re-run the host's injections query: changing the fence above a region can change its
-    /// grammar without touching the region. Only reuse regions wholly outside the edit with
-    /// the same language, bytes, gaps (quote markers, for example) and starting columns.
-    fileprivate func copyLayer(for injection: Injection) -> Layer? {
+    /// A Markdown word in a paragraph or a line of fenced code belongs to two grammars. The
+    /// block grammar only supplies its boundaries. The embedded grammar still reads the new
+    /// text. Never infer that from the bytes alone: check the old block tree and line context.
+    fileprivate func markdownRegions(_ bytes: [UInt8]) -> [Region]? {
+      guard layers.host.loaded.grammar == .markdown else { return nil }
+      guard let edit else { return layers.regions }
+      let start = Int(edit.start_byte)
+      let oldEnd = Int(edit.old_end_byte)
+      let newEnd = Int(edit.new_end_byte)
+      let old = layers.bytes
+      // Markdown also breaks lines at a bare CR. Tree-sitter's row/column only counts LF.
+      let line = start - Int(edit.start_point.column)
+      guard line < start, edit.start_point.row == edit.old_end_point.row,
+        edit.start_point.row == edit.new_end_point.row,
+        !old[line..<oldEnd].contains(13), !bytes[start..<newEnd].contains(13),
+        !bytes[start..<newEnd].contains(0)
+      else { return nil }
+      // Include the preceding byte so an insertion at the very end still finds its paragraph.
+      let block: (String, Int)? = lock.withLock {
+        let root = ts_tree_root_node(layers.host.tree)
+        guard !ts_node_has_error(root) else { return nil }
+        let node = ts_node_named_descendant_for_byte_range(
+          root, edit.start_byte - 1, edit.old_end_byte)
+        guard !ts_node_is_null(node) else { return nil }
+        let kind = String(cString: ts_node_type(node))
+        if kind == "inline" {
+          // ATX headings also have an inline node, but trim trailing whitespace from its title.
+          let parent = ts_node_parent(node)
+          guard !ts_node_is_null(parent), String(cString: ts_node_type(parent)) == "paragraph"
+          else { return nil }
+        }
+        return (kind, Int(ts_node_start_byte(node)))
+      }
+      guard let (kind, nodeStart) = block else { return nil }
+      if kind != "inline" && kind != "code_fence_content" {
+        return renamedFence(bytes, edit: edit)
+      }
+      // Start after any list or quote marker on the first line. On later lines,
+      // require the line itself to start with a letter after indentation. This excludes
+      // changes to continuation markers and to potential closing fences.
+      guard let first = old[max(line, nodeStart)..<start].first(where: { $0 != 32 && $0 != 9 }),
+        Self.isLetter(first)
+      else { return nil }
+      if kind == "code_fence_content" { return movedRegions(edit) }
+      // A paragraph starting with `[` could become a link reference definition. A pipe
+      // anywhere on the line can change the header of a table (including escaped pipes).
+      guard Self.isLetter(old[nodeStart]),
+        !old[line...].prefix(while: { $0 != 10 && $0 != 13 }).contains(124),
+        !bytes[start..<newEnd].contains(124)
+      else { return nil }
+      return movedRegions(edit)
+    }
+
+    private static func isLetter(_ byte: UInt8) -> Bool {
+      (65...90).contains(byte) || (97...122).contains(byte)
+    }
+
+    /// An existing fence whose simple language name is still a single word. Ask the real
+    /// injection query about just that fence, including transitions to and from unknown names.
+    private func renamedFence(_ bytes: [UInt8], edit: TSInputEdit) -> [Region]? {
+      let root = ts_tree_root_node(tree)
+      guard !ts_node_has_error(root) else { return nil }
+      let name = ts_node_named_descendant_for_byte_range(root, edit.start_byte, edit.new_end_byte)
+      guard !ts_node_is_null(name), String(cString: ts_node_type(name)) == "language" else {
+        return nil
+      }
+      let start = Int(ts_node_start_byte(name))
+      let end = Int(ts_node_end_byte(name))
+      let oldEnd = end + Int(edit.old_end_byte) - Int(edit.new_end_byte)
+      guard start < end, start < oldEnd, end <= bytes.count, oldEnd <= layers.bytes.count,
+        bytes[start..<end].allSatisfy(Self.isLetter),
+        layers.bytes[start..<oldEnd].allSatisfy(Self.isLetter)
+      else { return nil }
+      let info = ts_node_parent(name)
+      guard !ts_node_is_null(info) else { return nil }
+      let fence = ts_node_parent(info)
+      guard !ts_node_is_null(fence), String(cString: ts_node_type(fence)) == "fenced_code_block"
+      else { return nil }
+      let lower = Int(ts_node_start_byte(fence))
+      let upper = Int(ts_node_end_byte(fence))
+      let replacement = SyntaxLayers.injections(layers.host.loaded, root: fence, bytes: bytes)
+      var regions = movedRegions(edit)
+      let lo = regions.firstIndex { $0.extent.lowerBound >= lower } ?? regions.endIndex
+      let hi = regions[lo...].firstIndex { $0.extent.lowerBound >= upper } ?? regions.endIndex
+      regions.replaceSubrange(lo..<hi, with: replacement.map(Region.init))
+      return regions
+    }
+
+    /// Move the included ranges with the enclosing syntax tree, retaining gaps for quote markers.
+    private func movedRegions(_ change: TSInputEdit) -> [Region] {
+      var edit = change
+      guard edit.new_end_byte != edit.old_end_byte else { return layers.regions }
+      var result: [Region] = []
+      result.reserveCapacity(layers.regions.count)
+      for region in layers.regions {
+        if region.extent.upperBound < edit.start_byte {
+          result.append(region)
+          continue
+        }
+        var ranges = region.injection.ranges
+        for index in ranges.indices { ts_range_edit(&ranges[index], &edit) }
+        let injection = Injection(grammar: region.injection.grammar, ranges: ranges)
+        result.append(Region(injection))
+      }
+      return result
+    }
+
+    enum Reuse {
+      case unchanged(Layer)
+      case reparse(OpaquePointer)
+    }
+
+    /// A disjoint region can keep its tree if its language, bytes, gaps and columns still
+    /// agree. An edit inside a contiguous region can use its edited tree as a parse seed.
+    fileprivate func copyLayer(for injection: Injection) -> Reuse? {
       guard let first = injection.ranges.first, let last = injection.ranges.last else { return nil }
       let extent = Int(first.start_byte)..<Int(last.end_byte)
       var delta = 0
       var shift: TSInputEdit?
+      var needsParse = false
       if let edit, last.end_byte >= edit.start_byte {
-        guard first.start_byte > edit.new_end_byte else { return nil }
-        delta = Int(edit.old_end_byte) - Int(edit.new_end_byte)
+        if first.start_byte > edit.new_end_byte {
+          delta = Int(edit.old_end_byte) - Int(edit.new_end_byte)
+        } else {
+          guard injection.ranges.count == 1, first.start_byte < edit.start_byte,
+            edit.new_end_byte < last.end_byte
+          else { return nil }
+          needsParse = true
+        }
         shift = edit
       }
       let start = extent.lowerBound + delta
-      let candidate: Region? = lock.withLock {
-        let regions = layers.regions
-        var low = 0
-        var high = regions.count
-        while low < high {
-          let mid = (low + high) / 2
-          if regions[mid].extent.lowerBound < start { low = mid + 1 } else { high = mid }
-        }
-        return low < regions.count ? regions[low] : nil
+      let regions = layers.regions
+      var low = 0
+      var high = regions.count
+      while low < high {
+        let mid = (low + high) / 2
+        if regions[mid].extent.lowerBound < start { low = mid + 1 } else { high = mid }
       }
-      guard let candidate, candidate.extent.lowerBound == start,
+      guard low < regions.count else { return nil }
+      let candidate = regions[low]
+      guard candidate.extent.lowerBound == start,
         candidate.injection.grammar == injection.grammar,
-        candidate.injection.ranges.count == injection.ranges.count,
-        let layer = candidate.layer
+        candidate.injection.ranges.count == injection.ranges.count
       else { return nil }
-      for (old, new) in zip(candidate.injection.ranges, injection.ranges) {
+      for (original, new) in zip(candidate.injection.ranges, injection.ranges) {
+        var old = original
+        if needsParse, var edit { ts_range_edit(&old, &edit) }
         guard Int(old.start_byte) == Int(new.start_byte) + delta,
           Int(old.end_byte) == Int(new.end_byte) + delta,
           old.start_point.column == new.start_point.column
         else { return nil }
       }
-      guard let tree = lock.withLock({ ts_tree_copy(layer.tree) }) else { return nil }
+      let copy: (SyntaxHighlighter.Loaded, OpaquePointer)? = lock.withLock {
+        guard let layer = layers.states[low].layer, let tree = ts_tree_copy(layer.tree) else {
+          return nil
+        }
+        return (layer.loaded, tree)
+      }
+      guard let (loaded, tree) = copy else { return nil }
       if var shift { ts_tree_edit(tree, &shift) }
+      if needsParse { return .reparse(tree) }
       let included = injection.ranges.map { Int($0.start_byte)..<Int($0.end_byte) }
-      return Layer(loaded: layer.loaded, tree: tree, extent: extent, included: included)
+      return .unchanged(Layer(loaded: loaded, tree: tree, extent: extent, included: included))
     }
   }
 
@@ -128,44 +259,54 @@ final class SyntaxLayers {
     bytes: [UInt8], grammar: GrammarID, highlighter: SyntaxHighlighter,
     previous: Previous? = nil, cancellable: Bool = false
   ) {
-    guard let loaded = highlighter.load(grammar),
-      let tree = SyntaxHighlighter.parse(
-        bytes, language: loaded.language, oldTree: previous?.tree, cancellable: cancellable)
-    else { return nil }
+    guard let loaded = highlighter.load(grammar) else { return nil }
     self.bytes = bytes
     self.highlighter = highlighter
-    host = Layer(loaded: loaded, tree: tree, extent: 0..<bytes.count, included: [0..<bytes.count])
-    regions = Self.injections(
-      loaded, root: ts_tree_root_node(tree), bytes: bytes, cancellable: cancellable
-    )
-    .compactMap { injection in
-      guard let first = injection.ranges.first, let last = injection.ranges.last else {
-        return nil
-      }
-      return Region(
-        injection: injection, extent: Int(first.start_byte)..<Int(last.end_byte))
+    let tree: OpaquePointer
+    if let previous, let moved = previous.markdownRegions(bytes),
+      let copy = ts_tree_copy(previous.tree)
+    {
+      tree = copy
+      regions = moved
+    } else {
+      guard
+        let parsed = SyntaxHighlighter.parse(
+          bytes, language: loaded.language, oldTree: previous?.tree, cancellable: cancellable)
+      else { return nil }
+      tree = parsed
+      regions = Self.injections(
+        loaded, root: ts_tree_root_node(tree), bytes: bytes, cancellable: cancellable
+      )
+      .map(Region.init)
+      .sorted { $0.extent.lowerBound < $1.extent.lowerBound }
     }
-    .sorted { $0.extent.lowerBound < $1.extent.lowerBound }
+    host = Layer(loaded: loaded, tree: tree, extent: 0..<bytes.count, included: [0..<bytes.count])
+    states = Array(repeating: .pending, count: regions.count)
     for index in regions.indices where regions[index].injection.grammar != .markdownInline {
       if cancellable && Task.isCancelled { break }
-      if let copy = previous?.copyLayer(for: regions[index].injection) {
-        regions[index].state = .parsed(copy)
-      } else {
+      switch previous?.copyLayer(for: regions[index].injection) {
+      case .unchanged(let copy):
+        states[index] = .parsed(copy)
+      case .reparse(let seed):
+        _ = layer(at: index, oldTree: seed, cancellable: cancellable)
+        ts_tree_delete(seed)
+      case nil:
         _ = layer(at: index, cancellable: cancellable)
       }
     }
   }
 
   /// Only made at last release, when no query can still use these pointers. Hand off the
-  /// regions array as-is so even finding the lazily parsed trees happens off the main thread.
+  /// arrays as-is so even releasing the ranges and finding lazy trees happens off the main thread.
   private struct Cleanup: @unchecked Sendable {
     let tree: OpaquePointer
     let regions: [Region]
+    let states: [Region.State]
     let parser: OpaquePointer?
 
     func destroy() {
       ts_tree_delete(tree)
-      for region in regions { if let layer = region.layer { ts_tree_delete(layer.tree) } }
+      for state in states { if let layer = state.layer { ts_tree_delete(layer.tree) } }
       if let parser { ts_parser_delete(parser) }
     }
   }
@@ -174,7 +315,7 @@ final class SyntaxLayers {
     label: "SyntaxHighlighting.treeCleanup", qos: .utility)
 
   deinit {
-    let cleanup = Cleanup(tree: host.tree, regions: regions, parser: parser)
+    let cleanup = Cleanup(tree: host.tree, regions: regions, states: states, parser: parser)
     if Thread.isMainThread {
       Self.cleanupQueue.async { cleanup.destroy() }
     } else {
@@ -184,7 +325,7 @@ final class SyntaxLayers {
   }
 
   /// The embedded layers parsed so far, ascending. For tests.
-  var injected: [Layer] { regions.compactMap(\.layer) }
+  var injected: [Layer] { states.compactMap(\.layer) }
 
   /// The resolved spans in `range` (the whole file when nil): ascending, not overlapping, cut to it.
   /// Parses the inline regions it reaches that no earlier range did.
@@ -204,8 +345,10 @@ final class SyntaxLayers {
   }
 
   /// Region `index`'s layer, parsing it the first time.
-  private func layer(at index: Int, cancellable: Bool = false) -> Layer? {
-    switch regions[index].state {
+  private func layer(at index: Int, oldTree: OpaquePointer? = nil, cancellable: Bool = false)
+    -> Layer?
+  {
+    switch states[index] {
     case .parsed(let layer): return layer
     case .failed: return nil
     case .pending: break
@@ -215,9 +358,9 @@ final class SyntaxLayers {
     let layer = parser.flatMap {
       Self.parse(
         region.injection, extent: region.extent, with: $0, bytes, highlighter,
-        cancellable: cancellable)
+        oldTree: oldTree, cancellable: cancellable)
     }
-    regions[index].state = layer.map(Region.State.parsed) ?? .failed
+    states[index] = layer.map(Region.State.parsed) ?? .failed
     return layer
   }
 
@@ -258,7 +401,7 @@ final class SyntaxLayers {
   /// or the parse fails.
   private static func parse(
     _ injection: Injection, extent: Range<Int>, with parser: OpaquePointer, _ bytes: [UInt8],
-    _ highlighter: SyntaxHighlighter, cancellable: Bool
+    _ highlighter: SyntaxHighlighter, oldTree: OpaquePointer?, cancellable: Bool
   ) -> Layer? {
     guard let language = highlighter.load(injection.grammar),
       ts_parser_set_language(parser, language.language)
@@ -267,7 +410,8 @@ final class SyntaxLayers {
       ts_parser_set_included_ranges(parser, $0.baseAddress, UInt32($0.count))
     }
     guard included else { return nil }
-    let tree = SyntaxHighlighter.parse(bytes, with: parser, cancellable: cancellable)
+    let tree = SyntaxHighlighter.parse(
+      bytes, with: parser, oldTree: oldTree, cancellable: cancellable)
     let ranges = injection.ranges.map { Int($0.start_byte)..<Int($0.end_byte) }
     return tree.map { Layer(loaded: language, tree: $0, extent: extent, included: ranges) }
   }
@@ -326,6 +470,9 @@ final class SyntaxLayers {
     var start = nodeStart
     for index in 0..<count {
       let child = ts_node_named_child(node, index)
+      // The Markdown scanner emits a zero-width continuation on ordinary fenced lines. It
+      // takes out no bytes. Splitting there makes each lexer seek scan every preceding line.
+      if ts_node_start_byte(child) == ts_node_end_byte(child) { continue }
       let childStart = (ts_node_start_byte(child), ts_node_start_point(child))
       if childStart.0 > start.0 { ranges.append(range(from: start, to: childStart)) }
       start = (ts_node_end_byte(child), ts_node_end_point(child))
