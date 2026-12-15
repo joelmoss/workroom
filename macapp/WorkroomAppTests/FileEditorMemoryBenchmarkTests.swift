@@ -168,7 +168,9 @@ final class FileEditorMemoryBenchmarkTests: DaemonFileIntegrationTestCase {
               try await Task.sleep(for: .milliseconds(1))
             }
             let coloured = ContinuousClock.now
-            XCTAssertEqual(table.colour(at: 0), expected)
+            XCTAssertEqual(
+              table.colour(at: 0), expected,
+              "Timed out waiting for the first token in \(tab.key.path) to be highlighted")
             XCTAssertEqual(document.syntax?.utf16Length, document.length)
             XCTAssertEqual(view.textStorage.string, document.snapshot)
             XCTAssertTrue(view.undoManager === document.undoManager)
@@ -201,8 +203,14 @@ final class FileEditorMemoryBenchmarkTests: DaemonFileIntegrationTestCase {
         XCTAssertEqual(documents.dirtyKeys.count, (count + 3) / 4)
         XCTAssertGreaterThan(editors, 0)
         for tab in hidden { TerminalTabs.shared.fileEditors.remove(tab.id) }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while hidden.contains(where: { $0.lastView != nil }), ContinuousClock.now < deadline {
+          try await Task.sleep(for: .milliseconds(10))
+        }
+        guard hidden.allSatisfy({ $0.lastView == nil }) else {
+          return XCTFail("Timed out waiting for parked editors to be released at \(count) tabs")
+        }
         let bare = try await memory()
-        XCTAssertTrue(hidden.allSatisfy { $0.lastView == nil })
         XCTAssertEqual(hidden.filter { $0.document?.parseSeed != nil }.count, trees)
         if keepTrees {
           let text = try XCTUnwrap(buffers[count])

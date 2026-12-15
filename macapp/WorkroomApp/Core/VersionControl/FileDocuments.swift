@@ -693,13 +693,17 @@ final class FileDocument {
 
     mutating func delay(length: Int, at now: ContinuousClock.Instant) -> Duration {
       defer { lastEdit = now }
-      // Use the constant-time UTF-16 length until there's a sample. Bound the
-      // influence of an unusually slow edit or a busy worker pool.
-      let estimate = cost ?? .milliseconds(min(80, length / 20_000))
+      // Until a parse finishes, use the constant-time UTF-16 length. Cap the delay
+      // for an isolated edit, not the estimated work that follows it.
+      let estimate = cost ?? .milliseconds(length / 20_000)
       let pause = min(.milliseconds(100), max(.milliseconds(32), estimate + estimate / 4))
       guard let lastEdit else { return pause }
       let gap = now - lastEdit
-      if gap < .milliseconds(85) || (gap < .milliseconds(150) && estimate >= .milliseconds(20)) {
+      // Even at a moderate pace, avoid starting work the next key would cancel.
+      // Treat a longer break as a fresh edit regardless of a slow sample.
+      let burst: Duration = estimate >= .milliseconds(20) ? .milliseconds(150) : .milliseconds(85)
+      let window = min(.milliseconds(300), max(burst, pause + estimate))
+      if gap < window {
         return max(pause, gap + .milliseconds(20))
       }
       return pause

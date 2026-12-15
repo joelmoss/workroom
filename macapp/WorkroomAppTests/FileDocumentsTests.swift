@@ -43,6 +43,27 @@ final class FileDocumentsTests: XCTestCase {
       pacing.delay(length: length, at: start + .milliseconds(3125)), .milliseconds(125))
   }
 
+  func testModerateTypingWaitsOnlyWhenHighlightingWouldMissTheNextKey() {
+    let length = 7_800_000
+    let start = ContinuousClock.now
+    for interval in stride(from: 150, through: 250, by: 25) {
+      let gap = Duration.milliseconds(interval)
+      var pacing = Workroom.FileDocument.ParsePacing()
+      let isolated = pacing.delay(length: length, at: start)
+      // The first few keys can arrive before there's a completed parse to learn from.
+      XCTAssertGreaterThan(pacing.delay(length: length, at: start + gap), gap)
+      pacing.record(.milliseconds(175))
+      XCTAssertEqual(pacing.delay(length: length, at: start + .seconds(1)), isolated)
+      XCTAssertGreaterThan(pacing.delay(length: length, at: start + .seconds(1) + gap), gap)
+
+      var fast = Workroom.FileDocument.ParsePacing()
+      fast.record(.milliseconds(55))
+      let pause = fast.delay(length: length, at: start)
+      XCTAssertLessThan(pause + .milliseconds(55), gap)
+      XCTAssertEqual(fast.delay(length: length, at: start + gap), pause)
+    }
+  }
+
   private func open(_ name: String, in documents: FileDocuments) -> Workroom.FileDocument {
     let document = documents.document(for: .init(directory: "/", path: name, location: nil))
     document.apply(FileContents(data: Data(source.utf8), access: .writable))

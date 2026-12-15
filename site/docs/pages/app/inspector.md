@@ -165,7 +165,7 @@ These commands act on the focused file tab while it shows text, not a Markdown p
 
 Type in a file tab to change the file, and choose **File ▸ Save** (<kbd>⌘S</kbd>) to save it. This works the same for a workroom on a remote host. Typing in a preview tab keeps the tab open.
 
-Syntax colours update as you type. When you type quickly, Workroom groups changes and updates the colours after a short pause.
+Syntax colours update as you type. If you type faster than Workroom can highlight the file, it groups changes and updates the colours after a short pause.
 
 When you save a large file on a remote host, Workroom can send just the changes. The host checks the original file and the complete result before replacing it. For larger edits, or if the host doesn't support this, Workroom sends the whole file. It compresses large transfers when that saves space.
 

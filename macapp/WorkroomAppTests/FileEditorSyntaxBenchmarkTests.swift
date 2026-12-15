@@ -163,7 +163,35 @@ final class FileEditorSyntaxBenchmarkTests: DaemonFileIntegrationTestCase {
     try await measureTyping(corpus, name: "Core concatenated")
   }
 
-  private func measureTyping(_ data: Data, name: String) async throws {
+  /// Stress the interval where a new key can cancel an expensive parse. Use distinct
+  /// complete Swift files, keeping the edited declaration near the middle of the buffer.
+  func testNearLimitSwiftTyping() async throws {
+    let root = FileBenchmarkLink.macapp
+    let paths = try run(
+      "git", ["ls-files", "WorkroomApp/Views/*.swift", "WorkroomAppTests/*.swift"], at: root)
+    let probe = try Data(
+      contentsOf: root.appendingPathComponent("WorkroomApp/Core/Terminal/SavedLayout.swift"))
+    var corpus = Data()
+    for path in paths.split(separator: "\n") {
+      // Keep the probe unique and the corpus independent of the scheduling tests.
+      if path.hasSuffix("FileEditorSyntaxBenchmarkTests.swift")
+        || path.hasSuffix("FileDocumentsTests.swift")
+      {
+        continue
+      }
+      let file = try Data(contentsOf: root.appendingPathComponent(String(path)))
+      guard corpus.count + file.count + probe.count + 2 <= 8_000_000 else { continue }
+      let before = corpus.count
+      corpus.append(file)
+      corpus.append(0x0A)
+      if before < 3_900_000, corpus.count >= 3_900_000 { corpus.append(probe) }
+      if corpus.count >= 7_800_000 { break }
+    }
+    XCTAssertGreaterThanOrEqual(corpus.count, 7_800_000)
+    try await measureTyping(corpus, name: "Near limit", nearLimit: true)
+  }
+
+  private func measureTyping(_ data: Data, name: String, nearLimit: Bool = false) async throws {
     let source = try XCTUnwrap(String(data: data, encoding: .utf8))
     let assignment = (source as NSString).range(of: "maxBytes = 8192")
     guard assignment.location != NSNotFound else { return XCTFail("Missing SavedLayout limit") }
@@ -232,7 +260,7 @@ final class FileEditorSyntaxBenchmarkTests: DaemonFileIntegrationTestCase {
     XCTAssertTrue((0..<(bitmap.bytesPerRow * bitmap.height)).contains { pixels[$0] != 0 })
 
     // Replace the last digit, then the literal, then type the entire assignment.
-    let scenarios: [(String, Int, Int, [String])] = [
+    var scenarios: [(String, Int, Int, [String])] = [
       ("single", 0, end - 1, ["3", "4", "5", "6", "7"]),
       ("burst", 60, end - 4, ["16384", "32768", "65536", "32768", "16384"]),
       // Slower typing where even a large file has time to update between keys.
@@ -245,6 +273,15 @@ final class FileEditorSyntaxBenchmarkTests: DaemonFileIntegrationTestCase {
         ]
       ),
     ]
+    // Warm up the cost estimate with isolated edits even on the near-limit fixture.
+    if nearLimit { scenarios = Array(scenarios.prefix(1)) }
+    for interval in stride(from: 150, through: 250, by: 25) {
+      scenarios.append(
+        (
+          "steady", interval, assignment.location,
+          ["maxBytes = 16384", "maxBytes = 32768", "maxBytes = 65536"]
+        ))
+    }
     for (kind, interval, start, trials) in scenarios {
       var samples = TypingSamples()
       let edits = document.edits
