@@ -9,6 +9,7 @@ import XCTest
 @MainActor
 final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
   private var samples: [String: [Double]] = [:]
+  private var medianBudgets: [String: Double] = [:]
 
   override func setUpWithError() throws {
     try super.setUpWithError()
@@ -17,9 +18,10 @@ final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
       "benchmark: run make app-bench-file-editor")
   }
 
-  private func record(_ name: String, since start: DispatchTime) {
+  private func record(_ name: String, since start: DispatchTime, budget: Double? = nil) {
     samples[name, default: []].append(
       Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6)
+    medianBudgets[name] = budget
   }
 
   private func report() {
@@ -29,6 +31,9 @@ final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
       print(
         "editor \(name): median \(sorted[sorted.count / 2])\(p99), max \(sorted.last!), n=\(sorted.count)"
       )
+      if let budget = medianBudgets[name] {
+        XCTAssertLessThan(sorted[sorted.count / 2], budget, name)
+      }
     }
   }
 
@@ -57,11 +62,11 @@ final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
           view.selectionManager.setSelectedRange(NSRange(location: position, length: 1))
           let start = DispatchTime.now()
           view.insertText("x")
-          record("\(kind) replace at \(position) ms", since: start)
+          record("\(kind) replace at \(position) ms", since: start, budget: 8)
           XCTAssertTrue(document.isDirty)
           let undo = DispatchTime.now()
           view.undoManager?.undo()
-          record("\(kind) undo to clean ms", since: undo)
+          record("\(kind) undo to clean ms", since: undo, budget: 8)
           XCTAssertFalse(document.isDirty)
         }
       }
@@ -90,7 +95,7 @@ final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
     for _ in 0..<11 {
       let start = DispatchTime.now()
       document.backUpNow()
-      record("backup capture ms", since: start)
+      record("backup capture ms", since: start, budget: 1)
       let flushed = await Task.detached { store.flush() }.value
       record("backup through flush ms", since: start)
       XCTAssertTrue(flushed)
@@ -108,7 +113,7 @@ final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
         document.edit(in: NSRange(location: 0, length: 0), with: "x")
         let start = DispatchTime.now()
         find.updateSource(document: document, key: 1)
-        record("find '\(needle)' capture ms", since: start)
+        record("find '\(needle)' capture ms", since: start, budget: 1)
         await find.pendingSearch?.value
         record("find '\(needle)' through results ms", since: start)
         XCTAssertEqual(
@@ -198,6 +203,7 @@ final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
       XCTAssertEqual(document.status, .ready)
       await document.checkDisk()  // finish the initial configuration and watch traffic
       let revision = document.revision
+      medianBudgets["\(label) unchanged reply bytes"] = 1024
       for _ in 0..<7 {
         let before = connection.bytesReceived
         let check = DispatchTime.now()
@@ -222,6 +228,7 @@ final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
           if rules?.indentSize != .columns(7) { missed += 1 }
         }
         print("editor \(label) config depth \(depth) missing root rule: \(missed)/11")
+        XCTAssertEqual(missed, 0)
       }
     }
     await remote.close()
