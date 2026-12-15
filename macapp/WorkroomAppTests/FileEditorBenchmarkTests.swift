@@ -100,14 +100,14 @@ final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
 
     let find = FileFindModel()
     find.open()
-    find.setSource(text: document.snapshot, key: 1)
+    find.setSource(document: document, key: 1)
     for needle in ["", "unique-marker", "not-present", "let"] {
       find.setNeedle(needle)
       await find.pendingSearch?.value
       for _ in 0..<11 {
         document.edit(in: NSRange(location: 0, length: 0), with: "x")
         let start = DispatchTime.now()
-        find.updateSource(text: document.snapshot, key: 1)
+        find.updateSource(document: document, key: 1)
         record("find '\(needle)' capture ms", since: start)
         await find.pendingSearch?.value
         record("find '\(needle)' through results ms", since: start)

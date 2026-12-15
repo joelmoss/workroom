@@ -1340,6 +1340,24 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     await Task.detached { store.load() }.value
   }
 
+  func testBackupCapturesTheRequestedRevisionBeforeFurtherTyping() async throws {
+    let store = try backupStore()
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one".utf8)], route: .local, backups: store)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 3, length: 0), with: "😀")
+    document.backUpNow()
+    document.edit(in: NSRange(location: 3, length: 2), with: "two")
+    XCTAssertTrue(store.flush())
+    XCTAssertEqual(store.load().first?.text, "one😀")
+    XCTAssertTrue(documents.flushBackups())
+    XCTAssertEqual(store.load().first?.text, "onetwo")
+    document.backUpNow()
+    document.edit(in: NSRange(location: 3, length: 3), with: "")
+    XCTAssertTrue(store.flush())
+    XCTAssertTrue(store.load().isEmpty)
+  }
+
   func testADirtyBufferComesBackAfterARelaunchAndUndoTakesItBackToTheFile() async throws {
     for route in [Route.local, .host] {
       let store = try backupStore()

@@ -115,9 +115,16 @@ final class FileBackupStore: @unchecked Sendable {
 
   /// Writes `backup` over the buffer's last one, after every write and removal asked for before.
   func write(_ backup: FileBackup) {
-    guard let key = backup.key else { return }
-    let name = Self.fileName(for: key)
+    write { backup }
+  }
+
+  /// Enqueue the snapshot immediately so neither a later removal nor a quit flush can
+  /// overtake it. Conversion to the recovery format belongs on this queue too.
+  func write(_ snapshot: @escaping @Sendable () -> FileBackup) {
     queue.async { [self] in
+      let backup = snapshot()
+      guard let key = backup.key else { return }
+      let name = Self.fileName(for: key)
       let ok = (try? writeNow(backup, name: name)) != nil
       lock.withLock {
         if ok { failed.remove(name) } else { failed.insert(name) }
