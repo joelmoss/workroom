@@ -632,7 +632,7 @@ final class FileDocument {
   @ObservationIgnored private(set) var parseSeed: SyntaxDocument?
   /// Oldest first, each range in the text as it then was. Nil if any edit wasn't tracked.
   @ObservationIgnored private var editsSinceParse: [(range: NSRange, length: Int)]?
-  @ObservationIgnored private var parse: Task<Void, Never>?
+  @ObservationIgnored private(set) var parse: Task<Void, Never>?
   @ObservationIgnored private var reading: Task<Void, Never>?
   @ObservationIgnored private var saving: Task<Void, Never>?
   @ObservationIgnored private var writingRevision: Int?
@@ -1688,11 +1688,12 @@ final class FileDocument {
   }
 
   /// For a remote source file already clean under both possible edits, the response cannot
-  /// affect the saved bytes. Bound the extra scan to small and medium files.
+  /// affect the saved bytes. In the transfer benchmark the scan still saved time at 4 MB,
+  /// but at 8 MB it delayed the save on the low-latency link.
   private func preparedWithoutRules() async -> PreparedSave? {
     guard let location = key.location, location.host != .local,
       key.path.split(separator: "/").last != ".editorconfig",
-      let candidate = pendingSave, candidate.text.length <= 256 * 1024
+      let candidate = pendingSave, candidate.text.length <= 4 * 1024 * 1024
     else { return nil }
     return await Task.detached(priority: .userInitiated) { [byteOrderMark] () -> PreparedSave? in
       guard SaveRules(true, true).edits(for: candidate.text as String).isEmpty else { return nil }
@@ -1748,7 +1749,7 @@ final class FileDocument {
       }
       do {
         result = .success(try await submit())
-      } catch FileServiceError.busy(DaemonFileProvider.slotsBusy) where ready != nil {
+      } catch FileServiceError.writeSlotBusy where ready != nil {
         // Our parallel lookup can take the last slot. Only this explicit pre-dispatch
         // refusal is safe to resubmit, once, on the same lease with the same guard.
         await refresh

@@ -28,8 +28,6 @@ struct DaemonFileProvider: FileProviding {
 
   /// A read refused because too many earlier opens are still stuck on mounts (#343).
   static let filesystemOperationsBusy = "too many earlier filesystem operations are still pending"
-  /// `READS_BUSY` in file.rs: refused by the slot pool before the write worker starts.
-  static let slotsBusy = "too many reads in flight"
 
   let context: FileContext
   let connection: DaemonClient
@@ -307,8 +305,15 @@ extension DaemonFileProvider: FileWriting {
       request.expectAbsent = true
       request.mode = mode
     }
-    return try DaemonFileReply<FileWriteResult>.decode(
-      await connection.fileRequest(request, writeContent: content))
+    do {
+      return try DaemonFileReply<FileWriteResult>.decode(
+        await connection.fileRequest(request, writeContent: content))
+    } catch FileServiceError.busy(let detail)
+      where version < 7 && detail == "too many reads in flight"
+    {
+      // Older daemons used this exact Busy diagnostic for pre-dispatch slot refusal.
+      throw FileServiceError.writeSlotBusy(detail)
+    }
   }
 }
 

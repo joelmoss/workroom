@@ -74,10 +74,12 @@ final class FileDocumentsTests: XCTestCase {
     try await file.waitForParse("the remaining split")
     file.edit(in: NSRange(location: 0, length: 8), with: "")
     XCTAssertNotNil(file.parseSeed)
+    let reparse = try XCTUnwrap(file.parse)
     XCTAssertLessThan(file.length, documents.syntaxBudget)
     file.detach(second)
     XCTAssertNil(file.parseSeed, "the previous tree is larger than the text left behind")
-    try await Task.sleep(for: file.reparseDelay + .milliseconds(100))
+    XCTAssertTrue(reparse.isCancelled)
+    await reparse.value
     XCTAssertNil(file.syntax, "the cancelled reparse must not repopulate the cache")
     file.attach(second, listener: listener)
     defer { file.detach(second) }

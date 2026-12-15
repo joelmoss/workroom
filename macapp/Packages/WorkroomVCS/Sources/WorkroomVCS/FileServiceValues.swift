@@ -75,6 +75,8 @@ public enum FileServiceError: Error, Equatable, Sendable, LocalizedError {
   case operationsUnsupported
   /// The daemon couldn't admit the request. A config file hasn't been checked yet.
   case busy(String)
+  /// No read/write slot was available. The daemon did not start the write.
+  case writeSlotBusy(String)
   case failed(String)
 
   public var errorDescription: String? {
@@ -91,7 +93,7 @@ public enum FileServiceError: Error, Equatable, Sendable, LocalizedError {
       return "“\((path as NSString).lastPathComponent)” already exists."
     case .operationsUnsupported:
       return "The host's Workroom is too old to change files. Update Workroom on the host."
-    case .busy(let detail), .failed(let detail): return detail
+    case .busy(let detail), .writeSlotBusy(let detail), .failed(let detail): return detail
     }
   }
 }

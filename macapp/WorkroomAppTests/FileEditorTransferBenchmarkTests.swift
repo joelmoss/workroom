@@ -1,4 +1,5 @@
 import DaemonConnection
+import EditorRules
 import WorkroomSystem
 import WorkroomVCS
 import XCTest
@@ -81,8 +82,13 @@ final class FileEditorTransferBenchmarkTests: DaemonFileIntegrationTestCase {
 
   func testRemoteOpenAndSave() async throws {
     let corpus = try editorSource()
+    // Normalize tracked source once, outside the timings. Only the last edit should
+    // determine whether a save needs formatting, even if the checkout has trailing spaces.
+    let source = String(decoding: corpus, as: UTF8.self)
+    let edits = SaveRules(true, false).edits(for: source)
+    let clean = Data(SaveRules.applying(edits, to: source).utf8)
     for link in [FileBenchmarkLink.standard, .fast] {
-      try await measureRemote(corpus, link: link)
+      try await measureRemote(clean, link: link)
     }
   }
 
@@ -103,9 +109,8 @@ final class FileEditorTransferBenchmarkTests: DaemonFileIntegrationTestCase {
     let config = "root=true\n[*]\ntrim_trailing_whitespace=false\ninsert_final_newline=true\n"
     try Data(config.utf8).write(to: folder.appendingPathComponent(".editorconfig"))
     var saves = 0
-    for (size, format) in [
-      (16_000, true), (16_000, false), (256_000, true), (256_000, false), (8_000_000, true),
-    ] {
+    let sizes = [16_000, 256_000, 512_000, 1_000_000, 2_000_000, 4_000_000, 8_000_000]
+    for (size, format) in sizes.flatMap({ [($0, true), ($0, false)] }) {
       // Stop at a complete line. A .txt suffix keeps grammar work out of the transfer timing.
       let end = try XCTUnwrap(corpus.prefix(size - 16).lastIndex(of: 10))
       let bytes = Data(corpus.prefix(end + 1))
