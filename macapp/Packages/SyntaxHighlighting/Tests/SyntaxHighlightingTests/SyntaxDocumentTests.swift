@@ -235,6 +235,61 @@ final class SyntaxDocumentTests: XCTestCase {
       SyntaxHighlighter.shared.computeSpans(for: text, grammar: .markdown))
   }
 
+  // Long, sparsely highlighted sections keep whole-file comparisons cheap. The oracle is
+  // the diff highlighter, which always gives the block grammar the entire file at once.
+  private func section(_ n: Int) -> String {
+    "## Section \(n) `test`\r\n\r\n" + String(repeating: "Plain words in a paragraph. ", count: 680)
+      + "\r\n\r\n> **hello**\r\n> world\r\n\r\n```swift\r\nlet n = \(n)\r\n```\r\n\r\n"
+  }
+
+  func testMarkdownStructuralEditsAcrossSectionsMatchWholeFileAndClippedRanges() throws {
+    var text = (0..<6).map(section).joined()
+    var previous: SyntaxDocument?
+    for (from, to) in [
+      ("Section 0", "Section 0"), ("Plain words", "### 新しい 😀\r\n\r\nPlain words"),
+      ("## Section 2", "Paragraph 2"), ("## Section 3", "# Higher level"),
+      ("## Section 4", "### Nested é"), ("## Section 1", "    ## Section 1"),
+      ("Section 5", "*Last section*"), ("### 新しい 😀\r\n\r\n", ""),
+    ] {
+      text.replaceSubrange(try XCTUnwrap(text.range(of: from)), with: to)
+      let next = try XCTUnwrap(
+        SyntaxDocument(content: text, grammar: .markdown, previous: previous))
+      let expected = wholeFileCaptures(text, grammar: .markdown)
+      XCTAssertEqual(next.utf16Length, text.utf16.count)
+      XCTAssertEqual(
+        next.captures(in: NSRange(location: 0, length: text.utf16.count)), expected, to)
+      let marker = (text as NSString).range(of: "Nested é").location
+      if marker != NSNotFound {
+        let screen = NSRange(location: marker - 55, length: 100)
+        XCTAssertEqual(next.captures(in: screen), clipped(expected, to: screen))
+      }
+      previous = next
+    }
+  }
+
+  func testApparentMarkdownHeadingsInsideOpenBlocksCannotRestartHighlighting() throws {
+    let body = (0..<4).map(section).joined()
+    let tail = section(4) + section(5)
+    for (open, close) in [
+      ("~~~text\n", "~~~\n\n"), ("<!--\n", "-->\n\n"), ("---\n", "---\n\n"),
+      ("+++\n", "+++\n\n"), ("\u{FEFF}---\n", "---\n\n"), ("~~~text\n", ""),
+    ] {
+      let before = body + close + tail
+      let previous = try XCTUnwrap(SyntaxDocument(content: before, grammar: .markdown))
+      let text = open + before
+      let changed = try XCTUnwrap(
+        SyntaxDocument(content: text, grammar: .markdown, previous: previous))
+      let whole = NSRange(location: 0, length: text.utf16.count)
+      let expected = wholeFileCaptures(text, grammar: .markdown)
+      XCTAssertEqual(changed.captures(in: whole), expected, open)
+      let cold = try XCTUnwrap(SyntaxDocument(content: text, grammar: .markdown))
+      XCTAssertEqual(cold.captures(in: whole), expected, open)
+      let undo = try XCTUnwrap(
+        SyntaxDocument(content: before, grammar: .markdown, previous: changed))
+      XCTAssertEqual(undo.captures(in: whole), wholeFileCaptures(before, grammar: .markdown), open)
+    }
+  }
+
   /// A one-line file far longer than an offset checkpoint: an offset deep in it still converts
   /// exactly, with multi-byte text before it.
   func testOffsetsDeepInALongLineConvertExactly() throws {
