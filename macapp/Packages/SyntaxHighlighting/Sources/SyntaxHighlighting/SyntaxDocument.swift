@@ -283,8 +283,13 @@ public final class SyntaxDocument: Sendable {
     }
 
     func matches(_ bytes: [UInt8], at start: Int) -> Bool {
-      let end = start + layers.bytes.count
-      return end <= bytes.count && bytes[start..<end].elementsEqual(layers.bytes)
+      // Also compare the lookahead. Walking the slice element by element in a Debug
+      // editor costs more than reparsing the changed section.
+      let count = layers.bytes.count
+      guard start >= 0, count > 0, start + count <= bytes.count else { return false }
+      return bytes.withUnsafeBytes { buffer in
+        memcmp(buffer.baseAddress! + start, layers.bytes, count) == 0
+      }
     }
 
     // Only called during construction, before the part can be shared.
