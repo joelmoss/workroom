@@ -165,6 +165,8 @@ These commands act on the focused file tab while it shows text, not a Markdown p
 
 Type in a file tab to change the file, and choose **File ▸ Save** (<kbd>⌘S</kbd>) to save it. This works the same for a workroom on a remote host. Typing in a preview tab keeps the tab open.
 
+Syntax colours update as you type. When you type quickly, Workroom groups changes and updates the colours after a short pause.
+
 When you open or save a large file on a remote host, Workroom compresses it for transfer if that saves space. The file on disk keeps its original format. Older hosts still use the previous transfer format.
 
 A file you open to work on takes the keyboard, so you can start typing at once. That is a file opened with [Go to File](#go-to-file), a click on a file in **Files** that keeps its tab open, <kbd>Return</kbd> in **Files**, **Open File** in **Changes**, **Edit File** in a diff, or `workroom open` from a terminal that has the keyboard. A file that takes a while to load takes the keyboard once its text shows. A single click that only previews a file in **Files** leaves the keyboard in the list, so the arrow keys keep moving through it.

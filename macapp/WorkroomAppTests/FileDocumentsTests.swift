@@ -26,6 +26,23 @@ extension TextView {
 final class FileDocumentsTests: XCTestCase {
   private let source = "let n = 1\n"
 
+  func testParsingAdaptsToCostAndGroupsFastTypingUntilAPause() {
+    var pacing = Workroom.FileDocument.ParsePacing()
+    let start = ContinuousClock.now
+    let length = 1_800_000
+    let initial = pacing.delay(length: length, at: start)
+    pacing.record(.milliseconds(5))
+    let cheap = pacing.delay(length: length, at: start + .seconds(1))
+    XCTAssertLessThan(cheap, initial)
+    let burst = pacing.delay(length: length, at: start + .milliseconds(1060))
+    XCTAssertGreaterThan(burst, .milliseconds(60))
+    XCTAssertEqual(pacing.delay(length: length, at: start + .seconds(2)), cheap)
+    pacing.record(.milliseconds(90))
+    XCTAssertGreaterThan(pacing.delay(length: length, at: start + .seconds(3)), cheap)
+    XCTAssertGreaterThan(
+      pacing.delay(length: length, at: start + .milliseconds(3125)), .milliseconds(125))
+  }
+
   private func open(_ name: String, in documents: FileDocuments) -> Workroom.FileDocument {
     let document = documents.document(for: .init(directory: "/", path: name, location: nil))
     document.apply(FileContents(data: Data(source.utf8), access: .writable))
