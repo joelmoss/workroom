@@ -43,6 +43,15 @@ public protocol FileProviding: Sendable {
   /// `FileWriting.swift`) hashes `read`'s bytes and says writable.
   func readContents(path: String, maxBytes: Int) async throws -> FileContents
 
+  /// Recheck a file tab against its last disk hash. Even when the bytes match, the host's
+  /// permission bits and write access may have changed.
+  func checkContents(path: String, maxBytes: Int, knownSHA256: String) async throws
+    -> FileContentsCheck
+
+  /// Repository-relative `.editorconfig` files, in order. An unreadable or oversized file is nil;
+  /// a failed connection or a busy service fails the whole lookup.
+  func readConfigs(paths: [String]) async throws -> [Data?]
+
   /// The repository-relative path `path` names once resolved on the host, through any symlink on
   /// the way (#327). `path` may hold `..`, but never one that climbs above the root as written.
   func resolve(path: String) async throws -> String
@@ -71,6 +80,17 @@ public enum FileStat: Equatable, Sendable {
 }
 
 extension FileProviding {
+  public func checkContents(path: String, maxBytes: Int, knownSHA256: String) async throws
+    -> FileContentsCheck
+  {
+    let file = try await readContents(path: path, maxBytes: maxBytes)
+    return file.checked(against: knownSHA256)
+  }
+
+  public func readConfigs(paths: [String]) async throws -> [Data?] {
+    try await FileConfigRead.individually(paths, from: self)
+  }
+
   /// A one-byte read: a file answers with its byte or `.tooLarge`; anything else, a folder included,
   /// reads as nothing there.
   public func stat(path: String) async throws -> FileStat {
@@ -81,6 +101,48 @@ extension FileProviding {
       return .file(size: nil)
     } catch FileServiceError.notFound, FileServiceError.refused {
       return .missing
+    }
+  }
+}
+
+/// The limits shared by the native, older daemon and batched File service reads.
+public enum FileConfigRead {
+  public static let maxBytes = 64 * 1024
+
+  public static func validate(_ paths: [String]) throws {
+    guard paths.allSatisfy({ $0 == ".editorconfig" || $0.hasSuffix("/.editorconfig") }) else {
+      throw FileServiceError.refused("Expected an .editorconfig path.")
+    }
+  }
+
+  /// Keep at most two reads in flight: a deep folder must not take every read slot on the host.
+  public static func individually(_ paths: [String], from files: FileProviding) async throws
+    -> [Data?]
+  {
+    try validate(paths)
+    return try await withThrowingTaskGroup(of: (Int, Data?).self) { group in
+      var results = [Data?](repeating: nil, count: paths.count)
+      for (index, path) in paths.enumerated() {
+        if index >= 2, let (done, data) = try await group.next() { results[done] = data }
+        try Task.checkCancellation()
+        group.addTask {
+          do {
+            let file = try await files.readContents(path: path, maxBytes: maxBytes)
+            return (index, file.data)
+          } catch let error as FileServiceError {
+            // Older daemons report both Busy and per-file I/O errors as `.failed`.
+            switch error {
+            case .failed("too many reads in flight"),
+              .failed("too many earlier filesystem operations are still pending"):
+              throw error
+            default: return (index, nil)
+            }
+          }
+        }
+      }
+      for try await (index, data) in group { results[index] = data }
+      try Task.checkCancellation()
+      return results
     }
   }
 }

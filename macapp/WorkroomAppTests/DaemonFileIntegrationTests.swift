@@ -50,7 +50,176 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     } catch FileServiceError.writeUnsupported {
       XCTAssertEqual(FileSaveFailure(FileServiceError.writeUnsupported), .hostTooOld)
     }
-    XCTAssertFalse(fake.receivedExecs.contains { $0.contains("write") }, "no write was sent")
+    XCTAssertFalse(fake.receivedFileRequests.contains { $0.contains("write") }, "no write was sent")
+  }
+
+  /// Refuse newer versions as an older daemon does. A peer that just answers "1" to the first
+  /// probe doesn't exercise the intervening versions, including the previous app's version 5.
+  private func scriptedFiles(
+    version: Int, reply: @escaping @Sendable ([String: Any]) -> String
+  ) async throws -> (FakeDaemon, DaemonClient) {
+    let fake = try FakeDaemon(
+      version: DaemonHandshake.minFileVersion,
+      fileReplying: { json in
+        guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)),
+          let request = object as? [String: Any],
+          let asked = request["version"] as? Int
+        else { return "{}" }
+        if asked > version {
+          return #"{"version":1,"error":{"Unsupported":"unsupported file service version"}}"#
+        }
+        if request["method"] as? String == "capabilities" {
+          return #"{"version":\#(asked),"result":{"version":\#(asked),"#
+            + #""max_read_bytes":8388608,"max_subscriptions":64}}"#
+        }
+        return #"{"version":\#(asked),\#(reply(request))}"#
+      })
+    fakes.append(fake)
+    let connection = try await DaemonClient.connect(host: .local, socketPath: fake.socketPath)
+    connections.append(connection)
+    XCTAssertEqual(connection.fileVersion, version)
+    return (fake, connection)
+  }
+
+  func testOlderFileVersionsUseOrdinaryReadsWithTheirOwnLinkAndAccessRules() async throws {
+    let context = try await context(root())
+    let hash = FileContents.sha256(of: Data("x".utf8))
+    for version in 1...5 {
+      let (fake, connection) = try await scriptedFiles(version: version) { request in
+        XCTAssertEqual(request["version"] as? Int, version)
+        XCTAssertEqual(request["method"] as? String, "read")
+        XCTAssertNil(request["known_sha256"])
+        XCTAssertEqual(
+          request["symlinks"] as? String, version == 1 ? "follow_within_root" : "follow")
+        if request["path"] as? String == "gone/.editorconfig" {
+          return #""error":{"NotFound":"gone"}"#
+        }
+        XCTAssertEqual(request["max_bytes"] as? Int, request["path"] as? String == "x" ? 1 : 65536)
+        if version == 1 { return #""result":{"size":1,"content":"eA=="}"# }
+        return #""result":{"size":1,"content":"eA==","mode":420,"#
+          + #""writable":true,"sha256":"\#(hash)"}"#
+      }
+      XCTAssertEqual(fake.receivedFileRequests.count, 7 - version)
+      let files = try connection.files(context: context)
+      let check = try await files.checkContents(path: "x", maxBytes: 1, knownSHA256: hash)
+      XCTAssertEqual(
+        check,
+        .unchanged(
+          mode: version == 1 ? nil : 0o644,
+          access: version == 1 ? .readOnly(.hostTooOld) : .writable))
+      let configs = try await files.readConfigs(paths: ["gone/.editorconfig", ".editorconfig"])
+      XCTAssertEqual(configs, [nil, Data("x".utf8)])
+    }
+  }
+
+  func testLeasedFileReadsSendOneHashAndOrderedBatchesOfAtMostSixteen() async throws {
+    let hash = FileContents.sha256(of: Data("x".utf8))
+    let context = try await context(root())
+    let (fake, connection) = try await scriptedFiles(version: 6) { request in
+      XCTAssertEqual(request["root"] as? String, context.location.path)
+      if request["method"] as? String == "read" {
+        XCTAssertEqual(request["known_sha256"] as? String, hash)
+        XCTAssertEqual(request["symlinks"] as? String, "follow")
+        return #""result":{"size":1,"unchanged":true,"sha256":"\#(hash)","#
+          + #""mode":384,"writable":false,"unwritable":"outside"}"#
+      }
+      XCTAssertEqual(request["method"] as? String, "read_configs")
+      guard let paths = request["paths"] as? [String] else { return "{}" }
+      XCTAssertTrue((1...16).contains(paths.count))
+      let contents = paths.map { #""\#(Data($0.utf8).base64EncodedString())""# }
+      return #""result":{"contents":[\#(contents.joined(separator: ","))]}"#
+    }
+    let manager = HostConnectionManager()
+    let lease = try await manager.connect(host: .local) { connection }
+    let service = try await manager.files(context: context)
+    let files = LocalFallbackFileProvider(
+      primary: service, fallback: NativeFileProvider(context: context))
+    let check = try await files.checkContents(path: "x", maxBytes: 1, knownSHA256: hash)
+    XCTAssertEqual(check, .unchanged(mode: 0o600, access: .readOnly(.outsideWorkroom)))
+    let empty = try await files.readConfigs(paths: [])
+    XCTAssertEqual(empty, [])
+    let paths = (0..<17).map { "\($0)/.editorconfig" }
+    let configs = try await files.readConfigs(paths: paths)
+    XCTAssertEqual(configs, paths.map { Data($0.utf8) })
+    XCTAssertEqual(fake.receivedFileRequests.count, 4, "one probe, one check, two batches")
+    await manager.disconnect(lease)
+    do {
+      _ = try await service.readConfigs(paths: paths)
+      XCTFail("a stale lease cannot read rules")
+    } catch { XCTAssertEqual(error as? HostConnectionError, .staleGeneration) }
+    do {
+      _ = try await service.checkContents(path: "x", maxBytes: 1, knownSHA256: hash)
+      XCTFail("a stale lease cannot check a file")
+    } catch { XCTAssertEqual(error as? HostConnectionError, .staleGeneration) }
+  }
+
+  func testNoMatchWithoutTheRequestedHashAndCompleteMetadata() async throws {
+    let hash = FileContents.sha256(of: Data("x".utf8))
+    let (_, connection) = try await scriptedFiles(version: 6) { request in
+      let path = request["path"] as? String
+      let digest = path == "wrong" ? FileContents.sha256(of: Data()) : hash
+      let fields: String =
+        switch path {
+        case "missing": #""writable":true"#
+        case "conflict": #""mode":420,"writable":true,"unwritable":"file""#
+        case "noAccess": #""mode":420"#
+        case "content": #""mode":420,"writable":true,"content":"eA==""#
+        default: #""mode":420,"writable":true"#
+        }
+      return #""result":{"size":1,"unchanged":true,"sha256":"\#(digest)",\#(fields)}"#
+    }
+    let files = try await daemonFiles(root(), connection: connection)
+    for path in ["wrong", "missing", "conflict", "noAccess", "content", "oversize"] {
+      do {
+        _ = try await files.checkContents(
+          path: path, maxBytes: path == "oversize" ? 0 : 1, knownSHA256: hash)
+        XCTFail("accepted an invalid match: \(path)")
+      } catch {
+        XCTAssertEqual(error as? FileServiceError, .failed("Malformed unchanged file reply."))
+      }
+    }
+  }
+
+  func testBusyIsNotAMissingConfigOnEitherReadPath() async throws {
+    let context = try await context(root())
+    for version in [5, 6] {
+      let (_, connection) = try await scriptedFiles(version: version) { _ in
+        #""error":{"Busy":"too many reads in flight"}"#
+      }
+      let files = try connection.files(context: context)
+      do {
+        _ = try await files.readConfigs(paths: [".editorconfig"])
+        XCTFail("a busy host is not evidence that no rules apply")
+      } catch { XCTAssertEqual(error as? FileServiceError, .failed("too many reads in flight")) }
+    }
+  }
+
+  func testConditionalReadAndConfigParityWithNativeFiles() async throws {
+    let (connection, _) = try await connect()
+    let root = try root()
+    let outside = try self.root().appendingPathComponent("rules")
+    let limit = Data(repeating: 65, count: 65536)
+    try limit.write(to: outside)
+    try FileManager.default.createSymbolicLink(
+      at: root.appendingPathComponent(".editorconfig"), withDestinationURL: outside)
+    let folder = root.appendingPathComponent("sub")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try (limit + Data([66])).write(to: folder.appendingPathComponent(".editorconfig"))
+    let context = try await context(root)
+    let daemon = try connection.files(context: context)
+    let native: FileProviding = NativeFileProvider(context: context)
+    let paths = ["sub/.editorconfig", ".editorconfig", "gone/.editorconfig"]
+    for files in [daemon, native] {
+      let configs = try await files.readConfigs(paths: paths)
+      XCTAssertEqual(configs, [nil, limit, nil])
+      let file = try await files.readContents(path: ".editorconfig", maxBytes: limit.count)
+      let same = try await files.checkContents(
+        path: ".editorconfig", maxBytes: limit.count, knownSHA256: file.sha256)
+      XCTAssertEqual(same, .unchanged(mode: file.mode, access: .readOnly(.outsideWorkroom)))
+      let changed = try await files.checkContents(
+        path: ".editorconfig", maxBytes: limit.count, knownSHA256: FileContents.sha256(of: Data()))
+      XCTAssertEqual(changed, .changed(file))
+    }
   }
 
   /// A daemon that greets fine but answers `capabilities` with reads this client doesn't speak — a

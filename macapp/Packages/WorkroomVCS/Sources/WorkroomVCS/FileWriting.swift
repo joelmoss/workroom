@@ -52,6 +52,12 @@ public struct FileWriteResult: Equatable, Sendable, Decodable {
   }
 }
 
+/// A file tab's disk check. A matching hash needs no new copy of the bytes.
+public enum FileContentsCheck: Equatable, Sendable {
+  case unchanged(mode: UInt32?, access: FileAccess)
+  case changed(FileContents)
+}
+
 /// A file read for a file tab: its bytes, and what a save needs to know about it.
 public struct FileContents: Equatable, Sendable {
   public let data: Data
@@ -72,6 +78,10 @@ public struct FileContents: Equatable, Sendable {
   /// The lowercase hex SHA-256 of `data`, as the daemon's File service writes it.
   public static func sha256(of data: Data) -> String {
     SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+  }
+
+  public func checked(against knownSHA256: String) -> FileContentsCheck {
+    sha256 == knownSHA256 ? .unchanged(mode: mode, access: access) : .changed(self)
   }
 }
 

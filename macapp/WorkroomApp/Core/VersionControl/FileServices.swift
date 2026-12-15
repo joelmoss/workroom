@@ -333,6 +333,26 @@ struct LocalFallbackFileProvider: FileProviding {
     }
   }
 
+  func checkContents(path: String, maxBytes: Int, knownSHA256: String) async throws
+    -> FileContentsCheck
+  {
+    do {
+      return try await primary.checkContents(
+        path: path, maxBytes: maxBytes, knownSHA256: knownSHA256)
+    } catch is HostConnectionError {
+      return try await fallback.checkContents(
+        path: path, maxBytes: maxBytes, knownSHA256: knownSHA256)
+    }
+  }
+
+  func readConfigs(paths: [String]) async throws -> [Data?] {
+    do {
+      return try await primary.readConfigs(paths: paths)
+    } catch is HostConnectionError {
+      return try await fallback.readConfigs(paths: paths)
+    }
+  }
+
   func resolve(path: String) async throws -> String {
     do {
       return try await primary.resolve(path: path)
@@ -454,6 +474,16 @@ struct HostFileProvider: FileProviding {
     try await manager.perform(on: lease) {
       try await service.readContents(path: path, maxBytes: maxBytes)
     }
+  }
+  func checkContents(path: String, maxBytes: Int, knownSHA256: String) async throws
+    -> FileContentsCheck
+  {
+    try await manager.perform(on: lease) {
+      try await service.checkContents(path: path, maxBytes: maxBytes, knownSHA256: knownSHA256)
+    }
+  }
+  func readConfigs(paths: [String]) async throws -> [Data?] {
+    try await manager.perform(on: lease) { try await service.readConfigs(paths: paths) }
   }
   func resolve(path: String) async throws -> String {
     try await manager.perform(on: lease) { try await service.resolve(path: path) }
