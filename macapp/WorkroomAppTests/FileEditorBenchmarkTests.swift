@@ -84,6 +84,86 @@ final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
     func documentDidChangeSyntax(_ document: FileDocument) {}
   }
 
+  /// Leave one replacement unsaved, edit another line near EOF, then undo both.
+  /// Repeating the pair exercises the whole dirty interval, not just the first edit.
+  func testDistantEdits() throws {
+    for ascii in [true, false] {
+      let kind = ascii ? "ASCII" : "multilingual"
+      let document = FileDocument(
+        key: .init(directory: "/nowhere", path: "bench.txt", location: nil), owner: nil)
+      defer { document.close() }
+      document.apply(FileContents(data: bytes(8_000_000, ascii: ascii), access: .writable))
+      let view = TextView(string: document.snapshot)
+      let listener = Listener(document)
+      view.delegate = listener
+      document.attach(view, listener: listener)
+      defer { withExtendedLifetime(listener) {} }
+      let earlier = document.text.lineRange(
+        for: NSRange(location: document.length - 131_072, length: 0)
+      ).location
+      for _ in 0..<100 {
+        view.selectionManager.setSelectedRange(NSRange(location: earlier, length: 1))
+        view.insertText("x")
+        view.selectionManager.setSelectedRange(NSRange(location: document.length - 2, length: 1))
+        let edit = DispatchTime.now()
+        view.insertText("y")
+        record("\(kind) distant replacement ms", since: edit, budget: 4)
+        XCTAssertTrue(document.isDirty)
+        let undo = DispatchTime.now()
+        view.undoManager?.undo()
+        record("\(kind) distant undo still dirty ms", since: undo, budget: 4)
+        XCTAssertTrue(document.isDirty)
+        let clean = DispatchTime.now()
+        view.undoManager?.undo()
+        record("\(kind) distant undo to clean ms", since: clean, budget: 4)
+        XCTAssertFalse(document.isDirty)
+      }
+    }
+    report()
+  }
+
+  /// Eight misses arrive faster than one full scan. Measure the time to retire obsolete
+  /// workers independently of the last query, and CPU across the whole burst.
+  func testOverlappingFind() async throws {
+    func cpuMilliseconds() -> Double {
+      var usage = rusage()
+      getrusage(RUSAGE_SELF, &usage)
+      return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000
+        + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1000
+    }
+    let document = FileDocument(
+      key: .init(directory: "/nowhere", path: "bench.txt", location: nil), owner: nil)
+    defer { document.close() }
+    document.apply(FileContents(data: bytes(8_000_000), access: .writable))
+    document.edit(in: NSRange(location: 0, length: 0), with: "x")
+    let find = FileFindModel()
+    find.open()
+    find.setSource(document: document, key: 1)
+    for _ in 0..<11 {
+      var superseded: [Task<Void, Never>] = []
+      let cpu = cpuMilliseconds()
+      for index in 0..<8 {
+        find.setNeedle("not-present-\(index)")
+        superseded.append(try XCTUnwrap(find.pendingSearch))
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      let last = DispatchTime.now()
+      find.setNeedle("let")
+      let drain = Task { @MainActor in
+        for task in superseded { await task.value }
+        self.record("Find stale workers drained ms", since: last, budget: 15)
+      }
+      await find.pendingSearch?.value
+      record("Find final results ms", since: last)
+      await drain.value
+      samples["Find burst process CPU ms", default: []].append(cpuMilliseconds() - cpu)
+      XCTAssertEqual(find.matches.count, FileFind.matchCap)
+      XCTAssertEqual(find.currentMatch?.textRange, NSRange(location: 1, length: 3))
+    }
+    find.close()
+    report()
+  }
+
   func testBackupAndFind() async throws {
     let store = FileBackupStore(folder: try root())
     let documents = FileDocuments(backups: store, backupInterval: .seconds(60))

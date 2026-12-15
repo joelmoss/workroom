@@ -598,9 +598,9 @@ final class FileDocument {
   @ObservationIgnored private(set) var text = NSMutableString()
   /// The text as last loaded or saved: what `isDirty` compares with.
   @ObservationIgnored private var savedText: NSString = ""
-  /// Only this span of the current text can differ from the saved text. Outside it the
-  /// prefix and suffix still match, even while the lengths differ. Nil means no proof.
-  @ObservationIgnored private var editedSpan: NSRange?
+  /// Only these UTF-16 ranges can differ from the saved text. While lengths differ,
+  /// one span separates the matching prefix and suffix. Nil means no proof.
+  @ObservationIgnored private var editedSpans: [NSRange]?
   /// The hash of the bytes on disk as last loaded or saved: a save's guard.
   @ObservationIgnored private(set) var savedSHA256 = FileContents.sha256(of: Data())
   /// The file's permission bits as last loaded or saved: what a deleted file gets back (#897).
@@ -1284,12 +1284,11 @@ final class FileDocument {
   private func updateDirty(
     confirmedRevision: Int? = nil, change: (range: NSRange, length: Int)? = nil
   ) {
-    // Union in the coordinates before the edit, then move the end by the length change.
-    // A read, save or untracked replacement invalidates the proof.
-    editedSpan = change.flatMap { change in
-      guard let span = isDirty ? editedSpan?.union(change.range) : change.range else { return nil }
-      return NSRange(
-        location: span.location, length: span.length - change.range.length + change.length)
+    if let change {
+      trackEdit(in: change.range, length: change.length)
+    } else {
+      // A read, save or untracked replacement invalidates the proof.
+      editedSpans = nil
     }
     // Undo can return to the previous disk text while a different snapshot is on its way.
     // Keep the buffer in the close guard until we know which bytes actually landed.
@@ -1305,15 +1304,39 @@ final class FileDocument {
     if !dirty, case .changed = disk { Task { await checkDisk() } }
   }
 
+  private func trackEdit(in range: NSRange, length: Int) {
+    guard isDirty else {
+      editedSpans = [NSRange(location: range.location, length: length)]
+      return
+    }
+    guard let spans = editedSpans else { return }
+    if length != range.length || text.length != savedText.length {
+      // Offsets shifted. Union in pre-edit coordinates, then adjust the end.
+      let span = spans.reduce(range) { $0.union($1) }
+      editedSpans = [NSRange(location: span.location, length: span.length - range.length + length)]
+    } else if let index = spans.firstIndex(where: {
+      $0.location <= range.upperBound && range.location <= $0.upperBound
+    }) {
+      editedSpans?[index] = spans[index].union(range)
+    } else if spans.count < 64 {
+      // No offsets shifted: the gap between distant replacements is still identical.
+      editedSpans?.append(range)
+    } else {
+      editedSpans = nil
+    }
+  }
+
   /// Called only at equal lengths. Compare UTF-16 units literally, even when the edge of
   /// the edit is inside a composed character. Most replacements and undos touch one unit.
   private func matchesSavedText() -> Bool {
-    guard let span = editedSpan, span.length <= 4096 else {
+    guard let spans = editedSpans, spans.reduce(0, { $0 + $1.length }) <= 4096 else {
       return text.isEqual(to: savedText as String)
     }
-    for i in span.location..<span.upperBound
-    where text.character(at: i) != savedText.character(at: i) {
-      return false
+    for span in spans {
+      for i in span.location..<span.upperBound
+      where text.character(at: i) != savedText.character(at: i) {
+        return false
+      }
     }
     return true
   }

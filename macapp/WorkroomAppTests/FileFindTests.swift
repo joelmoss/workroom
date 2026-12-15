@@ -148,8 +148,7 @@ final class FileFindTests: XCTestCase {
   }
 
   func testDistantTextHitsCountOnlyLFAndKeepUTF16Offsets() {
-    // Put a surrogate pair across the block boundary. The search itself still spans the
-    // whole string, including a decomposed accent and the newline inside the first hit.
+    // Put a surrogate pair across the newline-counting block boundary.
     let prefix =
       String(repeating: "x", count: 8191) + "😀\r\n" + String(repeating: "a\n", count: 5000)
     let text = (prefix + "😀\re\u{301}\nz É\nz") as NSString
@@ -157,6 +156,16 @@ final class FileFindTests: XCTestCase {
     XCTAssertEqual(matches.map(\.line), [5001, 5002])
     XCTAssertEqual(matches.map(\.range), [3..<7, 2..<5])
     XCTAssertEqual(matches.last?.textRange, NSRange(location: text.length - 3, length: 3))
+  }
+
+  func testFindAcrossSearchBlocksPreservesUnicodeAndMultilineMatches() {
+    let prefix = String(repeating: "x", count: 128 * 1024 - 4)
+    let text = (prefix + "É\n😀e\u{301}\nÉ") as NSString
+    let matches = FileFind.matches(in: text, needle: "é")
+    XCTAssertEqual(matches.map(\.line), [0, 1, 2])
+    XCTAssertEqual(matches.map(\.range), [prefix.count..<(prefix.count + 1), 2..<4, 0..<1])
+    let across = FileFind.matches(in: text, needle: "é\n😀É")
+    XCTAssertEqual(across.map(\.textRange), [NSRange(location: prefix.count, length: 6)])
   }
 
   @MainActor func testDocumentSearchTakesAnImmutableRevisionAndKeepsTheSelectedHitOnEdit() async {

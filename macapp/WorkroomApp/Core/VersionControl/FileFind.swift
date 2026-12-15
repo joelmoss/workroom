@@ -58,12 +58,29 @@ enum FileFind {
     var units = [unichar](repeating: 0, count: min(8192, text.length))
     var counted = 0
     var searchStart = 0
+    // Foundation can't cancel a range search in progress. For single-line queries
+    // split at LF, never at an arbitrary UTF-16 offset: a case-insensitive hit can
+    // span more units than the needle (e.g. a decomposed accent).
+    let block = 128 * 1024
+    var searchEnd = needle.utf8.contains(0x0A) ? text.length : 0
     while searchStart < text.length, result.count < matchCap {
       guard !Task.isCancelled else { return [] }
+      if searchStart == searchEnd {
+        searchEnd = text.length
+        if text.length - searchStart > block {
+          let newline = text.range(
+            of: "\n", options: [.literal, .backwards],
+            range: NSRange(location: searchStart, length: block))
+          if newline.location != NSNotFound { searchEnd = newline.upperBound }
+        }
+      }
       let hit = text.range(
         of: needle, options: .caseInsensitive,
-        range: NSRange(location: searchStart, length: text.length - searchStart))
-      guard hit.location != NSNotFound else { break }
+        range: NSRange(location: searchStart, length: searchEnd - searchStart))
+      guard hit.location != NSNotFound else {
+        searchStart = searchEnd
+        continue
+      }
       while counted < hit.location {
         guard !Task.isCancelled else { return [] }
         let length = min(units.count, hit.location - counted)

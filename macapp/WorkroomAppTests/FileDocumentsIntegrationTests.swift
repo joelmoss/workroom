@@ -109,6 +109,23 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertTrue(document.isDirty)
   }
 
+  func testDistantReplacementsStillCompareEveryRangeAfterOffsetsShift() async throws {
+    let original = "a" + String(repeating: "x", count: 8192) + "😀"
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data(original.utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(8193..<8195), with: "😁")
+    document.edit(in: NSRange(0..<1), with: "A")
+    document.edit(in: NSRange(8193..<8195), with: "😀")
+    XCTAssertTrue(document.isDirty, "the earlier replacement remains")
+    document.edit(in: NSRange(4096..<4096), with: "z")
+    document.edit(in: NSRange(0..<1), with: "a")
+    document.edit(in: NSRange(4097..<4098), with: "")
+    XCTAssertTrue(document.isDirty, "lengths match but the inserted z remains")
+    document.edit(in: NSRange(4096..<4097), with: "x")
+    XCTAssertFalse(document.isDirty)
+  }
+
   /// Include the daemon round trip, but distinguish time waiting for it from time the editor
   /// can't respond. Each sample changes one character near EOF in a file with save rules.
   func testLargeFileSaveAndReloadBenchmark() async throws {
