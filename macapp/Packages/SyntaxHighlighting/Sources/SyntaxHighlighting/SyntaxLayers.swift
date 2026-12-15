@@ -316,7 +316,9 @@ final class SyntaxLayers {
 
   deinit {
     let cleanup = Cleanup(tree: host.tree, regions: regions, states: states, parser: parser)
-    if Thread.isMainThread {
+    // A superseded Markdown build may already own many complete parts. Let its replacement
+    // start without waiting for every embedded tree to be destroyed.
+    if Thread.isMainThread || (host.loaded.grammar == .markdown && Task.isCancelled) {
       Self.cleanupQueue.async { cleanup.destroy() }
     } else {
       // Background parses can reclaim their memory immediately, without queuing behind others.
