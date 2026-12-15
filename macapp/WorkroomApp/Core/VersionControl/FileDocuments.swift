@@ -680,11 +680,34 @@ final class FileDocument {
     weak var listener: (any FileDocumentView)?
   }
 
-  /// Larger snapshots cost more to copy and parse. Use the buffer's constant-time length
-  /// rather than counting bytes on every keystroke.
-  var reparseDelay: Duration {
-    length <= 1024 * 1024 ? .milliseconds(100) : .milliseconds(250)
+  /// Learn the cost of copying and incrementally parsing this buffer, not the much
+  /// more expensive first parse. Group rapid edits when a parse would barely finish
+  /// before the next key. A pause returns to the single-edit delay.
+  struct ParsePacing {
+    private var cost: Duration?
+    private var lastEdit: ContinuousClock.Instant?
+
+    mutating func record(_ elapsed: Duration) {
+      cost = cost.map { ($0 + elapsed) / 2 } ?? elapsed
+    }
+
+    mutating func delay(length: Int, at now: ContinuousClock.Instant) -> Duration {
+      defer { lastEdit = now }
+      // Use the constant-time UTF-16 length until there's a sample. Bound the
+      // influence of an unusually slow edit or a busy worker pool.
+      let estimate = cost ?? .milliseconds(min(80, length / 20_000))
+      let pause = min(.milliseconds(100), max(.milliseconds(32), estimate + estimate / 4))
+      guard let lastEdit else { return pause }
+      let gap = now - lastEdit
+      if gap < .milliseconds(85) || (gap < .milliseconds(150) && estimate >= .milliseconds(20)) {
+        return max(pause, gap + .milliseconds(20))
+      }
+      return pause
+    }
   }
+
+  @ObservationIgnored private var pacing = ParsePacing()
+  @ObservationIgnored private(set) var reparseDelay = Duration.zero
   /// The largest file read: `FileContentLoader.maxBytes`, the File service's ceiling.
   static let maxBytes = FileContentLoader.maxBytes
   nonisolated static let byteOrderMarkBytes = Data([0xEF, 0xBB, 0xBF])
@@ -1305,7 +1328,8 @@ final class FileDocument {
     }
     // Formatting and reloads already have the complete immutable text. Only typing needs
     // to wait for a pause before taking another snapshot.
-    scheduleParse(after: source == nil ? reparseDelay : .zero, source: source)
+    reparseDelay = source == nil && grammar != nil ? pacing.delay(length: length, at: .now) : .zero
+    scheduleParse(after: reparseDelay, source: source)
   }
 
   private func updateDirty(
@@ -1495,6 +1519,7 @@ final class FileDocument {
 
   fileprivate func releaseSyntax() {
     cancelParse()
+    pacing = ParsePacing()
     syntax = nil
     parseSeed = nil
     editsSinceParse = nil
@@ -1513,6 +1538,7 @@ final class FileDocument {
         guard (try? await Task.sleep(for: delay)) != nil else { return }
       }
       guard !Task.isCancelled, self?.revision == revision else { return }
+      let start = ContinuousClock.now
       let previous = self?.parseSeed
       let snapshot = source == nil ? self.map(TextSnapshot.init) : nil
       let worker = Task.detached(priority: .userInitiated) { () -> SyntaxDocument? in
@@ -1527,6 +1553,9 @@ final class FileDocument {
         worker.cancel()
       }
       guard let self, !Task.isCancelled, self.revision == revision else { return }
+      if delay > .zero, previous != nil, parsed != nil {
+        self.pacing.record(ContinuousClock.now - start)
+      }
       self.parse = nil
       self.syntax = parsed
       self.parseSeed = parsed

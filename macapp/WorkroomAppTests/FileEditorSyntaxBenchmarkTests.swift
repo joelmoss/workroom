@@ -73,6 +73,8 @@ final class FileEditorSyntaxBenchmarkTests: DaemonFileIntegrationTestCase {
     var incremental: [Double] = []
     var publications = 0
     for _ in 0..<7 {
+      // Each trial starts after a pause, regardless of how quickly the last one settled.
+      try await Task.sleep(for: .milliseconds(160))
       // Replace a different default argument each time. Both inputs change the token's length.
       let match = document.text.range(
         of: "width: Int = 80", options: [],
@@ -95,7 +97,7 @@ final class FileEditorSyntaxBenchmarkTests: DaemonFileIntegrationTestCase {
       // typed digit, not a draw call or a capture from the preceding revision.
       let last = start + digits.utf16.count - 1
       XCTAssertNil(table.colour(at: last))
-      try await Task.sleep(for: document.reparseDelay)
+      await document.parse?.value
       let deadline = lastEdit + .seconds(5)
       while table.colour(at: last) != number, ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(1))
@@ -136,7 +138,7 @@ final class FileEditorSyntaxBenchmarkTests: DaemonFileIntegrationTestCase {
       "editor syntax Swift \(source.utf8.count) bytes, \(kind): n=\(latency.count), "
         + "initial apply to syntax \((first - initial) / .milliseconds(1)) ms, "
         + "publications=\(publications), last edit to syntax median \(median) ms, "
-        + "to colour median \(colour) ms, configured pause \(delay) ms, "
+        + "to colour median \(colour) ms, final pause \(delay) ms, "
         + "incremental parse alone median \(parse) ms")
   }
 
@@ -216,8 +218,7 @@ final class FileEditorSyntaxBenchmarkTests: DaemonFileIntegrationTestCase {
     print(
       "\(label) sha256=\(FileContents.sha256(of: data)), initial prepared apply (n=1): "
         + "syntax \((published - initial) / .milliseconds(1)) ms, "
-        + "visible table \((coloured - initial) / .milliseconds(1)) ms, process CPU \(cpu) ms, "
-        + "configured pause \(document.reparseDelay / .milliseconds(1)) ms")
+        + "visible table \((coloured - initial) / .milliseconds(1)) ms, process CPU \(cpu) ms")
 
     let bitmap = try XCTUnwrap(
       CGContext(
@@ -230,12 +231,11 @@ final class FileEditorSyntaxBenchmarkTests: DaemonFileIntegrationTestCase {
     let pixels = try XCTUnwrap(bitmap.data).assumingMemoryBound(to: UInt8.self)
     XCTAssertTrue((0..<(bitmap.bytesPerRow * bitmap.height)).contains { pixels[$0] != 0 })
 
-    // Replace the last digit, then the literal, then type the entire assignment. At 125 ms
-    // between keys the two file sizes straddle today's 100/250 ms pauses.
+    // Replace the last digit, then the literal, then type the entire assignment.
     let scenarios: [(String, Int, Int, [String])] = [
       ("single", 0, end - 1, ["3", "4", "5", "6", "7"]),
       ("burst", 60, end - 4, ["16384", "32768", "65536", "32768", "16384"]),
-      // Just past the large-file delay: a new key can interrupt work already in flight.
+      // Slower typing where even a large file has time to update between keys.
       ("paced", 300, end - 4, ["8192", "1024", "2048", "4096", "8192"]),
       (
         "sustained", 125, assignment.location,
@@ -250,6 +250,7 @@ final class FileEditorSyntaxBenchmarkTests: DaemonFileIntegrationTestCase {
       let edits = document.edits
       listener.publications.removeAll()
       for input in trials {
+        try await Task.sleep(for: .milliseconds(160))
         let previous = try XCTUnwrap(document.syntax)
         view.selectionManager.setSelectedRange(NSRange(location: start, length: end - start))
         let cpuStart = processMilliseconds()
