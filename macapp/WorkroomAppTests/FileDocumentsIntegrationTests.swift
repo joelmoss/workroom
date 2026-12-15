@@ -85,6 +85,30 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
 
   // MARK: Saving
 
+  func testDirtyStateAcrossDistantEditsAndLengthChanges() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("a😀bcd".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    func edit(_ start: Int, _ length: Int, _ string: String) {
+      document.edit(in: NSRange(location: start, length: length), with: string)
+    }
+    edit(5, 1, "D")
+    edit(1, 2, "")
+    edit(0, 0, "😀")
+    XCTAssertTrue(document.isDirty)
+    edit(0, 3, "a😀")
+    XCTAssertTrue(document.isDirty, "the last character still differs")
+    edit(5, 1, "d")
+    XCTAssertFalse(document.isDirty)
+    edit(1, 2, "😁")
+    await saved(document)
+    edit(0, 1, "A")
+    edit(0, 1, "a")
+    XCTAssertFalse(document.isDirty, "edits now compare with the new saved text")
+    edit(1, 2, "😀")
+    XCTAssertTrue(document.isDirty)
+  }
+
   /// Include the daemon round trip, but distinguish time waiting for it from time the editor
   /// can't respond. Each sample changes one character near EOF in a file with save rules.
   func testLargeFileSaveAndReloadBenchmark() async throws {
