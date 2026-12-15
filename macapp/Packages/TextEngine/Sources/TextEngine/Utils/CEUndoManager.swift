@@ -18,6 +18,7 @@ public class CEUndoManager: UndoManager {
   /// Represents a group of mutations that should be treated as one mutation when undoing/redoing.
   private struct UndoGroup {
     var mutations: [Mutation]
+    let isDiskReload: Bool
   }
 
   /// A single undo mutation.
@@ -31,6 +32,9 @@ public class CEUndoManager: UndoManager {
 
   override public var isUndoing: Bool { _isUndoing }
   override public var isRedoing: Bool { _isRedoing }
+
+  /// All views sharing this history see the same origin while their line indexes update.
+  private(set) var isReplayingDiskReload = false
 
   override public var undoCount: Int { undoStack.count }
   override public var redoCount: Int { redoStack.count }
@@ -77,6 +81,7 @@ public class CEUndoManager: UndoManager {
 
     _isUndoing = true
     NotificationCenter.default.post(name: .NSUndoManagerWillUndoChange, object: self)
+    isReplayingDiskReload = item.isDiskReload
     textView.textStorage.beginEditing()
     for mutation in item.mutations.reversed() {
       textView.replaceCharacters(
@@ -86,6 +91,7 @@ public class CEUndoManager: UndoManager {
       )
     }
     textView.textStorage.endEditing()
+    isReplayingDiskReload = false
 
     updateSelectionsForMutations(mutations: item.mutations.map { $0.mutation })
     textView.scrollSelectionToVisible()
@@ -109,6 +115,7 @@ public class CEUndoManager: UndoManager {
     _isRedoing = true
     NotificationCenter.default.post(name: .NSUndoManagerWillRedoChange, object: self)
     textView.selectionManager.removeCursors()
+    isReplayingDiskReload = item.isDiskReload
     textView.textStorage.beginEditing()
     for mutation in item.mutations {
       textView.replaceCharacters(
@@ -118,6 +125,7 @@ public class CEUndoManager: UndoManager {
       )
     }
     textView.textStorage.endEditing()
+    isReplayingDiskReload = false
 
     updateSelectionsForMutations(mutations: item.mutations.map { $0.inverse })
     textView.scrollSelectionToVisible()
@@ -183,23 +191,25 @@ public class CEUndoManager: UndoManager {
     // - A group exists
     // - We're not direct to break the current group
     // - We're forced grouping OR we automagically detect we can group.
-    if !undoStack.isEmpty,
+    // Undoing a later edit can expose a reload again. Never merge typing into it.
+    if undoStack.last?.isDiskReload == false,
       let lastMutation = undoStack.last?.mutations.last,
       !shouldBreakNextGroup,
       isGrouping || shouldContinueGroup(newMutation, lastMutation: lastMutation)
     {
       undoStack[undoStack.count - 1].mutations.append(newMutation)
     } else {
-      undoStack.append(UndoGroup(mutations: [newMutation]))
+      undoStack.append(UndoGroup(mutations: [newMutation], isDiskReload: false))
       shouldBreakNextGroup = false
     }
     redoStack.removeAll()
   }
 
-  /// Registers `mutation` of a text no view shows, with the `replaced` text it took out, as an undo
-  /// step of its own: a buffer changed while none of its views is open keeps its history, and a
-  /// view that takes this manager later can undo it.
-  public func registerDetachedMutation(_ mutation: TextMutation, replaced: String) {
+  /// A replacement made by the buffer itself, even when no view is attached. Only a disk
+  /// reload changes the line ending Return types when this step is undone or redone.
+  public func registerBufferMutation(
+    _ mutation: TextMutation, replaced: String, isDiskReload: Bool
+  ) {
     removeAllActions()
     guard !isUndoing, !isRedoing, !isDisabled else { return }
     let insertedLength = (mutation.string as NSString).length
@@ -207,7 +217,9 @@ public class CEUndoManager: UndoManager {
       string: replaced,
       range: NSRange(location: mutation.range.location, length: insertedLength),
       limit: mutation.limit - mutation.range.length + insertedLength)
-    undoStack.append(UndoGroup(mutations: [Mutation(mutation: mutation, inverse: inverse)]))
+    undoStack.append(
+      UndoGroup(
+        mutations: [Mutation(mutation: mutation, inverse: inverse)], isDiskReload: isDiskReload))
     shouldBreakNextGroup = true
     redoStack.removeAll()
   }

@@ -202,7 +202,7 @@ The **Editor** menu works on the file tab you are typing in. Its items are off i
 
 Indent and Outdent have no shortcut until you give them one in [Settings ▸ Shortcuts](settings.md#shortcuts); <kbd>⌘[</kbd> and <kbd>⌘]</kbd> stay **Back** and **Forward**.
 
-- <kbd>Return</kbd> starts the new line with the indentation of the line before it. If another program changes the file's line endings from LF to CRLF or back, <kbd>Return</kbd> uses the new line endings once the file reloads.
+- <kbd>Return</kbd> starts the new line with the indentation of the line before it. If another program changes the file's line endings from LF to CRLF or back, <kbd>Return</kbd> uses the new line endings once the file reloads. Undoing or redoing the reload changes which line ending <kbd>Return</kbd> uses. Undoing or redoing a typing edit or paste keeps it the same.
 - <kbd>Tab</kbd> with lines selected indents them, and <kbd>⇧Tab</kbd> outdents them. With nothing selected, <kbd>Tab</kbd> adds spaces to the next indent stop, or one tab when the file indents with tabs, and <kbd>⇧Tab</kbd> outdents the line. <kbd>Tab</kbd> with part of one line selected replaces it.
 - **Toggle Comment** puts the comment marker at the indentation of the least indented line, and leaves blank lines alone. If some lines are commented and some not, it comments all of them. CSS, HTML and Markdown have only block comments, so it wraps the selection in one, and pressing it again takes it off. Those comments can't hold another, so it beeps when the lines already have one. JSON has no comments, so it beeps. One **Edit ▸ Undo** undoes it.
 - With the cursor next to a bracket, `(`, `[` or `{`, it and the bracket that matches it are shaded. Brackets in strings and comments don't count.

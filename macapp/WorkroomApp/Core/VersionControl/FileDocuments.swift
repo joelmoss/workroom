@@ -896,27 +896,21 @@ final class FileDocument {
     for view in views { view.textView?.isEditable = isEditable }
   }
 
-  /// Record the replacement in one view, or the buffer's own history if none is open.
+  /// Record one replacement in the buffer's history, whether or not a view is open.
   private func replace(
     in range: NSRange, with replacement: String, fromDisk: Bool, source: String? = nil
   ) {
     guard range.length > 0 || !replacement.isEmpty else { return }
-    let recorder = views.first { $0.textView != nil }?.textView
     isReloading = fromDisk
     defer { isReloading = false }
-    if recorder == nil {
-      undoManager.registerDetachedMutation(
-        TextMutation(string: replacement, range: range, limit: text.length),
-        replaced: text.substring(with: range))
-    }
-    undoManager.beginUndoGrouping()
+    undoManager.registerBufferMutation(
+      TextMutation(string: replacement, range: range, limit: text.length),
+      replaced: text.substring(with: range), isDiskReload: fromDisk)
     text.replaceCharacters(in: range, with: replacement)
     for view in views {
-      view.textView?.applyMirroredEdit(
-        in: range, with: replacement, registersUndo: view.textView === recorder)
+      view.textView?.applyMirroredEdit(in: range, with: replacement)
       if fromDisk { view.textView?.layoutManager.refreshLineEnding() }
     }
-    undoManager.endUndoGrouping()
     edited(source: source)
   }
 
