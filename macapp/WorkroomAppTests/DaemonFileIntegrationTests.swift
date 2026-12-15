@@ -791,7 +791,11 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
         XCTAssertEqual(request["expected_sha256"] as? String, FileContents.sha256(of: base))
         let hash = FileContents.sha256(of: target)
         XCTAssertEqual(request["payload_sha256"] as? String, hash)
-        if first { XCTAssertEqual(gate.wait(timeout: .now() + 10), .success) }
+        if first {
+          XCTAssertEqual(
+            gate.wait(timeout: .now() + 10), .success,
+            "Timed out waiting for the queued save and later typing to release the first reply")
+        }
         return #""result":{"size":\#(target.count),"sha256":"\#(hash)","mode":420}"#
       default: return #""error":{"Unsupported":"no watch"}"#
       }
@@ -812,7 +816,7 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     while writes.withLock({ $0 == 0 }), ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(5))
     }
-    XCTAssertEqual(writes.withLock { $0 }, 1)
+    XCTAssertEqual(writes.withLock { $0 }, 1, "Timed out waiting for the first remote delta write")
     append("B  \r\n")
     document.save()
     append("C")
