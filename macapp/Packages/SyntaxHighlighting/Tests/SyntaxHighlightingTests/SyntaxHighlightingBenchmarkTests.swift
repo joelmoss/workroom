@@ -182,6 +182,75 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
     try writeReport()
   }
 
+  /// Time constructing the snapshot and its first visible query separately. Check the screen
+  /// against a fresh parse for both content edits and changes to the block structure.
+  func testMarkdownEditTimings() throws {
+    for size in [1, 8] {
+      let source = Self.markdownSource(bytes: size * 1_000_000)
+      let previous = try XCTUnwrap(SyntaxDocument(content: source, grammar: .markdown))
+      let middle = source.index(source.startIndex, offsetBy: source.count / 2)
+      for (name, from, to) in [
+        ("prose", "**why**", "**whys**"),
+        ("list item", "two **bold**", "two **boldest**"),
+        ("fence language", "```swift", "```python"),
+        ("new heading", "Call `load", "### Call `load"),
+      ] {
+        let match = try XCTUnwrap(source.range(of: from, range: middle..<source.endIndex))
+        let edited = source.replacingCharacters(in: match, with: to)
+        let location = match.lowerBound.utf16Offset(in: source)
+        let screen = NSRange(location: location - 4096, length: 8192)
+        let expected = try XCTUnwrap(SyntaxDocument(content: edited, grammar: .markdown))
+          .captures(in: screen)
+        XCTAssertFalse(expected.isEmpty)
+        var build: [Double] = []
+        var query: [Double] = []
+        for _ in 0..<Self.samples {
+          let start = DispatchTime.now().uptimeNanoseconds
+          let next = SyntaxDocument(content: edited, grammar: .markdown, previous: previous)
+          let built = DispatchTime.now().uptimeNanoseconds
+          let captures = next?.captures(in: screen)
+          query.append(Double(DispatchTime.now().uptimeNanoseconds - built) / 1e6)
+          build.append(Double(built - start) / 1e6)
+          XCTAssertEqual(captures, expected)
+        }
+        record("markdown \(size) MB \(name)", build, spans: 0)
+        record("markdown \(size) MB \(name) screen", query, spans: expected.count)
+      }
+    }
+    for line in lines { print(line) }
+    try writeReport()
+  }
+
+  /// A single large example rather than thousands of small ones: the edited layer itself
+  /// has to be reparsed in this case.
+  func testLargeFenceEditTimings() throws {
+    for size in [1, 8] {
+      let source = "```swift\n" + Self.swiftSource(bytes: size * 1_000_000) + "\n```\n"
+      let startBuild = DispatchTime.now().uptimeNanoseconds
+      let previous = try XCTUnwrap(SyntaxDocument(content: source, grammar: .markdown))
+      record(
+        "markdown \(size) MB fence initial",
+        [Double(DispatchTime.now().uptimeNanoseconds - startBuild) / 1e6], spans: 0)
+      let middle = source.index(source.startIndex, offsetBy: source.count / 2)
+      let number = try XCTUnwrap(source.range(of: "width: Int = ", range: middle..<source.endIndex))
+        .upperBound
+      var edited = source
+      edited.insert("1", at: number)
+      let range = NSRange(location: number.utf16Offset(in: source), length: 3)
+      var elapsed: [Double] = []
+      for _ in 0..<Self.samples {
+        let start = DispatchTime.now().uptimeNanoseconds
+        let document = SyntaxDocument(content: edited, grammar: .markdown, previous: previous)
+        elapsed.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
+        let result = try XCTUnwrap(document)
+        XCTAssertTrue(result.captures(in: range).contains { $0.capture.hasPrefix("number") })
+      }
+      record("markdown \(size) MB single large fence", elapsed, spans: 0)
+    }
+    for line in lines { print(line) }
+    try writeReport()
+  }
+
   // MARK: - Fixtures
 
   /// Repeats a varied Swift snippet, each copy with its own names, until `bytes` is reached.

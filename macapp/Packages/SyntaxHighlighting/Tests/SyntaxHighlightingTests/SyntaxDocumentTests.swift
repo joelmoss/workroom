@@ -148,7 +148,11 @@ final class SyntaxDocumentTests: XCTestCase {
     let previous = try XCTUnwrap(SyntaxDocument(content: text, grammar: .markdown))
     let inserted = "New paragraph.\n\n" + text
     let deleted = String(text.dropFirst("A **word**.\n\n".count))
-    let variants = [text, inserted, deleted]
+    let variants = [
+      text, inserted, deleted,
+      text.replacingCharacters(in: try XCTUnwrap(text.range(of: "word")), with: "words"),
+      text.replacingCharacters(in: try XCTUnwrap(text.range(of: "42")), with: "\"😀\""),
+    ]
     let expected = variants.map { wholeFileCaptures($0, grammar: .markdown) }
     DispatchQueue.concurrentPerform(iterations: 24) { index in
       let i = index % variants.count
@@ -158,6 +162,57 @@ final class SyntaxDocumentTests: XCTestCase {
         : SyntaxDocument(content: variants[i], grammar: .markdown, previous: previous)
       let range = NSRange(location: 0, length: variants[i].utf16.count)
       XCTAssertEqual(snapshot?.captures(in: range), expected[i])
+    }
+  }
+
+  func testMarkdownContentEditsAndStructuralChangesMatchFreshSnapshots() throws {
+    let fence = "```swift\nlet value = 42\nprint(value)\n```\n"
+    let quote = "> **first\n> second** with `code`\n"
+    var text =
+      "A **word** in a paragraph\nand another line.\n\n" + fence + "\n" + quote
+      + "\n- a list\n- with `code`\n\n" + fence
+    var previous = try XCTUnwrap(SyntaxDocument(content: text, grammar: .markdown))
+    for (from, to) in [
+      ("word", "wordy"), ("wordy", "café 🥐"), ("paragraph", "paragraph and *more*"),
+      ("line.", "line. With a [link](url)"), ("another", "one"), ("and one", "> one"),
+      ("42", "\"🐈\""), ("print(value)", "print(\"```\", value)"),
+      ("swift", "python"), ("python", "unknown"), ("unknown", "js"), ("js", "swift"),
+      ("swift", "swift extra"), ("extra", "`"), ("swift `\n", "swift\n"),
+      ("- a list", "1. a list"), ("second", "last"), ("`code`", "~~code~~"),
+      ("A **", "# **"), ("# **", "A **"), ("A **", "A | **"),
+      ("paragraph", "paragraph\n---"), ("with `code`", "with **emphasis**"),
+    ] {
+      let range = try XCTUnwrap(text.range(of: from), from)
+      text.replaceSubrange(range, with: to)
+      let next = try XCTUnwrap(
+        SyntaxDocument(content: text, grammar: .markdown, previous: previous))
+      let whole = NSRange(location: 0, length: text.utf16.count)
+      XCTAssertEqual(next.captures(in: whole), wholeFileCaptures(text, grammar: .markdown), text)
+      previous = next
+    }
+  }
+
+  /// Small edits near block boundaries can change a title's extent or reinterpret later lines.
+  func testMarkdownBoundaryEditsMatchFreshParsesThroughTheFollowingFence() throws {
+    let tail = "\n\n> **tail**\n\n```swift\nlet tail = 12\n```\n"
+    for (before, after) in [
+      ("# heading\nfoo", "# heading \nfoo"),
+      ("hello\rworld", "hello\r# world"),
+      ("```swift\nlet x = 1\rabc\n```", "```swift\nlet x = 1\r```\n```"),
+      ("a|b\n---|---", "a b\n---|---"),
+      ("[foo]:\nurl here", "[foo]:\nurl"),
+      ("- one **word**", "- one **longer word**"),
+      ("> a *quote*\r\n> over two lines", "> a `quote`\r\n> over two lines"),
+      ("~~~swift\r\nlet x = 1\r\n~~~", "~~~swift\r\nlet x = \"é😀\"\r\n~~~"),
+      ("> ```swift\n> let x = 1\n> ```", "> ```swift\n> let x = 1\n  ```"),
+      ("```swift\nlet x = 1\n```", "```swift\nlet x = 1\n``"),
+    ] {
+      let previous = try XCTUnwrap(SyntaxDocument(content: before + tail, grammar: .markdown))
+      let text = after + tail
+      let next = try XCTUnwrap(
+        SyntaxDocument(content: text, grammar: .markdown, previous: previous))
+      let whole = NSRange(location: 0, length: text.utf16.count)
+      XCTAssertEqual(next.captures(in: whole), wholeFileCaptures(text, grammar: .markdown), text)
     }
   }
 
@@ -196,7 +251,7 @@ final class SyntaxDocumentTests: XCTestCase {
 /// The UTF-16 ↔ UTF-8 offset index a document converts with.
 final class TextOffsetIndexTests: XCTestCase {
   func testItConvertsBothWaysAcrossMultiByteText() {
-    let text = String(repeating: "aé😀\n", count: 3_000)
+    let text = String(repeating: "some ASCII before é😀\n", count: 1_000)
     let index = TextOffsetIndex(Array(text.utf8), checkpointEvery: 64)
     var utf8 = 0
     var utf16 = 0

@@ -150,20 +150,26 @@ public final class SyntaxHighlighter: @unchecked Sendable {
     guard !bytes.isEmpty, let parser = ts_parser_new() else { return nil }
     defer { ts_parser_delete(parser) }
     guard ts_parser_set_language(parser, language) else { return nil }
+    return parse(bytes, with: parser, oldTree: oldTree, cancellable: cancellable)
+  }
+
+  static func parse(
+    _ bytes: [UInt8], with parser: OpaquePointer, oldTree: OpaquePointer?, cancellable: Bool
+  ) -> OpaquePointer? {
     if let oldTree {
-      if let tree = parse(bytes, with: parser, oldTree: oldTree, cancellable: cancellable) {
+      if let tree = read(bytes, with: parser, oldTree: oldTree, cancellable: cancellable) {
         return tree
       }
       if cancellable && Task.isCancelled { return nil }
       ts_parser_reset(parser)
     }
-    return parse(bytes, with: parser, cancellable: cancellable)
+    return read(bytes, with: parser, cancellable: cancellable)
   }
 
   /// The string convenience API has no progress callback. Give the parser the same contiguous
   /// UTF-8 input for the duration of the synchronous call, with cancellation for file tab builds.
   /// Whole-file diff results and lazy inline trees are cached, so never interrupt those.
-  static func parse(
+  private static func read(
     _ bytes: [UInt8], with parser: OpaquePointer, oldTree: OpaquePointer? = nil, cancellable: Bool
   ) -> OpaquePointer? {
     return bytes.withUnsafeBufferPointer { buffer in
