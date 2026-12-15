@@ -206,14 +206,17 @@ final class StatusCommandRunnerTests: XCTestCase {
           + "\(took)s of \(Int(timeout))s, stderr: \(r.stderr)"
       )
     }
-    // Setup, not what's tested: 30 s, so a loaded CI runner's slow git isn't read as a failure
-    // (CODING_STANDARDS.md, "Time budgets survive a busy CI runner").
+    // In CI the first git commands stalled for up to 84 s while other packages built.
+    // Give setup a shared budget. The worktree probes below keep their own shorter limits.
+    let deadline = ContinuousClock.now + .seconds(120)
     for args in [
       ["init", "-q"], identity + ["commit", "-q", "--allow-empty", "-m", "root"],
       ["worktree", "add", "-q", workroom.path],
     ] {
-      let (r, said) = await git(args, in: project, timeout: 30)
-      XCTAssertTrue(r.ok, said)
+      let remaining = (deadline - ContinuousClock.now) / .seconds(1)
+      guard remaining > 0 else { return XCTFail("Git setup exceeded 120 s before \(args)") }
+      let (r, said) = await git(args, in: project, timeout: remaining)
+      guard r.ok else { return XCTFail(said) }
     }
 
     let (top, topSaid) = await git(["rev-parse", "--show-toplevel"], in: workroom, timeout: 10)
