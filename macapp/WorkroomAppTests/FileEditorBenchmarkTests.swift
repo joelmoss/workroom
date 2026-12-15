@@ -119,6 +119,47 @@ final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
     report()
   }
 
+  /// Restore the first unsaved edit near EOF, including the local read and the undo step.
+  func testBackupRestore() async throws {
+    let folder = try gitRepo()
+    let data = bytes(8_000_000)
+    try data.write(to: folder.appendingPathComponent("bench.txt"))
+    let key = FileDocuments.Key(directory: folder.path, path: "bench.txt", location: nil)
+    let backup = FileBackup(
+      key: key, text: String(decoding: data.dropLast(2), as: UTF8.self) + "b\n",
+      baseSHA256: FileContents.sha256(of: data), byteOrderMark: false, mode: nil, deleted: false)
+    let router = RepositoryRouter(localFiles: nil)
+    for _ in 0..<7 {
+      let documents = FileDocuments(router: router)
+      let document = documents.document(for: key)
+      let start = DispatchTime.now()
+      var last = start.uptimeNanoseconds
+      var gap: UInt64 = 0
+      func tick() {
+        let now = DispatchTime.now().uptimeNanoseconds
+        gap = max(gap, now - last)
+        last = now
+      }
+      let ticker = Task { @MainActor in
+        while !Task.isCancelled {
+          try? await Task.sleep(for: .milliseconds(1))
+          tick()
+        }
+      }
+      XCTAssertTrue(document.beginRestore(backup))
+      await document.restoreSettled()
+      tick()
+      ticker.cancel()
+      record("restore from decoded backup ms", since: start)
+      samples["restore longest main actor gap ms", default: []].append(Double(gap) / 1e6)
+      await ticker.value
+      XCTAssertTrue(document.isDirty)
+      XCTAssertEqual(document.text.substring(from: document.length - 2), "b\n")
+      XCTAssertEqual(document.undoManager.undoCount, 1)
+    }
+    report()
+  }
+
   func testFileChecksAndConfiguration() async throws {
     let folder = try gitRepo()
     let path = "a/b/c/d/e/f/g/h/i/j/k/l/bench.txt"
