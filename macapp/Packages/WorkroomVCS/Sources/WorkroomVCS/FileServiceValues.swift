@@ -73,6 +73,8 @@ public enum FileServiceError: Error, Equatable, Sendable, LocalizedError {
   case exists(String)
   /// The host's daemon predates the Files tree's operations (version 5, #902).
   case operationsUnsupported
+  /// The daemon couldn't admit the request. A config file hasn't been checked yet.
+  case busy(String)
   case failed(String)
 
   public var errorDescription: String? {
@@ -89,7 +91,7 @@ public enum FileServiceError: Error, Equatable, Sendable, LocalizedError {
       return "“\((path as NSString).lastPathComponent)” already exists."
     case .operationsUnsupported:
       return "The host's Workroom is too old to change files. Update Workroom on the host."
-    case .failed(let detail): return detail
+    case .busy(let detail), .failed(let detail): return detail
     }
   }
 }

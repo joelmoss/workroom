@@ -129,14 +129,10 @@ public enum FileConfigRead {
           do {
             let file = try await files.readContents(path: path, maxBytes: maxBytes)
             return (index, file.data)
-          } catch let error as FileServiceError {
-            // Older daemons report both Busy and per-file I/O errors as `.failed`.
-            switch error {
-            case .failed("too many reads in flight"),
-              .failed("too many earlier filesystem operations are still pending"):
-              throw error
-            default: return (index, nil)
-            }
+          } catch FileServiceError.notFound, FileServiceError.refused, FileServiceError.tooLarge,
+            FileServiceError.failed
+          {
+            return (index, nil)
           }
         }
       }
