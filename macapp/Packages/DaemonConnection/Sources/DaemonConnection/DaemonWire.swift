@@ -16,8 +16,13 @@ public struct DaemonFileRequest: Encodable, Sendable {
   public var symlinks: String?
   public var maxBytes: Int?
   public var subscription: UInt64?
-  /// A `write`'s bytes, base64 (#896).
+  /// A `write`'s bytes, base64, before binary payloads (#896).
   public var content: String?
+  /// Version 7: what a `read` accepts, or what follows a `write`'s JSON and NUL separator.
+  public var payload: DaemonFilePayload?
+  /// A binary `write` describes the original bytes, even when it sends them compressed.
+  public var payloadSize: Int?
+  public var payloadSha256: String?
   /// A `write`'s guard: the hash of the bytes the buffer was loaded from, or last saved.
   public var expectedSha256: String?
   /// A `write`'s other guard, from version 3: there must be no file (#897).
@@ -50,13 +55,21 @@ public struct DaemonFileRequest: Encodable, Sendable {
   }
 }
 
+public enum DaemonFilePayload: String, Codable, Sendable {
+  case raw, lz4
+
+  /// `MAX_READ_BYTES` in `file.rs` caps both reads and writes before compression.
+  public static let maxBytes = 8 * 1024 * 1024
+}
+
 /// The File service versions this client speaks (`FILE_SERVICE_VERSION` in `file.rs`).
 public enum DaemonFileVersion {
   /// What this client asks for first: 2 adds `write`, the read reply's `sha256`, `mode` and
   /// `writable`, and chunked requests (#896); 3 adds `write`'s `expect_absent` (#897); 4 adds
   /// `stat` (#906); 5 adds `create_file`, `create_directory`, `rename`, `duplicate` and `delete`,
-  /// and the `Exists` failure (#902); 6 adds conditional `read` and `read_configs`.
-  public static let current = 6
+  /// and the `Exists` failure (#902); 6 adds conditional `read` and `read_configs`; 7 adds
+  /// optional raw or LZ4 block payloads to `read` and `write`.
+  public static let current = 7
   /// The first version with `write`.
   public static let write = 2
   /// The first version whose `write` can create a file that must not exist.
@@ -67,6 +80,7 @@ public enum DaemonFileVersion {
   public static let operations = 5
   /// The first version with conditional reads and batched editor configuration reads.
   public static let editorReads = 6
+  public static let binaryPayloads = 7
   /// Each version asked in turn until a daemon answers: newest first, down to 1.
   public static let asked = Array((1...current).reversed())
   /// What a daemon that predates version 2 refuses a newer request with (`parse` in `file.rs`).
@@ -127,12 +141,13 @@ public struct DaemonFileEvent: Decodable {
 /// `{"Tag": "message"}`.
 public struct DaemonFileReply<T: Decodable>: Decodable {
   public let result: T
+  private let version: Int
   public enum CodingKeys: CodingKey { case version, result, error }
   public init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     // The daemon answers in the version it was asked in (#896).
-    guard (1...DaemonFileVersion.current).contains(try values.decode(Int.self, forKey: .version))
-    else {
+    version = try values.decode(Int.self, forKey: .version)
+    guard (1...DaemonFileVersion.current).contains(version) else {
       throw HostConnectionError.serviceUnavailable("Unsupported file response version.")
     }
     if values.contains(.error) {
@@ -156,14 +171,18 @@ public struct DaemonFileReply<T: Decodable>: Decodable {
     result = try values.decode(T.self, forKey: .result)
   }
 
-  public static func decode(_ data: Data) throws -> T {
+  public static func decode(_ data: Data, expectedVersion: Int? = nil) throws -> T {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     // Only a genuinely undecodable reply is wrapped. The typed failures `init(from:)` throws
     // (`FileServiceError`, `VCSError`, `RepositoryRoutingError`, `HostConnectionError`) propagate
     // unchanged, so a new one needs no edit here.
     do {
-      return try decoder.decode(Self.self, from: data).result
+      let reply = try decoder.decode(Self.self, from: data)
+      if let expectedVersion, reply.version != expectedVersion {
+        throw HostConnectionError.serviceUnavailable("Unexpected file response version.")
+      }
+      return reply.result
     } catch let error as DecodingError {
       throw HostConnectionError.serviceUnavailable("Invalid file response: \(error)")
     }

@@ -26,9 +26,103 @@ fn read_file(
 /// `dispatch` answers it.
 fn execute(bytes: &[u8]) -> Value {
     match parse(bytes) {
-        Ok(request) => reply(request.version, handle(&request)),
+        Ok(request) => reply(request.version, handle(&request).0),
         Err(error) => reply(MIN_FILE_SERVICE_VERSION, Err(error)),
     }
+}
+
+// Value: protects=an invalid or truncated binary save never reaches a filesystem mutation;
+// fails_when=decoding trusts a declared size, mixed representation, hash or stale disk guard;
+// seam=the same parse and request worker as dispatch, with real replacements in a scratch repo
+#[test]
+fn binary_saves_validate_the_body_before_atomic_replacement() {
+    let root = scratch("binary-save");
+    let path = root.join("file");
+    std::fs::write(&path, b"base").unwrap();
+    let next = b"new\0bytes".repeat(20_000);
+    let compressed = lz4_flex::block::compress(&next);
+    let header = json!({
+        "version": 7, "method": "write", "root": root, "path": "file",
+        "expected_sha256": sha256_hex(b"base"), "payload": "lz4",
+        "payload_size": next.len(), "payload_sha256": sha256_hex(&next),
+    });
+    let send = |header: &Value, data: &[u8]| {
+        let mut bytes = serde_json::to_vec(header).unwrap();
+        bytes.push(0);
+        bytes.extend_from_slice(data);
+        execute(&bytes)
+    };
+    for (key, value) in [
+        ("version", json!(6)),
+        ("content", json!("")),
+        ("payload", json!("raw")),
+        ("payload_sha256", json!(sha256_hex(b"other"))),
+        ("payload_size", json!(next.len() - 1)),
+        ("payload_size", json!(next.len() + 1)),
+        ("payload_size", json!(u64::MAX)),
+    ] {
+        let mut bad = header.clone();
+        bad[key] = value;
+        assert!(send(&bad, &compressed).get("error").is_some(), "{bad}");
+    }
+    assert!(send(&header, &compressed[..10]).get("error").is_some());
+    assert!(
+        execute(&serde_json::to_vec(&header).unwrap())
+            .get("error")
+            .is_some()
+    );
+    let mut conflict = header.clone();
+    conflict["expected_sha256"] = json!(sha256_hex(b"stale"));
+    assert_eq!(
+        send(&conflict, &compressed)["error"]["Conflict"],
+        sha256_hex(b"base")
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), b"base");
+    assert_eq!(
+        send(&header, &compressed)["result"]["sha256"],
+        sha256_hex(&next)
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), next);
+}
+
+// Value: protects=only opt-in reads send a binary body and only useful compression is used;
+// fails_when=a conditional match sends the bytes again or a caller gets an unrequested codec;
+// seam=the read worker, before envelope chunking
+#[test]
+fn binary_reads_respect_the_requested_encoding_and_conditional_hash() {
+    let root = scratch("binary-read");
+    let path = root.join("file");
+    let source = b"let answer = 42\n".repeat(10_000);
+    std::fs::write(&path, &source).unwrap();
+    let mut header = json!({
+        "version": 7, "method": "read", "root": root, "path": "file",
+        "symlinks": "follow", "max_bytes": MAX_READ_BYTES, "payload": "lz4",
+    });
+    let get = |header: &Value| {
+        let request = parse(&serde_json::to_vec(header).unwrap()).unwrap();
+        let (result, body) = handle(&request);
+        (result.unwrap(), body)
+    };
+    let (metadata, bytes) = get(&header);
+    assert!(metadata.get("content").is_none());
+    assert_eq!(metadata["payload"], "lz4");
+    assert_eq!(metadata["size"], source.len());
+    assert_eq!(metadata["sha256"], sha256_hex(&source));
+    assert_eq!(
+        lz4_flex::block::decompress(&bytes.unwrap(), source.len()).unwrap(),
+        source
+    );
+    header["payload"] = json!("raw");
+    assert_eq!(get(&header).1.unwrap(), source);
+    header["known_sha256"] = json!(sha256_hex(&source));
+    let (same, bytes) = get(&header);
+    assert_eq!(same["unchanged"], true);
+    assert!(same.get("payload").is_none() && bytes.is_none());
+    header["payload"] = json!("lz4");
+    std::fs::write(&path, []).unwrap();
+    let (empty, bytes) = get(&header);
+    assert_eq!(empty["payload"], "raw");
+    assert_eq!(bytes, Some(vec![]));
 }
 
 /// A directory of this run's own, removed when the test ends. The tests compare real paths, and
@@ -624,7 +718,7 @@ fn at_the_worker_cap_resolves_and_reads_are_refused_until_one_returns() {
     std::fs::write(root.join("f"), b"hi").unwrap();
     let ask = |request: &Value| {
         let request = parse(&serde_json::to_vec(request).unwrap()).unwrap();
-        reply(request.version, handle_with(&request, &COUNT))
+        reply(request.version, handle_with(&request, &COUNT).0)
     };
     let resolve = json!({"version": 1, "method": "resolve", "root": root, "path": "sub/../f"});
     let read = json!({

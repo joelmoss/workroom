@@ -367,9 +367,9 @@ fn malformed_and_foreign_version_requests_get_typed_errors_through_dispatch() {
     let root = scratch("malformed");
     for payload in [
         br#"{not json"#.to_vec(),
-        br#"{"version":7,"method":"capabilities"}"#.to_vec(),
+        br#"{"version":8,"method":"capabilities"}"#.to_vec(),
         // watch and unwatch skip `handle`, so they need their own version gate proof.
-        br#"{"version":7,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
+        br#"{"version":8,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
         br#"{"version":1,"method":"watch","root":"/tmp"}"#.to_vec(),
         serde_json::to_vec(&json!({"version":1,"method":"read","root":root})).unwrap(),
         serde_json::to_vec(&json!({"version":1,"method":"list","root":root})).unwrap(),
@@ -624,7 +624,7 @@ fn a_read_reply_carries_the_hash_mode_and_whether_the_file_is_writable() {
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join(".git/config"), b"[core]").unwrap();
     let mut client = Client::connect();
-    for version in 1..=6 {
+    for version in 1..=7 {
         let mut request = read_request(&root, "a.txt");
         request["version"] = json!(version);
         let read = client.request(&request);
@@ -1057,12 +1057,12 @@ fn write_needs_version_two_and_each_reply_answers_in_the_version_asked() {
     );
     assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"x");
 
-    for version in 1..=6 {
+    for version in 1..=7 {
         let capabilities = client.request(&json!({"version": version, "method": "capabilities"}));
         assert_eq!(capabilities["version"], version, "{capabilities}");
         assert_eq!(capabilities["result"]["version"], version);
     }
-    let foreign = client.request(&json!({"version": 7, "method": "capabilities"}));
+    let foreign = client.request(&json!({"version": 8, "method": "capabilities"}));
     assert_eq!(foreign["version"], 1, "{foreign}");
     assert_eq!(
         foreign["error"]["Unsupported"],

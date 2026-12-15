@@ -216,9 +216,26 @@ pub(crate) fn send_with(
     value: Value,
     too_large: impl FnOnce() -> Value,
 ) -> bool {
+    send_with_body(writer, service, stream, value, None, too_large)
+}
+
+/// File v7 can append a binary body after a NUL (never legal inside JSON). Keep
+/// the header and body on one stream, under the same chunk and total limits.
+pub(crate) fn send_with_body(
+    writer: &SharedWriter,
+    service: Service,
+    stream: u32,
+    value: Value,
+    body: Option<Vec<u8>>,
+    too_large: impl FnOnce() -> Value,
+) -> bool {
     let mut bytes = serde_json::to_vec(&value).expect("JSON value serializes");
-    if bytes.len() > MAX_RESPONSE {
+    if bytes.len() + body.as_ref().map_or(0, |b| b.len() + 1) > MAX_RESPONSE {
         bytes = serde_json::to_vec(&too_large()).unwrap();
+    } else if let Some(body) = body {
+        bytes.reserve(body.len() + 1);
+        bytes.push(0);
+        bytes.extend_from_slice(&body);
     }
     let chunks = bytes.chunks(MAX_ENVELOPE_PAYLOAD - 1);
     let count = chunks.len();

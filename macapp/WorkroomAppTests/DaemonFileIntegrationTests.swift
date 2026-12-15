@@ -1,6 +1,8 @@
 import DaemonConnection
 import DaemonConnectionTestSupport
+import Darwin
 import Synchronization
+import WorkroomDomain
 import WorkroomSystem
 import WorkroomVCS
 import XCTest
@@ -54,14 +56,17 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
   }
 
   /// Refuse newer versions as an older daemon does. A peer that just answers "1" to the first
-  /// probe doesn't exercise the intervening versions, including the previous app's version 5.
+  /// probe doesn't exercise the intervening versions. The fake transports strings, so inspect
+  /// only a binary write's JSON header and use UTF-8 fixtures for binary replies.
   private func scriptedFiles(
-    version: Int, reply: @escaping @Sendable ([String: Any]) -> String
+    version: Int, host: HostID = .local, isolation: isolated (any Actor)? = #isolation,
+    reply: @escaping @Sendable ([String: Any]) -> String
   ) async throws -> (FakeDaemon, DaemonClient) {
     let fake = try FakeDaemon(
       version: DaemonHandshake.minFileVersion,
       fileReplying: { json in
-        guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)),
+        let header = Data(json.utf8.prefix { $0 != 0 })
+        guard let object = try? JSONSerialization.jsonObject(with: header),
           let request = object as? [String: Any],
           let asked = request["version"] as? Int
         else { return "{}" }
@@ -72,23 +77,31 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
           return #"{"version":\#(asked),"result":{"version":\#(asked),"#
             + #""max_read_bytes":8388608,"max_subscriptions":64}}"#
         }
-        return #"{"version":\#(asked),\#(reply(request))}"#
+        let body = reply(request)
+        let end = body.firstIndex(of: "\0") ?? body.endIndex
+        return #"{"version":\#(asked),\#(body[..<end])}\#(body[end...])"#
       })
     fakes.append(fake)
-    let connection = try await DaemonClient.connect(host: .local, socketPath: fake.socketPath)
+    let connection = try await DaemonClient.connect(host: host, socketPath: fake.socketPath)
     connections.append(connection)
     XCTAssertEqual(connection.fileVersion, version)
+    XCTAssertEqual(fake.receivedFileRequests.count, DaemonFileVersion.current - version + 1)
     return (fake, connection)
+  }
+
+  private func operationCount(_ fake: FakeDaemon) -> Int {
+    fake.receivedFileRequests.filter { !$0.contains(#""capabilities""#) }.count
   }
 
   func testOlderFileVersionsUseOrdinaryReadsWithTheirOwnLinkAndAccessRules() async throws {
     let context = try await context(root())
     let hash = FileContents.sha256(of: Data("x".utf8))
     for version in 1...5 {
-      let (fake, connection) = try await scriptedFiles(version: version) { request in
+      let (_, connection) = try await scriptedFiles(version: version) { request in
         XCTAssertEqual(request["version"] as? Int, version)
         XCTAssertEqual(request["method"] as? String, "read")
         XCTAssertNil(request["known_sha256"])
+        XCTAssertNil(request["payload"])
         XCTAssertEqual(
           request["symlinks"] as? String, version == 1 ? "follow_within_root" : "follow")
         if request["path"] as? String == "gone/.editorconfig" {
@@ -99,7 +112,6 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
         return #""result":{"size":1,"content":"eA==","mode":420,"#
           + #""writable":true,"sha256":"\#(hash)"}"#
       }
-      XCTAssertEqual(fake.receivedFileRequests.count, 7 - version)
       let files = try connection.files(context: context)
       let check = try await files.checkContents(path: "x", maxBytes: 1, knownSHA256: hash)
       XCTAssertEqual(
@@ -110,6 +122,29 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
       let configs = try await files.readConfigs(paths: ["gone/.editorconfig", ".editorconfig"])
       XCTAssertEqual(configs, [nil, Data("x".utf8)])
     }
+  }
+
+  func testVersionSixStillTransfersBase64WithoutBinaryHeadersOrSeparators() async throws {
+    let bytes = Data([0, 255, 0, 13])
+    let hash = FileContents.sha256(of: bytes)
+    let (fake, connection) = try await scriptedFiles(version: 6) { request in
+      XCTAssertNil(request["payload"])
+      XCTAssertNil(request["payload_size"])
+      XCTAssertNil(request["payload_sha256"])
+      if request["method"] as? String == "write" {
+        XCTAssertEqual(request["content"] as? String, bytes.base64EncodedString())
+        XCTAssertEqual(request["expected_sha256"] as? String, hash)
+        return #""result":{"size":4,"sha256":"\#(hash)","mode":420}"#
+      }
+      return #""result":{"size":4,"sha256":"\#(hash)","mode":420,"writable":true,"#
+        + #""content":"\#(bytes.base64EncodedString())"}"#
+    }
+    let files = try await daemonFiles(root(), connection: connection)
+    let file = try await files.readContents(path: "a", maxBytes: bytes.count)
+    XCTAssertEqual(file.data, bytes)
+    let writer = try XCTUnwrap(files as? FileWriting)
+    _ = try await writer.write(path: "a", content: file.data, expecting: .sha256(file.sha256))
+    XCTAssertFalse(fake.receivedFileRequests.contains { $0.utf8.contains(0) })
   }
 
   func testLeasedFileReadsSendOneHashAndOneOrderedBatchOfSixteen() async throws {
@@ -141,7 +176,7 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     let paths = (0..<16).map { "\($0)/.editorconfig" }
     let configs = try await files.readConfigs(paths: paths)
     XCTAssertEqual(configs, paths.map { Data($0.utf8) })
-    XCTAssertEqual(fake.receivedFileRequests.count, 3, "one probe, one check, one batch")
+    XCTAssertEqual(operationCount(fake), 2, "one check, one batch")
     await manager.disconnect(lease)
     do {
       _ = try await service.readConfigs(paths: paths)
@@ -207,7 +242,7 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     let rules = await EditorConfigReader.properties(
       for: .init(directory: folder.path, path: path, location: nil), router: router)
     XCTAssertEqual(rules?.insertFinalNewline, true)
-    XCTAssertEqual(fake.receivedFileRequests.count, 3, "one probe and two batches")
+    XCTAssertEqual(operationCount(fake), 2, "two batches")
   }
 
   func testARootInTheFirstBatchPreventsAStalledAncestorFromDiscardingItsSaveRules() async throws {
@@ -228,7 +263,7 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     let rules = await EditorConfigReader.properties(
       for: .init(directory: folder.path, path: path, location: nil), router: router)
     XCTAssertEqual(rules?.trimTrailingWhitespace, true)
-    XCTAssertEqual(fake.receivedFileRequests.count, 2, "one probe, one batch through the root")
+    XCTAssertEqual(operationCount(fake), 1, "one batch through the root")
   }
 
   func testAConfigTimeoutKeepsTheCompletedPrefixAndEndsTheWalk() async throws {
@@ -244,7 +279,7 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
       previous: .init(trimTrailingWhitespace: false))
     XCTAssertEqual(rules?.indentSize, .columns(5))
     XCTAssertEqual(rules?.trimTrailingWhitespace, false)
-    XCTAssertEqual(fake.receivedFileRequests.count, 2, "no second deadline on the same mount")
+    XCTAssertEqual(operationCount(fake), 1, "no second deadline on the same mount")
   }
 
   func testANewRootOrCompletedWalkClearsOldAncestorRules() async throws {
@@ -440,6 +475,7 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     let reply = try await connection.fileRequest(DaemonFileRequest(method: "capabilities"))
     let capabilities = try DaemonFileReply<DaemonFileCapabilities>.decode(reply)
     XCTAssertEqual(capabilities.maxReadBytes, FileContentLoader.maxBytes)
+    XCTAssertEqual(capabilities.maxReadBytes, DaemonFilePayload.maxBytes)
     XCTAssertEqual(capabilities.version, DaemonFileVersion.current, "the version asked in")
     XCTAssertEqual(connection.fileVersion, DaemonFileVersion.current, "this daemon saves files")
   }
@@ -678,6 +714,180 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
   }
 
   // MARK: Reading
+
+  /// Use the shipped daemon over its socket with a remote identity: both directions use the
+  /// same compression policy as over SSH, without needing an external host.
+  func testRemoteBinarySavesAndReadsRoundTripAcrossEnvelopes() async throws {
+    let daemon = try DaemonHarness.start(environment: environment)
+    daemons.append(daemon)
+    let id = UUID()
+    let connection = try await DaemonClient.connect(
+      host: .remote(id), socketPath: daemon.socketPath)
+    connections.append(connection)
+    XCTAssertEqual(connection.fileVersion, 7)
+    let folder = try gitRepo().resolvingSymlinksInPath()
+    let location = try RepositoryLocation.remote(host: id, path: folder.path)
+    let files = try connection.files(context: FileContext(location: location, sharedLocation: nil))
+    let writer = try XCTUnwrap(files as? FileWriting)
+    let source = Data(String(repeating: "let message = \"hello, café\"\n", count: 80_000).utf8)
+    var noise = Data(count: 2_500_000)
+    try noise.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) in
+      arc4random_buf(try XCTUnwrap(buffer.baseAddress), buffer.count)
+    }
+    let samples = [
+      ("empty", Data()), ("small.bin", Data([0, 0, 255, 42, 0])),
+      ("source.swift", source), ("noise.bin", noise),
+    ]
+    for (path, bytes) in samples {
+      let saved = try await writer.write(
+        path: path, content: bytes, expecting: .absent(mode: 0o600))
+      XCTAssertEqual(saved.size, bytes.count)
+      XCTAssertEqual(saved.sha256, FileContents.sha256(of: bytes))
+      XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent(path)), bytes)
+
+      let before = connection.bytesReceived
+      let file = try await files.readContents(path: path, maxBytes: bytes.count)
+      let transferred = connection.bytesReceived - before
+      if path == "source.swift" {
+        XCTAssertLessThan(transferred, UInt64(source.count / 2), "compressed on the wire")
+      } else if path == "noise.bin" {
+        XCTAssertGreaterThan(transferred, UInt64(noise.count))
+        XCTAssertLessThan(transferred, UInt64(noise.count + 1024), "raw, without base64 expansion")
+      }
+      XCTAssertEqual(file.data, bytes)
+      XCTAssertEqual(file.sha256, saved.sha256)
+      let same = try await files.checkContents(
+        path: path, maxBytes: bytes.count, knownSHA256: saved.sha256)
+      XCTAssertEqual(same, .unchanged(mode: saved.mode, access: .writable))
+      let changed = try await files.checkContents(
+        path: path, maxBytes: bytes.count, knownSHA256: String(repeating: "0", count: 64))
+      XCTAssertEqual(changed, .changed(file))
+    }
+  }
+
+  @MainActor
+  func testOverlappingSaveRetriesOnlyAnExplicitSlotRefusal() async throws {
+    for refusal in ["Busy", "Io"] {
+      let id = UUID()
+      let location = try RepositoryLocation.remote(host: id, path: root().path)
+      let before = FileContents.sha256(of: Data("before\n".utf8))
+      let after = FileContents.sha256(of: Data("after\n".utf8))
+      let writes = Mutex(0)
+      let (_, connection) = try await scriptedFiles(version: 7, host: location.host) { request in
+        switch request["method"] as? String {
+        case "read_configs": return #""result":{"contents":[null]}"#
+        case "write":
+          XCTAssertEqual(request["expected_sha256"] as? String, before)
+          XCTAssertEqual(request["payload_sha256"] as? String, after)
+          if writes.withLock({
+            $0 += 1
+            return $0
+          }) == 1 {
+            return #""error":{"\#(refusal)":"too many reads in flight"}"#
+          }
+          return #""result":{"size":6,"sha256":"\#(after)","mode":420}"#
+        default: return #""error":{"Unsupported":"no watch"}"#
+        }
+      }
+      let manager = HostConnectionManager()
+      _ = try await manager.connect(host: location.host) { connection }
+      let documents = FileDocuments(router: RepositoryRouter(connections: manager))
+      let key = FileDocuments.Key(directory: location.path, path: "test.txt", location: location)
+      let document = documents.document(for: key)
+      defer { documents.discard(key) }
+      document.apply(FileContents(data: Data("before\n".utf8), access: .writable))
+      document.edit(in: NSRange(location: 0, length: 6), with: "after")
+      await document.save()?.value
+      XCTAssertEqual(writes.withLock { $0 }, refusal == "Busy" ? 2 : 1)
+      XCTAssertEqual(document.isDirty, refusal != "Busy")
+      XCTAssertEqual(document.savedSHA256, refusal == "Busy" ? after : before)
+    }
+  }
+
+  func testBinaryRequestHeadersChooseCompressionOnlyForLargeRemoteWrites() async throws {
+    let folder = try root()
+    let id = UUID()
+    let remote = try RepositoryLocation.remote(host: id, path: folder.path)
+    let local = try await RepositoryLocation.local(folder.path)
+    for location in [local, remote] {
+      let (fake, connection) = try await scriptedFiles(version: 7, host: location.host) { request in
+        if request["method"] as? String == "read" {
+          XCTAssertEqual(request["payload"] as? String, location == local ? "raw" : "lz4")
+          return #""error":{"NotFound":"gone"}"#
+        }
+        let size = request["payload_size"] as? Int
+        let compressed = location == remote && size == 65_536
+        XCTAssertEqual(request["payload"] as? String, compressed ? "lz4" : "raw")
+        XCTAssertNil(request["content"])
+        let digest = request["payload_sha256"] as? String ?? ""
+        return #""result":{"size":\#(size ?? -1),"sha256":"\#(digest)","mode":384}"#
+      }
+      let files = try connection.files(
+        context: FileContext(location: location, sharedLocation: nil))
+      do {
+        _ = try await files.read(path: "gone", symlinks: .refuse, maxBytes: 1)
+        XCTFail("a JSON-only refusal must propagate")
+      } catch { XCTAssertEqual(error as? FileServiceError, .notFound("gone")) }
+      let writer = try XCTUnwrap(files as? FileWriting)
+      for count in [0, 65_535, 65_536] {
+        let bytes = Data(repeating: 65, count: count)
+        let result = try await writer.write(
+          path: "a", content: bytes, expecting: .absent(mode: nil))
+        XCTAssertEqual(result.size, count)
+        XCTAssertEqual(result.sha256, FileContents.sha256(of: bytes))
+        let request = try XCTUnwrap(fake.receivedFileRequests.last)
+        XCTAssertTrue(request.utf8.contains(0), "even an empty save has a separator")
+      }
+    }
+  }
+
+  func testBinaryReadsRejectCorruptionAndMixedRepresentations() async throws {
+    let id = UUID()
+    let location = try RepositoryLocation.remote(host: id, path: root().path)
+    let hash = FileContents.sha256(of: Data("x".utf8))
+    let (_, connection) = try await scriptedFiles(version: 7, host: location.host) { request in
+      let metadata = #""sha256":"\#(hash)","mode":420,"writable":true"#
+      let raw = #""result":{"size":1,\#(metadata),"payload":"raw"}"#
+      let match = #""result":{"size":1,\#(metadata),"unchanged":true}"#
+      switch request["path"] as? String {
+      case "match": return match
+      case "matchWithBytes": return match + "\0x"
+      case "matchWithPayload":
+        return #""result":{"size":1,\#(metadata),"unchanged":true,"payload":"raw"}"#
+      case "base64": return #""result":{"size":1,\#(metadata),"content":"eA=="}"#
+      case "mixed":
+        return #""result":{"size":1,\#(metadata),"content":"eA==","payload":"raw"}"# + "\0x"
+      case "missingPayload": return #""result":{"size":1,\#(metadata)}"# + "\0x"
+      case "unknownPayload": return #""result":{"size":1,\#(metadata),"payload":"zip"}"# + "\0x"
+      case "missingHash": return #""result":{"size":1,"payload":"raw"}"# + "\0x"
+      case "missingSeparator": return raw
+      case "short": return raw + "\0"
+      case "long": return raw + "\0x\0"
+      case "hash": return raw + "\0y"
+      case "negative": return #""result":{"size":-1,\#(metadata),"payload":"lz4"}"# + "\0x"
+      case "oversize": return #""result":{"size":8388609,\#(metadata),"payload":"lz4"}"# + "\0x"
+      case "badBlock": return #""result":{"size":1,\#(metadata),"payload":"lz4"}"# + "\0\u{10}"
+      case "badBlockHash": return #""result":{"size":1,\#(metadata),"payload":"lz4"}"# + "\0\u{10}y"
+      case "excess":
+        // LZ4 literal block "xy": truncating to one byte would match both size and hash.
+        return #""result":{"size":1,\#(metadata),"payload":"lz4"}"# + "\0\u{20}xy"
+      default: return #""error":{"NotFound":"gone"}"# + "\0"
+      }
+    }
+    let files = try connection.files(context: FileContext(location: location, sharedLocation: nil))
+    let same = try await files.checkContents(path: "match", maxBytes: 1, knownSHA256: hash)
+    XCTAssertEqual(same, .unchanged(mode: 0o644, access: .writable))
+    for path in [
+      "matchWithBytes", "matchWithPayload", "base64", "mixed", "missingPayload", "missingHash",
+      "missingSeparator", "short", "long", "hash", "negative", "oversize", "badBlock", "excess",
+      "unknownPayload", "badBlockHash", "errorWithBody",
+    ] {
+      do {
+        _ = try await files.checkContents(path: path, maxBytes: 1, knownSHA256: hash)
+        XCTFail("accepted malformed reply: \(path)")
+      } catch FileServiceError.failed {}
+    }
+  }
 
   func testAReadRoundTripsBytesIncludingAMultiEnvelopeReply() async throws {
     let (connection, _) = try await connect()

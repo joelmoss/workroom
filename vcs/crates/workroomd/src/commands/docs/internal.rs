@@ -481,14 +481,17 @@ const SERVICES: &[JsonService] = &[
                `expect_absent`, `mode` and `to` as it needs them. Paths are relative \
                to the repository and resolved where its files are. The app sends it as it sends VCS \
                requests, falling back to reading a local workroom's files itself; a save or a file \
-               operation has no such fallback. Nightly only: the daemon takes versions 1 to 6 (2 \
+               operation has no such fallback. Nightly only: the daemon takes versions 1 to 7 (2 \
                adds `write`, 3 its `expect_absent`, 4 `stat`, 5 the file operations \
-               `create_file`, `create_directory`, `rename`, `duplicate` and `delete`, and 6 \
-               `known_sha256` and `read_configs`) and \
+               `create_file`, `create_directory`, `rename`, `duplicate` and `delete`, 6 \
+               `known_sha256` and `read_configs`, and 7 binary file transfers) and \
                answers each request in the version it was asked in, so an app that knows only 1 \
                still gets 1; a request it can't parse is answered at 1. A request too large for one \
                envelope may come in chunks, as a VCS request does: each payload starts `0x02`, then \
-               `1` on the last chunk and `0` before it, up to $size{MAX_REQUEST} in all.",
+               `1` on the last chunk and `0` before it, up to $size{MAX_REQUEST} in all. \
+               A binary transfer appends one NUL byte to the JSON, then the file bytes \
+               (`payload: raw`) or one raw LZ4 block (`payload: lz4`). Sizes and SHA-256 \
+               hashes refer to the uncompressed bytes.",
         requests: &[
             Request {
                 method: "capabilities",
@@ -536,7 +539,10 @@ const SERVICES: &[JsonService] = &[
                         isn't, and a save renames into it) or `outside` (a link led outside the \
                         root). Version 6 takes an optional `known_sha256` (lowercase hex). If \
                         the bytes still match, the reply has `unchanged: true` instead of \
-                        `content`, with the file's current metadata.",
+                        `content`, with the file's current metadata. Version 7 accepts \
+                        `payload: raw` or `payload: lz4` to request a binary body instead of \
+                        `content`. The reply names the actual `payload` (possibly `raw` even \
+                        when LZ4 was requested). Unchanged replies and errors have no body.",
                 app: "Opening or rechecking a file, and reading the files of a diff.",
             },
             Request {
@@ -566,7 +572,10 @@ const SERVICES: &[JsonService] = &[
                         0644 without it), only where none exists, by linking a temporary \
                         file into its folder, so one that appears meanwhile is never replaced. A \
                         file found there is a `Conflict` with its hash, unless it holds `content`; \
-                        a missing folder is `NotFound`.",
+                        a missing folder is `NotFound`. Version 7 also accepts a binary body \
+                        instead of `content`, with `payload`, `payload_size` and \
+                        `payload_sha256` (lowercase hex). The daemon verifies the body \
+                        before checking the existing file.",
                 app: "Saving a file tab, and saving one whose file was deleted.",
             },
             Request {

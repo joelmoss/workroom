@@ -1,3 +1,4 @@
+import Compression
 import Darwin
 import Foundation
 import OSLog
@@ -85,8 +86,8 @@ public final class DaemonClient: @unchecked Sendable {
   /// How the File service negotiation ended; read under the lock (`files(context:)`, in the app).
   public var fileNegotiation: FileNegotiation { lock.withLock { _fileNegotiation } }
   private var _fileVersion = 1
-  /// The File service version this connection speaks, once `fileNegotiation` is `.ready`: 2 when
-  /// the daemon has `write` (#896), 1 for one that predates it. Every File request carries it.
+  /// The File service version this connection speaks, once `fileNegotiation` is `.ready`.
+  /// Every File request carries it.
   public var fileVersion: Int { lock.withLock { _fileVersion } }
   /// Streams this connection gave up waiting on (request timeout) but whose reply may still
   /// arrive. Tracked so a late reply drains harmlessly instead of `receive()` treating an unknown
@@ -113,7 +114,7 @@ public final class DaemonClient: @unchecked Sendable {
   private static let maxEnvelopePayload = 1 << 20
   /// `MAX_REQUEST` in `rpc.rs` — the reassembled ceiling, mirroring the reply side's.
   private static let maxRequest = 16 * 1024 * 1024
-  /// Marks a chunked request envelope. A whole request is JSON and starts `{`, so the two are
+  /// Marks a chunked request envelope. A whole request starts with JSON's `{`, so the two are
   /// unambiguous — see `REQUEST_CHUNK_MARKER`.
   private static let requestChunkMarker: UInt8 = 0x02
   /// Live forwarded streams, keyed by the multiplex stream id the daemon echoes on every envelope.
@@ -474,19 +475,54 @@ public final class DaemonClient: @unchecked Sendable {
     lock.withLock { _ = forwardHandlers.removeValue(forKey: stream) }
   }
 
-  /// A File request, at the version this connection negotiated (`fileVersion`). One envelope, but
-  /// for a version-2 daemon, which reassembles a chunked request: a save of up to 8 MiB is ~10.7
-  /// MiB of base64, and an envelope holds 1 MiB (#896).
+  /// A File request, at the version this connection negotiated (`fileVersion`). From version 2
+  /// the daemon reassembles saves larger than one envelope, including binary saves at version 7.
   ///
   /// 45s, not the VCS default of 30: a generous margin over the listing's own 10s
   /// (`FileListing.timeout`), so the client never gives up on a listing the daemon is still running
   /// and leaves its shared request slot busy while the caller starts another.
-  public func fileRequest(_ request: DaemonFileRequest, timeout: TimeInterval = 45) async throws
-    -> Data
-  {
+  public func fileRequest(
+    _ request: DaemonFileRequest, writeContent: Data? = nil, timeout: TimeInterval = 45
+  ) async throws -> Data {
     var request = request
     request.version = fileVersion
+    if let writeContent {
+      if request.version >= DaemonFileVersion.binaryPayloads {
+        guard writeContent.count <= DaemonFilePayload.maxBytes else {
+          throw FileServiceError.tooLarge
+        }
+        let compressed = host == .local ? nil : Self.compressedFile(writeContent)
+        request.content = nil
+        request.payload = compressed == nil ? .raw : .lz4
+        request.payloadSize = writeContent.count
+        request.payloadSha256 = FileContents.sha256(of: writeContent)
+        var bytes = try Self.encode(request)
+        bytes.append(0)
+        bytes.append(compressed ?? writeContent)
+        return try await self.request(bytes: bytes, timeout: timeout, service: .file)
+      }
+      request.content = writeContent.base64EncodedString()
+    }
     return try await self.request(request, timeout: timeout, service: .file)
+  }
+
+  /// The buffer API returns zero if the block won't fit. Give it only enough room for a
+  /// saving of at least 10%, and use the unframed block format the daemon speaks.
+  private static func compressedFile(_ content: Data) -> Data? {
+    guard content.count >= 65_536 else { return nil }
+    var output = Data(count: content.count * 9 / 10)
+    let count = output.withUnsafeMutableBytes { destination in
+      content.withUnsafeBytes { source in
+        guard let dst = destination.bindMemory(to: UInt8.self).baseAddress,
+          let src = source.bindMemory(to: UInt8.self).baseAddress
+        else { return 0 }
+        return compression_encode_buffer(
+          dst, destination.count, src, source.count, nil, COMPRESSION_LZ4_RAW)
+      }
+    }
+    guard count > 0 else { return nil }
+    output.count = count
+    return output
   }
 
   /// Subscribe to filesystem changes under `root`. The handler is registered BEFORE the request is
@@ -951,14 +987,16 @@ public final class DaemonClient: @unchecked Sendable {
   public func request<Request: Encodable>(
     _ request: Request, timeout: TimeInterval = 30, service: DaemonService = .vcs
   ) async throws -> Data {
-    let encoder = JSONEncoder()
-    encoder.keyEncodingStrategy = .convertToSnakeCase
-    return try await self.request(
-      bytes: encoder.encode(request), timeout: timeout, service: service)
+    try await self.request(bytes: Self.encode(request), timeout: timeout, service: service)
   }
 
-  /// `request`'s transport, for a payload that is already encoded: JSON for the four services that
-  /// speak it, a `SessionFrame` for Control.
+  private static func encode(_ request: some Encodable) throws -> Data {
+    let encoder = JSONEncoder()
+    encoder.keyEncodingStrategy = .convertToSnakeCase
+    return try encoder.encode(request)
+  }
+
+  /// `request`'s transport, for an already encoded payload (including any binary file bytes).
   private func request(bytes: Data, timeout: TimeInterval, service: DaemonService) async throws
     -> Data
   {

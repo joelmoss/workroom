@@ -46,6 +46,10 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # The release archive `update` installs from: a gzipped tar (`tar`, below). flate2 is already in
 # the tree (gix).
 flate2 = "1"
+# Raw LZ4 blocks for the File service, interoperable with Apple's COMPRESSION_LZ4_RAW.
+lz4_flex = { version = "0.14.2", default-features = false, features = [
+    "std", "safe-encode", "safe-decode", "checked-decode",
+] }
 # Counting a transcript's message lines by their markers without parsing them (#772); already in
 # the graph through regex-automata.
 memchr = "2"
