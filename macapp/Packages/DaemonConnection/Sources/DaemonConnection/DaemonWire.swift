@@ -148,7 +148,8 @@ public struct DaemonFileReply<T: Decodable>: Decodable {
       case "Conflict": throw FileServiceError.conflict(diskSHA256: message)
       case "Exists": throw FileServiceError.exists(message)
       case "LockContention": throw VCSError.lockContention
-      case "Unsupported", "Io", "Busy": throw FileServiceError.failed(message)
+      case "Busy": throw FileServiceError.busy(message)
+      case "Unsupported", "Io": throw FileServiceError.failed(message)
       default: throw HostConnectionError.serviceUnavailable("Unknown daemon failure: \(kind)")
       }
     }

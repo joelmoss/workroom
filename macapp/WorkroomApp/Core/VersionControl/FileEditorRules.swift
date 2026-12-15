@@ -76,9 +76,6 @@ extension ResolvedIndentation {
 /// file reads the same rules on this Mac and on a host. Read through the host's file service, as
 /// the file itself is. One that can't be read or is broken counts as none.
 enum EditorConfigReader {
-  /// The most of an `.editorconfig` read.
-  static let maxBytes = 64 * 1024
-
   /// The properties `key`'s `.editorconfig` files give it: none when there are none; nil when the
   /// workroom can't be reached, or, not `connecting`, its host isn't connected.
   static func properties(
@@ -88,22 +85,26 @@ enum EditorConfigReader {
       let files = try? await router.files(for: location, connecting: connecting)
     else { return nil }
     let folders = EditorConfig.folders(above: key.path)
-    let texts = await withTaskGroup(of: (Int, String?).self) { group in
-      for (index, folder) in folders.enumerated() {
-        group.addTask {
-          let path = folder.isEmpty ? ".editorconfig" : folder + "/.editorconfig"
-          guard let contents = try? await files.readContents(path: path, maxBytes: maxBytes)
-          else { return (index, nil) }
-          return (index, String(data: contents.data, encoding: .utf8))
-        }
-      }
-      var texts = [String?](repeating: nil, count: folders.count)
-      for await (index, text) in group { texts[index] = text }
-      return texts
-    }
-    let found = zip(folders, texts).compactMap { folder, text in
-      text.map { (folder: folder, text: $0) }
+    let paths = folders.map { $0.isEmpty ? ".editorconfig" : $0 + "/.editorconfig" }
+    guard let contents = await read(paths, from: files) else { return nil }
+    let found = zip(folders, contents).compactMap { folder, data in
+      data.flatMap { String(data: $0, encoding: .utf8) }.map { (folder: folder, text: $0) }
     }
     return EditorConfig.properties(forFile: key.path, files: found)
+  }
+
+  /// A burst of file opens can temporarily occupy all four host slots. Give them a
+  /// chance to finish; never replace a known set of rules with a partial one.
+  private static func read(_ paths: [String], from files: FileProviding) async -> [Data?]? {
+    for delay in [10, 30, 90] {
+      do {
+        return try await files.readConfigs(paths: paths)
+      } catch FileServiceError.busy {
+        guard (try? await Task.sleep(for: .milliseconds(delay))) != nil else { return nil }
+      } catch {
+        return nil
+      }
+    }
+    return try? await files.readConfigs(paths: paths)
   }
 }

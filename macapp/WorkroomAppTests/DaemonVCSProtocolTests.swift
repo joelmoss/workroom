@@ -383,7 +383,7 @@ final class DaemonVCSProtocolTests: XCTestCase {
       (#"{"ListingTruncated":"cap"}"#, FileServiceError.listingTruncated),
       (#"{"Unsupported":"bad"}"#, FileServiceError.failed("bad")),
       (#"{"Io":"disk"}"#, FileServiceError.failed("disk")),
-      (#"{"Busy":"full"}"#, FileServiceError.failed("full")),
+      (#"{"Busy":"full"}"#, FileServiceError.busy("full")),
       (#"{"LockContention":"held"}"#, VCSError.lockContention),
       (#"{"Conflict":"abc123"}"#, FileServiceError.conflict(diskSHA256: "abc123")),
       // A name a create, rename or duplicate would take is taken (#902).
@@ -396,7 +396,8 @@ final class DaemonVCSProtocolTests: XCTestCase {
       }
     }
     for text in [
-      "not JSON", #"{"version":6,"result":"x"}"#, #"{"version":0,"result":"x"}"#,
+      "not JSON", #"{"version":\#(DaemonFileVersion.current + 1),"result":"x"}"#,
+      #"{"version":0,"result":"x"}"#,
       #"{"version":1,"error":{"Mystery":"?"}}"#,
       #"{"version":1,"error":{}}"#, #"{"version":1}"#,
     ] {

@@ -190,8 +190,27 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
       do {
         _ = try await files.readConfigs(paths: [".editorconfig"])
         XCTFail("a busy host is not evidence that no rules apply")
-      } catch { XCTAssertEqual(error as? FileServiceError, .failed("too many reads in flight")) }
+      } catch { XCTAssertEqual(error as? FileServiceError, .busy("too many reads in flight")) }
     }
+  }
+
+  func testTemporaryContentionDoesNotDropTheRootConfig() async throws {
+    let folder = try gitRepo()
+    let attempts = Mutex(0)
+    let (_, connection) = try await scriptedFiles(version: 6) { _ in
+      let first = attempts.withLock {
+        $0 += 1
+        return $0 == 1
+      }
+      if first { return #""error":{"Busy":"full"}"# }
+      let config = Data("[*]\nindent_size=6\n".utf8).base64EncodedString()
+      return #""result":{"contents":["\#(config)"]}"#
+    }
+    let router = RepositoryRouter(localFiles: { try connection.files(context: $0) })
+    let rules = await EditorConfigReader.properties(
+      for: .init(directory: folder.path, path: "a.txt", location: nil), router: router)
+    XCTAssertEqual(rules?.indentSize, .columns(6))
+    XCTAssertEqual(attempts.withLock { $0 }, 2)
   }
 
   func testConditionalReadAndConfigParityWithNativeFiles() async throws {
