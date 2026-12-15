@@ -914,7 +914,7 @@ final class FileDocument {
       view.textView?.applyMirroredEdit(in: range, with: replacement)
       if fromDisk { view.textView?.layoutManager.refreshLineEnding() }
     }
-    edited(source: source)
+    edited(change: (range, (replacement as NSString).length), source: source)
   }
 
   /// The one range of `old` that differs from `new`, between the longest start and end they
@@ -1295,10 +1295,14 @@ final class FileDocument {
       owner?.existingDocument(for: key) === self
     else { return }
     hasBackup = true
-    backups.write(
+    let snapshot = TextSnapshot(self)
+    let base = keptOver ?? savedSHA256
+    let deleted = disk == .deleted
+    backups.write { [key, byteOrderMark, savedMode, now = Date()] in
       FileBackup(
-        key: key, text: text as String, baseSHA256: keptOver ?? savedSHA256,
-        byteOrderMark: byteOrderMark, mode: savedMode, deleted: disk == .deleted))
+        key: key, text: snapshot.text as String, baseSHA256: base,
+        byteOrderMark: byteOrderMark, mode: savedMode, deleted: deleted, savedAt: now)
+    }
   }
 
   /// Starts restoring `backup` into the buffer, which hasn't read its file yet: its first read
@@ -1330,15 +1334,18 @@ final class FileDocument {
     guard !Task.isCancelled else { return }
     defer { hasRead = true }
     if case .success(let file) = outcome, file.contents.sha256 == backup.baseSHA256,
-      !backup.deleted
+      !backup.deleted, let decoded = file.decoded
     {
+      // Compare before publishing the editable document. Nothing can type into the base
+      // text while we await the difference, and restore is still a single undo step.
+      let (range, replacement) = await Task.detached {
+        Self.difference(from: decoded.text as NSString, to: backup.text as NSString)
+      }.value
+      guard !Task.isCancelled else { return }
       apply(file)
-      if status == .ready {
-        byteOrderMark = backup.byteOrderMark
-        let (range, replacement) = Self.difference(from: text, to: backup.text as NSString)
-        replace(in: range, with: replacement, fromDisk: false)
-        return
-      }
+      byteOrderMark = backup.byteOrderMark
+      replace(in: range, with: replacement, fromDisk: false, source: backup.text)
+      return
     }
     let indent = await Task.detached { IndentDetection.detect(backup.text) }.value
     guard !Task.isCancelled else { return }
