@@ -419,6 +419,10 @@ final class RemotePaneLinksTests: XCTestCase {
     links.remoteFiles = host(["/home/workroom/repo": repo, "/home/workroom": home])
     let refused = await links.remoteHit(["plain.rb"], cwd: nil, target: target)
     XCTAssertEqual(refused, .file(path: "/data/repo/plain.rb", line: nil, column: nil))
+    home.failing = ["repo": FileServiceError.busy(DaemonFileProvider.filesystemOperationsBusy)]
+    links.remoteFiles = host(["/home/workroom/repo": repo, "/home/workroom": home])
+    let stuck = await links.remoteHit(["plain.rb"], cwd: nil, target: target)
+    XCTAssertNil(stuck, "a stuck root mustn't open the link as an outside file")
   }
 
   /// A folder in the working tree is one the Files tree can reveal; the tree itself is "".
