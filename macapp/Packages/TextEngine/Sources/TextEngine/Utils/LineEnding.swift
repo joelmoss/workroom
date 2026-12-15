@@ -36,12 +36,20 @@ public enum LineEnding: String, CaseIterable {
     }
     var shouldContinue = true
     var lineIterator = lineStorage.makeIterator()
+    let text = textStorage.text
 
     while let line = lineIterator.next(), shouldContinue {
-      guard let lineString = textStorage.substring(from: line.range),
-        let lineEnding = LineEnding(line: lineString)
-      else {
-        continue
+      // A single line can be megabytes long. Only its final two units can be a break.
+      let end = line.range.max
+      guard line.range.length > 0, end <= text.length else { continue }
+      let lineEnding: LineEnding
+      switch text.character(at: end - 1) {
+      case 0x0D: lineEnding = .carriageReturn
+      case 0x0A:
+        lineEnding =
+          line.range.length > 1 && text.character(at: end - 2) == 0x0D
+          ? .carriageReturnLineFeed : .lineFeed
+      default: continue
       }
       histogram[lineEnding] = histogram[lineEnding]! + 1
       // after finding 15 lines of a line ending we assume it's correct.

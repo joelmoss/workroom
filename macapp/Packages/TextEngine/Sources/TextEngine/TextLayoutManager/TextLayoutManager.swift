@@ -194,8 +194,7 @@ public class TextLayoutManager: NSObject {
     #endif
 
     lineStorage.buildFromTextStorage(textStorage, estimatedLineHeight: estimateLineHeight())
-    detectedLineEnding = LineEnding.detectLineEnding(
-      lineStorage: lineStorage, textStorage: textStorage)
+    refreshLineEnding()
 
     #if DEBUG
       let end = mach_absolute_time()
@@ -209,6 +208,14 @@ public class TextLayoutManager: NSObject {
         logger.warning("TextLayoutManager built in: \(sec, privacy: .public)s")
       }
     #endif
+  }
+
+  /// A disk reload can change the convention without replacing the storage or rebuilding
+  /// the whole index. Sample the updated lines just as we would when opening the file.
+  public func refreshLineEnding() {
+    guard let textStorage else { return }
+    detectedLineEnding = LineEnding.detectLineEnding(
+      lineStorage: lineStorage, textStorage: textStorage)
   }
 
   /// The typing attributes' font changed: estimate a line's height again, and build every line

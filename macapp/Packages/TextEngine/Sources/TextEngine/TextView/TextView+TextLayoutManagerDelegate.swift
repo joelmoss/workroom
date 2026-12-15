@@ -37,6 +37,11 @@ extension TextView: TextLayoutManagerDelegate {
   /// Tells a screen reader the text changed, as NSTextView does after each edit (#894): typing,
   /// a paste, an input method's composition, undo, or an edit in another view of the same buffer.
   public func layoutManagerDidEditText() {
+    // Undoing or redoing a reload can change the line endings in every attached view.
+    // The editing view's line index isn't current until its outer edit group ends.
+    if let manager = _undoManager, manager.isUndoing || manager.isRedoing {
+      layoutManager.refreshLineEnding()
+    }
     TextSelectionManager.postAccessibility(self, .valueChanged)
   }
 

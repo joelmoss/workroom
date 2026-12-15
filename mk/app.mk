@@ -188,7 +188,7 @@ app-bench-markdown: ## Benchmark the Markdown preview (shows a window while it r
 # macapp/DerivedData/Benchmarks. The other operations print their own timings.
 app-bench-file-tab: ## Benchmark file tab paint, switching, typing, syntax, save and reload [BENCH_OUT=file.json]
 	TEST_RUNNER_WORKROOM_BENCH=1 TEST_RUNNER_WORKROOM_BENCH_OUT="$(BENCH_OUT)" \
-	  $(MAKE) app-test APP_TEST_FLAGS="-only-testing:WorkroomAppTests/FileTabPaintBenchmarkTests -only-testing:WorkroomAppTests/FileDocumentsIntegrationTests/testLargeFileSaveAndReloadBenchmark"
+	  $(MAKE) app-test APP_TEST_FLAGS="-only-testing:WorkroomAppTests/FileTabPaintBenchmarkTests -only-testing:WorkroomAppTests/FileDocumentsIntegrationTests/testLargeFileSaveAndReloadBenchmark -only-testing:WorkroomAppTests/FileDocumentsIntegrationTests/testMarkdownSaveAndReloadParseBenchmark"
 
 # Holds the text engine to its budgets (ADR 0087; the spike's THRESHOLDS.md): typing, recolour,
 # jumps and scrolling on 1 MB and 8 MB files, ASCII and not, wrap on and off. Fails on a miss. A
