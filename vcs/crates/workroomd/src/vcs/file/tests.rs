@@ -566,6 +566,52 @@ fn a_read_whose_open_stalls_answers_at_its_deadline() {
     );
 }
 
+// Value: protects=an ancestor on a stalled mount can't discard the nearer configuration;
+// fails_when=the batch returns only the timeout; seam=block one read until after the reply.
+#[test]
+fn a_stalled_ancestor_keeps_completed_config_reads_and_stops_the_walk() {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (visited, visits) = std::sync::mpsc::channel();
+    let result = read_config_batch(
+        vec![
+            "nearest".into(),
+            "root".into(),
+            "hung".into(),
+            "unused".into(),
+        ],
+        Duration::from_secs(3),
+        &COUNT,
+        move |path| {
+            visited.send(path.to_string()).unwrap();
+            match path {
+                "root" => Some(crate::util::base64(b"root=true\n")),
+                "hung" => {
+                    let _ = released.recv_timeout(Duration::from_secs(15));
+                    None
+                }
+                _ => None,
+            }
+        },
+    );
+    assert_eq!(
+        COUNT.load(Ordering::Acquire),
+        1,
+        "stalled worker not counted"
+    );
+    release.send(()).unwrap();
+    assert_eq!(
+        visits.into_iter().collect::<Vec<_>>(),
+        ["nearest", "root", "hung"]
+    );
+    let reply = result.expect("the earlier config must survive the ancestor timeout");
+    assert_eq!(reply["completed"], 2);
+    assert_eq!(
+        reply["contents"],
+        json!([null, crate::util::base64(b"root=true\n")])
+    );
+}
+
 // Value: protects=at the cap of workers left behind, resolves, reads and config batches are
 // refused before they start another worker and go through again once one returns;
 // fails_when=a method skips the cap, or the cap is not lifted;

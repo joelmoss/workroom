@@ -163,9 +163,11 @@ public enum EditorConfig {
   /// The properties for `path` from the `.editorconfig` files found, given as (folder, text)
   /// nearest first. A broken file is skipped. Files past the first with `root = true` are
   /// ignored. The rest apply farthest first, each section in order, later matches overriding
-  /// earlier ones.
+  /// earlier ones. On an incomplete walk, `inherited` supplies the last known rules
+  /// unless a root cuts off inheritance. An explicit `unset` still clears a rule.
   public static func properties(
-    forFile path: String, files: [(folder: String, text: String)]
+    forFile path: String, files: [(folder: String, text: String)],
+    inheriting inherited: EditorConfigProperties = .none
   ) -> EditorConfigProperties {
     var used: [(folder: String, file: EditorConfigFile)] = []
     for (folder, text) in files {
@@ -173,7 +175,7 @@ public enum EditorConfig {
       used.append((folder, file))
       if file.isRoot { break }
     }
-    var result = EditorConfigProperties.none
+    var result = used.last?.file.isRoot == true ? .none : inherited
     for (folder, file) in used.reversed() {
       let relative: String
       if folder.isEmpty {

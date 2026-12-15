@@ -867,7 +867,7 @@ final class FileDocument {
   func readEditorConfig(connecting: Bool = true) async {
     guard
       let properties = await EditorConfigReader.properties(
-        for: key, router: owner?.router ?? .shared, connecting: connecting)
+        for: key, router: owner?.router ?? .shared, connecting: connecting, previous: editorConfig)
     else { return }
     hasReadEditorConfig = true
     if properties != editorConfig { editorConfig = properties }
