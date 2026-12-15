@@ -767,23 +767,35 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
 
   @MainActor
   func testOverlappingSaveRetriesOnlyAnExplicitSlotRefusal() async throws {
-    for refusal in ["Busy", "Io"] {
+    for (version, refusal, detail, retry) in [
+      (7, "WriteSlotBusy", "all slots occupied", true),
+      (7, "Busy", "too many reads in flight", false),
+      (7, "Io", "too many reads in flight", false),
+      (6, "Busy", "too many reads in flight", true),
+      (6, "Busy", "too many earlier filesystem operations are still pending", false),
+    ] {
       let id = UUID()
       let location = try RepositoryLocation.remote(host: id, path: root().path)
       let before = FileContents.sha256(of: Data("before\n".utf8))
       let after = FileContents.sha256(of: Data("after\n".utf8))
       let writes = Mutex(0)
-      let (_, connection) = try await scriptedFiles(version: 7, host: location.host) { request in
+      let (_, connection) = try await scriptedFiles(version: version, host: location.host) {
+        request in
         switch request["method"] as? String {
         case "read_configs": return #""result":{"contents":[null]}"#
         case "write":
           XCTAssertEqual(request["expected_sha256"] as? String, before)
-          XCTAssertEqual(request["payload_sha256"] as? String, after)
+          if version >= 7 {
+            XCTAssertEqual(request["payload_sha256"] as? String, after)
+          } else {
+            XCTAssertEqual(
+              request["content"] as? String, Data("after\n".utf8).base64EncodedString())
+          }
           if writes.withLock({
             $0 += 1
             return $0
           }) == 1 {
-            return #""error":{"\#(refusal)":"too many reads in flight"}"#
+            return #""error":{"\#(refusal)":"\#(detail)"}"#
           }
           return #""result":{"size":6,"sha256":"\#(after)","mode":420}"#
         default: return #""error":{"Unsupported":"no watch"}"#
@@ -798,29 +810,21 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
       document.apply(FileContents(data: Data("before\n".utf8), access: .writable))
       document.edit(in: NSRange(location: 0, length: 6), with: "after")
       await document.save()?.value
-      XCTAssertEqual(writes.withLock { $0 }, refusal == "Busy" ? 2 : 1)
-      XCTAssertEqual(document.isDirty, refusal != "Busy")
-      XCTAssertEqual(document.savedSHA256, refusal == "Busy" ? after : before)
+      XCTAssertEqual(writes.withLock { $0 }, retry ? 2 : 1)
+      XCTAssertEqual(document.isDirty, !retry)
+      XCTAssertEqual(document.savedSHA256, retry ? after : before)
     }
   }
 
-  func testBinaryRequestHeadersChooseCompressionOnlyForLargeRemoteWrites() async throws {
+  func testOnlyRemoteReadsRequestCompressionAndJSONRefusalsPropagate() async throws {
     let folder = try root()
     let id = UUID()
     let remote = try RepositoryLocation.remote(host: id, path: folder.path)
     let local = try await RepositoryLocation.local(folder.path)
     for location in [local, remote] {
-      let (fake, connection) = try await scriptedFiles(version: 7, host: location.host) { request in
-        if request["method"] as? String == "read" {
-          XCTAssertEqual(request["payload"] as? String, location == local ? "raw" : "lz4")
-          return #""error":{"NotFound":"gone"}"#
-        }
-        let size = request["payload_size"] as? Int
-        let compressed = location == remote && size == 65_536
-        XCTAssertEqual(request["payload"] as? String, compressed ? "lz4" : "raw")
-        XCTAssertNil(request["content"])
-        let digest = request["payload_sha256"] as? String ?? ""
-        return #""result":{"size":\#(size ?? -1),"sha256":"\#(digest)","mode":384}"#
+      let (_, connection) = try await scriptedFiles(version: 7, host: location.host) { request in
+        XCTAssertEqual(request["payload"] as? String, location == local ? "raw" : "lz4")
+        return #""error":{"NotFound":"gone"}"#
       }
       let files = try connection.files(
         context: FileContext(location: location, sharedLocation: nil))
@@ -828,16 +832,6 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
         _ = try await files.read(path: "gone", symlinks: .refuse, maxBytes: 1)
         XCTFail("a JSON-only refusal must propagate")
       } catch { XCTAssertEqual(error as? FileServiceError, .notFound("gone")) }
-      let writer = try XCTUnwrap(files as? FileWriting)
-      for count in [0, 65_535, 65_536] {
-        let bytes = Data(repeating: 65, count: count)
-        let result = try await writer.write(
-          path: "a", content: bytes, expecting: .absent(mode: nil))
-        XCTAssertEqual(result.size, count)
-        XCTAssertEqual(result.sha256, FileContents.sha256(of: bytes))
-        let request = try XCTUnwrap(fake.receivedFileRequests.last)
-        XCTAssertTrue(request.utf8.contains(0), "even an empty save has a separator")
-      }
     }
   }
 

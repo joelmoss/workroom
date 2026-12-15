@@ -157,6 +157,8 @@ pub enum FileError {
     LockContention(String),
     /// A per-service cap was hit (concurrent reads, subscriptions).
     Busy(String),
+    /// Version 7: no read/write slot, so no write worker has started.
+    WriteSlotBusy(String),
     /// A save found the file changed since the app loaded it: it no longer hashes to the request's
     /// `expected_sha256`. The payload is exactly the lowercase hex SHA-256 of the bytes on disk now
     /// and nothing else, so the app can send it back as `expected_sha256` to overwrite them.
@@ -465,6 +467,15 @@ pub fn dispatch(
                 Some((counter, max, busy)) => match ReadSlot::acquire_in(counter, max, busy) {
                     Ok(slot) => Some(slot),
                     Err(error) => {
+                        // Distinguish this refusal from a busy filesystem on the worker.
+                        let error = match error {
+                            FileError::Busy(message)
+                                if version >= 7 && request.method == "write" =>
+                            {
+                                FileError::WriteSlotBusy(message)
+                            }
+                            other => other,
+                        };
                         send(version, reply(version, Err(error)));
                         return;
                     }
@@ -1241,6 +1252,7 @@ pub(crate) fn bounded<T: Send + 'static>(
         | FileError::ListingTruncated(message)
         | FileError::LockContention(message)
         | FileError::Busy(message)
+        | FileError::WriteSlotBusy(message)
         | FileError::Conflict(message)
         | FileError::Exists(message) => message,
     })

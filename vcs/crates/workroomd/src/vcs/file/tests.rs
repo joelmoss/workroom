@@ -872,7 +872,7 @@ fn resolve_keeps_what_follows_the_last_parent_traversal_as_written() {
 // its own counter and `execute` skips `dispatch`, so nothing pins which methods take a slot;
 // seam=none (the tests that fill the shared slots hold `walks_lock`)
 #[test]
-fn a_resolve_and_a_config_batch_are_refused_busy_while_every_read_slot_is_held() {
+fn only_version_seven_writes_get_a_distinct_refusal_while_every_read_slot_is_held() {
     // A resolve admitted here would read `ABANDONED_FILESYSTEM_OPERATIONS`, and the cap test's
     // `Busy` must not stand in for this one's.
     let _walks = walks_lock();
@@ -895,11 +895,25 @@ fn a_resolve_and_a_config_batch_are_refused_busy_while_every_read_slot_is_held()
     let _held: Vec<_> = (0..MAX_CONCURRENT_READS)
         .map(|_| ReadSlot::acquire().unwrap())
         .collect();
-    // If admitted, these would answer `NotFound` or `[null]`, never `Busy`.
+    // Refuse before a worker even inspects the path or validates a write's guard.
     let root = std::env::temp_dir().join("wr-file-test-resolve-busy-no-such-root");
-    for request in [
-        json!({"version": 1, "method": "resolve", "root": root, "path": "f"}),
-        json!({"version": 6, "method": "read_configs", "root": root, "paths": [".editorconfig"]}),
+    for (request, kind) in [
+        (
+            json!({"version": 1, "method": "resolve", "root": root, "path": "f"}),
+            "Busy",
+        ),
+        (
+            json!({"version": 7, "method": "read_configs", "root": root, "paths": [".editorconfig"]}),
+            "Busy",
+        ),
+        (
+            json!({"version": 6, "method": "write", "root": root, "path": "f"}),
+            "Busy",
+        ),
+        (
+            json!({"version": 7, "method": "write", "root": root, "path": "f"}),
+            "WriteSlotBusy",
+        ),
     ] {
         capture.0.lock().unwrap().clear();
         let envelope = Envelope::new(Service::File, 1, serde_json::to_vec(&request).unwrap());
@@ -916,7 +930,7 @@ fn a_resolve_and_a_config_batch_are_refused_busy_while_every_read_slot_is_held()
             .unwrap()
             .expect("the refusal is written before dispatch returns");
         let reply: Value = serde_json::from_slice(&reply.payload[1..]).unwrap();
-        assert_eq!(reply["error"]["Busy"], READS_BUSY, "{reply}");
+        assert_eq!(reply["error"][kind], READS_BUSY, "{reply}");
     }
 }
 

@@ -575,7 +575,9 @@ const SERVICES: &[JsonService] = &[
                         a missing folder is `NotFound`. Version 7 also accepts a binary body \
                         instead of `content`, with `payload`, `payload_size` and \
                         `payload_sha256` (lowercase hex). The daemon verifies the body \
-                        before checking the existing file.",
+                        before checking the existing file. From version 7, `WriteSlotBusy` \
+                        means the daemon refused the write before starting a worker because \
+                        every read and write slot was occupied.",
                 app: "Saving a file tab, and saving one whose file was deleted.",
             },
             Request {
