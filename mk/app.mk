@@ -183,11 +183,12 @@ app-bench-markdown: ## Benchmark the Markdown preview (shows a window while it r
 	TEST_RUNNER_WORKROOM_BENCH=1 TEST_RUNNER_WORKROOM_BENCH_OUT="$(BENCH_OUT)" \
 	  $(MAKE) app-test APP_TEST_FLAGS="-only-testing:WorkroomAppTests/MarkdownPreviewBenchmarkTests"
 
-app-bench-file-editor: ## Benchmark editing, backups, Find, syntax, tab memory, file transfers and saves
+app-bench-file-editor: ## Benchmark editing, backups, Find, syntax, inactive tabs, transfers and full vs delta saves
 	TEST_RUNNER_WORKROOM_BENCH=1 $(MAKE) app-test APP_TEST_FLAGS="-parallel-testing-enabled NO \
 	  -only-testing:WorkroomAppTests/FileEditorBenchmarkTests \
 	  -only-testing:WorkroomAppTests/FileEditorMemoryBenchmarkTests \
 	  -only-testing:WorkroomAppTests/FileEditorSyntaxBenchmarkTests \
+	  -only-testing:WorkroomAppTests/FileEditorDeltaBenchmarkTests \
 	  -only-testing:WorkroomAppTests/FileEditorTransferBenchmarkTests"
 
 # FileTabPaintBenchmarkTests mounts the editor in the Debug app test host. The first-paint

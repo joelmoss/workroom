@@ -23,6 +23,18 @@ struct FileBenchmarkLink {
       URL(fileURLWithPath: "/usr/bin/python3"), arguments, environment: [:],
       handshakeTimeout: 10, purpose: .connection)
   }
+
+  func echoStream() throws -> HostStream {
+    let stream = try spawn("--echo")
+    var timeout = timeval(tv_sec: 15, tv_usec: 0)
+    for option in [SO_SNDTIMEO, SO_RCVTIMEO] {
+      XCTAssertEqual(
+        setsockopt(
+          stream.descriptor, SOL_SOCKET, option, &timeout, socklen_t(MemoryLayout<timeval>.size)), 0
+      )
+    }
+    return stream
+  }
 }
 
 extension DaemonFileIntegrationTestCase {
@@ -45,6 +57,25 @@ extension DaemonFileIntegrationTestCase {
   }
 }
 
+struct FileBenchmarkSamples {
+  var values: [String: [Double]] = [:]
+
+  mutating func add(_ name: String, _ value: Double) {
+    values[name, default: []].append(value)
+  }
+
+  func report(_ label: String) {
+    let medians = values.keys.sorted().map { key in
+      let samples = values[key]!.sorted()
+      let median = (samples[(samples.count - 1) / 2] + samples[samples.count / 2]) / 2
+      return "\(key)=\(String(format: "%.2f", median))"
+    }
+    print(
+      "editor \(label) n=\(values.values.first!.count) medians: \(medians.joined(separator: ", "))"
+    )
+  }
+}
+
 /// The first test times real file operations. The second isolates candidate payload formats
 /// on the same links, without changing either end of the daemon protocol.
 @MainActor
@@ -56,25 +87,7 @@ final class FileEditorTransferBenchmarkTests: DaemonFileIntegrationTestCase {
       "benchmark: run make app-bench-file-editor")
   }
 
-  private struct Samples {
-    var values: [String: [Double]] = [:]
-
-    mutating func add(_ name: String, _ value: Double) {
-      values[name, default: []].append(value)
-    }
-
-    func report(_ label: String) {
-      let medians = values.keys.sorted().map { key in
-        let samples = values[key]!.sorted()
-        return "\(key)=\(String(format: "%.2f", samples[samples.count / 2]))"
-      }
-      print(
-        "editor \(label) n=\(values.values.first!.count) medians: \(medians.joined(separator: ", "))"
-      )
-    }
-  }
-
-  private struct Exchange: Decodable {
+  struct Exchange: Decodable {
     let method: String
     let start, sent, reply, delivered: Double
     let size: Int
@@ -114,7 +127,7 @@ final class FileEditorTransferBenchmarkTests: DaemonFileIntegrationTestCase {
       // Stop at a complete line. A .txt suffix keeps grammar work out of the transfer timing.
       let end = try XCTUnwrap(corpus.prefix(size - 16).lastIndex(of: 10))
       let bytes = Data(corpus.prefix(end + 1))
-      var samples = Samples()
+      var samples = FileBenchmarkSamples()
       for index in 0..<5 {
         let name = "file-\(size)-\(format)-\(index).txt"
         let url = folder.appendingPathComponent(name)
@@ -171,8 +184,7 @@ final class FileEditorTransferBenchmarkTests: DaemonFileIntegrationTestCase {
 
   /// Echo a single bulk payload, charging one RTT and one transfer. Read concurrently with
   /// writing so neither socket buffer has to hold the entire file.
-  private nonisolated static func transfer(_ data: Data, on stream: HostStream) async throws -> Data
-  {
+  nonisolated static func transfer(_ data: Data, on stream: HostStream) async throws -> Data {
     let fd = stream.descriptor
     async let send: Void = runBlocking {
       try FileHandle(fileDescriptor: fd, closeOnDealloc: false).write(contentsOf: data)
@@ -200,15 +212,8 @@ final class FileEditorTransferBenchmarkTests: DaemonFileIntegrationTestCase {
   }
 
   private func measureFormats(_ corpus: Data, link: FileBenchmarkLink) async throws {
-    let stream = try link.spawn("--echo")
+    let stream = try link.echoStream()
     defer { stream.end() }
-    var timeout = timeval(tv_sec: 15, tv_usec: 0)
-    for option in [SO_SNDTIMEO, SO_RCVTIMEO] {
-      XCTAssertEqual(
-        setsockopt(
-          stream.descriptor, SOL_SOCKET, option, &timeout, socklen_t(MemoryLayout<timeval>.size)), 0
-      )
-    }
     _ = try await Self.transfer(Data([0]), on: stream)  // Exclude Python startup.
     // A text file containing already-compressed data is a useful counterexample.
     let packed = try (corpus.prefix(1_000_000) as NSData).compressed(using: .zlib)
@@ -219,7 +224,7 @@ final class FileEditorTransferBenchmarkTests: DaemonFileIntegrationTestCase {
     for (kind, bytes) in fixtures {
       for algorithm: NSData.CompressionAlgorithm? in [nil, .lz4, .zlib] {
         for json in [true, false] {
-          var samples = Samples()
+          var samples = FileBenchmarkSamples()
           for _ in 0..<5 {
             let start = ContinuousClock.now
             let body =
