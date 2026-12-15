@@ -206,6 +206,16 @@ final class EditorConfigPropertiesTests: XCTestCase {
     XCTAssertNil(p.indentStyle)
   }
 
+  func testIncompleteWalkInheritsOnlyRulesNotOverriddenOrUnset() {
+    let previous = EditorConfigProperties(
+      indentSize: .columns(2), trimTrailingWhitespace: false, insertFinalNewline: true)
+    let updated = EditorConfig.properties(
+      forFile: "a/b/x.swift",
+      files: [("a/b", "[*]\nindent_size=4\ninsert_final_newline=unset"), ("a", "broken")],
+      inheriting: previous)
+    XCTAssertEqual(updated, .init(indentSize: .columns(4), trimTrailingWhitespace: false))
+  }
+
   func testInvalidValuesAreIgnoredAndKeepTheEarlierOne() {
     let p = props(
       "a",

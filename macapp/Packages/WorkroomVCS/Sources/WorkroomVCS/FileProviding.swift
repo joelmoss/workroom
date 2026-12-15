@@ -48,8 +48,9 @@ public protocol FileProviding: Sendable {
   func checkContents(path: String, maxBytes: Int, knownSHA256: String) async throws
     -> FileContentsCheck
 
-  /// Repository-relative `.editorconfig` files, in order. An unreadable or oversized file is nil;
-  /// a failed connection or a busy service fails the whole lookup.
+  /// One batch of up to `FileConfigRead.maxPaths` repository-relative `.editorconfig` files,
+  /// nearest first. Unreadable or oversized files are nil. A deadline may return a shorter
+  /// completed prefix; a failed connection or a busy service fails the whole batch.
   func readConfigs(paths: [String]) async throws -> [Data?]
 
   /// The repository-relative path `path` names once resolved on the host, through any symlink on
@@ -108,8 +109,12 @@ extension FileProviding {
 /// The limits shared by the native, older daemon and batched File service reads.
 public enum FileConfigRead {
   public static let maxBytes = 64 * 1024
+  public static let maxPaths = 16
 
   public static func validate(_ paths: [String]) throws {
+    guard paths.count <= maxPaths else {
+      throw FileServiceError.refused("Too many configuration files in one request.")
+    }
     guard paths.allSatisfy({ $0 == ".editorconfig" || $0.hasSuffix("/.editorconfig") }) else {
       throw FileServiceError.refused("Expected an .editorconfig path.")
     }

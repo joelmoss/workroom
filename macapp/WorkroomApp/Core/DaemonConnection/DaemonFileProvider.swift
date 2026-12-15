@@ -107,22 +107,17 @@ struct DaemonFileProvider: FileProviding {
       return try await FileConfigRead.individually(paths, from: self)
     }
     try FileConfigRead.validate(paths)
-    let limit = 16
-    var results: [Data?] = []
-    for start in stride(from: 0, to: paths.count, by: limit) {
-      let batch = paths[start...].prefix(limit)
-      var request = DaemonFileRequest(method: "read_configs", root: context.location.path)
-      request.paths = Array(batch)
-      let reply = try DaemonFileReply<DaemonFileConfigs>.decode(
-        await connection.fileRequest(request))
-      guard reply.contents.count == batch.count,
-        reply.contents.allSatisfy({ ($0?.count ?? 0) <= FileConfigRead.maxBytes })
-      else {
-        throw FileServiceError.failed("Malformed file configuration reply.")
-      }
-      results.append(contentsOf: reply.contents)
+    guard !paths.isEmpty else { return [] }
+    var request = DaemonFileRequest(method: "read_configs", root: context.location.path)
+    request.paths = paths
+    let reply = try DaemonFileReply<DaemonFileConfigs>.decode(await connection.fileRequest(request))
+    let completed = reply.completed ?? paths.count
+    guard reply.contents.count == completed, completed <= paths.count,
+      reply.contents.allSatisfy({ ($0?.count ?? 0) <= FileConfigRead.maxBytes })
+    else {
+      throw FileServiceError.failed("Malformed file configuration reply.")
     }
-    return results
+    return reply.contents
   }
 
   func resolve(path: String) async throws -> String {
@@ -184,6 +179,7 @@ private struct DaemonFileResolved: Decodable {
 
 private struct DaemonFileConfigs: Decodable {
   let contents: [Data?]
+  let completed: Int?
 }
 
 private struct DaemonFileContent: Decodable {

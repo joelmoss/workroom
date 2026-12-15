@@ -1035,21 +1035,51 @@ fn read_configs(request: &Request, abandoned: &'static AtomicUsize) -> Result<Va
     if let Some(error) = filesystem_capacity_error(abandoned, FILESYSTEM_OPERATIONS_BUSY) {
         return Err(error);
     }
-    let paths = paths.clone();
+    read_config_batch(paths.clone(), FILESYSTEM_TIMEOUT, abandoned, move |path| {
+        let read = open_read_file(&root, path, Symlinks::Follow, MAX_CONFIG_BYTES)
+            .and_then(|opened| opened.read(MAX_CONFIG_BYTES));
+        read.ok().map(|file| crate::util::base64(&file.bytes))
+    })
+}
+
+fn read_config_batch(
+    paths: Vec<String>,
+    timeout: Duration,
+    abandoned: &'static AtomicUsize,
+    read: impl Fn(&str) -> Option<String> + Send + 'static,
+) -> Result<Value, FileError> {
     const TIMED_OUT: &str = "reading config files timed out";
-    let deadline = std::time::Instant::now() + FILESYSTEM_TIMEOUT;
-    with_deadline(FILESYSTEM_TIMEOUT, TIMED_OUT, abandoned, move || {
-        let mut contents = Vec::with_capacity(paths.len());
+    let count = paths.len();
+    // Publish each answer before starting the next potentially blocking open. The
+    // receiver never waits on the stalled worker, even to recover the completed prefix.
+    let (send, received) = std::sync::mpsc::channel();
+    let deadline = std::time::Instant::now() + timeout;
+    let result = with_deadline(timeout, TIMED_OUT, abandoned, move || {
         for path in paths {
             if std::time::Instant::now() >= deadline {
-                return Err(FileError::Io(TIMED_OUT.into()));
+                break;
             }
-            let read = open_read_file(&root, &path, Symlinks::Follow, MAX_CONFIG_BYTES)
-                .and_then(|opened| opened.read(MAX_CONFIG_BYTES));
-            contents.push(read.ok().map(|file| crate::util::base64(&file.bytes)));
+            let entry = read(&path);
+            if std::time::Instant::now() >= deadline || send.send(entry).is_err() {
+                break;
+            }
         }
-        Ok(json!({"contents": contents}))
-    })
+        Ok(())
+    });
+    match result {
+        Ok(()) => {}
+        Err(FileError::Io(reason)) if reason.starts_with(TIMED_OUT) => {}
+        Err(error) => return Err(error),
+    }
+    // Don't pad unchecked paths with null: a client expecting one entry per
+    // path must reject the short reply rather than infer those files are absent.
+    let contents: Vec<_> = received.try_iter().collect();
+    let completed = contents.len();
+    let mut reply = json!({"contents": contents});
+    if completed < count {
+        reply["completed"] = json!(completed);
+    }
+    Ok(reply)
 }
 
 // MARK: Resolving

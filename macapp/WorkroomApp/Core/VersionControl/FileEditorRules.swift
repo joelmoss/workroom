@@ -79,16 +79,34 @@ enum EditorConfigReader {
   /// The properties `key`'s `.editorconfig` files give it: none when there are none; nil when the
   /// workroom can't be reached, or, not `connecting`, its host isn't connected.
   static func properties(
-    for key: FileDocuments.Key, router: RepositoryRouter, connecting: Bool = true
+    for key: FileDocuments.Key, router: RepositoryRouter, connecting: Bool = true,
+    previous: EditorConfigProperties = .none
   ) async -> EditorConfigProperties? {
     guard let location = try? await FileDocument.location(of: key),
       let files = try? await router.files(for: location, connecting: connecting)
     else { return nil }
-    let folders = EditorConfig.folders(above: key.path)
-    let paths = folders.map { $0.isEmpty ? ".editorconfig" : $0 + "/.editorconfig" }
-    guard let contents = await read(paths, from: files) else { return nil }
-    let found = zip(folders, contents).compactMap { folder, data in
-      data.flatMap { String(data: $0, encoding: .utf8) }.map { (folder: folder, text: $0) }
+    var folders = EditorConfig.folders(above: key.path)[...]
+    var found: [(folder: String, text: String)] = []
+    while !folders.isEmpty {
+      let batch = folders.prefix(FileConfigRead.maxPaths)
+      folders = folders.dropFirst(batch.count)
+      let paths = batch.map { $0.isEmpty ? ".editorconfig" : $0 + "/.editorconfig" }
+      guard let contents = await read(paths, from: files) else { return nil }
+      let texts = zip(batch, contents).compactMap { folder, data in
+        data.flatMap { String(data: $0, encoding: .utf8) }.map { (folder: folder, text: $0) }
+      }
+      found.append(contentsOf: texts)
+      // A stalled mount says nothing about rules in unchecked ancestors. Apply
+      // fresh overrides, including a new root, without reverting to user defaults.
+      if contents.count < batch.count {
+        if found.isEmpty { return nil }
+        return EditorConfig.properties(forFile: key.path, files: found, inheriting: previous)
+      }
+      if !folders.isEmpty,
+        texts.contains(where: { EditorConfigFile(parsing: $0.text)?.isRoot == true })
+      {
+        break
+      }
     }
     return EditorConfig.properties(forFile: key.path, files: found)
   }

@@ -112,7 +112,7 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     }
   }
 
-  func testLeasedFileReadsSendOneHashAndOrderedBatchesOfAtMostSixteen() async throws {
+  func testLeasedFileReadsSendOneHashAndOneOrderedBatchOfSixteen() async throws {
     let hash = FileContents.sha256(of: Data("x".utf8))
     let context = try await context(root())
     let (fake, connection) = try await scriptedFiles(version: 6) { request in
@@ -138,10 +138,10 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertEqual(check, .unchanged(mode: 0o600, access: .readOnly(.outsideWorkroom)))
     let empty = try await files.readConfigs(paths: [])
     XCTAssertEqual(empty, [])
-    let paths = (0..<17).map { "\($0)/.editorconfig" }
+    let paths = (0..<16).map { "\($0)/.editorconfig" }
     let configs = try await files.readConfigs(paths: paths)
     XCTAssertEqual(configs, paths.map { Data($0.utf8) })
-    XCTAssertEqual(fake.receivedFileRequests.count, 4, "one probe, one check, two batches")
+    XCTAssertEqual(fake.receivedFileRequests.count, 3, "one probe, one check, one batch")
     await manager.disconnect(lease)
     do {
       _ = try await service.readConfigs(paths: paths)
@@ -191,6 +191,78 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
         _ = try await files.readConfigs(paths: [".editorconfig"])
         XCTFail("a busy host is not evidence that no rules apply")
       } catch { XCTAssertEqual(error as? FileServiceError, .busy("too many reads in flight")) }
+    }
+  }
+
+  func testADeepConfigWalkReachesTheRootAcrossBatches() async throws {
+    let folder = try gitRepo()
+    let (fake, connection) = try await scriptedFiles(version: 6) { request in
+      let paths = request["paths"] as? [String] ?? []
+      let root = Data("[*]\ninsert_final_newline=true\n".utf8).base64EncodedString()
+      let contents = paths.map { $0 == ".editorconfig" ? #""\#(root)""# : "null" }
+      return #""result":{"contents":[\#(contents.joined(separator: ","))]}"#
+    }
+    let router = RepositoryRouter(localFiles: { try connection.files(context: $0) })
+    let path = String(repeating: "sub/", count: 17) + "a.txt"
+    let rules = await EditorConfigReader.properties(
+      for: .init(directory: folder.path, path: path, location: nil), router: router)
+    XCTAssertEqual(rules?.insertFinalNewline, true)
+    XCTAssertEqual(fake.receivedFileRequests.count, 3, "one probe and two batches")
+  }
+
+  func testARootInTheFirstBatchPreventsAStalledAncestorFromDiscardingItsSaveRules() async throws {
+    let folder = try gitRepo()
+    let (fake, connection) = try await scriptedFiles(version: 6) { request in
+      let paths = request["paths"] as? [String] ?? []
+      if paths.contains(".editorconfig") {
+        return #""error":{"Io":"reading config files timed out after 10s"}"#
+      }
+      let root = Data("root=true\n[*]\ntrim_trailing_whitespace=true\n".utf8)
+      let contents = paths.enumerated().map { index, _ in
+        index == 1 ? #""\#(root.base64EncodedString())""# : "null"
+      }
+      return #""result":{"contents":[\#(contents.joined(separator: ","))]}"#
+    }
+    let router = RepositoryRouter(localFiles: { try connection.files(context: $0) })
+    let path = String(repeating: "sub/", count: 17) + "a.txt"
+    let rules = await EditorConfigReader.properties(
+      for: .init(directory: folder.path, path: path, location: nil), router: router)
+    XCTAssertEqual(rules?.trimTrailingWhitespace, true)
+    XCTAssertEqual(fake.receivedFileRequests.count, 2, "one probe, one batch through the root")
+  }
+
+  func testAConfigTimeoutKeepsTheCompletedPrefixAndEndsTheWalk() async throws {
+    let folder = try gitRepo()
+    let (fake, connection) = try await scriptedFiles(version: 6) { _ in
+      let config = Data("[*]\nindent_size=5\n".utf8).base64EncodedString()
+      return #""result":{"contents":["\#(config)"],"completed":1}"#
+    }
+    let router = RepositoryRouter(localFiles: { try connection.files(context: $0) })
+    let path = String(repeating: "sub/", count: 17) + "a.txt"
+    let rules = await EditorConfigReader.properties(
+      for: .init(directory: folder.path, path: path, location: nil), router: router,
+      previous: .init(trimTrailingWhitespace: false))
+    XCTAssertEqual(rules?.indentSize, .columns(5))
+    XCTAssertEqual(rules?.trimTrailingWhitespace, false)
+    XCTAssertEqual(fake.receivedFileRequests.count, 2, "no second deadline on the same mount")
+  }
+
+  func testANewRootOrCompletedWalkClearsOldAncestorRules() async throws {
+    let folder = try gitRepo()
+    let (_, connection) = try await scriptedFiles(version: 6) { request in
+      let paths = request["paths"] as? [String] ?? []
+      if paths.first == "rooted/.editorconfig" {
+        let root = Data("root=true\n".utf8).base64EncodedString()
+        return #""result":{"contents":["\#(root)"],"completed":1}"#
+      }
+      return #""result":{"contents":[null,null]}"#
+    }
+    let router = RepositoryRouter(localFiles: { try connection.files(context: $0) })
+    for path in ["rooted/a.txt", "deleted/a.txt"] {
+      let rules = await EditorConfigReader.properties(
+        for: .init(directory: folder.path, path: path, location: nil), router: router,
+        previous: .init(trimTrailingWhitespace: true))
+      XCTAssertNil(try XCTUnwrap(rules).trimTrailingWhitespace, path)
     }
   }
 

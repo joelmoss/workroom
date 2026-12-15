@@ -544,7 +544,9 @@ const SERVICES: &[JsonService] = &[
                 shape: "Nightly only. Version 6. `root`, `paths` (1 to $n{MAX_CONFIG_PATHS} \
                         relative paths named .editorconfig) → `contents`, in request order: \
                         each file's bytes in base64, or `null` for a missing or unreadable \
-                        file or one larger than $size{MAX_CONFIG_BYTES}. Links are followed \
+                        file or one larger than $size{MAX_CONFIG_BYTES}. If the batch times \
+                        out, `contents` stops at the last completed read and `completed` \
+                        gives the number of paths checked. Links are followed \
                         as in a `read` with `follow`.",
                 app: "Reading the EditorConfig files that apply to a file tab.",
             },
