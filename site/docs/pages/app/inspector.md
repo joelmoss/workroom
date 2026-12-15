@@ -216,13 +216,15 @@ Each file tab works out how to indent, and how wide to draw a tab, from the firs
 3. the file's own lines, read when it opens: tabs if more of its indented lines start with a tab, otherwise spaces, as wide as its most common step. A file with fewer than 5 indented lines doesn't count;
 4. the file's language: tabs for Go and Makefiles, 4 spaces for Python, Swift, Rust and SQL, and 2 spaces for Ruby, JavaScript, TypeScript, JSON, YAML, TOML, HTML, CSS, Markdown and shell scripts. Any other file gets 4 spaces.
 
-Workroom reads every `.editorconfig` from the file's folder up to the workroom's folder, and stops early at one that says `root = true`. It never reads `~/.editorconfig`. It uses `indent_style`, `indent_size`, `tab_width`, `trim_trailing_whitespace` and `insert_final_newline`. It reads them when the file opens and again each time you save it. A file it can't read is skipped.
+Workroom checks for `.editorconfig` files from the file's folder up to the workroom's folder. It ignores rules above the first `root = true` and never reads `~/.editorconfig`. It uses `indent_style`, `indent_size`, `tab_width`, `trim_trailing_whitespace` and `insert_final_newline`. It checks when the file opens and again each time you save it. A file it can't read is skipped.
 
 When `trim_trailing_whitespace` or `insert_final_newline` is on, in `.editorconfig` or in Settings, saving makes the change in the tab too, and one **Edit ▸ Undo** takes it back. If you’ve already edited the text when the rules arrive, Workroom applies them only to the copy it saves.
 
 #### Changes on disk
 
 When another program changes a file you have open, such as a coding agent, a Git command or another editor, its tabs follow it. This works in every workroom and window, whether or not it's selected, and on a remote host.
+
+When you return to a tab, Workroom checks the file again. In Nightly, an up-to-date remote host can confirm that the contents are unchanged without sending the file again. Permission changes still take effect.
 
 - A tab with no unsaved changes takes the new text. Your cursor, selection and scroll position stay where they were, and **Edit ▸ Undo** brings the old text back. If the file is now too large or isn't text, the tab says so.
 - A tab with unsaved changes keeps them, and a bar at the top says **Changed on disk**. A warning sign replaces the tab's unsaved dot. Choose one:

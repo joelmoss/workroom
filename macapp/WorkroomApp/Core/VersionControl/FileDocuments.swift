@@ -733,6 +733,16 @@ final class FileDocument {
       text = document.text.copy() as! NSString
     }
 
+    /// JSONEncoder walks a bridged UTF-16 string one scalar at a time. Decode contiguous
+    /// units in bulk on the backup queue. ASCII already bridges cheaply.
+    var backupText: String {
+      withExtendedLifetime(text) {
+        guard let units = CFStringGetCharactersPtr(text) else { return text as String }
+        return String(
+          decoding: UnsafeBufferPointer(start: units, count: text.length), as: UTF16.self)
+      }
+    }
+
     func compared(to disk: String) async -> DiskChange {
       await Task.detached(priority: .userInitiated) {
         let (range, replacement) = FileDocument.difference(from: text, to: disk as NSString)
@@ -772,23 +782,45 @@ final class FileDocument {
     }.value
   }
 
+  private enum ReadOutcome {
+    case success(PreparedFile)
+    case unchanged(hash: String, mode: UInt32?, access: FileAccess)
+    case failure(Error)
+  }
+
   /// The file's bytes as they are now, or why there are none. The first read that reaches the
   /// file reads its `.editorconfig` too, and each one after until that read does: a tab restored
   /// while its host was offline gets it once the host is back, not at its next save.
-  private func readFile() async -> Result<PreparedFile, Error> {
+  private func readFile(knownHash: String? = nil) async -> ReadOutcome {
     do {
       let location = try await Self.location(of: key)
       let files = try await (owner?.router ?? .shared).files(for: location)
-      let contents = try await files.readContents(path: key.path, maxBytes: Self.maxBytes)
-      if !hasReadEditorConfig, readingEditorConfig == nil {
-        readingEditorConfig = Task {
-          await readEditorConfig()
-          readingEditorConfig = nil
+      let contents: FileContents
+      if let knownHash {
+        switch try await files.checkContents(
+          path: key.path, maxBytes: Self.maxBytes, knownSHA256: knownHash)
+        {
+        case .unchanged(let mode, let access):
+          startEditorConfigRead()
+          return .unchanged(hash: knownHash, mode: mode, access: access)
+        case .changed(let file): contents = file
         }
+      } else {
+        contents = try await files.readContents(path: key.path, maxBytes: Self.maxBytes)
       }
+      startEditorConfigRead()
       return .success(await prepare(contents))
     } catch {
       return .failure(error)
+    }
+  }
+
+  private func startEditorConfigRead() {
+    if !hasReadEditorConfig, readingEditorConfig == nil {
+      readingEditorConfig = Task {
+        await readEditorConfig()
+        readingEditorConfig = nil
+      }
     }
   }
 
@@ -824,6 +856,7 @@ final class FileDocument {
     case .failure(FileServiceError.tooLarge): setStatus(.tooLarge)
     case .failure: if !hasRead || status != .ready { setStatus(.failed("File unavailable")) }
     case .success(let contents): apply(contents)
+    case .unchanged: return  // Only checks send a hash.
     }
     hasRead = true
   }
@@ -990,7 +1023,12 @@ final class FileDocument {
     }
     let saves = saves
     let path = key
-    var outcome = await readFile()
+    // A placeholder, a new file or a backup without its base needs a full read, even
+    // when the file that has come back is empty.
+    let known =
+      status == .ready && !isNewFile && !savedTextUnknown
+      ? keptOver ?? savedSHA256 : nil
+    var outcome = await readFile(knownHash: known)
     if case .success(var file) = outcome, let decoded = file.decoded,
       file.contents.sha256 != savedSHA256, file.contents.sha256 != keptOver
     {
@@ -1034,6 +1072,22 @@ final class FileDocument {
       break
     case .success(let contents):
       took(contents)
+    case .unchanged(let hash, let mode, let access):
+      // Reload or Keep Mine may have changed the base while the check was in flight.
+      guard hash == savedSHA256 || hash == keptOver else {
+        checkAgain = true
+        return
+      }
+      unchanged(hash: hash, mode: mode, access: access)
+    }
+  }
+
+  private func unchanged(hash: String, mode: UInt32?, access: FileAccess?) {
+    settle(.inStep)
+    // Permissions alone can change, and a later recreation needs the latest mode.
+    if let mode { savedMode = mode }
+    if let access, hash == savedSHA256, status == .ready, self.access != .readOnly(.notUTF8) {
+      setAccess(access)
     }
   }
 
@@ -1043,12 +1097,10 @@ final class FileDocument {
     // A new file someone else created: from now on it is the file there.
     isNewFile = false
     if contents.sha256 == savedSHA256 || contents.sha256 == keptOver {
-      settle(.inStep)
-      // Its permissions may have changed alone: a file deleted later gets these back (#934 review).
-      if let mode = contents.mode { savedMode = mode }
-      if contents.sha256 == savedSHA256, let decoded = file.decoded {
-        setAccess(decoded.roundTrips ? contents.access : .readOnly(.notUTF8))
-      }
+      // The disk may be binary after Keep Mine. Its bytes say nothing about the
+      // encoding of the recovered text.
+      let access = file.decoded.map { $0.roundTrips ? contents.access : .readOnly(.notUTF8) }
+      unchanged(hash: contents.sha256, mode: contents.mode, access: access)
       return
     }
     keptOver = nil
@@ -1207,7 +1259,9 @@ final class FileDocument {
   /// `change`: the range replaced and its new length, or nil for an untracked edit.
   private func edited(change: (range: NSRange, length: Int)? = nil, source: String? = nil) {
     if text.length == 0 { parseSeed = nil }
-    if parseSeed != nil, let change, let count = editsSinceParse?.count,
+    // Only ordinary typing shifts bracket offsets. A prepared replacement can have
+    // a known range for dirty checking but needs a fresh set of syntax offsets.
+    if source == nil, parseSeed != nil, let change, let count = editsSinceParse?.count,
       count < Self.maxEditsSinceParse
     {
       editsSinceParse?.append(change)
@@ -1257,7 +1311,8 @@ final class FileDocument {
     guard let span = editedSpan, span.length <= 4096 else {
       return text.isEqual(to: savedText as String)
     }
-    for i in span.location..<span.upperBound where text.character(at: i) != savedText.character(at: i) {
+    for i in span.location..<span.upperBound
+    where text.character(at: i) != savedText.character(at: i) {
       return false
     }
     return true
@@ -1300,7 +1355,7 @@ final class FileDocument {
     let deleted = disk == .deleted
     backups.write { [key, byteOrderMark, savedMode, now = Date()] in
       FileBackup(
-        key: key, text: snapshot.text as String, baseSHA256: base,
+        key: key, text: snapshot.backupText, baseSHA256: base,
         byteOrderMark: byteOrderMark, mode: savedMode, deleted: deleted, savedAt: now)
     }
   }
@@ -1358,7 +1413,7 @@ final class FileDocument {
       took(file)
     case .failure(FileServiceError.notFound): settle(.deleted)
     case .failure(FileServiceError.tooLarge): settle(.changed(nil))
-    case .failure: break
+    case .failure, .unchanged: break
     }
   }
 
