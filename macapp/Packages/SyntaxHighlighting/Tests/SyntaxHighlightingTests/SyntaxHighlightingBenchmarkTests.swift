@@ -3,6 +3,25 @@ import XCTest
 
 @testable import SyntaxHighlighting
 
+/// A parse can finish before the timer wakes up, or race the cancellation request. Only
+/// a task that returns no document gives us a cancellation latency.
+private struct CancellationSamples {
+  private(set) var waits: [Double] = []
+  private(set) var completed = 0
+
+  mutating func cancel(_ task: Task<SyntaxDocument?, Never>) async {
+    let start = DispatchTime.now().uptimeNanoseconds
+    task.cancel()
+    let document = await task.value
+    let wait = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+    if document == nil {
+      waits.append(wait)
+    } else {
+      completed += 1
+    }
+  }
+}
+
 /// Times `SyntaxHighlighter.spans` (parse, query, resolve) on generated Swift and Python sources:
 /// a typical 70 KB file and the 2 MB byte cap for Swift, and 70 KB of Python, whose query leans on
 /// `#match?` predicates. The sources are generated, not read from the repo, so two runs months
@@ -13,6 +32,32 @@ import XCTest
 /// what keeps its numbers honest. Run it before and after a highlighter change and compare.
 /// The benchmark's report holds every test of one run: each test writes the same file.
 final class SyntaxHighlightingBenchmarkReportTests: XCTestCase {
+  func testCompletedParseDoesNotContributeToCancellationLatency() async throws {
+    let task = Task { SyntaxDocument(content: "let x = 1", grammar: .swift) }
+    let document = await task.value
+    XCTAssertNotNil(document)
+    var samples = CancellationSamples()
+    await samples.cancel(task)
+    let empty = SyntaxHighlightingBenchmarkTests.timing(
+      "cancel", samples.waits, spans: 0, completed: samples.completed)
+    XCTAssertEqual(empty.row["completed"] as? Int, 1)
+    XCTAssertEqual(empty.row["samples"] as? [Double], [])
+    XCTAssertNil(empty.row["median"])
+    XCTAssertTrue(empty.line.contains("n=0"))
+
+    await samples.cancel(Task { nil })
+    XCTAssertEqual(samples.waits.count, 1)
+    XCTAssertEqual(samples.completed, 1)
+  }
+
+  func testP99UsesNearestRankAndPreservesSampleOrder() {
+    let values = (1...200).reversed().map { Double($0) }
+    let timing = SyntaxHighlightingBenchmarkTests.timing("edit", values, spans: 0)
+    XCTAssertEqual(timing.row["p99"] as? Double, 198)
+    XCTAssertEqual(timing.row["samples"] as? [Double], values)
+    XCTAssertTrue(timing.line.contains("p99 198.0 ms"))
+  }
+
   func testATestAddsToTheReportOfItsOwnRunAndReplacesAnOlderRun() throws {
     let first = try SyntaxHighlightingBenchmarkTests.reportData(
       existing: nil, run: "a", timings: [["fixture": "whole file"]])
@@ -159,7 +204,7 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
         record("\(name) single edit", elapsed, spans: 0)
 
         // Supersede a cold parse after it has started. Time only the wait after cancel().
-        var waits: [Double] = []
+        var samples = CancellationSamples()
         for _ in 0..<3 {
           let (started, signal) = AsyncStream<Void>.makeStream()
           let task = Task.detached {
@@ -168,18 +213,86 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
           }
           for await _ in started {}
           try await Task.sleep(for: .milliseconds(25))
-          let start = DispatchTime.now()
-          task.cancel()
-          let cancelled = await task.value
-          waits.append(Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6)
-          XCTAssertNil(cancelled)
+          await samples.cancel(task)
         }
-        record("\(name) cancel after 25 ms", waits, spans: 0)
+        record("\(name) cancel after 25 ms", samples.waits, spans: 0, completed: samples.completed)
       }
     }
     print("\n=== Syntax document edits (release) ===")
     for line in lines { print(line) }
     try writeReport()
+  }
+
+  /// Each keystroke starts from the last displayed snapshot, including its first screen query.
+  /// Time construction and that query separately, excluding text edits, checks and old-tree
+  /// release. Keep structural changes in their own series so their tail isn't diluted.
+  func testSuccessiveDocumentEditTimings() async throws {
+    let bytes = 8_000_000
+    try measureEdits("swift 8 MB successive edits", .swift, Self.swiftSource(bytes: bytes))
+    try measureEdits(
+      "markdown 8 MB successive fence edits", .markdown, Self.markdownSource(bytes: bytes))
+    // About 20 KB per section: promoting an H2 to H1 changes the parent of subsequent
+    // sections and edits the heading the preceding parser part uses as lookahead.
+    try measureEdits(
+      "markdown 8 MB successive heading promotions", .markdown,
+      Self.markdownSource(bytes: bytes, headingEvery: 40), promoteHeading: true)
+    print("\n=== Successive syntax document edits (release) ===")
+    for line in lines { print(line) }
+    try writeReport()
+  }
+
+  private func measureEdits(
+    _ name: String, _ grammar: GrammarID, _ source: String, promoteHeading: Bool = false
+  ) throws {
+    var text = source
+    var previous = try XCTUnwrap(SyntaxDocument(content: text, grammar: grammar))
+    var build: [Double] = []
+    var query: [Double] = []
+    var captureCount = 0
+    let samples = 200
+    let width = grammar == .swift ? "width: Int = " : "width: "
+    let marker = promoteHeading ? "## Section " : width
+    for sample in 0..<samples {
+      // These fixtures are ASCII. Visit each of 200 bands once, in a reproducible order
+      // that jumps around the file (73 and 200 are coprime). Leave room for a full screen.
+      let offset = 4096 + (sample * 73 % samples) * (source.utf8.count / samples)
+      let start = text.utf8.index(text.startIndex, offsetBy: offset)
+      let match = try XCTUnwrap(text.range(of: marker, range: start..<text.endIndex))
+      let index = promoteHeading ? match.lowerBound : match.upperBound
+      let location = index.utf16Offset(in: text)
+      if promoteHeading {
+        text.remove(at: index)
+      } else {
+        text.insert("1", at: index)
+      }
+      let screen = NSRange(location: location - 4096, length: 8192)
+      let before = DispatchTime.now().uptimeNanoseconds
+      let next = SyntaxDocument(content: text, grammar: grammar, previous: previous)
+      let built = DispatchTime.now().uptimeNanoseconds
+      let captures = next?.captures(in: screen)
+      let queried = DispatchTime.now().uptimeNanoseconds
+      build.append(Double(built - before) / 1e6)
+      query.append(Double(queried - built) / 1e6)
+
+      previous = try XCTUnwrap(next)
+      XCTAssertEqual(previous.utf16Length, text.utf16.count)
+      let visible = try XCTUnwrap(captures)
+      captureCount = visible.count
+      let edited = NSRange(location: location, length: promoteHeading ? 1 : 3)
+      XCTAssertTrue(
+        visible.contains {
+          $0.range == edited
+            && (promoteHeading
+              ? $0.capture == "punctuation.special" : $0.capture.hasPrefix("number"))
+        }, "\(name) sample \(sample) at \(location)")
+      // Compare the entire screen with a cold parse at both ends of the snapshot chain.
+      if sample == 0 || sample == samples - 1 {
+        let fresh = try XCTUnwrap(SyntaxDocument(content: text, grammar: grammar))
+        XCTAssertEqual(visible, fresh.captures(in: screen))
+      }
+    }
+    record(name, build, spans: 0)
+    record("\(name) screen of 8 KB", query, spans: captureCount)
   }
 
   /// Time constructing the snapshot and its first visible query separately. Check the screen
@@ -299,11 +412,16 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
   /// spans, links and emphasis, a list, a quote, and fenced code in a bundled language and an
   /// unknown one, so every layer `SyntaxLayers` makes is timed.
   private static func markdownSource(bytes: Int) -> String {
+    markdownSource(bytes: bytes, headingEvery: 1)
+  }
+
+  private static func markdownSource(bytes: Int, headingEvery: Int) -> String {
     var out = "# Notes\n\n"
     var n = 0
     while out.utf8.count < bytes {
+      let prefix = n.isMultiple(of: headingEvery) ? "## " : ""
       out += """
-        ## Section \(n): the `item\(n)` API
+        \(prefix)Section \(n): the `item\(n)` API
 
         Call `load(\(n))` first, then read [the guide](https://example.com/\(n)) for **why** it
         matters. A _second_ sentence wraps onto a new line, as prose in a README does.
@@ -372,17 +490,39 @@ final class SyntaxHighlightingBenchmarkTests: XCTestCase {
 
   // MARK: - Reporting
 
-  private func record(_ fixture: String, _ values: [Double], spans: Int) {
+  private func record(_ fixture: String, _ values: [Double], spans: Int, completed: Int? = nil) {
+    let timing = Self.timing(fixture, values, spans: spans, completed: completed)
+    report.append(timing.row)
+    lines.append(timing.line)
+  }
+
+  fileprivate static func timing(
+    _ fixture: String, _ values: [Double], spans: Int, completed: Int? = nil
+  ) -> (row: [String: Any], line: String) {
+    var row: [String: Any] = [
+      "fixture": fixture, "samples": values.map(round), "spans": spans,
+    ]
+    let completions = completed.map { ", completed=\($0)" } ?? ""
+    if let completed { row["completed"] = completed }
     let sorted = values.sorted()
+    guard let minimum = sorted.first, let maximum = sorted.last else {
+      return (row, "\(fixture): no cancellations (n=0\(completions))")
+    }
     let median = sorted[sorted.count / 2]
-    report.append([
-      "fixture": fixture, "median": Self.round(median), "min": Self.round(sorted.first!),
-      "max": Self.round(sorted.last!), "samples": values.map(Self.round), "spans": spans,
-    ])
-    lines.append(
-      String(
-        format: "%@: median %.1f ms (min %.1f, max %.1f, n=%d, %d spans)", fixture, median,
-        sorted.first!, sorted.last!, values.count, spans))
+    row["median"] = round(median)
+    row["min"] = round(minimum)
+    row["max"] = round(maximum)
+    var tail = ""
+    if sorted.count >= 100 {
+      // Nearest rank: ceil(0.99 * n), i.e. sample 198 of 200 in ascending order.
+      let p99 = sorted[sorted.count - sorted.count / 100 - 1]
+      row["p99"] = round(p99)
+      tail = String(format: ", p99 %.1f ms", p99)
+    }
+    let line = String(
+      format: "%@: median %.1f ms%@ (min %.1f, max %.1f, n=%d%@, %d spans)", fixture, median,
+      tail, minimum, maximum, values.count, completions, spans)
+    return (row, line)
   }
 
   /// This run: when it started, once for all its tests.
