@@ -1,0 +1,189 @@
+import DaemonConnection
+import TextEngine
+import WorkroomVCS
+import XCTest
+
+@testable import Workroom
+
+/// Run separately from the paint benchmarks so an 8 MB transfer can't skew typing.
+@MainActor
+final class FileEditorBenchmarkTests: DaemonFileIntegrationTestCase {
+  private var samples: [String: [Double]] = [:]
+
+  override func setUpWithError() throws {
+    try super.setUpWithError()
+    try XCTSkipUnless(
+      ProcessInfo.processInfo.environment["WORKROOM_BENCH"] == "1",
+      "benchmark: run make app-bench-file-editor")
+  }
+
+  private func record(_ name: String, since start: DispatchTime) {
+    samples[name, default: []].append(
+      Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6)
+  }
+
+  private func report() {
+    for name in samples.keys.sorted() {
+      let sorted = samples[name]!.sorted()
+      let p99 = sorted.count >= 100 ? ", p99 \(sorted[sorted.count - sorted.count / 100 - 1])" : ""
+      print(
+        "editor \(name): median \(sorted[sorted.count / 2])\(p99), max \(sorted.last!), n=\(sorted.count)"
+      )
+    }
+  }
+
+  private func bytes(_ size: Int, ascii: Bool = false) -> Data {
+    let line = ascii ? "let text = \"a sample value\"\n" : "let text = \"こんにちは κόσμε 👋\"\n"
+    return Data((String(repeating: line, count: size / line.utf8.count) + "unique-marker a\n").utf8)
+  }
+
+  func testEqualLengthEditing() throws {
+    for ascii in [true, false] {
+      let kind = ascii ? "ASCII" : "multilingual"
+      let document = FileDocument(
+        key: .init(directory: "/nowhere", path: "bench.txt", location: nil), owner: nil)
+      defer { document.close() }
+      document.apply(FileContents(data: bytes(8_000_000, ascii: ascii), access: .writable))
+      let view = TextView(string: document.snapshot)
+      let listener = Listener(document)
+      view.delegate = listener
+      document.attach(view, listener: listener)
+      defer { withExtendedLifetime(listener) {} }
+      let middle = document.text.lineRange(
+        for: NSRange(location: document.length / 2, length: 0)
+      ).location
+      for position in [0, middle, document.length - 2] {
+        for _ in 0..<100 {
+          view.selectionManager.setSelectedRange(NSRange(location: position, length: 1))
+          let start = DispatchTime.now()
+          view.insertText("x")
+          record("\(kind) replace at \(position) ms", since: start)
+          XCTAssertTrue(document.isDirty)
+          let undo = DispatchTime.now()
+          view.undoManager?.undo()
+          record("\(kind) undo to clean ms", since: undo)
+          XCTAssertFalse(document.isDirty)
+        }
+      }
+    }
+    report()
+  }
+
+  private final class Listener: @MainActor TextViewDelegate, FileDocumentView {
+    let document: FileDocument
+    init(_ document: FileDocument) { self.document = document }
+    func textView(_ view: TextView, didReplaceContentsIn range: NSRange, with string: String) {
+      document.didEdit(in: range, with: string, from: view)
+    }
+    func documentDidReplaceText(_ document: FileDocument) {}
+    func documentDidChangeSyntax(_ document: FileDocument) {}
+  }
+
+  func testBackupAndFind() async throws {
+    let store = FileBackupStore(folder: try root())
+    let documents = FileDocuments(backups: store, backupInterval: .seconds(60))
+    let folder = try gitRepo()
+    let document = documents.document(
+      for: .init(directory: folder.path, path: "bench.txt", location: nil))
+    document.apply(FileContents(data: bytes(8_000_000), access: .writable))
+    document.edit(in: NSRange(location: 0, length: 0), with: "b")
+    for _ in 0..<11 {
+      let start = DispatchTime.now()
+      document.backUpNow()
+      record("backup capture ms", since: start)
+      let flushed = await Task.detached { store.flush() }.value
+      record("backup through flush ms", since: start)
+      XCTAssertTrue(flushed)
+    }
+    let backups = await Task.detached { store.load() }.value
+    XCTAssertEqual(backups.first?.text, document.snapshot)
+
+    let find = FileFindModel()
+    find.open()
+    find.setSource(text: document.snapshot, key: 1)
+    for needle in ["", "unique-marker", "not-present", "let"] {
+      find.setNeedle(needle)
+      await find.pendingSearch?.value
+      for _ in 0..<11 {
+        document.edit(in: NSRange(location: 0, length: 0), with: "x")
+        let start = DispatchTime.now()
+        find.updateSource(text: document.snapshot, key: 1)
+        record("find '\(needle)' capture ms", since: start)
+        await find.pendingSearch?.value
+        record("find '\(needle)' through results ms", since: start)
+        XCTAssertEqual(
+          find.matches.count, needle == "let" ? 5000 : needle == "unique-marker" ? 1 : 0)
+      }
+    }
+    find.close()
+    report()
+  }
+
+  func testFileChecksAndConfiguration() async throws {
+    let folder = try gitRepo()
+    let path = "a/b/c/d/e/f/g/h/i/j/k/l/bench.txt"
+    let url = folder.appendingPathComponent(path)
+    try FileManager.default.createDirectory(
+      at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try bytes(8_000_000).write(to: url)
+    try Data("root=true\n[*]\nindent_size=7\n".utf8).write(
+      to: folder.appendingPathComponent(".editorconfig"))
+    let daemon = try DaemonHarness.start(environment: environment)
+    daemons.append(daemon)
+    let local = try await DaemonClient.connect(host: .local, socketPath: daemon.socketPath)
+    connections.append(local)
+    let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("Scripts/file-benchmark-relay.py")
+    let stream = try HostStream.spawn(
+      URL(fileURLWithPath: "/usr/bin/python3"), [script.path, daemon.socketPath, "50", "50"],
+      environment: [:], handshakeTimeout: 10, purpose: .connection)
+    let id = UUID()
+    let remote = try await DaemonClient.connect(host: .remote(id), stream: stream)
+    connections.append(remote)
+    let manager = HostConnectionManager()
+    _ = try await manager.connect(host: .remote(id)) { remote }
+    for connection in [local, remote] {
+      let slow = connection === remote
+      let label = slow ? "50ms 50Mbps" : "local"
+      let location = slow ? try RepositoryLocation.remote(host: id, path: folder.path) : nil
+      let router = RepositoryRouter(
+        connections: manager, localFiles: { try local.files(context: $0) })
+      let documents = FileDocuments(router: router)
+      let document = documents.document(
+        for: .init(directory: folder.path, path: path, location: location))
+      let start = DispatchTime.now()
+      await document.read()
+      record("\(label) open to ready ms", since: start)
+      XCTAssertEqual(document.status, .ready)
+      await document.checkDisk()  // finish the initial configuration and watch traffic
+      let revision = document.revision
+      for _ in 0..<7 {
+        let before = connection.bytesReceived
+        let check = DispatchTime.now()
+        await document.checkDisk()
+        record("\(label) unchanged 8 MB ms", since: check)
+        samples["\(label) unchanged reply bytes", default: []].append(
+          Double(connection.bytesReceived - before))
+        XCTAssertEqual(document.revision, revision)
+      }
+      for depth in [0, 3, 6, 12] {
+        let relative = path.split(separator: "/").prefix(depth) + ["bench.txt"]
+        let key = FileDocuments.Key(
+          directory: folder.path, path: relative.joined(separator: "/"), location: location)
+        var missed = 0
+        for _ in 0..<11 {
+          let before = connection.bytesReceived
+          let start = DispatchTime.now()
+          let rules = await EditorConfigReader.properties(for: key, router: router)
+          record("\(label) config depth \(depth) ms", since: start)
+          samples["\(label) config depth \(depth) reply bytes", default: []].append(
+            Double(connection.bytesReceived - before))
+          if rules?.indentSize != .columns(7) { missed += 1 }
+        }
+        print("editor \(label) config depth \(depth) missing root rule: \(missed)/11")
+      }
+    }
+    await remote.close()
+    report()
+  }
+}

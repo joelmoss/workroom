@@ -183,6 +183,9 @@ app-bench-markdown: ## Benchmark the Markdown preview (shows a window while it r
 	TEST_RUNNER_WORKROOM_BENCH=1 TEST_RUNNER_WORKROOM_BENCH_OUT="$(BENCH_OUT)" \
 	  $(MAKE) app-test APP_TEST_FLAGS="-only-testing:WorkroomAppTests/MarkdownPreviewBenchmarkTests"
 
+app-bench-file-editor: ## Benchmark replacements, backups, Find and file reads over a simulated remote link
+	TEST_RUNNER_WORKROOM_BENCH=1 $(MAKE) app-test APP_TEST_FLAGS="-only-testing:WorkroomAppTests/FileEditorBenchmarkTests"
+
 # FileTabPaintBenchmarkTests mounts the editor in the Debug app test host. The first-paint
 # report (including document preparation) goes to BENCH_OUT, by default a timestamped file in
 # macapp/DerivedData/Benchmarks. The other operations print their own timings.
