@@ -132,9 +132,97 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
       await time("reload") { await document.checkDisk() }
       XCTAssertEqual(document.text.substring(from: end.location), "a\n")
     }
+    // Invalidate the banner's comparison by typing again before choosing Reload.
+    for i in 0..<7 {
+      let tail = i.isMultiple(of: 2) ? "c\n" : "a\n"
+      document.edit(in: end, with: "m")
+      try Data((body + tail).utf8).write(to: url)
+      await document.checkDisk()
+      XCTAssertNotNil(document.diskText)
+      document.edit(in: end, with: "M")
+      await time("banner reload after typing") { await document.reloadFromDisk()?.value }
+      XCTAssertEqual(document.text.substring(from: end.location), tail)
+      XCTAssertFalse(document.isDirty)
+    }
     for (key, samples) in timings.sorted(by: { $0.key < $1.key }) {
       print("file tab \(key), \(original.count) bytes: median \(samples.sorted()[3]) ms")
     }
+  }
+
+  /// End-to-end, including the daemon and any debounce before parsing. A visible editor
+  /// takes save-rule edits individually; a disk change is one mirrored replacement.
+  func testMarkdownSaveAndReloadParseBenchmark() async throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["WORKROOM_BENCH"] == "1")
+    let section =
+      "## Heading\n\n" + String(repeating: "Plain words in a paragraph. ", count: 32)
+      + "End.\n\n```swift\nlet width = 1\n```\n\n"
+    let body = String(repeating: section, count: 1_000_000 / section.utf8.count)
+    let original = Data((body + "a\n").utf8)
+    let (documents, root, location) = try await documents(
+      [
+        "bench.md": original,
+        ".editorconfig": Data("root = true\n[*]\ntrim_trailing_whitespace = true\n".utf8),
+      ], route: .local)
+    let document = await open("bench.md", documents, root, location)
+    let view = View(document)
+    defer { withExtendedLifetime(view) {} }
+    let url = root.appendingPathComponent("bench.md")
+    let end = NSRange(location: document.length - 2, length: 1)
+    try await document.waitForParse("initial Markdown")
+    var timings: [String: [Double]] = [:]
+    func measure(_ name: String, _ operation: () async -> Void) async throws {
+      let start = DispatchTime.now().uptimeNanoseconds
+      await operation()
+      try await document.waitForParse(name)
+      let elapsed = DispatchTime.now().uptimeNanoseconds - start
+      timings[name, default: []].append(Double(elapsed) / 1e6)
+      XCTAssertFalse(document.isDirty)
+    }
+    for _ in 0..<7 {
+      document.edit(in: end, with: "b ")
+      try await measure("formatted save") { await self.saved(document) }
+      XCTAssertEqual(document.text.substring(from: end.location), "b\n")
+      try original.write(to: url)
+      try await measure("external reload") { await document.checkDisk() }
+      XCTAssertEqual(document.text.substring(from: end.location), "a\n")
+    }
+    for (key, samples) in timings.sorted(by: { $0.key < $1.key }) {
+      let median = samples.sorted()[3]
+      print("file tab \(key) through parse, \(original.count) bytes: median \(median) ms")
+    }
+  }
+
+  func testFormattingAndReloadKeepTheParseSeedButDropUntrackedBracketOffsets() async throws {
+    let (documents, root, location) = try await documents(
+      [
+        "a.swift": Data("let n = 1 // comment\n".utf8),
+        ".editorconfig": Data("root = true\n[*]\ntrim_trailing_whitespace = true\n".utf8),
+      ], route: .local)
+    let document = await open("a.swift", documents, root, location)
+    let view = View(document)
+    document.edit(in: NSRange(location: document.length - 1, length: 0), with: " ")
+    try await document.waitForParse("text before trimming")
+    var previous = try XCTUnwrap(document.syntax)
+    var invalidations = 0
+    // At invalidation, before the new parse can finish even on a busy test runner.
+    view.onSyntaxChange = { doc in
+      guard doc.syntax == nil else { return }
+      invalidations += 1
+      XCTAssertTrue(doc.parseSeed === previous)
+      XCTAssertNil(doc.stringsAndComments(in: NSRange(location: 0, length: doc.length)))
+    }
+    await saved(document)
+    XCTAssertEqual(invalidations, 1)
+    try await document.waitForParse("trimmed text")
+    previous = try XCTUnwrap(document.syntax)
+    try write("let n = 2 // comment\n", to: "a.swift", in: root)
+    await document.checkDisk()
+    XCTAssertEqual(invalidations, 2)
+    try await document.waitForParse("reloaded text")
+    XCTAssertEqual(view.textView.string, "let n = 2 // comment\n")
+    XCTAssertEqual(
+      document.stringsAndComments(in: NSRange(location: 0, length: document.length)),
+      [NSRange(location: 10, length: 10)])
   }
 
   /// Hold the daemon write until the test has edited the buffer and requested any follow-up.
@@ -780,6 +868,29 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
   }
 
+  func testReturnFollowsExternalLineEndingConversionsAndTheirUndo() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\ntwo\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    let first = View(document)
+    let second = View(document)
+    try write("one\r\ntwo\r\n", to: "a.txt", in: root)
+    await document.checkDisk()
+    XCTAssertEqual(first.textView.lineEnding, .carriageReturnLineFeed)
+    second.textView.perform(NSSelectorFromString("undo:"), with: nil)
+    XCTAssertEqual(first.textView.lineEnding, .lineFeed)
+    XCTAssertEqual(second.textView.lineEnding, .lineFeed)
+    first.textView.perform(NSSelectorFromString("redo:"), with: nil)
+    // A cached tab reattaches this view without calling setText again.
+    document.detach(second.textView)
+    document.attach(second.textView, listener: second)
+    second.textView.selectionManager.setSelectedRange(NSRange(location: 3, length: 0))
+    second.textView.insertNewline(nil)
+    await saved(document)
+    XCTAssertEqual(
+      try Data(contentsOf: root.appendingPathComponent("a.txt")), Data("one\r\n\r\ntwo\r\n".utf8))
+  }
+
   func testACleanBufferReloadsWhenItsFileChangesAndUndoBringsTheOldTextBack() async throws {
     for route in [Route.local, .host] {
       let (documents, root, location) = try await documents(
@@ -822,7 +933,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
       XCTAssertEqual(document.text as String, "mine one\n", "a dirty buffer is never reloaded")
       XCTAssertEqual(document.diskText, "theirs\n", "what Compare shows")
 
-      document.reloadFromDisk()
+      await document.reloadFromDisk()?.value
       XCTAssertEqual(document.text as String, "theirs\n")
       XCTAssertFalse(document.isDirty)
       XCTAssertEqual(document.disk, .inStep)
@@ -902,7 +1013,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     try write(large, to: "a.txt", in: root)
     let tooLarge = await waitUntil { document.disk == .changed(nil) }
     XCTAssertTrue(tooLarge, "\(document.disk)")
-    document.reloadFromDisk()
+    await document.reloadFromDisk()?.value
     XCTAssertEqual(document.disk, .changed(nil), "Reload is off: it would leave no text to undo to")
     XCTAssertEqual(document.text as String, "mine one\n", "the changes stay")
     XCTAssertTrue(document.isDirty)
@@ -969,12 +1080,38 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertEqual(document.diskText, disk)
     document.edit(in: NSRange(location: 0, length: 0), with: "new ")
     let latest = document.snapshot
-    document.reloadFromDisk()
+    await document.reloadFromDisk()?.value
     XCTAssertEqual(view.textView.string, disk)
     XCTAssertFalse(document.isDirty)
     view.textView.perform(NSSelectorFromString("undo:"), with: nil)
     XCTAssertEqual(document.snapshot, latest)
     XCTAssertTrue(document.isDirty)
+  }
+
+  func testTypingOrKeepingMineAfterRequestingReloadWinsOverTheComparison() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    let start = NSRange(location: 0, length: 0)
+    document.edit(in: start, with: "mine ")
+    try write("new\n", to: "a.txt", in: root)
+    await document.checkDisk()
+    document.edit(in: start, with: "still ")
+    // No suspension between the click and the edit, so completion must see the new revision.
+    let first = try XCTUnwrap(document.reloadFromDisk())
+    document.edit(in: start, with: "all ")
+    await first.value
+    XCTAssertEqual(document.snapshot, "all still mine one\n")
+    XCTAssertEqual(document.diskText, "new\n")
+    XCTAssertTrue(document.isDirty)
+
+    document.edit(in: start, with: "yes ")
+    let second = try XCTUnwrap(document.reloadFromDisk())
+    document.keepMine()
+    await second.value
+    XCTAssertEqual(document.disk, .inStep)
+    await saved(document)
+    XCTAssertEqual(try disk("a.txt", in: root), "yes all still mine one\n")
   }
 
   /// Undone back to clean while changed on disk: the bar goes and the buffer takes the file
@@ -1418,6 +1555,7 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
       textView.setText(document.text as String)
     }
 
-    func documentDidChangeSyntax(_ document: FileDocument) {}
+    var onSyntaxChange: ((FileDocument) -> Void)?
+    func documentDidChangeSyntax(_ document: FileDocument) { onSyntaxChange?(document) }
   }
 }

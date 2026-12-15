@@ -202,7 +202,7 @@ The **Editor** menu works on the file tab you are typing in. Its items are off i
 
 Indent and Outdent have no shortcut until you give them one in [Settings ▸ Shortcuts](settings.md#shortcuts); <kbd>⌘[</kbd> and <kbd>⌘]</kbd> stay **Back** and **Forward**.
 
-- <kbd>Return</kbd> starts the new line with the indentation of the line before it.
+- <kbd>Return</kbd> starts the new line with the indentation of the line before it. If another program changes the file's line endings from LF to CRLF or back, <kbd>Return</kbd> uses the new line endings once the file reloads.
 - <kbd>Tab</kbd> with lines selected indents them, and <kbd>⇧Tab</kbd> outdents them. With nothing selected, <kbd>Tab</kbd> adds spaces to the next indent stop, or one tab when the file indents with tabs, and <kbd>⇧Tab</kbd> outdents the line. <kbd>Tab</kbd> with part of one line selected replaces it.
 - **Toggle Comment** puts the comment marker at the indentation of the least indented line, and leaves blank lines alone. If some lines are commented and some not, it comments all of them. CSS, HTML and Markdown have only block comments, so it wraps the selection in one, and pressing it again takes it off. Those comments can't hold another, so it beeps when the lines already have one. JSON has no comments, so it beeps. One **Edit ▸ Undo** undoes it.
 - With the cursor next to a bracket, `(`, `[` or `{`, it and the bracket that matches it are shaded. Brackets in strings and comments don't count.
@@ -228,7 +228,7 @@ When another program changes a file you have open, such as a coding agent, a Git
 - A tab with unsaved changes keeps them, and a bar at the top says **Changed on disk**. A warning sign replaces the tab's unsaved dot. Choose one:
   - **Compare** opens a tab showing the file on disk on the left and your unsaved text on the right. It follows both as they change, and closes once you choose Reload or Keep Mine.
   - **Keep Mine** keeps your changes. Your next save replaces the file without asking, unless it changes on disk again.
-  - **Reload** takes the file on disk. **Edit ▸ Undo** brings your changes back.
+  - **Reload** takes the file on disk. **Edit ▸ Undo** brings your changes back. Reload is unavailable while saving. If you type while Workroom compares your changes with the file for Reload, it keeps your edits and leaves the choice open.
 - If the file changes to exactly what you typed, the tab simply has no unsaved changes.
 - If the file is deleted, its tabs keep the text, and a bar says **Deleted on disk** with **Save** and **Close Tab**. Saving creates the file again, as long as its folder is still there; otherwise it says **Couldn't save: its folder no longer exists**. A file that comes back is treated as changed. A file renamed on disk shows as deleted under its old name.
 - A file that becomes read-only, or writable again, updates its tab's lock.

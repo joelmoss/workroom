@@ -250,8 +250,8 @@ the folders renamed, so `git log -p` on this directory shows every change we mad
   view than the last starts a new undo group. `detach(_:)` forgets a parked view so a later
   edit cannot join the last group through a reused editor. `setText(_:clearingUndo:)` and
   `setTextStorage(_:clearingUndo:)` can keep the history: upstream always cleared it.
-- `lineEnding` reads and sets the line ending Return types. Upstream already chose it from the
-  text's lines when text is set (`prepareTextLines`); nothing converts a line ending.
+- `lineEnding` reads and sets the line ending Return types. `refreshLineEnding()` samples the
+  last two units of the first lines on open, disk reload, undo and redo. It never converts text.
 - Read-only text beeps for an edit, as `NSTextView` does, and changes nothing (#896). A key in
   read-only text is interpreted as a key binding: a move runs, a command that edits (typing,
   Return, Tab, Delete) beeps, and any other command's key goes on up the responder chain as

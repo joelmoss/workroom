@@ -604,15 +604,13 @@ final class FileDocument {
   @ObservationIgnored private var savedMode: UInt32?
   /// A UTF-8 byte order mark the file starts with. The text leaves it out; a save puts it back.
   @ObservationIgnored private var byteOrderMark = false
-  /// The parse of the text as of `syntaxRevision`, nil while an edit waits to be parsed again.
+  /// The current parse, nil while an edit waits to be parsed again.
   @ObservationIgnored private(set) var syntax: SyntaxDocument?
-  @ObservationIgnored private var syntaxRevision = -1
-  /// The last parse, kept through the edits since it (`editsSinceParse`, oldest first: each
-  /// range in the text as it then was, and the length that replaced it), for what can go on it
-  /// until the next: bracket matching's strings and comments (#900). Nil after a read, or an edit
-  /// not recorded.
-  @ObservationIgnored private var lastParse: SyntaxDocument?
-  @ObservationIgnored private var editsSinceParse: [(range: NSRange, length: Int)] = []
+  /// The parser derives its own change from the two snapshots. It can reuse this tree even
+  /// when bracket matching can no longer map the old strings and comments to current offsets.
+  @ObservationIgnored private(set) var parseSeed: SyntaxDocument?
+  /// Oldest first, each range in the text as it then was. Nil if any edit wasn't tracked.
+  @ObservationIgnored private var editsSinceParse: [(range: NSRange, length: Int)]?
   @ObservationIgnored private var parse: Task<Void, Never>?
   @ObservationIgnored private var reading: Task<Void, Never>?
   @ObservationIgnored private var saving: Task<Void, Never>?
@@ -646,7 +644,8 @@ final class FileDocument {
   @ObservationIgnored private var hasBackup = false
   /// The restore of a backup, from launch.
   @ObservationIgnored private var restoringBackup: Task<Void, Never>?
-  /// Bumped as each write starts, after the save rules' edits. For tests.
+  /// Bumped as each write starts, after the save rules' edits. Even a failed write can
+  /// produce a new conflict that a pending Reload mustn't dismiss.
   @ObservationIgnored private(set) var writesStarted = 0
   /// Whether the file's indentation has been looked for: once, when it opens.
   @ObservationIgnored private var hasDetectedIndent = false
@@ -729,6 +728,13 @@ final class FileDocument {
     @MainActor init(_ document: FileDocument) {
       revision = document.revision
       text = document.text.copy() as! NSString
+    }
+
+    func compared(to disk: String) async -> DiskChange {
+      await Task.detached(priority: .userInitiated) {
+        let (range, replacement) = FileDocument.difference(from: text, to: disk as NSString)
+        return DiskChange(revision: revision, range: range, replacement: replacement)
+      }.value
     }
   }
 
@@ -852,10 +858,10 @@ final class FileDocument {
 
   /// Takes a read's text, or why it has none.
   ///
-  /// `reloading`: the file changed on disk under text already shown (#897). Only the part that
-  /// differs changes, as one edit that undo takes back, so every view keeps its selections and
-  /// scroll.
-  func apply(_ file: PreparedFile, reloading: Bool = false) {
+  /// A disk check or banner reload brings the change against the current revision (#897).
+  /// Apply it as one undoable edit so every view keeps its selections and scroll.
+  func apply(_ file: PreparedFile) {
+    if let change = file.change, change.revision != revision { return }
     let contents = file.contents
     guard let decoded = file.decoded else {
       setStatus(contents.data.count > Self.maxBytes ? .tooLarge : .binary)
@@ -871,17 +877,14 @@ final class FileDocument {
         forPath: key.path, firstLine: FileContentLoader.shebang(of: decoded.text))
     }
     let shown = status == .ready
-    let change = file.change.flatMap { $0.revision == revision ? $0 : nil }
-    let unchanged = shown && (change?.isEmpty ?? text.isEqual(to: decoded.text))
+    let unchanged = shown && (file.change?.isEmpty ?? text.isEqual(to: decoded.text))
     status = .ready
     savedText = decoded.text as NSString
     savedTextUnknown = false
     if unchanged {
       updateDirty(confirmedRevision: revision)
-    } else if reloading, shown, let change {
-      replace(in: change.range, with: change.replacement, fromDisk: true)
-    } else if reloading && shown {
-      reload(with: decoded.text as NSString)
+    } else if shown, let change = file.change {
+      replace(in: change.range, with: change.replacement, fromDisk: true, source: decoded.text)
     } else {
       replaceText(with: decoded.text, indent: file.indent)
     }
@@ -893,17 +896,10 @@ final class FileDocument {
     for view in views { view.textView?.isEditable = isEditable }
   }
 
-  /// The text replaced with `new` from disk: the part between what the two start and end with
-  /// alike, in every view, recorded for undo in one of them. With no view open, it is recorded in
-  /// the buffer's own history, which the next view to show it undoes.
-  ///
-  /// `restoring`: the edit is a backup's (#899), the user's own, so it counts as one.
-  private func reload(with new: NSString, restoring: Bool = false) {
-    let (range, replacement) = Self.difference(from: text, to: new)
-    replace(in: range, with: replacement, fromDisk: !restoring)
-  }
-
-  private func replace(in range: NSRange, with replacement: String, fromDisk: Bool) {
+  /// Record the replacement in one view, or the buffer's own history if none is open.
+  private func replace(
+    in range: NSRange, with replacement: String, fromDisk: Bool, source: String? = nil
+  ) {
     guard range.length > 0 || !replacement.isEmpty else { return }
     let recorder = views.first { $0.textView != nil }?.textView
     isReloading = fromDisk
@@ -918,9 +914,10 @@ final class FileDocument {
     for view in views {
       view.textView?.applyMirroredEdit(
         in: range, with: replacement, registersUndo: view.textView === recorder)
+      if fromDisk { view.textView?.layoutManager.refreshLineEnding() }
     }
     undoManager.endUndoGrouping()
-    edited()
+    edited(source: source)
   }
 
   /// The one range of `old` that differs from `new`, between the longest start and end they
@@ -1003,13 +1000,8 @@ final class FileDocument {
       // Compare immutable text off the main actor. Typing during the comparison invalidates
       // the offsets, not the read. A save or rename invalidates the read itself.
       while status == .ready, !Task.isCancelled, self.saves == saves, !isSaving, key == path {
-        let before = TextSnapshot(self)
-        let change = await Task.detached(priority: .userInitiated) {
-          let (range, replacement) = Self.difference(
-            from: before.text, to: decoded.text as NSString)
-          return DiskChange(revision: before.revision, range: range, replacement: replacement)
-        }.value
-        guard revision == before.revision else { continue }
+        let change = await TextSnapshot(self).compared(to: decoded.text)
+        guard revision == change.revision else { continue }
         file.change = change
         outcome = .success(file)
         break
@@ -1066,7 +1058,7 @@ final class FileDocument {
     keptOverUnread = false
     guard isDirty, status == .ready else {
       settle(.inStep)
-      apply(file, reloading: true)
+      apply(file)
       return
     }
     let decoded = file.decoded
@@ -1096,13 +1088,38 @@ final class FileDocument {
   ///
   /// Only onto text: a file now binary or too large would leave a placeholder, and the buffer's
   /// text with no way back (#897 review), so the banner's Reload is off for it.
-  func reloadFromDisk() {
-    guard case .changed = disk, let contents = diskContents, diskText != nil else { return }
+  @discardableResult
+  func reloadFromDisk() -> Task<Void, Never>? {
+    guard case .changed(let hash?) = disk, let file = diskContents, let diskText, !isSaving
+    else { return nil }
+    if file.change?.revision == revision {
+      finishReload(file)
+      return nil
+    }
+
+    // Typing since the banner appeared invalidated its offsets. Compare the buffer as of
+    // the click. Never discard text typed *after* the click, or supersede a newer choice.
+    let before = TextSnapshot(self)
+    let path = key
+    let writes = writesStarted
+    return Task { [weak self] in
+      let change = await before.compared(to: diskText)
+      guard let self, !Task.isCancelled, self.key == path, self.revision == change.revision,
+        !self.isSaving, self.writesStarted == writes, self.disk == .changed(hash),
+        var current = self.diskContents
+      else { return }
+      if let owner = self.owner, owner.existingDocument(for: path) !== self { return }
+      current.change = change
+      self.finishReload(current)
+    }
+  }
+
+  private func finishReload(_ file: PreparedFile) {
     settle(.inStep)
     keptOver = nil
     keptOverUnread = false
     conflict = nil
-    apply(contents, reloading: true)
+    apply(file)
   }
 
   /// Keep Mine, from a changed-on-disk banner: the next save replaces the file without asking,
@@ -1139,8 +1156,8 @@ final class FileDocument {
     revision &+= 1
     undoManager.clearStack()
     syntax = nil
-    syntaxRevision = -1
-    lastParse = nil
+    parseSeed = nil
+    editsSinceParse = nil
     for view in views {
       guard let listener = view.listener else { continue }
       listener.documentDidReplaceText(self)
@@ -1190,13 +1207,15 @@ final class FileDocument {
     edited(change: (range, (string as NSString).length))
   }
 
-  /// `change`: the range the edit replaced and its new text's length, which the last parse is
-  /// kept through; nil for one that isn't recorded, which drops it until the next.
-  private func edited(change: (range: NSRange, length: Int)? = nil) {
-    if let change, lastParse != nil, editsSinceParse.count < Self.maxEditsSinceParse {
-      editsSinceParse.append(change)
+  /// `change`: the range replaced and its new length, or nil for an untracked edit.
+  private func edited(change: (range: NSRange, length: Int)? = nil, source: String? = nil) {
+    if text.length == 0 { parseSeed = nil }
+    if parseSeed != nil, let change, let count = editsSinceParse?.count,
+      count < Self.maxEditsSinceParse
+    {
+      editsSinceParse?.append(change)
     } else {
-      lastParse = nil
+      editsSinceParse = nil
     }
     revision &+= 1
     // A reload from disk changes the text but is no edit of the user's (#897).
@@ -1206,7 +1225,9 @@ final class FileDocument {
       syntax = nil
       notifySyntax()
     }
-    scheduleParse(after: Self.reparseDelay)
+    // Formatting and reloads already have the complete immutable text. Only typing needs
+    // to wait for a pause before taking another snapshot.
+    scheduleParse(after: source == nil ? Self.reparseDelay : .zero, source: source)
   }
 
   private func updateDirty(confirmedRevision: Int? = nil) {
@@ -1296,7 +1317,8 @@ final class FileDocument {
       apply(file)
       if status == .ready {
         byteOrderMark = backup.byteOrderMark
-        reload(with: backup.text as NSString, restoring: true)
+        let (range, replacement) = Self.difference(from: text, to: backup.text as NSString)
+        replace(in: range, with: replacement, fromDisk: false)
         return
       }
     }
@@ -1346,7 +1368,7 @@ final class FileDocument {
         guard (try? await Task.sleep(for: delay)) != nil else { return }
       }
       guard !Task.isCancelled, self?.revision == revision else { return }
-      let previous = self?.lastParse
+      let previous = self?.parseSeed
       let snapshot = source == nil ? self.map(TextSnapshot.init) : nil
       let worker = Task.detached(priority: .userInitiated) { () -> SyntaxDocument? in
         guard !Task.isCancelled, let text = source ?? snapshot.map({ $0.text as String }) else {
@@ -1361,14 +1383,13 @@ final class FileDocument {
       }
       guard let self, !Task.isCancelled, self.revision == revision else { return }
       self.syntax = parsed
-      self.syntaxRevision = revision
-      self.lastParse = parsed
-      self.editsSinceParse = []
+      self.parseSeed = parsed
+      self.editsSinceParse = parsed == nil ? nil : []
       self.notifySyntax()
     }
   }
 
-  /// The most edits the last parse is kept through: past them, waiting for the next is cheaper.
+  /// The most edits bracket matching shifts ranges through before waiting for the next parse.
   static let maxEditsSinceParse = 1_000
 
   /// The strings and comments in `window` of the text (#900): the parse's, or while an edit waits
@@ -1381,7 +1402,7 @@ final class FileDocument {
         .map(\.range)
     }
     if let syntax, syntax.utf16Length == text.length { return skipped(syntax, in: window) }
-    guard let lastParse else { return nil }
+    guard let lastParse = parseSeed, let editsSinceParse else { return nil }
     // Where `window` was before the edits: as far back as they added, as far on as they took.
     var added = 0
     var taken = 0
@@ -1505,7 +1526,7 @@ final class FileDocument {
       let new = save.text as NSString
       let changed = NSRange(
         location: range.location, length: range.length + new.length - text.length)
-      replace(in: range, with: new.substring(with: changed), fromDisk: false)
+      replace(in: range, with: new.substring(with: changed), fromDisk: false, source: save.text)
       return
     }
     undoManager.beginUndoGrouping()
@@ -1517,7 +1538,7 @@ final class FileDocument {
       }
     }
     undoManager.endUndoGrouping()
-    edited()
+    edited(source: save.text)
   }
 
   /// One attempt. Only a confirmed write can be followed by another one.
@@ -1611,8 +1632,8 @@ final class FileDocument {
     grammar = renamed
     parse?.cancel()
     syntax = nil
-    lastParse = nil
-    editsSinceParse = []
+    parseSeed = nil
+    editsSinceParse = nil
     notifySyntax()
     scheduleParse(after: .zero)
   }

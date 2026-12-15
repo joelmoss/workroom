@@ -103,7 +103,7 @@ struct FileDiskBar: View {
           .help("Keep your changes; the next save replaces the file on disk")
           .accessibilityIdentifier("file.disk.keepMine")
         Button("Reload", action: onReload)
-          .disabled(!isText)
+          .disabled(!isText || isSaving)
           .help(
             isText
               ? "Replace your changes with the file on disk. Undo brings them back."
