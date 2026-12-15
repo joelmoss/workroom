@@ -147,6 +147,75 @@ final class FileFindTests: XCTestCase {
     XCTAssertTrue(FileFind.matches(in: text, needle: "").isEmpty)
   }
 
+  func testDistantTextHitsCountOnlyLFAndKeepUTF16Offsets() {
+    // Put a surrogate pair across the block boundary. The search itself still spans the
+    // whole string, including a decomposed accent and the newline inside the first hit.
+    let prefix =
+      String(repeating: "x", count: 8191) + "😀\r\n" + String(repeating: "a\n", count: 5000)
+    let text = (prefix + "😀\re\u{301}\nz É\nz") as NSString
+    let matches = FileFind.matches(in: text, needle: "é\nz")
+    XCTAssertEqual(matches.map(\.line), [5001, 5002])
+    XCTAssertEqual(matches.map(\.range), [3..<7, 2..<5])
+    XCTAssertEqual(matches.last?.textRange, NSRange(location: text.length - 3, length: 3))
+  }
+
+  @MainActor func testDocumentSearchTakesAnImmutableRevisionAndKeepsTheSelectedHitOnEdit() async {
+    let document = FileDocument(
+      key: .init(directory: "/", path: "notes.txt", location: nil), owner: nil)
+    let model = FileFindModel()
+    model.setSource(document: document, key: "notes")
+    let generation = model.sourceGeneration
+    document.edit(in: NSRange(0..<0), with: "foo foo")
+    model.open()
+    model.setNeedle("foo")
+    // The next edit arrives before the first search publishes.
+    document.edit(in: NSRange(0..<0), with: "😀\n")
+    await model.pendingSearch?.value
+    XCTAssertEqual(model.matches.map(\.textRange), [NSRange(0..<3), NSRange(4..<7)])
+    model.next()
+    model.updateSource(document: document, key: "notes")
+    await model.pendingSearch?.value
+    XCTAssertEqual(model.sourceGeneration, generation)
+    XCTAssertEqual(model.editGeneration, 1)
+    XCTAssertEqual(model.currentMatch?.textRange, NSRange(7..<10))
+
+    model.close()
+    document.edit(in: NSRange(0..<document.length), with: "no hits")
+    model.open()
+    model.setNeedle("foo")
+    await model.pendingSearch?.value
+    XCTAssertTrue(model.matches.isEmpty, "reopening reads edits made while closed")
+  }
+
+  @MainActor func testChangingSourceAndClosingCancelTheWorkerBeforeItCanPublish() async throws {
+    let document = FileDocument(
+      key: .init(directory: "/", path: "notes.txt", location: nil), owner: nil)
+    document.edit(in: NSRange(0..<0), with: "foo")
+    let model = FileFindModel()
+    model.open()
+    model.setSource(text: "foo foo", key: "other")
+    model.setNeedle("foo")
+    let other = try XCTUnwrap(model.pendingSearch)
+    model.updateSource(document: document, key: "notes")
+    XCTAssertTrue(other.isCancelled)
+    XCTAssertEqual(model.sourceKey, AnyHashable("notes"))
+    let first = try XCTUnwrap(model.pendingSearch)
+    document.edit(in: NSRange(0..<0), with: "foo ")
+    model.updateSource(document: document, key: "notes")
+    XCTAssertTrue(first.isCancelled)
+    let edited = try XCTUnwrap(model.pendingSearch)
+    model.close()
+    XCTAssertTrue(edited.isCancelled)
+    model.setSource(["😀foo"])
+    model.open()
+    model.setNeedle("foo")
+    await other.value
+    await first.value
+    await edited.value
+    XCTAssertEqual(model.matches, [FileFindMatch(line: 0, range: 1..<4)])
+    XCTAssertNil(model.sourceKey)
+  }
+
   /// A file tab hands over its whole text, and the search runs off the main thread: the model
   /// publishes the matches when it ends.
   @MainActor func testModelSearchesAWholeTextOffTheMainThread() async {
