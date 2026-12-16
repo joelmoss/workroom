@@ -1,0 +1,38 @@
+# Delegate agent usage to an external installation of CodexBar
+
+Decided 2026-12-16 (owner). Status: accepted. Implementation depends on upstream support.
+
+Workroom currently shows one Codex reading. It can show several Claude accounts only through
+cswap. A person can use several subscriptions through different profiles, or use OpenCode without
+installing either provider's CLI. The program in the foreground tells us too little to choose an
+account, and its local activity tells us too little to calculate the remaining allowance.
+
+Workroom will use the public, versioned JSON output of [CodexBar's dashboard
+command](https://github.com/steipete/CodexBar/blob/v0.87.0/docs/dashboard-api.md) as its only
+source of subscription usage. Users can install the CodexBar app or the standalone CLI. Only
+usage monitoring requires it. CodexBar owns provider configuration, authentication and collection.
+Workroom owns the display, refresh requests and the association between a local pane and an account.
+If the association is uncertain, the pane shows no meter.
+
+## Alternatives
+
+- Extending the native collectors would keep setup simple for existing users. It would also make
+  Workroom responsible for each provider's account discovery, sign-in changes and quota formats.
+  Keeping them as fallbacks would leave two sources that can disagree about the same pane.
+- Bundling the MIT-licensed CLI would save an installation. Workroom would have to ship provider
+  fixes, manage signing and coordinate updates with a separately installed CodexBar. A private
+  configuration file alone doesn't isolate CodexBar's account stores and caches.
+- An HTTP server could supply live readings, but would add a service to run and configure. Hooks
+  alone don't supply a complete account list. Private widget files and a permanent fork would tie
+  Workroom to internals that CodexBar can change independently.
+
+## Consequences
+
+Existing users will need a compatible CodexBar release. A one-shot public interface lets CodexBar
+ship provider fixes independently and lets Workroom reuse readings when the user enables sharing.
+Workroom won't change the user's CodexBar settings or switch logins.
+
+The [design and release criteria](../designs/agent-usage.md) distinguish the required upstream
+behaviour from proposed flag names. Keep native monitoring until the replacement passes those
+checks. If upstream declines an essential capability, revisit this decision before shipping a
+workaround.

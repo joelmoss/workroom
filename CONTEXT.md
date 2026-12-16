@@ -288,7 +288,7 @@ Putting the bundled Linux `workroom`, with Ghostty's terminfo and shell integrat
 
 ## Coding agents
 
-Owns the Claude and Codex features: failure diagnosis, investigating a failed command, usage and banners, the Agents view, tab and panel, and the hooks Workroom installs into them.
+Owns subscription usage across providers (ADR 0093) and the Claude and Codex features: failure diagnosis, investigating a failed command, banners, the Agents view, tab and panel, and the hooks Workroom installs into them.
 
 **Coding agent**:
 Claude or Codex, the AI coding tool a user runs in a terminal and the app reads or calls.
@@ -304,9 +304,20 @@ A coding agent's summary of the cause, and a suggested fix command, for a comman
 **Investigate**:
 A banner action on a failed command that opens a coding agent in a terminal to look into it.
 
+**Usage provider**:
+The service that meters an allowance, such as Claude, ChatGPT or OpenCode Go. The program running
+in a pane can use more than one provider.
+
+**Subscription**:
+An allowance a usage provider meters separately. Several profiles can draw on the same subscription.
+
+**Usage window**:
+The period over which a provider measures usage against a limit. A subscription can have several
+windows at once, such as five hours and a week.
+
 **Usage**:
-How much of an account's allowance has been used in each time window, such as five hours or a
-week. It belongs to the account regardless of which coding agent used it.
+How much of a subscription's allowance has been used in each usage window, regardless of which
+coding agent used it.
 
 **Usage reading**:
 An account's usage as measured at a particular time. A reading can be stale for one window and
@@ -320,6 +331,10 @@ _Avoid_: Agent skill
 A provider login in the organisation or workspace whose usage is metered separately. A personal
 plan and a work plan can have separate allowances even when they share an email address.
 _Avoid_: cswap account, slot (for the account itself)
+
+**Account entry**:
+One account as configured in CodexBar. Two entries can represent the same subscription. An entry
+can also refer to a different account after a change of login.
 
 **Coding agent profile**:
 The configuration Claude Code or Codex runs with on a host. A Claude profile or Codex profile can
