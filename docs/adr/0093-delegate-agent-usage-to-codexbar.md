@@ -1,13 +1,13 @@
 # Delegate agent usage to an external installation of CodexBar
 
-Decided 2026-12-16 (owner). Status: accepted. Implementation depends on upstream support.
+Decided 2026-12-16 (owner). Status: accepted. Delivery is incremental.
 
 Workroom currently shows one Codex reading. It can show several Claude accounts only through
 cswap. A person can use several subscriptions through different profiles, or use OpenCode without
 installing either provider's CLI. The program in the foreground tells us too little to choose an
 account, and its local activity tells us too little to calculate the remaining allowance.
 
-Workroom will use the public, versioned JSON output of [CodexBar's dashboard
+After the cutover, Workroom will use the public, versioned JSON output of [CodexBar's dashboard
 command](https://github.com/steipete/CodexBar/blob/v0.87.0/docs/dashboard-api.md) as its only
 source of subscription usage. Users can install the CodexBar app or the standalone CLI. Only
 usage monitoring requires it. CodexBar owns provider configuration, authentication and collection.
@@ -28,8 +28,18 @@ If the association is uncertain, the pane shows no meter.
 
 ## Consequences
 
-Existing users will need a compatible CodexBar release. A one-shot public interface lets CodexBar
-ship provider fixes independently and lets Workroom reuse readings when the user enables sharing.
+Start integrating against dashboard v1 now. It already supplies enough data to build discovery,
+snapshot decoding, the account display and explicit pane links for entries with reliable IDs.
+Waiting for upstream acceptance would delay testing those parts without improving their design.
+
+Replacing the native collectors requires more. Today's one-shot command can't guarantee fresh,
+non-interactive readings for all accounts or a complete cache-only read. We also need reliable
+account enumeration and custom Claude profiles with and without cswap. Keep native monitoring
+as the working default while developing and testing the replacement separately. Never combine
+readings from both collectors to fill gaps.
+
+After the cutover, users will need a compatible CodexBar release. A one-shot public interface
+lets CodexBar ship provider fixes independently and lets Workroom reuse shared readings.
 Workroom won't change the user's CodexBar settings or switch logins.
 
 The [design and release criteria](../designs/agent-usage.md) distinguish the required upstream
