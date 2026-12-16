@@ -308,6 +308,10 @@ A banner action on a failed command that opens a coding agent in a terminal to l
 How much of an account's allowance has been used in each time window, such as five hours or a
 week. It belongs to the account regardless of which coding agent used it.
 
+**Usage reading**:
+An account's usage as measured at a particular time. A reading can be stale for one window and
+still useful for another. Receiving the same reading again does not make it newer.
+
 **Workroom skill**:
 The skill that teaches Claude Code and Codex the terminal API, the text of `workroom help agents`. Settings ▸ AI Agents installs it in each coding agent's skills folder (`$CLAUDE_CONFIG_DIR` or `~/.claude`, and `~/.agents`), on the Mac and each host, only while turned on; a marker Workroom writes in the folder is what makes it Workroom's to update or remove (#697).
 _Avoid_: Agent skill
