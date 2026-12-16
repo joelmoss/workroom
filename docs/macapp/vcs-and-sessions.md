@@ -137,15 +137,15 @@ the app**: without it a reattaching pane repaints blank, which only shows up aft
 quit-and-relaunch. `workroom protocol` reports `terminal-state yes|no`, and the build test asserts it
 against the shipped binary.
 
-**Linux daemons (issue #227).** Every app build except the CI unit-test host puts a static musl `workroom` per
+**Linux daemons (issue #227).** Every app build except the PR unit-test host puts a static musl `workroom` per
 Linux arch in `Contents/Resources/workroom-linux-{aarch64,x86_64}`, for pushing to remote hosts,
 where it is installed as `<daemon dir>/workroomd` (ADR 0057; the file keeps the old name for
 compatibility) with a `workroom` link beside it that
 the daemon puts on its panes' `PATH`.
 Both arches ship always, whatever `ARCHS` says, because a remote box's arch has nothing to do with
 the Mac's. They are not codesigned; the app's signature seals them as resources. Debug builds them
-too. The `build-daemon` job checks the complete Debug and Release bundles on branch pushes.
-On PRs it tests the Debug bundle when the daemon or its build scripts change. Building the Linux binaries needs `cargo install
+too. On PRs the `build-daemon` job tests the complete Debug bundle separately when the daemon
+or its build scripts change. Building the Linux binaries needs `cargo install
 cargo-zigbuild --locked` and `rustup target add aarch64-unknown-linux-musl
 x86_64-unknown-linux-musl`, which the CI and release workflows install. `release.sh` asserts both ELFs are
 present and static, and the `daemon-linux` CI job runs `protocol` on each under Linux.

@@ -107,12 +107,12 @@ jobs:
       - name: Lint (swift-format --strict, check-main-actor-fs.py)
         run: make app-lint
 
-      # The unit tests use the native daemon. build-daemon builds and checks both Linux binaries
-      # in Debug and Release on every branch push and in Debug on PRs that touch their inputs.
+      # Only the PR unit-test host omits Linux. The separate build-daemon job exercises the
+      # full Debug bundle when the crate or its build scripts change.
       - name: Set up the daemon build
         uses: ./.github/actions/setup-daemon-build
         with:
-          targets: aarch64-apple-darwin
+          targets: ${{ github.event_name == 'pull_request' && 'aarch64-apple-darwin' || 'aarch64-unknown-linux-musl x86_64-unknown-linux-musl' }}
 
       # Keyed on the pinned engine sha, as in ci-rust.yml's `daemon-terminal-state`: a bump
       # refetches and rebuilds, nothing else does. `kit` because this job's cache also holds
@@ -314,11 +314,12 @@ jobs:
       - name: Test
         env:
           CI_APP_TESTS: ${{ inputs.app_tests }}
+          PR_TEST_HOST: ${{ github.event_name == 'pull_request' && 'YES' || 'NO' }}
           CI_SINGLE_PASS: "1"
         run: >-
           TEST_RUNNER_WR_FORMER_DAEMON="$HOME/.cache/workroom/pre-swap-daemon/workroom"
           make app-test APP_TEST_DIAGNOSTICS=
-          APP_SIGN_FLAGS="CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= WORKROOMD_BUILD=1 WORKROOM_CI_TEST_HOST=YES"
+          APP_SIGN_FLAGS="CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= WORKROOMD_BUILD=1 WORKROOM_PR_TEST_HOST=$PR_TEST_HOST"
 
       # What the cargo cache was built from, saved with it by the last step: the Restore source
       # mtimes step diffs the next checkout against it.
@@ -513,17 +514,20 @@ jobs:
 
       # rust-cache pruned the workspace itself, so even a Swift-only change recompiled workroom
       # for three targets and, on master, linked all three again with thin LTO. Keep Cargo's own
-      # fingerprints and outputs. Only the full suite on master populates this cache.
+      # intermediates, never the output directory the packaging scripts copy from. Stop at
+      # the lockfile so old versions of dependencies don't accumulate across six builds.
       - &packaging-key
         name: Packaging cache key
         id: packaging-key
         shell: bash
         env:
-          TOOLS: ${{ hashFiles('mk/vcs.mk', '.github/actions/install-zig/action.yml', '.github/actions/install-cargo-zigbuild/action.yml', 'vcs/scripts/build-ghostty-vt.sh') }}
+          TOOLS: ${{ hashFiles('mk/vcs.mk', '.github/actions/install-zig/action.yml', '.github/actions/install-cargo-zigbuild/action.yml', 'vcs/scripts/build-ghostty-vt.sh', 'vcs/Cargo.lock') }}
         run: |
           prefix="packaging-v1-$RUNNER_OS-$RUNNER_ARCH-$(xcodebuild -version | git hash-object --stdin)-$TOOLS"
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "inputs=$(git ls-tree HEAD -- vcs macapp/Scripts/build-daemon.sh macapp/Scripts/build-daemon_test.sh | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+          # Integration tests aren't built into any of the packaged binaries.
+          inputs=$(git ls-files -s -z -- vcs ':(exclude,glob)vcs/crates/*/tests/**' macapp/Scripts/build-daemon.sh macapp/Scripts/build-daemon_test.sh | git hash-object --stdin)
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
 
       - &packaging-restore
         name: Restore packaging builds
@@ -534,17 +538,16 @@ jobs:
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-            vcs/build-daemon-target
-          key: ${{ steps.packaging-key.outputs.prefix }}-${{ hashFiles('vcs/Cargo.lock') }}-${{ steps.packaging-key.outputs.inputs }}
-          restore-keys: |
-            ${{ steps.packaging-key.outputs.prefix }}-${{ hashFiles('vcs/Cargo.lock') }}-
-            ${{ steps.packaging-key.outputs.prefix }}-
+            vcs/build-daemon-intermediates
+          key: ${{ steps.packaging-key.outputs.prefix }}-${{ steps.packaging-key.outputs.inputs }}
+          restore-keys: ${{ steps.packaging-key.outputs.prefix }}-
 
       # An older branch can restore a newer build. Leave files that differ from that build
       # fresh even if their commit times predate it. Never backdate files without an index.
-      - name: Restore packaging source mtimes
+      - &packaging-mtimes
+        name: Restore packaging source mtimes
         if: steps.packaging.outputs.cache-matched-key != ''
-        run: python3 macapp/Scripts/restore-mtime.py --fresh vcs/build-daemon-target/.built-from vcs
+        run: python3 macapp/Scripts/restore-mtime.py --fresh vcs/build-daemon-intermediates/.built-from vcs
 
       # Without the musl targets and cargo-zigbuild the test SKIPs and still prints OK, and
       # build-daemon.sh's Linux branch would first run on a nightly (#227). ci-rust.yml's
@@ -564,7 +567,8 @@ jobs:
       - name: Test (build-daemon.sh)
         shell: bash
         env:
-          BUILD_DAEMON_TEST_TARGET_DIR: ${{ github.workspace }}/vcs/build-daemon-target
+          CARGO_BUILD_BUILD_DIR: &intermediates ${{ github.workspace }}/vcs/build-daemon-intermediates
+          BUILD_DAEMON_TEST_TARGET_DIR: &outputs ${{ github.workspace }}/vcs/build-daemon-target
           BUILD_DAEMON_TEST_DEBUG_ONLY: ${{ github.event_name == 'pull_request' && '1' || '0' }}
           # A fixed build number keeps build.rs independent of .git/HEAD, as in the app job.
           WORKROOMD_BUILD: "1"
@@ -577,7 +581,7 @@ jobs:
 
       - name: Record the checkout the packaging builds came from
         if: &save-packaging github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.packaging.outputs.cache-hit != 'true'
-        run: git ls-files -s -z > vcs/build-daemon-target/.built-from
+        run: git ls-files -s -z > vcs/build-daemon-intermediates/.built-from
 
       - name: Save packaging builds
         if: *save-packaging
@@ -612,6 +616,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up the app build
         uses: ./.github/actions/setup-app-build
@@ -630,6 +635,7 @@ jobs:
       # This job never writes its differently stamped products back to the cache.
       - *packaging-key
       - *packaging-restore
+      - *packaging-mtimes
 
       # cargo-zigbuild and this Mac's target, or the test SKIPs its builds and still prints OK.
       - name: Set up the daemon build
@@ -641,7 +647,8 @@ jobs:
       - name: Test (cli-archives.sh)
         shell: bash
         env:
-          BUILD_DAEMON_TEST_TARGET_DIR: ${{ github.workspace }}/vcs/build-daemon-target
+          CARGO_BUILD_BUILD_DIR: *intermediates
+          BUILD_DAEMON_TEST_TARGET_DIR: *outputs
         run: |
           sh macapp/Scripts/cli-archives_test.sh | tee "$RUNNER_TEMP/cli-archives_test.log"
           if grep -q SKIP "$RUNNER_TEMP/cli-archives_test.log"; then

@@ -50,7 +50,7 @@ git diff --name-only --no-renames origin/master...HEAD | python3 scripts/ci/chan
 - Package source changes run the package, its consumers and their dependencies. Changes to package
   tests add only their own package.
 - The app job builds the whole test target. It runs the XCTest classes for the changed areas and
-  edited test files. Shared inputs and unfamiliar areas run the full target. The CI test host needs
+  edited test files. Shared inputs and unfamiliar areas run the full target. The PR test host needs
   only the Mac binary. `build-daemon` checks the full Debug bundle when its inputs change.
 - Changes to individual Rust integration tests run those binaries and the test that checks how they
   start commands, in both configurations. Shared helpers and source changes run the full Rust suites.
@@ -87,8 +87,8 @@ composite actions under `.github/actions/`.
   ```
 
   The runner builds and tests in one Xcode invocation to avoid resolving packages twice. Local
-  builds still run separately so only the tests wait for the GUI lock. The CI test host bundles
-  the Mac binary. The packaging job builds the Linux binaries.
+  builds still run separately so only the tests wait for the GUI lock. Branch pushes exercise
+  Xcode's full build phase, including both Linux binaries.
 
   The app job also runs the few Rust tests that only mean something on macOS: the daemon's `pty::tests`
   and its stale-socket relay tests (macOS sets a new socket's close-on-exec flag in a second call,
@@ -99,9 +99,10 @@ composite actions under `.github/actions/`.
   Both caches also track the toolchain. A cache hit still runs the build and tests.
 - **`build-daemon` job** (`xcode-27`): runs the packaging tests against real builds for macOS and
   both Linux architectures. Branch pushes exercise Debug and Release. PRs exercise Debug. Master
-  saves the complete Cargo build directory, including Workroom itself. Cargo checks what changed
-  on the next run, using the saved Git index to keep changed files newer than cached products.
-  `cli-archives` reuses those dependencies and stamps its own versions.
+  saves Cargo's intermediate files, including Workroom's. Each run starts with an empty output
+  directory. A saved Git index keeps changed sources newer than cached products. A toolchain or
+  lockfile change starts a new cache. `cli-archives` reuses the dependencies and stamps its own
+  versions.
 
 ## Cutting a release
 

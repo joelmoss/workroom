@@ -11,7 +11,7 @@
 # so the `/usr/local/bin/workroom` link the app installs (`CommandLineInstaller`) doesn't change, and
 # `PersistentSessionPaths.binaryURL(for:)` and `WorkroomCLI.bundledBinaryURL` both look there.
 #
-# Every build except the CI unit-test host also puts a static Linux build per arch in
+# Every build except the PR unit-test host also puts a static Linux build per arch in
 # Contents/Resources, for remote hosts. See the end of this file.
 #
 # Env vars provided by Xcode: SRCROOT, TARGET_BUILD_DIR, EXECUTABLE_FOLDER_PATH,
@@ -228,10 +228,10 @@ fi
 rm -f "$FORMER_DAEMON" "$(dirname "$FORMER_DAEMON")/.workroomd-staged" \
   "$(dirname "$FORMER_DAEMON")/workroomd-slice-"*
 
-# The CI XCTest host runs only the Mac binary. The build-daemon job checks both Linux builds
+# The PR XCTest host runs only the Mac binary. The build-daemon job checks both Linux builds
 # separately. Drop this phase's two outputs restored in DerivedData from a full master build so
 # the tests can't pick up a daemon built from an older checkout.
-if [ "${CONFIGURATION:-}" = Debug ] && [ "${WORKROOM_CI_TEST_HOST:-}" = YES ]; then
+if [ "${CONFIGURATION:-}" = Debug ] && [ "${WORKROOM_PR_TEST_HOST:-}" = YES ]; then
   rm -f "$DEST_DIR/$HELPER_NAME-linux-aarch64" "$DEST_DIR/$HELPER_NAME-linux-x86_64"
   exit 0
 fi
