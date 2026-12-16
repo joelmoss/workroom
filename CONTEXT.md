@@ -323,6 +323,11 @@ be the default or a custom one. Several profiles can use the same coding agent a
 profile can change accounts when the user signs in again.
 _Avoid_: Config dir, session (the daemon's term)
 
+**Pane association**:
+The link between a coding agent profile on a host and the account whose usage belongs in panes
+running that profile. Several profiles can share an account. Each profile has at most one active
+association, established automatically or by the user.
+
 **Coding agent hooks**:
 The hooks Workroom installs into Claude Code (as a plugin) and Codex (as a hooks entry), on the Mac and every host, once the user turns on Agents in Labs and opts in to them. Turning Agents off removes them everywhere. Each is a fixed `workroom hook claude` or `workroom hook codex` command that reports what the coding agent is doing to the daemon through the terminal API, and its permission hook holds requests for Workroom to answer (ADR 0084). Not the project's setup and teardown scripts.
 _Avoid_: Hooks (alone), Workroom hooks, project hooks
