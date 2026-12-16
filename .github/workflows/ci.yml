@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The jobs live in one workflow per language (ci-actions, ci-rust, ci-app, ci-docs), called
-# from here. Only pull requests select jobs and tests. Branch pushes skip `changes` entirely:
-# absent outputs mean run every job, with the complete suites and release packaging checks.
+# from here. Only pull requests select jobs and tests. On branch pushes `changes` enables
+# every job, with the complete suites and release packaging checks.
 #
 # Filtered per job, not with `on.pull_request.paths`: a workflow that path filter skips never
 # reports, and a required check waits on it forever, while a job skipped by its `if` reports as
@@ -31,10 +31,9 @@ concurrency:
 # their names, as "<call> / <job>" (`app / app`), whatever a change touches.
 #
 # The filter fails open. Each input is "not false", so if `changes` fails or reports nothing,
-# every job runs; each call's `!cancelled()` lets it run past a skipped or failed `changes`.
+# every job runs; each call's `!cancelled()` lets it run past a failed `changes`.
 jobs:
   changes:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -72,7 +71,10 @@ jobs:
         id: areas
         shell: bash
         run: |
-          if paths="$(git diff --name-only --no-renames HEAD^1 HEAD)"; then
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "Branch push: run the complete suites."
+            paths=""
+          elif paths="$(git diff --name-only --no-renames HEAD^1 HEAD)"; then
             printf 'Changed paths since HEAD^1:\n%s\n' "$paths"
           else
             echo "No diff to read: every job runs."
@@ -114,7 +116,8 @@ jobs:
 
   # `needs` lists every other call, so a red master never publishes; add a new one here too. The
   # `if` checks the needs' results itself: the implicit `success()` also skips a job when an
-  # ancestor of its needs was skipped (actions/runner#491), as `changes` is on every push.
+  # ancestor of its needs was skipped (actions/runner#491). The site-only job skips when the
+  # workspace runs the same tests.
   docs:
     if: >-
       ${{ !cancelled()

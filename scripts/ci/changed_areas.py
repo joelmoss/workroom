@@ -281,7 +281,9 @@ def app_tests(paths):
         elif group := app_group(path):
             groups.add(group)
             if path.endswith(".swift"):
-                companions.add(Path(path).stem.split("+")[0] + "Tests.swift")
+                stem = Path(path).stem
+                companions.add(stem.split("+")[0] + "Tests.swift")
+                companions.add(stem.replace("+", "") + "Tests.swift")
         else:
             return ""
     if not groups and not edited:
@@ -289,10 +291,17 @@ def app_tests(paths):
     by_file = {}
     for source in (ROOT / "macapp/WorkroomAppTests").rglob("*.swift"):
         path = source.relative_to(ROOT).as_posix()
+        text = source.read_text()
+        # A test file can also supply a base class, fake or extension to other suites. A change
+        # to that file needs its consumers, even if it also declares ordinary test classes.
+        if path in edited and re.search(
+                r"^(?:final )?(?:class (?!\w+Tests\b)|(?:actor|struct|enum|extension|func|"
+                r"protocol|typealias|let|var) )", text, re.M):
+            return ""
         if source.name in companions:
             edited.add(path)
         by_file[path] = set(re.findall(
-            r"\bclass\s+([A-Za-z0-9_]+Tests)\s*:\s*\w*TestCase\b", source.read_text()))
+            r"\bclass\s+([A-Za-z0-9_]+Tests)\s*:\s*\w*TestCase\b", text))
     if any(not by_file.get(path) for path in edited):
         return ""
     selected = {name for path in edited for name in by_file[path]}

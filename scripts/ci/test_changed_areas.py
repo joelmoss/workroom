@@ -346,6 +346,7 @@ class TargetedTests(unittest.TestCase):
                              ("RemoteHosts/CredentialRelay", "CredentialRelayTests"),
                              ("Terminal/SavedLayoutStore", "SavedLayoutStoreTests"),
                              ("Terminal/GhosttySurfaceView", "ScrollbarGeometryTests"),
+                             ("Terminal/Session/DaemonBootstrap+Bundle", "DaemonBootstrapBundleTests"),
                              ("Terminal/Session/PaneSessionAttachment", "RemoteReconnectBackoffTests")):
             with self.subTest(source=source):
                 selected = app_tests([f"macapp/WorkroomApp/Core/{source}.swift"])
@@ -356,6 +357,9 @@ class TargetedTests(unittest.TestCase):
         self.assertEqual(app_tests([test]), "-only-testing:WorkroomAppTests/KeyboardShortcutsDocsTests")
         for other in ("macapp/WorkroomAppTests/DeletedTests.swift",
                       "macapp/WorkroomAppTests/Session/DaemonHarness.swift",
+                      "macapp/WorkroomAppTests/FollowedRepositoryStatusTests.swift",
+                      "macapp/WorkroomAppTests/AgentRowTests.swift",
+                      "macapp/WorkroomAppTests/FileEditorTransferBenchmarkTests.swift",
                       "macapp/WorkroomApp/Core/NewContext/Thing.swift", "macapp/project.yml",
                       "vcs/crates/workroomd/src/daemon/rpc.rs", "unknown"):
             with self.subTest(path=other):
@@ -377,7 +381,8 @@ class WorkflowReadersTests(unittest.TestCase):
 
     def test_pushes_bypass_selection_and_empty_outputs_enable_each_suite(self):
         jobs = jobs_of((GITHUB / "workflows/ci.yml").read_text())
-        self.assertIn("if: github.event_name == 'pull_request'", jobs["changes"])
+        self.assertNotRegex(jobs["changes"], r"(?m)^    if:")
+        self.assertIn('if [ "$GITHUB_EVENT_NAME" != pull_request ]; then', jobs["changes"])
         for call in ("app", "rust"):
             self.assertIn("if: ${{ !cancelled() }}", jobs[call])
             workflow = (GITHUB / f"workflows/ci-{call}.yml").read_text()
