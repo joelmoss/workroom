@@ -76,6 +76,22 @@ serializer that every commit, fetch, push and pull goes through (`CLIVCSWriter.g
 the raw, untimed call as the operation and wrap the gate in `withTimeout`, never the reverse (see the
 type's doc comment). Swift coverage: `RepositoryWriteGateTests`.
 
+## Subprocess waits and cancellation
+
+Blocking pipe reads and `waitUntilExit()` can starve Swift's cooperative thread pool even in
+a detached task. For bounded status probes, follow `WorkroomSystem`'s `StatusCommandRunner`:
+drain stdout and stderr concurrently while the child runs, observe termination and bound the
+wait. If the parent waits for exit before reading, the child can block forever on a full pipe.
+
+When moving blocking work to a GCD queue, pass cancellation explicitly. `Task.isCancelled`
+inside that closure cannot see the calling task. `CodingAgentUsage.swift` shows how to signal
+a read from a cancellation handler, check between files and discard late results. For a
+subprocess, cancelling the waiter alone doesn't stop the child.
+
+When diagnosing leftover processes on macOS, put all BSD `pgrep`/`pkill` options before the
+pattern. Preview matches with `pgrep` and verify ownership separately. For the dev app use
+`Scripts/stop-dev-app.sh` with the checkout's identity, never a process-name match.
+
 ## Terminal sessions: the daemon (Rust) and the Swift helper it replaces
 
 A pane's shell outlives the pane, so the app does not own the pty — a **session helper** does, and

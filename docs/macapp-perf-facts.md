@@ -104,6 +104,18 @@ path that builds on that answer, such as a restore, awaits a fresh check first
 (`TerminalsSection.checkStartingFolders`). The allowlist tags the `Core/Terminal` calls that predate
 its scan as `grandfathered`.
 
+## Diagnosing application hangs
+
+The hang tracker samples the main thread once, roughly two seconds into a stall. The leaf
+frame tells you where the sample landed, not where the time went. `SentryConfig` groups hangs
+by framework, so one cause can span groups and one group can contain several causes.
+
+Compare nearby events from the same app run across groups. Match the timing, user action and
+repeated stack frames before combining reports. A shared trace ID alone doesn't establish a
+common cause. For suspected memory pressure, check `usable_memory` alongside `free_memory`:
+low free memory alone can reflect reclaimable caches. Confirm the suspected bottleneck with
+repeated samples or a profile of the reproduction before changing the code.
+
 ## Reading the engine's source
 
 `vcs/scripts/build-ghostty-vt.sh` keeps the pinned engine's source at

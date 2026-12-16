@@ -525,6 +525,12 @@ checks the marks, the alert, the merge of Claude's own alert, ⇧⌘M and the fo
 
 ## What Claude Code sends
 
+To record native behaviour, start Claude Code in a scratch PTY outside any Workroom session.
+Use a clean project with project-only settings and verify that Workroom's hooks aren't active.
+Clearing `WORKROOM_PANE` alone doesn't isolate the probe: hook routing follows process ancestry.
+Record the version, prompt and permission mode with the terminal output. Capture hook-enabled
+runs separately so a request held by Workroom isn't mistaken for native agent behaviour.
+
 Recorded with Claude Code 2.1.299 on 2026-10-14 (the evidence for #358):
 
 ```text
