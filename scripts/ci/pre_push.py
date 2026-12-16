@@ -4,7 +4,8 @@ import os
 import subprocess
 import sys
 
-from changed_areas import areas, package_paths, rust_tests
+from changed_areas import (ALL, ARCHIVES_TEST, DAEMON_TEST, RELEASE_INPUTS, areas, jobs_for,
+                           package_paths, rust_tests)
 
 
 def changed_paths(root="."):
@@ -23,20 +24,18 @@ def changed_paths(root="."):
 
 def gates(paths):
     jobs = areas(paths)
-    # Only master runs release packaging in CI. Exercise it locally for changes to packaging
+    # Branch pushes run release packaging in CI. Exercise it locally for changes to packaging
     # itself, for shared/unknown inputs and on explicit full runs.
-    archives = "macapp/Scripts/cli-archives_test.sh"
-    packaging = all(jobs.values()) or any(path.startswith((
-        "macapp/Scripts/cli-archives", "macapp/Scripts/build-daemon", "macapp/Scripts/notarize",
-    )) for path in paths)
+    packaging = not paths or any(
+        path in RELEASE_INPUTS or jobs_for(path) == ALL for path in paths)
     if packaging or jobs["scripts"] or jobs["builds"]:
         options = []
         if not packaging:
-            skip = [archives]
+            skip = [ARCHIVES_TEST]
             if jobs["builds"]:
                 options.append("BUILD_DAEMON_TEST_DEBUG_ONLY=1")
             else:
-                skip.append("macapp/Scripts/build-daemon_test.sh")
+                skip.append(DAEMON_TEST)
             options.append("APP_SCRIPT_TESTS_SKIP=" + " ".join(skip))
         yield ["app-test-scripts", *options]
     yield ["ci-scripts-test"]

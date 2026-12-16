@@ -45,9 +45,14 @@ class PrePushTests(unittest.TestCase):
             "VCS_TEST_FLAGS=--test=guarded_commands_run_outside --test=run_session"])
         self.assertEqual(plan(test, "site/docs/nav.yml")["vcs-test"], ["VCS_TEST_FLAGS="])
         self.assertEqual(plan("site/docs/nav.yml")["docs-check"], ["SITE_TEST_FLAGS="])
-        self.assertIn("BUILD_DAEMON_TEST_DEBUG_ONLY=1",
-                      plan("vcs/crates/workroomd/src/main.rs")["app-test-scripts"])
-        self.assertEqual(plan("macapp/Scripts/cli-archives_test.sh")["app-test-scripts"], [])
+        mixed = plan("vcs/crates/workroomd/src/main.rs", package, "site/docs/nav.yml")
+        self.assertIn("BUILD_DAEMON_TEST_DEBUG_ONLY=1", mixed["app-test-scripts"])
+
+    def test_archive_consistency_checks_run_for_notice_targets_and_features(self):
+        for path in ("third-party/about.toml", "scripts/third_party_notices.py",
+                     "macapp/Scripts/cli-archives_test.sh", "macapp/Scripts/build-daemon.sh"):
+            with self.subTest(path=path):
+                self.assertEqual(plan(path)["app-test-scripts"], [])
 
     def test_no_diff_unknown_path_and_full_override_keep_every_gate(self):
         full = plan()
@@ -122,15 +127,18 @@ step=$1
 shift
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --multiroot-data-file) cp "$2/contents.xcworkspacedata" "$RECORD.xml" ;;
+    --multiroot-data-file)
+      cp "$2/contents.xcworkspacedata" "$RECORD.xml"
+      cp "$2/xcshareddata/swiftpm/Package.resolved" "$RECORD.pins" ;;
     --scratch-path) scratch=$2 ;;
   esac
   shift
 done
 if [ "$step" = build ]; then
+  if [ "${MISSING_PRODUCTS:-}" = 1 ]; then exit 0; fi
   mkdir -p "$scratch/out/Products"
   touch "$scratch/out/Products/built"
-elif [ -n "${scratch:-}" ]; then
+elif [ "$step" = test ]; then
   test -f "$scratch/out/Products/built"
 fi
 """)
@@ -142,18 +150,25 @@ fi
             env.update(PATH=f"{tmp}:{env['PATH']}", RECORD=str(record),
                        CI_PACKAGE_PATHS=" ".join(paths), CI_SHARED_BUILD="1")
             cmd = ["make", "-s", "app-package-test"]
-            subprocess.run(cmd, cwd=ROOT, env=env, check=True, capture_output=True)
+            result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
             refs = ET.parse(str(record) + ".xml").findall("FileRef")
             self.assertEqual([r.get("location") for r in refs],
-                             [f"absolute:{ROOT / path}" for path in paths[:2]])
+                             [f"absolute:{ROOT / path}" for path in paths])
+            self.assertEqual(Path(str(record) + ".pins").read_bytes(),
+                             (ROOT / paths[-1] / "Package.resolved").read_bytes())
             lines = record.read_text().splitlines()
             self.assertEqual(sum(line.startswith("build ") for line in lines), 1)
             tests = [line for line in lines if line.startswith("test ")]
             self.assertEqual(len(tests), 3)
             for path in paths:
                 line, = [line for line in tests if path in line]
-                self.assertEqual("--skip-build" in line, "SyntaxHighlighting" not in line)
+                self.assertIn("--skip-build", line)
 
+            missing = subprocess.run(cmd, cwd=ROOT, env={**env, "MISSING_PRODUCTS": "1"},
+                                     capture_output=True)
+            self.assertIn(b"no shared test products", missing.stderr)
+            self.assertNotEqual(missing.returncode, 0)
             tool.write_text(tool.read_text() + '\ncase "$step" in test) exit 1;; esac\n')
             result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True)
             self.assertNotEqual(result.returncode, 0)

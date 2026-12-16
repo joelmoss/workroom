@@ -84,6 +84,7 @@ jobs:
         env:
           CI_PACKAGE_PATHS: ${{ inputs.package_paths }}
           CI_SHARED_BUILD: "1"
+          CI_GRAMMAR_CACHE: ${{ github.workspace }}/macapp/DerivedData/SourcePackages
         run: make app-package-test
 
   app:
