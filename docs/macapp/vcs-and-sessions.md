@@ -1,7 +1,7 @@
 # App VCS and terminal-session architecture
 
 Paths beginning `Core/`, `Packages/`, `Resources/` and `Scripts/` are relative to `macapp/`.
-Read the [session/VCS working rules](../../macapp/AGENTS.md#session-and-vcs-changes) when changing
+Read the [session/VCS working rules](../../AGENTS.md#sessions-routing-and-remote-hosts) when changing
 or reviewing these layers.
 
 ## VCS core (libgit2 + the daemon)
