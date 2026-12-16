@@ -37,7 +37,7 @@ request is only built and checked.
 
 Every push to `master` or `release/**` runs the full CI suites, including both Rust configurations,
 all Swift packages, the full app tests, both Linux builds and the Release packaging checks. Only
-PRs run `changes`. It compares the proposed merge with the base branch. Missing diffs and unknown
+PRs use the diff in `changes`. It compares the proposed merge with the base branch. Missing diffs and unknown
 paths run all PR checks. Skipped jobs still report their status.
 
 On a PR, `scripts/ci/changed_areas.py` selects jobs and tests. Add new inputs there when a test
