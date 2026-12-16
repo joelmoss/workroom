@@ -47,9 +47,8 @@ jobs:
   # The local packages' tests (macapp/Packages) run with plain `swift test`, outside the app host,
   # so `make app-test` never sees them. Their own job, beside `app` rather than a step of it: the
   # step took 8 of that job's 21 minutes (measured 2026-10-18) and needs nothing the app build
-  # makes. A cold SyntaxHighlighting run fetches its 10 remote grammar repos (14 took ~4 min) and
-  # compiles them (~1 min; its 1.5GB .build is too big to cache), and the target retries each
-  # package's resolve.
+  # makes. The local roots share one build graph. SyntaxHighlighting resolves its own pins from
+  # the app's cached git repositories, without trusting Xcode's workspace state or checkouts.
   app-packages:
     if: inputs.packages
     runs-on: xcode-27
@@ -71,9 +70,20 @@ jobs:
         if: ${{ !inputs.app }}
         run: make app-lint
 
+      - name: Restore grammar repositories from the app cache
+        if: inputs.package_paths == '' || contains(inputs.package_paths, 'macapp/Packages/SyntaxHighlighting/')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: &spm
+          path: macapp/DerivedData/SourcePackages
+          key: >-
+            spm-${{ runner.os }}-${{
+            hashFiles('macapp/project.yml', 'macapp/Packages/*/Package.swift', 'macapp/WorkroomApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved')
+            }}
+
       - name: Test (Swift packages)
         env:
           CI_PACKAGE_PATHS: ${{ inputs.package_paths }}
+          CI_SHARED_BUILD: "1"
         run: make app-package-test
 
   app:
@@ -123,11 +133,8 @@ jobs:
       # WORKROOMD_BUILD on the Test step below. vcs/.built-from is the index of the checkout the
       # artifacts were built from, written after the tests (see the Restore source mtimes step).
       #
-      # Restore and save are split, and the key ends in the commit, so each master push saves the
-      # build it just made and every later run, a PR's included, restores the newest one through
-      # the prefix: a key without the commit is saved once and then read for weeks, and every
-      # commit since that save rebuilds on every run. Only master pushes save (the last step of
-      # this job), so a PR never fills the cache with builds no one else can read. The fallback
+      # Key the snapshot on the inputs, not HEAD: a Swift-only push otherwise uploads another
+      # ~690 MB of identical cargo artifacts. Only master pushes save. The fallback
       # crosses Cargo.lock changes (cargo rebuilds what moved) but not a toolchain change, after
       # which nothing in target/ is reusable; it also bounds how far target/ can grow with stale
       # dependency versions, since nothing here prunes them. The prefixes are built in a step
@@ -139,8 +146,12 @@ jobs:
         shell: bash
         run: |
           toolchain="app-daemon-8-$RUNNER_OS-$RUNNER_ARCH-$(rustc +"$(make -s print-VCS_RUST)" -V | awk '{print $2}')"
-          echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
-          echo "lock=$toolchain-$CARGO_LOCK" >> "$GITHUB_OUTPUT"
+          inputs=$(git ls-tree HEAD -- vcs testdata macapp/project.yml macapp/Scripts/build-daemon.sh | git hash-object --stdin)
+          {
+            echo "toolchain=$toolchain"
+            echo "lock=$toolchain-$CARGO_LOCK"
+            echo "inputs=$inputs"
+          } >> "$GITHUB_OUTPUT"
 
       # `path` must stay identical to the save step's: it is part of the cache's version.
       - name: Restore cargo cache (daemon)
@@ -153,7 +164,7 @@ jobs:
             ~/.cargo/git/db/
             vcs/target
             vcs/.built-from
-          key: ${{ steps.rust.outputs.lock }}-${{ github.sha }}
+          key: ${{ steps.rust.outputs.lock }}-${{ steps.rust.outputs.inputs }}
           restore-keys: |
             ${{ steps.rust.outputs.lock }}-
             ${{ steps.rust.outputs.toolchain }}-
@@ -199,12 +210,7 @@ jobs:
       - name: Restore SPM packages
         id: spm
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: macapp/DerivedData/SourcePackages
-          key: >-
-            spm-${{ runner.os }}-${{
-            hashFiles('macapp/project.yml', 'macapp/Packages/*/Package.swift', 'macapp/WorkroomApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved')
-            }}
+        with: *spm
 
       # Compiling the dependency graph — libgit2 (~430 tasks), the tree-sitter grammars,
       # Sentry, Sparkle, swift-syntax — is ~60% of the build's work and none of it changes between
@@ -213,8 +219,8 @@ jobs:
       # only what commits since the save touched, and its dependents, rebuilds. (The restored dep
       # checkouts keep their original mtimes, so the dependency objects were always up to date.)
       #
-      # Restore and save are split, and the key ends in the commit, as for the cargo cache above:
-      # each master push saves (~150MB) and every later run restores the newest build for the same
+      # Key the snapshot on the app tree, so a docs-only push reuses it without another upload.
+      # On a miss, restore the newest build for the same
       # compiler and dependency set through the prefix. The fallback stops at that set, which is
       # what the dep objects depend on: a change to it rebuilds them in full, as it always has. The
       # `v5` leaves behind every dir saved under an older key, whose objects were built against
@@ -224,6 +230,7 @@ jobs:
         run: |
           # e.g. "Xcode 26.0" + "Build version 17A324" → "26.0-17A324".
           echo "version=$(xcodebuild -version | awk 'NR==1{v=$2} NR==2{b=$NF} END{print v "-" b}')" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse HEAD:macapp)" >> "$GITHUB_OUTPUT"
 
       - name: Restore Xcode build dir
         id: xcbuild
@@ -233,7 +240,7 @@ jobs:
           key: >-
             xcbuild-v5-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{
             hashFiles('macapp/project.yml', 'macapp/Packages/*/Package.swift', 'macapp/WorkroomApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'vcs/scripts/build-ghostty-vt.sh') }}-${{
-            github.sha }}
+            steps.xcode.outputs.tree }}
           restore-keys: >-
             xcbuild-v5-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{
             hashFiles('macapp/project.yml', 'macapp/Packages/*/Package.swift', 'macapp/WorkroomApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'vcs/scripts/build-ghostty-vt.sh') }}-
@@ -371,7 +378,7 @@ jobs:
 
       # Last, so only a green job saves; master pushes only (see the restore steps). Under the key
       # the restore computed, as Package.resolved and Cargo.lock may be rewritten by the build. An
-      # exact hit is a rerun of a commit already saved, and a key cannot be saved twice.
+      # exact hit already has the same inputs, and a key cannot be saved twice.
       - name: Save Xcode build dir
         if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.xcbuild.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

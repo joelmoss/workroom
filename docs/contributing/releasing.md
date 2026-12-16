@@ -72,7 +72,12 @@ composite actions under `.github/actions/`.
   `daemon-terminal-state` job's clippy pass and a `terminal-state` doc check CI does not run.
 - **`app-packages` job** (`xcode-27`): sets up Xcode 27.2 and runs `make app-package-test`, the local
   Swift packages' own `swift test` suites, beside `app` rather than ahead of its build.
-- **`app` job** (`xcode-27`): sets up Xcode 27.1, `brew install xcodegen`, runs `make app-lint`
+  CI builds the local packages together in a temporary SwiftPM workspace so they compile shared
+  dependencies once. Each package still runs its own tests. SyntaxHighlighting builds separately
+  and resolves its pinned grammar revisions from the app's cached Git repositories when available.
+  To reproduce the CI build locally, run `make app-package-test CI_SHARED_BUILD=1`. Local builds
+  normally use each package's existing build directory, as do Nightly and release builds.
+- **`app` job** (`xcode-27`): sets up Xcode 27.2, `brew install xcodegen`, runs `make app-lint`
   (swift-format `--strict`), restores the sources' mtimes to their landing times (`macapp/Scripts/restore-mtime.py`,
   so the cached build dir rebuilds only what changed since the checkout it was built from), then
   `make app-test` with **ad-hoc signing** flags (hosted runners have no signing cert), e.g.:
@@ -85,6 +90,9 @@ composite actions under `.github/actions/`.
   and its stale-socket relay tests (macOS sets a new socket's close-on-exec flag in a second call,
   and those tests cover what a child spawned in between inherits), and the whole CLI contract suite,
   whose Mac-only groups are ignored on Linux. Everything else in Rust stays on the `rust` job.
+  Master saves the Xcode build when the app tree changes. It saves Cargo artifacts separately
+  when the Rust workspace, shared fixtures, project settings or daemon build script change.
+  Both caches also track the toolchain. A cache hit still runs the build and tests.
 
 ## Cutting a release
 

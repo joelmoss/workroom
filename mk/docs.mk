@@ -11,10 +11,11 @@ SITE_CARGO = cargo_bin="$$(rustup which --toolchain $(VCS_RUST) cargo)" || { ech
 # Nightly check compares with the latest stable tag, so here a checkout without it fails rather
 # than skipping.
 DOCS_CARGO = $(SITE_CARGO) test --manifest-path vcs/Cargo.toml -p workroom
+SITE_TEST_FLAGS ?= --test contract
 
 docs-check: ## Check site/docs/ (nav, front matter, links, anchors, Nightly markers) and that the generated pages are current
 	@$(DOCS_CARGO) --lib commands::docs::
-	@export WORKROOM_DOCS_NIGHTLY_CHECK=1; $(SITE_CARGO) test --manifest-path vcs/Cargo.toml -p wr-site --test contract
+	@export WORKROOM_DOCS_NIGHTLY_CHECK=1; $(SITE_CARGO) test --manifest-path vcs/Cargo.toml -p wr-site $(SITE_TEST_FLAGS)
 
 # CI's docs-site check (scripts/ci/docs_site_check.py) on this branch: what it changes since its
 # merge-base with origin/master, committed or not. NO_DOCS=1 stands in for the PR's 'no-docs' label,
