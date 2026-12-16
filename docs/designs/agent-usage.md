@@ -1,14 +1,33 @@
 # Subscription usage in Workroom
 
 Agreed 2026-12-16. [ADR 0093](../adr/0093-delegate-agent-usage-to-codexbar.md) records the
-decision. This document describes the replacement for today's native collectors. It depends on
-changes to CodexBar that haven't shipped yet.
+decision. Start Workroom integration now. Upstream changes gate the replacement of native
+monitoring, not the start of development.
 
 The window footer answers "How much have I used on each subscription?" The pane footer answers
 "Which allowance is this terminal using?" Workroom can answer the first question even when it
 can't answer the second. A missing pane meter is preferable to the wrong account's reading.
 
-## Who owns what
+## What we can build now
+
+Keep native monitoring as the default throughout development. Build and review the following
+increments against CodexBar 0.87.0's public dashboard v1 without waiting for upstream acceptance.
+The remaining sections describe the target behaviour unless explicitly marked otherwise.
+
+| Workroom can build now | What still needs CodexBar support |
+| --- | --- |
+| Find the app or CLI, run version checks and decode `codexbar dashboard --no-cost` JSON. | Establish the minimum release for cutover once the required behaviours ship. |
+| Display reported quota windows, saved managed Codex readings and available cswap rows. Handle partial errors, missing times and expired windows. | Collect fresh readings with stable IDs across all accounts and expose complete inventories, including mixed and custom Claude profiles. |
+| Build settings, grouped meters, overflow, visibility and ordering. Detect local profiles and support manual links to reliable entries. | Automatic matching and deduplication need trustworthy evidence. Optional upstream references can extend coverage later. |
+| Implement scheduling, timeout handling and recovery against fixtures. Test upgrade and rollback with isolated homes. | Enable scheduled live reads only with a non-interactive guarantee. Reusing app readings needs an opt-in, cache-only interface. |
+
+Test the new path separately using fixtures and deliberate integration runs. `--no-cost` skips
+cost collection. It doesn't prevent live requests or prompts. Don't poll the current command in
+the background, run both collectors for the same refresh or substitute native data for missing
+CodexBar rows. Until completeness is known, missing entries can't invalidate saved links.
+Keep user-facing migration, setup prompts and bridge restoration out of these increments.
+
+## Who owns what after cutover
 
 Users configure their accounts, providers, custom collection profiles and optional claude-swap
 integration in CodexBar. Workroom reads the public dashboard output from an external installation.
@@ -68,7 +87,7 @@ codexbar dashboard --all-accounts --non-interactive --no-cost
 codexbar dashboard --provider claude --all-accounts --non-interactive --no-cost
 ```
 
-### Required before production integration
+### Required before replacing native monitoring
 
 - **Live collection.** Enumerate all enabled accounts, including default and custom Codex homes.
   Support default and multiple custom Claude profiles without cswap, and alongside it. Keep
@@ -201,7 +220,8 @@ distinction between an unset variable, an explicit default path and an unreporte
 
 ## Migration and rollback
 
-Keep the current collectors working during development. Replace them together in one release.
+Keep the current collectors working through acceptance testing. Replace them together in one
+release only after the [release checks](#delivery-and-release-checks) pass.
 Remove direct cswap polling, Codex app-server and session-file usage collection, and the Claude
 status-line collection and installation paths. Retain removal and recovery for skipped upgrades.
 
@@ -231,15 +251,18 @@ require recreating CodexBar accounts. An older release may need its bridge enabl
 
 ## Delivery and release checks
 
-Propose the contract upstream first. Start with independently useful one-shot account expansion,
-then cached and non-interactive collection. Coordinate identity and Claude profile support with
-the maintainer. If discussion stalls, prepare a small first contribution. Revisit the design if
-an essential behaviour is declined. Optional improvements can follow the first release.
-
-Start production integration after the minimum contract merges. Split reviews across discovery
-and decoding, readings and scheduling, pane detection, settings, footers, then migration and
-removal. Keep incomplete UI out of releases. Update `site/docs/` with the user-facing change.
-Nightly may use an upstream development build. Stable requires a published compatible release.
+1. Start the independent Workroom increments above. In parallel, propose one-shot account
+   expansion upstream, then cached and non-interactive collection. Coordinate identity and Claude
+   profile support with the maintainer. If discussion stalls, prepare a small first contribution.
+2. Integrate each public capability as it becomes available. Keep incomplete UI out of releases.
+   If upstream declines an essential behaviour, retain native monitoring and revisit the design.
+   Optional improvements can follow the first release.
+3. Once the required behaviours are available, verify the replacement independently in Nightly
+   against the matrix below. Nightly may use an upstream development build. Keep the native path
+   available throughout validation, with only one collector active per test run.
+4. Switch defaults, migrate users and remove native collection together only after the matrix
+   passes, Nightly sign-off is complete and a compatible CodexBar release is published. Update
+   `site/docs/` with the user-facing change. Upstream acceptance alone doesn't trigger cutover.
 
 Test Workroom's behaviour with synthetic dashboard fixtures and isolated upgrade data. Leave
 provider collection tests upstream. Verify the integration with both real installation types.
