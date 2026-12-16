@@ -2,6 +2,7 @@
 
 import os
 import re
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ from xml.etree import ElementTree as ET
 import pre_push
 from changed_areas import areas
 from makevars import INHERITED, ROOT
+from test_changed_areas import jobs_of
 
 
 def git(tmp, *args):
@@ -88,8 +90,13 @@ class PrePushTests(unittest.TestCase):
 class CacheTests(unittest.TestCase):
     def test_docs_reuse_both_builds_and_source_changes_refresh_the_right_snapshot(self):
         workflow = (ROOT / ".github/workflows/ci-app.yml").read_text()
-        cargo = re.search(r"inputs=\$\((git ls-tree .*?)\)", workflow)[1]
+        jobs = jobs_of(workflow)
+
+        def inputs(job):
+            return re.search(r"inputs=\$\((git ls-tree .*?)\)", jobs[job])[1]
+
         app = re.search(r"tree=\$\((git rev-parse .*?)\)", workflow)[1]
+        commands = (inputs("app"), app, inputs("build-daemon"))
         with tempfile.TemporaryDirectory() as tmp:
             git(tmp, "init", "-q")
 
@@ -100,17 +107,98 @@ class CacheTests(unittest.TestCase):
                 git(tmp, "add", ".")
                 git(tmp, "commit", "-qm", path)
                 return tuple(subprocess.check_output(["bash", "-eo", "pipefail", "-c", command],
-                                                     cwd=tmp) for command in (cargo, app))
+                                                     cwd=tmp) for command in commands)
 
             initial = change("macapp/App.swift")
             self.assertEqual(change("docs/guide.md"), initial)
             swift = change("macapp/Other.swift")
             self.assertEqual(swift[0], initial[0])
             self.assertNotEqual(swift[1], initial[1])
+            self.assertEqual(swift[2], initial[2])
             rust = change("vcs/crates/main.rs")
             self.assertNotEqual(rust[0], swift[0])
             self.assertEqual(rust[1], swift[1])
-            self.assertNotEqual(change("testdata/fixture")[0], rust[0])
+            self.assertNotEqual(rust[2], swift[2])
+            fixture = change("testdata/fixture")
+            self.assertNotEqual(fixture[0], rust[0])
+            self.assertEqual(fixture[2], rust[2])
+            self.assertNotEqual(change("macapp/Scripts/build-daemon.sh")[2], fixture[2])
+
+    def test_only_full_packaging_runs_publish_the_target_and_its_source_index(self):
+        jobs = jobs_of((ROOT / ".github/workflows/ci-app.yml").read_text())
+        daemon = jobs["build-daemon"]
+        self.assertIn("github.event_name == 'pull_request' && '1' || '0'", daemon)
+        self.assertIn('WORKROOMD_BUILD: "1"', daemon)
+        self.assertIn("fetch-depth: 0", daemon)
+        snapshot = "vcs/build-daemon-target/.built-from"
+        order = [daemon.index(token) for token in (
+            "id: packaging\n", f"restore-mtime.py --fresh {snapshot} vcs",
+            "\n          sh macapp/Scripts/build-daemon_test.sh |", f"git ls-files -s -z > {snapshot}",
+            "path: *packaging-paths")]
+        self.assertEqual(sorted(order), order)
+        self.assertIn("if: &save-packaging github.event_name == 'push' && "
+                      "github.ref == 'refs/heads/master'", daemon)
+        self.assertIn("if: *save-packaging", daemon)
+        self.assertIn("- *packaging-restore", jobs["cli-archives"])
+        self.assertNotIn("actions/cache/save", jobs["cli-archives"])
+
+
+class AppBuildTests(unittest.TestCase):
+    def run_app(self, single, *, fail="", selection=""):
+        # Exercise the make recipe in an empty checkout. Neither the app nor Xcode runs here.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scripts = root / "macapp/Scripts"
+            scripts.mkdir(parents=True)
+            (scripts / "sweep-dev-orphans.sh").touch()
+            (scripts / "test-summary.sh").write_text('test -f "$3" && echo summary\n')
+            (root / "xcodegen").write_text("#!/bin/sh\nmkdir -p DerivedData\n")
+            (root / "xcodebuild").write_text("""#!/bin/sh
+echo "$TEST_RUNNER_CI $*" >> "$RECORD"
+for arg in "$@"; do
+  if [ "$arg" = "$FAIL_ACTION" ]; then exit 65; fi
+done
+exit 0
+""")
+            for tool in ("xcodegen", "xcodebuild"):
+                (root / tool).chmod(0o755)
+            record = root / "calls"
+            env = {k: v for k, v in os.environ.items() if k not in INHERITED}
+            env.update(PATH=f"{root}:{env['PATH']}", CI="true", RECORD=str(record),
+                       CI_SINGLE_PASS=str(int(single)), FAIL_ACTION=fail, CI_APP_TESTS=selection)
+            cmd = ["make", "-s", "-f", str(ROOT / "mk/app.mk"), "app-test", "SHELL=/bin/sh",
+                   "APP_DEV_ID_SUFFIX=.fixture", "WR_GUI_LOCK=off", "APP_SIGN_FLAGS=SIGN=fixture",
+                   "APP_TEST_FLAGS=-parallel-testing-enabled YES"]
+            result = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True)
+            self.assertTrue(record.exists(), result.stderr)
+            return result, [shlex.split(line) for line in record.read_text().splitlines()]
+
+    def test_ci_invokes_xcode_once_and_keeps_the_test_selection_and_failure_status(self):
+        job = jobs_of((ROOT / ".github/workflows/ci-app.yml").read_text())["app"]
+        self.assertIn('CI_SINGLE_PASS: "1"', job)
+        self.assertIn("WORKROOM_CI_TEST_HOST=YES", job)
+        only = "-only-testing:WorkroomAppTests/PaneTests"
+        result, (call,) = self.run_app(True, fail="test", selection=only)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("summary", result.stdout)
+        self.assertEqual(call[0], "true")
+        for flag in (only, "test", "SIGN=fixture", "WORKROOM_DEV_ID_SUFFIX=.fixture",
+                     "-parallel-testing-enabled", "-test-timeouts-enabled", "-retry-tests-on-failure"):
+            self.assertIn(flag, call)
+        result, (full,) = self.run_app(True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(full, [arg for arg in call if arg != only])
+
+    def test_local_tests_still_build_separately_and_stop_on_build_failure(self):
+        result, (build, test) = self.run_app(False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("build-for-testing", build)
+        self.assertIn("SIGN=fixture", build)
+        self.assertIn("test-without-building", test)
+        self.assertNotIn("SIGN=fixture", test)
+        result, calls = self.run_app(False, fail="build-for-testing")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, [build])
 
 
 class PackageBuildTests(unittest.TestCase):
