@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-07-16T12:00:00Z",
+  "staleAfterSeconds": 180,
+  "host": {"codexBarVersion": "0.87.0", "refreshIntervalSeconds": 0, "usageBarsShowUsed": false},
+  "providers": [
+    {
+      "id": "codex", "name": "Codex", "enabled": true, "source": "oauth",
+      "display": {"sortKey": 0, "accentColor": "#49A3B0", "priority": "normal"},
+      "status": null, "credits": null, "cost": null, "error": null,
+      "identity": {"accountEmail": "redacted@example.com", "plan": "Pro"},
+      "windows": [
+        {"kind": "session", "label": "Session", "usedPercent": 28, "remainingPercent": 72,
+         "resetAt": "2026-07-16T17:15:00Z"}
+      ],
+      "updatedAt": "2026-07-16T11:59:45Z",
+      "accounts": [
+        {
+          "id": "codex-managed:90dfe7a1-9019-4b07-aab0-4b2fa2810eaa",
+          "label": "Work", "active": true, "identity": {"accountEmail": null, "plan": "Business"},
+          "windows": [
+            {"kind": "weekly", "label": "Weekly", "usedPercent": 39.5, "remainingPercent": 60.5,
+             "resetAt": "2026-07-18T12:00:00Z"},
+            {"kind": "extra-limit", "label": "Extra", "usedPercent": null,
+             "remainingPercent": null, "resetAt": "2026-07-16T14:00:00Z", "idle": true}
+          ],
+          "pace": {"secondary": {"summary": "On pace", "deltaPercent": 0}},
+          "updatedAt": "2026-07-16T11:55:00.500Z", "error": null
+        },
+        {
+          "id": "codex-managed:b44fef4a-c3ee-4f6a-9eef-53157db7213a",
+          "label": "Work", "active": false, "identity": null, "windows": [],
+          "pace": null, "updatedAt": null, "error": "No saved reading"
+        }
+      ]
+    },
+    {
+      "id": "claude", "name": "Claude", "enabled": true, "source": "claude-swap",
+      "display": {"sortKey": 1}, "identity": null, "windows": [],
+      "accountsError": "Account list incomplete", "warnings": ["model-breakdown-unavailable"],
+      "accounts": [
+        {"id": "claude-swap:2", "label": "Personal", "active": true,
+         "identity": {"accountEmail": "redacted@example.org", "plan": null},
+         "windows": [{"kind": "session", "label": "Session", "usedPercent": 0,
+                      "remainingPercent": 100, "resetAt": null}],
+         "pace": null, "error": null, "updatedAt": "2026-07-16T11:59:59Z"}
+      ]
+    },
+    {
+      "id": "other", "name": "Other", "enabled": true, "source": "unknown",
+      "display": {"sortKey": 2}, "windows": [], "updatedAt": "2026-07-16T12:00:00Z",
+      "error": {"code": 1, "kind": "provider", "message": "Offline"}
+    }
+  ]
+}
