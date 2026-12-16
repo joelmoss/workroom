@@ -10,7 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from changed_areas import JOBS, areas, main, package_paths
+from changed_areas import JOBS, app_tests, areas, main, package_paths, rust_tests
 
 ROOT = Path(__file__).resolve().parents[2]
 GITHUB = ROOT / ".github"
@@ -18,6 +18,14 @@ GITHUB = ROOT / ".github"
 
 def needed(*paths, pull_request=True):
     return {job for job, run in areas(paths, pull_request=pull_request).items() if run}
+
+
+def outputs(*paths, event="pull_request"):
+    out = io.StringIO()
+    with patch.dict(os.environ, GITHUB_EVENT_NAME=event), \
+            patch("sys.stdin", io.StringIO("\n".join(paths))), redirect_stdout(out):
+        main()
+    return dict(line.split("=", 1) for line in out.getvalue().splitlines())
 
 
 def jobs_of(workflow):
@@ -153,13 +161,15 @@ class ChangedAreasTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(needed(root + name), {"rust", "linux", "app"})
 
-    def test_branch_pushes_keep_the_product_checks(self):
-        self.assertEqual(needed("vcs/crates/workroomd/tests/run_session.rs", pull_request=False),
-                         {"rust", "linux", "app", "scripts", "builds"})
-        self.assertEqual(needed("macapp/Packages/TextEngine/Tests/A.swift", pull_request=False),
-                         {"packages", "app", "scripts"})
-        self.assertEqual(needed("site/docs/nav.yml", pull_request=False), {"rust", "linux"})
-        self.assertEqual(needed("mk/benchmarks.mk", pull_request=False), set(JOBS))
+    def test_branch_pushes_and_missing_diffs_run_everything_without_selectors(self):
+        full = {job: "true" for job in JOBS}
+        for path in ("vcs/crates/workroomd/tests/run_session.rs", "README.md",
+                     "macapp/Packages/TextEngine/Tests/A.swift", "site/docs/nav.yml",
+                     "macapp/WorkroomAppTests/FileDocumentsTests.swift"):
+            with self.subTest(path=path):
+                self.assertEqual(outputs(path, event="push"), full)
+        self.assertEqual(outputs(""), full)
+        self.assertEqual(outputs("scripts/ci/changed_areas.py"), full)
 
     def test_the_bootstrap_scripts_also_run_rust(self):
         self.assertEqual(needed("macapp/Resources/daemon-bootstrap/probe.sh"),
@@ -203,7 +213,7 @@ class ChangedAreasTests(unittest.TestCase):
         self.assertEqual(package_paths(tests + ["site/docs/nav.yml"]),
                          "macapp/Packages/EditorRules/ macapp/Packages/TextEngine/")
         for other in ("macapp/Packages/EditorRules/Package.swift",
-                      "macapp/Packages/EditorRules/Sources/X/Tests/A.swift",
+                      "macapp/Packages/Unknown/Tests/A.swift",
                       "macapp/Packages/A B/Tests/X.swift", "macapp/Packages/$A/Tests/X.swift",
                       "testdata/contracts/frames.tsv", "macapp/Resources/host-setup/systemd.sh",
                       "unknown"):
@@ -296,20 +306,76 @@ class ChangedAreasTests(unittest.TestCase):
         self.assertEqual(out.getvalue(), "rust=false\nlinux=false\nsite=true\npackages=false\n"
                          "app=false\nscripts=false\nbuilds=false\n")
 
-    def test_only_pull_requests_emit_a_package_selection(self):
-        for event in ("push", "pull_request"):
-            out = io.StringIO()
-            path = "macapp/Packages/TextEngine/Tests/TextEngineTests/MarkedClauseTests.swift\n"
-            with patch.dict(os.environ, GITHUB_EVENT_NAME=event), \
-                    patch("sys.stdin", io.StringIO(path)), redirect_stdout(out):
-                main()
-            self.assertIn("packages=true", out.getvalue())
-            self.assertEqual("package_paths=macapp/Packages/TextEngine/\n" in out.getvalue(),
-                             event == "pull_request")
+
+class TargetedTests(unittest.TestCase):
+    def test_source_edits_follow_transitive_consumers_but_test_edits_stop_at_the_owner(self):
+        source = "macapp/Packages/WorkroomWire/Sources/X/Tests/A.swift"
+        tests = "macapp/Packages/TreeSitter/Tests/T.swift"
+        selected = outputs(source, tests)["package_paths"].split()
+        names = {Path(path).name for path in selected}
+        self.assertTrue({"WorkroomWire", "DaemonConnection", "HostDrivers", "DevContainer",
+                         "WorkroomSystem", "TreeSitter"} <= names)
+        self.assertTrue({"SyntaxHighlighting", "TerminalModel", "TextEngine"}.isdisjoint(names))
+        self.assertEqual(outputs(tests)["package_paths"], "macapp/Packages/TreeSitter/")
+        for shared in ("macapp/Packages/HostDrivers/Package.swift", "testdata/contracts/list.json",
+                       "macapp/Packages/New/Sources/A.swift", "Makefile"):
+            self.assertNotIn("package_paths", outputs(source, shared))
+
+    def test_changed_files_select_all_their_classes_even_with_unrelated_source_edits(self):
+        path = "macapp/WorkroomAppTests/PaneCollaboratorTests.swift"
+        checks = outputs(path, "macapp/Packages/TextEngine/Sources/TextView.swift")
+        selected = checks["app_tests"].split()
+        for name in ("PaneLiveStateTests", "ProgramStatusBindingTests", "RemotePaneLinksTests",
+                     "FileTextViewTests", "FileDocumentsIntegrationTests"):
+            self.assertIn(f"-only-testing:WorkroomAppTests/{name}", selected)
+        self.assertNotIn("-only-testing:WorkroomAppTests/UpdaterTests", selected)
+        self.assertEqual(checks["mac_daemon"], "false")
+
+    def test_mixed_domains_keep_their_integration_tests(self):
+        checks = outputs("macapp/WorkroomApp/Core/Terminal/TerminalTabs.swift",
+                         "macapp/WorkroomApp/Views/VersionControl/FileTextView.swift",
+                         "vcs/crates/workroomd/src/vcs/file.rs")
+        for name in ("StandaloneTerminalTests", "FileTreeModelPerfTests", "DaemonFileIntegrationTests"):
+            self.assertIn(f"-only-testing:WorkroomAppTests/{name}", checks["app_tests"].split())
+        self.assertNotIn("mac_daemon", checks)
+        self.assertNotIn("rust_tests", checks)
+
+    def test_deleted_tests_shared_helpers_and_unknown_owners_widen_the_run(self):
+        test = "macapp/WorkroomAppTests/KeyboardShortcutsDocsTests.swift"
+        self.assertEqual(app_tests([test]), "-only-testing:WorkroomAppTests/KeyboardShortcutsDocsTests")
+        for other in ("macapp/WorkroomAppTests/DeletedTests.swift",
+                      "macapp/WorkroomAppTests/Session/DaemonHarness.swift",
+                      "macapp/WorkroomApp/Core/NewContext/Thing.swift", "macapp/project.yml",
+                      "vcs/crates/workroomd/src/daemon/rpc.rs", "unknown"):
+            with self.subTest(path=other):
+                self.assertNotIn("app_tests", outputs(test, other))
+
+    def test_rust_test_selection_keeps_the_source_guard_and_widens_for_other_readers(self):
+        tests = "vcs/crates/workroomd/tests/"
+        single = tests + "run_session.rs"
+        self.assertEqual(set(outputs(single, tests + "remote_transport.rs")["rust_tests"].split()),
+                         {"--test=run_session", "--test=remote_transport",
+                          "--test=guarded_commands_run_outside"})
+        for path in (tests + "common/mod.rs", tests + "deleted.rs", "site/docs/nav.yml",
+                     "vcs/crates/workroomd/src/main.rs", "testdata/contracts/frames.tsv"):
+            self.assertEqual(rust_tests([single, path]), "")
 
 
 class WorkflowReadersTests(unittest.TestCase):
     """The .github rules, checked against the workflows they describe rather than restated."""
+
+    def test_pushes_bypass_selection_and_empty_outputs_enable_each_suite(self):
+        jobs = jobs_of((GITHUB / "workflows/ci.yml").read_text())
+        self.assertIn("if: github.event_name == 'pull_request'", jobs["changes"])
+        for call in ("app", "rust"):
+            self.assertIn("if: ${{ !cancelled() }}", jobs[call])
+            workflow = (GITHUB / f"workflows/ci-{call}.yml").read_text()
+            for key in re.findall(r"^      (\w+):\n.*\n        type: boolean", workflow, re.M):
+                self.assertRegex(jobs[call], rf"{key}: .*needs.changes.outputs.\w+ != 'false'")
+            for key in re.findall(r"^      (\w+):\n.*\n        type: string", workflow, re.M):
+                self.assertIn(f"{key}: ${{{{ needs.changes.outputs.{key} }}}}", jobs[call])
+                self.assertIn(f"{key}: ${{{{ steps.areas.outputs.{key} }}}}", jobs["changes"])
+                self.assertIn(f"inputs.{key}", workflow)
 
     def test_mac_and_ssh_integration_tests_keep_their_jobs(self):
         app = jobs_of((GITHUB / "workflows/ci-app.yml").read_text())["app"]
@@ -320,6 +386,11 @@ class WorkflowReadersTests(unittest.TestCase):
             for binary in binaries:
                 with self.subTest(job=flag, binary=binary):
                     self.assertIn(flag, needed(f"vcs/crates/workroomd/tests/{binary}.rs"))
+                    if flag == "app":
+                        self.assertNotIn("mac_daemon", outputs(f"vcs/crates/workroomd/tests/{binary}.rs"))
+        for source in (ROOT / "vcs/crates/workroomd/tests").glob("*.rs"):
+            if '#![cfg(target_os = "macos")]' in source.read_text():
+                self.assertIn(f"--test {source.stem}", app)
 
     def test_every_filtered_job_is_found(self):
         found = {(workflow, job) for workflow, job, _ in filtered_jobs()}

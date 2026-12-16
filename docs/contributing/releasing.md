@@ -16,7 +16,7 @@ For a background watcher that reports check transitions and failures promptly, s
 `.github/workflows/ci.yml` runs on every push to `master` or a `release/**` maintenance branch,
 and every PR against either. It calls one workflow per language, each holding that language's jobs:
 `ci-actions.yml` (`workflows`), `ci-rust.yml` (`rust`,
-`daemon-terminal-state`, `daemon-linux`), `ci-app.yml` (`app-packages`, `app`, `app-scripts`,
+`daemon-terminal-state`, `daemon-linux`, `site`), `ci-app.yml` (`app-packages`, `app`, `app-scripts`,
 `build-daemon`, `cli-archives`) and
 `ci-docs.yml` (`docs-deploy`, master pushes only). Each check is named `<call> / <job>`, such as
 `app / app`.
@@ -35,14 +35,28 @@ skips only the upload. `site-preview.yml` calls the same workflow for a pull req
 branch name, which a fork could set to `master`) and one comment with its URL; a fork's pull
 request is only built and checked.
 
-The `changes` job reads the diff and skips the jobs it does not need, so a docs-only change runs
-no macOS job. On a PR the diff is what merging it would change; on a push, what the push moved the
-branch by, and a push with nothing to diff against (a new branch, a force push whose old tip is
-gone) runs every job. A PR runs only `build-daemon_test.sh`'s Debug cases and no `cli-archives`:
-their Release (LTO) builds run on the master push, the Nightly and every release. The rules are in
-`scripts/ci/changed_areas.py`: each path runs the jobs whose tests or build read it, a path no rule
-names runs every job, and a skipped job still reports, as skipped. When a test starts reading a
-file outside its own tree, add that path to the rules. `test_tool_pins.py` fails when a pin is
+Every push to `master` or `release/**` runs the full CI suites, including both Rust configurations,
+all Swift packages, the full app tests, both Linux builds and the Release packaging checks. Only
+PRs run `changes`. It compares the proposed merge with the base branch. Missing diffs and unknown
+paths run all PR checks. Skipped jobs still report their status.
+
+On a PR, `scripts/ci/changed_areas.py` selects jobs and tests. Add new inputs there when a test
+starts reading files outside its tree. To see what a PR would run locally:
+
+```sh
+git diff --name-only --no-renames origin/master...HEAD | python3 scripts/ci/changed_areas.py
+```
+
+- Package source changes run the package, its consumers and their dependencies. Changes to package
+  tests add only their own package.
+- The app job builds the whole test target. It runs the XCTest classes for the changed areas and
+  edited test files. Shared inputs and unfamiliar areas run the full target. The PR test host needs
+  only the Mac binary. `build-daemon` checks the full Debug bundle when its inputs change.
+- Changes to individual Rust integration tests run those binaries and the test that checks how they
+  start commands, in both configurations. Shared helpers and source changes run the full Rust suites.
+  The Mac daemon and supervisor checks run when their inputs change.
+
+`test_tool_pins.py` fails when a pin is
 written two ways: Zig in the install-zig composite and `vcs/scripts/build-ghostty-vt.sh`,
 cargo-zigbuild anywhere but its composite, or Rust in the workflows and `mk/vcs.mk`. The build steps the three workflows share
 (Xcode and Homebrew; Zig, the rustup targets and cargo-zigbuild; the signing certificate) are

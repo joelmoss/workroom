@@ -8,6 +8,10 @@ on:
         description: Run the workspace and terminal-state checks
         type: boolean
         required: true
+      rust_tests:
+        description: Integration test targets for test-only PRs (empty runs all)
+        type: string
+        required: true
       linux:
         description: Cross-build and exercise the shipped Linux daemons
         type: boolean
@@ -117,7 +121,11 @@ jobs:
         uses: ./.github/actions/install-cargo-nextest
 
       - name: Test
-        run: cargo nextest run --manifest-path vcs/Cargo.toml
+        env:
+          TARGETS: ${{ inputs.rust_tests }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          cargo nextest run --manifest-path vcs/Cargo.toml "${targets[@]}"
 
       # The site's Nightly markers again, now required to compare with a stable tag (the checkout
       # fetched them). A step of its own: WORKROOM_DOCS_NIGHTLY_CHECK set for `Test` would reach
@@ -189,7 +197,10 @@ jobs:
       - name: Test
         env:
           WORKROOMD_HAS_TERMINAL_STATE: "1"
-        run: cargo nextest run --manifest-path vcs/Cargo.toml -p workroom --features terminal-state
+          TARGETS: ${{ inputs.rust_tests }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          cargo nextest run --manifest-path vcs/Cargo.toml -p workroom --features terminal-state "${targets[@]}"
 
       - name: Save libghostty-vt
         if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.ghostty.outputs.cache-hit != 'true'

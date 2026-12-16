@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Which of CI's path-filtered jobs a pull request's changes need.
 
-Reads the changed paths, one per line, on stdin and writes the job flags and any Swift package
-selection to `$GITHUB_OUTPUT` via stdout. Local use models a PR. Branch pushes use the broader
-rules even for tests and docs.
+Reads changed paths, one per line, on stdin and writes job flags and test selections to
+`$GITHUB_OUTPUT` via stdout. Local use models a PR. Branch pushes run the full suites.
 
 Each rule names the jobs whose tests or build read that path, which is wider than the language it
 is written in: the shared tables under `testdata/` are read by several languages' tests, the app
@@ -11,15 +10,16 @@ bundles the daemon, the Rust tests read the daemon bootstrap scripts, and the Ru
 both read `site/docs/`. A path no rule names runs every job, as does an empty diff, so a file a new test
 starts to read is over-tested until a rule says otherwise, never skipped; each narrow rule sits
 ahead of a catch-all for its tree (`.github/`, `testdata/`) that runs everything. Add a rule
-here when a test reads a new path outside its own tree. The master push follows these rules too,
-so a missing one now skips a job on master as well; the Nightly and every release still run
-their own full gates.
+here when a test reads a new path outside its own tree.
 """
 
 import os
 import re
 import sys
 from fnmatch import fnmatchcase
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
 
 # `scripts` is ci-app.yml's `app-scripts`; `builds` is its `build-daemon` and `cli-archives`, the
 # script tests that build the workroom crate, which read the crate and the scripts that build it,
@@ -28,14 +28,15 @@ from fnmatch import fnmatchcase
 JOBS = ("rust", "linux", "site", "packages", "app", "scripts", "builds")
 ALL = frozenset(JOBS)
 
-# PR-only exceptions, before the broader branch rules. The app job also runs four integration
-# binaries on macOS. remote_transport runs its ignored SSH cases in the Linux build job. Keep
-# their shared helpers on those runners too.
-PR_RULES = (
+# First match wins. Patterns are fnmatch globs, matched case-sensitively, whose `*` also matches
+# "/": "mk/*" is everything under mk/, and "*.md" is every Markdown file in the tree.
+RULES = (
+    # The app job runs integration binaries on macOS. remote_transport also runs its ignored SSH
+    # cases in the Linux build job. Keep their shared helpers on those runners too.
     (("vcs/crates/workroomd/tests/remote_transport.rs", "vcs/crates/workroomd/tests/common/*"),
      {"rust", "linux", "app"}),
     (("vcs/crates/workroomd/tests/commands_contract.rs", "vcs/crates/workroomd/tests/outside/*",
-      "vcs/crates/workroomd/tests/exception_ports.rs",
+      "vcs/crates/workroomd/tests/exception_ports.rs", "vcs/crates/workroomd/tests/in_a_terminal.rs",
       "vcs/crates/workroomd/tests/attach_falls_back_to_a_shell.rs"), {"rust", "app"}),
     (("vcs/crates/workroomd/tests/*", "vcs/crates/wr-site/tests/*",
       "vcs/crates/wr-vcs-git/tests/*"), {"rust"}),
@@ -49,18 +50,9 @@ PR_RULES = (
       "mk/benchmarks.mk"), {"scripts"}),
     (("site/docs/pages/reference/keyboard-shortcuts.md",), {"site", "app"}),
     (("site/*",), {"site"}),
-)
-
-# Only a package's own Tests tree, never e.g. Sources/Parser/Tests. These directory names also
-# travel through GITHUB_OUTPUT to make; an unfamiliar spelling falls back to all packages.
-PACKAGE_TEST = re.compile(r"(macapp/Packages/[A-Za-z0-9_-]+/)Tests/.+")
-
-# First match wins. Patterns are fnmatch globs, matched case-sensitively, whose `*` also matches
-# "/": "mk/*" is everything under mk/, and "*.md" is every Markdown file in the tree.
-RULES = (
     # ci.yml calls every job. Each other workflow, and each composite action, runs the jobs that
     # run it: test_changed_areas.py reads those off the workflows and checks these rules name them.
-    ((".github/workflows/ci.yml",), ALL),
+    ((".github/workflows/ci.yml", "scripts/ci/changed_areas.py"), ALL),
     ((".github/workflows/ci-rust.yml",), {"rust", "linux", "site"}),
     ((".github/workflows/ci-app.yml", ".github/actions/setup-app-build/*"),
      {"packages", "app", "scripts", "builds"}),
@@ -130,29 +122,28 @@ RULES = (
     (("macapp/Resources/host-setup/*",), {"packages", "app", "scripts"}),
     # The scripts that build the workroom crate (the app's build runs build-daemon.sh, and
     # cli-archives.sh sources notarize.sh) and the two tests that run them.
-    (("macapp/Scripts/build-daemon.sh", "macapp/Scripts/build-daemon_test.sh",
-      "macapp/Scripts/cli-archives.sh", "macapp/Scripts/cli-archives_test.sh",
+    (("macapp/Scripts/build-daemon.sh", "macapp/Scripts/cli-archives.sh",
       "macapp/Scripts/notarize.sh"), {"app", "scripts", "builds"}),
     (("macapp/*",), {"app", "scripts"}),
     # The app bundles the daemon and runs its macOS-only tests; `builds` builds it, and script tests
     # read its protocol, its channel classifier and the libghostty-vt pin.
     (("vcs/*",), {"rust", "linux", "app", "scripts", "builds"}),
-    # KeyboardShortcutsDocsTests reads this page; the Rust docs tests (commands::docs and
-    # wr-site's tests/contract.rs) read every page, and wr-site's tests/build.rs builds all of
-    # site/.
-    (("site/docs/pages/reference/keyboard-shortcuts.md",), {"rust", "linux", "app"}),
-    (("site/*",), {"rust", "linux"}),
     # Read by no job's tests. The `workflows` job, which is never filtered, covers scripts/ci/.
     (("docs/*", "*.md", ".agents/*", ".claude/*", ".out-of-scope/*", "scripts/ci/*",
       "MIT-LICENSE"), frozenset()),
 )
 
 
-def jobs_for(path, *, pull_request=True):
-    if pull_request and PACKAGE_TEST.fullmatch(path):
+# Only the package's own Tests tree, never e.g. Sources/Parser/Tests. Names reach make via
+# GITHUB_OUTPUT, so only pass simple identifiers.
+PACKAGE_TEST = re.compile(r"macapp/Packages/([A-Za-z0-9_-]+)/Tests/.+")
+PACKAGE_SOURCE = re.compile(r"macapp/Packages/([A-Za-z0-9_-]+)/(?:Sources/.+|VENDOR\.md)")
+
+
+def jobs_for(path):
+    if PACKAGE_TEST.fullmatch(path):
         return {"packages"}
-    rules = PR_RULES + RULES if pull_request else RULES
-    for patterns, jobs in rules:
+    for patterns, jobs in RULES:
         if any(fnmatchcase(path, pattern) for pattern in patterns):
             return jobs
     return ALL
@@ -160,32 +151,178 @@ def jobs_for(path, *, pull_request=True):
 
 def areas(paths, *, pull_request=True):
     paths = [path for path in paths if path]
-    if not paths:
+    if not pull_request or not paths:
         return {job: True for job in JOBS}
     needed = set()
     for path in paths:
-        needed |= jobs_for(path, pull_request=pull_request)
+        needed |= jobs_for(path)
     return {job: job in needed for job in JOBS}
 
 
+def package_graph():
+    """Read the checkout's local SwiftPM dependencies. Unknown path expressions mean run all."""
+    graph = {}
+    for manifest in (ROOT / "macapp/Packages").glob("*/Package.swift"):
+        name = manifest.parent.name
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+            return {}
+        text = manifest.read_text()
+        paths = re.findall(r'\.package\(\s*path:\s*"([^"]+)"\s*\)', text)
+        if len(paths) != len(re.findall(r"\.package\s*\([^)]*\bpath\s*:", text)):
+            return {}
+        graph[name] = set()
+        for path in paths:
+            if path.startswith("Grammars/"):  # Vendored inside SyntaxHighlighting.
+                continue
+            if not re.fullmatch(r"\.\./[A-Za-z0-9_-]+", path):
+                return {}
+            graph[name].add(path[3:])
+    if any(deps - graph.keys() for deps in graph.values()):
+        return {}
+    return graph
+
+
 def package_paths(paths):
-    """Narrow only when every input to the package job is a test. Empty means run them all."""
-    selected = set()
+    """Source edits exercise consumers and their prerequisites. Test edits add just the owner."""
+    sources, tests = set(), set()
     for path in paths:
         if match := PACKAGE_TEST.fullmatch(path):
-            selected.add(match[1])
+            tests.add(match[1])
+        elif match := PACKAGE_SOURCE.fullmatch(path):
+            sources.add(match[1])
         elif "packages" in jobs_for(path):
             return ""
-    return " ".join(sorted(selected))
+    if not sources and not tests:
+        return ""
+    graph = package_graph()
+    if (sources | tests) - graph.keys():
+        return ""
+    # Walk up to consumers first. Walking back down mustn't pull in siblings just because they
+    # share a dependency (a TerminalModel edit doesn't change every user of WorkroomDomain).
+    while more := {name for name, deps in graph.items() if deps & sources} - sources:
+        sources.update(more)
+    while more := {dep for name in sources for dep in graph[name]} - sources:
+        sources.update(more)
+    return " ".join(f"macapp/Packages/{name}/" for name in sorted(sources | tests))
+
+
+def rust_tests(paths):
+    """A standalone workroom integration binary, plus the guard that reads every test's source."""
+    selected = set()
+    for path in paths:
+        if match := re.fullmatch(r"vcs/crates/workroomd/tests/([a-z0-9_]+)\.rs", path):
+            if not (ROOT / path).is_file():
+                return ""
+            selected.add(match[1])
+        elif jobs_for(path) & {"rust", "site"}:
+            return ""
+    if not selected:
+        return ""
+    selected.add("guarded_commands_run_outside")
+    return " ".join(f"--test={name}" for name in sorted(selected))
+
+
+# App test classes share a single target. Group the ones with a clear owner by name, union the
+# groups on mixed PRs, and always include the classes declared in edited test files. Shared
+# inputs (AppStore, project settings, fixtures, protocol changes, etc.) run the full target.
+FILES = ("File AppStoreFile ChangedFile CodeTextView DaemonFile Diff Editor GoToFile LocalFile "
+         "Markdown OpenByPath RevealInFiles TextFile WorkroomFile")
+VCS = FILES + (" Branch Change Commit Followed Git History PullRequest RecentRepository RemoteState "
+               "Repository SidebarVCS Standalone VCS ViewVCS WorkingStatus WorkroomStatus DaemonVCS")
+TERMINAL = ("Terminal Pane Ghostty Detached PersistentSession Session RemotePane QuickTerminal "
+            "Standalone Tab ProgramStatus RunCommand OpenByPath AppStoreCloseTabs AppStoreSession "
+            "HelperSession ShimReattach OrphanedSession DaemonHandOff")
+AGENTS = ("Agent Activity Claude Codex CodingAgent Cswap ProgramStatus TerminalCodingAgent "
+          "ToolLogo Usage")
+HOSTS = ("Host Remote SSH Container AppleContainer Boxd ExeDev Railway Daemon PortForwarding "
+         "ReverseForward WorkroomHandOver")
+CONTEXTS = {
+    "CodingAgents": AGENTS, "VersionControl": VCS, "Terminal": TERMINAL,
+    "RemoteHosts": HOSTS, "DaemonConnection": HOSTS + " " + FILES,
+}
+PACKAGE_GROUPS = {
+    "EditorRules": FILES, "SyntaxHighlighting": FILES, "TextEngine": FILES,
+    "FuzzyMatch": "GoToFile QuickSwitcher", "TerminalModel": TERMINAL,
+    "HostDrivers": HOSTS, "DevContainer": HOSTS, "WorkroomGit": VCS, "WorkroomVCS": VCS,
+    "DaemonConnection": HOSTS + " " + FILES,
+}
+
+
+def app_group(path):
+    if match := re.fullmatch(r"macapp/WorkroomApp/(?:Core|Views)/(\w+)/.+\.swift", path):
+        return CONTEXTS.get(match[1])
+    if match := PACKAGE_SOURCE.fullmatch(path):
+        return PACKAGE_GROUPS.get(match[1])
+    if path == "site/docs/pages/reference/keyboard-shortcuts.md":
+        return "KeyboardShortcutsDocs"
+    if path == "macapp/Scripts/file-benchmark-relay.py":
+        return "FileEditor"
+    if path == "vcs/crates/workroomd/src/commands/docs/internal.rs":
+        return "WorkroomCLI Daemon"
+    if path == "vcs/crates/workroomd/src/vcs/file.rs" or path.startswith(
+            "vcs/crates/workroomd/src/vcs/file/"):
+        return VCS
+    if path.startswith("vcs/crates/workroomd/src/terminal/session/"):
+        return TERMINAL + " Daemon"
+    return None
+
+
+def app_tests(paths):
+    """Empty means all. Read declarations: several files define more than one XCTest class."""
+    groups, edited = set(), set()
+    for path in paths:
+        if "app" not in jobs_for(path):
+            continue
+        if re.fullmatch(r"macapp/WorkroomAppTests/(?:Session/)?\w+Tests\.swift", path):
+            edited.add(path)
+        elif group := app_group(path):
+            groups.add(group)
+        else:
+            return ""
+    if not groups and not edited:
+        return ""
+    by_file = {}
+    for source in (ROOT / "macapp/WorkroomAppTests").rglob("*.swift"):
+        by_file[source.relative_to(ROOT).as_posix()] = set(re.findall(
+            r"\bclass\s+([A-Za-z0-9_]+Tests)\s*:\s*\w*TestCase\b", source.read_text()))
+    if any(not by_file.get(path) for path in edited):
+        return ""
+    selected = {name for path in edited for name in by_file[path]}
+    for group in groups:
+        matches = {name for names in by_file.values() for name in names
+                   if name.startswith(tuple(group.split()))}
+        if not matches:
+            return ""
+        selected.update(matches)
+    return " ".join(f"-only-testing:WorkroomAppTests/{name}" for name in sorted(selected))
+
+
+def needs_mac_daemon(paths):
+    """The supervisor and macOS cargo tests don't build or read Swift."""
+    return not paths or any(
+        "app" in jobs_for(path) and not path.startswith((
+            "macapp/WorkroomApp/", "macapp/WorkroomAppTests/", "macapp/WorkroomAppUITests/",
+            "macapp/Packages/", "site/", "macapp/Scripts/file-benchmark-relay.py",
+        )) for path in paths)
 
 
 def main():
-    paths = [line.rstrip("\n") for line in sys.stdin]
+    paths = [path for path in sys.stdin.read().splitlines() if path]
     pr = os.environ.get("GITHUB_EVENT_NAME", "pull_request") == "pull_request"
-    for job, needed in areas(paths, pull_request=pr).items():
+    jobs = areas(paths, pull_request=pr)
+    for job, needed in jobs.items():
         print(f"{job}={'true' if needed else 'false'}")
-    if pr and (selected := package_paths(paths)):
+    if not pr:
+        return
+    if jobs["packages"] and (selected := package_paths(paths)):
         print(f"package_paths={selected}")
+    if jobs["rust"] and (selected := rust_tests(paths)):
+        print(f"rust_tests={selected}")
+    if jobs["app"]:
+        if selected := app_tests(paths):
+            print(f"app_tests={selected}")
+        if not needs_mac_daemon(paths):
+            print("mac_daemon=false")
 
 
 if __name__ == "__main__":

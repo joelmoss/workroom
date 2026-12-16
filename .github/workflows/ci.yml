@@ -16,17 +16,13 @@ permissions: {}
 # Superseded PR pushes stop burning a macOS runner. Branch pushes keep every run so each commit a
 # release can be cut from — on master or a `release/**` branch — has its own signal.
 concurrency:
-  group: ci-${{ github.ref }}
+  # A shared group drops all but one pending run even with cancellation disabled.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The jobs live in one workflow per language (ci-actions, ci-rust, ci-app, ci-docs), called
-# from here so that a run does only the jobs its changes need: `changes` decides, from the diff. A
-# pull request's diff is what merging it would change; a push's is what the push itself moved the
-# branch by. A pull request lands by rebase-merge after its run tested the merge, so the master
-# push re-tests only what it changed (it ran every job until 2026-12, and was 37% of the macOS
-# minutes). Its jobs are also the only ones whose caches it needs to save (ci-app.yml). The full
-# set runs elsewhere: the Nightly and every release run their own artifact gates. Tests, benchmarks
-# and site changes can select smaller jobs on a PR; branch pushes keep the broader checks.
+# from here. Only pull requests select jobs and tests. Branch pushes skip `changes` entirely:
+# absent outputs mean run every job, with the complete suites and release packaging checks.
 #
 # Filtered per job, not with `on.pull_request.paths`: a workflow that path filter skips never
 # reports, and a required check waits on it forever, while a job skipped by its `if` reports as
@@ -35,56 +31,49 @@ concurrency:
 # their names, as "<call> / <job>" (`app / app`), whatever a change touches.
 #
 # The filter fails open. Each input is "not false", so if `changes` fails or reports nothing,
-# every job runs; each call's `!cancelled()` lets it run past a failed `changes`. A push with no
-# earlier commit to diff against (a new branch, a force push whose old tip is gone) runs every job.
+# every job runs; each call's `!cancelled()` lets it run past a skipped or failed `changes`.
 jobs:
   changes:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
       rust: ${{ steps.areas.outputs.rust }}
+      rust_tests: ${{ steps.areas.outputs.rust_tests }}
       linux: ${{ steps.areas.outputs.linux }}
       site: ${{ steps.areas.outputs.site }}
       packages: ${{ steps.areas.outputs.packages }}
       package_paths: ${{ steps.areas.outputs.package_paths }}
       app: ${{ steps.areas.outputs.app }}
+      app_tests: ${{ steps.areas.outputs.app_tests }}
+      mac_daemon: ${{ steps.areas.outputs.mac_daemon }}
       scripts: ${{ steps.areas.outputs.scripts }}
       builds: ${{ steps.areas.outputs.builds }}
     steps:
       # A pull request's run checks out GitHub's merge commit: its first parent is the base
-      # branch's tip, so the diff between the two is exactly what merging the PR would change. A
-      # push's is between the branch's tip before the push and after it, which may be several
-      # commits apart; that earlier tip is fetched below. A name-only diff reads only the two
-      # commits' trees, so no other blobs are fetched and only the script is checked out.
+      # branch's tip. The selector needs the manifests and test declarations, not the app build.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
           filter: blob:none
-          sparse-checkout: scripts/ci
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/
+            /macapp/Packages/*/Package.swift
+            /macapp/WorkroomAppTests/
+            /vcs/crates/workroomd/tests/
 
       # `--no-renames`, so a file moved between trees names both sides: a rename shows only its
       # new path otherwise, and a file moved out of macapp/ would skip the app that lost it.
-      # BEFORE is all zeros for a new branch, and a force push's old tip may be gone: either way
-      # there is nothing to diff, and every job runs.
       - name: Classify the changed paths
         id: areas
         shell: bash
-        env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
         run: |
-          base=""
-          if [ "$EVENT" = pull_request ]; then
-            base="HEAD^1"
-          elif [ -n "$BEFORE" ] && [ "${BEFORE//0/}" != "" ] \
-            && git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$BEFORE"; then
-            base="$BEFORE"
-          fi
-          if [ -n "$base" ] && paths="$(git diff --name-only --no-renames "$base" HEAD)"; then
-            printf 'Changed paths since %s:\n%s\n' "$base" "$paths"
+          if paths="$(git diff --name-only --no-renames HEAD^1 HEAD)"; then
+            printf 'Changed paths since HEAD^1:\n%s\n' "$paths"
           else
             echo "No diff to read: every job runs."
             paths=""
@@ -104,6 +93,7 @@ jobs:
     uses: ./.github/workflows/ci-rust.yml
     with:
       run: ${{ needs.changes.outputs.rust != 'false' }}
+      rust_tests: ${{ needs.changes.outputs.rust_tests }}
       linux: ${{ needs.changes.outputs.linux != 'false' }}
       site: ${{ needs.changes.outputs.site != 'false' }}
 
@@ -117,14 +107,14 @@ jobs:
       packages: ${{ needs.changes.outputs.packages != 'false' }}
       package_paths: ${{ needs.changes.outputs.package_paths }}
       app: ${{ needs.changes.outputs.app != 'false' }}
+      app_tests: ${{ needs.changes.outputs.app_tests }}
+      mac_daemon: ${{ needs.changes.outputs.mac_daemon != 'false' }}
       scripts: ${{ needs.changes.outputs.scripts != 'false' }}
       builds: ${{ needs.changes.outputs.builds != 'false' }}
 
   # `needs` lists every other call, so a red master never publishes; add a new one here too. The
   # `if` checks the needs' results itself: the implicit `success()` also skips a job when an
-  # ancestor of its needs was skipped (actions/runner#491), and a push the filter narrows skips
-  # jobs inside the calls. A skipped job is neither a failure nor a cancel, so a docs-only push
-  # still deploys.
+  # ancestor of its needs was skipped (actions/runner#491), as `changes` is on every push.
   docs:
     if: >-
       ${{ !cancelled()
