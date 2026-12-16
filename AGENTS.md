@@ -20,6 +20,10 @@ Run `make` at the repo root to list targets. Run the relevant linters and tests 
 Cover changed behaviour and regressions. Use temporary repositories for VCS tests. Never use
 personal workrooms as destructive test fixtures.
 
+Never run tests from `git rebase --exec` or hooks that export repository variables. Inherited
+`GIT_DIR` or `GIT_WORK_TREE` can redirect fixture writes into the real checkout. Test individual
+commits in a separate worktree from an ordinary shell.
+
 - Rust: `make vcs-lint`, `make vcs-test` and `make contract-test` use the project's tooling.
   For Linux-only code on a Mac use `make vcs-lint-linux` and `make vcs-test-linux`.
   Narrow tests with `VCS_TEST_FLAGS="-p workroom --test <name>"`.
