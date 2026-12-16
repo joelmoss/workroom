@@ -56,9 +56,9 @@ trap 'rm -rf "$WORK"' EXIT
 # pollutes nor is polluted by the developer's build tree. The daemon includes the VCS backends, so
 # the first build is a full Cargo build.
 #
-# BUILD_DAEMON_TEST_TARGET_DIR swaps in a kept directory. CI restores it from the Actions cache, which
-# halves the test (8m03s to 4m22s on macos-15); locally it defaults to one under vcs/target, which
-# cargo owns and git ignores, so a rerun rebuilds nothing (73s to a few seconds). It must not be
+# CI restores only Cargo's intermediates (CARGO_BUILD_BUILD_DIR), so the script has to produce the
+# binaries in BUILD_DAEMON_TEST_TARGET_DIR even on a cache hit. Locally the target directory defaults
+# to one under vcs/target, which cargo owns and git ignores. It must not be
 # `vcs/target` ITSELF: build-daemon.sh copying from that default path instead of CARGO_TARGET_DIR
 # is a bug this test catches only while the two differ.
 REPO="$(cd "$DIR/../.." && pwd)"
@@ -85,7 +85,7 @@ run_daemon() {
   RC=$?
   # Surface Cargo's rebuilds and per-target times on green CI runs too. A cache hit alone
   # doesn't tell us whether Cargo actually reused the workspace.
-  if [ "$RC" -eq 0 ]; then
+  if [ -n "${CI:-}" ] && [ "$RC" -eq 0 ]; then
     grep -E '^[[:space:]]+(Compiling |Finished `)' "$dest/log" | sed "s/^/$case_name: /"
   fi
 }
@@ -286,19 +286,19 @@ mkdir -p "$WORK/out-debug_linux/Resources"
 run_daemon debug_linux "$HOST_ARCH"
 expect_linux_daemons debug_linux
 
-# A CI test host can start from a cached full bundle. Only its native daemon
+# A PR's test host can start from the full bundle cached on master. Only its native daemon
 # should remain, and the same setting must never strip the Linux builds from Release.
-WORKROOM_CI_TEST_HOST=YES run_daemon debug_linux "$HOST_ARCH" Debug
+WORKROOM_PR_TEST_HOST=YES run_daemon debug_linux "$HOST_ARCH" Debug
 if [ "$RC" -ne 0 ] || ! "$OUT" protocol >/dev/null \
   || [ "$(ls "$WORK/out-debug_linux/Resources")" != workroom ]; then
-  echo "FAIL: the CI test host should bundle only a working Mac daemon (exit $RC)"
+  echo "FAIL: the PR test host should bundle only a working Mac daemon (exit $RC)"
   fails=$((fails + 1))
 fi
 # The `release` profile: the Mac slice and both Linux builds compile again, under LTO.
 if [ "$DEBUG_ONLY" = 1 ]; then
   echo "build-daemon_test: Debug cases only (BUILD_DAEMON_TEST_DEBUG_ONLY=1): release_linux did not run"
 else
-  WORKROOM_CI_TEST_HOST=YES run_daemon release_linux "$HOST_ARCH" Release
+  WORKROOM_PR_TEST_HOST=YES run_daemon release_linux "$HOST_ARCH" Release
   expect_linux_daemons release_linux
 fi
 

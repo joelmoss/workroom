@@ -88,15 +88,15 @@ class PrePushTests(unittest.TestCase):
 
 
 class CacheTests(unittest.TestCase):
-    def test_docs_reuse_both_builds_and_source_changes_refresh_the_right_snapshot(self):
+    def test_docs_reuse_builds_and_source_changes_refresh_the_right_snapshots(self):
         workflow = (ROOT / ".github/workflows/ci-app.yml").read_text()
         jobs = jobs_of(workflow)
 
         def inputs(job):
-            return re.search(r"inputs=\$\((git ls-tree .*?)\)", jobs[job])[1]
+            return re.search(r"inputs=\$\((git .*? \| git hash-object --stdin)\)", jobs[job])[1]
 
         app = re.search(r"tree=\$\((git rev-parse .*?)\)", workflow)[1]
-        commands = (inputs("app"), app, inputs("build-daemon"))
+        commands = {"cargo": inputs("app"), "xcode": app, "packaging": inputs("build-daemon")}
         with tempfile.TemporaryDirectory() as tmp:
             git(tmp, "init", "-q")
 
@@ -106,40 +106,48 @@ class CacheTests(unittest.TestCase):
                 file.touch()
                 git(tmp, "add", ".")
                 git(tmp, "commit", "-qm", path)
-                return tuple(subprocess.check_output(["bash", "-eo", "pipefail", "-c", command],
-                                                     cwd=tmp) for command in commands)
+                return {name: subprocess.check_output(["bash", "-eo", "pipefail", "-c", command],
+                                                      cwd=tmp) for name, command in commands.items()}
 
-            initial = change("macapp/App.swift")
-            self.assertEqual(change("docs/guide.md"), initial)
-            swift = change("macapp/Other.swift")
-            self.assertEqual(swift[0], initial[0])
-            self.assertNotEqual(swift[1], initial[1])
-            self.assertEqual(swift[2], initial[2])
-            rust = change("vcs/crates/main.rs")
-            self.assertNotEqual(rust[0], swift[0])
-            self.assertEqual(rust[1], swift[1])
-            self.assertNotEqual(rust[2], swift[2])
-            fixture = change("testdata/fixture")
-            self.assertNotEqual(fixture[0], rust[0])
-            self.assertEqual(fixture[2], rust[2])
-            self.assertNotEqual(change("macapp/Scripts/build-daemon.sh")[2], fixture[2])
+            before = change("macapp/App.swift")
+            for path, expected in (
+                ("docs/guide.md", set()),
+                ("macapp/Other.swift", {"xcode"}),
+                ("vcs/crates/main.rs", {"cargo", "packaging"}),
+                ("vcs/crates/workroomd/tests/file_service.rs", {"cargo"}),
+                ("testdata/fixture", {"cargo"}),
+                ("macapp/Scripts/build-daemon.sh", {"cargo", "xcode", "packaging"}),
+            ):
+                after = change(path)
+                self.assertEqual({k for k in commands if before[k] != after[k]}, expected, path)
+                before = after
 
-    def test_only_full_packaging_runs_publish_the_target_and_its_source_index(self):
+    def test_only_full_packaging_runs_publish_intermediates_and_their_source_index(self):
         jobs = jobs_of((ROOT / ".github/workflows/ci-app.yml").read_text())
         daemon = jobs["build-daemon"]
         self.assertIn("github.event_name == 'pull_request' && '1' || '0'", daemon)
         self.assertIn('WORKROOMD_BUILD: "1"', daemon)
         self.assertIn("fetch-depth: 0", daemon)
-        snapshot = "vcs/build-daemon-target/.built-from"
-        order = [daemon.index(token) for token in (
-            "id: packaging\n", f"restore-mtime.py --fresh {snapshot} vcs",
-            "\n          sh macapp/Scripts/build-daemon_test.sh |", f"git ls-files -s -z > {snapshot}",
-            "path: *packaging-paths")]
+        cache = daemon.split("id: packaging\n")[1].split("key:", 1)[0]
+        self.assertIn("vcs/build-daemon-intermediates", cache)
+        self.assertNotIn("vcs/build-daemon-target", cache)
+        self.assertIn("'vcs/Cargo.lock'", daemon)
+        snapshot = "vcs/build-daemon-intermediates/.built-from"
+        lines = [line.strip() for line in daemon.splitlines()]
+
+        def starts(prefix):
+            return next(i for i, line in enumerate(lines) if line.startswith(prefix))
+
+        order = [lines.index("id: packaging"),
+                 lines.index(f"run: python3 macapp/Scripts/restore-mtime.py --fresh {snapshot} vcs"),
+                 starts("sh macapp/Scripts/build-daemon_test.sh"),
+                 lines.index(f"run: git ls-files -s -z > {snapshot}"), starts("uses: actions/cache/save@")]
         self.assertEqual(sorted(order), order)
-        self.assertIn("if: &save-packaging github.event_name == 'push' && "
-                      "github.ref == 'refs/heads/master'", daemon)
-        self.assertIn("if: *save-packaging", daemon)
-        self.assertIn("- *packaging-restore", jobs["cli-archives"])
+        guard = re.search(r"if: &([\w-]+) github.event_name == 'push' && "
+                          r"github.ref == 'refs/heads/master'", daemon)[1]
+        self.assertIn(f"if: *{guard}", lines[order[-2]:order[-1]])
+        restore = re.search(r"- &([\w-]+)\s+name: Restore packaging builds", daemon)[1]
+        self.assertIn(f"- *{restore}", jobs["cli-archives"])
         self.assertNotIn("actions/cache/save", jobs["cli-archives"])
 
 
@@ -152,11 +160,12 @@ class AppBuildTests(unittest.TestCase):
             scripts.mkdir(parents=True)
             (scripts / "sweep-dev-orphans.sh").touch()
             (scripts / "test-summary.sh").write_text('test -f "$3" && echo summary\n')
-            (root / "xcodegen").write_text("#!/bin/sh\nmkdir -p DerivedData\n")
+            (root / "xcodegen").write_text("#!/bin/sh\nexit 0\n")
             (root / "xcodebuild").write_text("""#!/bin/sh
 echo "$TEST_RUNNER_CI $*" >> "$RECORD"
 for arg in "$@"; do
   if [ "$arg" = "$FAIL_ACTION" ]; then exit 65; fi
+  if [ "$arg" = build-for-testing ]; then mkdir -p DerivedData; fi
 done
 exit 0
 """)
@@ -176,7 +185,8 @@ exit 0
     def test_ci_invokes_xcode_once_and_keeps_the_test_selection_and_failure_status(self):
         job = jobs_of((ROOT / ".github/workflows/ci-app.yml").read_text())["app"]
         self.assertIn('CI_SINGLE_PASS: "1"', job)
-        self.assertIn("WORKROOM_CI_TEST_HOST=YES", job)
+        self.assertIn("PR_TEST_HOST: ${{ github.event_name == 'pull_request' && 'YES' || 'NO' }}", job)
+        self.assertIn("WORKROOM_PR_TEST_HOST=$PR_TEST_HOST", job)
         only = "-only-testing:WorkroomAppTests/PaneTests"
         result, (call,) = self.run_app(True, fail="test", selection=only)
         self.assertNotEqual(result.returncode, 0)
