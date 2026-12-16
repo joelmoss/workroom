@@ -104,6 +104,26 @@ composite actions under `.github/actions/`.
   lockfile change starts a new cache. `cli-archives` reuses the dependencies and stamps its own
   versions.
 
+## Release validation
+
+Before tagging Stable or a prerelease, including a patch, run the full matrix on a clean checkout
+of the exact commit. Record `git rev-parse HEAD` and each result, including skips. Run one suite
+at a time without test filters. PR checks select affected areas, and the scheduled Nightly UI
+workflow runs independently of publication.
+
+| Coverage | Run from the repository root |
+| --- | --- |
+| CI helpers and site | `make ci-scripts-test`, `make docs-check`, `make site-js-test` |
+| Rust and CLI | `make vcs-lint`, `make vcs-test`, `make contract-test`, `make vcs-lint-linux`, `make vcs-test-linux` |
+| App, packages and helpers | `make app-lint`, `make app-test-scripts`, `make app-test-supervisor`, `make app-package-test`, `make app-test` |
+| Full UI suite | `make app-uitest-vm APP_UITEST_FLAGS=` clears the usual exclusions, including session restoration. Use `make app-uitest APP_UITEST_FLAGS=` on the host only with explicit permission. |
+| Remote hosts and containers | `make app-test-remote` with all [required runtimes](../../CONTRIBUTING.md) available and `REMOTE_SUITES` unset |
+
+Stop on a failure or missing coverage. Resolve unexpected skips before counting a suite as passed.
+For a release from Nightly, confirm the owner completed [manual sign-off](nightly-sign-off.md)
+on that build. Check the tag target against the recorded SHA before pushing. If the commit
+changes, validate the new candidate.
+
 ## Cutting a release
 
 Releases are **tag-driven**. Push a `v*` tag and `.github/workflows/release.yml` does the rest:
@@ -149,7 +169,7 @@ Land the fix on `master` first, then carry it over and tag:
 git checkout release/2.0
 git cherry-pick -x <sha>          # -x records the source commit in the message
 git push
-# CI runs on the branch; once green:
+# After branch CI and full release validation of this cherry-picked commit:
 git tag v2.0.1 && git push origin v2.0.1
 ```
 
@@ -340,6 +360,11 @@ dialog shows the polished notes instead of raw commits.
 channel*). Sparkle only offers items whose channel is allowed, and the untagged/default channel is
 always allowed, which gives the nested stable ⊂ pre model for free. Pre/GA items are appended and
 idempotent on `(channel, build)`.
+
+**Historical exception:** `v2.0.0-beta.22` introduced channel selection. Earlier installs could
+only see untagged items, so this prerelease was deliberately left untagged to let them upgrade.
+When repairing the main feed, preserve both the missing channel and its `<!-- wr:pre:420 -->`
+marker. The marker keeps a repeat publish from inserting a second, channel-tagged copy.
 
 **Workroom Nightly reads a separate feed**, `appcast-nightly.xml` — a single rolling item, rewritten
 whole each run so its enclosure signature never goes stale. It gets its own feed precisely *because*
