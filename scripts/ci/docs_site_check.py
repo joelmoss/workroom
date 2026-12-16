@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Fails a pull request that changes what users see without touching site/docs/.
+"""Flag changes to user-facing declarations without accompanying documentation.
 
-AGENTS.md: "A PR that changes what users see or do ... updates `site/docs/` in the same PR." This is
-the mechanical half of that rule: a change to one of the USER_FACING files below, with no change
-under site/docs/, fails, unless the pull request carries the WAIVER label (a change users can't see,
-such as a refactor of SettingsView). The CLI's pages need no entry here: `make docs-check` already
-fails when they are stale.
+Paths alone cannot distinguish purely cosmetic changes or internal refactors from changes to
+behaviour. The WAIVER label records that judgment for the files below (see AGENTS.md).
+The CLI's pages need no entry here: `make docs-check` already fails when they are stale.
 
 Reads the changed paths, one per line, on stdin, and the pull request's label names as a JSON list
 in $PR_LABELS. Exits 1, saying which file needs the docs, when the rule is broken. Run by
@@ -39,14 +37,14 @@ def main():
     labels = json.loads(os.environ.get("PR_LABELS") or "[]")
     found = problems(paths, labels)
     if not found:
-        print("docs-site: nothing user-facing changed without its docs.")
+        print("docs-site: declaration check passed or waived.")
         return 0
     for path in found:
         print(f"::error file={path}::{path} declares what users see, but site/docs/ is unchanged.")
     print(
         "Update site/docs/ in this pull request (AGENTS.md; mark a feature no stable release has "
-        f"yet as Nightly, per site/README.md), or add the '{WAIVER}' label if users see no "
-        "change."
+        f"yet as Nightly, per site/README.md), or use the '{WAIVER}' label for purely cosmetic "
+        "changes or internal refactors (NO_DOCS=1 locally)."
     )
     return 1
 
