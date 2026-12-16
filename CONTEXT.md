@@ -305,18 +305,22 @@ A coding agent's summary of the cause, and a suggested fix command, for a comman
 A banner action on a failed command that opens a coding agent in a terminal to look into it.
 
 **Usage**:
-A coding agent's quota in each of its windows, such as five hours or a week.
+How much of an account's allowance has been used in each time window, such as five hours or a
+week. It belongs to the account regardless of which coding agent used it.
 
 **Workroom skill**:
 The skill that teaches Claude Code and Codex the terminal API, the text of `workroom help agents`. Settings ▸ AI Agents installs it in each coding agent's skills folder (`$CLAUDE_CONFIG_DIR` or `~/.claude`, and `~/.agents`), on the Mac and each host, only while turned on; a marker Workroom writes in the folder is what makes it Workroom's to update or remove (#697).
 _Avoid_: Agent skill
 
-**Claude account**:
-One Claude login whose usage is metered on its own, such as a personal plan and a work organization. cswap numbers each one with a slot.
+**Coding agent account**:
+A provider login in the organisation or workspace whose usage is metered separately. A personal
+plan and a work plan can have separate allowances even when they share an email address.
 _Avoid_: cswap account, slot (for the account itself)
 
-**Claude profile**:
-The config directory a running Claude Code uses, the default one or one cswap made; it decides which Claude account that Claude bills.
+**Coding agent profile**:
+The configuration Claude Code or Codex runs with on a host. A Claude profile or Codex profile can
+be the default or a custom one. Several profiles can use the same coding agent account, and a
+profile can change accounts when the user signs in again.
 _Avoid_: Config dir, session (the daemon's term)
 
 **Coding agent hooks**:
