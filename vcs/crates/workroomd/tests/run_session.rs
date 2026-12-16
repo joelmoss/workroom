@@ -205,9 +205,11 @@ fn start_run_signalled_at(
         &shim.join("mv"),
         format!(
             "#!/bin/sh\n\
-             case \"$(cat \"$2\" 2>/dev/null)\" in\n\
+             status=$(cat \"$2\" 2>/dev/null)\n\
+             case \"$status\" in\n\
              {line}*) mkdir \"$0.sent\" 2>/dev/null && kill -{signal} \"$PPID\" ;;\n\
              esac\n\
+             printf '%s\\n' \"$status\" >> \"$0.seen\"\n\
              exec /bin/mv \"$@\"\n"
         ),
     );
@@ -229,6 +231,20 @@ fn start_run_signalled_at(
     );
     let reader = ClientReader::new(&mut client);
     (client, reader)
+}
+
+/// The daemon removes the transition log when the session ends, possibly before the next poll.
+/// Check the statuses the shim recorded in the test's workspace instead (#913, #941).
+fn assert_run_ended(workspace: &Path) {
+    let seen = workspace.join("shim/mv.seen");
+    assert!(
+        wait_for(Duration::from_secs(10), || {
+            std::fs::read_to_string(&seen)
+                .is_ok_and(|log| log.lines().next_back() == Some("exited 0 1"))
+        }),
+        "the run did not end: {:?}",
+        std::fs::read_to_string(seen)
+    );
 }
 
 /// A restart the supervisor takes between forking its command and blocking in `wait` restarts the
@@ -259,13 +275,7 @@ fn a_quit_taken_before_the_supervisor_waits_still_ends_the_run() {
     let socket = workspace.socket();
     let _daemon = start_daemon(&socket);
     let (_client, _reader) = start_run_signalled_at(&workspace, &socket, "running", "TERM");
-    assert!(
-        wait_for(Duration::from_secs(10), || {
-            transitions(&socket, SESSION).last().map(String::as_str) == Some("exited 0 1")
-        }),
-        "the run did not end: {:?}",
-        transitions(&socket, SESSION)
-    );
+    assert_run_ended(&workspace);
     assert!(
         wait_for(Duration::from_secs(5), || !common::list_sessions(&socket)
             .contains(SESSION)),
@@ -282,13 +292,7 @@ fn a_hang_up_taken_as_the_run_starts_ends_the_run() {
     let socket = workspace.socket();
     let _daemon = start_daemon(&socket);
     let (_client, _reader) = start_run_signalled_at(&workspace, &socket, "starting", "HUP");
-    assert!(
-        wait_for(Duration::from_secs(10), || {
-            transitions(&socket, SESSION).last().map(String::as_str) == Some("exited 0 1")
-        }),
-        "the run did not end: {:?}",
-        transitions(&socket, SESSION)
-    );
+    assert_run_ended(&workspace);
     assert!(
         wait_for(Duration::from_secs(5), || no_supervisor_in(&workspace)),
         "its supervisor is still running"
