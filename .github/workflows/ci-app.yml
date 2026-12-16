@@ -10,11 +10,19 @@ on:
         type: boolean
         required: true
       package_paths:
-        description: Swift package directories for test-only edits (empty runs all)
+        description: Swift package directories (empty runs all)
         type: string
         required: true
       app:
         description: Run `app`
+        type: boolean
+        required: true
+      app_tests:
+        description: XCTest class selectors (empty runs all)
+        type: string
+        required: true
+      mac_daemon:
+        description: Exercise the supervisor and macOS daemon integration tests
         type: boolean
         required: true
       scripts:
@@ -88,12 +96,12 @@ jobs:
       - name: Lint (swift-format --strict, check-main-actor-fs.py)
         run: make app-lint
 
-      # The app bundles `workroomd`, and the Debug build bundles the Linux daemons too (#227),
-      # cross-built by build-daemon.sh with cargo-zigbuild.
+      # Only the PR unit-test host omits Linux. The separate build-daemon job exercises the
+      # full Debug bundle when the crate or its build scripts change.
       - name: Set up the daemon build
         uses: ./.github/actions/setup-daemon-build
         with:
-          targets: aarch64-unknown-linux-musl x86_64-unknown-linux-musl
+          targets: ${{ github.event_name == 'pull_request' && 'aarch64-apple-darwin' || 'aarch64-unknown-linux-musl x86_64-unknown-linux-musl' }}
 
       # Keyed on the pinned engine sha, as in ci-rust.yml's `daemon-terminal-state`: a bump
       # refetches and rebuilds, nothing else does. `kit` because this job's cache also holds
@@ -296,10 +304,13 @@ jobs:
       # TEST_RUNNER_WR_FORMER_DAEMON: the pre-swap daemon built above, which the swap's hand-off
       # test starts at the old bundle path and moves.
       - name: Test
+        env:
+          CI_APP_TESTS: ${{ inputs.app_tests }}
+          PR_TEST_HOST: ${{ github.event_name == 'pull_request' && 'YES' || 'NO' }}
         run: >-
           TEST_RUNNER_WR_FORMER_DAEMON="$HOME/.cache/workroom/pre-swap-daemon/workroom"
           make app-test APP_TEST_DIAGNOSTICS=
-          APP_SIGN_FLAGS="CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= WORKROOMD_BUILD=1"
+          APP_SIGN_FLAGS="CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= WORKROOMD_BUILD=1 WORKROOM_PR_TEST_HOST=$PR_TEST_HOST"
 
       # What the cargo cache was built from, saved with it by the last step: the Restore source
       # mtimes step diffs the next checkout against it.
@@ -321,6 +332,7 @@ jobs:
       # a fake server — the only gate on the no-orphan / no-"already running" behaviour the Swift unit
       # tests (mocked seam) can't see. python3 is preinstalled on the macOS runner.
       - name: Test (run-command supervisor)
+        if: inputs.mac_daemon
         run: make app-test-supervisor
 
       # The Rust tests run on Linux (`rust` in ci-rust.yml), where std creates a socket
@@ -341,6 +353,7 @@ jobs:
       # step, or build.rs reruns for every commit and the debug crate rebuilds each run; none of
       # these tests reads the build number (only the hand-off tests do, on Linux).
       - name: Test (daemon descriptor inheritance, macOS)
+        if: inputs.mac_daemon
         env:
           CARGO_INCREMENTAL: "0"
           WORKROOMD_BUILD: "1"
@@ -353,6 +366,7 @@ jobs:
             a_stale_socket_stays_stale_while_children_are_spawned \
             a_relay_with_no_daemon_fails_fast_and_says_so
           cargo test --manifest-path vcs/Cargo.toml -p workroom --test exception_ports
+          cargo test --manifest-path vcs/Cargo.toml -p workroom --test in_a_terminal
           cargo test --manifest-path vcs/Cargo.toml -p workroom --test commands_contract
 
       # Last, so only a green job saves; master pushes only (see the restore steps). Under the key
@@ -536,7 +550,7 @@ jobs:
   # this Mac's platform, and an older build of the CLI updating itself from them (#681).
   #
   # Not on pull requests: both its builds are Release (LTO) builds of the crate. A break it would
-  # catch turns master red after the merge instead, on the push whose changes need it, before the
+  # catch turns master red after the merge instead, on every push, before the
   # Nightly or a release builds the real archives.
   cli-archives:
     if: inputs.builds && github.event_name != 'pull_request'

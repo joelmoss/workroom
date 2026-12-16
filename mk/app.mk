@@ -160,7 +160,7 @@ app-test: ## Run the app's unit tests (other workrooms' unit runs can overlap)
 	  touch DerivedData/.WorkroomApp.test-stamp && { \
 	  TEST_RUNNER_CI="$${CI-}" $(call gui_lock,$(APP_TEST_GUI_MODE),app-test) \
 	  $(APP_XCODEBUILD) -destination 'platform=macOS' $(APP_TEST_FLAGS) $(APP_TEST_TIMEOUTS) \
-	    $(APP_TEST_DIAGNOSTICS) $(APP_TEST_RETRY) test-without-building; \
+	    $(APP_TEST_DIAGNOSTICS) $(APP_TEST_RETRY) $${CI_APP_TESTS-} test-without-building; \
 	  $(call test_summary,WorkroomApp); }
 
 # Proves a unit test covers a line (macapp/Scripts/red-proof.sh): breaks FILE by replacing PATTERN,
@@ -191,7 +191,7 @@ red-proof: ## Prove a unit test goes red without a line: FILE= PATTERN= [REPLACE
 # timed out WorkroomSystem's `git init`s (10s) in two tests that pass serially (PR #842).
 APP_PACKAGE_PARALLEL := HostDrivers WorkroomGit
 APP_PACKAGE_WORKERS := $(shell n=$$(sysctl -n hw.ncpu 2>/dev/null || echo 2); echo $$(( n > 3 ? n / 2 : 2 )))
-# Only a PR touching package tests supplies a list of validated directories. Use the same list
+# Only a PR supplies a list of validated directories. Use the same list
 # to collect the logs and exit statuses in launch order.
 app-package-test: ## Run the local Swift packages' tests (swift test, no app host or GUI lock)
 	@logs="$$(mktemp -d "$${TMPDIR:-/tmp}/app-package-test.XXXXXX")"; pids=; \

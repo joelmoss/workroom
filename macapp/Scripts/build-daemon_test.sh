@@ -280,11 +280,20 @@ mkdir -p "$WORK/out-debug_linux/Resources"
 : >"$WORK/out-debug_linux/Resources/workroom-linux-aarch64"
 run_daemon debug_linux "$HOST_ARCH"
 expect_linux_daemons debug_linux
+
+# A PR's test host can start from the full bundle cached on master. Only its native daemon
+# should remain, and the same setting must never strip the Linux builds from Release.
+WORKROOM_PR_TEST_HOST=YES run_daemon debug_linux "$HOST_ARCH" Debug
+if [ "$RC" -ne 0 ] || ! "$OUT" protocol >/dev/null \
+  || [ "$(ls "$WORK/out-debug_linux/Resources")" != workroom ]; then
+  echo "FAIL: the PR test host should bundle only a working Mac daemon (exit $RC)"
+  fails=$((fails + 1))
+fi
 # The `release` profile: the Mac slice and both Linux builds compile again, under LTO.
 if [ "$DEBUG_ONLY" = 1 ]; then
   echo "build-daemon_test: Debug cases only (BUILD_DAEMON_TEST_DEBUG_ONLY=1): release_linux did not run"
 else
-  run_daemon release_linux "$HOST_ARCH" Release
+  WORKROOM_PR_TEST_HOST=YES run_daemon release_linux "$HOST_ARCH" Release
   expect_linux_daemons release_linux
 fi
 
