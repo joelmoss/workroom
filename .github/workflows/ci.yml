@@ -25,7 +25,8 @@ concurrency:
 # branch by. A pull request lands by rebase-merge after its run tested the merge, so the master
 # push re-tests only what it changed (it ran every job until 2026-12, and was 37% of the macOS
 # minutes). Its jobs are also the only ones whose caches it needs to save (ci-app.yml). The full
-# set runs elsewhere: the Nightly and every release run their own artifact gates.
+# set runs elsewhere: the Nightly and every release run their own artifact gates. Tests, benchmarks
+# and site changes can select smaller jobs on a PR; branch pushes keep the broader checks.
 #
 # Filtered per job, not with `on.pull_request.paths`: a workflow that path filter skips never
 # reports, and a required check waits on it forever, while a job skipped by its `if` reports as
@@ -44,7 +45,10 @@ jobs:
       contents: read
     outputs:
       rust: ${{ steps.areas.outputs.rust }}
+      linux: ${{ steps.areas.outputs.linux }}
+      site: ${{ steps.areas.outputs.site }}
       packages: ${{ steps.areas.outputs.packages }}
+      package_paths: ${{ steps.areas.outputs.package_paths }}
       app: ${{ steps.areas.outputs.app }}
       scripts: ${{ steps.areas.outputs.scripts }}
       builds: ${{ steps.areas.outputs.builds }}
@@ -100,6 +104,8 @@ jobs:
     uses: ./.github/workflows/ci-rust.yml
     with:
       run: ${{ needs.changes.outputs.rust != 'false' }}
+      linux: ${{ needs.changes.outputs.linux != 'false' }}
+      site: ${{ needs.changes.outputs.site != 'false' }}
 
   app:
     needs: changes
@@ -109,6 +115,7 @@ jobs:
     uses: ./.github/workflows/ci-app.yml
     with:
       packages: ${{ needs.changes.outputs.packages != 'false' }}
+      package_paths: ${{ needs.changes.outputs.package_paths }}
       app: ${{ needs.changes.outputs.app != 'false' }}
       scripts: ${{ needs.changes.outputs.scripts != 'false' }}
       builds: ${{ needs.changes.outputs.builds != 'false' }}
