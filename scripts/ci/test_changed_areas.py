@@ -2,20 +2,22 @@
 
 import io
 import json
+import os
 import re
+import subprocess
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from changed_areas import JOBS, RULES, areas, main
+from changed_areas import JOBS, areas, main, package_paths
 
 ROOT = Path(__file__).resolve().parents[2]
 GITHUB = ROOT / ".github"
 
 
-def needed(*paths):
-    return {job for job, run in areas(paths).items() if run}
+def needed(*paths, pull_request=True):
+    return {job for job, run in areas(paths, pull_request=pull_request).items() if run}
 
 
 def jobs_of(workflow):
@@ -52,17 +54,17 @@ def filtered_jobs():
 class ChangedAreasTests(unittest.TestCase):
     def test_the_channel_cases_run_the_jobs_that_read_them(self):
         # The Rust classifier's tests, the app's ReleaseChannelTests and channel-helper_test.sh.
-        self.assertEqual(needed("testdata/channel_cases.tsv"), {"rust", "app", "scripts"})
+        self.assertEqual(needed("testdata/channel_cases.tsv"), {"rust", "linux", "app", "scripts"})
 
     def test_each_fixture_table_runs_the_jobs_that_read_it(self):
         cases = {
-            "testdata/contracts/list.json": {"rust", "packages", "app"},
-            "testdata/contracts/create-events.ndjson": {"rust", "packages", "app"},
-            "testdata/contracts/frames.tsv": {"rust", "packages"},
-            "testdata/twins/login_shell.tsv": {"rust", "packages", "app"},
-            "testdata/twins/split_base.tsv": {"rust", "packages", "app"},
-            "testdata/program-status/status.json": {"rust", "packages", "app"},
-            "testdata/script-env/local.txt": {"rust", "app"},
+            "testdata/contracts/list.json": {"rust", "linux", "packages", "app"},
+            "testdata/contracts/create-events.ndjson": {"rust", "linux", "packages", "app"},
+            "testdata/contracts/frames.tsv": {"rust", "linux", "packages"},
+            "testdata/twins/login_shell.tsv": {"rust", "linux", "packages", "app"},
+            "testdata/twins/split_base.tsv": {"rust", "linux", "packages", "app"},
+            "testdata/program-status/status.json": {"rust", "linux", "packages", "app"},
+            "testdata/script-env/local.txt": {"rust", "linux", "app"},
         }
         for path, jobs in cases.items():
             with self.subTest(path=path):
@@ -74,7 +76,7 @@ class ChangedAreasTests(unittest.TestCase):
     def test_each_workflow_runs_its_own_jobs(self):
         cases = {
             ".github/workflows/ci.yml": set(JOBS),
-            ".github/workflows/ci-rust.yml": {"rust"},
+            ".github/workflows/ci-rust.yml": {"rust", "linux", "site"},
             ".github/workflows/ci-app.yml": {"packages", "app", "scripts", "builds"},
             ".github/workflows/release.yml": {"scripts"},
             ".github/workflows/nightly.yml": {"scripts"},
@@ -94,9 +96,9 @@ class ChangedAreasTests(unittest.TestCase):
         cases = {
             ".github/actions/setup-app-build/action.yml": {"packages", "app", "scripts", "builds"},
             ".github/actions/setup-daemon-build/action.yml": {"app", "scripts", "builds"},
-            ".github/actions/install-zig/action.yml": {"rust", "app", "scripts", "builds"},
+            ".github/actions/install-zig/action.yml": {"rust", "linux", "app", "scripts", "builds"},
             ".github/actions/install-cargo-zigbuild/action.yml":
-                {"rust", "app", "scripts", "builds"},
+                {"rust", "linux", "app", "scripts", "builds"},
             ".github/actions/import-signing-certificate/action.yml": set(),
         }
         for path, jobs in cases.items():
@@ -108,13 +110,25 @@ class ChangedAreasTests(unittest.TestCase):
                                 ".github/PULL_REQUEST_TEMPLATE.md",
                                 ".github/ISSUE_TEMPLATE/bug_report.yml"), set())
 
-    def test_every_make_file_runs_the_jobs_that_run_make(self):
-        # Every make parses every mk file, test-invariants_test.sh reads each one make reads, the
+    def test_shared_make_files_run_the_jobs_that_run_make(self):
+        # Every make parses the shared files, test-invariants_test.sh reads each one make reads, the
         # rust job runs `make notices-check`, and the crate builds on mk/vcs.mk's VCS_RUST.
         for path in ("Makefile", "mk/app.mk", "mk/docs.mk", "mk/vcs.mk",
                      "mk/actions.mk", "mk/notices.mk", "mk/new.mk"):
             with self.subTest(path=path):
                 self.assertEqual(needed(path), set(JOBS))
+
+    def test_benchmarks_are_listed_and_callable_but_not_parsed_by_ci_targets(self):
+        def make(*args):
+            return subprocess.check_output(["make", "-s", *args], cwd=ROOT, text=True)
+
+        self.assertIn("app-bench-file-editor", make())
+        self.assertIn("app-bench-file-editor", make("help"))
+        self.assertIn("TextEnginePerformanceTests", make("-n", "app-bench-text-engine"))
+        self.assertNotIn("mk/benchmarks.mk", make("print-MAKEFILE_LIST").split())
+        self.assertEqual(needed("mk/benchmarks.mk", "macapp/Benchmarks/Sentry/Failure.swift"),
+                         {"scripts"})
+        self.assertEqual(needed("mk/benchmarks.mk", "mk/app.mk"), set(JOBS))
 
     def test_new_plumbing_runs_everything(self):
         for path in (".github/workflows/ci-new.yml", ".github/actions/new/action.yml",
@@ -124,16 +138,34 @@ class ChangedAreasTests(unittest.TestCase):
 
     def test_the_daemon_runs_rust_and_everything_that_bundles_it(self):
         self.assertEqual(needed("vcs/crates/workroomd/src/main.rs"),
-                         {"rust", "app", "scripts", "builds"})
+                         {"rust", "linux", "app", "scripts", "builds"})
 
-    def test_the_cli_contract_suite_runs_the_jobs_that_run_it(self):
-        # rust runs its groups that work anywhere; app runs the whole suite on macOS.
-        self.assertEqual(needed("vcs/crates/workroomd/tests/commands_contract.rs"),
-                         {"rust", "app", "scripts", "builds"})
+    def test_rust_integration_tests_keep_both_feature_builds_and_their_other_readers(self):
+        root = "vcs/crates/workroomd/tests/"
+        self.assertEqual(needed(root + "run_session.rs"), {"rust"})
+        self.assertEqual(needed(root + "run_session.rs", "vcs/crates/workroomd/src/main.rs"),
+                         {"rust", "linux", "app", "scripts", "builds"})
+        for name in ("commands_contract.rs", "outside/mod.rs", "exception_ports.rs",
+                     "attach_falls_back_to_a_shell.rs"):
+            with self.subTest(name=name):
+                self.assertEqual(needed(root + name), {"rust", "app"})
+        for name in ("remote_transport.rs", "common/mod.rs"):
+            with self.subTest(name=name):
+                self.assertEqual(needed(root + name), {"rust", "linux", "app"})
+
+    def test_branch_pushes_keep_the_product_checks(self):
+        self.assertEqual(needed("vcs/crates/workroomd/tests/run_session.rs", pull_request=False),
+                         {"rust", "linux", "app", "scripts", "builds"})
+        self.assertEqual(needed("macapp/Packages/TextEngine/Tests/A.swift", pull_request=False),
+                         {"packages", "app", "scripts"})
+        self.assertEqual(needed("site/docs/nav.yml", pull_request=False), {"rust", "linux"})
+        self.assertEqual(needed("mk/benchmarks.mk", pull_request=False), set(JOBS))
 
     def test_the_bootstrap_scripts_also_run_rust(self):
         self.assertEqual(needed("macapp/Resources/daemon-bootstrap/probe.sh"),
-                         {"rust", "app", "scripts"})
+                         {"rust", "linux", "packages", "app", "scripts"})
+        self.assertEqual(needed("macapp/Resources/host-setup/systemd.sh"),
+                         {"packages", "app", "scripts"})
 
     def test_app_sources_skip_the_packages_and_rust(self):
         self.assertEqual(needed("macapp/WorkroomApp/Views/AppShell/RootView.swift"),
@@ -149,22 +181,45 @@ class ChangedAreasTests(unittest.TestCase):
                 self.assertNotIn("builds", needed(path))
 
     def test_the_scripts_that_build_the_crate_run_the_crate_builds(self):
-        for path in ("macapp/Scripts/build-daemon.sh", "macapp/Scripts/build-daemon_test.sh",
-                     "macapp/Scripts/cli-archives.sh", "macapp/Scripts/cli-archives_test.sh",
+        for path in ("macapp/Scripts/build-daemon.sh", "macapp/Scripts/cli-archives.sh",
                      "macapp/Scripts/notarize.sh"):
             with self.subTest(path=path):
                 self.assertEqual(needed(path), {"app", "scripts", "builds"})
+
+    def test_script_tests_keep_the_job_that_runs_them(self):
+        self.assertEqual(needed("macapp/Scripts/appcast_test.sh"), {"scripts"})
+        self.assertEqual(needed("macapp/Scripts/build-daemon_test.sh"), {"builds"})
+        self.assertEqual(needed("macapp/Scripts/cli-archives_test.sh"), set())
+        self.assertIn("builds", needed("macapp/Scripts/cli-archives_test.sh", pull_request=False))
+
+    def test_app_tests_still_build_the_host_including_benchmarks(self):
+        self.assertEqual(needed("macapp/WorkroomAppTests/FileEditorBenchmarkTests.swift"), {"app"})
+
+    def test_package_test_edits_select_only_their_own_packages(self):
+        tests = ["macapp/Packages/TextEngine/Tests/TextEngineTests/MarkedClauseTests.swift",
+                 "macapp/Packages/EditorRules/Tests/EditorRulesTests/IndentTests.swift",
+                 "macapp/Packages/TextEngine/Tests/TextEnginePerformanceTests/Fixtures.swift"]
+        self.assertEqual(needed(*tests), {"packages"})
+        self.assertEqual(package_paths(tests + ["site/docs/nav.yml"]),
+                         "macapp/Packages/EditorRules/ macapp/Packages/TextEngine/")
+        for other in ("macapp/Packages/EditorRules/Package.swift",
+                      "macapp/Packages/EditorRules/Sources/X/Tests/A.swift",
+                      "macapp/Packages/A B/Tests/X.swift", "macapp/Packages/$A/Tests/X.swift",
+                      "testdata/contracts/frames.tsv", "macapp/Resources/host-setup/systemd.sh",
+                      "unknown"):
+            with self.subTest(other=other):
+                self.assertEqual(package_paths(tests + [other]), "")
 
     def test_package_sources_run_the_packages_and_the_app(self):
         self.assertEqual(needed("macapp/Packages/WorkroomDomain/Sources/WorkroomDomain/X.swift"),
                          {"packages", "app", "scripts"})
 
-    def test_docs_site_runs_the_rust_checks_and_the_shortcuts_page_the_app(self):
-        self.assertEqual(needed("site/docs/pages/guides/remote.md"), {"rust"})
-        self.assertEqual(needed("site/docs/nav.yml"), {"rust"})
-        self.assertEqual(needed("site/docs/pages/reference/keyboard-shortcuts.md"), {"rust", "app"})
+    def test_docs_site_runs_site_checks_and_the_shortcuts_page_the_app(self):
+        self.assertEqual(needed("site/docs/pages/guides/remote.md"), {"site"})
+        self.assertEqual(needed("site/docs/nav.yml"), {"site"})
+        self.assertEqual(needed("site/docs/pages/reference/keyboard-shortcuts.md"), {"site", "app"})
         # The CLI pages, which the Rust tests generate and check.
-        self.assertEqual(needed("site/docs/pages/cli/workroom-wait.md"), {"rust"})
+        self.assertEqual(needed("site/docs/pages/cli/workroom-wait.md"), {"site"})
 
     def test_design_docs_run_nothing_filtered(self):
         self.assertEqual(needed("docs/designs/x.md", "README.md", "scripts/ci/watch_pr_checks.py"),
@@ -173,27 +228,27 @@ class ChangedAreasTests(unittest.TestCase):
     def test_markdown_inside_a_tree_follows_that_tree(self):
         self.assertEqual(needed("macapp/Resources/ghostty/SOURCE.md"), {"app", "scripts"})
         self.assertEqual(needed("vcs/crates/workroomd/README.md"),
-                         {"rust", "app", "scripts", "builds"})
+                         {"rust", "linux", "app", "scripts", "builds"})
 
     def test_the_notices_inputs_also_run_the_rust_job_that_checks_them(self):
         self.assertEqual(needed("third-party/components.json",
-                                ".github/actions/install-cargo-about/action.yml"), {"rust"})
+                                ".github/actions/install-cargo-about/action.yml"), {"rust", "linux"})
         for path in ("macapp/WorkroomApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/"
                      "Package.resolved", "macapp/Resources/THIRD-PARTY-NOTICES.txt",
                      "macapp/Resources/markdown/VENDOR.md"):
             with self.subTest(path=path):
-                self.assertEqual(needed(path), {"rust", "app", "scripts"})
+                self.assertEqual(needed(path), {"rust", "linux", "app", "scripts"})
         for path in ("macapp/Packages/TreeSitter/VENDOR.md",
                      "macapp/Packages/LibGit2/VENDOR.md",
                      "macapp/Packages/SyntaxHighlighting/Grammars/tree-sitter-css/VENDOR.md"):
             with self.subTest(path=path):
-                self.assertEqual(needed(path), {"rust", "packages", "app", "scripts"})
+                self.assertEqual(needed(path), {"rust", "linux", "packages", "app", "scripts"})
 
     def test_what_the_archive_test_reads_also_runs_the_crate_builds(self):
         # cli-archives_test.sh checks the archives' targets and features against about.toml and
         # the notices script.
-        self.assertEqual(needed("third-party/about.toml"), {"rust", "builds"})
-        self.assertEqual(needed("scripts/third_party_notices.py"), {"rust", "builds"})
+        self.assertEqual(needed("third-party/about.toml"), {"rust", "linux", "builds"})
+        self.assertEqual(needed("scripts/third_party_notices.py"), {"rust", "linux", "builds"})
 
     def test_every_file_the_notices_check_reads_runs_the_rust_job(self):
         # The licence files and pinned version lines components.json names, and the generated
@@ -219,7 +274,8 @@ class ChangedAreasTests(unittest.TestCase):
                                 "vcs/scripts/oq19/results/boxd.md"), set())
 
     def test_the_oq19_scripts_still_run_the_daemon_jobs(self):
-        self.assertEqual(needed("vcs/scripts/oq19/run.sh"), {"rust", "app", "scripts", "builds"})
+        self.assertEqual(needed("vcs/scripts/oq19/run.sh"),
+                         {"rust", "linux", "app", "scripts", "builds"})
 
     def test_an_unknown_path_runs_everything(self):
         self.assertEqual(needed("install.sh"), set(JOBS))
@@ -230,18 +286,40 @@ class ChangedAreasTests(unittest.TestCase):
 
     def test_the_union_of_every_path(self):
         self.assertEqual(needed("site/docs/nav.yml", "macapp/Packages/A/B.swift"),
-                         {"rust", "packages", "app", "scripts"})
+                         {"site", "packages", "app", "scripts"})
 
     def test_prints_github_output_lines(self):
         out = io.StringIO()
-        with patch("sys.stdin", io.StringIO("site/docs/nav.yml\n")), redirect_stdout(out):
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request"), \
+                patch("sys.stdin", io.StringIO("site/docs/nav.yml\n")), redirect_stdout(out):
             main()
-        self.assertEqual(out.getvalue(),
-                         "rust=true\npackages=false\napp=false\nscripts=false\nbuilds=false\n")
+        self.assertEqual(out.getvalue(), "rust=false\nlinux=false\nsite=true\npackages=false\n"
+                         "app=false\nscripts=false\nbuilds=false\n")
+
+    def test_only_pull_requests_emit_a_package_selection(self):
+        for event in ("push", "pull_request"):
+            out = io.StringIO()
+            path = "macapp/Packages/TextEngine/Tests/TextEngineTests/MarkedClauseTests.swift\n"
+            with patch.dict(os.environ, GITHUB_EVENT_NAME=event), \
+                    patch("sys.stdin", io.StringIO(path)), redirect_stdout(out):
+                main()
+            self.assertIn("packages=true", out.getvalue())
+            self.assertEqual("package_paths=macapp/Packages/TextEngine/\n" in out.getvalue(),
+                             event == "pull_request")
 
 
 class WorkflowReadersTests(unittest.TestCase):
     """The .github rules, checked against the workflows they describe rather than restated."""
+
+    def test_mac_and_ssh_integration_tests_keep_their_jobs(self):
+        app = jobs_of((GITHUB / "workflows/ci-app.yml").read_text())["app"]
+        ssh = (ROOT / "vcs/scripts/ssh-fixture/run.sh").read_text()
+        for flag, script in (("app", app), ("linux", ssh)):
+            binaries = set(re.findall(r"--test (\w+)", script))
+            self.assertTrue(binaries, f"found no integration test binaries in {flag}")
+            for binary in binaries:
+                with self.subTest(job=flag, binary=binary):
+                    self.assertIn(flag, needed(f"vcs/crates/workroomd/tests/{binary}.rs"))
 
     def test_every_filtered_job_is_found(self):
         found = {(workflow, job) for workflow, job, _ in filtered_jobs()}

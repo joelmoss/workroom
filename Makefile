@@ -18,6 +18,12 @@ help: ## List available targets
 # Named, not globbed: `help` lists targets in MAKEFILE_LIST order, so this order is the listing's.
 include mk/docs.mk mk/actions.mk mk/vcs.mk mk/notices.mk mk/app.mk
 
+# Plain `make` and `make help` list the benchmarks, but CI's build and test targets never
+# parse their recipes. That lets a benchmark change skip unrelated jobs.
+ifneq ($(filter help app-bench-%,$(or $(MAKECMDGOALS),help)),)
+include mk/benchmarks.mk
+endif
+
 tools-check: ## Compare this machine's tools with the versions the repo pins (read-only)
 	@python3 scripts/ci/tools_check.py
 

@@ -1,17 +1,52 @@
 name: CI (Rust)
 
-# Called by ci.yml, never on its own; `run` is its path filter (scripts/ci/changed_areas.py).
+# Called by ci.yml, never on its own. The filters come from scripts/ci/changed_areas.py.
 on:
   workflow_call:
     inputs:
       run:
-        description: false skips every job, which then reports as skipped
+        description: Run the workspace and terminal-state checks
+        type: boolean
+        required: true
+      linux:
+        description: Cross-build and exercise the shipped Linux daemons
+        type: boolean
+        required: true
+      site:
+        description: Check the site when the workspace tests would otherwise be skipped
         type: boolean
         required: true
 
 permissions: {}
 
 jobs:
+  # Same readers of site/ as the workspace job, including generated CLI pages and the stable tag
+  # comparison. A mixed PR that already runs the workspace needs no second copy of those tests.
+  site:
+    if: inputs.site && !inputs.run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: vcs
+          shared-key: rust
+          save-if: "false"
+      - name: Check generated pages and test the site
+        run: |
+          cargo test --manifest-path vcs/Cargo.toml -p workroom --lib commands::docs::
+          WORKROOM_DOCS_NIGHTLY_CHECK=1 cargo test --manifest-path vcs/Cargo.toml -p wr-site
+
   # The whole Rust workspace's format, lint and test gates — the only job that runs them for every
   # crate (the daemon jobs below cover workroomd alone). Its own Linux job rather than a step in
   # `app`: off the macOS critical path, Linux minutes are 10x cheaper, and it tests the daemon away
@@ -168,7 +203,7 @@ jobs:
   # build-daemon_test.sh can only see that each ELF is static and the right arch, not that it starts.
   # aarch64 runs under qemu-user, which needs no sysroot for a static binary.
   daemon-linux:
-    if: inputs.run
+    if: inputs.linux
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

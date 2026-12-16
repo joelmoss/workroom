@@ -9,6 +9,10 @@ on:
         description: Run `app-packages`
         type: boolean
         required: true
+      package_paths:
+        description: Swift package directories for test-only edits (empty runs all)
+        type: string
+        required: true
       app:
         description: Run `app`
         type: boolean
@@ -54,7 +58,14 @@ jobs:
         with:
           formulae: ""
 
+      # Keep the app's strict lint gate when a test-only PR doesn't need Xcode to build the app.
+      - name: Lint Swift without the app job
+        if: ${{ !inputs.app }}
+        run: make app-lint
+
       - name: Test (Swift packages)
+        env:
+          CI_PACKAGE_PATHS: ${{ inputs.package_paths }}
         run: make app-package-test
 
   app:
@@ -419,6 +430,11 @@ jobs:
         uses: ./.github/actions/setup-app-build
         with:
           formulae: ""
+
+      # Standalone benchmarks are Swift too. Run lint exactly once across the three jobs.
+      - name: Lint Swift without the app or package job
+        if: ${{ !inputs.app && !inputs.packages }}
+        run: make app-lint
 
       # The pinned Zig, Rust and cargo-zigbuild, though nothing here builds the crate:
       # build-ghostty-vt_test.sh runs build-ghostty-vt.sh, which stops without Zig before it
