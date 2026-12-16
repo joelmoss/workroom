@@ -46,6 +46,7 @@ RULES = (
     # branch pushes; the always-on workflow job still runs shellcheck on every script.
     (("macapp/Scripts/build-daemon_test.sh",), {"builds"}),
     (("macapp/Scripts/cli-archives_test.sh",), frozenset()),
+    (("scripts/ci/build_packages.py",), {"packages"}),
     (("macapp/Scripts/*_test.sh", "macapp/Scripts/*_test.py", "macapp/Benchmarks/*",
       "mk/benchmarks.mk"), {"scripts"}),
     (("site/docs/pages/reference/keyboard-shortcuts.md",), {"site", "app"}),

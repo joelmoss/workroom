@@ -208,7 +208,7 @@ resum go-binary
 expect_check_fails go-binary "is a Go binary"
 
 # --- 5. an older workroom updates itself into these archives ------------------------------------
-# The Rust updater as it ships, built from this checkout as an older version, its releases URL a
+# The Rust updater built from this checkout as an older version, its releases URL a
 # server on 127.0.0.1 (WORKROOM_RELEASES_API_FOR_TESTS, which only a loopback URL compiles with):
 # `workroom update` there takes this Mac's archive from 3, checks it against checksums.txt and
 # swaps it in, as `workroom` (stable) and as `workroom-nightly`, in a throwaway prefix and home.
@@ -270,14 +270,15 @@ release_json v9.9.9 v9.9.9 v9.9.9 >"$API/latest"
 release_json nightly 9.9.9-nightly.7 nightly >"$API/tags/nightly"
 
 mkdir -p "$WORK/prefix/bin" "$WORK/home"
-# This Mac's target, as 3 built it, so the older builds share its dependencies' artifacts.
+# Only the two throwaway clients use app-debug: it inherits release's optimisations, without
+# repeating thin LTO for each fake version and ephemeral port. Both archives above use release.
 HOST_TARGET="$(sed -n "/^rust_target()/,/^}/s/^ *$HOST) echo \([^ ]*\) ;;/\1/p" "$SCRIPT")"
-OLD_BIN="$CARGO_TARGET_DIR/$HOST_TARGET/release/workroom"
+OLD_BIN="$CARGO_TARGET_DIR/$HOST_TARGET/app-debug/workroom"
 # old_build <command> <version> <channel>: an older workroom at $WORK/prefix/bin/<command>.
 old_build() {
   (cd "$REPO/vcs" && WORKROOM_VERSION="$2" WORKROOM_RELEASE_CHANNEL="$3" \
     WORKROOM_RELEASES_API_FOR_TESTS="$BASE/repos/joelmoss/workroom/releases" \
-    rustup run "$TOOLCHAIN" cargo build --release -p workroom --target "$HOST_TARGET") \
+    rustup run "$TOOLCHAIN" cargo build --profile app-debug -p workroom --target "$HOST_TARGET") \
     >"$WORK/old-$1.log" 2>&1 \
     || { fail "cargo build of the older $1: $(tail -20 "$WORK/old-$1.log")"; return 1; }
   cp "$OLD_BIN" "$WORK/prefix/bin/$1"

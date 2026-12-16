@@ -191,27 +191,39 @@ red-proof: ## Prove a unit test goes red without a line: FILE= PATTERN= [REPLACE
 # timed out WorkroomSystem's `git init`s (10s) in two tests that pass serially (PR #842).
 APP_PACKAGE_PARALLEL := HostDrivers WorkroomGit
 APP_PACKAGE_WORKERS := $(shell n=$$(sysctl -n hw.ncpu 2>/dev/null || echo 2); echo $$(( n > 3 ? n / 2 : 2 )))
-# Only a PR supplies a list of validated directories. Use the same list
-# to collect the logs and exit statuses in launch order.
+# CI builds the selected local packages together, then runs their tests independently. A package
+# without shared products still gets its own build, including retries for remote dependencies.
 app-package-test: ## Run the local Swift packages' tests (swift test, no app host or GUI lock)
-	@logs="$$(mktemp -d "$${TMPDIR:-/tmp}/app-package-test.XXXXXX")"; pids=; \
+	@logs="$$(mktemp -d "$${TMPDIR:-/tmp}/app-package-test.XXXXXX")" || exit 1; pids=; \
+	trap 'rm -rf "$$logs"' EXIT; \
 	packages="$${CI_PACKAGE_PATHS:-macapp/Packages/*/}"; \
+	if [ "$${CI_SHARED_BUILD:-}" = 1 ]; then \
+	  python3 scripts/ci/build_packages.py "$$logs" $$packages || exit 1; \
+	fi; \
 	for pkg in $$packages; do \
-	  { attempt=1; \
-	    until swift package resolve --package-path "$$pkg"; do \
-	      if [ "$$attempt" -ge 3 ]; then echo "SPM resolve of $$pkg failed 3 times" >&2; exit 1; fi; \
-	      echo "SPM resolve of $$pkg failed; retrying in 15s" >&2; attempt=$$((attempt + 1)); sleep 15; \
-	    done; \
+	  { scratch="$$logs/tests/$$(basename "$$pkg")"; set --; \
+	    if [ -d "$$scratch/out/Products" ]; then \
+	      set -- --skip-build --scratch-path "$$scratch"; \
+	    else \
+	      if [ "$${CI_SHARED_BUILD:-}" = 1 ] && [ -d macapp/DerivedData/SourcePackages/repositories ]; then \
+	        set -- --cache-path "$(CURDIR)/macapp/DerivedData/SourcePackages"; \
+	      fi; \
+	      attempt=1; \
+	      until swift package resolve --package-path "$$pkg" "$$@"; do \
+	        if [ "$$attempt" -ge 3 ]; then echo "SPM resolve of $$pkg failed 3 times" >&2; exit 1; fi; \
+	        echo "SPM resolve of $$pkg failed; retrying in 15s" >&2; attempt=$$((attempt + 1)); sleep 15; \
+	      done; \
+	    fi; \
 	    case " $(APP_PACKAGE_PARALLEL) " in \
 	      *" $$(basename "$$pkg") "*) par="--parallel --num-workers $(APP_PACKAGE_WORKERS)" ;; \
 	      *) par= ;; \
 	    esac; \
-	    echo "swift test $$par --package-path $$pkg"; swift test $$par --package-path "$$pkg"; \
+	    echo "swift test $$par --package-path $$pkg $$*"; swift test $$par --package-path "$$pkg" "$$@"; \
 	  } > "$$logs/$$(basename "$$pkg")" 2>&1 & pids="$$pids $$!"; \
 	done; \
 	rc=0; set -- $$pids; for pkg in $$packages; do \
 	  wait "$$1" || rc=1; shift; cat "$$logs/$$(basename "$$pkg")"; \
-	done; rm -rf "$$logs"; exit $$rc
+	done; exit $$rc
 
 app-uitest: ## Run the app's UI tests (XCUITest — needs the GUI session; queues behind other runs)
 	cd macapp && xcodegen generate && \
