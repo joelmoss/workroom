@@ -21,6 +21,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FILE_RELAY = "macapp/Scripts/file-benchmark-relay.py"
+DAEMON_TEST = "macapp/Scripts/build-daemon_test.sh"
+ARCHIVES_TEST = "macapp/Scripts/cli-archives_test.sh"
+PACKAGING = ("macapp/Scripts/build-daemon.sh", "macapp/Scripts/cli-archives.sh",
+             "macapp/Scripts/notarize.sh")
+ARCHIVE_NOTICES = ("third-party/about.toml", "scripts/third_party_notices.py")
+RELEASE_INPUTS = frozenset((*PACKAGING, *ARCHIVE_NOTICES, ARCHIVES_TEST, DAEMON_TEST))
 
 # `scripts` is ci-app.yml's `app-scripts`; `builds` is its `build-daemon` and `cli-archives`, the
 # script tests that build the workroom crate, which read the crate and the scripts that build it,
@@ -44,8 +50,8 @@ RULES = (
     (("macapp/WorkroomAppTests/*", "macapp/Tests/run-supervisor/*", FILE_RELAY), {"app"}),
     # The two packaging tests live in builds, not app-scripts. The archives test runs only on
     # branch pushes; the always-on workflow job still runs shellcheck on every script.
-    (("macapp/Scripts/build-daemon_test.sh",), {"builds"}),
-    (("macapp/Scripts/cli-archives_test.sh",), frozenset()),
+    ((DAEMON_TEST,), {"builds"}),
+    ((ARCHIVES_TEST,), frozenset()),
     (("scripts/ci/build_packages.py",), {"packages"}),
     (("macapp/Scripts/*_test.sh", "macapp/Scripts/*_test.py", "macapp/Benchmarks/*",
       "mk/benchmarks.mk"), {"scripts"}),
@@ -85,7 +91,7 @@ RULES = (
     # tree does. test_changed_areas.py checks every file components.json names is covered.
     # cli-archives_test.sh (`builds`) checks the standalone archives' targets and features against
     # these two (#681).
-    (("third-party/about.toml", "scripts/third_party_notices.py"), {"rust", "linux", "builds"}),
+    (ARCHIVE_NOTICES, {"rust", "linux", "builds"}),
     (("third-party/*",), {"rust", "linux"}),
     (("macapp/WorkroomApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
       "macapp/Resources/THIRD-PARTY-NOTICES.txt", "macapp/Resources/markdown/VENDOR.md",
@@ -123,8 +129,7 @@ RULES = (
     (("macapp/Resources/host-setup/*",), {"packages", "app", "scripts"}),
     # The scripts that build the workroom crate (the app's build runs build-daemon.sh, and
     # cli-archives.sh sources notarize.sh) and the two tests that run them.
-    (("macapp/Scripts/build-daemon.sh", "macapp/Scripts/cli-archives.sh",
-      "macapp/Scripts/notarize.sh"), {"app", "scripts", "builds"}),
+    (PACKAGING, {"app", "scripts", "builds"}),
     (("macapp/*",), {"app", "scripts"}),
     # The app bundles the daemon and runs its macOS-only tests; `builds` builds it, and script tests
     # read its protocol, its channel classifier and the libghostty-vt pin.

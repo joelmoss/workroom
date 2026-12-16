@@ -73,8 +73,8 @@ composite actions under `.github/actions/`.
 - **`app-packages` job** (`xcode-27`): sets up Xcode 27.2 and runs `make app-package-test`, the local
   Swift packages' own `swift test` suites, beside `app` rather than ahead of its build.
   CI builds the local packages together in a temporary SwiftPM workspace so they compile shared
-  dependencies once. Each package still runs its own tests. SyntaxHighlighting builds separately
-  and resolves its pinned grammar revisions from the app's cached Git repositories when available.
+  dependencies once. Each package still runs its own tests. SwiftPM resolves SyntaxHighlighting's
+  pinned grammar revisions from the app's cached Git repositories when available.
   To reproduce the CI build locally, run `make app-package-test CI_SHARED_BUILD=1`. Local builds
   normally use each package's existing build directory, as do Nightly and release builds.
 - **`app` job** (`xcode-27`): sets up Xcode 27.2, `brew install xcodegen`, runs `make app-lint`

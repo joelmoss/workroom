@@ -191,8 +191,8 @@ red-proof: ## Prove a unit test goes red without a line: FILE= PATTERN= [REPLACE
 # timed out WorkroomSystem's `git init`s (10s) in two tests that pass serially (PR #842).
 APP_PACKAGE_PARALLEL := HostDrivers WorkroomGit
 APP_PACKAGE_WORKERS := $(shell n=$$(sysctl -n hw.ncpu 2>/dev/null || echo 2); echo $$(( n > 3 ? n / 2 : 2 )))
-# CI builds the selected local packages together, then runs their tests independently. A package
-# without shared products still gets its own build, including retries for remote dependencies.
+# CI builds the selected local packages together, then runs their tests independently. Other
+# callers reuse the incremental build in each package's own .build directory.
 app-package-test: ## Run the local Swift packages' tests (swift test, no app host or GUI lock)
 	@logs="$$(mktemp -d "$${TMPDIR:-/tmp}/app-package-test.XXXXXX")" || exit 1; pids=; \
 	trap 'rm -rf "$$logs"' EXIT; \
@@ -202,14 +202,11 @@ app-package-test: ## Run the local Swift packages' tests (swift test, no app hos
 	fi; \
 	for pkg in $$packages; do \
 	  { scratch="$$logs/tests/$$(basename "$$pkg")"; set --; \
-	    if [ -d "$$scratch/out/Products" ]; then \
+	    if [ "$${CI_SHARED_BUILD:-}" = 1 ]; then \
 	      set -- --skip-build --scratch-path "$$scratch"; \
 	    else \
-	      if [ "$${CI_SHARED_BUILD:-}" = 1 ] && [ -d macapp/DerivedData/SourcePackages/repositories ]; then \
-	        set -- --cache-path "$(CURDIR)/macapp/DerivedData/SourcePackages"; \
-	      fi; \
 	      attempt=1; \
-	      until swift package resolve --package-path "$$pkg" "$$@"; do \
+	      until swift package resolve --package-path "$$pkg"; do \
 	        if [ "$$attempt" -ge 3 ]; then echo "SPM resolve of $$pkg failed 3 times" >&2; exit 1; fi; \
 	        echo "SPM resolve of $$pkg failed; retrying in 15s" >&2; attempt=$$((attempt + 1)); sleep 15; \
 	      done; \
