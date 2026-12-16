@@ -16,16 +16,10 @@ command sandbox disabled. A skipped test asserted nothing. A failing test is ret
 (`APP_TEST_RETRY`); one that passes only on its retry passes the run, and is listed as a `FLAKY`
 line under the counts. A `FLAKY` line is a timing flake to note, not a failure to chase.
 
-**Seeing it as the owner does.** A window capture (⌘⇧4 then Space, `screencapture -l`) holds only the
-window's own pixels, so it never shows translucency, and the VM's screenshots come from another
-macOS release, which renders system materials such as Liquid Glass differently. To judge how the dev
-app really looks, run `make app-capture CAPTURE=<path>`: it captures the screen region under this
-checkout's running dev app (`Scripts/capture-dev-app.sh`). It brings the app forward for about a
-second, so ask the owner before each run.
-
 `make red-proof FILE=… PATTERN=… TEST=<Class>[/<method>]` breaks a line, runs the selected test and
 restores the source however the run ends. Break the effect under test, not setup that would make
-the test fail for unrelated reasons. Run with the command sandbox disabled.
+the test fail for unrelated reasons. Run with the command sandbox disabled. Wait for the source
+to be restored and check the diff before reviewers inspect this checkout.
 
 Release artifacts are gated by `app-test-scripts`. `app-release` deliberately does not depend on
 Debug-hosted `app-test`; the release/nightly workflows invoke app and package tests explicitly.
@@ -33,6 +27,44 @@ Read the release-target comment in `mk/app.mk` before changing this relationship
 
 `make app-format` rewrites the Swift paths selected by the Makefile; `make app-lint` enforces strict
 formatting. The Xcode pre-build formatting warnings are non-fatal and do not replace that gate.
+
+### Manual QA
+
+For fake projects, launch Debug with `-WorkroomUITestFixture 1` and a fresh temporary `HOME`.
+For a real bootstrap or a shipped build, prefer a disposable VM with throwaway projects.
+Stop if creating the temporary directory fails. A changed `HOME` alone doesn't redirect macOS
+preferences or Application Support, and the bundled CLI may not inherit it. Isolating preferences
+alone still selects live services. See [runtime paths and suites](runtime.md).
+
+Check the PID, executable and launch arguments against the intended build. Confirm the seeded
+projects in fixture mode, or verify the disposable project roots and the CLI's effective
+`WORKROOM_CONFIG` before modifying live data in a VM. Repeat after a relaunch. Even a window
+query can restart a quit app without its fixture arguments. Check process exit from the shell
+rather than asking a harness to find the app.
+
+**Seeing it as the owner does.** A window capture (⌘⇧4 then Space, `screencapture -l`) holds only the
+window's own pixels, so it never shows translucency, and the VM's screenshots come from another
+macOS release, which renders system materials such as Liquid Glass differently. To judge how the dev
+app really looks, run `make app-capture CAPTURE=<path>`: it captures the screen region under this
+checkout's running dev app (`Scripts/capture-dev-app.sh`). It brings the app forward for about a
+second, so ask the owner before each run.
+
+### Diagnosing intermittent failures
+
+- **Parallel tests:** A serial pass can hide shared state. Match failing tests to worker PIDs
+  and concurrent classes. Check for persistent `UserDefaults.standard` writes before blaming
+  CPU contention. Hosted tests isolate `.app` per process. To simulate launch arguments, use
+  the volatile argument domain and restore the keys you touched, as in `SharedPrefDefaultsTests`.
+- **UI races:** Force the suspected event order. Compare with the unchanged base using the same
+  test list, repetitions, parallelism and guest count. Repeated passes without exercising the
+  failing order tell you little.
+- **Stalled builds:** Check the checkout lock and competing users of DerivedData first. If a
+  compiler capability probe stalls, sample both `clang` and `SWBBuildService`. A compiler blocked
+  writing to a pipe while the build service waits for exit points to undrained output, not slow
+  compilation.
+- **Dev Keychain errors after rebuilding:** Compare the running process's start time with the
+  executable's modification time. If the binary changed underneath it, retest after an authorised
+  relaunch of that build before diagnosing an authentication regression.
 
 ### Several workrooms at once
 
