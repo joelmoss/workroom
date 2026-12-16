@@ -81,6 +81,9 @@ jobs:
       - name: Test the docs-site check
         run: python3 scripts/ci/test_docs_site_check.py
 
+      - name: Check agent instructions and ADR numbers
+        run: python3 scripts/ci/test_agent_instructions.py
+
       - name: Test the nightly UI tests' skip gate
         run: python3 scripts/ci/test_xcresult_skips.py
 
