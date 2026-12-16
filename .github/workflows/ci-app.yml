@@ -36,8 +36,8 @@ on:
 
 permissions: {}
 
-# Caches are saved by master pushes alone, each by a split restore and save (or rust-cache's
-# `save-if`). An entry a pull request saves is scoped to its merge ref, which no other run can
+# Build caches are saved by master pushes alone, each by a split restore and save.
+# An entry a pull request saves is scoped to its merge ref, which no other run can
 # read, while it counts against the repository's 10 GB like any other: PR entries (an SPM checkout
 # set alone is 1.9 GB) have evicted master's (#883), leaving later runs nothing to restore. A pull
 # request restores master's newest entry instead, and a change to what a key hashes runs cold on
@@ -107,12 +107,12 @@ jobs:
       - name: Lint (swift-format --strict, check-main-actor-fs.py)
         run: make app-lint
 
-      # Only the PR unit-test host omits Linux. The separate build-daemon job exercises the
-      # full Debug bundle when the crate or its build scripts change.
+      # The unit tests use the native daemon. build-daemon builds and checks both Linux binaries
+      # in Debug and Release on every branch push and in Debug on PRs that touch their inputs.
       - name: Set up the daemon build
         uses: ./.github/actions/setup-daemon-build
         with:
-          targets: ${{ github.event_name == 'pull_request' && 'aarch64-apple-darwin' || 'aarch64-unknown-linux-musl x86_64-unknown-linux-musl' }}
+          targets: aarch64-apple-darwin
 
       # Keyed on the pinned engine sha, as in ci-rust.yml's `daemon-terminal-state`: a bump
       # refetches and rebuilds, nothing else does. `kit` because this job's cache also holds
@@ -314,11 +314,11 @@ jobs:
       - name: Test
         env:
           CI_APP_TESTS: ${{ inputs.app_tests }}
-          PR_TEST_HOST: ${{ github.event_name == 'pull_request' && 'YES' || 'NO' }}
+          CI_SINGLE_PASS: "1"
         run: >-
           TEST_RUNNER_WR_FORMER_DAEMON="$HOME/.cache/workroom/pre-swap-daemon/workroom"
           make app-test APP_TEST_DIAGNOSTICS=
-          APP_SIGN_FLAGS="CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= WORKROOMD_BUILD=1 WORKROOM_PR_TEST_HOST=$PR_TEST_HOST"
+          APP_SIGN_FLAGS="CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= WORKROOMD_BUILD=1 WORKROOM_CI_TEST_HOST=YES"
 
       # What the cargo cache was built from, saved with it by the last step: the Restore source
       # mtimes step diffs the next checkout against it.
@@ -479,6 +479,8 @@ jobs:
   build-daemon:
     if: inputs.builds
     runs-on: xcode-27
+    env:
+      CARGO_INCREMENTAL: "0"
     # Room for a cold run, which must finish to save the caches every later run starts from: the
     # test alone took 1717s with only libghostty-vt uncached (2026-12-12; its cargo dependencies
     # were restored), and a 45-minute limit on the job it shared with cli-archives_test.sh cut
@@ -487,10 +489,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      # The default depth: build.rs reads only HEAD's commit time.
+      # restore-mtime.py needs the landing times, as in the app job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       # The test runs lipo and codesign; the image's default Xcode is 27.1, not 27.2. No Homebrew
       # tools.
@@ -508,22 +511,45 @@ jobs:
           path: ~/.cache/workroom/ghostty-vt
           key: ghostty-vt-${{ runner.os }}-${{ hashFiles('vcs/scripts/build-ghostty-vt.sh') }}
 
-      # The target directory the test builds into (BUILD_DAEMON_TEST_TARGET_DIR on the test step
-      # below); without one it compiles from scratch in vcs/target/build-daemon-test. Not
-      # `vcs/target` itself, for the reason the test gives. A shared key, so `cli-archives`, which
-      # builds into the same directory, restores what this job saves; only this job saves it.
-      - name: Cache cargo (daemon)
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # rust-cache pruned the workspace itself, so even a Swift-only change recompiled workroom
+      # for three targets and, on master, linked all three again with thin LTO. Keep Cargo's own
+      # fingerprints and outputs. Only the full suite on master populates this cache.
+      - &packaging-key
+        name: Packaging cache key
+        id: packaging-key
+        shell: bash
+        env:
+          TOOLS: ${{ hashFiles('mk/vcs.mk', '.github/actions/install-zig/action.yml', '.github/actions/install-cargo-zigbuild/action.yml', 'vcs/scripts/build-ghostty-vt.sh') }}
+        run: |
+          prefix="packaging-v1-$RUNNER_OS-$RUNNER_ARCH-$(xcodebuild -version | git hash-object --stdin)-$TOOLS"
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "inputs=$(git ls-tree HEAD -- vcs macapp/Scripts/build-daemon.sh macapp/Scripts/build-daemon_test.sh | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
+      - &packaging-restore
+        name: Restore packaging builds
+        id: packaging
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          workspaces: vcs -> build-daemon-target
-          shared-key: build-daemon-test
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+          path: &packaging-paths |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            vcs/build-daemon-target
+          key: ${{ steps.packaging-key.outputs.prefix }}-${{ hashFiles('vcs/Cargo.lock') }}-${{ steps.packaging-key.outputs.inputs }}
+          restore-keys: |
+            ${{ steps.packaging-key.outputs.prefix }}-${{ hashFiles('vcs/Cargo.lock') }}-
+            ${{ steps.packaging-key.outputs.prefix }}-
+
+      # An older branch can restore a newer build. Leave files that differ from that build
+      # fresh even if their commit times predate it. Never backdate files without an index.
+      - name: Restore packaging source mtimes
+        if: steps.packaging.outputs.cache-matched-key != ''
+        run: python3 macapp/Scripts/restore-mtime.py --fresh vcs/build-daemon-target/.built-from vcs
 
       # Without the musl targets and cargo-zigbuild the test SKIPs and still prints OK, and
       # build-daemon.sh's Linux branch would first run on a nightly (#227). ci-rust.yml's
       # `daemon-linux` does not cover it, because it calls `cargo zigbuild` directly. After both
-      # caches above: Zig lands outside them, and the targets and cargo-zigbuild must come after
-      # rust-cache restores ~/.cargo.
+      # caches above, with the toolchain and cargo-zigbuild outside the packaging cache.
       - name: Set up the daemon build
         uses: ./.github/actions/setup-daemon-build
         with:
@@ -540,12 +566,25 @@ jobs:
         env:
           BUILD_DAEMON_TEST_TARGET_DIR: ${{ github.workspace }}/vcs/build-daemon-target
           BUILD_DAEMON_TEST_DEBUG_ONLY: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+          # A fixed build number keeps build.rs independent of .git/HEAD, as in the app job.
+          WORKROOMD_BUILD: "1"
         run: |
           sh macapp/Scripts/build-daemon_test.sh | tee "$RUNNER_TEMP/build-daemon_test.log"
           if grep -q SKIP "$RUNNER_TEMP/build-daemon_test.log"; then
             echo "::error::build-daemon_test.sh skipped: the daemon build's setup is incomplete"
             exit 1
           fi
+
+      - name: Record the checkout the packaging builds came from
+        if: &save-packaging github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.packaging.outputs.cache-hit != 'true'
+        run: git ls-files -s -z > vcs/build-daemon-target/.built-from
+
+      - name: Save packaging builds
+        if: *save-packaging
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *packaging-paths
+          key: ${{ steps.packaging.outputs.cache-primary-key }}
 
       - name: Save libghostty-vt
         if: github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.ghostty.outputs.cache-hit != 'true'
@@ -563,6 +602,8 @@ jobs:
   cli-archives:
     if: inputs.builds && github.event_name != 'pull_request'
     runs-on: xcode-27
+    env:
+      CARGO_INCREMENTAL: "0"
     # Two release builds of the workroom crate; 435-448s warm (2026-12-11/12).
     timeout-minutes: 40
     permissions:
@@ -585,12 +626,10 @@ jobs:
           path: ~/.cache/workroom/ghostty-vt
           key: ghostty-vt-${{ runner.os }}-${{ hashFiles('vcs/scripts/build-ghostty-vt.sh') }}
 
-      - name: Restore cargo (daemon)
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: vcs -> build-daemon-target
-          shared-key: build-daemon-test
-          save-if: "false"
+      # Reuse the same dependencies, but rebuild workroom with the archive versions and channels.
+      # This job never writes its differently stamped products back to the cache.
+      - *packaging-key
+      - *packaging-restore
 
       # cargo-zigbuild and this Mac's target, or the test SKIPs its builds and still prints OK.
       - name: Set up the daemon build

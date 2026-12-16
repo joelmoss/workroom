@@ -147,8 +147,9 @@ app-build: ## Build the app (Debug)
 # just before the step, keeps a previous run's bundle from being reported as this one's.
 test_summary = status=$$?; sh Scripts/test-summary.sh DerivedData/Logs/Test $(1) DerivedData/.$(1).test-stamp; exit $$status
 
-# Built, then run in two steps, so only the run holds the GUI session: a build never waits on
-# another workroom's tests, and never makes another workroom's tests wait on it.
+# Locally only the run holds the GUI session, so a build never waits on another workroom's
+# tests. The CI runner has a dedicated session. One invocation there avoids loading the project
+# and resolving the whole package graph twice. Keep the same test flags and result handling.
 #
 # `CI` reaches the tests as TEST_RUNNER_CI, as xcodebuild hands a test only that prefix: in CI the
 # swap's hand-off test (DaemonHandOffTests) fails without TEST_RUNNER_WR_FORMER_DAEMON rather than
@@ -156,11 +157,16 @@ test_summary = status=$$?; sh Scripts/test-summary.sh DerivedData/Logs/Test $(1)
 app-test: ## Run the app's unit tests (other workrooms' unit runs can overlap)
 	sh macapp/Scripts/sweep-dev-orphans.sh --quiet
 	cd macapp && xcodegen generate && \
-	  $(APP_XCODEBUILD) -destination 'platform=macOS' build-for-testing $(APP_SIGN_FLAGS) $(APP_ID_FLAGS) && \
+	  if [ "$${CI_SINGLE_PASS:-}" = 1 ]; then \
+	    mkdir -p DerivedData && set -- test $(APP_SIGN_FLAGS) $(APP_ID_FLAGS); \
+	  else \
+	    $(APP_XCODEBUILD) -destination 'platform=macOS' build-for-testing $(APP_SIGN_FLAGS) $(APP_ID_FLAGS) && \
+	      set -- test-without-building; \
+	  fi && \
 	  touch DerivedData/.WorkroomApp.test-stamp && { \
 	  TEST_RUNNER_CI="$${CI-}" $(call gui_lock,$(APP_TEST_GUI_MODE),app-test) \
 	  $(APP_XCODEBUILD) -destination 'platform=macOS' $(APP_TEST_FLAGS) $(APP_TEST_TIMEOUTS) \
-	    $(APP_TEST_DIAGNOSTICS) $(APP_TEST_RETRY) $${CI_APP_TESTS-} test-without-building; \
+	    $(APP_TEST_DIAGNOSTICS) $(APP_TEST_RETRY) $${CI_APP_TESTS-} "$$@"; \
 	  $(call test_summary,WorkroomApp); }
 
 # Proves a unit test covers a line (macapp/Scripts/red-proof.sh): breaks FILE by replacing PATTERN,
