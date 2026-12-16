@@ -33,14 +33,20 @@ def duplicate_adrs(names):
 
 
 def broken_links(source):
-    # Instruction files use inline Markdown links. Check destinations, not section anchors.
+    # Also check links back to instruction headings when rules move between scopes.
     for line, text in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
         for target in re.findall(r"\]\(\s*<?([^>\s)]+)", text):
             url = urlsplit(target)
-            if url.scheme or url.netloc or not url.path:
+            if url.scheme or url.netloc:
                 continue
-            if not (source.parent / unquote(url.path)).exists():
+            path = source.parent / unquote(url.path) if url.path else source
+            if not path.exists():
                 yield f"{source}:{line}: missing {target}"
+            elif path.name == "AGENTS.md" and url.fragment:
+                headings = re.findall(r"^#+ +(.+)$", path.read_text(encoding="utf-8"), re.M)
+                anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+                if unquote(url.fragment) not in anchors:
+                    yield f"{source}:{line}: missing heading in {target}"
 
 
 def shared_skills(root):
@@ -56,7 +62,7 @@ class InstructionTests(unittest.TestCase):
     def test_instruction_links(self):
         paths = subprocess.check_output(
             ["git", "ls-files", "-z", "AGENTS.md", "*/AGENTS.md", ".agents/skills/*.md",
-             "docs/agents/*.md"], cwd=ROOT, text=True).rstrip("\0").split("\0")
+             "docs/agents/*.md", "docs/macapp/*.md"], cwd=ROOT, text=True).rstrip("\0").split("\0")
         self.assertIn("AGENTS.md", paths)
         missing = [error for path in paths for error in broken_links(ROOT / path)]
         self.assertFalse(missing, "\n".join(missing))
