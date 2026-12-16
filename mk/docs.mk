@@ -19,7 +19,7 @@ docs-check: ## Check site/docs/ (nav, front matter, links, anchors, Nightly mark
 
 # CI's docs-site check (scripts/ci/docs_site_check.py) on this branch: what it changes since its
 # merge-base with origin/master, committed or not. NO_DOCS=1 stands in for the PR's 'no-docs' label,
-# for a change users can't see.
+# for purely cosmetic changes or internal refactors.
 docs-site-check: ## Fail when the branch changes a user-facing settings/defaults/shortcuts file without site/docs/ (NO_DOCS=1 waives)
 	@base=$$(git merge-base origin/master HEAD) || { echo "docs-site-check: no merge-base with origin/master (git fetch origin master)" >&2; exit 1; }; \
 	paths=$$(git diff --name-only --no-renames "$$base") && untracked=$$(git ls-files --others --exclude-standard) \
