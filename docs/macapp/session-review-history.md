@@ -1,6 +1,6 @@
 # Session/VCS review history
 
-The current requirements live in [the app instructions](../../macapp/AGENTS.md#session-and-vcs-changes).
+The current requirements live in [the repository instructions](../../AGENTS.md#sessions-routing-and-remote-hosts).
 These failures explain why source-backed premises, neighbouring-property tests and an independent
 reviewer are required for those changes.
 
