@@ -33,7 +33,6 @@ def duplicate_adrs(names):
 
 
 def broken_links(source):
-    # Also check links back to instruction headings when rules move between scopes.
     for line, text in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
         for target in re.findall(r"\]\(\s*<?([^>\s)]+)", text):
             url = urlsplit(target)
@@ -42,7 +41,7 @@ def broken_links(source):
             path = source.parent / unquote(url.path) if url.path else source
             if not path.exists():
                 yield f"{source}:{line}: missing {target}"
-            elif path.name == "AGENTS.md" and url.fragment:
+            elif url.fragment and path.suffix.lower() in {".md", ".markdown"}:
                 headings = re.findall(r"^#+ +(.+)$", path.read_text(encoding="utf-8"), re.M)
                 anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
                 if unquote(url.fragment) not in anchors:
@@ -76,25 +75,44 @@ class InstructionTests(unittest.TestCase):
         self.assertEqual(duplicate_adrs(names | {"0100-two.md", "0082-three.md"}),
                          ["0082-three.md", "0100-one.md", "0100-two.md"])
 
-    def test_moved_reference_and_unshared_skills(self):
+    def test_moved_reference(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / ".agents/skills/SKILL.md"
             source.parent.mkdir(parents=True)
-            source.write_text("[Guide](../../Guide.md#setup) [Site](https://example.org)")
+            source.write_text("[Guide](../../Guide.md) [Site](https://example.org)")
             guide = root / "Guide.md"
             guide.touch()
             self.assertEqual(list(broken_links(source)), [])
             guide.unlink()
-            self.assertEqual(list(broken_links(source)), [f"{source}:1: missing ../../Guide.md#setup"])
+            self.assertEqual(list(broken_links(source)), [f"{source}:1: missing ../../Guide.md"])
 
+    def test_renamed_heading_in_local_markdown(self):
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "SKILL.md"
+            for name in ("AGENTS.md", "CONTRIBUTING.md", "Guide.markdown"):
+                with self.subTest(destination=name):
+                    target = f"{name}#available-commands-make"
+                    source.write_text(f"# Build\n[Commands]({target})")
+                    guide = source.parent / name
+                    guide.write_text("### Available commands (`make`)\n")
+                    self.assertEqual(list(broken_links(source)), [])
+                    guide.write_text("### Build commands\n")
+                    self.assertEqual(list(broken_links(source)),
+                                     [f"{source}:2: missing heading in {target}"])
+
+    def test_unshared_skills(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            skills = root / ".agents/skills"
+            skills.mkdir(parents=True)
             link = root / ".claude/skills"
             link.mkdir(parents=True)
             self.assertFalse(shared_skills(root))
             link.rmdir()
             link.symlink_to("../.agents/skills")
             self.assertTrue(shared_skills(root))
-            source.parent.rename(root / "moved")
+            skills.rename(root / "moved")
             self.assertFalse(shared_skills(root))
 
 
