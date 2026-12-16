@@ -20,6 +20,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+FILE_RELAY = "macapp/Scripts/file-benchmark-relay.py"
 
 # `scripts` is ci-app.yml's `app-scripts`; `builds` is its `build-daemon` and `cli-archives`, the
 # script tests that build the workroom crate, which read the crate and the scripts that build it,
@@ -40,8 +41,7 @@ RULES = (
       "vcs/crates/workroomd/tests/attach_falls_back_to_a_shell.rs"), {"rust", "app"}),
     (("vcs/crates/workroomd/tests/*", "vcs/crates/wr-site/tests/*",
       "vcs/crates/wr-vcs-git/tests/*"), {"rust"}),
-    (("macapp/WorkroomAppTests/*", "macapp/Tests/run-supervisor/*",
-      "macapp/Scripts/file-benchmark-relay.py"), {"app"}),
+    (("macapp/WorkroomAppTests/*", "macapp/Tests/run-supervisor/*", FILE_RELAY), {"app"}),
     # The two packaging tests live in builds, not app-scripts. The archives test runs only on
     # branch pushes; the always-on workflow job still runs shellcheck on every script.
     (("macapp/Scripts/build-daemon_test.sh",), {"builds"}),
@@ -225,26 +225,29 @@ def rust_tests(paths):
 # App test classes share a single target. Group the ones with a clear owner by name, union the
 # groups on mixed PRs, and always include the classes declared in edited test files. Shared
 # inputs (AppStore, project settings, fixtures, protocol changes, etc.) run the full target.
-FILES = ("File AppStoreFile ChangedFile CodeTextView DaemonFile Diff Editor GoToFile LocalFile "
-         "Markdown OpenByPath RevealInFiles TextFile WorkroomFile")
-VCS = FILES + (" Branch Change Commit Followed Git History PullRequest RecentRepository RemoteState "
-               "Repository SidebarVCS Standalone VCS ViewVCS WorkingStatus WorkroomStatus DaemonVCS")
-TERMINAL = ("Terminal Pane Ghostty Detached PersistentSession Session RemotePane QuickTerminal "
-            "Standalone Tab ProgramStatus RunCommand OpenByPath AppStoreCloseTabs AppStoreSession "
-            "HelperSession ShimReattach OrphanedSession DaemonHandOff")
-AGENTS = ("Agent Activity Claude Codex CodingAgent Cswap ProgramStatus TerminalCodingAgent "
-          "ToolLogo Usage")
-HOSTS = ("Host Remote SSH Container AppleContainer Boxd ExeDev Railway Daemon PortForwarding "
-         "ReverseForward WorkroomHandOver")
+FILES = ("File", "AppStoreFile", "ChangedFile", "CodeTextView", "DaemonFile", "Diff", "Editor",
+         "GoToFile", "LocalFile", "Markdown", "OpenByPath", "RevealInFiles", "TextFile", "WorkroomFile")
+VCS = FILES + ("Branch", "Change", "Commit", "Followed", "Git", "History", "PullRequest",
+               "RecentRepository", "RemoteState", "Repository", "SidebarVCS", "Standalone", "VCS",
+               "ViewVCS", "WorkingStatus", "WorkroomStatus", "DaemonVCS")
+TERMINAL = ("Terminal", "Pane", "Ghostty", "Detached", "PersistentSession", "Session", "RemotePane",
+            "QuickTerminal", "Standalone", "Tab", "ProgramStatus", "RunCommand", "OpenByPath",
+            "AppStoreCloseTabs", "AppStoreSession", "HelperSession", "ShimReattach", "OrphanedSession",
+            "DaemonHandOff")
+AGENTS = ("Agent", "Activity", "Claude", "Codex", "CodingAgent", "Cswap", "ProgramStatus",
+          "TerminalCodingAgent", "ToolLogo", "Usage")
+HOSTS = ("Host", "Remote", "SSH", "Container", "AppleContainer", "Boxd", "ExeDev", "Railway",
+         "Daemon", "PortForwarding", "ReverseForward", "WorkroomHandOver")
+DAEMON = HOSTS + FILES
 CONTEXTS = {
     "CodingAgents": AGENTS, "VersionControl": VCS, "Terminal": TERMINAL,
-    "RemoteHosts": HOSTS, "DaemonConnection": HOSTS + " " + FILES,
+    "RemoteHosts": HOSTS, "DaemonConnection": DAEMON,
 }
 PACKAGE_GROUPS = {
     "EditorRules": FILES, "SyntaxHighlighting": FILES, "TextEngine": FILES,
-    "FuzzyMatch": "GoToFile QuickSwitcher", "TerminalModel": TERMINAL,
+    "FuzzyMatch": ("GoToFile", "QuickSwitcher"), "TerminalModel": TERMINAL,
     "HostDrivers": HOSTS, "DevContainer": HOSTS, "WorkroomGit": VCS, "WorkroomVCS": VCS,
-    "DaemonConnection": HOSTS + " " + FILES,
+    "DaemonConnection": DAEMON,
 }
 
 
@@ -254,22 +257,22 @@ def app_group(path):
     if match := PACKAGE_SOURCE.fullmatch(path):
         return PACKAGE_GROUPS.get(match[1])
     if path == "site/docs/pages/reference/keyboard-shortcuts.md":
-        return "KeyboardShortcutsDocs"
-    if path == "macapp/Scripts/file-benchmark-relay.py":
-        return "FileEditor"
+        return ("KeyboardShortcutsDocs",)
+    if path == FILE_RELAY:
+        return ("FileEditor",)
     if path == "vcs/crates/workroomd/src/commands/docs/internal.rs":
-        return "WorkroomCLI Daemon"
+        return ("WorkroomCLI", "Daemon")
     if path == "vcs/crates/workroomd/src/vcs/file.rs" or path.startswith(
             "vcs/crates/workroomd/src/vcs/file/"):
         return VCS
     if path.startswith("vcs/crates/workroomd/src/terminal/session/"):
-        return TERMINAL + " Daemon"
+        return TERMINAL + ("Daemon",)
     return None
 
 
 def app_tests(paths):
     """Empty means all. Read declarations: several files define more than one XCTest class."""
-    groups, edited = set(), set()
+    groups, edited, companions = set(), set(), set()
     for path in paths:
         if "app" not in jobs_for(path):
             continue
@@ -277,20 +280,24 @@ def app_tests(paths):
             edited.add(path)
         elif group := app_group(path):
             groups.add(group)
+            if path.endswith(".swift"):
+                companions.add(Path(path).stem.split("+")[0] + "Tests.swift")
         else:
             return ""
     if not groups and not edited:
         return ""
     by_file = {}
     for source in (ROOT / "macapp/WorkroomAppTests").rglob("*.swift"):
-        by_file[source.relative_to(ROOT).as_posix()] = set(re.findall(
+        path = source.relative_to(ROOT).as_posix()
+        if source.name in companions:
+            edited.add(path)
+        by_file[path] = set(re.findall(
             r"\bclass\s+([A-Za-z0-9_]+Tests)\s*:\s*\w*TestCase\b", source.read_text()))
     if any(not by_file.get(path) for path in edited):
         return ""
     selected = {name for path in edited for name in by_file[path]}
     for group in groups:
-        matches = {name for names in by_file.values() for name in names
-                   if name.startswith(tuple(group.split()))}
+        matches = {name for names in by_file.values() for name in names if name.startswith(group)}
         if not matches:
             return ""
         selected.update(matches)
@@ -302,7 +309,7 @@ def needs_mac_daemon(paths):
     return not paths or any(
         "app" in jobs_for(path) and not path.startswith((
             "macapp/WorkroomApp/", "macapp/WorkroomAppTests/", "macapp/WorkroomAppUITests/",
-            "macapp/Packages/", "site/", "macapp/Scripts/file-benchmark-relay.py",
+            "macapp/Packages/", "site/", FILE_RELAY,
         )) for path in paths)
 
 

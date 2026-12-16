@@ -340,6 +340,17 @@ class TargetedTests(unittest.TestCase):
         self.assertNotIn("mac_daemon", checks)
         self.assertNotIn("rust_tests", checks)
 
+    def test_source_edits_include_their_own_test_file_even_when_class_names_differ(self):
+        for source, test in (("CodingAgents/SecretRedactor", "SecretRedactorTests"),
+                             ("CodingAgents/FailureClassifier", "FailureClassifierTests"),
+                             ("RemoteHosts/CredentialRelay", "CredentialRelayTests"),
+                             ("Terminal/SavedLayoutStore", "SavedLayoutStoreTests"),
+                             ("Terminal/GhosttySurfaceView", "ScrollbarGeometryTests"),
+                             ("Terminal/Session/PaneSessionAttachment", "RemoteReconnectBackoffTests")):
+            with self.subTest(source=source):
+                selected = app_tests([f"macapp/WorkroomApp/Core/{source}.swift"])
+                self.assertIn(f"-only-testing:WorkroomAppTests/{test}", selected.split())
+
     def test_deleted_tests_shared_helpers_and_unknown_owners_widen_the_run(self):
         test = "macapp/WorkroomAppTests/KeyboardShortcutsDocsTests.swift"
         self.assertEqual(app_tests([test]), "-only-testing:WorkroomAppTests/KeyboardShortcutsDocsTests")
