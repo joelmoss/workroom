@@ -24,6 +24,17 @@ struct CodexBarDashboard: Decodable, Sendable {
     let codexBarVersion: String?
     let refreshIntervalSeconds: Int?
     let usageBarsShowUsed: Bool?
+
+    private enum CodingKeys: CodingKey {
+      case codexBarVersion, refreshIntervalSeconds, usageBarsShowUsed
+    }
+
+    init(from decoder: Decoder) throws {
+      let fields = try decoder.container(keyedBy: CodingKeys.self)
+      codexBarVersion = try? fields.decode(String.self, forKey: .codexBarVersion)
+      refreshIntervalSeconds = try? fields.decode(Int.self, forKey: .refreshIntervalSeconds)
+      usageBarsShowUsed = try? fields.decode(Bool.self, forKey: .usageBarsShowUsed)
+    }
   }
 
   struct Provider: Decodable, Sendable {
@@ -160,6 +171,20 @@ struct CodexBarDashboard: Decodable, Sendable {
     let remainingPercent: Double?
     let resetAt: Date?
     let idle: Bool?
+
+    private enum CodingKeys: CodingKey {
+      case kind, label, usedPercent, remainingPercent, resetAt, idle
+    }
+
+    init(from decoder: Decoder) throws {
+      let fields = try decoder.container(keyedBy: CodingKeys.self)
+      kind = try fields.decode(String.self, forKey: .kind)
+      label = try? fields.decode(String.self, forKey: .label)
+      usedPercent = try fields.decodeIfPresent(Double.self, forKey: .usedPercent)
+      remainingPercent = try fields.decodeIfPresent(Double.self, forKey: .remainingPercent)
+      resetAt = try? fields.decode(Date.self, forKey: .resetAt)
+      idle = try? fields.decode(Bool.self, forKey: .idle)
+    }
 
     /// A failed fetch can have an error and no windows. Never invent a zero reading.
     static func read<Key>(from fields: KeyedDecodingContainer<Key>, forKey key: Key) -> [Window] {
