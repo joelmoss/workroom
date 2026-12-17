@@ -29,9 +29,10 @@ Keep user-facing migration, setup prompts and bridge restoration out of these in
 
 For a one-shot check, add `-WorkroomDashboardOnce /absolute/path/to/fixture-cli` to an isolated
 Debug launch with `-WorkroomUITestFixture 1`. The executable must answer `--version` with
-`CodexBar 0.87.0` or newer and `dashboard --no-cost` with dashboard v1 JSON. Use future reset
-times for the session and weekly windows. This run shows only Claude and Codex provider summaries
-in the window footer. It skips native collection, pane attribution and automatic refreshes.
+`CodexBar 0.87.0` or newer and `dashboard --no-cost --identity redacted` with dashboard v1 JSON.
+Use future reset times for active windows. The footer groups default readings, saved managed
+Codex accounts and claude-swap accounts by provider. Numbered labels keep identities private.
+The run skips native collection, pane attribution and automatic refreshes.
 Fixture mode isolates Workroom, not a real CLI's accounts. Use a synthetic executable for tests.
 
 ## Who owns what after cutover

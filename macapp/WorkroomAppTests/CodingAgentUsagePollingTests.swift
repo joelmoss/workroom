@@ -71,7 +71,7 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     let script = """
       #!/bin/sh
       if [ "$*" = "--version" ]; then echo 'CodexBar 0.87.0'; exit; fi
-      [ "$*" = "dashboard --no-cost" ] || exit 64
+      [ "$*" = "dashboard --no-cost --identity redacted" ] || exit 64
       echo read >> "$0.calls"
       \(body)
       """
@@ -80,7 +80,7 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     return cli
   }
 
-  func testDashboardReadsOnlyProviderSummariesOnceForTheWindow() async throws {
+  func testDashboardReadsAmbientAndSavedAccountsOnceForTheWindow() async throws {
     let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
       .appendingPathComponent("CodexBarDashboardV1.json")
     let cli = try dashboardCLI("cat \"$0.json\"")
@@ -106,24 +106,54 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     XCTAssertFalse(monitor.isPolling)
     XCTAssertEqual(monitor.completedReadCount, 0)
     XCTAssertTrue(monitor.watchedDirectoryPaths.isEmpty)
-    let snapshot = try XCTUnwrap(monitor.snapshot(for: .codex))
-    XCTAssertEqual(snapshot.windows.map(\.usedPercentage), [28])
-    XCTAssertEqual(snapshot.windows.map(\.kind), [.fiveHour])
-    XCTAssertNil(snapshot.capturedAt)
-    XCTAssertTrue(snapshot.isStale(at: clock))
-    let window = try XCTUnwrap(snapshot.windows.first)
-    XCTAssertTrue(snapshot.showsBar(for: window, at: clock))
-    XCTAssertFalse(snapshot.showsBar(for: window, at: window.resetsAt))
-    XCTAssertTrue(
-      CodingAgentUsageSegment.quotaAccessibilityLabel(snapshot, now: clock)
-        .contains("Reading age unverified"))
-    XCTAssertEqual(
-      CodingAgentUsageSegment.items(
-        monitor: monitor, bridgeState: .disabled, claudeSeen: true, enableDeclined: false),
-      [.reading(snapshot)])
+    let footer = try XCTUnwrap(monitor.dashboardFooter)
+    XCTAssertEqual(footer.groups.map(\.id), ["codex", "claude"])
+    XCTAssertFalse(footer.showUsed)
+    let codex = try XCTUnwrap(footer.groups.first).entries
+    XCTAssertEqual(codex.count, 3)
+    XCTAssertEqual(Set(codex.map(\.id)).count, 3)
+    XCTAssertNil(codex[0].id.account)
+    XCTAssertNil(codex[0].measuredAt)
+    XCTAssertEqual(codex[0].windows.first?.percentage(at: clock), 72)
+    XCTAssertEqual(codex[1].windows.first?.percentage(at: clock), 60.5)
+    XCTAssertEqual(codex[1].measuredAt, clock.addingTimeInterval(-299.5))
+    XCTAssertTrue(codex[2].windows.isEmpty)
+    XCTAssertTrue(footer.partial)
+    XCTAssertEqual(footer.groups.last?.entries.first?.windows.first?.percentage(at: clock), 100)
+    XCTAssertTrue(monitor.snapshots.isEmpty)
     XCTAssertNil(PaneUsageSlot.item(backend: .codex, claudeProfile: nil, monitor: monitor))
     XCTAssertEqual(
       try String(contentsOf: cli.appendingPathExtension("calls"), encoding: .utf8), "read\n")
+  }
+
+  func testDashboardDoesNotRepeatExpandedSelectionOrMergeMatchingAccounts() async throws {
+    let cli = try dashboardCLI(
+      """
+      cat <<'EOF'
+      {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","host":{},"providers":[
+        {"id":"hidden","name":"Hidden","enabled":false,
+         "windows":[{"kind":"weekly","usedPercent":12}]},
+        {"id":"other","name":"Other","enabled":true,"display":{"sortKey":2},
+         "windows":[{"kind":"daily","usedPercent":81}],"accounts":[
+           {"id":"same","label":"Work","identity":{"accountEmail":"same@example.org"},
+            "active":false,"windows":[{"kind":"daily","usedPercent":0}]},
+           {"id":"selected","label":"Work","identity":{"accountEmail":"same@example.org"},
+            "active":true,"windows":[{"kind":"daily","usedPercent":81}]}]},
+        {"id":"codex","name":"Codex","enabled":true,"display":{"sortKey":1},
+         "updatedAt":"2026-07-16T11:59:00Z","accounts":[null,
+           {"id":"same","active":true,"windows":[{"kind":"weekly","usedPercent":15}]}]}]}
+      EOF
+      """)
+    let monitor = CodingAgentUsageMonitor(dashboardExecutable: cli)
+    await waitForPoll(monitor)
+    let footer = try XCTUnwrap(monitor.dashboardFooter)
+    XCTAssertEqual(footer.groups.map(\.id), ["codex", "other"])
+    let entries = footer.groups.flatMap(\.entries)
+    XCTAssertEqual(entries.map(\.id.account), ["same", "same", "selected"])
+    XCTAssertEqual(Set(entries.map(\.id)).count, 3)
+    XCTAssertTrue(entries.allSatisfy { $0.measuredAt == nil })
+    XCTAssertEqual(entries.compactMap { $0.windows.first?.percentage(at: now) }, [15, 0, 81])
+    XCTAssertTrue(footer.partial)
   }
 
   func testDashboardNeverInventsUsageFromBadOrFailedReads() async throws {
@@ -147,18 +177,18 @@ final class CodingAgentUsagePollingTests: XCTestCase {
       let monitor = CodingAgentUsageMonitor(now: { clock }, dashboardExecutable: cli)
       await waitForPoll(monitor)
       XCTAssertEqual(monitor.completedPollCount, 1)
-      XCTAssertTrue(monitor.snapshots.isEmpty, command)
+      XCTAssertTrue(monitor.dashboardFooter?.groups.isEmpty ?? true, command)
     }
     let undated = valid.replacingOccurrences(of: "\"2026-07-16T11:59:00Z\"", with: "null")
     let cli = try dashboardCLI("echo '\(undated)'")
     let monitor = CodingAgentUsageMonitor(now: { clock }, dashboardExecutable: cli)
     await waitForPoll(monitor)
-    let snapshot = try XCTUnwrap(monitor.snapshot(for: .claude))
-    XCTAssertEqual(snapshot.windows.map(\.usedPercentage), [35])
-    XCTAssertEqual(
-      CodingAgentUsageSegment.items(
-        monitor: monitor, bridgeState: .disabled, claudeSeen: false, enableDeclined: false),
-      [.reading(snapshot)])
+    let footer = try XCTUnwrap(monitor.dashboardFooter)
+    XCTAssertTrue(footer.showUsed)
+    let row = try XCTUnwrap(footer.groups.first?.entries.first)
+    XCTAssertNil(row.measuredAt)
+    XCTAssertEqual(row.windows.first?.percentage(at: clock), 35)
+    XCTAssertNil(row.windows.first?.percentage(at: clock.addingTimeInterval(172800)))
   }
 
   func testCancellingDashboardReadStopsProcessWithoutPublishing() async throws {
@@ -175,6 +205,7 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     await waitFor("cancelled dashboard process to exit") { kill(pid, 0) == -1 && errno == ESRCH }
     XCTAssertFalse(monitor.isPolling)
     XCTAssertEqual(monitor.completedPollCount, 0)
+    XCTAssertNil(monitor.dashboardFooter)
     XCTAssertTrue(monitor.snapshots.isEmpty)
   }
 

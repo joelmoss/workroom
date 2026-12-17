@@ -525,6 +525,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   }()
 
   let usesDashboard: Bool
+  @Published private(set) var dashboardFooter: DashboardFooter?
 
   @Published private(set) var snapshots: [CodingAgent: CodingAgentQuotaSnapshot] = [:]
   /// Every Claude account cswap manages, in slot order, or nil when cswap is not installed (or
@@ -627,7 +628,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
       pollTask = Task { [weak self] in
         let dashboard = await CodexBarDashboard.readOnce(executable: dashboardExecutable)
         guard let self, !Task.isCancelled else { return }
-        self.snapshots = dashboard?.summaries(at: self.now()) ?? [:]
+        self.dashboardFooter = dashboard.map(DashboardFooter.init)
         self.completedPollCount += 1
         self.pollTask = nil
         self.isPolling = false
