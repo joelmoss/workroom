@@ -111,6 +111,10 @@ of the exact commit. Record `git rev-parse HEAD` and each result, including skip
 at a time without test filters. PR checks select affected areas, and the scheduled Nightly UI
 workflow runs independently of publication.
 
+Run `unset WORKROOM_BIN WR_LINUX_DAEMON` in the validation shell so the CLI contract and remote
+tests use binaries built from this checkout. Keep an override only if you can verify and record
+that the supplied binary was built from the exact candidate commit.
+
 | Coverage | Run from the repository root |
 | --- | --- |
 | CI helpers and site | `make ci-scripts-test`, `make docs-check`, `make site-js-test` |
