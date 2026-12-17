@@ -4,6 +4,79 @@ import XCTest
 @testable import Workroom
 
 final class CodexBarDashboardTests: XCTestCase {
+  private func snapshot(_ providers: String) throws -> CodexBarDashboard {
+    let json = """
+      {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","staleAfterSeconds":180,
+       "host":{"refreshIntervalSeconds":0},"providers":\(providers)}
+      """
+    return try CodexBarDashboard.decode(Data(json.utf8))
+  }
+
+  func testMalformedProviderDoesNotHideHealthyProvidersOrUnfamiliarErrors() throws {
+    let result = try snapshot(
+      """
+      [{"id":"first","name":"First","enabled":true,"windows":[],"error":{"message":"Offline"}},
+       null, {"id":7}, {"id":"other","name":"Other","enabled":true,"error":"Failed","windows":[]},
+       {"id":"last","name":"Last","enabled":true,"windows":[{"kind":"weekly","usedPercent":42}]}]
+      """)
+    XCTAssertEqual(result.providers.map(\.id), ["first", "other", "last"])
+    XCTAssertTrue(result.hasMalformedProviders)
+    XCTAssertEqual(result.providers.first?.error?.message, "Offline")
+    XCTAssertNotNil(result.providers.first { $0.id == "other" }?.error)
+    XCTAssertEqual(result.providers.last?.windows.first?.usedPercent, 42)
+    XCTAssertThrowsError(try snapshot("{}"))
+  }
+
+  func testMalformedAccountsDoNotEraseSiblingsOrReportAnEmptyInventory() throws {
+    let result = try snapshot(
+      """
+      [{"id":"codex","name":"Codex","enabled":true,"source":"oauth","display":{"sortKey":0},
+        "windows":[],"accounts":[
+        {"id":"a","label":"A","active":true,"windows":[]},
+        {"id":12}, null, {"id":"b","label":"B","active":false,"windows":[]}]},
+       {"id":"bad","name":"Bad","enabled":true,"windows":[],"accounts":[false]},
+       {"id":"broken","name":"Broken","enabled":true,"windows":[],"accounts":{}},
+       {"id":"failed","name":"Failed","enabled":true,"windows":[],"accounts":[],
+        "accountsError":"Timed out"},
+       {"id":"empty","name":"Empty","enabled":true,"windows":[],"accounts":[]}]
+      """)
+    XCTAssertEqual(result.providers.map(\.id), ["codex", "bad", "broken", "failed", "empty"])
+    let codex = try XCTUnwrap(result.providers.first)
+    XCTAssertEqual(codex.accounts?.map(\.id), ["a", "b"])
+    for provider in result.providers.dropLast() {
+      guard case .partial = provider.inventory else {
+        return XCTFail("Incomplete inventory for \(provider.id) was not flagged")
+      }
+    }
+    for provider in result.providers.dropFirst().dropLast() {
+      XCTAssertNil(provider.accounts)
+    }
+    guard case .reported = result.providers.last?.inventory else {
+      return XCTFail("Expected a successfully reported empty inventory")
+    }
+    XCTAssertEqual(result.providers.last?.accounts?.count, 0)
+    XCTAssertNil(result.providers.last?.accountsError)
+  }
+
+  func testMalformedWindowsLeaveOtherQuotasAndAccountIDsIntact() throws {
+    let result = try snapshot(
+      """
+      [{"id":"codex","name":"Codex","enabled":true,"source":"oauth","display":{"sortKey":0},
+        "windows":[{"kind":"session","label":"Session","usedPercent":"bad"},
+                   {"kind":"weekly","label":"Weekly","usedPercent":20}],
+        "accounts":[{"id":"a","label":"A","active":true,"windows":[
+          {"kind":"session","usedPercent":0},null,{"kind":"weekly","resetAt":"bad"},
+          {"kind":"extra","usedPercent":72}]},
+          {"id":"b","label":"B","active":false,"windows":[{}]}]}]
+      """)
+    let provider = try XCTUnwrap(result.providers.first)
+    XCTAssertEqual(provider.windows.map(\.kind), ["weekly"])
+    let accounts = try XCTUnwrap(provider.accounts)
+    XCTAssertEqual(accounts.map(\.id), ["a", "b"])
+    XCTAssertEqual(accounts.first?.windows.compactMap(\.usedPercent), [0, 72])
+    XCTAssertEqual(accounts.last?.windows.count, 0)
+  }
+
   /// Synthetic dashboard-v1 output with saved Codex and claude-swap rows. The default Codex
   /// reading differs from both managed accounts, which have the same display label.
   func testMixedSnapshotKeepsEachReadingAndFailureWithItsOwnIdentity() throws {
@@ -51,6 +124,9 @@ final class CodexBarDashboardTests: XCTestCase {
       """
     let snapshot = try CodexBarDashboard.decode(Data(json.utf8))
     XCTAssertNil(snapshot.host.usageBarsShowUsed)
+    guard case .unavailable = snapshot.providers.first?.inventory else {
+      return XCTFail("A missing inventory must not imply account removal")
+    }
     XCTAssertNil(snapshot.providers.first?.accounts)
     XCTAssertEqual(snapshot.providers.last?.accounts?.count, 0)
     XCTAssertEqual(snapshot.providers.last?.error?.code, 2)
