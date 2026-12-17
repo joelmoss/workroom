@@ -23,7 +23,7 @@ final class ToolLogoRegistryTests: XCTestCase {
     let agents = [
       "opencode": "opencode", "pi": "pi", "gemini": "gemini", "amp": "amp", "aider": "aider",
       "cursor-agent": "cursor-agent", "copilot": "copilot", "qwen": "qwen", "droid": "droid",
-      "crush": "crush", "auggie": "auggie", "kiro-cli": "kiro",
+      "crush": "crush", "auggie": "auggie", "kiro-cli": "kiro", "omp": "omp",
     ]
     for (executable, id) in agents {
       XCTAssertEqual(

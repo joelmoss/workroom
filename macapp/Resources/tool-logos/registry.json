@@ -3,6 +3,7 @@
   { "id": "codex", "displayName": "Codex", "executables": ["codex"], "titles": ["codex"], "faviconSource": "https://openai.com" },
   { "id": "opencode", "displayName": "OpenCode", "executables": ["opencode"], "faviconSource": "https://opencode.ai" },
   { "id": "pi", "displayName": "Pi", "executables": ["pi"], "faviconSource": "https://pi.dev" },
+  { "id": "omp", "displayName": "Oh My Pi", "executables": ["omp"], "faviconSource": "https://omp.sh" },
   { "id": "gemini", "displayName": "Gemini CLI", "executables": ["gemini"], "faviconSource": "https://geminicli.com" },
   { "id": "amp", "displayName": "Amp", "executables": ["amp"], "faviconSource": "https://ampcode.com" },
   { "id": "aider", "displayName": "Aider", "executables": ["aider"], "faviconSource": "https://aider.chat/assets/icons" },
