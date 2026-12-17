@@ -8,6 +8,27 @@ struct CodexBarDashboard: Decodable, Sendable {
   let staleAfterSeconds: Int
   let host: Host
   let providers: [Provider]
+  let hasMalformedProviders: Bool
+
+  /// Decode each element in its own decoder so a failure consumes exactly that row. Keep the
+  /// distinction between a rejected row and an empty array, especially for account inventories.
+  private struct Row<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: Decoder) {
+      value = try? Value(from: decoder)
+    }
+  }
+
+  @propertyWrapper
+  struct QuotaWindows: Decodable, Sendable {
+    let wrappedValue: [Window]
+
+    init(from decoder: Decoder) {
+      let rows = try? [Row<Window>](from: decoder)
+      wrappedValue = rows?.compactMap(\.value) ?? []
+    }
+  }
 
   struct Host: Decodable, Sendable {
     let codexBarVersion: String?
@@ -19,27 +40,84 @@ struct CodexBarDashboard: Decodable, Sendable {
     let id: String
     let name: String
     let enabled: Bool
-    let source: String
-    let display: Display
+    let source: String?
+    let display: Display?
     let identity: Identity?
-    let windows: [Window]
+    @QuotaWindows var windows: [Window]
     /// Can reflect a service status change or an error, not necessarily a usage measurement.
     let updatedAt: Date?
     let error: ProviderError?
     let warnings: [String]?
-    /// A missing inventory isn't the same as a successful empty list.
-    let accounts: [Account]?
+    /// Dashboard v1 has no authoritative inventory. Even `.reported([])` cannot establish
+    /// removal. Keep the readable rows of a partial list without treating it as a replacement.
+    enum Inventory: Sendable {
+      case unavailable
+      case partial([Account])
+      case reported([Account])
+    }
+
+    let inventory: Inventory
     let accountsError: String?
+
+    var accounts: [Account]? {
+      switch inventory {
+      case .unavailable: nil
+      case .partial(let rows): rows.isEmpty ? nil : rows
+      case .reported(let rows): rows
+      }
+    }
+
+    private enum CodingKeys: CodingKey {
+      case id, name, enabled, source, display, identity, windows, updatedAt, error, warnings
+      case accounts, accountsError
+    }
+
+    init(from decoder: Decoder) throws {
+      let fields = try decoder.container(keyedBy: CodingKeys.self)
+      id = try fields.decode(String.self, forKey: .id)
+      name = try fields.decode(String.self, forKey: .name)
+      enabled = try fields.decode(Bool.self, forKey: .enabled)
+      source = try? fields.decode(String.self, forKey: .source)
+      display = try? fields.decode(Display.self, forKey: .display)
+      identity = try? fields.decode(Identity.self, forKey: .identity)
+      _windows = try fields.decode(QuotaWindows.self, forKey: .windows)
+      updatedAt = try? fields.decode(Date.self, forKey: .updatedAt)
+      error = try fields.decodeIfPresent(ProviderError.self, forKey: .error)
+      warnings = try? fields.decode([String].self, forKey: .warnings)
+
+      let diagnostic = try fields.decodeIfPresent(Row<String>.self, forKey: .accountsError)
+      accountsError = diagnostic?.value
+      do {
+        guard let rows = try fields.decodeIfPresent([Row<Account>].self, forKey: .accounts) else {
+          inventory = .unavailable
+          return
+        }
+        let valid = rows.compactMap(\.value)
+        let partial = diagnostic != nil || valid.count != rows.count
+        inventory = partial ? .partial(valid) : .reported(valid)
+      } catch {
+        inventory = .partial([])
+      }
+    }
   }
 
   struct Display: Decodable, Sendable {
-    let sortKey: Int
+    let sortKey: Int?
   }
 
   struct ProviderError: Decodable, Sendable {
-    let code: Int32
+    let code: Int32?
     let kind: String?
-    let message: String
+    let message: String?
+
+    private enum CodingKeys: CodingKey { case code, kind, message }
+
+    init(from decoder: Decoder) {
+      let fields = try? decoder.container(keyedBy: CodingKeys.self)
+      code = try? fields?.decode(Int32.self, forKey: .code)
+      kind = try? fields?.decode(String.self, forKey: .kind)
+      message = try? fields?.decode(String.self, forKey: .message)
+    }
   }
 
   struct Account: Decodable, Sendable {
@@ -48,7 +126,7 @@ struct CodexBarDashboard: Decodable, Sendable {
     let label: String
     let active: Bool
     let identity: Identity?
-    let windows: [Window]
+    @QuotaWindows var windows: [Window]
     let pace: Pace?
     let updatedAt: Date?
     let error: String?
@@ -71,7 +149,7 @@ struct CodexBarDashboard: Decodable, Sendable {
 
   struct Window: Decodable, Sendable {
     let kind: String
-    let label: String
+    let label: String?
     let usedPercent: Double?
     let remainingPercent: Double?
     let resetAt: Date?
@@ -93,7 +171,9 @@ struct CodexBarDashboard: Decodable, Sendable {
     generatedAt = try fields.decode(Date.self, forKey: .generatedAt)
     staleAfterSeconds = try fields.decode(Int.self, forKey: .staleAfterSeconds)
     host = try fields.decode(Host.self, forKey: .host)
-    providers = try fields.decode([Provider].self, forKey: .providers)
+    let rows = try fields.decode([Row<Provider>].self, forKey: .providers)
+    providers = rows.compactMap(\.value)
+    hasMalformedProviders = providers.count != rows.count
   }
 
   static func decode(_ data: Data) throws -> Self {
