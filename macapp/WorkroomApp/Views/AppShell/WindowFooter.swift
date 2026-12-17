@@ -8,6 +8,7 @@ struct WindowFooter: View {
   static let dividerGap: CGFloat = 24
 
   @Default(.usageInWindowFooter) private var showsUsage
+  @EnvironmentObject private var usage: CodingAgentUsageMonitor
   /// The free space between the usage row and the notifications button.
   @State private var gap: CGFloat = .infinity
   @Environment(\.themeTokens) private var tokens
@@ -15,7 +16,14 @@ struct WindowFooter: View {
   var body: some View {
     HStack(spacing: 20) {
       // Every coding agent's usage, whatever is running (#480).
-      if showsUsage { CodingAgentUsageRow() }
+      if showsUsage {
+        if usage.usesDashboard {
+          DashboardUsageRow(footer: usage.dashboardFooter, loading: usage.isPolling)
+            .layoutPriority(1)
+        } else {
+          CodingAgentUsageRow()
+        }
+      }
       Color.clear
         .frame(minWidth: 8, maxWidth: .infinity, maxHeight: 0)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { gap = $0 }

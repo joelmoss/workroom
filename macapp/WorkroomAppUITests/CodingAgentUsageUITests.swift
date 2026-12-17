@@ -8,12 +8,15 @@ final class CodingAgentUsageUITests: XCTestCase {
 
   private func launchedApp(
     agent: String? = nil, terminalTabs: Int? = nil, usageUnavailable: Bool = false,
-    dashboard: URL? = nil
+    dashboard: URL? = nil, scenario: String = "reset"
   ) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments += ["-WorkroomUITestFixture", "1", "-ApplePersistenceIgnoreState", "YES"]
     if let agent { app.launchArguments += ["-WorkroomUITestUsageCodingAgent", agent] }
-    if let dashboard { app.launchArguments += ["-WorkroomDashboardOnce", dashboard.path] }
+    if let dashboard {
+      app.launchArguments += ["-WorkroomDashboardOnce", dashboard.path]
+      app.launchEnvironment["WR_DASHBOARD_FIXTURE"] = scenario
+    }
     if let terminalTabs {
       app.launchArguments += ["-WorkroomUITestTerminalTabs", String(terminalTabs)]
     }
@@ -23,6 +26,66 @@ final class CodingAgentUsageUITests: XCTestCase {
     app.launch()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
     return app
+  }
+
+  func testDashboardGroupsAccountsAndKeepsHealthySiblings() throws {
+    let cli = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
+    let app = launchedApp(dashboard: cli, scenario: "mixed")
+    defer { app.terminate() }
+    let meters = app.descendants(matching: .any).matching(
+      identifier: "terminal.statusBar.codingAgentUsage")
+    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15))
+    let expected = [
+      ("Codex Default", "69% remaining"), ("Codex Account 1", "73% remaining"),
+      ("Codex Account 2", "37% remaining"), ("Claude Account 1", "86% remaining"),
+      ("Claude Account 2", "unavailable"), ("Claude Account 3", "58% remaining"),
+      ("Other", "39% remaining"),
+    ]
+    XCTAssertEqual(meters.count, expected.count)
+    var previous: CGFloat = 0
+    for (name, value) in expected {
+      let meter = meters.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+      XCTAssertTrue(meter.label.contains(value), meter.label)
+      XCTAssertFalse(meter.label.localizedCaseInsensitiveContains("private"))
+      XCTAssertGreaterThan(meter.frame.minX, previous)
+      previous = meter.frame.minX
+    }
+    meters.element(boundBy: 1).click()
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'Session 73% remaining'"))
+        .firstMatch.waitForExistence(timeout: 5))
+    let shot = XCTAttachment(screenshot: app.screenshot())
+    shot.name = "Grouped dashboard accounts"
+    shot.lifetime = .keepAlways
+    add(shot)
+    meters.element(boundBy: 1).click()
+    let window = app.windows.firstMatch
+    let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+    edge.click(forDuration: 0.3, thenDragTo: edge.withOffset(CGVector(dx: -900, dy: 0)))
+    XCTAssertEqual(meters.count, expected.count)
+    XCTAssertTrue(
+      meters.element(boundBy: 6).isHittable, "Last provider is clipped beside free space")
+    let narrow = XCTAttachment(screenshot: window.screenshot())
+    narrow.name = "Narrow dashboard"
+    narrow.lifetime = .keepAlways
+    add(narrow)
+  }
+
+  func testEmptyDashboardExplainsSetup() throws {
+    let cli = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
+    let app = launchedApp(dashboard: cli, scenario: "empty")
+    defer { app.terminate() }
+    let message = app.staticTexts.matching(
+      NSPredicate(format: "value CONTAINS 'Add accounts in CodexBar'")
+    ).firstMatch
+    XCTAssertTrue(message.waitForExistence(timeout: 15))
+    XCTAssertFalse(app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"].exists)
+    let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+    shot.name = "Empty dashboard"
+    shot.lifetime = .keepAlways
+    add(shot)
   }
 
   func testDashboardWindowMetersAcrossReset() throws {

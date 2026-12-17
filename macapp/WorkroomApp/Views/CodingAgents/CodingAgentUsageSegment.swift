@@ -273,9 +273,7 @@ struct CodingAgentUsageSegment: View {
     enableDeclined: Bool
   ) -> [CodingAgentUsageItem] {
     var items: [CodingAgentUsageItem] = []
-    if monitor.usesDashboard {
-      if let snapshot = monitor.snapshot(for: .claude) { items.append(.reading(snapshot)) }
-    } else if let accounts = monitor.claudeAccounts {
+    if let accounts = monitor.claudeAccounts {
       let labels = accountLabels(accounts.map(\.account))
       for usage in accounts {
         items.append(item(for: usage, labels: labels, pollFailure: monitor.pollFailures[.claude]))
