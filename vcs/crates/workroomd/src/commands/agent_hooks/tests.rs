@@ -1176,6 +1176,57 @@ case "$1" in
 esac
 "#;
 
+/// fails_when=a source pi lists relative to its agent folder is read from anywhere else, so the
+/// extension is installed again on every look; or a package from another folder is taken for it
+#[test]
+fn a_package_pi_lists_only_by_its_relative_source_is_found_from_the_agent_folder() {
+    let bench = bench_with_pi("agent-hooks-pi-relative");
+    let pi = bench.home.join(".pi/agent");
+    // As pi's settings keep a folder: relative to the agent folder, and no second line.
+    let lists = |source: &str| format!("#!/bin/sh\nprintf 'User packages:\\n  {source}\\n'\n");
+    super::install(&bench.machine(), CLI_OWNER);
+    let state = |bench: &Bench| {
+        of_the_extension(super::status(&bench.machine()))
+            .into_iter()
+            .find(|report| report.agent == "pi")
+            .map(|report| report.state)
+    };
+
+    script(
+        &bench.bin.join("pi"),
+        &lists("../../.local/share/workroom/pi-extension"),
+    );
+    assert_eq!(state(&bench), Some(State::Installed));
+
+    // The neighbouring property: the same name under another folder is not Workroom's.
+    fs::create_dir_all(pi.join("pi-extension")).unwrap();
+    script(&bench.bin.join("pi"), &lists("pi-extension"));
+    assert_eq!(state(&bench), Some(State::NotInstalled));
+}
+
+/// fails_when=a pi or oh-my-pi removal that cannot reach the program names the plugin's folder,
+/// which is Claude's and Codex's, as the one that stays
+#[test]
+fn a_removal_that_cannot_reach_pi_says_the_extension_folder_stays() {
+    let bench = bench_with_pi("agent-hooks-pi-unreached");
+    super::install(&bench.machine(), CLI_OWNER);
+    fs::remove_file(bench.bin.join("pi")).unwrap();
+    let reports = of_the_extension(super::remove(&bench.machine(), &Who::All));
+    assert_eq!(states(&reports)[0], State::ProgramMissing);
+    assert!(reports[0].kept);
+    assert_eq!(
+        reports[0].message.as_deref(),
+        Some(
+            "`pi` isn't on PATH; it was installed here, so it stays recorded, and the extension \
+             folder stays, until a removal can reach it"
+        )
+    );
+    assert!(folder_is_whole(
+        &bench.home.join(EXTENSION_FOLDER),
+        EXTENSION_FILES
+    ));
+}
+
 /// A stand-in `omp`, answering `plugin list --json` as oh-my-pi 19.4.8 does: a linked plugin by
 /// its package name, at the path it was linked from, on unless `fake-off` is there.
 const FAKE_OMP: &str = r#"#!/bin/sh
