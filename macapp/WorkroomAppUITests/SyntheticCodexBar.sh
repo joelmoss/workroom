@@ -29,7 +29,8 @@ case "${WR_DASHBOARD_FIXTURE:-reset}" in
      {"id":"codex-managed:2","active":false,"label":"Private",
       "windows":[{"kind":"weekly","usedPercent":63,"resetAt":"$later"}]}]},
   {"id":"other","name":"Other","enabled":true,
-   "windows":[{"kind":"daily","label":"Daily","remainingPercent":39}]}]}
+   "windows":[{"kind":"model-a","idle":true},{"kind":"model-b","idle":true},
+     {"kind":"daily","label":"Daily","remainingPercent":39}]}]}
 EOF
     exit
     ;;

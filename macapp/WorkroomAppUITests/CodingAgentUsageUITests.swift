@@ -35,7 +35,7 @@ final class CodingAgentUsageUITests: XCTestCase {
     defer { app.terminate() }
     let meters = app.descendants(matching: .any).matching(
       identifier: "terminal.statusBar.codingAgentUsage")
-    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15))
+    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15), "Missing dashboard meters")
     let expected = [
       ("Codex Default", "69% remaining"), ("Codex Account 1", "73% remaining"),
       ("Codex Account 2", "37% remaining"), ("Claude Account 1", "86% remaining"),
@@ -54,7 +54,7 @@ final class CodingAgentUsageUITests: XCTestCase {
     meters.element(boundBy: 1).click()
     XCTAssertTrue(
       app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'Session 73% remaining'"))
-        .firstMatch.waitForExistence(timeout: 5))
+        .firstMatch.waitForExistence(timeout: 5), "Missing managed Codex session details")
     let shot = XCTAttachment(screenshot: app.screenshot())
     shot.name = "Grouped dashboard accounts"
     shot.lifetime = .keepAlways
@@ -80,7 +80,7 @@ final class CodingAgentUsageUITests: XCTestCase {
     let message = app.staticTexts.matching(
       NSPredicate(format: "value CONTAINS 'Add accounts in CodexBar'")
     ).firstMatch
-    XCTAssertTrue(message.waitForExistence(timeout: 15))
+    XCTAssertTrue(message.waitForExistence(timeout: 15), "Missing empty dashboard guidance")
     XCTAssertFalse(app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"].exists)
     let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
     shot.name = "Empty dashboard"

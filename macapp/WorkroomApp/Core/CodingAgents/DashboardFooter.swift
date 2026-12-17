@@ -32,27 +32,27 @@ struct DashboardFooter: Sendable {
   }
 
   struct Window: Sendable {
-    let kind: String
+    let spokenLabel: String
     let title: String
     let reset: Date?
-    let idle: Bool
     let quota: CodingAgentQuotaWindow?
-    private let value: Double?
+    private let value: Double
 
     init?(_ row: CodexBarDashboard.Window, provider: String, showUsed: Bool) {
-      guard !row.kind.isEmpty else { return nil }
-      kind = row.kind
+      guard !row.kind.isEmpty, row.idle != true else { return nil }
+      let kind = row.kind
       reset = row.resetAt
-      idle = row.idle == true
+      let knownAgent = provider == "claude" || provider == "codex"
       switch kind {
-      case "session": title = "Session"
-      case "weekly": title = "Weekly"
-      default: title = row.label ?? kind.capitalized
-      }
-      if idle {
-        quota = nil
-        value = nil
-        return
+      case "session":
+        title = "Session"
+        spokenLabel = knownAgent ? "5h" : title
+      case "weekly":
+        title = "Weekly"
+        spokenLabel = "wk"
+      default:
+        title = row.label ?? kind.capitalized
+        spokenLabel = title
       }
       guard let used = row.usedPercent ?? row.remainingPercent.map({ 100 - $0 }),
         (0...100).contains(used)
@@ -63,7 +63,7 @@ struct DashboardFooter: Sendable {
         }
       }
       value = showUsed ? used : 100 - used
-      if let reset, ["claude", "codex"].contains(provider), ["session", "weekly"].contains(kind) {
+      if let reset, knownAgent, ["session", "weekly"].contains(kind) {
         quota = CodingAgentQuotaWindow(
           kind: kind == "session" ? .fiveHour : .weekly, usedPercentage: used,
           duration: kind == "session" ? 5 * 3600 : 7 * 86400, resetsAt: reset)
@@ -100,6 +100,9 @@ struct DashboardFooter: Sendable {
       if provider.error != nil || provider.accountsError != nil { incomplete = true }
 
       var entries: [Entry] = []
+      func displayWindows(_ rows: [CodexBarDashboard.Window]) -> [Window] {
+        rows.compactMap { Window($0, provider: provider.id, showUsed: used) }
+      }
       let accounts = provider.accounts ?? []
       // Dashboard v1's saved Codex and claude-swap adapters augment an independent ambient
       // reading, even with an active row. Expanded inventories project the selection instead.
@@ -108,9 +111,7 @@ struct DashboardFooter: Sendable {
           || (provider.id == "claude" && account.id.hasPrefix("claude-swap:"))
       }
       if ambient, provider.error == nil {
-        let windows = provider.windows.compactMap {
-          Window($0, provider: provider.id, showUsed: used)
-        }
+        let windows = displayWindows(provider.windows)
         if !windows.isEmpty {
           entries.append(
             Entry(
@@ -124,9 +125,7 @@ struct DashboardFooter: Sendable {
           incomplete = true
           continue
         }
-        let windows = account.windows.compactMap {
-          Window($0, provider: provider.id, showUsed: used)
-        }
+        let windows = displayWindows(account.windows)
         let failed = account.error != nil || windows.isEmpty
         if failed { incomplete = true }
         entries.append(
