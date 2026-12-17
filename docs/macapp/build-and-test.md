@@ -36,11 +36,15 @@ Stop if creating the temporary directory fails. A changed `HOME` alone doesn't r
 preferences or Application Support, and the bundled CLI may not inherit it. Isolating preferences
 alone still selects live services. See [runtime paths and suites](runtime.md).
 
-Check the PID, executable and launch arguments against the intended build. Confirm the seeded
-projects in fixture mode, or verify the disposable project roots and the CLI's effective
-`WORKROOM_CONFIG` before modifying live data in a VM. Repeat after a relaunch. Even a window
-query can restart a quit app without its fixture arguments. Check process exit from the shell
-rather than asking a harness to find the app.
+Before destructive actions and after every relaunch, check the PID, executable and launch
+arguments. In both fixture mode and a VM, verify that the project roots and the CLI's effective
+config path are disposable. Stop if you can't confirm either. Seeded projects don't prove
+isolation: fixtures use the live CLI by default. In a Debug fixture, check that the app sets
+`WORKROOM_CONFIG` under the temporary `HOME`. Release and Nightly use the VM user's shared
+`~/.config/workroom/config.json`.
+
+Even a window query can restart a quit app without its fixture arguments. Check process exit
+from the shell rather than asking a harness to find the app.
 
 **Seeing it as the owner does.** A window capture (⌘⇧4 then Space, `screencapture -l`) holds only the
 window's own pixels, so it never shows translucency, and the VM's screenshots come from another
