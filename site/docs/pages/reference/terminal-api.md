@@ -801,7 +801,7 @@ Its `result`:
 
 ### `session.hold`
 
-A coding agent's `PermissionRequest` hook asks Workroom to hold the request until the app answers it: Claude Code's or Codex's hook input, whole, as `workroom hook claude|codex` sends it. Answered once, when the hold ends, with the decision the hook prints, or null for none, so the program's own prompt asks: at once when no Workroom app can answer (none subscribed to its program status to answer, which an app does only with Agents on in Settings ▸ Labs; an app merely attached doesn't count), and when the request is answered in the terminal, released, replaced by a newer one, its last app goes, or `deadline_ms` passes. A request a Codex Always allow already allows is allowed at once. The caller is the session the hook's process runs in, never the one its `caller` names: a hook outside every session's process tree is `TargetNotFound`.
+A coding agent's `PermissionRequest` hook asks Workroom to hold the request until the app answers it: Claude Code's or Codex's hook input, whole, as `workroom hook claude|codex` sends it, or an approval oh-my-pi asks for, written the same way by Workroom's extension, as `workroom hook omp` sends it. Answered once, when the hold ends, with the decision the hook prints, or null for none, so the program's own prompt asks: at once when no Workroom app can answer (none subscribed to its program status to answer, which an app does only with Agents on in Settings ▸ Labs; an app merely attached doesn't count), and when the request is answered in the terminal, released, replaced by a newer one, its last app goes, or `deadline_ms` passes. A request a Codex Always allow already allows is allowed at once. The caller is the session the hook's process runs in, never the one its `caller` names: a hook outside every session's process tree is `TargetNotFound`.
 
 Since revision 3.
 
@@ -810,8 +810,8 @@ Since revision 3.
 | Field | Type | Required | Description |
 | ----- | ---- | -------- | ----------- |
 | `deadline_ms` | integer | yes | When the hook gives up, in milliseconds since the Unix epoch: its timeout less 5 s. The hold answers no decision then. At most 600 s from now is held. At least 0. |
-| `payload` | object | yes | The hook's input, the JSON the program wrote to its stdin, whole. |
-| `program` | string | yes | The program whose `PermissionRequest` hook asks: Claude Code or Codex. One of `claude`, `codex`. |
+| `payload` | object | yes | The hook's input, the JSON the program wrote to its stdin, whole. oh-my-pi's is written by Workroom's extension in the same shape, with `approval`: `text`, what its own dialog shows, and `session`, its label for approving the tool for the session, when it offers to. |
+| `program` | string | yes | The program that asks: Claude Code or Codex, through its `PermissionRequest` hook, or oh-my-pi, through Workroom's extension. One of `claude`, `codex`, `omp`. |
 
 **Result**
 
@@ -819,6 +819,7 @@ Since revision 3.
 | ----- | ---- | -------- | ----------- |
 | `decision` | object or null | yes | What the hook prints under `hookSpecificOutput.decision`, or null for no decision: nobody could answer, the request was answered in the terminal, released, replaced by a newer one, or ran out of time, and the program's own prompt asks. |
 | `decision.behavior` | string | yes | One of `allow`, `deny`. |
+| `decision.answer` | string |  | Nightly only. oh-my-pi's Always allow: its own answer for the rest of the session, which Workroom's extension gives it. One of `session`. |
 | `decision.message` | string |  | With `deny`: what the program is told. |
 | `decision.updatedInput` | object |  | A question's answer: the tool's input with `answers`. |
 | `decision.updatedPermissions` | array of any |  | Claude Code's Always allow: its own suggestions, for this session only. |

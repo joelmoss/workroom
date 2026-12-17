@@ -1,11 +1,14 @@
 //! A coding agent's permission request, held until Workroom answers it (ADR 0084, #770).
 //!
 //! Claude Code and Codex run `workroom hook claude|codex` on `PermissionRequest`, which asks the
-//! daemon to hold the request (`session.hold`, `crate::terminal::api::hold`). While it is held,
-//! the session's program status store keeps it as [`Held`], sent as `held` in the `status` event,
-//! and the app answers it with the ProgramStatus service's `answer`: the daemon builds the
-//! program's decision ([`decision`]) and hands it to the hook, which prints it. Every other way a
-//! hold ends gives the hook no decision, so the program's own prompt takes over.
+//! daemon to hold the request (`session.hold`, `crate::terminal::api::hold`); Workroom's
+//! extension for oh-my-pi runs `workroom hook omp` with each approval oh-my-pi asks the user for,
+//! written as a `PermissionRequest`. While it is held, the session's program status store keeps
+//! it as [`Held`], sent as `held` in the `status` event, and the app answers it with the
+//! ProgramStatus service's `answer`: the daemon builds the program's decision ([`decision`]) and
+//! hands it to the hook, which prints it (the extension gives oh-my-pi its answer from that).
+//! Every other way a hold ends gives the hook no decision, so the program's own prompt takes
+//! over.
 //!
 //! **One way out.** A hold ends exactly once, through `Store::end_hold`, under the session's
 //! shadow lock: an answer, a release (the app's, the terminal's answer seen in program status or
@@ -21,11 +24,16 @@
 //! with `updatedPermissions`, so for Codex the daemon keeps a [`Rule`]: a later request in the
 //! same Codex conversation with the same tool and identical input is allowed without holding,
 //! until that conversation ends or starts again, another is taken up, or the Labs switch turns off
-//! (`release {all: true}`).
+//! (`release {all: true}`). oh-my-pi offers its own choice of approving a tool for the session,
+//! which always covers more than the request, so `alwaysScope` carries its label for it less
+//! the verb ("bash for this session") and Always allow answers with that choice
+//! (`session_approval`); a prompt that offers none, or only its file and folder grants, whose
+//! labels don't say which they cover, gets no Always allow.
 //!
 //! **What is asked, whole.** `summary` is one line; `detail` ([`detail`]) is the request's full
 //! text for the app to show: a shell command whole, an edit's path and strings, a write's content,
-//! a patch, up to [`MAX_DETAIL`] bytes, saying when it was cut.
+//! a patch, up to [`MAX_DETAIL`] bytes, saying when it was cut. oh-my-pi's is the text of its own
+//! dialog (`dialog`): the tool, why it asks and the call's details.
 //!
 //! Never carried by a hand-off: the hook's connection dies with the old program, and the hook
 //! takes that end of stream as no decision. The rules are carried, as the rest of the store is.
@@ -328,8 +336,8 @@ pub fn request(
     let input = payload.get("tool_input").cloned().unwrap_or(Value::Null);
     let rule = match program {
         Program::Codex => Rule::of(payload),
-        // pi and oh-my-pi send no `PermissionRequest` (`Program::extends`): were one to come, it
-        // is held as Claude Code's is, with no Always allow.
+        // Claude Code and oh-my-pi keep what they always allow themselves. pi asks for nothing
+        // (`Program::holds`): were a request of its to come, it is held with no Always allow.
         Program::Claude | Program::Pi | Program::Omp => None,
     };
     let suggestions: Vec<Value> = match (program, payload.get("permission_suggestions")) {
@@ -380,14 +388,15 @@ pub fn request(
         (Kind::Question, _) => None,
         // The daemon's own rule: this conversation, tool and input exactly.
         (Kind::Permission, Program::Codex) => rule.is_some().then_some((ALWAYS_ALLOW, None)),
-        (Kind::Permission, Program::Claude | Program::Pi | Program::Omp) => {
-            always(&suggestions, tool, &input)
+        (Kind::Permission, Program::Claude | Program::Pi) => always(&suggestions, tool, &input),
+        (Kind::Permission, Program::Omp) => {
+            session_approval(payload).map(|scope| (ALWAYS_ALLOW, Some(scope)))
         }
     }
     .map_or((None, None), |(label, scope)| (Some(label), scope));
     let detail = match kind {
         Kind::Question => None,
-        Kind::Permission => detail(tool, &input),
+        Kind::Permission => dialog(program, payload).or_else(|| detail(tool, &input)),
     };
     let ran = Fingerprint::of(&input);
     let session_id = payload
@@ -543,7 +552,8 @@ fn scope(items: &[String]) -> String {
 }
 
 /// The full text of a permission request for `tool` with `input`, for the app to show beside
-/// its one-line summary: a shell command whole (Claude's `Bash`, Codex's shell tools); an edit's
+/// its one-line summary: a shell command whole (Claude's `Bash`, Codex's shell tools, oh-my-pi's
+/// `bash` when its own dialog's text is missing); an edit's
 /// path, then its old and new strings (`Edit`, each of `MultiEdit`'s); a write's path, then its
 /// content; an `apply_patch` patch; any other tool's input as indented JSON (a fetch's prompt, an
 /// MCP tool's arguments), none for an empty one. Line breaks kept, the rest made safe as a
@@ -558,7 +568,7 @@ pub fn detail(tool: &str, input: &Value) -> Option<Detail> {
         format!("Replace{every}:\n{old}\n\nWith:\n{new}")
     };
     let text = match tool {
-        "Bash" | "shell" | "exec_command" | "local_shell" => match input.get("command") {
+        "Bash" | "bash" | "shell" | "exec_command" | "local_shell" => match input.get("command") {
             Some(Value::Array(words)) => Some(
                 words
                     .iter()
@@ -645,7 +655,7 @@ pub fn decision(held: &Held, answer: Answer) -> Result<(Value, Option<Rule>), &'
         (_, Answer::Deny) => Ok((json!({"behavior": "deny", "message": DENIED}), None)),
         (Kind::Permission, Answer::Allow) => Ok((json!({"behavior": "allow"}), None)),
         (Kind::Permission, Answer::Always) if held.always_label.is_some() => match held.program {
-            Program::Claude | Program::Pi | Program::Omp => {
+            Program::Claude | Program::Pi => {
                 let permissions: Vec<Value> = held
                     .suggestions
                     .iter()
@@ -663,6 +673,8 @@ pub fn decision(held: &Held, answer: Answer) -> Result<(Value, Option<Rule>), &'
                 ))
             }
             Program::Codex => Ok((json!({"behavior": "allow"}), held.rule.clone())),
+            // Its own choice for the session, which its extension answers the approval with.
+            Program::Omp => Ok((json!({"behavior": "allow", "answer": "session"}), None)),
         },
         (Kind::Question, Answer::Option(index)) if held.answerable => {
             // The label as the program gave it, not the sanitised one the app was shown.
@@ -687,6 +699,30 @@ pub fn decision(held: &Held, answer: Answer) -> Result<(Value, Option<Rule>), &'
         }
         _ => Err(NOT_OFFERED),
     }
+}
+
+/// What oh-my-pi's Always allow covers, when its prompt offers approving the tool for the session
+/// (`approval.session`, its label for that choice: "Approve bash for this session"): later calls
+/// of the same tool, so always more than this request, said in its own words less the verb
+/// ("bash for this session"). None when it offers no such choice: a critical command or a
+/// `tools.approval` rule that asks every time, or its Ask and remember mode, which offers grants
+/// of a file or a folder whose labels don't say which ("Approve File").
+fn session_approval(payload: &Value) -> Option<String> {
+    let label = payload.pointer("/approval/session")?.as_str()?;
+    let said = scope(&[label.strip_prefix("Approve ").unwrap_or(label).to_string()]);
+    (!said.is_empty()).then_some(said)
+}
+
+/// The text of oh-my-pi's own dialog for a request (`approval.text`: the tool, why it asks, and
+/// the call's details as it will run), made safe and cut as [`detail`]'s is. None for another
+/// program's request, or one without it.
+fn dialog(program: Program, payload: &Value) -> Option<Detail> {
+    if program != Program::Omp {
+        return None;
+    }
+    let text = payload.pointer("/approval/text")?.as_str()?;
+    let (text, truncated) = sanitize_lines(text, MAX_DETAIL);
+    (!text.trim().is_empty()).then_some(Detail { text, truncated })
 }
 
 /// Whether a `PostToolUse` or `PostToolUseFailure` input is the held tool's: the same

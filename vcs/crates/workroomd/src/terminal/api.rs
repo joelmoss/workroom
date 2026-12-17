@@ -554,7 +554,9 @@ pub const METHODS: &[Method] = &[
         name: hold::NAME,
         summary: "A coding agent's `PermissionRequest` hook asks Workroom to hold the request \
                   until the app answers it: Claude Code's or Codex's hook input, whole, as \
-                  `workroom hook claude|codex` sends it. Answered once, when the hold ends, with \
+                  `workroom hook claude|codex` sends it, or an approval oh-my-pi asks for, \
+                  written the same way by Workroom's extension, as `workroom hook omp` sends \
+                  it. Answered once, when the hold ends, with \
                   the decision the hook prints, or null for none, so the program's own prompt \
                   asks: at once when no Workroom app can answer (none subscribed to its \
                   program status to answer, which an app does only with Agents on in \

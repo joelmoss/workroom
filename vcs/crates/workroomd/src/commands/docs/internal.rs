@@ -966,15 +966,17 @@ fn hidden_commands() -> Vec<(String, &'static Command)> {
     out
 }
 
-/// The hidden commands no stable release has yet: their sections end with `{nightly}`.
-const NIGHTLY_HIDDEN: &[&str] = &[];
+/// The hidden commands no stable release has yet, and the subcommands new to one a stable release
+/// has, each by its path: their sections end with `{nightly}`.
+const NIGHTLY_HIDDEN: &[&str] = &["hook pi", "hook omp"];
 
 /// A hidden command's section at `path`, with `app` saying when the app runs it, and its
 /// subcommands' below it.
 fn hidden_section(command: &Command, path: &str, app: &str, sub: bool) -> String {
     let level = if sub { "####" } else { "###" };
-    // A command no stable release has yet is marked Nightly; its subcommands sit inside its mark.
-    let nightly = if !sub && NIGHTLY_HIDDEN.contains(&path) {
+    // A command no stable release has yet is marked Nightly, and its subcommands sit inside its
+    // mark; a subcommand is marked itself when it is the one that is new.
+    let nightly = if NIGHTLY_HIDDEN.contains(&path) {
         " {nightly}"
     } else {
         ""
@@ -1255,7 +1257,8 @@ const STREAM_EVENTS: &[StreamEvent] = &[
     StreamEvent {
         heading: "ProgramStatus `status` held",
         says: "A `status` event's `held`: the permission request or question a coding agent's \
-               `PermissionRequest` hook asked Workroom to hold (the terminal API's \
+               `PermissionRequest` hook, or Workroom's extension for an approval oh-my-pi asks \
+               for, asked Workroom to hold (the terminal API's \
                `session.hold`), until `answer` answers it or it ends with no decision. It ends \
                when the terminal answers it (program status leaves `blocked`, or the tool's \
                `PostToolUse` or `PostToolUseFailure` arrives), a newer request replaces it, its \
@@ -1268,7 +1271,7 @@ const STREAM_EVENTS: &[StreamEvent] = &[
                 "Names this request, for `answer`; random, so one from before a hand-off never \
                  answers the next.",
             ),
-            ("program", "`claude` or `codex`."),
+            ("program", "`claude`, `codex` or `omp`."),
             (
                 "sessionId",
                 "The conversation that asked (its `session_id`), or null when it named none. It \
@@ -1301,7 +1304,8 @@ const STREAM_EVENTS: &[StreamEvent] = &[
             (
                 "alwaysLabel",
                 "What the Always allow button says, or null when it isn't offered: `Always \
-                 allow` for Claude Code's rules and for Codex, `Allow all edits` for Claude \
+                 allow` for Claude Code's rules, for Codex and for oh-my-pi's approval of a \
+                 tool for the session, `Allow all edits` for Claude \
                  Code's switch to accepting edits. It allows for this session only.",
             ),
             (
@@ -1312,15 +1316,18 @@ const STREAM_EVENTS: &[StreamEvent] = &[
                  it writes them, joined with \", \" (such as `Bash(git commit:*)` or \
                  `WebFetch(domain:example.com)`), or `every edit this session` for Allow all \
                  edits, with `; access to <directories>` when it adds any. Rules past 2 KiB are \
-                 counted (`, and 2 more`), never left out unsaid.",
+                 counted (`, and 2 more`), never left out unsaid. For oh-my-pi, its own label \
+                 for approving the tool for the session, less the verb (such as `bash for this \
+                 session`).",
             ),
             (
                 "detail",
                 "The request's full text, `{text, truncated}`, or null when the summary says it \
                  all (a question): a shell command whole; an edit's path, then what it replaces \
                  and with what; a write's path, then its content; an `apply_patch` patch; any \
-                 other tool's input as indented JSON. Line breaks are kept; it is cut at 16 KiB \
-                 on a character boundary, `truncated` saying so.",
+                 other tool's input as indented JSON. For oh-my-pi, the text of its own approval \
+                 dialog: the tool, why it asks and the call's details. Line breaks are kept; it \
+                 is cut at 16 KiB on a character boundary, `truncated` saying so.",
             ),
             (
                 "at",

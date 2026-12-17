@@ -720,10 +720,10 @@ fn each_pi_event_keeps_what_claude_codes_does() {
 }
 
 /// Value: protects=the four programs' names read back as themselves, on the wire and in the CLI,
-/// and only pi and oh-my-pi are the ones with no permission hook; fails_when=a program is added
-/// to the enum without its name, a name stops parsing, the wire name differs from the CLI's, or
-/// Claude Code or Codex is taken for a program whose requests are never held; why_new=pi and
-/// oh-my-pi are new programs; seam=none
+/// only pi and oh-my-pi report through the extension, and only pi's requests are never held;
+/// fails_when=a program is added to the enum without its name, a name stops parsing, the wire
+/// name differs from the CLI's, Claude Code's, Codex's or oh-my-pi's requests stop being held, or
+/// pi, which asks for nothing, is held for; why_new=pi and oh-my-pi are new programs; seam=none
 #[test]
 fn every_program_is_named_as_it_is_read() {
     assert_eq!(Program::ALL.map(Program::name), Program::NAMES);
@@ -738,6 +738,7 @@ fn every_program_is_named_as_it_is_read() {
             program.extends(),
             matches!(program, Program::Pi | Program::Omp)
         );
+        assert_eq!(program.holds(), program != Program::Pi);
     }
     assert_eq!(Program::named("Pi"), None);
     let home = Path::new("/h");
