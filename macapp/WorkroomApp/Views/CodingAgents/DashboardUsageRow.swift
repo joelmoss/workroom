@@ -27,9 +27,9 @@ struct DashboardUsageRow: View {
   }
 
   private func groups(_ footer: DashboardFooter, now: Date, width: CGFloat) -> some View {
-    HStack(spacing: 20) {
+    HStack(spacing: Spacing.xxl) {
       ForEach(footer.groups) { group in
-        HStack(spacing: 6) {
+        HStack(spacing: Spacing.s) {
           switch group.id {
           case "claude": CodingAgentUsageSegment.logo(.claude)
           case "codex": CodingAgentUsageSegment.logo(.codex)
@@ -43,7 +43,7 @@ struct DashboardUsageRow: View {
         }
       }
       if footer.partial {
-        Image(systemName: "exclamationmark.triangle")
+        WarningGlyph()
           .help("Some CodexBar readings are unavailable.")
           .accessibilityLabel("Some CodexBar readings are unavailable.")
       }
@@ -66,7 +66,7 @@ private struct DashboardMeter: View {
 
   private func value(_ window: DashboardFooter.Window, at date: Date) -> String {
     guard let percentage = window.percentage(at: date) else {
-      return window.idle ? "idle" : "reset"
+      return "reset"
     }
     return "\(Int(percentage.rounded()))% \(showUsed ? "used" : "remaining")"
   }
@@ -75,13 +75,7 @@ private struct DashboardMeter: View {
     var parts = ["\(name) quota"]
     if entry.failed { parts.append("Latest reading unavailable") }
     for window in entry.windows {
-      let label =
-        switch window.kind {
-        case "session" where group.id == "codex" || group.id == "claude": "5h"
-        case "weekly": "wk"
-        default: window.title
-        }
-      parts.append("\(label) quota \(value(window, at: now))")
+      parts.append("\(window.spokenLabel) quota \(value(window, at: now))")
     }
     parts.append(entry.age(at: now))
     return parts.joined(separator: ". ")
@@ -91,7 +85,7 @@ private struct DashboardMeter: View {
     Button {
       open.toggle()
     } label: {
-      HStack(spacing: 6) {
+      HStack(spacing: Spacing.s) {
         if group.entries.count > 1 {
           Text(entry.shortLabel)
         }
@@ -146,7 +140,7 @@ private struct DashboardMeter: View {
       }
       ForEach(entry.windows.indices, id: \.self) { index in
         let window = entry.windows[index]
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Spacing.s) {
           HStack {
             Text("\(window.title) \(value(window, at: date))").fontWeight(.semibold)
             Spacer()
@@ -161,7 +155,7 @@ private struct DashboardMeter: View {
             if let quota = window.quota {
               Text(quota.pace(at: date).accessibilityDescription).font(.caption)
             }
-          } else if !window.idle {
+          } else {
             Text("Nothing read since the reset").font(.caption)
           }
         }

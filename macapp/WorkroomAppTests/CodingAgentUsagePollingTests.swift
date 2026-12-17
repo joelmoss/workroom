@@ -136,7 +136,9 @@ final class CodingAgentUsagePollingTests: XCTestCase {
         {"id":"other","name":"Other","enabled":true,"display":{"sortKey":2},
          "windows":[{"kind":"daily","usedPercent":81}],"accounts":[
            {"id":"same","label":"Work","identity":{"accountEmail":"same@example.org"},
-            "active":false,"windows":[{"kind":"daily","usedPercent":0}]},
+            "active":false,"windows":[{"kind":"model-a","idle":true},
+              {"kind":"model-b","idle":true},{"kind":"daily","usedPercent":0},
+              {"kind":"monthly","usedPercent":23}]},
            {"id":"selected","label":"Work","identity":{"accountEmail":"same@example.org"},
             "active":true,"windows":[{"kind":"daily","usedPercent":81}]}]},
         {"id":"codex","name":"Codex","enabled":true,"display":{"sortKey":1},
@@ -153,6 +155,7 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     XCTAssertEqual(Set(entries.map(\.id)).count, 3)
     XCTAssertTrue(entries.allSatisfy { $0.measuredAt == nil })
     XCTAssertEqual(entries.compactMap { $0.windows.first?.percentage(at: now) }, [15, 0, 81])
+    XCTAssertEqual(entries[1].windows.compactMap { $0.percentage(at: now) }, [0, 23])
     XCTAssertTrue(footer.partial)
   }
 
