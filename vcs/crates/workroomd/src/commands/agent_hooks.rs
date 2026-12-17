@@ -618,23 +618,28 @@ impl Ready {
         })
     }
 
-    /// What the profile has, from the program's own lists.
-    fn found(&self, agent: Program, folder: &Path) -> Result<Found, String> {
+    /// What the profile at `profile` has, from the program's own lists.
+    fn found(&self, agent: Program, profile: &Path, folder: &Path) -> Result<Found, String> {
         match agent {
             Program::Claude | Program::Codex => self.found_plugin(agent, folder),
-            Program::Pi => self.found_pi_package(folder),
+            Program::Pi => self.found_pi_package(profile, folder),
             Program::Omp => self.found_omp_plugin(folder),
         }
     }
 
     /// pi's packages (`pi list`, which has no `--json`): each is a line holding its source, then
-    /// one holding where it is installed. Installed when either is the folder.
-    fn found_pi_package(&self, folder: &Path) -> Result<Found, String> {
+    /// one holding where it is installed. Installed when either is the folder. pi keeps a folder's
+    /// source relative to the agent folder, so a relative one is read from `profile`, never from
+    /// wherever this runs.
+    fn found_pi_package(&self, profile: &Path, folder: &Path) -> Result<Found, String> {
         let listed = self.run(Program::Pi, &["list"])?;
         let installed = listed.lines().any(|line| {
             let line = line.trim();
-            let source = line.strip_suffix(" (filtered)").unwrap_or(line);
-            same_path(Path::new(source), folder)
+            let source = Path::new(line.strip_suffix(" (filtered)").unwrap_or(line));
+            if source.as_os_str().is_empty() {
+                return false;
+            }
+            same_path(&profile.join(source), folder)
         });
         Ok(if installed {
             Found::Ours {
@@ -838,7 +843,7 @@ fn install_one(machine: &Machine, target: &Target, folder: &Path) -> Done {
         report: target.report(State::Failed, false, Some(why)),
         ours: false,
     };
-    let found = match ready.found(agent, folder) {
+    let found = match ready.found(agent, &target.profile, folder) {
         Ok(found) => found,
         Err(why) => return failed(why),
     };
@@ -963,8 +968,12 @@ pub(super) fn remove(machine: &Machine, who: &Who) -> Ran {
                 report.kept = left.has(&target);
                 if report.state == State::ProgramMissing && report.kept {
                     let why = report.message.take().unwrap_or_default();
+                    let kept = match Kit::of(target.agent) {
+                        Kit::Plugin => "plugin",
+                        Kit::Extension => "extension",
+                    };
                     report.message = Some(format!(
-                        "{why}; it was installed here, so it stays recorded, and the plugin \
+                        "{why}; it was installed here, so it stays recorded, and the {kept} \
                          folder stays, until a removal can reach it"
                     ));
                 }
@@ -981,7 +990,7 @@ fn remove_one(machine: &Machine, target: &Target, folder: &Path) -> Report {
         Ok(ready) => ready,
         Err(report) => return report,
     };
-    let installed = match ready.found(agent, folder) {
+    let installed = match ready.found(agent, &target.profile, folder) {
         Err(why) => return target.report(State::Failed, false, Some(why)),
         Ok(Found::Absent | Found::Elsewhere(_)) => {
             return target.report(State::NotInstalled, false, None);
@@ -1024,7 +1033,7 @@ pub(super) fn status(machine: &Machine) -> Ran {
                 Ok(ready) => ready,
                 Err(report) => return report,
             };
-            match ready.found(agent, &folder) {
+            match ready.found(agent, &target.profile, &folder) {
                 Err(why) => target.report(State::Failed, false, Some(why)),
                 Ok(Found::Elsewhere(at)) => {
                     target.report(State::Failed, false, Some(elsewhere(agent, &at)))
