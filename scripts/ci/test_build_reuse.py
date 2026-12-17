@@ -38,6 +38,13 @@ class PrePushTests(unittest.TestCase):
         self.assertIn("cli-archives_test.sh", skips)
         self.assertEqual(set(plan("docs/design.md")), {"ci-scripts-test", "docs-site-check"})
 
+    def test_guidance_changes_run_instruction_checks_without_builds(self):
+        for path in ("AGENTS.md", "macapp/AGENTS.md", ".claude/skills",
+                     ".agents/skills/building-macapp/SKILL.md", "docs/agents/domain.md",
+                     "docs/macapp/ui.md", "docs/adr/0100-example.md"):
+            with self.subTest(path=path):
+                self.assertEqual(set(plan(path)), {"ci-scripts-test", "docs-site-check"})
+
     def test_selectors_reach_the_gates_and_mixed_inputs_widen_them(self):
         test = "vcs/crates/workroomd/tests/run_session.rs"
         package = "macapp/Packages/HostDrivers/Tests/Example.swift"
