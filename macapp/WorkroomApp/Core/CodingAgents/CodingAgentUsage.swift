@@ -503,7 +503,21 @@ final class CodingAgentUsageMonitor: ObservableObject {
   /// (issue #172) injects it too — environment does not cross an `NSHostingView`, so that window has
   /// to reach the same instance by name rather than inherit it. Tests keep building their own with
   /// injected roots; nothing forces them through this.
-  static let shared = CodingAgentUsageMonitor()
+  static let shared: CodingAgentUsageMonitor = {
+    #if DEBUG
+      // Require a deliberate launch argument, never a persisted preference.
+      let arguments = CommandLine.arguments
+      if UITestFixture.fixtureFlag, !seedsUsage,
+        let index = arguments.firstIndex(of: "-WorkroomDashboardOnce"),
+        let path = arguments.dropFirst(index + 1).first, path.hasPrefix("/")
+      {
+        return CodingAgentUsageMonitor(dashboardExecutable: URL(fileURLWithPath: path))
+      }
+    #endif
+    return CodingAgentUsageMonitor()
+  }()
+
+  let usesDashboard: Bool
 
   @Published private(set) var snapshots: [CodingAgent: CodingAgentQuotaSnapshot] = [:]
   /// Every Claude account cswap manages, in slot order, or nil when cswap is not installed (or
@@ -587,6 +601,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
     now: @escaping () -> Date = Date.init, startAutomatically: Bool = true,
     pollers: CodingAgentUsagePollers = .live, pollInterval: TimeInterval = defaultPollInterval,
     initialPollDelay: TimeInterval = 1,
+    dashboardExecutable: URL? = nil,
     pollingEnabled: @escaping @MainActor () -> Bool = {
       Defaults[.usageInWindowFooter] || Defaults[.usageInPaneFooter]
     }
@@ -599,6 +614,19 @@ final class CodingAgentUsageMonitor: ObservableObject {
     self.startAutomatically = startAutomatically
     self.initialPollDelay = initialPollDelay
     self.pollingEnabled = pollingEnabled
+    usesDashboard = dashboardExecutable != nil
+    if let dashboardExecutable {
+      isPolling = true
+      pollTask = Task { [weak self] in
+        let dashboard = await CodexBarDashboard.readOnce(executable: dashboardExecutable)
+        guard let self, !Task.isCancelled else { return }
+        self.snapshots = dashboard?.summaries(at: self.now()) ?? [:]
+        self.completedPollCount += 1
+        self.pollTask = nil
+        self.isPolling = false
+      }
+      return
+    }
     #if DEBUG
       if let fixture = UITestFixture.usageSnapshot {
         snapshots[fixture.backend] = fixture
@@ -626,10 +654,18 @@ final class CodingAgentUsageMonitor: ObservableObject {
     }
   }
 
+  /// The shared monitor outlives the last window, so fixture quit cannot rely on deinit.
+  func cancelDashboardRead() {
+    guard usesDashboard else { return }
+    pollTask?.cancel()
+    pollTask = nil
+    isPolling = false
+  }
+
   /// A displayed workroom window starts the app-wide cadence once. Local file readings can load sooner;
   /// only the two external usage processes wait until the first display and its short grace period.
   func startPollingAfterDisplay() {
-    guard startAutomatically, pollTimer == nil else { return }
+    guard !usesDashboard, startAutomatically, pollTimer == nil else { return }
     let timer = Timer(timeInterval: pollInterval, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.poll() }
     }
@@ -662,7 +698,8 @@ final class CodingAgentUsageMonitor: ObservableObject {
   /// or no footer shows usage. The timer, footer settings and an opened usage popover call this;
   /// file events and new segments call `refresh`, which never starts either process.
   func poll() {
-    guard !Self.seedsUsage, !AppEnvironment.isUILaunch, pollTask == nil, pollingEnabled()
+    guard !usesDashboard, !Self.seedsUsage, !AppEnvironment.isUILaunch, pollTask == nil,
+      pollingEnabled()
     else { return }
     // An explicit refresh supersedes the pending automatic read, including the first one.
     pollTimer?.fireDate = Date(timeIntervalSinceNow: pollInterval)
@@ -715,7 +752,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   func refresh() {
     // A seeded agent title is a model-only UI fixture. Never replace its deterministic snapshot
     // (including the intentional unavailable case) by reading the developer's real provider files.
-    guard !Self.seedsAgentTitle, !AppEnvironment.isUILaunch else { return }
+    guard !usesDashboard, !Self.seedsAgentTitle, !AppEnvironment.isUILaunch else { return }
     refreshTask?.cancel()
     activeRead?.cancel()
     let cancellation = ReadCancellation()

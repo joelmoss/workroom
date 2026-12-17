@@ -1,4 +1,6 @@
 import Foundation
+import WorkroomDomain
+import WorkroomSystem
 
 /// The quota fields of a full `codexbar dashboard --no-cost` snapshot. Keep provider summaries
 /// separate from account rows: the default login can be distinct from every managed account.
@@ -9,6 +11,56 @@ struct CodexBarDashboard: Decodable, Sendable {
   let host: Host
   let providers: [Provider]
   let hasMalformedProviders: Bool
+
+  /// Explicit development read only. Even with costs disabled this can prompt for credentials.
+  static func readOnce(executable: URL) async -> Self? {
+    guard let minimum = SemanticVersion("0.87.0"),
+      case .found(let installation) = await CodexBarInstallation.discover(
+        minimum: minimum, selected: executable, running: [], installed: []),
+      !Task.isCancelled
+    else { return nil }
+    let result = await StatusCommandRunner().run(
+      installation.executable.path, ["dashboard", "--no-cost"],
+      in: FileManager.default.homeDirectoryForCurrentUser.path, timeout: 30)
+    guard !Task.isCancelled, result.ok, !result.stdoutTruncated else { return nil }
+    return try? decode(Data(result.stdout.utf8))
+  }
+
+  /// The existing meters understand only these providers and durations. An active managed row
+  /// is not evidence of a default reading, even when the summary has no windows.
+  func summaries(at now: Date) -> [CodingAgent: CodingAgentQuotaSnapshot] {
+    var readings: [CodingAgent: CodingAgentQuotaSnapshot] = [:]
+    for (id, backend) in [("claude", CodingAgent.claude), ("codex", .codex)] {
+      let matches = providers.filter { $0.id == id }
+      guard matches.count == 1, let provider = matches.first, provider.enabled,
+        provider.error == nil, let updated = provider.updatedAt
+      else { continue }
+      var windows: [CodingAgentQuotaWindow] = []
+      for (key, kind, minutes) in [
+        ("session", CodingAgentQuotaWindowKind.fiveHour, 300),
+        ("weekly", .weekly, 10080),
+      ] {
+        let rows = provider.windows.filter { $0.kind == key }
+        guard rows.count == 1, let row = rows.first, let reset = row.resetAt, reset > now,
+          let used = row.usedPercent ?? row.remainingPercent.map({ 100 - $0 }),
+          (0...100).contains(used)
+        else { continue }
+        if let remaining = row.remainingPercent {
+          guard (0...100).contains(remaining), abs(used + remaining - 100) < 0.0001 else {
+            continue
+          }
+        }
+        windows.append(
+          .init(
+            kind: kind, usedPercentage: used,
+            duration: TimeInterval(minutes * 60), resetsAt: reset))
+      }
+      if !windows.isEmpty {
+        readings[backend] = .init(backend: backend, windows: windows, capturedAt: updated)
+      }
+    }
+    return readings
+  }
 
   /// Decode each element in its own decoder so a failure consumes exactly that row. Keep the
   /// distinction between a rejected row and an empty array, especially for account inventories.

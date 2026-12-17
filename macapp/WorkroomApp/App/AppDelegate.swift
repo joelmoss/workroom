@@ -729,6 +729,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // what was restored must not race the coalescing timer (issue #46).
     if Self.isFixtureLaunch {
       Self.beginQuit()
+      CodingAgentUsageMonitor.shared.cancelDashboardRead()
       SavedLayoutCoordinator.shared.flushAndFreeze()
       return .terminateNow
     }

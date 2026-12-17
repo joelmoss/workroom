@@ -57,6 +57,113 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     }
   }
 
+  private func dashboardCLI(_ body: String) throws -> URL {
+    let cli = root.appendingPathComponent("fixture cli")
+    let script = """
+      #!/bin/sh
+      if [ "$*" = "--version" ]; then echo 'CodexBar 0.87.0'; exit; fi
+      [ "$*" = "dashboard --no-cost" ] || exit 64
+      echo read >> "$0.calls"
+      \(body)
+      """
+    try Data(script.utf8).write(to: cli)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+    return cli
+  }
+
+  func testDashboardReadsOnlyProviderSummariesOnceForTheWindow() async throws {
+    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .appendingPathComponent("CodexBarDashboardV1.json")
+    let cli = try dashboardCLI("cat \"$0.json\"")
+    try FileManager.default.copyItem(at: fixture, to: cli.appendingPathExtension("json"))
+    let clock = try XCTUnwrap(CodingAgentUsageDecoding.parseISO8601("2026-07-16T12:00:00Z"))
+    let monitor = CodingAgentUsageMonitor(
+      codexSessionsURL: root, claudeCacheURL: root.appendingPathComponent("cache"),
+      now: { clock },
+      pollers: .init(
+        cswap: { _ in
+          XCTFail("Unexpected cswap")
+          return .notInstalled
+        },
+        codexServer: { _ in
+          XCTFail("Unexpected Codex server")
+          return .notInstalled
+        }),
+      dashboardExecutable: cli, pollingEnabled: { true })
+    monitor.startPollingAfterDisplay()
+    await waitForPoll(monitor)
+    monitor.refresh()
+    monitor.poll()
+    XCTAssertFalse(monitor.isPolling)
+    XCTAssertEqual(monitor.completedReadCount, 0)
+    XCTAssertTrue(monitor.watchedDirectoryPaths.isEmpty)
+    let snapshot = try XCTUnwrap(monitor.snapshot(for: .codex))
+    XCTAssertEqual(snapshot.windows.map(\.usedPercentage), [28])
+    XCTAssertEqual(snapshot.windows.map(\.kind), [.fiveHour])
+    XCTAssertEqual(
+      CodingAgentUsageSegment.items(
+        monitor: monitor, bridgeState: .disabled, claudeSeen: true, enableDeclined: false),
+      [.reading(snapshot)])
+    XCTAssertNil(PaneUsageSlot.item(backend: .codex, claudeProfile: nil, monitor: monitor))
+    XCTAssertEqual(
+      try String(contentsOf: cli.appendingPathExtension("calls"), encoding: .utf8), "read\n")
+  }
+
+  func testDashboardNeverInventsUsageFromBadOrFailedReads() async throws {
+    let header = """
+      {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","host":{},"providers":
+      """
+    let summary = """
+      {"id":"claude","name":"Claude","enabled":true,"updatedAt":"2026-07-16T11:59:00Z",
+       "windows":[{"kind":"weekly","remainingPercent":65,"resetAt":"2026-07-18T12:00:00Z"}]}
+      """
+    let valid = "\(header)[\(summary)]}"
+    let clock = try XCTUnwrap(CodingAgentUsageDecoding.parseISO8601("2026-07-16T12:00:00Z"))
+    for command in [
+      "echo '\(header)[]}'", "echo broken", "echo '\(valid)'; exit 1",
+      "echo '\(valid.replacingOccurrences(of: "Version\":1", with: "Version\":2"))'",
+      "echo '\(valid.replacingOccurrences(of: "65", with: "105"))'",
+      "echo '\(valid.replacingOccurrences(of: "65", with: "65,\"usedPercent\":80"))'",
+      "echo '\(valid.replacingOccurrences(of: "true", with: "true,\"error\":{}"))'",
+    ] {
+      let cli = try dashboardCLI(command)
+      let monitor = CodingAgentUsageMonitor(now: { clock }, dashboardExecutable: cli)
+      await waitForPoll(monitor)
+      XCTAssertEqual(monitor.completedPollCount, 1)
+      XCTAssertTrue(monitor.snapshots.isEmpty, command)
+    }
+    let cli = try dashboardCLI("echo '\(valid)'")
+    let monitor = CodingAgentUsageMonitor(now: { clock }, dashboardExecutable: cli)
+    await waitForPoll(monitor)
+    let snapshot = try XCTUnwrap(monitor.snapshot(for: .claude))
+    XCTAssertEqual(snapshot.windows.map(\.usedPercentage), [35])
+    XCTAssertEqual(
+      CodingAgentUsageSegment.items(
+        monitor: monitor, bridgeState: .disabled, claudeSeen: false, enableDeclined: false),
+      [.reading(snapshot)])
+  }
+
+  func testCancellingDashboardReadStopsProcessWithoutPublishing() async throws {
+    let cli = try dashboardCLI("echo $$ > \"$0.pid\"; exec /bin/sleep 10")
+    let pidFile = cli.appendingPathExtension("pid")
+    let monitor = CodingAgentUsageMonitor(dashboardExecutable: cli)
+    for _ in 0..<200 where !FileManager.default.fileExists(atPath: pidFile.path) {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let text = try String(contentsOf: pidFile, encoding: .utf8)
+    let pid = try XCTUnwrap(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+    XCTAssertTrue(monitor.isPolling)
+    monitor.cancelDashboardRead()
+    for _ in 0..<200 where kill(pid, 0) == 0 {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(kill(pid, 0), -1)
+    XCTAssertEqual(errno, ESRCH)
+    XCTAssertFalse(monitor.isPolling)
+    XCTAssertEqual(monitor.completedPollCount, 0)
+    XCTAssertTrue(monitor.snapshots.isEmpty)
+  }
+
   func testFileRefreshesNeverStartCswapOrTheCodexServer() async {
     let calls = PollCounter()
     let monitor = monitor(

@@ -269,7 +269,9 @@ struct CodingAgentUsageSegment: View {
     enableDeclined: Bool
   ) -> [CodingAgentUsageItem] {
     var items: [CodingAgentUsageItem] = []
-    if let accounts = monitor.claudeAccounts {
+    if monitor.usesDashboard {
+      if let snapshot = monitor.snapshot(for: .claude) { items.append(.reading(snapshot)) }
+    } else if let accounts = monitor.claudeAccounts {
       let labels = accountLabels(accounts.map(\.account))
       for usage in accounts {
         items.append(item(for: usage, labels: labels, pollFailure: monitor.pollFailures[.claude]))
@@ -500,7 +502,7 @@ struct CodingAgentUsagePopover: View {
           Image(systemName: "arrow.clockwise")
         }
         .buttonStyle(.borderless)
-        .disabled(codingAgentUsage.isPolling)
+        .disabled(codingAgentUsage.isPolling || codingAgentUsage.usesDashboard)
         .help("Refresh")
         .accessibilityLabel("Refresh")
       }
@@ -539,6 +541,7 @@ struct CodingAgentUsagePopover: View {
 
   /// Claude's reading came from the status-line bridge (no cswap), so `Remove` applies.
   private var isBridgeReading: Bool {
+    guard !codingAgentUsage.usesDashboard else { return false }
     if case .reading(let snapshot, _, nil, _) = item, snapshot.backend == .claude,
       claudeUsageBridge.state != .disabled
     {
@@ -588,6 +591,7 @@ struct PaneUsageSlot: View {
     backend: CodingAgent, claudeProfile: PaneClaudeProfile?,
     monitor: CodingAgentUsageMonitor
   ) -> CodingAgentUsageItem? {
+    guard !monitor.usesDashboard else { return nil }
     switch backend {
     case .codex:
       return monitor.snapshot(for: .codex).map(CodingAgentUsageItem.reading)
