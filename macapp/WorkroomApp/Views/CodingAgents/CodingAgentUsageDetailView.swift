@@ -17,35 +17,31 @@ struct CodingAgentUsageDetailView: View {
 
   let snapshot: CodingAgentQuotaSnapshot
 
-  /// Seeds `currentTime` below; the view re-reads its own clock afterward rather than holding this
-  /// fixed, since a pinned popover (unlike the old hover-only tooltip) can stay open indefinitely —
-  /// without a live clock its "resets in" text and pace marker would freeze at whatever moment it
-  /// happened to open.
-  @State private var currentTime: Date
+  /// Keep the schedule's start stable across footer updates. Recreating a minute-long timer on
+  /// each footer tick can postpone the first fire indefinitely while the popover stays pinned.
+  @State private var openedAt: Date
   @Environment(\.themeTokens) private var tokens
   private var barWidth: CGFloat { Self.popoverWidth - Self.horizontalPadding * 2 }
 
   init(snapshot: CodingAgentQuotaSnapshot, now: Date) {
     self.snapshot = snapshot
-    _currentTime = State(initialValue: now)
+    _openedAt = State(initialValue: now)
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      ForEach(snapshot.windows) { window in
-        windowRow(window)
+    TimelineView(.periodic(from: openedAt, by: Self.refreshInterval)) { context in
+      VStack(alignment: .leading, spacing: 16) {
+        ForEach(snapshot.windows) { window in
+          windowRow(window, currentTime: context.date)
+        }
       }
-    }
-    .padding(Self.horizontalPadding)
-    .accessibilityElement(children: .contain)
-    .accessibilityIdentifier("terminal.statusBar.codingAgentUsage.detail")
-    .onReceive(Timer.publish(every: Self.refreshInterval, on: .main, in: .common).autoconnect()) {
-      time in
-      currentTime = time
+      .padding(Self.horizontalPadding)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("terminal.statusBar.codingAgentUsage.detail")
     }
   }
 
-  private func windowRow(_ window: CodingAgentQuotaWindow) -> some View {
+  private func windowRow(_ window: CodingAgentQuotaWindow, currentTime: Date) -> some View {
     let pace = window.pace(at: currentTime)
     // Past its reset the window reads as the footer draws it: empty, no pin (#480).
     let shown = CodingAgentUsageSegment.displayed(window, now: currentTime)
@@ -62,7 +58,7 @@ struct CodingAgentUsageDetailView: View {
         .fontWeight(.semibold)
         Spacer(minLength: 12)
         if fresh {
-          Text(capitalizedResetDescription(window))
+          Text(capitalizedResetDescription(window, at: currentTime))
             .font(.caption)
             .foregroundStyle(tokens.fgMuted)
         }
@@ -91,7 +87,9 @@ struct CodingAgentUsageDetailView: View {
     }
   }
 
-  private func capitalizedResetDescription(_ window: CodingAgentQuotaWindow) -> String {
+  private func capitalizedResetDescription(_ window: CodingAgentQuotaWindow, at currentTime: Date)
+    -> String
+  {
     let raw = window.resetDescription(at: currentTime)
     return raw.prefix(1).uppercased() + raw.dropFirst()
   }

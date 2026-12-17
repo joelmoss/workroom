@@ -7,11 +7,13 @@ final class CodingAgentUsageUITests: XCTestCase {
   }
 
   private func launchedApp(
-    agent: String? = nil, terminalTabs: Int? = nil, usageUnavailable: Bool = false
+    agent: String? = nil, terminalTabs: Int? = nil, usageUnavailable: Bool = false,
+    dashboard: URL? = nil
   ) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments += ["-WorkroomUITestFixture", "1", "-ApplePersistenceIgnoreState", "YES"]
     if let agent { app.launchArguments += ["-WorkroomUITestUsageCodingAgent", agent] }
+    if let dashboard { app.launchArguments += ["-WorkroomDashboardOnce", dashboard.path] }
     if let terminalTabs {
       app.launchArguments += ["-WorkroomUITestTerminalTabs", String(terminalTabs)]
     }
@@ -21,6 +23,48 @@ final class CodingAgentUsageUITests: XCTestCase {
     app.launch()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
     return app
+  }
+
+  func testDashboardWindowMetersAcrossReset() throws {
+    let cli = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
+    let app = launchedApp(dashboard: cli)
+    defer { app.terminate() }
+    let meters = app.descendants(matching: .any).matching(
+      identifier: "terminal.statusBar.codingAgentUsage")
+    let codex = meters.matching(NSPredicate(format: "label CONTAINS 'Codex quota'")).firstMatch
+    let claude = meters.matching(NSPredicate(format: "label CONTAINS 'Claude'")).firstMatch
+    XCTAssertTrue(codex.waitForExistence(timeout: 15), "Missing Codex meter from \(cli.path)")
+    XCTAssertEqual(meters.count, 2)
+    XCTAssertTrue(claude.label.contains("wk quota 32% used"), claude.label)
+    XCTAssertTrue(claude.label.contains("Reading age unverified"))
+    XCTAssertTrue(codex.label.contains("5h quota 47% used"), codex.label)
+    XCTAssertTrue(codex.label.contains("wk quota 63% used"), codex.label)
+    XCTAssertTrue(codex.label.contains("Reading age unverified"))
+    codex.click()
+    func text(_ value: String) -> XCUIElement {
+      app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", value)).firstMatch
+    }
+    func capture(_ name: String) {
+      let screenshot = XCTAttachment(screenshot: app.screenshot())
+      screenshot.name = name
+      screenshot.lifetime = .keepAlways
+      add(screenshot)
+    }
+    XCTAssertTrue(text("Session 47% used").waitForExistence(timeout: 5))
+    XCTAssertTrue(text("Reading age unverified").waitForExistence(timeout: 5))
+    capture("Dashboard before reset")
+    // The footer and the pinned popover tick independently every minute.
+    XCTAssertTrue(
+      text("Nothing read since the reset").waitForExistence(timeout: 95),
+      "Pinned details should drop the expired session on the next minute tick")
+    expectation(for: NSPredicate(format: "label CONTAINS '5h quota reset'"), evaluatedWith: codex)
+    waitForExpectations(timeout: 70)
+    XCTAssertFalse(codex.label.contains("5h quota 0% used"), codex.label)
+    XCTAssertTrue(codex.label.contains("wk quota 63% used"), codex.label)
+    XCTAssertTrue(text("Weekly 63% used").exists)
+    XCTAssertFalse(text("Session 0% used").exists)
+    capture("Dashboard after reset")
   }
 
   /// An ordinary terminal (no usage agent) must not show quota usage, and the sidebar's settings
