@@ -179,7 +179,7 @@ final class AgentHooksInstallerTests: XCTestCase {
 
     let report = try await WorkroomCLI.shared.agentHooks(
       ["status"], home: home.path, variables: [:])
-    XCTAssertEqual(Set(report.profiles.map(\.agent)), [.claude, .codex])
+    XCTAssertEqual(Set(report.profiles.map(\.agent)), Set(CodingAgent.allCases))
     XCTAssertTrue(report.owners.isEmpty)
     XCTAssertFalse(
       FileManager.default.fileExists(atPath: home.appendingPathComponent(".local").path),
@@ -251,8 +251,11 @@ final class AgentHooksInstallerTests: XCTestCase {
     XCTAssertEqual(installer.choice, .installed)
     XCTAssertEqual(installer.programs[.claude], .installed)
     XCTAssertEqual(installer.programs[.codex], .installed)
+    XCTAssertEqual(installer.programs[.pi], .installed)
+    XCTAssertEqual(installer.programs[.omp], .installed)
     XCTAssertEqual(
-      installer.offerContent, .done("Installed for Claude Code and Codex.", codexReview: true))
+      installer.offerContent,
+      .done("Installed for Claude Code, Codex, pi and oh-my-pi.", codexReview: true))
     installer.dismissOffer()
     XCTAssertEqual(installer.offerContent, .hidden, "closed, and not offered again")
   }
