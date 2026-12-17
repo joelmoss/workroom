@@ -23,6 +23,7 @@ final class CodexBarInstallationTests: XCTestCase {
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     let script = """
       #!/bin/sh
+      : > "$0.invoked"
       [ "$#" = 1 ] && [ "$1" = '--version' ] || exit 64
       echo '\(output)'
       exit \(exit)
@@ -43,7 +44,7 @@ final class CodexBarInstallationTests: XCTestCase {
     func discover(selected: URL? = nil) async -> CodexBarInstallation.Discovery {
       await CodexBarInstallation.discover(
         minimum: minimum, selected: selected, running: [running], installed: [installed, running],
-        path: cli.deletingLastPathComponent().path,
+        path: { cli.deletingLastPathComponent().path },
         verifyApp: { $0.path == running.path || $0.path == installed.path })
     }
     let preferred = await discover()
@@ -75,18 +76,75 @@ final class CodexBarInstallationTests: XCTestCase {
     let standalone = try executable("bin/codexbar", output: "CodexBar 0.87.0")
     let path = "\(root.path):\(standalone.deletingLastPathComponent().path)"
     let automatic = await CodexBarInstallation.discover(
-      minimum: minimum, running: [app], installed: [app], path: path)
+      minimum: minimum, running: [app], installed: [app], path: { path })
     XCTAssertEqual(
       automatic, .found(.init(executable: standalone, source: .path, version: minimum)),
       "Only the standalone CLI should answer --version")
     let unregistered = await CodexBarInstallation.discover(
-      minimum: minimum, running: [], installed: [], path: root.path)
-    XCTAssertEqual(unregistered, .missing)
+      minimum: minimum, running: [], installed: [], path: { self.root.path })
+    guard case .untrusted = unregistered else { return XCTFail("Expected an untrusted app") }
+    for url in [helper, link] {
+      XCTAssertFalse(FileManager.default.fileExists(atPath: url.path + ".invoked"))
+    }
     let selected = await CodexBarInstallation.discover(
-      minimum: minimum, selected: helper, running: [], installed: [], path: path)
+      minimum: minimum, selected: helper, running: [], installed: [],
+      path: {
+        XCTFail("Explicit selection must not start a login shell")
+        return path
+      })
     XCTAssertEqual(
       selected, .found(.init(executable: helper, source: .selected, version: minimum)),
       "Explicit selection should allow the custom build's --version probe")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: helper.path + ".invoked"))
+  }
+
+  func testPathLinkToAppMainExecutableNeverLaunchesIt() async throws {
+    let minimum = try XCTUnwrap(SemanticVersion("0.87.0"))
+    let main = try executable("Other.app/Contents/MacOS/Other", output: "CodexBar 0.87.0")
+    let link = root.appendingPathComponent("codexbar")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: main)
+    let result = await CodexBarInstallation.discover(
+      minimum: minimum, running: [], installed: [], path: { self.root.path },
+      verifyApp: { _ in true })
+    guard case .untrusted = result else { return XCTFail("Only a verified helper may run") }
+    XCTAssertFalse(FileManager.default.fileExists(atPath: link.path + ".invoked"))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: main.path + ".invoked"))
+  }
+
+  func testOfficialReleaseAndHelperPassPublisherVerification() throws {
+    guard let path = ProcessInfo.processInfo.environment["WR_CODEXBAR_SIGNED_APP"] else {
+      throw XCTSkip("Set TEST_RUNNER_WR_CODEXBAR_SIGNED_APP to an extracted official CodexBar.app")
+    }
+    XCTAssertTrue(CodexBarInstallation.verifiedApp(URL(fileURLWithPath: path)))
+  }
+
+  func testCheckingAgainReadsTheUpdatedLoginPath() async throws {
+    let minimum = try XCTUnwrap(SemanticVersion("0.87.0"))
+    let cli = try executable("new/bin/codexbar", output: "CodexBar 0.87.0")
+    let pathFile = root.appendingPathComponent("path")
+    func check() async -> CodexBarInstallation.Discovery {
+      await CodexBarInstallation.discover(
+        minimum: minimum, running: [], installed: [],
+        path: { (try? String(contentsOf: pathFile, encoding: .utf8)) ?? "" })
+    }
+    let before = await check()
+    XCTAssertEqual(before, .missing)
+    try Data(cli.deletingLastPathComponent().path.utf8).write(to: pathFile)
+    let after = await check()
+    XCTAssertEqual(after, .found(.init(executable: cli, source: .path, version: minimum)))
+  }
+
+  func testCancelledSearchDoesNotReportAMissingInstallation() async throws {
+    let minimum = try XCTUnwrap(SemanticVersion("0.87.0"))
+    let result = await Task {
+      await CodexBarInstallation.discover(
+        minimum: minimum, running: [], installed: [],
+        path: {
+          withUnsafeCurrentTask { $0?.cancel() }
+          return ""
+        })
+    }.value
+    XCTAssertEqual(result, .cancelled)
   }
 
   func testSkipsIncompatibleCandidatesButReportsAnOldVersionIfNoneQualify() async throws {
@@ -97,11 +155,11 @@ final class CodexBarInstallationTests: XCTestCase {
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: good)
     let path = "\(old.deletingLastPathComponent().path):\(link.deletingLastPathComponent().path)"
     let found = await CodexBarInstallation.discover(
-      minimum: minimum, running: [], installed: [], path: path)
+      minimum: minimum, running: [], installed: [], path: { path })
     XCTAssertEqual(found, .found(.init(executable: link, source: .path, version: minimum)))
     try FileManager.default.removeItem(at: good)
     let outdated = await CodexBarInstallation.discover(
-      minimum: minimum, running: [], installed: [], path: path)
+      minimum: minimum, running: [], installed: [], path: { path })
     let beta = try XCTUnwrap(SemanticVersion("0.87.0-beta.1"))
     XCTAssertEqual(outdated, .outdated(.init(executable: old, source: .path, version: beta)))
   }
@@ -114,7 +172,7 @@ final class CodexBarInstallationTests: XCTestCase {
       try executable("failed", output: "CodexBar 0.87.0", exit: 1),
     ] {
       let result = await CodexBarInstallation.discover(
-        minimum: minimum, selected: url, running: [], installed: [], path: "")
+        minimum: minimum, selected: url, running: [], installed: [], path: { "" })
       XCTAssertEqual(result, .probeFailed(url))
     }
   }
