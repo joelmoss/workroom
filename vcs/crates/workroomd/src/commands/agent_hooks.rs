@@ -23,8 +23,9 @@
 //! (`package.json`, named `workroom-agent-extension`) whose `pi.extensions` names `pi.ts` and
 //! whose `omp.extensions` names `omp.ts`; both load `workroom.ts`, which writes each of the
 //! program's events as a Claude Code hook's input and runs `workroom hook pi` or `workroom hook
-//! omp` with it, from the pane's daemon's bin folder as the hooks do. pi and oh-my-pi have no
-//! hook that decides a permission request, so none of theirs is held. Both read the folder in
+//! omp` with it, from the pane's daemon's bin folder as the hooks do. An approval oh-my-pi asks
+//! the user for is written as a permission request, which that command holds until Workroom
+//! answers; pi asks for none. Both read the folder in
 //! place, as Claude does the plugin's. pi installs it with `pi install <folder>`, which records
 //! the path in the agent folder's `settings.json`, lists it with `pi list` and removes it with
 //! `pi remove <folder>`; oh-my-pi with `omp plugin install <folder>`, which links it under its

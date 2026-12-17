@@ -76,15 +76,15 @@ Clicking another window closes it too. Change or remove <kbd>⌥⌘A</kbd> in [S
 
 ## Answer a coding agent's request
 
-With [Workroom's hooks](settings.md#agent-hooks) installed, a permission request or a question from Claude Code or Codex waits for your answer in Workroom, as well as in its terminal. pi and oh-my-pi have no hook that lets Workroom answer for them, so a request of theirs shows as needing you and is answered in its terminal. You can answer it from three places:
+With [Workroom's hooks](settings.md#agent-hooks) installed, a permission request or a question from Claude Code or Codex waits for your answer in Workroom, as well as in its terminal. So does an approval oh-my-pi asks you for, unless it is one only its own dialog can answer: a provider's safety check, or a call in one of its restricted folders. pi has no permission prompts of its own. You can answer it from three places:
 
 - **The Agents tab**: the waiting row's buttons, or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> on the selected row.
 - **The Agents panel**: the buttons under the chosen agent's screen, or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>.
 - **The notification**: the "needs you" banner offers **Allow** and **Deny**, or a question's options when it has three or fewer. A question with more offers only the banner's click, which opens its terminal. Answering from the notification doesn't bring Workroom forward.
 
-A permission offers **Allow**, **Always Allow** (or **Allow All Edits** for an edit) and **Deny**; a question offers its options. Always allow lasts for the rest of the session only and is never written to your settings. When it covers more than this one request, such as every `git commit` command, the rule shows beside the button ("covers Bash(git commit:*)"), and in its tooltip. The notification never offers it, because there's no room to show what it covers.
+A permission offers **Allow**, **Always Allow** (or **Allow All Edits** for an edit) and **Deny**; a question offers its options. Always allow lasts for the rest of the session only and is never written to your settings. When it covers more than this one request, such as every `git commit` command, the rule shows beside the button ("covers Bash(git commit:*)"), and in its tooltip. For oh-my-pi, Always Allow is its own choice of approving the tool for the session, shown the same way ("covers bash for this session"); a request it doesn't offer that choice for, such as a critical command or a file it asks to remember, offers only **Allow** and **Deny**. The notification never offers it, because there's no room to show what it covers.
 
-The row and the panel show the request on one line. To read all of it, click **Show the whole request**: a small button by the request in the row and the panel. It shows the whole command, an edit's old and new text, or a patch. You can select and copy it. Workroom shows the first 16 KB of a very long request and says when it has cut one.
+The row and the panel show the request on one line. To read all of it, click **Show the whole request**: a small button by the request in the row and the panel. It shows the whole command, an edit's old and new text, or a patch; for oh-my-pi, the text of its own approval dialog. You can select and copy it. Workroom shows the first 16 KB of a very long request and says when it has cut one.
 
 A request waits in Workroom only while a Workroom app with **Agents** on in Labs is connected to the agent's host. With none, such as when only an app with Agents off has the terminal open, the agent's own prompt asks at once.
 

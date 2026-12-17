@@ -46,6 +46,11 @@ fn input(name: &str) -> Value {
         "bash-failed" => include_str!(
             "../../../../../../../testdata/coding-agent-hooks/claude/PostToolUseFailure-Bash-constructed.json"
         ),
+        // As Workroom's extension writes an approval oh-my-pi asks for: constructed from oh-my-pi
+        // 19.4.9's `tool_approval_requested` event and its dialog's text for `bash`, not recorded.
+        "omp" => include_str!(
+            "../../../../../../../testdata/coding-agent-hooks/omp/PermissionRequest-bash-constructed.json"
+        ),
         _ => unreachable!("no fixture {name}"),
     };
     serde_json::from_str(text).expect("a fixture")
@@ -761,4 +766,83 @@ fn a_codex_rule_ends_with_its_conversation() {
     assert!(!store.allowed_by_rule(&codex), "the Labs switch off");
     assert!(store.held().is_none());
     assert_eq!(slot.outcome(), Some(None));
+}
+
+/// Value: protects=an approval oh-my-pi asks for is held with its own dialog's text, Always allow
+/// is offered only for its choice for the session and says so in its words, and each answer
+/// builds the decision its extension reads: a plain allow, a deny, its own answer for the
+/// session; fails_when=Always allow is offered for a prompt with no session choice (a critical
+/// command, a file's grant whose label names no file) or shown as covering only this request, the
+/// dialog's reason is dropped for the bare command, or Always sends Claude's
+/// `updatedPermissions`, which the extension reads as a plain allow; why_new=oh-my-pi's requests
+/// are held; seam=testdata/coding-agent-hooks (constructed from oh-my-pi 19.4.9's approval event)
+#[test]
+fn an_oh_my_pi_approval_is_held_in_its_own_words() {
+    let asked = |approval: Value| {
+        let mut payload = input("omp");
+        payload["approval"] = approval;
+        request(Program::Omp, &payload, "h-omp".into(), NOW, NOW + 595_000).expect("a request")
+    };
+    let bash = held(Program::Omp, "omp");
+    assert_eq!(bash.kind, Kind::Permission);
+    assert!(bash.answerable);
+    assert_eq!(
+        (bash.tool.as_str(), bash.summary.as_str()),
+        ("bash", "npm test -- login")
+    );
+    assert_eq!(bash.always_label, Some(ALWAYS_ALLOW));
+    assert_eq!(bash.always_scope.as_deref(), Some("bash for this session"));
+    assert_eq!(
+        bash.detail,
+        Some(Detail {
+            text: "Allow tool: bash\nCommand: npm test -- login".into(),
+            truncated: false,
+        })
+    );
+    assert_eq!(
+        decision(&bash, Answer::Allow).unwrap(),
+        (json!({"behavior": "allow"}), None)
+    );
+    assert_eq!(
+        decision(&bash, Answer::Deny).unwrap().0,
+        json!({"behavior": "deny", "message": DENIED})
+    );
+    assert_eq!(
+        decision(&bash, Answer::Always).unwrap(),
+        (json!({"behavior": "allow", "answer": "session"}), None)
+    );
+
+    // No choice for the session: a critical command asks every time, its reason shown.
+    let critical = asked(json!({
+        "text": "Allow tool: bash\nReason: Critical pattern detected\nCommand: rm -rf /",
+    }));
+    assert_eq!(
+        (critical.always_label, critical.always_scope.as_deref()),
+        (None, None)
+    );
+    assert_eq!(
+        critical.detail.as_ref().map(|detail| detail.text.as_str()),
+        Some("Allow tool: bash\nReason: Critical pattern detected\nCommand: rm -rf /")
+    );
+    assert_eq!(decision(&critical, Answer::Always), Err("unsupported"));
+    assert!(decision(&critical, Answer::Allow).is_ok());
+
+    // A label in other words is said whole, and with no dialog text the command is shown.
+    let reworded = asked(json!({"session": "Allow every bash call until the session ends"}));
+    assert_eq!(
+        reworded.always_scope.as_deref(),
+        Some("Allow every bash call until the session ends")
+    );
+    assert_eq!(
+        reworded.detail.map(|detail| detail.text).as_deref(),
+        Some("npm test -- login")
+    );
+
+    // The field is oh-my-pi's: another program's request is not read for it.
+    let claude = held(Program::Claude, "omp");
+    assert_eq!(claude.always_label, None);
+    assert_eq!(
+        claude.detail.map(|detail| detail.text).as_deref(),
+        Some("npm test -- login")
+    );
 }

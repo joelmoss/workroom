@@ -1,7 +1,8 @@
 //! `workroom hook claude|codex|pi|omp` (hidden; ADR 0084, #765–#767, #770): the one command every
 //! Workroom hook entry in Claude Code and Codex runs, and that Workroom's extension for pi and
 //! oh-my-pi runs with each of their events written as a hook's input (`pi-extension/workroom.ts`;
-//! none of theirs is a permission request, so none is held). It reads the hook's input from stdin and
+//! an approval oh-my-pi asks the user for is written as a permission request, and pi asks for
+//! none). It reads the hook's input from stdin and
 //! reports it to the daemon of the session it runs in (`session.hook`), which keeps what the app's
 //! Agents view shows. Everything that changes between versions lives here and in the daemon, so
 //! the installed entry never changes.
@@ -24,7 +25,8 @@
 //! request is held (`session.hold`) until Workroom answers it, its input uncut, since a decision
 //! is made on it, with a deadline [`HOLD_DEADLINE`] from the hook's start: the hook prints the
 //! decision, or nothing for none, so the program's own prompt asks. A daemon that hangs up
-//! (a hand-off) is no decision.
+//! (a hand-off) is no decision. oh-my-pi's extension reads the same output, and ends the hook
+//! when the approval is answered in its terminal.
 
 use std::io::Read;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -114,8 +116,8 @@ fn report(context: &Context, program: Program, started: Instant) -> Option<Strin
         .get("hook_event_name")
         .and_then(Value::as_str)
         .map(str::to_string)?;
-    // pi and oh-my-pi have no permission hook: what their extension sends is only reported.
-    let permission = event == "PermissionRequest" && !program.extends();
+    // pi has no permission prompts: a request written as one of its is only reported.
+    let permission = event == "PermissionRequest" && program.holds();
     let whole = permission.then(|| Value::Object(payload.clone()));
     let params = json!({
         "program": program.name(),
@@ -139,7 +141,7 @@ fn report(context: &Context, program: Program, started: Instant) -> Option<Strin
 }
 
 /// What the hook prints for a hold's `decision`: Claude Code's `PermissionRequest` output, which
-/// Codex reads too, or nothing for no decision.
+/// Codex and Workroom's extension for oh-my-pi read too, or nothing for no decision.
 fn decision_output(decision: &Value) -> Option<String> {
     if !decision.is_object() {
         return None;

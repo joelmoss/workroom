@@ -34,7 +34,8 @@
 //! - `Stop`: the turn is over, so no tool runs.
 //! - `SubagentStart` / `SubagentStop` (`agent_id`, `agent_type`): adds or removes a subagent.
 //! - `SessionEnd` (`reason`): ended, with no tool or subagents.
-//! - `PermissionRequest`: kept as a report (its time, its session), nothing else yet.
+//! - `PermissionRequest`: kept as a report (its time, its session); the request itself is held
+//!   beside it (`super::hold`). oh-my-pi's is an approval its extension reports.
 //!
 //! Any other event changes nothing.
 
@@ -134,10 +135,20 @@ impl Program {
     }
 
     /// Whether it reports through Workroom's extension (a pi package both pi and oh-my-pi load)
-    /// rather than a hooks plugin: it has no hook that decides a permission request, so none of
-    /// its requests is ever held.
+    /// rather than a hooks plugin.
     pub fn extends(self) -> bool {
         matches!(self, Program::Pi | Program::Omp)
+    }
+
+    /// Whether Workroom holds its permission requests for the app to answer: Claude Code's and
+    /// Codex's, which their `PermissionRequest` hook decides, and oh-my-pi's, whose extension
+    /// answers the approval it reports. pi has no permission prompts of its own, so nothing of
+    /// its is held.
+    pub fn holds(self) -> bool {
+        match self {
+            Program::Claude | Program::Codex | Program::Omp => true,
+            Program::Pi => false,
+        }
     }
 }
 
@@ -365,7 +376,7 @@ pub fn apply(
                 agent.subagents.retain(|subagent| subagent.id != id);
             }
         }
-        // `PermissionRequest`: the report alone, until holds (step 3).
+        // `PermissionRequest`: the report alone; the request is held beside it (`super::hold`).
         _ => {}
     }
     true

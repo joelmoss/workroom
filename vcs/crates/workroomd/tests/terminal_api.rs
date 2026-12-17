@@ -7482,12 +7482,15 @@ fn a_held_question_is_answered_from_the_app() {
 /// so the program's own prompt asks: nobody able to answer (at once, within the hook's 1 s
 /// bound, an attached `app` client that doesn't answer included), the last answering app going,
 /// the hook's connection closing (Claude kills it when the terminal says No), the deadline, the
-/// app's `release`; and Codex's Always allow allows the same request next time without holding,
-/// with no app at all, until its conversation's `SessionEnd` or the Labs switch turning off
-/// (`release {all: true}`, which ends a held request too); fails_when=a hold waits out its 595 s
-/// with nobody to answer (an app with Agents off attached, say), outlives its hook, ignores its
-/// deadline, a Codex rule is not kept, or it outlives its conversation or Agents being turned
-/// off; why_new=#770 (review item 4), #845;
+/// app's `release`; an approval oh-my-pi's extension writes as a request is held in its own
+/// words and Always allow gives it its answer for the session, while a request written as pi's,
+/// which asks for nothing, is never held; and Codex's Always allow allows the same request next
+/// time without holding, with no app at all, until its conversation's `SessionEnd` or the Labs
+/// switch turning off (`release {all: true}`, which ends a held request too); fails_when=a hold
+/// waits out its 595 s with nobody to answer (an app with Agents off attached, say), outlives its
+/// hook, ignores its deadline, `workroom hook omp` only reports its request or prints a decision
+/// its extension can't read, a Codex rule is not kept, or it outlives its conversation or Agents
+/// being turned off; why_new=#770 (review item 4), #845, oh-my-pi's requests held;
 /// seam=testdata/coding-agent-hooks
 #[test]
 fn a_hold_ends_with_no_decision_unless_workroom_answers() {
@@ -7602,6 +7605,36 @@ fn a_hold_ends_with_no_decision_unless_workroom_answers() {
         "answered before its deadline: {:?}",
         started.elapsed()
     );
+
+    // oh-my-pi: the approval its extension writes as a request is held with its dialog's text,
+    // and Always allow prints its own answer for the session, which the extension gives it.
+    let omp = hook_input("omp", "PermissionRequest-bash-constructed");
+    let hook = pane_hook(&mut shell, &dir, "omp", &omp);
+    let held = status_until(&mut watcher, SHELL, |event| {
+        event["held"]["program"] == "omp"
+    });
+    assert_eq!(held["held"]["summary"], "npm test -- login", "{held}");
+    assert_eq!(
+        held["held"]["alwaysScope"], "bash for this session",
+        "{held}"
+    );
+    assert_eq!(
+        held["held"]["detail"]["text"], "Allow tool: bash\nCommand: npm test -- login",
+        "{held}"
+    );
+    let id = held["held"]["id"].as_str().unwrap().to_string();
+    let always = answer(&mut app, SHELL, &id, json!("always"));
+    assert_eq!(always["result"], json!({"ok": true}), "{always}");
+    let run = hook.run();
+    assert_eq!(
+        serde_json::from_str::<Value>(run.stdout.trim()).unwrap()["hookSpecificOutput"]["decision"],
+        json!({"behavior": "allow", "answer": "session"}),
+        "oh-my-pi gets its own answer for the session"
+    );
+    // pi has no permission prompts: a request written as its is reported, never held.
+    let (run, took) = pane_hook(&mut shell, &dir, "pi", &omp).ended();
+    silent(run, "pi's is never held");
+    assert!(took < Duration::from_secs(4), "took {took:?}");
 
     // Codex: Always allow keeps a rule, and the same request is allowed next time unheld, even
     // with nobody to answer; another command still asks.

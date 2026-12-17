@@ -246,21 +246,21 @@ A `status` event's `agent`: what the session's coding agent last told the hooks 
 
 ### ProgramStatus `status` held
 
-A `status` event's `held`: the permission request or question a coding agent's `PermissionRequest` hook asked Workroom to hold (the terminal API's `session.hold`), until `answer` answers it or it ends with no decision. It ends when the terminal answers it (program status leaves `blocked`, or the tool's `PostToolUse` or `PostToolUseFailure` arrives), a newer request replaces it, its hook goes, no app is left to answer, `release`, or its deadline. Texts are made safe as a record's message is.
+A `status` event's `held`: the permission request or question a coding agent's `PermissionRequest` hook, or Workroom's extension for an approval oh-my-pi asks for, asked Workroom to hold (the terminal API's `session.hold`), until `answer` answers it or it ends with no decision. It ends when the terminal answers it (program status leaves `blocked`, or the tool's `PostToolUse` or `PostToolUseFailure` arrives), a newer request replaces it, its hook goes, no app is left to answer, `release`, or its deadline. Texts are made safe as a record's message is.
 
 | Field | What it says |
 | ----- | ------------ |
 | `id` | Names this request, for `answer`; random, so one from before a hand-off never answers the next. |
-| `program` | `claude` or `codex`. |
+| `program` | `claude`, `codex` or `omp`. |
 | `sessionId` | The conversation that asked (its `session_id`), or null when it named none. It can be another than `agent`'s: a nested run (a `claude -p` or `codex exec` the agent runs through its shell) asks in the same session, and its request is held and answered all the same. |
 | `tool` | The tool's name, such as `Bash` or `AskUserQuestion`. |
 | `summary` | One line: the tool's summary, as the agent table's, or the question. |
 | `kind` | `permission`, or `question` for Claude Code's AskUserQuestion. |
 | `options` | A question's options, `[{label, description?}]`, which `{option: <index>}` answers; for several questions, the first one's. Empty for a permission. |
 | `answerable` | Whether Workroom can answer it: false for several questions or a multiple choice, which only the terminal answers. |
-| `alwaysLabel` | What the Always allow button says, or null when it isn't offered: `Always allow` for Claude Code's rules and for Codex, `Allow all edits` for Claude Code's switch to accepting edits. It allows for this session only. |
-| `alwaysScope` | What Always allow covers beyond this request, for the app to show with the button, or null when it covers exactly this request (a Claude Code `Bash` rule that is the command itself, or any Codex rule). Otherwise Claude Code's rules as it writes them, joined with ", " (such as `Bash(git commit:*)` or `WebFetch(domain:example.com)`), or `every edit this session` for Allow all edits, with `; access to <directories>` when it adds any. Rules past 2 KiB are counted (`, and 2 more`), never left out unsaid. |
-| `detail` | The request's full text, `{text, truncated}`, or null when the summary says it all (a question): a shell command whole; an edit's path, then what it replaces and with what; a write's path, then its content; an `apply_patch` patch; any other tool's input as indented JSON. Line breaks are kept; it is cut at 16 KiB on a character boundary, `truncated` saying so. |
+| `alwaysLabel` | What the Always allow button says, or null when it isn't offered: `Always allow` for Claude Code's rules, for Codex and for oh-my-pi's approval of a tool for the session, `Allow all edits` for Claude Code's switch to accepting edits. It allows for this session only. |
+| `alwaysScope` | What Always allow covers beyond this request, for the app to show with the button, or null when it covers exactly this request (a Claude Code `Bash` rule that is the command itself, or any Codex rule). Otherwise Claude Code's rules as it writes them, joined with ", " (such as `Bash(git commit:*)` or `WebFetch(domain:example.com)`), or `every edit this session` for Allow all edits, with `; access to <directories>` when it adds any. Rules past 2 KiB are counted (`, and 2 more`), never left out unsaid. For oh-my-pi, its own label for approving the tool for the session, less the verb (such as `bash for this session`). |
+| `detail` | The request's full text, `{text, truncated}`, or null when the summary says it all (a question): a shell command whole; an edit's path, then what it replaces and with what; a write's path, then its content; an `apply_patch` patch; any other tool's input as indented JSON. For oh-my-pi, the text of its own approval dialog: the tool, why it asks and the call's details. Line breaks are kept; it is cut at 16 KiB on a character boundary, `truncated` saying so. |
 | `at` | When the hold started, in milliseconds since the Unix epoch. |
 | `deadline` | When it gives up with no decision, in milliseconds since the Unix epoch. |
 
@@ -584,7 +584,7 @@ workroom hook codex
 
 No flags.
 
-#### `workroom hook pi`
+#### `workroom hook pi` {nightly}
 
 Report a pi event, written as a hook's input on stdin.
 
@@ -594,7 +594,7 @@ workroom hook pi
 
 No flags.
 
-#### `workroom hook omp`
+#### `workroom hook omp` {nightly}
 
 Report an oh-my-pi event, written as a hook's input on stdin.
 

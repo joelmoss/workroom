@@ -8,6 +8,11 @@
 // stdin, which hands it to the terminal's daemon. Whether the agent is working, waiting or done
 // is not reported here: both programs report that themselves (OSC 7501).
 //
+// An approval oh-my-pi asks the user for is reported as a permission request, which `workroom
+// hook omp` holds until Workroom answers it or its own dialog does; Workroom's answer is given to
+// oh-my-pi as this extension's (`resolveToolApproval`), and the first answer wins. pi asks for
+// none of its own.
+//
 // It never gets in the agent's way: outside a Workroom terminal it registers nothing, no handler
 // waits on a report but the one at shutdown, every failure is silent, and nothing is printed.
 import { spawn } from "node:child_process";
@@ -26,6 +31,10 @@ const MAX_WAITING = 64;
 const MAX_STRING = 4096;
 /** How deep into a tool's input its strings are cut; anything deeper is left out. */
 const MAX_DEPTH = 6;
+/** The most of an approval's own text sent: more than Workroom shows, so it says when it cut one. */
+const MAX_APPROVAL_TEXT = 64 * 1024;
+/** The most tool calls remembered for the approval each may ask for; past it the oldest goes. */
+const MAX_CALLS = 64;
 
 type Payload = Record<string, unknown>;
 
@@ -153,6 +162,67 @@ function run(program: Program, payload: Payload): Promise<void> {
   });
 }
 
+/**
+ * Runs `workroom hook omp` with a permission request on its stdin, which holds it until Workroom
+ * answers, and gives what it printed: the decision, or nothing for none (answered in the
+ * terminal, nobody in Workroom to answer, out of time). `started` is handed what ends it early,
+ * which settles this at once with nothing. The hook ends itself within ten minutes, so nothing
+ * here times it.
+ */
+function hold(payload: Payload, started: (release: () => void) => void): Promise<string> {
+  return new Promise((resolve) => {
+    let text: string;
+    try {
+      text = JSON.stringify(payload);
+    } catch {
+      resolve("");
+      return;
+    }
+    try {
+      const child = spawn(command(), ["hook", "omp"], {
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+      let printed = "";
+      const done = () => resolve(printed);
+      child.on("error", done);
+      child.on("close", done);
+      child.stdout?.setEncoding("utf8");
+      child.stdout?.on("data", (chunk: string) => {
+        printed += chunk;
+      });
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(text);
+      // A held request never keeps the agent from exiting.
+      child.unref();
+      (child.stdout as { unref?: () => void } | null)?.unref?.();
+      // Ended early, what it would print is wanted no longer, so its end is not waited for.
+      started(() => {
+        child.kill();
+        resolve("");
+      });
+    } catch {
+      resolve("");
+    }
+  });
+}
+
+/**
+ * oh-my-pi's answer for what the hook printed, which is Claude Code's `PermissionRequest` output
+ * whatever the program: "deny"; "once" for an allow; "session" for Workroom's Always allow.
+ * None when it printed no decision.
+ */
+function answerOf(printed: string): "once" | "session" | "deny" | undefined {
+  let decision: { behavior?: unknown; answer?: unknown } | undefined;
+  try {
+    decision = JSON.parse(printed)?.hookSpecificOutput?.decision;
+  } catch {
+    return undefined;
+  }
+  if (decision?.behavior === "deny") return "deny";
+  if (decision?.behavior !== "allow") return undefined;
+  return decision.answer === "session" ? "session" : "once";
+}
+
 // One report at a time, in the order the events came: one line for the process, since oh-my-pi
 // loads this once for the conversation and again for each subagent.
 let last: Promise<void> = Promise.resolve();
@@ -174,6 +244,15 @@ export function workroom(program: Program) {
         });
       return last;
     };
+
+    // oh-my-pi's tool calls that have not ended, by id: an approval names its call, not its input.
+    const calls = new Map<string, { name: string; input: unknown }>();
+    // The approvals oh-my-pi waits on, by its id for each, with what ends the hook holding one
+    // once that runs.
+    const asked = new Map<string, (() => void) | undefined>();
+    // One held at a time, oldest first: the daemon holds one request for a terminal, and a newer
+    // one would take the older's place.
+    let holding: Promise<void> = Promise.resolve();
 
     // Whether `ctx` is a subagent's: oh-my-pi loads this again for each one it spawns, and says
     // so in `ctx.agent`. pi has no subagents.
@@ -262,14 +341,22 @@ export function workroom(program: Program) {
     on("tool_call", (event, ctx) => {
       const payload = base("PreToolUse", ctx);
       if (payload) {
-        payload.tool_name = String(event?.toolName ?? "");
-        payload.tool_use_id = String(event?.toolCallId ?? "");
-        payload.tool_input = cut(event?.input) ?? {};
+        const name = String(event?.toolName ?? "");
+        const id = String(event?.toolCallId ?? "");
+        const input = cut(event?.input) ?? {};
+        payload.tool_name = name;
+        payload.tool_use_id = id;
+        payload.tool_input = input;
+        if (program === "omp") {
+          calls.set(id, { name, input });
+          if (calls.size > MAX_CALLS) calls.delete(calls.keys().next().value as string);
+        }
       }
       send(payload);
       // Nothing returned: the call is never blocked or changed.
     });
     on("tool_result", (event, ctx) => {
+      calls.delete(String(event?.toolCallId ?? ""));
       const payload = base(event?.isError ? "PostToolUseFailure" : "PostToolUse", ctx);
       if (payload) {
         payload.tool_name = String(event?.toolName ?? "");
@@ -282,9 +369,54 @@ export function workroom(program: Program) {
     on("agent_end", (_event, ctx) => {
       send(base(isSubagent(ctx) ? "SubagentStop" : "Stop", ctx));
     });
+    if (program === "omp") {
+      // An approval oh-my-pi asks the user for is held for Workroom to answer too, as a Claude
+      // Code permission request is: its own dialog stays open, and the first answer wins. Not
+      // one only its dialog may answer (a provider's safety check, a restricted folder, no UI).
+      on("tool_approval_requested", (event, ctx) => {
+        const id = event?.approvalId;
+        if (event?.answerable !== true || typeof id !== "string") return;
+        const payload = base("PermissionRequest", ctx);
+        if (!payload) return;
+        const name = String(event.toolName ?? "");
+        const callId = String(event.toolCallId ?? "");
+        // A call's id is its provider's, which another agent loop may reuse: its name too.
+        const call = calls.get(callId);
+        payload.tool_name = name;
+        payload.tool_use_id = callId;
+        payload.tool_input = call?.name === name ? call.input : {};
+        // What its dialog shows, and its label for approving for the session when it offers to.
+        const { full, session } = event.prompt ?? {};
+        payload.approval = {
+          ...(typeof full === "string" ? { text: full.slice(0, MAX_APPROVAL_TEXT) } : {}),
+          ...(typeof session === "string" ? { session } : {}),
+        };
+        asked.set(id, undefined);
+        // After the reports before it, and not waited for: oh-my-pi opens its dialog once this
+        // returns. One answered in the terminal meanwhile is not held at all.
+        const reported = last;
+        holding = holding
+          .then(() => reported)
+          .then(() => (asked.has(id) ? hold(payload, (release) => asked.set(id, release)) : ""))
+          .then((printed) => {
+            const answer = asked.delete(id) ? answerOf(printed) : undefined;
+            if (answer) ctx.resolveToolApproval(id, answer);
+          })
+          .catch(() => {});
+      });
+      // Answered, here or in the terminal, or its call given up: nothing is left to hold.
+      on("tool_approval_resolved", (event) => {
+        const id = event?.approvalId;
+        asked.get(id)?.();
+        asked.delete(id);
+      });
+    }
     // The one handler that waits, so the end is reported before the process goes; never longer
     // than `SHUTDOWN_WAIT_MS`, whatever is still waiting to be sent.
     on("session_shutdown", (_event, ctx) => {
+      // Nothing is held past the session that asked.
+      for (const release of asked.values()) release?.();
+      asked.clear();
       // A subagent in this process is not waited for; one that is the process is, as it goes now.
       if (isSubagent(ctx) && !inherited) {
         send(base("SubagentStop", ctx));
