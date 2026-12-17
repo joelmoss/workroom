@@ -64,6 +64,8 @@ The footer along the bottom of the window shows each coding agent's usage on the
 
 Workroom checks for fresh usage shortly after the first workroom window appears, then every three minutes. Local readings can appear sooner. Opening usage details or pressing Refresh checks immediately.
 
+Nightly only. If you leave the details open, the countdown updates every minute. When a window resets, its previous percentage disappears until Workroom gets a new reading.
+
 Hide the footer usage with **Settings ▸ AI Agents ▸ Usage ▸ Show in the window footer**.
 
 ### The pane footer
