@@ -77,6 +77,30 @@ final class CodexBarDashboardTests: XCTestCase {
     XCTAssertEqual(accounts.last?.windows.count, 0)
   }
 
+  func testMissingTimingHintsAndWindowsPreserveErrorsAndUsableAccountQuotas() throws {
+    let json = """
+      {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z",
+       "host":{"refreshIntervalSeconds":null},"providers":[
+        {"id":"codex","name":"Codex","enabled":true,"error":{"message":"Offline"},
+         "accounts":[{"id":"a","active":true,"label":null,"updatedAt":"invalid",
+                      "identity":"redacted","pace":{"secondary":{"summary":null}},
+                      "windows":[{"kind":"session","usedPercent":39}]},
+                     {"id":"b","active":false,"label":"Work","error":"Unavailable"}]}]}
+      """
+    let result = try CodexBarDashboard.decode(Data(json.utf8))
+    XCTAssertNil(result.staleAfterSeconds)
+    XCTAssertNil(result.host.refreshIntervalSeconds)
+    let provider = try XCTUnwrap(result.providers.first)
+    XCTAssertTrue(provider.windows.isEmpty)
+    XCTAssertEqual(provider.error?.message, "Offline")
+    let accounts = try XCTUnwrap(provider.accounts)
+    XCTAssertEqual(accounts.map(\.id), ["a", "b"])
+    XCTAssertNil(accounts.first?.updatedAt)
+    XCTAssertEqual(accounts.first?.windows.first?.usedPercent, 39)
+    XCTAssertEqual(accounts.last?.error, "Unavailable")
+    XCTAssertEqual(accounts.last?.windows.count, 0)
+  }
+
   /// Synthetic dashboard-v1 output with saved Codex and claude-swap rows. The default Codex
   /// reading differs from both managed accounts, which have the same display label.
   func testMixedSnapshotKeepsEachReadingAndFailureWithItsOwnIdentity() throws {
@@ -107,7 +131,10 @@ final class CodexBarDashboardTests: XCTestCase {
 
     let claude = try XCTUnwrap(snapshot.providers.first { $0.id == "claude" })
     XCTAssertEqual(claude.accountsError, "Account list incomplete")
-    XCTAssertEqual(claude.accounts?.first?.id, "claude-swap:2")
+    guard case .partial(let retained) = claude.inventory else {
+      return XCTFail("An incomplete list with usable rows cannot establish removal")
+    }
+    XCTAssertEqual(retained.map(\.id), ["claude-swap:2"])
     XCTAssertEqual(claude.accounts?.first?.windows.first?.usedPercent, 0)
     XCTAssertEqual(snapshot.providers.last?.error?.message, "Offline")
   }

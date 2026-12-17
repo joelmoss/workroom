@@ -5,7 +5,7 @@ import Foundation
 /// Contract: https://github.com/steipete/CodexBar/blob/v0.87.0/docs/dashboard-api.md
 struct CodexBarDashboard: Decodable, Sendable {
   let generatedAt: Date
-  let staleAfterSeconds: Int
+  let staleAfterSeconds: Int?
   let host: Host
   let providers: [Provider]
   let hasMalformedProviders: Bool
@@ -20,19 +20,9 @@ struct CodexBarDashboard: Decodable, Sendable {
     }
   }
 
-  @propertyWrapper
-  struct QuotaWindows: Decodable, Sendable {
-    let wrappedValue: [Window]
-
-    init(from decoder: Decoder) {
-      let rows = try? [Row<Window>](from: decoder)
-      wrappedValue = rows?.compactMap(\.value) ?? []
-    }
-  }
-
   struct Host: Decodable, Sendable {
     let codexBarVersion: String?
-    let refreshIntervalSeconds: Int
+    let refreshIntervalSeconds: Int?
     let usageBarsShowUsed: Bool?
   }
 
@@ -43,7 +33,7 @@ struct CodexBarDashboard: Decodable, Sendable {
     let source: String?
     let display: Display?
     let identity: Identity?
-    @QuotaWindows var windows: [Window]
+    let windows: [Window]
     /// Can reflect a service status change or an error, not necessarily a usage measurement.
     let updatedAt: Date?
     let error: ProviderError?
@@ -80,7 +70,7 @@ struct CodexBarDashboard: Decodable, Sendable {
       source = try? fields.decode(String.self, forKey: .source)
       display = try? fields.decode(Display.self, forKey: .display)
       identity = try? fields.decode(Identity.self, forKey: .identity)
-      _windows = try fields.decode(QuotaWindows.self, forKey: .windows)
+      windows = Window.read(from: fields, forKey: .windows)
       updatedAt = try? fields.decode(Date.self, forKey: .updatedAt)
       error = try fields.decodeIfPresent(ProviderError.self, forKey: .error)
       warnings = try? fields.decode([String].self, forKey: .warnings)
@@ -123,13 +113,29 @@ struct CodexBarDashboard: Decodable, Sendable {
   struct Account: Decodable, Sendable {
     /// Opaque and scoped to its provider. Neither the label nor `active` identifies a pane.
     let id: String
-    let label: String
+    let label: String?
     let active: Bool
     let identity: Identity?
-    @QuotaWindows var windows: [Window]
+    let windows: [Window]
     let pace: Pace?
     let updatedAt: Date?
     let error: String?
+
+    private enum CodingKeys: CodingKey {
+      case id, label, active, identity, windows, pace, updatedAt, error
+    }
+
+    init(from decoder: Decoder) throws {
+      let fields = try decoder.container(keyedBy: CodingKeys.self)
+      id = try fields.decode(String.self, forKey: .id)
+      active = try fields.decode(Bool.self, forKey: .active)
+      label = try? fields.decode(String.self, forKey: .label)
+      identity = try? fields.decode(Identity.self, forKey: .identity)
+      windows = Window.read(from: fields, forKey: .windows)
+      pace = try? fields.decode(Pace.self, forKey: .pace)
+      updatedAt = try? fields.decode(Date.self, forKey: .updatedAt)
+      error = try? fields.decode(String.self, forKey: .error)
+    }
   }
 
   struct Pace: Decodable, Sendable {
@@ -154,6 +160,12 @@ struct CodexBarDashboard: Decodable, Sendable {
     let remainingPercent: Double?
     let resetAt: Date?
     let idle: Bool?
+
+    /// A failed fetch can have an error and no windows. Never invent a zero reading.
+    static func read<Key>(from fields: KeyedDecodingContainer<Key>, forKey key: Key) -> [Window] {
+      let rows = try? fields.decode([Row<Window>].self, forKey: key)
+      return rows?.compactMap(\.value) ?? []
+    }
   }
 
   enum Failure: Error, Equatable {
@@ -169,7 +181,7 @@ struct CodexBarDashboard: Decodable, Sendable {
     let version = try fields.decode(Int.self, forKey: .schemaVersion)
     guard version == 1 else { throw Failure.unsupportedSchema(version) }
     generatedAt = try fields.decode(Date.self, forKey: .generatedAt)
-    staleAfterSeconds = try fields.decode(Int.self, forKey: .staleAfterSeconds)
+    staleAfterSeconds = try? fields.decode(Int.self, forKey: .staleAfterSeconds)
     host = try fields.decode(Host.self, forKey: .host)
     let rows = try fields.decode([Row<Provider>].self, forKey: .providers)
     providers = rows.compactMap(\.value)
