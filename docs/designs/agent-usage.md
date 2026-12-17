@@ -50,7 +50,10 @@ Under **Settings ▸ AI Agents ▸ Usage**, keep **Show in the window footer** o
 
 1. Respect a user-selected executable until the user returns to automatic discovery. Otherwise
    try the running CodexBar app's bundled CLI, an installed app found through macOS, then
-   `codexbar` on the login shell's `PATH`. Prefer the first compatible candidate.
+   `codexbar` on the login shell's `PATH`. Prefer the first compatible candidate. Before probing
+   an app automatically, verify the Developer ID signatures of both CodexBar and its bundled CLI
+   against the publisher, including when a `PATH` symlink points to that helper. Standalone CLIs
+   remain discoverable on `PATH`. Users can select a custom build explicitly.
 2. Check the minimum supported release, required capabilities and dashboard schema. Set the
    minimum version once upstream ships the contract. Check capabilities without collecting usage.
    Accept additional fields. Stop polling an incompatible executable until it changes or the user
