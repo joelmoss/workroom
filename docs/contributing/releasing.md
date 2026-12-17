@@ -117,7 +117,8 @@ that the supplied binary was built from the exact candidate commit.
 
 | Coverage | Run from the repository root |
 | --- | --- |
-| CI helpers and site | `make ci-scripts-test`, `make docs-check`, `make site-js-test` |
+| Workflows and scripts | `make actions-lint`, `make app-scripts-lint`, `make ci-scripts-test` |
+| Third-party notices and site | `make notices-check`, `make docs-check`, `make site-js-test` |
 | Rust and CLI | `make vcs-lint`, `make vcs-test`, `make contract-test`, `make vcs-lint-linux`, `make vcs-test-linux` |
 | App, packages and helpers | `make app-lint`, `make app-test-scripts`, `make app-test-supervisor`, `make app-package-test`, `make app-test` |
 | Full UI suite | `make app-uitest-vm APP_UITEST_FLAGS=` clears the usual exclusions, including session restoration. Use `make app-uitest APP_UITEST_FLAGS=` on the host only with explicit permission. |
