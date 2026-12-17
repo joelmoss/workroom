@@ -31,9 +31,8 @@ commits in a separate worktree from an ordinary shell.
   `vcs/crates/workroomd/src/commands/envelope.rs`. `WORKROOM_CONTRACT_UPDATE=1` rewrites goldens.
 - After a `Cargo.lock`, Swift package or vendored dependency change, run `make notices` and
   `make notices-check` ([release tooling](docs/contributing/releasing.md)).
-- Before pushing, rebase onto `origin/master` if behind and run `make pre-push`. Skip the gate
-  only when `git diff --name-only origin/master..HEAD | python3 scripts/ci/changed_areas.py`
-  prints only `=false` lines and no changed path is under `scripts/ci/`. Keep history linear.
+- Before pushing, rebase onto `origin/master` if behind and run `make pre-push` even for
+  guidance-only changes. It selects the relevant checks. Keep history linear.
 
 ## Sessions, routing and remote hosts
 
