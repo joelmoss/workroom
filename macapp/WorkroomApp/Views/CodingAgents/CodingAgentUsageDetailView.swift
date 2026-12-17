@@ -68,10 +68,12 @@ struct CodingAgentUsageDetailView: View {
         }
       }
 
-      QuotaBar(
-        usedPercentage: shown.usedPercentage, markerPercentage: shown.marker ?? 0,
-        fill: QuotaBar.fill(for: pace.severity, tokens), width: barWidth,
-        showsMarker: shown.marker != nil)
+      if snapshot.showsBar(for: window, at: currentTime) {
+        QuotaBar(
+          usedPercentage: shown.usedPercentage, markerPercentage: shown.marker ?? 0,
+          fill: QuotaBar.fill(for: pace.severity, tokens), width: barWidth,
+          showsMarker: shown.marker != nil)
+      }
 
       Text(fresh ? caption(for: pace) : "Nothing read since the reset")
         .font(.caption)

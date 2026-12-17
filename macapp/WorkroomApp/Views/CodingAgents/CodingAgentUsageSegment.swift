@@ -120,11 +120,15 @@ struct CodingAgentUsageSegment: View {
           if showsLabel, let label { Text(label) }
           HStack(spacing: 8) {
             ForEach(snapshot.windows) { window in
-              let shown = Self.displayed(window, now: now)
-              QuotaBar(
-                usedPercentage: shown.usedPercentage, markerPercentage: shown.marker ?? 0,
-                fill: QuotaBar.fill(for: window.pace(at: now).severity, tokens),
-                width: barWidth, compact: true, showsMarker: shown.marker != nil)
+              if snapshot.showsBar(for: window, at: now) {
+                let shown = Self.displayed(window, now: now)
+                QuotaBar(
+                  usedPercentage: shown.usedPercentage, markerPercentage: shown.marker ?? 0,
+                  fill: QuotaBar.fill(for: window.pace(at: now).severity, tokens),
+                  width: barWidth, compact: true, showsMarker: shown.marker != nil)
+              } else {
+                Text("—").frame(width: barWidth)
+              }
             }
           }
           .opacity(snapshot.isStale(at: now) ? 0.5 : 1)
@@ -247,7 +251,7 @@ struct CodingAgentUsageSegment: View {
     }
     let name = [snapshot.backend.displayName, accountLabel].compactMap { $0 }.joined(separator: " ")
     var label = "\(name) quota. " + windows.joined(separator: ". ")
-    if snapshot.isStale(at: now) { label += ". Updated \(age(of: snapshot, now: now))." }
+    if snapshot.isStale(at: now) { label += ". \(ageDescription(of: snapshot, now: now))." }
     return label
   }
 
@@ -255,11 +259,11 @@ struct CodingAgentUsageSegment: View {
     "Claude \(accountLabel) usage unavailable. \(reason)"
   }
 
-  /// "10 minutes ago", against the caller's `now` rather than the wall clock.
-  static func age(of snapshot: CodingAgentQuotaSnapshot, now: Date) -> String {
+  static func ageDescription(of snapshot: CodingAgentQuotaSnapshot, now: Date) -> String {
+    guard let capturedAt = snapshot.capturedAt else { return "Reading age unverified" }
     let formatter = RelativeDateTimeFormatter()
     formatter.unitsStyle = .full
-    return formatter.localizedString(for: snapshot.capturedAt, relativeTo: now)
+    return "Updated \(formatter.localizedString(for: capturedAt, relativeTo: now))"
   }
 
   /// What a footer shows, in order: every Claude account cswap manages (or, without cswap, the bridge's one
@@ -553,7 +557,7 @@ struct CodingAgentUsagePopover: View {
   private var status: String {
     if codingAgentUsage.isPolling { return "Updating…" }
     guard let snapshot else { return "No reading yet" }
-    return "Updated \(CodingAgentUsageSegment.age(of: snapshot, now: now))"
+    return CodingAgentUsageSegment.ageDescription(of: snapshot, now: now)
   }
 }
 

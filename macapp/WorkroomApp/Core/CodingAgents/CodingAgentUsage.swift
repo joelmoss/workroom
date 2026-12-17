@@ -122,7 +122,8 @@ struct CodingAgentQuotaWindow: Equatable, Sendable, Identifiable {
 struct CodingAgentQuotaSnapshot: Equatable, Sendable {
   let backend: CodingAgent
   let windows: [CodingAgentQuotaWindow]
-  let capturedAt: Date
+  /// Dashboard v1 summaries have a provider update time but no verified usage measurement time.
+  let capturedAt: Date?
   /// Whether age alone makes the reading stale. Off for the Claude status-line bridge, which
   /// writes only while Claude runs: an idle Claude would otherwise dim nearly all the time (#480).
   var agesOut = true
@@ -134,8 +135,14 @@ struct CodingAgentQuotaSnapshot: Equatable, Sendable {
   /// nothing read since. A reset window still draws at 0%, the true minimum, but dimmed, because
   /// usage elsewhere since the reset would not show.
   func isStale(at now: Date) -> Bool {
-    (agesOut && now.timeIntervalSince(capturedAt) > Self.staleAfter)
+    guard let capturedAt else { return true }
+    return (agesOut && now.timeIntervalSince(capturedAt) > Self.staleAfter)
       || windows.contains { !$0.isFresh(at: now) }
+  }
+
+  /// Preserve the native reset display. An unverified one-shot reading cannot refill after reset.
+  func showsBar(for window: CodingAgentQuotaWindow, at now: Date) -> Bool {
+    capturedAt != nil || window.isFresh(at: now)
   }
 }
 
@@ -691,7 +698,9 @@ final class CodingAgentUsageMonitor: ObservableObject {
   /// With cswap installed, Claude's per-account readings are in `claudeAccounts` instead.
   func snapshot(for backend: CodingAgent) -> CodingAgentQuotaSnapshot? {
     let candidates = [snapshots[backend], backend == .codex ? codexServerSnapshot : nil]
-    return candidates.compactMap { $0 }.max { $0.capturedAt < $1.capturedAt }
+    return candidates.compactMap { $0 }.max {
+      ($0.capturedAt ?? .distantPast) < ($1.capturedAt ?? .distantPast)
+    }
   }
 
   /// Read cswap and the Codex app server, unless a poll is already running (then this joins it)
