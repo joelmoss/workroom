@@ -51,10 +51,19 @@ final class CodingAgentUsagePollingTests: XCTestCase {
       pollingEnabled: { enabled })
   }
 
-  private func waitForPoll(_ monitor: CodingAgentUsageMonitor, count: Int = 1) async {
-    for _ in 0..<200 where monitor.completedPollCount < count {
-      try? await Task.sleep(nanoseconds: 10_000_000)
+  private func waitFor(_ description: String, until condition: () -> Bool) async {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !condition() {
+      guard ContinuousClock.now < deadline else {
+        XCTFail("Timed out waiting for \(description)")
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(10))
     }
+  }
+
+  private func waitForPoll(_ monitor: CodingAgentUsageMonitor, count: Int = 1) async {
+    await waitFor("usage poll \(count) to finish") { monitor.completedPollCount >= count }
   }
 
   private func dashboardCLI(_ body: String) throws -> URL {
@@ -100,6 +109,14 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     let snapshot = try XCTUnwrap(monitor.snapshot(for: .codex))
     XCTAssertEqual(snapshot.windows.map(\.usedPercentage), [28])
     XCTAssertEqual(snapshot.windows.map(\.kind), [.fiveHour])
+    XCTAssertNil(snapshot.capturedAt)
+    XCTAssertTrue(snapshot.isStale(at: clock))
+    let window = try XCTUnwrap(snapshot.windows.first)
+    XCTAssertTrue(snapshot.showsBar(for: window, at: clock))
+    XCTAssertFalse(snapshot.showsBar(for: window, at: window.resetsAt))
+    XCTAssertTrue(
+      CodingAgentUsageSegment.quotaAccessibilityLabel(snapshot, now: clock)
+        .contains("Reading age unverified"))
     XCTAssertEqual(
       CodingAgentUsageSegment.items(
         monitor: monitor, bridgeState: .disabled, claudeSeen: true, enableDeclined: false),
@@ -132,7 +149,8 @@ final class CodingAgentUsagePollingTests: XCTestCase {
       XCTAssertEqual(monitor.completedPollCount, 1)
       XCTAssertTrue(monitor.snapshots.isEmpty, command)
     }
-    let cli = try dashboardCLI("echo '\(valid)'")
+    let undated = valid.replacingOccurrences(of: "\"2026-07-16T11:59:00Z\"", with: "null")
+    let cli = try dashboardCLI("echo '\(undated)'")
     let monitor = CodingAgentUsageMonitor(now: { clock }, dashboardExecutable: cli)
     await waitForPoll(monitor)
     let snapshot = try XCTUnwrap(monitor.snapshot(for: .claude))
@@ -147,18 +165,14 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     let cli = try dashboardCLI("echo $$ > \"$0.pid\"; exec /bin/sleep 10")
     let pidFile = cli.appendingPathExtension("pid")
     let monitor = CodingAgentUsageMonitor(dashboardExecutable: cli)
-    for _ in 0..<200 where !FileManager.default.fileExists(atPath: pidFile.path) {
-      try await Task.sleep(for: .milliseconds(10))
+    await waitFor("dashboard fixture to write its PID") {
+      (try? String(contentsOf: pidFile, encoding: .utf8).isEmpty) == false
     }
     let text = try String(contentsOf: pidFile, encoding: .utf8)
     let pid = try XCTUnwrap(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
     XCTAssertTrue(monitor.isPolling)
     monitor.cancelDashboardRead()
-    for _ in 0..<200 where kill(pid, 0) == 0 {
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    XCTAssertEqual(kill(pid, 0), -1)
-    XCTAssertEqual(errno, ESRCH)
+    await waitFor("cancelled dashboard process to exit") { kill(pid, 0) == -1 && errno == ESRCH }
     XCTAssertFalse(monitor.isPolling)
     XCTAssertEqual(monitor.completedPollCount, 0)
     XCTAssertTrue(monitor.snapshots.isEmpty)

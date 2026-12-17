@@ -512,7 +512,7 @@ final class CodingAgentUsageTests: XCTestCase {
     let snapshot = try XCTUnwrap(
       CodingAgentUsageDecoding.readCodex(sessionsRoot: root, now: now).snapshot)
     XCTAssertEqual(
-      snapshot.capturedAt.timeIntervalSince1970, 2_000_000_000.553, accuracy: 0.0005,
+      try XCTUnwrap(snapshot.capturedAt).timeIntervalSince1970, 2_000_000_000.553, accuracy: 0.0005,
       "capturedAt should be the parsed rollout timestamp")
     XCTAssertNotEqual(
       snapshot.capturedAt, mtime, "capturedAt fell back to the file mtime — the parse failed")

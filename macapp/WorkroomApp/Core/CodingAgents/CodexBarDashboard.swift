@@ -33,7 +33,7 @@ struct CodexBarDashboard: Decodable, Sendable {
     for (id, backend) in [("claude", CodingAgent.claude), ("codex", .codex)] {
       let matches = providers.filter { $0.id == id }
       guard matches.count == 1, let provider = matches.first, provider.enabled,
-        provider.error == nil, let updated = provider.updatedAt
+        provider.error == nil
       else { continue }
       var windows: [CodingAgentQuotaWindow] = []
       for (key, kind, minutes) in [
@@ -56,7 +56,7 @@ struct CodexBarDashboard: Decodable, Sendable {
             duration: TimeInterval(minutes * 60), resetsAt: reset))
       }
       if !windows.isEmpty {
-        readings[backend] = .init(backend: backend, windows: windows, capturedAt: updated)
+        readings[backend] = .init(backend: backend, windows: windows, capturedAt: nil)
       }
     }
     return readings
