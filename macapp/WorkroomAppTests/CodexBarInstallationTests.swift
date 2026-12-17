@@ -43,11 +43,13 @@ final class CodexBarInstallationTests: XCTestCase {
     func discover(selected: URL? = nil) async -> CodexBarInstallation.Discovery {
       await CodexBarInstallation.discover(
         minimum: minimum, selected: selected, running: [running], installed: [installed, running],
-        path: cli.deletingLastPathComponent().path)
+        path: cli.deletingLastPathComponent().path,
+        verifyApp: { $0.path == running.path || $0.path == installed.path })
     }
     let preferred = await discover()
     XCTAssertEqual(
-      preferred, .found(.init(executable: first, source: .runningApp, version: minimum)))
+      preferred, .found(.init(executable: first, source: .runningApp, version: minimum)),
+      "Expected the running app's --version probe to succeed")
     let selected = await discover(selected: cli)
     let cliVersion = try XCTUnwrap(SemanticVersion("0.89.0"))
     XCTAssertEqual(selected, .found(.init(executable: cli, source: .selected, version: cliVersion)))
@@ -61,6 +63,30 @@ final class CodexBarInstallationTests: XCTestCase {
     try FileManager.default.removeItem(at: second)
     let standalone = await discover()
     XCTAssertEqual(standalone, .found(.init(executable: cli, source: .path, version: cliVersion)))
+  }
+
+  func testUnsignedHelperIsNeverProbedAutomaticallyEvenThroughPath() async throws {
+    let minimum = try XCTUnwrap(SemanticVersion("0.87.0"))
+    let app = root.appendingPathComponent("Unsigned.app")
+    let helper = try executable(
+      "Unsigned.app/Contents/Helpers/CodexBarCLI", output: "CodexBar 0.87.0")
+    let link = root.appendingPathComponent("codexbar")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: helper)
+    let standalone = try executable("bin/codexbar", output: "CodexBar 0.87.0")
+    let path = "\(root.path):\(standalone.deletingLastPathComponent().path)"
+    let automatic = await CodexBarInstallation.discover(
+      minimum: minimum, running: [app], installed: [app], path: path)
+    XCTAssertEqual(
+      automatic, .found(.init(executable: standalone, source: .path, version: minimum)),
+      "Only the standalone CLI should answer --version")
+    let unregistered = await CodexBarInstallation.discover(
+      minimum: minimum, running: [], installed: [], path: root.path)
+    XCTAssertEqual(unregistered, .missing)
+    let selected = await CodexBarInstallation.discover(
+      minimum: minimum, selected: helper, running: [], installed: [], path: path)
+    XCTAssertEqual(
+      selected, .found(.init(executable: helper, source: .selected, version: minimum)),
+      "Explicit selection should allow the custom build's --version probe")
   }
 
   func testSkipsIncompatibleCandidatesButReportsAnOldVersionIfNoneQualify() async throws {
