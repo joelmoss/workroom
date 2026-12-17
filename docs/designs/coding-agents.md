@@ -49,7 +49,10 @@ the daemon, the hooks and the app, and the order of work. #755–#757 are out of
   fails a `PermissionRequest` output with `updatedPermissions` closed (the hook counts as failed),
   so for Codex the daemon keeps the rule: a later request in the same Codex `session_id` with the
   same tool name and identical `tool_input` is allowed by the daemon without holding. It never
-  outlives the session, its conversation, or the Labs switch.
+  outlives the session, its conversation, or the Labs switch. oh-my-pi (ADR 0084's proposed
+  section) offers its own choice of approving a tool for the session: Always allow answers with
+  it, `held.alwaysScope` is its label for it, and a prompt without that choice gets no Always
+  allow.
 - **Who can answer.** #754 holds a request only while a Workroom app is attached to the session. A
   session with no tab open has no app attached, yet the tab and panel must answer it, so an app also
   counts when it is subscribed to program status on that daemon with `answers: true` (sent only while

@@ -1,7 +1,8 @@
 //! `session.hold` (ADR 0084, #770): a coding agent's `PermissionRequest` hook asking the daemon
-//! to hold the request until Workroom answers it. `workroom hook claude|codex` calls it with the
-//! hook's input; it is answered once, when the hold ends, with the decision the hook prints, or
-//! with none, so the program's own prompt asks.
+//! to hold the request until Workroom answers it. `workroom hook claude|codex|omp` calls it with
+//! the hook's input (oh-my-pi's is an approval its extension writes as one); it is answered once,
+//! when the hold ends, with the decision the hook prints, or with none, so the program's own
+//! prompt asks.
 //!
 //! It holds only while a Workroom app can answer (`SessionStore::app_can_answer`): an app
 //! subscribed to program status with `answers`, which an app with Labs ▸ Agents off never is, so
@@ -50,14 +51,18 @@ pub fn input() -> Value {
         "properties": {
             "program": {
                 "type": "string",
-                "enum": ["claude", "codex"],
-                "description": "The program whose `PermissionRequest` hook asks: Claude Code or \
-                                Codex.",
+                "enum": ["claude", "codex", "omp"],
+                "description": "The program that asks: Claude Code or Codex, through its \
+                                `PermissionRequest` hook, or oh-my-pi, through Workroom's \
+                                extension.",
             },
             "payload": {
                 "type": "object",
                 "description": "The hook's input, the JSON the program wrote to its stdin, \
-                                whole.",
+                                whole. oh-my-pi's is written by Workroom's extension in the \
+                                same shape, with `approval`: `text`, what its own dialog shows, \
+                                and `session`, its label for approving the tool for the \
+                                session, when it offers to.",
             },
             "deadline_ms": {
                 "type": "integer",
@@ -96,6 +101,13 @@ pub fn output() -> Value {
                         "type": "array",
                         "description": "Claude Code's Always allow: its own suggestions, for \
                                         this session only.",
+                    },
+                    "answer": {
+                        "type": "string",
+                        "enum": ["session"],
+                        "description": "Nightly only. oh-my-pi's Always allow: its own answer \
+                                        for the rest of the session, which Workroom's extension \
+                                        gives it.",
                     },
                 },
             },
@@ -240,12 +252,12 @@ fn end(
 /// held in the caller's program status.
 fn begin(call: &Call) -> Result<Start, ApiError> {
     let program = match call.params.get("program") {
-        // pi and oh-my-pi have no permission hook to hold (`Program::extends`).
+        // pi has no permission prompts to hold (`Program::holds`).
         Some(Value::String(name)) => Program::named(name)
-            .filter(|program| !program.extends())
+            .filter(|program| program.holds())
             .ok_or_else(|| {
                 ApiError::invalid(format!(
-                    "{NAME}'s `program` is claude or codex, not {name:?}"
+                    "{NAME}'s `program` is claude, codex or omp, not {name:?}"
                 ))
             })?,
         _ => {
