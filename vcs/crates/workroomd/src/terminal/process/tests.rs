@@ -150,6 +150,27 @@ fn reads_a_childs_claude_profile() {
         profile
     };
 
+    let alternate = std::env::var("HOME").expect("HOME") + "/other";
+    assert_eq!(
+        profile_of(&|c| {
+            c.env_remove("HOME").env("CODEX_HOME", "");
+        })
+        .1,
+        Some("".into())
+    );
+    for codex_home in [None, Some("")] {
+        assert_eq!(
+            profile_of(&|c| {
+                c.env("HOME", &alternate)
+                    .env_remove("CLAUDE_CONFIG_DIR")
+                    .env_remove("CODEX_HOME");
+                if let Some(home) = codex_home {
+                    c.env("CODEX_HOME", home);
+                }
+            }),
+            (Some("".into()), None)
+        );
+    }
     assert_eq!(
         profile_of(&|c| {
             c.env(
@@ -171,7 +192,9 @@ fn reads_a_childs_claude_profile() {
     );
     assert_eq!(
         profile_of(&|c| {
-            c.env_remove("CLAUDE_CONFIG_DIR").env("CODEX_HOME", "/work");
+            c.env("HOME", &alternate)
+                .env_remove("CLAUDE_CONFIG_DIR")
+                .env("CODEX_HOME", "/work");
         }),
         (Some("".into()), Some("/work".into()))
     );

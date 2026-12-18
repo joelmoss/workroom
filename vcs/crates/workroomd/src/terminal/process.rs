@@ -100,10 +100,20 @@ fn agent_profile(pid: i32, prefix: &[u8]) -> Option<String> {
         if !raw.contains(&b'=') {
             return None;
         }
-        let value = raw
-            .split(|b| *b == 0)
-            .find_map(|entry| entry.strip_prefix(prefix))
-            .unwrap_or_default();
+        let lookup = |key: &[u8]| {
+            raw.split(|b| *b == 0)
+                .find_map(|entry| entry.strip_prefix(key))
+        };
+        let value = lookup(prefix).unwrap_or_default();
+        // With no override Codex uses $HOME/.codex. An alternate HOME must not claim
+        // the dashboard link for the local user's default login.
+        if prefix == b"CODEX_HOME="
+            && value.is_empty()
+            && let Some(home) = lookup(b"HOME=")
+            && home != std::env::var("HOME").ok()?.as_bytes()
+        {
+            return None;
+        }
         std::str::from_utf8(value).ok().map(str::to_owned)
     })
 }

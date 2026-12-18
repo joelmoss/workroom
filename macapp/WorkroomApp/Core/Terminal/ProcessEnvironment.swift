@@ -68,7 +68,15 @@ enum ProcessEnvironment {
     case "claude": key = "CLAUDE_CONFIG_DIR"
     default: return (command, nil)
     }
-    return (command, value(key, inProcargs: buffer, whenUnset: ""))
+    let profile = value(key, inProcargs: buffer, whenUnset: "")
+    // Codex falls back to $HOME/.codex. Only the local default can use the empty profile key.
+    if key == "CODEX_HOME", profile == "" {
+      let local = FileManager.default.homeDirectoryForCurrentUser.path
+      guard value("HOME", inProcargs: buffer, whenUnset: local) == local else {
+        return (command, nil)
+      }
+    }
+    return (command, profile)
   }
 
   /// `shell.rs` execs the interactive shell with just `-<name>` on macOS for system shells.
