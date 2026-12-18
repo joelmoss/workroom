@@ -4,6 +4,29 @@
   import WorkroomDomain
 
   extension UITestFixture {
+    /// A separate settings fixture, with no foreground reports. Keep the profile and its login
+    /// independent of the dashboard's selected cswap slot. No access to the user's files.
+    @MainActor static func dashboardAssociations() -> DashboardPaneReadings {
+      var readings = DashboardPaneReadings()
+      guard fixtureFlag, let scenario = ProcessInfo.processInfo.environment["WR_DASHBOARD_FIXTURE"],
+        ["associations", "changed", "missing"].contains(scenario),
+        let custom = DashboardProfile(local: .claude, directory: "/fixture/work"),
+        let standard = DashboardProfile(local: .claude, directory: "")
+      else { return readings }
+      var links = Defaults[.dashboardPaneLinks]
+      if CommandLine.arguments.contains("-WorkroomUITestResetDashboardLinks") {
+        links = DashboardPaneLinks()
+      }
+      readings.observe(.verified("fixture:blue"), for: custom, links: &links)
+      if scenario == "changed" {
+        readings.observe(.verified("fixture:green"), for: standard, links: &links)
+      } else if scenario == "missing" {
+        readings.observe(.missing, for: standard, links: &links)
+      }
+      Defaults[.dashboardPaneLinks] = links
+      return readings
+    }
+
     /// Seed confirmed foreground reports directly, without launching Claude or probing a shell.
     @MainActor static func seedDashboardProfiles(in panes: TerminalPanes, target: TerminalTarget) {
       guard fixtureFlag, ProcessInfo.processInfo.environment["WR_DASHBOARD_FIXTURE"] == "profiles",

@@ -1229,6 +1229,12 @@ private struct CodingAgentSettingsPane: View {
           footerPreferences
         }
       }
+      if codingAgentUsage.usesDashboard {
+        DashboardPaneSettings(
+          footer: codingAgentUsage.dashboardFooter, loading: codingAgentUsage.isPolling
+        )
+        .task { await codingAgentUsage.checkDashboardDirectories() }
+      }
       // Inline terminal agent (issue #49): always on — a failed command is diagnosed by the local
       // CLI and a fix suggested in the pane's status bar (+ a ✦ badge on the tab).
       Section {

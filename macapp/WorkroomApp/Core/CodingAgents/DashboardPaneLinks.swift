@@ -1,5 +1,7 @@
+import Darwin
 import Foundation
 import WorkroomDomain
+import WorkroomSystem
 
 /// The same profile can run in any project and in Quick Terminal. An empty report means the
 /// variable was unset. Never expand it to a path or resolve a relative path against Workroom's cwd.
@@ -9,6 +11,13 @@ struct DashboardProfile: Codable, Hashable, Sendable {
   let host: Host
   let backend: CodingAgent
   let directory: String
+
+  init?(local backend: CodingAgent, directory: String) {
+    guard directory.isEmpty || directory.hasPrefix("/") else { return nil }
+    host = .local
+    self.backend = backend
+    self.directory = directory
+  }
 
   init?(backend: CodingAgent, claudeProfile: PaneClaudeProfile?, remote: Bool) {
     guard !remote, backend == .claude, case .reported(let path) = claudeProfile,
@@ -44,12 +53,129 @@ extension CodexBarDashboard {
 extension DashboardFooter {
   func choices(for profile: DashboardProfile) -> [Entry] {
     let group = groups.first { $0.id == profile.backend.rawValue }
-    return group?.entries.filter { linkableIDs.contains($0.id) } ?? []
+    return group?.entries.filter {
+      guard linkableIDs.contains($0.id) else { return false }
+      switch profileEvidence[profile] {
+      case .missing: return false
+      case .verified(let account): return $0.id.account == account
+      case .unknown, nil: return true
+      }
+    } ?? []
+  }
+}
+
+extension DashboardProfile {
+  /// Only an authoritative reference to a stable provider entry qualifies. The dashboard's
+  /// active flag, email and reusable slot are never evidence of the login in this directory.
+  enum Evidence: Equatable, Sendable {
+    case unknown, missing
+    case verified(String)
+  }
+}
+
+struct DashboardPaneReadings: Sendable {
+  private(set) var footer: DashboardFooter?
+  private(set) var generation = UUID()
+  private var evidence: [DashboardProfile: DashboardProfile.Evidence] = [:]
+
+  mutating func observe(
+    _ identity: DashboardProfile.Evidence, for profile: DashboardProfile,
+    links: inout DashboardPaneLinks
+  ) {
+    guard (evidence[profile] ?? .unknown) != identity else { return }
+    generation = UUID()
+    evidence[profile] = identity
+    links.reassess(profile, evidence: identity)
+    footer?.profileEvidence = evidence
+    footer?.awaitingReading.insert(profile)
+  }
+
+  mutating func accept(_ snapshot: DashboardFooter, startedAt: UUID) {
+    guard startedAt == generation else { return }
+    var snapshot = snapshot
+    snapshot.profileEvidence = evidence
+    footer = snapshot
   }
 }
 
 struct DashboardPaneLinks: Codable, Equatable, Sendable {
+  /// A path can be reused between checks. A replacement needs an explicit new link even if
+  /// the dashboard still has a verified reading from the previous occupant.
+  private enum Directory: Codable, Equatable, Sendable {
+    case present(device: dev_t, inode: ino_t, created: time_t, nanoseconds: Int)
+    case missing, replaced
+
+    static func inspect(_ path: String) -> Directory? {
+      var info = stat()
+      guard fstatat(AT_FDCWD, path, &info, 0) == 0 else {
+        // Permission failures and transient I/O errors say nothing about disappearance.
+        return errno == ENOENT || errno == ENOTDIR ? .missing : nil
+      }
+      guard info.st_mode & S_IFMT == S_IFDIR else { return .missing }
+      return .present(
+        device: info.st_dev, inode: info.st_ino, created: info.st_birthtimespec.tv_sec,
+        nanoseconds: info.st_birthtimespec.tv_nsec)
+    }
+  }
+
+  private var directories: [DashboardProfile: Directory] = [:]
   private var accounts: [DashboardProfile: String] = [:]
+  private var ignored: Set<DashboardProfile> = []
+  private var requiresVerification: Set<DashboardProfile> = []
+
+  init() {}
+
+  init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: CodingKeys.self)
+    accounts = try fields.decode([DashboardProfile: String].self, forKey: .accounts)
+    directories =
+      try fields.decodeIfPresent([DashboardProfile: Directory].self, forKey: .directories) ?? [:]
+    ignored = try fields.decodeIfPresent(Set<DashboardProfile>.self, forKey: .ignored) ?? []
+    requiresVerification =
+      try fields.decodeIfPresent(Set<DashboardProfile>.self, forKey: .requiresVerification) ?? []
+  }
+
+  var profiles: Set<DashboardProfile> { ignored.union(accounts.keys) }
+
+  func checkingDirectories() async throws -> Self {
+    try await runBlocking(qos: .utility) {
+      var checked = self
+      for profile in accounts.keys {
+        guard profile.host == .local, profile.directory.hasPrefix("/"),
+          !profile.directory.utf8.contains(0), let current = Directory.inspect(profile.directory)
+        else { continue }
+        if current == .missing || directories[profile] == nil {
+          checked.directories[profile] = current
+        } else if directories[profile] != current {
+          checked.directories[profile] = .replaced
+        }
+      }
+      return checked
+    }
+  }
+
+  func directoryReplaced(_ profile: DashboardProfile) -> Bool {
+    directories[profile] == .replaced
+  }
+
+  func hasManualLink(_ profile: DashboardProfile) -> Bool { accounts[profile] != nil }
+
+  func isIgnored(_ profile: DashboardProfile) -> Bool { ignored.contains(profile) }
+
+  mutating func ignore(_ profile: DashboardProfile) { ignored.insert(profile) }
+  mutating func undoIgnore(_ profile: DashboardProfile) { ignored.remove(profile) }
+
+  mutating func remove(_ profile: DashboardProfile) {
+    accounts[profile] = nil
+    directories[profile] = nil
+    requiresVerification.remove(profile)
+    undoIgnore(profile)
+  }
+
+  mutating func reassess(_ profile: DashboardProfile, evidence: DashboardProfile.Evidence) {
+    guard accounts[profile] != nil, evidence != .unknown else { return }
+    requiresVerification.insert(profile)
+  }
 
   struct Meter {
     let group: DashboardFooter.Group
@@ -59,16 +185,54 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable {
   mutating func link(
     _ profile: DashboardProfile, to id: DashboardFooter.Entry.ID, in footer: DashboardFooter
   ) {
-    guard footer.choices(for: profile).contains(where: { $0.id == id }), let account = id.account
+    guard directories[profile] != .missing,
+      footer.choices(for: profile).contains(where: { $0.id == id }), let account = id.account
     else { return }
     accounts[profile] = account
+    if directoryReplaced(profile) { directories[profile] = nil }
+    requiresVerification.remove(profile)
+    reassess(profile, evidence: footer.profileEvidence[profile] ?? .unknown)
+    undoIgnore(profile)
+  }
+
+  enum Status: Equatable {
+    case ignored, missing, conflict, unavailable, unlinked
+    case manual(String)
+    case automatic(String)
+  }
+
+  func status(for profile: DashboardProfile, in footer: DashboardFooter?) -> Status {
+    if isIgnored(profile) { return .ignored }
+    let evidence = footer?.profileEvidence[profile] ?? .unknown
+    if directories[profile] == .missing || evidence == .missing { return .missing }
+    if directoryReplaced(profile) { return .conflict }
+    let account: String
+    if let manual = accounts[profile] {
+      if requiresVerification.contains(profile), evidence != .verified(manual) { return .conflict }
+      account = manual
+    } else if case .verified(let verified) = evidence {
+      account = verified
+    } else {
+      return .unlinked
+    }
+    guard let entry = footer?.choices(for: profile).first(where: { $0.id.account == account })
+    else { return .unavailable }
+    return accounts[profile] == nil ? .automatic(entry.label) : .manual(entry.label)
   }
 
   func meter(for profile: DashboardProfile, in footer: DashboardFooter) -> Meter? {
-    guard let account = accounts[profile],
+    switch status(for: profile, in: footer) {
+    case .automatic, .manual: break
+    default: return nil
+    }
+    guard !footer.awaitingReading.contains(profile),
       let group = footer.groups.first(where: { $0.id == profile.backend.rawValue }),
-      let entry = group.entries.first(where: { $0.id.account == account }),
-      footer.linkableIDs.contains(entry.id)
+      let entry = footer.choices(for: profile).first(where: { entry in
+        if case .verified(let account) = footer.profileEvidence[profile] {
+          return entry.id.account == account
+        }
+        return entry.id.account == accounts[profile]
+      })
     else { return nil }
     return Meter(group: group, entry: entry)
   }

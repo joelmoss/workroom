@@ -42,6 +42,11 @@ The run skips native collection and automatic refreshes. For the pane-link fixtu
 `-usageInPaneFooter YES`. This seeds two local Claude profiles and repeats the first in Quick
 Terminal. Only this fixture's `fixture:blue` and `fixture:green` entries simulate reliable Claude
 IDs. A `claude-swap:` slot alone remains ineligible, even when selected.
+To test Settings without a running agent, use `WR_DASHBOARD_FIXTURE=associations` with the same
+synthetic executable. Add the default Claude profile under **AI Agents ▸ Pane accounts** and link
+it to Account 1. Relaunch with `changed` to simulate a conflicting login or `missing` to simulate
+an unavailable profile. `/fixture/work` keeps its verified automatic link throughout. Use
+`-WorkroomUITestResetDashboardLinks 1` only on the first launch to clear earlier fixture choices.
 Fixture mode isolates Workroom, not a real CLI's accounts. Use a synthetic executable for tests.
 
 For setup alone, launch Debug with `-WorkroomUITestFixture 1 -WorkroomCodexBarSetup /absolute/fixture-directory`.

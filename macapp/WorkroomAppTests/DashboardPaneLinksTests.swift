@@ -1,3 +1,4 @@
+import Defaults
 import Foundation
 import WorkroomDomain
 import XCTest
@@ -55,6 +56,140 @@ final class DashboardPaneLinksTests: XCTestCase {
     XCTAssertEqual(two.entry.windows.first?.percentage(at: .now), 17)
     XCTAssertEqual(one.group.entries.count, 2)
     XCTAssertEqual(one.entry.label, "Account 2")
+  }
+
+  func testSettingsCanShareEditIgnoreAndRemoveLinksWithoutRunningPanes() throws {
+    let first = try XCTUnwrap(DashboardProfile(local: .claude, directory: ""))
+    let second = try XCTUnwrap(DashboardProfile(local: .claude, directory: "/work"))
+    let codex = try XCTUnwrap(DashboardProfile(local: .codex, directory: "/work"))
+    XCTAssertNil(DashboardProfile(local: .codex, directory: "relative"))
+    let footer = try dashboard(["fixture:blue", "fixture:green"])
+    var links = DashboardPaneLinks()
+    let choices = footer.choices(for: first)
+    for profile in [first, second] {
+      links.link(profile, to: choices[0].id, in: footer)
+      XCTAssertEqual(links.meter(for: profile, in: footer)?.entry.id, choices[0].id)
+    }
+    links.link(second, to: choices[1].id, in: footer)
+    links.ignore(second)
+    links = try JSONDecoder().decode(DashboardPaneLinks.self, from: JSONEncoder().encode(links))
+    XCTAssertNil(links.meter(for: second, in: footer))
+    XCTAssertFalse(links.isIgnored(codex))
+    XCTAssertTrue(links.isIgnored(second))
+    links.undoIgnore(second)
+    XCTAssertEqual(links.meter(for: second, in: footer)?.entry.id, choices[1].id)
+    links.remove(second)
+    XCTAssertNil(links.meter(for: second, in: footer))
+    XCTAssertEqual(links.profiles, [first])
+  }
+
+  @MainActor
+  func testMovedLocalDirectoryPausesTheSavedLinkUntilRelocated() async throws {
+    let original = Defaults[.dashboardPaneLinks]
+    defer { Defaults[.dashboardPaneLinks] = original }
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: root) }
+    let work = root.appendingPathComponent("work")
+    let moved = root.appendingPathComponent("moved")
+    try files.createDirectory(at: work, withIntermediateDirectories: false)
+    let profile = try XCTUnwrap(DashboardProfile(local: .claude, directory: work.path))
+    let standard = try XCTUnwrap(DashboardProfile(local: .claude, directory: ""))
+    let footer = try dashboard(["fixture:blue"])
+    let blue = try XCTUnwrap(footer.choices(for: profile).first).id
+    var links = DashboardPaneLinks()
+    links.link(profile, to: blue, in: footer)
+    links.link(standard, to: blue, in: footer)
+    Defaults[.dashboardPaneLinks] = links
+    let monitor = CodingAgentUsageMonitor(
+      startAutomatically: false, dashboardSource: .init(mode: .cached) { _ in nil })
+    await monitor.checkDashboardDirectories()
+    XCTAssertEqual(Defaults[.dashboardPaneLinks].meter(for: profile, in: footer)?.entry.id, blue)
+
+    try files.moveItem(at: work, to: moved)
+    await monitor.checkDashboardDirectories()
+    links = Defaults[.dashboardPaneLinks]
+    XCTAssertEqual(links.status(for: profile, in: nil), .missing)
+    XCTAssertNil(links.meter(for: profile, in: footer))
+    XCTAssertEqual(links.meter(for: standard, in: footer)?.entry.id, blue)
+
+    try files.createDirectory(at: work, withIntermediateDirectories: false)
+    await monitor.checkDashboardDirectories()
+    links = Defaults[.dashboardPaneLinks]
+    XCTAssertTrue(links.directoryReplaced(profile))
+    XCTAssertNil(links.meter(for: profile, in: footer))
+    let destination = try XCTUnwrap(DashboardProfile(local: .claude, directory: moved.path))
+    links.link(destination, to: blue, in: footer)
+    links.remove(profile)
+    Defaults[.dashboardPaneLinks] = links
+    await monitor.checkDashboardDirectories()
+    links = Defaults[.dashboardPaneLinks]
+    XCTAssertEqual(links.profiles, [standard, destination])
+    XCTAssertEqual(links.meter(for: destination, in: footer)?.entry.id, blue)
+
+    // The old path can also be replaced between two checks, with no observed absence.
+    try files.moveItem(at: moved, to: root.appendingPathComponent("backup"))
+    try files.createDirectory(at: moved, withIntermediateDirectories: false)
+    await monitor.checkDashboardDirectories()
+    XCTAssertNil(Defaults[.dashboardPaneLinks].meter(for: destination, in: footer))
+  }
+
+  func testReusedSlotSuspendsManualLinkUntilTheSameIdentityReturns() throws {
+    let slot = try XCTUnwrap(DashboardProfile(local: .claude, directory: "/sessions/1-work"))
+    let footer = try dashboard(["fixture:blue", "fixture:green"])
+    var links = DashboardPaneLinks()
+    let blue = footer.choices(for: slot)[0].id
+    links.link(slot, to: blue, in: footer)
+    var readings = DashboardPaneReadings()
+    readings.observe(.verified("fixture:green"), for: slot, links: &links)
+    readings.accept(footer, startedAt: readings.generation)
+    let conflict = try XCTUnwrap(readings.footer)
+    XCTAssertNil(links.meter(for: slot, in: conflict))
+    XCTAssertEqual(links.status(for: slot, in: conflict), .conflict)
+    XCTAssertEqual(conflict.choices(for: slot).map(\.id.account), ["fixture:green"])
+    links = try JSONDecoder().decode(DashboardPaneLinks.self, from: JSONEncoder().encode(links))
+    XCTAssertNil(links.meter(for: slot, in: footer))
+    readings.observe(.missing, for: slot, links: &links)
+    XCTAssertEqual(links.status(for: slot, in: readings.footer), .missing)
+    readings.observe(.unknown, for: slot, links: &links)
+    readings.accept(footer, startedAt: readings.generation)
+    XCTAssertNil(links.meter(for: slot, in: try XCTUnwrap(readings.footer)))
+    readings.observe(.verified("fixture:blue"), for: slot, links: &links)
+    readings.accept(footer, startedAt: readings.generation)
+    XCTAssertEqual(links.meter(for: slot, in: try XCTUnwrap(readings.footer))?.entry.id, blue)
+    readings.accept(try dashboard(["fixture:green"]), startedAt: readings.generation)
+    XCTAssertEqual(links.status(for: slot, in: readings.footer), .unavailable)
+    readings.accept(footer, startedAt: readings.generation)
+    XCTAssertEqual(links.meter(for: slot, in: try XCTUnwrap(readings.footer))?.entry.id, blue)
+  }
+
+  func testLoginSwitchDropsOldAndLateReadingsWithoutDisturbingAnotherProfile() throws {
+    let profile = try XCTUnwrap(DashboardProfile(local: .claude, directory: ""))
+    let other = try XCTUnwrap(DashboardProfile(local: .claude, directory: "/other"))
+    let old = try dashboard(["fixture:blue", "fixture:green"])
+    var links = DashboardPaneLinks()
+    var readings = DashboardPaneReadings()
+    readings.observe(.verified("fixture:blue"), for: profile, links: &links)
+    readings.observe(.verified("fixture:blue"), for: other, links: &links)
+    let started = readings.generation
+    readings.accept(old, startedAt: started)
+    XCTAssertEqual(links.status(for: profile, in: readings.footer), .automatic("Account 1"))
+    readings.observe(.verified("fixture:green"), for: profile, links: &links)
+    let pending = try XCTUnwrap(readings.footer)
+    XCTAssertNil(links.meter(for: profile, in: pending))
+    XCTAssertEqual(links.meter(for: other, in: pending)?.entry.id.account, "fixture:blue")
+    let fresh = try dashboard(["fixture:green", "fixture:blue"])
+    readings.accept(fresh, startedAt: readings.generation)
+    readings.accept(old, startedAt: started)
+    let current = try XCTUnwrap(readings.footer)
+    let meter = try XCTUnwrap(links.meter(for: profile, in: current))
+    XCTAssertEqual(meter.entry.id.account, "fixture:green")
+    XCTAssertEqual(meter.entry.windows.first?.percentage(at: .now), 17)
+    links.ignore(profile)
+    XCTAssertNil(links.meter(for: profile, in: current))
+    links.undoIgnore(profile)
+    XCTAssertEqual(links.status(for: profile, in: current), .automatic("Account 1"))
   }
 
   private func dashboard(_ ids: [String]) throws -> DashboardFooter {
