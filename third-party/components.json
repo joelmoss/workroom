@@ -461,7 +461,7 @@
       "source": "https://github.com/shunsambongi/tree-sitter-gitignore/tree/f4685bf11ac466dd278449bcfe5fd014e94aa504",
       "ships": "app",
       "files": ["macapp/Packages/SyntaxHighlighting/Grammars/tree-sitter-gitignore/LICENSE"],
-      "pin": {"file": "macapp/Packages/SyntaxHighlighting/Grammars/tree-sitter-gitignore/Package.swift", "pattern": "tree/([a-f0-9]{40})", "value": "f4685bf11ac466dd278449bcfe5fd014e94aa504"}
+      "pin": {"file": "macapp/Packages/SyntaxHighlighting/Grammars/tree-sitter-gitignore/VENDOR.md", "pattern": "Version: `([^`]+)`", "value": "f4685bf11ac466dd278449bcfe5fd014e94aa504"}
     },
     {
       "id": "tree-sitter-css",
