@@ -717,9 +717,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     completionHandler()
   }
 
-  /// Confirm before quitting unless the user turned it off (`confirmOnQuit`, default on): quitting
-  /// tears down every terminal (and anything running in them) at once, with no undo. The dialog's
-  /// "Don't ask me again" checkbox turns the setting off (same key as the menu/Settings toggles).
+  /// Confirm a user quit when requested or when a tab's program can't survive the quit.
+  /// "Don't ask me again" only applies to ordinary quits.
   /// `@MainActor` so the `NSAlert` (a main-actor AppKit type) call is clean — AppKit always invokes
   /// this on the main thread. Closing a window doesn't quit the app, so this fires only on a quit.
   @MainActor
@@ -743,27 +742,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       setting: Defaults[.quitWithRunningServers],
       hasLiveRuns: RunCommands.shared.hasAnyLiveRun,
       isUpdateRelaunch: Updater.isInstallingUpdate, canAsk: !unattended)
-    if action == .ask {
-      guard let answer = askAboutRunningServers() else { return .terminateCancel }
-      Defaults[.quitWithRunningServers] = answer
-      action = answer == .stop ? .stop : .keep
-    } else if Defaults[.confirmOnQuit], !unattended {
-      let alert = NSAlert()
-      alert.messageText = "Quit Workroom?"
-      alert.informativeText =
-        "Your terminals keep running in the background and will be waiting when you reopen "
-        + "Workroom."
-      alert.addButton(withTitle: "Quit")
-      alert.addButton(withTitle: "Cancel")
-      alert.showsSuppressionButton = true
-      alert.suppressionButton?.title = "Don't ask me again"
-      let shouldQuit = alert.runModal() == .alertFirstButtonReturn
-      // Ticking the box stops future confirmations — whether they Quit or Cancel, the checkbox
-      // means "stop asking". Writes the same key the menu/Settings toggles bind to.
-      if alert.suppressionButton?.state == .on {
-        Defaults[.confirmOnQuit] = false
+    if !unattended,
+      let alert = Self.quitAlert(
+        for: action, confirm: Defaults[.confirmOnQuit],
+        hasLivePrograms: RunCommands.shared.hasAnyLiveInProcessCommand)
+    {
+      let answer = alert.runModal()
+      if action == .ask {
+        switch answer {
+        case .alertFirstButtonReturn: action = .keep
+        case .alertSecondButtonReturn: action = .stop
+        default: return .terminateCancel
+        }
+        Defaults[.quitWithRunningServers] = action == .stop ? .stop : .keepRunning
+      } else {
+        if alert.suppressionButton?.state == .on { Defaults[.confirmOnQuit] = false }
+        guard answer == .alertFirstButtonReturn else { return .terminateCancel }
       }
-      guard shouldQuit else { return .terminateCancel }
     }
     // Unsaved changes are the last question (#898), so the quit is certain when Discard drops
     // them. Asked before anything starts to quit: a Cancel leaves the app as it was, and stops a
@@ -823,24 +818,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       kAEShowShutdownDialog,
     ].map { OSType($0) })
 
-  /// The first quit with a dev server running (#522): keep them running or stop them, remembered in
-  /// Settings ▸ General. Nil when the user cancels the quit.
+  /// Ask once, even when the user also needs to choose what to do with dev servers.
+  /// The ordinary quit preference can't suppress a warning about losing running programs.
   @MainActor
-  private func askAboutRunningServers() -> QuitWithRunningServers? {
+  static func quitAlert(
+    for action: QuitWithRunningServers.Action, confirm: Bool, hasLivePrograms: Bool
+  ) -> NSAlert? {
+    guard action == .ask || confirm || hasLivePrograms else { return nil }
     let alert = NSAlert()
-    alert.messageText = "Keep your dev servers running after Workroom quits?"
-    alert.informativeText =
-      "Your run commands keep running, and their tabs pick them up again when you reopen "
-      + "Workroom. Stopping them ends each one as Stop does. Workroom remembers your answer, and "
-      + "you can change it in Settings ▸ General."
-    alert.addButton(withTitle: "Keep Running and Quit")
-    alert.addButton(withTitle: "Stop Servers and Quit")
-    alert.addButton(withTitle: "Cancel")
-    switch alert.runModal() {
-    case .alertFirstButtonReturn: return .keepRunning
-    case .alertSecondButtonReturn: return .stop
-    default: return nil
+    let warning =
+      "Quitting stops programs opened from other apps and ends Investigate sessions. "
+      + "Their tabs won’t reopen."
+    if action == .ask {
+      alert.messageText = "Keep your dev servers running after Workroom quits?"
+      alert.informativeText =
+        "Your run commands keep running, and their tabs pick them up again when you reopen "
+        + "Workroom. Stopping them ends each one as Stop does. Workroom remembers your answer, and "
+        + "you can change it in Settings ▸ General."
+      if hasLivePrograms { alert.informativeText += "\n\n" + warning }
+      alert.addButton(withTitle: "Keep Running and Quit")
+      alert.addButton(withTitle: "Stop Servers and Quit")
+    } else {
+      alert.messageText = "Quit Workroom?"
+      if hasLivePrograms {
+        alert.informativeText = warning
+      } else {
+        alert.informativeText =
+          "Your terminals keep running in the background and will be waiting when you reopen "
+          + "Workroom."
+      }
+      alert.addButton(withTitle: "Quit")
+      if !hasLivePrograms {
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Don't ask me again"
+      }
     }
+    alert.addButton(withTitle: "Cancel")
+    return alert
   }
 
   /// `stoppingRuns`: stop every live run command and let it exit before the process dies, so dev

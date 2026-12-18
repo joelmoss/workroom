@@ -103,6 +103,9 @@ final class RunCommands: ObservableObject {
   /// running or stop (#522).
   var hasAnyLiveRun: Bool { windows.contains(where: \.hasLiveRun) }
 
+  /// Unlike a project's run command, these programs always lose their terminal on quit.
+  var hasAnyLiveInProcessCommand: Bool { windows.contains { $0.hasLiveInProcessCommand() } }
+
   /// Ctrl-C every window's live run commands and let them exit before the process dies, so dev
   /// servers release their ports/pidfiles instead of being orphaned by the OS hangup (issue #7).
   /// Calls `completion` once all windows have stopped (or each one's timeout elapses).

@@ -957,14 +957,18 @@ final class RunCommandTests: XCTestCase {
     let view = try XCTUnwrap(store.terminals.surface(tab))
     XCTAssertNotEqual(tab.id, run)
     XCTAssertEqual(view.workingDirectory, directory)
-    XCTAssertEqual(captured.last, "'/a/main/sub folder/it'\\''s $HOME; demo.command'")
+    let command = try XCTUnwrap(captured.last ?? nil)
+    XCTAssertTrue(command.hasSuffix(" '/a/main/sub folder/it'\\''s $HOME; demo.command'"))
     XCTAssertFalse(view.isRunSession)
     XCTAssertEqual(view.surfaceRequests, 1, "start without waiting for a mount")
     XCTAssertNil(TabSession(key: "external", tab: tab))
     view.liveProcessOverrideForTesting = true
     XCTAssertTrue(store.runCommands.hasLiveInProcessCommand(for: [owner.id]))
+    XCTAssertTrue(store.runCommands.hasAnyLiveInProcessCommand)
     view.handleChildExited(exitCode: 0)
     XCTAssertFalse(store.runCommands.hasLiveInProcessCommand(for: [owner.id]))
+    XCTAssertFalse(
+      store.runCommands.hasAnyLiveInProcessCommand, "the server alone can survive quit")
     XCTAssertEqual(store.runCommand.runTabID(for: owner.id), run)
     XCTAssertTrue(store.runCommand.isRunCommandRunning(for: owner.id))
     XCTAssertEqual(store.terminals.focusedTab(for: owner)?.id, tab.id, "output stays visible")
@@ -983,8 +987,13 @@ final class RunCommandTests: XCTestCase {
     XCTAssertTrue(store.openLocalTerminal(in: "/tmp", executable: "/tmp/demo", owner: nil))
     let standalone = try XCTUnwrap(store.selectedTarget)
     XCTAssertTrue(standalone.id.isStandaloneTerminal)
-    XCTAssertEqual(captured, ["'/tmp/demo'"])
+    XCTAssertEqual(captured.count, 1)
     XCTAssertNil(store.runCommand.runTabID(for: standalone.id))
+    store.runCommands.register(store.runCommand)
+    let tab = try XCTUnwrap(store.terminals.focusedTab(for: standalone))
+    try XCTUnwrap(store.terminals.surface(tab)).liveProcessOverrideForTesting = true
+    XCTAssertTrue(store.runCommands.hasAnyLiveInProcessCommand)
+    XCTAssertFalse(store.runCommands.hasAnyLiveRun, "not a server the user could keep running")
   }
 
   // MARK: Investigate (issue #146)

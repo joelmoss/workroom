@@ -12,6 +12,23 @@ final class QuitWithRunningServersTests: XCTestCase {
       setting: setting, hasLiveRuns: live, isUpdateRelaunch: update, canAsk: canAsk)
   }
 
+  @MainActor
+  func testProgramsThatWillStopAlwaysWarnOnInteractiveQuit() throws {
+    for action in [QuitWithRunningServers.Action.keep, .stop, .ask] {
+      let alert = try XCTUnwrap(
+        AppDelegate.quitAlert(for: action, confirm: false, hasLivePrograms: true))
+      XCTAssertTrue(alert.informativeText.contains("stops programs opened from other apps"))
+      XCTAssertFalse(alert.showsSuppressionButton)
+      XCTAssertTrue(alert.buttons.contains { $0.title == "Cancel" })
+      XCTAssertEqual(alert.buttons.count, action == .ask ? 3 : 2)
+    }
+    XCTAssertNil(AppDelegate.quitAlert(for: .keep, confirm: false, hasLivePrograms: false))
+    let ordinary = try XCTUnwrap(
+      AppDelegate.quitAlert(for: .keep, confirm: true, hasLivePrograms: false))
+    XCTAssertTrue(ordinary.showsSuppressionButton)
+    XCTAssertFalse(ordinary.informativeText.contains("stops programs"))
+  }
+
   /// The first quit with a run going asks; once answered, the answer is what quitting does.
   func testTheSettingDecidesAQuitWithARunGoing() {
     XCTAssertEqual(action(.ask), .ask)

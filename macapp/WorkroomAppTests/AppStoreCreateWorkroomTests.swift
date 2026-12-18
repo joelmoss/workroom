@@ -612,6 +612,11 @@ final class AppStoreCreateWorkroomTests: XCTestCase {
     await waitUntil({ run.runningStep?.id == "script" }, "the script is the running row")
     XCTAssertTrue(
       store.lifecycle.isCreationBlocking(wrID), "the terminal is withheld while it runs")
+    let owner = try XCTUnwrap(store.terminalTarget(forID: wrID))
+    XCTAssertFalse(store.openLocalTerminal(in: owner.path, executable: nil, owner: owner))
+    XCTAssertFalse(
+      store.openLocalTerminal(in: owner.path, executable: owner.path + "/tool", owner: owner))
+    XCTAssertEqual(store.terminals.tabCount(forTargetID: wrID), 0)
 
     fake.release("brave-fox")
     await task.value
@@ -656,10 +661,13 @@ final class AppStoreCreateWorkroomTests: XCTestCase {
       store.lifecycle.creatingWorkrooms.isEmpty,
       "a failed setup releases its own deletion protection")
 
+    let owner = try XCTUnwrap(store.terminalTarget(forID: wrID))
+    XCTAssertFalse(store.openLocalTerminal(in: owner.path, executable: nil, owner: owner))
     // Open Anyway: the terminal mounts.
     store.lifecycle.openCreatedWorkroomAnyway(run)
     XCTAssertFalse(store.lifecycle.isCreationBlocking(wrID))
     XCTAssertTrue(store.lifecycle.creationRuns.isEmpty)
+    XCTAssertTrue(store.openLocalTerminal(in: owner.path, executable: nil, owner: owner))
   }
 
   // MARK: - Synchronous state semantics
