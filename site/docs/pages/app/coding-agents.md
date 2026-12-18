@@ -88,6 +88,16 @@ Click **Don’t Ask Again** to stop the footer offering it. You can still turn i
 
 To undo it, open the Claude usage details and click **Remove**, which restores your own status line. If Workroom's wrapper is installed but its saved details are gone, the button reads **Repair** instead.
 
+#### Recover your Claude status line {nightly}
+
+In **Settings ▸ AI Agents ▸ Claude status line**, you can check the bridge even if there’s no reading. Nightly shares the bridge with Stable and leaves it alone. Use Stable to make changes.
+
+**Remove** restores the previous setting when Workroom can verify it. **Repair** restores a missing wrapper for an existing installation. If the saved setting is missing or uncertain, check `statusLine` in `~/.claude/settings.json` against a backup. Older versions used the same record for a missing setting and a lost backup.
+
+If the settings file is a symbolic link or contains invalid JSON, Workroom leaves it alone. After you restore a regular settings file and your own status line, click **Check Again**. If you then choose **Enable usage…** in Stable, Workroom keeps the uncertain record and saves your current setting separately.
+
+After **Remove**, the pane and window footers stop showing the bridge’s cached reading. Accounts from cswap still appear.
+
 ### Codex usage
 
 Codex usage comes from the Codex app server, or from its local session files.
