@@ -1,0 +1,141 @@
+import DesignSystem
+import SwiftUI
+
+/// The one-shot dashboard has no refresh policy. Only a monitor with a safe source supplies these.
+struct DashboardDetailActions {
+  var opened: ((DashboardFooter.Entry.ID) -> Void)?
+  var refresh: ((DashboardFooter.Entry.ID) -> Void)?
+}
+
+struct DashboardAccountDetails: View {
+  let name: String
+  let entry: DashboardFooter.Entry
+  let showUsed: Bool
+  let loading: Bool
+  let actions: DashboardDetailActions
+
+  @Environment(\.themeTokens) private var tokens
+  @Environment(\.openSettings) private var openSettings
+  @Environment(\.dismiss) private var dismiss
+  @State private var openedAt = Date()
+  @State private var application: URL?
+  @State private var openFailed = false
+  private let width = CodingAgentUsageDetailView.popoverWidth
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Spacing.l) {
+      TimelineView(.periodic(from: openedAt, by: 60)) { context in
+        ViewThatFits(in: .vertical) {
+          reading(at: context.date).fixedSize(horizontal: false, vertical: true)
+          ScrollView { reading(at: context.date) }.frame(height: 400)
+        }
+        .frame(maxHeight: 400)
+      }
+      Divider()
+      controls
+    }
+    .padding(Spacing.xl)
+    .frame(width: width)
+    .lineLimit(nil)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("terminal.statusBar.codingAgentUsage.detail")
+    .onAppear { actions.opened?(entry.id) }
+    .task {
+      let candidates = NSWorkspace.shared.urlsForApplications(
+        withBundleIdentifier: "com.steipete.codexbar")
+      application = await Task.detached(priority: .utility) {
+        candidates.first { CodexBarInstallation.verifiedApp($0) }
+      }.value
+    }
+  }
+
+  private func reading(at now: Date) -> some View {
+    VStack(alignment: .leading, spacing: Spacing.l) {
+      VStack(alignment: .leading, spacing: Spacing.xs) {
+        Text(name).font(.headline)
+        if let email = entry.email { Text(email).font(.callout) }
+        let metadata = [entry.plan, entry.source].compactMap { $0 }.joined(separator: " · ")
+        if !metadata.isEmpty { Text(metadata).font(.caption) }
+        Text(entry.age(at: now)).font(.caption).foregroundStyle(tokens.fgMuted)
+        if let measuredAt = entry.measuredAt, measuredAt <= now {
+          Text("Last reading: \(measuredAt.formatted(date: .abbreviated, time: .shortened))")
+            .font(.caption).foregroundStyle(tokens.fgMuted)
+        }
+        if loading {
+          ProgressView(entry.windows.isEmpty ? "Checking usage…" : "Refreshing usage…")
+            .controlSize(.small)
+        }
+      }
+      if !loading || !entry.windows.isEmpty, let warning = entry.warning(at: now) {
+        notice(warning)
+      }
+      if let warning = entry.providerWarning { notice(warning) }
+      ForEach(entry.windows.indices, id: \.self) { index in
+        windowRow(entry.windows[index], at: now)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func notice(_ text: String) -> some View {
+    Label(text, systemImage: "exclamationmark.circle")
+      .font(.callout).foregroundStyle(tokens.warning)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+
+  private func windowRow(_ window: DashboardFooter.Window, at now: Date) -> some View {
+    VStack(alignment: .leading, spacing: Spacing.xs) {
+      Text("\(window.title) \(window.valueText(at: now, showUsed: showUsed))")
+        .font(.callout).fontWeight(.semibold)
+      if window.percentage(at: now) != nil {
+        DashboardQuotaBar(
+          window: window, now: now, showUsed: showUsed, width: width - 2 * Spacing.xl,
+          compact: false
+        ).opacity(entry.dimmed(at: now) ? 0.5 : 1)
+        if let pace = window.paceSummary ?? window.quota?.pace(at: now).accessibilityDescription {
+          Text(pace).font(.caption)
+        }
+      }
+      if let reset = window.reset {
+        if reset > now {
+          Text("Resets \(reset.formatted(date: .abbreviated, time: .shortened))")
+            .font(.caption).foregroundStyle(tokens.fgMuted)
+        } else {
+          Text("Nothing read since the reset").font(.caption)
+        }
+      }
+    }
+    .accessibilityElement(children: .combine)
+  }
+
+  @ViewBuilder private var controls: some View {
+    if openFailed { notice("Couldn’t open CodexBar. Check that it’s still installed.") }
+    HStack(spacing: Spacing.s) {
+      Button("Settings…") {
+        SettingsRoute.shared.show(pane: .agent)
+        dismiss()
+        openSettings()
+      }
+      .accessibilityIdentifier("dashboard.settings")
+      if let application {
+        Button("Open CodexBar") {
+          Task {
+            do {
+              _ = try await NSWorkspace.shared.openApplication(
+                at: application, configuration: .init())
+              dismiss()
+            } catch {
+              openFailed = true
+            }
+          }
+        }
+      }
+      Spacer(minLength: 0)
+      Button("Refresh") { actions.refresh?(entry.id) }
+        .disabled(loading || actions.refresh == nil)
+        .help(actions.refresh == nil ? "This dashboard was read once." : "Refresh usage")
+        .accessibilityIdentifier("dashboard.refresh")
+    }
+    .controlSize(.small)
+  }
+}

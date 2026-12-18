@@ -20,8 +20,12 @@ struct WindowFooter: View {
         if let connection = CodexBarConnection.setup {
           CodexBarSetupPrompt(connection: connection)
         } else if usage.usesDashboard {
-          DashboardUsageRow(footer: usage.dashboardFooter, loading: usage.isPolling)
-            .layoutPriority(1)
+          let footer = usage.dashboardFooter.map(DashboardWindowStore.shared.preferences.window)
+          // Hiding every account is a valid choice, not an empty CodexBar inventory.
+          if footer?.groups.isEmpty != true || usage.dashboardFooter?.groups.isEmpty == true {
+            DashboardUsageRow(footer: footer, loading: usage.isPolling)
+              .layoutPriority(1)
+          }
         } else {
           CodingAgentUsageRow()
         }

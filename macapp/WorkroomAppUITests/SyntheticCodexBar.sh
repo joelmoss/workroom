@@ -7,6 +7,25 @@ soon=$(/bin/date -u -v+20S +%FT%TZ)
 session=$(/bin/date -u -v+3H +%FT%TZ)
 later=$(/bin/date -u -v+3d +%FT%TZ)
 case "${WR_DASHBOARD_FIXTURE:-reset}" in
+  details)
+    stale=$(/bin/date -u -v-10M +%FT%TZ)
+    expired=$(/bin/date -u -v-25H +%FT%TZ)
+    /bin/cat <<EOF
+{"schemaVersion":1,"generatedAt":"$now","host":{},"providers":[
+  {"id":"codex","name":"Codex","enabled":true,"warnings":["model-breakdown-unavailable"],
+   "accounts":[
+     {"id":"codex-managed:1","active":true,"updatedAt":"$stale","label":"Private",
+      "identity":{"accountEmail":"redacted@example.org","plan":"Pro"},
+      "pace":{"secondary":{"summary":"On pace"}},
+      "windows":[{"kind":"session","usedPercent":0,"resetAt":"$session"},
+                 {"kind":"weekly","usedPercent":33,"resetAt":"$later"},
+                 {"kind":"daily","usedPercent":null}]},
+     {"id":"codex-managed:2","active":false,"updatedAt":"$expired",
+      "error":"private@example.org","identity":{"accountEmail":"private@example.org"},
+      "windows":[{"kind":"weekly","usedPercent":92,"resetAt":"$later"}]}]}]}
+EOF
+    exit
+    ;;
   empty)
     echo "{\"schemaVersion\":1,\"generatedAt\":\"$now\",\"host\":{},\"providers\":[]}"
     exit

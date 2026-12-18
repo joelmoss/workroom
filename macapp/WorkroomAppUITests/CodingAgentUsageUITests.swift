@@ -28,6 +28,43 @@ final class CodingAgentUsageUITests: XCTestCase {
     return app
   }
 
+  func testDashboardDetailsDistinguishZeroUnknownStaleAndExpired() throws {
+    let cli = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
+    let app = launchedApp(dashboard: cli, scenario: "details")
+    defer { app.terminate() }
+    let meters = app.descendants(matching: .any).matching(
+      identifier: "terminal.statusBar.codingAgentUsage")
+    func text(_ value: String) -> XCUIElement {
+      app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", value)).firstMatch
+    }
+    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15))
+    let first = meters.element(boundBy: 0)
+    XCTAssertTrue(first.label.contains("stale"), first.label)
+    first.click()
+    XCTAssertTrue(text("Session 0% used").waitForExistence(timeout: 5))
+    for value in [
+      "Daily unknown", "Weekly 33% used", "On pace", "Resets", "redacted@example.org", "Pro",
+      "Saved Codex account", "Usage by model is unavailable", "reading is stale",
+    ] {
+      XCTAssertTrue(text(value).exists, value)
+    }
+    XCTAssertFalse(text("Private").exists)
+    XCTAssertTrue(app.buttons["dashboard.settings"].exists)
+    XCTAssertFalse(app.buttons["dashboard.refresh"].isEnabled)
+    app.typeKey(.escape, modifierFlags: [])
+    XCTAssertTrue(text("Session 0% used").waitForNonExistence(timeout: 5))
+    let expired = meters.element(boundBy: 1)
+    XCTAssertFalse(expired.label.contains("92%"))
+    expired.click()
+    XCTAssertTrue(text("Last reading:").waitForExistence(timeout: 5))
+    XCTAssertTrue(text("Weekly unknown").exists)
+    XCTAssertFalse(text("92%").exists)
+    XCTAssertFalse(text("private@example.org").exists)
+    app.buttons["dashboard.settings"].click()
+    XCTAssertTrue(app.windows["Settings"].waitForExistence(timeout: 5))
+  }
+
   func testDashboardGroupsAccountsAndKeepsHealthySiblings() throws {
     let cli = try XCTUnwrap(
       Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))

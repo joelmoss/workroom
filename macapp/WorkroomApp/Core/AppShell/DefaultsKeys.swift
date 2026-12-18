@@ -329,6 +329,8 @@ extension Defaults.Keys {
     "terminalAgentAutoDiagnosePrompted", default: false, suite: .app)
   /// Coding-agent usage in every window's footer (#480). On by default.
   static let usageInWindowFooter = Key<Bool>("usageInWindowFooter", default: true, suite: .app)
+  static let dashboardWindowPreferences = Key<DashboardWindowPreferences>(
+    "dashboardWindowPreferences", default: .init(), suite: .app)
   /// Coding-agent usage in a pane's footer while an agent runs in it (#480). Off by default.
   static let usageInPaneFooter = Key<Bool>("usageInPaneFooter", default: false, suite: .app)
   /// Set the first time Claude is seen running in a pane, so the footer's one-time "Enable usage…" for
