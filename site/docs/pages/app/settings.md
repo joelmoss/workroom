@@ -5,7 +5,7 @@ description: Every setting in the Workroom app, pane by pane, with what each one
 
 Open Settings with <kbd>⌘,</kbd> (**Workroom ▸ Settings…**), or click the gear at the bottom of the right-hand activity bar. The window has a list of panes on the left. Changes apply straight away, and Workroom remembers the pane you were on.
 
-Nightly only. On a detail page in **AI Agents**, **Projects** or **Remote Hosts**, click the pane name in the heading to return to that pane. For example, in **AI Agents ▸ Usage**, click **AI Agents**.
+Nightly only. On a detail page in **Projects** or **Remote Hosts**, click the pane name in the heading to return to that pane.
 
 Settings that belong to one project, such as its run command, are in the [Projects](#projects) pane.
 
@@ -201,7 +201,7 @@ See [Coding agents](coding-agents.md#diagnose-a-failed-command).
 | --- | --- |
 | **Show in the window footer** | Shows every coding agent's usage in the footer of the window. On by default. |
 | **Show in the pane footer** | Shows usage at the bottom of the terminal while a coding agent runs there. Off by default. In Nightly, this is called **Show in the terminal footer**. |
-| **Claude usage ▸ Enable…** | Appears only after you chose **Don’t Ask Again** on the footer's **Enable usage…** prompt and Claude usage still comes from the status line. It turns the Claude status-line reading on. |
+| **Claude usage ▸ Enable…** | In Stable, turns on Claude status-line readings after you chose **Don’t Ask Again** on the footer’s **Enable usage…** prompt. Nightly uses the bridge configured in Stable. |
 
 See [Coding agents](coding-agents.md#usage).
 
