@@ -1422,8 +1422,10 @@ fn a_hand_off_shares_its_budget_and_still_happens_out_of_time() {
     };
 
     let share = HANDOFF_TOTAL_BYTES / usize::from(SESSIONS);
+    // Check the byte budget without racing the production formatting deadline under load.
+    // The zero deadline below tests the screen-only fallback separately.
     let frozen = store
-        .frozen(Duration::from_secs(2), screens)
+        .frozen_formatting(Duration::from_secs(2), Duration::from_secs(10), screens)
         .expect("frozen");
     assert_eq!(frozen.len(), usize::from(SESSIONS));
     for (session, screen) in &frozen {
