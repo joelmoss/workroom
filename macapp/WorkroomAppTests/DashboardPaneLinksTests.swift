@@ -166,8 +166,8 @@ final class DashboardPaneLinksTests: XCTestCase {
     XCTAssertTrue(links.directoryReplaced(profile))
     XCTAssertNil(links.meter(for: profile, in: footer))
     let destination = try XCTUnwrap(DashboardProfile(local: .claude, directory: moved.path))
-    links.link(destination, to: blue, in: footer)
-    links.remove(profile)
+    XCTAssertTrue(links.canAdd(destination, moving: profile, in: footer))
+    links.link(destination, to: blue, in: footer, moving: profile)
     Defaults[.dashboardPaneLinks] = links
     await monitor.checkDashboardDirectories()
     links = Defaults[.dashboardPaneLinks]
@@ -179,6 +179,25 @@ final class DashboardPaneLinksTests: XCTestCase {
     try files.createDirectory(at: moved, withIntermediateDirectories: false)
     await monitor.checkDashboardDirectories()
     XCTAssertNil(Defaults[.dashboardPaneLinks].meter(for: destination, in: footer))
+  }
+
+  func testLocateProfileCannotOverwriteAnotherLinkOrLoseTheSourceOnFailure() throws {
+    let original = try XCTUnwrap(DashboardProfile(local: .codex, directory: "/original"))
+    let other = try XCTUnwrap(DashboardProfile(local: .codex, directory: "/other"))
+    let destination = try XCTUnwrap(DashboardProfile(local: .codex, directory: "/new"))
+    let footer = try dashboard(["fixture:blue", "fixture:green"])
+    let choices = footer.choices(for: original)
+    var links = DashboardPaneLinks()
+    links.link(original, to: choices[0].id, in: footer)
+    links.link(other, to: choices[1].id, in: footer)
+    let saved = links
+    XCTAssertFalse(links.canAdd(other, moving: original, in: footer))
+    links.link(other, to: choices[0].id, in: footer, moving: original)
+    XCTAssertEqual(links, saved)
+
+    let refreshed = try dashboard(["fixture:green"])
+    links.link(destination, to: choices[0].id, in: refreshed, moving: original)
+    XCTAssertEqual(links, saved)
   }
 
   @MainActor
@@ -217,7 +236,11 @@ final class DashboardPaneLinksTests: XCTestCase {
     links = Defaults[.dashboardPaneLinks]
     XCTAssertTrue(links.directoryReplaced(standard))
     XCTAssertTrue(links.directoryReplaced(explicit))
-    links.link(standard, to: choices[1].id, in: footer)
+    XCTAssertFalse(links.canAdd(standard, moving: nil, in: footer))
+    XCTAssertFalse(links.canAdd(explicit, moving: standard, in: footer))
+    XCTAssertTrue(links.canAdd(standard, moving: standard, in: footer))
+    links.link(standard, to: choices[1].id, in: footer, moving: standard)
+    XCTAssertFalse(links.canAdd(standard, moving: standard, in: footer))
     XCTAssertEqual(links.meter(for: standard, in: footer)?.entry.id, choices[1].id)
     XCTAssertNil(links.meter(for: explicit, in: footer))
   }

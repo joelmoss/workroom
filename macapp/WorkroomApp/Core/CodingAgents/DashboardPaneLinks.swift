@@ -195,6 +195,13 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
     directories[profile] == .replaced
   }
 
+  func canAdd(
+    _ profile: DashboardProfile, moving: DashboardProfile?, in footer: DashboardFooter?
+  ) -> Bool {
+    if profile == moving { return directoryReplaced(profile) }
+    return !profiles.contains(profile) && footer?.profileEvidence[profile] == nil
+  }
+
   func hasManualLink(_ profile: DashboardProfile) -> Bool { accounts[profile] != nil }
 
   func isIgnored(_ profile: DashboardProfile) -> Bool { ignored.contains(profile) }
@@ -224,8 +231,10 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
   }
 
   mutating func link(
-    _ profile: DashboardProfile, to id: DashboardFooter.Entry.ID, in footer: DashboardFooter
+    _ profile: DashboardProfile, to id: DashboardFooter.Entry.ID, in footer: DashboardFooter,
+    moving: DashboardProfile? = nil
   ) {
+    if let moving, !canAdd(profile, moving: moving, in: footer) { return }
     guard directories[profile]?.isMissing != true,
       footer.choices(for: profile).contains(where: { $0.id == id }), let account = id.account
     else { return }
@@ -233,6 +242,7 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
     if directoryReplaced(profile) { directories[profile] = nil }
     requiresVerification.remove(profile)
     undoIgnore(profile)
+    if let moving, moving != profile { remove(moving) }
   }
 
   enum Status: Equatable {
