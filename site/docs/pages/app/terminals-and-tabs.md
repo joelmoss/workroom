@@ -278,10 +278,12 @@ Set a run command for a project, such as `npm run dev`, and start it in any of i
 
 | To do this | Use |
 | --- | --- |
-| Run, jump to the run if it is going, or restart it when its terminal is focused | <kbd>⌘R</kbd> (**Room ▸ Run**) |
+| Run, or jump to the run if it is already going | <kbd>⌘R</kbd> (**Room ▸ Run**) |
 | Restart | <kbd>⌥⌘R</kbd> (**Room ▸ Restart**) |
 | Stop | <kbd>⇧⌘R</kbd> (**Room ▸ Stop**) |
 | Go to the run terminal | **Room ▸ Go to Run Terminal** |
+
+Nightly only. When the run is going and its terminal has the keyboard, <kbd>⌘R</kbd> restarts it instead of jumping to it. Holding the key restarts it once.
 
 The workroom's title bar shows **Run** when idle and **Restart** and **Stop** while a run is going. **Stop** sends the command Ctrl-C and waits for it to exit. If it has not exited after about six seconds, Workroom force-quits it.
 

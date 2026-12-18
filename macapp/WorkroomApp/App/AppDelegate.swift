@@ -476,7 +476,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
           if let store = Self.shortcutStore(for: window) {
             store.runOrFocusRunCommand()
           } else if let window {
-            _ = WindowRegistry.shared.allStores.contains { $0.restartRunHoldingKeyboard(in: window) }
+            let stores = WindowRegistry.shared.allStores
+            _ = stores.contains { $0.restartRunHoldingKeyboard(in: window) }
           }
         }
         return nil
