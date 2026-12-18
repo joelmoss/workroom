@@ -454,6 +454,16 @@
       "pin": {"file": "macapp/Packages/TreeSitter/VENDOR.md", "pattern": "Version: `([^`]+)`", "value": "v0.27.2"}
     },
     {
+      "id": "tree-sitter-gitignore",
+      "name": "tree-sitter-gitignore",
+      "version": "f4685bf1",
+      "license": "MIT",
+      "source": "https://github.com/shunsambongi/tree-sitter-gitignore/tree/f4685bf11ac466dd278449bcfe5fd014e94aa504",
+      "ships": "app",
+      "files": ["macapp/Packages/SyntaxHighlighting/Grammars/tree-sitter-gitignore/LICENSE"],
+      "pin": {"file": "macapp/Packages/SyntaxHighlighting/Grammars/tree-sitter-gitignore/Package.swift", "pattern": "tree/([a-f0-9]{40})", "value": "f4685bf11ac466dd278449bcfe5fd014e94aa504"}
+    },
+    {
       "id": "tree-sitter-css",
       "name": "tree-sitter-css",
       "version": "v0.25.0",

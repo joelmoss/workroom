@@ -5,6 +5,7 @@ import Foundation
 // pointer + query-bundle name, and map its extensions/filenames below.
 import TreeSitterBash
 import TreeSitterCSS
+import TreeSitterGitignore
 import TreeSitterGo
 import TreeSitterHTML
 import TreeSitterJSON
@@ -25,7 +26,7 @@ import TreeSitterYAML
 /// the colours. Phase 1 ships ~14 languages; everything else (and the skip-list) renders plain.
 public enum GrammarID: String, CaseIterable, Sendable {
   case swift, go, ruby, javascript, typescript, tsx, python, json, yaml, toml, markdown, bash, html,
-    css, sql, make
+    css, sql, make, gitignore
   /// Markdown's inline grammar (emphasis, code spans, links): never a file's own, only run inside
   /// a Markdown file's paragraphs and headings by its injections. Named as the injection names it.
   case markdownInline = "markdown_inline"
@@ -69,6 +70,7 @@ public enum GrammarID: String, CaseIterable, Sendable {
     case .css: return tree_sitter_css()
     case .sql: return tree_sitter_sql()
     case .make: return tree_sitter_make()
+    case .gitignore: return tree_sitter_gitignore()
     }
   }
 
@@ -94,6 +96,7 @@ public enum GrammarID: String, CaseIterable, Sendable {
     case .css: return "TreeSitterCSS_TreeSitterCSS"
     case .sql: return "TreeSitterSql_TreeSitterSql"
     case .make: return "TreeSitterMake_TreeSitterMake"
+    case .gitignore: return "TreeSitterGitignore_TreeSitterGitignore"
     }
   }
 }
@@ -130,7 +133,8 @@ public enum SyntaxLanguage {
   public static let byFilename: [String: GrammarID] = [
     "Gemfile": .ruby, "Rakefile": .ruby, "Guardfile": .ruby, "Podfile": .ruby, "Brewfile": .ruby,
     ".bashrc": .bash, ".bash_profile": .bash, ".zshrc": .bash, ".zprofile": .bash,
-    ".profile": .bash,
+    ".profile": .bash, ".env": .bash,
+    ".gitignore": .gitignore, ".worktreeinclude": .gitignore,
     "Makefile": .make, "makefile": .make, "GNUmakefile": .make,
   ]
 
@@ -199,6 +203,8 @@ public enum SyntaxLanguage {
   public static func grammar(forPath path: String) -> GrammarID? {
     let name = (path as NSString).lastPathComponent
     if skipFilenames.contains(name) { return nil }
+    // A dotenv suffix names an environment, not a file format.
+    if name.hasPrefix(".env.") { return .bash }
 
     let lowerName = name.lowercased()
     // Double extensions first (`.min.js`, `.min.css`) so a minified bundle is skipped before its

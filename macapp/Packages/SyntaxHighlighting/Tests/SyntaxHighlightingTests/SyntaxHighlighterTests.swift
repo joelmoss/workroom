@@ -71,6 +71,7 @@ final class SyntaxHighlighterTests: XCTestCase {
       .markdown: "# Title\n\nSome **text**.\n",
       .markdownInline: "Some **text** and `code`.\n",
       .bash: "set -e\necho hi\n",
+      .gitignore: "*.log\n",
       .html: "<div class=\"a\">hi</div>\n",
       .css: "a { color: red; }\n",
       .sql: "SELECT id FROM users;\n",

@@ -11,7 +11,7 @@ final class CommentSyntaxTests: XCTestCase {
       .typescript: .line("//", block: ("/*", "*/")), .tsx: .line("//", block: ("/*", "*/")),
       .python: .line("#"), .json: nil, .yaml: .line("#"), .toml: .line("#"),
       .markdown: .block("<!--", "-->"), .markdownInline: .block("<!--", "-->"),
-      .bash: .line("#"), .html: .block("<!--", "-->"),
+      .bash: .line("#"), .gitignore: .line("#"), .html: .block("<!--", "-->"),
       .css: .block("/*", "*/"), .sql: .line("--", block: ("/*", "*/")), .make: .line("#"),
     ]
     for grammar in GrammarID.allCases {
