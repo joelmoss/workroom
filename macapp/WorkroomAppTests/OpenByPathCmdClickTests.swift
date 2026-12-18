@@ -49,7 +49,7 @@ final class OpenByPathCmdClickTests: XCTestCase {
   /// ⌘-clicks `words`, then waits for the click, whose file is told off the main actor.
   private func click(_ words: [String]) async {
     let before = OpenByPath.shared.localClick
-    view.onEvent?(.cmdClickFile(words, cwd: nil))
+    view.onEvent?(.cmdClickFile(words, cwd: view.lastKnownCwd))
     if let task = OpenByPath.shared.localClick, task != before { await task.value }
     await OpenByPath.shared.resolving?.value
   }
@@ -71,6 +71,37 @@ final class OpenByPathCmdClickTests: XCTestCase {
     XCTAssertEqual(tab.fileReveal?.line, 2)
     XCTAssertEqual(tab.fileReveal?.column, 3)
     XCTAssertEqual(defaultApp, [])
+  }
+
+  func testProgramLinksUseTheLaunchFolderUntilTheShellReportsAnother() async throws {
+    let root = try XCTUnwrap(self.root)
+    let folder = root.appendingPathComponent("lib")
+    func focusedPath() -> String? {
+      guard case .file(let file)? = panes.focusedTab(for: target)?.content else { return nil }
+      return file.path
+    }
+    let tab = panes.addRunTab(for: target, command: "./tool", cwd: folder.path)
+    view = try XCTUnwrap(panes.surface(tab))
+    XCTAssertEqual(view.resolveCmdHoverFile?("user.rb"), true)
+    XCTAssertEqual(view.resolveCmdHoverFile?("logo.png"), false)
+
+    // Both folders have a report. A relative link must not open the project's copy.
+    for directory in [folder, root] {
+      try Data("report\n".utf8).write(to: directory.appendingPathComponent("report.txt"))
+    }
+    await click(["report.txt:2"])
+    XCTAssertEqual(focusedPath(), "lib/report.txt")
+
+    let link = try XCTUnwrap(URL(string: "user.rb"))
+    XCTAssertEqual(view.onOpenURL?(link), true)
+    await OpenByPath.shared.localClick?.value
+    await OpenByPath.shared.resolving?.value
+    XCTAssertEqual(focusedPath(), "lib/user.rb")
+
+    view.handlePwd(root.path)
+    XCTAssertEqual(view.resolveCmdHoverFile?("user.rb"), false)
+    await click(["report.txt"])
+    XCTAssertEqual(focusedPath(), "report.txt")
   }
 
   /// A second click on the same file focuses its tab rather than opening another.

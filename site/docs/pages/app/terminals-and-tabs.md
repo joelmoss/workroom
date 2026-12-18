@@ -174,6 +174,8 @@ When you open an executable file, Workroom shows its full path and asks before r
 
 Only choose **Run** for files you trust. The program runs once on your Mac in the folder that contains it. The tab keeps the output visible after the program finishes. If you quit while the program is running, Workroom warns you that it will stop, even if you moved the tab to the Quick Terminal and hid the panel. Reopening Workroom won't run it again.
 
+If the program prints a relative path like `report.txt`, <kbd>⌘</kbd>-click opens the file in the folder where the program started, unless it reports a different working directory.
+
 ## Open text files from Finder {nightly}
 
 Workroom is listed under **Open With** for every text file in Finder. To make it the app that opens text files when you double-click them, or run `open notes.md`, turn on **Settings ▸ Editor ▸ Open text files in Workroom**. It covers plain text, source code, scripts, JSON, YAML, XML and Markdown. Workroom adds its own file types for common extensions macOS doesn't know, such as `.toml`, `.tsx`, `.go` and `.rs`. macOS treats `.ts` files as video, so they keep their own app.

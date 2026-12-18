@@ -3441,9 +3441,11 @@ final class TerminalPanes {
       remoteLinks.wire(view, tab: tabID, target: target)
       return
     }
-    let projectPath = target.path
+    // A program can start below the project root and never report a directory via OSC 7.
+    // Its launch folder stays with the surface even when the tab moves to another target.
+    let launchDirectory = view.workingDirectory
     view.resolveCmdHoverFile = { [weak view] word in
-      TerminalLinkOpener.resolvesToFile(word, cwd: view?.lastKnownCwd ?? projectPath)
+      TerminalLinkOpener.resolvesToFile(word, cwd: view?.lastKnownCwd ?? launchDirectory)
     }
     // Three outcomes: a URL whose scheme an installed app claims goes to that app; anything else
     // that names a file or folder here opens as a ⌘-click does; text that is neither is dropped,
@@ -3454,7 +3456,7 @@ final class TerminalPanes {
       if TerminalLinkOpener.isSystemHandledURL(url) {
         NSWorkspace.shared.open(url)
       } else if let file = TerminalLinkOpener.resolveLocalFile(
-        from: url, cwd: view?.lastKnownCwd ?? projectPath)
+        from: url, cwd: view?.lastKnownCwd ?? launchDirectory)
       {
         self?.openLocalFile(file, from: tabID, in: target)
       } else {
@@ -3517,7 +3519,9 @@ final class TerminalPanes {
     case .cmdClickFile(let words, let cwd):
       if target.remoteHost != nil {
         remoteLinks.openCmdClick(words, tab: tabID, target: target)
-      } else if let file = TerminalLinkOpener.cmdClickFile(words, cwd: cwd ?? target.path) {
+      } else if let file = TerminalLinkOpener.cmdClickFile(
+        words, cwd: cwd ?? surface(of: tabID)?.workingDirectory)
+      {
         openLocalFile(file, from: tabID, in: target)
       }
     }
