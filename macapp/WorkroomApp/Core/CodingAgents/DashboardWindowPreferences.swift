@@ -34,8 +34,8 @@ struct DashboardWindowPreferences: Codable, Equatable {
       (providers.firstIndex(of: $0.id) ?? .max) < (providers.firstIndex(of: $1.id) ?? .max)
     }.map { group in
       var entries = group.entries
-      if let snapshot = snapshotOrders[group.id], let first = entries.first,
-        snapshot.contains(first.snapshotID)
+      if let snapshot = snapshotOrders[group.id], snapshot.count == entries.count,
+        Set(snapshot) == Set(entries.map(\.snapshotID))
       {
         entries.sort {
           (snapshot.firstIndex(of: $0.snapshotID) ?? .max)

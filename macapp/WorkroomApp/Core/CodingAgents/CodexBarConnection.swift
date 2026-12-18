@@ -119,7 +119,7 @@ extension DashboardDiagnostics {
     let source = connection.selected == nil ? "Automatic discovery" : "Selected CLI"
     self.init(
       connection: connection.checking ? "Checking" : state, source: copy?.source.title ?? source,
-      version: copy?.version.core.map(String.init).joined(separator: ".") ?? "Unknown",
+      version: copy?.version.dashboardDiagnosticVersion ?? "Unknown",
       mode: "Version check only", checked: connection.lastCheck, accounts: "Not checked",
       guidance: nil)
   }

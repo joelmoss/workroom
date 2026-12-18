@@ -103,6 +103,20 @@ final class DashboardWindowPreferencesTests: XCTestCase {
     XCTAssertEqual(original.groups[0].entries[1].label, "Office")
   }
 
+  func testPartialRefreshKeepsManagedOrderWhenOnlyFirstReadingSurvives() throws {
+    var raw = try inventory([first, second, "ambient"])
+    let entries = raw.groups[0].entries
+    var choices = DashboardWindowPreferences()
+    choices.orderAccounts([entries[2], entries[1], entries[0]])
+    XCTAssertEqual(
+      choices.window(raw).groups[0].entries.map(\.id.account), ["ambient", second, first])
+
+    let fresh = try inventory([first, second, "ambient"])
+    raw.groups[0].entries = [entries[0]] + fresh.groups[0].entries.dropFirst()
+    XCTAssertEqual(
+      choices.window(raw).groups[0].entries.map(\.id.account), [second, first, "ambient"])
+  }
+
   func testSpokenLabelsDistinguishIdenticalNamesAcrossOverflowAndKeepASoleAlias() throws {
     let raw = try inventory([first, second])
     let entries = raw.groups[0].entries

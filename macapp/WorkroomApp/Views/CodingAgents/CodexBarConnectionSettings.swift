@@ -277,7 +277,7 @@ struct CodexBarConnectionSettings: View {
   }
 
   private var message: String {
-    let minimum = versionString(CodexBarConnection.minimum)
+    let minimum = CodexBarConnection.minimum.dashboardDisplayVersion
     switch connection.discovery {
     case .found(let copy):
       return "\(description(copy)) is compatible with dashboard v1."
@@ -297,13 +297,7 @@ struct CodexBarConnectionSettings: View {
   }
 
   private func description(_ copy: CodexBarInstallation) -> String {
-    "\(copy.source.title): CodexBar \(versionString(copy.version))"
-  }
-
-  private func versionString(_ version: SemanticVersion) -> String {
-    let core = version.core.map(String.init).joined(separator: ".")
-    if version.prerelease.isEmpty { return core }
-    return core + "-" + version.prerelease.joined(separator: ".")
+    "\(copy.source.title): CodexBar \(copy.version.dashboardDisplayVersion)"
   }
 
   private func locate() {
