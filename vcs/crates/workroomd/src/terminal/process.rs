@@ -82,20 +82,17 @@ pub fn claude_profile(pid: i32) -> Option<String> {
 
 /// The Codex home a process runs with (#976).
 pub fn codex_profile(pid: i32) -> Option<String> {
-    // executable_name can name a script. A wrapper may wait for a child with a different
-    // CODEX_HOME, so trust direct launches and the npm launcher, never the shell's environment.
-    let executable = executable_path(pid)?;
-    let name = basename(&executable)?;
-    if is_interpreter(name) && interpreter_family(name) != "node" {
-        return None;
-    }
     agent_profile(pid, b"CODEX_HOME=")
 }
 
 /// Only a readable environment can establish the default profile. Never turn a failed read
 /// (including a process exiting during enumeration) or a lossy path into a usable account key.
 fn agent_profile(pid: i32, prefix: &[u8]) -> Option<String> {
-    if pid <= 0 {
+    // executable_name can name a script. A wrapper may wait for a child with a different
+    // profile, so trust direct launches and the npm launcher, never the shell's environment.
+    let executable = executable_path(pid)?;
+    let name = basename(&executable)?;
+    if is_interpreter(name) && interpreter_family(name) != "node" {
         return None;
     }
     platform::with_environment(pid, |raw| {

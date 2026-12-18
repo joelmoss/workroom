@@ -778,58 +778,66 @@ fn stand_in_claude() {
     let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
 }
 
-/// Value: protects=the resumed Codex's own profile; fails_when=the helper's environment or the
+/// Value: protects=the resumed agent's own profile; fails_when=the helper's environment or the
 /// other agent's profile wins; why_new=#976; seam=the same inert test binary as `stand_in_claude`
 #[test]
-fn a_resumed_codex_reports_its_own_home_through_the_helper() {
+fn a_resumed_agent_reports_only_its_own_profile_through_the_helper() {
     if is_root() {
         return;
     }
     for shell in hooked_shells() {
-        for executable in ["codex", "node", "bash"] {
-            codex_profile_through_helper(shell, executable);
+        for agent in ["codex", "claude"] {
+            for executable in [agent, "node", "bash"] {
+                agent_profile_through_helper(shell, agent, executable);
+            }
         }
     }
 }
 
 // macOS hides platform shells' environments. Use a readable stand-in for each runtime too:
 // the script path doubles as a second libtest filter, matching no test.
-fn codex_profile_through_helper(shell: &str, executable: &str) {
-    let workspace = Workspace::new("resume-codex");
+fn agent_profile_through_helper(shell: &str, agent: &str, executable: &str) {
+    let workspace = Workspace::new("resume-agent");
     let socket = workspace.socket();
     let _daemon = start_daemon(&socket);
-    let home = home(&workspace, "codex");
+    let home = home(&workspace, agent);
     let binary = workspace.join(executable);
     std::fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
     let session = "be5a1e0f-0d6c-4c9f-9c3e-2b7f1d0a8e17";
     let mut words = vec![
         "env",
         "CODEX_HOME=/fixture/work profile",
-        "CLAUDE_CONFIG_DIR=/fixture/unrelated",
-        "WORKROOM_STAND_IN_CLAUDE=CODEX",
+        "CLAUDE_CONFIG_DIR=/fixture/personal",
+        "WORKROOM_STAND_IN_CLAUDE=PROFILE",
         binary.to_str().unwrap(),
     ];
-    let script = home.join("codex");
-    if executable != "codex" {
+    let script = home.join(agent);
+    if executable != agent {
         std::fs::write(&script, "").unwrap();
         words.push(script.to_str().unwrap());
     }
     words.extend(["stand_in_claude", "--exact", "--ignored", "--nocapture"]);
     let file = app_launch_file(&workspace, session, &words, &workspace);
     let (_client, mut reader) = restore(&socket, session, shell, &home, &file);
-    reader.read_until("AGENT-CODEX", Duration::from_secs(30));
-    assert!(list_sessions_line(&socket, session).ends_with(" codex"));
+    reader.read_until("AGENT-PROFILE", Duration::from_secs(30));
+    assert!(list_sessions_line(&socket, session).ends_with(&format!(" {agent}")));
     let descriptors = common::control(
         &socket,
         wr_protocol::frame::Frame::control(wr_protocol::frame::FrameKind::List),
     );
     let payload = String::from_utf8_lossy(&descriptors.payload);
-    if executable == "bash" {
-        assert!(!payload.contains("codex_profile"), "{payload:?}");
-    } else {
-        assert!(payload.contains("codex_profile") && payload.contains("/fixture/work profile"));
+    for (name, profile) in [
+        ("codex", "/fixture/work profile"),
+        ("claude", "/fixture/personal"),
+    ] {
+        let expected = name == agent && executable != "bash";
+        assert_eq!(
+            payload.contains(&format!("{name}_profile")),
+            expected,
+            "{payload:?}"
+        );
+        assert_eq!(payload.contains(profile), expected, "{payload:?}");
     }
-    assert!(!payload.contains("claude_profile") && !payload.contains("/fixture/unrelated"));
 }
 
 /// A shell script named codex can stay in front while its child uses a different account.
