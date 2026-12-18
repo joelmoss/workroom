@@ -6,10 +6,12 @@ import XCTest
 /// workroomd does for a pane's Claude profile.
 final class ProcessEnvironmentTests: XCTestCase {
   /// argc, exec path + padding, the argv strings, then the environment and trailing padding.
-  private func procargs(_ argv: [String], environment: [String]) -> [UInt8] {
+  private func procargs(_ argv: [String], environment: [String], path: String = "/bin/exec")
+    -> [UInt8]
+  {
     var argc = Int32(argv.count)
     var buffer = withUnsafeBytes(of: &argc) { Array($0) }
-    buffer += Array("/bin/exec".utf8) + [0, 0, 0]
+    buffer += Array(path.utf8) + [0, 0, 0]
     for string in argv + environment { buffer += Array(string.utf8) + [0] }
     return buffer + [0, 0]
   }
@@ -48,7 +50,7 @@ final class ProcessEnvironmentTests: XCTestCase {
     XCTAssertNil(ProcessEnvironment.foreground(inProcargs: [1, 0]))
   }
 
-  func testOnlyAnExplicitRelayFallbackCanOverrideAnAttach() {
+  func testFallbackMarkerCannotOverrideAnAttachedSessionID() {
     let env = ["CODEX_HOME=/local"]
     let inherited = env + ["WORKROOM_SESSION_FALLBACK=1", "WORKROOM_SESSION_ID=id"]
     let attached = procargs(["workroom", "attach"], environment: inherited)
@@ -56,6 +58,26 @@ final class ProcessEnvironmentTests: XCTestCase {
     let local = procargs(["codex"], environment: env + ["WORKROOM_SESSION_FALLBACK=1"])
     XCTAssertEqual(
       ProcessEnvironment.foreground(inProcargs: local, requiringFallback: true)?.profile, "/local")
+  }
+
+  func testOnlyThePlatformLoginShellCanProveFallbackWithoutAMarker() {
+    let shell = procargs(["-zsh"], environment: [], path: "/bin/zsh")
+    XCTAssertEqual(
+      ProcessEnvironment.foreground(inProcargs: shell, requiringFallback: true)?.command, "-zsh")
+    let relay = "/Applications/Workroom.app/Contents/Resources/workroom"
+    for buffer in [
+      procargs(["-\(relay)", "attach", "--no-create"], environment: [], path: relay),
+      procargs(["-workroom-session", "attach"], environment: [], path: "/bin/workroom-session"),
+      procargs(
+        ["/bin/bash", "--noprofile", "--norc", "-c", "exec -l \(relay) attach"],
+        environment: [], path: "/bin/bash"),
+      procargs(["-zsh", "-c", "echo hi"], environment: [], path: "/bin/zsh"),
+      procargs(["-zsh"], environment: [], path: relay),
+      procargs(["-zsh"], environment: ["WORKROOM_SESSION_ID=id"], path: "/bin/zsh"),
+      procargs(["codex"], environment: []),
+    ] {
+      XCTAssertNil(ProcessEnvironment.foreground(inProcargs: buffer, requiringFallback: true))
+    }
   }
 
   func testShellWrapperKeepsItsCommandWithoutClaimingItsChildsCodexHome() {

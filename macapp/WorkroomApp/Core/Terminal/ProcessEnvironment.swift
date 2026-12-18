@@ -47,14 +47,16 @@ enum ProcessEnvironment {
   /// script (the npm launcher), but after flags it could just be inline code or a flag's value.
   static func foreground(inProcargs buffer: [UInt8], requiringFallback: Bool = false) -> Foreground?
   {
-    // attach.rs removes the session variables and sets this marker before exec'ing a plain shell.
-    if requiringFallback {
-      guard value("WORKROOM_SESSION_FALLBACK", inProcargs: buffer) == "1",
-        value("WORKROOM_SESSION_ID", inProcargs: buffer) == nil
-      else { return nil }
-    }
     let argv = argv(inProcargs: buffer)
     guard let first = argv.first, let command = command(fromArgv: argv) else { return nil }
+    // attach.rs removes the session variables and marks the shell and its descendants. macOS
+    // withholds platform binaries' environments, so also accept the login shell itself.
+    if requiringFallback {
+      guard value("WORKROOM_SESSION_ID", inProcargs: buffer) == nil,
+        value("WORKROOM_SESSION_FALLBACK", inProcargs: buffer) == "1"
+          || isPlatformLoginShell(argv, inProcargs: buffer)
+      else { return nil }
+    }
     if isInterpreter(first), argv.dropFirst().first != command { return (command, nil) }
     let key: String
     switch (command as NSString).lastPathComponent {
@@ -67,6 +69,21 @@ enum ProcessEnvironment {
     default: return (command, nil)
     }
     return (command, value(key, inProcargs: buffer, whenUnset: ""))
+  }
+
+  /// `shell.rs` execs the interactive shell with just `-<name>` on macOS for system shells.
+  /// Ghostty's temporary `/bin/bash --noprofile --norc -c …` and the relay it execs with
+  /// `attach` both have arguments. Check the exec path in the same snapshot as argv.
+  private static func isPlatformLoginShell(_ argv: [String], inProcargs buffer: [UInt8]) -> Bool {
+    guard argv.count == 1 else { return false }
+    let path = String(decoding: buffer.dropFirst(4).prefix { $0 != 0 }, as: UTF8.self)
+    switch (path, argv[0]) {
+    case ("/bin/zsh", "-zsh"), ("/bin/bash", "-bash"), ("/bin/ksh", "-ksh"),
+      ("/bin/dash", "-dash"), ("/bin/tcsh", "-tcsh"), ("/bin/csh", "-csh"),
+      ("/bin/tcsh", "-csh"), ("/bin/sh", "-sh"), ("/bin/bash", "-sh"), ("/bin/dash", "-sh"):
+      return true
+    default: return false
+    }
   }
 
   /// The command a user would recognise for `pid`, from its exec-time argv (which a program

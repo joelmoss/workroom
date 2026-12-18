@@ -74,6 +74,9 @@ final class PaneLiveState {
   private var branchQueries: [TerminalTab.ID: Task<Void, Never>] = [:]
   /// Each pane's in-flight foreground-program read (`refreshForegroundProgram`).
   private var programQueries: [TerminalTab.ID: Task<Void, Never>] = [:]
+  /// A restore read can finish while the relay is still trying to attach. It doesn't count as
+  /// the shell's first title, which may be our first chance to see a fallback login shell.
+  private var receivedTitle: Set<TerminalTab.ID> = []
   /// How long after a command starts its program is read: the shell titles the command before it
   /// forks it, so a read at once would still find the shell. Settable for tests.
   var programReadDelay: Duration = .milliseconds(300)
@@ -93,6 +96,7 @@ final class PaneLiveState {
     hostCwdQueries.removeValue(forKey: tabID)?.cancel()
     branchQueries.removeValue(forKey: tabID)?.cancel()
     programQueries.removeValue(forKey: tabID)?.cancel()
+    receivedTitle.remove(tabID)
   }
 
   // MARK: Surface reports
@@ -108,15 +112,17 @@ final class PaneLiveState {
     }
     // The first prompt, and each command's start (its first title since the last finished): the
     // moments the foreground program changes, short of watching the pty.
-    let firstPrompt = programQueries[tabID] == nil
+    let firstPrompt = receivedTitle.insert(tabID).inserted
     let commandStarted = !hadTitle && access.state(tabID, target)?.liveTitle != nil
     let agentStarted =
       previous?.activeCodingAgentBackend == nil
       && access.state(tabID, target)?.activeCodingAgentBackend != nil
     if firstPrompt || commandStarted || agentStarted {
+      let firstDirectory = firstPrompt && Self.isDirectoryTitle(title, cwd: previous?.cwd)
       refreshForegroundProgram(
         forTab: tabID, target: target,
-        after: commandStarted || agentStarted ? programReadDelay : .zero)
+        after: commandStarted || agentStarted ? programReadDelay : .zero,
+        firstDirectory: firstDirectory)
     }
   }
 
@@ -304,6 +310,7 @@ final class PaneLiveState {
   /// A reattachment may repaint without sending a title. Discard the previous command even if
   /// the daemon recreated a shell under the same session ID.
   func reattaching(tab tabID: TerminalTab.ID, target: TerminalTarget.ID) {
+    receivedTitle.remove(tabID)
     access.mutate(tabID, target) { $0.clearForeground() }
     refreshForegroundProgram(
       forTab: tabID, target: target, after: programReadDelay, restoring: true)
@@ -317,7 +324,7 @@ final class PaneLiveState {
   /// read replaces an older one, and only a changed name is written.
   func refreshForegroundProgram(
     forTab tabID: TerminalTab.ID, target: TerminalTarget.ID, after delay: Duration = .zero,
-    restoring: Bool = false
+    restoring: Bool = false, firstDirectory: Bool = false
   ) {
     guard let s = access.state(tabID, target) else { return }
     programQueries[tabID]?.cancel()
@@ -328,21 +335,33 @@ final class PaneLiveState {
         do { try await Task.sleep(for: delay) } catch { return }
       }
       guard !Task.isCancelled else { return }
-      let foreground = await self?.foreground(tabID, session: session)
+      let result = await self?.foreground(tabID, session: session)
       guard let self, !Task.isCancelled, let current = self.access.state(tabID, target),
         current.sessionID == session, current.commandFinishGeneration == generation
       else { return }
-      guard let foreground, let program = TerminalState.programName(foreground.command) else {
+      guard let result, let program = TerminalState.programName(result.foreground.command) else {
         if let agent = current.activeCodingAgentBackend {
           self.access.mutate(tabID, target) { $0.confirmAgent(agent, profile: nil) }
         }
         return
       }
-      if current.foregroundProgram != program {
+      // A command may exit between the startup list and attachment, without replaying OSC 133 D.
+      // A directory title alone isn't evidence: a running agent can send one too.
+      let returnedToShell =
+        firstDirectory && program == TerminalState.shellName
+        && session.map { !self.sessionService.isRemote($0) } == true
+      if result.fallback != nil || returnedToShell {
+        result.fallback?.relayFellBackToShell()
+        self.access.mutate(tabID, target) {
+          $0.clearForeground()
+          $0.foregroundProgram = program
+        }
+      } else if current.foregroundProgram != program {
         self.access.mutate(tabID, target) { $0.foregroundProgram = program }
       }
       self.recogniseProgram(
-        program, profile: foreground.profile, tab: tabID, target: target, restoring: restoring)
+        program, profile: result.foreground.profile, tab: tabID, target: target,
+        restoring: restoring || result.fallback != nil)
     }
   }
 
@@ -350,30 +369,28 @@ final class PaneLiveState {
 
   /// Take the program and profile from the same descriptor, or one exec-time snapshot. Even the
   /// foreground PID must be sampled after the delay: at preexec it still belongs to the shell.
-  private func foreground(_ tabID: TerminalTab.ID, session: UUID?) async -> ProcessEnvironment
-    .Foreground?
+  private func foreground(_ tabID: TerminalTab.ID, session: UUID?) async
+    -> (foreground: ProcessEnvironment.Foreground, fallback: GhosttySurfaceView?)?
   {
     let view = access.surface(tabID)
-    if let seeded = view?.foregroundForTesting { return seeded }
+    if let seeded = view?.foregroundForTesting { return (seeded, nil) }
     if let name = view?.foregroundProgramForTesting ?? view?.foregroundProcessNameForTesting {
-      return (name, nil)
+      return ((name, nil), nil)
     }
     guard let session, view?.usesLocalPTY != true else {
-      guard let view else { return nil }
-      return await localForeground(view, false)
+      guard let view, let local = await localForeground(view, false) else { return nil }
+      return (local, nil)
     }
     if let host = sessionService.remoteHost(of: session) {
       let sessions = (try? await hostConnections.sessions(on: host)) ?? []
       guard let command = Self.program(from: sessions.first { $0.identifier.uuid == session })
       else { return nil }
-      return (command, nil)
+      return ((command, nil), nil)
     }
-    // Even after the app launched an attach, the local relay can exec a plain shell. Only a
-    // marked foreground proves that happened; missing daemon metadata never implies fallback.
+    // The local relay can exec a plain shell. Require its login invocation or a marked process
+    // on this surface's pty; missing daemon metadata never implies fallback.
     if let view, let local = await localForeground(view, true) {
-      guard !Task.isCancelled else { return nil }
-      view.relayFellBackToShell()
-      return local
+      return (local, view)
     }
     guard !Task.isCancelled else { return nil }
     let sessions: [SessionDescriptor]
@@ -385,7 +402,7 @@ final class PaneLiveState {
     guard let descriptor = sessions.first(where: { $0.identifier.uuid == session }),
       let command = Self.program(from: descriptor)
     else { return nil }
-    return (command, Self.profile(from: descriptor, command: command))
+    return ((command, Self.profile(from: descriptor, command: command)), nil)
   }
 
   nonisolated static func profile(from descriptor: SessionDescriptor?, command: String) -> String? {
