@@ -117,14 +117,10 @@ extension DashboardDiagnostics {
       state = "Unavailable"
     }
     let source = connection.selected == nil ? "Automatic discovery" : "Selected CLI"
-    guidance = nil
-    text = """
-      Connection: \(connection.checking ? "Checking" : state)
-      Source: \(copy?.source.title ?? source)
-      Version: \(copy?.version.core.map(String.init).joined(separator: ".") ?? "Unknown")
-      Mode: Version check only
-      Last check: \(connection.lastCheck?.ISO8601Format() ?? "Never")
-      Accounts: Not checked
-      """
+    self.init(
+      connection: connection.checking ? "Checking" : state, source: copy?.source.title ?? source,
+      version: copy?.version.core.map(String.init).joined(separator: ".") ?? "Unknown",
+      mode: "Version check only", checked: connection.lastCheck, accounts: "Not checked",
+      guidance: nil)
   }
 }

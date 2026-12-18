@@ -7,13 +7,14 @@ struct WindowFooter: View {
   /// The gap below which the divider before the notifications button shows (#480).
   static let dividerGap: CGFloat = 24
 
-  @Default(.usageInWindowFooter) private var showsUsage
+  @Default(.usageInWindowFooter) private var savedVisibility
   @EnvironmentObject private var usage: CodingAgentUsageMonitor
   /// The free space between the usage row and the notifications button.
   @State private var gap: CGFloat = .infinity
   @Environment(\.themeTokens) private var tokens
 
   var body: some View {
+    let showsUsage = usage.showsWindowUsage(savedVisibility)
     HStack(spacing: 20) {
       // Every coding agent's usage, whatever is running (#480).
       if showsUsage {

@@ -327,8 +327,8 @@ extension Defaults.Keys {
   /// Diagnose). Prevents re-asking on every manual diagnosis.
   static let terminalCodingAgentAutoDiagnosePrompted = Key<Bool>(
     "terminalAgentAutoDiagnosePrompted", default: false, suite: .app)
-  /// Coding-agent usage in every window's footer (#480). On by default.
-  static let usageInWindowFooter = Key<Bool>("usageInWindowFooter", default: true, suite: .app)
+  /// An absent preference means on for native monitoring and off for CodexBar.
+  static let usageInWindowFooter = Key<Bool?>("usageInWindowFooter", suite: .app)
   static let dashboardWindowPreferences = Key<DashboardWindowPreferences>(
     "dashboardWindowPreferences", default: .init(), suite: .app)
   /// Coding-agent usage in a pane's footer while an agent runs in it (#480). Off by default.

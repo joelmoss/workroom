@@ -99,6 +99,34 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     return try CodexBarDashboard.decode(Data(json.utf8))
   }
 
+  func testDashboardWaitsForOptInWithoutChangingNativeDefaults() async throws {
+    let window = Defaults[.usageInWindowFooter]
+    let terminal = Defaults[.usageInPaneFooter]
+    defer {
+      Defaults[.usageInWindowFooter] = window
+      Defaults[.usageInPaneFooter] = terminal
+    }
+    Defaults.reset(.usageInWindowFooter, .usageInPaneFooter)
+    let native = CodingAgentUsageMonitor(startAutomatically: false)
+    XCTAssertTrue(native.showsWindowUsage(Defaults[.usageInWindowFooter]))
+    XCTAssertFalse(native.showsWindowUsage(false))
+    let clock = DashboardClock()
+    let snapshot = try dashboard(38)
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(mode: .cached, schedule: clock.schedule) { _ in snapshot })
+    let main = UUID()
+    monitor.setDashboardWindow(main, visible: true)
+    XCTAssertFalse(monitor.isPolling)
+    XCTAssertFalse(monitor.showsWindowUsage(Defaults[.usageInWindowFooter]))
+    monitor.setDashboardWindow(main, visible: false)
+    Defaults[.usageInPaneFooter] = true
+    monitor.setDashboardWindow(main, visible: true)
+    await waitForPoll(monitor)
+    XCTAssertNotNil(monitor.dashboardFooter)
+    XCTAssertFalse(monitor.showsWindowUsage(Defaults[.usageInWindowFooter]))
+  }
+
   func testDashboardWindowsShareOneScheduleAndPauseWhenHiddenOrDisabled() async throws {
     for mode in [DashboardSource.Mode.cached, .live] {
       let clock = DashboardClock()

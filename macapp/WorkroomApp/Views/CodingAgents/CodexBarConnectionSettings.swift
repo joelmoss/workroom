@@ -5,14 +5,22 @@ import SwiftUI
 extension CodexBarConnection {
   /// Before cutover, only an explicit isolated launch can mount setup. Never consult Launch
   /// Services or the user's login shell in a fixture, even after restoring automatic discovery.
-  static let setup = makeSetup()
+  private static let setupConnection = makeSetup()
+  static var setup: CodexBarConnection? {
+    guard let setupConnection, !CodingAgentUsageMonitor.shared.usesDashboard else { return nil }
+    return setupConnection
+  }
 
   #if DEBUG
+    static var previewInstallationRequested = false
+    private nonisolated static let testCLI =
+      "/WorkroomAppUITests.xctest/Contents/Resources/SyntheticCodexBar.sh"
+
     // macOS blocks execution of a script copied into the runner's sandbox. Only the installation
     // marker lives there; probe the original UI test resource directly.
     private nonisolated static func setupFixture(in root: String) async -> URL? {
       guard let path = ProcessInfo.processInfo.environment["WR_CODEXBAR_SETUP_CLI"],
-        path.hasSuffix("/WorkroomAppUITests.xctest/Contents/Resources/SyntheticCodexBar.sh"),
+        path.hasSuffix(testCLI),
         FileManager.default.fileExists(atPath: root + "/installed")
       else { return nil }
       return URL(fileURLWithPath: path)
@@ -33,14 +41,32 @@ extension CodexBarConnection {
         Defaults[.codexBarExecutable] = nil
         Defaults[.usageSetupDismissed] = nil
       }
+      let environment = ProcessInfo.processInfo.environment
+      let preview = environment["WR_CODEXBAR_SETUP_CLI"].flatMap { path -> URL? in
+        guard environment["WR_DASHBOARD_FIXTURE"] == "preferences",
+          path.hasPrefix("/"),
+          path.hasSuffix("/WorkroomAppUITests/SyntheticCodexBar.sh") || path.hasSuffix(testCLI)
+        else { return nil }
+        return URL(fileURLWithPath: path)
+      }
       let connection = CodexBarConnection(
         selected: Defaults[.codexBarExecutable].map { URL(fileURLWithPath: $0) },
         saveSelection: { Defaults[.codexBarExecutable] = $0?.path },
         search: { selected, rejections in
+          if preview != nil, selected == nil, !previewInstallationRequested { return .missing }
           let fixture = await setupFixture(in: root)
-          return await CodexBarInstallation.discover(
+          let result = await CodexBarInstallation.discover(
             minimum: minimum, selected: selected ?? fixture, running: [], installed: [],
             path: { @Sendable in root }, rejections: rejections)
+          if let preview, !Task.isCancelled {
+            // Never read usage from the discovered or user-selected executable.
+            if case .found = result {
+              CodingAgentUsageMonitor.shared.setSetupPreview(preview)
+            } else if result != .cancelled {
+              CodingAgentUsageMonitor.shared.setSetupPreview(nil)
+            }
+          }
+          return result
         })
       connection.start()
       return connection
@@ -58,34 +84,83 @@ struct CodexBarSetupPrompt: View {
 
   var body: some View {
     if connection.discovery == .missing, !(dismissed ?? declined) {
-      HStack(spacing: Spacing.m) {
-        Button("Show Agent Usage…") {
-          SettingsRoute.shared.show(pane: .agent)
-          openSettings()
+      HStack(spacing: Spacing.xs) {
+        Group {
+          Button {
+            SettingsRoute.shared.show(pane: .agent)
+            openSettings()
+          } label: {
+            Text("Show Agent Usage…").padding(.horizontal, Spacing.s)
+          }
+          .accessibilityIdentifier("usage.setup")
+          Button {
+            dismissed = true
+          } label: {
+            Image(systemName: "xmark")
+          }
+          .help("Don’t show again")
+          .accessibilityLabel("Don’t show again")
+          .accessibilityIdentifier("usage.dismiss")
         }
-        .accessibilityIdentifier("usage.setup")
-        Button {
-          dismissed = true
-        } label: {
-          Image(systemName: "xmark").padding(Spacing.xs)
-        }
-        .help("Don’t show again")
-        .accessibilityLabel("Don’t show again")
-        .accessibilityIdentifier("usage.dismiss")
+        .buttonStyle(ToolbarIconButtonStyle(wellSize: 20, horizontalPadding: 0))
       }
-      .buttonStyle(.borderless)
     }
   }
 }
 
-struct DashboardDiagnosticsView: View {
+struct DashboardDiagnosticsDisclosure: View {
+  let report: () -> DashboardDiagnostics
+  @State private var expanded = false
+
+  var body: some View {
+    if let guidance = report().guidance {
+      Text(guidance).font(.callout).foregroundStyle(.secondary)
+    }
+    Button {
+      expanded.toggle()
+    } label: {
+      HStack(spacing: Spacing.xs) {
+        Image(systemName: "chevron.right")
+          .font(.caption.weight(.semibold))
+          .frame(width: 12, height: 12)
+          .rotationEffect(.degrees(expanded ? 90 : 0))
+          .accessibilityHidden(true)
+        Text("Diagnostics")
+      }
+      .font(.caption)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("usage.diagnostics")
+    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+    .onChange(of: SettingsRoute.shared.requests) { expanded = false }
+    if expanded {
+      TimelineView(.periodic(from: .now, by: 60)) { _ in
+        DashboardDiagnosticsView(report: report())
+          .font(.caption)
+          .controlSize(.small)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+  }
+}
+
+private struct DashboardDiagnosticsView: View {
   let report: DashboardDiagnostics
   @State private var feedback: String?
 
   var body: some View {
     VStack(alignment: .leading, spacing: Spacing.m) {
-      Text(report.text).textSelection(.enabled)
-      if let guidance = report.guidance { Text(guidance).foregroundStyle(.secondary) }
+      Grid(alignment: .leading, horizontalSpacing: Spacing.l, verticalSpacing: Spacing.s) {
+        row("Connection", report.connection)
+        row("Source", report.source)
+        row("Version", report.version)
+        row("Mode", report.mode)
+        row(
+          "Last check", report.checked?.formatted(date: .abbreviated, time: .shortened) ?? "Never")
+        row("Accounts", report.accounts)
+      }
+      .textSelection(.enabled)
       Button("Copy Diagnostics") {
         let clipboard = NSPasteboard.general
         clipboard.clearContents()
@@ -106,17 +181,27 @@ struct DashboardDiagnosticsView: View {
     .fixedSize(horizontal: false, vertical: true)
     .onChange(of: report.text) { feedback = nil }
   }
+
+  private func row(_ label: String, _ value: String) -> some View {
+    GridRow(alignment: .firstTextBaseline) {
+      Text(label).foregroundStyle(.secondary).fixedSize()
+      Text(value).fixedSize(horizontal: false, vertical: true)
+    }
+    .accessibilityElement(children: .combine)
+  }
 }
 
 struct CodexBarConnectionSettings: View {
   let connection: CodexBarConnection
-  @Default(.usageSetupDismissed) private var dismissed
-  @Default(.claudeUsageDeclined) private var declined
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var retries = 0
   private static let releases = URL(string: "https://github.com/steipete/CodexBar/releases/latest")!
 
   var body: some View {
     VStack(alignment: .leading, spacing: Spacing.s) {
-      if connection.checking {
+      Text("CodexBar is required in order to show your agent usage")
+        .fontWeight(.medium)
+      if connection.checking && connection.discovery == nil {
         Text("Checking CodexBar…")
       } else {
         status
@@ -127,9 +212,11 @@ struct CodexBarConnectionSettings: View {
           .foregroundStyle(.secondary)
           .textSelection(.enabled)
       }
-      Text("This setup checks the CLI version without reading your usage.")
-        .font(.caption)
-        .foregroundStyle(.secondary)
+      if connection.installation != nil {
+        Text("This setup checks the CLI version without reading your usage.")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
     }
     .fixedSize(horizontal: false, vertical: true)
     .onChange(of: connection.checking) {
@@ -137,33 +224,56 @@ struct CodexBarConnectionSettings: View {
     }
     HStack {
       Button("Locate CodexBar…", action: locate)
-      Button("Check Again") { connection.check(retry: true) }
-        .disabled(connection.checking)
-        .accessibilityIdentifier("usage.check")
+      Button {
+        #if DEBUG
+          CodexBarConnection.previewInstallationRequested = true
+        #endif
+        retries += 1
+        connection.check(retry: true)
+      } label: {
+        Label {
+          Text("Check Again")
+        } icon: {
+          Image(systemName: "arrow.triangle.2.circlepath")
+            .font(.caption.weight(.regular))
+            .foregroundStyle(.secondary)
+            .rotationEffect(.degrees(reduceMotion ? 0 : Double(retries) * 360))
+            .animation(.easeInOut(duration: 0.5), value: retries)
+        }
+        .labelStyle(.titleAndIcon)
+      }
+      .disabled(connection.checking)
+      .accessibilityValue(connection.checking ? "Checking CodexBar" : "")
+      .accessibilityIdentifier("usage.check")
     }
     if connection.selected != nil {
       Button("Use Automatic Discovery") { connection.select(nil) }
     }
-    if dismissed ?? declined {
-      Button("Show Setup Prompt When CodexBar Is Missing") { dismissed = false }
-        .accessibilityIdentifier("usage.restore")
-    }
-    DisclosureGroup("Diagnostics") {
-      DashboardDiagnosticsView(report: DashboardDiagnostics(connection: connection))
-    }
+    DashboardDiagnosticsDisclosure { DashboardDiagnostics(connection: connection) }
   }
 
   @ViewBuilder private var status: some View {
     if connection.installation != nil {
       Text(message).accessibilityIdentifier("usage.compatible")
     } else {
-      Text(message)
-      if case .outdated = connection.discovery {
-        Link("Update CodexBar", destination: Self.releases)
-      } else {
-        Link("Get CodexBar", destination: Self.releases)
+      let warning = WarningLabel(message)
+      let download = Link(downloadTitle, destination: Self.releases)
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+          warning
+          download
+        }.fixedSize()
+        VStack(alignment: .leading, spacing: Spacing.s) {
+          warning
+          download
+        }
       }
     }
+  }
+
+  private var downloadTitle: String {
+    if case .outdated = connection.discovery { return "Update CodexBar" }
+    return "Get CodexBar for free"
   }
 
   private var message: String {

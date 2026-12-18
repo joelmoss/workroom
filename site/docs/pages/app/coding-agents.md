@@ -46,7 +46,7 @@ Failed-command detection needs shell integration. See [Terminals and tabs](termi
 
 ### Settings for diagnosis
 
-These are in **Settings ▸ AI Agents**.
+These are in **Settings ▸ AI Agents**, under **Failed Commands**.
 
 - **Investigate with** picks the agent **Investigate** opens: **Auto (Claude, else Codex)**, **Claude** or **Codex**. **Auto** opens Claude Code, or Codex when Claude Code is not installed.
 - **Diagnose automatically** runs the diagnosis as soon as a command fails, instead of waiting for you to click **Diagnose**.
@@ -68,9 +68,24 @@ Nightly only. If you leave the details open, the countdown updates every minute.
 
 Hide the footer usage with **Settings ▸ AI Agents ▸ Usage ▸ Show in the window footer**.
 
-### The pane footer
+<!-- stable -->
+### The terminal footer
 
-**Show in the pane footer** adds the usage of the agent running in a pane to that pane's footer. It shows only while an agent is running in that pane, and it is off by default. It is not shown for remote workrooms, whose agents may use a different login.
+**Show in the terminal footer** (**Show in the pane footer** in Stable) adds the agent’s usage to the bottom of the terminal while the agent is running. It is off by default. Workroom hides it in remote workrooms, whose agents may use a different login.
+
+If your build shows **Usage** in **Settings ▸ AI Agents**, open it to configure both footers. Under **Window footer accounts**, choose which accounts appear in each window. Drag accounts within a provider’s list or right-click an account and choose **Move Up** or **Move Down**.
+
+Workroom reads account usage from CodexBar in this mode. Expand **Diagnostics** to see the connection details and the last check in local time. **Copy Diagnostics** uses UTC for the timestamp. Turning off window footer usage hides the meters and keeps your account choices editable.
+
+Both footer switches default to off for CodexBar. If Workroom can’t find a compatible copy of CodexBar, it hides both switches. Choose **Get CodexBar for free** or **Locate CodexBar…**. Once Workroom detects CodexBar, the switches appear with your saved settings.
+
+If you dismiss **Show Agent Usage…** in the window footer, you can still set up CodexBar in **Settings ▸ AI Agents ▸ Usage**.
+
+**Account matching** determines which account’s usage appears in each terminal. Workroom tries to match the agent’s login to a CodexBar account automatically. If it can’t, you can link the agent’s profile (its settings folder) to the account you use with that folder.
+
+Click **Link Account…** and choose the agent and account. Under **Settings folder**, leave **Default** selected to use the agent’s usual folder (`~/.codex` for Codex or `~/.claude` for Claude Code). If you’ve configured the agent to store its settings elsewhere, choose **Custom Folder** and select that folder. Click **Link Account**.
+
+Each row shows the agent and its CodexBar account. Below them, the settings folder appears alongside **Linked manually** or **Matched automatically**. To change a manual link, choose **Remove Link** first. Workroom can still match the profile automatically. To hide usage for an automatic match, choose **Ignore Profile**. Choose **Undo Ignore** to allow matching again.
 
 ### Several Claude accounts
 

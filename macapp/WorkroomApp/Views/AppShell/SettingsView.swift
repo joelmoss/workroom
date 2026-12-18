@@ -35,6 +35,8 @@ struct SettingsView: View {
   @State private var history = SettingsHistory()
   /// The provider open in Remote Hosts; nil shows the list of providers.
   @State private var host: HostKind?
+  @State private var agentPage: AgentSettingsPage?
+  @State private var account: DashboardFooter.Entry.InspectorID?
   @Environment(\.themeTokens) private var tokens
 
   /// The header strip's height, level with the window's traffic lights, as System Settings' is.
@@ -50,10 +52,10 @@ struct SettingsView: View {
         header
         pane
       }
-      .frame(minWidth: 440, maxWidth: .infinity)
+      .frame(maxWidth: .infinity)
     }
     // The panes grow with the window. It opens taller than this minimum (`SettingsWindowThemer`).
-    .frame(minWidth: 621, maxWidth: .infinity, minHeight: 432, maxHeight: .infinity)
+    .frame(minWidth: 720, maxWidth: .infinity, minHeight: 432, maxHeight: .infinity)
     .ignoresSafeArea(.container, edges: .top)
     .background(tokens.panel.ignoresSafeArea())
     .background(SettingsWindowThemer())
@@ -62,15 +64,28 @@ struct SettingsView: View {
       // Fresh host option reads each time Settings opens, so a snapshot saved meanwhile shows.
       HostOptionsCatalog.shared.markStale()
       if let project = SettingsRoute.shared.takeRequest() { SettingsRoute.shared.project = project }
-      _ = SettingsRoute.shared.takePaneRequest()  // `selection` already read it from Defaults
+      if let pane = SettingsRoute.shared.takePaneRequest() { openRequestedPane(pane) }
     }
     // A main window asked for a project's settings, or a pane, while this window was open.
     .onChange(of: SettingsRoute.shared.requests) {
       if let project = SettingsRoute.shared.takeRequest() {
         go(to: SettingsLocation(pane: .projects, project: project))
       } else if let pane = SettingsRoute.shared.takePaneRequest() {
-        go(to: SettingsLocation(pane: pane))
+        openRequestedPane(pane)
       }
+    }
+  }
+
+  private func openRequestedPane(_ pane: SettingsPane) {
+    if pane == .agent,
+      SettingsRoute.shared.requestedAccount != nil || CodexBarConnection.setup != nil
+    {
+      account = SettingsRoute.shared.requestedAccount
+      SettingsRoute.shared.requestedAccount = nil
+      if selection != .agent { go(to: SettingsLocation(pane: .agent)) }
+      go(to: SettingsLocation(pane: .agent, agentPage: .usage))
+    } else {
+      go(to: SettingsLocation(pane: pane))
     }
   }
 
@@ -78,16 +93,15 @@ struct SettingsView: View {
   private var location: SettingsLocation {
     SettingsLocation(
       pane: selection, project: selection == .projects ? SettingsRoute.shared.project : nil,
-      host: selection == .remoteHosts ? host : nil)
+      host: selection == .remoteHosts ? host : nil, agentPage: agentPage)
   }
 
-  /// The open project's or provider's name, else the pane's.
-  private var title: String {
+  private var detailTitle: String? {
     if let path = location.project, let project = ProjectStore.shared.project(at: path) {
       return project.displayName
     }
     if let host = location.host { return host.displayName }
-    return selection.title
+    return location.agentPage?.rawValue
   }
 
   /// Goes to `next` as a step back can undo.
@@ -99,32 +113,50 @@ struct SettingsView: View {
   /// Back and forward through the places visited, then where the window is.
   private var header: some View {
     HStack(spacing: 4) {
-      Button {
-        if let previous = history.goBack(from: location) { show(previous) }
-      } label: {
-        Image(systemName: "chevron.left").frame(width: 22, height: 22)
+      Group {
+        Button {
+          if let previous = history.goBack(from: location) { show(previous) }
+        } label: {
+          Image(systemName: "chevron.left")
+        }
+        .disabled(!history.canGoBack)
+        .shortcut(.back)
+        .help("Back")
+        .accessibilityLabel("Back")
+        Button {
+          if let next = history.goForward(from: location) { show(next) }
+        } label: {
+          Image(systemName: "chevron.right")
+        }
+        .disabled(!history.canGoForward)
+        .shortcut(.forward)
+        .help("Forward")
+        .accessibilityLabel("Forward")
       }
-      .disabled(!history.canGoBack)
-      .shortcut(.back)
-      .help("Back")
-      .accessibilityLabel("Back")
-      Button {
-        if let next = history.goForward(from: location) { show(next) }
-      } label: {
-        Image(systemName: "chevron.right").frame(width: 22, height: 22)
+      .buttonStyle(ToolbarIconButtonStyle(wellSize: 26, horizontalPadding: 0))
+      .background(tokens.fgMuted.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+      HStack(spacing: Spacing.s) {
+        if let detailTitle {
+          Button(selection.title) { go(to: SettingsLocation(pane: selection)) }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .help("Show \(selection.title)")
+            .accessibilityIdentifier("settings.breadcrumb.parent")
+          Text("/")
+            .fontWeight(.regular)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+          Text(detailTitle).accessibilityAddTraits(.isHeader)
+        } else {
+          Text(selection.title).accessibilityAddTraits(.isHeader)
+        }
       }
-      .disabled(!history.canGoForward)
-      .shortcut(.forward)
-      .help("Forward")
-      .accessibilityLabel("Forward")
-      Text(title)
-        .lineLimit(1)
-        .font(.title3.weight(.semibold))
-        .padding(.leading, 6)
-        .accessibilityAddTraits(.isHeader)
+      .lineLimit(1)
+      .font(.title3.weight(.semibold))
+      .padding(.leading, 6)
       Spacer()
     }
-    .buttonStyle(.borderless)
     .padding(.horizontal, 14)
     .frame(height: Self.headerHeight)
   }
@@ -132,6 +164,7 @@ struct SettingsView: View {
   /// Shows `location`, and keeps its pane for the next time the window opens.
   private func show(_ location: SettingsLocation) {
     selection = location.pane
+    agentPage = location.agentPage
     Defaults[.settingsSelectedPane] = location.pane
     if location.pane == .projects { SettingsRoute.shared.project = location.project }
     if location.pane == .remoteHosts { host = location.host }
@@ -148,7 +181,7 @@ struct SettingsView: View {
           Label {
             Text(pane.label)
           } icon: {
-            SettingsPaneIcon(pane: pane)
+            SettingsPaneIcon(symbol: pane.systemImage, tint: pane.tint)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           .contentShape(Rectangle())
@@ -183,7 +216,10 @@ struct SettingsView: View {
     case .terminal: TerminalSettingsPane()
     case .editor: EditorSettingsPane()
     case .keyboardShortcuts: KeyboardShortcutsSettingsPane()
-    case .agent: CodingAgentSettingsPane()
+    case .agent:
+      CodingAgentSettingsPane(page: agentPage, account: $account) { page in
+        go(to: SettingsLocation(pane: .agent, agentPage: page))
+      }
     case .projects:
       ProjectsSettingsPane(open: { go(to: SettingsLocation(pane: .projects, project: $0)) })
     case .remoteHosts:
@@ -206,14 +242,15 @@ struct SettingsView: View {
 /// A pane's sidebar icon: its symbol, white, on a rounded tile of its own colour, as System
 /// Settings draws them.
 private struct SettingsPaneIcon: View {
-  let pane: SettingsPane
+  let symbol: String
+  let tint: Color
 
   var body: some View {
-    Image(systemName: pane.systemImage)
+    Image(systemName: symbol)
       .font(.system(size: 11, weight: .semibold))
       .foregroundStyle(.white)
       .frame(width: 20, height: 20)
-      .background(pane.tint.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+      .background(tint.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
   }
 }
 
@@ -1209,11 +1246,24 @@ private struct QuickTerminalSection: View {
   }
 }
 
+extension AgentSettingsPage {
+  fileprivate var icon: SettingsPaneIcon {
+    switch self {
+    case .usage: SettingsPaneIcon(symbol: "chart.bar.fill", tint: .blue)
+    case .commands: SettingsPaneIcon(symbol: "terminal", tint: Color(white: 0.25))
+    case .integrations: SettingsPaneIcon(symbol: "puzzlepiece.extension", tint: .purple)
+    }
+  }
+}
+
 private struct CodingAgentSettingsPane: View {
+  let page: AgentSettingsPage?
+  @Binding var account: DashboardFooter.Entry.InspectorID?
+  let open: (AgentSettingsPage) -> Void
   @Default(.terminalCodingAgentBackend) private var codingAgentBackend
   @Default(.terminalCodingAgentAutoDiagnose) private var codingAgentAutoDiagnose
   @Default(.terminalCodingAgentRedactSecrets) private var codingAgentRedactSecrets
-  @Default(.usageInWindowFooter) private var usageInWindowFooter
+  @Default(.usageInWindowFooter) private var savedWindowUsage
   @Default(.usageInPaneFooter) private var usageInPaneFooter
   @Default(.claudeUsageDeclined) private var claudeUsageDeclined
   @EnvironmentObject private var claudeUsageBridge: ClaudeUsageBridge
@@ -1221,96 +1271,106 @@ private struct CodingAgentSettingsPane: View {
   @State private var confirmingClaudeUsage = false
   @State private var bridgeError: String?
 
+  private var windowUsage: Binding<Bool> {
+    Binding(
+      get: { codingAgentUsage.showsWindowUsage(savedWindowUsage) },
+      set: { savedWindowUsage = $0 })
+  }
+
+  private func row(_ destination: AgentSettingsPage) -> some View {
+    SettingsNavigationRow(id: "agent.\(destination)") {
+      open(destination)
+    } content: {
+      destination.icon.accessibilityHidden(true)
+      Text(destination.rawValue)
+      Spacer()
+    }
+  }
+
+  private func usageToggle(
+    _ icon: SettingsPaneIcon, title: String, detail: String, isOn: Binding<Bool>, id: String
+  ) -> some View {
+    Toggle(isOn: isOn) {
+      HStack(alignment: .top, spacing: Spacing.m) {
+        icon.accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
+          Text(title)
+          Text(detail).font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    }
+    .accessibilityIdentifier(id)
+  }
+
+  private var windowHint: String {
+    if CodexBarConnection.setup != nil {
+      return "Show account usage at the bottom of each window."
+    }
+    if !windowUsage.wrappedValue {
+      return "You can still edit accounts below. Turn this on to show their usage in each window."
+    }
+    return "Choose which accounts show usage at the bottom of each window."
+  }
+
   var body: some View {
     Form {
-      if let connection = CodexBarConnection.setup {
-        Section("Usage") {
-          CodexBarConnectionSettings(connection: connection)
-          footerPreferences
-        }
-      } else if codingAgentUsage.usesDashboard {
-        Section("Usage Diagnostics") {
-          TimelineView(.periodic(from: .now, by: 60)) { _ in
-            DashboardDiagnosticsView(report: codingAgentUsage.dashboardDiagnostics)
+      if codingAgentUsage.usesDashboard || CodexBarConnection.setup != nil {
+        switch page {
+        case nil:
+          Section {
+            row(.usage)
+            row(.commands)
+            row(.integrations)
           }
-        }
-      }
-      if codingAgentUsage.usesDashboard {
-        DashboardPaneSettings(
-          footer: codingAgentUsage.dashboardFooter, loading: codingAgentUsage.isPolling
-        )
-        .task { await codingAgentUsage.checkDashboardDirectories() }
-      }
-      // Inline terminal agent (issue #49): always on — a failed command is diagnosed by the local
-      // CLI and a fix suggested in the pane's status bar (+ a ✦ badge on the tab).
-      Section {
-        Picker("Investigate with", selection: $codingAgentBackend) {
-          Text("Auto (Claude, else Codex)").tag("auto")
-          Text("Claude").tag("claude")
-          Text("Codex").tag("codex")
-        }
-        .help("Which local agent CLI the Investigate button opens.")
-
-        Toggle("Diagnose automatically", isOn: $codingAgentAutoDiagnose)
-          .help("Run the diagnosis as soon as a command fails, instead of waiting for a click.")
-          .accessibilityIdentifier("settings.control.autoDiagnose")
-
-        VStack(alignment: .leading, spacing: 4) {
-          Toggle("Redact obvious secrets before sending", isOn: $codingAgentRedactSecrets)
-            .help("Mask obvious secrets in the command output before sending it to the agent.")
-
-          Text(
-            "A failed command's text and output are sent to the local claude CLI for a "
-              + "suggested fix, with its tools turned off. Codex has no such mode, so it only "
-              + "runs when you choose “Investigate”. Secret redaction is best-effort, not a "
-              + "guarantee."
-          )
-          .font(.caption)
-          .foregroundStyle(.secondary)
-        }
-      }
-
-      if CodexBarConnection.setup == nil, !codingAgentUsage.usesDashboard {
-        Section {
-          footerPreferences
-          // Only after "Don't Ask Again" in the footer: the one place left to change one's mind. Never
-          // while cswap supplies Claude usage, which would ignore the bridge.
-          if claudeUsageDeclined, claudeUsageBridge.state == .disabled,
-            codingAgentUsage.claudeUsesBridge
-          {
-            LabeledContent("Claude usage") {
-              Button("Enable…") { confirmingClaudeUsage = true }
+        case .usage:
+          if codingAgentUsage.usesDashboard || CodexBarConnection.setup?.installation != nil {
+            Section {
+              usageToggle(
+                SettingsPaneIcon(symbol: "macwindow", tint: .blue),
+                title: "Show usage in the window footer",
+                detail: windowHint,
+                isOn: windowUsage, id: "settings.control.usageInWindowFooter")
+              usageToggle(
+                SettingsPaneIcon(symbol: "rectangle.split.2x1", tint: .teal),
+                title: "Show usage in the terminal footer",
+                detail: "Show usage for the Claude Code or Codex account active in each terminal.",
+                isOn: $usageInPaneFooter, id: "settings.control.usageInPaneFooter")
+            }
+            if let inventory = codingAgentUsage.dashboardFooter, !inventory.groups.isEmpty {
+              DashboardWindowSettings(inventory: inventory, selection: $account)
+            }
+            if codingAgentUsage.usesDashboard {
+              DashboardPaneSettings(
+                footer: codingAgentUsage.dashboardFooter, loading: codingAgentUsage.isPolling)
             }
           }
-        } header: {
-          VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text("Usage")
-            Text(
-              "Claude usage comes from cswap when it is installed, one reading per account; otherwise "
-                + "from Claude's status line, once you enable it from the footer. Codex usage comes "
-                + "from the Codex app server, or its local session files."
-            )
-            .font(.caption)
-            .fontWeight(.regular)
-            .foregroundStyle(.secondary)
+          Section {
+            if let connection = CodexBarConnection.setup {
+              CodexBarConnectionSettings(connection: connection)
+            } else {
+              DashboardDiagnosticsDisclosure { codingAgentUsage.dashboardDiagnostics }
+            }
           }
+        case .commands:
+          failedCommands
+        case .integrations:
+          ClaudeBridgeRecoverySection()
+          WorkroomSkillSection()
         }
-      } else if codingAgentUsage.usesDashboard {
-        Section("Usage") { footerPreferences }
-        if let inventory = codingAgentUsage.dashboardFooter, !inventory.groups.isEmpty {
-          DashboardWindowSettings(inventory: inventory)
-        }
+      } else {
+        standardSettings
       }
-      ClaudeBridgeRecoverySection()
-      WorkroomSkillSection()
+    }
+    .id(page)
+    .task {
+      if codingAgentUsage.usesDashboard { await codingAgentUsage.checkDashboardDirectories() }
     }
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)
     .onAppear {
       claudeUsageBridge.refreshState()
-      if let connection = CodexBarConnection.setup {
-        connection.check()
-      }
+      CodexBarConnection.setup?.check()
     }
     .alert("Enable Claude usage?", isPresented: $confirmingClaudeUsage) {
       Button("Cancel", role: .cancel) {}
@@ -1339,11 +1399,64 @@ private struct CodingAgentSettingsPane: View {
     }
   }
 
+  private var failedCommands: some View {
+    Section("Failed Commands") {
+      Picker("Investigate with", selection: $codingAgentBackend) {
+        Text("Auto (Claude, else Codex)").tag("auto")
+        Text("Claude").tag("claude")
+        Text("Codex").tag("codex")
+      }
+      .help("Which local agent CLI the Investigate button opens.")
+
+      Toggle(isOn: $codingAgentAutoDiagnose) {
+        Text("Diagnose automatically")
+        Text(
+          "Send failed commands and their output to Claude with its tools disabled. The agent you choose above only applies to Investigate."
+        )
+      }
+      .accessibilityIdentifier("settings.control.autoDiagnose")
+      Toggle(isOn: $codingAgentRedactSecrets) {
+        Text("Redact obvious secrets before sending")
+        Text("Workroom may miss some sensitive text.")
+      }
+    }
+  }
+
+  @ViewBuilder private var standardSettings: some View {
+    failedCommands
+    Section {
+      footerPreferences
+      // Only after "Don't Ask Again" in the footer: the one place left to change one's mind. Never
+      // while cswap supplies Claude usage, which would ignore the bridge.
+      if claudeUsageDeclined, claudeUsageBridge.state == .disabled,
+        codingAgentUsage.claudeUsesBridge
+      {
+        LabeledContent("Claude usage") {
+          Button("Enable…") { confirmingClaudeUsage = true }
+        }
+      }
+    } header: {
+      VStack(alignment: .leading, spacing: Spacing.xs) {
+        Text("Usage")
+        Text(
+          "Claude usage comes from cswap when it is installed, one reading per account; otherwise "
+            + "from Claude's status line, once you enable it from the footer. Codex usage comes "
+            + "from the Codex app server, or its local session files."
+        )
+        .font(.caption)
+        .fontWeight(.regular)
+        .foregroundStyle(.secondary)
+      }
+    }
+    ClaudeBridgeRecoverySection()
+    WorkroomSkillSection()
+  }
+
   @ViewBuilder private var footerPreferences: some View {
-    Toggle("Show in the window footer", isOn: $usageInWindowFooter)
+    Toggle("Show in the window footer", isOn: windowUsage)
       .accessibilityIdentifier("settings.control.usageInWindowFooter")
-    Toggle("Show in the pane footer", isOn: $usageInPaneFooter)
-      .help("Only while a coding agent runs in that pane.")
+    Toggle("Show in the terminal footer", isOn: $usageInPaneFooter)
+      .help("Only while a coding agent runs in that terminal.")
       .accessibilityIdentifier("settings.control.usageInPaneFooter")
   }
 }

@@ -126,9 +126,28 @@ struct DashboardSource {
 /// Only fixed labels, numeric version components, dates and counts can reach the clipboard.
 /// Even a valid version's build and prerelease identifiers can contain private information.
 struct DashboardDiagnostics {
-  let text: String
+  let connection: String
+  let source: String
+  let version: String
+  let mode: String
+  let checked: Date?
+  let accounts: String
   let guidance: String?
 
+  /// Keep copied reports independent of the user's date format and time zone.
+  var text: String {
+    """
+    Connection: \(connection)
+    Source: \(source)
+    Version: \(version)
+    Mode: \(mode)
+    Last check: \(checked?.ISO8601Format() ?? "Never")
+    Accounts: \(accounts)
+    """
+  }
+}
+
+extension DashboardDiagnostics {
   init(
     mode: DashboardSource.Mode?, version: SemanticVersion?, checked: Date?, loading: Bool,
     footer: DashboardFooter?, now: Date, recovery: String?
@@ -138,8 +157,10 @@ struct DashboardDiagnostics {
       !entry.failed && entry.windows.contains { $0.percentage(at: now) != nil }
     }.count
     let missing = footer == nil || (entries.isEmpty && footer?.partial == true)
-    let source = mode == nil ? "Selected CLI" : "Synthetic dashboard"
-    let collection =
+    self.checked = checked
+    self.version = version?.core.map(String.init).joined(separator: ".") ?? "Unknown"
+    source = mode == nil ? "Selected CLI" : "Synthetic dashboard"
+    self.mode =
       switch mode {
       case .cached: "Cached"
       case .live: "Live"
@@ -164,14 +185,8 @@ struct DashboardDiagnostics {
       guidance = entries.isEmpty ? "Add accounts in CodexBar to see usage." : recovery
     }
     let counts = "\(available) available, \(entries.count - available) unavailable"
-    text = """
-      Connection: \(state)
-      Source: \(source)
-      Version: \(version?.core.map(String.init).joined(separator: ".") ?? "Unknown")
-      Mode: \(collection)
-      Last check: \(checked?.ISO8601Format() ?? "Never")
-      Accounts: \(missing ? "Inventory unavailable" : counts)
-      """
+    connection = state
+    accounts = missing ? "Inventory unavailable" : counts
   }
 }
 
