@@ -477,7 +477,7 @@ extension AppStore {
 
   /// The run shortcut pressed in a popped-out run terminal's own window, which is no registered
   /// workroom window: restart the run when `window`'s first responder is that terminal's surface.
-  /// Whether it took the key.
+  /// Returns whether this store took the key.
   func restartRunHoldingKeyboard(in window: NSWindow) -> Bool {
     guard !modals.hasModalPresentation,
       let responder = window.firstResponder as? GhosttySurfaceView,
@@ -491,7 +491,7 @@ extension AppStore {
     return true
   }
 
-  /// Whether the keyboard is in `target`'s run terminal: the key window's first responder is that
+  /// Whether the keyboard is in the run terminal `tab`: the key window's first responder is that
   /// tab's surface. A tab merely selected, or visible in a split, does not count.
   private func runTerminalHoldsKeyboard(_ tab: TerminalTab.ID) -> Bool {
     guard let surface = terminals.surface(of: tab) else { return false }
@@ -542,13 +542,14 @@ extension AppStore {
   ///                ▼
   ///          startRunCommand(for: target)
   /// ```
-  ///
-  /// `restartsFocusedRun` is the keyboard path's (⌘R, Room ▸ Run): a running command whose run
-  /// terminal already has the keyboard restarts instead of focusing. Buttons leave it off.
   func runOrFocusRunCommand(for target: TerminalTarget) {
     runOrFocusRunCommand(for: target, restartsFocusedRun: false)
   }
 
+  /// The state machine above, with the keyboard path's one difference. `restartsFocusedRun` is set
+  /// by ⌘R and Room ▸ Run: a running command whose run terminal already has the keyboard restarts
+  /// instead of being focused, and a popped-out run's window is raised. Buttons and menus leave it
+  /// off, so they only focus.
   func runOrFocusRunCommand(for target: TerminalTarget, restartsFocusedRun: Bool) {
     guard target.opensTerminals else { return }
     focusTargetPane(target)
@@ -563,7 +564,7 @@ extension AppStore {
       if restartsFocusedRun, runTerminalHoldsKeyboard(tab) {
         restartRunCommand(for: target)
       } else {
-        // Only the keyboard path raises a popped-out run's window; the context menu stays as it was.
+        // Only the keyboard path raises a popped-out run's window; the context menu doesn't.
         if restartsFocusedRun { raiseDetachedPane(tab) }
         terminals.focus(tab, for: target)
       }
