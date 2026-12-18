@@ -18,6 +18,8 @@ Settings that belong to one project, such as its run command, are in the [Projec
 
 **Workroom ▸ Confirm Before Quitting** in the menu is the same switch.
 
+In Nightly, even with this switch off, Workroom warns you before quitting if a program opened from another app or an **Investigate** session is still running. This includes tabs in the Quick Terminal.
+
 ### Quitting with dev servers running
 
 | Setting | What it does |

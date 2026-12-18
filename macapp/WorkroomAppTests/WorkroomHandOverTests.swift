@@ -1009,6 +1009,31 @@ final class WorkroomHandOverTests: XCTestCase {
     return (quick, pane, window)
   }
 
+  func testQuitWarnsAfterMovingAnExternalProgramIntoTheQuickTerminalUntilExit() async throws {
+    let (quick, _, window) = makeQuickTerminalMove()
+    let runs = window.runCommands
+    runs.register(window.runCommand)
+    let owner = target(window)
+    let tab = window.runCommand.startLocalExecutable(at: "/p/a/tool", in: owner)
+    let surface = try XCTUnwrap(window.terminals.surface(tab))
+    surface.liveProcessOverrideForTesting = true
+    XCTAssertTrue(runs.hasLiveProgramsAtQuit(quickTerminal: nil))
+
+    let moved = await PaneMove.move(
+      tab.id, of: owner, source: window.terminals, notifications: notifications,
+      to: quick, into: quick.target.id)
+    XCTAssertTrue(moved)
+    XCTAssertFalse(window.runCommand.hasLiveInProcessCommand())
+    runs.unregister(window.runCommand)
+    let alert = AppDelegate.quitAlert(
+      for: .keep, confirm: false, hasLivePrograms: runs.hasLiveProgramsAtQuit(quickTerminal: quick))
+    XCTAssertNotNil(alert, "the hidden panel alone must warn even with quit confirmation off")
+    XCTAssertFalse(runs.hasAnyLiveRun, "a moved program isn't a dev server")
+
+    surface.handleChildExited(exitCode: 0)
+    XCTAssertFalse(runs.hasLiveProgramsAtQuit(quickTerminal: quick))
+  }
+
   /// Value: protects=a Quick Terminal pane joins the workroom the window shows, live, as its newest
   /// tab, and leaves the Quick Terminal; fails_when=the hand-off reattaches, lands elsewhere or leaves
   /// a copy behind; why_new=new path; seam=none; no_claim=window raise on screen.

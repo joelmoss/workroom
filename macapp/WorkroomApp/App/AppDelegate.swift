@@ -745,7 +745,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     if !unattended,
       let alert = Self.quitAlert(
         for: action, confirm: Defaults[.confirmOnQuit],
-        hasLivePrograms: RunCommands.shared.hasAnyLiveInProcessCommand)
+        hasLivePrograms: RunCommands.shared.hasLiveProgramsAtQuit(quickTerminal: quickTerminal.host)
+      )
     {
       let answer = alert.runModal()
       if action == .ask {

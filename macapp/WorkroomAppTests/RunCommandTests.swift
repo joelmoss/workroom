@@ -964,11 +964,12 @@ final class RunCommandTests: XCTestCase {
     XCTAssertNil(TabSession(key: "external", tab: tab))
     view.liveProcessOverrideForTesting = true
     XCTAssertTrue(store.runCommands.hasLiveInProcessCommand(for: [owner.id]))
-    XCTAssertTrue(store.runCommands.hasAnyLiveInProcessCommand)
+    XCTAssertTrue(store.runCommands.hasLiveProgramsAtQuit(quickTerminal: nil))
     view.handleChildExited(exitCode: 0)
     XCTAssertFalse(store.runCommands.hasLiveInProcessCommand(for: [owner.id]))
     XCTAssertFalse(
-      store.runCommands.hasAnyLiveInProcessCommand, "the server alone can survive quit")
+      store.runCommands.hasLiveProgramsAtQuit(quickTerminal: nil),
+      "the server alone can survive quit")
     XCTAssertEqual(store.runCommand.runTabID(for: owner.id), run)
     XCTAssertTrue(store.runCommand.isRunCommandRunning(for: owner.id))
     XCTAssertEqual(store.terminals.focusedTab(for: owner)?.id, tab.id, "output stays visible")
@@ -992,7 +993,7 @@ final class RunCommandTests: XCTestCase {
     store.runCommands.register(store.runCommand)
     let tab = try XCTUnwrap(store.terminals.focusedTab(for: standalone))
     try XCTUnwrap(store.terminals.surface(tab)).liveProcessOverrideForTesting = true
-    XCTAssertTrue(store.runCommands.hasAnyLiveInProcessCommand)
+    XCTAssertTrue(store.runCommands.hasLiveProgramsAtQuit(quickTerminal: nil))
     XCTAssertFalse(store.runCommands.hasAnyLiveRun, "not a server the user could keep running")
   }
 
