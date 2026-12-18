@@ -73,17 +73,40 @@ final class QuickTerminalPanesTests: XCTestCase {
     XCTAssertNil(state(tab.id, in: sessions)?.liveBranch)
   }
 
-  func testALocalClaudeNamesItsAccountOnlyWhenConfirmedByProcess() {
-    let claude = GhosttySurfaceView(workingDirectory: "/", command: nil, spawnsSurface: false)
-    claude.foregroundProcessNameForTesting = "claude"
-    // No live process in a test surface, so no environment: the default login, as workroomd says
-    // for an unreadable one.
-    XCTAssertEqual(PaneLiveState.localClaudeProfile(of: claude), .reported(""))
+  func testMissingQuickTerminalPIDNeverOffersADefaultProfile() async throws {
+    let sessions = makeSessions()
+    let tab = sessions.addTab(for: target)
+    let view = try XCTUnwrap(sessions.surface(tab))
+    for agent in ["claude", "codex"] {
+      view.handleTitleChange(agent)
+      await sessions.liveProgramRead(forTab: tab.id)
+      let usage = try XCTUnwrap(
+        TerminalStatusBarModel.Usage.running(in: state(tab.id, in: sessions), target: target))
+      XCTAssertNil(usage.dashboardProfile)
+      if agent == "claude" { XCTAssertEqual(usage.claudeProfile, .notReported) }
+      view.handleCommandFinished(rawExitCode: 0)
+    }
+  }
 
-    let shell = GhosttySurfaceView(workingDirectory: "/", command: nil, spawnsSurface: false)
-    shell.foregroundProcessNameForTesting = "zsh"
-    XCTAssertEqual(
-      PaneLiveState.localClaudeProfile(of: shell), .notReported, "a title alone names no account"
-    )
+  func testSessionlessQuickTerminalUsesTheProcessAfterTheShellForks() async throws {
+    let sessions = makeSessions()
+    let tab = sessions.addTab(for: target)
+    let view = try XCTUnwrap(sessions.surface(tab))
+    XCTAssertNil(state(tab.id, in: sessions)?.sessionID)
+    view.foregroundProcessNameForTesting = "zsh"
+    view.handleTitleChange("codex")
+    XCTAssertNil(state(tab.id, in: sessions)?.codexHome, "a title alone names no account")
+    view.foregroundForTesting = ("codex", "/work")
+    await sessions.liveProgramRead(forTab: tab.id)
+    let usage = TerminalStatusBarModel.Usage.running(
+      in: state(tab.id, in: sessions), target: target)
+    XCTAssertEqual(usage?.dashboardProfile?.directory, "/work")
+    view.handleCommandFinished(rawExitCode: 0)
+    XCTAssertNil(state(tab.id, in: sessions)?.codexHome)
+    view.handleTitleChange("claude")
+    view.foregroundForTesting = ("claude", "")
+    await sessions.liveProgramRead(forTab: tab.id)
+    XCTAssertEqual(state(tab.id, in: sessions)?.claudeProfile, .reported(""))
+    XCTAssertNil(state(tab.id, in: sessions)?.codexHome)
   }
 }

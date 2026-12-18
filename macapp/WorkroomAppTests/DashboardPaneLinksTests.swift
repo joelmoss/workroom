@@ -6,6 +6,27 @@ import XCTest
 @testable import Workroom
 
 final class DashboardPaneLinksTests: XCTestCase {
+  func testCodexHomesSelectIndependentMetersWithoutBorrowingAClaudeLink() throws {
+    let footer = try dashboard(["fixture:blue", "fixture:green"])
+    func profile(_ home: String?, remote: Bool = false) -> DashboardProfile? {
+      DashboardProfile(backend: .codex, claudeProfile: nil, codexHome: home, remote: remote)
+    }
+    let unset = try XCTUnwrap(profile(""))
+    let explicit = try XCTUnwrap(profile("/Users/u/.codex"))
+    XCTAssertNil(profile(nil))
+    XCTAssertNil(profile("relative"))
+    XCTAssertNil(profile("/Users/u/.codex", remote: true))
+    var links = DashboardPaneLinks()
+    links.link(unset, to: .init(provider: "claude", account: "fixture:blue"), in: footer)
+    XCTAssertNil(links.meter(for: unset, in: footer))
+    links.link(unset, to: .init(provider: "codex", account: "fixture:blue"), in: footer)
+    links.link(explicit, to: .init(provider: "codex", account: "fixture:green"), in: footer)
+    let first = try XCTUnwrap(links.meter(for: unset, in: footer))
+    let second = try XCTUnwrap(links.meter(for: explicit, in: footer))
+    XCTAssertEqual(first.entry.windows.first?.percentage(at: .now), 17)
+    XCTAssertEqual(second.entry.windows.first?.percentage(at: .now), 58)
+  }
+
   func testOnlyExplicitLocalProfilesCanBeLinked() throws {
     let directory = "/Users/u/.claude"
     let explicit = try XCTUnwrap(

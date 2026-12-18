@@ -17,6 +17,30 @@ final class TerminalSessionAttachmentTests: XCTestCase {
   /// spawns nothing).
   private func makeSessions() -> TerminalPanes { makeIsolatedPanes() }
 
+  func testReattachmentReplacesTheOldProfileEvenWithoutATitle() async throws {
+    let sessions = makeSessions()
+    let tab = sessions.addTab(for: target)
+    let view = try XCTUnwrap(sessions.surface(tab))
+    view.foregroundForTesting = ("codex", "/personal")
+    view.handleTitleChange("codex")
+    await sessions.liveProgramRead(forTab: tab.id)
+    XCTAssertEqual(sessions.tab(tab.id, for: target)?.terminal?.codexHome, "/personal")
+
+    view.foregroundForTesting = ("codex", "/work")
+    XCTAssertTrue(
+      TerminalSessionAttachment.attachToActivePane(
+        sessionID: UUID(), target: target, sessions: sessions))
+    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.codexHome)
+    await sessions.liveProgramRead(forTab: tab.id)
+    XCTAssertEqual(sessions.tab(tab.id, for: target)?.terminal?.codexHome, "/work")
+
+    view.foregroundForTesting = ("zsh", nil)
+    view.attachment.reattach()
+    await sessions.liveProgramRead(forTab: tab.id)
+    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.activeCodingAgentBackend)
+    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.codexHome)
+  }
+
   func testTheFocusedPaneTakesTheSessionOnItsTabAndItsSurface() throws {
     let sessions = makeSessions()
     let tab = sessions.addTab(for: target)

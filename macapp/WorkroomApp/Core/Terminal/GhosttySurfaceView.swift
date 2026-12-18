@@ -82,6 +82,23 @@ final class GhosttySurfaceView: NSView {
   /// refreshForegroundProgram`): its daemon's session command for a daemon-backed pane, whose own
   /// pty runs only the attach helper. Nil reads `foregroundProcessNameForTesting` instead.
   var foregroundProgramForTesting: String?
+  var foregroundForTesting: ProcessEnvironment.Foreground?
+
+  /// A failed attach can leave the tab's session ID intact while this surface runs a plain shell.
+  /// Until a surface launches, a restored tab can still recover its foreground from the daemon.
+  private(set) var usesLocalPTY = false
+
+  func relayFellBackToShell() {
+    usesLocalPTY = true
+  }
+
+  func recordLaunch(startedPersistent: Bool) {
+    usesLocalPTY = !startedPersistent
+    if usesLocalPTY, attachment.sessionID != nil {
+      // Discard any foreground restored before the attach failed, including a list still in flight.
+      attachment.willReattach()
+    }
+  }
 
   /// The basename of the PTY's current foreground process, or nil (no surface, dead pid, name
   /// unresolved). Resolved via `proc_name`, not the argv0-based lookup the daemon's reattach path
@@ -429,6 +446,7 @@ final class GhosttySurfaceView: NSView {
       config.env_var_count = envPairs.count
     }
 
+    recordLaunch(startedPersistent: startedPersistent)
     let creationInterval = LaunchSignposts.begin("Create terminal surface")
     surface = ghostty_surface_new(app, &config)
     LaunchSignposts.end("Create terminal surface", creationInterval)
@@ -489,6 +507,7 @@ final class GhosttySurfaceView: NSView {
   private func destroySurface() {
     if let surface { ghostty_surface_free(surface) }
     surface = nil
+    usesLocalPTY = false
     // Its ssh went with it, so it no longer counts as attached to its remote host (#356).
     attachment.surfaceGone()
     lastSetFocus = nil  // a new surface starts unfocused — don't let a stale value skip the re-sync

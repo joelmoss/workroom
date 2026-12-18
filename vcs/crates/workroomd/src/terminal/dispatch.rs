@@ -814,9 +814,8 @@ fn kill_off_the_reader(
 ///
 /// Each session's metadata: the foreground command, under the key the app's own daemon uses for
 /// it, so a pane title resolves identically on either backend; then what the client said about the
-/// session, which is how the app finds a workroom's sessions (#255). The Claude profile is sent
-/// only for a confirmed `claude`, empty when unset; its absence tells the app there is no account
-/// to show (#480).
+/// session, which is how the app finds a workroom's sessions (#255). A profile is sent only for
+/// its confirmed agent, empty when unset. Its absence leaves attribution unknown (#480, #976).
 fn encode_descriptor_list(sessions: &[SessionInfo]) -> Vec<u8> {
     let descriptors: Vec<SessionDescriptor<'_>> = sessions
         .iter()
@@ -833,6 +832,11 @@ fn encode_descriptor_list(sessions: &[SessionInfo]) -> Vec<u8> {
                     info.claude_profile
                         .iter()
                         .map(|profile| ("claude_profile", profile.as_str())),
+                )
+                .chain(
+                    info.codex_profile
+                        .iter()
+                        .map(|profile| ("codex_profile", profile.as_str())),
                 )
                 .chain(
                     info.metadata

@@ -34,4 +34,49 @@ final class ProcessEnvironmentTests: XCTestCase {
       ProcessEnvironment.value("HOME", pid: getpid()), ProcessInfo.processInfo.environment["HOME"])
     XCTAssertNil(ProcessEnvironment.value("HOME", pid: 0))
   }
+
+  func testOnlyTheForegroundAgentsOwnEnvironmentNamesItsProfile() {
+    let environment = ["CODEX_HOME=/work", "CLAUDE_CONFIG_DIR=/personal"]
+    let wrapped = procargs(["node", "/bin/codex", "CODEX_HOME=/wrong"], environment: environment)
+    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: wrapped)?.profile, "/work")
+    let claude = procargs(["/bin/claude"], environment: environment)
+    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: claude)?.profile, "/personal")
+    let unset = procargs(["codex"], environment: ["PATH=/bin"])
+    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: unset)?.profile, "")
+    let shell = procargs(["zsh", "-lc", "codex"], environment: environment)
+    XCTAssertNil(ProcessEnvironment.foreground(inProcargs: shell)?.profile)
+    XCTAssertNil(ProcessEnvironment.foreground(inProcargs: [1, 0]))
+  }
+
+  func testOnlyAnExplicitRelayFallbackCanOverrideAnAttach() {
+    let env = ["CODEX_HOME=/local"]
+    let inherited = env + ["WORKROOM_SESSION_FALLBACK=1", "WORKROOM_SESSION_ID=id"]
+    let attached = procargs(["workroom", "attach"], environment: inherited)
+    XCTAssertNil(ProcessEnvironment.foreground(inProcargs: attached, requiringFallback: true))
+    let local = procargs(["codex"], environment: env + ["WORKROOM_SESSION_FALLBACK=1"])
+    XCTAssertEqual(
+      ProcessEnvironment.foreground(inProcargs: local, requiringFallback: true)?.profile, "/local")
+  }
+
+  func testShellWrapperKeepsItsCommandWithoutClaimingItsChildsCodexHome() {
+    for interpreter in ["/bin/sh", "bash", "/usr/local/bin/Zsh5.9", "fish", "dash"] {
+      for environment in [["CODEX_HOME=/wrapper"], ["PATH=/bin"]] {
+        let buffer = procargs([interpreter, "/bin/codex"], environment: environment)
+        let foreground = ProcessEnvironment.foreground(inProcargs: buffer)
+        XCTAssertEqual(foreground?.command, "/bin/codex")
+        XCTAssertNil(foreground?.profile)
+      }
+    }
+  }
+
+  func testMissingProcessAndWithheldEnvironmentNeverReportTheDefaultLogin() {
+    XCTAssertNil(ProcessEnvironment.foreground(pid: 0))
+    XCTAssertNil(ProcessEnvironment.foreground(pid: .max), "sysctl cannot inspect this PID")
+    for agent in ["claude", "codex"] {
+      let withheld = procargs([agent], environment: [])
+      XCTAssertNil(ProcessEnvironment.foreground(inProcargs: withheld)?.profile)
+      let readable = procargs([agent], environment: ["PATH=/bin"])
+      XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: readable)?.profile, "")
+    }
+  }
 }

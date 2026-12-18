@@ -5,7 +5,7 @@ import WorkroomVCS
 import WorkroomWire
 
 /// What one window's terminals report about themselves while they run, written onto their tabs: the
-/// title (issue #2) and the coding agent and tool it names, the Claude profile that agent runs with
+/// title (issue #2) and the coding agent and tool it names, the profile that agent runs with
 /// (#480), the cwd (issue #49), the branch of a Quick Terminal pane's folder, a remote pane's cwd on
 /// its host (#239) and OSC 9;4 progress. `TerminalPanes` hands it each surface event as it is
 /// raised, synchronously, inside the runtime callback that raised it.
@@ -59,8 +59,17 @@ final class PaneLiveState {
   /// Each remote tab's latest host cwd query. An entry also marks a tab whose first prompt has
   /// already asked, so after that only `command_finished` asks again.
   private var hostCwdQueries: [TerminalTab.ID: Task<Void, Never>] = [:]
-  /// Each tab's in-flight Claude profile read (`readClaudeProfile`).
-  private var claudeProfileQueries: [TerminalTab.ID: Task<Void, Never>] = [:]
+  /// Override the local list in tests that control when an in-flight reply arrives.
+  var localSessions: (@MainActor () async -> [SessionDescriptor])?
+  /// The foreground of the surface's own pty, including a plain shell after an attach failed.
+  var localForeground:
+    @MainActor (GhosttySurfaceView, Bool) async -> ProcessEnvironment.Foreground? =
+      { view, requiringFallback in
+        guard let pid = view.foregroundPID else { return nil }
+        return await Task.detached(priority: .utility) {
+          ProcessEnvironment.foreground(pid: pid, requiringFallback: requiringFallback)
+        }.value
+      }
   /// Each pane's in-flight branch read: a newer folder's must win over an older one's.
   private var branchQueries: [TerminalTab.ID: Task<Void, Never>] = [:]
   /// Each pane's in-flight foreground-program read (`refreshForegroundProgram`).
@@ -78,11 +87,10 @@ final class PaneLiveState {
     currentSessionService = sessionService
   }
 
-  /// Cancel `tabID`'s host cwd, Claude profile and branch reads in flight, and forget that its first
+  /// Cancel `tabID`'s host cwd, foreground and branch reads in flight, and forget that its first
   /// prompt asked: every way a tab leaves the window (close, reap, hand-off) does this.
   func forget(_ tabID: TerminalTab.ID) {
     hostCwdQueries.removeValue(forKey: tabID)?.cancel()
-    claudeProfileQueries.removeValue(forKey: tabID)?.cancel()
     branchQueries.removeValue(forKey: tabID)?.cancel()
     programQueries.removeValue(forKey: tabID)?.cancel()
   }
@@ -92,7 +100,8 @@ final class PaneLiveState {
   /// A surface-reported title. The first one is the first prompt, which `command_finished` never
   /// marks, so it is also when a remote pane first asks its host where its shell is.
   func titleChanged(_ title: String, tab tabID: TerminalTab.ID, target: TerminalTarget.ID) {
-    let hadTitle = access.state(tabID, target)?.liveTitle != nil
+    let previous = access.state(tabID, target)
+    let hadTitle = previous?.liveTitle != nil
     updateTitle(title, forTab: tabID, target: target)
     if hostCwdQueries[tabID] == nil {
       refreshHostCwd(forTab: tabID, target: target)
@@ -101,9 +110,13 @@ final class PaneLiveState {
     // moments the foreground program changes, short of watching the pty.
     let firstPrompt = programQueries[tabID] == nil
     let commandStarted = !hadTitle && access.state(tabID, target)?.liveTitle != nil
-    if firstPrompt || commandStarted {
+    let agentStarted =
+      previous?.activeCodingAgentBackend == nil
+      && access.state(tabID, target)?.activeCodingAgentBackend != nil
+    if firstPrompt || commandStarted || agentStarted {
       refreshForegroundProgram(
-        forTab: tabID, target: target, after: commandStarted ? programReadDelay : .zero)
+        forTab: tabID, target: target,
+        after: commandStarted || agentStarted ? programReadDelay : .zero)
     }
   }
 
@@ -125,6 +138,7 @@ final class PaneLiveState {
       $0.liveTitle = nil
       $0.activeCodingAgentBackend = nil
       $0.claudeProfile = nil
+      $0.codexHome = nil
       $0.activeTool = nil
       $0.progressActive = nil
       $0.progressFailed = false
@@ -200,7 +214,6 @@ final class PaneLiveState {
     {
       recordUnrecognizedTool(rawName)
     }
-    let claudeStarted = s.activeCodingAgentBackend == nil && detectedCodingAgent == .claude
     // The title goes to its own observable; the tab map is republished only for a newly
     // recognised agent or tool, which other views show.
     s.liveTitle = trimmed
@@ -212,7 +225,6 @@ final class PaneLiveState {
         if $0.activeTool == nil { $0.activeTool = newTool }
       }
     }
-    if claudeStarted { readClaudeProfile(forTab: tabID, target: target) }
   }
 
   /// `NSHomeDirectory()` resolved once per process. It used to be `isDirectoryTitle`'s default
@@ -287,63 +299,15 @@ final class PaneLiveState {
     codingAgentManager.commandFinished(tab: tabID, target: target, failure: failure)
   }
 
-  // MARK: Claude profile (#480)
-
-  /// Ask workroomd which Claude profile the pane's new `claude` runs with (#480), so the pane footer
-  /// can show that account's usage. Its session list is otherwise read only at launch, so this is
-  /// the one moment it is asked again. Only a local daemon-backed pane can be asked: a remote one
-  /// runs on a host whose login cannot be matched to a local account, and a fallback pane has no
-  /// session.
-  private func readClaudeProfile(forTab tabID: TerminalTab.ID, target: TerminalTarget.ID) {
-    guard let s = access.state(tabID, target) else { return }
-    guard let session = s.sessionID else {
-      // No background session to ask (a Quick Terminal pane, or a shell opened while the helper
-      // was down): the shell is this app's own child, so read it as workroomd would.
-      let profile = access.surface(tabID).map(Self.localClaudeProfile(of:)) ?? .notReported
-      access.mutate(tabID, target) {
-        if $0.activeCodingAgentBackend == .claude { $0.claudeProfile = profile }
-      }
-      return
-    }
-    guard !sessionService.isRemote(session) else { return }
-    let generation = s.commandFinishGeneration
-    let service = sessionService
-    claudeProfileQueries[tabID]?.cancel()
-    claudeProfileQueries[tabID] = Task { [weak self] in
-      let live = await service.liveSessions()
-      guard let self, !Task.isCancelled else { return }
-      let descriptor = live.first { $0.identifier.uuid == session }
-      self.access.mutate(tabID, target) {
-        // The command may have ended, or another started, while the list was in flight.
-        guard $0.commandFinishGeneration == generation, $0.activeCodingAgentBackend == .claude
-        else {
-          return
-        }
-        $0.claudeProfile = Self.claudeProfile(from: descriptor)
-      }
-    }
-  }
-
-  /// A local pane's Claude profile from its foreground process, as workroomd reads it: only a
-  /// confirmed `claude`'s environment, unset meaning the default login. A title alone names no
-  /// account.
-  static func localClaudeProfile(of view: GhosttySurfaceView) -> PaneClaudeProfile {
-    guard
-      CodingAgentProcessRecognition.backend(forProcessName: view.foregroundExecutableName)
-        == .claude
-    else { return .notReported }
-    return .reported(
-      view.foregroundPID.flatMap { ProcessEnvironment.value("CLAUDE_CONFIG_DIR", pid: $0) } ?? "")
-  }
-
-  /// The profile entry from a session descriptor; no entry means the daemon cannot say (too old, or
-  /// the foreground is not a confirmed `claude`).
-  nonisolated static func claudeProfile(from descriptor: SessionDescriptor?) -> PaneClaudeProfile {
-    descriptor?.value(forMetadataKey: "claude_profile").map(PaneClaudeProfile.reported)
-      ?? .notReported
-  }
-
   // MARK: Foreground program
+
+  /// A reattachment may repaint without sending a title. Discard the previous command even if
+  /// the daemon recreated a shell under the same session ID.
+  func reattaching(tab tabID: TerminalTab.ID, target: TerminalTarget.ID) {
+    access.mutate(tabID, target) { $0.clearForeground() }
+    refreshForegroundProgram(
+      forTab: tabID, target: target, after: programReadDelay, restoring: true)
+  }
 
   /// Read which program is in the pane's foreground now, for its default title ("vim · ~/dev").
   /// Asked at the first prompt, as each command starts (`after` it has had time to fork) and when
@@ -352,52 +316,83 @@ final class PaneLiveState {
   /// runs the attach helper); a pane with no session, of its own pty, off the main thread. A newer
   /// read replaces an older one, and only a changed name is written.
   func refreshForegroundProgram(
-    forTab tabID: TerminalTab.ID, target: TerminalTarget.ID, after delay: Duration = .zero
+    forTab tabID: TerminalTab.ID, target: TerminalTarget.ID, after delay: Duration = .zero,
+    restoring: Bool = false
   ) {
     guard let s = access.state(tabID, target) else { return }
     programQueries[tabID]?.cancel()
-    let read: @Sendable () async -> String?
-    if let surface = access.surface(tabID),
-      let seeded = surface.foregroundProgramForTesting ?? surface.foregroundProcessNameForTesting
-    {
-      read = { seeded }  // the tests' seam, as `foregroundExecutableName` reads it
-    } else if let session = s.sessionID {
-      if let host = sessionService.remoteHost(of: session) {
-        let connections = hostConnections
-        read = {
-          let sessions = (try? await connections.sessions(on: host)) ?? []
-          return Self.program(from: sessions.first { $0.identifier.uuid == session })
-        }
-      } else {
-        let service = sessionService
-        read = {
-          let sessions = await service.liveSessions()
-          return Self.program(from: sessions.first { $0.identifier.uuid == session })
-        }
-      }
-    } else {
-      guard let view = access.surface(tabID) else { return }
-      // The pid is libghostty's, read here on the main thread; its argv is read off it.
-      let pid = view.foregroundPID
-      read = {
-        guard let pid else { return nil }
-        return await Task.detached(priority: .utility) {
-          ProcessEnvironment.command(pid: pid).flatMap(TerminalState.programName)
-        }.value
-      }
-      if delay == .zero, pid == nil { return }
-    }
+    let session = s.sessionID
+    let generation = s.commandFinishGeneration
     programQueries[tabID] = Task { [weak self] in
       if delay > .zero {
         do { try await Task.sleep(for: delay) } catch { return }
       }
-      let program = await read()
-      guard let self, !Task.isCancelled, let program else { return }
-      if self.access.state(tabID, target)?.foregroundProgram != program {
+      guard !Task.isCancelled else { return }
+      let foreground = await self?.foreground(tabID, session: session)
+      guard let self, !Task.isCancelled, let current = self.access.state(tabID, target),
+        current.sessionID == session, current.commandFinishGeneration == generation
+      else { return }
+      guard let foreground, let program = TerminalState.programName(foreground.command) else {
+        if let agent = current.activeCodingAgentBackend {
+          self.access.mutate(tabID, target) { $0.confirmAgent(agent, profile: nil) }
+        }
+        return
+      }
+      if current.foregroundProgram != program {
         self.access.mutate(tabID, target) { $0.foregroundProgram = program }
       }
-      self.recogniseProgram(program, tab: tabID, target: target)
+      self.recogniseProgram(
+        program, profile: foreground.profile, tab: tabID, target: target, restoring: restoring)
     }
+  }
+
+  func programRead(forTab tabID: TerminalTab.ID) async { await programQueries[tabID]?.value }
+
+  /// Take the program and profile from the same descriptor, or one exec-time snapshot. Even the
+  /// foreground PID must be sampled after the delay: at preexec it still belongs to the shell.
+  private func foreground(_ tabID: TerminalTab.ID, session: UUID?) async -> ProcessEnvironment
+    .Foreground?
+  {
+    let view = access.surface(tabID)
+    if let seeded = view?.foregroundForTesting { return seeded }
+    if let name = view?.foregroundProgramForTesting ?? view?.foregroundProcessNameForTesting {
+      return (name, nil)
+    }
+    guard let session, view?.usesLocalPTY != true else {
+      guard let view else { return nil }
+      return await localForeground(view, false)
+    }
+    if let host = sessionService.remoteHost(of: session) {
+      let sessions = (try? await hostConnections.sessions(on: host)) ?? []
+      guard let command = Self.program(from: sessions.first { $0.identifier.uuid == session })
+      else { return nil }
+      return (command, nil)
+    }
+    // Even after the app launched an attach, the local relay can exec a plain shell. Only a
+    // marked foreground proves that happened; missing daemon metadata never implies fallback.
+    if let view, let local = await localForeground(view, true) {
+      guard !Task.isCancelled else { return nil }
+      view.relayFellBackToShell()
+      return local
+    }
+    guard !Task.isCancelled else { return nil }
+    let sessions: [SessionDescriptor]
+    if let localSessions {
+      sessions = await localSessions()
+    } else {
+      sessions = await sessionService.liveSessions()
+    }
+    guard let descriptor = sessions.first(where: { $0.identifier.uuid == session }),
+      let command = Self.program(from: descriptor)
+    else { return nil }
+    return (command, Self.profile(from: descriptor, command: command))
+  }
+
+  nonisolated static func profile(from descriptor: SessionDescriptor?, command: String) -> String? {
+    guard let agent = CodingAgentProcessRecognition.backend(forProcessName: command) else {
+      return nil
+    }
+    return descriptor?.value(forMetadataKey: "\(agent.rawValue)_profile")
   }
 
   /// A command's program, as its foreground program read names it, gives a tab with no tool or
@@ -406,20 +401,22 @@ final class PaneLiveState {
   /// `node …/bin/gemini`, "aider" under framework Python), where the app's own pty sees only the
   /// attach helper. Only while a command runs: at the prompt the program is the shell.
   private func recogniseProgram(
-    _ program: String, tab tabID: TerminalTab.ID, target: TerminalTarget.ID
+    _ program: String, profile: String?, tab tabID: TerminalTab.ID, target: TerminalTarget.ID,
+    restoring: Bool
   ) {
-    guard let s = access.state(tabID, target), s.liveTitle != nil else { return }
-    let newAgent =
-      s.activeCodingAgentBackend == nil
-      ? CodingAgentProcessRecognition.backend(forProcessName: program) : nil
+    guard let s = access.state(tabID, target) else { return }
+    let agent = CodingAgentProcessRecognition.backend(forProcessName: program)
+    guard s.liveTitle != nil || (restoring && agent != nil) else { return }
     let newTool =
       s.activeTool == nil ? ToolLogoRegistry.tool(forExecutableName: program) : nil
-    guard newAgent != nil || newTool != nil else { return }
+    guard agent != nil || newTool != nil else { return }
     access.mutate(tabID, target) {
-      if $0.activeCodingAgentBackend == nil { $0.activeCodingAgentBackend = newAgent }
+      if let agent {
+        $0.confirmAgent(agent, profile: profile)
+        if $0.liveTitle == nil { $0.liveTitle = program }
+      }
       if $0.activeTool == nil { $0.activeTool = newTool }
     }
-    if newAgent == .claude { readClaudeProfile(forTab: tabID, target: target) }
   }
 
   /// The program a session descriptor names (its `command`), by its short name.

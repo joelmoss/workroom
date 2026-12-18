@@ -2,6 +2,7 @@ import DaemonConnection
 import TerminalModel
 import WorkroomDomain
 import WorkroomVCS
+import WorkroomWire
 import XCTest
 
 @testable import Workroom
@@ -13,6 +14,7 @@ import XCTest
 private final class FakePaneTabs {
   private(set) var held: [TerminalTab.ID: (target: TerminalTarget.ID, state: TerminalState)] = [:]
   private(set) var events: [TerminalPanes.Event] = []
+  var surfaces: [TerminalTab.ID: GhosttySurfaceView] = [:]
 
   func add(
     to target: TerminalTarget.ID, launch: TerminalLaunch = .shell, sessionID: UUID? = nil
@@ -44,7 +46,7 @@ private final class FakePaneTabs {
       terminals: { [weak self] in
         (self?.held ?? [:]).map { (target: $0.value.target, tab: $0.key, state: $0.value.state) }
       },
-      surface: { _ in nil },
+      surface: { [weak self] in self?.surfaces[$0] },
       raise: { [weak self] event in self?.events.append(event) })
   }
 }
@@ -86,6 +88,89 @@ final class PaneLiveStateTests: XCTestCase {
     live.readsPaneBranches = true
     live.recordUnrecognizedTool = { _ in }
     return live
+  }
+
+  func testFallbackReadsItsOwnPTYWhileAnOlderAttachedDaemonLeavesTheHomeUnknown() async {
+    let tabs = FakePaneTabs()
+    let live = makeLiveState(tabs)
+    live.programReadDelay = .zero
+    let session = UUID()
+    let tab = tabs.add(to: target, sessionID: session)
+    let view = GhosttySurfaceView(workingDirectory: "/", spawnsSurface: false)
+    tabs.surfaces[tab] = view
+    view.recordLaunch(startedPersistent: false)
+    var relayFellBack = false
+    live.localForeground = { _, requiringFallback in
+      if requiringFallback && !relayFellBack { return nil }
+      return ("codex", "/local")
+    }
+    var reads = 0
+    live.localSessions = {
+      reads += 1
+      var metadata = [SessionEnvironmentEntry(key: "command", value: "codex")]
+      if view.usesLocalPTY { metadata.append(.init(key: "codex_profile", value: "/orphan")) }
+      return [
+        SessionDescriptor(
+          identifier: SessionIdentifier(session), shellProcessID: 1, ttyDevice: 0,
+          workingDirectory: "/", isAttached: true, metadata: metadata)
+      ]
+    }
+    live.reattaching(tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertEqual(tabs.state(tab)?.sessionID, session)
+    XCTAssertEqual(tabs.state(tab)?.codexHome, "/local")
+    XCTAssertEqual(reads, 0)
+
+    view.recordLaunch(startedPersistent: true)
+    live.reattaching(tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertEqual(reads, 1)
+    XCTAssertEqual(tabs.state(tab)?.activeCodingAgentBackend, .codex)
+    XCTAssertNil(tabs.state(tab)?.codexHome)
+
+    relayFellBack = true
+    live.refreshForegroundProgram(forTab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertEqual(reads, 1)
+    XCTAssertEqual(tabs.state(tab)?.codexHome, "/local")
+    XCTAssertTrue(view.usesLocalPTY)
+  }
+
+  func testLateCodexReplyCannotReplaceTheNextCommandsHome() async throws {
+    let tabs = FakePaneTabs()
+    let live = makeLiveState(tabs)
+    live.readsPaneBranches = false
+    live.programReadDelay = .zero
+    let session = UUID()
+    let tab = tabs.add(to: target, sessionID: session)
+    let started = expectation(description: "first foreground read")
+    let release = OpenGate()
+    var first = true
+    live.localSessions = {
+      let home = first ? "/old" : "/new"
+      if first {
+        first = false
+        started.fulfill()
+        await release.wait()
+      }
+      return [
+        SessionDescriptor(
+          identifier: SessionIdentifier(session), shellProcessID: 1, ttyDevice: 0,
+          workingDirectory: "/", isAttached: true,
+          metadata: [
+            .init(key: "command", value: "codex"), .init(key: "codex_profile", value: home),
+          ])
+      ]
+    }
+    live.titleChanged("codex", tab: tab, target: target)
+    await fulfillment(of: [started], timeout: 2)
+    live.commandFinished(tab: tab, target: target, exitCode: 0)
+    live.titleChanged("work-wrapper", tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertEqual(tabs.state(tab)?.codexHome, "/new")
+    await release.open()
+    try await waitForLateAnswers(keeping: live)
+    XCTAssertEqual(tabs.state(tab)?.codexHome, "/new")
   }
 
   /// Value: protects=a branch read in flight for a tab that left the window (close, reap, hand-off)

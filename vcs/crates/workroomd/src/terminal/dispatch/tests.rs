@@ -14,6 +14,7 @@ fn descriptor_list_round_trips_through_our_own_decoder() {
             foreground: Some("nvim".into()),
             cwd: Some("/work/room".into()),
             claude_profile: None,
+            codex_profile: None,
             metadata: Vec::new(),
         },
         SessionInfo {
@@ -23,6 +24,7 @@ fn descriptor_list_round_trips_through_our_own_decoder() {
             foreground: None,
             cwd: None,
             claude_profile: None,
+            codex_profile: None,
             metadata: Vec::new(),
         },
     ];
@@ -60,6 +62,7 @@ fn descriptor_list_carries_the_claude_profile_of_a_claude_only() {
         foreground: Some("claude".into()),
         cwd: None,
         claude_profile: claude_profile.map(str::to_string),
+        codex_profile: None,
         metadata: Vec::new(),
     };
 
@@ -93,6 +96,7 @@ fn descriptor_list_layout_matches_the_swift_decoder() {
         foreground: None,
         cwd: None,
         claude_profile: None,
+        codex_profile: None,
         metadata: Vec::new(),
     }]);
     assert_eq!(&bytes[..4], &[0, 0, 0, 1], "count is a big-endian u32");
@@ -254,6 +258,7 @@ fn a_run_sessions_command_does_not_take_its_foreground_programs_place() {
         foreground: Some("node".into()),
         cwd: None,
         claude_profile: None,
+        codex_profile: None,
         metadata: session_metadata(&env(&[
             ("WORKROOM_SESSION_RUN", "1"),
             ("WORKROOM_SESSION_COMMAND", "npm run dev"),
@@ -293,6 +298,7 @@ fn many_sessions_at_the_metadata_bounds_still_list() {
             foreground: Some("nvim".into()),
             cwd: Some("c".repeat(1024)),
             claude_profile: None,
+            codex_profile: None,
             metadata: metadata.clone(),
         })
         .collect();
@@ -312,6 +318,7 @@ fn a_truncated_descriptor_list_decodes_to_what_survived() {
         foreground: None,
         cwd: None,
         claude_profile: None,
+        codex_profile: None,
         metadata: Vec::new(),
     }]);
     // Cut mid-descriptor: no panic, no phantom entry.

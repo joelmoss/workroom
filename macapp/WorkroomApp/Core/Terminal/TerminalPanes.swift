@@ -566,7 +566,11 @@ struct TerminalState {
   /// Daemon session this pane attaches to (separate from `tab.id`, which remints on restore). Set
   /// when the tab is made and when it is pointed at another session (`TerminalSessionAttachment`).
   /// The one copy: the surface's attach reads it (`PaneSessionAttachment.sessionID`).
-  var sessionID: UUID?
+  var sessionID: UUID? {
+    didSet {
+      if oldValue != sessionID { clearForeground() }
+    }
+  }
   /// What the pane's process is (a shell, a command in its own process, or a run session), as its
   /// surface was told when the tab was made. Never changes.
   let launch: TerminalLaunch
@@ -699,10 +703,29 @@ struct TerminalState {
   /// fallback for multiplexed sessions). Providers repaint OSC titles while they run, so this is
   /// deliberately latched until `command_finished` instead of being derived from `liveTitle`.
   var activeCodingAgentBackend: CodingAgent?
-  /// The running Claude's profile as workroomd reported it, read once when the agent starts in a
-  /// daemon-backed pane and cleared with `activeCodingAgentBackend` (#480). Nil until read, and never
-  /// read for a remote or fallback pane.
+  /// A local foreground agent's profile. An empty value means unset, nil means unknown.
   var claudeProfile: PaneClaudeProfile?
+  var codexHome: String?
+
+  mutating func clearForeground() {
+    commandFinishGeneration += 1
+    activeCodingAgentBackend = nil
+    claudeProfile = nil
+    codexHome = nil
+    activeTool = nil
+    liveTitle = nil
+    foregroundProgram = nil
+  }
+
+  mutating func confirmAgent(_ backend: CodingAgent, profile: String?) {
+    activeCodingAgentBackend = backend
+    claudeProfile = nil
+    codexHome = nil
+    switch backend {
+    case .codex: codexHome = profile
+    case .claude: claudeProfile = profile.map(PaneClaudeProfile.reported) ?? .notReported
+    }
+  }
   /// Reject recovery metadata if the command ended while the helper query was in flight.
   var commandFinishGeneration = 0
   /// The curated CLI/TUI tool recognized as currently running in this terminal's foreground (issue
@@ -1799,6 +1822,9 @@ final class TerminalPanes {
   {
     let tab = makeTerminalTab(for: target, cwd: target.path, sessionID: sessionID)
     insert(tab, for: target)
+    if sessionID != nil, !target.isRemoteWorkroom {
+      liveState.reattaching(tab: tab.id, target: target.id)
+    }
     if focus { setFocused(tab.id, for: target.id) }
     reconcileOcclusion(for: target)
     return tab
@@ -1845,6 +1871,7 @@ final class TerminalPanes {
         newTab.id, beside: anchor, edge: edge, policy: splitPolicy(for: target.id)),
       for: target.id)
     insertID(newTab.id, after: anchor, for: target)
+    if !target.isRemoteWorkroom { liveState.reattaching(tab: newTab.id, target: target.id) }
     reconcileOcclusion(for: target)
     return newTab
   }
@@ -1898,6 +1925,10 @@ final class TerminalPanes {
   /// Wait for a pane's branch read in flight. For tests.
   func liveBranchRead(forTab tabID: TerminalTab.ID) async {
     await liveState.branchRead(forTab: tabID)
+  }
+
+  func liveProgramRead(forTab tabID: TerminalTab.ID) async {
+    await liveState.programRead(forTab: tabID)
   }
 
   // MARK: Content tabs (issue #66)
@@ -3397,6 +3428,10 @@ final class TerminalPanes {
   /// focus and exits to that window, or to nothing once it closes.
   private func wire(_ view: GhosttySurfaceView, tab tabID: TerminalTab.ID, target: TerminalTarget) {
     view.onEvent = { [weak self] event in self?.handle(event, tab: tabID, target: target) }
+    view.attachment.willReattach = { [weak self] in
+      guard !target.isRemoteWorkroom else { return }
+      self?.liveState.reattaching(tab: tabID, target: target.id)
+    }
     // A declined or failed resume (#825) forgets the record in the window that now holds the tab.
     view.attachment.forgetTabResume = { [weak self] in
       self?.programStatusBinding.forgetResume(tab: tabID, target: target.id)
@@ -3716,19 +3751,18 @@ final class TerminalPanes {
         // The local PTY belongs to the attach helper, so foreground-process recognition cannot
         // see the agent after a restart. Recover it from the helper's live command metadata;
         // screen repaint alone need not replay the shell's original command title.
-        if let descriptor, state.activeCodingAgentBackend == nil,
+        if let descriptor,
+          surface(of: tab.id)?.usesLocalPTY != true,
           generations[tab.id]?.sessionID == sessionID,
           generations[tab.id]?.generation == state.commandFinishGeneration,
           let command = descriptor.value(forMetadataKey: "command"),
-          let backend = CodingAgentProcessRecognition.backend(forProcessName: command)
+          let backend = CodingAgentProcessRecognition.backend(forProcessName: command),
+          state.activeCodingAgentBackend == nil || state.activeCodingAgentBackend == backend
         {
           mutateTerminalState(tab.id, target: target) {
-            $0.activeCodingAgentBackend = backend
+            $0.confirmAgent(
+              backend, profile: PaneLiveState.profile(from: descriptor, command: command))
             if $0.liveTitle == nil { $0.liveTitle = command }
-            // The same list carries the Claude profile (#480), so no second request is needed.
-            if backend == .claude {
-              $0.claudeProfile = PaneLiveState.claudeProfile(from: descriptor)
-            }
           }
         }
         guard let view = surface(of: tab.id), view.surface == nil else { continue }
