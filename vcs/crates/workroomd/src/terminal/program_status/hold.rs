@@ -631,18 +631,21 @@ pub enum Answer {
     Allow,
     Always,
     Deny,
+    /// Give the named request back to the terminal without a decision.
+    Release,
     /// A question's option, by its index in `options`.
     Option(usize),
 }
 
 impl Answer {
-    /// `"allow"`, `"always"`, `"deny"` or `{"option": <index>}`.
+    /// `"allow"`, `"always"`, `"deny"`, `"release"` or `{"option": <index>}`.
     pub fn parse(value: &Value) -> Option<Answer> {
         match value {
             Value::String(name) => match name.as_str() {
                 "allow" => Some(Answer::Allow),
                 "always" => Some(Answer::Always),
                 "deny" => Some(Answer::Deny),
+                "release" => Some(Answer::Release),
                 _ => None,
             },
             Value::Object(fields) if fields.len() == 1 => fields

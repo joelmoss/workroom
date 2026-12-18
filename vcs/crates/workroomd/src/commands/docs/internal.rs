@@ -765,8 +765,10 @@ const SERVICES: &[JsonService] = &[
                         answer wins: one for a request no longer held is `stale`, and one the \
                         request doesn't offer (Always allow where the held table's label is \
                         null, an option on a permission or on a question Workroom can't answer, \
-                        a plain allow on a question) is `unsupported` and leaves it held.",
-                app: "An answer button in the Agents tab, the panel or a notification.",
+                        a plain allow on a question) is `unsupported` and leaves it held. \
+                        Nightly only: `\"release\"` ends just the named hold with no decision.",
+                app: "An answer button in the Agents tab, the panel or a notification. A focused \
+                      terminal releases a request that hides the program's own prompt.",
             },
             Request {
                 method: "release",

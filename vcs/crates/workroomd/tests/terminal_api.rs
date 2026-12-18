@@ -7639,14 +7639,30 @@ fn a_hold_ends_with_no_decision_unless_workroom_answers() {
     silent(run, "pi's is never held");
     assert!(took < Duration::from_secs(4), "took {took:?}");
 
-    // Codex: Always allow keeps a rule, and the same request is allowed next time unheld, even
-    // with nobody to answer; another command still asks.
+    // Focus gives this request back to Codex with no decision. A late focus event must not
+    // release the next request, even for the same command in the same session (#965).
     let codex = hook_input("codex", "PermissionRequest");
     let hook = pane_hook(&mut shell, &dir, "codex", &codex);
     let held = status_until(&mut watcher, SHELL, |event| {
         event["held"]["program"] == "codex"
     });
+    let focused = held["held"]["id"].as_str().unwrap();
+    let released = answer(&mut app, SHELL, focused, json!("release"));
+    assert_eq!(released["result"], json!({"ok": true}), "{released}");
+    silent(hook.run(), "focused terminal");
+    status_until(&mut watcher, SHELL, |event| event["held"].is_null());
+    let late = answer(&mut app, SHELL, focused, json!("allow"));
+    assert_eq!(late["error"], "stale", "{late}");
+
+    // Codex: Always allow keeps a rule, and the same request is allowed next time unheld, even
+    // with nobody to answer; another command still asks.
+    let hook = pane_hook(&mut shell, &dir, "codex", &codex);
+    let held = status_until(&mut watcher, SHELL, |event| {
+        event["held"]["program"] == "codex"
+    });
     let id = held["held"]["id"].as_str().unwrap().to_string();
+    let late = answer(&mut app, SHELL, focused, json!("release"));
+    assert_eq!(late["error"], "stale", "{late}");
     let always = answer(&mut app, SHELL, &id, json!("always"));
     assert_eq!(always["result"], json!({"ok": true}), "{always}");
     let run = hook.run();

@@ -850,12 +850,14 @@ public enum ProgramStatusTranscriptsReply: Sendable, Equatable {
   }
 }
 
-/// An answer to a held request (`answer`'s `decision`): `"allow"`, `"always"`, `"deny"`, or
+/// An answer to a held request (`answer`'s `decision`): `"allow"`, `"always"`, `"deny"`, `"release"` or
 /// `{"option": n}` for a question's option by its index in `ProgramStatusHeld.options`.
 public enum ProgramStatusDecision: Sendable, Equatable, Hashable, Encodable {
   case allow
   case always
   case deny
+  /// End only the named hold without a decision, so the terminal can ask.
+  case release
   case option(Int)
 
   private struct Option: Encodable { let option: Int }
@@ -866,6 +868,7 @@ public enum ProgramStatusDecision: Sendable, Equatable, Hashable, Encodable {
     case .allow: try container.encode("allow")
     case .always: try container.encode("always")
     case .deny: try container.encode("deny")
+    case .release: try container.encode("release")
     case .option(let index): try container.encode(Option(option: index))
     }
   }

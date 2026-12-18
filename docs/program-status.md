@@ -464,9 +464,12 @@ that asked, and the outer agent's own blocked record or tool run never ends it.
   command because another extension can rewrite it before approval. An answer in the terminal
   ends the hook. Pi has no permission prompts and `session.hold` doesn't accept `pi`.
 - **The app answers** with the service's `answer {session, held, decision}`, `decision` one of
-  `"allow"`, `"always"`, `"deny"` or `{"option": n}`. The first answer wins, from any Mac; a later
+  `"allow"`, `"always"`, `"deny"`, `"release"` or `{"option": n}`. The first answer wins, from any Mac; a later
   one, or one for a request no longer held, is `stale`. One the request doesn't offer is
-  `unsupported` and leaves it held. `release {session}` ends it with no decision; `release {all:
+  `unsupported` and leaves it held. For Codex and Claude Code's `McpEvents`, a terminal with
+  keyboard focus sends `answer` with `"release"` to end just that hold without a decision (#965).
+  The program then shows its own prompt. Older daemons refuse that decision as `unsupported`.
+  `release {session}` ends the session's current hold with no decision; `release {all:
   true}` (no `session`), which the app sends when the Labs switch turns off, ends every session's
   held request on that daemon and drops every Codex rule (below).
 - **What the program is told.** Allow is `{behavior: "allow"}`; Deny is `{behavior: "deny",

@@ -1106,6 +1106,10 @@ impl Store {
     /// `stale` when `id` is no longer held; `unsupported` for an answer it doesn't offer, which
     /// leaves it held.
     pub fn answer(&mut self, id: &str, answer: hold::Answer) -> Result<(), &'static str> {
+        // Focus can move again before the request reaches us. Never release a later hold.
+        if answer == hold::Answer::Release {
+            return self.end_hold(Some(id), None).then_some(()).ok_or("stale");
+        }
         let held = self
             .held
             .as_ref()
