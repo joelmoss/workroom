@@ -48,6 +48,108 @@ final class DashboardReadingTests: XCTestCase {
     XCTAssertEqual(footer.layout(showing: 0).overflow.map(\.id), ["codex", "other"])
   }
 
+  private func inventory(
+    _ accounts: [String], otherFirst: Bool = false, showUsed: Bool = true
+  ) throws -> DashboardFooter {
+    let json = """
+      {"schemaVersion":1,"generatedAt":"2026-07-16T12:30:00Z",
+       "host":{"usageBarsShowUsed":\(showUsed)},"providers":[
+        {"id":"codex","name":"Codex","enabled":true,"display":{"sortKey":1},
+         "windows":[{"kind":"session","usedPercent":17}],
+         "accounts":[\(accounts.joined(separator: ","))]},
+        {"id":"other","name":"Other","enabled":true,"display":{"sortKey":\(otherFirst ? 0 : 2)},
+         "windows":[{"kind":"daily","usedPercent":7}]}]}
+      """
+    return DashboardFooter(try CodexBarDashboard.decode(Data(json.utf8)))
+  }
+
+  private func account(_ id: String, used: Int, minute: String = "00") -> String {
+    """
+    {"id":"\(id)","active":false,"updatedAt":"2026-07-16T12:\(minute):00Z",
+     "windows":[{"kind":"weekly","usedPercent":\(used)}]}
+    """
+  }
+
+  func testFullInventoryFollowsCurrentProviderAndAccountOrderWithStableNumbers() throws {
+    let a = account("a", used: 10)
+    let b = account("b", used: 20)
+    let previous = try inventory([a, b])
+    let stable = Set(previous.groups.flatMap(\.entries).map(\.id))
+    var next = try inventory([account("new", used: 30), b, a], otherFirst: true)
+    next.retainReadings(from: previous, scope: .all, failed: false, stableIDs: stable)
+    XCTAssertFalse(next.partial)
+    XCTAssertEqual(next.groups.map(\.id), ["other", "codex"])
+    let entries = try XCTUnwrap(next.groups.last?.entries)
+    XCTAssertEqual(entries.map(\.id.account), ["new", "b", "a"])
+    XCTAssertEqual(entries.map(\.number), [3, 2, 1])
+  }
+
+  func testRestoreOrderKeepsAmbientAccountFirstAfterRefreshingManagedAccounts() throws {
+    let id = "codex-managed:90dfe7a1-9019-4b07-aab0-4b2fa2810eaa"
+    let previous = try inventory([account(id, used: 22)])
+    var preferences = DashboardWindowPreferences()
+    preferences.orderAccounts(previous.groups[0].entries.reversed())
+    var next = try inventory([account(id, used: 35, minute: "10")])
+    next.retainReadings(from: previous, scope: .all, failed: false, stableIDs: [])
+    preferences.restoreOrder()
+    XCTAssertEqual(preferences.window(next).groups[0].entries.map(\.id.account), [nil, id])
+  }
+
+  func testPartialAndFilteredInventoriesKeepOrderAndOnlyDimMissingInScopeRows() throws {
+    let a = account("a", used: 10)
+    let b = account("b", used: 20)
+    let c = account("c", used: 30)
+    let previous = try inventory([a, b, c])
+    let stable = Set(previous.groups.flatMap(\.entries).map(\.id))
+    let cases: [(DashboardSource.Scope, [String], Bool)] = [
+      (.all, [b, a], true),
+      (.all, [b, a, c, "null"], false),
+      (.provider("codex"), [b, a, c], false),
+      (.provider("other"), [b, a], false),
+    ]
+    for (scope, rows, missing) in cases {
+      var next = try inventory(rows, otherFirst: true)
+      next.retainReadings(from: previous, scope: scope, failed: false, stableIDs: stable)
+      XCTAssertEqual(next.groups.map(\.id), ["codex", "other"])
+      let entries = try XCTUnwrap(next.groups.first?.entries)
+      XCTAssertEqual(entries.map(\.id.account), ["a", "b", "c"])
+      XCTAssertEqual(entries.map(\.failed), [false, false, missing])
+    }
+  }
+
+  func testOlderCacheKeepsNewerReadingOnlyForSameStableAccount() throws {
+    let previous = try inventory([
+      account("a", used: 25, minute: "10"), account("b", used: 50, minute: "10"),
+    ])
+    let first = try XCTUnwrap(previous.groups.first?.entries.first)
+    var next = try inventory(
+      [account("b", used: 3), account("a", used: 4)], showUsed: false)
+    next.retainReadings(from: previous, scope: .all, failed: false, stableIDs: [first.id])
+    let now = try XCTUnwrap(first.measuredAt)
+    let entries = try XCTUnwrap(next.groups.first?.entries)
+    XCTAssertEqual(entries.map(\.id.account), ["b", "a"])
+    XCTAssertEqual(entries.map { $0.windows.first?.percentage(at: now) }, [97, 75])
+    XCTAssertEqual(entries.last?.snapshotID, first.snapshotID)
+    XCTAssertFalse(next.partial)
+  }
+
+  func testOlderReadingCannotClearFailureButNewerReadingRecovers() throws {
+    let previous = try inventory([account("a", used: 25, minute: "10")])
+    let first = try XCTUnwrap(previous.groups.first?.entries.first)
+    var failed = previous
+    failed.retainReadings(
+      from: previous, scope: .entry(first.id), failed: true, stableIDs: [first.id])
+    var older = try inventory([account("a", used: 5)])
+    older.retainReadings(from: failed, scope: .all, failed: false, stableIDs: [first.id])
+    XCTAssertEqual(older.groups.first?.entries.first?.failed, true)
+    XCTAssertEqual(older.groups.first?.entries.first?.measuredAt, first.measuredAt)
+    var newer = try inventory([account("a", used: 40, minute: "20")])
+    newer.retainReadings(from: older, scope: .all, failed: false, stableIDs: [first.id])
+    XCTAssertFalse(newer.partial)
+    let now = try XCTUnwrap(newer.groups.first?.entries.first?.measuredAt)
+    XCTAssertEqual(newer.groups.first?.entries.first?.windows.first?.percentage(at: now), 40)
+  }
+
   private func entry(
     time: String = "\"2026-07-16T12:00:00Z\"", threshold: String = "null",
     error: String = "null"
