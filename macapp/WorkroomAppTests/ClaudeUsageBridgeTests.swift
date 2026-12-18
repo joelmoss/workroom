@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 
@@ -30,6 +31,40 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     }
     XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
     XCTAssertTrue(makeBridge().canEnable)
+  }
+
+  func testNightlyRefreshesSharedInstallationOnActivationAfterStableChanges() throws {
+    let stable = makeBridge()
+    try stable.enable()
+    let old = Date().addingTimeInterval(-60)
+    try FileManager.default.setAttributes(
+      [.modificationDate: old], ofItemAtPath: stable.metadataURL.path)
+    let notifications = NotificationCenter()
+    let nightly = ClaudeUsageBridge(
+      settingsURL: settings, directoryURL: support, nightly: true,
+      notificationCenter: notifications)
+    let firstInstallation = try XCTUnwrap(nightly.installedAt)
+    XCTAssertEqual(nightly.state, .enabled)
+
+    // Stable can complete both steps while Nightly is inactive. Only the cache cutoff changes.
+    try stable.disable()
+    try stable.enable()
+    notifications.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+    XCTAssertEqual(nightly.installedAt, stable.installedAt)
+    XCTAssertGreaterThan(try XCTUnwrap(nightly.installedAt), firstInstallation)
+
+    try stable.disable()
+    notifications.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+    XCTAssertEqual(nightly.state, .disabled)
+    XCTAssertEqual(nightly.recovery, .none)
+    XCTAssertNil(nightly.installedAt)
+    XCTAssertFalse(nightly.canEnable)
+
+    try stable.enable()
+    notifications.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+    XCTAssertEqual(nightly.state, .enabled)
+    XCTAssertEqual(nightly.recovery, .shared)
+    XCTAssertEqual(nightly.installedAt, stable.installedAt)
   }
 
   func testReenableHidesRetainedCacheUntilANewerReadingEvenAfterRelaunch() throws {
@@ -298,18 +333,38 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     try damaged.write(to: settings)
     let bridge = makeBridge()
     XCTAssertEqual(bridge.recovery, .none)
+    XCTAssertEqual(bridge.settingsIssue, .invalidSettings)
     try writeSettings([:])
     try bridge.enable()
     try damaged.write(to: settings)
     bridge.refreshState()
     XCTAssertEqual(bridge.recovery, .manual)
+    XCTAssertEqual(bridge.settingsIssue, .invalidSettings)
     XCTAssertThrowsError(try bridge.repair())
     XCTAssertThrowsError(try bridge.disable())
-    XCTAssertThrowsError(try bridge.enable())
+    XCTAssertThrowsError(try bridge.enable()) { error in
+      XCTAssertEqual(error as? ClaudeUsageBridge.BridgeError, .invalidSettings)
+      XCTAssertTrue(error.localizedDescription.contains("~/.claude/settings.json"))
+      XCTAssertTrue(error.localizedDescription.contains("JSON"))
+    }
     XCTAssertEqual(try Data(contentsOf: settings), damaged)
     try writeSettings([:])
     bridge.refreshState()
     XCTAssertEqual(bridge.recovery, .none)
+    XCTAssertNil(bridge.settingsIssue)
+  }
+
+  func testMalformedMetadataDoesNotBlameClaudeSettings() throws {
+    let bridge = makeBridge()
+    try bridge.enable()
+    let original = try Data(contentsOf: settings)
+    try Data("{".utf8).write(to: bridge.metadataURL)
+    XCTAssertThrowsError(try bridge.disable()) { error in
+      XCTAssertEqual(error as? ClaudeUsageBridge.BridgeError, .missingMetadata)
+    }
+    XCTAssertEqual(bridge.recovery, .manual)
+    XCTAssertNil(bridge.settingsIssue)
+    XCTAssertEqual(try Data(contentsOf: settings), original)
   }
 
   func testLinkedSettingsAndMetadataPipeCannotBeRestored() throws {
