@@ -55,13 +55,13 @@ final class ClaudeProfileResolutionTests: XCTestCase {
         workingDirectory: "", isAttached: false, metadata: metadata)
     }
     XCTAssertEqual(
-      PaneLiveState.claudeProfile(
-        from: descriptor([SessionEnvironmentEntry(key: "claude_profile", value: "")])),
-      .reported(""))
-    XCTAssertEqual(
-      PaneLiveState.claudeProfile(
-        from: descriptor([SessionEnvironmentEntry(key: "command", value: "claude")])),
-      .notReported)
-    XCTAssertEqual(PaneLiveState.claudeProfile(from: nil), .notReported)
+      PaneLiveState.profile(
+        from: descriptor([SessionEnvironmentEntry(key: "claude_profile", value: "")]),
+        command: "claude"), "")
+    XCTAssertNil(
+      PaneLiveState.profile(
+        from: descriptor([SessionEnvironmentEntry(key: "command", value: "claude")]),
+        command: "claude"))
+    XCTAssertNil(PaneLiveState.profile(from: nil, command: "claude"))
   }
 }

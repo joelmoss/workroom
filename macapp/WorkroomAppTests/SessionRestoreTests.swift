@@ -39,6 +39,62 @@ final class SessionRestoreTests: XCTestCase {
       second: .leaf(second))
   }
 
+  func testFallbackDiscardsRestoredDaemonProfileAndIgnoresLaterLists() async throws {
+    let sessions = makeIsolatedPanes()
+    let id = UUID()
+    let tab = sessions.addTab(for: target, sessionID: id)
+    let view = try XCTUnwrap(sessions.surface(tab))
+    let descriptor = SessionDescriptor(
+      identifier: SessionIdentifier(id), shellProcessID: 1, ttyDevice: 0,
+      workingDirectory: "/", isAttached: false,
+      metadata: [.init(key: "command", value: "codex"), .init(key: "codex_profile", value: "/old")])
+    await sessions.materializeLivePersistentSessions(reattaches: Self.every) { [descriptor] }
+    XCTAssertEqual(sessions.tab(tab.id, for: target)?.terminal?.codexHome, "/old")
+    view.recordLaunch(startedPersistent: false)
+    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.codexHome)
+    await sessions.materializeLivePersistentSessions(reattaches: Self.every) { [descriptor] }
+    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.codexHome)
+    XCTAssertEqual(sessions.tab(tab.id, for: target)?.terminal?.sessionID, id)
+  }
+
+  func testRestoredCodexPanesKeepIndependentHomesUntilTheirCommandsEnd() async throws {
+    let sessions = makeSessions()
+    sessions.makeView = { _, cwd, _ in
+      GhosttySurfaceView(workingDirectory: cwd, spawnsSurface: false)
+    }
+    let homes: [String?] = ["", "/Users/me/.codex", "/work", nil]
+    var descriptors: [SessionDescriptor] = []
+    for home in homes {
+      let id = UUID()
+      let tab = sessions.addTab(for: target)
+      var state = try XCTUnwrap(tab.terminal)
+      state.sessionID = id
+      var changed = tab
+      changed.content = .terminal(state)
+      sessions.replace(changed, for: target)
+      var metadata = [
+        SessionEnvironmentEntry(key: "command", value: "codex"),
+        SessionEnvironmentEntry(key: "claude_profile", value: "/wrong"),
+      ]
+      if let home { metadata.append(.init(key: "codex_profile", value: home)) }
+      descriptors.append(
+        SessionDescriptor(
+          identifier: SessionIdentifier(id), shellProcessID: 1, ttyDevice: 0,
+          workingDirectory: "/", isAttached: false, metadata: metadata))
+    }
+    await sessions.materializeLivePersistentSessions(reattaches: Self.every) { descriptors }
+    for tab in sessions.tabs(for: target) {
+      let index = try XCTUnwrap(
+        descriptors.firstIndex { $0.identifier.uuid == tab.terminal?.sessionID })
+      let usage = try XCTUnwrap(
+        TerminalStatusBarModel.Usage.running(in: tab.terminal, target: target))
+      XCTAssertEqual(usage.dashboardProfile?.directory, homes[index])
+      XCTAssertNil(usage.claudeProfile)
+      sessions.surface(tab)?.handleCommandFinished(rawExitCode: 0)
+      XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.codexHome)
+    }
+  }
+
   func testRecoveryRestoresAgentUsageWithoutAnOSCTitle() async {
     for command in ["claude", "codex", "zsh", "nvim", ""] {
       let sessions = makeSessions()

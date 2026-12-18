@@ -23,6 +23,7 @@ extension CodexBarConnection {
     #if DEBUG
       let arguments = CommandLine.arguments
       guard UITestFixture.fixtureFlag, !arguments.contains("-WorkroomDashboardOnce"),
+        UITestFixture.scheduledDashboard == nil,
         let index = arguments.firstIndex(of: "-WorkroomCodexBarSetup"),
         let root = arguments.dropFirst(index + 1).first, root.hasPrefix("/"),
         !root.contains(":")
@@ -95,6 +96,12 @@ struct DashboardDiagnosticsView: View {
       }
       .accessibilityIdentifier("dashboard.copyDiagnostics")
       if let feedback { Text(feedback).font(.caption) }
+      #if DEBUG
+        if let fixture = UITestFixture.scheduledDashboard, fixture.paused {
+          Text("Paused after request \(fixture.requests)")
+          Button("Advance one minute") { fixture.advance() }
+        }
+      #endif
     }
     .fixedSize(horizontal: false, vertical: true)
     .onChange(of: report.text) { feedback = nil }

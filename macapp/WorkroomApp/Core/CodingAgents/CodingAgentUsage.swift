@@ -514,6 +514,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   static let shared: CodingAgentUsageMonitor = {
     #if DEBUG
       // Require a deliberate launch argument, never a persisted preference.
+      if let fixture = UITestFixture.scheduledDashboard { return fixture.monitor() }
       let arguments = CommandLine.arguments
       if UITestFixture.fixtureFlag, !seedsUsage,
         let index = arguments.firstIndex(of: "-WorkroomDashboardOnce"),

@@ -44,6 +44,15 @@ struct DashboardAccountDetails: View {
       TimelineView(.explicit([openedAt, entry.retryAfter].compactMap { $0 }.sorted())) { context in
         controls(at: context.date)
       }
+      #if DEBUG
+        if let fixture = UITestFixture.scheduledDashboard {
+          if loading {
+            Button("Fail request \(fixture.requests)") { fixture.failRequest() }
+          } else {
+            Button("Advance after request \(fixture.requests)") { fixture.advance() }
+          }
+        }
+      #endif
     }
     .padding(Spacing.xl)
     .frame(width: width)
@@ -52,6 +61,9 @@ struct DashboardAccountDetails: View {
     .accessibilityIdentifier("terminal.statusBar.codingAgentUsage.detail")
     .onAppear { actions.opened?(entry.id) }
     .task {
+      #if DEBUG
+        guard UITestFixture.scheduledDashboard == nil else { return }
+      #endif
       let candidates = NSWorkspace.shared.urlsForApplications(
         withBundleIdentifier: "com.steipete.codexbar")
       application = await Task.detached(priority: .utility) {
@@ -75,6 +87,7 @@ struct DashboardAccountDetails: View {
         if loading {
           ProgressView(entry.windows.isEmpty ? "Checking usage…" : "Refreshing usage…")
             .controlSize(.small)
+            .accessibilityIdentifier("dashboard.refreshing")
         }
       }
       if !loading || !entry.windows.isEmpty, let warning = entry.warning(at: now) {

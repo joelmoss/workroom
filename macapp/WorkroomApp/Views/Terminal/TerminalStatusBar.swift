@@ -217,7 +217,8 @@ struct TerminalStatusBarModel: Equatable {
       guard let state, let backend = state.activeCodingAgentBackend else { return nil }
       let remote = target.isRemoteWorkroom
       let profile = DashboardProfile(
-        backend: backend, claudeProfile: state.claudeProfile, remote: remote)
+        backend: backend, claudeProfile: state.claudeProfile, codexHome: state.codexHome,
+        remote: remote)
       guard !remote else { return nil }
       return .init(backend: backend, claudeProfile: state.claudeProfile, dashboardProfile: profile)
     }

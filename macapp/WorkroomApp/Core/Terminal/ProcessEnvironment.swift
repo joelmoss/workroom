@@ -1,9 +1,7 @@
 import Darwin
 import Foundation
 
-/// Reads one variable from another process's environment, as workroomd does for a daemon-backed
-/// pane (`vcs/crates/workroomd/src/terminal/process.rs`). The Quick Terminal's shell is the app's own child,
-/// not a daemon session, so it asks here instead (#480's Claude profile).
+/// A sessionless pane reads its own foreground process as workroomd does for a daemon-backed pane.
 enum ProcessEnvironment {
   /// `key`'s value in `pid`'s exec-time environment; nil when unset or unreadable (another user's
   /// process, or one that has exited).
@@ -15,7 +13,8 @@ enum ProcessEnvironment {
   /// `key`'s value in a `KERN_PROCARGS2` buffer. Layout: `argc` (Int32), the exec path, NUL
   /// padding, `argc` NUL-terminated argv strings, then the environment as NUL-terminated
   /// `KEY=value` strings with no count of its own; padding after the last one never matches.
-  static func value(_ key: String, inProcargs buffer: [UInt8]) -> String? {
+  static func value(_ key: String, inProcargs buffer: [UInt8], whenUnset: String? = nil) -> String?
+  {
     guard buffer.count > 4 else { return nil }
     let argc = buffer.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
     guard argc > 0 else { return nil }
@@ -27,13 +26,47 @@ enum ProcessEnvironment {
       while offset < buffer.count, buffer[offset] != 0 { offset += 1 }
       offset += 1
     }
-    guard offset < buffer.count else { return nil }
+    // macOS can withhold the environment while still returning argv and trailing padding.
+    guard offset < buffer.count, buffer[offset...].contains(UInt8(ascii: "=")) else { return nil }
     let prefix = Array(key.utf8) + [UInt8(ascii: "=")]
     for entry in buffer[offset...].split(separator: 0, omittingEmptySubsequences: true)
     where entry.starts(with: prefix) {
-      return String(decoding: entry.dropFirst(prefix.count), as: UTF8.self)
+      return String(bytes: entry.dropFirst(prefix.count), encoding: .utf8)
     }
-    return nil
+    return whenUnset
+  }
+
+  typealias Foreground = (command: String, profile: String?)
+
+  static func foreground(pid: pid_t, requiringFallback: Bool = false) -> Foreground? {
+    guard pid > 0, let buffer = procargs2(pid) else { return nil }
+    return foreground(inProcargs: buffer, requiringFallback: requiringFallback)
+  }
+
+  /// Read argv and the profile from one snapshot. An interpreter's first argument can be a
+  /// script (the npm launcher), but after flags it could just be inline code or a flag's value.
+  static func foreground(inProcargs buffer: [UInt8], requiringFallback: Bool = false) -> Foreground?
+  {
+    // attach.rs removes the session variables and sets this marker before exec'ing a plain shell.
+    if requiringFallback {
+      guard value("WORKROOM_SESSION_FALLBACK", inProcargs: buffer) == "1",
+        value("WORKROOM_SESSION_ID", inProcargs: buffer) == nil
+      else { return nil }
+    }
+    let argv = argv(inProcargs: buffer)
+    guard let first = argv.first, let command = command(fromArgv: argv) else { return nil }
+    if isInterpreter(first), argv.dropFirst().first != command { return (command, nil) }
+    let key: String
+    switch (command as NSString).lastPathComponent {
+    case "codex":
+      // A shell wrapper may wait for a child with a different CODEX_HOME. Keep the command,
+      // but only attribute direct launches and the npm launcher.
+      if isInterpreter(first), interpreterFamily(first) != "node" { return (command, nil) }
+      key = "CODEX_HOME"
+    case "claude": key = "CLAUDE_CONFIG_DIR"
+    default: return (command, nil)
+    }
+    return (command, value(key, inProcargs: buffer, whenUnset: ""))
   }
 
   /// The command a user would recognise for `pid`, from its exec-time argv (which a program
@@ -56,9 +89,12 @@ enum ProcessEnvironment {
   /// runs as `…/Python.app/Contents/MacOS/Python`, its `argv[0]` and `proc_name` both "Python".
   /// workroomd's `process::is_interpreter` matches the same way.
   static func isInterpreter(_ program: String) -> Bool {
+    interpreters.contains(interpreterFamily(program))
+  }
+
+  private static func interpreterFamily(_ program: String) -> String {
     let name = (program as NSString).lastPathComponent.lowercased()
-    let trimmed = String(name.reversed().drop { $0.isNumber || $0 == "." }.reversed())
-    return interpreters.contains(name) || interpreters.contains(trimmed)
+    return String(name.reversed().drop { $0.isNumber || $0 == "." }.reversed())
   }
 
   static func command(fromArgv argv: [String]) -> String? {

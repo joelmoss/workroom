@@ -65,6 +65,8 @@ final class PaneSessionAttachment {
   /// stale command does not resume again after the next restart. `TerminalPanes` points it at the
   /// window that holds the tab (`ProgramStatusBinding.forgetResume`).
   var forgetTabResume: @MainActor () -> Void = {}
+  /// The pane discards the old foreground and checks the reattached session even without an OSC title.
+  var willReattach: @MainActor () -> Void = {}
   /// A record this pane's new session is made with (#772): a tab opened to resume a coding agent's
   /// conversation (`TerminalPanes.addTab(for:resuming:)`), run whatever "Resume programs after a
   /// restart" says, since the user asked for it now; never saved. Every launch hands it again,
@@ -586,6 +588,7 @@ final class PaneSessionAttachment {
     pendingReconnect?.cancel()
     pendingReconnect = nil
     lastAttachAt = Date()
+    willReattach()
     surface.respawnSurface()
   }
 

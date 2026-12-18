@@ -40,8 +40,10 @@ account choices in this fixture. Other rows have temporary choices for this snap
 The run skips native collection and automatic refreshes. For the pane-link fixture, use
 `macapp/WorkroomAppUITests/SyntheticCodexBar.sh` with `WR_DASHBOARD_FIXTURE=profiles` and
 `-usageInPaneFooter YES`. This seeds two local Claude profiles and repeats the first in Quick
-Terminal. Only this fixture's `fixture:blue` and `fixture:green` entries simulate reliable Claude
-IDs. A `claude-swap:` slot alone remains ineligible, even when selected.
+Terminal. Use `WR_DASHBOARD_FIXTURE=codex-profiles` for Codex with an unset `CODEX_HOME` in
+the first pane and an explicit `/fixture/.codex` in the second. Only this fixture's `fixture:blue`
+and `fixture:green` entries simulate reliable IDs. A `claude-swap:` slot alone remains ineligible,
+even when selected.
 To test Settings without a running agent, use `WR_DASHBOARD_FIXTURE=associations` with the same
 synthetic executable. Add the default Claude profile under **AI Agents ▸ Pane accounts** and link
 it to Account 1. Relaunch with `changed` to simulate a conflicting login or `missing` to simulate

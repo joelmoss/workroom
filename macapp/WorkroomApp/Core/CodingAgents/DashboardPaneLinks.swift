@@ -19,13 +19,20 @@ struct DashboardProfile: Codable, Hashable, Sendable {
     self.directory = directory
   }
 
-  init?(backend: CodingAgent, claudeProfile: PaneClaudeProfile?, remote: Bool) {
-    guard !remote, backend == .claude, case .reported(let path) = claudeProfile,
-      path.isEmpty || path.hasPrefix("/")
-    else { return nil }
-    host = .local
-    self.backend = backend
-    directory = path
+  init?(
+    backend: CodingAgent, claudeProfile: PaneClaudeProfile?, codexHome: String? = nil, remote: Bool
+  ) {
+    guard !remote else { return nil }
+    let path: String
+    switch backend {
+    case .claude:
+      guard case .reported(let directory) = claudeProfile else { return nil }
+      path = directory
+    case .codex:
+      guard let codexHome else { return nil }
+      path = codexHome
+    }
+    self.init(local: backend, directory: path)
   }
 }
 
@@ -40,7 +47,8 @@ extension CodexBarDashboard {
         guard let row = rows.first, row.enabled, let accounts = row.accounts else { continue }
         let entries = Dictionary(grouping: accounts, by: \.id)
         for (id, matches) in entries where matches.count == 1 {
-          if provider == "claude", ["fixture:blue", "fixture:green"].contains(id) {
+          if ["claude", "codex"].contains(provider), ["fixture:blue", "fixture:green"].contains(id)
+          {
             ids.insert(.init(provider: provider, account: id))
           }
         }

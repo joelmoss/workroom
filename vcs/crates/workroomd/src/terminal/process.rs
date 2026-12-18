@@ -75,11 +75,40 @@ pub fn executable_name(pid: i32) -> Option<String> {
     platform::executable_name(pid)
 }
 
-/// The Claude profile (`CLAUDE_CONFIG_DIR`) a process runs with, for the app to tell which Claude
-/// account a pane uses (#480). `Some("")` when it is set empty, `None` when it is unset or the
-/// environment cannot be read.
+/// The Claude profile (`CLAUDE_CONFIG_DIR`) a process runs with (#480).
 pub fn claude_profile(pid: i32) -> Option<String> {
-    environment_variable(pid, "CLAUDE_CONFIG_DIR")
+    agent_profile(pid, b"CLAUDE_CONFIG_DIR=")
+}
+
+/// The Codex home a process runs with (#976).
+pub fn codex_profile(pid: i32) -> Option<String> {
+    // executable_name can name a script. A wrapper may wait for a child with a different
+    // CODEX_HOME, so trust direct launches and the npm launcher, never the shell's environment.
+    let executable = executable_path(pid)?;
+    let name = basename(&executable)?;
+    if is_interpreter(name) && interpreter_family(name) != "node" {
+        return None;
+    }
+    agent_profile(pid, b"CODEX_HOME=")
+}
+
+/// Only a readable environment can establish the default profile. Never turn a failed read
+/// (including a process exiting during enumeration) or a lossy path into a usable account key.
+fn agent_profile(pid: i32, prefix: &[u8]) -> Option<String> {
+    if pid <= 0 {
+        return None;
+    }
+    platform::with_environment(pid, |raw| {
+        // macOS can return argv but withhold the environment. Require at least one KEY=value.
+        if !raw.contains(&b'=') {
+            return None;
+        }
+        let value = raw
+            .split(|b| *b == 0)
+            .find_map(|entry| entry.strip_prefix(prefix))
+            .unwrap_or_default();
+        std::str::from_utf8(value).ok().map(str::to_owned)
+    })
 }
 
 /// The value of `key` in a process's environment as it was started. `Some("")` when it is set
@@ -88,7 +117,7 @@ pub fn environment_variable(pid: i32, key: &str) -> Option<String> {
     if pid <= 0 {
         return None;
     }
-    platform::environment_value(pid, key)
+    platform::with_environment(pid, |raw| value_in_environment(raw.split(|b| *b == 0), key))
 }
 
 /// The value of `key` in a list of `KEY=value` environment entries.
@@ -338,10 +367,13 @@ mod platform {
 
     /// The environment follows argv in the same buffer, as NUL-terminated `KEY=value` strings with
     /// no count of its own; whatever trails the last one is padding, which never matches the key.
-    pub(super) fn environment_value(pid: i32, key: &str) -> Option<String> {
+    pub(super) fn with_environment(
+        pid: i32,
+        read: impl FnOnce(&[u8]) -> Option<String>,
+    ) -> Option<String> {
         let buffer = procargs2(pid)?;
         let (_, environment) = split_procargs(&buffer)?;
-        super::value_in_environment(environment.split(|b| *b == 0), key)
+        read(environment)
     }
 
     /// argv, and the bytes after it (the environment), from a `KERN_PROCARGS2` buffer.
@@ -602,9 +634,12 @@ mod platform {
         )
     }
 
-    pub(super) fn environment_value(pid: i32, key: &str) -> Option<String> {
+    pub(super) fn with_environment(
+        pid: i32,
+        read: impl FnOnce(&[u8]) -> Option<String>,
+    ) -> Option<String> {
         let raw = fs::read(format!("/proc/{pid}/environ")).ok()?;
-        super::value_in_environment(raw.split(|b| *b == 0), key)
+        read(&raw)
     }
 
     /// `stat`'s `tty_nr`, then the path of the open file of the process's (stdin, stdout or

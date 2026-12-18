@@ -30,6 +30,123 @@ final class CodingAgentUsageUITests: XCTestCase {
     return app
   }
 
+  private func scheduledApp() -> XCUIApplication {
+    launchedApp(
+      extraArguments: ["-WorkroomUITestScheduledDashboard", "1", "-usageInWindowFooter", "YES"])
+  }
+
+  func testScheduledDashboardSharesOneAlarmAndPausesWithoutVisibleWindows() {
+    let app = scheduledApp()
+    defer { app.terminate() }
+    let meters = app.descendants(matching: .any).matching(
+      identifier: "terminal.statusBar.codingAgentUsage")
+    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15))
+    let menu = app.menuBars.menuBarItems["Window"]
+    menu.menuItems["New Window"].click()
+    XCTAssertTrue(poll(timeout: 10) { meters.count == 2 })
+    let front = app.windows.firstMatch.descendants(matching: .any)
+    front["terminal.statusBar.codingAgentUsage"].click()
+    let advance = app.buttons["Advance after request 1"]
+    XCTAssertTrue(advance.waitForExistence(timeout: 5))
+    advance.click()
+    XCTAssertTrue(app.buttons["Advance after request 2"].waitForExistence(timeout: 5))
+    let updated = meters.matching(NSPredicate(format: "label CONTAINS '64% used'"))
+    XCTAssertTrue(poll(timeout: 5) { updated.count == 2 })
+    app.typeKey(.escape, modifierFlags: [])
+    XCTAssertTrue(app.buttons["dashboard.refresh"].waitForNonExistence(timeout: 5))
+
+    menu.menuItems["Minimize"].click()
+    menu.menuItems["Minimize"].click()
+    app.typeKey(",", modifierFlags: .command)
+    let settings = app.windows["Settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    settings.buttons["settingsPane.agent"].click()
+    let paused = settings.staticTexts["Paused after request 2"]
+    XCTAssertTrue(paused.waitForExistence(timeout: 5))
+    settings.buttons["Advance one minute"].click()
+    XCTAssertTrue(paused.exists)
+    settings.buttons[XCUIIdentifierCloseWindow].click()
+
+    menu.menuItems["New Window"].click()
+    let meter = front["terminal.statusBar.codingAgentUsage"]
+    XCTAssertTrue(meter.waitForExistence(timeout: 10))
+    meter.click()
+    XCTAssertTrue(app.buttons["Advance after request 3"].waitForExistence(timeout: 5))
+  }
+
+  func testScheduledDashboardRefreshRetainsReadingUntilRetryInOpenDetails() throws {
+    let app = scheduledApp()
+    defer { app.terminate() }
+    let meter = app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"]
+    XCTAssertTrue(meter.waitForExistence(timeout: 15))
+    XCTAssertTrue(meter.label.contains("27% used"), meter.label)
+    meter.click()
+    func text(_ value: String) -> XCUIElement {
+      app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", value)).firstMatch
+    }
+    func capture(_ name: String) {
+      let shot = XCTAttachment(screenshot: app.screenshot())
+      shot.name = name
+      shot.lifetime = .keepAlways
+      add(shot)
+    }
+    let time = text("Last reading:")
+    XCTAssertTrue(time.waitForExistence(timeout: 5))
+    let original = try XCTUnwrap(time.value as? String)
+    XCTAssertTrue(text("Session 27% used").exists)
+    XCTAssertFalse(app.buttons["Open CodexBar"].exists)
+    capture("Current scheduled reading")
+
+    let refresh = app.buttons["dashboard.refresh"]
+    XCTAssertTrue(refresh.isEnabled)
+    refresh.click()
+    let progress = app.descendants(matching: .any)["dashboard.refreshing"]
+    XCTAssertTrue(progress.waitForExistence(timeout: 5))
+    XCTAssertFalse(refresh.isEnabled)
+    XCTAssertTrue(meter.label.contains("Checking usage"), meter.label)
+    XCTAssertTrue(text("Session 27% used").exists)
+    app.buttons["Fail request 2"].click()
+
+    let detail = app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage.detail"]
+    let message = "Check your internet connection"
+    let warning = detail.descendants(matching: .any).matching(
+      NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", message, message)
+    ).firstMatch
+    XCTAssertTrue(warning.waitForExistence(timeout: 5))
+    XCTAssertFalse(progress.exists)
+    XCTAssertTrue(text("Session 27% used").exists)
+    XCTAssertEqual(time.value as? String, original)
+    XCTAssertTrue(meter.label.contains("Check your internet connection"), meter.label)
+    XCTAssertTrue(meter.label.contains("27% used"), meter.label)
+    capture("Dimmed retained reading after failure")
+
+    app.buttons["Advance after request 2"].click()
+    XCTAssertTrue(text("Session 64% used").waitForExistence(timeout: 5))
+    XCTAssertFalse(warning.exists)
+    XCTAssertNotEqual(try XCTUnwrap(time.value as? String), original)
+    XCTAssertTrue(refresh.isEnabled)
+    XCTAssertTrue(meter.label.contains("64% used"), meter.label)
+    XCTAssertFalse(meter.label.contains("Check your internet connection"))
+    XCTAssertTrue(app.buttons["Advance after request 3"].exists)
+    capture("Recovered scheduled reading")
+
+    app.buttons["dashboard.settings"].click()
+    let settings = app.windows["Settings"]
+    let copy = settings.buttons["dashboard.copyDiagnostics"]
+    XCTAssertTrue(copy.waitForExistence(timeout: 5))
+    copy.click()
+    XCTAssertTrue(settings.staticTexts["Diagnostics copied"].waitForExistence(timeout: 5))
+    let report = try XCTUnwrap(NSPasteboard.general.string(forType: .string))
+    for line in [
+      "Connection: Connected", "Source: Synthetic dashboard", "Version: 0.87.0",
+      "Mode: Cached", "Accounts: 1 available, 0 unavailable",
+    ] {
+      XCTAssertTrue(report.contains(line), report)
+    }
+    XCTAssertFalse(report.contains("Last check: Never"))
+    XCTAssertFalse(report.contains("fixture:"))
+  }
+
   func testDashboardDetailsDistinguishZeroUnknownStaleAndExpired() throws {
     let cli = try XCTUnwrap(
       Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
@@ -187,10 +304,18 @@ final class CodingAgentUsageUITests: XCTestCase {
   }
 
   func testClaudePaneLinksFollowFocusAndAreSharedWithQuickTerminal() throws {
+    try checkPaneLinks(scenario: "profiles", provider: "Claude")
+  }
+
+  func testCodexPaneLinksFollowFocusAndAreSharedWithQuickTerminal() throws {
+    try checkPaneLinks(scenario: "codex-profiles", provider: "Codex")
+  }
+
+  private func checkPaneLinks(scenario: String, provider: String) throws {
     let cli = try XCTUnwrap(
       Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
     let app = launchedApp(
-      dashboard: cli, scenario: "profiles",
+      dashboard: cli, scenario: scenario,
       extraArguments: [
         "-WorkroomUITestPaneUsage", "1",
         "-WorkroomUITestResetDashboardLinks", "1",
@@ -233,12 +358,12 @@ final class CodingAgentUsageUITests: XCTestCase {
     let quick = app.dialogs.matching(NSPredicate(format: "title == 'Quick Terminal'")).firstMatch
     let shared = quick.descendants(matching: .any)["dashboard.paneMeter"]
     XCTAssertTrue(shared.waitForExistence(timeout: 15))
-    XCTAssertTrue(shared.label.contains("Claude Account 1"), shared.label)
+    XCTAssertTrue(shared.label.contains("\(provider) Account 1"), shared.label)
     XCTAssertTrue(shared.label.contains("17% used"), shared.label)
     app.terminate()
 
     let restored = launchedApp(
-      dashboard: cli, scenario: "profiles",
+      dashboard: cli, scenario: scenario,
       extraArguments: ["-WorkroomUITestPaneUsage", "1", "-WorkroomUITestHideWindowUsage", "1"])
     defer { restored.terminate() }
     let readings = restored.descendants(matching: .any).matching(identifier: "dashboard.paneMeter")
@@ -246,8 +371,10 @@ final class CodingAgentUsageUITests: XCTestCase {
     XCTAssertFalse(
       restored.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"].exists)
     let labels = readings.allElementsBoundByIndex.map(\.label)
-    XCTAssertTrue(labels.contains { $0.contains("Claude Account 1") && $0.contains("17% used") })
-    XCTAssertTrue(labels.contains { $0.contains("Claude Account 2") && $0.contains("58% used") })
+    XCTAssertTrue(
+      labels.contains { $0.contains("\(provider) Account 1") && $0.contains("17% used") })
+    XCTAssertTrue(
+      labels.contains { $0.contains("\(provider) Account 2") && $0.contains("58% used") })
   }
 
   func testManageDashboardProfilesWithoutRunningAnAgent() throws {
