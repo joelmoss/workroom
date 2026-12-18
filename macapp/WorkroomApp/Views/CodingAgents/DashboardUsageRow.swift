@@ -4,11 +4,10 @@ import SwiftUI
 struct DashboardUsageRow: View {
   let footer: DashboardFooter?
   let loading: Bool
+  var actions = DashboardDetailActions()
 
   var body: some View {
-    if loading {
-      Text("Reading CodexBar…")
-    } else if let footer, !footer.groups.isEmpty {
+    if let footer, !footer.groups.isEmpty {
       TimelineView(.periodic(from: .now, by: 60)) { context in
         ViewThatFits(in: .horizontal) {
           ForEach(CodingAgentUsageSegment.barWidths, id: \.self) { width in
@@ -19,6 +18,8 @@ struct DashboardUsageRow: View {
           }
         }
       }
+    } else if loading {
+      Text("Checking usage…").foregroundStyle(.secondary)
     } else if footer?.partial == false {
       Text("Add accounts in CodexBar to see usage.")
     } else {
@@ -38,7 +39,7 @@ struct DashboardUsageRow: View {
           ForEach(group.entries) { entry in
             DashboardMeter(
               group: group, entry: entry, showUsed: footer.showUsed,
-              now: now, width: width)
+              now: now, width: width, loading: loading, actions: actions)
           }
         }
       }
@@ -57,6 +58,8 @@ private struct DashboardMeter: View {
   let showUsed: Bool
   let now: Date
   let width: CGFloat
+  let loading: Bool
+  let actions: DashboardDetailActions
   @State private var open = false
   @Environment(\.themeTokens) private var tokens
 
@@ -64,18 +67,13 @@ private struct DashboardMeter: View {
     group.entries.count > 1 ? "\(group.name) \(entry.label)" : group.name
   }
 
-  private func value(_ window: DashboardFooter.Window, at date: Date) -> String {
-    guard let percentage = window.percentage(at: date) else {
-      return "reset"
-    }
-    return "\(Int(percentage.rounded()))% \(showUsed ? "used" : "remaining")"
-  }
-
   private var spoken: String {
     var parts = ["\(name) quota"]
-    if entry.failed { parts.append("Latest reading unavailable") }
+    if loading { parts.append("Checking usage…") }
+    if let warning = entry.warning(at: now) { parts.append(warning) }
+    if let warning = entry.providerWarning { parts.append(warning) }
     for window in entry.windows {
-      parts.append("\(window.spokenLabel) quota \(value(window, at: now))")
+      parts.append("\(window.spokenLabel) quota \(window.valueText(at: now, showUsed: showUsed))")
     }
     parts.append(entry.age(at: now))
     return parts.joined(separator: ". ")
@@ -89,11 +87,13 @@ private struct DashboardMeter: View {
         if group.entries.count > 1 {
           Text(entry.shortLabel)
         }
-        if entry.failed {
+        if entry.warning(at: now) != nil || entry.providerWarning != nil {
           Image(systemName: "exclamationmark.circle").foregroundStyle(tokens.warning)
         }
         ForEach(entry.windows.prefix(2).indices, id: \.self) { index in
-          bar(entry.windows[index], date: now, width: width, compact: true)
+          DashboardQuotaBar(
+            window: entry.windows[index], now: now, showUsed: showUsed, width: width, compact: true
+          ).opacity(entry.dimmed(at: now) ? 0.5 : 1)
         }
       }
     }
@@ -103,67 +103,33 @@ private struct DashboardMeter: View {
     .accessibilityLabel(spoken)
     .accessibilityIdentifier("terminal.statusBar.codingAgentUsage")
     .popover(isPresented: $open, arrowEdge: .bottom) {
-      TimelineView(.periodic(from: now, by: 60)) { context in
-        details(at: context.date)
-      }
-      .frame(width: CodingAgentUsageDetailView.popoverWidth)
-      .lineLimit(nil)
+      DashboardAccountDetails(
+        name: name, entry: entry, showUsed: showUsed, loading: loading, actions: actions)
     }
   }
+}
 
-  @ViewBuilder private func bar(
-    _ window: DashboardFooter.Window, date: Date, width: CGFloat, compact: Bool
-  ) -> some View {
-    if let percentage = window.percentage(at: date) {
+struct DashboardQuotaBar: View {
+  let window: DashboardFooter.Window
+  let now: Date
+  let showUsed: Bool
+  let width: CGFloat
+  let compact: Bool
+  @Environment(\.themeTokens) private var tokens
+
+  var body: some View {
+    if let percentage = window.percentage(at: now) {
       let quota = window.quota
-      let pace = quota?.sustainablePacePercentage(at: date) ?? 0
-      let severity = quota?.pace(at: date).severity
+      let pace = quota?.sustainablePacePercentage(at: now) ?? 0
+      let severity = quota?.pace(at: now).severity
       QuotaBar(
         usedPercentage: percentage, markerPercentage: showUsed ? pace : 100 - pace,
         fill: severity.map { QuotaBar.fill(for: $0, tokens) } ?? tokens.accent,
         width: width, compact: compact, showsMarker: quota != nil
       )
-      .opacity(compact && entry.measuredAt == nil ? 0.5 : 1)
     } else if compact {
       Text("—").frame(width: width)
     }
   }
 
-  private func details(at date: Date) -> some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text(name).font(.headline)
-      if entry.failed {
-        Label(
-          "Latest reading unavailable. Check this account in CodexBar.",
-          systemImage: "exclamationmark.circle"
-        ).foregroundStyle(tokens.warning)
-      }
-      ForEach(entry.windows.indices, id: \.self) { index in
-        let window = entry.windows[index]
-        VStack(alignment: .leading, spacing: Spacing.s) {
-          HStack {
-            Text("\(window.title) \(value(window, at: date))").fontWeight(.semibold)
-            Spacer()
-            if let reset = window.reset, reset > date {
-              Text("Resets in \(reset, style: .relative)").font(.caption)
-            }
-          }
-          if window.percentage(at: date) != nil {
-            bar(
-              window, date: date, width: CodingAgentUsageDetailView.popoverWidth - 28,
-              compact: false)
-            if let quota = window.quota {
-              Text(quota.pace(at: date).accessibilityDescription).font(.caption)
-            }
-          } else {
-            Text("Nothing read since the reset").font(.caption)
-          }
-        }
-        .accessibilityElement(children: .combine)
-      }
-      Text(entry.age(at: date)).font(.caption).foregroundStyle(tokens.fgMuted)
-    }
-    .padding(14)
-    .accessibilityIdentifier("terminal.statusBar.codingAgentUsage.detail")
-  }
 }

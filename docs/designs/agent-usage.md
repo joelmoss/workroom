@@ -32,6 +32,10 @@ Debug launch with `-WorkroomUITestFixture 1`. The executable must answer `--vers
 `CodexBar 0.87.0` or newer and `dashboard --no-cost --identity redacted` with dashboard v1 JSON.
 Use future reset times for active windows. The footer groups default readings, saved managed
 Codex accounts and claude-swap accounts by provider. Numbered labels keep identities private.
+In **Settings ▸ AI Agents ▸ Window footer accounts**, drag the handles or use the arrow buttons
+to reorder providers and accounts. Clear a local label to restore the numbered name. **Restore
+CodexBar Order** keeps labels and visibility choices. Only managed Codex UUIDs support persistent
+account choices in this fixture. Other rows have temporary choices for this snapshot alone.
 The run skips native collection, pane attribution and automatic refreshes.
 Fixture mode isolates Workroom, not a real CLI's accounts. Use a synthetic executable for tests.
 

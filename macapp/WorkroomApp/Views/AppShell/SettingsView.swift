@@ -1258,7 +1258,7 @@ private struct CodingAgentSettingsPane: View {
         }
       }
 
-      if CodexBarConnection.setup == nil {
+      if CodexBarConnection.setup == nil, !codingAgentUsage.usesDashboard {
         Section {
           footerPreferences
           // Only after "Don't Ask Again" in the footer: the one place left to change one's mind. Never
@@ -1283,7 +1283,11 @@ private struct CodingAgentSettingsPane: View {
             .foregroundStyle(.secondary)
           }
         }
-
+      } else if codingAgentUsage.usesDashboard {
+        Section("Usage") { footerPreferences }
+        if let inventory = codingAgentUsage.dashboardFooter, !inventory.groups.isEmpty {
+          DashboardWindowSettings(inventory: inventory)
+        }
       }
       WorkroomSkillSection()
     }
@@ -1292,7 +1296,7 @@ private struct CodingAgentSettingsPane: View {
     .onAppear {
       if let connection = CodexBarConnection.setup {
         connection.check()
-      } else {
+      } else if !codingAgentUsage.usesDashboard {
         claudeUsageBridge.refreshState()
       }
     }
