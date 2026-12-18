@@ -3,6 +3,30 @@ import XCTest
 @testable import Workroom
 
 final class DashboardReadingTests: XCTestCase {
+  func testOverflowCountsAccountsAndKeepsTheSplitProviderInOrder() throws {
+    let json = """
+      {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","host":{},"providers":[
+        {"id":"codex","name":"Codex","enabled":true,"accounts":[
+          {"id":"one","active":false,"windows":[{"kind":"session","usedPercent":3}]},
+          {"id":"two","active":true,"windows":[{"kind":"session","usedPercent":99}]},
+          {"id":"three","active":false,"windows":[],"error":"offline"}]},
+        {"id":"other","name":"Other","enabled":true,"windows":[{"kind":"daily","usedPercent":7}]}
+      ]}
+      """
+    let footer = DashboardFooter(try CodexBarDashboard.decode(Data(json.utf8)))
+    let narrow = footer.layout(showing: 1)
+    XCTAssertEqual(narrow.inline.map(\.id), ["codex"])
+    XCTAssertEqual(narrow.inline.first?.entries.map(\.shortLabel), ["Acct 1"])
+    XCTAssertEqual(narrow.overflowCount, 3)
+    XCTAssertEqual(narrow.overflow.map(\.id), ["codex", "other"])
+    XCTAssertEqual(narrow.overflow.first?.entries.map(\.label), ["Account 2", "Account 3"])
+    let wide = footer.layout(showing: 4)
+    XCTAssertEqual(wide.inline.map(\.id), ["codex", "other"])
+    XCTAssertEqual(wide.inline.first?.entries.map(\.shortLabel), ["Acct 1", "Acct 2", "Acct 3"])
+    XCTAssertEqual(wide.overflowCount, 0)
+    XCTAssertEqual(footer.layout(showing: 0).overflow.map(\.id), ["codex", "other"])
+  }
+
   private func entry(
     time: String = "\"2026-07-16T12:00:00Z\"", threshold: String = "null",
     error: String = "null"

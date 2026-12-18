@@ -101,6 +101,30 @@ final class DashboardWindowPreferencesTests: XCTestCase {
     XCTAssertEqual(original.groups[0].entries[1].label, "Office")
   }
 
+  func testSpokenLabelsDistinguishIdenticalNamesAcrossOverflowAndKeepASoleAlias() throws {
+    let raw = try inventory([first, second])
+    let entries = raw.groups[0].entries
+    var choices = DashboardWindowPreferences()
+    for entry in entries { choices.setLabel("Workspace North", for: entry) }
+    func spoken(_ section: DashboardFooter.Section) throws -> String {
+      let entry = try XCTUnwrap(section.entries.first)
+      return section.group.spoken(
+        entry, now: .now, showUsed: true, loading: false, highlighted: false)
+    }
+    let layout = choices.window(raw).layout(showing: 1)
+    let inline = try spoken(XCTUnwrap(layout.inline.first))
+    let overflow = try spoken(XCTUnwrap(layout.overflow.first))
+    XCTAssertNotEqual(inline, overflow)
+    for label in [inline, overflow] {
+      XCTAssertTrue(label.contains("Workspace North"))
+      XCTAssertTrue(label.contains("31% used"))
+      XCTAssertFalse(label.contains("private"))
+    }
+    choices.setVisible(false, for: entries[0])
+    let sole = choices.window(raw).layout(showing: 1)
+    XCTAssertTrue(try spoken(XCTUnwrap(sole.inline.first)).contains("Workspace North"))
+  }
+
   func testShortLabelsDisambiguateOnlyVisibleAccountsAndClearingRestoresNumber() throws {
     let raw = try inventory([first, second])
     let entries = raw.groups[0].entries

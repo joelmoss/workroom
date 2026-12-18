@@ -9,12 +9,16 @@ struct DashboardUsageRow: View {
   var body: some View {
     if let footer, !footer.groups.isEmpty {
       TimelineView(.periodic(from: .now, by: 60)) { context in
+        let count = footer.groups.reduce(0) { $0 + $1.entries.count }
+        let widths = CodingAgentUsageSegment.barWidths
         ViewThatFits(in: .horizontal) {
-          ForEach(CodingAgentUsageSegment.barWidths, id: \.self) { width in
-            groups(footer, now: context.date, width: width).fixedSize()
+          ForEach(widths, id: \.self) { width in
+            groups(footer, showing: count, now: context.date, width: width)
           }
-          ScrollView(.horizontal) {
-            groups(footer, now: context.date, width: 24)
+          if let narrowest = widths.last {
+            ForEach((0..<count).reversed(), id: \.self) { shown in
+              groups(footer, showing: shown, now: context.date, width: narrowest)
+            }
           }
         }
       }
@@ -27,21 +31,30 @@ struct DashboardUsageRow: View {
     }
   }
 
-  private func groups(_ footer: DashboardFooter, now: Date, width: CGFloat) -> some View {
-    HStack(spacing: Spacing.xxl) {
-      ForEach(footer.groups) { group in
+  private func groups(
+    _ footer: DashboardFooter, showing count: Int, now: Date, width: CGFloat
+  ) -> some View {
+    let layout = footer.layout(showing: count)
+    return HStack(spacing: Spacing.xxl) {
+      ForEach(layout.inline) { section in
+        let group = section.group
         HStack(spacing: Spacing.s) {
           switch group.id {
           case "claude": CodingAgentUsageSegment.logo(.claude)
           case "codex": CodingAgentUsageSegment.logo(.codex)
           default: Text(group.name).lineLimit(1).frame(maxWidth: 100)
           }
-          ForEach(group.entries) { entry in
+          ForEach(section.entries) { entry in
             DashboardMeter(
               group: group, entry: entry, showUsed: footer.showUsed,
               now: now, width: width, loading: loading, highlighted: entry.id == focusedID)
           }
         }
+      }
+      if !layout.overflow.isEmpty {
+        DashboardOverflow(
+          layout: layout, showUsed: footer.showUsed, now: now, loading: loading,
+          focusedID: focusedID)
       }
       if footer.partial {
         WarningGlyph()
@@ -49,6 +62,72 @@ struct DashboardUsageRow: View {
           .accessibilityLabel("Some CodexBar readings are unavailable.")
       }
     }
+    .fixedSize()
+  }
+}
+
+private struct DashboardOverflow: View {
+  let layout: DashboardFooter.Layout
+  let showUsed: Bool
+  let now: Date
+  let loading: Bool
+  let focusedID: DashboardFooter.Entry.ID?
+  @EnvironmentObject private var usage: CodingAgentUsageMonitor
+  @State private var selectedID: DashboardFooter.Entry.ID?
+
+  private var selected: Binding<DashboardFooter.Entry?> {
+    Binding {
+      guard let selectedID else { return nil }
+      return layout.overflow.first { $0.id == selectedID.provider }?
+        .entries.first { $0.id == selectedID }
+    } set: {
+      selectedID = $0?.id
+    }
+  }
+
+  var body: some View {
+    let count = layout.overflowCount
+    let label = count == 1 ? "1 more account" : "\(count) more accounts"
+    Menu {
+      ForEach(layout.overflow) { section in
+        let group = section.group
+        Section(group.name) {
+          ForEach(section.entries) { entry in
+            let spoken = group.spoken(
+              entry, now: now, showUsed: showUsed, loading: loading,
+              highlighted: entry.id == focusedID)
+            Button(title(for: entry, in: group)) { selectedID = entry.id }
+              .help(spoken)
+              .accessibilityLabel(spoken)
+          }
+        }
+      }
+    } label: {
+      Text("+\(count)")
+    }
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .help(label)
+    .accessibilityLabel(label)
+    .accessibilityIdentifier("terminal.statusBar.codingAgentUsage.more")
+    .popover(item: selected, arrowEdge: .bottom) { entry in
+      if let section = layout.overflow.first(where: { $0.id == entry.id.provider }) {
+        DashboardAccountDetails(
+          name: section.group.name(for: entry), entry: entry, showUsed: showUsed,
+          loading: loading, actions: usage.dashboardDetailActions)
+      }
+    }
+  }
+
+  private func title(for entry: DashboardFooter.Entry, in group: DashboardFooter.Group) -> String {
+    var parts = [group.name(for: entry)]
+    if entry.id == focusedID { parts.append("Focused pane") }
+    if entry.warning(at: now) != nil || entry.providerWarning != nil { parts.append("⚠︎") }
+    for window in entry.windows.prefix(2) {
+      parts.append("\(window.spokenLabel) \(window.valueText(at: now, showUsed: showUsed))")
+    }
+    return parts.joined(separator: " · ")
   }
 }
 
@@ -63,32 +142,19 @@ struct DashboardMeter: View {
   var inPane = false
   @EnvironmentObject private var usage: CodingAgentUsageMonitor
   @State private var open = false
+  @FocusState private var focused: Bool
   @Environment(\.themeTokens) private var tokens
-
-  private var name: String {
-    group.entries.count > 1 ? "\(group.name) \(entry.label)" : group.name
-  }
-
-  private var spoken: String {
-    var parts = ["\(name) quota"]
-    if highlighted { parts.append("Focused pane") }
-    if loading { parts.append("Checking usage…") }
-    if let warning = entry.warning(at: now) { parts.append(warning) }
-    if let warning = entry.providerWarning { parts.append(warning) }
-    for window in entry.windows {
-      parts.append("\(window.spokenLabel) quota \(window.valueText(at: now, showUsed: showUsed))")
-    }
-    parts.append(entry.age(at: now))
-    return parts.joined(separator: ". ")
-  }
+  @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
+    let spoken = group.spoken(
+      entry, now: now, showUsed: showUsed, loading: loading, highlighted: highlighted)
     Button {
       open.toggle()
     } label: {
       HStack(spacing: Spacing.s) {
         if group.entries.count > 1 {
-          Text(entry.shortLabel)
+          Text(entry.shortLabel).foregroundStyle(tokens.fg)
         }
         if entry.warning(at: now) != nil || entry.providerWarning != nil {
           Image(systemName: "exclamationmark.circle").foregroundStyle(tokens.warning)
@@ -96,7 +162,7 @@ struct DashboardMeter: View {
         ForEach(entry.windows.prefix(2).indices, id: \.self) { index in
           DashboardQuotaBar(
             window: entry.windows[index], now: now, showUsed: showUsed, width: width, compact: true
-          ).opacity(entry.dimmed(at: now) ? 0.5 : 1)
+          ).opacity(entry.dimmed(at: now) && contrast != .increased ? 0.5 : 1)
         }
       }
     }
@@ -108,13 +174,23 @@ struct DashboardMeter: View {
           .padding(-3)
       }
     }
+    .focused($focused)
+    .focusEffectDisabled()
+    .overlay {
+      if focused {
+        RoundedRectangle(cornerRadius: Radius.xs)
+          .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
+          .padding(-3)
+          .allowsHitTesting(false)
+      }
+    }
     .help(spoken)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(spoken)
     .accessibilityIdentifier(inPane ? "dashboard.paneMeter" : "terminal.statusBar.codingAgentUsage")
     .popover(isPresented: $open, arrowEdge: .bottom) {
       DashboardAccountDetails(
-        name: name, entry: entry, showUsed: showUsed, loading: loading,
+        name: group.name(for: entry), entry: entry, showUsed: showUsed, loading: loading,
         actions: usage.dashboardDetailActions)
     }
   }
