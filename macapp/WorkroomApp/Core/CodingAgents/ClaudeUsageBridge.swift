@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 @MainActor
@@ -11,16 +12,25 @@ final class ClaudeUsageBridge: ObservableObject {
     case needsRepair
   }
 
+  enum Recovery {
+    case none, shared, manual, removable, repairable, modifiedWrapper
+  }
+
   enum BridgeError: LocalizedError, Equatable {
     case invalidSettings
     case missingMetadata
     case settingChanged
+    case unsafeFile
+    case sharedBridge
 
     var errorDescription: String? {
       switch self {
+      case .sharedBridge: return "Use Workroom Stable to change the shared Claude status line."
+      case .unsafeFile: return "Check the Claude bridge files in Workroom’s Agent Usage folder."
       case .invalidSettings: return "Claude settings could not be read."
       case .missingMetadata:
-        return "Workroom's saved Claude status-line metadata is missing."
+        return
+          "Workroom can’t verify your previous status line. Check statusLine in ~/.claude/settings.json."
       case .settingChanged:
         return
           "Claude's status-line setting changed after Workroom enabled usage. It was not overwritten."
@@ -31,12 +41,31 @@ final class ClaudeUsageBridge: ObservableObject {
   nonisolated static let defaultDirectory = FileManager.default.applicationSupport()
     .appendingPathComponent("Workroom/Agent Usage", isDirectory: true)
 
-  @Published private(set) var state: State = .disabled
+  @Published private var installation: Recovery = .none
+
+  var recovery: Recovery {
+    if nightly, installation != .none { return .shared }
+    return installation
+  }
+
+  var state: State {
+    switch installation {
+    case .none: return .disabled
+    case .removable: return .enabled
+    default: return .needsRepair
+    }
+  }
 
   let settingsURL: URL
   let directoryURL: URL
-  var wrapperURL: URL { directoryURL.appendingPathComponent("claude-status-line-bridge.sh") }
-  var metadataURL: URL { directoryURL.appendingPathComponent("claude-status-line-metadata.json") }
+  let nightly: Bool
+  private var suffix = ""
+  var wrapperURL: URL {
+    directoryURL.appendingPathComponent("claude-status-line-bridge\(suffix).sh")
+  }
+  var metadataURL: URL {
+    directoryURL.appendingPathComponent("claude-status-line-metadata\(suffix).json")
+  }
   var cacheURL: URL { directoryURL.appendingPathComponent("claude-rate-limits.json") }
   /// Scratch space for the wrapper's per-invocation temp files, kept OUT of `directoryURL` itself.
   /// `CodingAgentUsageMonitor` watches `directoryURL` for `cacheURL` updates; every create/delete in a
@@ -48,20 +77,31 @@ final class ClaudeUsageBridge: ObservableObject {
   }
 
   private let fileManager: FileManager
-  private let writer: (Data, URL, Int) throws -> Void
+  private let beforeRestore: () throws -> Void
 
   init(
     settingsURL: URL? = nil,
     directoryURL: URL? = nil,
+    nightly: Bool = ReleaseChannel.isNightlyBuild,
     fileManager: FileManager = .default,
-    writer: ((Data, URL, Int) throws -> Void)? = nil
+    beforeRestore: @escaping () throws -> Void = {}
   ) {
     let interval = LaunchSignposts.begin("Claude usage bridge initialization")
     defer { LaunchSignposts.end("Claude usage bridge initialization", interval) }
     var settingsURL = settingsURL
     var directoryURL = directoryURL
     #if DEBUG
-      if AppEnvironment.current.isFixture {
+      if AppEnvironment.current.isFixture, UITestFixture.fixtureFlag,
+        let token = ProcessInfo.processInfo.environment["WORKROOM_UI_CLAUDE_BRIDGE_ID"],
+        let id = UUID(uuidString: token)
+      {
+        // Keep both files directly under the runner's private directory so readFile checks
+        // that directory itself with lstat. The runner can supply only a UUID, never a path.
+        let path = "/private/tmp/workroom-agent-usage-ui-\(id.uuidString)"
+        let root = URL(fileURLWithPath: path, isDirectory: true)
+        settingsURL = settingsURL ?? root.appendingPathComponent("settings.json")
+        directoryURL = directoryURL ?? root
+      } else if AppEnvironment.current.isFixture {
         let fixtureRoot = FileManager.default.temporaryDirectory.appendingPathComponent(
           "workroom-agent-usage-ui-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
         settingsURL = settingsURL ?? fixtureRoot.appendingPathComponent(".claude/settings.json")
@@ -73,118 +113,157 @@ final class ClaudeUsageBridge: ObservableObject {
       ?? FileManager.default.homeDirectoryForCurrentUser
       .appendingPathComponent(".claude/settings.json")
     self.directoryURL = directoryURL ?? ClaudeUsageBridge.defaultDirectory
+    self.nightly = nightly
     self.fileManager = fileManager
-    self.writer =
-      writer ?? { data, url, permissions in
-        try data.write(to: url, options: .atomic)
-        try FileManager.default.setAttributes(
-          [.posixPermissions: permissions], ofItemAtPath: url.path)
-      }
+    self.beforeRestore = beforeRestore
     refreshState()
   }
 
   func refreshState() {
-    guard let settings = try? readObject(at: settingsURL),
-      let current = settings["statusLine"] as? [String: Any],
-      current["command"] as? String == installedCommand
-    else {
-      state = .disabled
+    guard let settings = try? readSettingsAllowingMissing() else {
+      installation = hasBridgeEvidence ? .manual : .none
       return
     }
-    guard let metadata = try? readMetadata(),
-      equalJSON(current, metadata.installed),
-      fileManager.isExecutableFile(atPath: wrapperURL.path)
+    guard let current = settings["statusLine"] as? [String: Any],
+      selectInstallation(current["command"] as? String)
     else {
-      state = .needsRepair
+      installation = .none
       return
     }
-    state = .enabled
+    guard equalJSON(current, installed), (try? readMetadata()) != nil else {
+      installation = .manual
+      return
+    }
+    do {
+      try verifyWrapper()
+      installation =
+        fileManager.isExecutableFile(atPath: wrapperURL.path) ? .removable : .repairable
+    } catch {
+      installation = .modifiedWrapper
+    }
+  }
+
+  private var hasBridgeEvidence: Bool {
+    guard (try? checkDirectory(directoryURL)) != nil else { return false }
+    var info = stat()
+    return lstat(wrapperURL.path, &info) == 0 || lstat(metadataURL.path, &info) == 0
   }
 
   func enable() throws {
-    try prepareDirectory()
     var settings = try readSettingsAllowingMissing()
 
-    if let current = settings["statusLine"] as? [String: Any],
-      current["command"] as? String == installedCommand
-    {
-      guard let metadata = try? readMetadata(), equalJSON(current, metadata.installed) else {
-        state = .needsRepair
-        throw BridgeError.missingMetadata
-      }
-      try writeWrapper()
-      state = .enabled
-      return
+    let current = settings["statusLine"] as? [String: Any]
+    let command = current?["command"] as? String
+    if selectInstallation(command) { return try repair() }
+    guard command?.contains("claude-status-line-bridge") != true else {
+      throw BridgeError.settingChanged
     }
 
+    let previous = try readFile(metadataURL)
+    if nightly, try previous != nil || readFile(wrapperURL) != nil {
+      throw BridgeError.sharedBridge
+    }
+    try verifyWrapper()
+    if let previous, (try? restoration(decodeObject(previous))) == nil {
+      // Only explicit Enable can start a separate pair. Old Claude processes may still run the
+      // original wrapper, so leave its record at the original path, even when it is unreadable.
+      suffix = "-\(UUID().uuidString)"
+    }
+    let expected = suffix.isEmpty ? previous : nil
+    try prepareDirectory()
+    let original = settings
     let prior = settings["statusLine"]
-    let installed: [String: Any] = ["type": "command", "command": installedCommand]
-    let metadata: [String: Any] = [
-      "version": 1,
+    var metadata: [String: Any] = [
+      "version": 2,
+      "hadStatusLine": prior != nil,
       "priorStatusLine": prior ?? NSNull(),
       "installedStatusLine": installed,
     ]
-    try writeJSON(metadata, to: metadataURL, permissions: 0o600)
+    metadata["checksum"] = try checksum(metadata)
+    try writeJSON(metadata, to: metadataURL, permissions: 0o600) {
+      guard try readFile(metadataURL) == expected,
+        equalJSON(try readSettingsAllowingMissing(), original)
+      else { throw BridgeError.settingChanged }
+    }
     try writeWrapper()
     settings["statusLine"] = installed
-    try writeJSON(settings, to: settingsURL, permissions: settingsPermissions())
-    state = .enabled
+    try writeJSON(settings, to: settingsURL, permissions: settingsPermissions()) {
+      guard equalJSON(try readSettingsAllowingMissing(), original) else {
+        throw BridgeError.settingChanged
+      }
+    }
+    refreshState()
   }
 
   func repair() throws {
+    guard !nightly else { throw BridgeError.sharedBridge }
+    defer { refreshState() }
+    _ = try installedSettings()
+    _ = try readMetadata()
+    try writeWrapper()
+  }
+
+  private func installedSettings() throws -> [String: Any] {
     let settings = try readSettingsAllowingMissing()
-    guard let current = settings["statusLine"] as? [String: Any],
-      current["command"] as? String == installedCommand
-    else {
+    guard let current = settings["statusLine"], equalJSON(current, installed) else {
       throw BridgeError.settingChanged
     }
-    try prepareDirectory()
-    // Workroom's own command is still installed. If the metadata that lets `disable()` restore the
-    // prior status line is missing or stale (e.g. the Agent Usage directory was cleared), rebuild it
-    // rather than getting permanently stuck: the true prior is unrecoverable at this point, so record
-    // none — a later disable clears the setting instead of guessing.
-    if let metadata = try? readMetadata(), equalJSON(current, metadata.installed) {
-      // Metadata already matches what's installed — nothing to rebuild.
-    } else {
-      let rebuilt: [String: Any] = [
-        "version": 1,
-        "priorStatusLine": NSNull(),
-        "installedStatusLine": current,
-      ]
-      try writeJSON(rebuilt, to: metadataURL, permissions: 0o600)
-    }
-    try writeWrapper()
-    state = .enabled
+    return settings
+  }
+
+  /// Intentionally has no launch caller until the replacement passes ADR 0093's release checks.
+  func restoreForStableCutover(channel: ReleaseChannel) throws {
+    guard !nightly, channel == .stable else { return }
+    let current = try readSettingsAllowingMissing()["statusLine"] as? [String: Any]
+    guard selectInstallation(current?["command"] as? String) else { return }
+    try disable()
   }
 
   func disable() throws {
-    let metadata = try readMetadata()
-    var settings = try readSettingsAllowingMissing()
-    guard let current = settings["statusLine"] as? [String: Any],
-      equalJSON(current, metadata.installed)
-    else {
-      state = .needsRepair
-      throw BridgeError.settingChanged
+    guard !nightly else { throw BridgeError.sharedBridge }
+    defer { refreshState() }
+    let original = try installedSettings()
+    let record = try readObject(at: metadataURL)
+    var settings = original
+    settings["statusLine"] = try restoration(record).prior
+    // Disconnect only. Running Claude processes may still use these files, and neither the cache
+    // nor scratch contents have an ownership marker. Retain the record for rollback too.
+    try writeJSON(settings, to: settingsURL, permissions: settingsPermissions()) {
+      try beforeRestore()
+      guard equalJSON(try readObject(at: metadataURL), record),
+        equalJSON(try installedSettings(), original)
+      else { throw BridgeError.settingChanged }
     }
-
-    if metadata.prior is NSNull {
-      settings.removeValue(forKey: "statusLine")
-    } else {
-      settings["statusLine"] = metadata.prior
-    }
-    // Restore first. Cleanup happens only after that atomic write succeeds, so a failure leaves the
-    // wrapper and its metadata intact and Claude's configured status line remains runnable.
-    try writeJSON(settings, to: settingsURL, permissions: settingsPermissions())
-    try? fileManager.removeItem(at: metadataURL)
-    try? fileManager.removeItem(at: cacheURL)
-    try? fileManager.removeItem(at: wrapperURL)
-    try? fileManager.removeItem(at: scratchDirectoryURL)
-    state = .disabled
   }
 
   private var installedCommand: String { shellQuote(wrapperURL.path) }
+  private var installed: [String: String] { ["type": "command", "command": installedCommand] }
+
+  /// Reconstruct only Workroom's own paths. Never use a path supplied by settings for file I/O.
+  private func selectInstallation(_ command: String?) -> Bool {
+    suffix = ""
+    guard let command else { return false }
+    if command == installedCommand { return true }
+    let candidate = String(command.dropLast(".sh'".count).suffix(36))
+    guard let id = UUID(uuidString: candidate) else { return false }
+    suffix = "-\(id.uuidString)"
+    if command == installedCommand { return true }
+    suffix = ""
+    return false
+  }
+
+  private func verifyWrapper() throws {
+    if let data = try readFile(wrapperURL), data != wrapperData { throw BridgeError.unsafeFile }
+  }
 
   private func writeWrapper() throws {
+    try verifyWrapper()
+    if !fileManager.isExecutableFile(atPath: wrapperURL.path) {
+      try writeFile(wrapperData, to: wrapperURL, permissions: 0o700) { try verifyWrapper() }
+    }
+  }
+
+  private var wrapperData: Data {
     let cache = shellQuote(cacheURL.path)
     let metadata = shellQuote(metadataURL.path)
     let scratch = shellQuote(scratchDirectoryURL.path)
@@ -209,45 +288,126 @@ final class ClaudeUsageBridge: ObservableObject {
       /bin/sh -c "$prior" < "$input_file"
       exit $?
       """
-    try writer(Data(script.utf8), wrapperURL, 0o700)
+    return Data(script.utf8)
   }
 
   private func prepareDirectory() throws {
-    try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-    try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directoryURL.path)
-    try fileManager.createDirectory(at: scratchDirectoryURL, withIntermediateDirectories: true)
-    try fileManager.setAttributes(
-      [.posixPermissions: 0o700], ofItemAtPath: scratchDirectoryURL.path)
+    for directory in [directoryURL, scratchDirectoryURL] {
+      try checkDirectory(directory)
+      try fileManager.createDirectory(
+        at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
     let settingsDirectory = settingsURL.deletingLastPathComponent()
     try fileManager.createDirectory(at: settingsDirectory, withIntermediateDirectories: true)
   }
 
+  private func checkDirectory(_ url: URL) throws {
+    var info = stat()
+    if lstat(url.path, &info) != 0 {
+      if errno == ENOENT { return }
+      throw BridgeError.unsafeFile
+    }
+    guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid() else {
+      throw BridgeError.unsafeFile
+    }
+  }
+
   private func readSettingsAllowingMissing() throws -> [String: Any] {
-    guard fileManager.fileExists(atPath: settingsURL.path) else { return [:] }
-    return try readObject(at: settingsURL)
+    guard let data = try readFile(settingsURL) else { return [:] }
+    return try decodeObject(data)
+  }
+
+  private func readFile(_ url: URL) throws -> Data? {
+    try checkDirectory(url.deletingLastPathComponent())
+    let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    guard descriptor >= 0 else {
+      if errno == ENOENT { return nil }
+      throw BridgeError.unsafeFile
+    }
+    let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    defer { try? handle.close() }
+    var info = stat()
+    guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+      info.st_nlink == 1, info.st_uid == geteuid()
+    else { throw BridgeError.unsafeFile }
+    return try handle.readToEnd() ?? Data()
   }
 
   private func readObject(at url: URL) throws -> [String: Any] {
-    let data = try Data(contentsOf: url)
+    guard let data = try readFile(url) else { throw BridgeError.invalidSettings }
+    return try decodeObject(data)
+  }
+
+  private func decodeObject(_ data: Data) throws -> [String: Any] {
     guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       throw BridgeError.invalidSettings
     }
     return object
   }
 
-  private func readMetadata() throws -> (prior: Any, installed: [String: Any]) {
-    let object = try readObject(at: metadataURL)
-    guard let prior = object["priorStatusLine"],
-      let installed = object["installedStatusLine"] as? [String: Any]
-    else { throw BridgeError.missingMetadata }
-    return (prior, installed)
+  private func checksum(_ record: [String: Any]) throws -> String {
+    let data = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
+    return Data(SHA256.hash(data: data)).base64EncodedString()
   }
 
-  private func writeJSON(_ object: Any, to url: URL, permissions: Int) throws {
+  private struct Restoration {
+    let prior: Any?
+  }
+
+  private func readMetadata() throws -> Restoration {
+    guard let record = try? readObject(at: metadataURL) else { throw BridgeError.missingMetadata }
+    return try restoration(record)
+  }
+
+  private func restoration(_ record: [String: Any]) throws -> Restoration {
+    var object = record
+    guard let version = object["version"], let prior = object["priorStatusLine"],
+      let saved = object["installedStatusLine"], equalJSON(saved, installed)
+    else { throw BridgeError.missingMetadata }
+    if equalJSON(version, 1) {
+      // Original installations and old Repair both wrote null. Only a saved command survives
+      // that ambiguity. Never upgrade a reconstructed record to proof of absence.
+      guard object.count == 3, let line = prior as? [String: Any],
+        line["type"] as? String == "command", let command = line["command"] as? String,
+        !command.isEmpty, command != installedCommand
+      else { throw BridgeError.missingMetadata }
+    } else {
+      guard equalJSON(version, 2), let digest = object.removeValue(forKey: "checksum") as? String,
+        object.count == 4, try checksum(object) == digest, let had = object["hadStatusLine"]
+      else { throw BridgeError.missingMetadata }
+      if equalJSON(had, false), prior is NSNull { return Restoration(prior: nil) }
+      guard equalJSON(had, true) else { throw BridgeError.missingMetadata }
+    }
+    return Restoration(prior: prior)
+  }
+
+  private func writeJSON(
+    _ object: Any, to url: URL, permissions: Int, validate: () throws -> Void = {}
+  ) throws {
     guard JSONSerialization.isValidJSONObject(object) else { throw BridgeError.invalidSettings }
     let data = try JSONSerialization.data(
       withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
-    try writer(data, url, permissions)
+    try writeFile(data, to: url, permissions: permissions, validate: validate)
+  }
+
+  /// Set permissions on the staged inode. Nothing fallible follows replacement of the user's file.
+  private func writeFile(
+    _ data: Data, to url: URL, permissions: Int, validate: () throws -> Void
+  ) throws {
+    let temporary = url.deletingLastPathComponent().appendingPathComponent(".\(UUID())")
+    let fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    var committed = false
+    defer {
+      if !committed { unlink(temporary.path) }
+      try? handle.close()
+    }
+    try handle.write(contentsOf: data)
+    guard fchmod(fd, mode_t(permissions)) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    try validate()
+    guard rename(temporary.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    committed = true
   }
 
   private func settingsPermissions() -> Int {

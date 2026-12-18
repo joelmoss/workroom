@@ -474,9 +474,7 @@ struct CodingAgentUsagePopover: View {
           .font(.caption)
           .foregroundStyle(tokens.fgMuted)
         Spacer()
-        if isBridgeReading, claudeUsageBridge.state == .needsRepair {
-          // Workroom's command is installed but its saved metadata is gone (or stale); repairing
-          // rebuilds it so Remove can work again.
+        if isBridgeReading, claudeUsageBridge.recovery == .repairable {
           Button("Repair") {
             do {
               try claudeUsageBridge.repair()
@@ -486,7 +484,7 @@ struct CodingAgentUsagePopover: View {
             }
           }
           .help("Rebuild Workroom's Claude status-line bridge")
-        } else if isBridgeReading {
+        } else if isBridgeReading, claudeUsageBridge.recovery == .removable {
           Button("Remove") {
             do {
               try claudeUsageBridge.disable()
@@ -564,6 +562,7 @@ struct CodingAgentUsagePopover: View {
 struct PaneUsageSlot: View {
   let usage: TerminalStatusBarModel.Usage
   @EnvironmentObject var codingAgentUsage: CodingAgentUsageMonitor
+  @EnvironmentObject var claudeUsageBridge: ClaudeUsageBridge
   @Default(.usageInPaneFooter) private var showsUsage
 
   var body: some View {
@@ -575,7 +574,8 @@ struct PaneUsageSlot: View {
     } else if showsUsage {
       TimelineView(.periodic(from: .now, by: 60)) { context in
         if let item = Self.item(
-          backend: usage.backend, claudeProfile: usage.claudeProfile, monitor: codingAgentUsage)
+          backend: usage.backend, claudeProfile: usage.claudeProfile, monitor: codingAgentUsage,
+          bridgeState: claudeUsageBridge.state)
         {
           ViewThatFits(in: .horizontal) {
             CodingAgentUsageSegment(
@@ -595,7 +595,7 @@ struct PaneUsageSlot: View {
   /// picks that profile's account, without it the bridge's one reading.
   @MainActor static func item(
     backend: CodingAgent, claudeProfile: PaneClaudeProfile?,
-    monitor: CodingAgentUsageMonitor
+    monitor: CodingAgentUsageMonitor, bridgeState: ClaudeUsageBridge.State
   ) -> CodingAgentUsageItem? {
     guard !monitor.usesDashboard else { return nil }
     switch backend {
@@ -612,7 +612,7 @@ struct PaneUsageSlot: View {
             pollFailure: monitor.pollFailures[.claude])
         }
       }
-      guard monitor.claudeUsesBridge else { return nil }
+      guard monitor.claudeUsesBridge, bridgeState != .disabled else { return nil }
       return monitor.snapshot(for: .claude).map(CodingAgentUsageItem.reading)
     }
   }

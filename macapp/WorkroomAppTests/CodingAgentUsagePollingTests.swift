@@ -329,7 +329,9 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     XCTAssertTrue(footer.partial)
     XCTAssertEqual(footer.groups.last?.entries.first?.windows.first?.percentage(at: clock), 100)
     XCTAssertTrue(monitor.snapshots.isEmpty)
-    XCTAssertNil(PaneUsageSlot.item(backend: .codex, claudeProfile: nil, monitor: monitor))
+    XCTAssertNil(
+      PaneUsageSlot.item(
+        backend: .codex, claudeProfile: nil, monitor: monitor, bridgeState: .enabled))
     XCTAssertEqual(
       try String(contentsOf: cli.appendingPathExtension("calls"), encoding: .utf8), "read\n")
   }
@@ -646,6 +648,28 @@ final class CodingAgentUsagePollingTests: XCTestCase {
       [], "nothing is offered before Claude has run")
   }
 
+  func testRemovingBridgeHidesRetainedReadingInClaudePane() async throws {
+    let bridge = ClaudeUsageBridge(
+      settingsURL: root.appendingPathComponent("settings.json"), directoryURL: root)
+    try bridge.enable()
+    try Data(#"{"five_hour":{"used_percentage":10,"resets_at":2000003600}}"#.utf8).write(
+      to: bridge.cacheURL)
+    let monitor = monitor(
+      CodingAgentUsagePollers(cswap: { _ in .notInstalled }, codexServer: { _ in .notInstalled }))
+    monitor.refresh()
+    await waitFor("Claude cache") { monitor.completedReadCount == 1 }
+    monitor.poll()
+    await waitForPoll(monitor)
+    func reading() -> CodingAgentUsageItem? {
+      PaneUsageSlot.item(
+        backend: .claude, claudeProfile: .reported(""), monitor: monitor, bridgeState: bridge.state)
+    }
+    XCTAssertNotNil(reading())
+    try bridge.disable()
+    XCTAssertNotNil(monitor.snapshot(for: .claude))
+    XCTAssertNil(reading())
+  }
+
   /// Value: protects=a pane footer showing the right account (or nothing) for the running Claude and
   /// the poll failure reason reaching the popover; fails_when=a pane without a read profile shows
   /// some account, the default login stops mapping to cswap's active slot, an unmatched profile
@@ -668,7 +692,7 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     func used(_ profile: PaneClaudeProfile?) -> [Double]? {
       guard
         case .reading(let snapshot, _, _, _)? = PaneUsageSlot.item(
-          backend: .claude, claudeProfile: profile, monitor: monitor)
+          backend: .claude, claudeProfile: profile, monitor: monitor, bridgeState: .disabled)
       else { return nil }
       return snapshot.windows.map(\.usedPercentage)
     }

@@ -1289,15 +1289,15 @@ private struct CodingAgentSettingsPane: View {
           DashboardWindowSettings(inventory: inventory)
         }
       }
+      ClaudeBridgeRecoverySection()
       WorkroomSkillSection()
     }
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)
     .onAppear {
+      claudeUsageBridge.refreshState()
       if let connection = CodexBarConnection.setup {
         connection.check()
-      } else if !codingAgentUsage.usesDashboard {
-        claudeUsageBridge.refreshState()
       }
     }
     .alert("Enable Claude usage?", isPresented: $confirmingClaudeUsage) {
