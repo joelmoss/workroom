@@ -312,7 +312,9 @@ struct DashboardFooter: Sendable {
         if previous?.showUsed != showUsed {
           for index in old.windows.indices { old.windows[index].invert() }
         }
-        if scope.contains(.entry(old.id)) { old.failed = true }
+        if scope.contains(.entry(old.id)), failed || !reported.contains(old.id) {
+          old.failed = true
+        }
         merged[group].entries[row] = old
       }
     }
@@ -328,8 +330,14 @@ struct DashboardFooter: Sendable {
         if let row = entries.firstIndex(where: { $0.id == entry.id }) {
           entry.number = entries[row].number
           if entry.failed {
+            entries[row].failed = true
             guard entries[row].windows.isEmpty else { continue }
             entry.invalidatedProfiles = entries[row].invalidatedProfiles
+          } else if let measured = entries[row].measuredAt, !entries[row].windows.isEmpty,
+            (entry.measuredAt ?? .distantPast) < measured
+          {
+            // An older cache cannot replace a newer measurement or clear its failure state.
+            continue
           }
           entries[row] = entry
         } else {
@@ -339,8 +347,18 @@ struct DashboardFooter: Sendable {
       }
       merged[index].entries = entries
     }
-    groups = merged.filter { !$0.entries.isEmpty }
-    partial = failed || partial || groups.contains { $0.entries.contains(where: \.failed) }
+    merged.removeAll { $0.entries.isEmpty }
+    partial = failed || partial || merged.contains { $0.entries.contains(where: \.failed) }
+    guard scope == .all, !partial else {
+      groups = merged
+      return
+    }
+    // Only a complete inventory establishes order. Keep the merged measurements and account
+    // numbers attached to their identities, including when a new account moves to the front.
+    let readings = Dictionary(uniqueKeysWithValues: merged.flatMap(\.entries).map { ($0.id, $0) })
+    for index in groups.indices {
+      groups[index].entries = groups[index].entries.map { readings[$0.id] ?? $0 }
+    }
   }
 
   mutating func apply(_ schedule: DashboardSchedule, filtering: DashboardSource.Filtering) {
