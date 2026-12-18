@@ -26,6 +26,19 @@ case "${WR_DASHBOARD_FIXTURE:-reset}" in
 EOF
     exit
     ;;
+  profiles)
+    /bin/cat <<EOF
+{"schemaVersion":1,"generatedAt":"$now","host":{},"providers":[
+  {"id":"claude","name":"Claude","enabled":true,"accounts":[
+    {"id":"fixture:blue","active":false,"label":"Same","updatedAt":"$now",
+     "windows":[{"kind":"session","usedPercent":17,"resetAt":"$session"}]},
+    {"id":"fixture:green","active":false,"label":"Same","updatedAt":"$now",
+     "windows":[{"kind":"session","usedPercent":58,"resetAt":"$session"}]},
+    {"id":"claude-swap:1","active":true,"label":"Same",
+     "windows":[{"kind":"session","usedPercent":99,"resetAt":"$session"}]}]}]}
+EOF
+    exit
+    ;;
   empty)
     echo "{\"schemaVersion\":1,\"generatedAt\":\"$now\",\"host\":{},\"providers\":[]}"
     exit

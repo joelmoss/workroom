@@ -562,16 +562,20 @@ struct CodingAgentUsagePopover: View {
 /// A pane footer's usage (#480): only the coding agent running in that pane, while it runs. In a narrow
 /// pane it drops its label, then its bars, so the pane's own state is never truncated for it.
 struct PaneUsageSlot: View {
-  let backend: CodingAgent
-  let claudeProfile: PaneClaudeProfile?
+  let usage: TerminalStatusBarModel.Usage
   @EnvironmentObject var codingAgentUsage: CodingAgentUsageMonitor
   @Default(.usageInPaneFooter) private var showsUsage
 
   var body: some View {
-    if showsUsage {
+    if showsUsage && codingAgentUsage.usesDashboard {
+      if let profile = usage.dashboardProfile, let footer = codingAgentUsage.dashboardFooter {
+        DashboardPaneUsage(profile: profile, footer: footer)
+          .id(profile)
+      }
+    } else if showsUsage {
       TimelineView(.periodic(from: .now, by: 60)) { context in
         if let item = Self.item(
-          backend: backend, claudeProfile: claudeProfile, monitor: codingAgentUsage)
+          backend: usage.backend, claudeProfile: usage.claudeProfile, monitor: codingAgentUsage)
         {
           ViewThatFits(in: .horizontal) {
             CodingAgentUsageSegment(

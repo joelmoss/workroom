@@ -4,7 +4,7 @@ import SwiftUI
 struct DashboardUsageRow: View {
   let footer: DashboardFooter?
   let loading: Bool
-  var actions = DashboardDetailActions()
+  var focusedID: DashboardFooter.Entry.ID?
 
   var body: some View {
     if let footer, !footer.groups.isEmpty {
@@ -39,7 +39,7 @@ struct DashboardUsageRow: View {
           ForEach(group.entries) { entry in
             DashboardMeter(
               group: group, entry: entry, showUsed: footer.showUsed,
-              now: now, width: width, loading: loading, actions: actions)
+              now: now, width: width, loading: loading, highlighted: entry.id == focusedID)
           }
         }
       }
@@ -52,14 +52,16 @@ struct DashboardUsageRow: View {
   }
 }
 
-private struct DashboardMeter: View {
+struct DashboardMeter: View {
   let group: DashboardFooter.Group
   let entry: DashboardFooter.Entry
   let showUsed: Bool
   let now: Date
   let width: CGFloat
   let loading: Bool
-  let actions: DashboardDetailActions
+  var highlighted = false
+  var inPane = false
+  @EnvironmentObject private var usage: CodingAgentUsageMonitor
   @State private var open = false
   @Environment(\.themeTokens) private var tokens
 
@@ -69,6 +71,7 @@ private struct DashboardMeter: View {
 
   private var spoken: String {
     var parts = ["\(name) quota"]
+    if highlighted { parts.append("Focused pane") }
     if loading { parts.append("Checking usage…") }
     if let warning = entry.warning(at: now) { parts.append(warning) }
     if let warning = entry.providerWarning { parts.append(warning) }
@@ -98,13 +101,21 @@ private struct DashboardMeter: View {
       }
     }
     .buttonStyle(StatusBarSegmentButtonStyle())
+    .background {
+      if highlighted {
+        RoundedRectangle(cornerRadius: 4)
+          .strokeBorder(tokens.accent, lineWidth: 1)
+          .padding(-3)
+      }
+    }
     .help(spoken)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(spoken)
-    .accessibilityIdentifier("terminal.statusBar.codingAgentUsage")
+    .accessibilityIdentifier(inPane ? "dashboard.paneMeter" : "terminal.statusBar.codingAgentUsage")
     .popover(isPresented: $open, arrowEdge: .bottom) {
       DashboardAccountDetails(
-        name: name, entry: entry, showUsed: showUsed, loading: loading, actions: actions)
+        name: name, entry: entry, showUsed: showUsed, loading: loading,
+        actions: usage.dashboardDetailActions)
     }
   }
 }

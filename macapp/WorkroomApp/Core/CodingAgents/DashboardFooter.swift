@@ -190,8 +190,10 @@ struct DashboardFooter: Sendable {
   let showUsed: Bool
   var groups: [Group]
   let partial: Bool
+  let linkableIDs: Set<Entry.ID>
 
   init(_ dashboard: CodexBarDashboard) {
+    linkableIDs = dashboard.linkableIDs
     let used = dashboard.host.usageBarsShowUsed ?? true
     // A cache check can be more frequent than a live collection.
     let threshold = dashboard.staleAfterSeconds.flatMap { $0 > 0 ? TimeInterval($0) : nil }

@@ -1565,6 +1565,8 @@ import os
     static func applyFixtureDefaults(active: Bool = fixtureFlag) {
       guard active else { return }
       Defaults[.showInspector] = true
+      Defaults[.usageInPaneFooter] = flag("WorkroomUITestPaneUsage")
+      Defaults[.usageInWindowFooter] = !flag("WorkroomUITestHideWindowUsage")
       Defaults[.activeInspectorSection] = inspectorSection
       Defaults[.diffViewMode] = diffViewMode
       // Pinned to their `DefaultsKeys` defaults, for the same reason as the booleans above: a dragged

@@ -36,7 +36,12 @@ In **Settings ▸ AI Agents ▸ Window footer accounts**, drag the handles or us
 to reorder providers and accounts. Clear a local label to restore the numbered name. **Restore
 CodexBar Order** keeps labels and visibility choices. Only managed Codex UUIDs support persistent
 account choices in this fixture. Other rows have temporary choices for this snapshot alone.
-The run skips native collection, pane attribution and automatic refreshes.
+
+The run skips native collection and automatic refreshes. For the pane-link fixture, use
+`macapp/WorkroomAppUITests/SyntheticCodexBar.sh` with `WR_DASHBOARD_FIXTURE=profiles` and
+`-usageInPaneFooter YES`. This seeds two local Claude profiles and repeats the first in Quick
+Terminal. Only this fixture's `fixture:blue` and `fixture:green` entries simulate reliable Claude
+IDs. A `claude-swap:` slot alone remains ineligible, even when selected.
 Fixture mode isolates Workroom, not a real CLI's accounts. Use a synthetic executable for tests.
 
 For setup alone, launch Debug with `-WorkroomUITestFixture 1 -WorkroomCodexBarSetup /absolute/fixture-directory`.

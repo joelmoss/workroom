@@ -58,6 +58,8 @@ struct TerminalStatusBar<DetachedSessions: View>: View {
           .frame(maxHeight: .infinity)
           .overlay { QuickTerminalDragHandle() }
           .accessibilityHidden(true)
+          // Let the optional usage slot take its width before the drag handle fills the rest.
+          .layoutPriority(-2)
       } else {
         Spacer(minLength: 8)
       }
@@ -65,7 +67,7 @@ struct TerminalStatusBar<DetachedSessions: View>: View {
       // moves when it comes and goes, and lowest priority, so it gives way before cwd or branch. Not
       // in a remote pane: its agent bills the host's login, which this Mac's readings may not be.
       if let usage = model.usage {
-        PaneUsageSlot(backend: usage.backend, claudeProfile: usage.claudeProfile)
+        PaneUsageSlot(usage: usage)
           .layoutPriority(-1)
       }
       detachedSessions()
@@ -209,6 +211,16 @@ struct TerminalStatusBarModel: Equatable {
   struct Usage: Equatable {
     let backend: CodingAgent
     let claudeProfile: PaneClaudeProfile?
+    var dashboardProfile: DashboardProfile?
+
+    static func running(in state: TerminalState?, target: TerminalTarget) -> Self? {
+      guard let state, let backend = state.activeCodingAgentBackend else { return nil }
+      let remote = target.isRemoteWorkroom
+      let profile = DashboardProfile(
+        backend: backend, claudeProfile: state.claudeProfile, remote: remote)
+      guard !remote else { return nil }
+      return .init(backend: backend, claudeProfile: state.claudeProfile, dashboardProfile: profile)
+    }
   }
 
   /// The pane's live cwd (a remote pane's host path, else the shell's last report).
@@ -305,12 +317,7 @@ struct TerminalStatusBarAdapter: View {
       cwdIsOnHost: state?.hostCwd != nil,
       branch: host.branchLabel(for: target) ?? state?.liveBranch,
       diagnosis: state == nil ? nil : codingAgentManager.banners[tabID],
-      usage: state.flatMap { state in
-        guard let backend = state.activeCodingAgentBackend, !target.isRemoteWorkroom else {
-          return nil
-        }
-        return .init(backend: backend, claudeProfile: state.claudeProfile)
-      },
+      usage: .running(in: state, target: target),
       hasDetachedSessions: !sessionsStore.detached(for: target).isEmpty,
       run: run,
       runOutcome: runOutcome

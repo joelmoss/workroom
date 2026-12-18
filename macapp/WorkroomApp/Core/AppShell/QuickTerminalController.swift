@@ -293,6 +293,9 @@ final class QuickTerminalController: NSObject, NSWindowDelegate {
     // one in the panel.
     if !host.hasDockedTab {
       _ = host.terminals.addTab(for: host.target)
+      #if DEBUG
+        UITestFixture.seedDashboardProfiles(in: host.terminals, target: host.target)
+      #endif
     }
     if window == nil { createWindow(host) }
     // A focused pane that is popped out has no surface here: its slot shows its placeholder, and

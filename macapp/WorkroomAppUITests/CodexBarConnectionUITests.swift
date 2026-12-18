@@ -7,6 +7,9 @@ final class CodexBarConnectionUITests: XCTestCase {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: root) }
     let app = XCUIApplication()
+    let fixture = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
+    app.launchEnvironment["WR_CODEXBAR_SETUP_CLI"] = fixture.path
     app.launchArguments += [
       "-WorkroomUITestFixture", "1", "-ApplePersistenceIgnoreState", "YES",
       "-WorkroomCodexBarSetup", root.path,
@@ -27,14 +30,12 @@ final class CodexBarConnectionUITests: XCTestCase {
     prompt.click()
     let retry = settings.buttons["usage.check"]
     XCTAssertTrue(retry.waitForExistence(timeout: 5))
-    let fixture = try XCTUnwrap(
-      Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
-    let cli = root.appendingPathComponent("codexbar")
-    try FileManager.default.copyItem(at: fixture, to: cli)
+    let marker = root.appendingPathComponent("installed")
+    try Data().write(to: marker)
     retry.click()
     XCTAssertTrue(settings.staticTexts["usage.compatible"].waitForExistence(timeout: 5))
     XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
-    try FileManager.default.removeItem(at: cli)
+    try FileManager.default.removeItem(at: marker)
     retry.click()
     XCTAssertTrue(prompt.waitForExistence(timeout: 5))
   }
