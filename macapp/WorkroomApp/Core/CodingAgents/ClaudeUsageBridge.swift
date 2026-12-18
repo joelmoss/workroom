@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import CryptoKit
 import Foundation
 
@@ -32,7 +34,8 @@ final class ClaudeUsageBridge: ObservableObject {
         return "Workroom can’t safely read ~/.claude/settings.json. Check that you own ~/.claude "
           + "and settings.json, that neither is a symbolic link, and that settings.json is a "
           + "readable, regular file with no other hard links."
-      case .invalidSettings: return "Claude settings could not be read."
+      case .invalidSettings:
+        return "Workroom can’t read ~/.claude/settings.json. Check that it’s a valid JSON object."
       case .missingMetadata:
         return
           "Workroom can’t verify your previous status line. Check statusLine in ~/.claude/settings.json."
@@ -97,12 +100,14 @@ final class ClaudeUsageBridge: ObservableObject {
 
   private let fileManager: FileManager
   private let beforeRestore: () throws -> Void
+  private var activationObserver: AnyCancellable?
 
   init(
     settingsURL: URL? = nil,
     directoryURL: URL? = nil,
     nightly: Bool = ReleaseChannel.isNightlyBuild,
     fileManager: FileManager = .default,
+    notificationCenter: NotificationCenter = .default,
     beforeRestore: @escaping () throws -> Void = {}
   ) {
     let interval = LaunchSignposts.begin("Claude usage bridge initialization")
@@ -139,6 +144,13 @@ final class ClaudeUsageBridge: ObservableObject {
     self.fileManager = fileManager
     self.beforeRestore = beforeRestore
     refreshState()
+    if nightly {
+      // Stable can disconnect or reinstall the bridge without changing the shared cache.
+      activationObserver =
+        notificationCenter
+        .publisher(for: NSApplication.didBecomeActiveNotification)
+        .sink { [weak self] _ in self?.refreshState() }
+    }
   }
 
   #if DEBUG
@@ -262,14 +274,14 @@ final class ClaudeUsageBridge: ObservableObject {
     guard !nightly else { throw BridgeError.sharedBridge }
     defer { refreshState() }
     let original = try installedSettings()
-    let record = try readObject(at: metadataURL)
+    let record = try readMetadataRecord()
     var settings = original
     settings["statusLine"] = try restoration(record).prior
     // Disconnect only. Running Claude processes may still use these files, and neither the cache
     // nor scratch contents have an ownership marker. Retain the record for rollback too.
     try writeJSON(settings, to: settingsURL, permissions: settingsPermissions()) {
       try beforeRestore()
-      guard equalJSON(try readObject(at: metadataURL), record),
+      guard equalJSON(try readMetadataRecord(), record),
         equalJSON(try installedSettings(), original)
       else { throw BridgeError.settingChanged }
     }
@@ -378,13 +390,15 @@ final class ClaudeUsageBridge: ObservableObject {
     return try handle.readToEnd() ?? Data()
   }
 
-  private func readObject(at url: URL) throws -> [String: Any] {
-    guard let data = try readFile(url) else { throw BridgeError.invalidSettings }
-    return try decodeObject(data)
+  private func readMetadataRecord() throws -> [String: Any] {
+    guard let data = try readFile(metadataURL), let record = try? decodeObject(data) else {
+      throw BridgeError.missingMetadata
+    }
+    return record
   }
 
   private func decodeObject(_ data: Data) throws -> [String: Any] {
-    guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+    guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       throw BridgeError.invalidSettings
     }
     return object
@@ -400,7 +414,7 @@ final class ClaudeUsageBridge: ObservableObject {
   }
 
   private func readMetadata() throws -> Restoration {
-    guard let record = try? readObject(at: metadataURL) else { throw BridgeError.missingMetadata }
+    guard let record = try? readMetadataRecord() else { throw BridgeError.missingMetadata }
     return try restoration(record)
   }
 
