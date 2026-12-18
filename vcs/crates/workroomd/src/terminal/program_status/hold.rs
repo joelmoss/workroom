@@ -162,6 +162,8 @@ pub struct Held {
     /// Whether Workroom can answer it: false for several questions or a multiple choice, which
     /// only the terminal answers.
     pub answerable: bool,
+    /// The pane's own prompt needs the hook to return before the user can answer it (#965).
+    pub release_on_focus: bool,
     /// What Always allow says, or none when it isn't offered.
     pub always_label: Option<&'static str>,
     /// What Always allow covers beyond this request, in the rules' own words, or none when it
@@ -208,6 +210,8 @@ pub struct WireHeld<'a> {
     kind: Kind,
     options: &'a [Choice],
     answerable: bool,
+    #[serde(rename = "releaseOnFocus", skip_serializing_if = "std::ops::Not::not")]
+    release_on_focus: bool,
     #[serde(rename = "alwaysLabel")]
     always_label: Option<&'static str>,
     #[serde(rename = "alwaysScope")]
@@ -228,6 +232,7 @@ impl<'a> From<&'a Held> for WireHeld<'a> {
             kind: held.kind,
             options: &held.options,
             answerable: held.answerable,
+            release_on_focus: held.release_on_focus,
             always_label: held.always_label,
             always_scope: held.always_scope.as_deref(),
             detail: held.detail.as_ref(),
@@ -423,6 +428,11 @@ pub fn request(
         kind,
         options,
         answerable,
+        release_on_focus: match program {
+            Program::Claude => tool == "McpEvents",
+            Program::Codex => true,
+            Program::Pi | Program::Omp => false,
+        },
         always_label,
         always_scope,
         detail,
@@ -631,21 +641,18 @@ pub enum Answer {
     Allow,
     Always,
     Deny,
-    /// Give the named request back to the terminal without a decision.
-    Release,
     /// A question's option, by its index in `options`.
     Option(usize),
 }
 
 impl Answer {
-    /// `"allow"`, `"always"`, `"deny"`, `"release"` or `{"option": <index>}`.
+    /// `"allow"`, `"always"`, `"deny"` or `{"option": <index>}`.
     pub fn parse(value: &Value) -> Option<Answer> {
         match value {
             Value::String(name) => match name.as_str() {
                 "allow" => Some(Answer::Allow),
                 "always" => Some(Answer::Always),
                 "deny" => Some(Answer::Deny),
-                "release" => Some(Answer::Release),
                 _ => None,
             },
             Value::Object(fields) if fields.len() == 1 => fields

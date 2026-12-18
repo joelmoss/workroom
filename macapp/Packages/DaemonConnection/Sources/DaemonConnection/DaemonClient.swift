@@ -666,6 +666,12 @@ public final class DaemonClient: @unchecked Sendable {
         method: "answer", session: session, held: held, decision: decision))
   }
 
+  /// Only the named request, and only if the focused terminal can show its prompt (#965).
+  public func releaseForTerminal(session: UUID, held: String) async throws {
+    try await answerRequest(
+      DaemonProgramStatusRequest(method: "releaseForTerminal", session: session, held: held))
+  }
+
   /// Ends `session`'s held request with no decision, so its program's own prompt asks (#770).
   public func release(session: UUID) async throws {
     try await answerRequest(DaemonProgramStatusRequest(method: "release", session: session))

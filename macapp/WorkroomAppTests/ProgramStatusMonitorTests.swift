@@ -33,8 +33,8 @@ final class FakeProgramStatusConnection: HostServiceConnection, Sendable {
   func subscribeProgramStatus(
     answers: Bool, onEvent: @escaping @Sendable (ProgramStatusEvent) -> Void
   ) async throws -> ProgramStatusAvailability {
-    answering.withLock { $0.append("subscribe answers=\(answers)") }
     handler.withLock { $0 = onEvent }
+    answering.withLock { $0.append("subscribe answers=\(answers)") }
     return availability
   }
   func resubscribeProgramStatus(answers: Bool) async throws {
@@ -43,6 +43,9 @@ final class FakeProgramStatusConnection: HostServiceConnection, Sendable {
   func answer(session: UUID, held: String, decision: ProgramStatusDecision) async throws {
     answering.withLock { $0.append("answer \(session) \(held) \(decision)") }
     if let error = answerError.withLock({ $0 }) { throw error }
+  }
+  func releaseForTerminal(session: UUID, held: String) async throws {
+    answering.withLock { $0.append("release \(session) \(held)") }
   }
   func releaseAll() async throws { answering.withLock { $0.append("release all") } }
   func sendText(_ session: UUID, text: String, enter: Bool) async throws -> TerminalSendOutcome {
@@ -684,9 +687,9 @@ final class ProgramStatusPaneTests: XCTestCase {
     XCTAssertEqual(changes, [false])
   }
 
-  /// Value: protects=only prompts hidden by a hook move to the focused terminal (#965);
-  /// fails_when=a background pane loses its buttons, a focused one stays stuck, or an ordinary
-  /// Claude or omp prompt loses its other answers; why_new=both orders of focus and hold;
+  /// Value: protects=only eligible requests move to the focused terminal (#965);
+  /// fails_when=a background or nested hold loses its buttons, a focused one stays stuck,
+  /// or a second status sends a duplicate release; why_new=both orders of focus and hold;
   /// seam=FakeProgramStatusConnection, real first responder in an offscreen key window
   func testFocusReturnsOnlyHiddenPromptsToTheTerminal() async throws {
     let monitor = ProgramStatusMonitor()
@@ -707,47 +710,42 @@ final class ProgramStatusPaneTests: XCTestCase {
     window.contentView?.addSubview(view)
     window.makeFirstResponder(nil)
 
-    func until(_ condition: () -> Bool, line: UInt = #line) async throws {
-      for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
-      XCTAssertTrue(condition(), line: line)
+    func until(_ description: String, line: UInt = #line, _ condition: () -> Bool) async throws {
+      let deadline = ContinuousClock.now + .seconds(5)
+      while !condition(), ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      XCTAssertTrue(condition(), "Timed out waiting for \(description)", line: line)
     }
-    try await until { !connection.answeringCalls.isEmpty }
+    try await until("program status subscription") { !connection.answeringCalls.isEmpty }
     connection.push(.snapshotComplete(boot: "b", sessions: []))
-    try await until { monitor.hasSnapshot(of: .local) }
-    func hold(_ request: String, _ program: String, _ tool: String) {
+    try await until("initial snapshot") { monitor.hasSnapshot(of: .local) }
+    func hold(_ request: String, releaseOnFocus: Bool, changedAt: UInt64 = 1) {
       monitor.seed(
         id, records: [],
-        detail: .init(held: .init(id: request, program: program, tool: tool)))
+        detail: .init(
+          changedAt: changedAt, held: .init(id: request, releaseOnFocus: releaseOnFocus)))
     }
-    func releases() -> [String] { connection.answeringCalls.filter { $0.hasPrefix("answer ") } }
+    func releases() -> [String] { connection.answeringCalls.filter { $0.hasPrefix("release ") } }
 
     XCTAssertFalse(view.isEffectivelyFocused)
-    hold("background", "codex", "Bash")
+    hold("background", releaseOnFocus: true)
     XCTAssertEqual(panes.tabs(for: target)[0].indicator, .blocked)
     window.makeFirstResponder(view)
     XCTAssertTrue(view.isEffectivelyFocused)
-    try await until { releases().contains("answer \(id) background release") }
-
-    hold("ordinary", "claude", "Bash")
-    hold("tool", "claude", "mcp__fixture__ping")
-    hold("other", "omp", "bash")
-    hold("events", "claude", "McpEvents")
-    try await until { releases().contains("answer \(id) events release") }
+    try await until("release on focus") { releases().contains("release \(id) background") }
+    hold("background", releaseOnFocus: true, changedAt: 2)
+    hold("nested", releaseOnFocus: false)
+    XCTAssertEqual(panes.tabs(for: target)[0].indicator, .blocked)
 
     window.makeFirstResponder(nil)
     XCTAssertFalse(view.isEffectivelyFocused)
-    hold("unfocused", "claude", "McpEvents")
-    hold("still-background", "codex", "Bash")
-    monitor.seed(id, records: [])
+    hold("unfocused", releaseOnFocus: true)
+    hold("nested", releaseOnFocus: false)
     window.makeFirstResponder(view)
-    hold("already-focused", "codex", "Bash")
-    try await until { releases().contains("answer \(id) already-focused release") }
-    XCTAssertEqual(
-      releases(),
-      [
-        "answer \(id) background release", "answer \(id) events release",
-        "answer \(id) already-focused release",
-      ])
+    hold("already-focused", releaseOnFocus: true)
+    try await until("release on arrival") { releases().contains("release \(id) already-focused") }
+    XCTAssertEqual(releases(), ["release \(id) background", "release \(id) already-focused"])
   }
 
   /// Focus moving into a pane marks its finished records seen; a finish that arrives while the pane

@@ -30,6 +30,7 @@ use super::{ApiError, Call, kind};
 use crate::daemon::rpc::SharedWriter;
 use crate::terminal::program_status::agent::Program;
 use crate::terminal::program_status::hold::{self, MAX_HOLD};
+use crate::terminal::program_status::transcripts::running::noninteractive_codex;
 
 pub const NAME: &str = "session.hold";
 
@@ -301,15 +302,22 @@ fn begin(call: &Call) -> Result<Start, ApiError> {
     let answerable = call.sessions.app_can_answer(session);
     let place = super::Slot::acquire_from(&HOLDS, MAX_HOLDS);
     let mut started = Start::Now(Value::Null);
-    let held = (deadline > now)
+    let mut held = (deadline > now && answerable && place.is_some())
         .then(|| hold::request(program, payload, hold::new_id(), now, deadline))
         .flatten();
+    // Even a top-level `codex exec` has no interactive prompt. Read argv outside the lock.
+    if let Some(request) = &mut held
+        && program == Program::Codex
+        && noninteractive_codex(super::hook::reporter(call.peer.pid, program))
+    {
+        request.release_on_focus = false;
+    }
     call.sessions.update_program_status(session, |store| {
         if program == Program::Codex && store.allowed_by_rule(payload) {
             started = Start::Now(json!({"behavior": "allow"}));
             return;
         }
-        let (Some(held), true, Some(place)) = (held, answerable, place) else {
+        let (Some(held), Some(place)) = (held, place) else {
             return;
         };
         started = Start::Held {

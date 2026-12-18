@@ -7613,6 +7613,7 @@ fn a_hold_ends_with_no_decision_unless_workroom_answers() {
     let held = status_until(&mut watcher, SHELL, |event| {
         event["held"]["program"] == "omp"
     });
+    assert!(held["held"]["releaseOnFocus"].is_null(), "{held}");
     assert_eq!(
         held["held"]["summary"], "Allow tool: bash Command: npm test -- login",
         "{held}"
@@ -7646,12 +7647,14 @@ fn a_hold_ends_with_no_decision_unless_workroom_answers() {
     let held = status_until(&mut watcher, SHELL, |event| {
         event["held"]["program"] == "codex"
     });
-    let focused = held["held"]["id"].as_str().unwrap();
-    let released = answer(&mut app, SHELL, focused, json!("release"));
+    assert_eq!(held["held"]["releaseOnFocus"], true, "{held}");
+    let released_id = held["held"]["id"].as_str().unwrap();
+    let release = || json!({"version": 1, "method": "releaseForTerminal", "session": SHELL, "held": released_id});
+    let released = program_status_request(&mut app, release());
     assert_eq!(released["result"], json!({"ok": true}), "{released}");
     silent(hook.run(), "focused terminal");
     status_until(&mut watcher, SHELL, |event| event["held"].is_null());
-    let late = answer(&mut app, SHELL, focused, json!("allow"));
+    let late = answer(&mut app, SHELL, released_id, json!("allow"));
     assert_eq!(late["error"], "stale", "{late}");
 
     // Codex: Always allow keeps a rule, and the same request is allowed next time unheld, even
@@ -7661,7 +7664,7 @@ fn a_hold_ends_with_no_decision_unless_workroom_answers() {
         event["held"]["program"] == "codex"
     });
     let id = held["held"]["id"].as_str().unwrap().to_string();
-    let late = answer(&mut app, SHELL, focused, json!("release"));
+    let late = program_status_request(&mut app, release());
     assert_eq!(late["error"], "stale", "{late}");
     let always = answer(&mut app, SHELL, &id, json!("always"));
     assert_eq!(always["result"], json!({"ok": true}), "{always}");
@@ -7722,6 +7725,57 @@ fn a_hold_ends_with_no_decision_unless_workroom_answers() {
     drop(app);
     let run = pane_hook(&mut shell, &dir, "codex", &codex).run();
     silent(run, "the Labs switch ended the rule");
+}
+
+/// Value: protects=even in a focused pane, `codex exec` can still get an answer from Workroom;
+/// fails_when=focus sends a noninteractive command back to a client that rejects approvals;
+/// why_new=#965; seam=codex script running a real hook against a scratch daemon
+#[test]
+fn codex_exec_keeps_its_answer_in_workroom() {
+    if !has_terminal_state() {
+        eprintln!("skipped: needs a daemon built with terminal-state");
+        return;
+    }
+    let workspace = Workspace::new("api-codex-exec");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let dir = &workspace.dir;
+    let mut shell = open(&socket, SHELL, "agent", "wr-1", dir);
+    listing_until(&socket, |listing| listing.len() == 1);
+    let mut app = answering_app(&socket);
+    let script = dir.join("codex");
+    let output = dir.join("decision");
+    std::fs::write(dir.join("ask"), hook_input("codex", "PermissionRequest")).unwrap();
+    std::fs::write(
+        &script,
+        format!(
+            "'{}' hook codex < '{}' > '{}'\nexit $?\n",
+            common::daemon_binary().display(),
+            dir.join("ask").display(),
+            output.display()
+        ),
+    )
+    .unwrap();
+    type_line(
+        &mut shell,
+        &format!("/bin/sh '{}' exec task", script.display()),
+    );
+    let event = status_until(&mut app, SHELL, |event| !event["held"].is_null());
+    let held = &event["held"];
+    assert!(held["releaseOnFocus"].is_null(), "{event}");
+    let id = held["id"].as_str().unwrap();
+    let refused = program_status_request(
+        &mut app,
+        json!({"version": 1, "method": "releaseForTerminal", "session": SHELL, "held": id}),
+    );
+    assert_eq!(refused["error"], "unsupported", "{refused}");
+    let allowed = answer(&mut app, SHELL, id, json!("allow"));
+    assert_eq!(allowed["result"], json!({"ok": true}), "{allowed}");
+    assert!(
+        wait_for(Duration::from_secs(5), || std::fs::read_to_string(&output)
+            .is_ok_and(|text| text.contains("allow"))),
+        "codex exec did not receive Workroom's approval"
+    );
 }
 
 /// Value: protects=Always allow says what it covers end to end: Claude Code's prefix rule

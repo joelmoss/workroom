@@ -1057,9 +1057,11 @@ impl Store {
     /// program's own again.
     pub fn hold(&mut self, mut held: hold::Held) {
         self.end_hold(None, None);
-        held.saw_blocked = self.records.iter().any(|r| r.state == State::Blocked);
-        // A nested run's request isn't the one the pane's records block on.
-        held.saw_blocked &= self.speaks_for(&held);
+        // A nested run doesn't own the pane's prompt. Neither focus nor the outer program's
+        // blocked record can answer it, even if the outer conversation later ends.
+        let outer = self.speaks_for(&held);
+        held.saw_blocked = outer && self.records.iter().any(|r| r.state == State::Blocked);
+        held.release_on_focus &= outer;
         self.held = Some(held);
         self.dirty = true;
         self.rolled = true;
@@ -1101,15 +1103,21 @@ impl Store {
         held.slot.finish(outcome)
     }
 
+    /// Focus can move again before the request reaches us. Never release a later hold, or a
+    /// prompt this pane cannot show.
+    fn release_for_terminal(&mut self, id: &str) -> Result<(), &'static str> {
+        let held = self.held.as_ref().filter(|h| h.id == id).ok_or("stale")?;
+        if !held.release_on_focus || !self.speaks_for(held) {
+            return Err("unsupported");
+        }
+        self.end_hold(Some(id), None).then_some(()).ok_or("stale")
+    }
+
     /// The app's answer to the request `id` (the ProgramStatus service's `answer`): the
     /// program's decision handed to the hook, and for a Codex Always allow a rule kept.
     /// `stale` when `id` is no longer held; `unsupported` for an answer it doesn't offer, which
     /// leaves it held.
     pub fn answer(&mut self, id: &str, answer: hold::Answer) -> Result<(), &'static str> {
-        // Focus can move again before the request reaches us. Never release a later hold.
-        if answer == hold::Answer::Release {
-            return self.end_hold(Some(id), None).then_some(()).ok_or("stale");
-        }
         let held = self
             .held
             .as_ref()
@@ -1870,7 +1878,9 @@ pub fn dispatch(envelope: &Envelope, sessions: &SessionStore, connection: &mut C
             reply(Ok(json!({"ok": true})));
         }
         Some(method @ ("seen" | "clear")) => reply(update(method, &request, sessions)),
-        Some("answer") => reply(answer(&request, sessions)),
+        Some(method @ ("answer" | "releaseForTerminal")) => {
+            reply(handle_hold(method, &request, sessions))
+        }
         Some("release") => reply(release(&request, sessions)),
         Some("transcripts") => {
             let Some(parsed) = transcripts::Request::parse(&request) else {
@@ -1923,22 +1933,34 @@ fn session_of(request: &Value) -> Result<SessionId, &'static str> {
         .ok_or("unsupported")
 }
 
-/// `answer {session, held, decision}` (#770): the app's answer to the request `held` names.
-/// `stale` once that request is no longer held (answered first elsewhere, released, or ended);
-/// `unsupported` for a decision it doesn't offer, which leaves it held.
-fn answer(request: &Value, sessions: &SessionStore) -> Result<Value, &'static str> {
+/// `answer` and `releaseForTerminal` both name a specific request. An older daemon refuses
+/// the new method rather than ignoring an extra id on the unscoped `release`.
+fn handle_hold(
+    method: &str,
+    request: &Value,
+    sessions: &SessionStore,
+) -> Result<Value, &'static str> {
     let session = session_of(request)?;
     let held = request
         .get("held")
         .and_then(Value::as_str)
         .ok_or("unsupported")?;
-    let decision = request
-        .get("decision")
-        .and_then(hold::Answer::parse)
-        .ok_or("unsupported")?;
-    // A daemon that keeps no program status holds nothing.
+    let decision = match method {
+        "releaseForTerminal" => None,
+        _ => Some(
+            request
+                .get("decision")
+                .and_then(hold::Answer::parse)
+                .ok_or("unsupported")?,
+        ),
+    };
     let mut answered = Err("stale");
-    if !sessions.update_program_status(session, |store| answered = store.answer(held, decision)) {
+    if !sessions.update_program_status(session, |store| {
+        answered = match decision {
+            Some(decision) => store.answer(held, decision),
+            None => store.release_for_terminal(held),
+        };
+    }) {
         return Err("unknown_session");
     }
     answered.map(|()| json!({"ok": true}))

@@ -104,7 +104,7 @@ final class ProgramStatusBinding {
     for (targetID, tabID, state) in terminals {
       guard let sessionID = state.sessionID, sessions.contains(sessionID) else { continue }
       let focused = access.surface(tabID)?.isEffectivelyFocused == true
-      if focused { monitor.releaseForTerminal(sessionID) }
+      monitor.releaseForTerminal(sessionID, focused: focused)
       let rollup = monitor.rollup(for: sessionID)
       let resume = resume(of: sessionID, keeping: state.resume)
       if rollup != state.programStatus || resume != state.resume {
@@ -150,7 +150,8 @@ final class ProgramStatusBinding {
       return
     }
     watchedDone.remove(tabID)
-    if access.surface(tabID)?.isEffectivelyFocused == true { monitor.releaseForTerminal(sessionID) }
+    monitor.releaseForTerminal(
+      sessionID, focused: access.surface(tabID)?.isEffectivelyFocused == true)
     let rollup = monitor.rollup(for: sessionID)
     let resume = resume(of: sessionID, keeping: state.resume)
     access.mutate(tabID, targetID) {
@@ -192,9 +193,9 @@ final class ProgramStatusBinding {
     guard let state = access.state(tabID, targetID), let sessionID = state.sessionID else {
       return
     }
+    monitor.releaseForTerminal(sessionID, focused: focused)
     if focused {
       watchedDone.remove(tabID)
-      monitor.releaseForTerminal(sessionID)
       if let status = state.programStatus, status.done != nil || status.error != nil {
         monitor.seen(sessionID)
       }

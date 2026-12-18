@@ -155,6 +155,17 @@ final class ProgramStatusWireTests: XCTestCase {
         at: 1_795_780_800_000, deadline: 1_795_781_395_000))
   }
 
+  /// Only the daemon can say that the held request belongs to an interactive program.
+  func testTerminalReleaseRequiresAnExplicitOffer() throws {
+    func held(_ fields: String) throws -> ProgramStatusHeld {
+      let data = Data(#"{"id":"h","program":"codex","tool":"Bash"\#(fields)}"#.utf8)
+      return try JSONDecoder().decode(ProgramStatusHeld.self, from: data)
+    }
+    XCTAssertTrue(try held(#","releaseOnFocus":true"#).releaseOnFocus)
+    XCTAssertFalse(try held("").releaseOnFocus)
+    XCTAssertFalse(try held(#","releaseOnFocus":"yes""#).releaseOnFocus)
+  }
+
   /// A held request (ADR 0084) and the daemon's clock, from `status-held-question`: a question
   /// with its options, answerable, sent with `now`.
   func testHeldFixtureDecodes() throws {

@@ -53,6 +53,8 @@ protocol HostServiceConnection: Sendable {
   func programStatusClear(session: UUID) async throws
   /// Answers `session`'s held request `held` (#770); throws `ProgramStatusAnswerError`.
   func answer(session: UUID, held: String, decision: ProgramStatusDecision) async throws
+  /// Hands the named request back to the focused terminal if it can ask there.
+  func releaseForTerminal(session: UUID, held: String) async throws
   /// Ends `session`'s held request with no decision.
   func release(session: UUID) async throws
   /// Ends every session's held request on this host with no decision (Labs off).
@@ -143,6 +145,10 @@ extension HostServiceConnection {
   func resubscribeProgramStatus(answers: Bool) async throws {}
 
   func answer(session: UUID, held: String, decision: ProgramStatusDecision) async throws {
+    throw ProgramStatusAnswerError.unsupported
+  }
+
+  func releaseForTerminal(session: UUID, held: String) async throws {
     throw ProgramStatusAnswerError.unsupported
   }
 
