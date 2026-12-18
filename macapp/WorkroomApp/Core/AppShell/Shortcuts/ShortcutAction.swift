@@ -321,7 +321,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .indent: "Indent the selected lines in the focused file tab by one level."
     case .outdent: "Outdent the selected lines in the focused file tab by one level."
     case .run:
-      "Run the project's run command. If it's running, go to it, or restart it when its terminal is focused."
+      "Run the run command. If it's running, go to it, or restart it when its terminal is focused."
     case .restart: "Restart the running run command."
     case .stop: "Stop the running run command."
     case .goToRunTerminal: "Go to the run command's terminal."
