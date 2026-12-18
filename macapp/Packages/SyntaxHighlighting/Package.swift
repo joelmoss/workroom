@@ -20,6 +20,7 @@ let package = Package(
     // ../TreeSitter builds a vendored copy; macapp/Scripts/vendor-tree-sitter.sh bumps it, and its
     // VENDOR.md records the release. The runtime must keep accepting the grammar ABIs below.
     .package(path: "../TreeSitter"),
+    .package(path: "Grammars/tree-sitter-gitignore"),
     // Each grammar ships a `Package.swift` whose library target (`dependencies: []`) compiles only
     // `src/parser.c` (+ `src/scanner.c` for external-scanner grammars) and copies `queries/` as a
     // resource bundle. Their own (test-only) SwiftTreeSitter dependency is pruned by SPM, so we link
@@ -85,6 +86,7 @@ let package = Package(
       name: "SyntaxHighlighting",
       dependencies: [
         .product(name: "TreeSitter", package: "TreeSitter"),
+        .product(name: "TreeSitterGitignore", package: "tree-sitter-gitignore"),
         .product(name: "TreeSitterJSON", package: "tree-sitter-json"),
         .product(name: "TreeSitterBash", package: "tree-sitter-bash"),
         .product(name: "TreeSitterSwift", package: "tree-sitter-swift"),

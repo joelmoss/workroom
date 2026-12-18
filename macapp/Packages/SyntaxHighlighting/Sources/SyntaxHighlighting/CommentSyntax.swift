@@ -21,7 +21,7 @@ extension GrammarID {
   public var commentSyntax: CommentSyntax? {
     switch self {
     case .swift, .go, .javascript, .typescript, .tsx: .line("//", block: ("/*", "*/"))
-    case .ruby, .python, .yaml, .toml, .bash, .make: .line("#")
+    case .ruby, .python, .yaml, .toml, .bash, .make, .gitignore: .line("#")
     case .sql: .line("--", block: ("/*", "*/"))
     case .markdown, .markdownInline, .html: .block("<!--", "-->")
     case .css: .block("/*", "*/")
@@ -65,8 +65,8 @@ extension SyntaxLanguage {
   static let commentsByFilename: [String: CommentSyntax] = [
     "Dockerfile": hash,
     "Containerfile": hash, "Procfile": hash, "Vagrantfile": hash, "CMakeLists.txt": hash,
-    ".gitignore": hash, ".gitattributes": hash, ".dockerignore": hash, ".editorconfig": hash,
-    ".env": hash, "Justfile": hash, "justfile": hash,
+    ".gitattributes": hash, ".dockerignore": hash, ".editorconfig": hash,
+    "Justfile": hash, "justfile": hash,
   ]
 
   /// The comments of the file at `path`: its grammar's (from its name, else its shebang), else
