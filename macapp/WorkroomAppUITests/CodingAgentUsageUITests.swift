@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 final class CodingAgentUsageUITests: XCTestCase {
@@ -63,7 +64,18 @@ final class CodingAgentUsageUITests: XCTestCase {
     XCTAssertFalse(text("92%").exists)
     XCTAssertFalse(text("private@example.org").exists)
     app.buttons["dashboard.settings"].click()
-    XCTAssertTrue(app.windows["Settings"].waitForExistence(timeout: 5))
+    let settings = app.windows["Settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    let copy = settings.buttons["dashboard.copyDiagnostics"]
+    XCTAssertTrue(copy.waitForExistence(timeout: 5))
+    copy.click()
+    XCTAssertTrue(settings.staticTexts["Diagnostics copied"].waitForExistence(timeout: 5))
+    let report = try XCTUnwrap(NSPasteboard.general.string(forType: .string))
+    XCTAssertTrue(report.contains("Version: 0.87.0"))
+    XCTAssertTrue(report.contains("Mode: One shot"))
+    XCTAssertTrue(report.contains("Accounts: 1 available, 1 unavailable"))
+    XCTAssertFalse(report.contains("@"))
+    XCTAssertFalse(report.contains("/"))
   }
 
   func testDashboardGroupsAccountsAndKeepsHealthySiblings() throws {

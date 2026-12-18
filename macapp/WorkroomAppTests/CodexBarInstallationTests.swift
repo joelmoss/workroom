@@ -34,6 +34,24 @@ final class CodexBarInstallationTests: XCTestCase {
   }
 
   @MainActor
+  func testSetupDiagnosticsNeverCopyTheSelectedPathOrFreeFormVersionSuffix() async throws {
+    let cli = URL(fileURLWithPath: "/Users/private@example.org/codexbar")
+    let version = try XCTUnwrap(SemanticVersion("0.88.0-private+secret"))
+    let connection = CodexBarConnection(selected: cli) { _, _ in
+      .found(.init(executable: cli, source: .selected, version: version))
+    }
+    await connection.check().value
+    let report = DashboardDiagnostics(connection: connection).text
+    XCTAssertTrue(report.contains("Source: Selected CLI"))
+    XCTAssertTrue(report.contains("Version: 0.88.0"))
+    XCTAssertTrue(report.contains("Accounts: Not checked"))
+    XCTAssertFalse(report.contains("Last check: Never"))
+    XCTAssertFalse(report.contains("private"))
+    XCTAssertFalse(report.contains("secret"))
+    XCTAssertFalse(report.contains("/"))
+  }
+
+  @MainActor
   func testSkipsOldRunningCopyUntilRetryOrUpgradeEvenWhenAnotherCopyWorks() async throws {
     let app = root.appendingPathComponent("Running.app")
     let helper = "Running.app/Contents/Helpers/CodexBarCLI"

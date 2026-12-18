@@ -531,7 +531,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   @Published private(set) var dashboardLastCheck: DashboardSource.Check?
   private var dashboardSource: DashboardSource?
   private var dashboardWindows: Set<UUID> = []
-  private var dashboardDue: Date?
+  private var dashboardSchedule = DashboardSchedule()
   private var dashboardAlarm: AnyCancellable?
   private var dashboardResume: AnyCancellable?
   private var dashboardLinksObservation: Defaults.Observation?
@@ -542,6 +542,15 @@ final class CodingAgentUsageMonitor: ObservableObject {
   private var waitingForDashboardCapacity = false
   var schedulesDashboard: Bool { dashboardSource != nil }
   var dashboardMode: DashboardSource.Mode? { dashboardSource?.mode }
+  private var dashboardVersion: SemanticVersion?
+  private var oneShotDate: Date?
+  var dashboardDiagnostics: DashboardDiagnostics {
+    DashboardDiagnostics(
+      mode: dashboardMode, version: dashboardVersion,
+      checked: dashboardLastCheck?.date ?? oneShotDate,
+      loading: isPolling, footer: dashboardFooter, now: now(),
+      recovery: dashboardFooter?.recovery ?? dashboardSchedule.recovery)
+  }
   var canRefreshDashboard: Bool {
     schedulesDashboard && dashboardMode != .sharingDisabled && dashboardReads < 2
   }
@@ -673,8 +682,10 @@ final class CodingAgentUsageMonitor: ObservableObject {
       pollTask = Task { [weak self] in
         let dashboard = await CodexBarDashboard.readOnce(executable: dashboardExecutable)
         guard let self, !Task.isCancelled else { return }
-        if let dashboard {
-          self.dashboardReadings.accept(DashboardFooter(dashboard), startedAt: generation)
+        self.dashboardVersion = dashboard?.version
+        self.oneShotDate = self.now()
+        if let snapshot = dashboard?.snapshot {
+          self.dashboardReadings.accept(DashboardFooter(snapshot), startedAt: generation)
         }
         self.completedPollCount += 1
         self.pollTask = nil
@@ -715,7 +726,6 @@ final class CodingAgentUsageMonitor: ObservableObject {
     dashboardAlarm = nil
     waitingForDashboardCapacity = false
     pendingDashboard = nil
-    if pollTask != nil { dashboardDue = nil }
     pollTask?.cancel()
     pollTask = nil
     isPolling = false
@@ -727,8 +737,9 @@ final class CodingAgentUsageMonitor: ObservableObject {
     guard schedulesDashboard else { return }
     cancelDashboardRead()
     dashboardSource = source
-    dashboardDue = nil
     dashboardReadings = DashboardPaneReadings()
+    dashboardSchedule = DashboardSchedule()
+    dashboardVersion = nil
     dashboardLastCheck = nil
     refreshDashboardIfDue()
   }
@@ -763,7 +774,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
     guard dashboardReadings.generation != generation else { return }
     Defaults[.dashboardPaneLinks] = links
     cancelDashboardRead()
-    dashboardDue = nil
+    dashboardSchedule.invalidate(profile, evidence: evidence)
     refreshDashboardIfDue()
   }
 
@@ -796,8 +807,12 @@ final class CodingAgentUsageMonitor: ObservableObject {
       timeoutDashboard(pendingDashboard)
     }
     guard pollTask == nil else { return }
-    if !manual, let dashboardDue, dashboardDue > current {
-      dashboardAlarm = source.schedule(dashboardDue.timeIntervalSince(current)) { [weak self] in
+    let next = dashboardSchedule.next(filtering: source.filtering, now: current)
+    let target = entry.map(DashboardSource.Scope.entry) ?? .all
+    let scope = manual ? source.filtering.scope(for: target) : next.scope
+    if manual, let cooldown = dashboardSchedule.cooldown(scope), cooldown > current { return }
+    if !manual, next.date > current {
+      dashboardAlarm = source.schedule(next.date.timeIntervalSince(current)) { [weak self] in
         self?.refreshDashboardIfDue()
       }
       return
@@ -808,11 +823,11 @@ final class CodingAgentUsageMonitor: ObservableObject {
       waitingForDashboardCapacity = true
       return
     }
-    let request = DashboardSource.Request(mode: source.mode, manual: manual, entry: entry)
+    let request = DashboardSource.Request(
+      mode: source.mode, manual: manual, entry: entry, scope: scope)
     let pending = DashboardSource.Pending(
       request: request, started: current, generation: dashboardReadings.generation)
     pendingDashboard = pending
-    dashboardDue = current.addingTimeInterval(source.mode.interval)
     // A task group would wait for an uncooperative poller even after cancelling it. Release the
     // monitor's slot independently; the cancelled task can never publish a late snapshot.
     dashboardAlarm = source.schedule(DashboardSource.Pending.timeout) { [weak self] in
@@ -845,17 +860,30 @@ final class CodingAgentUsageMonitor: ObservableObject {
   private func finishDashboard(
     _ pending: DashboardSource.Pending, result: CodexBarDashboard?, timedOut: Bool
   ) {
+    guard let source = dashboardSource, pendingDashboard?.id == pending.id,
+      pending.generation == dashboardReadings.generation
+    else { return }
+    let request = pending.request
     pendingDashboard = nil
     let outcome: DashboardSource.Check.Outcome
     if timedOut {
       outcome = .timedOut
-    } else if let result {
+    } else if result != nil {
       outcome = .success
-      dashboardReadings.accept(DashboardFooter(result), startedAt: pending.generation)
     } else {
       outcome = .failed
     }
-    dashboardLastCheck = .init(request: pending.request, date: now(), outcome: outcome)
+    let snapshot = timedOut ? nil : result
+    if let version = snapshot?.host.codexBarVersion { dashboardVersion = SemanticVersion(version) }
+    var footer = snapshot.map(DashboardFooter.init) ?? dashboardFooter
+    footer?.retainReadings(
+      from: dashboardFooter, scope: request.scope, failed: snapshot == nil,
+      stableIDs: source.stableIDs)
+    let date = now()
+    dashboardSchedule.record(request, result: snapshot, footer: footer, source: source, at: date)
+    footer?.apply(dashboardSchedule, filtering: source.filtering)
+    if let footer { dashboardReadings.accept(footer, startedAt: pending.generation) }
+    dashboardLastCheck = .init(request: request, date: date, outcome: outcome)
     completedPollCount += 1
     pollTask = nil
     isPolling = false

@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Defaults
 import SwiftUI
 import XCTest
 
@@ -140,11 +141,341 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     }
   }
 
+  private func snapshot(_ providers: String) throws -> CodexBarDashboard {
+    let json = """
+      {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","host":{},"providers":[\(providers)]}
+      """
+    return try CodexBarDashboard.decode(Data(json.utf8))
+  }
+
+  func testProfileChangeWaitsForItsOwnSuccessfulRefreshAcrossRetainedReadings() async throws {
+    let saved = Defaults[.dashboardPaneLinks]
+    defer { Defaults[.dashboardPaneLinks] = saved }
+    Defaults[.dashboardPaneLinks] = DashboardPaneLinks()
+    let clock = DashboardClock()
+    let profile = try XCTUnwrap(DashboardProfile(local: .claude, directory: "/fixture/work"))
+    let blue = DashboardFooter.Entry.ID(provider: "claude", account: "fixture:blue")
+    let green = DashboardFooter.Entry.ID(provider: "claude", account: "fixture:green")
+    func accounts(_ used: Int) throws -> CodexBarDashboard {
+      try snapshot(
+        """
+        {"id":"claude","name":"Claude","enabled":true,"accounts":[
+          {"id":"fixture:blue","active":true,"windows":[{"kind":"weekly","usedPercent":17}]},
+          {"id":"fixture:green","active":false,"windows":[{"kind":"weekly","usedPercent":\(used)}]}]}
+        """)
+    }
+    let original = try accounts(58)
+    let updated = try accounts(72)
+    var replies: [CodexBarDashboard?] = [original, nil, updated, updated]
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(mode: .cached, filtering: .entry, schedule: clock.schedule) { _ in
+        replies.removeFirst()
+      }, pollingEnabled: { true })
+    monitor.observeDashboardProfile(profile, evidence: .verified("fixture:blue"))
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    func pane() throws -> DashboardFooter.Entry? {
+      let footer = try XCTUnwrap(monitor.dashboardFooter)
+      return Defaults[.dashboardPaneLinks].meter(for: profile, in: footer)?.entry
+    }
+    XCTAssertEqual(try pane()?.id, blue)
+    monitor.observeDashboardProfile(profile, evidence: .verified("fixture:green"))
+    XCTAssertNil(try pane())
+    await waitForPoll(monitor, count: 2)
+    XCTAssertEqual(monitor.dashboardLastCheck?.request.scope, .entry(green))
+    XCTAssertNil(try pane())
+    monitor.refreshDashboard(for: blue)
+    await waitForPoll(monitor, count: 3)
+    XCTAssertNil(try pane())
+    let retained = monitor.dashboardFooter?.groups.first?.entries.last
+    XCTAssertEqual(retained?.windows.first?.percentage(at: clock.now), 58)
+    monitor.refreshDashboard(for: green)
+    await waitForPoll(monitor, count: 4)
+    XCTAssertEqual(try pane()?.windows.first?.percentage(at: clock.now), 72)
+  }
+
+  func testDashboardRetainsOnlyFailedReadingsAcrossPartialAndAllErrorSnapshots() async throws {
+    let clock = DashboardClock()
+    let healthy = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accounts":[
+        {"id":"a","active":true,"windows":[{"kind":"weekly","usedPercent":23}]},
+        {"id":"b","active":false,"windows":[{"kind":"weekly","usedPercent":51}]}]},
+      {"id":"q","name":"Q","enabled":true,"windows":[{"kind":"daily","usedPercent":4}]}
+      """)
+    let partial = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accounts":[
+        {"id":"a","active":true,"error":"private@example.org"},
+        {"id":"b","active":false,"windows":[{"kind":"weekly","usedPercent":72}]}]},
+      {"id":"q","name":"Q","enabled":true,"error":{"kind":"network"}}
+      """)
+    let failed = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accountsError":"no inventory"},
+      {"id":"q","name":"Q","enabled":true,"error":{"kind":"network"}}
+      """)
+    var replies = [healthy, partial, failed, healthy]
+    let stable: Set<DashboardFooter.Entry.ID> = [
+      .init(provider: "p", account: "a"), .init(provider: "p", account: "b"),
+      .init(provider: "q", account: nil),
+    ]
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(mode: .live, stableIDs: stable, schedule: clock.schedule) { _ in
+        replies.removeFirst()
+      },
+      pollingEnabled: { true })
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    func rows() -> [DashboardFooter.Entry] {
+      monitor.dashboardFooter?.groups.flatMap(\.entries) ?? []
+    }
+    monitor.refreshDashboard()
+    await waitForPoll(monitor, count: 2)
+    XCTAssertEqual(rows().map(\.failed), [true, false, true])
+    XCTAssertEqual(rows().map { $0.windows.first?.percentage(at: clock.now) }, [23, 72, 4])
+    XCTAssertTrue(rows().last?.warning(at: clock.now)?.contains("internet connection") == true)
+    monitor.refreshDashboard()
+    await waitForPoll(monitor, count: 3)
+    XCTAssertEqual(monitor.dashboardLastCheck?.outcome, .success)
+    XCTAssertEqual(rows().map(\.failed), [true, true, true])
+    XCTAssertEqual(rows().map { $0.windows.first?.percentage(at: clock.now) }, [23, 72, 4])
+    monitor.refreshDashboard()
+    await waitForPoll(monitor, count: 4)
+    XCTAssertEqual(rows().map(\.failed), [false, false, false])
+    XCTAssertEqual(monitor.dashboardFooter?.partial, false)
+  }
+
+  func testDashboardOnlyRetainsReliableReadingsAndTheirOriginalTimeUntilRecovery() async throws {
+    let clock = DashboardClock()
+    let measured = clock.now
+    let id = "codex-managed:556BDF68-3C5F-43B2-941D-71ED2A5EE0EC"
+    let healthy = try snapshot(
+      """
+      {"id":"codex","name":"Codex","enabled":true,"accounts":[
+        {"id":"\(id)","active":true,"updatedAt":"\(measured.ISO8601Format())",
+         "windows":[{"kind":"weekly","usedPercent":43}]}]},
+      {"id":"claude","name":"Claude","enabled":true,"accounts":[
+        {"id":"claude-swap:2","active":true,"windows":[{"kind":"weekly","usedPercent":91}]}]}
+      """)
+    let omitted = try snapshot(
+      """
+      {"id":"codex","name":"Codex","enabled":true,"accounts":[],"accountsError":"offline"},
+      {"id":"claude","name":"Claude","enabled":true,"accounts":[
+        {"id":"claude-swap:2","active":true,"error":"unavailable"}]}
+      """)
+    let failed = try snapshot(
+      """
+      {"id":"codex","name":"Codex","enabled":true,"accounts":[
+        {"id":"\(id)","active":true,"updatedAt":"2026-10-16T19:46:45Z","error":"unavailable"}]}
+      """)
+    var replies: [CodexBarDashboard?] = [healthy, omitted, failed, nil, healthy]
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(mode: .live, schedule: clock.schedule) { _ in replies.removeFirst() },
+      pollingEnabled: { true })
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    for count in 2...4 {
+      clock.advance(10)
+      monitor.refreshDashboard()
+      await waitForPoll(monitor, count: count)
+      let rows = try XCTUnwrap(monitor.dashboardFooter?.groups.flatMap(\.entries))
+      let saved = try XCTUnwrap(rows.first { $0.id.account == id })
+      XCTAssertEqual(saved.measuredAt, measured)
+      XCTAssertEqual(saved.windows.first?.percentage(at: clock.now), 43)
+      XCTAssertTrue(saved.dimmed(at: clock.now))
+      XCTAssertTrue(saved.warning(at: clock.now)?.contains("unavailable") == true)
+      XCTAssertNil(rows.first { $0.id.account == "claude-swap:2" }?.windows.first)
+    }
+    monitor.refreshDashboard()
+    await waitForPoll(monitor, count: 5)
+    let recovered = try XCTUnwrap(monitor.dashboardFooter?.groups.first?.entries.first)
+    XCTAssertFalse(recovered.dimmed(at: clock.now))
+    XCTAssertNil(recovered.warning(at: clock.now))
+    monitor.replaceDashboardSource(.init(mode: .cached, schedule: clock.schedule) { _ in failed })
+    await waitForPoll(monitor, count: 6)
+    XCTAssertNil(monitor.dashboardFooter?.groups.first?.entries.first?.windows.first)
+  }
+
+  func testDashboardRetriesAllErrorsWithCappedBackoffAndResetsOnSuccess() async throws {
+    let clock = DashboardClock()
+    let failed = try snapshot(
+      """
+      {"id":"codex","name":"Codex","enabled":true,"error":{"kind":"network"}}
+      """)
+    let healthy = try dashboard(15)
+    var checks = 0
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(mode: .cached, schedule: clock.schedule) { _ in
+        checks += 1
+        return checks == 7 ? healthy : failed
+      }, pollingEnabled: { true })
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    for (index, minutes) in [3, 6, 12, 24, 30, 30, 1, 3].enumerated() {
+      clock.advance(TimeInterval(minutes * 60 - 1))
+      monitor.refreshDashboardIfDue()
+      XCTAssertFalse(monitor.isPolling)
+      clock.advance(1)
+      await waitForPoll(monitor, count: index + 2)
+    }
+  }
+
+  func testDashboardScopesRetriesAndHonoursDeadlinesEvenForManualRefresh() async throws {
+    let clock = DashboardClock()
+    let a = DashboardFooter.Entry.ID(provider: "p", account: "a")
+    let b = DashboardFooter.Entry.ID(provider: "p", account: "b")
+    let initial = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accounts":[
+        {"id":"a","active":true,"error":"private@example.org"},
+        {"id":"b","active":false,"windows":[{"kind":"weekly","usedPercent":51}]}]}
+      """)
+    let sibling = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accounts":[
+        {"id":"b","active":false,"windows":[{"kind":"weekly","usedPercent":68}]}]}
+      """)
+    let recovered = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accounts":[
+        {"id":"a","active":true,"windows":[{"kind":"weekly","usedPercent":9}]}]}
+      """)
+    var scopes: [DashboardSource.Scope] = []
+    let deadline = clock.now.addingTimeInterval(240)
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(
+        mode: .cached, filtering: .entry, schedule: clock.schedule,
+        failure: { _ in .init(reason: .authentication, retryAfter: deadline) }
+      ) { request in
+        scopes.append(request.scope)
+        if scopes.count == 1 { return initial }
+        return request.scope == .entry(a) ? recovered : sibling
+      }, pollingEnabled: { true })
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    monitor.refreshDashboard(for: a)
+    XCTAssertFalse(monitor.isPolling)
+    clock.advance(60)
+    await waitForPoll(monitor, count: 2)
+    let rows = try XCTUnwrap(monitor.dashboardFooter?.groups.first?.entries)
+    XCTAssertEqual(rows.map(\.failed), [true, false])
+    XCTAssertEqual(rows.last?.windows.first?.percentage(at: clock.now), 68)
+    XCTAssertTrue(rows.first?.warning(at: clock.now)?.contains("Sign in") == true)
+    clock.advance(179)
+    await waitForPoll(monitor, count: 3)
+    monitor.refreshDashboard(for: a)
+    XCTAssertFalse(monitor.isPolling)
+    clock.advance(1)
+    await waitForPoll(monitor, count: 4)
+    XCTAssertEqual(scopes, [.all, .entry(b), .entry(b), .entry(a)])
+    XCTAssertEqual(monitor.dashboardFooter?.partial, false)
+    XCTAssertEqual(monitor.dashboardFooter?.groups.first?.entries.map(\.failed), [false, false])
+  }
+
+  func testDashboardDiagnosticsOnlyCopySafeFieldsAndDistinguishMissingInventory() async throws {
+    let clock = DashboardClock()
+    let mixed = try CodexBarDashboard.decode(
+      Data(
+        """
+        {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z",
+         "host":{"codexBarVersion":"0.87.0-token+private"},"providers":[
+          {"id":"p","name":"Private","enabled":true,"source":"/Users/me",
+           "accounts":[{"id":"private@example.org","active":true,"error":"Bearer token"},
+                       {"id":"b","active":false,"windows":[{"kind":"daily","usedPercent":31}]}]}]}
+        """.utf8))
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(mode: .cached, schedule: clock.schedule) { _ in mixed },
+      pollingEnabled: { true })
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    XCTAssertEqual(
+      monitor.dashboardDiagnostics.text,
+      """
+      Connection: Partial
+      Source: Synthetic dashboard
+      Version: 0.87.0
+      Mode: Cached
+      Last check: \(clock.now.ISO8601Format())
+      Accounts: 1 available, 1 unavailable
+      """)
+    let missing = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true}
+      """)
+    monitor.replaceDashboardSource(.init(mode: .cached, schedule: clock.schedule) { _ in missing })
+    await waitForPoll(monitor, count: 2)
+    XCTAssertTrue(monitor.dashboardDiagnostics.text.contains("Accounts: Inventory unavailable"))
+    let empty = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accounts":[]}
+      """)
+    monitor.replaceDashboardSource(.init(mode: .cached, schedule: clock.schedule) { _ in empty })
+    await waitForPoll(monitor, count: 3)
+    XCTAssertTrue(
+      monitor.dashboardDiagnostics.text.contains("Accounts: 0 available, 0 unavailable"))
+    monitor.replaceDashboardSource(
+      .init(mode: .sharingDisabled) { _ in
+        XCTFail("Disabled sharing must never collect")
+        return nil
+      })
+    XCTAssertTrue(monitor.dashboardDiagnostics.guidance?.contains("sharing") == true)
+  }
+
+  func testProviderCooldownBlocksBroaderRequestsButOtherProvidersContinue() async throws {
+    let clock = DashboardClock()
+    let initial = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"error":{"kind":"network"}},
+      {"id":"codex","name":"Codex","enabled":true,"windows":[{"kind":"daily","usedPercent":5}]}
+      """)
+    let healthy = try dashboard(13)
+    let deadline = clock.now.addingTimeInterval(600)
+    var scopes: [DashboardSource.Scope] = []
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(
+        mode: .live, filtering: .provider, schedule: clock.schedule,
+        failure: { _ in .init(reason: .offline, retryAfter: deadline) }
+      ) { request in
+        scopes.append(request.scope)
+        return scopes.count == 1 ? initial : healthy
+      }, pollingEnabled: { true })
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    monitor.refreshDashboard()
+    XCTAssertFalse(monitor.isPolling)
+    clock.advance(180)
+    await waitForPoll(monitor, count: 2)
+    XCTAssertEqual(scopes, [.all, .provider("codex")])
+    XCTAssertTrue(monitor.dashboardDiagnostics.guidance?.contains("internet connection") == true)
+    XCTAssertEqual(monitor.dashboardFooter?.partial, true)
+    monitor.refreshDashboard(for: .init(provider: "codex", account: nil))
+    XCTAssertTrue(monitor.isPolling)
+    await waitForPoll(monitor, count: 3)
+    XCTAssertEqual(scopes.last, .provider("codex"))
+  }
+
   func testHungManualDashboardRefreshTimesOutAndCannotOverwriteTheNextReading() async throws {
     let clock = DashboardClock()
-    let first = try dashboard(22)
-    let next = try dashboard(55)
-    let entry = DashboardFooter.Entry.ID(provider: "codex", account: nil)
+    let id = "codex-managed:84A73458-CF7F-4B22-A1AE-E469F505BFB5"
+    func readingSnapshot(_ used: Int) throws -> CodexBarDashboard {
+      try snapshot(
+        """
+        {"id":"codex","name":"Codex","enabled":true,"accounts":[
+          {"id":"\(id)","active":true,"updatedAt":"\(clock.now.ISO8601Format())",
+           "windows":[{"kind":"weekly","usedPercent":\(used)}]}]}
+        """)
+    }
+    let first = try readingSnapshot(22)
+    let next = try readingSnapshot(55)
+    let entry = DashboardFooter.Entry.ID(provider: "codex", account: id)
     var requests: [Bool] = []
     var hung: CheckedContinuation<Void, Never>?
     var cancelled = false
@@ -179,12 +510,18 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     XCTAssertFalse(monitor.isPolling)
     XCTAssertEqual(monitor.dashboardLastCheck?.outcome, .timedOut)
     XCTAssertEqual(reading(), 22)
+    let retained = try XCTUnwrap(monitor.dashboardFooter?.groups.first?.entries.first)
+    XCTAssertTrue(retained.dimmed(at: clock.now))
+    XCTAssertTrue(retained.warning(at: clock.now)?.contains("unavailable") == true)
     monitor.refreshDashboard()
     await waitForPoll(monitor, count: 3)
     hung?.resume()
     await waitFor("obsolete poll to return") { cancelled }
     XCTAssertEqual(requests, [false, true, true])
     XCTAssertEqual(reading(), 55)
+    let recovered = try XCTUnwrap(monitor.dashboardFooter?.groups.first?.entries.first)
+    XCTAssertFalse(recovered.dimmed(at: clock.now))
+    XCTAssertNil(recovered.warning(at: clock.now))
     XCTAssertEqual(monitor.dashboardLastCheck?.outcome, .success)
   }
 

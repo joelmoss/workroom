@@ -17,6 +17,7 @@ final class CodexBarConnection {
   private var pending: Task<Void, Never>?
   private(set) var selected: URL?
   private(set) var discovery: CodexBarInstallation.Discovery?
+  private(set) var lastCheck: Date?
   var checking: Bool { pending != nil }
 
   var installation: CodexBarInstallation? {
@@ -56,6 +57,7 @@ final class CodexBarConnection {
   @discardableResult
   func select(_ url: URL?) -> Task<Void, Never> {
     selected = url
+    lastCheck = nil
     saveSelection(url)
     discovery = nil
     return check(retry: true)
@@ -77,9 +79,52 @@ final class CodexBarConnection {
       let result = await search(selected, rejections)
       guard !Task.isCancelled else { return }
       self?.pending = nil
-      if result != .cancelled { self?.discovery = result }
+      if result != .cancelled {
+        self?.lastCheck = Date()
+        self?.discovery = result
+      }
     }
     pending = task
     return task
+  }
+}
+
+extension CodexBarInstallation.Source {
+  var title: String {
+    switch self {
+    case .runningApp: "Running app"
+    case .installedApp: "Installed app"
+    case .path: "Login shell PATH"
+    case .selected: "Selected CLI"
+    }
+  }
+}
+
+extension DashboardDiagnostics {
+  @MainActor
+  init(connection: CodexBarConnection) {
+    let copy: CodexBarInstallation?
+    let state: String
+    switch connection.discovery {
+    case .found(let installation):
+      copy = installation
+      state = "Compatible"
+    case .outdated(let installation):
+      copy = installation
+      state = "Update required"
+    default:
+      copy = nil
+      state = "Unavailable"
+    }
+    let source = connection.selected == nil ? "Automatic discovery" : "Selected CLI"
+    guidance = nil
+    text = """
+      Connection: \(connection.checking ? "Checking" : state)
+      Source: \(copy?.source.title ?? source)
+      Version: \(copy?.version.core.map(String.init).joined(separator: ".") ?? "Unknown")
+      Mode: Version check only
+      Last check: \(connection.lastCheck?.ISO8601Format() ?? "Never")
+      Accounts: Not checked
+      """
   }
 }

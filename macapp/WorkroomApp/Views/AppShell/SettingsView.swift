@@ -1228,6 +1228,12 @@ private struct CodingAgentSettingsPane: View {
           CodexBarConnectionSettings(connection: connection)
           footerPreferences
         }
+      } else if codingAgentUsage.usesDashboard {
+        Section("Usage Diagnostics") {
+          TimelineView(.periodic(from: .now, by: 60)) { _ in
+            DashboardDiagnosticsView(report: codingAgentUsage.dashboardDiagnostics)
+          }
+        }
       }
       if codingAgentUsage.usesDashboard {
         DashboardPaneSettings(

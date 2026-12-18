@@ -60,9 +60,7 @@ struct DashboardPaneUsage: View {
           Color.clear.frame(width: 0, height: 0)
         }
       }
-    } else if !links.isIgnored(profile), links.status(for: profile, in: footer) != .missing,
-      !footer.awaitingReading.contains(profile)
-    {
+    } else if !links.isIgnored(profile), links.status(for: profile, in: footer) != .missing {
       let choices = footer.choices(for: profile)
       if !choices.isEmpty {
         Button(links.hasManualLink(profile) ? "Relink account…" : "Link account…") {
