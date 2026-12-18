@@ -33,8 +33,6 @@ const MAX_STRING = 4096;
 const MAX_DEPTH = 6;
 /** The most of an approval's own text sent: more than Workroom shows, so it says when it cut one. */
 const MAX_APPROVAL_TEXT = 64 * 1024;
-/** The most tool calls remembered for the approval each may ask for; past it the oldest goes. */
-const MAX_CALLS = 64;
 
 type Payload = Record<string, unknown>;
 
@@ -53,11 +51,16 @@ function command(): string {
   return "workroom";
 }
 
+/** A cut between surrogate halves would leave JSON the hook cannot read. */
+function cutText(value: string, limit: number): string {
+  if (value.length <= limit) return value;
+  const last = value.charCodeAt(limit - 1);
+  return value.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit);
+}
+
 /** `value` with every string cut to `MAX_STRING`, to `MAX_DEPTH` levels. */
 function cut(value: unknown, depth = 0): unknown {
-  if (typeof value === "string") {
-    return value.length > MAX_STRING ? value.slice(0, MAX_STRING) : value;
-  }
+  if (typeof value === "string") return cutText(value, MAX_STRING);
   if (value === null || typeof value !== "object") return value;
   if (depth >= MAX_DEPTH) return undefined;
   if (Array.isArray(value)) return value.slice(0, 64).map((item) => cut(item, depth + 1));
@@ -77,16 +80,25 @@ let latest: Conversation | undefined;
 /** The variables an agent leaves its conversation in, for the processes its tools start. */
 const SESSION_VAR = "WORKROOM_AGENT_SESSION";
 const TRANSCRIPT_VAR = "WORKROOM_AGENT_TRANSCRIPT";
+const OWNER_VAR = "WORKROOM_AGENT_PID";
+const PROGRAM_VAR = "WORKROOM_AGENT_PROGRAM";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The conversation this process was started inside, when an agent's tool started it: read once,
  * before this process leaves its own. Everything such a process reports is a subagent's.
  */
-const inherited: Conversation | undefined = (() => {
+const inherited: (Conversation & { program?: Program }) | undefined = (() => {
+  // Pi's /reload evaluates this module again with the environment we set ourselves.
+  if (process.env[OWNER_VAR] === String(process.pid)) return undefined;
   const id = process.env[SESSION_VAR];
   if (!id || !UUID.test(id)) return undefined;
-  return { id, file: process.env[TRANSCRIPT_VAR] || null };
+  const program = process.env[PROGRAM_VAR];
+  return {
+    id,
+    file: process.env[TRANSCRIPT_VAR] || null,
+    program: program === "pi" || program === "omp" ? program : undefined,
+  };
 })();
 
 /**
@@ -227,6 +239,8 @@ function answerOf(printed: string): "once" | "session" | "deny" | undefined {
 // loads this once for the conversation and again for each subagent.
 let last: Promise<void> = Promise.resolve();
 let waiting = 0;
+// One approval at a time across those same runners: the daemon holds one request per terminal.
+let holding: Promise<void> = Promise.resolve();
 
 /** Workroom's extension for `program`: what its package exports as the default. */
 export function workroom(program: Program) {
@@ -238,21 +252,17 @@ export function workroom(program: Program) {
       if (!payload || waiting >= MAX_WAITING) return last;
       waiting += 1;
       last = last
-        .then(() => run(program, payload))
+        // Status belongs to the outer conversation even when Pi starts omp or vice versa.
+        .then(() => run(inherited?.program ?? program, payload))
         .then(() => {
           waiting -= 1;
         });
       return last;
     };
 
-    // oh-my-pi's tool calls that have not ended, by id: an approval names its call, not its input.
-    const calls = new Map<string, { name: string; input: unknown }>();
-    // The approvals oh-my-pi waits on, by its id for each, with what ends the hook holding one
-    // once that runs.
+    // Approval ids are unique within one oh-my-pi runner, not across its subagents.
     const asked = new Map<string, (() => void) | undefined>();
-    // One held at a time, oldest first: the daemon holds one request for a terminal, and a newer
-    // one would take the older's place.
-    let holding: Promise<void> = Promise.resolve();
+    let runnerId: string | undefined;
 
     // Whether `ctx` is a subagent's: oh-my-pi loads this again for each one it spawns, and says
     // so in `ctx.agent`. pi has no subagents.
@@ -267,18 +277,22 @@ export function workroom(program: Program) {
       try {
         const sessions = ctx?.sessionManager;
         const file = sessions?.getSessionFile?.();
-        const cwd = typeof ctx?.cwd === "string" ? ctx.cwd : process.cwd();
         if (isSubagent(ctx)) {
           // A process of its own is named by its pid; one in oh-my-pi's process by its own name.
           const within = ctx?.agent?.kind === "sub" ? ctx.agent.id : undefined;
+          // Advisor and /btw tools borrow another agent's runner. They have no lifecycle of
+          // their own, so a tool report would create a subagent that never stops.
+          if (within && runnerId && within !== runnerId && event !== "PermissionRequest") {
+            return undefined;
+          }
           const conversation = inherited ?? conversationOf(file);
           const id = inherited ? [`pid-${process.pid}`, within].filter(Boolean).join(":") : within;
           if (!conversation || typeof id !== "string" || id === "") return undefined;
           return {
             hook_event_name: event,
             session_id: conversation.id,
-            transcript_path: conversation.file,
-            cwd,
+            // A child may work in another folder. It never changes where the parent resumes.
+            ...(conversation.file ? { transcript_path: conversation.file } : {}),
             agent_id: id,
             agent_type: within
               ? subagentLabel(within, ctx.agent.name)
@@ -289,18 +303,31 @@ export function workroom(program: Program) {
         const id = sessions?.getSessionId?.();
         if (typeof id !== "string" || id === "") return undefined;
         const title = pi.getSessionName?.() ?? sessions?.getSessionName?.();
-        latest = { id, file: typeof file === "string" && file !== "" ? file : null };
-        // For a `pi` or `omp` one of this conversation's tools starts.
-        if (UUID.test(id)) {
-          process.env[SESSION_VAR] = id;
-          if (latest.file) process.env[TRANSCRIPT_VAR] = latest.file;
-          else delete process.env[TRANSCRIPT_VAR];
+        // Pi assigns a filename before the first turn writes anything. Keep the live id, but
+        // publish a resume path only once saved, and check it again as the session ends.
+        const path = typeof file === "string" && file !== "" ? file : null;
+        if (
+          event === "SessionStart" ||
+          event === "SessionEnd" ||
+          !latest ||
+          latest.id !== id ||
+          latest.file !== path
+        ) {
+          latest = { id, file: path && existsSync(path) ? path : null };
+          // For a `pi` or `omp` one of this conversation's tools starts.
+          if (UUID.test(id)) {
+            process.env[SESSION_VAR] = id;
+            process.env[OWNER_VAR] = String(process.pid);
+            process.env[PROGRAM_VAR] = program;
+            if (latest.file) process.env[TRANSCRIPT_VAR] = latest.file;
+            else delete process.env[TRANSCRIPT_VAR];
+          }
         }
         return {
           hook_event_name: event,
           session_id: id,
           transcript_path: latest.file,
-          cwd,
+          cwd: typeof ctx?.cwd === "string" ? ctx.cwd : process.cwd(),
           ...(typeof title === "string" && title !== "" ? { session_title: title } : {}),
         };
       } catch {
@@ -323,6 +350,7 @@ export function workroom(program: Program) {
     };
 
     on("session_start", (_event, ctx) => {
+      runnerId = ctx?.agent?.id;
       send(base(isSubagent(ctx) ? "SubagentStart" : "SessionStart", ctx));
     });
     // oh-my-pi moves to another conversation without a new `session_start`.
@@ -332,6 +360,8 @@ export function workroom(program: Program) {
       });
     }
     on("before_agent_start", (event, ctx) => {
+      // A revived subagent can start here without a session_start.
+      runnerId ??= ctx?.agent?.id;
       // A subagent's prompt is its task, not what the user last asked.
       if (isSubagent(ctx)) return;
       const payload = base("UserPromptSubmit", ctx);
@@ -341,22 +371,14 @@ export function workroom(program: Program) {
     on("tool_call", (event, ctx) => {
       const payload = base("PreToolUse", ctx);
       if (payload) {
-        const name = String(event?.toolName ?? "");
-        const id = String(event?.toolCallId ?? "");
-        const input = cut(event?.input) ?? {};
-        payload.tool_name = name;
-        payload.tool_use_id = id;
-        payload.tool_input = input;
-        if (program === "omp") {
-          calls.set(id, { name, input });
-          if (calls.size > MAX_CALLS) calls.delete(calls.keys().next().value as string);
-        }
+        payload.tool_name = String(event?.toolName ?? "");
+        payload.tool_use_id = String(event?.toolCallId ?? "");
+        payload.tool_input = cut(event?.input) ?? {};
       }
       send(payload);
       // Nothing returned: the call is never blocked or changed.
     });
     on("tool_result", (event, ctx) => {
-      calls.delete(String(event?.toolCallId ?? ""));
       const payload = base(event?.isError ? "PostToolUseFailure" : "PostToolUse", ctx);
       if (payload) {
         payload.tool_name = String(event?.toolName ?? "");
@@ -378,17 +400,13 @@ export function workroom(program: Program) {
         if (event?.answerable !== true || typeof id !== "string") return;
         const payload = base("PermissionRequest", ctx);
         if (!payload) return;
-        const name = String(event.toolName ?? "");
-        const callId = String(event.toolCallId ?? "");
-        // A call's id is its provider's, which another agent loop may reuse: its name too.
-        const call = calls.get(callId);
-        payload.tool_name = name;
-        payload.tool_use_id = callId;
-        payload.tool_input = call?.name === name ? call.input : {};
-        // What its dialog shows, and its label for approving for the session when it offers to.
-        const { full, session } = event.prompt ?? {};
+        payload.tool_name = String(event.toolName ?? "");
+        payload.tool_use_id = String(event.toolCallId ?? "");
+        // Use the dialog itself, never input remembered by a provider's reusable tool call id.
+        const { full, compact, session } = event.prompt ?? {};
         payload.approval = {
-          ...(typeof full === "string" ? { text: full.slice(0, MAX_APPROVAL_TEXT) } : {}),
+          ...(typeof full === "string" ? { text: cutText(full, MAX_APPROVAL_TEXT) } : {}),
+          ...(typeof compact === "string" ? { compact: cutText(compact, MAX_APPROVAL_TEXT) } : {}),
           ...(typeof session === "string" ? { session } : {}),
         };
         asked.set(id, undefined);

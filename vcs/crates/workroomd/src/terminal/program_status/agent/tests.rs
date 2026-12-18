@@ -638,6 +638,22 @@ fn pi_event(event: &str, more: Value) -> Value {
     payload
 }
 
+/// Value: protects=an unwritten Pi session has no resume target; fails_when=the startup
+/// path survives exit; why_new=Pi can allocate a path before it writes a file; seam=none
+#[test]
+fn an_unsaved_session_ends_without_a_resume_target() {
+    let mut agent = None;
+    for (event, more) in [
+        ("SessionStart", json!({})),
+        ("SessionEnd", json!({"transcript_path": null})),
+    ] {
+        apply(&mut agent, Program::Pi, event, &pi_event(event, more), 1);
+    }
+    let kept = agent.unwrap();
+    assert_eq!(kept.session_id, PI_SESSION);
+    assert!(kept.ended && kept.transcript_path.is_none());
+}
+
 /// Value: protects=each event the extension sends for pi or oh-my-pi fills the field Claude
 /// Code's fills (title, prompt, the tool and its summary while it runs, cleared at its end, its
 /// failure and at Stop, ended at SessionEnd), under its own program; fails_when=pi's lowercase
@@ -715,6 +731,7 @@ fn each_pi_event_keeps_what_claude_codes_does() {
         send(&mut agent, program, "SessionEnd", none(), 10);
         let kept = agent.unwrap();
         assert!(kept.ended);
+        assert!(kept.transcript_path.is_some());
         assert_eq!(kept.reported_at, 10);
     }
 }

@@ -3,7 +3,7 @@
 A program running in a Workroom terminal can say what it is doing: working, waiting on you, finished,
 or failed. Workroom shows it beside the terminal and, when the program is waiting on you, can alert
 you. This is the OSC 7501 [program status protocol](https://www.superlogical.com/rex/docs/build/program-status),
-which Claude Code 2.1.295 and later and Codex 0.163 and later speak. Issues #358 and #481; the
+which Claude Code 2.1.295 and later, Codex 0.163 and later, Pi and Oh My Pi speak. Issues #358 and #481; the
 design decisions are [ADR 0050](adr/0050-program-status-service.md) and
 [ADR 0052](adr/0052-unprobed-programs-alert-and-one-notification-per-request.md).
 
@@ -39,9 +39,9 @@ what the program said; the last line says it came from the program in that termi
   they may be out of date, until Workroom reconnects. Clear Status waits for the link too: the host
   keeps the request, and reconnecting would bring the mark straight back.
 
-A terminal with no mark is **not reporting**, which is not the same as "not waiting". Programs other
-than Claude Code and Codex mostly don't report yet. The tooltip's last line says so: "Program status: not
-reported", or "unavailable on this host" for a daemon too old to keep status.
+A terminal with no mark is **not reporting**, which is not the same as "not waiting". The tooltip's
+last line says "Program status: not reported", or "unavailable on this host" for a daemon too old
+to keep status.
 
 ### Alerts and the Dock badge
 
@@ -161,9 +161,11 @@ in the `status` event: wall-clock milliseconds since the Unix epoch.
 
 ## Coding agents' hooks (experimental)
 
-With Coding Agents on in Settings ▸ Labs and its hooks installed, Claude Code and Codex run
-`workroom hook claude` or `workroom hook codex` on each hook event (ADR 0084). It reads the event's
-input and reports it through the terminal API's `session.hook` to the session its process runs in
+With Agents on in Settings ▸ Labs and the hooks installed, Claude Code and Codex run
+`workroom hook claude` or `workroom hook codex` on each hook event (ADR 0084). Pi and Oh My Pi
+load a shared extension that translates events into the same format for `workroom hook pi` or
+`workroom hook omp`. Each command reads the event's input and reports it through the terminal
+API's `session.hook` to the session its process runs in
 (by its ancestry, never by an inherited `WORKROOM_PANE`); outside a Workroom session it does
 nothing, prints nothing and exits 0 within 1 second. The daemon keeps the
 report beside the session's records and sends it as `agent` in the `status` event (null until the
@@ -179,9 +181,15 @@ it came sends no event, and every `status` event ends with `now`, the daemon's c
 measures the stamps against. Program status stays the source of state: a hook report never makes a mark, but for one
 case, a stopped turn (below). Its texts are
 made safe and cut as a record's message is (512 bytes), and its lists are capped (32 subagents, 100
-todo items). Recorded inputs for each program and event are in `testdata/coding-agent-hooks/`; a
-file named `*-constructed.json` was built from a recording's shape (Claude's prefix, `domain:` and
-two-line exact rules), not recorded.
+todo items). `testdata/coding-agent-hooks/` holds sample inputs. Files named `*-constructed.json`
+are examples built from the format, not recordings.
+
+A Pi or Oh My Pi child that inherits the parent conversation reports as its subagent, using
+the parent's program and id without replacing its working folder. An extension reload in the
+same process isn't a child. A main conversation without a saved transcript still reports its
+`sessionId` and live detail, but `transcriptPath` is null. Workroom has no command to
+resume it. While the extension's handlers are active, Oh My Pi waits for a full batch of tasks
+before launching its subagents. They can still run in parallel.
 
 ### A stopped turn with background work
 
@@ -229,9 +237,9 @@ work wakes Claude Code and its turn ends (see Known limits).
 
 ### Past conversations from their own transcripts (#772)
 
-The ProgramStatus service's `transcripts` request lists the Claude Code and Codex conversations the
-programs themselves recorded on the daemon's machine, including ones Workroom never saw end. On a
-host, they are the host's: its daemon lists them, and their resume command runs there.
+The ProgramStatus service's `transcripts` request lists conversations Claude Code, Codex, Pi and
+Oh My Pi recorded on the daemon's machine, including ones Workroom never saw end. On a host, they
+are the host's: its daemon lists them, and their resume command runs there.
 
 - **Request**: `{"method": "transcripts", "cwd"?: path, "under"?: [path], "limit"?: n}`. With
   `cwd`, it lists the conversations whose recorded cwd is that path (this workroom). With `under`,
@@ -239,7 +247,7 @@ host, they are the host's: its daemon lists them, and their resume command runs 
   all of them. The limit is 200 by default and at most 1000. Sending both `cwd` and `under`, a
   relative path or a non-integer limit gets `unsupported`, which is also what an older daemon
   answers. Each path matches as given and, when it exists, as `realpath` resolves it, so a
-  workroom reached through a symlink matches the cwd Claude or Codex recorded either way. Only the
+  workroom reached through a symlink matches the cwd the program recorded either way. Only the
   request's paths are resolved, never a transcript's.
 - **Reply**: `{"transcripts": [row…], "truncated": bool}`, newest first by the file's modification
   time. `truncated` means older ones may exist: the limit, the file cap, the read budget, the
@@ -263,12 +271,10 @@ host, they are the host's: its daemon lists them, and their resume command runs 
   the folder that was scanned, never anything a file says. `branch`, `model` and `firstPrompt` may
   be null. The resume command runs in `cwd`.
 
-  A pi row has `"program": "pi"` and an oh-my-pi row `"program": "omp"`, found under each one's
-  agent folder (`~/.pi/agent/sessions`, `~/.omp/agent/sessions`). Its `title` is the session's
-  name, or null; `branch` is null; `resume` is `pi --session <id>` or `omp --session <id>`. A row
-  found under the folder `PI_CODING_AGENT_DIR` names, which both programs read, has `agentDir` and
-  that variable in `env`, and is listed as pi's, since nothing in a session says which of the two
-  wrote it. Neither has `running` yet.
+  A Pi row has `"program": "pi"` and an Oh My Pi row `"program": "omp"`. Its `title` is the
+  session's name or null, and `branch` is null. Resume runs `pi --session <id>` or
+  `omp --session <id>` in `cwd`. For a nondefault agent folder the row has `agentDir` and
+  `resume.env` sets `PI_CODING_AGENT_DIR` to that folder. Both programs read this variable.
 - **`running`**: a row whose conversation a live program holds right now has `running`. It is
   worked out for every reply (the scan's, a deadline's `pending` one, each request's cut of a
   shared scan), never cached. It runs on a thread of its own, one at a time, since a profile on
@@ -277,8 +283,9 @@ host, they are the host's: its daemon lists them, and their resume command runs 
   carries no `running` at all; the thread finishes on its own, and the app asks again. Contract
   fixture:
   `testdata/program-status/transcripts-running.json`.
-  - Absent: not known to be running. `{}`: running, but its process wasn't found (a Codex thread
-    its app-server holds with no client to match). `{"pid": N}`: running in process N.
+  - Absent: not known to be running. `{}`: marked running without a known process, for example
+    a Codex thread its app-server holds with no client to match or a Pi conversation with
+    several possible owners. `{"pid": N}`: running in process N.
     `{"pid": N, "session": "<uuid>"}`: and process N runs inside this daemon's Workroom terminal
     session `<uuid>`, found by walking N's ancestors to a session's shell
     (`SessionStore::session_of_process`). `session` never comes without `pid`.
@@ -314,6 +321,19 @@ host, they are the host's: its daemon lists them, and their resume command runs 
     copies, so a fork is matched by cwd. A
     client alone never marks a row whose lock isn't held. A Codex too old to keep writer locks
     (no `thread-writer-locks`) gets no `running`.
+  - Pi and Oh My Pi: in a Workroom terminal the daemon can use the live program's authenticated
+    OSC 7577 resume record (`pi --session` or `omp --restore`). The following checks also work
+    outside Workroom and need no extension.
+  - Oh My Pi takes a lease on the first write under `~/.omp/run/session-owners/<id>.lock`
+    or `$XDG_STATE_HOME/omp/run/session-owners/<id>.lock`. It applies across agent folders.
+    The daemon checks for a live owner without taking the lease. The file alone isn't evidence.
+    Outside Workroom a conversation can go undetected until Oh My Pi writes to it.
+  - Pi has no such lease. The daemon looks for `--session` naming the file or id, or
+    `--session-id`. When the arguments don't identify a conversation, the daemon checks for
+    a matching agent folder and cwd and a transcript updated during the process's lifetime.
+    When several matches are possible, it marks the candidates `running: {}` rather than
+    guessing which terminal owns each. A reopened conversation can go undetected before its
+    first write if Pi's arguments are unavailable.
   - The `running` objects get 80 KB of the reply's one envelope set aside; past that, no more
     rows are marked.
 - **Where it looks**: the Claude profiles are `CLAUDE_CONFIG_DIR` (from the daemon's environment),
@@ -322,12 +342,26 @@ host, they are the host's: its daemon lists them, and their resume command runs 
   and the hooks' record; it reads `sessions/YYYY/MM/DD/rollout-*.jsonl`. It does not read Codex's
   compressed rollouts (`.jsonl.zst`), its `archived_sessions` or Claude's subagent transcripts. Two
   profiles that link to one tree are scanned once.
+  - Pi and Oh My Pi: `sessions/<folder>/*.jsonl` under `~/.pi/agent`, `~/.omp/agent`, the
+    absolute `PI_CODING_AGENT_DIR` from the daemon's environment and recorded agent folders.
+    The daemon skips nested subagent files. If only one program uses a tree, its rows use that
+    program. A tree named by the override or shared by both profiles is scanned once. Even
+    with `cwd` or `under`, all its folders are considered because the two programs encode
+    working folders differently.
+  - In a shared tree the file takes precedence. Oh My Pi writes a title slot, title changes or
+    extra session header fields. Pi uses `session_info`. A `model_change` can also identify
+    the writer (`modelId` for Pi, `model` for Oh My Pi). Without that evidence, a folder not
+    wrapped in `--` on both sides identifies Oh My Pi. Both programs can write `--…--` folders.
+    In that case Oh My Pi wins only if it alone has a default or recorded profile there.
+    Otherwise the row uses Pi. The selected program determines the resume command and profile.
 - **The fields**: Claude's id comes from the file name, and Codex's from its first `session_meta`.
   Neither is listed unless it is a UUID. The cwd is the first one recorded, and is used only if it
   is an absolute path with no control characters. The branch is the first one recorded. The model
-  is the first assistant reply's (Claude), or the first `turn_context`'s (Codex). The title is
-  Claude's: the user's `/rename` (`custom-title`) wins over Claude's own (`ai-title`, the last
-  one).
+  is the first assistant reply's (Claude), or the first `turn_context`'s (Codex). For Claude
+  Code, the user's `/rename` (`custom-title`) wins over the last generated title (`ai-title`).
+  - Pi and Oh My Pi: the first `session` header supplies the UUID and cwd. The first
+    `model_change` or assistant message with a model supplies the model. The first prompt is
+    the first user message with text, either a string or the first text part.
   - The first prompt, for Claude: the first user message that isn't meta, a tool result or a
     command's output. A slash command counts with its arguments (`/review the auth module`). A
     command on its own (`/model`) counts only when there is nothing else.
@@ -417,6 +451,12 @@ that asked, and the outer agent's own blocked record or tool run never ends it.
   space and invisible formatting characters go, as in a record's message. Cut at 16 KiB on a
   character boundary, with `truncated: true`. Codex's terminal shows nothing while its hook holds,
   so this is all the user sees of what they approve.
+- **Oh My Pi approvals** are permissions, even if a tool happens to be named `AskUserQuestion`.
+  The extension sends only approvals the program marks answerable. The summary comes from
+  `approval.compact` or, if empty, `approval.text`. The detail comes from `approval.text` and
+  a request without that text isn't held. An earlier tool input could describe a different
+  command because another extension can rewrite it before approval. An answer in the terminal
+  ends the hook. Pi has no permission prompts and `session.hold` doesn't accept `pi`.
 - **The app answers** with the service's `answer {session, held, decision}`, `decision` one of
   `"allow"`, `"always"`, `"deny"` or `{"option": n}`. The first answer wins, from any Mac; a later
   one, or one for a request no longer held, is `stale`. One the request doesn't offer is
@@ -428,6 +468,10 @@ that asked, and the outer agent's own blocked record or tool run never ends it.
   option: allow with `updatedInput`, the question's input plus `answers: {"<question>":
   "<label>"}`. Several questions, or a multiple choice, are held with `answerable: false`, for the
   terminal to answer.
+  For Oh My Pi the extension sends `once` for allow, `deny` for deny, and `session` for
+  `{"behavior":"allow","answer":"session"}`. Only a dialog with `approval.session` offers
+  Always allow. Its label without "Approve " is the scope, for example "bash for this session".
+  File and folder grants stay in the terminal.
 - **Always allow never says it covers less than it does.** For Claude Code it is Claude's own
   `permission_suggestions` sent back as `updatedPermissions` with `destination: "session"`, so
   nothing is written to the user's settings; `alwaysLabel` says what it does, as Claude's prompt

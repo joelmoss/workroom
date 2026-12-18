@@ -133,6 +133,16 @@ struct OwnerSlot {
     /// replay.
     offset: u64,
     record: Option<OwnerRecord>,
+    /// A live program can leave its saved session for a new, unsaved one. Keep the
+    /// verified identity, not its old arguments. Replay and expiry stay unchanged.
+    #[serde(skip)]
+    cleared_by: Option<Owner>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum OwnerReport<T> {
+    Cleared,
+    Command(T),
 }
 
 /// A session's resume record as the terminal API shows it (`Whole::redacted`): never the
@@ -694,6 +704,7 @@ impl Carried {
                 OwnerSlot {
                     time: 1_795_543_200,
                     offset,
+                    cleared_by: None,
                     record: Some(OwnerRecord {
                         owner,
                         // The session's first process itself: no parents up to itself, as
@@ -926,6 +937,11 @@ impl Resume {
             return Err(Reason::TooManyOwners);
         }
         let previous_time = previous.map_or(0, |slot| slot.time);
+        let cleared_by = if matches!(report.action, Some(Action::Clear)) {
+            previous.and_then(|slot| slot.record.as_ref().map(|r| r.owner).or(slot.cleared_by))
+        } else {
+            None
+        };
         let record = match report.action {
             Some(Action::Set { argv, cwd }) => find_owner(report.pid).map(|checked| {
                 Some(OwnerRecord {
@@ -954,9 +970,24 @@ impl Resume {
                 time,
                 offset,
                 record,
+                cleared_by,
             },
         );
         taken.map(|()| slots.get(&report.pid)?.record.as_ref())
+    }
+
+    /// The command this process reported, not a nested program's or a previous use of its PID.
+    pub(super) fn reported_argv<T>(
+        &self,
+        owner: Owner,
+        read: impl FnOnce(&[String]) -> Option<T>,
+    ) -> Option<OwnerReport<T>> {
+        let slot = self.carried.slots.get(&owner.pid)?;
+        if slot.cleared_by == Some(owner) {
+            return Some(OwnerReport::Cleared);
+        }
+        let record = slot.record.as_ref().filter(|r| r.owner == owner)?;
+        read(&record.argv).map(OwnerReport::Command)
     }
 
     /// Every owner's record.

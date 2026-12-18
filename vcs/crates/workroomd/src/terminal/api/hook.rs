@@ -35,8 +35,8 @@ pub fn input() -> Value {
             "program": {
                 "type": "string",
                 "enum": Program::NAMES,
-                "description": "The program whose hook reports: Claude Code, Codex, pi or \
-                                oh-my-pi.",
+                "description": "The program whose hook reports: Claude Code, Codex, Pi or \
+                                Oh My Pi.",
             },
             "event": {
                 "type": "string",

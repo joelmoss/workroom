@@ -32,7 +32,7 @@ Click it to open the list. It is the same list every window's bell shows. When t
 
 ## When a terminal needs you
 
-A program in a terminal can tell Workroom what it is doing: working, waiting on you, finished, or failed. Claude Code 2.1.295 and later, and Codex 0.163 and later, do this. Workroom shows it as a mark, and alerts you once when a program starts waiting on you in a terminal you are not looking at.
+A program in a terminal can tell Workroom what it is doing: working, waiting on you, finished, or failed. Claude Code 2.1.295 and later, Codex 0.163 and later, Pi and Oh My Pi report their status without extra hooks. Workroom shows it as a mark, and alerts you once when a program starts waiting on you in a terminal you are not looking at.
 
 ### The marks
 
@@ -49,7 +49,7 @@ The sidebar's busy mark is three dots that light up in turn. A row whose termina
 
 Hover a mark to read what the program said. A finished or failed mark clears when you move focus into that terminal.
 
-A terminal with no mark is not reporting. That is not the same as not waiting. Programs other than Claude Code and Codex mostly do not report yet.
+A terminal with no mark is not reporting. A program that doesn't report its status can still be waiting for you.
 
 ### Go to the terminal that needs you
 

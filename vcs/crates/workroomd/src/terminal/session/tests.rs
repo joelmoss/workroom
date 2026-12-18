@@ -3292,7 +3292,17 @@ fn a_report_from_a_sessions_shell_is_its_resume_record() {
     }
     let recorded = resume_of(70);
     let other = resume_of(71);
+    let selector = |n| {
+        let pid = store.with_pty(id(n), |pty| pty.child_pid()).unwrap();
+        store.with_reported_argv(pid.try_into().unwrap(), |argv| argv.last().cloned())
+    };
+    let found = (selector(70), selector(71));
     store.kill_all();
+    use crate::terminal::resume::OwnerReport;
+    assert_eq!(
+        found,
+        (Some(OwnerReport::Command("/state/s.vim".into())), None)
+    );
     let recorded = recorded.expect("the shell's report became its record");
     assert_eq!(recorded.program, "vim");
     assert!(recorded.cwd.is_some(), "the shell's own folder");

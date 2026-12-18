@@ -53,14 +53,15 @@ pub fn input() -> Value {
                 "type": "string",
                 "enum": ["claude", "codex", "omp"],
                 "description": "The program that asks: Claude Code or Codex, through its \
-                                `PermissionRequest` hook, or oh-my-pi, through Workroom's \
+                                `PermissionRequest` hook, or Oh My Pi, through Workroom's \
                                 extension.",
             },
             "payload": {
                 "type": "object",
                 "description": "The hook's input, the JSON the program wrote to its stdin, \
-                                whole. oh-my-pi's is written by Workroom's extension in the \
-                                same shape, with `approval`: `text`, what its own dialog shows, \
+                                whole. Workroom's extension reports Oh My Pi's approval in the \
+                                same shape, with `approval`: `compact` and `text`, the short \
+                                and full versions of the final approval dialog, \
                                 and `session`, its label for approving the tool for the \
                                 session, when it offers to.",
             },
@@ -105,7 +106,7 @@ pub fn output() -> Value {
                     "answer": {
                         "type": "string",
                         "enum": ["session"],
-                        "description": "Nightly only. oh-my-pi's Always allow: its own answer \
+                        "description": "Nightly only. Oh My Pi's Always allow: its own answer \
                                         for the rest of the session, which Workroom's extension \
                                         gives it.",
                     },

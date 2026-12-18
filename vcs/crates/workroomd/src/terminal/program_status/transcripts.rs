@@ -13,15 +13,16 @@
 //! encoded>/<time>_<session id>.jsonl` (default `~/.pi/agent` and `~/.omp/agent`, or the one
 //! `PI_CODING_AGENT_DIR` names, which both read); a session folder chosen some other way (pi's
 //! `--session-dir` or `sessionDir` setting) is not looked in, and oh-my-pi's subagents, kept a
-//! folder below their conversation's, are not listed. Nothing in a session says which of the two
-//! wrote it, so a folder both look in (the variable's) is walked once, as pi's.
+//! folder below their conversation's, are not listed. A shared folder is walked once; the
+//! session's own records, then its folder and the recorded profiles, decide which program
+//! resumes it ([`AgentRoot`]).
 //!
 //! **Scoped.** A request's paths count as given and as `realpath` resolves them ([`Wanted`]). A
 //! scoped request walks only the Claude project folders whose name can be one of them encoded as
 //! Claude encodes its cwd ([`claude_folder`]), and Codex's date folders newest first, stopping
 //! once it has [`MAX_FILES`] rollouts the cache doesn't already know it doesn't want. pi's session
-//! folders are narrowed as Claude's are ([`pi_folder`]); oh-my-pi names its own by a scheme that
-//! isn't reproduced here, so each of them is walked and the cwd read from the file decides.
+//! folders are narrowed as Claude's are ([`pi_folder`]) only under pi-only roots. Every folder
+//! oh-my-pi can write in is walked and the cwd read from the file decides.
 //!
 //! **Reading, bounded.** Every candidate is stat'd first (no symlink below a root is followed, a
 //! Claude project folder is not recursed into, Codex's tree is read at its fixed depth), sorted
@@ -147,6 +148,8 @@ pub struct Roots {
     pub pi: Vec<(PathBuf, bool)>,
     /// oh-my-pi agent folders, each with whether it is the default (`~/.omp/agent`).
     pub omp: Vec<(PathBuf, bool)>,
+    /// Both programs read this override. Keep it apart from their own profile records.
+    agent_dir: Option<PathBuf>,
 }
 
 impl Roots {
@@ -164,6 +167,7 @@ impl Roots {
         Roots {
             pi: list(None, Program::Pi.default_profile(home), recorded.pi),
             omp: list(None, Program::Omp.default_profile(home), recorded.omp),
+            agent_dir: None,
             claude: list(
                 claude_config_dir,
                 Program::Claude.default_profile(home),
@@ -199,18 +203,36 @@ impl Roots {
         out
     }
 
-    /// These roots with the agent folder `PI_CODING_AGENT_DIR` names put first among pi's and
-    /// oh-my-pi's, which both read that one variable; a relative one is ignored.
+    /// Include the shared folder `PI_CODING_AGENT_DIR` names; a relative one is ignored.
     pub fn with_agent_dir(mut self, agent_dir: Option<PathBuf>) -> Roots {
-        let Some(named) = agent_dir.filter(|path| path.is_absolute()) else {
-            return self;
-        };
-        for roots in [&mut self.pi, &mut self.omp] {
-            if !roots.iter().any(|(seen, _)| *seen == named) {
-                roots.insert(0, (named.clone(), false));
+        self.agent_dir = agent_dir.filter(|path| path.is_absolute());
+        self
+    }
+
+    /// Group aliases before narrowing by folder name, even when only `sessions` is linked.
+    fn agent_roots(&self) -> HashMap<PathBuf, AgentRoot<'_>> {
+        let mut roots = HashMap::<_, AgentRoot<'_>>::new();
+        let sessions = |profile: &Path| std::fs::canonicalize(profile.join("sessions")).ok();
+        if let Some(named) = &self.agent_dir
+            && let Some(dir) = sessions(named)
+        {
+            roots.entry(dir).or_default().named = Some(named);
+        }
+        for (program, profiles) in [(Program::Pi, &self.pi), (Program::Omp, &self.omp)] {
+            for profile in profiles {
+                let Some(dir) = sessions(&profile.0) else {
+                    continue;
+                };
+                let root = roots.entry(dir).or_default();
+                let slot = if program == Program::Pi {
+                    &mut root.pi
+                } else {
+                    &mut root.omp
+                };
+                slot.get_or_insert(profile);
             }
         }
-        self
+        roots
     }
 
     /// The roots of this process: `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
@@ -229,6 +251,53 @@ impl Roots {
             )
             .with_agent_dir(var(Program::Pi.variable())),
         )
+    }
+}
+
+/// The profiles pointing at one real `sessions` tree. The override alone is evidence for
+/// neither program; defaults and hook records are specific to one of them.
+#[derive(Clone, Copy, Default)]
+struct AgentRoot<'a> {
+    named: Option<&'a Path>,
+    pi: Option<&'a (PathBuf, bool)>,
+    omp: Option<&'a (PathBuf, bool)>,
+}
+
+impl<'a> AgentRoot<'a> {
+    fn pi_only(self) -> bool {
+        self.named.is_none() && self.omp.is_none()
+    }
+
+    /// In a shared tree, use the file's own evidence before guessing. Only oh-my-pi has
+    /// home-relative and temp-relative folders. Both use `--…--` for absolute paths, so
+    /// prefer oh-my-pi there only if it alone has the profile recorded.
+    fn resume(self, path: &Path, writer: Option<Program>) -> (Program, Option<&'a Path>) {
+        let program = if self.pi_only() {
+            Program::Pi
+        } else if self.named.is_none() && self.pi.is_none() {
+            Program::Omp
+        } else if let Some(writer) = writer {
+            writer
+        } else if self.omp.is_some() && self.pi.is_none()
+            || path.parent().and_then(Path::file_name).is_some_and(|name| {
+                let name = name.as_encoded_bytes();
+                !name.starts_with(b"--") || !name.ends_with(b"--")
+            })
+        {
+            Program::Omp
+        } else {
+            Program::Pi
+        };
+        let own = if program == Program::Pi {
+            self.pi
+        } else {
+            self.omp
+        };
+        let profile = match own {
+            Some((path, true)) if self.named.is_none_or(|named| named == path) => None,
+            _ => self.named.or_else(|| own.map(|(path, _)| path.as_path())),
+        };
+        (program, profile)
     }
 }
 
@@ -480,6 +549,8 @@ pub struct Transcript {
 #[derive(Debug, Clone, Default)]
 struct Found {
     session_id: Option<String>,
+    /// Only file evidence is cached, never which program the current roots suggest.
+    writer: Option<Program>,
     /// `Some(None)` once the cwd is known to be missing or unusable.
     cwd: Option<Option<String>>,
     branch: Option<String>,
@@ -547,7 +618,7 @@ impl Cache {
 /// file costs no read, so it doesn't count against the request's file cap.
 fn known_unwanted(
     entries: &HashMap<PathBuf, (Stamp, Found)>,
-    candidate: &Candidate,
+    candidate: &Candidate<'_>,
     wanted: &Wanted,
 ) -> bool {
     entries.get(&candidate.path).is_some_and(|(stamp, found)| {
@@ -577,14 +648,19 @@ pub struct Hooks<'a> {
 pub static CACHE: LazyLock<Cache> = LazyLock::new(Cache::new);
 
 /// A transcript file found by the walk.
-struct Candidate {
-    program: Program,
+struct Candidate<'a> {
+    source: Source<'a>,
     path: PathBuf,
     stamp: Stamp,
-    /// The profile it is under, when not the default.
-    profile: Option<PathBuf>,
-    /// Claude's id, from the file name.
-    file_id: Option<String>,
+}
+
+/// Claude and Codex have one profile (absent for the default). An agent root can serve both
+/// pi and oh-my-pi, which share a reader but may need different profiles to resume.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    Claude(Option<&'a Path>),
+    Codex(Option<&'a Path>),
+    Agent(AgentRoot<'a>),
 }
 
 /// Whether `name` is a pi or oh-my-pi session file: `<time>_<session id>.jsonl`.
@@ -676,8 +752,8 @@ pub fn list_with(
 }
 
 /// What the walk found.
-struct Walk {
-    candidates: Vec<Candidate>,
+struct Walk<'a> {
+    candidates: Vec<Candidate<'a>>,
     /// The folders whose files it listed, in which a cached file not found is gone.
     listed: HashSet<PathBuf>,
     /// It stopped with Codex date folders left, so older ones may exist.
@@ -688,7 +764,7 @@ struct Walk {
 /// hold one, and each Codex home's date folders newest first, until `files` of their rollouts
 /// aren't known (`cache`) to be unwanted. A root two profiles share (a linked `projects`) is
 /// walked once.
-fn walk(roots: &Roots, wanted: &Wanted, cache: &Cache, files: usize) -> Walk {
+fn walk<'a>(roots: &'a Roots, wanted: &Wanted, cache: &Cache, files: usize) -> Walk<'a> {
     let mut out = Walk {
         candidates: Vec::new(),
         listed: HashSet::new(),
@@ -703,7 +779,7 @@ fn walk(roots: &Roots, wanted: &Wanted, cache: &Cache, files: usize) -> Walk {
         let Some(projects) = root_of(profile, "projects") else {
             continue;
         };
-        let named = (!is_default).then(|| profile.clone());
+        let source = Source::Claude((!is_default).then_some(profile.as_path()));
         for project in dirs(&projects) {
             // A name that isn't UTF-8 can't be compared, so it is kept.
             if project
@@ -715,17 +791,10 @@ fn walk(roots: &Roots, wanted: &Wanted, cache: &Cache, files: usize) -> Walk {
             }
             let is_session = |name: &str| name.strip_suffix(".jsonl").is_some_and(is_uuid);
             for (path, stamp) in stat_files(&project, is_session, cache) {
-                let id = path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .and_then(|name| name.strip_suffix(".jsonl"))
-                    .map(str::to_owned);
                 out.candidates.push(Candidate {
-                    program: Program::Claude,
-                    file_id: id,
+                    source,
                     path,
                     stamp,
-                    profile: named.clone(),
                 });
             }
             out.listed.insert(project);
@@ -736,7 +805,7 @@ fn walk(roots: &Roots, wanted: &Wanted, cache: &Cache, files: usize) -> Walk {
         let Some(sessions) = root_of(profile, "sessions") else {
             continue;
         };
-        let named = (!is_default).then(|| profile.clone());
+        let source = Source::Codex((!is_default).then_some(profile.as_path()));
         let mut counted = 0usize;
         let days = newest_first(dirs(&sessions)).into_iter().flat_map(|year| {
             newest_first(dirs(&year))
@@ -752,11 +821,9 @@ fn walk(roots: &Roots, wanted: &Wanted, cache: &Cache, files: usize) -> Walk {
             let entries = lock_or_recover(&cache.entries);
             for (path, stamp) in found {
                 let candidate = Candidate {
-                    program: Program::Codex,
-                    file_id: None,
+                    source,
                     path,
                     stamp,
-                    profile: named.clone(),
                 };
                 if !known_unwanted(&entries, &candidate, wanted) {
                     counted += 1;
@@ -769,33 +836,28 @@ fn walk(roots: &Roots, wanted: &Wanted, cache: &Cache, files: usize) -> Walk {
     }
     // pi and oh-my-pi: one folder per cwd under `sessions`, each conversation a file in it. A
     // conversation's subagents (oh-my-pi) are a folder further down, which is not gone into.
-    for (program, roots) in [(Program::Pi, &roots.pi), (Program::Omp, &roots.omp)] {
-        for (profile, is_default) in roots {
-            let Some(sessions) = root_of(profile, "sessions") else {
+    for (sessions, root) in roots.agent_roots() {
+        if seen_roots.contains(&sessions) {
+            continue;
+        }
+        let source = Source::Agent(root);
+        for folder in dirs(&sessions) {
+            if root.pi_only()
+                && folder
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| !wanted.pi_folder(name))
+            {
                 continue;
-            };
-            let named = (!is_default).then(|| profile.clone());
-            for folder in dirs(&sessions) {
-                // Only pi's names are known (module doc); one that isn't UTF-8 is kept.
-                if program == Program::Pi
-                    && folder
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .is_some_and(|name| !wanted.pi_folder(name))
-                {
-                    continue;
-                }
-                for (path, stamp) in stat_files(&folder, is_pi_session, cache) {
-                    out.candidates.push(Candidate {
-                        program,
-                        file_id: None,
-                        path,
-                        stamp,
-                        profile: named.clone(),
-                    });
-                }
-                out.listed.insert(folder);
             }
+            for (path, stamp) in stat_files(&folder, is_pi_session, cache) {
+                out.candidates.push(Candidate {
+                    source,
+                    path,
+                    stamp,
+                });
+            }
+            out.listed.insert(folder);
         }
     }
     out
@@ -859,7 +921,7 @@ struct OutOfBudget;
 
 /// `candidate` as a row when it is a conversation `wanted` wants, read or from `cache`.
 fn read_candidate(
-    candidate: &Candidate,
+    candidate: &Candidate<'_>,
     wanted: &Wanted,
     cache: &Cache,
     budget: &mut Budget,
@@ -900,7 +962,7 @@ fn read_candidate(
 }
 
 /// Keeps what reading found, unless the request's budget cut it short.
-fn remember(cache: &Cache, candidate: &Candidate, found: &Found) {
+fn remember(cache: &Cache, candidate: &Candidate<'_>, found: &Found) {
     if !found.budget_cut {
         lock_or_recover(&cache.entries)
             .insert(candidate.path.clone(), (candidate.stamp, found.clone()));
@@ -908,41 +970,44 @@ fn remember(cache: &Cache, candidate: &Candidate, found: &Found) {
 }
 
 /// The row for what reading found, or `None` for no conversation to list.
-fn transcript(candidate: &Candidate, found: Found) -> Option<Transcript> {
-    let session_id = match candidate.program {
-        Program::Claude => candidate.file_id.clone()?,
-        Program::Codex | Program::Pi | Program::Omp => found.session_id.filter(|id| is_uuid(id))?,
-    };
+fn transcript(candidate: &Candidate<'_>, found: Found) -> Option<Transcript> {
     if found.subagent || found.messages == 0 {
         return None;
     }
     let cwd = found.cwd.flatten()?;
-    let profile = candidate
-        .profile
-        .as_ref()
-        .map(|path| path.to_string_lossy().into_owned());
-    let resume = match candidate.program {
+    let (program, profile) = match candidate.source {
+        Source::Claude(profile) => (Program::Claude, profile),
+        Source::Codex(profile) => (Program::Codex, profile),
+        Source::Agent(root) => root.resume(&candidate.path, found.writer),
+    };
+    let session_id = match program {
+        // The walk accepted only UUID file names for Claude.
+        Program::Claude => candidate.path.file_stem()?.to_str()?.to_owned(),
+        Program::Codex | Program::Pi | Program::Omp => found.session_id.filter(|id| is_uuid(id))?,
+    };
+    let profile = profile.map(|path| path.to_string_lossy().into_owned());
+    let resume = match program {
         Program::Claude => "--resume",
         Program::Codex => "resume",
         // Both take a session's id here; oh-my-pi reads it as it reads `--resume <id>`.
         Program::Pi | Program::Omp => "--session",
     };
     let argv = vec![
-        candidate.program.name().to_owned(),
+        program.name().to_owned(),
         resume.to_owned(),
         session_id.clone(),
     ];
     let env = profile
         .iter()
-        .map(|path| (candidate.program.variable().to_owned(), path.clone()))
+        .map(|path| (program.variable().to_owned(), path.clone()))
         .collect();
-    let (config_dir, codex_home, agent_dir) = match candidate.program {
+    let (config_dir, codex_home, agent_dir) = match program {
         Program::Claude => (profile, None, None),
         Program::Codex => (None, profile, None),
         Program::Pi | Program::Omp => (None, None, profile),
     };
     Some(Transcript {
-        program: candidate.program,
+        program,
         session_id,
         cwd,
         branch: found.branch,
@@ -963,7 +1028,7 @@ fn transcript(candidate: &Candidate, found: Found) -> Option<Transcript> {
 /// Reads `candidate` until its cwd is known and, when `wanted` wants that cwd, on to the end,
 /// counting.
 fn read_file(
-    candidate: &Candidate,
+    candidate: &Candidate<'_>,
     wanted: &Wanted,
     cache: &Cache,
     budget: &mut Budget,
@@ -980,7 +1045,12 @@ fn read_file(
         return None;
     }
     let len = metadata.len();
-    let mut reader = Reader::scoped(candidate.program, wanted);
+    let parser = match candidate.source {
+        Source::Claude(_) => Program::Claude,
+        Source::Codex(_) => Program::Codex,
+        Source::Agent(_) => Program::Pi,
+    };
+    let mut reader = Reader::scoped(parser, wanted);
     let mut chunk = vec![0u8; CHUNK];
     let mut read = 0u64;
     loop {
@@ -1208,7 +1278,8 @@ impl<'w> Reader<'w> {
         found.cwd.is_none()
             || found.first_prompt.is_none()
             || found.model.is_none()
-            || found.branch.is_none()
+            // Only Claude can still supply a branch after the cwd is known.
+            || (self.program == Program::Claude && found.branch.is_none())
     }
 
     fn claude_line(&mut self, value: &Value) {
@@ -1338,19 +1409,42 @@ impl<'w> Reader<'w> {
                 self.found.meta_seen = true;
                 self.found.session_id = text("id").map(str::to_owned);
                 self.found.cwd = Some(text("cwd").and_then(usable_cwd));
+                // Both use version 3 and UUIDv7. These header fields are oh-my-pi's alone.
+                if text("title").is_some()
+                    || text("titleSource").is_some()
+                    || text("origin").is_some()
+                    || text("forkTrigger").is_some()
+                    || value
+                        .get("additionalDirectories")
+                        .is_some_and(Value::is_array)
+                {
+                    self.found.writer = Some(Program::Omp);
+                }
                 if self.found.title.is_none() {
                     self.found.title = text("title").and_then(short);
                 }
             }
             // The latest wins; an empty one takes the name away.
-            "session_info" => self.found.title = text("name").and_then(short),
+            "session_info" => {
+                self.found.writer.get_or_insert(Program::Pi);
+                self.found.title = text("name").and_then(short);
+            }
             "title" | "title_change" => {
+                // Even an empty title slot identifies oh-my-pi.
+                self.found.writer = Some(Program::Omp);
                 if let Some(title) = text("title").and_then(short) {
                     self.found.title = Some(title);
                 }
             }
             "model_change" if self.found.model.is_none() => {
-                self.found.model = text("modelId").or_else(|| text("model")).and_then(short);
+                // pi stores provider and modelId separately; oh-my-pi stores provider/model.
+                if let Some(model) = text("modelId") {
+                    self.found.writer.get_or_insert(Program::Pi);
+                    self.found.model = short(model);
+                } else if let Some(model) = text("model") {
+                    self.found.writer = Some(Program::Omp);
+                    self.found.model = short(model);
+                }
             }
             "message" => {
                 let Some(message) = value.get("message") else {

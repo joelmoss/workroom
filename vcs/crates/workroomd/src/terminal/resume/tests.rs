@@ -137,10 +137,16 @@ fn an_accepted_report_is_the_sessions_record_without_its_arguments() {
 fn a_newer_report_from_its_owner_replaces_the_record_and_a_clear_clears_it() {
     let mut s = state();
     let editor = owner(42, 1);
+    let first = |argv: &[String]| argv.first().cloned();
     for (offset, program) in [(1, "vim"), (2, "nvim")] {
         let report = body(42, NOW, &argv(&[program]));
         s.apply(offset, &report, NOW, |_| checked(editor, &[]));
         assert_eq!(s.redacted().map(|r| r.program), Some(program.into()));
+        assert_eq!(
+            s.reported_argv(editor, first),
+            Some(OwnerReport::Command(program.into()))
+        );
+        assert!(s.reported_argv(owner(42, 2), first).is_none(), "PID reused");
     }
     let clear = body(42, NOW, "clear=1");
     assert_eq!(
@@ -148,6 +154,8 @@ fn a_newer_report_from_its_owner_replaces_the_record_and_a_clear_clears_it() {
         Outcome::Cleared
     );
     assert_eq!(s.redacted(), None);
+    assert_eq!(s.reported_argv(editor, first), Some(OwnerReport::Cleared));
+    assert!(s.reported_argv(owner(42, 2), first).is_none());
 }
 
 #[test]

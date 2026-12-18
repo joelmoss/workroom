@@ -230,6 +230,32 @@ final class AgentAnsweringTests: XCTestCase {
     XCTAssertTrue(request.accessibilityLabel.contains("cut short"))
   }
 
+  func testOhMyPiShowsItsOwnApprovalDialogAndSessionScopeOnce() throws {
+    let summary = "Allow tool: bash Command: npm test"
+    let dialog = "Allow tool: bash\nCommand: npm test"
+    let held = ProgramStatusHeld(
+      id: "approval", program: "omp", tool: "bash", summary: summary,
+      alwaysLabel: "Always allow", alwaysScope: "bash for this session",
+      detail: ProgramStatusHeldDetail(text: dialog))
+    let session = F.session(
+      blocked: [F.record(.blocked, kind: .permission, message: "Approve?", app: "omp")],
+      held: held)
+    let row = F.row(session)
+    XCTAssertEqual(row.rightNow?.text, summary)
+    XCTAssertEqual(row.message, summary)
+    XCTAssertEqual(row.request?.line, summary)
+    guard case .needsYou(let request) = AgentCard(row: row, session: session).content else {
+      return XCTFail("the card must show the approval")
+    }
+    XCTAssertEqual(request.line, summary)
+    XCTAssertEqual(request.command, dialog)
+    let always = try XCTUnwrap(request.answers.first { $0.decision == .always })
+    XCTAssertEqual(
+      AgentAnswerButtons.help(always, programName: row.program.name, key: "2"),
+      "Answer “Always Allow” to Oh My Pi: covers bash for this session (2)")
+    XCTAssertEqual(always.accessibilityLabel, "Always Allow, covers bash for this session")
+  }
+
   /// A detail that only repeats the one-line summary has nothing more to show.
   func testADetailThatRepeatsTheSummaryIsLeftOut() {
     let same = ProgramStatusHeld(

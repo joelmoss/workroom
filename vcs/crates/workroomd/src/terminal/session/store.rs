@@ -708,6 +708,20 @@ impl SessionStore {
         }
     }
 
+    /// Read one live process's authenticated OSC 7577 command. Look up the process
+    /// with no locks held. Only the resume lock is held while inspecting the arguments.
+    pub(crate) fn with_reported_argv<T>(
+        &self,
+        pid: u32,
+        read: impl FnOnce(&[String]) -> Option<T>,
+    ) -> Option<crate::terminal::resume::OwnerReport<T>> {
+        let owner = crate::terminal::process::identity(pid)?;
+        let id = self.session_of_process(i32::try_from(pid).ok()?)?;
+        let resume = Arc::clone(&lock_or_recover(&self.sessions).get(&id)?.resume);
+        let state = lock_or_recover(&resume);
+        state.as_ref()?.reported_argv(owner.into(), read)
+    }
+
     /// Session `id`'s resume state, attachment and shadow, with the map released.
     fn resume_parts(&self, id: SessionId) -> Option<ResumeParts> {
         lock_or_recover(&self.sessions).get(&id).map(|session| {

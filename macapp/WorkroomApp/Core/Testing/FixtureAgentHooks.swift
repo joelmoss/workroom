@@ -5,7 +5,7 @@ import WorkroomDomain
 #if DEBUG
 
   /// A fixture launch's `workroom agent-hooks` (#768): answers as the CLI would on a Mac with
-  /// Claude Code and Codex, keeping whether the hooks are installed in memory, and runs nothing,
+  /// all supported agents, keeping whether the hooks are installed in memory, and runs nothing,
   /// so a UI test's Install installs nothing anywhere. Each answer takes a moment, as the CLI's
   /// does, so the offer's Installing state is on screen long enough to see.
   final class FixtureAgentHooks: @unchecked Sendable {
@@ -31,6 +31,8 @@ import WorkroomDomain
         profiles: [
           .init(agent: .claude, path: home + "/.claude", state: state, changed: changed),
           .init(agent: .codex, path: home + "/.codex", state: state, changed: changed),
+          .init(agent: .pi, path: home + "/.pi/agent", state: state, changed: changed),
+          .init(agent: .omp, path: home + "/.omp/agent", state: state, changed: changed),
         ],
         owners: isInstalled ? [AgentHooksInstaller.thisAppOwner] : [])
     }

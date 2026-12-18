@@ -255,7 +255,7 @@ final class AgentHooksInstallerTests: XCTestCase {
     XCTAssertEqual(installer.programs[.omp], .installed)
     XCTAssertEqual(
       installer.offerContent,
-      .done("Installed for Claude Code, Codex, pi and oh-my-pi.", codexReview: true))
+      .done("Installed for Claude Code, Codex, Pi and Oh My Pi.", codexReview: true))
     installer.dismissOffer()
     XCTAssertEqual(installer.offerContent, .hidden, "closed, and not offered again")
   }
@@ -661,10 +661,10 @@ final class AgentHooksInstallerTests: XCTestCase {
     XCTAssertEqual(L.turnOffTitle(otherOwners: nightly), "Turn off Agents?")
     XCTAssertEqual(
       L.turnOffMessage(otherOwners: nightly),
-      "Workroom Nightly uses Workroom's hooks for Claude Code, Codex, pi and oh-my-pi on this Mac too, so they "
-        + "stay installed here for it. On each host, they're removed unless another app still "
-        + "uses them there. To remove them for every app, cancel and click Remove under Agents. "
-        + "Any request waiting for your answer goes back to its terminal.")
+      "Workroom Nightly uses Workroom's hooks for Claude Code, Codex, Pi and Oh My Pi on this "
+        + "Mac too, so they stay installed here for it. On each host, they're removed unless "
+        + "another app still uses them there. To remove them for every app, cancel and click "
+        + "Remove under Agents. Any request waiting for your answer goes back to its terminal.")
 
     let message = L.turnOffMessage(otherOwners: [
       "cli", "com.developwithstyle.workroom.dev.a", "com.developwithstyle.workroom.dev.b",

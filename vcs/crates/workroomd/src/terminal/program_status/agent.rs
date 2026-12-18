@@ -109,8 +109,8 @@ impl Program {
         match self {
             Program::Claude => "Claude Code",
             Program::Codex => "Codex",
-            Program::Pi => "pi",
-            Program::Omp => "oh-my-pi",
+            Program::Pi => "Pi",
+            Program::Omp => "Oh My Pi",
         }
     }
 
@@ -311,6 +311,12 @@ pub fn apply(
     }
     if let Some(path) = text(payload, "transcript_path", MAX_PATH) {
         agent.transcript_path = Some(path);
+    } else if program.extends()
+        && event == "SessionEnd"
+        && payload.get("transcript_path") == Some(&Value::Null)
+    {
+        // Pi may assign a path at startup but exit before writing the first message.
+        agent.transcript_path = None;
     }
     if let Some(cwd) = text(payload, "cwd", MAX_PATH).filter(|cwd| !cwd.is_empty()) {
         agent.cwd = Some(cwd);

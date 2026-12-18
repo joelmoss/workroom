@@ -1,13 +1,15 @@
 ---
 title: Coding agents
-description: Run Claude Code and Codex in workrooms, see their usage, get help with failed commands, and use voice input.
+description: Run coding agents in workrooms, check usage, get help with failed commands and use voice input.
 ---
 
-Claude Code and Codex are the coding agents Workroom knows about. You run them in a workroom's terminal like any other program, and Workroom adds a few things around them: diagnosis of failed commands, usage meters, alerts when an agent needs you, and microphone access for voice mode.
+You run coding agents in a workroom's terminal like any other program. Workroom can alert you when an agent needs you, show usage, help diagnose failed commands and give voice mode access to the microphone.
 
 ## Run agents in workrooms
 
 Start `claude` or `codex` in a workroom's terminal. Give each agent its own workroom, and they work on separate branches without getting in each other's way. Switch away and the agent keeps running. See [Run agents in parallel](../guides/run-agents-in-parallel.md).
+
+Nightly only. Start Pi with `pi` or Oh My Pi with `omp`. [Agents](agents-view.md) can show their tools and subagents, resume saved conversations and let you answer Oh My Pi approvals. You can also send both programs a prompt with [workroom prompt](../cli/workroom-prompt.md). As with Claude Code and Codex, only you can [approve setup scripts or delete workrooms and projects](../guides/drive-terminals-from-agents-and-scripts.md#what-a-coding-agent-leaves-to-you).
 
 Workroom shows when an agent needs you. See [Notifications](notifications.md#when-a-terminal-needs-you). [Agents](agents-view.md) lists every coding agent in one place, answers their requests and resumes their past conversations.
 

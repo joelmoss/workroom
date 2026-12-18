@@ -5,7 +5,7 @@ Workroom is a native macOS app for working on several branches of a git project 
 ## Naming rules
 
 - **workroom** names the binary, the CLI the app bundles and a host runs; a **command** is `workroom <command>` (`workroom create`, `workroom sessions`). "workroomd" (the Rust daemon's binary before ADR 0078) and "Go CLI" (the CLI before it, retired by #682) survive only as old names: in older code and history, the crate's folder `vcs/crates/workroomd`, and the daemon's file on a host.
-- **Daemon** means the Workroom daemon, the `workroom serve` role, and nothing else (renamed from "the agent" by #525, ADR 0057). Claude and Codex are **coding agents**; names for them say `CodingAgent` (`CodingAgentRunner`, `TerminalCodingAgentManager`). Bare "agent" names nothing: say daemon or coding agent. The retired Swift `workroom-session` is the **legacy session helper**, never a daemon.
+- **Daemon** means the Workroom daemon, the `workroom serve` role, and nothing else (renamed from "the agent" by #525, ADR 0057). Claude Code, Codex, Pi and Oh My Pi are **coding agents**; names for them say `CodingAgent` (`CodingAgentRunner`, `TerminalCodingAgentManager`). Bare "agent" names nothing: say daemon or coding agent. The retired Swift `workroom-session` is the **legacy session helper**, never a daemon.
 - **Host** is the one word for remote compute. Do not call one a machine, a box, a VM or a base. Provider-facing names (boxd and exe.dev call theirs machines and VMs, Railway calls its sandboxes) and older code keep their words; new names say host.
 - **Base** means a base branch only. It no longer names a machine that remote workrooms are derived from.
 - Use the terms below in code, issues, tests and docs. A name that is not here either belongs to one of the contexts below or is a gap to add.
@@ -288,14 +288,14 @@ Putting the bundled Linux `workroom`, with Ghostty's terminfo and shell integrat
 
 ## Coding agents
 
-Owns subscription usage across providers (ADR 0093) and the Claude and Codex features: failure diagnosis, investigating a failed command, banners, the Agents view, tab and panel, and the hooks Workroom installs into them.
+Owns subscription usage across providers (ADR 0093), failure diagnosis, investigating a failed command, banners, the Agents view, tab and panel, and the hooks Workroom installs in coding agents.
 
 **Coding agent**:
-Claude or Codex, the AI coding tool a user runs in a terminal and the app reads or calls.
+An AI coding tool the user runs in a terminal and the app reads or calls, such as Claude Code, Codex, Pi or Oh My Pi.
 _Avoid_: Agent
 
 **Conversation**:
-A coding agent's own record of one chat, named by its id: what Claude and Codex each call a session. It outlives the program that had it, so a later program of the same coding agent can carry it on.
+A **coding agent**'s own record of one chat, named by its id. A saved conversation outlives the program that had it, so the same coding agent can carry it on later.
 _Avoid_: Session (the daemon's term), thread
 
 **Diagnosis**:
@@ -337,9 +337,7 @@ One account as configured in CodexBar. Two entries can represent the same subscr
 can also refer to a different account after a change of login.
 
 **Coding agent profile**:
-The configuration Claude Code or Codex runs with on a host. A Claude profile or Codex profile can
-be the default or a custom one. Several profiles can use the same coding agent account, and a
-profile can change accounts when the user signs in again.
+The default or custom configuration a **coding agent** runs with on a **host**. Several profiles can use the same **coding agent account**, and a profile can change accounts when the user signs in again.
 _Avoid_: Config dir, session (the daemon's term)
 
 **Pane association**:
@@ -348,7 +346,7 @@ running that profile. Several profiles can share an account. Each profile has at
 association, established automatically or by the user.
 
 **Coding agent hooks**:
-The hooks Workroom installs into Claude Code (as a plugin) and Codex (as a hooks entry), on the Mac and every host, once the user turns on Agents in Labs and opts in to them. Turning Agents off removes them everywhere. Each is a fixed `workroom hook claude` or `workroom hook codex` command that reports what the coding agent is doing to the daemon through the terminal API, and its permission hook holds requests for Workroom to answer (ADR 0084). Not the project's setup and teardown scripts.
+The plugin for Claude Code and Codex and the extension for Pi and Oh My Pi that the user can install together from Agents in Labs (ADR 0084). They report what the **coding agent** is doing and let Workroom answer requests from Claude Code, Codex and Oh My Pi.
 _Avoid_: Hooks (alone), Workroom hooks, project hooks
 
 **Agents view**:

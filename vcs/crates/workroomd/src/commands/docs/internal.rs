@@ -779,17 +779,19 @@ const SERVICES: &[JsonService] = &[
             Request {
                 method: "transcripts",
                 shape: "Optional `cwd` (one path) or `under` (paths), optional `limit` (200 by \
-                        default, at most 1000) → `{transcripts, truncated, pending?}`: the past Claude \
-                        Code and Codex conversations in their own transcripts on the daemon's \
-                        machine whose recorded cwd is `cwd`, or is or is inside one of `under`, \
-                        or any, newest first. Each row: `program`, `sessionId`, `cwd`, `branch`, \
-                        `model`, `title`, `messages`, `messagesCapped`, `firstPrompt`, \
-                        `updatedAt` (ms), `transcriptPath`, `configDir` or `codexHome` when not \
-                        the default, `resume` `{argv, env}`, run in `cwd`, and `running` when a \
-                        live program holds the conversation now: `{pid, session?}` with the \
-                        Workroom terminal session `session` it runs in, or `{}` for a Codex \
-                        thread whose process wasn't found (absent: not known to run; worked out \
-                        for each reply, never cached, and left out of a reply whose 2 s wait for it ran out). `truncated` says \
+                        default, at most 1000) → `{transcripts, truncated, pending?}`: Claude Code \
+                        and Codex conversations recorded on the daemon's machine, newest first. \
+                        The recorded folder must match `cwd` or be at or under a path in `under`. \
+                        With neither, all folders match. Each row: `program`, `sessionId`, `cwd`, \
+                        `branch`, `model`, `title`, `messages`, `messagesCapped`, `firstPrompt`, \
+                        `updatedAt` (ms), `transcriptPath`, `configDir` or `codexHome` for a \
+                        nondefault profile, and `resume` `{argv, env}` to run in `cwd`. \
+                        Nightly only. Pi and Oh My Pi conversations are included too. For a \
+                        nondefault agent folder, `agentDir` and `PI_CODING_AGENT_DIR` in the \
+                        resume environment name that folder. A live conversation has `running`: \
+                        `{pid, session?}` with the Workroom terminal session it runs in, or `{}` \
+                        without a known process. Absent means not known to run. The daemon checks on each \
+                        reply and omits `running` if the check takes over 2 s. `truncated` says \
                         older ones may exist. A path matches as given and as it resolves \
                         through symlinks. One scan runs at a time: a request joins its scope's, and \
                         one not done in 20 s gets the rows found so far with `truncated` and \
@@ -797,8 +799,8 @@ const SERVICES: &[JsonService] = &[
                         for any more is dropped; with 8 scans queued it is `busy`. Malformed \
                         fields are `unsupported`, as an \
                         older daemon answers the method.",
-                app: "The Agents tab's Ended group, and its Refresh; a pending reply shows \
-                      Looking… and is asked again.",
+                app: "The Agents tab's Ended and Running elsewhere groups. The tab refreshes \
+                      every 30 s while open and sooner while it shows Looking… for a pending reply.",
             },
         ],
         request_types: &[],
@@ -875,8 +877,8 @@ const HIDDEN: &[(&str, &str)] = &[
     ),
     (
         "agent-hooks",
-        "Settings ▸ Labs ▸ Agents, and each host's bootstrap, to install, remove or check the \
-         hooks plugin for Claude Code and Codex, and the extension for pi and oh-my-pi.",
+        "Settings ▸ Labs ▸ Agents and each host's bootstrap. Nightly only. The same install, \
+         removal and status check also cover the shared extension for Pi and Oh My Pi.",
     ),
     (
         "claim-provisioned",
@@ -885,9 +887,9 @@ const HIDDEN: &[(&str, &str)] = &[
     ("delete-project", "Removing a project."),
     (
         "hook",
-        "Every hook entry Coding Agents installs in Claude Code and Codex (`claude` or `codex`), \
-         and the extension it installs in pi and oh-my-pi (`pi` or `omp`), to report each event \
-         to the session's daemon. Experimental, behind Settings ▸ Labs.",
+        "The hooks installed in Claude Code and Codex (`claude` or `codex`) through Settings ▸ \
+         Labs ▸ Agents. Nightly only. The extension for Pi and Oh My Pi (`pi` or `omp`) also \
+         reports events this way.",
     ),
     (
         "host",
@@ -1122,10 +1124,9 @@ const STREAM_EVENTS: &[StreamEvent] = &[
             ),
             (
                 "agent",
-                "What the session's coding agent last told its hooks, as the agent table below \
-                 says, or null until the first report. Experimental, behind Settings ▸ Labs: only \
-                 a session whose Claude Code or Codex runs Workroom's hooks, or whose pi or \
-                 oh-my-pi runs Workroom's extension, has one. Carried by a hand-off.",
+                "The coding agent's latest hook report, as the agent table below describes, or \
+                 null until the first report. Experimental, behind Settings ▸ Labs. Carried by \
+                 a hand-off.",
             ),
             (
                 "held",
@@ -1195,9 +1196,10 @@ const STREAM_EVENTS: &[StreamEvent] = &[
     },
     StreamEvent {
         heading: "ProgramStatus `status` agent",
-        says: "A `status` event's `agent`: what the session's coding agent last told the hooks \
-               Workroom installs in Claude Code and Codex, or the extension it installs in pi \
-               and oh-my-pi (`workroom hook`, through the terminal API's `session.hook`). It adds detail to the records and never makes a mark. It \
+        says: "A `status` event's `agent` adds detail to the program's own records. Workroom's \
+               hooks for Claude Code and Codex report through `workroom hook` and the terminal \
+               API's `session.hook`. Nightly only. The extension for Pi and Oh My Pi reports \
+               through the same API. The daemon \
                follows the session's outermost conversation: another conversation's reports (a \
                `claude -p` or `codex exec` the agent runs through its shell) are ignored until \
                the kept one ends (`SessionEnd`), its program exits, or the shell's prompt comes \
@@ -1207,11 +1209,19 @@ const STREAM_EVENTS: &[StreamEvent] = &[
                `reportedAt` sends no event. Texts are made safe as a record's message is.",
         read: || struct_fields(AGENT_SOURCE, "Agent"),
         fields: &[
-            ("program", "`claude` or `codex`."),
-            ("sessionId", "The program's own id for the conversation."),
+            (
+                "program",
+                "`claude` or `codex`. Nightly only. Pi reports `pi` and Oh My Pi reports `omp`.",
+            ),
+            (
+                "sessionId",
+                "The program's own id for the conversation. Nightly only. Pi and Oh My Pi \
+                 report an empty string until they save the conversation.",
+            ),
             (
                 "transcriptPath",
-                "Where the program writes the conversation's transcript; null from Codex.",
+                "Where the program writes the conversation's transcript; null from Codex. \
+                 Nightly only. Also null for unsaved Pi and Oh My Pi conversations.",
             ),
             (
                 "cwd",
@@ -1256,10 +1266,10 @@ const STREAM_EVENTS: &[StreamEvent] = &[
     },
     StreamEvent {
         heading: "ProgramStatus `status` held",
-        says: "A `status` event's `held`: the permission request or question a coding agent's \
-               `PermissionRequest` hook, or Workroom's extension for an approval oh-my-pi asks \
-               for, asked Workroom to hold (the terminal API's \
-               `session.hold`), until `answer` answers it or it ends with no decision. It ends \
+        says: "A `status` event's `held` is the permission request or question a \
+               `PermissionRequest` hook asked Workroom to hold through `session.hold`. \
+               Nightly only. The Oh My Pi extension can also hold an approval. \
+               `answer` returns a decision to the hook. A hold ends without a decision \
                when the terminal answers it (program status leaves `blocked`, or the tool's \
                `PostToolUse` or `PostToolUseFailure` arrives), a newer request replaces it, its \
                hook goes, no app is left to answer, `release`, or its deadline. Texts are made \
@@ -1271,7 +1281,10 @@ const STREAM_EVENTS: &[StreamEvent] = &[
                 "Names this request, for `answer`; random, so one from before a hand-off never \
                  answers the next.",
             ),
-            ("program", "`claude`, `codex` or `omp`."),
+            (
+                "program",
+                "`claude` or `codex`. Nightly only. Oh My Pi approvals use `omp`.",
+            ),
             (
                 "sessionId",
                 "The conversation that asked (its `session_id`), or null when it named none. It \
@@ -1285,7 +1298,8 @@ const STREAM_EVENTS: &[StreamEvent] = &[
             ),
             (
                 "summary",
-                "One line: the tool's summary, as the agent table's, or the question.",
+                "One line: the tool's summary, as the agent table's, or the question. Nightly \
+                 only. Oh My Pi supplies the short text of its approval dialog.",
             ),
             (
                 "kind",
@@ -1304,9 +1318,10 @@ const STREAM_EVENTS: &[StreamEvent] = &[
             (
                 "alwaysLabel",
                 "What the Always allow button says, or null when it isn't offered: `Always \
-                 allow` for Claude Code's rules, for Codex and for oh-my-pi's approval of a \
-                 tool for the session, `Allow all edits` for Claude \
-                 Code's switch to accepting edits. It allows for this session only.",
+                 allow` for Claude Code's rules and for Codex, `Allow all edits` for Claude \
+                 Code's switch to accepting edits. It allows for this session only. Nightly only. \
+                 Oh My Pi offers `Always allow` when its dialog lets you approve a tool for \
+                 the session.",
             ),
             (
                 "alwaysScope",
@@ -1316,18 +1331,18 @@ const STREAM_EVENTS: &[StreamEvent] = &[
                  it writes them, joined with \", \" (such as `Bash(git commit:*)` or \
                  `WebFetch(domain:example.com)`), or `every edit this session` for Allow all \
                  edits, with `; access to <directories>` when it adds any. Rules past 2 KiB are \
-                 counted (`, and 2 more`), never left out unsaid. For oh-my-pi, its own label \
-                 for approving the tool for the session, less the verb (such as `bash for this \
-                 session`).",
+                 counted (`, and 2 more`), never left out unsaid. Nightly only. Oh My Pi uses \
+                 its label for approving the tool for the session without the leading verb \
+                 (for example, `bash for this session`).",
             ),
             (
                 "detail",
                 "The request's full text, `{text, truncated}`, or null when the summary says it \
                  all (a question): a shell command whole; an edit's path, then what it replaces \
                  and with what; a write's path, then its content; an `apply_patch` patch; any \
-                 other tool's input as indented JSON. For oh-my-pi, the text of its own approval \
-                 dialog: the tool, why it asks and the call's details. Line breaks are kept; it \
-                 is cut at 16 KiB on a character boundary, `truncated` saying so.",
+                 other tool's input as indented JSON. Line breaks are kept. The text is cut at \
+                 16 KiB on a character boundary, `truncated` saying so. Nightly only. Oh My Pi \
+                 supplies its approval dialog's text: the tool, why it asks and the call's details.",
             ),
             (
                 "at",
@@ -1922,6 +1937,32 @@ mod tests {
             assert_eq!(read, described, "{}", each.heading);
         }
         assert!(page().contains("| `exitCode` |"));
+    }
+
+    /// The two program rows differ: a coding agent can report without ever holding a request.
+    #[test]
+    fn documented_programs_match_reports_and_holds() {
+        use crate::terminal::program_status::agent::Program;
+
+        let page = page();
+        for (event, held) in [("agent", false), ("held", true)] {
+            let heading = format!("### ProgramStatus `status` {event}\n");
+            let row = page
+                .split_once(&heading)
+                .unwrap()
+                .1
+                .lines()
+                .take_while(|line| !line.starts_with("### "))
+                .find(|line| line.starts_with("| `program` |"))
+                .unwrap();
+            for program in Program::ALL {
+                assert_eq!(
+                    row.contains(&format!("`{}`", program.name())),
+                    !held || program.holds(),
+                    "{event}.program: {row}"
+                );
+            }
+        }
     }
 
     /// The numbers the page quotes are the constants they name.

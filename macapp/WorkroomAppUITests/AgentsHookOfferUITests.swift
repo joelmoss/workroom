@@ -1,6 +1,6 @@
 import XCTest
 
-/// The Agents tab's offer of Workroom's hooks for Claude Code and Codex (#768), with the lab on
+/// The Agents tab's offer of Workroom's coding agent hooks (#768), with the lab on
 /// and no coding agents, so it shows in the tab's empty state. The fixture fakes `workroom
 /// agent-hooks` (`FixtureAgentHooks`), so Install installs nothing anywhere. Run in a VM (`make
 /// app-uitest-vm`).
@@ -66,15 +66,16 @@ final class AgentsHookOfferUITests: XCTestCase {
     let text = offer.descendants(matching: .any)["agents.hookOffer.text"]
     XCTAssertEqual(
       words(text),
-      "See what each coding agent is doing: install Workroom's hooks for Claude Code, Codex, pi and "
-        + "oh-my-pi.")
+      "Install Workroom's hooks to see what Claude Code, Codex, Pi and Oh My Pi are doing. "
+        + "With Workroom's extension, Oh My Pi waits for the full task before starting any "
+        + "subagent in a batch.")
 
     element("agents.hookOffer.install").click()
     let done = element("agents.hookOffer.done")
     XCTAssertTrue(done.waitForExistence(timeout: 5), "installed")
     XCTAssertFalse(offer.exists, "the offer goes")
     let said = words(done.descendants(matching: .any)["agents.hookOffer.text"])
-    XCTAssertTrue(said.contains("Installed for Claude Code and Codex."), said)
+    XCTAssertTrue(said.contains("Installed for Claude Code, Codex, Pi and Oh My Pi."), said)
     XCTAssertTrue(said.contains("/hooks"), "Codex's review is said: \(said)")
 
     element("agents.hookOffer.close").click()

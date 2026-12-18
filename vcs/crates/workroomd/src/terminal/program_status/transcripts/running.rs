@@ -27,7 +27,11 @@
 //!   home and cwd, only where those hold as many held threads as clients ([`match_codex`]). One
 //!   with no client, or in a place where the counts differ, is `running: {}`. A client alone never marks a row whose lock isn't held. A
 //!   Codex too old to keep writer locks (no `thread-writer-locks`) gets no `running`.
-//! - **pi and oh-my-pi**: nothing of theirs is read for this yet, so their rows get no `running`.
+//! - **Pi and Oh My Pi**: a live owner's OSC 7577 command names its current conversation, even
+//!   after a session switch. Oh My Pi takes a lease on a session's first write
+//!   ([`omp_lease_held`]). Pi opens its file only for a write and Node can overwrite all of argv
+//!   with `pi`: use a visible session argument, else only files in that profile and cwd written
+//!   during the process's lifetime. Don't direct the user to a guessed terminal ([`match_pi`]).
 //! - **`session`**: the Workroom terminal session the pid runs in, by its ancestry
 //!   (`SessionStore::session_of_process`).
 
@@ -42,7 +46,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Roots, is_uuid};
+use super::{Program, Roots, is_uuid};
+use crate::terminal::process;
 use crate::util::flock;
 
 /// The largest Claude sessions file read.
@@ -429,6 +434,361 @@ pub fn match_codex(rows: &[CodexRow], clients: &[CodexClient]) -> HashMap<usize,
     out
 }
 
+/// The command, direct or under Node/Bun (including the resolved npm entry point). Pi's
+/// `process.title = "pi"` also leaves `pi` alone in argv, without the script or its flags.
+fn pi_command(argv: &[String]) -> Option<(Program, &[String])> {
+    // A reported script need not still exist (an upgrade may have moved it).
+    let at = process::program_index(argv, &|_| true)?;
+    if at != 0 && !matches!(Path::new(&argv[0]).file_name()?.to_str()?, "node" | "bun") {
+        return None;
+    }
+    let path = Path::new(&argv[at]);
+    let program = match path.file_name()?.to_str()? {
+        "pi" | "pi-rpc" => Program::Pi,
+        "omp" => Program::Omp,
+        "cli.js" | "cli.ts" if at > 0 => {
+            let path = &argv[at];
+            if path.contains("/@oh-my-pi/pi-coding-agent/") {
+                Program::Omp
+            } else if path.contains("/@earendil-works/pi-coding-agent/")
+                || path.contains("/@mariozechner/pi-coding-agent/")
+            {
+                Program::Pi
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    Some((program, &argv[at + 1..]))
+}
+
+/// The selector in an authenticated OSC 7577 command. Pi's `getResumeArgs` puts its
+/// directory overrides first, then `--session`; omp's `buildResumeArgv` puts `--restore`
+/// immediately after its launcher. Neither searches later flags or prompt text.
+pub(crate) fn reported(argv: &[String]) -> Option<(Program, String)> {
+    let (program, args) = pi_command(argv)?;
+    let mut words = args.iter().map(String::as_str);
+    loop {
+        match (program, words.next()?) {
+            (Program::Pi, "--agent-dir" | "--session-dir") => {
+                words.next()?;
+            }
+            (Program::Pi, "--session") | (Program::Omp, "--restore") => {
+                let session = words.next()?;
+                return (is_uuid(session) || Path::new(session).is_absolute())
+                    .then(|| (program, session.to_owned()));
+            }
+            _ => return None,
+        }
+    }
+}
+
+/// `FileSessionStorage.claimSession` in omp 19.4.8 uses `file-lock.ts`'s `<id>.lock`
+/// sidecar, shared across profiles. These files are *never removed*. F_GETLK observes
+/// Linux's OFD write lock and Darwin's flock without taking a lock, even transiently:
+/// a concurrent claim that lost to our probe would fork the conversation.
+fn omp_lease_held(path: &Path) -> bool {
+    use std::os::fd::AsRawFd;
+    let Ok(file) = open_existing(path) else {
+        return false;
+    };
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    // SAFETY: flock consists of integer fields. Zero start and length cover the whole file.
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = libc::F_RDLCK as _;
+    // SAFETY: the descriptor and the initialized, writable flock are live throughout fcntl.
+    let result = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &raw mut lock) };
+    result == 0 && lock.l_type == libc::F_WRLCK as libc::c_short
+}
+
+type LiveReport = crate::terminal::resume::OwnerReport<(Program, String)>;
+
+enum PiTarget {
+    /// The program's current report, or an explicit path opened by Pi.
+    Exact(Program, String),
+    /// Only corroborates a held lease. An omp launcher's argv can outlive a session switch.
+    OmpLaunch(String),
+    /// Pi's id lookup is local: a hit in another project prompts to *fork* it.
+    Local {
+        agent_dir: PathBuf,
+        cwd: PathBuf,
+        id: Option<String>,
+        started_ms: Option<u64>,
+    },
+}
+
+fn pi_target(
+    program: Program,
+    args: &[String],
+    cwd: &str,
+    home: &str,
+    env: &dyn Fn(&str) -> Option<String>,
+    started_ms: Option<u64>,
+) -> Option<PiTarget> {
+    let mut session = None;
+    let mut profile = None;
+    let mut words = args.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        match word {
+            "--" => break,
+            "--no-session" | "--export" | "--help" | "-h" | "--version" | "-v"
+            | "--list-models" | "--fork" => return None,
+            "--agent-dir" => profile = Some(words.next()?.to_owned()),
+            "--session" | "--session-id" => session = Some(words.next()?),
+            "--restore" | "--resume" | "-r" if program == Program::Omp => {
+                session = Some(words.next()?);
+            }
+            "--session-dir" => return None,
+            // Values can themselves look like a session flag.
+            "--system-prompt"
+            | "--append-system-prompt"
+            | "--name"
+            | "-n"
+            | "--extension"
+            | "-e"
+            | "--model"
+            | "--provider"
+            | "--api-key"
+            | "--theme"
+            | "--skill"
+            | "--prompt-template" => {
+                words.next()?;
+            }
+            _ => {}
+        }
+    }
+    let resolve = |value: &str| match Path::new(value).strip_prefix("~") {
+        Ok(rest) => Path::new(home).join(rest),
+        Err(_) => Path::new(cwd).join(value),
+    };
+    if let Some(value) = session
+        && !is_uuid(value)
+    {
+        if !value.contains('/') && !value.ends_with(".jsonl") {
+            return None;
+        }
+        let path = canonical(&resolve(value))
+            .into_os_string()
+            .into_string()
+            .ok()?;
+        return Some(if program == Program::Omp {
+            PiTarget::OmpLaunch(path)
+        } else {
+            PiTarget::Exact(program, path)
+        });
+    }
+    if program == Program::Omp {
+        return Some(PiTarget::OmpLaunch(session?.into()));
+    }
+    if env("PI_CODING_AGENT_SESSION_DIR").is_some_and(|value| !value.is_empty()) {
+        return None;
+    }
+    let agent_dir = profile
+        .or_else(|| env(program.variable()))
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| resolve(&dir))
+        .unwrap_or_else(|| program.default_profile(Path::new(home)));
+    Some(PiTarget::Local {
+        agent_dir: canonical(&agent_dir),
+        cwd: PathBuf::from(cwd),
+        id: session.map(str::to_owned),
+        started_ms,
+    })
+}
+
+fn text<'a>(row: &'a Value, key: &str) -> Option<&'a str> {
+    row.get(key)?.as_str()
+}
+
+impl PiTarget {
+    fn matches(&self, row: &Value, default: &Path) -> bool {
+        let program = text(row, "program");
+        let id = text(row, "sessionId");
+        let names = |owner: Program, selector: &str| {
+            program == Some(owner.name())
+                && (id == Some(selector) || text(row, "transcriptPath") == Some(selector))
+        };
+        match self {
+            Self::Exact(owner, selector) => names(*owner, selector),
+            Self::OmpLaunch(selector) => names(Program::Omp, selector),
+            Self::Local {
+                agent_dir,
+                cwd,
+                id: selected,
+                started_ms,
+            } => {
+                if program != Some("pi") || text(row, "cwd").map(Path::new) != Some(cwd) {
+                    return false;
+                }
+                let current = match selected {
+                    Some(selected) => id == Some(selected),
+                    None => started_ms.is_some_and(|started| {
+                        row.get("updatedAt")
+                            .and_then(Value::as_u64)
+                            .is_some_and(|updated| updated >= started)
+                    }),
+                };
+                let dir = text(row, "agentDir").map_or(default, Path::new);
+                current && (dir == agent_dir || canonical(dir) == *agent_dir)
+            }
+        }
+    }
+}
+
+/// A named session never joins the cwd pool, even when outside this reply. If several files
+/// could belong to one Pi or several Pis to one file, avoid a second Resume but omit the pid.
+fn match_pi(
+    rows: &[Value],
+    default: &Path,
+    clients: &[(u32, PiTarget)],
+    out: &mut HashMap<usize, Option<u32>>,
+) {
+    // A second Pi in the project, or omp's restart supervisor with its original argv,
+    // must not take a row that already has a current owner.
+    for fallback in [false, true] {
+        let mut possible = HashMap::new();
+        for (pid, target) in clients {
+            let weak = matches!(
+                target,
+                PiTarget::OmpLaunch(_) | PiTarget::Local { id: None, .. }
+            );
+            if weak != fallback {
+                continue;
+            }
+            let mut matches = rows.iter().enumerate().filter_map(|(index, row)| {
+                match target {
+                    PiTarget::OmpLaunch(_) if out.get(&index) != Some(&None) => return None,
+                    PiTarget::Local { id: None, .. } if out.contains_key(&index) => return None,
+                    _ => {}
+                }
+                target.matches(row, default).then_some(index)
+            });
+            let Some(first) = matches.next() else {
+                continue;
+            };
+            let mut rest = matches.peekable();
+            let unique = rest.peek().is_none();
+            for index in std::iter::once(first).chain(rest) {
+                possible
+                    .entry(index)
+                    .and_modify(|owner| *owner = None)
+                    .or_insert(unique.then_some(*pid));
+            }
+        }
+        out.extend(possible);
+    }
+}
+
+/// Resolve symlinks only after releasing the session's resume lock.
+fn reported_target(program: Program, report: LiveReport) -> Option<PiTarget> {
+    let LiveReport::Command((owner, mut selector)) = report else {
+        return None;
+    };
+    if owner != program {
+        return None;
+    }
+    if Path::new(&selector).is_absolute() {
+        selector = canonical(Path::new(&selector))
+            .into_os_string()
+            .into_string()
+            .ok()?;
+    }
+    Some(PiTarget::Exact(owner, selector))
+}
+
+fn find_pi(
+    rows: &[Value],
+    roots: &Roots,
+    table: &[wr_exec::Process],
+    resume_of: &dyn Fn(u32) -> Option<LiveReport>,
+    out: &mut HashMap<usize, Option<u32>>,
+) {
+    let Some((default, _)) = roots.pi.iter().find(|(_, default)| *default) else {
+        return;
+    };
+    let mut bases = HashSet::new();
+    let has_omp = rows.iter().any(|row| text(row, "program") == Some("omp"));
+    if has_omp
+        && let Some((agent, _)) = roots.omp.iter().find(|(_, default)| *default)
+        && let Some(base) = agent.parent()
+    {
+        bases.insert(base.to_owned());
+    }
+    let mut clients = Vec::new();
+    for entry in table {
+        if !matches!(
+            entry.name.as_str(),
+            "pi" | "pi-rpc" | "omp" | "node" | "bun"
+        ) {
+            continue;
+        }
+        let Some(argv) = process::arguments(entry.pid) else {
+            continue;
+        };
+        let Some((program, args)) = pi_command(&argv) else {
+            continue;
+        };
+        let Ok(pid) = u32::try_from(entry.pid) else {
+            continue;
+        };
+        if process::identity(pid).is_none_or(|owner| owner.uid != crate::util::euid()) {
+            continue;
+        }
+        // Check the authenticated owner before requiring the original environment or cwd.
+        // The session may have moved, and on macOS some processes hide their environment.
+        if let Some(report) = resume_of(pid) {
+            if let Some(target) = reported_target(program, report) {
+                clients.push((pid, target));
+            }
+            // A clear means /new has left the old conversation. Don't rediscover it
+            // from an earlier write by this same process.
+            continue;
+        }
+        let env = |key: &str| process::environment_variable(entry.pid, key);
+        let Some(home) = env("HOME").filter(|home| Path::new(home).is_absolute()) else {
+            continue;
+        };
+        if has_omp && program == Program::Omp {
+            // getSessionOwnersDir uses the base state root, *not* PI_CODING_AGENT_DIR.
+            let config = env("PI_CONFIG_DIR").filter(|dir| !dir.is_empty());
+            bases.insert(Path::new(&home).join(config.as_deref().unwrap_or(".omp")));
+            if let Some(state) = env("XDG_STATE_HOME").filter(|dir| Path::new(dir).is_absolute()) {
+                bases.insert(Path::new(&state).join("omp"));
+            }
+        }
+        let Some(cwd) = process::working_directory(entry.pid) else {
+            continue;
+        };
+        let started_ms = if program == Program::Pi {
+            wr_exec::started_unix_ms(entry.started)
+        } else {
+            None
+        };
+        if let Some(target) = pi_target(program, args, &cwd, &home, &env, started_ms) {
+            clients.push((pid, target));
+        }
+    }
+
+    for base in bases {
+        let owners = base.join("run/session-owners");
+        if !owners.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        for (index, row) in rows.iter().enumerate() {
+            if text(row, "program") == Some("omp")
+                && let Some(id) = text(row, "sessionId").filter(|id| is_uuid(id))
+                && omp_lease_held(&owners.join(format!("{id}.lock")))
+            {
+                out.insert(index, None);
+            }
+        }
+    }
+    match_pi(rows, default, &clients, out);
+}
+
 /// Sets each running row's `running` in `reply`, `session` from `session_of`, adding at most
 /// `room` bytes.
 pub fn apply(
@@ -476,10 +836,14 @@ static ANNOTATING: AtomicBool = AtomicBool::new(false);
 /// roots, on a thread of its own ([`off_the_reply_path`]), so a profile on a hung mount never
 /// holds the thread that replies. The reply goes without `running` when that thread is still
 /// busy with an earlier reply, takes past [`ANNOTATE_WAIT`], or fails.
-pub fn annotate(reply: &mut Value, session_of: impl Fn(u32) -> Option<String> + Send + 'static) {
+pub(crate) fn annotate(
+    reply: &mut Value,
+    session_of: impl Fn(u32) -> Option<String> + Send + 'static,
+    resume_of: impl Fn(u32) -> Option<LiveReport> + Send + 'static,
+) {
     off_the_reply_path(reply, &ANNOTATING, ANNOTATE_WAIT, move |reply| {
         if let Some(roots) = Roots::from_env() {
-            let running = find_running(reply, &roots);
+            let running = find_running(reply, &roots, &resume_of);
             apply(reply, &running, &session_of, ROOM);
         }
     });
@@ -530,19 +894,19 @@ fn off_the_reply_path(
     }
 }
 
-/// The running rows of `reply`, by index: Claude's from their sessions files, Codex's from
-/// their writer locks and clients.
-fn find_running(reply: &Value, roots: &Roots) -> HashMap<usize, Option<u32>> {
+/// The running rows of `reply`, by index, sharing one process snapshot across programs.
+fn find_running(
+    reply: &Value,
+    roots: &Roots,
+    resume_of: &dyn Fn(u32) -> Option<LiveReport>,
+) -> HashMap<usize, Option<u32>> {
     let mut out = HashMap::new();
     let Some(rows) = reply.get("transcripts").and_then(Value::as_array) else {
         return out;
     };
-    let text = |row: &Value, key: &str| row.get(key).and_then(Value::as_str).map(str::to_string);
-    let program = |row: &Value| text(row, "program");
-
     if rows
         .iter()
-        .any(|row| program(row).as_deref() == Some("claude"))
+        .any(|row| text(row, "program") == Some("claude"))
     {
         let sessions: Vec<ClaudeSession> = roots
             .claude
@@ -551,8 +915,8 @@ fn find_running(reply: &Value, roots: &Roots) -> HashMap<usize, Option<u32>> {
             .collect();
         let live = claude_running(&sessions, &alive);
         for (index, row) in rows.iter().enumerate() {
-            if program(row).as_deref() == Some("claude")
-                && let Some(pid) = text(row, "sessionId").and_then(|id| live.get(&id).copied())
+            if text(row, "program") == Some("claude")
+                && let Some(pid) = text(row, "sessionId").and_then(|id| live.get(id).copied())
             {
                 out.insert(index, Some(pid));
             }
@@ -567,7 +931,7 @@ fn find_running(reply: &Value, roots: &Roots) -> HashMap<usize, Option<u32>> {
     let mut probed: HashMap<PathBuf, Locks> = HashMap::new();
     let mut held: Vec<CodexRow> = Vec::new();
     for (index, row) in rows.iter().enumerate() {
-        if program(row).as_deref() != Some("codex") {
+        if text(row, "program") != Some("codex") {
             continue;
         }
         let (Some(id), Some(cwd)) = (text(row, "sessionId"), text(row, "cwd")) else {
@@ -584,20 +948,29 @@ fn find_running(reply: &Value, roots: &Roots) -> HashMap<usize, Option<u32>> {
             .entry(home.clone())
             .or_insert_with(|| probe_locks(&home));
         if let Locks::Held(ids) = locks
-            && ids.contains(&id)
+            && ids.contains(id)
         {
             held.push(CodexRow {
                 index,
-                id,
+                id: id.to_owned(),
                 home,
-                cwd: canonical(Path::new(&cwd)),
+                cwd: canonical(Path::new(cwd)),
                 updated_at: row.get("updatedAt").and_then(Value::as_u64).unwrap_or(0),
             });
         }
     }
-    if !held.is_empty() {
-        let clients = codex_clients(default_home.as_deref());
-        out.extend(match_codex(&held, &clients));
+    let pi = rows
+        .iter()
+        .any(|row| matches!(text(row, "program"), Some("pi" | "omp")));
+    if pi || !held.is_empty() {
+        let table = wr_exec::processes();
+        if pi {
+            find_pi(rows, roots, &table, resume_of, &mut out);
+        }
+        if !held.is_empty() {
+            let clients = codex_clients(&table, default_home.as_deref());
+            out.extend(match_codex(&held, &clients));
+        }
     }
     out
 }
@@ -617,9 +990,7 @@ fn alive(pid: u32) -> Option<Alive> {
 /// The live `codex` clients on this machine: processes named `codex` running no subcommand
 /// that holds no conversation, and not started by another such `codex`. A client's home is its
 /// `CODEX_HOME`, else its `$HOME/.codex`, else `default_home`.
-fn codex_clients(default_home: Option<&Path>) -> Vec<CodexClient> {
-    use crate::terminal::process;
-    let table = wr_exec::processes();
+fn codex_clients(table: &[wr_exec::Process], default_home: Option<&Path>) -> Vec<CodexClient> {
     let mut found: Vec<(i32, i32, CodexClient)> = Vec::new();
     for entry in table.iter().filter(|entry| entry.name == "codex") {
         let Some(argv) = process::arguments(entry.pid) else {

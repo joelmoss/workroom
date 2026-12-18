@@ -926,7 +926,7 @@ fn pi_and_oh_my_pi_conversations_are_listed_with_their_fields() {
     let omp_lines = vec![
         json!({"type": "title", "v": 1, "title": "Tidy the parser  ", "updatedAt": "2026-12-01T10:00:00.000Z", "pad": "   "}),
         json!({"type": "session", "id": OMP_ONE, "cwd": "/work/other/", "title": "an older title"}),
-        json!({"type": "model_change", "modelId": "gpt-6-luna"}),
+        json!({"type": "model_change", "model": "openai/gpt-6-luna"}),
         json!({"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": "Tidy the parser"}]}}),
         json!({"type": "message", "message": {"role": "assistant", "content": [{"type": "text", "text": "Done."}], "model": "ignored-after-the-first"}}),
     ];
@@ -969,7 +969,7 @@ fn pi_and_oh_my_pi_conversations_are_listed_with_their_fields() {
     assert_eq!(row_omp["program"], "omp");
     assert_eq!(row_omp["cwd"], "/work/other");
     assert_eq!(row_omp["title"], "Tidy the parser");
-    assert_eq!(row_omp["model"], "gpt-6-luna");
+    assert_eq!(row_omp["model"], "openai/gpt-6-luna");
     assert_eq!(row_omp["firstPrompt"], "Tidy the parser");
     assert_eq!(row_omp["messages"], 2);
     assert_eq!(row_omp["transcriptPath"], *omp_path.to_string_lossy());
@@ -1000,10 +1000,6 @@ fn the_agent_folder_variable_is_a_root_for_pi_and_oh_my_pi_and_names_the_resume(
     assert_eq!(roots.clone().with_agent_dir(Some("relative".into())), roots);
 
     let named = roots.clone().with_agent_dir(Some(alt.clone()));
-    assert_eq!(named.pi[0], (alt.clone(), false));
-    assert_eq!(named.omp[0], (alt.clone(), false));
-    assert_eq!(named.pi[1], (home.join(".pi/agent"), true));
-    // Both programs read the one folder, so the session is each one's; pi's is walked first.
     let reply = list(&request(json!({})), &named, &Cache::new());
     let row = row(&reply, PI_ONE);
     let shown = alt.to_string_lossy();
@@ -1020,8 +1016,181 @@ fn the_agent_folder_variable_is_a_root_for_pi_and_oh_my_pi_and_names_the_resume(
             ..Profiles::default()
         },
     );
-    assert_eq!(recorded.pi, [(home.join(".pi/agent"), true), (alt, false)]);
-    assert!(recorded.omp.iter().all(|(_, is_default)| *is_default));
+    let reply = list(&request(json!({})), &recorded, &Cache::new());
+    assert_eq!(reply["transcripts"][0], *row);
+}
+
+/// Value: protects=both programs' conversations in one agent folder, scoped and unscoped;
+/// fails_when=pi's folder filter drops oh-my-pi sessions or the root picks one executable
+/// for every session; why_new=the same cwd can have sessions from both programs; seam=none
+#[test]
+fn shared_agent_folders_are_scoped_by_cwd_and_resume_each_sessions_own_program() {
+    let (_scratch, home) = empty_home("shared-agent");
+    let alt = home.join("shared");
+    let cwd = "/work/app";
+    // Outside home and tmp, both use the same absolute folder encoding. Even an untitled
+    // oh-my-pi session starts with a title slot.
+    let mut omp = pi_lines(OMP_ONE, cwd, "untitled");
+    omp.insert(
+        0,
+        json!({"type":"title","v":1,"title":"","updatedAt":"2026-12-01T10:00:00.000Z","pad":" "}),
+    );
+    pi_session(&alt, "--work-app--", OMP_ONE, &omp, 10);
+    pi_session(
+        &alt,
+        "--work-app--",
+        PI_ONE,
+        &pi_lines(PI_ONE, cwd, "pi"),
+        20,
+    );
+    let mut legacy = pi_lines(&uuid(1), cwd, "legacy");
+    legacy[0]["title"] = json!("Before title slots");
+    pi_session(&alt, "--work-app--", &uuid(1), &legacy, 30);
+    // A home-relative folder may also contain pi sessions migrated by oh-my-pi.
+    pi_session(&alt, "-app", &uuid(2), &pi_lines(&uuid(2), cwd, "omp"), 40);
+    let mut moved = pi_lines(PI_SUB, cwd, "moved");
+    moved.push(json!({"type":"session_info", "name":"Moved"}));
+    pi_session(&alt, "-app", PI_SUB, &moved, 50);
+    pi_session(
+        &alt,
+        "-other",
+        &uuid(3),
+        &pi_lines(&uuid(3), "/work/other", "not wanted"),
+        60,
+    );
+
+    let roots =
+        Roots::new(&home, None, None, Profiles::default()).with_agent_dir(Some(alt.clone()));
+    let cache = Cache::new();
+    let expected = [
+        (OMP_ONE.to_owned(), "omp"),
+        (PI_ONE.to_owned(), "pi"),
+        (uuid(1), "omp"),
+        (uuid(2), "omp"),
+        (PI_SUB.to_owned(), "pi"),
+    ];
+    for scope in [json!({"cwd":cwd}), json!({"under":[cwd]})] {
+        let reply = list(&request(scope), &roots, &cache);
+        assert_eq!(ids(&reply), expected.each_ref().map(|(id, _)| id.as_str()));
+        for (id, program) in &expected {
+            let session = row(&reply, id);
+            assert_eq!(session["program"], *program);
+            assert_eq!(session["resume"]["argv"], json!([program, "--session", id]));
+            assert_eq!(session["resume"]["env"], json!({"PI_CODING_AGENT_DIR":alt}));
+        }
+    }
+    let reply = list(&request(json!({})), &roots, &cache);
+    assert_eq!(row(&reply, OMP_ONE)["program"], "omp");
+    assert_eq!(row(&reply, &uuid(3))["program"], "omp");
+}
+
+/// Value: protects=an ambiguous session in a recorded oh-my-pi profile and a pi session in
+/// the same tree; fails_when=the cached scan fixes the program or the shared variable hides
+/// the record; why_new=the shared profile and records used to be folded together; seam=none
+#[test]
+fn a_recorded_omp_profile_still_identifies_a_shared_tree_after_a_cached_scan() {
+    let (_scratch, home) = empty_home("recorded-omp");
+    let alt = home.join("shared");
+    let cwd = "/work/app";
+    pi_session(
+        &alt,
+        "--work-app--",
+        OMP_ONE,
+        &pi_lines(OMP_ONE, cwd, "legacy"),
+        10,
+    );
+    let mut pi = pi_lines(PI_ONE, cwd, "pi");
+    pi.insert(
+        1,
+        json!({"type":"model_change","provider":"openai","modelId":"gpt-6-luna"}),
+    );
+    pi_session(&alt, "--work-app--", PI_ONE, &pi, 20);
+    let cache = Cache::new();
+    let scope = request(json!({"cwd":cwd}));
+    let shared =
+        Roots::new(&home, None, None, Profiles::default()).with_agent_dir(Some(alt.clone()));
+    list(&scope, &shared, &cache);
+
+    let roots = Roots::new(
+        &home,
+        None,
+        None,
+        Profiles {
+            omp: vec![alt.clone()],
+            ..Profiles::default()
+        },
+    )
+    .with_agent_dir(Some(alt.clone()));
+    let reply = list(&scope, &roots, &cache);
+    let session = row(&reply, OMP_ONE);
+    assert_eq!(session["program"], "omp");
+    assert_eq!(
+        session["resume"]["argv"],
+        json!(["omp", "--session", OMP_ONE])
+    );
+    assert_eq!(session["agentDir"], json!(alt));
+    assert_eq!(row(&reply, PI_ONE)["program"], "pi");
+    assert_eq!(cache.opened(), 2);
+}
+
+/// Value: protects=each program resumes through its own profile when only sessions is linked;
+/// fails_when=the first profile claims both programs or the tree is scanned twice;
+/// why_new=the paths need not be spelled alike to share sessions; seam=none
+#[test]
+fn linked_agent_trees_are_walked_once_and_resumed_with_the_right_profile() {
+    let (_scratch, home) = empty_home("linked-agent");
+    let pi = home.join(".pi/agent");
+    let omp = home.join("other-omp");
+    let cwd = "/work/app";
+    pi_session(
+        &pi,
+        "--work-app--",
+        PI_ONE,
+        &pi_lines(PI_ONE, cwd, "pi"),
+        10,
+    );
+    pi_session(&pi, "-app", OMP_ONE, &pi_lines(OMP_ONE, cwd, "omp"), 20);
+    std::fs::create_dir_all(&omp).unwrap();
+    std::os::unix::fs::symlink(pi.join("sessions"), omp.join("sessions")).unwrap();
+    let roots = Roots::new(
+        &home,
+        None,
+        None,
+        Profiles {
+            omp: vec![omp.clone()],
+            ..Profiles::default()
+        },
+    );
+    let cache = Cache::new();
+    let reply = list(&request(json!({"cwd":cwd})), &roots, &cache);
+    assert_eq!(ids(&reply), [PI_ONE, OMP_ONE]);
+    assert_eq!(cache.statted(), 2);
+    assert_eq!(row(&reply, PI_ONE)["resume"]["env"], json!({}));
+    let session = row(&reply, OMP_ONE);
+    assert_eq!(session["program"], "omp");
+    assert_eq!(session["resume"]["env"], json!({"PI_CODING_AGENT_DIR":omp}));
+}
+
+/// Value: protects=bounded field parsing without losing late titles or messages;
+/// fails_when=a missing branch keeps the reader parsing every line or it stops counting;
+/// why_new=neither pi format records a branch; seam=none
+#[test]
+fn pi_readers_stop_looking_for_fields_but_keep_counting_messages_and_reading_titles() {
+    for program in [Program::Pi, Program::Omp] {
+        let mut reader = Reader::new(program);
+        for line in pi_lines(PI_ONE, "/work/app", "first") {
+            reader.push(format!("{line}\n").as_bytes());
+        }
+        assert!(
+            !reader.wants_fields(),
+            "no branch to look for in {program:?}"
+        );
+        reader
+            .push(b"{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":\"next\"}}\n");
+        reader.push(b"{\"type\":\"title_change\",\"title\":\"Later\"}\n");
+        assert_eq!(reader.found.messages, 3);
+        assert_eq!(reader.found.title.as_deref(), Some("Later"));
+    }
 }
 
 /// Value: protects=a scoped request opens only the pi session folders that can hold its cwd, and

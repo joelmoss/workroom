@@ -2,7 +2,7 @@ import DesignSystem
 import SwiftUI
 import WorkroomDomain
 
-/// The offer to install Workroom's hooks for Claude Code and Codex (#768): one line, under the
+/// The offer to install Workroom's coding agent hooks (#768): a card under the
 /// Agents tab's header while it lists agents and in its empty state while it lists none. Shown
 /// while Agents is on and the hooks were never offered (`AgentHooksInstaller.offerContent`);
 /// Install installs them on this Mac and on each host, × dismisses it until they are removed.
@@ -12,7 +12,8 @@ struct AgentsHookOffer: View {
   var inset = EdgeInsets()
 
   static let offerText =
-    "See what each coding agent is doing: install Workroom's hooks for \(CodingAgent.namesWithAnd)."
+    "Install Workroom's hooks to see what \(CodingAgent.namesWithAnd) are doing. "
+    + AgentsLabDetail.batchNote
   static let codexReviewText =
     "Codex asks you to review new hooks once: run /hooks in Codex and approve Workroom's."
 
