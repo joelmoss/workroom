@@ -144,7 +144,7 @@ struct DashboardAccountDetails: View {
     if openFailed { notice("Couldn’t open CodexBar. Check that it’s still installed.") }
     HStack(spacing: Spacing.s) {
       Button("Settings…") {
-        SettingsRoute.shared.show(pane: .agent)
+        SettingsRoute.shared.show(pane: .agent, account: entry.inspectorID)
         dismiss()
         openSettings()
       }

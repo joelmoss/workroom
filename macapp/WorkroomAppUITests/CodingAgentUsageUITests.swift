@@ -47,8 +47,14 @@ final class CodingAgentUsageUITests: XCTestCase {
     app.buttons["dashboard.settings"].click()
     let settings = app.windows["Settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5), "Usage settings")
+    let diagnostics = settings.buttons["usage.diagnostics"]
+    XCTAssertTrue(diagnostics.waitForExistence(timeout: 5), "Diagnostics disclosure")
+    diagnostics.scrollIntoView(in: app)
+    diagnostics.click()
     let copy = settings.buttons["dashboard.copyDiagnostics"]
     XCTAssertTrue(copy.waitForExistence(timeout: 5), "Copy Diagnostics button")
+    let form = settings.scrollViews.containing(.any, identifier: "usage.diagnostics").firstMatch
+    copy.scrollIntoExistence(scrolling: form, fullyVisible: true)
     copy.click()
     XCTAssertTrue(
       settings.staticTexts["Diagnostics copied"].waitForExistence(timeout: 5),
@@ -57,8 +63,7 @@ final class CodingAgentUsageUITests: XCTestCase {
   }
 
   private func scheduledApp() -> XCUIApplication {
-    launchedApp(
-      extraArguments: ["-WorkroomUITestScheduledDashboard", "1", "-usageInWindowFooter", "YES"])
+    launchedApp(extraArguments: ["-WorkroomUITestScheduledDashboard", "1"])
   }
 
   func testScheduledDashboardSharesOneAlarmAndPausesWithoutVisibleWindows() {
@@ -90,8 +95,14 @@ final class CodingAgentUsageUITests: XCTestCase {
     let settings = app.windows["Settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings window")
     settings.buttons["settingsPane.agent"].click()
+    settings.buttons["agent.usage"].click()
+    let diagnostics = settings.buttons["usage.diagnostics"]
+    diagnostics.scrollIntoView(in: app)
+    diagnostics.click()
     let paused = settings.staticTexts["Paused after request 2"]
     XCTAssertTrue(paused.waitForExistence(timeout: 5), "Polling paused after request 2")
+    let form = settings.scrollViews.containing(.any, identifier: "usage.diagnostics").firstMatch
+    settings.buttons["Advance one minute"].scrollIntoExistence(scrolling: form, fullyVisible: true)
     settings.buttons["Advance one minute"].click()
     XCTAssertTrue(paused.exists)
     settings.buttons[XCUIIdentifierCloseWindow].click()
@@ -400,6 +411,55 @@ final class CodingAgentUsageUITests: XCTestCase {
       labels.contains { $0.contains("\(provider) Account 2") && $0.contains("58% used") })
   }
 
+  func testChooseCodexAccountForDefaultProfile() throws {
+    let cli = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
+    let app = launchedApp(
+      dashboard: cli, scenario: "preferences",
+      extraArguments: ["-WorkroomUITestResetDashboardLinks", "1", "-appearance", "dark"])
+    defer { app.terminate() }
+    app.typeKey(",", modifierFlags: .command)
+    let settings = app.windows["Settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    settings.buttons["settingsPane.agent"].click()
+    XCTAssertEqual(settings.buttons["agent.usage"].label, "Usage")
+    let overview = XCTAttachment(screenshot: settings.screenshot())
+    overview.name = "AI Agents in dark mode"
+    overview.lifetime = .keepAlways
+    add(overview)
+    settings.buttons["agent.usage"].click()
+    let addProfile = settings.buttons["dashboard.addProfile"]
+    XCTAssertTrue(addProfile.waitForExistence(timeout: 5))
+    addProfile.scrollIntoView(in: app)
+    addProfile.click()
+    let account = settings.popUpButtons["dashboard.profileAccount"]
+    XCTAssertTrue(account.waitForExistence(timeout: 5))
+    account.scrollIntoView(in: app)
+    account.click()
+    app.menuItems["Account 3"].click()
+    for delta in [300, -700] {
+      let corner = settings.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+        .withOffset(CGVector(dx: -2, dy: -2))
+      corner.click(forDuration: 0.3, thenDragTo: corner.withOffset(CGVector(dx: delta, dy: delta)))
+      let form = settings.scrollViews.containing(.any, identifier: "dashboard.addAccount")
+        .firstMatch
+      settings.buttons["dashboard.addAccount"].scrollIntoExistence(
+        scrolling: form, fullyVisible: true)
+      let shot = XCTAttachment(screenshot: settings.screenshot())
+      shot.name = "Codex profile \(settings.frame.size)"
+      shot.lifetime = .keepAlways
+      add(shot)
+      XCTAssertTrue(form.frame.contains(account.frame))
+      XCTAssertTrue(form.frame.contains(settings.buttons["dashboard.addAccount"].frame))
+    }
+    settings.buttons["dashboard.addAccount"].click()
+    XCTAssertTrue(settings.staticTexts["Manual: Account 3"].waitForExistence(timeout: 5))
+    XCTAssertFalse(settings.buttons["Ignore Profile"].exists)
+    XCTAssertFalse(settings.descendants(matching: .any)["Relink Account…"].exists)
+    capture(app, "Manual Codex profile at minimum width")
+    settings.buttons["dashboard.removeLink"].click()
+  }
+
   func testManageDashboardProfilesWithoutRunningAnAgent() throws {
     let cli = try XCTUnwrap(
       Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
@@ -418,15 +478,39 @@ final class CodingAgentUsageUITests: XCTestCase {
       return element
     }
     control("settingsPane.agent").click()
+    let settings = app.windows["Settings"]
+    let usage = settings.buttons["agent.usage"]
+    XCTAssertTrue(usage.waitForExistence(timeout: 5), "Usage row")
+    usage.click()
     XCTAssertTrue(
       app.staticTexts["Automatic: Account 1"].waitForExistence(timeout: 10), "Automatic link")
     control("dashboard.addProfile").click()
+    let link = control("dashboard.addAccount")
+    XCTAssertFalse(link.isEnabled)
+    let folder = app.descendants(matching: .any)["Custom Folder"]
+    folder.click()
+    let path = control("dashboard.profileDirectory")
+    path.click()
+    path.typeText("relative")
+    XCTAssertTrue(app.staticTexts["Start the folder path with /."].waitForExistence(timeout: 5))
+    capture(app, "Custom profile path validation")
+    settings.radioButtons["Default"].click()
+    control("dashboard.profileAccount").click()
+    app.menuItems["Account 1"].click()
+    XCTAssertTrue(link.isEnabled)
+    capture(app, "Link a default profile")
     control("dashboard.addAccount").click()
     XCTAssertTrue(app.staticTexts["Manual: Account 1"].waitForExistence(timeout: 5), "Manual link")
-    control("dashboard.ignoreProfile").click()
+    capture(app, "Pane Links with automatic and manual links")
+    XCTAssertEqual(
+      settings.buttons.matching(NSPredicate(format: "label == 'Ignore Profile'")).count, 1)
+    control("dashboard.ignoreAutomatic").click()
+    XCTAssertFalse(app.staticTexts["Automatic: Account 1"].exists)
+    XCTAssertTrue(app.staticTexts["Manual: Account 1"].exists)
     control("dashboard.undoIgnore").click()
     XCTAssertTrue(
-      app.staticTexts["Manual: Account 1"].waitForExistence(timeout: 5), "Restored link")
+      app.staticTexts["Automatic: Account 1"].waitForExistence(timeout: 5),
+      "Restored automatic link")
     control("dashboard.removeLink").click()
     XCTAssertFalse(app.staticTexts["Manual: Account 1"].exists)
     XCTAssertTrue(app.staticTexts["Automatic: Account 1"].exists)

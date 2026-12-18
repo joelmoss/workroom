@@ -1565,8 +1565,11 @@ import os
     static func applyFixtureDefaults(active: Bool = fixtureFlag) {
       guard active else { return }
       Defaults[.showInspector] = true
-      Defaults[.usageInPaneFooter] = flag("WorkroomUITestPaneUsage")
-      Defaults[.usageInWindowFooter] = !flag("WorkroomUITestHideWindowUsage")
+      // The preferences preview exercises the real defaults and keeps edits across launches.
+      if ProcessInfo.processInfo.environment["WR_DASHBOARD_FIXTURE"] != "preferences" {
+        Defaults[.usageInPaneFooter] = flag("WorkroomUITestPaneUsage")
+        Defaults[.usageInWindowFooter] = !flag("WorkroomUITestHideWindowUsage")
+      }
       Defaults[.activeInspectorSection] = inspectorSection
       Defaults[.diffViewMode] = diffViewMode
       // Pinned to their `DefaultsKeys` defaults, for the same reason as the booleans above: a dragged

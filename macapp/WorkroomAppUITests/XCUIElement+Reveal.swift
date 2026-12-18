@@ -35,12 +35,13 @@ extension XCUIElement {
   }
 
   /// Scroll `scrollView` until this element exists and its centre is inside it, and return whether
-  /// it got there. For a `LazyVStack`, which builds a row only once it nears the visible area, so a
+  /// it got there. `fullyVisible` also requires both vertical edges to be inside the scroll view.
+  /// For a `LazyVStack`, which builds a row only once it nears the visible area, so a
   /// row out of view may not exist until the list scrolls towards it. A negative `deltaY` scrolls
   /// down (`HistoryStressUITests`).
   @discardableResult
   func scrollIntoExistence(
-    scrolling scrollView: XCUIElement, maxScrolls: Int = 30
+    scrolling scrollView: XCUIElement, maxScrolls: Int = 30, fullyVisible: Bool = false
   ) -> Bool {
     // Every scroll costs a snapshot of the app's whole tree to see where things went, so the
     // scrolls are few and long. Until the element is built, whole sweeps a page at a time down,
@@ -55,6 +56,7 @@ extension XCUIElement {
     let page = max(60, view.height * 0.8)
     func inView() -> Bool {
       guard exists else { return false }
+      if fullyVisible { return frame.minY >= view.minY && frame.maxY <= view.maxY }
       let y = frame.midY
       return y > view.minY && y < view.maxY
     }

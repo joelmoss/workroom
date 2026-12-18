@@ -526,7 +526,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
     return CodingAgentUsageMonitor()
   }()
 
-  let usesDashboard: Bool
+  @Published private(set) var usesDashboard: Bool
   @Published private var dashboardReadings = DashboardPaneReadings()
   var dashboardFooter: DashboardFooter? { dashboardReadings.footer }
   @Published private(set) var dashboardLastCheck: DashboardSource.Check?
@@ -604,7 +604,16 @@ final class CodingAgentUsageMonitor: ObservableObject {
   private let pollInterval: TimeInterval
   private let startAutomatically: Bool
   private let initialPollDelay: TimeInterval
-  private let pollingEnabled: @MainActor () -> Bool
+  private let pollingOverride: (@MainActor () -> Bool)?
+
+  func showsWindowUsage(_ saved: Bool?) -> Bool {
+    saved ?? (!usesDashboard && CodexBarConnection.setup == nil)
+  }
+
+  private func pollingEnabled() -> Bool {
+    if let pollingOverride { return pollingOverride() }
+    return showsWindowUsage(Defaults[.usageInWindowFooter]) || Defaults[.usageInPaneFooter]
+  }
   private var pollTask: Task<Void, Never>?
   // `nonisolated(unsafe)` for the same reason as `debounce`: invalidated only in `deinit`.
   nonisolated(unsafe) private var pollTimer: Timer?
@@ -640,9 +649,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
     initialPollDelay: TimeInterval = 1,
     dashboardExecutable: URL? = nil,
     dashboardSource: DashboardSource? = nil,
-    pollingEnabled: @escaping @MainActor () -> Bool = {
-      Defaults[.usageInWindowFooter] || Defaults[.usageInPaneFooter]
-    }
+    pollingEnabled: (@MainActor () -> Bool)? = nil
   ) {
     self.codexSessionsURL = codexSessionsURL
     self.claudeCacheURL = claudeCacheURL
@@ -651,7 +658,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
     self.pollInterval = pollInterval
     self.startAutomatically = startAutomatically
     self.initialPollDelay = initialPollDelay
-    self.pollingEnabled = pollingEnabled
+    pollingOverride = pollingEnabled
     usesDashboard = dashboardExecutable != nil || dashboardSource != nil
     if let dashboardSource {
       precondition(dashboardExecutable == nil)
@@ -675,23 +682,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
       return
     }
     if let dashboardExecutable {
-      #if DEBUG
-        dashboardReadings = UITestFixture.dashboardAssociations()
-      #endif
-      isPolling = true
-      let generation = dashboardReadings.generation
-      pollTask = Task { [weak self] in
-        let dashboard = await CodexBarDashboard.readOnce(executable: dashboardExecutable)
-        guard let self, !Task.isCancelled else { return }
-        self.dashboardVersion = dashboard?.version
-        self.oneShotDate = self.now()
-        if let snapshot = dashboard?.snapshot {
-          self.dashboardReadings.accept(DashboardFooter(snapshot), startedAt: generation)
-        }
-        self.completedPollCount += 1
-        self.pollTask = nil
-        self.isPolling = false
-      }
+      readDashboardOnce(dashboardExecutable)
       return
     }
     #if DEBUG
@@ -720,6 +711,42 @@ final class CodingAgentUsageMonitor: ObservableObject {
       }
     }
   }
+
+  private func readDashboardOnce(_ executable: URL) {
+    #if DEBUG
+      dashboardReadings = UITestFixture.dashboardAssociations()
+    #endif
+    isPolling = true
+    let generation = dashboardReadings.generation
+    pollTask = Task { [weak self] in
+      let dashboard = await CodexBarDashboard.readOnce(executable: executable)
+      guard let self, !Task.isCancelled else { return }
+      self.dashboardVersion = dashboard?.version
+      self.oneShotDate = self.now()
+      if let snapshot = dashboard?.snapshot {
+        self.dashboardReadings.accept(DashboardFooter(snapshot), startedAt: generation)
+      }
+      self.completedPollCount += 1
+      self.pollTask = nil
+      self.isPolling = false
+    }
+  }
+
+  #if DEBUG
+    func setSetupPreview(_ fixture: URL?) {
+      guard UITestFixture.fixtureFlag, usesDashboard != (fixture != nil) else { return }
+      if let fixture {
+        usesDashboard = true
+        readDashboardOnce(fixture)
+      } else {
+        cancelDashboardRead()
+        dashboardReadings = DashboardPaneReadings()
+        dashboardVersion = nil
+        oneShotDate = nil
+        usesDashboard = false
+      }
+    }
+  #endif
 
   /// The shared monitor outlives the last window, so fixture quit cannot rely on deinit.
   func cancelDashboardRead() {

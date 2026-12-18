@@ -148,6 +148,15 @@ extension DashboardFooter.Entry.ID {
 }
 
 extension DashboardFooter.Entry {
+  enum InspectorID: Hashable {
+    case account(ID)
+    case reading(UUID)
+  }
+
+  var inspectorID: InspectorID {
+    preferenceKey == nil ? .reading(snapshotID) : .account(id)
+  }
+
   var preferenceKey: String? {
     guard id.isManagedCodex, let account = id.account else { return nil }
     return "\(id.provider):\(account)"

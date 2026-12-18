@@ -32,7 +32,10 @@ Debug launch with `-WorkroomUITestFixture 1`. The executable must answer `--vers
 `CodexBar 0.87.0` or newer and `dashboard --no-cost --identity redacted` with dashboard v1 JSON.
 Use future reset times for active windows. The footer groups default readings, saved managed
 Codex accounts and claude-swap accounts by provider. Numbered labels keep identities private.
-In **Settings ▸ AI Agents ▸ Window footer accounts**, drag the handles or use the arrow buttons
+In **Settings ▸ AI Agents ▸ Usage**, select an account to change its visibility or window
+label. Settings from a usage meter selects that account directly. Click **Diagnostics** or its
+arrow to see the last check time and connection details.
+Drag account rows or provider handles, or use the arrow buttons
 to reorder providers and accounts. Clear a local label to restore the numbered name. **Restore
 CodexBar Order** keeps labels and visibility choices. Only managed Codex UUIDs support persistent
 account choices in this fixture. Other rows have temporary choices for this snapshot alone.
@@ -46,8 +49,9 @@ and `fixture:green` entries simulate reliable IDs. You can also manually link a 
 a saved `codex-managed:` entry with a unique UUID. The UUID identifies the saved entry. It cannot
 establish which subscription a pane uses. A selected `claude-swap:` slot remains ineligible.
 To test Settings without a running agent, use `WR_DASHBOARD_FIXTURE=associations` with the same
-synthetic executable. Add the default Claude profile under **AI Agents ▸ Pane accounts** and link
-it to Account 1. Relaunch with `changed` to simulate a conflicting login or `missing` to simulate
+synthetic executable. In **AI Agents ▸ Usage**, click **Link Account…**, choose Claude Code
+and **Account 1**, then select **Default** and click **Link Account**.
+Relaunch with `changed` to simulate a conflicting login or `missing` to simulate
 an unavailable profile. `/fixture/work` keeps its verified automatic link throughout. Use
 `-WorkroomUITestResetDashboardLinks 1` only on the first launch to clear earlier fixture choices.
 Fixture mode isolates Workroom, not a real CLI's accounts. Use a synthetic executable for tests.
@@ -59,6 +63,14 @@ there as `codexbar` and click **Check Again** in Usage. Move or replace the file
 **Locate CodexBar…** runs the selected executable with `--version`, so choose a trusted fixture.
 Use the same directory across launches to retain the selection and prompt dismissal. The one-shot
 flag takes precedence. Neither the setup fixture nor ordinary launches start real automatic discovery.
+
+To preview the transition to installed accounts, put the synthetic `codexbar` in the directory
+before launch. Both switches default to off and keep saved choices across launches.
+Omit `-usageInWindowFooter YES` because it overrides
+changes made in Settings. Set `WR_DASHBOARD_FIXTURE=preferences` and
+`WR_CODEXBAR_SETUP_CLI=$PWD/macapp/WorkroomAppUITests/SyntheticCodexBar.sh` from the repo root.
+Automatic discovery waits for **Check Again**. A successful check loads the four accounts from
+the specified synthetic script once. The discovered CLI is only used for the version check.
 
 At integration, supply `CodexBarInstallation.discover(minimum:selected:rejections:)` to the shared
 `CodexBarConnection` for real discovery. The monitor can observe `installation` on the main actor
@@ -84,7 +96,7 @@ nor the account in use.
 ## Installation and setup
 
 Under **Settings ▸ AI Agents ▸ Usage**, keep **Show in the window footer** on by default and
-**Show in the pane footer** off. Preserve both choices across upgrades.
+**Show in the terminal footer** off. Preserve both choices across upgrades.
 
 1. Respect a user-selected executable until the user returns to automatic discovery. Otherwise
    try the running CodexBar app's bundled CLI, an installed app found through macOS, then
@@ -101,8 +113,8 @@ Under **Settings ▸ AI Agents ▸ Usage**, keep **Show in the window footer** o
    Avoid a continuous filesystem search.
 
 If CodexBar is missing and window usage is enabled, show **Show Agent Usage…** in the footer.
-It opens Usage settings with **Get CodexBar**, **Locate CodexBar…** and **Check Again**. Offer
-**Don't show again** and let users reverse that choice in Settings. For an incompatible install,
+It opens Usage settings with **Get CodexBar for free**, **Locate CodexBar…** and **Check Again**. Offer
+**Don't show again** and keep setup accessible through **AI Agents ▸ Usage**. For an incompatible install,
 show the installed and required versions and offer an update link. For an empty account list,
 explain where to configure accounts. Offer **Open CodexBar** only when the app is installed.
 
@@ -270,7 +282,7 @@ distinction between an unset variable, an explicit default path and an unreporte
 - Keep links through refresh failures. Mark a missing directory or removed account in Settings.
   Recover automatically only when the same stable identity returns. On a changed login or reused
   slot, discard the previous reading for that profile and suspend a conflicting manual link.
-  Offer **Relink Account…**. Automatic links may follow a verified change.
+   Use **Remove Link** before choosing another account. Automatic links may follow a verified change.
 
 ## Migration and rollback
 

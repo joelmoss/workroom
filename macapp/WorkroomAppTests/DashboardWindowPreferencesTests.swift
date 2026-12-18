@@ -77,6 +77,8 @@ final class DashboardWindowPreferencesTests: XCTestCase {
     XCTAssertFalse(saved.contains("claude-swap"))
     XCTAssertFalse(saved.contains("Temporary"))
     let next = choices.window(try inventory([first]))
+    XCTAssertNotEqual(slot.inspectorID, next.groups[1].entries[0].inspectorID)
+    XCTAssertEqual(raw.groups[0].entries[0].inspectorID, next.groups[0].entries[0].inspectorID)
     XCTAssertEqual(next.groups.last?.entries.first?.label, "Account 1")
   }
 

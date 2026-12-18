@@ -62,10 +62,10 @@ struct DashboardPaneUsage: View {
           Color.clear.frame(width: 0, height: 0)
         }
       }
-    } else if !links.isIgnored(profile), links.status(for: profile, in: footer) != .missing {
+    } else if links.status(for: profile, in: footer) == .unlinked {
       let choices = footer.choices(for: profile)
       if !choices.isEmpty {
-        Button(links.hasManualLink(profile) ? "Relink Account…" : "Link Account…") {
+        Button("Link Account…") {
           choosing = true
         }
         .buttonStyle(StatusBarSegmentButtonStyle())
