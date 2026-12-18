@@ -13,10 +13,10 @@
 // oh-my-pi as this extension's (`resolveToolApproval`), and the first answer wins. pi asks for
 // none of its own.
 //
-// It never gets in the agent's way: outside a Workroom terminal it registers nothing, no handler
-// waits on a report but the one at shutdown, every failure is silent, and nothing is printed.
+// Outside Workroom only session lifecycle events are needed: keep the saved transcript open
+// read-only so the daemon can recognize it without receiving any reports.
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 export type Program = "pi" | "omp";
@@ -242,11 +242,77 @@ let waiting = 0;
 // One approval at a time across those same runners: the daemon holds one request per terminal.
 let holding: Promise<void> = Promise.resolve();
 
+// The subset of the two extension APIs we use. Only Oh My Pi supplies agent and approvals.
+type Context = {
+  agent?: { kind: string; id: string; name?: string };
+  cwd?: string;
+  hasUI?: boolean;
+  sessionManager?: {
+    getSessionFile?: () => string | undefined;
+    getSessionId?: () => string;
+    getSessionName?: () => string | undefined;
+  };
+  resolveToolApproval?: (id: string, answer: "once" | "session" | "deny") => void;
+};
+type Handler = (event: Payload, ctx: Context) => unknown;
+type ExtensionAPI = {
+  on: (name: string, handler: Handler) => void;
+  getSessionName?: () => string | undefined;
+};
+
 /** Workroom's extension for `program`: what its package exports as the default. */
 export function workroom(program: Program) {
-  // biome-ignore lint/suspicious/noExplicitAny: pi's and oh-my-pi's APIs differ; only what both have is used.
-  return function extension(pi: any): void {
-    if (!inWorkroom()) return;
+  return function extension(pi: ExtensionAPI): void {
+    const on = (name: string, handler: Handler): void => {
+      try {
+        pi.on(name, (event, ctx) => {
+          try {
+            return handler(event, ctx);
+          } catch {
+            return undefined;
+          }
+        });
+      } catch {
+        // An event this program doesn't have.
+      }
+    };
+
+    const moves = ["session_switch", "session_branch", "session_clear"];
+    if (!inWorkroom()) {
+      // No tools, prompts, approvals, environment changes or subprocesses outside Workroom.
+      // The kernel releases this descriptor even on a crash. O_NONBLOCK protects against
+      // a FIFO substitution. Bun uses that flag for ordinary reads too, so also set
+      // O_APPEND, which has no effect without write access.
+      let fd: number | undefined;
+      const release = () => {
+        if (fd === undefined) return;
+        const held = fd;
+        fd = undefined;
+        closeSync(held);
+      };
+      // A write conflict can move omp to a sibling file without a session_switch.
+      // Recheck at turn end without looking at the event's messages.
+      const events = program === "omp" ? ["session_start", ...moves, "agent_end"] : ["session_start"];
+      for (const event of events) {
+        on(event, (_, ctx) => {
+          if (ctx?.agent?.kind === "sub") return;
+          release();
+          const path = ctx?.sessionManager?.getSessionFile?.();
+          if (typeof path !== "string" || !path.endsWith(".jsonl") || !lstatSync(path).isFile()) return;
+          const opened = openSync(
+            path,
+            constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_APPEND,
+          );
+          try {
+            if (fstatSync(opened).isFile()) fd = opened;
+          } finally {
+            if (fd === undefined) closeSync(opened);
+          }
+        });
+      }
+      on("session_shutdown", release);
+      return;
+    }
 
     const send = (payload: Payload | undefined): Promise<void> => {
       if (!payload || waiting >= MAX_WAITING) return last;
@@ -266,14 +332,12 @@ export function workroom(program: Program) {
 
     // Whether `ctx` is a subagent's: oh-my-pi loads this again for each one it spawns, and says
     // so in `ctx.agent`. pi has no subagents.
-    // biome-ignore lint/suspicious/noExplicitAny: as above.
-    const isSubagent = (ctx: any): boolean => inherited !== undefined || ctx?.agent?.kind === "sub";
+    const isSubagent = (ctx: Context): boolean => inherited !== undefined || ctx?.agent?.kind === "sub";
 
     // What every report carries. A subagent's is its conversation's, with the subagent named
     // (`agent_id`, `agent_type`) and nothing that would replace the conversation's own title.
     // None for a session that says neither who it is nor shows the terminal's UI.
-    // biome-ignore lint/suspicious/noExplicitAny: as above.
-    const base = (event: string, ctx: any): Payload | undefined => {
+    const base = (event: string, ctx: Context): Payload | undefined => {
       try {
         const sessions = ctx?.sessionManager;
         const file = sessions?.getSessionFile?.();
@@ -295,7 +359,7 @@ export function workroom(program: Program) {
             ...(conversation.file ? { transcript_path: conversation.file } : {}),
             agent_id: id,
             agent_type: within
-              ? subagentLabel(within, ctx.agent.name)
+              ? subagentLabel(within, ctx.agent?.name)
               : (kindFromCommandLine() ?? program),
           };
         }
@@ -334,27 +398,13 @@ export function workroom(program: Program) {
         return undefined;
       }
     };
-    // biome-ignore lint/suspicious/noExplicitAny: as above.
-    const on = (name: string, handler: (event: any, ctx: any) => unknown): void => {
-      try {
-        pi.on(name, (event: unknown, ctx: unknown) => {
-          try {
-            return handler(event, ctx);
-          } catch {
-            return undefined;
-          }
-        });
-      } catch {
-        // An event this program doesn't have.
-      }
-    };
 
     on("session_start", (_event, ctx) => {
       runnerId = ctx?.agent?.id;
       send(base(isSubagent(ctx) ? "SubagentStart" : "SessionStart", ctx));
     });
     // oh-my-pi moves to another conversation without a new `session_start`.
-    for (const moved of ["session_switch", "session_branch", "session_clear"]) {
+    for (const moved of moves) {
       on(moved, (_event, ctx) => {
         if (program === "omp" && !isSubagent(ctx)) send(base("SessionStart", ctx));
       });
@@ -403,7 +453,11 @@ export function workroom(program: Program) {
         payload.tool_name = String(event.toolName ?? "");
         payload.tool_use_id = String(event.toolCallId ?? "");
         // Use the dialog itself, never input remembered by a provider's reusable tool call id.
-        const { full, compact, session } = event.prompt ?? {};
+        const prompt = event.prompt;
+        if (!prompt || typeof prompt !== "object" || !("full" in prompt)) return;
+        const { full } = prompt;
+        const compact = "compact" in prompt ? prompt.compact : undefined;
+        const session = "session" in prompt ? prompt.session : undefined;
         payload.approval = {
           ...(typeof full === "string" ? { text: cutText(full, MAX_APPROVAL_TEXT) } : {}),
           ...(typeof compact === "string" ? { compact: cutText(compact, MAX_APPROVAL_TEXT) } : {}),
@@ -418,13 +472,14 @@ export function workroom(program: Program) {
           .then(() => (asked.has(id) ? hold(payload, (release) => asked.set(id, release)) : ""))
           .then((printed) => {
             const answer = asked.delete(id) ? answerOf(printed) : undefined;
-            if (answer) ctx.resolveToolApproval(id, answer);
+            if (answer) ctx.resolveToolApproval?.(id, answer);
           })
           .catch(() => {});
       });
       // Answered, here or in the terminal, or its call given up: nothing is left to hold.
       on("tool_approval_resolved", (event) => {
         const id = event?.approvalId;
+        if (typeof id !== "string") return;
         asked.get(id)?.();
         asked.delete(id);
       });

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -82,6 +82,73 @@ const approval = {
 function answer(hook, decision) {
   hook.child.stdout.write(JSON.stringify({ hookSpecificOutput: { decision } }));
   hook.child.emit("close");
+}
+
+for (const program of ["pi", "omp"]) {
+  test(`${program} outside Workroom marks only the current saved transcript, without hooks`, async (t) => {
+    const hooks = terminal(t);
+    delete process.env.WORKROOM_PANE;
+    const folder = mkdtempSync(join(tmpdir(), "wr-presence-"));
+    t.after(() => rmSync(folder, { recursive: true }));
+    const first = join(folder, "first.jsonl");
+    const second = join(folder, "second.jsonl");
+    const link = join(folder, "linked.jsonl");
+    writeFileSync(first, "first");
+    writeFileSync(second, "second");
+    fs.symlinkSync(first, link);
+    const extension = (await import(`./${program}.ts`)).default;
+    const opened = t.mock.method(fs, "openSync");
+    syncBuiltinESMExports();
+    const live = () => {
+      const descriptors = new Set();
+      for (const { arguments: [path, flags], result } of opened.mock.calls) {
+        if (result === undefined || !path.startsWith(folder)) continue;
+        assert.equal(flags & (fs.constants.O_WRONLY | fs.constants.O_RDWR), 0);
+        assert.ok(flags & fs.constants.O_NONBLOCK);
+        assert.ok(flags & fs.constants.O_APPEND);
+        descriptors.add(result);
+      }
+      return [...descriptors].flatMap((fd) => {
+        try {
+          return [fs.fstatSync(fd).ino];
+        } catch (error) {
+          assert.equal(error.code, "EBADF");
+          return [];
+        }
+      });
+    };
+    const handlers = new Map();
+    extension({ on: (name, handler) => handlers.set(name, handler) });
+    const fire = (name, file, agent = program === "omp" ? main : undefined) =>
+      handlers.get(name)?.({ type: name }, context(agent, file));
+    fire("session_start", first);
+    assert.deepEqual(live(), [fs.statSync(first).ino]);
+    if (program === "omp") {
+      fire("session_switch", second);
+      fire("session_start", first, sub);
+      assert.deepEqual(live(), [fs.statSync(second).ino]);
+      // When another writer owns second, omp saves to a sibling without a switch.
+      fire("agent_end", first);
+      assert.deepEqual(live(), [fs.statSync(first).ino]);
+      fire("session_clear", undefined);
+    } else {
+      fire("session_shutdown", first);
+    }
+    assert.deepEqual(live(), []);
+    for (const path of [undefined, join(folder, "unsaved.jsonl"), folder, link]) {
+      fire("session_start", path);
+      assert.deepEqual(live(), []);
+    }
+    fire("session_start", second);
+    fire("session_shutdown", second);
+    assert.deepEqual(live(), []);
+    for (const name of ["tool_call", "tool_result", "before_agent_start",
+      "tool_approval_requested", "tool_approval_resolved"]) {
+      assert.equal(handlers.has(name), false, name);
+    }
+    assert.deepEqual(hooks, []);
+    assert.equal(process.env.WORKROOM_AGENT_SESSION, undefined);
+  });
 }
 
 test("Pi reloading in its own process still reports the main conversation and its next prompt", async (t) => {

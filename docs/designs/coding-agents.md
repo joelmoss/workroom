@@ -97,7 +97,9 @@ the daemon, the hooks and the app, and the order of work. #755–#757 are out of
     writer. It then pairs each held thread with a live `codex` client process by its `resume` id,
     or else by Codex home and folder.
   - Inside Workroom, the daemon can match Pi and Oh My Pi by their authenticated resume
-    records. Oh My Pi also takes a lease on the first write. Pi has no lease, so the
+    records. Outside Workroom, the installed extension keeps the reopened transcript open
+    read-only until the user changes sessions or exits. Without the extension, Oh My Pi
+    takes a lease on the first write. Pi has no lease, so the
     daemon checks launch arguments and recent writes in the same profile and working folder.
     See [program status](../program-status.md#past-conversations-from-their-own-transcripts-772)
     for the limits of those checks.

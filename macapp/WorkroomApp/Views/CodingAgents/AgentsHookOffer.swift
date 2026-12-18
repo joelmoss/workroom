@@ -13,7 +13,7 @@ struct AgentsHookOffer: View {
 
   static let offerText =
     "Install Workroom's hooks to see what \(CodingAgent.namesWithAnd) are doing. "
-    + AgentsLabDetail.batchNote
+    + AgentsLabDetail.extensionNote
   static let codexReviewText =
     "Codex asks you to review new hooks once: run /hooks in Codex and approve Workroom's."
 

@@ -38,5 +38,5 @@ So Workroom installs its own hooks into Claude Code and Codex, and uses the perm
 **Consequences**
 - Nobody gets the overview or the hooks without turning on Agents in Labs, so while it's experimental the hooks, what they report and the overview can change without touching anyone who hasn't opted in.
 - The overview's detail depends on the user installing the hooks and on the programs' hook and extension APIs.
-- Claude Code and Codex run the hooks even outside Workroom panes. Outside a Workroom session a hook must exit at once and change nothing. The Pi and Oh My Pi extension registers no handlers there.
+- Claude Code and Codex run the hooks even outside Workroom panes. Outside a Workroom session a hook must exit at once and change nothing. In other terminals the Pi and Oh My Pi extension holds a reopened transcript open read-only so the daemon can identify it before the first write. It checks for a change of file on session changes and at the end of each Oh My Pi turn. It does not report events, handle approvals or create tracking files there.
 - The same installed hooks are the base for later features: telling Claude about its workroom at start, blocking writes outside the workroom, and recording which coding agent edited which file.
