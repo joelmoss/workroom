@@ -479,7 +479,7 @@ extension AppStore {
   /// workroom window: restart the run when `window`'s first responder is that terminal's surface.
   /// Whether it took the key.
   func restartRunHoldingKeyboard(in window: NSWindow) -> Bool {
-    guard modals.activePicker == nil,
+    guard !modals.hasModalPresentation,
       let responder = window.firstResponder as? GhosttySurfaceView,
       let (targetID, state) = runCommand.runStates.first(where: {
         $0.value.tab.flatMap { terminals.surface(of: $0) } === responder
@@ -563,7 +563,8 @@ extension AppStore {
       if restartsFocusedRun, runTerminalHoldsKeyboard(tab) {
         restartRunCommand(for: target)
       } else {
-        raiseDetachedPane(tab)
+        // Only the keyboard path raises a popped-out run's window; the context menu stays as it was.
+        if restartsFocusedRun { raiseDetachedPane(tab) }
         terminals.focus(tab, for: target)
       }
     case .restarting(let tab):
