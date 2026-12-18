@@ -95,8 +95,8 @@ nor the account in use.
 
 ## Installation and setup
 
-Under **Settings ▸ AI Agents ▸ Usage**, keep **Show in the window footer** on by default and
-**Show in the terminal footer** off. Preserve both choices across upgrades.
+Under **Settings ▸ AI Agents ▸ Usage**, default both footer switches to off for CodexBar.
+Native monitoring defaults to window on and terminal off. Preserve explicit choices across upgrades.
 
 1. Respect a user-selected executable until the user returns to automatic discovery. Otherwise
    try the running CodexBar app's bundled CLI, an installed app found through macOS, then
@@ -112,7 +112,8 @@ Under **Settings ▸ AI Agents ▸ Usage**, keep **Show in the window footer** o
    failures. A user can install, upgrade, move or remove CodexBar without restarting Workroom.
    Avoid a continuous filesystem search.
 
-If CodexBar is missing and window usage is enabled, show **Show Agent Usage…** in the footer.
+If CodexBar is missing, show **Show Agent Usage…** unless the user dismissed it or explicitly
+disabled window usage. Showing the prompt does not enable monitoring.
 It opens Usage settings with **Get CodexBar for free**, **Locate CodexBar…** and **Check Again**. Offer
 **Don't show again** and keep setup accessible through **AI Agents ▸ Usage**. For an incompatible install,
 show the installed and required versions and offer an update link. For an empty account list,

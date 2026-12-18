@@ -81,6 +81,7 @@ final class CodexBarConnectionUITests: XCTestCase {
       "-WorkroomCodexBarSetup", root.path,
     ]
     app.launch()
+    XCTAssertTrue(app.buttons["usage.setup"].waitForExistence(timeout: 15))
     app.typeKey(",", modifierFlags: .command)
     let settings = app.windows["Settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5))

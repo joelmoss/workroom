@@ -73,19 +73,7 @@ Hide the footer usage with **Settings ▸ AI Agents ▸ Usage ▸ Show in the wi
 
 **Show in the terminal footer** (**Show in the pane footer** in Stable) adds the agent’s usage to the bottom of the terminal while the agent is running. It is off by default. Workroom hides it in remote workrooms, whose agents may use a different login.
 
-If your build shows **Usage** in **Settings ▸ AI Agents**, open it to configure both footers. Under **Window footer accounts**, choose which accounts appear in each window. Drag accounts within a provider’s list or right-click an account and choose **Move Up** or **Move Down**.
-
-Workroom reads account usage from CodexBar in this mode. Expand **Diagnostics** to see the connection details and the last check in local time. **Copy Diagnostics** uses UTC for the timestamp. Turning off window footer usage hides the meters and keeps your account choices editable.
-
-Both footer switches default to off for CodexBar. If Workroom can’t find a compatible copy of CodexBar, it hides both switches. Choose **Get CodexBar for free** or **Locate CodexBar…**. Once Workroom detects CodexBar, the switches appear with your saved settings.
-
-If you dismiss **Show Agent Usage…** in the window footer, you can still set up CodexBar in **Settings ▸ AI Agents ▸ Usage**.
-
-**Account matching** determines which account’s usage appears in each terminal. Workroom tries to match the agent’s login to a CodexBar account automatically. If it can’t, you can link the agent’s profile (its settings folder) to the account you use with that folder.
-
-Click **Link Account…** and choose the agent and account. Under **Settings folder**, leave **Default** selected to use the agent’s usual folder (`~/.codex` for Codex or `~/.claude` for Claude Code). If you’ve configured the agent to store its settings elsewhere, choose **Custom Folder** and select that folder. Click **Link Account**.
-
-Each row shows the agent and its CodexBar account. Below them, the settings folder appears alongside **Linked manually** or **Matched automatically**. To change a manual link, choose **Remove Link** first. Workroom can still match the profile automatically. To hide usage for an automatic match, choose **Ignore Profile**. Choose **Undo Ignore** to allow matching again.
+Nightly only. If Workroom can’t confirm which Claude profile a launcher uses, it hides the account meter for that terminal.
 
 ### Several Claude accounts
 
@@ -93,7 +81,7 @@ If you use [cswap](https://github.com/realiti4/claude-swap) to manage more than 
 
 ### Claude usage without cswap
 
-Without cswap, Workroom reads Claude's usage from Claude's status line. You enable it once:
+Without cswap, Workroom reads Claude’s usage from Claude’s status line. Enable it once in Stable. Nightly uses the same setting:
 
 1. Once you have run Claude Code in a pane, click **Enable usage…** in the footer.
 2. Read the prompt. It says Workroom will update `~/.claude/settings.json` to run its status-line wrapper. The wrapper stores only Claude's `rate_limits` data and passes the original status-line input, unchanged, to your current status-line command.
@@ -109,9 +97,9 @@ In **Settings ▸ AI Agents ▸ Claude status line**, you can check the bridge e
 
 **Remove** restores the previous setting when Workroom can verify it. **Repair** restores a missing wrapper for an existing installation. If the saved setting is missing or uncertain, check `statusLine` in `~/.claude/settings.json` against a backup. Older versions used the same record for a missing setting and a lost backup.
 
-If the settings file is a symbolic link or contains invalid JSON, Workroom leaves it alone. After you restore a regular settings file and your own status line, click **Check Again**. If you then choose **Enable usage…** in Stable, Workroom keeps the uncertain record and saves your current setting separately.
+If `~/.claude` or its settings file is a symbolic link, or if the file has multiple hard links or contains invalid JSON, Workroom leaves it alone. After you restore a regular settings file and your own status line, click **Check Again**.
 
-After **Remove**, the pane and window footers stop showing the bridge’s cached reading. Accounts from cswap still appear.
+After **Remove**, the pane and window footers stop showing the bridge’s cached reading. When you enable usage again, Workroom waits for a new reading. Accounts from cswap still appear.
 
 ### Codex usage
 
