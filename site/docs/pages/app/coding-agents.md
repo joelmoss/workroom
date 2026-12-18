@@ -46,7 +46,7 @@ Failed-command detection needs shell integration. See [Terminals and tabs](termi
 
 ### Settings for diagnosis
 
-These are in **Settings ▸ AI Agents**, under **Failed Commands**.
+These are in **Settings ▸ AI Agents**. In Nightly, look under **Failed Commands**.
 
 - **Investigate with** picks the agent **Investigate** opens: **Auto (Claude, else Codex)**, **Claude** or **Codex**. **Auto** opens Claude Code, or Codex when Claude Code is not installed.
 - **Diagnose automatically** runs the diagnosis as soon as a command fails, instead of waiting for you to click **Diagnose**.
