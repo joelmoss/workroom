@@ -141,7 +141,7 @@ extension AppStore: TerminalsSectionHolder {
       target = standalone
     }
     guard target.hostID == .local, !target.isRemoteWorkroom, target.opensTerminals,
-      let sid = sidebarID(for: target.id)
+      !lifecycle.isCreationBlocking(target.id), let sid = sidebarID(for: target.id)
     else { return false }
     let tab =
       executable.map { runCommand.startLocalExecutable(at: $0, in: target) }

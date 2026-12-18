@@ -89,13 +89,17 @@ final class ExternalItemTests: XCTestCase {
     let script = try makeFile("safe")
     let hidden = root.appendingPathComponent("name\nwith newline")
     try FileManager.default.createSymbolicLink(at: hidden, withDestinationURL: script)
-    XCTAssertEqual(LocalFiles.externalItem(at: hidden.path), .unsafePath)
+    XCTAssertEqual(LocalFiles.externalItem(at: hidden.path), .file)
+    let scriptWithJoiner = try makeFile("my\u{200D}script.command")
+    XCTAssertEqual(LocalFiles.externalItem(at: scriptWithJoiner.path), .file)
     XCTAssertEqual(LocalFiles.externalItem(at: script.path + "\0other"), .unsafePath)
 
     let disguised = try makeFile("tool\u{202E}txt")
     let link = root.appendingPathComponent("plain")
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: disguised)
-    XCTAssertEqual(LocalFiles.externalItem(at: link.path), .unsafePath)
+    XCTAssertEqual(LocalFiles.externalItem(at: link.path), .file)
+    let binary = try makeFile("binary\u{200C}tool", contents: Data([0, 1]))
+    XCTAssertEqual(LocalFiles.externalItem(at: binary.path), .unsafePath)
   }
 
   func testReplacementAndInPlaceChangesInvalidateTheConfirmedIdentity() throws {

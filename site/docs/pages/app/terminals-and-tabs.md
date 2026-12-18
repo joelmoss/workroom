@@ -168,7 +168,11 @@ Choose Workroom in apps that ask macOS which terminals are installed. Apps with 
 
 When another app opens a folder in Workroom, a new terminal starts in that folder on your Mac. The tab opens in the local project or workroom that contains the folder. If none does, Workroom opens a standalone terminal.
 
-When you open an executable file, Workroom shows its full path and asks before running it. Choose **Cancel** to do nothing, or **Edit** to read a script without running it. Only choose **Run** for files you trust. The program runs once on your Mac in the folder that contains it. The tab keeps the output visible after the program finishes. Reopening Workroom won't run it again.
+If the workroom is still being created, finish setup before opening a terminal from another app.
+
+When you open an executable file, Workroom shows its full path and asks before running it. Choose **Cancel** to do nothing, or **Edit** to read a script without running it. A script with hidden formatting characters in its path opens in the editor without a **Run** option.
+
+Only choose **Run** for files you trust. The program runs once on your Mac in the folder that contains it. The tab keeps the output visible after the program finishes. If you quit while the program is running, Workroom warns you that it will stop. Reopening Workroom won't run it again.
 
 ## Open text files from Finder {nightly}
 

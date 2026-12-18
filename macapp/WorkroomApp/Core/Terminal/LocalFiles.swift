@@ -52,9 +52,13 @@ enum LocalFiles {
       guard FileManager.default.isExecutableFile(atPath: real) else {
         return access(real, R_OK) == 0 ? .file : .unavailable
       }
+      let item = externalExecutable(at: real, identity: FileIdentity(info))
+      guard case .executable(_, let editable, _) = item else { return item }
+      // A formatting character can be part of a legitimate name. Never offer to run that
+      // path, but let a script open in the editor just like other text.
       guard AgentResumeCommand.checkedPath(path) != nil, AgentResumeCommand.checkedPath(real) != nil
-      else { return .unsafePath }
-      return externalExecutable(at: real, identity: FileIdentity(info))
+      else { return editable ? .file : .unsafePath }
+      return item
     default: return .unavailable
     }
   }

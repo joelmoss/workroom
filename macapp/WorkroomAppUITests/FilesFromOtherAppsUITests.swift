@@ -243,6 +243,34 @@ final class FilesFromOtherAppsUITests: XCTestCase {
     XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), once, "no replay on relaunch")
   }
 
+  func testShellNamesBeforeSpacesDoNotChangeTheApprovedCommand() throws {
+    let (app, appURL, _) = try prepareForColdOpen()
+    let folder = try XCTUnwrap(folder)
+    app.launchArguments = launchArguments
+    app.launch()
+    open(folder, with: appURL)
+    XCTAssertTrue(terminalShows(app, folder.lastPathComponent), "fixture shell in the test folder")
+    // Create both fixtures before Run takes focus away from this shell.
+    app.typeText(
+      #"[[ ${PWD##*/} = \#(folder.lastPathComponent) ]] && for s in bash nu; do "#
+        + #"f="$s scripts.command"; printf '%s\n' '#!/bin/sh' "pwd -P > $s.result" > "$f" "#
+        + #"&& chmod 700 "$f"; done"#)
+    app.typeText("\r")
+    for shell in ["bash", "nu"] {
+      let script = folder.appendingPathComponent("\(shell) scripts.command")
+      XCTAssertTrue(
+        poll { FileManager.default.isExecutableFile(atPath: script.path) }, "created \(script.path)"
+      )
+      open(script, with: appURL)
+      runPrompt(app, for: script).buttons["Run"].click()
+      let result = folder.appendingPathComponent("\(shell).result")
+      let expected = folder.resolvingSymlinksInPath().path + "\n"
+      XCTAssertTrue(
+        poll { (try? String(contentsOf: result, encoding: .utf8)) == expected },
+        "\(script.lastPathComponent) ran from the approved folder")
+    }
+  }
+
   func testBinaryAsksBeforeRunningWithoutOfferingEdit() throws {
     let (app, appURL, _) = try prepareForColdOpen()
     let binary = URL(fileURLWithPath: "/usr/bin/true")

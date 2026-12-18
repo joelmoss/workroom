@@ -179,8 +179,12 @@ final class RunCommandController: ObservableObject {
   /// session or restored layout can replay the user's one-time approval.
   func startLocalExecutable(at path: String, in target: TerminalTarget) -> TerminalTab {
     let file = path as NSString
+    // Ghostty detects shells from the first token even inside single quotes. Use macOS's
+    // /bin/bash (excluded from integration) and pass the path as data, never as shell code.
+    let command =
+      #"/bin/bash --noprofile --norc -c 'exec "$0"' "# + CommandLineInstaller.shellQuoted(path)
     let tab = terminals.addRunTab(
-      for: target, command: CommandLineInstaller.shellQuoted(path),
+      for: target, command: command,
       cwd: file.deletingLastPathComponent, focus: true, runSession: false,
       name: CommandName(program: file.lastPathComponent, subject: nil, line: path))
     inProcessTabs[tab.id] = target.id
@@ -518,10 +522,10 @@ final class RunCommandController: ObservableObject {
   /// found this one already running it (`RunCommands.runOwner`, #70). Set by `AppStore`.
   var revealRun: ((TerminalTarget.ID) -> Void)?
 
-  /// `RunCommands.hasLiveInProcessCommand` asks every window before a deletion.
-  func hasLiveInProcessCommand(for targetIDs: Set<TerminalTarget.ID>) -> Bool {
+  /// Deletion checks just its targets. Quitting checks all of them.
+  func hasLiveInProcessCommand(for targetIDs: Set<TerminalTarget.ID>? = nil) -> Bool {
     inProcessTabs.contains { tabID, targetID in
-      targetIDs.contains(targetID)
+      (targetIDs?.contains(targetID) ?? true)
         && terminals.view(forTab: tabID, inTarget: targetID)?.hasLiveProcess == true
     }
   }
@@ -592,10 +596,7 @@ final class RunCommandController: ObservableObject {
   /// Whether any run command still has a live process — gates the quit handler's graceful wait.
   /// Includes commands without a supervisor, such as Investigate.
   var hasLiveRunCommand: Bool {
-    runStates.keys.contains { liveRunView(for: $0) != nil }
-      || inProcessTabs.contains { tabID, targetID in
-        terminals.view(forTab: tabID, inTarget: targetID)?.hasLiveProcess ?? false
-      }
+    runStates.keys.contains { liveRunView(for: $0) != nil } || hasLiveInProcessCommand()
   }
 
   /// Whether closing this window, or a quit that stops runs, must stop something first: a live
