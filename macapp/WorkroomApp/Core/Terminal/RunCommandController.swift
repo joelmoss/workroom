@@ -131,53 +131,31 @@ final class RunCommandController: ObservableObject {
   }
   private var storedRunStates: [TerminalTarget.ID: RunState] = [:]
 
-  /// Live Investigate sessions (issue #49/#146) this window holds, tab → the target whose layout
-  /// holds it. Kept separate from `runStates` (one `RunState` per target, modelling a single
-  /// dev-server-style run): an Investigate session is a second, independent process that can coexist
-  /// with a target's real run command, and must NOT be deduped across windows the way
-  /// `RunCommands.runOwner` dedupes a run command. Only feeds `hasLiveRunCommand`, so quit/window-close
-  /// notice a live agent conversation instead of silently SIGHUP'ing it. Its readers are imperative
-  /// (AppKit code at close/quit time, the delete check), never a SwiftUI view.
-  ///
-  /// The mark is the tab's (`RunCommands.TabRun.investigate`), so it moves with the tab to another
-  /// window and goes when the tab closes. A write's value is not kept: the target is always the one
-  /// whose layout holds the tab now, and a write for a tab this window does not hold does nothing.
-  ///
-  ///        runStates                    investigateTabs
-  ///   [TargetID: RunState]          [TabID: TargetID]
-  ///   one slot per target      many tabs allowed per target
-  ///   (dev-server run)              (interactive claude)
-  ///            │                            │
-  ///            └─────────────┬──────────────┘
-  ///                          ▼
-  ///               hasLiveRunCommand (OR)
-  ///                          │
-  ///              ┌───────────┴────────────┐
-  ///              ▼                        ▼
-  ///   windowShouldClose confirm   stopRunCommandsThenTerminate (⌘Q)
-  ///   alert — now fires for a     — unaffected in practice: only
-  ///   live Investigate session    `runStates` feeds the actual
-  ///                                gracefully-stop loop
-  var investigateTabs: [TerminalTab.ID: TerminalTarget.ID] {
+  /// Investigate and programs opened from other apps run in the tab's own process. Many can
+  /// coexist with a project's one supervised run. The mark moves with the tab and goes on exit
+  /// or close. Quit, window close and deletion check these tabs too, but never signal a supervisor.
+  var inProcessTabs: [TerminalTab.ID: TerminalTarget.ID] {
     get {
       var tabs: [TerminalTab.ID: TerminalTarget.ID] = [:]
-      for tab in terminals.investigateTabIDs {
+      for tab in terminals.inProcessTabIDs {
         tabs[tab] = terminals.targetID(ofTab: tab)
       }
       return tabs
     }
     set {
-      let old = investigateTabs
-      for tab in old.keys where newValue[tab] == nil { terminals.run(of: tab)?.investigate = false }
+      let old = inProcessTabs
+      for tab in old.keys where newValue[tab] == nil {
+        terminals.run(of: tab)?.inProcessCommand = false
+      }
       for tab in newValue.keys where old[tab] == nil {
-        terminals.makeRun(of: tab)?.investigate = true
+        terminals.makeRun(of: tab)?.inProcessCommand = true
       }
     }
   }
 
   /// Start an interactive Investigate session (issue #49) seeded with the failure captured in
   /// `bannerState`, in `surface`'s last known folder, else `target`'s. The one caller of
-  /// `addRunTab` for Investigate (issue #146): it marks the tab in `investigateTabs` so it isn't
+  /// `addRunTab` for Investigate (issue #146): it marks the tab in `inProcessTabs` so it isn't
   /// invisible to quit/close teardown. Here so every host that runs one makes the same tab.
   @discardableResult
   func startInvestigate(
@@ -193,7 +171,21 @@ final class RunCommandController: ObservableObject {
     let name = CommandName(
       program: agent.executable, subject: bannerState.failureAndDiagnosis.0.command, line: command)
     let tab = terminals.addRunTab(for: target, command: command, cwd: cwd, name: name)
-    investigateTabs[tab.id] = target.id
+    inProcessTabs[tab.id] = target.id
+    return tab
+  }
+
+  /// Start now, even if the next queued open hides the tab before it mounts. No daemon
+  /// session or restored layout can replay the user's one-time approval.
+  func startLocalExecutable(at path: String, in target: TerminalTarget) -> TerminalTab {
+    let file = path as NSString
+    let tab = terminals.addRunTab(
+      for: target, command: CommandLineInstaller.shellQuoted(path),
+      cwd: file.deletingLastPathComponent, focus: true, runSession: false,
+      name: CommandName(program: file.lastPathComponent, subject: nil, line: path))
+    inProcessTabs[tab.id] = target.id
+    terminals.surface(of: tab.id)?.ensureSurfaceCreated(
+      initialSize: TerminalPanes.backgroundRunInitialSize)
     return tab
   }
 
@@ -526,10 +518,9 @@ final class RunCommandController: ObservableObject {
   /// found this one already running it (`RunCommands.runOwner`, #70). Set by `AppStore`.
   var revealRun: ((TerminalTarget.ID) -> Void)?
 
-  /// Whether this window has a live Investigate session for any of `targetIDs` (issue #146):
-  /// `RunCommands.hasLiveInvestigateSession` asks every window.
-  func hasLiveInvestigateSession(for targetIDs: Set<TerminalTarget.ID>) -> Bool {
-    investigateTabs.contains { tabID, targetID in
+  /// `RunCommands.hasLiveInProcessCommand` asks every window before a deletion.
+  func hasLiveInProcessCommand(for targetIDs: Set<TerminalTarget.ID>) -> Bool {
+    inProcessTabs.contains { tabID, targetID in
       targetIDs.contains(targetID)
         && terminals.view(forTab: tabID, inTarget: targetID)?.hasLiveProcess == true
     }
@@ -599,11 +590,10 @@ final class RunCommandController: ObservableObject {
   }
 
   /// Whether any run command still has a live process — gates the quit handler's graceful wait.
-  /// Also true for a live Investigate session (issue #146), even though it has no `RunState` and
-  /// no supervisor to gracefully stop — see `investigateTabs`.
+  /// Includes commands without a supervisor, such as Investigate.
   var hasLiveRunCommand: Bool {
     runStates.keys.contains { liveRunView(for: $0) != nil }
-      || investigateTabs.contains { tabID, targetID in
+      || inProcessTabs.contains { tabID, targetID in
         terminals.view(forTab: tabID, inTarget: targetID)?.hasLiveProcess ?? false
       }
   }

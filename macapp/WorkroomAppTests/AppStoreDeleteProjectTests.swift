@@ -169,13 +169,11 @@ final class AppStoreDeleteProjectTests: XCTestCase {
     XCTAssertFalse(diskNoWR.contains("workroom"))
   }
 
-  // MARK: Investigate warning (issue #146)
-
-  func testInvestigateWarningOnlyWhenLive() {
-    XCTAssertNil(DeleteProjectSheetModel.investigateWarning(hasLiveInvestigateSession: false))
-    XCTAssertEqual(
-      DeleteProjectSheetModel.investigateWarning(hasLiveInvestigateSession: true),
-      "⚠️ This project has an active Investigate agent session running — deleting will stop it.")
+  func testProcessWarningOnlyWhenLive() throws {
+    XCTAssertNil(DeleteProjectSheetModel.processWarning(hasLiveInProcessCommand: false))
+    let warning = try XCTUnwrap(
+      DeleteProjectSheetModel.processWarning(hasLiveInProcessCommand: true))
+    XCTAssertTrue(warning.contains("stop running programs"))
   }
 
   // MARK: from-disk trash orchestration (issue #108)

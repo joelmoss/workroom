@@ -162,13 +162,21 @@ Workroom never sets `$EDITOR` for you. See [`workroom open`](../cli/workroom-ope
 
 In Nightly, the **Room ▸ Open in** command and the title bar’s editor button are gone. To open the whole workroom in an IDE, run `xed .`, `code .` or `zed .` from the workroom’s root folder in a terminal on your Mac. **Room ▸ Reveal in Finder** shows the folder in Finder. You can also click the folder path in a pane's footer to copy it or reveal it.
 
+## Open a terminal from another app {nightly}
+
+Choose Workroom in apps that ask macOS which terminals are installed. Apps with their own list of terminals may not show Workroom. Installing Workroom doesn't change your default apps.
+
+When another app opens a folder in Workroom, a new terminal starts in that folder on your Mac. The tab opens in the local project or workroom that contains the folder. If none does, Workroom opens a standalone terminal.
+
+When you open an executable file, Workroom shows its full path and asks before running it. Choose **Cancel** to do nothing, or **Edit** to read a script without running it. Only choose **Run** for files you trust. The program runs once on your Mac in the folder that contains it. The tab keeps the output visible after the program finishes. Reopening Workroom won't run it again.
+
 ## Open text files from Finder {nightly}
 
 Workroom is listed under **Open With** for every text file in Finder. To make it the app that opens text files when you double-click them, or run `open notes.md`, turn on **Settings ▸ Editor ▸ Open text files in Workroom**. It covers plain text, source code, scripts, JSON, YAML, XML and Markdown. Workroom adds its own file types for common extensions macOS doesn't know, such as `.toml`, `.tsx`, `.go` and `.rs`. macOS treats `.ts` files as video, so they keep their own app.
 
 The setting names the build it applies to, such as **Open text files in Workroom Nightly**. Turning it off gives each type back to the app it had before, or to TextEdit. If you change some types in Finder's **Get Info**, the setting shows how many Workroom still opens, with **Set for All Text Files** to take the rest back. A development build can't turn it on.
 
-A file opened this way opens in a file tab, and Workroom comes to the front:
+Workroom opens ordinary text files in a file tab and comes to the front. For executable scripts, choose **Edit** to open the same file tab:
 
 - A file in a project's folder or a workroom's opens in that workroom, in the window showing it, or in a new window.
 - Any other file opens in the workroom or terminal selected in the frontmost window. If that is a workroom on a remote host, or nothing is selected, the file opens beside a new standalone terminal.

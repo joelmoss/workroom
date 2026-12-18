@@ -822,7 +822,7 @@ final class WorkroomHandOverTests: XCTestCase {
     let t = target(origin)
     _ = origin.terminals.addTab(for: t)
     let probe = origin.terminals.addTab(for: t)
-    origin.runCommand.investigateTabs[probe.id] = t.id
+    origin.runCommand.inProcessTabs[probe.id] = t.id
     let run = origin.terminals.addRunTab(for: t, command: "a", cwd: "/p/a", focus: false)
     origin.runCommand.runStates[t.id] = .running(tab: run.id, interrupted: false)
     // The flags are the run's, so they are set once the target has one.
@@ -833,13 +833,13 @@ final class WorkroomHandOverTests: XCTestCase {
 
     XCTAssertFalse(origin.runCommand.dismissedRunToasts.contains(t.id))
     XCTAssertFalse(origin.runCommand.runningToastAutoHidden.contains(t.id))
-    XCTAssertNil(origin.runCommand.investigateTabs[probe.id])
-    XCTAssertEqual(destination.runCommand.investigateTabs[probe.id], t.id)
+    XCTAssertNil(origin.runCommand.inProcessTabs[probe.id])
+    XCTAssertEqual(destination.runCommand.inProcessTabs[probe.id], t.id)
     XCTAssertTrue(destination.runCommand.dismissedRunToasts.contains(t.id))
     XCTAssertTrue(destination.runCommand.runningToastAutoHidden.contains(t.id))
     destination.terminals.surface(probe)?.onEvent?(.childExited(0))
     XCTAssertNil(
-      destination.runCommand.investigateTabs[probe.id], "its exit is the destination's to hear")
+      destination.runCommand.inProcessTabs[probe.id], "its exit is the destination's to hear")
   }
 
   // MARK: Remote host layout
@@ -1193,18 +1193,18 @@ final class WorkroomHandOverTests: XCTestCase {
   /// why_new=found in /ship review of PR #577; seam=none; no_claim=the delete prompt's rendering.
   func testAMovedInvestigateTabStaysAnInvestigateSession() async {
     let (quick, pane, window) = makeQuickTerminalMove()
-    quick.runCommand.investigateTabs[pane.id] = QuickTerminalController.targetID
+    quick.runCommand.inProcessTabs[pane.id] = QuickTerminalController.targetID
     let paneSurface = quick.terminals.surface(pane)
 
     await quick.moveQuickTerminalPane(
       pane.id, of: QuickTerminalController.target(), to: window, into: sid)
 
-    XCTAssertNil(quick.runCommand.investigateTabs[pane.id])
+    XCTAssertNil(quick.runCommand.inProcessTabs[pane.id])
     XCTAssertEqual(
-      window.runCommand.investigateTabs[pane.id], target(window).id,
-      "what RunCommands.hasLiveInvestigateSession reads before a delete")
+      window.runCommand.inProcessTabs[pane.id], target(window).id,
+      "what RunCommands.hasLiveInProcessCommand reads before a delete")
     paneSurface?.onEvent?(.childExited(0))
-    XCTAssertNil(window.runCommand.investigateTabs[pane.id], "its exit ends it there")
+    XCTAssertNil(window.runCommand.inProcessTabs[pane.id], "its exit ends it there")
   }
 
   /// Value: protects=a moved pane's notifications follow it, so opening one finds the pane in its

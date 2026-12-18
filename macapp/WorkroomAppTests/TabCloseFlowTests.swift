@@ -90,12 +90,12 @@ final class TabCloseFlowTests: XCTestCase {
   func testAnInvestigateTabClosesAtOnce() {
     let flow = makeFlow(confirmOnClose: false)
     let tab = terminals.addRunTab(for: target, command: "claude", cwd: "/tmp")
-    runCommand.investigateTabs[tab.id] = target.id
+    runCommand.inProcessTabs[tab.id] = target.id
 
     flow.requestClose(tab.id, for: target)
 
     XCTAssertNil(terminals.tab(tab.id, for: target))
-    XCTAssertNil(runCommand.investigateTabs[tab.id])
+    XCTAssertNil(runCommand.inProcessTabs[tab.id])
   }
 
   /// Value: protects=the confirm waiting a turn, showing once however often a close fires while it is
