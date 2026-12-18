@@ -41,7 +41,9 @@ struct DashboardAccountDetails: View {
         .frame(maxHeight: 400)
       }
       Divider()
-      controls
+      TimelineView(.explicit([openedAt, entry.retryAfter].compactMap { $0 }.sorted())) { context in
+        controls(at: context.date)
+      }
     }
     .padding(Spacing.xl)
     .frame(width: width)
@@ -117,7 +119,12 @@ struct DashboardAccountDetails: View {
     .accessibilityElement(children: .combine)
   }
 
-  @ViewBuilder private var controls: some View {
+  @ViewBuilder private func controls(at now: Date) -> some View {
+    let coolingDown = (entry.retryAfter ?? .distantPast) > now
+    if coolingDown, let deadline = entry.retryAfter {
+      Text("Refresh available \(deadline.formatted(date: .abbreviated, time: .standard)).")
+        .font(.caption)
+    }
     if openFailed { notice("Couldn’t open CodexBar. Check that it’s still installed.") }
     HStack(spacing: Spacing.s) {
       Button("Settings…") {
@@ -141,8 +148,8 @@ struct DashboardAccountDetails: View {
       }
       Spacer(minLength: 0)
       Button("Refresh") { actions.refresh?(entry.id) }
-        .disabled(loading || actions.refresh == nil)
-        .help(actions.refresh == nil ? "Refresh is unavailable." : "Refresh usage")
+        .disabled(loading || actions.refresh == nil || coolingDown)
+        .help(actions.refresh == nil || coolingDown ? "Refresh is unavailable." : "Refresh usage")
         .accessibilityIdentifier("dashboard.refresh")
     }
     .controlSize(.small)

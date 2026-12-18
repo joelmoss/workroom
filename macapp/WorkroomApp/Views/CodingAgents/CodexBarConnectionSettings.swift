@@ -77,6 +77,30 @@ struct CodexBarSetupPrompt: View {
   }
 }
 
+struct DashboardDiagnosticsView: View {
+  let report: DashboardDiagnostics
+  @State private var feedback: String?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Spacing.m) {
+      Text(report.text).textSelection(.enabled)
+      if let guidance = report.guidance { Text(guidance).foregroundStyle(.secondary) }
+      Button("Copy Diagnostics") {
+        let clipboard = NSPasteboard.general
+        clipboard.clearContents()
+        let copied = clipboard.setString(report.text, forType: .string)
+        let message = copied ? "Diagnostics copied" : "Couldn’t copy diagnostics. Try again."
+        feedback = message
+        AccessibilityNotification.Announcement(message).post()
+      }
+      .accessibilityIdentifier("dashboard.copyDiagnostics")
+      if let feedback { Text(feedback).font(.caption) }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .onChange(of: report.text) { feedback = nil }
+  }
+}
+
 struct CodexBarConnectionSettings: View {
   let connection: CodexBarConnection
   @Default(.usageSetupDismissed) private var dismissed
@@ -117,6 +141,9 @@ struct CodexBarConnectionSettings: View {
       Button("Show Setup Prompt When CodexBar Is Missing") { dismissed = false }
         .accessibilityIdentifier("usage.restore")
     }
+    DisclosureGroup("Diagnostics") {
+      DashboardDiagnosticsView(report: DashboardDiagnostics(connection: connection))
+    }
   }
 
   @ViewBuilder private var status: some View {
@@ -153,14 +180,7 @@ struct CodexBarConnectionSettings: View {
   }
 
   private func description(_ copy: CodexBarInstallation) -> String {
-    let source =
-      switch copy.source {
-      case .runningApp: "Running app"
-      case .installedApp: "Installed app"
-      case .path: "Login shell PATH"
-      case .selected: "Selected CLI"
-      }
-    return "\(source): CodexBar \(versionString(copy.version))"
+    "\(copy.source.title): CodexBar \(versionString(copy.version))"
   }
 
   private func versionString(_ version: SemanticVersion) -> String {

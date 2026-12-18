@@ -54,13 +54,24 @@ extension DashboardFooter {
   func choices(for profile: DashboardProfile) -> [Entry] {
     let group = groups.first { $0.id == profile.backend.rawValue }
     return group?.entries.filter {
-      guard linkableIDs.contains($0.id) else { return false }
+      guard linkableIDs.contains($0.id), !$0.invalidatedProfiles.contains(profile) else {
+        return false
+      }
       switch profileEvidence[profile] {
       case .missing: return false
       case .verified(let account): return $0.id.account == account
       case .unknown, nil: return true
       }
     } ?? []
+  }
+
+  mutating func invalidateReadings(for profile: DashboardProfile) {
+    guard let group = groups.firstIndex(where: { $0.id == profile.backend.rawValue }) else {
+      return
+    }
+    for row in groups[group].entries.indices {
+      groups[group].entries[row].invalidatedProfiles.insert(profile)
+    }
   }
 }
 
@@ -87,7 +98,7 @@ struct DashboardPaneReadings: Sendable {
     evidence[profile] = identity
     links.reassess(profile, evidence: identity)
     footer?.profileEvidence = evidence
-    footer?.awaitingReading.insert(profile)
+    footer?.invalidateReadings(for: profile)
   }
 
   mutating func accept(_ snapshot: DashboardFooter, startedAt: UUID) {
@@ -225,8 +236,7 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable {
     case .automatic, .manual: break
     default: return nil
     }
-    guard !footer.awaitingReading.contains(profile),
-      let group = footer.groups.first(where: { $0.id == profile.backend.rawValue }),
+    guard let group = footer.groups.first(where: { $0.id == profile.backend.rawValue }),
       let entry = footer.choices(for: profile).first(where: { entry in
         if case .verified(let account) = footer.profileEvidence[profile] {
           return entry.id.account == account

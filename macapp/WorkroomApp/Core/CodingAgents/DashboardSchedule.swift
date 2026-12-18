@@ -4,6 +4,54 @@ import Foundation
 
 /// Synthetic snapshots only. The current dashboard command can prompt and must stay one-shot.
 struct DashboardSource {
+  enum Scope: Hashable {
+    case all
+    case provider(String)
+    case entry(DashboardFooter.Entry.ID)
+
+    func contains(_ target: Scope) -> Bool {
+      if self == .all || self == target { return true }
+      if case .provider(let id) = self, case .entry(let entry) = target {
+        return entry.provider == id
+      }
+      return false
+    }
+  }
+
+  enum Filtering {
+    case none, provider, entry
+
+    func scope(for target: Scope) -> Scope {
+      if self == .none { return .all }
+      if self == .provider, case .entry(let id) = target { return .provider(id.provider) }
+      return target
+    }
+  }
+
+  struct Failure {
+    enum Reason {
+      case authentication, offline, unknown
+
+      static func providerError(_ kind: String?) -> Self {
+        switch kind {
+        case "authentication", "interactionRequired": .authentication
+        case "network", "offline": .offline
+        default: .unknown
+        }
+      }
+
+      var guidance: String {
+        switch self {
+        case .authentication: "Sign in again in CodexBar, then refresh usage."
+        case .offline: "Check your internet connection, then refresh usage."
+        case .unknown: "Latest reading unavailable. Check this account in CodexBar."
+        }
+      }
+    }
+    var reason: Reason
+    var retryAfter: Date?
+  }
+
   enum Mode {
     case cached, live, sharingDisabled
 
@@ -13,8 +61,9 @@ struct DashboardSource {
   struct Request {
     let mode: Mode
     let manual: Bool
-    /// Which details requested the refresh. The source still returns a whole dashboard.
+    /// Which details requested the refresh, independently of the source's filtering support.
     let entry: DashboardFooter.Entry.ID?
+    let scope: Scope
   }
 
   struct Check {
@@ -35,11 +84,18 @@ struct DashboardSource {
 
   typealias Schedule = @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> AnyCancellable
   let mode: Mode
+  let filtering: Filtering
+  /// Extra identities guaranteed by the synthetic source for this generation only.
+  let stableIDs: Set<DashboardFooter.Entry.ID>
   let schedule: Schedule
+  /// Synthetic structured errors only. Dashboard v1 account error strings are private prose.
+  let failure: (Scope) -> Failure
   let read: @MainActor (Request) async -> CodexBarDashboard?
 
   init(
     mode: Mode,
+    filtering: Filtering = .none,
+    stableIDs: Set<DashboardFooter.Entry.ID> = [],
     schedule: @escaping Schedule = { delay, fire in
       let task = Task { @MainActor in
         try await Task.sleep(for: .seconds(delay))
@@ -47,9 +103,13 @@ struct DashboardSource {
       }
       return AnyCancellable { task.cancel() }
     },
+    failure: @escaping (Scope) -> Failure = { _ in Failure(reason: .unknown) },
     read: @escaping @MainActor (Request) async -> CodexBarDashboard?
   ) {
     self.mode = mode
+    self.filtering = filtering
+    self.stableIDs = stableIDs
+    self.failure = failure
     self.schedule = schedule
     self.read = read
   }
@@ -60,5 +120,158 @@ struct DashboardSource {
     let active = NotificationCenter.default.publisher(
       for: NSApplication.didBecomeActiveNotification)
     return wake.merge(with: active).receive(on: DispatchQueue.main).sink { _ in refresh() }
+  }
+}
+
+/// Only fixed labels, numeric version components, dates and counts can reach the clipboard.
+/// Even a valid version's build and prerelease identifiers can contain private information.
+struct DashboardDiagnostics {
+  let text: String
+  let guidance: String?
+
+  init(
+    mode: DashboardSource.Mode?, version: SemanticVersion?, checked: Date?, loading: Bool,
+    footer: DashboardFooter?, now: Date, recovery: String?
+  ) {
+    let entries = footer?.groups.flatMap(\.entries) ?? []
+    let available = entries.filter { entry in
+      !entry.failed && entry.windows.contains { $0.percentage(at: now) != nil }
+    }.count
+    let missing = footer == nil || (entries.isEmpty && footer?.partial == true)
+    let source = mode == nil ? "Selected CLI" : "Synthetic dashboard"
+    let collection =
+      switch mode {
+      case .cached: "Cached"
+      case .live: "Live"
+      case .sharingDisabled: "Sharing disabled"
+      case nil: "One shot"
+      }
+    let state: String
+    if mode == .sharingDisabled {
+      state = "Paused"
+      guidance = "Enable CLI usage sharing in CodexBar to read its cached usage."
+    } else if loading {
+      state = "Checking"
+      guidance = nil
+    } else if checked == nil {
+      state = "Not checked"
+      guidance = nil
+    } else if missing || (!entries.isEmpty && available == 0) {
+      state = "Unavailable"
+      guidance = recovery ?? "Check your accounts in CodexBar."
+    } else {
+      state = footer?.partial == true || available < entries.count ? "Partial" : "Connected"
+      guidance = entries.isEmpty ? "Add accounts in CodexBar to see usage." : recovery
+    }
+    let counts = "\(available) available, \(entries.count - available) unavailable"
+    text = """
+      Connection: \(state)
+      Source: \(source)
+      Version: \(version?.core.map(String.init).joined(separator: ".") ?? "Unknown")
+      Mode: \(collection)
+      Last check: \(checked?.ISO8601Format() ?? "Never")
+      Accounts: \(missing ? "Inventory unavailable" : counts)
+      """
+  }
+}
+
+/// Keep retry history even when a source can only return the entire dashboard. Incidental
+/// failures while refreshing a sibling don't move a retry deadline further into the future.
+struct DashboardSchedule {
+  private struct Check {
+    var due: Date
+    var failures = 0
+    var failure: DashboardSource.Failure?
+  }
+  private var checks: [DashboardSource.Scope: Check] = [:]
+  typealias Scope = DashboardSource.Scope
+
+  /// Request the new login promptly without clearing a provider deadline or sibling backoff.
+  mutating func invalidate(_ profile: DashboardProfile, evidence: DashboardProfile.Evidence) {
+    let provider = profile.backend.rawValue
+    let target: Scope
+    if case .verified(let account) = evidence {
+      target = .entry(.init(provider: provider, account: account))
+    } else {
+      target = .provider(provider)
+    }
+    checks[target, default: Check(due: .distantPast)].due = .distantPast
+  }
+
+  /// A broad request must respect every cooldown it would touch, even on explicit refresh.
+  func cooldown(_ scope: Scope) -> Date? {
+    checks.compactMap { target, check in
+      scope.contains(target) || target.contains(scope) ? check.failure?.retryAfter : nil
+    }.max()
+  }
+
+  func reason(for id: DashboardFooter.Entry.ID) -> DashboardSource.Failure.Reason {
+    if let provider = checks[.provider(id.provider)]?.failure, provider.reason != .unknown {
+      return provider.reason
+    }
+    return checks[.entry(id)]?.failure?.reason ?? .unknown
+  }
+
+  var recovery: String? {
+    let reasons = checks.values.compactMap { $0.failure?.reason }
+    return (reasons.first { $0 != .unknown } ?? reasons.first)?.guidance
+  }
+
+  func next(filtering: DashboardSource.Filtering, now: Date) -> (scope: Scope, date: Date) {
+    if checks.isEmpty || checks.values.allSatisfy({ $0.failures == 0 && $0.due <= now }) {
+      return (.all, now)
+    }
+    return checks.map { target, check in
+      let scope = filtering.scope(for: target)
+      return (scope, max(check.due, cooldown(scope) ?? .distantPast))
+    }.min { $0.1 < $1.1 } ?? (.all, now)
+  }
+
+  mutating func record(
+    _ request: DashboardSource.Request, result: CodexBarDashboard?, footer: DashboardFooter?,
+    source: DashboardSource, at now: Date
+  ) {
+    var targets: [DashboardSource.Scope: Bool] = [:]
+    for group in footer?.groups ?? [] {
+      for entry in group.entries where request.scope.contains(.entry(entry.id)) {
+        targets[.entry(entry.id)] = entry.failed
+      }
+    }
+    for provider in result?.providers ?? []
+    where provider.enabled && request.scope.contains(.provider(provider.id)) {
+      let missing = footer?.groups.contains { $0.id == provider.id } != true
+      let failed = provider.error != nil || provider.accountsError != nil
+      if case .partial = provider.inventory {
+        targets[.provider(provider.id)] = true
+      } else if missing || failed {
+        targets[.provider(provider.id)] = failed || provider.accounts == nil
+      }
+    }
+    if targets.isEmpty || result?.hasMalformedProviders == true {
+      targets[request.scope] = result == nil || footer?.partial == true
+    }
+    checks = checks.filter { !request.scope.contains($0.key) || targets[$0.key] != nil }
+    for (target, failed) in targets {
+      var check = checks[target] ?? Check(due: now)
+      if failed {
+        let requested =
+          request.manual && (request.entry == nil || request.entry.map(Scope.entry) == target)
+        if !requested, check.failures > 0, check.due > now { continue }
+        let minutes = [3, 6, 12, 24, 30]
+        var failure = source.failure(target)
+        if failure.reason == .unknown,
+          let provider = result?.providers.first(where: { Scope.provider($0.id).contains(target) })
+        {
+          failure.reason = .providerError(provider.error?.kind)
+        }
+        check.failure = failure
+        let local = now.addingTimeInterval(TimeInterval(minutes[check.failures] * 60))
+        check.due = max(local, check.failure?.retryAfter ?? .distantPast)
+        check.failures = min(check.failures + 1, minutes.count - 1)
+      } else {
+        check = Check(due: now.addingTimeInterval(request.mode.interval))
+      }
+      checks[target] = check
+    }
   }
 }

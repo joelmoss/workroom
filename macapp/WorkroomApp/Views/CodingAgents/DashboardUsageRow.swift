@@ -5,6 +5,7 @@ struct DashboardUsageRow: View {
   let footer: DashboardFooter?
   let loading: Bool
   var focusedID: DashboardFooter.Entry.ID?
+  @EnvironmentObject private var usage: CodingAgentUsageMonitor
 
   var body: some View {
     if let footer, !footer.groups.isEmpty {
@@ -27,7 +28,8 @@ struct DashboardUsageRow: View {
     } else if footer?.partial == false {
       Text("Add accounts in CodexBar to see usage.")
     } else {
-      Text("Couldn’t read usage from CodexBar.")
+      Text(usage.dashboardDiagnostics.guidance ?? "Couldn’t read usage from CodexBar.")
+        .lineLimit(1)
     }
   }
 
@@ -57,9 +59,10 @@ struct DashboardUsageRow: View {
           focusedID: focusedID)
       }
       if footer.partial {
+        let message = footer.recovery ?? "Some CodexBar readings are unavailable."
         WarningGlyph()
-          .help("Some CodexBar readings are unavailable.")
-          .accessibilityLabel("Some CodexBar readings are unavailable.")
+          .help(message)
+          .accessibilityLabel(message)
       }
     }
     .fixedSize()
