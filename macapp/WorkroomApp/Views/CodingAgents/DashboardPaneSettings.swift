@@ -152,7 +152,7 @@ struct DashboardPaneSettings: View {
     let defaultFolder = backend == .claude ? "~/.claude" : "~/.codex"
     let path = custom ? directory : ""
     let profile = custom && path.isEmpty ? nil : DashboardProfile(local: backend, directory: path)
-    let duplicate = profile.map(profiles.contains) == true
+    let duplicate = profile.map { !links.canAdd($0, moving: moving, in: footer) } == true
     let valid = profile != nil && !duplicate
     let choices = accountChoices(for: profile)
     let selected = choices.first { $0.id == account }
@@ -233,8 +233,7 @@ struct DashboardPaneSettings: View {
         Button("Cancel") { finishAdding() }.keyboardShortcut(.cancelAction)
         Button(moving == nil ? "Link Account" : "Locate Profile") {
           guard let profile, let footer, let selected else { return }
-          links.link(profile, to: selected.id, in: footer)
-          if let moving { links.remove(moving) }
+          links.link(profile, to: selected.id, in: footer, moving: moving)
           finishAdding()
         }
         .keyboardShortcut(.defaultAction)
