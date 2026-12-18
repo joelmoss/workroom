@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import XCTest
 
@@ -66,6 +67,200 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     await waitFor("usage poll \(count) to finish") { monitor.completedPollCount >= count }
   }
 
+  @MainActor
+  private final class DashboardClock {
+    var now = Date(timeIntervalSince1970: 1_792_180_000)
+    var enabled = true
+    private var alarms: [UUID: (Date, @MainActor () -> Void)] = [:]
+
+    func schedule(after delay: TimeInterval, fire: @escaping @MainActor () -> Void)
+      -> AnyCancellable
+    {
+      let id = UUID()
+      alarms[id] = (now.addingTimeInterval(delay), fire)
+      return AnyCancellable { [weak self] in self?.alarms[id] = nil }
+    }
+
+    func advance(_ seconds: TimeInterval) {
+      now.addTimeInterval(seconds)
+      for (id, alarm) in alarms where alarm.0 <= now {
+        alarms.removeValue(forKey: id)?.1()
+      }
+    }
+  }
+
+  private func dashboard(_ used: Int) throws -> CodexBarDashboard {
+    let json = """
+      {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","host":{},"providers":[
+        {"id":"codex","name":"Codex","enabled":true,
+         "windows":[{"kind":"weekly","usedPercent":\(used)}]}]}
+      """
+    return try CodexBarDashboard.decode(Data(json.utf8))
+  }
+
+  func testDashboardWindowsShareOneScheduleAndPauseWhenHiddenOrDisabled() async throws {
+    for mode in [DashboardSource.Mode.cached, .live] {
+      let clock = DashboardClock()
+      let snapshot = try dashboard(38)
+      var requests: [DashboardSource.Mode] = []
+      let monitor = CodingAgentUsageMonitor(
+        now: { clock.now }, startAutomatically: false,
+        dashboardSource: .init(mode: mode, schedule: clock.schedule) { request in
+          requests.append(request.mode)
+          return snapshot
+        }, pollingEnabled: { clock.enabled })
+      let main = UUID()
+      let quick = UUID()
+      XCTAssertFalse(monitor.isPolling)
+      monitor.setDashboardWindow(main, visible: true)
+      monitor.setDashboardWindow(quick, visible: true)
+      await waitForPoll(monitor)
+      XCTAssertEqual(requests, [mode])
+      let reading = monitor.dashboardFooter?.groups.first?.entries.first?.windows.first
+      XCTAssertEqual(reading?.percentage(at: clock.now), 38)
+      monitor.setDashboardWindow(main, visible: false)
+      clock.advance(mode == .cached ? 59 : 179)
+      XCTAssertFalse(monitor.isPolling)
+      clock.advance(1)
+      await waitForPoll(monitor, count: 2)
+      monitor.setDashboardWindow(quick, visible: false)
+      clock.advance(300)
+      XCTAssertFalse(monitor.isPolling)
+      monitor.setDashboardWindow(main, visible: true)
+      await waitForPoll(monitor, count: 3)
+      clock.enabled = false
+      monitor.refreshDashboardIfDue()
+      clock.advance(300)
+      XCTAssertFalse(monitor.isPolling)
+      XCTAssertEqual(requests, [mode, mode, mode])
+      clock.enabled = true
+      monitor.refreshDashboardIfDue()
+      await waitForPoll(monitor, count: 4)
+      XCTAssertEqual(requests, [mode, mode, mode, mode])
+    }
+  }
+
+  func testHungManualDashboardRefreshTimesOutAndCannotOverwriteTheNextReading() async throws {
+    let clock = DashboardClock()
+    let first = try dashboard(22)
+    let next = try dashboard(55)
+    let entry = DashboardFooter.Entry.ID(provider: "codex", account: nil)
+    var requests: [Bool] = []
+    var hung: CheckedContinuation<Void, Never>?
+    var cancelled = false
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(mode: .cached, schedule: clock.schedule) { request in
+        requests.append(request.manual)
+        if requests.count == 2 {
+          XCTAssertEqual(request.entry, entry)
+          await withCheckedContinuation { hung = $0 }
+          cancelled = Task.isCancelled
+          return first
+        }
+        return requests.count == 1 ? first : next
+      }, pollingEnabled: { true })
+    func reading() -> Double? {
+      monitor.dashboardFooter?.groups.first?.entries.first?.windows.first?.percentage(at: clock.now)
+    }
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    monitor.refreshDashboardIfDue()
+    XCTAssertFalse(monitor.isPolling)
+    monitor.refreshDashboard(for: entry)
+    await waitFor("manual request") { hung != nil }
+    monitor.refreshDashboard(for: entry)
+    XCTAssertTrue(monitor.isPolling)
+    XCTAssertEqual(reading(), 22)
+    clock.advance(30)
+    XCTAssertFalse(monitor.isPolling)
+    XCTAssertEqual(monitor.dashboardLastCheck?.outcome, .timedOut)
+    XCTAssertEqual(reading(), 22)
+    monitor.refreshDashboard()
+    await waitForPoll(monitor, count: 3)
+    hung?.resume()
+    await waitFor("obsolete poll to return") { cancelled }
+    XCTAssertEqual(requests, [false, true, true])
+    XCTAssertEqual(reading(), 55)
+    XCTAssertEqual(monitor.dashboardLastCheck?.outcome, .success)
+  }
+
+  func testDashboardWakeChecksDueTimeAndReplacingAccountRejectsLateReply() async throws {
+    let clock = DashboardClock()
+    let old = try dashboard(92)
+    let new = try dashboard(3)
+    var requests = 0
+    var late: CheckedContinuation<Void, Never>?
+    var returned = false
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(mode: .live, schedule: clock.schedule) { _ in
+        requests += 1
+        if requests == 2 {
+          await withCheckedContinuation { late = $0 }
+          returned = true
+        }
+        return old
+      }, pollingEnabled: { true })
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    // Sleep advances wall time without servicing timers.
+    clock.now.addTimeInterval(179)
+    monitor.refreshDashboardIfDue()
+    XCTAssertFalse(monitor.isPolling)
+    clock.now.addTimeInterval(1)
+    monitor.refreshDashboardIfDue()
+    await waitFor("wake refresh") { late != nil }
+    monitor.replaceDashboardSource(
+      .init(mode: .sharingDisabled, schedule: clock.schedule) { _ in
+        XCTFail("Sharing disabled must never fall back to live")
+        return nil
+      })
+    monitor.refreshDashboard()
+    XCTAssertNil(monitor.dashboardFooter)
+    XCTAssertFalse(monitor.isPolling)
+    monitor.replaceDashboardSource(.init(mode: .cached, schedule: clock.schedule) { _ in new })
+    await waitForPoll(monitor, count: 2)
+    late?.resume()
+    await waitFor("superseded reply") { returned }
+    let reading = monitor.dashboardFooter?.groups.first?.entries.first?.windows.first
+    XCTAssertEqual(reading?.percentage(at: clock.now), 3)
+    XCTAssertEqual(monitor.dashboardLastCheck?.request.mode, .cached)
+    XCTAssertEqual(requests, 2)
+  }
+
+  func testUncooperativeDashboardReadsStayBoundedAndResumeWhenCapacityReturns() async throws {
+    let clock = DashboardClock()
+    var blocked: [CheckedContinuation<Void, Never>] = []
+    var requests = 0
+    let snapshot = try dashboard(44)
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(mode: .cached, schedule: clock.schedule) { _ in
+        requests += 1
+        if requests <= 2 {
+          await withCheckedContinuation { blocked.append($0) }
+        }
+        return snapshot
+      }, pollingEnabled: { true })
+    let window = UUID()
+    monitor.setDashboardWindow(window, visible: true)
+    await waitFor("first read") { blocked.count == 1 }
+    monitor.setDashboardWindow(window, visible: false)
+    XCTAssertFalse(monitor.isPolling)
+    monitor.setDashboardWindow(window, visible: true)
+    await waitFor("replacement read") { blocked.count == 2 }
+    clock.advance(30)
+    clock.advance(300)
+    monitor.refreshDashboard()
+    XCTAssertFalse(monitor.isPolling)
+    for continuation in blocked { continuation.resume() }
+    await waitForPoll(monitor, count: 2)
+    XCTAssertEqual(requests, 3)
+    let reading = monitor.dashboardFooter?.groups.first?.entries.first?.windows.first
+    XCTAssertEqual(reading?.percentage(at: clock.now), 44)
+  }
+
   private func dashboardCLI(_ body: String) throws -> URL {
     let cli = root.appendingPathComponent("fixture cli")
     let script = """
@@ -103,6 +298,9 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     await waitForPoll(monitor)
     monitor.refresh()
     monitor.poll()
+    monitor.setDashboardWindow(UUID(), visible: true)
+    monitor.refreshDashboardIfDue()
+    monitor.refreshDashboard()
     XCTAssertFalse(monitor.isPolling)
     XCTAssertEqual(monitor.completedReadCount, 0)
     XCTAssertTrue(monitor.watchedDirectoryPaths.isEmpty)
