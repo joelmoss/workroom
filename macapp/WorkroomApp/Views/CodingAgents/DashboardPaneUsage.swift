@@ -3,13 +3,6 @@ import DesignSystem
 import SwiftUI
 import WorkroomDomain
 
-extension DashboardPaneLinks: Defaults.Serializable {}
-
-extension Defaults.Keys {
-  static let dashboardPaneLinks = Key<DashboardPaneLinks>(
-    "dashboardPaneLinks", default: DashboardPaneLinks(), suite: .app)
-}
-
 /// Observe selection in the window that owns the footer. Changing focus never changes the
 /// monitor's snapshot or another window's highlight, even when the pane footer is turned off.
 struct DashboardWindowUsage: View {
