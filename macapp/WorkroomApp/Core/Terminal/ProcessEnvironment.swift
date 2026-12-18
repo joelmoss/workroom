@@ -57,14 +57,14 @@ enum ProcessEnvironment {
           || isPlatformLoginShell(argv, inProcargs: buffer)
       else { return nil }
     }
-    if isInterpreter(first), argv.dropFirst().first != command { return (command, nil) }
+    // A wrapper can wait for a child with a different profile. Only trust direct launches
+    // and the npm launcher with the script in argv[1].
+    if isInterpreter(first), interpreterFamily(first) != "node" || argv[1...].first != command {
+      return (command, nil)
+    }
     let key: String
     switch (command as NSString).lastPathComponent {
-    case "codex":
-      // A shell wrapper may wait for a child with a different CODEX_HOME. Keep the command,
-      // but only attribute direct launches and the npm launcher.
-      if isInterpreter(first), interpreterFamily(first) != "node" { return (command, nil) }
-      key = "CODEX_HOME"
+    case "codex": key = "CODEX_HOME"
     case "claude": key = "CLAUDE_CONFIG_DIR"
     default: return (command, nil)
     }

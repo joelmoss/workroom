@@ -43,6 +43,8 @@ final class ProcessEnvironmentTests: XCTestCase {
     XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: wrapped)?.profile, "/work")
     let claude = procargs(["/bin/claude"], environment: environment)
     XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: claude)?.profile, "/personal")
+    let npm = procargs(["node", "/bin/claude"], environment: environment)
+    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: npm)?.profile, "/personal")
     let unset = procargs(["codex"], environment: ["PATH=/bin"])
     XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: unset)?.profile, "")
     let shell = procargs(["zsh", "-lc", "codex"], environment: environment)
@@ -80,13 +82,16 @@ final class ProcessEnvironmentTests: XCTestCase {
     }
   }
 
-  func testShellWrapperKeepsItsCommandWithoutClaimingItsChildsCodexHome() {
+  func testShellWrapperKeepsItsCommandWithoutClaimingItsChildsProfile() {
+    let configured = ["CODEX_HOME=/wrapper", "CLAUDE_CONFIG_DIR=/wrapper"]
     for interpreter in ["/bin/sh", "bash", "/usr/local/bin/Zsh5.9", "fish", "dash"] {
-      for environment in [["CODEX_HOME=/wrapper"], ["PATH=/bin"]] {
-        let buffer = procargs([interpreter, "/bin/codex"], environment: environment)
-        let foreground = ProcessEnvironment.foreground(inProcargs: buffer)
-        XCTAssertEqual(foreground?.command, "/bin/codex")
-        XCTAssertNil(foreground?.profile)
+      for environment in [configured, ["PATH=/bin"]] {
+        for script in ["/bin/codex", "/bin/claude"] {
+          let buffer = procargs([interpreter, script], environment: environment)
+          let foreground = ProcessEnvironment.foreground(inProcargs: buffer)
+          XCTAssertEqual(foreground?.command, script)
+          XCTAssertNil(foreground?.profile)
+        }
       }
     }
   }
