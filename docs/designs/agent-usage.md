@@ -35,6 +35,19 @@ Codex accounts and claude-swap accounts by provider. Numbered labels keep identi
 The run skips native collection, pane attribution and automatic refreshes.
 Fixture mode isolates Workroom, not a real CLI's accounts. Use a synthetic executable for tests.
 
+For setup alone, launch Debug with `-WorkroomUITestFixture 1 -WorkroomCodexBarSetup /absolute/fixture-directory`.
+Use a fresh, private directory without a colon in its path. Automatic discovery searches only that
+directory for `codexbar`. Start with it empty, then copy the executable `SyntheticCodexBar.sh`
+there as `codexbar` and click **Check again** in Usage. Move or replace the file to test recovery.
+**Locate CodexBar…** runs the selected executable with `--version`, so choose a trusted fixture.
+Use the same directory across launches to retain the selection and prompt dismissal. The one-shot
+flag takes precedence. Neither the setup fixture nor ordinary launches start real automatic discovery.
+
+At integration, supply `CodexBarInstallation.discover(minimum:selected:rejections:)` to the shared
+`CodexBarConnection` for real discovery. The monitor can observe `installation` on the main actor
+and call `executableFailed(_:)` with the attempted URL on launch failure. Account errors don’t
+trigger discovery. `check(retry: true)` is the explicit retry that clears rejected versions.
+
 ## Who owns what after cutover
 
 Users configure their accounts, providers, custom collection profiles and optional claude-swap

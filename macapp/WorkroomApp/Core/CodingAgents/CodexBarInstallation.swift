@@ -13,7 +13,7 @@ struct CodexBarInstallation: Equatable, Sendable {
   let source: Source
   let version: SemanticVersion
 
-  private static let bundleID = "com.steipete.codexbar"
+  static let bundleID = "com.steipete.codexbar"
   private static let helper = "Contents/Helpers/CodexBarCLI"
 
   /// Developer ID requirements from the signed CodexBar 0.87.0 release. Pin the publisher,
@@ -58,13 +58,53 @@ struct CodexBarInstallation: Equatable, Sendable {
     case probeFailed(URL)
   }
 
+  /// Remember failed version checks per executable, including candidates skipped on the way
+  /// to a working copy. Never cache trust or a successful probe.
+  actor Rejections {
+    struct Stamp: Equatable {
+      let inode: UInt64
+      let modified: Date
+      let size: UInt64
+
+      init?(_ url: URL) {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+          let inode = attributes[.systemFileNumber] as? UInt64,
+          let modified = attributes[.modificationDate] as? Date,
+          let size = attributes[.size] as? UInt64
+        else { return nil }
+        self.inode = inode
+        self.modified = modified
+        self.size = size
+      }
+    }
+
+    enum Reason {
+      case outdated(SemanticVersion)
+      case failed
+    }
+
+    private var entries: [URL: (Stamp, Reason)] = [:]
+
+    func reason(for url: URL, stamp: Stamp?) -> Reason? {
+      guard let (previous, reason) = entries[url], previous == stamp else { return nil }
+      return reason
+    }
+
+    func record(_ reason: Reason, for url: URL, stamp: Stamp?) {
+      if let stamp { entries[url] = (stamp, reason) }
+    }
+  }
+
   @MainActor
-  static func discover(minimum: SemanticVersion, selected: URL? = nil) async -> Discovery {
+  static func discover(
+    minimum: SemanticVersion, selected: URL? = nil, rejections: Rejections = Rejections()
+  ) async -> Discovery {
     return await discover(
       minimum: minimum, selected: selected,
       running: NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
         .compactMap(\.bundleURL),
-      installed: NSWorkspace.shared.urlsForApplications(withBundleIdentifier: bundleID))
+      installed: NSWorkspace.shared.urlsForApplications(withBundleIdentifier: bundleID),
+      rejections: rejections)
   }
 
   /// Check the helper itself, since a registered app might be missing it or point at an old
@@ -75,7 +115,8 @@ struct CodexBarInstallation: Equatable, Sendable {
       let environment = await ShellEnvironment.refresh()
       return environment["PATH"] ?? ShellEnvironment.path()
     },
-    verifyApp: @Sendable @escaping (URL) -> Bool = verifiedApp
+    verifyApp: @Sendable @escaping (URL) -> Bool = verifiedApp,
+    rejections: Rejections = Rejections()
   ) async -> Discovery {
     guard !Task.isCancelled else { return .cancelled }
     let files = FileManager.default
@@ -103,6 +144,16 @@ struct CodexBarInstallation: Equatable, Sendable {
         }
       }
       guard !Task.isCancelled else { return .cancelled }
+      let stamp = Rejections.Stamp(resolved)
+      if let reason = await rejections.reason(for: resolved, stamp: stamp) {
+        switch reason {
+        case .outdated(let version):
+          failure = failure ?? .outdated(Self(executable: url, source: source, version: version))
+        case .failed:
+          failure = failure ?? .probeFailed(url)
+        }
+        return nil
+      }
       let result = await runner.run(
         url.path, ["--version"], in: files.homeDirectoryForCurrentUser.path, timeout: 5)
       guard !Task.isCancelled else { return .cancelled }
@@ -110,11 +161,13 @@ struct CodexBarInstallation: Equatable, Sendable {
       guard result.ok, !result.stdoutTruncated, words.count == 2, words[0] == "CodexBar",
         let version = SemanticVersion(String(words[1]))
       else {
+        await rejections.record(.failed, for: resolved, stamp: stamp)
         failure = failure ?? .probeFailed(url)
         return nil
       }
       let installation = Self(executable: url, source: source, version: version)
       if version >= minimum { return .found(installation) }
+      await rejections.record(.outdated(version), for: resolved, stamp: stamp)
       failure = failure ?? .outdated(installation)
       return nil
     }

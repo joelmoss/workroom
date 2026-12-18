@@ -17,7 +17,9 @@ struct WindowFooter: View {
     HStack(spacing: 20) {
       // Every coding agent's usage, whatever is running (#480).
       if showsUsage {
-        if usage.usesDashboard {
+        if let connection = CodexBarConnection.setup {
+          CodexBarSetupPrompt(connection: connection)
+        } else if usage.usesDashboard {
           DashboardUsageRow(footer: usage.dashboardFooter, loading: usage.isPolling)
             .layoutPriority(1)
         } else {
