@@ -29,23 +29,19 @@ struct DashboardAccountDetails: View {
   @State private var openedAt = Date()
   @State private var application: URL?
   @State private var openFailed = false
-  @State private var readingHeight: CGFloat = 400
   private let width = CodingAgentUsageDetailView.popoverWidth
 
   var body: some View {
     VStack(alignment: .leading, spacing: Spacing.l) {
       TimelineView(.periodic(from: openedAt, by: 60)) { context in
-        ScrollView {
-          reading(at: context.date)
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) {
-              min(400, $0.size.height)
-            } action: {
-              readingHeight = $0
-            }
+        // AppKit anchors the opening animation using the first layout, before geometry callbacks.
+        let content = reading(at: context.date).fixedSize(horizontal: false, vertical: true)
+        ViewThatFits(in: .vertical) {
+          content
+          ScrollView { content }.frame(height: 400)
         }
-        .frame(height: readingHeight)
-        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: 400)
+        .fixedSize(horizontal: false, vertical: true)
       }
       Divider()
       TimelineView(.explicit([openedAt, entry.retryAfter].compactMap { $0 }.sorted())) { context in

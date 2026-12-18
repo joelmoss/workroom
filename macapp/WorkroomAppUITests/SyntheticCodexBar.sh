@@ -7,6 +7,16 @@ soon=$(/bin/date -u -v+20S +%FT%TZ)
 session=$(/bin/date -u -v+3H +%FT%TZ)
 later=$(/bin/date -u -v+3d +%FT%TZ)
 case "${WR_DASHBOARD_FIXTURE:-reset}" in
+  long)
+    echo "{\"schemaVersion\":1,\"generatedAt\":\"$now\",\"host\":{},\"providers\":["
+    echo '{"id":"other","name":"Other","enabled":true,"windows":['
+    echo '{"kind":"first","usedPercent":10},'
+    for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
+      echo "{\"kind\":\"model-$n\",\"usedPercent\":$n},"
+    done
+    echo '{"kind":"last","usedPercent":20}]}]}'
+    exit
+    ;;
   overflow)
     echo "{\"schemaVersion\":1,\"generatedAt\":\"$now\",\"host\":{},\"providers\":["
     for provider in Codex Claude; do

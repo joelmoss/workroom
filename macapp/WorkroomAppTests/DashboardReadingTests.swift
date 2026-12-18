@@ -1,8 +1,29 @@
+import SwiftUI
 import XCTest
 
 @testable import Workroom
 
 final class DashboardReadingTests: XCTestCase {
+  @MainActor
+  func testPopoverFitsTheReadingBeforePresentation() throws {
+    func height(_ entry: DashboardFooter.Entry) -> CGFloat {
+      let details = DashboardAccountDetails(
+        name: "Codex", entry: entry, showUsed: true, loading: false,
+        actions: DashboardDetailActions())
+      return NSHostingView(rootView: details.themeTokensRoot()).fittingSize.height
+    }
+    var reading = try entry()
+    let short = height(reading)
+    reading.windows += reading.windows
+    let medium = height(reading)
+    reading.windows += reading.windows
+    let long = height(reading)
+    XCTAssertLessThan(short, medium, "Use the actual reading height on the first layout")
+    XCTAssertLessThan(medium, long)
+    reading.windows += reading.windows
+    XCTAssertEqual(height(reading), long, "Long readings scroll inside a capped popover")
+  }
+
   func testOverflowCountsAccountsAndKeepsTheSplitProviderInOrder() throws {
     let json = """
       {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","host":{},"providers":[

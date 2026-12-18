@@ -206,6 +206,24 @@ final class CodingAgentUsageUITests: XCTestCase {
     XCTAssertFalse(report.contains("/"))
   }
 
+  func testDashboardScrollsLongReadings() throws {
+    let cli = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
+    let app = launchedApp(dashboard: cli, scenario: "long")
+    defer { app.terminate() }
+    let meters = app.descendants(matching: .any).matching(
+      identifier: "terminal.statusBar.codingAgentUsage")
+    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15), "Missing dashboard meter")
+    meters.firstMatch.click()
+    let first = matchingText(in: app)("First 10% used")
+    XCTAssertTrue(first.waitForExistence(timeout: 5), "Missing first quota")
+    let last = matchingText(in: app)("Last 20% used")
+    XCTAssertFalse(last.isHittable)
+    first.scroll(byDeltaX: 0, deltaY: -900)
+    XCTAssertTrue(poll(timeout: 5) { last.isHittable }, "Last quota should scroll into view")
+    XCTAssertTrue(app.buttons["dashboard.settings"].isHittable)
+  }
+
   func testDashboardGroupsAccountsAndKeepsHealthySiblings() throws {
     let cli = try XCTUnwrap(
       Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
