@@ -1,7 +1,33 @@
 import Defaults
+import WorkroomDomain
 import XCTest
 
 @testable import Workroom
+
+final class SidebarSelectionIsolationTests: XCTestCase {
+  // Class setup runs before XCTest announces the first case. Simulate the selection a previous
+  // test left in this worker, even when this case runs alone (#942).
+  override class func setUp() {
+    super.setUp()
+    Defaults[.sidebarSelection] = TargetID.workroom(project: "/p", name: "a").encoded
+  }
+
+  @MainActor
+  func testOnlyStoresInTheSameTestShareTheSavedSelection() async {
+    let project = Project(
+      path: "/p", vcs: "git",
+      workrooms: [Workroom(name: "a", path: "/p/a", vcsName: "workroom/a", warnings: [])])
+    let cli = FakeWorkroomCLI(canonical: "/p", projects: [project])
+    let first = AppStore(cli: cli)
+    await first.reload()
+    XCTAssertNil(first.selectedTargetID, "the previous test's selection must not be restored")
+
+    first.selectedTargetID = .workroom(project: "/p", name: "a")
+    let second = AppStore(cli: cli)
+    await second.reload()
+    XCTAssertEqual(second.selectedTargetID, .workroom(project: "/p", name: "a"))
+  }
+}
 
 /// Tests must never read or write the developer's real state (user instruction, 2026-09-11).
 ///

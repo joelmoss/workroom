@@ -1,3 +1,4 @@
+import Defaults
 import XCTest
 
 @testable import Workroom
@@ -23,6 +24,8 @@ final class HostedRunGuardObserver: NSObject, XCTestObservation, @unchecked Send
 
   func testCaseWillStart(_ testCase: XCTestCase) {
     lock.withLock { current = testCase }
+    // The first project reload restores the selection saved by any earlier store in this worker.
+    Defaults.reset(.sidebarSelection)
   }
 
   private func fail(_ message: String) {
