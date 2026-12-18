@@ -21,12 +21,17 @@ final class ClaudeUsageBridge: ObservableObject {
     case missingMetadata
     case settingChanged
     case unsafeFile
+    case unsafeSettings
     case sharedBridge
 
     var errorDescription: String? {
       switch self {
       case .sharedBridge: return "Use Workroom Stable to change the shared Claude status line."
       case .unsafeFile: return "Check the Claude bridge files in Workroom’s Agent Usage folder."
+      case .unsafeSettings:
+        return "Workroom can’t safely read ~/.claude/settings.json. Check that you own ~/.claude "
+          + "and settings.json, that neither is a symbolic link, and that settings.json is a "
+          + "readable, regular file with no other hard links."
       case .invalidSettings: return "Claude settings could not be read."
       case .missingMetadata:
         return
@@ -42,6 +47,20 @@ final class ClaudeUsageBridge: ObservableObject {
     .appendingPathComponent("Workroom/Agent Usage", isDirectory: true)
 
   @Published private var installation: Recovery = .none
+  private(set) var settingsIssue: BridgeError?
+  private(set) var installedAt: Date?
+
+  var canEnable: Bool { !nightly && state == .disabled }
+
+  /// Both dates come from file modification times. A new Enable writes a new record, while
+  /// Repair keeps it. A retained cache must be newer than the record, even after relaunch.
+  static func currentSnapshot(
+    _ snapshot: CodingAgentQuotaSnapshot?, installedAt: Date?
+  ) -> CodingAgentQuotaSnapshot? {
+    guard let installedAt else { return snapshot }
+    guard let capturedAt = snapshot?.capturedAt, capturedAt > installedAt else { return nil }
+    return snapshot
+  }
 
   var recovery: Recovery {
     if nightly, installation != .none { return .shared }
@@ -133,7 +152,13 @@ final class ClaudeUsageBridge: ObservableObject {
   #endif
 
   func refreshState() {
-    guard let settings = try? readSettingsAllowingMissing() else {
+    installedAt = nil
+    settingsIssue = nil
+    let settings: [String: Any]
+    do {
+      settings = try readSettingsAllowingMissing()
+    } catch {
+      settingsIssue = error as? BridgeError
       installation = hasBridgeEvidence ? .manual : .none
       return
     }
@@ -147,6 +172,8 @@ final class ClaudeUsageBridge: ObservableObject {
       installation = .manual
       return
     }
+    let attributes = try? fileManager.attributesOfItem(atPath: metadataURL.path)
+    installedAt = attributes?[.modificationDate] as? Date
     do {
       try verifyWrapper()
       installation =
@@ -163,6 +190,7 @@ final class ClaudeUsageBridge: ObservableObject {
   }
 
   func enable() throws {
+    guard !nightly else { throw BridgeError.sharedBridge }
     var settings = try readSettingsAllowingMissing()
 
     let current = settings["statusLine"] as? [String: Any]
@@ -173,13 +201,11 @@ final class ClaudeUsageBridge: ObservableObject {
     }
 
     let previous = try readFile(metadataURL)
-    if nightly, try previous != nil || readFile(wrapperURL) != nil {
-      throw BridgeError.sharedBridge
-    }
-    try verifyWrapper()
-    if let previous, (try? restoration(decodeObject(previous))) == nil {
-      // Only explicit Enable can start a separate pair. Old Claude processes may still run the
-      // original wrapper, so leave its record at the original path, even when it is unreadable.
+    let modified = (try? verifyWrapper()) == nil
+    let uncertain = previous.map { (try? restoration(decodeObject($0))) == nil } ?? false
+    if modified || uncertain {
+      // Only explicit Enable after disconnection can start a separate pair. Leave both the
+      // original wrapper and its record in place for any running Claude processes.
       suffix = "-\(UUID().uuidString)"
     }
     let expected = suffix.isEmpty ? previous : nil
@@ -326,7 +352,13 @@ final class ClaudeUsageBridge: ObservableObject {
   }
 
   private func readSettingsAllowingMissing() throws -> [String: Any] {
-    guard let data = try readFile(settingsURL) else { return [:] }
+    let data: Data
+    do {
+      guard let contents = try readFile(settingsURL) else { return [:] }
+      data = contents
+    } catch {
+      throw BridgeError.unsafeSettings
+    }
     return try decodeObject(data)
   }
 

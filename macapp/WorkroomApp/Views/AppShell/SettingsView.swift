@@ -134,7 +134,7 @@ struct SettingsView: View {
         .accessibilityLabel("Forward")
       }
       .buttonStyle(ToolbarIconButtonStyle(wellSize: 26, horizontalPadding: 0))
-      .background(tokens.fgMuted.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+      .background(tokens.fgMuted.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.s))
       HStack(spacing: Spacing.s) {
         if let detailTitle {
           Button(selection.title) { go(to: SettingsLocation(pane: selection)) }
@@ -154,7 +154,7 @@ struct SettingsView: View {
       }
       .lineLimit(1)
       .font(.title3.weight(.semibold))
-      .padding(.leading, 6)
+      .padding(.leading, Spacing.s)
       Spacer()
     }
     .padding(.horizontal, 14)
@@ -250,7 +250,7 @@ private struct SettingsPaneIcon: View {
       .font(.system(size: 11, weight: .semibold))
       .foregroundStyle(.white)
       .frame(width: 20, height: 20)
-      .background(tint.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+      .background(tint.gradient, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
   }
 }
 
@@ -1428,9 +1428,7 @@ private struct CodingAgentSettingsPane: View {
       footerPreferences
       // Only after "Don't Ask Again" in the footer: the one place left to change one's mind. Never
       // while cswap supplies Claude usage, which would ignore the bridge.
-      if claudeUsageDeclined, claudeUsageBridge.state == .disabled,
-        codingAgentUsage.claudeUsesBridge
-      {
+      if claudeUsageDeclined, claudeUsageBridge.canEnable, codingAgentUsage.claudeUsesBridge {
         LabeledContent("Claude usage") {
           Button("Enable…") { confirmingClaudeUsage = true }
         }
@@ -1438,18 +1436,21 @@ private struct CodingAgentSettingsPane: View {
     } header: {
       VStack(alignment: .leading, spacing: Spacing.xs) {
         Text("Usage")
-        Text(
-          "Claude usage comes from cswap when it is installed, one reading per account; otherwise "
-            + "from Claude's status line, once you enable it from the footer. Codex usage comes "
-            + "from the Codex app server, or its local session files."
-        )
-        .font(.caption)
-        .fontWeight(.regular)
-        .foregroundStyle(.secondary)
+        Text(usageHint)
+          .font(.caption)
+          .fontWeight(.regular)
+          .foregroundStyle(.secondary)
       }
     }
     ClaudeBridgeRecoverySection()
     WorkroomSkillSection()
+  }
+
+  private var usageHint: String {
+    let source = claudeUsageBridge.nightly ? "Workroom Stable" : "the footer"
+    return "Claude usage comes from cswap when it is installed, one reading per account; otherwise "
+      + "from Claude’s status line, once you enable it in \(source). Codex usage comes "
+      + "from the Codex app server or its local session files."
   }
 
   @ViewBuilder private var footerPreferences: some View {

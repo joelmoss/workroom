@@ -8,7 +8,7 @@ enum NativeUsageMigration {
   static func takeNotice(
     preferences: UserDefaults, bridge: ClaudeUsageBridge, hasRecordedReading: Bool
   ) -> String? {
-    let shown = "nativeUsageMigrationNoticeShown"
+    let shown = Defaults.Keys.nativeUsageMigrationNoticeShown.name
     guard !bridge.nightly, !preferences.bool(forKey: shown),
       !preferences.bool(forKey: Defaults.Keys.claudeUsageDeclined.name)
     else { return nil }

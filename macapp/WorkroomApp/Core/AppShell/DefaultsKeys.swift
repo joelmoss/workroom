@@ -331,6 +331,10 @@ extension Defaults.Keys {
   static let usageInWindowFooter = Key<Bool?>("usageInWindowFooter", suite: .app)
   static let dashboardWindowPreferences = Key<DashboardWindowPreferences>(
     "dashboardWindowPreferences", default: .init(), suite: .app)
+  static let dashboardPaneLinks = Key<DashboardPaneLinks>(
+    "dashboardPaneLinks", default: DashboardPaneLinks(), suite: .app)
+  static let nativeUsageMigrationNoticeShown = Key<Bool>(
+    "nativeUsageMigrationNoticeShown", default: false, suite: .app)
   /// Coding-agent usage in a pane's footer while an agent runs in it (#480). Off by default.
   static let usageInPaneFooter = Key<Bool>("usageInPaneFooter", default: false, suite: .app)
   /// Set the first time Claude is seen running in a pane, so the footer's one-time "Enable usage…" for

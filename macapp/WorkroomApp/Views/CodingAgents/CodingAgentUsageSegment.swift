@@ -270,7 +270,7 @@ struct CodingAgentUsageSegment: View {
   /// reading or its Enable offer), then Codex. A backend with no reading at all is absent.
   @MainActor static func items(
     monitor: CodingAgentUsageMonitor, bridgeState: ClaudeUsageBridge.State, claudeSeen: Bool,
-    enableDeclined: Bool
+    enableDeclined: Bool, installedAt: Date? = nil
   ) -> [CodingAgentUsageItem] {
     var items: [CodingAgentUsageItem] = []
     if let accounts = monitor.claudeAccounts {
@@ -281,7 +281,9 @@ struct CodingAgentUsageSegment: View {
     } else if monitor.claudeUsesBridge {
       if bridgeState == .disabled {
         if claudeSeen, !enableDeclined { items.append(.enableClaude) }
-      } else if let snapshot = monitor.snapshot(for: .claude) {
+      } else if let snapshot = ClaudeUsageBridge.currentSnapshot(
+        monitor.snapshot(for: .claude), installedAt: installedAt)
+      {
         items.append(.reading(snapshot))
       }
     }
@@ -327,7 +329,8 @@ struct CodingAgentUsageRow: View {
       let items = CodingAgentUsageSegment.items(
         monitor: codingAgentUsage, bridgeState: claudeUsageBridge.state,
         claudeSeen: claudeSessionSeen || registry.activeCodingAgentBackends.contains(.claude),
-        enableDeclined: claudeUsageDeclined)
+        enableDeclined: claudeUsageDeclined || !claudeUsageBridge.canEnable,
+        installedAt: claudeUsageBridge.installedAt)
       ViewThatFits(in: .horizontal) {
         ForEach(Self.variants(claudeAccounts: items.filter(\.isClaudeAccount).count), id: \.self) {
           variant in
@@ -575,7 +578,7 @@ struct PaneUsageSlot: View {
       TimelineView(.periodic(from: .now, by: 60)) { context in
         if let item = Self.item(
           backend: usage.backend, claudeProfile: usage.claudeProfile, monitor: codingAgentUsage,
-          bridgeState: claudeUsageBridge.state)
+          bridgeState: claudeUsageBridge.state, installedAt: claudeUsageBridge.installedAt)
         {
           ViewThatFits(in: .horizontal) {
             CodingAgentUsageSegment(
@@ -595,7 +598,7 @@ struct PaneUsageSlot: View {
   /// picks that profile's account, without it the bridge's one reading.
   @MainActor static func item(
     backend: CodingAgent, claudeProfile: PaneClaudeProfile?,
-    monitor: CodingAgentUsageMonitor, bridgeState: ClaudeUsageBridge.State
+    monitor: CodingAgentUsageMonitor, bridgeState: ClaudeUsageBridge.State, installedAt: Date? = nil
   ) -> CodingAgentUsageItem? {
     guard !monitor.usesDashboard else { return nil }
     switch backend {
@@ -613,7 +616,9 @@ struct PaneUsageSlot: View {
         }
       }
       guard monitor.claudeUsesBridge, bridgeState != .disabled else { return nil }
-      return monitor.snapshot(for: .claude).map(CodingAgentUsageItem.reading)
+      return ClaudeUsageBridge.currentSnapshot(
+        monitor.snapshot(for: .claude), installedAt: installedAt
+      ).map(CodingAgentUsageItem.reading)
     }
   }
 }
