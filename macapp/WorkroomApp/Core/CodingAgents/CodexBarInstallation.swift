@@ -2,6 +2,16 @@ import AppKit
 import Security
 import WorkroomSystem
 
+extension SemanticVersion {
+  /// Prerelease identifiers can contain private build labels. Only show them locally.
+  var dashboardDiagnosticVersion: String { core.map(String.init).joined(separator: ".") }
+
+  var dashboardDisplayVersion: String {
+    guard !prerelease.isEmpty else { return dashboardDiagnosticVersion }
+    return dashboardDiagnosticVersion + "-" + prerelease.joined(separator: ".")
+  }
+}
+
 /// A version check selects an executable for dashboard-v1 development. It doesn't establish
 /// that the CLI can collect in the background without prompting (ADR 0093).
 struct CodexBarInstallation: Equatable, Sendable {

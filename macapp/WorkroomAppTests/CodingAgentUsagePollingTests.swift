@@ -425,6 +425,79 @@ final class CodingAgentUsagePollingTests: XCTestCase {
       monitor.dashboardFooter?.groups.first?.entries.map(\.failed), [true, false, false])
   }
 
+  func testNewFailureRetriesIndependentlyWithoutStarvingInventory() async throws {
+    let clock = DashboardClock()
+    let b = DashboardFooter.Entry.ID(provider: "p", account: "b")
+    let first = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accounts":[
+        {"id":"a","active":true,"error":"offline"}]}
+      """)
+    let both = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accounts":[
+        {"id":"a","active":true,"error":"offline"},
+        {"id":"b","active":false,"error":"offline"}]}
+      """)
+    var scopes: [DashboardSource.Scope] = []
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(mode: .cached, filtering: .entry, schedule: clock.schedule) {
+        request in
+        scopes.append(request.scope)
+        return scopes.count < 5 ? first : both
+      }, pollingEnabled: { true })
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    for (index, minutes) in [3, 6, 12, 24].enumerated() {
+      clock.advance(TimeInterval(minutes * 60))
+      await waitForPoll(monitor, count: index + 2)
+    }
+    // A is now backing off for 30 minutes. B has only just failed for the first time.
+    for (index, minutes) in [3, 6, 12].enumerated() {
+      clock.advance(TimeInterval(minutes * 60 - 1))
+      XCTAssertFalse(monitor.isPolling)
+      clock.advance(1)
+      await waitForPoll(monitor, count: index + 6)
+      XCTAssertEqual(scopes.last, .entry(b))
+    }
+    // B's next retry is at minute 45, but inventory must still run at minute 30.
+    clock.advance(9 * 60)
+    await waitForPoll(monitor, count: 9)
+    XCTAssertEqual(scopes.last, .all)
+  }
+
+  func testBroadReadExtendsCooldownWithoutCountingAnIncidentalFailure() async throws {
+    let deadline = now.addingTimeInterval(40 * 60)
+    let mixed = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"error":{"kind":"network"}},
+      {"id":"q","name":"Q","enabled":true,"windows":[{"kind":"daily","usedPercent":5}]}
+      """)
+    let failed = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"error":{"kind":"network"}}
+      """)
+    var schedule = DashboardSchedule()
+    let request = DashboardSource.Request(mode: .cached, manual: false, entry: nil, scope: .all)
+    func record(_ result: CodexBarDashboard, at date: Date, retryAfter: Date? = nil) {
+      let source = DashboardSource(
+        mode: .cached, failure: { _ in .init(reason: .offline, retryAfter: retryAfter) },
+        read: { _ in result })
+      schedule.record(
+        request, result: result, footer: DashboardFooter(result), source: source, at: date)
+    }
+    record(mixed, at: now)
+    let siblingDue = now.addingTimeInterval(60)
+    XCTAssertEqual(schedule.next(filtering: .none, now: now).date, siblingDue)
+    record(mixed, at: siblingDue, retryAfter: deadline)
+    XCTAssertEqual(schedule.cooldown(.provider("p")), deadline)
+    XCTAssertEqual(schedule.next(filtering: .none, now: siblingDue).date, deadline)
+    record(failed, at: deadline)
+    XCTAssertEqual(
+      schedule.next(filtering: .none, now: deadline).date, deadline.addingTimeInterval(6 * 60))
+  }
+
   func testOpeningStaleDetailsAndResetCannotBypassProviderCooldown() async throws {
     let clock = DashboardClock()
     let id = DashboardFooter.Entry.ID(provider: "p", account: "a")

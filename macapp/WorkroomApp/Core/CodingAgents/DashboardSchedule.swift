@@ -158,7 +158,7 @@ extension DashboardDiagnostics {
     }.count
     let missing = footer == nil || (entries.isEmpty && footer?.partial == true)
     self.checked = checked
-    self.version = version?.core.map(String.init).joined(separator: ".") ?? "Unknown"
+    self.version = version?.dashboardDiagnosticVersion ?? "Unknown"
     source = mode == nil ? "Selected CLI" : "Synthetic dashboard"
     self.mode =
       switch mode {
@@ -191,15 +191,18 @@ extension DashboardDiagnostics {
 }
 
 /// Keep retry history even when a source can only return the entire dashboard. Incidental
-/// failures while refreshing a sibling don't move a retry deadline further into the future.
+/// failures while refreshing a sibling can extend a provider cooldown but don't advance backoff.
 struct DashboardSchedule {
+  private static let maximumBackoff: TimeInterval = 30 * 60
+  private static let backoff: [TimeInterval] = [3 * 60, 6 * 60, 12 * 60, 24 * 60, maximumBackoff]
+
   private struct Check {
     var due: Date
     var failures = 0
     var failure: DashboardSource.Failure?
   }
   private var checks: [DashboardSource.Scope: Check] = [:]
-  private var inventoryDue: Date?
+  private var lastInventory: (date: Date, interval: TimeInterval)?
   typealias Scope = DashboardSource.Scope
 
   /// Only a display or resume event can bring a stale reading forward. Receiving the same
@@ -250,16 +253,17 @@ struct DashboardSchedule {
   }
 
   func next(filtering: DashboardSource.Filtering, now: Date) -> (scope: Scope, date: Date) {
-    guard let inventoryDue else { return (.all, now) }
-    // Filtered checks never move the inventory clock. Once inventory is due, combine failed
-    // retries at the last backoff deadline so staggered failures cannot exclude it forever.
+    guard let lastInventory else { return (.all, now) }
+    let inventoryDue = lastInventory.date.addingTimeInterval(lastInventory.interval)
+    // Staggered retries can keep pushing the latest local deadline forward. Bound that delay
+    // from the last full read, but always respect a longer provider cooldown.
     let retry = checks.values.filter { $0.failures > 0 }.map(\.due).max() ?? .distantPast
+    let limit = lastInventory.date.addingTimeInterval(Self.maximumBackoff)
     let deadline = cooldown(.all) ?? .distantPast
-    let inventory = max(inventoryDue, retry, deadline)
+    let inventory = max(inventoryDue, min(retry, limit), deadline)
     if inventory <= now { return (.all, now) }
     var next = (scope: Scope.all, date: inventory)
     for (target, check) in checks {
-      if check.failures > 0, check.due >= inventoryDue, deadline <= now { continue }
       let scope = filtering.scope(for: target)
       let date = max(check.due, cooldown(scope) ?? .distantPast)
       if date < next.date { next = (scope, date) }
@@ -271,7 +275,7 @@ struct DashboardSchedule {
     _ request: DashboardSource.Request, result: CodexBarDashboard?, footer: DashboardFooter?,
     source: DashboardSource, at now: Date
   ) {
-    if request.scope == .all { inventoryDue = now.addingTimeInterval(request.mode.interval) }
+    if request.scope == .all { lastInventory = (now, request.mode.interval) }
     var targets: [DashboardSource.Scope: Bool] = [:]
     var resets: [Scope: Date] = [:]
     for group in footer?.groups ?? [] {
@@ -299,18 +303,26 @@ struct DashboardSchedule {
       if failed {
         let requested =
           request.manual && (request.entry == nil || request.entry.map(Scope.entry) == target)
-        if !requested, check.failures > 0, check.due > now { continue }
-        let minutes = [3, 6, 12, 24, 30]
         var failure = source.failure(target)
+        if !requested, check.failures > 0, check.due > now {
+          if let deadline = failure.retryAfter,
+            deadline > (check.failure?.retryAfter ?? .distantPast)
+          {
+            check.failure?.retryAfter = deadline
+            check.due = max(check.due, deadline)
+            checks[target] = check
+          }
+          continue
+        }
         if failure.reason == .unknown,
           let provider = result?.providers.first(where: { Scope.provider($0.id).contains(target) })
         {
           failure.reason = .providerError(provider.error?.kind)
         }
         check.failure = failure
-        let local = now.addingTimeInterval(TimeInterval(minutes[check.failures] * 60))
+        let local = now.addingTimeInterval(Self.backoff[check.failures])
         check.due = max(local, check.failure?.retryAfter ?? .distantPast)
-        check.failures = min(check.failures + 1, minutes.count - 1)
+        check.failures = min(check.failures + 1, Self.backoff.count - 1)
       } else {
         let regular = now.addingTimeInterval(request.mode.interval)
         check = Check(due: min(regular, resets[target] ?? regular))
