@@ -239,20 +239,22 @@ Features that are still being built. They're experimental, so they may change or
 | Setting | What it does |
 | --- | --- |
 | **Agents** | See every coding agent at a glance, and answer its requests. Turning it on adds [the Agents view](agents-view.md#the-agents-view) to the sidebar, the Agents tab (<kbd>⇧⌘A</kbd>) and <kbd>⌥⌘A</kbd>. It installs nothing until you ask. |
-| **Hooks** | Under the Agents switch: whether Workroom's hooks for Claude Code, Codex, pi and oh-my-pi are installed on this Mac, with **Install** and **Remove**. See [Agent hooks](#agent-hooks). |
+| **Hooks** | Under the Agents switch: whether Workroom's hooks are installed on this Mac, with **Install** and **Remove**. See [Agent hooks](#agent-hooks). |
 
 ### Agent hooks
 
-Workroom's hooks tell the Agents tab what Claude Code, Codex, pi and oh-my-pi are doing: the tool each one is running, its subagents and its last prompt. Once Agents is on, the Agents tab offers to install them; **Install** there, or in Settings ▸ Labs, installs them on this Mac now and on each remote host as Workroom connects to it. × dismisses the offer; it comes back only if the hooks are removed.
+Workroom's hooks tell the Agents tab what Claude Code and Codex are doing, including the current tool, subagents and last prompt. Once Agents is on, the Agents tab offers to install them. **Install** there or in Settings ▸ Labs installs them on this Mac now and on each remote host as Workroom connects to it. × dismisses the offer. It comes back only if the hooks are removed.
 
-Workroom installs one plugin with each program's own plugin commands (`claude plugin`, `codex plugin`), which record it in their own config. It never edits your Claude Code or Codex settings files. pi and oh-my-pi have no hooks plugin, so for them Workroom installs a small extension the same way, with their own commands (`pi install`, `omp plugin install`); it reports what they are doing, and lets you answer oh-my-pi's approval requests from Workroom (pi asks for none). Codex asks you to review new hooks once: run `/hooks` in Codex and approve Workroom's. Workroom updates rarely change them, so you're seldom asked again; when one does, Codex asks you to review them once more.
+Nightly only. **Install** covers all supported programs at once. It also installs a shared extension for Pi and Oh My Pi with `pi install` and `omp plugin install`. The extension reports what both programs are doing and lets you [answer Oh My Pi approvals](agents-view.md#answer-a-coding-agents-request). With the extension active in a Workroom terminal, Oh My Pi waits for the full batch of tasks before starting any of its subagents. They can still run in parallel.
 
-Settings ▸ Labs shows, under the Agents switch, whether each program has the hooks on this Mac: **Installed**, **Not installed**, **Not on this Mac** (the program isn't on your `PATH`, or its config folder isn't there) or **Failed**, with why. **Install** is there until you've chosen it, even when neither program is on this Mac, so you can install the hooks for programs you run only on remote hosts.
+Workroom installs one plugin with each program's own plugin commands (`claude plugin`, `codex plugin`), which record it in their own config. It never edits your Claude Code or Codex settings files. Codex asks you to review new hooks once: run `/hooks` in Codex and approve Workroom's. Workroom updates rarely change them, so you're seldom asked again; when one does, Codex asks you to review them once more.
+
+Settings ▸ Labs shows, under the Agents switch, whether each program has the hooks on this Mac: **Installed**, **Not installed**, **Not on this Mac** (the program isn't on your `PATH`, or its config folder isn't there) or **Failed**, with why. **Install** is there until you've chosen it, even when none of the programs are on this Mac, so you can install the hooks for programs you run only on remote hosts.
 
 - **Remove** takes the hooks away from this Mac and every host, for every Workroom app (a stable, a Nightly and a Dev app share them). A host that isn't connected loses them the next time Workroom connects to it. It shows while the Agents switch is off too.
 - **Turning Agents off** with the hooks installed asks first. It removes this app's hooks from this Mac and every host, and any request waiting for your answer goes back to its terminal. If another Workroom app on this Mac still uses them, the confirmation names it, and they stay installed for it; **Remove** takes them away for every app. Turning Agents on again installs nothing until you ask.
 
-If a removal can't reach a profile, because Claude Code or Codex wasn't found while its config folder is still there, the hooks may still be installed in it. Labs says so under the switch, **Remove** stays, and Workroom tries again the next time it opens.
+If a program can't be found but its config folder is still there, the hooks may still be installed in that profile. Labs says so under the switch, **Remove** stays, and Workroom tries again the next time it opens.
 
 A host where the hooks couldn't be installed or removed says so under the switch, naming the host; it never stops Workroom connecting to the host, and a removal is tried again at its next connect.
 

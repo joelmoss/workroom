@@ -73,9 +73,10 @@ final class ToolLogoRegistryTests: XCTestCase {
       // entry whose id is "codex") satisfies a nil check and then renders the wrong brand logo,
       // since the asset name is built from `tool.id`. This is the only thing pinning the
       // `CodingAgent.rawValue` ↔ registry-id coupling the whole lookup rests on.
+      let tool = ToolLogoRegistry.tool(forExecutableName: backend.executable)
       XCTAssertEqual(
-        ToolLogoRegistry.tool(forExecutableName: backend.executable)?.id, backend.rawValue,
-        "no bundled logo for agent backend \(backend.rawValue)")
+        tool?.id, backend.rawValue, "no bundled logo for agent backend \(backend.rawValue)")
+      XCTAssertEqual(tool?.displayName, backend.name, "the terminal and Agents must agree")
     }
   }
 

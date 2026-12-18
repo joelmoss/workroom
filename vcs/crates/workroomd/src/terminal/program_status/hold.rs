@@ -344,7 +344,16 @@ pub fn request(
         (Program::Claude, Some(Value::Array(suggestions))) => suggestions.clone(),
         _ => Vec::new(),
     };
-    let (kind, summary, options, answerable) = if tool == "AskUserQuestion" {
+    let (kind, summary, options, answerable) = if program == Program::Omp {
+        // Other extensions can rewrite tool_call arguments before approval. Only the
+        // approval dialog describes the final call, even for a tool named AskUserQuestion.
+        let approval = payload.get("approval")?;
+        let summary = ["compact", "text"].into_iter().find_map(|key| {
+            let text = sanitize(approval.get(key)?.as_str()?, MAX_TEXT).0;
+            (!text.trim().is_empty()).then_some(text)
+        })?;
+        (Kind::Permission, summary, Vec::new(), true)
+    } else if tool == "AskUserQuestion" {
         let questions = input
             .get("questions")
             .and_then(Value::as_array)
@@ -396,7 +405,8 @@ pub fn request(
     .map_or((None, None), |(label, scope)| (Some(label), scope));
     let detail = match kind {
         Kind::Question => None,
-        Kind::Permission => dialog(program, payload).or_else(|| detail(tool, &input)),
+        Kind::Permission if program == Program::Omp => Some(dialog(payload)?),
+        Kind::Permission => detail(tool, &input),
     };
     let ran = Fingerprint::of(&input);
     let session_id = payload
@@ -713,13 +723,8 @@ fn session_approval(payload: &Value) -> Option<String> {
     (!said.is_empty()).then_some(said)
 }
 
-/// The text of oh-my-pi's own dialog for a request (`approval.text`: the tool, why it asks, and
-/// the call's details as it will run), made safe and cut as [`detail`]'s is. None for another
-/// program's request, or one without it.
-fn dialog(program: Program, payload: &Value) -> Option<Detail> {
-    if program != Program::Omp {
-        return None;
-    }
+/// Show only Oh My Pi's final approval text, never the original tool input.
+fn dialog(payload: &Value) -> Option<Detail> {
     let text = payload.pointer("/approval/text")?.as_str()?;
     let (text, truncated) = sanitize_lines(text, MAX_DETAIL);
     (!text.trim().is_empty()).then_some(Detail { text, truncated })

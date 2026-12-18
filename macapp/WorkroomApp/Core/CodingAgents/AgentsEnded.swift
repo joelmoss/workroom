@@ -12,7 +12,20 @@ import WorkroomDomain
 // `AgentsNavigator.resume`). Every text here came from a program or a file it wrote, so it is
 // untrusted: it is checked before it becomes a word of a command, and shown as plain text.
 
-/// Which Claude profile, Codex home or pi or oh-my-pi agent folder a conversation was recorded in.
+extension CodingAgent {
+  /// Pi and Oh My Pi issue UUIDs even for unsaved sessions. The extension reports a transcript
+  /// only once it exists. Claude Code and Codex can resume by ID without reporting a path.
+  func resumeID(_ id: String, transcriptPath: String?) -> UUID? {
+    switch self {
+    case .pi, .omp:
+      guard transcriptPath?.isEmpty == false else { return nil }
+    case .claude, .codex: break
+    }
+    return UUID(uuidString: id)
+  }
+}
+
+/// Which Claude profile, Codex home or Pi or Oh My Pi agent folder a conversation was recorded in.
 enum AgentResumeProfile: Equatable, Hashable, Sendable {
   /// The default (`~/.claude`, `~/.codex`, `~/.pi/agent`, `~/.omp/agent`): resumed with the
   /// profile variable unset, so a
@@ -25,7 +38,7 @@ enum AgentResumeProfile: Equatable, Hashable, Sendable {
 
   /// The profile a transcript at `path` was recorded in, from where the program writes them:
   /// Claude's `<profile>/projects/<dir>/<id>.jsonl`, Codex's
-  /// `<home>/sessions/YYYY/MM/DD/rollout-*.jsonl`, pi's and oh-my-pi's
+  /// `<home>/sessions/YYYY/MM/DD/rollout-*.jsonl`, Pi's and Oh My Pi's
   /// `<agent folder>/sessions/<dir>/<time>_<id>.jsonl`. A profile folder named `.claude` or
   /// `.codex`, or an agent folder `.pi/agent` or `.omp/agent`, is the default one, whoever's home
   /// it is in. `unknown` for any other shape.
@@ -76,7 +89,7 @@ struct AgentResumeCommand: Equatable, Sendable {
   /// Where it runs, on its host.
   let cwd: String
 
-  /// The variable each program reads its profile from; pi and oh-my-pi read the same one.
+  /// The variable each program reads its profile from; Pi and Oh My Pi read the same one.
   static func profileVariable(_ program: CodingAgent) -> String {
     switch program {
     case .claude: "CLAUDE_CONFIG_DIR"
@@ -99,7 +112,9 @@ struct AgentResumeCommand: Equatable, Sendable {
   /// `conversation`'s command, run in `cwd` (its own, else this fallback); nil when any part
   /// fails its check.
   init?(_ conversation: AgentConversation, fallbackCWD: String? = nil) {
-    guard let id = UUID(uuidString: conversation.sessionID),
+    guard
+      let id = conversation.program.resumeID(
+        conversation.sessionID, transcriptPath: conversation.transcriptPath),
       let cwd = (conversation.cwd ?? fallbackCWD).flatMap(Self.checkedPath)
     else { return nil }
     let variable = Self.profileVariable(conversation.program)
@@ -169,10 +184,10 @@ extension AgentConversation {
   /// agent's Workroom knows, or whose id isn't a UUID.
   init?(transcript row: ProgramStatusTranscript, host: HostID) {
     guard let program = AgentProgram(hook: row.program, app: nil).agent,
-      UUID(uuidString: row.sessionId) != nil
+      program.resumeID(row.sessionId, transcriptPath: row.transcriptPath) != nil
     else { return nil }
     let variable = AgentResumeCommand.profileVariable(program)
-    // The resume's own variable first; pi's and oh-my-pi's rows name their folder only there.
+    // The resume's own variable first; Pi's and Oh My Pi's rows name their folder only there.
     let named: String? =
       switch program {
       case .claude: row.configDir
@@ -285,7 +300,7 @@ struct EndedAgent: Codable, Equatable, Sendable {
   var id: UUID
   /// `local`, or the remote host's id (`AgentsEndedStore.hostKey`).
   var host: String
-  /// `claude` or `codex`, as its hooks reported.
+  /// The program's executable name, as its hooks reported.
   var program: String
   /// The program's own id for the conversation.
   var conversation: String
@@ -313,7 +328,9 @@ struct EndedAgent: Codable, Equatable, Sendable {
   var agentProgram: AgentProgram { AgentProgram(hook: program, app: nil) }
 
   var conversationValue: AgentConversation? {
-    guard let hostID, let agent = agentProgram.agent else { return nil }
+    guard let hostID, let agent = agentProgram.agent,
+      agent.resumeID(conversation, transcriptPath: transcriptPath) != nil
+    else { return nil }
     return AgentConversation(
       program: agent, sessionID: conversation.lowercased(), host: hostID, cwd: cwd,
       transcriptPath: transcriptPath,
@@ -322,13 +339,12 @@ struct EndedAgent: Codable, Equatable, Sendable {
 }
 
 extension EndedAgent {
-  /// `session`'s record as its terminal ends, at `place`; nil when it wasn't Claude Code or Codex
-  /// reporting through its hooks with a conversation id that is a UUID, which nothing could resume.
+  /// `session`'s record as its terminal ends, at `place`; nil without a saved conversation.
   init?(_ session: AgentSession, place: AgentPlace, at date: Date = Date()) {
-    guard let agent = session.detail.agent, UUID(uuidString: agent.sessionId) != nil else {
-      return nil
-    }
-    guard let program = AgentProgram(hook: agent.program, app: nil).agent else { return nil }
+    guard let agent = session.detail.agent,
+      let program = AgentProgram(hook: agent.program, app: nil).agent,
+      program.resumeID(agent.sessionId, transcriptPath: agent.transcriptPath) != nil
+    else { return nil }
     id = session.id
     host = AgentsEndedStore.hostKey(session.host)
     self.program = program.rawValue

@@ -780,6 +780,7 @@ fn a_codex_rule_ends_with_its_conversation() {
 fn an_oh_my_pi_approval_is_held_in_its_own_words() {
     let asked = |approval: Value| {
         let mut payload = input("omp");
+        payload["tool_input"] = json!({"command": "npm test -- login"});
         payload["approval"] = approval;
         request(Program::Omp, &payload, "h-omp".into(), NOW, NOW + 595_000).expect("a request")
     };
@@ -788,7 +789,7 @@ fn an_oh_my_pi_approval_is_held_in_its_own_words() {
     assert!(bash.answerable);
     assert_eq!(
         (bash.tool.as_str(), bash.summary.as_str()),
-        ("bash", "npm test -- login")
+        ("bash", "Allow tool: bash Command: npm test -- login")
     );
     assert_eq!(bash.always_label, Some(ALWAYS_ALLOW));
     assert_eq!(bash.always_scope.as_deref(), Some("bash for this session"));
@@ -827,22 +828,32 @@ fn an_oh_my_pi_approval_is_held_in_its_own_words() {
     assert_eq!(decision(&critical, Answer::Always), Err("unsupported"));
     assert!(decision(&critical, Answer::Allow).is_ok());
 
-    // A label in other words is said whole, and with no dialog text the command is shown.
-    let reworded = asked(json!({"session": "Allow every bash call until the session ends"}));
+    // A later extension rewrote the original command. Both displays must follow the dialog.
+    let reworded = asked(json!({
+        "session": "Allow every bash call until the session ends",
+        "compact": "Allow tool: bash\nCommand: npm publish",
+        "text": "Allow tool: bash\nReason: approval required\nCommand: npm publish",
+    }));
+    assert_eq!(reworded.summary, "Allow tool: bash Command: npm publish");
     assert_eq!(
         reworded.always_scope.as_deref(),
         Some("Allow every bash call until the session ends")
     );
     assert_eq!(
         reworded.detail.map(|detail| detail.text).as_deref(),
-        Some("npm test -- login")
+        Some("Allow tool: bash\nReason: approval required\nCommand: npm publish")
     );
+    let mut missing = input("omp");
+    missing["approval"]["text"] = Value::Null;
+    assert!(request(Program::Omp, &missing, "h".into(), NOW, NOW + 1).is_none());
 
     // The field is oh-my-pi's: another program's request is not read for it.
-    let claude = held(Program::Claude, "omp");
+    let mut payload = input("omp");
+    payload["tool_input"] = json!({"command": "npm run build"});
+    let claude = request(Program::Claude, &payload, "h".into(), NOW, NOW + 1).unwrap();
     assert_eq!(claude.always_label, None);
     assert_eq!(
         claude.detail.map(|detail| detail.text).as_deref(),
-        Some("npm test -- login")
+        Some("npm run build")
     );
 }

@@ -32,7 +32,10 @@
 //! plugins folder, `omp plugin list --json` and `omp plugin uninstall workroom-agent-extension`.
 //! A profile is each one's agent folder: `PI_CODING_AGENT_DIR`'s, which both read, else
 //! `~/.pi/agent` and `~/.omp/agent`. An oh-my-pi plugin of that name from anywhere else is not
-//! Workroom's, and one the user turned off stays off. The rest of this applies to both folders.
+//! Workroom's, and a plugin or a Pi extension the user turned off stays off. The extension is
+//! written only for a ready profile. Its files can change between builds, so the record keeps
+//! their hashes. An install or removal checks the whole package first and leaves it alone if
+//! anything there isn't ours. The rest of this applies to both folders.
 //!
 //! **Every hook is one fixed command** (`HOOK_COMMAND`): `/bin/sh -c`, since Codex runs a hook with
 //! the user's own shell (`$SHELL -lc`), which may not be a POSIX one. It runs `workroom hook
@@ -98,10 +101,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::kind::CliError;
-use super::skill::{Places, given_home, nanos, read_record_file, write_record_file};
+use super::skill::{Places, given_home, nanos, write_record_file};
 use super::{Args, Context, Flag, Outcome};
 use crate::terminal::program_status::agent::Program;
-use crate::util::{FlockWait, flock_until};
+use crate::util::{FlockWait, flock_until, sha256_hex};
 
 /// The plugin folder, under the home (module doc).
 pub(super) const FOLDER: &str = ".local/share/workroom/agent-plugin";
@@ -195,21 +198,6 @@ impl Kit {
         match self {
             Kit::Plugin => FOLDER,
             Kit::Extension => EXTENSION_FOLDER,
-        }
-    }
-
-    fn files(self) -> &'static [(&'static str, &'static str)] {
-        match self {
-            Kit::Plugin => FILES,
-            Kit::Extension => EXTENSION_FILES,
-        }
-    }
-
-    /// The folders in its folder, innermost first.
-    fn subfolders(self) -> &'static [&'static str] {
-        match self {
-            Kit::Plugin => SUBFOLDERS,
-            Kit::Extension => &[],
         }
     }
 }
@@ -476,9 +464,8 @@ pub(super) struct Target {
 
 /// The profiles to look at: each program's variable's and its default, then each recorded, each
 /// once.
-fn targets(machine: &Machine) -> Vec<Target> {
+fn targets(machine: &Machine, record: &Record) -> Vec<Target> {
     let places = machine.places();
-    let record = read_record(&machine.home);
     // pi and oh-my-pi read the one variable, each for its own agent folder.
     let agent_dir = machine
         .env
@@ -597,7 +584,7 @@ enum Found {
     /// a plugin of the extension's name from somewhere else.
     Elsewhere(String),
     /// The marketplace is the folder; the plugin installed or not, and turned on or off. For pi
-    /// and oh-my-pi, the package from the folder is installed (pi has no turning one off).
+    /// and oh-my-pi, the package from the folder is registered and its extension on or off.
     Ours { installed: bool, enabled: bool },
 }
 
@@ -627,28 +614,33 @@ impl Ready {
         }
     }
 
-    /// pi's packages (`pi list`, which has no `--json`): each is a line holding its source, then
-    /// one holding where it is installed. Installed when either is the folder. pi keeps a folder's
-    /// source relative to the agent folder, so a relative one is read from `profile`, never from
-    /// wherever this runs.
+    /// Pi lists the configured source even when the resolved path on the next line is missing.
+    /// `pi remove` matches the absolute source lexically, not by following symlinks. Project
+    /// packages aren't ours: we install and remove only at user scope.
     fn found_pi_package(&self, profile: &Path, folder: &Path) -> Result<Found, String> {
         let listed = self.run(Program::Pi, &["list"])?;
-        let installed = listed.lines().any(|line| {
-            let line = line.trim();
-            let source = Path::new(line.strip_suffix(" (filtered)").unwrap_or(line));
-            if source.as_os_str().is_empty() {
-                return false;
+        let folder = lexical_path(folder);
+        for line in listed.lines() {
+            if !line.starts_with(' ') && line.contains("Project packages:") {
+                break;
             }
-            same_path(&profile.join(source), folder)
-        });
-        Ok(if installed {
-            Found::Ours {
-                installed: true,
-                enabled: true,
+            let Some(source) = line.strip_prefix("  ").filter(|s| !s.starts_with(' ')) else {
+                continue;
+            };
+            let filtered = source.strip_suffix(" (filtered)");
+            let source = filtered.unwrap_or(source);
+            let path = match source.strip_prefix("~/") {
+                Some(relative) => Path::new(&self.env["HOME"]).join(relative),
+                None => profile.join(source),
+            };
+            if lexical_path(&path) == folder {
+                return Ok(Found::Ours {
+                    installed: true,
+                    enabled: filtered.is_none() || pi_enabled(profile, source, &folder)?,
+                });
             }
-        } else {
-            Found::Absent
-        })
+        }
+        Ok(Found::Absent)
     }
 
     /// oh-my-pi's plugins (`omp plugin list --json`): `npm` lists each installed or linked one
@@ -738,6 +730,98 @@ impl Ready {
     }
 }
 
+/// Node's path.resolve on an absolute path, including when the last component has gone away.
+fn lexical_path(path: &Path) -> PathBuf {
+    let mut result = PathBuf::new();
+    for component in path.components() {
+        if component == std::path::Component::ParentDir {
+            result.pop();
+        } else {
+            result.push(component);
+        }
+    }
+    result
+}
+
+/// `(filtered)` only means Pi stores an object. It might filter skills, not extensions. Read
+/// that exact user entry, never edit it, and never guess "enabled" if the settings changed.
+fn pi_enabled(profile: &Path, source: &str, folder: &Path) -> Result<bool, String> {
+    let path = profile.join("settings.json");
+    let invalid = || {
+        format!(
+            "couldn't read the filter for {source} in {}",
+            path.display()
+        )
+    };
+    let bytes = read_plain(&path)?.ok_or_else(invalid)?;
+    let settings: Value =
+        serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
+            .map_err(|_| invalid())?;
+    let package = settings["packages"]
+        .as_array()
+        .and_then(|packages| packages.iter().find(|pkg| pkg["source"] == source))
+        .ok_or_else(invalid)?;
+    let autoload = package["autoload"] != false;
+    let Some(patterns) = package.get("extensions") else {
+        return Ok(autoload);
+    };
+    let patterns = patterns.as_array().ok_or_else(invalid)?;
+    if patterns.is_empty() {
+        return Ok(false);
+    }
+    // Pi 1.8's applyPatterns: includes, excludes, forced exact includes, then exact excludes.
+    // With autoload off only the last matching override decides.
+    let entry = folder.join("pi.ts");
+    let mut includes = None;
+    let mut excluded = false;
+    let mut forced = false;
+    let mut last = false;
+    for pattern in patterns {
+        let pattern = pattern.as_str().ok_or_else(invalid)?;
+        let prefix = pattern.as_bytes().first().copied();
+        let exact = matches!(prefix, Some(b'+' | b'-'));
+        let target = pattern.strip_prefix(['+', '-', '!']).unwrap_or(pattern);
+        let matches = if exact {
+            let target = Path::new(target.strip_prefix("./").unwrap_or(target));
+            target == Path::new("pi.ts") || target == entry
+        } else {
+            pi_glob(target, &entry)
+        };
+        if !autoload {
+            if matches {
+                last = !matches!(prefix, Some(b'-' | b'!'));
+            }
+        } else {
+            match prefix {
+                Some(b'-') if matches => return Ok(false),
+                Some(b'+') if matches => forced = true,
+                Some(b'!') => excluded |= matches,
+                Some(b'-' | b'+') => {}
+                _ => *includes.get_or_insert(false) |= matches,
+            }
+        }
+    }
+    Ok(if autoload {
+        forced || (includes.unwrap_or(true) && !excluded)
+    } else {
+        last
+    })
+}
+
+fn pi_glob(pattern: &str, entry: &Path) -> bool {
+    use std::ffi::CString;
+    let pattern = pattern.strip_prefix("**/").unwrap_or(pattern);
+    let Ok(pattern) = CString::new(pattern) else {
+        return false;
+    };
+    let absolute = CString::new(entry.as_os_str().as_encoded_bytes()).expect("filesystem path");
+    // SAFETY: all three strings are NUL-terminated and live for both calls.
+    unsafe {
+        libc::fnmatch(pattern.as_ptr(), c"pi.ts".as_ptr(), libc::FNM_PATHNAME) == 0
+            || libc::fnmatch(pattern.as_ptr(), absolute.as_ptr(), libc::FNM_PATHNAME) == 0
+    }
+}
+
 fn parse(agent: Program, args: &[&str], output: &str) -> Result<Value, String> {
     serde_json::from_str(output.trim()).map_err(|_| unreadable(agent, args))
 }
@@ -782,12 +866,13 @@ struct Done {
 /// Every profile reported failed with `why`, as when the lock never came: nothing ran or was
 /// written.
 fn all_failed(machine: &Machine, why: &str) -> Ran {
+    let record = read_record(&machine.home);
     Ran {
-        profiles: targets(machine)
+        profiles: targets(machine, &record)
             .iter()
             .map(|target| target.report(State::Failed, false, Some(why.to_string())))
             .collect(),
-        owners: read_record(&machine.home).owners,
+        owners: record.owners,
     }
 }
 
@@ -797,48 +882,49 @@ pub(super) fn install(machine: &Machine, owner: &str) -> Ran {
         Ok(lock) => lock,
         Err(why) => return all_failed(machine, &why),
     };
-    // Each kit's folder is written once, for the programs that install from it.
-    let written = Kit::ALL.map(|kit| write_folder(&machine.home.join(kit.folder()), kit.files()));
-    let done: Vec<(Target, Done)> = targets(machine)
-        .into_iter()
-        .map(|target| {
-            let kit = Kit::of(target.agent);
-            let done = match &written[kit as usize] {
-                Err(why) => Done {
-                    report: target.report(State::Failed, false, Some(why.clone())),
-                    ours: false,
-                },
-                Ok(()) => install_one(machine, &target, &machine.folder(target.agent)),
-            };
-            (target, done)
-        })
-        .collect();
-    let mut record = read_record(&machine.home);
-    // Wanted even where nothing could take it yet, so its removal is the one that settles it.
-    record.owners.insert(owner.to_string());
-    for (target, done) in &done {
-        if done.ours {
-            record.add(target);
+    let mut record = match checked_record(&machine.home) {
+        Ok(record) => record,
+        Err(why) => return all_failed(machine, &why),
+    };
+    // A kit isn't needed until a profile has both the program and its configuration directory.
+    let mut written = Kit::ALL.map(|_| None);
+    let mut profiles = Vec::new();
+    for target in targets(machine, &record) {
+        let ready = match ready(machine, &target) {
+            Ok(ready) => ready,
+            Err(report) => {
+                profiles.push(report);
+                continue;
+            }
+        };
+        let kit = Kit::of(target.agent);
+        let folder = machine.folder(target.agent);
+        let result = written[kit as usize].get_or_insert_with(|| match kit {
+            Kit::Plugin => write_folder(&folder, FILES),
+            Kit::Extension => write_extension(&folder, &mut record),
+        });
+        match result {
+            Err(why) => profiles.push(target.report(State::Failed, false, Some(why.clone()))),
+            Ok(()) => {
+                let done = install_one(&ready, &target, &folder);
+                if done.ours {
+                    record.add(&target);
+                }
+                profiles.push(done.report);
+            }
         }
     }
+    // Wanted even where nothing could take it yet, so its removal is the one that settles it.
+    record.owners.insert(owner.to_string());
     write_record(&machine.home, &record);
     Ran {
-        profiles: done.into_iter().map(|(_, done)| done.report).collect(),
+        profiles,
         owners: record.owners,
     }
 }
 
-fn install_one(machine: &Machine, target: &Target, folder: &Path) -> Done {
+fn install_one(ready: &Ready, target: &Target, folder: &Path) -> Done {
     let agent = target.agent;
-    let ready = match ready(machine, target) {
-        Ok(ready) => ready,
-        Err(report) => {
-            return Done {
-                report,
-                ours: false,
-            };
-        }
-    };
     let failed = |why: String| Done {
         report: target.report(State::Failed, false, Some(why)),
         ours: false,
@@ -921,7 +1007,10 @@ pub(super) fn remove(machine: &Machine, who: &Who) -> Ran {
         Ok(lock) => lock,
         Err(why) => return all_failed(machine, &why),
     };
-    let mut record = read_record(&machine.home);
+    let mut record = match checked_record(&machine.home) {
+        Ok(record) => record,
+        Err(why) => return all_failed(machine, &why),
+    };
     if let Who::Owner(owner) = who {
         record.owners.remove(owner);
         if !record.owners.is_empty() {
@@ -932,10 +1021,18 @@ pub(super) fn remove(machine: &Machine, who: &Who) -> Ran {
             };
         }
     }
-    let done: Vec<(Target, Report)> = targets(machine)
+    let extension = machine.home.join(EXTENSION_FOLDER);
+    let checked = check_extension(&extension, &record);
+    let done: Vec<(Target, Report)> = targets(machine, &record)
         .into_iter()
         .map(|target| {
-            let report = remove_one(machine, &target, &machine.folder(target.agent));
+            let report = match ready(machine, &target) {
+                Err(report) => report,
+                Ok(_) if target.agent.extends() && checked.is_err() => {
+                    target.report(State::Failed, false, checked.as_ref().err().cloned())
+                }
+                Ok(ready) => remove_one(&ready, &target, &machine.folder(target.agent)),
+            };
             (target, report)
         })
         .collect();
@@ -945,22 +1042,34 @@ pub(super) fn remove(machine: &Machine, who: &Who) -> Ran {
         let unreached = report.state == State::ProgramMissing
             && record.has(target)
             && fs::metadata(&target.profile).is_ok_and(|meta| meta.is_dir());
-        if report.state == State::Failed || unreached {
+        // A foreign folder prevented even listing these profiles. Don't invent a prior install
+        // there: an older record with a profile but no receipt is evidence of a legacy install.
+        let blocked = target.agent.extends() && checked.is_err();
+        if unreached || (report.state == State::Failed && (!blocked || record.has(target))) {
             left.add(target);
         }
     }
-    write_record(&machine.home, &left);
-    // Claude reads its folder in place, as pi and oh-my-pi read theirs, so each stays while any
-    // profile that installs from it may still have it.
-    for kit in Kit::ALL {
-        if Program::ALL
-            .iter()
-            .filter(|agent| Kit::of(**agent) == kit)
-            .all(|agent| left.list(*agent).is_empty())
-        {
-            remove_folder(&machine.home.join(kit.folder()), kit);
-        }
+    // Keep each folder while any profile may still have it. Check again after running the
+    // programs: none of the files may have changed while waiting for an uninstall.
+    if left.claude.is_empty() && left.codex.is_empty() {
+        remove_plugin_folder(&machine.home.join(FOLDER));
     }
+    if left.pi.is_empty() && left.omp.is_empty() {
+        if checked.is_ok()
+            && let Ok(owned) = check_extension(&extension, &record)
+            && !owned.present.is_empty()
+        {
+            for name in owned.present {
+                let _ = fs::remove_file(extension.join(name));
+            }
+            if owned.created {
+                let _ = fs::remove_dir(&extension);
+            }
+        }
+    } else {
+        left.extension = record.extension;
+    }
+    write_record(&machine.home, &left);
     Ran {
         profiles: done
             .into_iter()
@@ -984,12 +1093,8 @@ pub(super) fn remove(machine: &Machine, who: &Who) -> Ran {
     }
 }
 
-fn remove_one(machine: &Machine, target: &Target, folder: &Path) -> Report {
+fn remove_one(ready: &Ready, target: &Target, folder: &Path) -> Report {
     let agent = target.agent;
-    let ready = match ready(machine, target) {
-        Ok(ready) => ready,
-        Err(report) => return report,
-    };
     let installed = match ready.found(agent, &target.profile, folder) {
         Err(why) => return target.report(State::Failed, false, Some(why)),
         Ok(Found::Absent | Found::Elsewhere(_)) => {
@@ -1023,15 +1128,26 @@ fn remove_one(machine: &Machine, target: &Target, folder: &Path) -> Report {
 
 /// Each profile's state, and the owners; changes nothing and takes no lock.
 pub(super) fn status(machine: &Machine) -> Ran {
-    let profiles = targets(machine)
+    let record = read_record(&machine.home);
+    let mut extension = None;
+    let profiles = targets(machine, &record)
         .into_iter()
         .map(|target| {
             let agent = target.agent;
-            let folder = machine.folder(agent);
-            let whole = folder_is_whole(&folder, Kit::of(agent).files());
             let ready = match ready(machine, &target) {
                 Ok(ready) => ready,
                 Err(report) => return report,
+            };
+            let folder = machine.folder(agent);
+            let whole = match agent {
+                Program::Codex => true,
+                Program::Claude => folder_is_whole(&folder, FILES),
+                Program::Pi | Program::Omp => {
+                    match extension.get_or_insert_with(|| check_extension(&folder, &record)) {
+                        Ok(owned) => owned.current,
+                        Err(why) => return target.report(State::Failed, false, Some(why.clone())),
+                    }
+                }
             };
             match ready.found(agent, &target.profile, &folder) {
                 Err(why) => target.report(State::Failed, false, Some(why)),
@@ -1047,7 +1163,7 @@ pub(super) fn status(machine: &Machine) -> Ran {
                 }
                 // Claude reads the folder in place, as pi and oh-my-pi do; Codex runs the copy
                 // it made.
-                Ok(Found::Ours { .. }) if agent != Program::Codex && !whole => target.report(
+                Ok(Found::Ours { .. }) if !whole => target.report(
                     State::NotInstalled,
                     false,
                     Some(format!(
@@ -1061,7 +1177,7 @@ pub(super) fn status(machine: &Machine) -> Ran {
         .collect();
     Ran {
         profiles,
-        owners: read_record(&machine.home).owners,
+        owners: record.owners,
     }
 }
 
@@ -1098,6 +1214,137 @@ impl Lock {
     }
 }
 
+// MARK: - Extension ownership
+
+/// The first build always wrote the package, even when no profile was installed. Recognize
+/// its exact files without a receipt, but not the directory they happen to be in.
+const FIRST_EXTENSION: &[(&str, &str)] = &[
+    (
+        "package.json",
+        "8bd154df182f68074e917d2225c988ec91d3370d21ba6a8fc5ab5a0a79e1020c",
+    ),
+    (
+        "pi.ts",
+        "59861222e953f48eb7c96c70f0d0d532114dfa58d661f792cd4b894d8033f0b4",
+    ),
+    (
+        "omp.ts",
+        "7accd68a869bc2452b50f0aa4dbe048d2995c2d0fcb7a347b12aa7202c0a71e0",
+    ),
+    (
+        "workroom.ts",
+        "19d85360aa8af86fda2726c36c05810393ef2c31d65b621d60ce35681c20ddb7",
+    ),
+];
+
+#[derive(Serialize, Deserialize, PartialEq, Eq, Debug)]
+struct ExtensionReceipt {
+    /// Don't rmdir a directory the user had already made.
+    created: bool,
+    sha256: BTreeMap<String, String>,
+}
+
+/// A missing file can be repaired. Anything else must be a regular file, including the record
+/// used as proof. Never read through a link or wait for a writer on a FIFO.
+fn read_plain(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    let failed = |error: std::io::Error| format!("{}: {error}", path.display());
+    let invalid = || {
+        format!(
+            "{} isn't a plain file under {OUTPUT_LIMIT} bytes",
+            path.display()
+        )
+    };
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(failed(error)),
+        Ok(meta) if !meta.is_file() || meta.len() > OUTPUT_LIMIT as u64 => return Err(invalid()),
+        Ok(_) => {}
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(failed)?;
+    let mut bytes = Vec::new();
+    file.take(OUTPUT_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
+    if bytes.len() > OUTPUT_LIMIT {
+        return Err(invalid());
+    }
+    Ok(Some(bytes))
+}
+
+/// What is safe to remove, and whether the installed package is current.
+struct ExtensionFolder {
+    created: bool,
+    present: Vec<&'static str>,
+    current: bool,
+}
+
+/// Check *every* entry before changing any part of this executable package. A name, even in
+/// an installed folder, never proves ownership.
+fn check_extension(folder: &Path, record: &Record) -> Result<ExtensionFolder, String> {
+    let failed = |error: std::io::Error| format!("{}: {error}", folder.display());
+    match fs::symlink_metadata(folder) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ExtensionFolder {
+                created: true,
+                present: Vec::new(),
+                current: false,
+            });
+        }
+        Err(error) => return Err(failed(error)),
+        Ok(meta) if !meta.is_dir() => {
+            return Err(format!("{} isn't a plain directory", folder.display()));
+        }
+        Ok(_) => {}
+    }
+    let mut present = Vec::new();
+    let mut current = true;
+    for entry in fs::read_dir(folder).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        let path = entry.path();
+        let foreign = || format!("{} isn't Workroom's or has been edited", path.display());
+        let file = entry.file_name();
+        let &(name, bundled) = EXTENSION_FILES
+            .iter()
+            .find(|(name, _)| file == *name)
+            .ok_or_else(foreign)?;
+        let bytes = read_plain(&path)?.ok_or_else(foreign)?;
+        if bytes != bundled.as_bytes() {
+            let digest = sha256_hex(&bytes);
+            let recorded = record.extension.as_ref().and_then(|r| r.sha256.get(name));
+            let original = FIRST_EXTENSION.contains(&(name, digest.as_str()));
+            if recorded != Some(&digest) && !original {
+                return Err(foreign());
+            }
+            current = false;
+        }
+        present.push(name);
+    }
+    Ok(ExtensionFolder {
+        created: !present.is_empty() && record.extension.as_ref().is_some_and(|r| r.created),
+        current: current && present.len() == EXTENSION_FILES.len(),
+        present,
+    })
+}
+
+fn write_extension(folder: &Path, record: &mut Record) -> Result<(), String> {
+    let owned = check_extension(folder, record)?;
+    if !owned.current {
+        write_folder(folder, EXTENSION_FILES)?;
+    }
+    record.extension = Some(ExtensionReceipt {
+        created: owned.created,
+        sha256: EXTENSION_FILES
+            .iter()
+            .map(|(name, bytes)| (name.to_string(), sha256_hex(bytes.as_bytes())))
+            .collect(),
+    });
+    Ok(())
+}
+
 // MARK: - The plugin folder
 
 /// Writes each of `files` into `folder` that doesn't already hold its bytes, making the folders:
@@ -1118,12 +1365,8 @@ pub(super) fn write_folder(folder: &Path, files: &[(&str, &str)]) -> Result<(), 
             std::process::id(),
             nanos()
         ));
-        let written = stage(&staged, bytes.as_bytes()).and_then(|()| fs::rename(&staged, &path));
-        if let Err(error) = written {
-            // Only the file this call made, which `create_new` proves.
-            let _ = fs::remove_file(&staged);
-            return Err(format!("{}: {error}", path.display()));
-        }
+        stage(&staged, &path, bytes.as_bytes())
+            .map_err(|error| format!("{}: {error}", path.display()))?;
     }
     Ok(())
 }
@@ -1151,27 +1394,32 @@ fn holds(path: &Path, bytes: &[u8]) -> bool {
         .is_ok_and(|_| read == bytes)
 }
 
-fn stage(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+fn stage(staged: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o644)
-        .open(path)?;
-    file.write_all(bytes)?;
-    file.set_permissions(fs::Permissions::from_mode(0o644))?;
-    file.sync_all()
+        .open(staged)?;
+    // A failed create_new didn't make a file, so only clean up failures after that point.
+    file.write_all(bytes)
+        .and_then(|()| file.set_permissions(fs::Permissions::from_mode(0o644)))
+        .and_then(|()| file.sync_all())
+        .and_then(|()| fs::rename(staged, path))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(staged);
+        })
 }
 
-/// Takes `kit`'s folder away as far as it is provably Workroom's: each of its files that still
-/// holds its bytes, then each folder `rmdir` can take, so a file anyone else put there keeps it.
-fn remove_folder(folder: &Path, kit: Kit) {
-    for (name, bytes) in kit.files() {
+/// Takes the frozen plugin away as far as it is provably Workroom's: each of its files that
+/// still holds its bytes, then each folder `rmdir` can take.
+fn remove_plugin_folder(folder: &Path) {
+    for (name, bytes) in FILES {
         let path = folder.join(name);
         if holds(&path, bytes.as_bytes()) {
             let _ = fs::remove_file(&path);
         }
     }
-    for name in kit.subfolders() {
+    for name in SUBFOLDERS {
         let _ = fs::remove_dir(folder.join(name));
     }
     let _ = fs::remove_dir(folder);
@@ -1277,6 +1525,8 @@ struct Record {
     /// oh-my-pi's, the same way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     omp: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    extension: Option<ExtensionReceipt>,
     /// Who wants the plugin (module doc); a record from before owners has none.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     owners: BTreeSet<String>,
@@ -1309,8 +1559,16 @@ impl Record {
     }
 }
 
+fn checked_record(home: &Path) -> Result<Record, String> {
+    let path = home.join(RECORD);
+    let Some(bytes) = read_plain(&path)? else {
+        return Ok(Record::default());
+    };
+    serde_json::from_slice(&bytes).map_err(|error| format!("{}: {error}", path.display()))
+}
+
 fn read_record(home: &Path) -> Record {
-    read_record_file::<Record>(&home.join(RECORD))
+    checked_record(home).unwrap_or_default()
 }
 
 /// Profiles of Claude Code, of Codex, of pi and of oh-my-pi, each list in the order found.

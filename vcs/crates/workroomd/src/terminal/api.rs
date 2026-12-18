@@ -534,7 +534,7 @@ pub const METHODS: &[Method] = &[
         name: hook::NAME,
         summary: "A coding agent's hook reports one event to the session it runs in: Claude \
                   Code's or Codex's hook input, whole, as `workroom hook claude|codex` sends it, \
-                  or a pi or oh-my-pi event written the same way, as `workroom hook pi|omp` \
+                  or a Pi or Oh My Pi event written the same way, as `workroom hook pi|omp` \
                   sends it. \
                   The daemon keeps what it follows (the conversation, its title and last prompt, \
                   the tool running and its subagents and todo list) beside the session's \
@@ -554,7 +554,7 @@ pub const METHODS: &[Method] = &[
         name: hold::NAME,
         summary: "A coding agent's `PermissionRequest` hook asks Workroom to hold the request \
                   until the app answers it: Claude Code's or Codex's hook input, whole, as \
-                  `workroom hook claude|codex` sends it, or an approval oh-my-pi asks for, \
+                  `workroom hook claude|codex` sends it, or an approval Oh My Pi asks for, \
                   written the same way by Workroom's extension, as `workroom hook omp` sends \
                   it. Answered once, when the hold ends, with \
                   the decision the hook prints, or null for none, so the program's own prompt \

@@ -49,7 +49,7 @@ final class AgentsEndedTests: XCTestCase {
     let unknown = try XCTUnwrap(AgentResumeCommand(conversation(profile: .unknown)))
     XCTAssertEqual(unknown.argv, ["claude", "--resume", id])
 
-    // pi and oh-my-pi take the id after `--session`, and read the one variable for their folder.
+    // Pi and Oh My Pi take the id after `--session`, and read the one variable for their folder.
     let pi = try XCTUnwrap(AgentResumeCommand(conversation(.pi)))
     XCTAssertEqual(pi.argv, ["env", "-uPI_CODING_AGENT_DIR", "pi", "--session", id])
     XCTAssertEqual(pi.launchRecord.program, "pi")
@@ -58,6 +58,41 @@ final class AgentsEndedTests: XCTestCase {
     XCTAssertEqual(
       omp.argv, ["env", "PI_CODING_AGENT_DIR=/u/agent-work", "omp", "--session", id])
     XCTAssertEqual(omp.launchRecord.program, "omp")
+  }
+
+  /// A UUID alone does not mean Pi or Oh My Pi saved a session. Keep its live detail, but
+  /// neither offer a command while the terminal is open nor save its prompt when it closes.
+  func testUnsavedPiSessionsHaveNoResumeCommandOrEndedRecord() throws {
+    for program in [CodingAgent.pi, .omp] {
+      var agent = ProgramStatusAgent(
+        program: program.rawValue, sessionId: id, title: "Fix login", ended: true)
+      let unsaved = F.session(agent: agent)
+      let row = F.row(unsaved)
+      XCTAssertEqual(row.title.text, "Fix login")
+      XCTAssertEqual(row.group, .ended)
+      XCTAssertNil(row.ended, "no Resume or Copy Resume Command")
+      XCTAssertNil(EndedAgent(unsaved, place: row.place))
+
+      var session = conversation(program)
+      session.transcriptPath = nil
+      XCTAssertNil(AgentResumeCommand(session, fallbackCWD: "/work"))
+      var record = ended(conversation: id)
+      record.program = program.rawValue
+      XCTAssertNil(AgentRow(ended: record))
+
+      agent.transcriptPath = "/u/.\(program.rawValue)/agent/sessions/--w--/time_\(id).jsonl"
+      let saved = F.session(agent: agent)
+      let live = try XCTUnwrap(F.row(saved).ended?.conversation)
+      XCTAssertEqual(
+        AgentResumeCommand(live)?.argv,
+        ["env", "-uPI_CODING_AGENT_DIR", program.rawValue, "--session", id])
+      XCTAssertEqual(EndedAgent(saved, place: row.place)?.conversationValue, live)
+    }
+    for program in [CodingAgent.claude, .codex] {
+      var session = conversation(program)
+      session.transcriptPath = nil
+      XCTAssertEqual(AgentResumeCommand(session)?.argv.last, id)
+    }
   }
 
   /// No transcript text becomes an option or a word of its own: the id must be a UUID (lowercased),
@@ -118,7 +153,7 @@ final class AgentsEndedTests: XCTestCase {
       .folder("/home/me/work-codex"))
     XCTAssertEqual(AgentResumeProfile.of(transcript: "/tmp/x.jsonl", program: .claude), .unknown)
     XCTAssertEqual(AgentResumeProfile.of(transcript: nil, program: .claude), .unknown)
-    // pi's and oh-my-pi's default is an agent folder two names deep.
+    // Pi's and Oh My Pi's default is an agent folder two names deep.
     XCTAssertEqual(
       AgentResumeProfile.of(
         transcript: "/Users/me/.pi/agent/sessions/--w--/2026-12-01_\(id).jsonl", program: .pi),

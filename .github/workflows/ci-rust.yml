@@ -88,6 +88,14 @@ jobs:
       - name: Format
         run: cargo fmt --manifest-path vcs/Cargo.toml --all -- --check
 
+      # Run the TypeScript that ships inside workroomd, without installing either agent.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Test Pi and Oh My Pi extension
+        run: node --test vcs/crates/workroomd/pi-extension/workroom.test.mjs
+
       - name: Clippy
         run: cargo clippy --manifest-path vcs/Cargo.toml --workspace --all-targets -- -D warnings
 

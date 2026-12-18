@@ -68,7 +68,7 @@ struct AgentAnswerButtons: View {
     if let detail = answer.detail, !detail.isEmpty {
       text +=
         answer.decision == .always
-        ? ": covers \(detail) for the rest of this session" : ": \(detail)"
+        ? ": covers \(AgentAlwaysScope.forSession(detail))" : ": \(detail)"
     } else if answer.decision == .always {
       text += " for the rest of this session"
     }
@@ -81,6 +81,11 @@ struct AgentAnswerButtons: View {
 struct AgentAlwaysScope: View {
   let scope: String
   @Environment(\.themeTokens) private var tokens
+
+  /// Some scopes already name the duration, such as "every edit this session".
+  static func forSession(_ scope: String) -> String {
+    scope.hasSuffix(" this session") ? scope : "\(scope) for the rest of this session"
+  }
 
   var body: some View {
     HStack(spacing: 3) {
@@ -95,7 +100,7 @@ struct AgentAlwaysScope: View {
         .truncationMode(.middle)
     }
     .font(.system(size: 11))
-    .help("Always allow covers \(scope) for the rest of this session, not only this request")
+    .help("Always allow covers \(Self.forSession(scope)), not only this request")
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Always allow covers \(scope)")
   }

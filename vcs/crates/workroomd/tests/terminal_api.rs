@@ -7613,7 +7613,10 @@ fn a_hold_ends_with_no_decision_unless_workroom_answers() {
     let held = status_until(&mut watcher, SHELL, |event| {
         event["held"]["program"] == "omp"
     });
-    assert_eq!(held["held"]["summary"], "npm test -- login", "{held}");
+    assert_eq!(
+        held["held"]["summary"], "Allow tool: bash Command: npm test -- login",
+        "{held}"
+    );
     assert_eq!(
         held["held"]["alwaysScope"], "bash for this session",
         "{held}"

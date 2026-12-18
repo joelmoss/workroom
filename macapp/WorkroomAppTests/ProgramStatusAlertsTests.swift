@@ -843,6 +843,16 @@ final class ProgramStatusAlertsTests: XCTestCase {
     XCTAssertEqual(monitor.rollup(for: id)?.blocked, [])
   }
 
+  func testOhMyPiAlertQuotesTheCompactApprovalInsteadOfTheBlockedRecord() {
+    monitor.setAnswers(true)
+    alerts.start()
+    let id = session(store.terminals.addTab(for: target))
+    let summary = "Allow tool: bash Command: npm test"
+    let approval = ProgramStatusHeld(id: "h", program: "omp", tool: "bash", summary: summary)
+    monitor.seed(id, records: [blocked()], detail: ProgramStatusDetail(held: approval))
+    XCTAssertEqual(requests.first?.body, "Waiting for your permission: “\(summary)”")
+  }
+
   /// Claude Code reports `blocked` for the whole hold: the record and the held request are one
   /// request, in whichever order they arrive and whichever ends first.
   /// Value: protects=one request, one notification; fails_when=the held request opens an episode of its own beside the blocked record's; why_new=#771; seam=monitor.setAnswers; no_claim=real banner withdrawal (SilentNotifier)

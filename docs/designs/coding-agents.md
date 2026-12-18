@@ -49,10 +49,10 @@ the daemon, the hooks and the app, and the order of work. #755–#757 are out of
   fails a `PermissionRequest` output with `updatedPermissions` closed (the hook counts as failed),
   so for Codex the daemon keeps the rule: a later request in the same Codex `session_id` with the
   same tool name and identical `tool_input` is allowed by the daemon without holding. It never
-  outlives the session, its conversation, or the Labs switch. oh-my-pi (ADR 0084's proposed
-  section) offers its own choice of approving a tool for the session: Always allow answers with
-  it, `held.alwaysScope` is its label for it, and a prompt without that choice gets no Always
-  allow.
+  outlives the session, its conversation, or the Labs switch. Oh My Pi offers its own choice
+  of approving a tool for the session. Always allow selects that choice, and `held.alwaysScope`
+  gives its label without the leading "Approve". A prompt without that choice gets no Always
+  allow. Pi has no permission prompts.
 - **Who can answer.** #754 holds a request only while a Workroom app is attached to the session. A
   session with no tab open has no app attached, yet the tab and panel must answer it, so an app also
   counts when it is subscribed to program status on that daemon with `answers: true` (sent only while
@@ -96,6 +96,11 @@ the daemon, the hooks and the app, and the order of work. #755–#757 are out of
     holding `.coordination.lock` exclusively without waiting, so a probe never fails a Codex
     writer. It then pairs each held thread with a live `codex` client process by its `resume` id,
     or else by Codex home and folder.
+  - Inside Workroom, the daemon can match Pi and Oh My Pi by their authenticated resume
+    records. Oh My Pi also takes a lease on the first write. Pi has no lease, so the
+    daemon checks launch arguments and recent writes in the same profile and working folder.
+    See [program status](../program-status.md#past-conversations-from-their-own-transcripts-772)
+    for the limits of those checks.
   - Each process inside a Workroom terminal is attributed to that session by its ancestry.
 - **Past conversations list everything and refresh on their own** (owner, 2026-11-28). The Ended
   heading's scope control (This Workroom / Project / All) and its Refresh button are gone: the app
@@ -153,7 +158,7 @@ the daemon, the hooks and the app, and the order of work. #755–#757 are out of
 
 Two new methods, added to `METHODS` (so `api.describe` serves them) and bumping `REVISION`:
 
-- `session.hook` `{program: "claude"|"codex", event: <hook_event_name>, payload: <the hook's stdin JSON>}`
+- `session.hook` `{program: "claude"|"codex"|"pi"|"omp", event: <hook_event_name>, payload: <the hook's stdin JSON>}`
   → `{ok: true}`. Answers at once. The caller is the session the hook's process runs in, found by
   its ancestry only, never by the `WORKROOM_PANE` it inherited (under a tmux server started in
   another pane, that names the wrong one): a hook outside every session's process tree gets
@@ -161,7 +166,7 @@ Two new methods, added to `METHODS` (so `api.describe` serves them) and bumping 
 - **The outermost conversation.** A nested run (`claude -p` or `codex exec` through the agent's
   Bash, or a script that calls one) reports into the same pane. The agent data keeps the first
   conversation until its `SessionEnd`, until its program's process goes (the hook's nearest
-  ancestor named `claude` or `codex`, which the daemon keeps), or until the shell's prompt comes
+  ancestor running the named program, which the daemon keeps), or until the shell's prompt comes
   back (OSC 133) or the session's program exits; another `session_id`'s reports are ignored
   meanwhile (still answered `ok`). The kept program's own process moving to another conversation
   (`/clear`, Codex's `/new`, `/resume`) is followed. With no ancestor by that name, the newest
@@ -174,23 +179,25 @@ Two new methods, added to `METHODS` (so `api.describe` serves them) and bumping 
   conversation is the one `agent` follows: the program reporting OSC 7501 in the pane is the outer
   one.
 - A report that changes nothing but `reported_at` publishes no event.
-- `session.hold` `{program, payload, deadline_ms}` for `PermissionRequest` (terminal API revision
+- `session.hold` `{program: "claude"|"codex"|"omp", payload, deadline_ms}` for `PermissionRequest` (terminal API revision
   3) → one reply when the hold ends: `{decision: null}` (no decision: the program's own prompt
   takes over) or `{decision: {behavior: "allow"|"deny", message?, updatedInput?,
-  updatedPermissions?}}`, the object the hook prints under `hookSpecificOutput.decision`. It
-  answers `{decision: null}` at once unless some app can answer (Who can answer, above).
+  updatedPermissions?, answer?}}`, the object the hook prints under `hookSpecificOutput.decision`.
+  For Oh My Pi, `{behavior: "allow", answer: "session"}` approves the tool for this session,
+  a plain allow approves it once and a deny refuses it. The daemon answers `{decision: null}`
+  at once unless some app can answer (Who can answer, above).
   `deadline_ms` is when the hook gives up, wall-clock ms (its start plus 595 s, the configured
   timeout minus 5 s), held at most 600 s; the daemon answers no decision at that time. Built in
   step 3: the hook reports the request through `session.hook` first, under the 1 s bound, and only
   then moves its bound past the deadline and holds; a second request in the same session replaces
   the held one, which gets no decision.
 
-The hook commands are `workroom hook claude` and `workroom hook codex` (hidden): read stdin, call
-`session.hook` (or `session.hold` for `PermissionRequest`), print the decision for a hold, and exit
-0. Outside a Workroom session (no daemon reachable, or `target_not_found`) they exit 0 at once with
-no output, within 1 s. Every hook entry the installers write is exactly one of those two commands,
-with `"timeout": 600` on `PermissionRequest` and the default on the rest; the binary is found as the
-resume hook finds it (`WORKROOM_BIN_DIR`, else `workroom` on `PATH`).
+The hidden `workroom hook claude|codex|pi|omp` commands read stdin, call `session.hook`, then
+`session.hold` for a permission request, print any decision and exit 0. Outside a Workroom session
+(no daemon reachable, or `target_not_found`) they exit 0 with no output within 1 s. The Claude Code
+and Codex plugin sets `"timeout": 600` on `PermissionRequest` and uses the default on the rest.
+The Pi and Oh My Pi extension translates events into the same hook inputs. Both find `workroom`
+in `WORKROOM_BIN_DIR`, else on `PATH`.
 
 ### Daemon state per session
 
@@ -200,13 +207,15 @@ hook's connection dies with the old daemon, and the hook treats that end of stre
 - `changed_at`: wall-clock milliseconds when the session's rolled-up state last changed (any record's
   state, a command result, a hold starting or ending). Every record also carries its own `changed_at`.
 - `agent` (from hooks, absent until the first report): `program`, `session_id`, `transcript_path`,
-  `title` (Claude's `session_title`), `prompt` (last `UserPromptSubmit`, cut to 512 bytes,
+  `cwd`, `title` (`session_title`), `prompt` (last `UserPromptSubmit`, cut to 512 bytes,
   sanitised as program status messages are), `tool` `{name, summary, at}` (set on `PreToolUse`,
   cleared on its `PostToolUse`, `PostToolUseFailure` or `Stop`), `subagents`
   `[{id, type, tool?}]` (`SubagentStart` adds, `SubagentStop` removes; a tool event with
   `agent_id` sets that subagent's tool), `todos`
   `{items: [{id?, subject, status, active_form?}]}` (from `TaskCreate`/`TaskUpdate` and
   `TodoWrite`, as #766 says), `reported_at`, and `ended: bool` (`SessionEnd`).
+  Pi and Oh My Pi report their `session_id` and a null `transcript_path` until a transcript
+  exists. Live detail is still available, but there is no command to resume an unsaved session.
 - `held`: the request being held, or none: `{id, program, sessionId, tool, summary, kind: "permission"|"question",
   options: [{label, description?}], answerable, alwaysLabel, alwaysScope, detail: {text, truncated},
   at, deadline}`. `options` is the AskUserQuestion question's options (a question with several
@@ -220,6 +229,8 @@ hook's connection dies with the old daemon, and the hook treats that end of stre
   step-3 review). `detail` is the request's full text, null for a question: the whole command, an
   edit's path and old/new strings, a write's content, a patch, any other tool's input as JSON, line
   breaks kept, cut at 16 KiB with `truncated: true`.
+  Oh My Pi's permission summary and detail come from the approval dialog (`approval.compact`
+  and `approval.text`), not the original tool call, which another extension may have changed.
 - Allow rules (Always allow), never sent. A Codex rule ends with its conversation (`SessionEnd`,
   its `SessionStart` again, another conversation taken up) and with `release {all: true}`.
 
@@ -245,14 +256,16 @@ host's clock need not agree with the Mac's. An app that predates them ignores th
   Codex rule.
 - `reply` is not added: replying in your own words uses the terminal API's `terminal.send` with
   `enter`, as `workroom send` does.
-- `transcripts` `{cwd?, under?: [path], limit?}` → past Claude Code and Codex conversations found
-  in their transcripts on that host (#772's next step), by the cwd each records: exactly `cwd`
-  (this workroom), at or inside one of `under` (its project), or all; newest first, 200 by
-  default, at most 1000. `{transcripts: [{program, sessionId, cwd, branch, model, title, messages,
-  messagesCapped, firstPrompt, updatedAt, transcriptPath, configDir?, codexHome?, resume: {argv,
-  env}}], truncated}`, or `busy` with too many scans queued. Built in step 10; the scan and its caps are in `docs/program-status.md`.
+- `transcripts` `{cwd?, under?: [path], limit?}` → saved Claude Code, Codex, Pi and Oh My Pi
+  conversations on that host, by the cwd each records: exactly `cwd` (this workroom), at or
+  inside one of `under` (its project), or all; newest first, 200 by default, at most 1000.
+  `{transcripts: [{program, sessionId, cwd, branch, model, title, messages, messagesCapped,
+  firstPrompt, updatedAt, transcriptPath, configDir?, codexHome?, agentDir?, resume: {argv,
+  env}, running?}], truncated, pending?}`, or `busy` with too many scans queued. See
+  [program status](../program-status.md#past-conversations-from-their-own-transcripts-772)
+  for the scan, shared agent folders and caps.
 
-A held request is released with no decision when: the last `app` client detaches from the session or
+A held request is released with no decision when the last `answers` subscription ends or
 its link drops; program status leaves `blocked` after the hold started; the held tool's
 `PostToolUse` or `PostToolUseFailure` arrives; the hold's connection closes; or its deadline passes.
 
@@ -268,15 +281,22 @@ once, and keeps each other recorded host in `agentHooksRemoveEverywhere` until i
 runs it there; an Install clears that list. Removing the hooks, or turning Labs off, puts the choice
 back to `notOffered`, so the offer comes back.
 
-**Shared between channels.** A stable, a Nightly and a Dev app share the one plugin folder
-(`~/.local/share/workroom/agent-plugin`) and record on the Mac and on each host, each with its own
+**One install for all four programs.** Claude Code and Codex use the plugin. Pi and Oh My Pi
+load a separate extension, installed with `pi install` and `omp plugin install`. Its folder
+is written only for a configured program. The installer checks the extension files against the
+record before replacing or removing them and leaves disabled extensions off. While the extension
+is active, Oh My Pi waits for a whole batch of tasks before starting subagents (ADR 0084).
+
+**Shared between channels.** A stable, a Nightly and a Dev app share the plugin and extension
+folders (`~/.local/share/workroom/agent-plugin` and `~/.local/share/workroom/pi-extension`)
+and one record on the Mac and on each host, each with its own
 Labs setting, so each passes `--owner <bundle id>` (a host's bootstrap passes the connecting app's):
 the record keeps a set of owners, `install` adds its own (`cli` when none is given), and
 `remove --owner` drops its own and uninstalls only when no owner is left. `remove --all` (also bare
 `remove`) is the user's "remove everywhere" (Settings ▸ Labs ▸ Remove). Every install and removal
 holds an exclusive `flock` on `~/.local/state/workroom/agent-hooks.json.lock` for its whole run.
 Every payload carries `owners`. A removal with no record (or an empty one) and no folder returns at
-once with no profiles, running neither program, since every host connect of a user who never turned
+once with no profiles, running no program, since every host connect of a user who never turned
 the hooks on asks for one. A removal keeps a recorded profile it couldn't reach: one whose command
 failed, and one whose program wasn't found while the profile's folder is still there; the folder
 stays while any profile is kept. Each profile it keeps carries `"kept": true` (written only when
@@ -285,8 +305,9 @@ true), and the app takes any kept profile as a removal not done: the Mac stays m
 Remove stays, and Labs says the program wasn't found, so the hooks may still be in that profile.
 Every Dev build passes the one owner `com.developwithstyle.workroom.dev`, whatever its own bundle
 id (`AgentHooksInstaller.owner(forBundleID:)`), so each workroom's Dev build doesn't leave an owner
-behind. Only Claude's state depends on the folder being whole; Codex runs
-its own copy. The CLI bounds a whole run at 240 s (each step at 60 s), reporting steps past that
+behind. Claude Code, Pi and Oh My Pi read their folders in place, so their state depends on
+those folders being whole. Codex runs its own copy. The CLI bounds a whole run at 240 s (each
+step at 60 s), reporting steps past that
 `failed: timed out` while still writing the record; the bootstrap waits 300 s.
 
 ### Open before step 3 and step 4

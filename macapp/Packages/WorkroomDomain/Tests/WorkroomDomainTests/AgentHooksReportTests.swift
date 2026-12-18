@@ -64,7 +64,7 @@ final class AgentHooksReportTests: XCTestCase {
   func testTheCodingAgentsNames() throws {
     XCTAssertEqual(CodingAgent.allCases.map(\.rawValue), ["claude", "codex", "pi", "omp"])
     XCTAssertEqual(
-      CodingAgent.allCases.map(\.name), ["Claude Code", "Codex", "pi", "oh-my-pi"])
+      CodingAgent.allCases.map(\.name), ["Claude Code", "Codex", "Pi", "Oh My Pi"])
     XCTAssertEqual(
       try JSONDecoder().decode([CodingAgent].self, from: Data(#"["codex","claude"]"#.utf8)),
       [.codex, .claude])
@@ -73,26 +73,27 @@ final class AgentHooksReportTests: XCTestCase {
     XCTAssertEqual(CodingAgent(reportedName: "codex-cli"), .codex)
     XCTAssertNil(CodingAgent(reportedName: "aider"))
     XCTAssertNil(CodingAgent(reportedName: "claudette"))
-    // pi and oh-my-pi, as their own status records name them; pi's name is matched whole.
+    // Pi and Oh My Pi, as their own status records name them; Pi's name is matched whole.
     XCTAssertEqual(CodingAgent(reportedName: "pi"), .pi)
     XCTAssertEqual(CodingAgent(reportedName: "Pi"), .pi)
     XCTAssertEqual(CodingAgent(reportedName: "omp"), .omp)
     XCTAssertEqual(CodingAgent(reportedName: "oh-my-pi"), .omp)
+    XCTAssertEqual(CodingAgent(reportedName: "Oh My Pi"), .omp)
     XCTAssertNil(CodingAgent(reportedName: "pip"))
     XCTAssertNil(CodingAgent(reportedName: "pi-hole"))
   }
 
   /// The agents' names as a sentence lists them, and any list of them.
   func testTheCodingAgentsNamesAsASentenceListsThem() {
-    XCTAssertEqual(CodingAgent.namesWithAnd, "Claude Code, Codex, pi and oh-my-pi")
-    XCTAssertEqual(CodingAgent.namesWithOr, "Claude Code, Codex, pi or oh-my-pi")
+    XCTAssertEqual(CodingAgent.namesWithAnd, "Claude Code, Codex, Pi and Oh My Pi")
+    XCTAssertEqual(CodingAgent.namesWithOr, "Claude Code, Codex, Pi or Oh My Pi")
     XCTAssertEqual(CodingAgent.listed([], joinedBy: "and"), "")
     XCTAssertEqual(CodingAgent.listed(["Codex"], joinedBy: "and"), "Codex")
     XCTAssertEqual(
       CodingAgent.listed(["Claude Code", "Codex"], joinedBy: "and"), "Claude Code and Codex")
   }
 
-  /// A pi or oh-my-pi profile in the envelope is kept, as Claude Code's and Codex's are.
+  /// A Pi or Oh My Pi profile in the envelope is kept, as Claude Code's and Codex's are.
   func testTheEnvelopeKeepsPiAndOhMyPiProfiles() throws {
     let json = #"""
       {"folder":"/f","owners":[],"profiles":[

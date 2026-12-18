@@ -342,7 +342,7 @@ const COMMANDS: &[Command] = &[
         aliases: &[],
         usage: "agent-hooks install|remove|status",
         short: "Install, remove or report Workroom's hooks plugin for Claude Code and Codex, and \
-                its extension for pi and oh-my-pi (used by the desktop app)",
+                its extension for Pi and Oh My Pi (used by the desktop app)",
         long: None,
         // The app's, from Settings ▸ Labs ▸ Agents and each host's bootstrap (#768, #769).
         hidden: true,
@@ -977,7 +977,7 @@ const COMMANDS: &[Command] = &[
         name: "hook",
         aliases: &[],
         usage: "hook claude|codex|pi|omp",
-        short: "Report a Claude Code, Codex, pi or oh-my-pi event to this session's daemon (run \
+        short: "Report a Claude Code, Codex, Pi or Oh My Pi event to this session's daemon (run \
                 by the hooks Workroom installs)",
         long: None,
         // Every hook entry the Coding Agents install writes runs it (ADR 0084); nobody types it.
@@ -1006,7 +1006,7 @@ const COMMANDS: &[Command] = &[
                 false,
                 "pi",
                 "hook pi",
-                "Report a pi event, written as a hook's input on stdin",
+                "Report a Pi event, written as a hook's input on stdin",
                 &[],
             ),
             subcommand(
@@ -1014,7 +1014,7 @@ const COMMANDS: &[Command] = &[
                 false,
                 "omp",
                 "hook omp",
-                "Report an oh-my-pi event, written as a hook's input on stdin",
+                "Report an Oh My Pi event, written as a hook's input on stdin",
                 &[],
             ),
         ],

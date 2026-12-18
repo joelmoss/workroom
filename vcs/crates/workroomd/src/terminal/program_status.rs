@@ -25,7 +25,7 @@
 //! - `release {session}` — ends its held request with no decision; `{"ok":true}` or
 //!   `unknown_session`. `release {all: true}` ends every session's and drops every Codex Always
 //!   allow rule (the Labs switch turning off); `{"ok":true}`.
-//! - `transcripts {cwd?, under?, limit?}` — past Claude Code and Codex conversations from their
+//! - `transcripts {cwd?, under?, limit?}` — past Claude Code, Codex, Pi and Oh My Pi conversations from their
 //!   own transcripts on this machine (#772, [`transcripts`]), scanned one at a time off the
 //!   connection's thread and answered within 20 s; `{transcripts, truncated}`, `unsupported`,
 //!   `busy` or `unavailable`. Needs no terminal state.
@@ -1883,12 +1883,18 @@ pub fn dispatch(envelope: &Envelope, sessions: &SessionStore, connection: &mut C
                     // Every reply (a scan's, a deadline's) says which rows run now, never cached,
                     // worked out off this thread and waited for briefly.
                     let result = result.map(|mut reply| {
-                        transcripts::running::annotate(&mut reply, move |pid| {
-                            let pid = i32::try_from(pid).ok()?;
-                            sessions
-                                .session_of_process(pid)
-                                .map(SessionId::to_hyphenated)
-                        });
+                        let reports = sessions.clone();
+                        transcripts::running::annotate(
+                            &mut reply,
+                            move |pid| {
+                                sessions
+                                    .session_of_process(i32::try_from(pid).ok()?)
+                                    .map(SessionId::to_hyphenated)
+                            },
+                            move |pid| {
+                                reports.with_reported_argv(pid, transcripts::running::reported)
+                            },
+                        );
                         reply
                     });
                     crate::daemon::rpc::send(

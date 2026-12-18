@@ -362,6 +362,239 @@ fn a_codex_client_alone_never_marks_a_row() {
 }
 
 #[test]
+fn program_resume_names_the_current_pi_or_omp_session() {
+    let path = format!("/work/profiles/sessions/app/2026-12-09_{ID}.jsonl");
+    for command in [
+        format!("pi --agent-dir /work/profile --session {ID} --no-tools"),
+        format!("/bin/node /opt/@earendil-works/pi-coding-agent/dist/bundle/cli.js --session {ID}"),
+    ] {
+        assert_eq!(reported(&words(&command)), Some((Program::Pi, ID.into())));
+    }
+    assert_eq!(
+        reported(&words(&format!("pi --session {path}"))),
+        Some((Program::Pi, path.clone()))
+    );
+    for command in [
+        format!("/bin/omp --restore {path} --profile personal"),
+        format!("/bin/bun /opt/@oh-my-pi/pi-coding-agent/dist/cli.js --restore {path}"),
+    ] {
+        assert_eq!(
+            reported(&words(&command)),
+            Some((Program::Omp, path.clone()))
+        );
+    }
+    for not_a_report in [
+        format!("node /opt/other/cli.js --session {ID}"),
+        format!("node -e pi --session {ID}"),
+        format!("pi --fork {ID}"),
+        format!("pi -- --session {ID}"),
+        "pi --session short".into(),
+        "omp --restore".into(),
+    ] {
+        assert_eq!(reported(&words(&not_a_report)), None, "{not_a_report}");
+    }
+}
+
+#[test]
+fn a_report_tracks_a_linked_session_until_the_owner_clears_it() {
+    let scratch = Scratch::resolved("wr-linked-session");
+    let file = scratch.join("saved.jsonl");
+    File::create(&file).unwrap();
+    let link = scratch.join("link.jsonl");
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    let report = LiveReport::Command((Program::Omp, link.to_str().unwrap().into()));
+    let target = reported_target(Program::Omp, report).unwrap();
+    let row = json!({"program": "omp", "transcriptPath": file});
+    assert!(target.matches(&row, &scratch));
+    assert!(reported_target(Program::Pi, LiveReport::Cleared).is_none());
+}
+
+fn pi_rows() -> Value {
+    json!([
+        {"program":"pi", "sessionId": ID, "cwd":"/work/app", "updatedAt":100,
+         "transcriptPath":"/other/app.jsonl"},
+        {"program":"pi", "sessionId": OTHER, "cwd":"/work/app", "updatedAt":300},
+        {"program":"pi", "sessionId": THIRD, "cwd":"/work/app", "updatedAt":400,
+         "agentDir":"/work/pi"},
+        {"program":"omp", "sessionId": OTHER, "cwd":"/work/app", "updatedAt":500},
+        {"program":"pi", "sessionId": OTHER, "cwd":"/work/another", "updatedAt":600},
+    ])
+}
+
+#[test]
+fn pi_clients_match_exact_sessions_before_modified_files() {
+    let rows = pi_rows();
+    let rows = rows.as_array().unwrap();
+    let default = Path::new("/h/.pi/agent");
+    let find = |command: &str| {
+        let argv = words(command);
+        let (program, args) = pi_command(&argv).unwrap();
+        let mut running = HashMap::new();
+        let target = pi_target(program, args, "/work/app", "/h", &|_| None, Some(200));
+        if let Some(target) = target {
+            match_pi(rows, default, &[(42, target)], &mut running);
+        }
+        running
+    };
+    // A named session needn't have been touched since startup. The newer file in the
+    // same folder belongs to another conversation.
+    assert_eq!(
+        find(&format!("pi --session {ID}")),
+        HashMap::from([(0, Some(42))])
+    );
+    assert_eq!(
+        find("node /bin/pi --session /other/app.jsonl"),
+        HashMap::from([(0, Some(42))])
+    );
+    assert_eq!(
+        find(&format!("pi --agent-dir /work/pi --session-id {THIRD}")),
+        HashMap::from([(2, Some(42))])
+    );
+    for not_this_session in [
+        format!("pi --no-session --session-id {ID}"),
+        format!("pi --agent-dir /elsewhere --session {ID}"),
+        format!("pi --session {THIRD}"),
+        format!("pi --fork {ID}"),
+        format!("pi --export /other/app.jsonl --session {ID}"),
+    ] {
+        assert!(find(&not_this_session).is_empty(), "{not_this_session}");
+    }
+}
+
+#[test]
+fn a_title_only_pi_never_takes_an_old_conversation_or_guesses_a_terminal() {
+    let rows = pi_rows();
+    let rows = rows.as_array().unwrap();
+    let default = Path::new("/h/.pi/agent");
+    let client = |started, dir: Option<&str>| {
+        pi_target(
+            Program::Pi,
+            &[],
+            "/work/app",
+            "/h",
+            &|key| {
+                dir.filter(|_| key == "PI_CODING_AGENT_DIR")
+                    .map(str::to_owned)
+            },
+            started,
+        )
+        .unwrap()
+    };
+    let mut running = HashMap::new();
+    match_pi(
+        rows,
+        default,
+        &[
+            (7, client(Some(200), None)),
+            (8, client(Some(250), Some("/work/pi"))),
+        ],
+        &mut running,
+    );
+    assert_eq!(running, HashMap::from([(1, Some(7)), (2, Some(8))]));
+    // Both are possible: do not offer another Resume, or go to a guessed terminal.
+    running.clear();
+    match_pi(rows, default, &[(7, client(Some(50), None))], &mut running);
+    assert_eq!(running, HashMap::from([(0, None), (1, None)]));
+    running.clear();
+    match_pi(
+        rows,
+        default,
+        &[(7, client(Some(200), None)), (8, client(Some(250), None))],
+        &mut running,
+    );
+    assert_eq!(running, HashMap::from([(1, None)]));
+    // A current OSC 7577 owner takes precedence over an earlier, title-only peer.
+    running.clear();
+    match_pi(
+        rows,
+        default,
+        &[
+            (7, client(Some(50), None)),
+            (8, PiTarget::Exact(Program::Pi, ID.into())),
+        ],
+        &mut running,
+    );
+    assert_eq!(running, HashMap::from([(0, Some(8)), (1, Some(7))]));
+}
+
+#[test]
+fn omp_launchers_never_override_a_session_switch_or_a_free_lease() {
+    let rows = json!([
+        {"program":"omp", "sessionId": ID, "transcriptPath":"/sessions/a.jsonl"},
+        {"program":"omp", "sessionId": OTHER, "transcriptPath":"/sessions/b.jsonl"},
+    ]);
+    let mut running = HashMap::from([(0, None)]);
+    let launch = |id| {
+        pi_target(
+            Program::Omp,
+            &words(&format!("--session {id}")),
+            "/work/app",
+            "/h",
+            &|_| None,
+            None,
+        )
+        .unwrap()
+    };
+    match_pi(
+        rows.as_array().unwrap(),
+        Path::new("/h/.pi/agent"),
+        &[
+            (10, launch(ID)),
+            (11, launch(OTHER)),
+            (
+                12,
+                PiTarget::Exact(Program::Omp, "/sessions/a.jsonl".into()),
+            ),
+        ],
+        &mut running,
+    );
+    assert_eq!(running, HashMap::from([(0, Some(12))]));
+}
+
+fn hold_omp_lease(path: &Path) -> File {
+    #[cfg(target_os = "macos")]
+    {
+        exclusive(path)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        let file = File::create(path).unwrap();
+        // SAFETY: flock is all integers. Zero start and length cover the whole file.
+        let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+        lock.l_type = libc::F_WRLCK as _;
+        // SAFETY: file and the lock request are live for the duration of fcntl.
+        let result = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &raw const lock) };
+        assert_eq!(result, 0);
+        file
+    }
+}
+
+#[test]
+fn omp_lease_is_profile_independent_and_only_counts_while_exclusively_held() {
+    let scratch = Scratch::resolved("wr-running-omp");
+    let roots = Roots::new(&scratch, None, None, Default::default());
+    let owners = scratch.join(".omp/run/session-owners");
+    std::fs::create_dir_all(&owners).unwrap();
+    let path = owners.join(format!("{ID}.lock"));
+    let held = hold_omp_lease(&path);
+    std::os::unix::fs::symlink(&path, owners.join(format!("{OTHER}.lock"))).unwrap();
+    let reply = json!({"transcripts": [
+        {"program":"omp", "sessionId": ID, "agentDir":"/custom/profile", "cwd":"/nowhere"},
+        {"program":"omp", "sessionId": OTHER, "cwd":"/nowhere"},
+        {"program":"pi", "sessionId": ID, "cwd":"/nowhere"},
+    ]});
+    assert_eq!(
+        find_running(&reply, &roots, &|_| None),
+        HashMap::from([(0, None)])
+    );
+    drop(held);
+    // The empty sidecar persists after release. The probe must not take the lease itself.
+    assert!(find_running(&reply, &roots, &|_| None).is_empty());
+    hold_omp_lease(&path);
+}
+
+#[test]
 fn running_names_the_terminal_session_its_pid_runs_in() {
     let mut reply = json!({"transcripts": [{"sessionId": ID}, {"sessionId": OTHER}, {"sessionId": THIRD}], "truncated": false});
     let running = HashMap::from([(0, Some(7)), (1, Some(8)), (2, None)]);
@@ -439,7 +672,7 @@ fn every_reply_is_annotated_without_failing() {
          "codexHome": "/nonexistent-codex-home"},
     ], "truncated": false, "pending": true});
     let before = reply.clone();
-    annotate(&mut reply, |_| None);
+    annotate(&mut reply, |_| None, |_| None);
     assert_eq!(reply, before);
 }
 
@@ -541,7 +774,7 @@ fn a_reply_s_rows_are_found_running_from_a_home_s_files() {
         {"program": "codex", "sessionId": OTHER, "cwd": "/nowhere/app", "codexHome": home, "updatedAt": 5},
         {"program": "codex", "sessionId": THIRD, "cwd": "/nowhere/app", "codexHome": home, "updatedAt": 4},
     ], "truncated": false});
-    let running = find_running(&reply, &roots);
+    let running = find_running(&reply, &roots, &|_| None);
     // No `codex` client runs in /nowhere/app, so the held thread's process isn't found.
     assert_eq!(running, HashMap::from([(0, Some(pid)), (2, None)]));
 }

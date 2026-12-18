@@ -55,7 +55,7 @@ enum AgentStatusGroup: Int, CaseIterable, Comparable, Sendable {
 
 /// Which program a row's tile shows.
 enum AgentProgram: Equatable, Hashable, Sendable {
-  /// Claude Code or Codex.
+  /// A coding agent Workroom recognizes.
   case agent(CodingAgent)
   /// Any other program that reports status, by the name it reports (`aider`); empty when unknown.
   case other(String)
@@ -91,7 +91,7 @@ enum AgentProgram: Equatable, Hashable, Sendable {
     case .agent(.claude): ["claude", "claude code", "claude-code"]
     case .agent(.codex): ["codex"]
     case .agent(.pi): ["pi", "π"]
-    case .agent(.omp): ["omp", "oh-my-pi"]
+    case .agent(.omp): ["omp", "oh-my-pi", "oh my pi"]
     case .other(let name): [name.lowercased()]
     }
   }
@@ -384,7 +384,7 @@ struct AgentRow: Identifiable, Equatable {
     let group = status.group
     let app =
       status.records.compactMap { $0?.app }.first { !$0.isEmpty } ?? session.rollup.app
-    let program = AgentProgram(hook: agent?.program, app: app)
+    let program = AgentProgram(hook: agent?.program ?? held?.program, app: app)
     let kind: ProgramStatusKind =
       group != .needsYou
       ? .none
@@ -405,13 +405,22 @@ struct AgentRow: Identifiable, Equatable {
         agent: agent, liveTitle: liveTitle, records: status.records, program: program,
         place: place, line: Self.fullLine
       ).text
+    let request = held.map {
+      AgentRequest($0, program: program, canAnswer: session.canAnswer)
+    }
+    self.request = request
+    answers = request?.answers ?? []
     message =
       switch group {
       case .needsYou:
-        // Claude Code's `approve ` and `answer: ` say only what the headline says.
-        status.line.map { Self.claudeWaiting($0)?.rest ?? $0 }
-          // A request held with no record of its own (Codex sends none): its summary.
-          ?? held.flatMap { Self.waitingLine($0) }
+        if held?.program == CodingAgent.omp.rawValue {
+          request?.line
+        } else {
+          // Claude Code's `approve ` and `answer: ` say only what the headline says.
+          status.line.map { Self.claudeWaiting($0)?.rest ?? $0 }
+            // A request held with no record of its own (Codex sends none): its summary.
+            ?? held.flatMap { Self.waitingLine($0) }
+        }
       case .failed, .finished: status.line
       default: nil
       }
@@ -423,13 +432,8 @@ struct AgentRow: Identifiable, Equatable {
     backgroundShells = Self.shellsLine(status.backgroundShells)
     since = Self.since(status, session: session)
     isStale = session.rollup.stale
-    let request = held.map {
-      AgentRequest($0, program: program, canAnswer: session.canAnswer)
-    }
-    self.request = request
-    answers = request?.answers ?? []
     if group == .ended, let agent, let coding = program.agent,
-      UUID(uuidString: agent.sessionId) != nil
+      coding.resumeID(agent.sessionId, transcriptPath: agent.transcriptPath) != nil
     {
       ended = AgentEndedInfo(
         conversation: AgentConversation(
@@ -703,6 +707,8 @@ struct AgentRow: Identifiable, Equatable {
       return line(held.summary).map { "Asks: \($0)" }
     case .permission:
       let summary = line(held.summary)
+      // Oh My Pi's compact dialog already names the tool and its final arguments.
+      if held.program == CodingAgent.omp.rawValue { return summary }
       let tool = held.tool.isEmpty ? nil : held.tool
       switch (tool, summary) {
       case (let tool?, let summary?) where summary != tool: return "Wants to \(tool): \(summary)"

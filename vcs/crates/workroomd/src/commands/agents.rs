@@ -168,8 +168,9 @@ is workroom's.",
     },
     Guided {
         command: "prompt",
-        says: "Gives the coding agent (Claude Code, Codex, pi or oh-my-pi) in a session a prompt: the text as a \
-paste, then Enter, in one step. Text the user already left in the agent's input box, a draft, is \
+        says: "Gives Claude Code or Codex in a session a prompt: the text as a paste, then Enter, \
+in one step. Prompting Pi and Oh My Pi requires Nightly. \
+Text the user already left in the agent's input box, a draft, is \
 submitted with it, your text after the draft: `capture` first if that matters. With `--wait` it \
 returns once the turn the prompt started has \
 ended, printing `status: <state>` (done, blocked, idle or error); give it a `--timeout`. It \

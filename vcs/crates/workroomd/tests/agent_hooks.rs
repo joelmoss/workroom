@@ -1,13 +1,13 @@
 //! `workroom agent-hooks` (#768, #769) through the binary: the envelope the app and a host's
 //! bootstrap read, in a throwaway home with a stand-in `claude` on PATH; and, opted into, the real
-//! `claude` and `codex` installing and removing the plugin in a throwaway home, as spike 3 did.
-//! The unit tests in `commands::agent_hooks` cover each case with stand-ins for both programs.
+//! programs installing and removing the plugin and extension in a throwaway home.
+//! The unit tests in `commands::agent_hooks` cover each case with stand-ins for all four programs.
 
 #[allow(dead_code)] // not every helper is used here
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
@@ -161,102 +161,55 @@ fn the_envelope_names_the_folder_and_each_profiles_state() {
     assert_eq!(removed["profiles"][1]["kept"], true, "{removed}");
 }
 
-/// Where the real `claude` and `codex` are: the developer's own PATH.
-fn real(program: &str) -> Option<PathBuf> {
-    std::env::var("PATH").ok()?.split(':').find_map(|dir| {
-        let candidate = Path::new(dir).join(program);
-        candidate.is_file().then_some(candidate)
-    })
-}
-
-/// fails_when=the real Claude Code or Codex doesn't install the plugin from the folder, list it
-/// installed, or take it away again (run with `--ignored`: it runs the developer's own `claude`
-/// and `codex`, in a throwaway home, never touching their own config)
+/// fails_when=any real program on PATH doesn't install, list or remove its kit in a throwaway home
 #[test]
-#[ignore = "runs the real claude and codex, in a throwaway home"]
+#[ignore = "runs the real claude, codex, pi and omp on PATH, in a throwaway home"]
 fn the_real_programs_install_and_remove_the_plugin() {
-    let Some(claude) = real("claude") else {
-        eprintln!("skipped: no claude on PATH");
-        return;
-    };
     let dir = common::Workspace::new("agent-hooks-real");
     let home = dir.join("home");
-    std::fs::create_dir_all(home.join(".claude")).unwrap();
-    std::fs::create_dir_all(home.join(".codex")).unwrap();
-    let mut folders = vec![claude.parent().unwrap().to_path_buf()];
-    if let Some(codex) = real("codex") {
-        folders.push(codex.parent().unwrap().to_path_buf());
+    let path = std::env::var("PATH").unwrap();
+    let programs = [
+        ("claude", ".claude"),
+        ("codex", ".codex"),
+        ("pi", ".pi/agent"),
+        ("omp", ".omp/agent"),
+    ];
+    let present = programs.map(|(name, profile)| {
+        std::fs::create_dir_all(home.join(profile)).unwrap();
+        std::env::split_paths(&path).any(|dir| {
+            dir.is_absolute()
+                && dir
+                    .join(name)
+                    .metadata()
+                    .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
+    });
+    let check = |action, state, changed| {
+        let result = agent_hooks(&home, &path, action);
+        let profiles = result["profiles"].as_array().unwrap();
+        assert_eq!(profiles.len(), programs.len(), "{result}");
+        for ((profile, (name, _)), available) in profiles.iter().zip(programs).zip(present) {
+            assert_eq!(profile["agent"], name, "{result}");
+            let expected = if available { state } else { "program-missing" };
+            assert_eq!(profile["state"], expected, "{result}");
+            assert_eq!(profile["changed"], available && changed, "{result}");
+        }
+    };
+    check("install", "installed", true);
+    check("status", "installed", false);
+    check("install", "installed", false);
+    if present[0] {
+        // Claude recorded it in its own settings; Workroom wrote none of them.
+        let settings: Value =
+            serde_json::from_slice(&std::fs::read(home.join(".claude/settings.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            settings["enabledPlugins"]["workroom-hooks@workroom"], true,
+            "{settings}"
+        );
     }
-    let path = folders
-        .iter()
-        .map(|folder| folder.display().to_string())
-        .chain(["/usr/bin".into(), "/bin".into()])
-        .collect::<Vec<_>>()
-        .join(":");
-    let states = |envelope: &Value| -> Vec<String> {
-        envelope["profiles"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|profile| {
-                format!(
-                    "{} {}{}",
-                    profile["agent"].as_str().unwrap(),
-                    profile["state"].as_str().unwrap(),
-                    profile["message"]
-                        .as_str()
-                        .map(|why| format!(": {why}"))
-                        .unwrap_or_default()
-                )
-            })
-            .collect()
-    };
-    let has_codex = folders.len() > 1;
-    let expect = |claude: &str, codex: &str| {
-        vec![
-            format!("claude {claude}"),
-            if has_codex {
-                format!("codex {codex}")
-            } else {
-                "codex program-missing: `codex` isn't on PATH".to_string()
-            },
-        ]
-    };
-
-    let installed = agent_hooks(&home, &path, "install");
-    assert_eq!(
-        states(&installed),
-        expect("installed", "installed"),
-        "{installed}"
-    );
-    let status = agent_hooks(&home, &path, "status");
-    assert_eq!(
-        states(&status),
-        expect("installed", "installed"),
-        "{status}"
-    );
-    let again = agent_hooks(&home, &path, "install");
-    assert_eq!(again["profiles"][0]["changed"], false, "{again}");
-    // Claude recorded it in its own settings; Workroom wrote none of them.
-    let settings: Value =
-        serde_json::from_slice(&std::fs::read(home.join(".claude/settings.json")).unwrap())
-            .unwrap();
-    assert_eq!(
-        settings["enabledPlugins"]["workroom-hooks@workroom"], true,
-        "{settings}"
-    );
-
-    let removed = agent_hooks(&home, &path, "remove");
-    assert_eq!(
-        states(&removed),
-        expect("not-installed", "not-installed"),
-        "{removed}"
-    );
-    let status = agent_hooks(&home, &path, "status");
-    assert_eq!(
-        states(&status),
-        expect("not-installed", "not-installed"),
-        "{status}"
-    );
+    check("remove", "not-installed", true);
+    check("status", "not-installed", false);
     assert!(!home.join(".local/share/workroom/agent-plugin").exists());
+    assert!(!home.join(".local/share/workroom/pi-extension").exists());
 }
