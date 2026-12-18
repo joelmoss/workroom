@@ -184,7 +184,24 @@ struct DashboardSchedule {
     var failure: DashboardSource.Failure?
   }
   private var checks: [DashboardSource.Scope: Check] = [:]
+  private var inventoryDue: Date?
   typealias Scope = DashboardSource.Scope
+
+  /// Only a display or resume event can bring a stale reading forward. Receiving the same
+  /// cached measurement must never trigger another immediate read.
+  mutating func refreshStale(in footer: DashboardFooter?, scope: Scope, now: Date) {
+    for group in footer?.groups ?? [] {
+      for entry in group.entries where scope.contains(.entry(entry.id)) && !entry.failed {
+        let freshness = entry.freshness(at: now)
+        if freshness == .stale || freshness == .expired {
+          let target = Scope.entry(entry.id)
+          if let check = checks[target], check.due > now, check.failures == 0 {
+            checks[target]?.due = now
+          }
+        }
+      }
+    }
+  }
 
   /// Request the new login promptly without clearing a provider deadline or sibling backoff.
   mutating func invalidate(_ profile: DashboardProfile, evidence: DashboardProfile.Evidence) {
@@ -218,23 +235,34 @@ struct DashboardSchedule {
   }
 
   func next(filtering: DashboardSource.Filtering, now: Date) -> (scope: Scope, date: Date) {
-    if checks.isEmpty || checks.values.allSatisfy({ $0.failures == 0 && $0.due <= now }) {
-      return (.all, now)
-    }
-    return checks.map { target, check in
+    guard let inventoryDue else { return (.all, now) }
+    // Filtered checks never move the inventory clock. Once inventory is due, combine failed
+    // retries at the last backoff deadline so staggered failures cannot exclude it forever.
+    let retry = checks.values.filter { $0.failures > 0 }.map(\.due).max() ?? .distantPast
+    let deadline = cooldown(.all) ?? .distantPast
+    let inventory = max(inventoryDue, retry, deadline)
+    if inventory <= now { return (.all, now) }
+    var next = (scope: Scope.all, date: inventory)
+    for (target, check) in checks {
+      if check.failures > 0, check.due >= inventoryDue, deadline <= now { continue }
       let scope = filtering.scope(for: target)
-      return (scope, max(check.due, cooldown(scope) ?? .distantPast))
-    }.min { $0.1 < $1.1 } ?? (.all, now)
+      let date = max(check.due, cooldown(scope) ?? .distantPast)
+      if date < next.date { next = (scope, date) }
+    }
+    return next
   }
 
   mutating func record(
     _ request: DashboardSource.Request, result: CodexBarDashboard?, footer: DashboardFooter?,
     source: DashboardSource, at now: Date
   ) {
+    if request.scope == .all { inventoryDue = now.addingTimeInterval(request.mode.interval) }
     var targets: [DashboardSource.Scope: Bool] = [:]
+    var resets: [Scope: Date] = [:]
     for group in footer?.groups ?? [] {
       for entry in group.entries where request.scope.contains(.entry(entry.id)) {
         targets[.entry(entry.id)] = entry.failed
+        resets[.entry(entry.id)] = entry.windows.compactMap(\.reset).filter { $0 > now }.min()
       }
     }
     for provider in result?.providers ?? []
@@ -269,7 +297,8 @@ struct DashboardSchedule {
         check.due = max(local, check.failure?.retryAfter ?? .distantPast)
         check.failures = min(check.failures + 1, minutes.count - 1)
       } else {
-        check = Check(due: now.addingTimeInterval(request.mode.interval))
+        let regular = now.addingTimeInterval(request.mode.interval)
+        check = Check(due: min(regular, resets[target] ?? regular))
       }
       checks[target] = check
     }

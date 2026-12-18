@@ -44,15 +44,15 @@ final class DashboardWindowSettingsUITests: XCTestCase {
     func openSettings() {
       meter("Codex Account 2").click()
       let button = app.buttons["dashboard.settings"]
-      XCTAssertTrue(button.waitForExistence(timeout: 5))
+      XCTAssertTrue(button.waitForExistence(timeout: 5), "Settings button in account details")
       button.click()
-      XCTAssertTrue(settings.waitForExistence(timeout: 5))
+      XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings window")
     }
     func click(_ control: XCUIElement) {
       let form = settings.scrollViews.containing(
         .any, identifier: "settings.control.usageInWindowFooter"
       ).firstMatch
-      XCTAssertTrue(form.waitForExistence(timeout: 5))
+      XCTAssertTrue(form.waitForExistence(timeout: 5), "Window usage settings form")
       control.scrollIntoExistence(scrolling: form)
       control.click()
     }
@@ -63,10 +63,10 @@ final class DashboardWindowSettingsUITests: XCTestCase {
     openSettings()
     let visibility = settings.checkBoxes["Show Codex Account 3 in the window footer"]
     click(visibility)
-    XCTAssertTrue(meter("Codex Account 3").waitForNonExistence(timeout: 5))
+    XCTAssertTrue(meter("Codex Account 3").waitForNonExistence(timeout: 5), "Account 3 hidden")
     assertOrder(["Codex Account 1", "Codex Account 2", "Claude"])
 
-    let label = settings.textFields["Window label for Codex Account 1"]
+    let label = settings.textFields["dashboard.windowLabel.Codex Account 1"]
     click(label)
     // The footer shortens labels over eight characters, but accessibility keeps the full name.
     let customLabel = "Blue Team"

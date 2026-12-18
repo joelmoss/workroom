@@ -1283,7 +1283,7 @@ private struct CodingAgentSettingsPane: View {
             }
           }
         } header: {
-          VStack(alignment: .leading, spacing: 4) {
+          VStack(alignment: .leading, spacing: Spacing.xs) {
             Text("Usage")
             Text(
               "Claude usage comes from cswap when it is installed, one reading per account; otherwise "

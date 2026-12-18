@@ -38,22 +38,24 @@ struct DashboardProfile: Codable, Hashable, Sendable {
 
 extension CodexBarDashboard {
   /// Establish eligibility before the footer drops duplicate rows. Dashboard v1's Claude
-  /// adapter identifies a reusable cswap slot. Only the synthetic CLI promises stable IDs.
+  /// adapter identifies a reusable cswap slot. A managed UUID identifies a saved entry only.
   var linkableIDs: Set<DashboardFooter.Entry.ID> {
     var ids: Set<DashboardFooter.Entry.ID> = []
-    #if DEBUG
-      let providersByID = Dictionary(grouping: providers, by: \.id)
-      for (provider, rows) in providersByID where rows.count == 1 {
-        guard let row = rows.first, row.enabled, let accounts = row.accounts else { continue }
-        let entries = Dictionary(grouping: accounts, by: \.id)
-        for (id, matches) in entries where matches.count == 1 {
+    let providersByID = Dictionary(grouping: providers, by: \.id)
+    for (provider, rows) in providersByID where rows.count == 1 {
+      guard let row = rows.first, row.enabled, let accounts = row.accounts else { continue }
+      let entries = Dictionary(grouping: accounts, by: \.id)
+      for (id, matches) in entries where matches.count == 1 {
+        let entry = DashboardFooter.Entry.ID(provider: provider, account: id)
+        if entry.isManagedCodex { ids.insert(entry) }
+        #if DEBUG
           if ["claude", "codex"].contains(provider), ["fixture:blue", "fixture:green"].contains(id)
           {
-            ids.insert(.init(provider: provider, account: id))
+            ids.insert(entry)
           }
-        }
+        #endif
       }
-    #endif
+    }
     return ids
   }
 }
@@ -123,6 +125,20 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable {
   private enum Directory: Codable, Equatable, Sendable {
     case present(device: dev_t, inode: ino_t, created: time_t, nanoseconds: Int)
     case missing, replaced
+    indirect case absent(previous: Directory)
+
+    var isMissing: Bool {
+      switch self {
+      case .missing, .absent: true
+      case .present, .replaced: false
+      }
+    }
+
+    func observing(_ current: Directory) -> Directory {
+      if current == .missing { return isMissing ? self : .absent(previous: self) }
+      if case .absent(let previous) = self { return previous == current ? current : .replaced }
+      return self == current ? current : .replaced
+    }
 
     static func inspect(_ path: String) -> Directory? {
       var info = stat()
@@ -163,11 +179,7 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable {
         guard profile.host == .local, profile.directory.hasPrefix("/"),
           !profile.directory.utf8.contains(0), let current = Directory.inspect(profile.directory)
         else { continue }
-        if current == .missing || directories[profile] == nil {
-          checked.directories[profile] = current
-        } else if directories[profile] != current {
-          checked.directories[profile] = .replaced
-        }
+        checked.directories[profile] = directories[profile]?.observing(current) ?? current
       }
       return checked
     }
@@ -204,7 +216,7 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable {
   mutating func link(
     _ profile: DashboardProfile, to id: DashboardFooter.Entry.ID, in footer: DashboardFooter
   ) {
-    guard directories[profile] != .missing,
+    guard directories[profile]?.isMissing != true,
       footer.choices(for: profile).contains(where: { $0.id == id }), let account = id.account
     else { return }
     accounts[profile] = account
@@ -223,7 +235,7 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable {
   func status(for profile: DashboardProfile, in footer: DashboardFooter?) -> Status {
     if isIgnored(profile) { return .ignored }
     let evidence = footer?.profileEvidence[profile] ?? .unknown
-    if directories[profile] == .missing || evidence == .missing { return .missing }
+    if directories[profile]?.isMissing == true || evidence == .missing { return .missing }
     if directoryReplaced(profile) { return .conflict }
     let account: String
     if let manual = accounts[profile] {

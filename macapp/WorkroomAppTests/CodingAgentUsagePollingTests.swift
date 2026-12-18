@@ -325,6 +325,110 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     }
   }
 
+  func testStaleDetailsAndUpcomingResetRefreshOnceEvenWithAnUnchangedSnapshot() async throws {
+    let clock = DashboardClock()
+    let id = DashboardFooter.Entry.ID(provider: "p", account: "a")
+    let measured = clock.now.addingTimeInterval(-350).ISO8601Format()
+    let reset = clock.now.addingTimeInterval(25).ISO8601Format()
+    let reading = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accounts":[
+        {"id":"a","active":true,"updatedAt":"\(measured)","windows":[
+          {"kind":"session","usedPercent":20,"resetAt":"\(reset)"}]}]}
+      """)
+    var scopes: [DashboardSource.Scope] = []
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(mode: .live, filtering: .entry, schedule: clock.schedule) { request in
+        scopes.append(request.scope)
+        XCTAssertFalse(request.manual)
+        return reading
+      }, pollingEnabled: { true })
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    let opened = try XCTUnwrap(monitor.dashboardDetailActions.opened)
+    clock.advance(10)
+    opened(id)
+    await waitForPoll(monitor, count: 2)
+    clock.advance(14)
+    XCTAssertFalse(monitor.isPolling)
+    clock.advance(1)
+    await waitForPoll(monitor, count: 3)
+    clock.advance(1)
+    XCTAssertFalse(monitor.isPolling)
+    XCTAssertEqual(scopes, [.all, .entry(id), .entry(id)])
+  }
+
+  func testScopedReadsCannotPostponeInventoryDuringAnAccountOutage() async throws {
+    let clock = DashboardClock()
+    let b = DashboardFooter.Entry.ID(provider: "p", account: "b")
+    let outage = """
+      {"id":"a","active":true,"error":"offline"},
+      {"id":"b","active":false,"windows":[{"kind":"weekly","usedPercent":51}]}
+      """
+    let initial = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accounts":[\(outage)]}
+      """)
+    let expanded = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accounts":[\(outage),
+        {"id":"c","active":false,"windows":[{"kind":"weekly","usedPercent":18}]}]}
+      """)
+    var scopes: [DashboardSource.Scope] = []
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(mode: .cached, filtering: .entry, schedule: clock.schedule) {
+        request in
+        scopes.append(request.scope)
+        return scopes.count == 1 ? initial : expanded
+      }, pollingEnabled: { true })
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    clock.advance(60)
+    await waitForPoll(monitor, count: 2)
+    clock.advance(90)
+    await waitForPoll(monitor, count: 3)
+    XCTAssertEqual(monitor.dashboardFooter?.groups.first?.entries.count, 2)
+    clock.advance(30)
+    await waitForPoll(monitor, count: 4)
+    XCTAssertEqual(scopes, [.all, .entry(b), .entry(b), .all])
+    XCTAssertEqual(
+      monitor.dashboardFooter?.groups.first?.entries.map(\.failed), [true, false, false])
+  }
+
+  func testOpeningStaleDetailsAndResetCannotBypassProviderCooldown() async throws {
+    let clock = DashboardClock()
+    let id = DashboardFooter.Entry.ID(provider: "p", account: "a")
+    let measured = clock.now.addingTimeInterval(-360).ISO8601Format()
+    let reset = clock.now.addingTimeInterval(20).ISO8601Format()
+    let deadline = clock.now.addingTimeInterval(240)
+    let reading = try snapshot(
+      """
+      {"id":"p","name":"P","enabled":true,"accountsError":"offline","accounts":[
+        {"id":"a","active":true,"updatedAt":"\(measured)","windows":[
+          {"kind":"session","usedPercent":20,"resetAt":"\(reset)"}]}]}
+      """)
+    let monitor = CodingAgentUsageMonitor(
+      now: { clock.now }, startAutomatically: false,
+      dashboardSource: .init(
+        mode: .cached, filtering: .entry, schedule: clock.schedule,
+        failure: { _ in .init(reason: .offline, retryAfter: deadline) }
+      ) { _ in reading }, pollingEnabled: { true })
+    monitor.setDashboardWindow(UUID(), visible: true)
+    await waitForPoll(monitor)
+    let opened = try XCTUnwrap(monitor.dashboardDetailActions.opened)
+    opened(id)
+    clock.advance(20)
+    XCTAssertFalse(monitor.isPolling)
+    clock.advance(219)
+    XCTAssertFalse(monitor.isPolling)
+    clock.advance(1)
+    await waitForPoll(monitor, count: 2)
+    XCTAssertEqual(monitor.dashboardLastCheck?.date, deadline)
+    XCTAssertFalse(monitor.isPolling)
+  }
+
   func testDashboardScopesRetriesAndHonoursDeadlinesEvenForManualRefresh() async throws {
     let clock = DashboardClock()
     let a = DashboardFooter.Entry.ID(provider: "p", account: "a")
@@ -343,7 +447,8 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     let recovered = try snapshot(
       """
       {"id":"p","name":"P","enabled":true,"accounts":[
-        {"id":"a","active":true,"windows":[{"kind":"weekly","usedPercent":9}]}]}
+        {"id":"a","active":true,"windows":[{"kind":"weekly","usedPercent":9}]},
+        {"id":"b","active":false,"windows":[{"kind":"weekly","usedPercent":68}]}]}
       """)
     var scopes: [DashboardSource.Scope] = []
     let deadline = clock.now.addingTimeInterval(240)
@@ -355,7 +460,7 @@ final class CodingAgentUsagePollingTests: XCTestCase {
       ) { request in
         scopes.append(request.scope)
         if scopes.count == 1 { return initial }
-        return request.scope == .entry(a) ? recovered : sibling
+        return request.scope == .all ? recovered : sibling
       }, pollingEnabled: { true })
     monitor.setDashboardWindow(UUID(), visible: true)
     await waitForPoll(monitor)
@@ -373,7 +478,7 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     XCTAssertFalse(monitor.isPolling)
     clock.advance(1)
     await waitForPoll(monitor, count: 4)
-    XCTAssertEqual(scopes, [.all, .entry(b), .entry(b), .entry(a)])
+    XCTAssertEqual(scopes, [.all, .entry(b), .entry(b), .all])
     XCTAssertEqual(monitor.dashboardFooter?.partial, false)
     XCTAssertEqual(monitor.dashboardFooter?.groups.first?.entries.map(\.failed), [false, false])
   }

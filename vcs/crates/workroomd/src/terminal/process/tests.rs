@@ -129,12 +129,13 @@ fn reads_a_childs_claude_profile() {
         let pid = child.id() as i32;
         // On Linux `spawn` can return before `execve` has laid out the new environment, which
         // then reads as empty: wait until the probe's own variable is readable.
-        for _ in 0..100 {
+        let ready = (0..250).any(|_| {
             if environment_variable(pid, PROFILE_PROBE).is_some() {
-                break;
+                return true;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+            false
+        });
         let profile = (claude_profile(pid), codex_profile(pid));
         assert!(
             child.try_wait().expect("poll the profile probe").is_none(),
@@ -142,6 +143,10 @@ fn reads_a_childs_claude_profile() {
         );
         let _ = child.kill();
         let _ = child.wait();
+        assert!(
+            ready,
+            "profile probe environment unavailable after five seconds"
+        );
         profile
     };
 

@@ -68,11 +68,11 @@ private actor OpenGate {
   }
 }
 
-/// Long enough for a released read's task to land its answer, if it is going to. Keeps `owner`, the
-/// collaborator, alive meanwhile, as its window's sessions do: one freed early drops its reads for
-/// that reason alone, and these tests would then pass against code that cancels nothing.
-private func waitForLateAnswers(keeping owner: AnyObject) async throws {
-  try await Task.sleep(for: .milliseconds(100))
+/// Keep the collaborator alive until the superseded task has had a chance to publish. Otherwise
+/// releasing its weak owner would drop the result even if cancellation broke.
+@MainActor
+private func waitForLateAnswer(_ task: Task<Void, Never>, keeping owner: AnyObject) async {
+  await task.value
   withExtendedLifetime(owner) {}
 }
 
@@ -285,13 +285,14 @@ final class PaneLiveStateTests: XCTestCase {
       ]
     }
     live.titleChanged("codex", tab: tab, target: target)
-    await fulfillment(of: [started], timeout: 2)
+    await fulfillment(of: [started], timeout: 5)
+    let old = try XCTUnwrap(live.programQuery(forTab: tab))
     live.commandFinished(tab: tab, target: target, exitCode: 0)
     live.titleChanged("work-wrapper", tab: tab, target: target)
     await live.programRead(forTab: tab)
     XCTAssertEqual(tabs.state(tab)?.codexHome, "/new")
     await release.open()
-    try await waitForLateAnswers(keeping: live)
+    await waitForLateAnswer(old, keeping: live)
     XCTAssertEqual(tabs.state(tab)?.codexHome, "/new")
   }
 
@@ -310,9 +311,10 @@ final class PaneLiveStateTests: XCTestCase {
     let tab = tabs.add(to: target)
 
     live.refreshBranch(forTab: tab, target: target)
+    let old = try XCTUnwrap(live.branchQuery(forTab: tab))
     live.forget(tab)
     await gate.open()
-    try await waitForLateAnswers(keeping: live)
+    await waitForLateAnswer(old, keeping: live)
 
     XCTAssertNil(tabs.state(tab)?.liveBranch, "a forgotten tab's branch read still landed")
   }
@@ -344,12 +346,13 @@ final class PaneLiveStateTests: XCTestCase {
     let tab = tabs.add(to: target)
 
     live.refreshBranch(forTab: tab, target: target)
+    let old = try XCTUnwrap(live.branchQuery(forTab: tab))
     live.cwdChanged("/elsewhere", tab: tab, target: target)
     await live.branchRead(forTab: tab)
     XCTAssertEqual(tabs.state(tab)?.liveBranch, "branch/elsewhere")
 
     await gate.open()
-    try await waitForLateAnswers(keeping: live)
+    await waitForLateAnswer(old, keeping: live)
     XCTAssertEqual(tabs.state(tab)?.liveBranch, "branch/elsewhere", "the older read landed last")
   }
 }
@@ -496,9 +499,10 @@ final class RemotePaneLinksTests: XCTestCase {
     let tab = tabs.add(to: target.id, sessionID: UUID())
 
     links.open(["a.rb"], tab: tab, target: target)
+    let old = try XCTUnwrap(links.pendingOpen(for: target.id))
     tabs.remove(tab)
     await gate.open()
-    try await waitForLateAnswers(keeping: links)
+    await waitForLateAnswer(old, keeping: links)
 
     XCTAssertEqual(opened, [], "a closed pane's click opened a file")
   }
@@ -514,7 +518,8 @@ final class RemotePaneLinksTests: XCTestCase {
     let tab = tabs.add(to: target.id, sessionID: UUID())
 
     links.open(["a.rb"], tab: tab, target: target)
-    try await waitFor(tries: 200) { !opened.isEmpty }
+    let click = try XCTUnwrap(links.pendingOpen(for: target.id))
+    await click.value
 
     XCTAssertEqual(opened, ["/home/workroom/repo/a.rb"])
   }
@@ -529,19 +534,26 @@ final class RemotePaneLinksTests: XCTestCase {
       if case .file(let path, _, _) = hit { opened.append(path) }
     }
     let gate = OpenGate()
+    let started = expectation(description: "first click requested host files")
     var asks = 0
     links.remoteFiles = { location in
       asks += 1
-      if asks == 1 { await gate.wait() }
+      if asks == 1 {
+        started.fulfill()
+        await gate.wait()
+      }
       return self.hostFiles(location)
     }
     let tab = tabs.add(to: target.id, sessionID: UUID())
 
     links.open(["a.rb"], tab: tab, target: target)
+    let old = try XCTUnwrap(links.pendingOpen(for: target.id))
+    await fulfillment(of: [started], timeout: 5)
     links.open(["b.rb"], tab: tab, target: target)
-    try await waitFor(tries: 200) { !opened.isEmpty }
+    let latest = try XCTUnwrap(links.pendingOpen(for: target.id))
+    await latest.value
     await gate.open()
-    try await waitForLateAnswers(keeping: links)
+    await waitForLateAnswer(old, keeping: links)
 
     XCTAssertEqual(opened, ["/home/workroom/repo/b.rb"])
   }

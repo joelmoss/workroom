@@ -137,14 +137,19 @@ struct DashboardWindowPreferences: Codable, Equatable {
   }
 }
 
-extension DashboardFooter.Entry {
+extension DashboardFooter.Entry.ID {
   /// Dashboard v1's managed Codex UUID survives renames. Ambient readings, reusable cswap
   /// slots and unknown adapters have no such guarantee, even if their labels look unique.
-  var preferenceKey: String? {
+  var isManagedCodex: Bool {
     let prefix = "codex-managed:"
-    guard id.provider == "codex", let account = id.account, account.hasPrefix(prefix),
-      UUID(uuidString: String(account.dropFirst(prefix.count))) != nil
-    else { return nil }
+    guard provider == "codex", let account, account.hasPrefix(prefix) else { return false }
+    return UUID(uuidString: String(account.dropFirst(prefix.count))) != nil
+  }
+}
+
+extension DashboardFooter.Entry {
+  var preferenceKey: String? {
+    guard id.isManagedCodex, let account = id.account else { return nil }
     return "\(id.provider):\(account)"
   }
 }

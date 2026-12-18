@@ -1,6 +1,22 @@
 import DesignSystem
 import SwiftUI
 
+extension DashboardFooter.Entry {
+  fileprivate func meterWarning(at now: Date) -> String? { warning(at: now) ?? providerWarning }
+}
+
+struct DashboardMeterPresentation {
+  let now: Date
+  let showUsed: Bool
+  let loading: Bool
+  var focusedID: DashboardFooter.Entry.ID?
+
+  func spoken(_ entry: DashboardFooter.Entry, in group: DashboardFooter.Group) -> String {
+    group.spoken(
+      entry, now: now, showUsed: showUsed, loading: loading, highlighted: entry.id == focusedID)
+  }
+}
+
 struct DashboardUsageRow: View {
   let footer: DashboardFooter?
   let loading: Bool
@@ -37,6 +53,8 @@ struct DashboardUsageRow: View {
     _ footer: DashboardFooter, showing count: Int, now: Date, width: CGFloat
   ) -> some View {
     let layout = footer.layout(showing: count)
+    let presentation = DashboardMeterPresentation(
+      now: now, showUsed: footer.showUsed, loading: loading, focusedID: focusedID)
     return HStack(spacing: Spacing.xxl) {
       ForEach(layout.inline) { section in
         let group = section.group
@@ -47,16 +65,12 @@ struct DashboardUsageRow: View {
           default: Text(group.name).lineLimit(1).frame(maxWidth: 100)
           }
           ForEach(section.entries) { entry in
-            DashboardMeter(
-              group: group, entry: entry, showUsed: footer.showUsed,
-              now: now, width: width, loading: loading, highlighted: entry.id == focusedID)
+            DashboardMeter(group: group, entry: entry, presentation: presentation, width: width)
           }
         }
       }
       if !layout.overflow.isEmpty {
-        DashboardOverflow(
-          layout: layout, showUsed: footer.showUsed, now: now, loading: loading,
-          focusedID: focusedID)
+        DashboardOverflow(layout: layout, presentation: presentation)
       }
       if footer.partial {
         let message = footer.recovery ?? "Some CodexBar readings are unavailable."
@@ -71,10 +85,7 @@ struct DashboardUsageRow: View {
 
 private struct DashboardOverflow: View {
   let layout: DashboardFooter.Layout
-  let showUsed: Bool
-  let now: Date
-  let loading: Bool
-  let focusedID: DashboardFooter.Entry.ID?
+  let presentation: DashboardMeterPresentation
   @EnvironmentObject private var usage: CodingAgentUsageMonitor
   @State private var selectedID: DashboardFooter.Entry.ID?
 
@@ -96,9 +107,7 @@ private struct DashboardOverflow: View {
         let group = section.group
         Section(group.name) {
           ForEach(section.entries) { entry in
-            let spoken = group.spoken(
-              entry, now: now, showUsed: showUsed, loading: loading,
-              highlighted: entry.id == focusedID)
+            let spoken = presentation.spoken(entry, in: group)
             Button(title(for: entry, in: group)) { selectedID = entry.id }
               .help(spoken)
               .accessibilityLabel(spoken)
@@ -117,18 +126,19 @@ private struct DashboardOverflow: View {
     .popover(item: selected, arrowEdge: .bottom) { entry in
       if let section = layout.overflow.first(where: { $0.id == entry.id.provider }) {
         DashboardAccountDetails(
-          name: section.group.name(for: entry), entry: entry, showUsed: showUsed,
-          loading: loading, actions: usage.dashboardDetailActions)
+          name: section.group.name(for: entry), entry: entry, showUsed: presentation.showUsed,
+          loading: presentation.loading, actions: usage.dashboardDetailActions)
       }
     }
   }
 
   private func title(for entry: DashboardFooter.Entry, in group: DashboardFooter.Group) -> String {
     var parts = [group.name(for: entry)]
-    if entry.id == focusedID { parts.append("Focused pane") }
-    if entry.warning(at: now) != nil || entry.providerWarning != nil { parts.append("⚠︎") }
+    if entry.id == presentation.focusedID { parts.append("Focused pane") }
+    if entry.meterWarning(at: presentation.now) != nil { parts.append("⚠︎") }
     for window in entry.windows.prefix(2) {
-      parts.append("\(window.spokenLabel) \(window.valueText(at: now, showUsed: showUsed))")
+      let value = window.valueText(at: presentation.now, showUsed: presentation.showUsed)
+      parts.append("\(window.spokenLabel) \(value)")
     }
     return parts.joined(separator: " · ")
   }
@@ -137,11 +147,8 @@ private struct DashboardOverflow: View {
 struct DashboardMeter: View {
   let group: DashboardFooter.Group
   let entry: DashboardFooter.Entry
-  let showUsed: Bool
-  let now: Date
+  let presentation: DashboardMeterPresentation
   let width: CGFloat
-  let loading: Bool
-  var highlighted = false
   var inPane = false
   @EnvironmentObject private var usage: CodingAgentUsageMonitor
   @State private var open = false
@@ -150,8 +157,9 @@ struct DashboardMeter: View {
   @Environment(\.colorSchemeContrast) private var contrast
 
   var body: some View {
-    let spoken = group.spoken(
-      entry, now: now, showUsed: showUsed, loading: loading, highlighted: highlighted)
+    let spoken = presentation.spoken(entry, in: group)
+    let now = presentation.now
+    let showUsed = presentation.showUsed
     Button {
       open.toggle()
     } label: {
@@ -159,8 +167,8 @@ struct DashboardMeter: View {
         if group.entries.count > 1 {
           Text(entry.shortLabel).foregroundStyle(tokens.fg)
         }
-        if entry.warning(at: now) != nil || entry.providerWarning != nil {
-          Image(systemName: "exclamationmark.circle").foregroundStyle(tokens.warning)
+        if let warning = entry.meterWarning(at: now) {
+          WarningGlyph().help(warning)
         }
         ForEach(entry.windows.prefix(2).indices, id: \.self) { index in
           DashboardQuotaBar(
@@ -171,7 +179,7 @@ struct DashboardMeter: View {
     }
     .buttonStyle(StatusBarSegmentButtonStyle())
     .background {
-      if highlighted {
+      if entry.id == presentation.focusedID {
         RoundedRectangle(cornerRadius: 4)
           .strokeBorder(tokens.accent, lineWidth: 1)
           .padding(-3)
@@ -193,7 +201,8 @@ struct DashboardMeter: View {
     .accessibilityIdentifier(inPane ? "dashboard.paneMeter" : "terminal.statusBar.codingAgentUsage")
     .popover(isPresented: $open, arrowEdge: .bottom) {
       DashboardAccountDetails(
-        name: group.name(for: entry), entry: entry, showUsed: showUsed, loading: loading,
+        name: group.name(for: entry), entry: entry, showUsed: showUsed,
+        loading: presentation.loading,
         actions: usage.dashboardDetailActions)
     }
   }

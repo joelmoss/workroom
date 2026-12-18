@@ -6,6 +6,20 @@ import XCTest
 @testable import Workroom
 
 final class DashboardPaneLinksTests: XCTestCase {
+  func testManagedCodexEntryNeedsAnExplicitLinkAndAUniqueUUID() throws {
+    let managed = "codex-managed:90dfe7a1-9019-4b07-aab0-4b2fa2810eaa"
+    let codex = try XCTUnwrap(DashboardProfile(local: .codex, directory: ""))
+    let claude = try XCTUnwrap(DashboardProfile(local: .claude, directory: ""))
+    let footer = try dashboard([managed, "codex-managed:1", "claude-swap:1"])
+    var links = DashboardPaneLinks()
+    XCTAssertNil(links.meter(for: codex, in: footer))
+    XCTAssertTrue(footer.choices(for: claude).isEmpty)
+    XCTAssertEqual(footer.choices(for: codex).map(\.id.account), [managed])
+    links.link(codex, to: .init(provider: "codex", account: managed), in: footer)
+    XCTAssertEqual(links.status(for: codex, in: footer), .manual("Account 1"))
+    XCTAssertNil(links.meter(for: codex, in: try dashboard([managed, managed])))
+  }
+
   func testCodexHomesSelectIndependentMetersWithoutBorrowingAClaudeLink() throws {
     let footer = try dashboard(["fixture:blue", "fixture:green"])
     func profile(_ home: String?, remote: Bool = false) -> DashboardProfile? {
@@ -135,6 +149,14 @@ final class DashboardPaneLinksTests: XCTestCase {
     XCTAssertNil(links.meter(for: profile, in: footer))
     XCTAssertEqual(links.meter(for: standard, in: footer)?.entry.id, blue)
 
+    Defaults[.dashboardPaneLinks] = try JSONDecoder().decode(
+      DashboardPaneLinks.self, from: JSONEncoder().encode(links))
+    try files.moveItem(at: moved, to: work)
+    await monitor.checkDashboardDirectories()
+    XCTAssertEqual(Defaults[.dashboardPaneLinks].meter(for: profile, in: footer)?.entry.id, blue)
+
+    try files.moveItem(at: work, to: moved)
+    await monitor.checkDashboardDirectories()
     try files.createDirectory(at: work, withIntermediateDirectories: false)
     await monitor.checkDashboardDirectories()
     links = Defaults[.dashboardPaneLinks]

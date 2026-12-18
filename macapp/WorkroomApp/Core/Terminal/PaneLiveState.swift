@@ -367,6 +367,9 @@ final class PaneLiveState {
 
   func programRead(forTab tabID: TerminalTab.ID) async { await programQueries[tabID]?.value }
 
+  /// Tests can retain a read before it is superseded and await its completion afterwards.
+  func programQuery(forTab tabID: TerminalTab.ID) -> Task<Void, Never>? { programQueries[tabID] }
+
   /// Take the program and profile from the same descriptor, or one exec-time snapshot. Even the
   /// foreground PID must be sampled after the delay: at preexec it still belongs to the shell.
   private func foreground(_ tabID: TerminalTab.ID, session: UUID?) async
@@ -497,4 +500,5 @@ final class PaneLiveState {
 
   /// Wait for a pane's branch read in flight. For tests.
   func branchRead(forTab tabID: TerminalTab.ID) async { await branchQueries[tabID]?.value }
+  func branchQuery(forTab tabID: TerminalTab.ID) -> Task<Void, Never>? { branchQueries[tabID] }
 }

@@ -41,9 +41,10 @@ The run skips native collection and automatic refreshes. For the pane-link fixtu
 `macapp/WorkroomAppUITests/SyntheticCodexBar.sh` with `WR_DASHBOARD_FIXTURE=profiles` and
 `-usageInPaneFooter YES`. This seeds two local Claude profiles and repeats the first in Quick
 Terminal. Use `WR_DASHBOARD_FIXTURE=codex-profiles` for Codex with an unset `CODEX_HOME` in
-the first pane and an explicit `/fixture/.codex` in the second. Only this fixture's `fixture:blue`
-and `fixture:green` entries simulate reliable IDs. A `claude-swap:` slot alone remains ineligible,
-even when selected.
+the first pane and an explicit `/fixture/.codex` in the second. This fixture's `fixture:blue`
+and `fixture:green` entries simulate reliable IDs. You can also manually link a Codex profile to
+a saved `codex-managed:` entry with a unique UUID. The UUID identifies the saved entry. It cannot
+establish which subscription a pane uses. A selected `claude-swap:` slot remains ineligible.
 To test Settings without a running agent, use `WR_DASHBOARD_FIXTURE=associations` with the same
 synthetic executable. Add the default Claude profile under **AI Agents ▸ Pane accounts** and link
 it to Account 1. Relaunch with `changed` to simulate a conflicting login or `missing` to simulate
@@ -54,7 +55,7 @@ Fixture mode isolates Workroom, not a real CLI's accounts. Use a synthetic execu
 For setup alone, launch Debug with `-WorkroomUITestFixture 1 -WorkroomCodexBarSetup /absolute/fixture-directory`.
 Use a fresh, private directory without a colon in its path. Automatic discovery searches only that
 directory for `codexbar`. Start with it empty, then copy the executable `SyntheticCodexBar.sh`
-there as `codexbar` and click **Check again** in Usage. Move or replace the file to test recovery.
+there as `codexbar` and click **Check Again** in Usage. Move or replace the file to test recovery.
 **Locate CodexBar…** runs the selected executable with `--version`, so choose a trusted fixture.
 Use the same directory across launches to retain the selection and prompt dismissal. The one-shot
 flag takes precedence. Neither the setup fixture nor ordinary launches start real automatic discovery.
@@ -99,8 +100,8 @@ Under **Settings ▸ AI Agents ▸ Usage**, keep **Show in the window footer** o
    failures. A user can install, upgrade, move or remove CodexBar without restarting Workroom.
    Avoid a continuous filesystem search.
 
-If CodexBar is missing and window usage is enabled, show **Show agent usage…** in the footer.
-It opens Usage settings with **Get CodexBar**, **Locate CodexBar…** and **Check again**. Offer
+If CodexBar is missing and window usage is enabled, show **Show Agent Usage…** in the footer.
+It opens Usage settings with **Get CodexBar**, **Locate CodexBar…** and **Check Again**. Offer
 **Don't show again** and let users reverse that choice in Settings. For an incompatible install,
 show the installed and required versions and offer an update link. For an empty account list,
 explain where to configure accounts. Offer **Open CodexBar** only when the app is installed.
@@ -257,7 +258,7 @@ distinction between an unset variable, an explicit default path and an unreporte
   the provider and account can be identified as the running conversation changes.
 - Match automatically only with reliable profile evidence. A sole configured account, email,
   label, path pattern, slot number or global selection alone is insufficient. For a known unmatched
-  profile, offer **Link account…** with accounts from that provider and **Ignore profile**. For an
+  profile, offer **Link Account…** with accounts from that provider and **Ignore Profile**. For an
   unknown profile, show nothing.
 - In Settings, show automatic and manual associations, allow adding, changing and removing manual
   links without a running terminal, and let users undo Ignore. Preserve manual links across restarts
@@ -269,7 +270,7 @@ distinction between an unset variable, an explicit default path and an unreporte
 - Keep links through refresh failures. Mark a missing directory or removed account in Settings.
   Recover automatically only when the same stable identity returns. On a changed login or reused
   slot, discard the previous reading for that profile and suspend a conflicting manual link.
-  Offer **Relink account…**. Automatic links may follow a verified change.
+  Offer **Relink Account…**. Automatic links may follow a verified change.
 
 ## Migration and rollback
 
