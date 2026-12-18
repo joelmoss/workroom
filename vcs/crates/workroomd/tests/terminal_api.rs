@@ -7640,6 +7640,18 @@ fn a_hold_ends_with_no_decision_unless_workroom_answers() {
     silent(run, "pi's is never held");
     assert!(took < Duration::from_secs(4), "took {took:?}");
 
+    // Give Codex its own pane. The preceding oh-my-pi conversation still owns its pane,
+    // where a Codex request would be nested and must not be released on focus.
+    drop(app);
+    let workspace = Workspace::new("api-hold-codex");
+    let socket = workspace.socket();
+    let _daemon = start_daemon(&socket);
+    let dir = workspace.dir.clone();
+    let mut shell = open(&socket, SHELL, "agent", "wr-1", &dir);
+    listing_until(&socket, |listing| listing.len() == 1);
+    let mut watcher = subscribe_program_status(&socket);
+    let mut app = answering_app(&socket);
+
     // Focus gives this request back to Codex with no decision. A late focus event must not
     // release the next request, even for the same command in the same session (#965).
     let codex = hook_input("codex", "PermissionRequest");
