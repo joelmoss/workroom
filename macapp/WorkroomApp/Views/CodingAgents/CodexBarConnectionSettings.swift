@@ -7,6 +7,18 @@ extension CodexBarConnection {
   /// Services or the user's login shell in a fixture, even after restoring automatic discovery.
   static let setup = makeSetup()
 
+  #if DEBUG
+    // macOS blocks execution of a script copied into the runner's sandbox. Only the installation
+    // marker lives there; probe the original UI test resource directly.
+    private nonisolated static func setupFixture(in root: String) async -> URL? {
+      guard let path = ProcessInfo.processInfo.environment["WR_CODEXBAR_SETUP_CLI"],
+        path.hasSuffix("/WorkroomAppUITests.xctest/Contents/Resources/SyntheticCodexBar.sh"),
+        FileManager.default.fileExists(atPath: root + "/installed")
+      else { return nil }
+      return URL(fileURLWithPath: path)
+    }
+  #endif
+
   private static func makeSetup() -> CodexBarConnection? {
     #if DEBUG
       let arguments = CommandLine.arguments
@@ -24,8 +36,9 @@ extension CodexBarConnection {
         selected: Defaults[.codexBarExecutable].map { URL(fileURLWithPath: $0) },
         saveSelection: { Defaults[.codexBarExecutable] = $0?.path },
         search: { selected, rejections in
-          await CodexBarInstallation.discover(
-            minimum: minimum, selected: selected, running: [], installed: [],
+          let fixture = await setupFixture(in: root)
+          return await CodexBarInstallation.discover(
+            minimum: minimum, selected: selected ?? fixture, running: [], installed: [],
             path: { @Sendable in root }, rejections: rejections)
         })
       connection.start()

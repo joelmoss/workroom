@@ -165,9 +165,12 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     }
     monitor.setDashboardWindow(UUID(), visible: true)
     await waitForPoll(monitor)
-    monitor.refreshDashboardIfDue()
+    let actions = monitor.dashboardDetailActions
+    let opened = try XCTUnwrap(actions.opened)
+    let refresh = try XCTUnwrap(actions.refresh)
+    opened(entry)
     XCTAssertFalse(monitor.isPolling)
-    monitor.refreshDashboard(for: entry)
+    refresh(entry)
     await waitFor("manual request") { hung != nil }
     monitor.refreshDashboard(for: entry)
     XCTAssertTrue(monitor.isPolling)
@@ -209,7 +212,8 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     monitor.refreshDashboardIfDue()
     XCTAssertFalse(monitor.isPolling)
     clock.now.addTimeInterval(1)
-    monitor.refreshDashboardIfDue()
+    let opened = try XCTUnwrap(monitor.dashboardDetailActions.opened)
+    opened(.init(provider: "codex", account: nil))
     await waitFor("wake refresh") { late != nil }
     monitor.replaceDashboardSource(
       .init(mode: .sharingDisabled, schedule: clock.schedule) { _ in
@@ -217,6 +221,8 @@ final class CodingAgentUsagePollingTests: XCTestCase {
         return nil
       })
     monitor.refreshDashboard()
+    XCTAssertNil(monitor.dashboardDetailActions.opened)
+    XCTAssertNil(monitor.dashboardDetailActions.refresh)
     XCTAssertNil(monitor.dashboardFooter)
     XCTAssertFalse(monitor.isPolling)
     monitor.replaceDashboardSource(.init(mode: .cached, schedule: clock.schedule) { _ in new })
@@ -250,6 +256,8 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     XCTAssertFalse(monitor.isPolling)
     monitor.setDashboardWindow(window, visible: true)
     await waitFor("replacement read") { blocked.count == 2 }
+    XCTAssertNil(monitor.dashboardDetailActions.opened)
+    XCTAssertNil(monitor.dashboardDetailActions.refresh)
     clock.advance(30)
     clock.advance(300)
     monitor.refreshDashboard()
@@ -294,6 +302,8 @@ final class CodingAgentUsagePollingTests: XCTestCase {
           return .notInstalled
         }),
       dashboardExecutable: cli, pollingEnabled: { true })
+    XCTAssertNil(monitor.dashboardDetailActions.opened)
+    XCTAssertNil(monitor.dashboardDetailActions.refresh)
     monitor.startPollingAfterDisplay()
     await waitForPoll(monitor)
     monitor.refresh()

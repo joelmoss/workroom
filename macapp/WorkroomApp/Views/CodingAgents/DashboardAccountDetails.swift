@@ -7,6 +7,15 @@ struct DashboardDetailActions {
   var refresh: ((DashboardFooter.Entry.ID) -> Void)?
 }
 
+extension CodingAgentUsageMonitor {
+  var dashboardDetailActions: DashboardDetailActions {
+    guard canRefreshDashboard else { return DashboardDetailActions() }
+    return DashboardDetailActions(
+      opened: { _ in self.refreshDashboardIfDue() },
+      refresh: { self.refreshDashboard(for: $0) })
+  }
+}
+
 struct DashboardAccountDetails: View {
   let name: String
   let entry: DashboardFooter.Entry
@@ -133,7 +142,7 @@ struct DashboardAccountDetails: View {
       Spacer(minLength: 0)
       Button("Refresh") { actions.refresh?(entry.id) }
         .disabled(loading || actions.refresh == nil)
-        .help(actions.refresh == nil ? "This dashboard was read once." : "Refresh usage")
+        .help(actions.refresh == nil ? "Refresh is unavailable." : "Refresh usage")
         .accessibilityIdentifier("dashboard.refresh")
     }
     .controlSize(.small)

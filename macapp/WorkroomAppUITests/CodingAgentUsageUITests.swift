@@ -8,9 +8,10 @@ final class CodingAgentUsageUITests: XCTestCase {
 
   private func launchedApp(
     agent: String? = nil, terminalTabs: Int? = nil, usageUnavailable: Bool = false,
-    dashboard: URL? = nil, scenario: String = "reset"
+    dashboard: URL? = nil, scenario: String = "reset", extraArguments: [String] = []
   ) -> XCUIApplication {
     let app = XCUIApplication()
+    app.launchArguments += extraArguments
     app.launchArguments += ["-WorkroomUITestFixture", "1", "-ApplePersistenceIgnoreState", "YES"]
     if let agent { app.launchArguments += ["-WorkroomUITestUsageCodingAgent", agent] }
     if let dashboard {
@@ -123,6 +124,70 @@ final class CodingAgentUsageUITests: XCTestCase {
     shot.name = "Empty dashboard"
     shot.lifetime = .keepAlways
     add(shot)
+  }
+
+  func testClaudePaneLinksFollowFocusAndAreSharedWithQuickTerminal() throws {
+    let cli = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
+    let app = launchedApp(
+      dashboard: cli, scenario: "profiles",
+      extraArguments: [
+        "-WorkroomUITestPaneUsage", "1",
+        "-WorkroomUITestResetDashboardLinks", "1",
+      ])
+    defer { app.terminate() }
+    let window = app.windows.firstMatch
+    let links = window.descendants(matching: .any).matching(identifier: "dashboard.link")
+    XCTAssertTrue(poll(timeout: 15) { links.count == 2 })
+    func topIndex(_ elements: XCUIElementQuery) -> Int {
+      let y = elements.element(boundBy: 0).frame.minY
+      return y < elements.element(boundBy: 1).frame.minY ? 0 : 1
+    }
+    links.element(boundBy: topIndex(links)).click()
+    let choices = app.descendants(matching: .any).matching(identifier: "dashboard.choice")
+    XCTAssertTrue(poll(timeout: 5) { choices.count == 2 })
+    choices.element(boundBy: 0).click()
+    XCTAssertTrue(poll(timeout: 5) { links.count == 1 })
+    links.firstMatch.click()
+    XCTAssertTrue(poll(timeout: 5) { choices.count == 2 })
+    choices.element(boundBy: 1).click()
+
+    let panes = window.descendants(matching: .any).matching(identifier: "terminal.pane")
+    let meters = window.descendants(matching: .any).matching(identifier: "dashboard.paneMeter")
+    XCTAssertTrue(poll(timeout: 5) { meters.count == 2 })
+    let footer = window.descendants(matching: .any)["window.footer"]
+    let focused = footer.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS 'Focused pane'"))
+    let first = topIndex(panes)
+    let positions = [0, 1].map { panes.element(boundBy: $0) }
+    for (pane, reading) in [(positions[first], "17% used"), (positions[1 - first], "58% used")] {
+      let meter = pane.descendants(matching: .any)["dashboard.paneMeter"]
+      XCTAssertTrue(meter.label.contains(reading), meter.label)
+      pane.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+      XCTAssertTrue(
+        poll(timeout: 5) {
+          focused.count == 1 && focused.firstMatch.label.contains(reading)
+        })
+    }
+    app.menuBars.menuBarItems["File"].menuItems["Quick Terminal"].click()
+    let quick = app.dialogs.matching(NSPredicate(format: "title == 'Quick Terminal'")).firstMatch
+    let shared = quick.descendants(matching: .any)["dashboard.paneMeter"]
+    XCTAssertTrue(shared.waitForExistence(timeout: 15))
+    XCTAssertTrue(shared.label.contains("Claude Account 1"), shared.label)
+    XCTAssertTrue(shared.label.contains("17% used"), shared.label)
+    app.terminate()
+
+    let restored = launchedApp(
+      dashboard: cli, scenario: "profiles",
+      extraArguments: ["-WorkroomUITestPaneUsage", "1", "-WorkroomUITestHideWindowUsage", "1"])
+    defer { restored.terminate() }
+    let readings = restored.descendants(matching: .any).matching(identifier: "dashboard.paneMeter")
+    XCTAssertTrue(poll(timeout: 15) { readings.count == 2 })
+    XCTAssertFalse(
+      restored.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"].exists)
+    let labels = readings.allElementsBoundByIndex.map(\.label)
+    XCTAssertTrue(labels.contains { $0.contains("Claude Account 1") && $0.contains("17% used") })
+    XCTAssertTrue(labels.contains { $0.contains("Claude Account 2") && $0.contains("58% used") })
   }
 
   func testDashboardWindowMetersAcrossReset() throws {

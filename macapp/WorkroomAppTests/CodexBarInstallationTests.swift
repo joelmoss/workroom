@@ -42,7 +42,7 @@ final class CodexBarInstallationTests: XCTestCase {
     let connection = CodexBarConnection { selected, rejections in
       await CodexBarInstallation.discover(
         minimum: CodexBarConnection.minimum, selected: selected, running: [app], installed: [],
-        path: { cli.deletingLastPathComponent().path }, verifyApp: { _ in true },
+        path: { @Sendable in cli.deletingLastPathComponent().path }, verifyApp: { _ in true },
         rejections: rejections)
     }
     await connection.check().value
@@ -68,7 +68,7 @@ final class CodexBarInstallationTests: XCTestCase {
     let connection = CodexBarConnection { selected, rejections in
       await CodexBarInstallation.discover(
         minimum: CodexBarConnection.minimum, selected: selected, running: [], installed: [],
-        path: { bin.path }, rejections: rejections)
+        path: { @Sendable in bin.path }, rejections: rejections)
     }
     await connection.check().value
     XCTAssertEqual(connection.discovery, .missing)
