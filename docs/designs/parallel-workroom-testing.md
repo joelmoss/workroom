@@ -278,24 +278,100 @@ make app-uitest-vm
   directory `macapp/DerivedData/Logs/TestVM/<run>/`; a bundle inside the guest is deleted with
   the guest. The snapshot tar is deleted when the run ends, however it ends.
 
-Prerequisites: **disk** for the image (the Xcode 27.2 image reports 140 GB disk / 90 GB used;
-clones are copy-on-write) and [tart](https://tart.run) 2.41.1 or later (Fair Source, royalty-free on
-a personal workstation). Install tart from its notarized GitHub release, since the
+### Set up or upgrade the UI test VM
+
+The default `wr-uitest-base` runs macOS 27.3 (26C62) and Xcode 27.3 (27C47).
+After updating Xcode on the Mac, compare the full output of `xcodebuild -version` on the Mac
+and in the guest. The runner requires the same build number, even for a patch release.
+
+Use [Tart](https://tart.run) 2.41.1 or later (Fair Source, royalty-free on a personal
+workstation). Install Tart from its notarized GitHub release, since the
 `cirruslabs/cli` Homebrew tap's formula is broken on current Homebrew: download `tart.tar.gz` from
 <https://github.com/cirruslabs/tart/releases>, move `tart.app` to `/Applications`, and link
-`/Applications/tart.app/Contents/MacOS/tart` onto `PATH`. A one-time base image:
+`/Applications/tart.app/Contents/MacOS/tart` onto `PATH`.
+
+**Prepare a separate VM.** Run the commands from the repository root in one shell. Check free
+space while keeping the current base. The 27.3 download was about 70 GB and the unpacked image
+about 87 GB. Tart clones share disk blocks until they change.
 
 ```sh
-# Use the image whose Xcode matches `xcodebuild -version` (host: macOS 27.2, Xcode 27.2 27B52).
-tart clone ghcr.io/cirruslabs/macos-golden-gate-xcode:27.2 wr-uitest-base
-tart set wr-uitest-base --cpu 4 --memory 8192 --display 1920x1200   # fixture windows are 1450x780,
-                                                                    # one test needs 1650 wide
-# Homebrew bash (4.4+) for EngineBumpSmokeUITests.testBashExitStatusReachesTheApp (#465), which
-# skips without it. Boot the base itself once, install, and shut it down cleanly:
-tart run wr-uitest-base --no-graphics &
-tart exec wr-uitest-base /bin/zsh -lc 'HOMEBREW_NO_AUTO_UPDATE=1 brew install bash'
-tart exec wr-uitest-base sudo shutdown -h now
+xcodebuild -version
+df -h ~
+tart list
+python3 macapp/Scripts/gui-lock.py vm-status
 ```
+
+Choose the Cirrus image tag for the host's Xcode version. `latest` can change independently
+of the Mac. Update `version` below on the next upgrade. Check that the candidate name is unused.
+
+```sh
+version=27.3
+image=ghcr.io/cirruslabs/macos-golden-gate-xcode
+candidate="wr-uitest-next-$version"
+TART_NO_AUTO_PRUNE=1 tart clone "$image:$version" "$candidate"
+tart set "$candidate" --cpu 4 --memory 8192 --display 1920x1200
+```
+
+**Check the guest.** `gui-lock.py` waits for a free VM slot and holds it until the guest
+shuts down. Once the VM starts, give the guest agent up to 180 seconds to answer `tart exec`.
+
+```sh
+python3 macapp/Scripts/gui-lock.py vm-slot -- tart run "$candidate" --no-graphics &
+runner=$!
+tart exec "$candidate" xcodebuild -version
+tart exec "$candidate" sw_vers
+```
+
+If the agent is still starting, retry the two `tart exec` commands. If the Xcode builds
+differ, shut down the candidate and choose a matching image. Otherwise install Homebrew Bash
+4.4 or later for `EngineBumpSmokeUITests.testBashExitStatusReachesTheApp` (#465).
+
+```sh
+tart exec "$candidate" /bin/zsh -lc 'HOMEBREW_NO_AUTO_UPDATE=1 brew install bash'
+tart exec "$candidate" /opt/homebrew/bin/bash --version
+```
+
+Use the full path to `shutdown` because the guest agent's `PATH` omits `/sbin`. The agent
+can disconnect during shutdown. Confirm that Tart reports `stopped` before cloning the VM.
+
+```sh
+tart exec "$candidate" sudo /sbin/shutdown -h now
+wait "$runner"
+tart get "$candidate"
+```
+
+**Test before switching.** `VM_BASE` selects the candidate for one run. Check the `Tests:`
+line for failures and skips.
+
+```sh
+VM_BASE="$candidate" make app-uitest-vm \
+  APP_UITEST_FLAGS='-only-testing:WorkroomAppUITests/EngineBumpSmokeUITests/testBashExitStatusReachesTheApp'
+```
+
+**Switch the default.** Wait until no VM tests are running in any checkout. Check `tart list`
+to confirm both VMs are stopped and the backup name is free. The example upgrades 27.2 to
+27.3. Set `previous` to the version being replaced. On a first install, run only
+`tart rename "$candidate" wr-uitest-base` and skip the backup and cleanup steps.
+
+```sh
+previous=27.2
+backup="wr-uitest-base-$previous"
+tart rename wr-uitest-base "$backup" && tart rename "$candidate" wr-uitest-base
+tart get wr-uitest-base
+```
+
+If the second rename fails, restore the default with `tart rename "$backup" wr-uitest-base`.
+Run `make app-uitest-vm` without `VM_BASE` to check the default. To roll back, rename the new
+base back to `"$candidate"` and rename `"$backup"` to `wr-uitest-base`. The old guest still
+requires its matching host Xcode.
+
+Once the new default passes, use `tart list` to verify the backup and the old image tag.
+Check the old tag's target with `readlink "$HOME/.tart/cache/OCIs/$image/$previous"`.
+If no other VM needs them, `tart delete "$backup"` and `tart delete "$image:$previous"`
+reclaim space. Keep the new base and its image. Only delete a remaining cached digest if you
+verified that it belonged exclusively to the old tag before removing the tag.
+
+### Guest environment and timings
 
 Nothing else to provision: Cirrus images log `admin` in at the console, already allow Automation
 Mode without authentication (`templates/base.pkr.hcl` runs
