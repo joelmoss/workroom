@@ -14,13 +14,10 @@ final class OpenTabsTests: XCTestCase {
   private let section = TerminalsSection()
   private let one = SidebarID.workroom(project: "/p", name: "one")
   private let two = SidebarID.workroom(project: "/p", name: "two")
-  private var savedSelection: String?
   private var savedOrder: [String] = []
 
   override func setUp() async throws {
     try await super.setUp()
-    // A store with no active window persists its selection and tab order.
-    savedSelection = Defaults[.sidebarSelection]
     savedOrder = Defaults[.workroomTabOrder]
     projects.projects = [
       Project(
@@ -32,7 +29,6 @@ final class OpenTabsTests: XCTestCase {
   }
 
   override func tearDown() async throws {
-    Defaults[.sidebarSelection] = savedSelection
     Defaults[.workroomTabOrder] = savedOrder
     try await super.tearDown()
   }

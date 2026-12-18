@@ -1,4 +1,3 @@
-import Defaults
 import WorkroomDomain
 import WorkroomVCS
 import XCTest
@@ -15,12 +14,10 @@ final class FileCloseGuardTests: XCTestCase {
   private let section = TerminalsSection()
   private let root = SidebarID.root(project: "/p")
   private let workroom = SidebarID.workroom(project: "/p", name: "w")
-  private var savedSelection: String?
   private var keys: [FileDocuments.Key] = []
 
   override func setUp() async throws {
     try await super.setUp()
-    savedSelection = Defaults[.sidebarSelection]
     projects.projects = [
       Project(
         path: "/p", vcs: "git",
@@ -31,7 +28,6 @@ final class FileCloseGuardTests: XCTestCase {
   override func tearDown() async throws {
     for key in keys { FileDocuments.shared.discard(key) }
     keys = []
-    Defaults[.sidebarSelection] = savedSelection
     try await super.tearDown()
   }
 
