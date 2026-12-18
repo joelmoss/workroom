@@ -52,6 +52,23 @@ final class ProcessEnvironmentTests: XCTestCase {
     XCTAssertNil(ProcessEnvironment.foreground(inProcargs: [1, 0]))
   }
 
+  func testAlternateHomeCannotClaimTheDefaultCodexLogin() {
+    let local = FileManager.default.homeDirectoryForCurrentUser.path
+    let alternate = ["HOME=\(local)/other"]
+    for settings in [[], ["CODEX_HOME="]] {
+      let buffer = procargs(["codex"], environment: alternate + settings)
+      let foreground = ProcessEnvironment.foreground(inProcargs: buffer)
+      XCTAssertEqual(foreground?.command, "codex")
+      XCTAssertNil(foreground?.profile)
+      let standard = procargs(["codex"], environment: ["HOME=\(local)"] + settings)
+      XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: standard)?.profile, "")
+    }
+    let explicit = procargs(["codex"], environment: alternate + ["CODEX_HOME=/work"])
+    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: explicit)?.profile, "/work")
+    let claude = procargs(["claude"], environment: alternate)
+    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: claude)?.profile, "")
+  }
+
   func testFallbackMarkerCannotOverrideAnAttachedSessionID() {
     let env = ["CODEX_HOME=/local"]
     let inherited = env + ["WORKROOM_SESSION_FALLBACK=1", "WORKROOM_SESSION_ID=id"]
