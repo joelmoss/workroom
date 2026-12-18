@@ -70,3 +70,19 @@ final class DefaultsIsolationTests: XCTestCase {
     }
   }
 }
+
+final class WorkroomTabOrderIsolationTests: XCTestCase {
+  // Class setup runs before XCTest announces the first case. Leave the worker in the state a
+  // previous test could have left it in, even when this test runs alone.
+  override class func setUp() {
+    super.setUp()
+    Defaults[.workroomTabOrder] = ["b", "a"].map {
+      TargetID.workroom(project: "/p", name: $0).encoded
+    }
+  }
+
+  @MainActor
+  func testTheFirstStoreDoesNotInheritThePreviousTestsTabOrder() {
+    XCTAssertEqual(AppStore().workroomTabOrder, [])
+  }
+}

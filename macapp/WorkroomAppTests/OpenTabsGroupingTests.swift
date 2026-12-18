@@ -1,5 +1,4 @@
 import AppKit
-import Defaults
 import WorkroomDomain
 import XCTest
 
@@ -15,11 +14,9 @@ final class OpenTabsGroupingTests: XCTestCase {
   private let two = SidebarID.workroom(project: "/p", name: "two")
   private let root = SidebarID.root(project: "/p")
   private let other = SidebarID.workroom(project: "/q", name: "other")
-  private var savedOrder: [String] = []
 
   override func setUp() async throws {
     try await super.setUp()
-    savedOrder = Defaults[.workroomTabOrder]
     projects.projects = [
       Project(
         path: "/p", vcs: "git",
@@ -30,11 +27,6 @@ final class OpenTabsGroupingTests: XCTestCase {
         path: "/q", vcs: "git",
         workrooms: [Workroom(name: "other", path: "/q/other", vcsName: "w/other", warnings: [])]),
     ]
-  }
-
-  override func tearDown() async throws {
-    Defaults[.workroomTabOrder] = savedOrder
-    try await super.tearDown()
   }
 
   private func makeStore() -> AppStore {

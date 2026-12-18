@@ -1,5 +1,4 @@
 import AppKit
-import Defaults
 import WorkroomDomain
 import XCTest
 
@@ -14,11 +13,9 @@ final class OpenTabsTests: XCTestCase {
   private let section = TerminalsSection()
   private let one = SidebarID.workroom(project: "/p", name: "one")
   private let two = SidebarID.workroom(project: "/p", name: "two")
-  private var savedOrder: [String] = []
 
   override func setUp() async throws {
     try await super.setUp()
-    savedOrder = Defaults[.workroomTabOrder]
     projects.projects = [
       Project(
         path: "/p", vcs: "git",
@@ -26,11 +23,6 @@ final class OpenTabsTests: XCTestCase {
           Workroom(name: $0, path: "/p/\($0)", vcsName: "workroom/\($0)", warnings: [])
         })
     ]
-  }
-
-  override func tearDown() async throws {
-    Defaults[.workroomTabOrder] = savedOrder
-    try await super.tearDown()
   }
 
   private func makeStore() -> AppStore {
