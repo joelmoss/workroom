@@ -73,7 +73,7 @@ final class PaneLiveState {
   /// Each pane's in-flight branch read: a newer folder's must win over an older one's.
   private var branchQueries: [TerminalTab.ID: Task<Void, Never>] = [:]
   /// Each pane's in-flight foreground-program read (`refreshForegroundProgram`).
-  private var programQueries: [TerminalTab.ID: Task<Void, Never>] = [:]
+  private var programQueries: [TerminalTab.ID: (task: Task<Void, Never>, restoring: Bool)] = [:]
   /// A restore read can finish while the relay is still trying to attach. It doesn't count as
   /// the shell's first title, which may be our first chance to see a fallback login shell.
   private var receivedTitle: Set<TerminalTab.ID> = []
@@ -95,7 +95,7 @@ final class PaneLiveState {
   func forget(_ tabID: TerminalTab.ID) {
     hostCwdQueries.removeValue(forKey: tabID)?.cancel()
     branchQueries.removeValue(forKey: tabID)?.cancel()
-    programQueries.removeValue(forKey: tabID)?.cancel()
+    programQueries.removeValue(forKey: tabID)?.task.cancel()
     receivedTitle.remove(tabID)
   }
 
@@ -118,11 +118,15 @@ final class PaneLiveState {
       previous?.activeCodingAgentBackend == nil
       && access.state(tabID, target)?.activeCodingAgentBackend != nil
     if firstPrompt || commandStarted || agentStarted {
-      let firstDirectory = firstPrompt && Self.isDirectoryTitle(title, cwd: previous?.cwd)
+      let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+      let firstDirectory = firstPrompt && Self.isDirectoryTitle(trimmed, cwd: previous?.cwd)
+      // The repaint can precede the restore read. Its directory title leaves liveTitle nil,
+      // so the replacement read still needs permission to recognise an untitled agent.
+      let restoring = firstDirectory && programQueries[tabID]?.restoring == true
       refreshForegroundProgram(
         forTab: tabID, target: target,
         after: commandStarted || agentStarted ? programReadDelay : .zero,
-        firstDirectory: firstDirectory)
+        restoring: restoring, firstDirectory: firstDirectory)
     }
   }
 
@@ -327,48 +331,73 @@ final class PaneLiveState {
     restoring: Bool = false, firstDirectory: Bool = false
   ) {
     guard let s = access.state(tabID, target) else { return }
-    programQueries[tabID]?.cancel()
+    programQueries[tabID]?.task.cancel()
     let session = s.sessionID
     let generation = s.commandFinishGeneration
-    programQueries[tabID] = Task { [weak self] in
-      if delay > .zero {
-        do { try await Task.sleep(for: delay) } catch { return }
+    // A missed local snapshot may be the only lookup for a long-running command. Retry once,
+    // in the same cancellable task. A named command without a profile is a valid answer.
+    let retry = (restoring || s.liveTitle != nil) && session.map(sessionService.isRemote) != true
+    let delays = retry ? [delay, programReadDelay] : [delay]
+    let task = Task { [weak self] in
+      defer {
+        if !Task.isCancelled { self?.programQueries[tabID]?.restoring = false }
       }
-      guard !Task.isCancelled else { return }
-      let result = await self?.foreground(tabID, session: session)
-      guard let self, !Task.isCancelled, let current = self.access.state(tabID, target),
-        current.sessionID == session, current.commandFinishGeneration == generation
-      else { return }
-      guard let result, let program = TerminalState.programName(result.foreground.command) else {
-        if let agent = current.activeCodingAgentBackend {
-          self.access.mutate(tabID, target) { $0.confirmAgent(agent, profile: nil) }
+      for wait in delays {
+        if wait > .zero {
+          do { try await Task.sleep(for: wait) } catch { return }
         }
+        guard let self, !Task.isCancelled, let before = self.access.state(tabID, target),
+          before.sessionID == session, before.commandFinishGeneration == generation
+        else { return }
+        let result = await self.foreground(tabID, session: session)
+        guard !Task.isCancelled, let current = self.access.state(tabID, target),
+          current.sessionID == session, current.commandFinishGeneration == generation
+        else { return }
+        guard let result, let program = TerminalState.programName(result.foreground.command) else {
+          if let agent = current.activeCodingAgentBackend {
+            self.access.mutate(tabID, target) { $0.confirmAgent(agent, profile: nil) }
+          }
+          continue
+        }
+        self.applyForeground(
+          program, profile: result.foreground.profile, fallback: result.fallback,
+          tab: tabID, target: target, restoring: restoring, firstDirectory: firstDirectory)
         return
       }
-      // A command may exit between the startup list and attachment, without replaying OSC 133 D.
-      // A directory title alone isn't evidence: a running agent can send one too.
-      let returnedToShell =
-        firstDirectory && program == TerminalState.shellName
-        && session.map { !self.sessionService.isRemote($0) } == true
-      if result.fallback != nil || returnedToShell {
-        result.fallback?.relayFellBackToShell()
-        self.access.mutate(tabID, target) {
-          $0.clearForeground()
-          $0.foregroundProgram = program
-        }
-      } else if current.foregroundProgram != program {
-        self.access.mutate(tabID, target) { $0.foregroundProgram = program }
-      }
-      self.recogniseProgram(
-        program, profile: result.foreground.profile, tab: tabID, target: target,
-        restoring: restoring || result.fallback != nil)
     }
+    programQueries[tabID] = (task, restoring)
   }
 
-  func programRead(forTab tabID: TerminalTab.ID) async { await programQueries[tabID]?.value }
+  private func applyForeground(
+    _ program: String, profile: String?, fallback: GhosttySurfaceView?, tab tabID: TerminalTab.ID,
+    target: TerminalTarget.ID, restoring: Bool, firstDirectory: Bool
+  ) {
+    guard let current = access.state(tabID, target) else { return }
+    // A command may exit between the startup list and attachment, without replaying OSC 133 D.
+    // A directory title alone isn't evidence: a running agent can send one too.
+    let returnedToShell =
+      firstDirectory && program == TerminalState.shellName
+      && current.sessionID.map { !sessionService.isRemote($0) } == true
+    if fallback != nil || returnedToShell {
+      fallback?.relayFellBackToShell()
+      access.mutate(tabID, target) {
+        $0.clearForeground()
+        $0.foregroundProgram = program
+      }
+    } else if current.foregroundProgram != program {
+      access.mutate(tabID, target) { $0.foregroundProgram = program }
+    }
+    recogniseProgram(
+      program, profile: profile, tab: tabID, target: target, restoring: restoring || fallback != nil
+    )
+  }
+
+  func programRead(forTab tabID: TerminalTab.ID) async { await programQueries[tabID]?.task.value }
 
   /// Tests can retain a read before it is superseded and await its completion afterwards.
-  func programQuery(forTab tabID: TerminalTab.ID) -> Task<Void, Never>? { programQueries[tabID] }
+  func programQuery(forTab tabID: TerminalTab.ID) -> Task<Void, Never>? {
+    programQueries[tabID]?.task
+  }
 
   /// Take the program and profile from the same descriptor, or one exec-time snapshot. Even the
   /// foreground PID must be sampled after the delay: at preexec it still belongs to the shell.
@@ -436,6 +465,9 @@ final class PaneLiveState {
         if $0.liveTitle == nil { $0.liveTitle = program }
       }
       if $0.activeTool == nil { $0.activeTool = newTool }
+    }
+    if let agent, s.sessionID.map(sessionService.isRemote) != true {
+      CodingAgentUsageMonitor.confirmedLocalProfile(agent, directory: profile)
     }
   }
 

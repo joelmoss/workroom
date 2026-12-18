@@ -146,6 +146,78 @@ final class PaneLiveStateTests: XCTestCase {
     XCTAssertTrue(view.usesLocalPTY)
   }
 
+  func testOnlyAPendingRestoreCanRecogniseAnUntitledAgentAtTheFirstDirectory() async {
+    let tabs = FakePaneTabs()
+    let live = makeLiveState(tabs)
+    live.programReadDelay = .zero
+    live.readsPaneBranches = false
+    let session = UUID()
+    let tab = tabs.add(to: target, sessionID: session)
+    live.localSessions = {
+      [
+        SessionDescriptor(
+          identifier: SessionIdentifier(session), shellProcessID: 1, ttyDevice: 0,
+          workingDirectory: "/start", isAttached: true,
+          metadata: [
+            .init(key: "command", value: "codex"), .init(key: "codex_profile", value: "/work"),
+          ])
+      ]
+    }
+    live.cwdChanged("/start", tab: tab, target: target)
+    live.titleChanged("/start", tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertNil(tabs.state(tab)?.activeCodingAgentBackend)
+    XCTAssertNil(tabs.state(tab)?.codexHome)
+
+    // No suspension between these events: the first title cancels the pending restore.
+    live.reattaching(tab: tab, target: target)
+    live.titleChanged("/start", tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertEqual(tabs.state(tab)?.liveTitle, "codex")
+    XCTAssertEqual(tabs.state(tab)?.codexHome, "/work")
+
+    live.reattaching(tab: tab, target: target)
+    live.commandFinished(tab: tab, target: target, exitCode: 0)
+    live.titleChanged("/start", tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertNil(tabs.state(tab)?.liveTitle)
+    XCTAssertNil(tabs.state(tab)?.codexHome)
+  }
+
+  func testForegroundMissDropsTheOldProfileAndRetriesOnlyOnceWithoutAnotherTitle() async {
+    let tabs = FakePaneTabs()
+    let live = makeLiveState(tabs)
+    live.programReadDelay = .zero
+    let session = UUID()
+    let tab = tabs.add(to: target, sessionID: session)
+    var reads = 0
+    live.localSessions = {
+      reads += 1
+      guard reads == 1 || reads == 3 else { return [] }
+      if reads == 3 { XCTAssertNil(tabs.state(tab)?.codexHome) }
+      let home = reads == 1 ? "/old" : "/new"
+      return [
+        SessionDescriptor(
+          identifier: SessionIdentifier(session), shellProcessID: 1, ttyDevice: 0,
+          workingDirectory: "/", isAttached: true,
+          metadata: [
+            .init(key: "command", value: "codex"), .init(key: "codex_profile", value: home),
+          ])
+      ]
+    }
+    live.titleChanged("codex", tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertEqual(tabs.state(tab)?.codexHome, "/old")
+    live.refreshForegroundProgram(forTab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertEqual(reads, 3)
+    XCTAssertEqual(tabs.state(tab)?.codexHome, "/new")
+    live.refreshForegroundProgram(forTab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertEqual(reads, 5)
+    XCTAssertNil(tabs.state(tab)?.codexHome)
+  }
+
   func testRestoredCodexGivesWayToTheAttachedShellAtItsFirstPrompt() async {
     let tabs = FakePaneTabs()
     let live = makeLiveState(tabs)
@@ -258,20 +330,21 @@ final class PaneLiveStateTests: XCTestCase {
     XCTAssertEqual(reads, 1)
   }
 
-  func testLateCodexReplyCannotReplaceTheNextCommandsHome() async throws {
+  func testLateCodexRetryCannotReplaceTheNextCommandsHome() async throws {
     let tabs = FakePaneTabs()
     let live = makeLiveState(tabs)
     live.readsPaneBranches = false
     live.programReadDelay = .zero
     let session = UUID()
     let tab = tabs.add(to: target, sessionID: session)
-    let started = expectation(description: "first foreground read")
+    let started = expectation(description: "retry after missing foreground")
     let release = OpenGate()
-    var first = true
+    var reads = 0
     live.localSessions = {
-      let home = first ? "/old" : "/new"
-      if first {
-        first = false
+      reads += 1
+      if reads == 1 { return [] }
+      let home = reads == 2 ? "/old" : "/new"
+      if reads == 2 {
         started.fulfill()
         await release.wait()
       }

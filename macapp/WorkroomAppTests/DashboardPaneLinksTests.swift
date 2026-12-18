@@ -128,6 +128,8 @@ final class DashboardPaneLinksTests: XCTestCase {
     defer { try? files.removeItem(at: root) }
     let work = root.appendingPathComponent("work")
     let moved = root.appendingPathComponent("moved")
+    try files.createDirectory(
+      at: root.appendingPathComponent(".claude"), withIntermediateDirectories: false)
     try files.createDirectory(at: work, withIntermediateDirectories: false)
     let profile = try XCTUnwrap(DashboardProfile(local: .claude, directory: work.path))
     let standard = try XCTUnwrap(DashboardProfile(local: .claude, directory: ""))
@@ -138,7 +140,8 @@ final class DashboardPaneLinksTests: XCTestCase {
     links.link(standard, to: blue, in: footer)
     Defaults[.dashboardPaneLinks] = links
     let monitor = CodingAgentUsageMonitor(
-      startAutomatically: false, dashboardSource: .init(mode: .cached) { _ in nil })
+      startAutomatically: false, dashboardSource: .init(mode: .cached) { _ in nil },
+      dashboardHome: root)
     await monitor.checkDashboardDirectories()
     XCTAssertEqual(Defaults[.dashboardPaneLinks].meter(for: profile, in: footer)?.entry.id, blue)
 
@@ -176,6 +179,73 @@ final class DashboardPaneLinksTests: XCTestCase {
     try files.createDirectory(at: moved, withIntermediateDirectories: false)
     await monitor.checkDashboardDirectories()
     XCTAssertNil(Defaults[.dashboardPaneLinks].meter(for: destination, in: footer))
+  }
+
+  @MainActor
+  func testForegroundRechecksDefaultHomeWithoutMergingExplicitLinks() async throws {
+    let original = Defaults[.dashboardPaneLinks]
+    defer { Defaults[.dashboardPaneLinks] = original }
+    let files = FileManager.default
+    let home = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: home, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: home) }
+    let directory = home.appendingPathComponent(".codex")
+    try files.createDirectory(at: directory, withIntermediateDirectories: false)
+    let standard = try XCTUnwrap(DashboardProfile(local: .codex, directory: ""))
+    let explicit = try XCTUnwrap(DashboardProfile(local: .codex, directory: directory.path))
+    let footer = try dashboard(["fixture:blue", "fixture:green"])
+    let choices = footer.choices(for: standard)
+    var links = DashboardPaneLinks()
+    links.link(standard, to: choices[0].id, in: footer)
+    links.link(explicit, to: choices[1].id, in: footer)
+    Defaults[.dashboardPaneLinks] = links
+    let monitor = CodingAgentUsageMonitor(
+      startAutomatically: false, dashboardSource: .init(mode: .cached) { _ in nil },
+      dashboardHome: home)
+    await monitor.checkDashboardDirectories(for: standard)
+    links = Defaults[.dashboardPaneLinks]
+    XCTAssertEqual(links.meter(for: standard, in: footer)?.entry.id, choices[0].id)
+    XCTAssertEqual(links.meter(for: explicit, in: footer)?.entry.id, choices[1].id)
+
+    try files.moveItem(at: directory, to: home.appendingPathComponent("old"))
+    try files.createDirectory(at: directory, withIntermediateDirectories: false)
+    let fixture = CodingAgentUsageMonitor(
+      startAutomatically: false, dashboardSource: .init(mode: .cached) { _ in nil })
+    await fixture.checkDashboardDirectories(for: standard)
+    XCTAssertEqual(Defaults[.dashboardPaneLinks], links)
+    await monitor.checkDashboardDirectories(for: standard)
+    links = Defaults[.dashboardPaneLinks]
+    XCTAssertTrue(links.directoryReplaced(standard))
+    XCTAssertTrue(links.directoryReplaced(explicit))
+    links.link(standard, to: choices[1].id, in: footer)
+    XCTAssertEqual(links.meter(for: standard, in: footer)?.entry.id, choices[1].id)
+    XCTAssertNil(links.meter(for: explicit, in: footer))
+  }
+
+  func testAgreementClearsOnlyTheSavedConflictAndUnknownCannotClearMissing() throws {
+    let profile = try XCTUnwrap(DashboardProfile(local: .codex, directory: ""))
+    let footer = try dashboard(["fixture:blue"])
+    let blue = try XCTUnwrap(footer.choices(for: profile).first).id
+    var links = DashboardPaneLinks()
+    var readings = DashboardPaneReadings()
+    readings.observe(.verified("fixture:blue"), for: profile, links: &links)
+    readings.accept(footer, startedAt: readings.generation)
+    links.link(profile, to: blue, in: try XCTUnwrap(readings.footer))
+    XCTAssertEqual(links.meter(for: profile, in: footer)?.entry.id, blue)
+
+    readings.observe(.missing, for: profile, links: &links)
+    readings.observe(.unknown, for: profile, links: &links)
+    XCTAssertEqual(links.status(for: profile, in: footer), .conflict)
+    let pending = readings.generation
+    readings.observe(.verified("fixture:blue"), for: profile, links: &links)
+    readings.accept(footer, startedAt: pending)
+    XCTAssertNil(links.meter(for: profile, in: try XCTUnwrap(readings.footer)))
+    readings.accept(footer, startedAt: readings.generation)
+    readings.observe(.unknown, for: profile, links: &links)
+    readings.accept(footer, startedAt: readings.generation)
+    let restored = try JSONDecoder().decode(
+      DashboardPaneLinks.self, from: JSONEncoder().encode(links))
+    XCTAssertEqual(restored.meter(for: profile, in: try XCTUnwrap(readings.footer))?.entry.id, blue)
   }
 
   func testReusedSlotSuspendsManualLinkUntilTheSameIdentityReturns() throws {

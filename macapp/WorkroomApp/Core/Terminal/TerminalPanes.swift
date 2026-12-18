@@ -3759,10 +3759,13 @@ final class TerminalPanes {
           let backend = CodingAgentProcessRecognition.backend(forProcessName: command),
           state.activeCodingAgentBackend == nil || state.activeCodingAgentBackend == backend
         {
+          let profile = PaneLiveState.profile(from: descriptor, command: command)
           mutateTerminalState(tab.id, target: target) {
-            $0.confirmAgent(
-              backend, profile: PaneLiveState.profile(from: descriptor, command: command))
+            $0.confirmAgent(backend, profile: profile)
             if $0.liveTitle == nil { $0.liveTitle = command }
+          }
+          if !sessionService.isRemote(sessionID) {
+            CodingAgentUsageMonitor.confirmedLocalProfile(backend, directory: profile)
           }
         }
         guard let view = surface(of: tab.id), view.surface == nil else { continue }
