@@ -2977,8 +2977,9 @@ disagreement passes every test on either side alone while presenting as an empty
    reads the same source the client does, so a protocol edit moves both sides together and the test
    stays green through exactly the break it exists to catch.
 
-   **`WorkroomSessionProtocol` is frozen** while the shim ships, because its only real peer can never
-   be recompiled to match a change.
+   We froze `WorkroomSessionProtocol` while the shim shipped because the old helper could not
+   change with it. On December 18, 2026 we retired the client and lifted the freeze after 37 days
+   without a reported reattachment on Stable or Nightly ([ADR 0006](../adr/0006-workroomwire-frozen-shim-until-2027.md)).
 
    Three routing bugs the removal would otherwise have introduced, all fixed in the same change:
    `preferred()` returning the daemon as a fallback (it now returns nil — there is nowhere to fall
@@ -3567,7 +3568,7 @@ disagreement passes every test on either side alone while presenting as an empty
   `SessionPTY` and the `daemon` subcommand are **already gone**, while `SessionAttachClient.swift`
   — which this bullet said would go with them — is precisely the part that **stays**, because
   attaching is the only thing that can reach a pty an older app left running.
-  `macapp/WorkroomSessionProtocol/` does remain as the wire codec, as written, and is frozen.
+  The wire codec survived as `WorkroomWire`. The freeze ended with the shim (#591).
 
   The criterion is therefore: local workrooms run on the agent, and a user holding a terminal from
   a pre-v2.0.0 daemon keeps it. What replaced the rollback is asymmetric by construction — forward
@@ -4478,8 +4479,7 @@ service milestones below so each layer can be reviewed and landed independently.
 **Release follow-up, independent of Phase 2:** ~~Phase 1 Outstanding item 5 supplies the warning
 about rolling back to v2.0.0 and then updating again. Verify that the first release containing the
 migration carries that wording.~~ Moot: v2.1.0 has shipped and rolling back to v2.0.0 is not a
-supported option (Outstanding item 5). Retain the attach-only compatibility shim according to its
-written retirement criteria, not an elapsed release cycle.
+supported option (Outstanding item 5). The attach client met its retirement criteria in #591.
 
 ## Reviewer Concerns
 

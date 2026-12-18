@@ -94,8 +94,7 @@ while read -r pid cmdline; do
       [ "$(bundle_id "$owner")" = "$want" ] || continue
       apps="$apps $pid"
       ;;
-    Resources:* | MacOS:workroomd | MacOS:"workroomd "* | MacOS:wr-agent | MacOS:"wr-agent "* \
-      | MacOS:workroom-session | MacOS:"workroom-session "*)
+    Resources:* | MacOS:workroomd | MacOS:"workroomd "* | MacOS:wr-agent | MacOS:"wr-agent "*)
       # A helper belongs to the id whose socket it serves, and that is not always the id of the
       # bundle its binary lives in: a daemon runs whichever copy spawned it or last handed it off,
       # so one still serving the plain id can run from a workroom's bundle that has since been

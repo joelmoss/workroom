@@ -146,8 +146,9 @@ check_arm64 "embedded workroom binary" "$APP/Contents/Resources/workroom"
 # binary there must be the daemon's, which states its daemon build (#680), not a Go CLI, which
 # would answer `protocol` with an unknown-command error.
 echo "==> Verifying the one workroom binary"
-for former in "$APP/Contents/MacOS/workroomd" "$APP/Contents/Resources/workroomd-linux-aarch64" \
-  "$APP/Contents/Resources/workroomd-linux-x86_64"; do
+# The v2.0.0 `workroom-session` attach shim was retired in #591 and must not come back either.
+for former in "$APP/Contents/MacOS/workroomd" "$APP/Contents/MacOS/workroom-session" \
+  "$APP/Contents/Resources/workroomd-linux-aarch64" "$APP/Contents/Resources/workroomd-linux-x86_64"; do
   [ ! -e "$former" ] \
     || { echo "error: $former ships beside Contents/Resources/workroom; a release ships one binary (ADR 0078)." >&2; exit 1; }
 done

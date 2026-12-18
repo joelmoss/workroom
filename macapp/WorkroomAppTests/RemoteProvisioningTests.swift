@@ -588,7 +588,7 @@ final class RemoteScriptTests: XCTestCase {
   private var daemon: String!
 
   override func setUpWithError() throws {
-    daemon = try XCTUnwrap(PersistentSessionPaths.binaryURL(for: .daemon), "no workroomd").path
+    daemon = try XCTUnwrap(PersistentSessionPaths.binaryURL(), "no workroomd").path
     // Real paths: the script compares `pwd -P` with them, and /var is a symlink on macOS.
     let made = FileManager.default.temporaryDirectory
       .appendingPathComponent("remote-script-\(UUID().uuidString)")

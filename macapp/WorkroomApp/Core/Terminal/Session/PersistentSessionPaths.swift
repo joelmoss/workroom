@@ -1,23 +1,21 @@
 import Darwin
 import Foundation
 
-/// Secure locations for the session helper's unix socket and the bundled helper itself.
+/// Secure locations for the local daemon's unix socket and the bundled daemon itself.
 ///
 /// Primary: Application Support (per bundle id, so Dev/Nightly/Release never share sessions — nor
 /// do two workrooms' Dev builds, which `make` gives distinct ids, `Scripts/dev-identity.sh`).
 /// Fallback: `/tmp/workroom-<uid>` when the preferred path exceeds `sun_path` or can't be made.
-///
-/// Everything here takes a `SessionBackend` explicitly, with no default, because there is no such
-/// thing as "the" backend: during the migration the Swift helper still owns the sessions it
-/// created while the daemon owns the new ones, and which helper a path belongs to is a property of
-/// the SESSION. A default here would silently answer for the wrong one.
-///
-/// The two must never meet — distinct binaries and, more importantly, distinct socket names, so
-/// neither can end up bound to the other's socket.
 enum PersistentSessionPaths {
-  /// The Swift helper's socket name, kept as-is so an installed build's existing sessions are
-  /// still found after this change. `SessionBackend.socketFileName` is the general answer.
-  static let socketFileName = "session.sock"
+  /// The daemon's socket name. No longer than `agent.sock`, so no path that fit before the rename
+  /// (#525) is pushed past `sun_path` into /tmp, where macOS's cleaner deletes files nobody touches
+  /// for three days (the daemon keeps its own lock and log fresh there since #528, but an older one
+  /// may not). Its lock and log are `workroomd.lock` and `workroomd.log`. A host's socket is
+  /// `workroomd.sock`.
+  static let socketFileName = "workroomd"
+  /// The daemon's socket name before #525 (`wr-agent` on `agent.sock`), which a daemon an older
+  /// build started keeps until it exits (`daemonSocket`). Kept by #526.
+  static let formerDaemonSocket = "agent.sock"
   static let sunPathLimit = 104
 
   enum PathError: Error, Equatable {
@@ -25,23 +23,14 @@ enum PersistentSessionPaths {
     case insecureFallbackDirectory
   }
 
-  static func binaryURL(for backend: SessionBackend) -> URL? {
-    let name = backend.binaryName
-    let candidates: [URL?]
-    switch backend {
-    // The one binary (ADR 0078) is the CLI's file, `Contents/Resources/workroom`, and only that:
-    // `Contents/MacOS/workroom` would be the app's own executable, `Workroom`, on a case-insensitive
-    // disk.
-    case .daemon: candidates = [Bundle.main.resourceURL?.appendingPathComponent(name)]
-    case .legacySessionHelper:
-      candidates = [
-        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/\(name)"),
-        Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent(name),
-      ]
-    }
-    return candidates.compactMap { $0 }.first {
-      FileManager.default.isExecutableFile(atPath: $0.path)
-    }
+  /// The daemon, the one `workroom` binary, the CLI too (ADR 0078); it was `workroomd` in
+  /// `Contents/MacOS` until #681. Only `Contents/Resources/workroom`: `Contents/MacOS/workroom`
+  /// would be the app's own executable, `Workroom`, on a case-insensitive disk.
+  static func binaryURL() -> URL? {
+    guard let url = Bundle.main.resourceURL?.appendingPathComponent("workroom"),
+      FileManager.default.isExecutableFile(atPath: url.path)
+    else { return nil }
+    return url
   }
 
   /// The Linux daemon the app bundles for `architecture` (`uname -m` on the host: `aarch64` or
@@ -58,28 +47,16 @@ enum PersistentSessionPaths {
     return url
   }
 
-  /// Where `backend`'s socket is, for every caller that connects to it or starts one there. For the
-  /// daemon that is wherever one already answers, under either name (`daemonSocket`); for the
-  /// legacy helper it is its one fixed path.
-  static func resolveSocketPath(
-    fileManager: FileManager = .default,
-    backend: SessionBackend
-  ) throws -> String {
+  /// Where the daemon's socket is, for every caller that connects to it or starts one there:
+  /// wherever one already answers, under either name (`daemonSocket`).
+  static func resolveSocketPath(fileManager: FileManager = .default) throws -> String {
     #if DEBUG
       if let directory = UITestFixture.liveDaemonDirectory {
         try prepareDirectory(URL(fileURLWithPath: directory), fileManager: fileManager)
-        return directory + "/" + backend.socketFileName
+        return directory + "/" + socketFileName
       }
     #endif
-    if backend == .daemon {
-      return try daemonSocket(fileManager: fileManager).path
-    }
-    if let preferred = try? preferredSocketPath(fileManager: fileManager, backend: backend),
-      preferred.utf8.count < sunPathLimit
-    {
-      return preferred
-    }
-    return try fallbackSocketPath(fileManager: fileManager, backend: backend)
+    return try daemonSocket(fileManager: fileManager).path
   }
 
   /// The daemon's socket: `live` is one that answers, if any does, and `path` is where to connect
@@ -93,23 +70,22 @@ enum PersistentSessionPaths {
   static func daemonSocket(fileManager: FileManager = .default) throws -> DaemonSocket {
     #if DEBUG
       if let directory = UITestFixture.liveDaemonDirectory {
-        let path = directory + "/" + SessionBackend.daemon.socketFileName
+        let path = directory + "/" + socketFileName
         return DaemonSocket(live: isLive(path) ? path : nil, path: path)
       }
     #endif
     // Either directory may be unusable, as `resolveSocketPath` has always allowed: Application
     // Support that can't be made falls back to /tmp, where a daemon may already be, and a /tmp
     // folder another user owns matters only when Application Support's path is too long.
-    let preferred = try?
-      (preferredSocketPath(fileManager: fileManager, backend: .daemon) as NSString)
+    let preferred = try? (preferredSocketPath(fileManager: fileManager) as NSString)
       .deletingLastPathComponent
     let fallback: String?
     do {
-      fallback = try (fallbackSocketPath(fileManager: fileManager, backend: .daemon) as NSString)
+      fallback = try (fallbackSocketPath(fileManager: fileManager) as NSString)
         .deletingLastPathComponent
     } catch {
       guard let preferred,
-        (preferred + "/" + SessionBackend.daemon.socketFileName).utf8.count < sunPathLimit
+        (preferred + "/" + socketFileName).utf8.count < sunPathLimit
       else { throw error }
       fallback = nil
     }
@@ -132,7 +108,7 @@ enum PersistentSessionPaths {
     preferredDirectory: String?, fallbackDirectory: String?, answers: (String) -> Bool
   ) -> DaemonSocket {
     func fits(_ path: String) -> Bool { path.utf8.count < sunPathLimit }
-    let name = SessionBackend.daemon.socketFileName
+    let name = socketFileName
     let newPreferred = preferredDirectory.map { $0 + "/" + name }
     let newFallback = fallbackDirectory.map { $0 + "/" + name }
     let standard =
@@ -140,7 +116,7 @@ enum PersistentSessionPaths {
     let candidates =
       [standard] + [newFallback].compactMap { $0 }
       + [preferredDirectory, fallbackDirectory].compactMap { $0 }
-      .map { $0 + "/" + SessionBackend.formerDaemonSocket }
+      .map { $0 + "/" + formerDaemonSocket }
     let live = candidates.filter(fits).first(where: answers)
     return DaemonSocket(live: live, path: live ?? standard)
   }
@@ -154,7 +130,7 @@ enum PersistentSessionPaths {
   /// same folder only: a busy daemon in the other folder still reads as gone.
   static func isLive(_ path: String) -> Bool {
     answers(path)
-      || ((path as NSString).lastPathComponent == SessionBackend.formerDaemonSocket
+      || ((path as NSString).lastPathComponent == formerDaemonSocket
         && holdsLock(path))
   }
 
@@ -174,7 +150,7 @@ enum PersistentSessionPaths {
   /// Whether a daemon is listening on `path`: a unix `connect` succeeds. A socket file nothing
   /// listens on is refused, and a missing one is not found; neither answers.
   static func answers(_ path: String) -> Bool {
-    guard var address = PersistentSessionControlClient.address(for: path) else { return false }
+    guard var address = Self.address(for: path) else { return false }
     let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
     guard descriptor >= 0 else { return false }
     defer { close(descriptor) }
@@ -185,10 +161,24 @@ enum PersistentSessionPaths {
     }
   }
 
+  /// The `sockaddr_un` for `socketPath`, or nil when it doesn't fit in `sun_path`.
+  static func address(for socketPath: String) -> sockaddr_un? {
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    let path = Array(socketPath.utf8CString)
+    guard path.count - 1 < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
+    withUnsafeMutablePointer(to: &address.sun_path) { pointer in
+      pointer.withMemoryRebound(to: CChar.self, capacity: path.count) { dest in
+        for (index, byte) in path.enumerated() { dest[index] = byte }
+      }
+    }
+    address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+    return address
+  }
+
   static func preferredSocketPath(
     fileManager: FileManager = .default,
-    home: String? = AppEnvironment.launchHome,
-    backend: SessionBackend
+    home: String? = AppEnvironment.launchHome
   ) throws -> String {
     // Under a fixture's own `HOME` when it was given one (`AppEnvironment.launchHome`).
     let support: URL
@@ -203,23 +193,22 @@ enum PersistentSessionPaths {
     let directory = support.appendingPathComponent(bundle, isDirectory: true)
       .appendingPathComponent("sessions", isDirectory: true)
     try prepareDirectory(directory, fileManager: fileManager)
-    return directory.appendingPathComponent(backend.socketFileName).path
+    return directory.appendingPathComponent(socketFileName).path
   }
 
   /// Scoped by bundle id, same as the preferred path — the fallback only triggers when the
   /// Application Support path is too long (an unusually long username/home directory), and that
   /// length comes entirely from the username, not the bundle id, so adding it here costs nothing
   /// against `sunPathLimit`. Without it, Workroom/Workroom Dev/Workroom Nightly would share one
-  /// `/tmp` socket and fight over the same helper whenever any of them falls back to this path.
+  /// `/tmp` socket and fight over the same daemon whenever any of them falls back to this path.
   static func fallbackSocketPath(
     userID: uid_t = getuid(),
-    fileManager: FileManager = .default,
-    backend: SessionBackend
+    fileManager: FileManager = .default
   ) throws -> String {
     let bundle = Bundle.main.bundleIdentifier ?? "com.developwithstyle.workroom"
     let directory = URL(fileURLWithPath: "/tmp/workroom-\(userID)-\(bundle)", isDirectory: true)
     try prepareFallbackDirectory(directory, fileManager: fileManager)
-    return directory.appendingPathComponent(backend.socketFileName).path
+    return directory.appendingPathComponent(socketFileName).path
   }
 
   private static func prepareDirectory(_ url: URL, fileManager: FileManager) throws {

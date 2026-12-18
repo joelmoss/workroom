@@ -172,7 +172,7 @@ final class DetachedSessionListTests: XCTestCase {
     let id = try XCTUnwrap(mine.identifier.uuid)
     let endedByService = Mutex<[UUID]>([])
     let service = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       endRemote: { session, _ in
         endedByService.withLock { $0.append(session) }
         return true
@@ -281,7 +281,7 @@ final class DetachedSessionListTests: XCTestCase {
     let id = UUID()
     let endedByService = Mutex<[UUID]>([])
     let service = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       endRemote: { session, _ in
         endedByService.withLock { $0.append(session) }
         return true
@@ -312,7 +312,7 @@ final class DetachedSessionListTests: XCTestCase {
   func testTheLeftoverExceptionExpiresAfterTheDrainWindow() async throws {
     let clock = Mutex(100.0)
     let service = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       now: { clock.withLock { $0 } })
     let id = try registerRemoteSession(on: service, log: "").session
     service.sessionReleased(id)
@@ -407,13 +407,12 @@ final class DetachedSessionListTests: XCTestCase {
   func testStoppingALocalSessionAttachedSinceTheListWasReadEndsNothing() async throws {
     let id = UUID()
     let answer = Mutex([session(workroom: local.id.encoded, id: id)])
-    // A local end resolves the session's owner first, so being asked is how an end shows here.
     let askedToEnd = Mutex<[UUID]>([])
     let service = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") },
-      ownership: { asked in
+      probe: { .unhealthy(reason: "isolated") },
+      endLocal: { asked in
         askedToEnd.withLock { $0.append(asked) }
-        return .notOwned
+        return true
       })
     let list = DetachedSessionList(
       service: service, connections: HostConnectionManager(),

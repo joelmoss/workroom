@@ -211,6 +211,8 @@ A terminal's shell is held by Workroom's daemon, a program that runs in the back
 > [!NOTE]
 > Before Workroom 3.0 this was a setting named **Persist sessions**. It is gone, and terminals always survive a quit.
 
+Nightly no longer reconnects to terminals still running under the session helper from Workroom 2.0.0 or earlier. If you still have one open, save your work before updating. Terminals started in Workroom 2.1.0 or later are unaffected.
+
 ### Images
 
 Programs that use the Kitty graphics protocol, such as `kitten icat`, work in local and remote terminals. An image on screen comes back when you reopen Workroom, when a remote terminal reconnects, and after a background update. It follows the text, so a large image can take a moment on a slow connection. If its top has scrolled off, the part still on screen comes back.

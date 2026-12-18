@@ -18,13 +18,7 @@ public enum SessionMetadataKey {
   /// `programResume`'s value for off (`resume::OFF` in the daemon).
   public static let programResumeOff = "off"
 
-  /// The canonical key <-> environment-variable-name association for this metadata bag, crossing
-  /// the process boundary in both directions: the app's PersistentSessionService writes these
-  /// vars into a spawned session's environment from its metadata, and the workroom-session CLI
-  /// helper (main.swift) reads them back out of its own environment on reattach to rebuild the
-  /// metadata bag. One shared table instead of two independently hand-maintained copies, which
-  /// had already silently drifted (the `tab` entry is carried here but has no populating call
-  /// site anywhere in the app today — dead, but kept rather than dropped silently).
+  /// Variables the app passes to `workroom attach` to populate the session's metadata.
   public static let environmentVariables: [(key: String, variable: String)] = [
     (project, "WORKROOM_SESSION_PROJECT"),
     (workroom, "WORKROOM_SESSION_WORKROOM"),

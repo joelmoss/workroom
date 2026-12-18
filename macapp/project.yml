@@ -175,9 +175,6 @@ targets:
       - package: TextEngine
       - package: FuzzyMatch
       - package: EditorRules
-      - target: workroom-session
-        embed: false
-        link: false
       - sdk: Metal.framework
       - sdk: MetalKit.framework
       - sdk: CoreText.framework
@@ -460,24 +457,18 @@ targets:
             # checkouts.
             xcrun swift-format lint --parallel --recursive \
               "${SRCROOT}/WorkroomApp" "${SRCROOT}/WorkroomAppTests" \
-              "${SRCROOT}/WorkroomSession" \
               "${SRCROOT}"/Packages/*/Package.swift "${SRCROOT}"/Packages/*/Sources \
               "${SRCROOT}"/Packages/*/Tests || true
           else
             echo "warning: swift-format not found in the active toolchain; skipping lint"
           fi
     postCompileScripts:
-      - name: Embed workroom-session
-        # Copies the attach-only session helper next to the app binary and signs
-        # it with the same identity. See Scripts/embed-session-helper.sh.
-        basedOnDependencyAnalysis: false
-        script: '"${SRCROOT}/Scripts/embed-session-helper.sh"'
       - name: Build & embed workroom
         # The one Rust binary (ADR 0078): the CLI the app shells out to for every project and
         # workroom operation, and the daemon (`workroom serve`) that owns every new persistent
         # session (issue #154). Lands in Contents/Resources, the Go CLI's old path; runs before
         # Xcode's final code-sign so the embedded binary is covered by the app signature. See
-        # Scripts/build-daemon.sh and Core/Terminal/Session/SessionBackend.swift.
+        # Scripts/build-daemon.sh and Core/Terminal/Session/PersistentSessionPaths.swift.
         basedOnDependencyAnalysis: false
         script: '"${SRCROOT}/Scripts/build-daemon.sh"'
       - name: Symlink ghostty -> app binary
@@ -543,43 +534,6 @@ targets:
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Workroom Dev.app/Contents/MacOS/Workroom Dev"
         BUNDLE_LOADER: "$(TEST_HOST)"
 
-  # The legacy session helper's attach client. Lives in Contents/MacOS so it can outlive the app.
-  workroom-session:
-    type: tool
-    platform: macOS
-    sources:
-      - path: WorkroomSession
-    dependencies:
-      - package: WorkroomWire
-    settings:
-      base:
-        PRODUCT_NAME: workroom-session
-        SWIFT_VERSION: "5.0"
-        MACOSX_DEPLOYMENT_TARGET: "15.0"
-        DEVELOPMENT_TEAM: B898J443L9
-        GENERATE_INFOPLIST_FILE: YES
-        SKIP_INSTALL: YES
-      configs:
-        Debug:
-          # Local runs (⌘R): automatic signing with the Apple Development cert, matching WorkroomApp.
-          CODE_SIGN_STYLE: Automatic
-          CODE_SIGN_IDENTITY: "Apple Development"
-        Release:
-          # Distribution: same Developer ID identity as WorkroomApp. Scripts/embed-session-helper.sh
-          # re-signs the copied binary with the app's identity regardless, but Xcode still code-signs
-          # this target's own build product first — left on Automatic it demands a local "Apple
-          # Development"/"Mac Development" cert that CI's keychain (Developer ID only) doesn't have,
-          # failing the archive before the embed script ever runs.
-          CODE_SIGN_STYLE: Manual
-          CODE_SIGN_IDENTITY: "Developer ID Application"
-          OTHER_CODE_SIGN_FLAGS: "--timestamp"
-          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
-        Nightly:
-          CODE_SIGN_STYLE: Manual
-          CODE_SIGN_IDENTITY: "Developer ID Application"
-          OTHER_CODE_SIGN_FLAGS: "--timestamp"
-          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
-
   # macOS UI tests (XCUITest). Deliberately kept OUT of the WorkroomApp scheme's test action (see
   # `schemes:` below) so `make app-test` stays unit-only and headless — UI tests need a GUI session
   # and run via `make app-uitest`. XCUITest drives through the accessibility tree; the terminal
@@ -619,7 +573,6 @@ schemes:
     build:
       targets:
         WorkroomApp: all
-        workroom-session: all
     run:
       config: Debug
     test:

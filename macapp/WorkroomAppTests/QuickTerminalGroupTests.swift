@@ -41,7 +41,7 @@ final class QuickTerminalGroupTests: XCTestCase {
   /// A session service with no helper, whose retag of a moved terminal succeeds.
   private func retaggingService() -> PersistentSessionService {
     PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       retag: { _, _ in true })
   }
 
@@ -332,8 +332,8 @@ final class QuickTerminalGroupTests: XCTestCase {
       GhosttySurfaceView(workingDirectory: $0, command: $1, spawnsSurface: false)
     }
     let service = PersistentSessionService(
-      probe: { _ in .notBundled }, ownership: { _ in .notOwned })
-    _ = service.backend
+      probe: { .notBundled })
+    _ = service.isDaemonReady
     controller.sessionServiceOverride = service
     controller.hidesWhenUnfocused = { false }
     controller.recoverSessions = { _, _ in }

@@ -9,7 +9,7 @@
 # Resources, NOT Contents/MacOS: "workroom" there would be the app executable "Workroom" on a
 # case-insensitive filesystem, and the build would overwrite the GUI. It is the Go CLI's old path,
 # so the `/usr/local/bin/workroom` link the app installs (`CommandLineInstaller`) doesn't change, and
-# `PersistentSessionPaths.binaryURL(for:)` and `WorkroomCLI.bundledBinaryURL` both look there.
+# `PersistentSessionPaths.binaryURL()` and `WorkroomCLI.bundledBinaryURL` both look there.
 #
 # Every build except the PR unit-test host also puts a static Linux build per arch in
 # Contents/Resources, for remote hosts. See the end of this file.

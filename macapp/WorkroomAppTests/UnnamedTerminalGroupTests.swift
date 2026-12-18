@@ -37,7 +37,7 @@ final class UnnamedTerminalGroupTests: XCTestCase {
     store.terminals.recordUnrecognizedTool = { _ in }
     store.terminals.recency = SwitcherRecency()
     store.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       retag: { [weak self] session, tag in
         guard let self, self.retagSucceeds else { return false }
         self.retags.append((session, tag))

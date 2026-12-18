@@ -27,8 +27,7 @@ final class TitleLayoutBenchmarkTests: XCTestCase {
   private func fixture() throws -> Fixture {
     let store = AppStore()
     store.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "no sessions in layout fixture") },
-      ownership: { _ in .notOwned })
+      probe: { .unhealthy(reason: "no sessions in layout fixture") })
     store.terminals.makeView = { _, cwd, command in
       GhosttySurfaceView(workingDirectory: cwd, command: command, spawnsSurface: false)
     }

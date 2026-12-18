@@ -93,7 +93,7 @@ final class WorkroomHandOverTests: XCTestCase {
     let origin = makeOrigin()
     let destination = makeStore()
     origin.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated handover test") }, ownership: { _ in .notOwned })
+      probe: { .unhealthy(reason: "isolated handover test") })
     let t = target(origin)
     origin.terminals.restore(
       TargetSession(
@@ -138,7 +138,7 @@ final class WorkroomHandOverTests: XCTestCase {
   func testAMoveEndsNoSessionWhereACloseWould() async throws {
     var ended: [UUID] = []
     let service = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "none here") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "none here") },
       endRemote: { session, _ in
         ended.append(session)
         return true
@@ -1010,7 +1010,7 @@ final class WorkroomHandOverTests: XCTestCase {
     let quick = makeQuickTerminalHost(
       notifications: notifications,
       service: PersistentSessionService(
-        probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+        probe: { .unhealthy(reason: "isolated") },
         retag: retag),
       notifier: notifier)
     quick.terminals.moveToWorkroomChoices = { _, _ in [] }

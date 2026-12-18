@@ -436,7 +436,7 @@ final class TerminalPanesTests: XCTestCase {
     let (answer, answered) = AsyncStream.makeStream(of: Void.self)
     let s = makeSessions()
     s.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       endRemote: { _, _ in
         for await _ in answer { break }
         return true
@@ -2307,7 +2307,7 @@ final class RemotePaneCloseTests: XCTestCase {
     sessions.recordUnrecognizedTool = { _ in }
     sessions.recency = SwitcherRecency()
     sessions.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "none here") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "none here") },
       endRemote: endRemote,
       hostUpdates: { _ in hostUpdates ?? AsyncStream { $0.finish() } })
     return sessions
@@ -2411,7 +2411,7 @@ final class RemotePaneCloseTests: XCTestCase {
     var asked: [HostID] = []
     let s = makeSessions { _, _ in true }
     s.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "none here") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "none here") },
       endRemote: { _, host in
         asked.append(host)
         throw RepositoryRoutingError.unavailable(host)
@@ -2546,10 +2546,10 @@ final class RemotePaneCloseTests: XCTestCase {
     let s = makeSessions { _, _ in true }
     var asked = 0
     s.sessionService = PersistentSessionService(
-      probe: { _ in .ready(version: "test") },
-      ownership: { _ in
+      probe: { .ready(version: "test") },
+      endLocal: { _ in
         asked += 1
-        return .unreachable
+        return false
       })
     let tab = s.addTab(for: target, sessionID: UUID())
     s.closeTab(tab.id, for: target)
@@ -2609,9 +2609,8 @@ final class RemotePaneCloseTests: XCTestCase {
     let target = TerminalTarget(
       id: .workroom(project: "/p", name: "local"), title: "local", path: "/w", isMissing: false)
     let s = makeSessions { _, _ in true }
-    // An unreachable owner makes a local kill report failure, which stays in the log.
     s.sessionService = PersistentSessionService(
-      probe: { _ in .ready(version: "test") }, ownership: { _ in .unreachable })
+      probe: { .ready(version: "test") }, endLocal: { _ in false })
     var reported: [String] = []
     s.onEvent = { if case .remoteCloseFailed(let a, title: let b) = $0 { reported.append(b) } }
     let tab = s.addTab(for: target, sessionID: UUID())
@@ -2629,10 +2628,10 @@ final class RemotePaneCloseTests: XCTestCase {
     let s = makeSessions { _, _ in true }
     var asked = 0
     s.sessionService = PersistentSessionService(
-      probe: { _ in .ready(version: "test") },
-      ownership: { _ in
+      probe: { .ready(version: "test") },
+      endLocal: { _ in
         asked += 1
-        return .unreachable
+        return false
       })
     let tab = s.addTab(for: target, sessionID: UUID())
     guard case .terminal(let state) = tab.content else { return XCTFail("not a terminal") }

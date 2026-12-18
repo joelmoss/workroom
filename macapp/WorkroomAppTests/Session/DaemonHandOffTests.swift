@@ -265,7 +265,7 @@ final class DaemonHandOffTests: XCTestCase {
   /// The pid of the daemon listening on `socket`.
   private func peer(of socket: String) -> pid_t? {
     for _ in 0..<100 {
-      guard var address = PersistentSessionControlClient.address(for: socket) else { return nil }
+      guard var address = PersistentSessionPaths.address(for: socket) else { return nil }
       let descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
       defer { close(descriptor) }
       let connected = withUnsafePointer(to: &address) { pointer in

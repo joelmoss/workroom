@@ -41,7 +41,7 @@ final class TerminalDropTests: XCTestCase {
     }
     store.terminals.recordUnrecognizedTool = { _ in }
     store.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       retag: { _, _ in true })
     return store
   }

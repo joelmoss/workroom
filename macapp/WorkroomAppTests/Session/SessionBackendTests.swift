@@ -2,32 +2,14 @@ import XCTest
 
 @testable import Workroom
 
-/// Covers the properties that make the rollback switch safe rather than the switch itself:
-/// the two backends can never collide, and a build that does not offer the choice never honours
-/// a stored one.
+/// Covers where the daemon's socket is looked for and started, and how its health is probed.
 final class SessionBackendTests: XCTestCase {
 
-  // MARK: - The collision property
-
-  /// The whole reason this is a separate socket rather than a shared one. If these ever match,
-  /// a half-switched app can bind two pty owners to one socket, which is precisely the failure
-  /// "unify" exists to prevent — and it would show up as terminals stealing each other's input,
-  /// not as a clean error.
-  func testBackendsNeverShareASocketName() {
-    let names = Set(SessionBackend.allCases.map(\.socketFileName))
-    XCTAssertEqual(names.count, SessionBackend.allCases.count)
-  }
-
-  func testBackendsNeverShareABinaryName() {
-    let names = Set(SessionBackend.allCases.map(\.binaryName))
-    XCTAssertEqual(names.count, SessionBackend.allCases.count)
-  }
-
-  /// The Swift helper's socket name is a stored-data contract: an installed build has sessions
-  /// live on `session.sock` right now, and renaming it would orphan them on upgrade.
-  func testSwiftHelperKeepsItsShippedSocketName() {
-    XCTAssertEqual(SessionBackend.legacySessionHelper.socketFileName, "session.sock")
-    XCTAssertEqual(SessionBackend.legacySessionHelper.binaryName, "workroom-session")
+  /// The names are a stored-data contract: a daemon an installed build started keeps its terminals
+  /// on its socket until it exits, so neither name may change.
+  func testDaemonSocketNames() {
+    XCTAssertEqual(PersistentSessionPaths.socketFileName, "workroomd")
+    XCTAssertEqual(PersistentSessionPaths.formerDaemonSocket, "agent.sock")
   }
 
   // MARK: - Finding the daemon under either socket name (#525)
@@ -188,54 +170,11 @@ final class SessionBackendTests: XCTestCase {
     XCTAssertFalse(PersistentSessionPaths.answers(directory.appendingPathComponent("none").path))
   }
 
-  /// The property the whole migration rests on: a session created by one helper is never reachable
-  /// through the other, so a draining helper and a running daemon can't fight over one socket.
-  func testSocketPathsDifferPerBackend() throws {
-    let helper = try PersistentSessionPaths.preferredSocketPath(backend: .legacySessionHelper)
-    let daemon = try PersistentSessionPaths.preferredSocketPath(backend: .daemon)
-    XCTAssertNotEqual(helper, daemon)
-    XCTAssertTrue(helper.hasSuffix("session.sock"))
-    XCTAssertTrue(daemon.hasSuffix("/workroomd"))
+  /// The preferred and fallback paths both end in the daemon's socket name.
+  func testSocketPathsUseTheDaemonSocketName() throws {
+    XCTAssertTrue(try PersistentSessionPaths.preferredSocketPath().hasSuffix("/workroomd"))
+    XCTAssertTrue(try PersistentSessionPaths.fallbackSocketPath().hasSuffix("/workroomd"))
   }
-
-  /// The fallback path exists for long home directories; it must keep the separation too, or the
-  /// collision returns for exactly the users least able to diagnose it.
-  func testFallbackSocketPathsAlsoDifferPerBackend() throws {
-    let helper = try PersistentSessionPaths.fallbackSocketPath(backend: .legacySessionHelper)
-    let daemon = try PersistentSessionPaths.fallbackSocketPath(backend: .daemon)
-    XCTAssertNotEqual(helper, daemon)
-  }
-
-  // MARK: - Choosing where a new session goes
-
-  /// New sessions go to the daemon when it works. Nobody is asked, and nothing is stored.
-  func testNewSessionsPreferTheDaemonWhenItIsHealthy() {
-    let backend = SessionBackend.preferred { _ in .ready(version: "protocol 1") }
-    XCTAssertEqual(backend, .daemon)
-  }
-
-  /// REGRESSION. This asserted the opposite — that a failed daemon probe fell back to the helper —
-  /// and that fallback is exactly what the attach-only change removes. `workroom-session` can no
-  /// longer start a helper, so routing a NEW session there would hand libghostty an attach command
-  /// for a session nobody holds: a blank pane, then exit 92, and no plain-shell fallback, because
-  /// that decision is made before the command is ever spawned. Nowhere is the correct answer, and
-  /// the caller opens a plain shell instead.
-  ///
-  /// Both failure shapes are asserted: `notBundled` is a packaging fact, `unhealthy` a runtime one,
-  /// and only the second can appear in a shipped build.
-  func testNewSessionsGoNowhereWhenTheDaemonCannotRun() {
-    XCTAssertNil(SessionBackend.preferred { _ in .notBundled })
-    XCTAssertNil(SessionBackend.preferred { _ in .unhealthy(reason: "exited 127") })
-  }
-
-  /// Raw values are a stored-data contract for logs and diagnostics, even though no preference
-  /// stores them any more.
-  func testRawValuesAreStable() {
-    XCTAssertEqual(SessionBackend.legacySessionHelper.rawValue, "swift")
-    XCTAssertEqual(SessionBackend.daemon.rawValue, "rust")
-  }
-
-  // MARK: - The migration
 
   /// Nothing persists a backend choice. A stored one would go stale the moment a helper exited or
   /// an upgrade landed, and would send the app to a helper that is not holding the session.
@@ -256,8 +195,7 @@ final class SessionBackendTests: XCTestCase {
 
   func testProbeReportsNotBundledWhenTheBinaryIsAbsent() {
     let result = SessionBackendProbe.probe(
-      .daemon,
-      locate: { _ in nil },
+      locate: { nil },
       run: {
         _ in
         XCTFail("must not run anything when there is no binary")
@@ -270,8 +208,7 @@ final class SessionBackendTests: XCTestCase {
 
   func testProbeReportsReadyOnAParseableVersion() {
     let result = SessionBackendProbe.probe(
-      .daemon,
-      locate: { _ in URL(fileURLWithPath: "/x") },
+      locate: { URL(fileURLWithPath: "/x") },
       run: {
         _ in (0, "protocol 1 (minimum supported 1)\ngreeting 21 bytes: [57]\n")
       }
@@ -283,8 +220,7 @@ final class SessionBackendTests: XCTestCase {
   /// The failure a file-existence check cannot see, and the one a rollback decision needs.
   func testProbeReportsUnhealthyOnANonZeroExit() {
     let result = SessionBackendProbe.probe(
-      .daemon,
-      locate: { _ in URL(fileURLWithPath: "/x") },
+      locate: { URL(fileURLWithPath: "/x") },
       run: {
         _ in (127, "")
       }
@@ -294,8 +230,7 @@ final class SessionBackendTests: XCTestCase {
 
   func testProbeReportsUnhealthyOnUnrecognisedOutput() {
     let result = SessionBackendProbe.probe(
-      .daemon,
-      locate: { _ in URL(fileURLWithPath: "/x") },
+      locate: { URL(fileURLWithPath: "/x") },
       run: {
         _ in (0, "dyld: Library not loaded\n")
       }
@@ -308,8 +243,7 @@ final class SessionBackendTests: XCTestCase {
       var errorDescription: String? { "bad CPU type" }
     }
     let result = SessionBackendProbe.probe(
-      .daemon,
-      locate: { _ in URL(fileURLWithPath: "/x") },
+      locate: { URL(fileURLWithPath: "/x") },
       run: {
         _ in throw Boom()
       }
@@ -342,19 +276,5 @@ final class SessionBackendTests: XCTestCase {
       SessionBackendProbe.parseProtocolVersion("noise\nprotocol 9 (minimum supported 1)"), 9)
     XCTAssertNil(SessionBackendProbe.parseProtocolVersion("protocol none"))
     XCTAssertNil(SessionBackendProbe.parseProtocolVersion(""))
-  }
-
-  /// The helper has no self-describing subcommand and is not getting one — it is being retired.
-  func testSwiftHelperIsNotExecutedByTheProbe() {
-    let result = SessionBackendProbe.probe(
-      .legacySessionHelper,
-      locate: { _ in URL(fileURLWithPath: "/x") },
-      run: {
-        _ in
-        XCTFail("the shipped helper must not be executed to answer a health question")
-        return (0, "")
-      }
-    )
-    XCTAssertTrue(result.isReady)
   }
 }

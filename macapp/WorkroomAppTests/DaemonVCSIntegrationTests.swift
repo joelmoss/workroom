@@ -850,8 +850,8 @@ final class DaemonVCSIntegrationTests: XCTestCase {
 
   /// A handshake that DROPS must stay `connectionLost` all the way out, because `LocalDaemonVCS`
   /// catches exactly that case to spawn workroomd and retry. Flattening it into `serviceUnavailable`
-  /// routed a dropped handshake around the stale-socket recovery entirely — and a stale socket is
-  /// the common case, not an exotic one: the Swift helper leaves `session.sock` behind on any `pkill`.
+  /// routed a dropped handshake around the stale-socket recovery entirely — and a daemon that crashes
+  /// can leave a stale socket behind.
   ///
   /// The fixture must GREET and then hang up. An earlier version just accepted and closed, which
   /// fails at the greeting read inside `connect`'s `runBlocking` closure and leaves the function

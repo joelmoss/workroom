@@ -130,7 +130,7 @@ final class ThemeRepaintTests: XCTestCase {
       GhosttySurfaceView(workingDirectory: cwd, command: command, spawnsSurface: false)
     }
     store.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .notBundled }, ownership: { _ in .notOwned })
+      probe: { .notBundled })
     return store
   }
 

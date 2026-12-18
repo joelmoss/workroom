@@ -38,7 +38,7 @@ final class OpenTabsGroupingTests: XCTestCase {
     store.terminals.recordUnrecognizedTool = { _ in }
     store.terminals.recency = SwitcherRecency()
     store.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       retag: { _, _ in true })
     store.workroomPaneSpace = CGRect(x: 0, y: 0, width: 1400, height: 800)
     return store

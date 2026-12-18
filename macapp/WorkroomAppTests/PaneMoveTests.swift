@@ -35,7 +35,7 @@ final class PaneMoveTests: XCTestCase {
     window.terminals.recordUnrecognizedTool = { _ in }
     // Every retag succeeds: there is no daemon behind these panes.
     window.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       retag: { _, _ in true })
     return window
   }

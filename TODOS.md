@@ -133,35 +133,12 @@ deferred (2026-10-05). Neither loses data from a single window.
 
 **Priority:** P2 (deferred in the #255 `/review`, D3, 2026-10-05)
 
-### Retire the attach-only `workroom-session` shim (macapp) — issue #154 follow-up
+### Split PersistentSessionService (macapp, #591)
 
-**What:** Delete the remaining `macapp/WorkroomSession/` client, its pinned v2.0.0 binary fixture
-(`macapp/WorkroomAppTests/Fixtures/workroom-session-v2.0.0`, 464KB), `SessionShimCompatibilityTests`,
-and the freeze on `WorkroomSessionProtocol` — once no user can still be running a v2.0.0 Swift helper.
-
-**Why:** The shim is deliberately temporary. It exists only to reattach terminals held by a Swift helper
-process started by an app version older than the daemon. That population shrinks with every reboot,
-every logout, and every closed pane, and eventually reaches zero — at which point the client, its
-fixture and its tests are pure carrying cost.
-
-**Pros:** Removes the last of two pty client implementations, drops a binary from git, and frees
-`WorkroomSessionProtocol` to change again (it is frozen today because its only real peer — a shipped
-v2.0.0 binary — can never be recompiled to match).
-
-**Cons:** It waits on release adoption, so this will sit open for a while. Deleting it early strands
-exactly the users it was added for.
-
-**How to start:** Check the Sentry issue "Terminal reattached through the v2.0.0 workroom-session
-shim" (fingerprint `workroom-session-shim-reattach`): the app sends it once per launch that
-reattaches a terminal through the shim (#591). Then delete the directory, the fixture, the
-compatibility tests, the freeze comment and that event together — they are one unit, and leaving the
-fixture behind without its tests is worse than leaving all of it. Then split
-`PersistentSessionService` (cleanup row 3.7).
-
-**Depends on / blocked by:** Retirement waits for that event to read zero for a few weeks across
-stable and Nightly, after a stable release that carries it (#591).
-
-**Priority:** P2, not before 2027.
+After the shim retirement lands, split local session control from remote session registration
+and lifecycle ([architecture cleanup](docs/designs/architecture-cleanup-2026-11.md), row 3.7).
+[ADR 0006](docs/adr/0006-workroomwire-frozen-shim-until-2027.md) records the decision to retire
+the client after 37 days without a reported reattachment across Stable and Nightly.
 
 ### Automate the rest of §N's IO-layer checklist (macapp) — libghostty-bump follow-up, filed 2026-08-13
 

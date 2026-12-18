@@ -42,7 +42,7 @@ final class PaneMoveAnywhereTests: XCTestCase {
     }
     window.terminals.recordUnrecognizedTool = { _ in }
     window.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       retag: { _, _ in retag })
     return window
   }

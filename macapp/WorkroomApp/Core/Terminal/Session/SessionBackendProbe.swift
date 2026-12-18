@@ -1,6 +1,6 @@
 import Foundation
 
-/// Asks a backend's helper whether it actually works, rather than whether its file exists.
+/// Asks the bundled daemon whether it actually works, rather than whether its file exists.
 ///
 /// `PersistentSessionService.isAvailable` is `socketPath != nil && binaryPath != nil` — a static
 /// check. It tells you the binary is on disk; it cannot tell you the binary runs, which is the
@@ -26,16 +26,10 @@ enum SessionBackendProbe {
   /// two readings diverged: a test asking for the not-bundled case silently got the real binary
   /// and executed it.
   static func probe(
-    _ backend: SessionBackend,
-    locate: (SessionBackend) -> URL? = { PersistentSessionPaths.binaryURL(for: $0) },
+    locate: () -> URL? = { PersistentSessionPaths.binaryURL() },
     run: (URL) throws -> (status: Int32, output: String) = SessionBackendProbe.runProtocolCommand
   ) -> SessionBackendAvailability {
-    guard let resolved = locate(backend) else { return .notBundled }
-
-    // The Swift helper predates any self-describing subcommand, and adding one to a binary being
-    // retired is not worth a release. Its presence is the same check the shipped code already
-    // trusts, so report it ready and keep the meaningful probe for the thing being introduced.
-    guard backend == .daemon else { return .ready(version: "bundled") }
+    guard let resolved = locate() else { return .notBundled }
 
     do {
       let (status, output) = try run(resolved)

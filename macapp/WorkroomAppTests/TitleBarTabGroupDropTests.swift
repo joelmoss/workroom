@@ -26,7 +26,7 @@ final class TitleBarTabGroupDropTests: XCTestCase {
 
   private func retaggingService() -> PersistentSessionService {
     PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       retag: { _, _ in true })
   }
 

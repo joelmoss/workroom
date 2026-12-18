@@ -395,7 +395,7 @@ final class PaneSessionAttachmentTests: XCTestCase {
     pane: (ResumeRecord?) -> (PaneSessionAttachment, FakePaneSurface), forgets: () -> Int
   ) {
     let gone = PersistentSessionService(
-      probe: { _ in .ready(version: "protocol 1") }, ownership: { _ in .notOwned })
+      probe: { .ready(version: "protocol 1") })
     gone.programResumeIsOn = { resumes }
     let folder = FileManager.default.temporaryDirectory
       .appendingPathComponent("wr-resume-pane-\(UUID().uuidString.prefix(8))")

@@ -92,14 +92,10 @@ When diagnosing leftover processes on macOS, put all BSD `pgrep`/`pkill` options
 pattern. Preview matches with `pgrep` and verify ownership separately. For the dev app use
 `Scripts/stop-dev-app.sh` with the checkout's identity, never a process-name match.
 
-## Terminal sessions: the daemon (Rust) and the Swift helper it replaces
+## Terminal sessions
 
-A pane's shell outlives the pane, so the app does not own the pty — a **session helper** does, and
-the app attaches to it. New sessions all go to the Workroom daemon, `workroom serve` (once named
-`workroomd`); the Swift `workroom-session` in this build only attaches to older Swift helpers that
-are still running (issue #154):
-
-- **The daemon** (`vcs/crates/workroomd`, Rust) — where every NEW session goes. One binary,
+The daemon owns the pty, so the shell survives when its pane detaches or the app quits.
+The app uses one binary (`vcs/crates/workroomd`, Rust) for both roles:
   `workroom serve | attach`, multiplexing services over one stream with a versioned envelope
   (`service:u8 | stream:u32 | length:u32 | payload`). It keeps a **shadow terminal** (libghostty-vt,
   behind the `terminal-state` cargo feature) so a reattaching pane is repainted from emulator state
@@ -109,10 +105,6 @@ are still running (issue #154):
   (`DaemonHandOff.start()`, protocol 6, `workroom hand-off`, #230), in every build; see
   the module comment in `vcs/crates/workroomd/src/daemon/handoff.rs` for the mechanics, and ADR 0009 for
   why.
-- **`workroom-session`** (`macapp/WorkroomSession/`, Swift) — attach-only now. The `daemon`
-  subcommand is gone, so this build cannot start one; the tool only attaches to Swift helpers an app at or
-  before v2.0.0 left running, which keep their sessions until the user closes them and cannot hand a
-  live pty over.
 
 **A restored remote pane can show its last screen instead of a fresh shell (#232).** When a host's
 supervisor opts in (`workroom serve --screens <dir>`), the daemon keeps each session's last screen on
@@ -123,19 +115,17 @@ repaints from. See the module comment in `vcs/crates/workroomd/src/terminal/scre
 write/prune/restore mechanics, and ADR 0031 for why. The supervisor boxd and exe.dev hosts run
 (`Resources/host-setup/systemd.sh`) passes `--screens`, as does the ssh fixture's.
 
-**The migration is a drain, not a switch.** `SessionBackend.preferred()` returns `.daemon`, or nil
-when the daemon fails its probe (there is no fallback to the Swift helper, which this build cannot start); `PersistentSessionService.backend(forSession:)` resolves each EXISTING
-session to whichever helper owns it. Two rules there are load-bearing and were both got wrong once:
-the answer is resolved **once per session and cached** (a pane asks twice — `attachCommand` for the
-binary, `launchEnvironment` for the socket — and the two must agree, or the Swift helper binds the daemon's
-socket), and an **unanswered** ownership probe resolves to *neither* — `backend(forSession:)` returns
-nil and the pane opens a plain shell until a later probe succeeds. There is no safe guess, because
-**both** helpers create-on-attach: the retired `SessionDaemon.handleAttach` (code deleted, but the
-v2.0.0 Swift helpers still run it) ends in `create(request:connection:)` for an id it does not hold, exactly
-as the daemon does, so either guess forks a second pty under the
-same id and orphans the user's shell. A failed `connect` is NOT an unanswered probe — it means
-nothing is listening, which is a definitive "not owned" (the Swift helper leaves a stale `session.sock`
-behind on any `pkill`, so this case is common, not exotic).
+**Routing.** `PersistentSessionService.attach` checks the remote registration first. The host
+driver builds the command, and a failure produces a notice rather than a local shell. A local
+pane needs the bundled `workroom` and the daemon socket. `PersistentSessionPaths.daemonSocket`
+checks both `workroomd` and `agent.sock` on each lookup because a running daemon can still hold
+the old socket and its lock (#526). The legacy Swift session helper is no longer supported
+([ADR 0006](../adr/0006-workroomwire-frozen-shim-until-2027.md)).
+
+A restored pane uses `attach --no-create`. The daemon decides whether the session still exists
+during attachment. The app's earlier lookup only prepares the notice or resume record. In
+`vcs/crates/workroomd/src/cli/attach.rs`, a refusal can start a replacement shell for a local app
+pane, never a replacement run command or a shell on the Mac for a remote pane.
 
 **Building it.** `macapp/Scripts/build-daemon.sh` is a build phase. It builds the one `workroom`
 binary (ADR 0078: the CLI, and the daemon as `workroom serve`) into `Contents/Resources/workroom`, the
