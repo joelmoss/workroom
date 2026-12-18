@@ -420,7 +420,7 @@ final class CodingAgentUsageUITests: XCTestCase {
     defer { app.terminate() }
     app.typeKey(",", modifierFlags: .command)
     let settings = app.windows["Settings"]
-    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings window for Codex profiles")
     settings.buttons["settingsPane.agent"].click()
     XCTAssertEqual(settings.buttons["agent.usage"].label, "Usage")
     let overview = XCTAttachment(screenshot: settings.screenshot())
@@ -429,11 +429,11 @@ final class CodingAgentUsageUITests: XCTestCase {
     add(overview)
     settings.buttons["agent.usage"].click()
     let addProfile = settings.buttons["dashboard.addProfile"]
-    XCTAssertTrue(addProfile.waitForExistence(timeout: 5))
+    XCTAssertTrue(addProfile.waitForExistence(timeout: 5), "Add Profile button in Usage")
     addProfile.scrollIntoView(in: app)
     addProfile.click()
     let account = settings.popUpButtons["dashboard.profileAccount"]
-    XCTAssertTrue(account.waitForExistence(timeout: 5))
+    XCTAssertTrue(account.waitForExistence(timeout: 5), "Account picker for the default profile")
     account.scrollIntoView(in: app)
     account.click()
     app.menuItems["Account 3"].click()
@@ -453,7 +453,9 @@ final class CodingAgentUsageUITests: XCTestCase {
       XCTAssertTrue(form.frame.contains(settings.buttons["dashboard.addAccount"].frame))
     }
     settings.buttons["dashboard.addAccount"].click()
-    XCTAssertTrue(settings.staticTexts["Manual: Account 3"].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      settings.staticTexts["Manual: Account 3"].waitForExistence(timeout: 5),
+      "Manual link from the default Codex profile to Account 3")
     XCTAssertFalse(settings.buttons["Ignore Profile"].exists)
     XCTAssertFalse(settings.descendants(matching: .any)["Relink Account…"].exists)
     capture(app, "Manual Codex profile at minimum width")
@@ -492,7 +494,9 @@ final class CodingAgentUsageUITests: XCTestCase {
     let path = control("dashboard.profileDirectory")
     path.click()
     path.typeText("relative")
-    XCTAssertTrue(app.staticTexts["Start the folder path with /."].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.staticTexts["Start the folder path with /."].waitForExistence(timeout: 5),
+      "Validation error for a relative profile folder path")
     capture(app, "Custom profile path validation")
     settings.radioButtons["Default"].click()
     control("dashboard.profileAccount").click()
