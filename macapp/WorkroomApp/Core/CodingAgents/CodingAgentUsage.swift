@@ -523,7 +523,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
         return CodingAgentUsageMonitor(dashboardExecutable: URL(fileURLWithPath: path))
       }
     #endif
-    return CodingAgentUsageMonitor()
+    return CodingAgentUsageMonitor(bridge: .shared)
   }()
 
   @Published private(set) var usesDashboard: Bool
@@ -536,6 +536,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   private var dashboardAlarm: AnyCancellable?
   private var dashboardResume: AnyCancellable?
   private var dashboardLinksObservation: Defaults.Observation?
+  private let dashboardHome: URL?
   private var checkingDirectories = false
   private var recheckDirectories = false
   private var pendingDashboard: DashboardSource.Pending?
@@ -579,6 +580,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
 
   let codexSessionsURL: URL
   let claudeCacheURL: URL
+  private let bridge: ClaudeUsageBridge?
   private let now: () -> Date
   private var refreshTask: Task<Void, Never>?
   private var watches: [DispatchSourceFileSystemObject] = []
@@ -644,13 +646,17 @@ final class CodingAgentUsageMonitor: ObservableObject {
       .appendingPathComponent(".codex/sessions", isDirectory: true),
     claudeCacheURL: URL = ClaudeUsageBridge.defaultDirectory
       .appendingPathComponent("claude-rate-limits.json"),
+    bridge: ClaudeUsageBridge? = nil,
     now: @escaping () -> Date = Date.init, startAutomatically: Bool = true,
     pollers: CodingAgentUsagePollers = .live, pollInterval: TimeInterval = defaultPollInterval,
     initialPollDelay: TimeInterval = 1,
     dashboardExecutable: URL? = nil,
     dashboardSource: DashboardSource? = nil,
+    dashboardHome: URL? = nil,
     pollingEnabled: (@MainActor () -> Bool)? = nil
   ) {
+    self.dashboardHome = dashboardHome
+    self.bridge = bridge
     self.codexSessionsURL = codexSessionsURL
     self.claudeCacheURL = claudeCacheURL
     self.now = now
@@ -772,10 +778,24 @@ final class CodingAgentUsageMonitor: ObservableObject {
     refreshDashboardIfDue()
   }
 
-  /// Directory checks work without a usage reading or a visible footer. Never probe paths from
-  /// the one-shot UI fixtures or run this for the native usage collector.
-  func checkDashboardDirectories() async {
-    guard schedulesDashboard else { return }
+  static func confirmedLocalProfile(_ backend: CodingAgent, directory: String?) {
+    guard let directory, let profile = DashboardProfile(local: backend, directory: directory),
+      shared.schedulesDashboard
+    else { return }
+    Task { await shared.checkDashboardDirectories(for: profile) }
+  }
+
+  /// Check on each foreground confirmation, even when the reported path hasn't changed. A
+  /// foreground report identifies a directory, so it must not overwrite login evidence.
+  func checkDashboardDirectories(for confirmedProfile: DashboardProfile? = nil) async {
+    // Fixtures, including scheduled dashboards, must opt in with a disposable home.
+    guard schedulesDashboard, dashboardHome != nil || !AppEnvironment.current.isTestProcess else {
+      return
+    }
+    if let confirmedProfile, !Defaults[.dashboardPaneLinks].hasManualLink(confirmedProfile) {
+      return
+    }
+    let home = dashboardHome ?? FileManager.default.homeDirectoryForCurrentUser
     if checkingDirectories {
       recheckDirectories = true
       return
@@ -785,7 +805,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
     repeat {
       recheckDirectories = false
       let saved = Defaults[.dashboardPaneLinks]
-      guard let checked = try? await saved.checkingDirectories(), checked != saved,
+      guard let checked = try? await saved.checkingDirectories(home: home), checked != saved,
         Defaults[.dashboardPaneLinks] == saved
       else { continue }
       Defaults[.dashboardPaneLinks] = checked
@@ -797,10 +817,11 @@ final class CodingAgentUsageMonitor: ObservableObject {
   func observeDashboardProfile(_ profile: DashboardProfile, evidence: DashboardProfile.Evidence) {
     guard schedulesDashboard else { return }
     let generation = dashboardReadings.generation
-    var links = Defaults[.dashboardPaneLinks]
+    let saved = Defaults[.dashboardPaneLinks]
+    var links = saved
     dashboardReadings.observe(evidence, for: profile, links: &links)
     guard dashboardReadings.generation != generation else { return }
-    Defaults[.dashboardPaneLinks] = links
+    if links != saved { Defaults[.dashboardPaneLinks] = links }
     cancelDashboardRead()
     dashboardSchedule.invalidate(profile, evidence: evidence)
     requestDashboard(manual: false)
@@ -1051,8 +1072,16 @@ final class CodingAgentUsageMonitor: ObservableObject {
     snapshots read: [CodingAgentQuotaSnapshot], codexDirectories: [URL]
   ) {
     completedReadCount += 1
-    let keyed = Dictionary(uniqueKeysWithValues: read.map { ($0.backend, $0) })
-    if !Self.displaysSame(snapshots, keyed) { snapshots = keyed }
+    var keyed = Dictionary(uniqueKeysWithValues: read.map { ($0.backend, $0) })
+    // The first reading from a new installation can have exactly the same percentages.
+    // Discard the old cache before comparing windows, even if Enable raced this read.
+    let boundary = bridge?.installedAt
+    keyed[.claude] = ClaudeUsageBridge.currentSnapshot(keyed[.claude], installedAt: boundary)
+    if let boundary, let old = snapshots[.claude], old.capturedAt ?? .distantPast <= boundary {
+      snapshots = keyed
+    } else if !Self.displaysSame(snapshots, keyed) {
+      snapshots = keyed
+    }
     updateWatches(codexDirectories: codexDirectories)
   }
 

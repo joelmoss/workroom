@@ -62,6 +62,7 @@ struct DashboardPaneSettings: View {
 
   private func profileRow(_ profile: DashboardProfile) -> some View {
     let status = links.status(for: profile, in: footer)
+    let presentation = status.presentation
     let standard = profile.backend == .claude ? "~/.claude" : "~/.codex"
     let folder = profile.directory.isEmpty ? standard : profile.directory
     return HStack(spacing: Spacing.m) {
@@ -69,9 +70,9 @@ struct DashboardPaneSettings: View {
       VStack(alignment: .leading, spacing: Spacing.xs) {
         HStack(spacing: Spacing.s) {
           Text(profile.backend.name).fixedSize()
-          if let account = status.account {
+          if let account = presentation.account {
             Image(systemName: "arrow.right").foregroundStyle(.secondary).accessibilityHidden(true)
-            Text(account).accessibilityLabel(status.description)
+            Text(account).accessibilityLabel(presentation.description)
           }
         }
         .fontWeight(.medium)
@@ -79,14 +80,14 @@ struct DashboardPaneSettings: View {
           Text(folder)
             .lineLimit(1).truncationMode(.middle)
             .help(folder).textSelection(.enabled)
-          if let match = status.match {
+          if let match = presentation.match {
             Text("·").accessibilityHidden(true)
             Text(match).fixedSize()
           }
         }
         .font(.callout).foregroundStyle(.secondary)
-        if status.account == nil {
-          Text(status.description).foregroundStyle(.secondary)
+        if presentation.account == nil {
+          Text(presentation.description).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
       }
@@ -230,7 +231,7 @@ struct DashboardPaneSettings: View {
       HStack {
         Spacer()
         Button("Cancel") { finishAdding() }.keyboardShortcut(.cancelAction)
-        Button("Link Account") {
+        Button(moving == nil ? "Link Account" : "Locate Profile") {
           guard let profile, let footer, let selected else { return }
           links.link(profile, to: selected.id, in: footer)
           if let moving { links.remove(moving) }
@@ -268,30 +269,15 @@ struct DashboardPaneSettings: View {
 }
 
 extension DashboardPaneLinks.Status {
-  fileprivate var account: String? {
+  fileprivate var presentation: (account: String?, match: String?, description: String) {
     switch self {
-    case .manual(let label), .automatic(let label): label
-    default: nil
-    }
-  }
-
-  fileprivate var match: String? {
-    switch self {
-    case .manual: "Linked manually"
-    case .automatic: "Matched automatically"
-    default: nil
-    }
-  }
-
-  fileprivate var description: String {
-    switch self {
-    case .ignored: "Ignored"
-    case .missing: "Profile directory unavailable"
-    case .conflict: "Link paused. Check the login or remove the link."
-    case .unavailable: "Account unavailable"
-    case .unlinked: "No account linked"
-    case .manual(let label): "Manual: \(label)"
-    case .automatic(let label): "Automatic: \(label)"
+    case .ignored: (nil, nil, "Ignored")
+    case .missing: (nil, nil, "Profile directory unavailable")
+    case .conflict: (nil, nil, "Link paused. Check the login or remove the link.")
+    case .unavailable: (nil, nil, "Account unavailable")
+    case .unlinked: (nil, nil, "No account linked")
+    case .manual(let label): (label, "Linked manually", "Manual: \(label)")
+    case .automatic(let label): (label, "Matched automatically", "Automatic: \(label)")
     }
   }
 }
