@@ -724,6 +724,7 @@ struct TerminalState {
     switch backend {
     case .codex: codexHome = profile
     case .claude: claudeProfile = profile.map(PaneClaudeProfile.reported) ?? .notReported
+    case .pi, .omp: break
     }
   }
   /// Reject recovery metadata if the command ended while the helper query was in flight.

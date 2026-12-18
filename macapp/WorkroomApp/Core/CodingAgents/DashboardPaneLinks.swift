@@ -32,6 +32,8 @@ struct DashboardProfile: Codable, Hashable, Sendable {
     case .codex:
       guard let codexHome else { return nil }
       path = codexHome
+    case .pi, .omp:
+      return nil
     }
     self.init(local: backend, directory: path)
   }
