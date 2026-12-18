@@ -1,4 +1,3 @@
-import Defaults
 import WorkroomDomain
 import XCTest
 
@@ -10,16 +9,6 @@ import XCTest
 /// factory seam overridden (no live PTY). The drag gesture is covered by manual QA (not unit-testable).
 @MainActor
 final class WorkroomsViewTests: XCTestCase {
-
-  override func setUp() {
-    super.setUp()
-    Defaults[.workroomTabOrder] = []
-  }
-
-  override func tearDown() {
-    Defaults[.workroomTabOrder] = []
-    super.tearDown()
-  }
 
   private func makeStore(_ projects: [Project]) -> AppStore {
     let store = AppStore()

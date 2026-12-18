@@ -647,6 +647,18 @@ final class WorkroomHandOverTests: XCTestCase {
     XCTAssertEqual(closes, 0, "and stays open")
   }
 
+  func testAStoreInheritsTheOrderOfWorkroomsMovedWithinTheSameTest() {
+    let origin = makeOrigin()
+    _ = origin.terminals.addTab(for: target(origin))
+    let destination = makeStore()
+
+    origin.moveWorkroom(otherSid, to: destination)
+    origin.moveWorkroom(sid, to: destination)
+
+    XCTAssertEqual(
+      makeStore().workroomTabOrder, [target(destination, otherSid).id, target(destination).id])
+  }
+
   func testAWorkroomWithNoTerminalsHereDoesNotMove() {
     let origin = makeOrigin()
     let destination = makeStore()

@@ -24,8 +24,8 @@ final class HostedRunGuardObserver: NSObject, XCTestObservation, @unchecked Send
 
   func testCaseWillStart(_ testCase: XCTestCase) {
     lock.withLock { current = testCase }
-    // The first project reload restores the selection saved by any earlier store in this worker.
-    Defaults.reset(.sidebarSelection)
+    // Stores share selection and tab order within a test, but not with the worker's next test.
+    Defaults.reset(.sidebarSelection, .workroomTabOrder)
   }
 
   private func fail(_ message: String) {
