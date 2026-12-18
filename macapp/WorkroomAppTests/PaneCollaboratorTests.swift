@@ -128,12 +128,134 @@ final class PaneLiveStateTests: XCTestCase {
     XCTAssertEqual(tabs.state(tab)?.activeCodingAgentBackend, .codex)
     XCTAssertNil(tabs.state(tab)?.codexHome)
 
+    // A directory title alone cannot displace an attached daemon that predates profiles.
+    live.readsPaneBranches = false
+    live.cwdChanged("/start", tab: tab, target: target)
+    live.titleChanged("/start", tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertFalse(view.usesLocalPTY)
+    XCTAssertEqual(tabs.state(tab)?.activeCodingAgentBackend, .codex)
+    XCTAssertNil(tabs.state(tab)?.codexHome)
+    XCTAssertEqual(reads, 2)
+
     relayFellBack = true
     live.refreshForegroundProgram(forTab: tab, target: target)
     await live.programRead(forTab: tab)
-    XCTAssertEqual(reads, 1)
+    XCTAssertEqual(reads, 2)
     XCTAssertEqual(tabs.state(tab)?.codexHome, "/local")
     XCTAssertTrue(view.usesLocalPTY)
+  }
+
+  func testRestoredCodexGivesWayToTheAttachedShellAtItsFirstPrompt() async {
+    let tabs = FakePaneTabs()
+    let live = makeLiveState(tabs)
+    live.programReadDelay = .zero
+    live.readsPaneBranches = false
+    let session = UUID()
+    let tab = tabs.add(to: target, sessionID: session)
+    let view = GhosttySurfaceView(workingDirectory: "/start", spawnsSurface: false)
+    tabs.surfaces[tab] = view
+    view.recordLaunch(startedPersistent: true)
+    live.localForeground = { _, _ in nil }
+    var attached = false
+    live.localSessions = {
+      var metadata = [SessionEnvironmentEntry(key: "command", value: TerminalState.shellName)]
+      if !attached {
+        metadata = [
+          .init(key: "command", value: "codex"), .init(key: "codex_profile", value: "/old"),
+        ]
+      }
+      return [
+        SessionDescriptor(
+          identifier: SessionIdentifier(session), shellProcessID: 1, ttyDevice: 0,
+          workingDirectory: "/start", isAttached: attached, metadata: metadata)
+      ]
+    }
+    live.reattaching(tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertEqual(tabs.state(tab)?.codexHome, "/old")
+
+    attached = true
+    live.cwdChanged("/start", tab: tab, target: target)
+    live.titleChanged("/start", tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertFalse(view.usesLocalPTY)
+    XCTAssertEqual(tabs.state(tab)?.foregroundProgram, TerminalState.shellName)
+    XCTAssertNil(tabs.state(tab)?.liveTitle)
+    XCTAssertNil(tabs.state(tab)?.activeCodingAgentBackend)
+    XCTAssertNil(tabs.state(tab)?.codexHome)
+  }
+
+  func testRestoredCodexGivesWayToTheRelayShellAtItsFirstPrompt() async throws {
+    let tabs = FakePaneTabs()
+    let live = makeLiveState(tabs)
+    live.programReadDelay = .zero
+    live.readsPaneBranches = false
+    let session = UUID()
+    let tab = tabs.add(to: target, sessionID: session)
+    let view = GhosttySurfaceView(workingDirectory: "/start", spawnsSurface: false)
+    tabs.surfaces[tab] = view
+    view.recordLaunch(startedPersistent: true)
+    var reads = 0
+    live.localSessions = {
+      reads += 1
+      return [
+        SessionDescriptor(
+          identifier: SessionIdentifier(session), shellProcessID: 1, ttyDevice: 0,
+          workingDirectory: "/start", isAttached: false,
+          metadata: [
+            .init(key: "command", value: "codex"), .init(key: "codex_profile", value: "/old"),
+          ])
+      ]
+    }
+    var foregroundPID: pid_t?
+    live.localForeground = { _, requiringFallback in
+      guard requiringFallback else { return ("codex", "/new") }
+      guard let foregroundPID else { return nil }
+      return ProcessEnvironment.foreground(pid: foregroundPID, requiringFallback: true)
+    }
+    live.reattaching(tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertEqual(tabs.state(tab)?.codexHome, "/old")
+    XCTAssertEqual(tabs.state(tab)?.liveTitle, "codex")
+
+    // Match shell.rs's argv exactly. macOS can hide a platform binary's environment, so leave
+    // the marker out even on a host that would expose it. Hold the shell on stdin until teardown.
+    let input = Pipe()
+    let shell = Process()
+    shell.executableURL = URL(fileURLWithPath: "/bin/bash")
+    shell.arguments = ["--noprofile", "--norc", "-c", "exec -a -zsh /bin/zsh"]
+    shell.environment = ["HOME": "/var/empty", "ZDOTDIR": "/var/empty"]
+    shell.standardInput = input
+    shell.standardOutput = FileHandle.nullDevice
+    shell.standardError = FileHandle.nullDevice
+    try shell.run()
+    defer {
+      input.fileHandleForWriting.closeFile()
+      shell.waitUntilExit()
+    }
+    let pid = shell.processIdentifier
+    try await waitFor { ProcessEnvironment.command(pid: pid) == "-zsh" }
+    XCTAssertEqual(ProcessEnvironment.command(pid: pid), "-zsh")
+    foregroundPID = pid
+    let generation = try XCTUnwrap(tabs.state(tab)?.commandFinishGeneration)
+    live.cwdChanged("/start", tab: tab, target: target)
+    live.titleChanged("/start", tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertTrue(view.usesLocalPTY)
+    XCTAssertEqual(tabs.state(tab)?.commandFinishGeneration, generation + 1)
+    XCTAssertEqual(tabs.state(tab)?.foregroundProgram, "zsh")
+    XCTAssertNil(tabs.state(tab)?.liveTitle)
+    XCTAssertNil(tabs.state(tab)?.activeCodingAgentBackend)
+    XCTAssertNil(tabs.state(tab)?.activeTool)
+    XCTAssertNil(tabs.state(tab)?.codexHome)
+
+    live.titleChanged("codex", tab: tab, target: target)
+    await live.programRead(forTab: tab)
+    XCTAssertEqual(tabs.state(tab)?.activeCodingAgentBackend, .codex)
+    XCTAssertEqual(tabs.state(tab)?.codexHome, "/new")
+    XCTAssertEqual(tabs.state(tab)?.sessionID, session)
+    XCTAssertEqual(reads, 1)
   }
 
   func testLateCodexReplyCannotReplaceTheNextCommandsHome() async throws {
