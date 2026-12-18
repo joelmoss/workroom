@@ -110,6 +110,54 @@ final class CodingAgentUsageUITests: XCTestCase {
     add(narrow)
   }
 
+  func testDashboardOverflowKeepsOrderAndOpensDetailsFromTheKeyboard() throws {
+    let cli = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
+    let app = launchedApp(dashboard: cli, scenario: "overflow")
+    defer { app.terminate() }
+    let window = app.windows.firstMatch
+    let meters = window.descendants(matching: .any).matching(
+      identifier: "terminal.statusBar.codingAgentUsage")
+    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15))
+    func resize(by delta: CGFloat) {
+      let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+      edge.click(forDuration: 0.3, thenDragTo: edge.withOffset(CGVector(dx: delta, dy: 0)))
+    }
+    func capture(_ name: String) {
+      let shot = XCTAttachment(screenshot: app.screenshot())
+      shot.name = name
+      shot.lifetime = .keepAlways
+      add(shot)
+    }
+    resize(by: 900 - window.frame.width)
+    let more = window.descendants(matching: .any)["terminal.statusBar.codingAgentUsage.more"]
+    XCTAssertTrue(more.waitForExistence(timeout: 5))
+    XCTAssertTrue(more.isHittable)
+    let inline = meters.allElementsBoundByIndex.map(\.label)
+    XCTAssertEqual(more.label, "\(21 - inline.count) more accounts")
+    XCTAssertTrue(inline.first?.hasPrefix("Codex Account 1 quota") == true)
+    XCTAssertFalse(inline.joined().contains("Private"))
+    more.click()
+    let items = app.menuItems.matching(NSPredicate(format: "title CONTAINS 'used'"))
+    XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertEqual(items.count + inline.count, 21)
+    XCTAssertTrue(items.element(boundBy: 0).title.contains("Account \(inline.count + 1) "))
+    XCTAssertTrue(items.element(boundBy: items.count - 1).title.contains("77% used"))
+    app.typeKey(.upArrow, modifierFlags: [])
+    capture("Keyboard selection in grouped dashboard overflow")
+    app.typeKey(.return, modifierFlags: [])
+    let daily = app.staticTexts["Daily 77% used"]
+    XCTAssertTrue(daily.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["dashboard.settings"].exists)
+    XCTAssertFalse(app.buttons["dashboard.refresh"].isEnabled)
+    app.typeKey(.escape, modifierFlags: [])
+    XCTAssertTrue(daily.waitForNonExistence(timeout: 5))
+    resize(by: 600)
+    XCTAssertGreaterThan(meters.count, inline.count)
+    XCTAssertEqual(Array(meters.allElementsBoundByIndex.prefix(inline.count).map(\.label)), inline)
+    capture("Wider dashboard after keyboard selection")
+  }
+
   func testEmptyDashboardExplainsSetup() throws {
     let cli = try XCTUnwrap(
       Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
@@ -201,6 +249,7 @@ final class CodingAgentUsageUITests: XCTestCase {
     let claude = meters.matching(NSPredicate(format: "label CONTAINS 'Claude'")).firstMatch
     XCTAssertTrue(codex.waitForExistence(timeout: 15), "Missing Codex meter from \(cli.path)")
     XCTAssertEqual(meters.count, 2)
+    XCTAssertTrue(codex.label.contains("Codex quota. Default"), codex.label)
     XCTAssertTrue(claude.label.contains("wk quota 32% used"), claude.label)
     XCTAssertTrue(claude.label.contains("Reading age unverified"))
     XCTAssertTrue(codex.label.contains("5h quota 47% used"), codex.label)

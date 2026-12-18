@@ -7,6 +7,42 @@ soon=$(/bin/date -u -v+20S +%FT%TZ)
 session=$(/bin/date -u -v+3H +%FT%TZ)
 later=$(/bin/date -u -v+3d +%FT%TZ)
 case "${WR_DASHBOARD_FIXTURE:-reset}" in
+  overflow)
+    echo "{\"schemaVersion\":1,\"generatedAt\":\"$now\",\"host\":{},\"providers\":["
+    for provider in Codex Claude; do
+      id=$(echo "$provider" | /usr/bin/tr '[:upper:]' '[:lower:]')
+      echo "{\"id\":\"$id\",\"name\":\"$provider\",\"enabled\":true,\"accounts\":["
+      for n in 1 2 3 4 5 6 7 8 9 10; do
+        if [ "$n" != 1 ]; then echo ','; fi
+        /bin/cat <<EOF
+        {"id":"slot-$n","active":false,"label":"Private","updatedAt":"$now",
+         "windows":[{"kind":"session","usedPercent":$n,"resetAt":"$session"},
+                    {"kind":"weekly","usedPercent":40,"resetAt":"$later"}]}
+EOF
+      done
+      echo ']},'
+    done
+    echo '{"id":"other","name":"Other","enabled":true,"windows":[{"kind":"daily","usedPercent":77}]}]}'
+    exit
+    ;;
+  preferences)
+    /bin/cat <<EOF
+{"schemaVersion":1,"generatedAt":"$now","host":{"usageBarsShowUsed":true},"providers":[
+  {"id":"codex","name":"Codex","enabled":true,"display":{"sortKey":0},"accounts":[
+    {"id":"codex-managed:00000000-0000-4000-8000-000000000001","active":true,
+     "label":"Private","updatedAt":"$now",
+     "windows":[{"kind":"session","usedPercent":17,"resetAt":"$session"}]},
+    {"id":"codex-managed:00000000-0000-4000-8000-000000000002","active":false,
+     "label":"Private","updatedAt":"$now",
+     "windows":[{"kind":"session","usedPercent":42,"resetAt":"$session"}]},
+    {"id":"codex-managed:00000000-0000-4000-8000-000000000003","active":false,
+     "label":"Private","updatedAt":"$now",
+     "windows":[{"kind":"session","usedPercent":63,"resetAt":"$session"}]}]},
+  {"id":"claude","name":"Claude","enabled":true,"display":{"sortKey":1},
+   "windows":[{"kind":"weekly","usedPercent":31,"resetAt":"$later"}]}]}
+EOF
+    exit
+    ;;
   details)
     stale=$(/bin/date -u -v-10M +%FT%TZ)
     expired=$(/bin/date -u -v-25H +%FT%TZ)

@@ -224,6 +224,19 @@ VoiceOver, contrast, increased text size, reduced motion and narrow and wide win
 Window visibility doesn't control the pane footer. Show a pane label when the provider has several
 configured accounts, even if the user hid all but one in the window.
 
+### Checking the compact footer in a VM
+
+Run the one-shot fixture with `SyntheticCodexBar.sh` and `WR_DASHBOARD_FIXTURE=overflow`.
+At the minimum window width, count the inline meters and the accounts under **+N**. They should
+total 21, in order: ten Codex accounts, ten Claude accounts and Other. Widen the window and
+check that the same accounts stay first. Repeat with larger text and Increase Contrast.
+
+With Keyboard Navigation on, Tab through the meters and **+N**. Check that focus stays visible.
+Use Space to open the menu, the arrow keys to move between accounts, Return to open details and
+Escape to dismiss them. With VoiceOver, check that each meter announces the provider, full account
+label and quota states. The fixture's private label should never appear or be spoken. With Reduce
+Motion on, check that hovering no longer animates the meter background.
+
 ## Establishing and maintaining pane associations
 
 Detect the actual foreground Claude Code or Codex profile on the local Mac. Extend the daemon's

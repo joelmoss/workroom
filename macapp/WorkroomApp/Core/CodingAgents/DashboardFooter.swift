@@ -15,6 +15,29 @@ struct DashboardFooter: Sendable {
     let snapshotID = UUID()
     let name: String
     var entries: [Entry]
+
+    func name(for entry: Entry) -> String {
+      if entries.contains(where: { $0.id != entry.id && $0.label == entry.label }) {
+        return "\(name) \(entry.label) (\(entry.shortLabel))"
+      }
+      return "\(name) \(entry.label)"
+    }
+
+    func spoken(
+      _ entry: Entry, now: Date, showUsed: Bool, loading: Bool, highlighted: Bool
+    ) -> String {
+      var parts =
+        entries.count == 1 ? ["\(name) quota", entry.label] : ["\(name(for: entry)) quota"]
+      if highlighted { parts.append("Focused pane") }
+      if loading { parts.append("Checking usage…") }
+      if let warning = entry.warning(at: now) { parts.append(warning) }
+      if let warning = entry.providerWarning { parts.append(warning) }
+      for window in entry.windows {
+        parts.append("\(window.spokenLabel) quota \(window.valueText(at: now, showUsed: showUsed))")
+      }
+      parts.append(entry.age(at: now))
+      return parts.joined(separator: ". ")
+    }
   }
 
   struct Entry: Identifiable, Sendable {
@@ -245,5 +268,33 @@ struct DashboardFooter: Sendable {
     }
     self.groups = groups
     partial = incomplete
+  }
+}
+
+extension DashboardFooter {
+  struct Section: Identifiable {
+    let group: Group
+    let entries: ArraySlice<Entry>
+    var id: String { group.id }
+  }
+
+  struct Layout {
+    var inline: [Section] = []
+    var overflow: [Section] = []
+    var overflowCount: Int { overflow.reduce(0) { $0 + $1.entries.count } }
+  }
+
+  /// Keep the whole visible group for labelling, even when only its first account fits inline.
+  func layout(showing count: Int) -> Layout {
+    var layout = Layout()
+    var remaining = count
+    for group in groups {
+      let shown = group.entries.prefix(remaining)
+      let hidden = group.entries.dropFirst(shown.count)
+      if !shown.isEmpty { layout.inline.append(Section(group: group, entries: shown)) }
+      if !hidden.isEmpty { layout.overflow.append(Section(group: group, entries: hidden)) }
+      remaining -= shown.count
+    }
+    return layout
   }
 }
