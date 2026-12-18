@@ -52,6 +52,12 @@ final class DashboardPaneLinksTests: XCTestCase {
       DashboardProfile(backend: .claude, claudeProfile: .reported(directory), remote: true))
     XCTAssertNil(DashboardProfile(backend: .claude, claudeProfile: .notReported, remote: false))
     XCTAssertNil(DashboardProfile(backend: .claude, claudeProfile: nil, remote: false))
+    for backend in [CodingAgent.pi, .omp] {
+      XCTAssertNil(
+        DashboardProfile(
+          backend: backend, claudeProfile: .reported(directory), codexHome: directory, remote: false
+        ))
+    }
     XCTAssertNil(
       DashboardProfile(backend: .codex, claudeProfile: .reported(directory), remote: false))
   }
