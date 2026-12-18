@@ -409,6 +409,123 @@ fn a_report_tracks_a_linked_session_until_the_owner_clears_it() {
     assert!(reported_target(Program::Pi, LiveReport::Cleared).is_none());
 }
 
+/// The extension uses this exact open mode. Ordinary reads and nonblocking writes must
+/// not make an ended session appear live, and switching files must release the old one.
+#[test]
+fn a_reopened_transcript_is_visible_before_any_write() {
+    let scratch = Scratch::resolved("wr-presence");
+    let first = scratch.join("first.jsonl");
+    let second = scratch.join("second.jsonl");
+    std::fs::write(&first, "first").unwrap();
+    std::fs::write(&second, "second").unwrap();
+    let pid = std::process::id() as i32;
+    let present = |file: &Path| process::nonblocking_reader(pid, |path| path == file);
+    let _reader = File::open(&first).unwrap();
+    let _bun_read = open_existing(&first).unwrap();
+    let _writer = File::options()
+        .append(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&first)
+        .unwrap();
+    let mut marker = File::options();
+    marker
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_APPEND);
+    assert!(present(&first).is_none());
+    let held = marker.open(&first).unwrap();
+    assert_eq!(present(&first).as_deref(), first.to_str());
+    drop(held);
+    let held = marker.open(&second).unwrap();
+    assert!(present(&first).is_none());
+    assert_eq!(present(&second).as_deref(), second.to_str());
+    drop(held);
+    assert!(present(&second).is_none());
+}
+
+/// Exercise both runtimes' actual descriptor flags and the agent process filter. The
+/// transcript predates this launch and the command line includes no session selector.
+#[test]
+#[ignore = "requires Node 24 and Bun"]
+fn external_extension_marks_a_reopened_session_until_exit() {
+    use std::io::BufRead;
+    use std::process::{Command, Stdio};
+
+    let scratch = Scratch::resolved("wr-external-agent");
+    let roots = Roots::new(&scratch, None, None, Default::default());
+    let file = scratch.join("saved.jsonl");
+    std::fs::write(&file, "saved").unwrap();
+    for (agent, runtime) in [("pi", "node"), ("omp", "bun")] {
+        let entry = scratch.join(agent);
+        std::fs::write(
+            &entry,
+            r#"
+            process.title = process.argv[2];
+            import(process.argv[3]).then(({ default: extension }) => {
+                const events = new Map();
+                extension({ on: (name, fn) => events.set(name, fn) });
+                events.get("session_start")({}, {
+                    sessionManager: { getSessionFile: () => process.argv[4] }
+                });
+                process.stdin.resume();
+                console.log("ready");
+            });
+        "#,
+        )
+        .unwrap();
+        let mut launch = Command::new(runtime);
+        launch
+            .current_dir(scratch.as_os_str())
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", scratch.as_os_str())
+            .arg(&entry)
+            .arg(agent)
+            .arg(format!(
+                "{}/pi-extension/{agent}.ts",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .arg(&file)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        let mut start = || {
+            let mut child = launch.spawn().unwrap();
+            let mut ready = String::new();
+            std::io::BufReader::new(child.stdout.take().unwrap())
+                .read_line(&mut ready)
+                .unwrap();
+            assert_eq!(ready.trim(), "ready");
+            child
+        };
+        let mut child = start();
+        let reply = json!({"transcripts": [{
+            "program":agent, "sessionId":ID, "transcriptPath":file, "updatedAt":1
+        }]});
+        let found = find_running(&reply, &roots, &|_| None);
+        let pid = child.id();
+        // The marker, not the original cwd or launch time, selects the row.
+        let other = json!({"transcripts": [{
+            "program":agent, "sessionId":OTHER, "cwd":scratch.as_os_str().to_str().unwrap(),
+            "transcriptPath":scratch.join("other.jsonl"), "updatedAt":u64::MAX
+        }]});
+        let unrelated = find_running(&other, &roots, &|_| None);
+        let mut owner = start();
+        let program = if agent == "pi" {
+            Program::Pi
+        } else {
+            Program::Omp
+        };
+        let shared = find_running(&reply, &roots, &|candidate| {
+            (candidate == owner.id()).then(|| LiveReport::Command((program, ID.to_owned())))
+        });
+        assert!(owner.wait().unwrap().success());
+        assert!(child.wait().unwrap().success());
+        assert_eq!(shared, HashMap::from([(0, Some(owner.id()))]), "{agent}");
+        assert_eq!(found, HashMap::from([(0, Some(pid))]), "{agent}");
+        assert!(unrelated.is_empty(), "{agent}");
+        assert!(find_running(&reply, &roots, &|_| None).is_empty());
+    }
+}
+
 fn pi_rows() -> Value {
     json!([
         {"program":"pi", "sessionId": ID, "cwd":"/work/app", "updatedAt":100,

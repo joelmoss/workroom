@@ -30,6 +30,13 @@
 
 use std::path::Path;
 
+/// Find the extension's read-only descriptor without opening its target. O_APPEND is
+/// inert on a reader and distinguishes it from Bun's own nonblocking reads. The caller
+/// first identifies a same-user agent.
+pub(super) fn nonblocking_reader(pid: i32, wanted: impl Fn(&Path) -> bool) -> Option<String> {
+    platform::nonblocking_reader(pid, wanted)
+}
+
 /// Interpreters whose `argv[0]` (or `/proc/<pid>/exe`) names the runtime rather than the command.
 /// Matched on the basename with any trailing version stripped, so `python3.12` and `node` both hit.
 const INTERPRETERS: &[&str] = &[
@@ -357,6 +364,78 @@ pub fn image(pid: u32) -> Option<Image> {
 mod platform {
     use super::name_from_argv;
 
+    pub(super) fn nonblocking_reader(
+        pid: i32,
+        wanted: impl Fn(&std::path::Path) -> bool,
+    ) -> Option<String> {
+        // sys/proc_info.h: vnode_fdinfowithpath = proc_fileinfo followed by vnode_info_path.
+        // fi_openflags uses FREAD/FWRITE (1/2), not O_RDONLY (0).
+        const PROC_PIDFDVNODEPATHINFO: i32 = 2;
+        const FREAD: u32 = 1;
+        const FWRITE: u32 = 2;
+        #[repr(C)]
+        struct Info {
+            flags: u32,
+            status: u32,
+            offset: i64,
+            kind: i32,
+            guard: u32,
+            vnode: libc::vnode_info_path,
+        }
+
+        // Bound the work per process even for a client with many open files.
+        let mut fds = [libc::proc_fdinfo {
+            proc_fd: 0,
+            proc_fdtype: 0,
+        }; 1024];
+        // SAFETY: the kernel receives the size of the writable descriptor array.
+        let bytes = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDLISTFDS,
+                0,
+                fds.as_mut_ptr().cast(),
+                std::mem::size_of_val(&fds) as i32,
+            )
+        };
+        let count = usize::try_from(bytes).ok()? / size_of::<libc::proc_fdinfo>();
+        for fd in fds.get(..count)? {
+            if fd.proc_fdtype != libc::PROX_FDTYPE_VNODE as u32 {
+                continue;
+            }
+            // SAFETY: the fields of this C struct are integers and arrays of integers.
+            let mut info: Info = unsafe { std::mem::zeroed() };
+            let size = size_of::<Info>() as i32;
+            // SAFETY: a successful full read initializes the entire C struct of integers.
+            let written = unsafe {
+                libc::proc_pidfdinfo(
+                    pid,
+                    fd.proc_fd,
+                    PROC_PIDFDVNODEPATHINFO,
+                    (&raw mut info).cast(),
+                    size,
+                )
+            };
+            if written != size {
+                continue;
+            }
+            let marker = FREAD | (libc::O_NONBLOCK | libc::O_APPEND) as u32;
+            if info.flags & (marker | FWRITE) != marker {
+                continue;
+            }
+            let path = info.vnode.vip_path.as_flattened();
+            let len = path.iter().position(|&b| b == 0).unwrap_or(path.len());
+            // SAFETY: c_char and u8 have identical size and alignment.
+            let bytes = unsafe { std::slice::from_raw_parts(path.as_ptr().cast::<u8>(), len) };
+            if let Ok(path) = std::str::from_utf8(bytes)
+                && wanted(path.as_ref())
+            {
+                return Some(path.to_owned());
+            }
+        }
+        None
+    }
+
     /// `KERN_PROCARGS2`, the exec-time argv snapshot. Layout: `argc` (i32), the exec path
     /// (NUL-terminated), NUL padding, then `argc` NUL-terminated argv strings.
     pub(super) fn executable_name(pid: i32) -> Option<String> {
@@ -585,6 +664,35 @@ mod platform {
 mod platform {
     use super::{basename, is_interpreter, name_from_argv, names_a_file};
     use std::fs;
+
+    pub(super) fn nonblocking_reader(
+        pid: i32,
+        wanted: impl Fn(&std::path::Path) -> bool,
+    ) -> Option<String> {
+        let fds = fs::read_dir(format!("/proc/{pid}/fd")).ok()?;
+        for entry in fds.take(1024).flatten() {
+            let Ok(path) = fs::read_link(entry.path()) else {
+                continue;
+            };
+            if !wanted(&path) {
+                continue;
+            }
+            // Inspect the kernel's flags, not the file behind the descriptor.
+            let info = format!("/proc/{pid}/fdinfo/{}", entry.file_name().to_str()?);
+            let Ok(info) = fs::read_to_string(info) else {
+                continue;
+            };
+            let flags = info
+                .lines()
+                .find_map(|line| line.strip_prefix("flags:"))
+                .and_then(|flags| i32::from_str_radix(flags.trim(), 8).ok());
+            let marker = libc::O_NONBLOCK | libc::O_APPEND;
+            if flags.is_some_and(|f| f & (libc::O_ACCMODE | marker) == marker) {
+                return path.into_os_string().into_string().ok();
+            }
+        }
+        None
+    }
 
     /// Prefers `/proc/<pid>/exe`, which a process cannot rewrite, and only consults `cmdline` when
     /// `exe` names an interpreter. See the module doc for the measurements behind that order — the

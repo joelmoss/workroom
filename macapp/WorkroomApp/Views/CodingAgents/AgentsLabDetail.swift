@@ -9,12 +9,13 @@ import WorkroomDomain
 /// Workroom app's, or a removal that didn't go through) can still be removed; with the switch off
 /// and nothing to remove, it shows nothing. Install shows only while the switch is on.
 struct AgentsLabDetail: View {
-  static let batchNote =
-    "With Workroom's extension, Oh My Pi waits for the full task before starting any subagent "
-    + "in a batch."
+  static let extensionNote =
+    "In Workroom, Oh My Pi waits for the full batch before starting subagents. "
+    + "In other terminals, the extension keeps the current Pi or Oh My Pi transcript open "
+    + "read-only so you don't resume it twice."
   static let hooksDescription =
     "Workroom's hooks tell the Agents tab what \(CodingAgent.namesWithAnd) are doing on this "
-    + "Mac and every host. \(batchNote)"
+    + "Mac and every host. \(extensionNote)"
   static let codexReviewNote =
     "Codex asks you to review new hooks once: run /hooks in Codex and approve Workroom's."
   /// Who else on this Mac uses the hooks (`otherOwners`), or nil for no one.

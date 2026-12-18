@@ -245,7 +245,9 @@ Features that are still being built. They're experimental, so they may change or
 
 Workroom's hooks tell the Agents tab what Claude Code and Codex are doing, including the current tool, subagents and last prompt. Once Agents is on, the Agents tab offers to install them. **Install** there or in Settings ▸ Labs installs them on this Mac now and on each remote host as Workroom connects to it. × dismisses the offer. It comes back only if the hooks are removed.
 
-Nightly only. **Install** covers all supported programs at once. It also installs a shared extension for Pi and Oh My Pi with `pi install` and `omp plugin install`. The extension reports what both programs are doing and lets you [answer Oh My Pi approvals](agents-view.md#answer-a-coding-agents-request). With the extension active in a Workroom terminal, Oh My Pi waits for the full batch of tasks before starting any of its subagents. They can still run in parallel.
+Nightly only. **Install** covers all supported programs at once. It also installs a shared extension for Pi and Oh My Pi with `pi install` and `omp plugin install`. In Workroom terminals, the extension reports what both programs are doing and lets you [answer Oh My Pi approvals](agents-view.md#answer-a-coding-agents-request). Oh My Pi waits for the full batch of tasks before starting any of its subagents. They can still run in parallel.
+
+In other terminals, the extension keeps a reopened transcript open read-only so Workroom can list it under [Running elsewhere](agents-view.md#running-elsewhere). It sends no prompts, tool calls or approvals to Workroom and creates no tracking files.
 
 Workroom installs one plugin with each program's own plugin commands (`claude plugin`, `codex plugin`), which record it in their own config. It never edits your Claude Code or Codex settings files. Codex asks you to review new hooks once: run `/hooks` in Codex and approve Workroom's. Workroom updates rarely change them, so you're seldom asked again; when one does, Codex asks you to review them once more.
 

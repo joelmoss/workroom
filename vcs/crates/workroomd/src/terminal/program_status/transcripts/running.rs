@@ -28,7 +28,8 @@
 //!   with no client, or in a place where the counts differ, is `running: {}`. A client alone never marks a row whose lock isn't held. A
 //!   Codex too old to keep writer locks (no `thread-writer-locks`) gets no `running`.
 //! - **Pi and Oh My Pi**: a live owner's OSC 7577 command names its current conversation, even
-//!   after a session switch. Oh My Pi takes a lease on a session's first write
+//!   after a session switch. Outside Workroom the extension holds a read-only, nonblocking
+//!   descriptor on the reopened transcript. Oh My Pi takes a lease on a session's first write
 //!   ([`omp_lease_held`]). Pi opens its file only for a write and Node can overwrite all of argv
 //!   with `pi`: use a visible session argument, else only files in that profile and cwd written
 //!   during the process's lifetime. Don't direct the user to a guessed terminal ([`match_pi`]).
@@ -717,6 +718,7 @@ fn find_pi(
     {
         bases.insert(base.to_owned());
     }
+    let mut reports = Vec::new();
     let mut clients = Vec::new();
     for entry in table {
         if !matches!(
@@ -741,24 +743,34 @@ fn find_pi(
         // The session may have moved, and on macOS some processes hide their environment.
         if let Some(report) = resume_of(pid) {
             if let Some(target) = reported_target(program, report) {
-                clients.push((pid, target));
+                reports.push((pid, target));
             }
             // A clear means /new has left the old conversation. Don't rediscover it
             // from an earlier write by this same process.
             continue;
         }
         let env = |key: &str| process::environment_variable(entry.pid, key);
-        let Some(home) = env("HOME").filter(|home| Path::new(home).is_absolute()) else {
-            continue;
-        };
-        if has_omp && program == Program::Omp {
+        let home = env("HOME").filter(|home| Path::new(home).is_absolute());
+        if has_omp
+            && program == Program::Omp
+            && let Some(home) = &home
+        {
             // getSessionOwnersDir uses the base state root, *not* PI_CODING_AGENT_DIR.
             let config = env("PI_CONFIG_DIR").filter(|dir| !dir.is_empty());
-            bases.insert(Path::new(&home).join(config.as_deref().unwrap_or(".omp")));
+            bases.insert(Path::new(home).join(config.as_deref().unwrap_or(".omp")));
             if let Some(state) = env("XDG_STATE_HOME").filter(|dir| Path::new(dir).is_absolute()) {
                 bases.insert(Path::new(&state).join("omp"));
             }
         }
+        // Even a selected file outside this reply rules out the original argv and cwd.
+        // Keep probing leases above: omp can move to another file during a turn.
+        if let Some(path) = process::nonblocking_reader(entry.pid, |path| {
+            path.extension().is_some_and(|ext| ext == "jsonl")
+        }) {
+            clients.push((pid, PiTarget::Exact(program, path)));
+            continue;
+        }
+        let Some(home) = home else { continue };
         let Some(cwd) = process::working_directory(entry.pid) else {
             continue;
         };
@@ -787,6 +799,8 @@ fn find_pi(
         }
     }
     match_pi(rows, default, &clients, out);
+    // An external reader must not obscure the authenticated owner's terminal link.
+    match_pi(rows, default, &reports, out);
 }
 
 /// Sets each running row's `running` in `reply`, `session` from `session_of`, adding at most

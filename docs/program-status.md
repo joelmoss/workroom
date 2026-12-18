@@ -322,12 +322,18 @@ are the host's: its daemon lists them, and their resume command runs there.
     client alone never marks a row whose lock isn't held. A Codex too old to keep writer locks
     (no `thread-writer-locks`) gets no `running`.
   - Pi and Oh My Pi: in a Workroom terminal the daemon can use the live program's authenticated
-    OSC 7577 resume record (`pi --session` or `omp --restore`). The following checks also work
-    outside Workroom and need no extension.
+    OSC 7577 resume record (`pi --session` or `omp --restore`). In other terminals the
+    extension opens the selected transcript read-only with `O_NONBLOCK` and `O_NOFOLLOW`.
+    `O_APPEND` has no effect on a reader and distinguishes it from Bun's own reads.
+    It refreshes the descriptor on session changes and at the end of each Oh My Pi turn
+    (a write conflict can change the file), and closes it on shutdown. The
+    daemon checks the same user's agent descriptors against the scanned paths, without
+    taking a lock or opening a file via another process. No tool or approval hooks run
+    there. The following checks also work without the extension.
   - Oh My Pi takes a lease on the first write under `~/.omp/run/session-owners/<id>.lock`
     or `$XDG_STATE_HOME/omp/run/session-owners/<id>.lock`. It applies across agent folders.
     The daemon checks for a live owner without taking the lease. The file alone isn't evidence.
-    Outside Workroom a conversation can go undetected until Oh My Pi writes to it.
+    Without a visible descriptor a conversation can go undetected until Oh My Pi writes to it.
   - Pi has no such lease. The daemon looks for `--session` naming the file or id, or
     `--session-id`. When the arguments don't identify a conversation, the daemon checks for
     a matching agent folder and cwd and a transcript updated during the process's lifetime.

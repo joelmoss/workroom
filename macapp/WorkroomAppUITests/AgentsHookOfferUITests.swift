@@ -67,8 +67,9 @@ final class AgentsHookOfferUITests: XCTestCase {
     XCTAssertEqual(
       words(text),
       "Install Workroom's hooks to see what Claude Code, Codex, Pi and Oh My Pi are doing. "
-        + "With Workroom's extension, Oh My Pi waits for the full task before starting any "
-        + "subagent in a batch.")
+        + "In Workroom, Oh My Pi waits for the full batch before starting subagents. "
+        + "In other terminals, the extension keeps the current Pi or Oh My Pi transcript open "
+        + "read-only so you don't resume it twice.")
 
     element("agents.hookOffer.install").click()
     let done = element("agents.hookOffer.done")
