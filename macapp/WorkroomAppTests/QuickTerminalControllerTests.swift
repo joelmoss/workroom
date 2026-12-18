@@ -24,8 +24,8 @@ final class QuickTerminalControllerTests: XCTestCase {
     // No real daemon (a test surface never attaches); its first health check answered
     // already, unless a test waits on it.
     let service = PersistentSessionService(
-      probe: { _ in backend }, ownership: { _ in .notOwned })
-    if backendPrepared { _ = service.backend }
+      probe: { backend })
+    if backendPrepared { _ = service.isDaemonReady }
     controller.sessionServiceOverride = service
     // Key focus moves under the test host's feet; only the focus test opts in.
     controller.hidesWhenUnfocused = { false }

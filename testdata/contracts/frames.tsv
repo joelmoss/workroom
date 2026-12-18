@@ -6,7 +6,7 @@
 #
 # Columns, tab-separated: what decoding the frame yields, the frame in hex, its payload in hex
 # ("-" for none). The first column is the frame kind's Swift case name, or "error:<name>" for a
-# frame the decoder rejects. A kind newer than WorkroomWire (frozen at v2.0.0) is listed in the
+# frame the decoder rejects. A kind only the Rust codec recognises is listed in the
 # Swift test, which checks that WorkroomWire rejects it as unknown, as the shipped app does.
 attach	0100000000	-
 input	02000000026869	6869

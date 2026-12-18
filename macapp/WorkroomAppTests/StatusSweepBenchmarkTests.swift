@@ -103,8 +103,7 @@ final class StatusSweepBenchmarkTests: XCTestCase {
       GhosttySurfaceView(workingDirectory: cwd, spawnsSurface: false)
     }
     store.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "no sessions in status benchmark") },
-      ownership: { _ in .notOwned })
+      probe: { .unhealthy(reason: "no sessions in status benchmark") })
     let recorder = StatusProbeRecorder(script: script.path)
     store.vcsStatus.statusResolver = WorkroomStatusResolver(runner: recorder)
     return Fixture(directory: directory, store: store, recorder: recorder, project: project)

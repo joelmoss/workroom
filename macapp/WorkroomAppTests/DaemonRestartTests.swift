@@ -479,23 +479,19 @@ final class DaemonRestartTests: XCTestCase {
 
   // MARK: Which panes
 
-  /// A pane the retired Swift helper holds is not this daemon's: neither counted nor attached
-  /// again. One the daemon holds is.
-  func testOnlyPanesTheDaemonHoldsAreTheRestarts() {
-    func view(helperHoldsIt: Bool) -> GhosttySurfaceView {
-      let view = GhosttySurfaceView(
-        workingDirectory: NSTemporaryDirectory(), command: nil, spawnsSurface: false)
-      let session = UUID()
-      view.attachment.tabSessionID = { session }
-      view.attachment.service = PersistentSessionService(
-        probe: { _ in .ready(version: "test") },
-        ownership: { _ in helperHoldsIt ? .owned : .notOwned })
-      return view
-    }
-    XCTAssertNil(DaemonRestart.pane(for: view(helperHoldsIt: true)))
-    let daemons = view(helperHoldsIt: false)
-    daemons.processExitedOverrideForTesting = true
-    let pane = DaemonRestart.pane(for: daemons)
+  func testOnlyLocalDaemonPanesAreRestarted() throws {
+    let view = GhosttySurfaceView(
+      workingDirectory: NSTemporaryDirectory(), command: nil, spawnsSurface: false)
+    let service = PersistentSessionService(probe: { .ready(version: "test") })
+    view.attachment.service = service
+    let remote = try registerRemoteSession(on: service, log: "").session
+    view.attachment.tabSessionID = { remote }
+    XCTAssertNil(DaemonRestart.pane(for: view))
+
+    let local = UUID()
+    view.attachment.tabSessionID = { local }
+    view.processExitedOverrideForTesting = true
+    let pane = DaemonRestart.pane(for: view)
     XCTAssertEqual(pane?.kind, .shell)
     XCTAssertEqual(pane?.hasExited, true)
   }

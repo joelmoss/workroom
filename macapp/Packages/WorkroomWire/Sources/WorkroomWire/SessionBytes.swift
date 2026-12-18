@@ -1,4 +1,4 @@
-/// Binary writer/reader for the workroom-session protocol.
+/// Binary writer/reader for the daemon's terminal service.
 ///
 /// Inspired by Muxy's MuxySessionProtocol (MIT). Length prefixes are big-endian.
 
@@ -9,11 +9,6 @@ public struct SessionByteWriter: Sendable {
 
   public mutating func writeUInt8(_ value: UInt8) {
     bytes.append(value)
-  }
-
-  public mutating func writeUInt16(_ value: UInt16) {
-    bytes.append(UInt8(truncatingIfNeeded: value >> 8))
-    bytes.append(UInt8(truncatingIfNeeded: value))
   }
 
   public mutating func writeUInt32(_ value: UInt32) {
@@ -70,12 +65,6 @@ public struct SessionByteReader {
     try requireRemaining(1)
     defer { offset += 1 }
     return bytes[offset]
-  }
-
-  public mutating func readUInt16() throws -> UInt16 {
-    try requireRemaining(2)
-    defer { offset += 2 }
-    return UInt16(bytes[offset]) << 8 | UInt16(bytes[offset + 1])
   }
 
   public mutating func readUInt32() throws -> UInt32 {

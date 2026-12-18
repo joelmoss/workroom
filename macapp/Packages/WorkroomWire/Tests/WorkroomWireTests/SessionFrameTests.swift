@@ -3,26 +3,6 @@ import XCTest
 @testable import WorkroomWire
 
 final class SessionFrameTests: XCTestCase {
-  func testRoundTripsAttachPayload() throws {
-    let identifier = try XCTUnwrap(
-      SessionIdentifier(uuidString: "3f2504e0-4f89-11d3-9a0c-0305e82c3301"))
-    let request = SessionAttachRequest(
-      identifier: identifier,
-      columns: 80,
-      rows: 24,
-      workingDirectory: "/tmp",
-      command: "",
-      shell: "/bin/zsh",
-      resourcesDirectory: "/resources",
-      environment: [SessionEnvironmentEntry(key: "FOO", value: "bar")],
-      metadata: [SessionEnvironmentEntry(key: SessionMetadataKey.title, value: "Term")])
-    let frame = SessionFrame(kind: .attach, payload: request.encoded())
-    var decoder = SessionFrameDecoder()
-    decoder.push(frame.encoded())
-    let decoded = try XCTUnwrap(decoder.next())
-    XCTAssertEqual(try SessionAttachRequest.decode(decoded.payload), request)
-  }
-
   func testRejectsUnknownKind() {
     var decoder = SessionFrameDecoder()
     decoder.push([0xFF, 0, 0, 0, 0])

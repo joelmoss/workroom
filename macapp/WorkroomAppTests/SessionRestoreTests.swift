@@ -205,7 +205,7 @@ final class SessionRestoreTests: XCTestCase {
   func testACommandFinishingWhileOtherPanesRecoverStaysFinished() async {
     let sessions = makeSessions()
     sessions.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated recovery test") }, ownership: { _ in .notOwned })
+      probe: { .unhealthy(reason: "isolated recovery test") })
     sessions.makeView = { _, cwd, _ in
       GhosttySurfaceView(workingDirectory: cwd, spawnsSurface: false)
     }

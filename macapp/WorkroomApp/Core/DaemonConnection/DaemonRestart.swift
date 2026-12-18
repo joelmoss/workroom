@@ -84,8 +84,7 @@ struct DaemonRestartPlan: Equatable {
 /// exited attach again: a live one is still attached, or (on `started`) a fallback shell that
 /// attaching again would kill. A run tab is never attached again: its run already shows stopped
 /// (`markRunExited`), and attaching would replace its last output with the daemon's ended notice.
-/// A pane on a remote host, or one the retired Swift helper holds, is never touched: this restarts
-/// this Mac's daemon only.
+/// Restarting this Mac's daemon never touches a pane on a remote host.
 @MainActor
 final class DaemonRestart: ObservableObject {
   /// Where the restart was asked for: the menu shows it in an alert, Settings in its row.
@@ -384,10 +383,7 @@ extension DaemonRestart {
   /// would.
   static let liveRunner: Runner = { endSessions in
     let socket = try await MainActor.run {
-      if let live = PersistentSessionService.shared.existingSocketPath(for: .daemon) {
-        return live
-      }
-      return try PersistentSessionPaths.resolveSocketPath(backend: .daemon)
+      try PersistentSessionPaths.resolveSocketPath()
     }
     return try await WorkroomCLI.shared.daemonRestart(socket: socket, endSessions: endSessions)
   }
@@ -398,13 +394,11 @@ extension DaemonRestart {
   }
 
   /// The pane `view` is to a restart of this Mac's daemon, nil when the restart doesn't touch it:
-  /// torn down, without a session, on a remote host, or held by the retired Swift helper. Its
-  /// owner is the one its attach already resolved and remembered (`backend(forSession:)`).
+  /// torn down, without a session, on a remote host, or using a fallback shell.
   static func pane(for view: GhosttySurfaceView) -> DaemonRestartPane? {
     let attachment = view.attachment
     guard !view.isTornDown, let session = attachment.sessionID,
-      !attachment.service.isRemote(session),
-      attachment.service.backend(forSession: session) == .daemon
+      !attachment.service.isRemote(session), attachment.service.isDaemonReady
     else { return nil }
     let kind: DaemonRestartPane.Kind
     if view.isRunSession {
@@ -457,14 +451,14 @@ extension DaemonRestart {
   static let liveStatus: @Sendable () async -> Int32? = {
     guard
       let socket = await MainActor.run(body: {
-        PersistentSessionService.shared.existingSocketPath(for: .daemon)
+        PersistentSessionService.shared.existingSocketPath
       })
     else { return nil }
     return try? await runBlocking { peerPID(socket: socket) }
   }
 
   nonisolated static func peerPID(socket: String) -> Int32? {
-    guard var address = PersistentSessionControlClient.address(for: socket) else { return nil }
+    guard var address = PersistentSessionPaths.address(for: socket) else { return nil }
     let descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
     guard descriptor >= 0 else { return nil }
     defer { close(descriptor) }

@@ -399,10 +399,9 @@ final class HostStreamTests: XCTestCase {
   @MainActor
   func testARemoteSessionIsRoutedToItsDriverNotALocalHelper() async throws {
     let service = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "none here") },
-      ownership: { _ in
-        XCTFail("a local helper was asked about a remote session")
-        return .notOwned
+      probe: {
+        XCTFail("a remote session must not probe the local daemon")
+        return .notBundled
       })
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString)
@@ -418,7 +417,7 @@ final class HostStreamTests: XCTestCase {
     service.registerRemoteSession(
       session, on: .remote(host), via: driver, workingDirectory: "/home/w")
 
-    XCTAssertEqual(service.confirmBeforeAttach(sessionID: session, wasRestored: true), .attachable)
+    XCTAssertFalse(service.willReplaceRestoredSession(session, wasRestored: true))
     let command = try XCTUnwrap(service.attachCommand(forSession: session, restored: true))
     XCTAssertTrue(command.contains("/usr/bin/ssh"), command)
     XCTAssertTrue(command.contains("--no-create"), command)
@@ -432,7 +431,7 @@ final class HostStreamTests: XCTestCase {
     XCTAssertTrue(notice.hasPrefix("/bin/sh -c "), notice)
     XCTAssertTrue(notice.contains("Could not reach this terminal"), notice)
 
-    // Closing it reaches no local helper (the ownership closure above fails the test if asked).
+    // Closing it reaches no local helper (the probe above fails the test if asked).
     // This service's host never acknowledges a kill, so the session is reported not killed.
     let killed = await service.endSession(sessionID: session)
     XCTAssertFalse(killed)
@@ -452,10 +451,9 @@ final class HostStreamTests: XCTestCase {
     var ended: [(UUID, HostID)] = []
     var reachable = false
     let service = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "none here") },
-      ownership: { _ in
-        XCTFail("a local helper was asked about a remote session")
-        return .notOwned
+      probe: {
+        XCTFail("a remote session must not probe the local daemon")
+        return .notBundled
       },
       endRemote: { session, onHost in
         ended.append((session, onHost))
@@ -491,7 +489,7 @@ final class HostStreamTests: XCTestCase {
     var most: [HostID: Int] = [:]
     var asked = 0
     let service = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "none here") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "none here") },
       endRemote: { _, host in
         asked += 1
         let first = asked == 1

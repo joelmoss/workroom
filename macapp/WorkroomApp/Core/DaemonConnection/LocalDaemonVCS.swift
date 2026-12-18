@@ -21,10 +21,10 @@ actor LocalDaemonVCS {
   init(
     manager: HostConnectionManager = .shared,
     resolveSocketPath: @escaping @Sendable () throws -> String = {
-      try PersistentSessionPaths.resolveSocketPath(backend: .daemon)
+      try PersistentSessionPaths.resolveSocketPath()
     },
     binaryURL: @escaping @Sendable () -> URL? = {
-      PersistentSessionPaths.binaryURL(for: .daemon)
+      PersistentSessionPaths.binaryURL()
     }
   ) {
     self.manager = manager

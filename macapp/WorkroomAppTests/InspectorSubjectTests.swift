@@ -42,7 +42,7 @@ final class InspectorSubjectTests: XCTestCase {
   /// A session service with no helper, whose retag of a moved terminal succeeds.
   private func retaggingService() -> PersistentSessionService {
     PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       retag: { _, _ in true })
   }
 

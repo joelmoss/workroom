@@ -108,8 +108,8 @@ final class GlassOtherWindowsTests: XCTestCase {
     }
     // No real daemon; its first health check already answered, so the summon is now.
     let service = PersistentSessionService(
-      probe: { _ in .notBundled }, ownership: { _ in .notOwned })
-    _ = service.backend
+      probe: { .notBundled })
+    _ = service.isDaemonReady
     controller.sessionServiceOverride = service
     controller.hidesWhenUnfocused = { false }
     defer { controller.close() }
@@ -187,8 +187,8 @@ final class GlassOtherWindowsTests: XCTestCase {
       GhosttySurfaceView(workingDirectory: $0, command: $1, spawnsSurface: false)
     }
     let service = PersistentSessionService(
-      probe: { _ in .notBundled }, ownership: { _ in .notOwned })
-    _ = service.backend
+      probe: { .notBundled })
+    _ = service.isDaemonReady
     controller.sessionServiceOverride = service
     controller.hidesWhenUnfocused = { false }
     defer { controller.close() }

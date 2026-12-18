@@ -38,7 +38,7 @@ final class StandaloneTerminalTests: XCTestCase {
     store.terminals.recency = SwitcherRecency()
     // No daemon behind these panes: every retag succeeds.
     store.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       retag: { _, _ in true })
     return store
   }

@@ -44,18 +44,8 @@ final class DaemonControlClientTests: XCTestCase {
     XCTAssertEqual(try SessionDescriptor.decodeList([0, 0, 0, 0]).count, 0)
   }
 
-  // MARK: - Routing
-
-  /// Both clients satisfy one protocol, so every caller in `PersistentSessionService` is
-  /// backend-agnostic. If this stops compiling, a branch has crept back in.
-  func testBothBackendsSatisfyOneControlPlane() {
-    let clients: [any SessionControlPlane] = [
-      PersistentSessionControlClient(socketPath: "/tmp/nonexistent.sock"),
-      DaemonControlClient(socketPath: "/tmp/nonexistent.sock"),
-    ]
-    // Nothing is listening, so both must report empty rather than hang or crash.
-    for client in clients {
-      XCTAssertTrue(client.list().isEmpty)
-    }
+  func testAnAbsentDaemonListsNoSessions() {
+    let path = NSTemporaryDirectory() + UUID().uuidString
+    XCTAssertTrue(DaemonControlClient(socketPath: path).list().isEmpty)
   }
 }

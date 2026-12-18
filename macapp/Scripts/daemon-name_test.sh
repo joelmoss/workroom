@@ -29,8 +29,7 @@ hits="$(git -C "$ROOT" grep --no-color -n -I -E 'wr-agen|wr_agen|WR_AGEN|WR-AGEN
   ':!macapp/Scripts/stop-dev-app_test.sh' \
   ':!macapp/Scripts/sweep-dev-orphans.sh' \
   ':!macapp/Scripts/sweep-dev-orphans_test.sh' \
-  ':!macapp/WorkroomApp/Core/Terminal/Session/PersistentSessionPaths.swift' \
-  ':!macapp/WorkroomApp/Core/Terminal/Session/SessionBackend.swift' |
+  ':!macapp/WorkroomApp/Core/Terminal/Session/PersistentSessionPaths.swift' |
   grep -v -E '^[^:]+:[0-9]+:- #[0-9]+: "')"
 
 if [ -n "$hits" ]; then

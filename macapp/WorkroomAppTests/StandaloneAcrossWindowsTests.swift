@@ -27,7 +27,7 @@ final class StandaloneAcrossWindowsTests: XCTestCase {
     store.terminals.recordUnrecognizedTool = { _ in }
     store.terminals.recency = SwitcherRecency()
     store.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       retag: { _, _ in true })
     let window = NSWindow()
     windows.append(window)

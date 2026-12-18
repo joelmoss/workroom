@@ -1,5 +1,19 @@
-# WorkroomWire is frozen, and the attach-only `workroom-session` shim stays until at least 2027
+# Retire the v2.0.0 session helper client and lift the WorkroomWire freeze
 
-The session wire package is frozen byte for byte: its one real peer is the Swift helper a v2.0.0 app left running, which can never be rebuilt to match a change. The Swift attach client and its pinned v2.0.0 binary fixture stay in the tree, and `SessionShimCompatibilityTests` runs that binary. Deleting early would strand exactly the users the shim was added for, and nothing signals when that population reaches zero, so retirement is a judgement call not due before 2027.
+Decision, 2026-12-18. Workroom no longer attaches to terminals held by the legacy Swift session
+helper. We removed the `workroom-session` client, its pinned v2.0.0 fixture, the compatibility tests
+and the Sentry event. `WorkroomWire` can change again. Its frames still have to agree with the Rust
+daemon under [ADR 0005](0005-wire-frame-duplicated.md).
 
-Source: [`macapp/Packages/WorkroomWire/Package.swift`](../../macapp/Packages/WorkroomWire/Package.swift) (header comment), the open `TODOS.md` entry "Retire the attach-only `workroom-session` shim".
+We originally froze the wire and planned to keep the client until at least 2027. An older helper
+could not change its protocol or hand a running shell to the daemon. Removing the client would
+leave anyone still using that helper unable to reattach.
+
+On November 8 we replaced the date with a measure of actual use. [#610](https://github.com/joelmoss/workroom/pull/610)
+reported one event per launch that used the client. Stable v3.0.0 shipped it on November 11.
+On December 18, Sentry showed no such events in the preceding 37 days. Both Stable and Nightly
+reported other events during that period. That met the agreed threshold, though it cannot rule
+out unreported use.
+
+Source: [the retirement decision in #591](https://github.com/joelmoss/workroom/issues/591#issuecomment-7856300733).
+The older daemon socket and v2.1.0 fixture are a separate decision under #526.

@@ -86,7 +86,6 @@ final class ProcessEnvironmentTests: XCTestCase {
     let relay = "/Applications/Workroom.app/Contents/Resources/workroom"
     for buffer in [
       procargs(["-\(relay)", "attach", "--no-create"], environment: [], path: relay),
-      procargs(["-workroom-session", "attach"], environment: [], path: "/bin/workroom-session"),
       procargs(
         ["/bin/bash", "--noprofile", "--norc", "-c", "exec -l \(relay) attach"],
         environment: [], path: "/bin/bash"),

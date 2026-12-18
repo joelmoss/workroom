@@ -85,7 +85,7 @@ make_bundle() {
 EOF
   # From the probed copy, not from `$SLEEP` — see `runnable` above for why a plain copy is not
   # guaranteed to execute. An embedded signature travels with the bytes, so copying it is enough.
-  for exe in "Workroom Dev" workroomd workroom-session; do
+  for exe in "Workroom Dev" workroomd wr-agent; do
     cp "$SLEEP_COPY" "$app/Contents/MacOS/$exe"
   done
 }
@@ -125,7 +125,7 @@ make_bundle "$TMP/other" "com.developwithstyle.workroom.dev.wr-quiet-fern-0a1b2c
 THIS="$TMP/this/Workroom Dev.app/Contents/MacOS"
 spawn "$THIS/Workroom Dev" 301; this_app=$spawned
 spawn "$THIS/workroomd" 302; this_agent=$spawned
-spawn "$THIS/workroom-session" 303; this_daemon=$spawned
+spawn "$THIS/wr-agent" 303; this_wr_agent=$spawned
 spawn "$TMP/xcode/Workroom Dev.app/Contents/MacOS/Workroom Dev" 304; xcode_app=$spawned
 spawn "$TMP/other/Workroom Dev.app/Contents/MacOS/Workroom Dev" 305; other_app=$spawned
 spawn "$TMP/other/Workroom Dev.app/Contents/MacOS/workroomd" 306; other_agent=$spawned
@@ -142,7 +142,7 @@ if [ $status -ne 0 ]; then
 fi
 expect_dead "$this_app" "this checkout's app"
 expect_dead "$this_agent" "this checkout's workroomd"
-expect_dead "$this_daemon" "this checkout's workroom-session"
+expect_dead "$this_wr_agent" "this checkout's wr-agent"
 expect_dead "$xcode_app" "another copy with the same bundle id"
 expect_alive "$other_app" "another workroom's app (different bundle id)"
 expect_alive "$other_agent" "another workroom's workroomd (different bundle id)"
@@ -152,8 +152,8 @@ case "$out" in
   *) echo "FAIL: no notice for the stopped workroomd; got: $out"; fails=$((fails + 1)) ;;
 esac
 case "$out" in
-  *"Stopping persisted Workroom Dev workroom-session"*) ;;
-  *) echo "FAIL: no notice for the stopped workroom-session; got: $out"; fails=$((fails + 1)) ;;
+  *"Stopping persisted Workroom Dev wr-agent"*) ;;
+  *) echo "FAIL: no notice for the stopped wr-agent; got: $out"; fails=$((fails + 1)) ;;
 esac
 
 # Nothing of this identity running: quiet success.

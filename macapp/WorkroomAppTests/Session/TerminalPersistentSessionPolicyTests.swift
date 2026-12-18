@@ -37,14 +37,7 @@ final class TerminalPersistentSessionPolicyTests: XCTestCase {
         isFixture: false))
   }
 
-  /// REGRESSION, and the reason `hasExistingSession` exists.
-  ///
-  /// `isAvailable` answers for the backend a NEW session would go to. A RESTORED pane already has
-  /// an id naming a session some helper may still be holding, and running that id through the same
-  /// gate discarded it before anything could ask who owned it — so an unhealthy daemon silently
-  /// stranded every session the Swift helper was still holding, one layer above the fix that was
-  /// supposed to prevent exactly that. Keeping the id is safe: if nothing can attach to it,
-  /// `attachCommand` returns nil and the pane opens a plain shell anyway.
+  /// Keep the restored id through a failed probe so the pane can reattach later.
   func testARestoredSessionSurvivesAnUnavailableHelper() {
     XCTAssertTrue(
       TerminalPersistentSessionPolicy.usesPersistentSession(

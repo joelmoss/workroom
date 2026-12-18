@@ -109,8 +109,8 @@ app by name, since every workroom's app, test host and XCUITest app is called "W
   Swift 6 language mode with its own tests, run by `make app-package-test` rather than
   `make app-test`. A file that names a package's type imports that package itself; nothing
   re-exports one. A package depends on Foundation (AppKit and SwiftUI too, for `DesignSystem`), its
-  own pins and lower packages, never on the app. `WorkroomWire` is the frozen session codec: see
-  its `Package.swift` before changing it. Test fixtures that a package's tests and the app's
+  own pins and lower packages, never on the app. `WorkroomWire` shares its frame contract with
+  the Rust daemon (ADR 0005). Test fixtures that a package's tests and the app's
   hosted tests share live in a test-support library of that package, imported by tests only:
   `DaemonConnectionTestSupport` (`FakeDaemon`, `EchoServer`, `TCPClient`). It imports nothing of
   its own package, so the hosted test bundle never holds a second copy of the package's types.

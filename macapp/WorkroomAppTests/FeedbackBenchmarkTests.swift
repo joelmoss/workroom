@@ -42,19 +42,19 @@ final class FeedbackBenchmarkTests: XCTestCase {
       await bell?.value
       probes.append(
         timing {
-          XCTAssertTrue(SessionBackendProbe.probe(.daemon).isReady, "measure the bundled daemon")
+          XCTAssertTrue(SessionBackendProbe.probe().isReady, "measure the bundled daemon")
         })
       let service = PersistentSessionService(
-        probe: { _ in
+        probe: {
           Thread.sleep(forTimeInterval: 0.2)
           return .ready(version: "delayed fixture")
-        }, ownership: { _ in .notOwned })
-      slowProbes.append(timing { XCTAssertEqual(service.backend, .daemon) })
+        })
+      slowProbes.append(timing { XCTAssertTrue(service.isDaemonReady) })
       let prepared = PersistentSessionService(
-        probe: { _ in
+        probe: {
           Thread.sleep(forTimeInterval: 0.2)
           return .ready(version: "delayed fixture")
-        }, ownership: { _ in .notOwned })
+        })
       let preparationWall = DispatchTime.now().uptimeNanoseconds
       let preparationCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
       let preparationPulse = Task { @MainActor in
@@ -67,7 +67,7 @@ final class FeedbackBenchmarkTests: XCTestCase {
         "wall_ms": Double(DispatchTime.now().uptimeNanoseconds - preparationWall) / 1_000_000,
       ])
       preparationMainTurn.append(await preparationPulse.value)
-      preparedAccess.append(timing { XCTAssertEqual(prepared.backend, .daemon) })
+      preparedAccess.append(timing { XCTAssertTrue(prepared.isDaemonReady) })
       try await Task.sleep(for: .milliseconds(600))
     }
     try BenchmarkFixtures.write(

@@ -34,8 +34,8 @@ final class QuickTerminalRestoreTests: XCTestCase {
       GhosttySurfaceView(workingDirectory: $0, command: $1, spawnsSurface: false)
     }
     let service = PersistentSessionService(
-      probe: { _ in .notBundled }, ownership: { _ in .notOwned })
-    _ = service.backend
+      probe: { .notBundled })
+    _ = service.isDaemonReady
     controller.sessionServiceOverride = service
     controller.hidesWhenUnfocused = { false }
     controller.recoverSessions = { _, _ in }

@@ -199,7 +199,7 @@ final class DaemonHarness {
     // These are host-based tests, so `Bundle.main` is the app itself and the daemon is the one
     // binary the build phase embedded (ADR 0078): the same place `PersistentSessionPaths
     // .binaryURL(for:)` looks.
-    if let embedded = PersistentSessionPaths.binaryURL(for: .daemon) { return embedded }
+    if let embedded = PersistentSessionPaths.binaryURL() { return embedded }
     throw NSError(
       domain: "DaemonHarness", code: 2,
       userInfo: [

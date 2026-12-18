@@ -3,39 +3,15 @@ import Darwin
 import Foundation
 import WorkroomWire
 
-/// The control-plane client for `workroomd`, which wraps the same `SessionFrame`s the Swift helper
-/// uses inside a versioned envelope.
-///
-/// Two differences from `PersistentSessionControlClient`, and only two — the frames and their
-/// payloads are identical, which is the point of having the daemon emit the descriptor format the
-/// app already decodes:
-///
-/// 1. **A greeting is exchanged first.** Both sides send `Hello` and take the lower protocol
-///    version. That is what lets a newer app talk to a daemon left running on a machine that has
-///    been asleep, rather than replacing it and killing the terminals it is holding.
-/// 2. **Every frame travels inside an envelope** carrying a service and a stream id, because one
-///    connection will later carry VCS, file and status traffic alongside the terminal.
-/// What the app needs from a session helper's control plane, regardless of which one is running.
-///
-/// Both backends answer with the same `SessionDescriptor` payloads — the daemon emits the wire
-/// format the app already decodes — so only the framing differs and callers never branch.
-protocol SessionControlPlane {
-  func list() -> [SessionDescriptor]
-  func info(identifier: SessionIdentifier) -> SessionDescriptor?
-  /// Whether this helper holds the session, **distinguishing "it said no" from "it never
-  /// answered"** — which `info` cannot, because it returns nil for both.
-  ///
-  /// On the protocol rather than on one client because BOTH helpers create-on-attach: the helper's
-  /// `handleAttach` ends in `create(request:connection:)` and the daemon's is guarded only by
-  /// `sessions.contains(id)` (`serve.rs`). Asking only the helper closed the substitution hole on
-  /// the backend being retired and left it open on the one that owns every new session.
-  func ownership(identifier: SessionIdentifier) -> SessionOwnership
-  func kill(identifier: SessionIdentifier) -> Bool
+/// A failed lookup is distinct from a daemon that answered without naming this session.
+enum SessionOwnership {
+  case owned
+  case notOwned
+  case unreachable
 }
 
-extension PersistentSessionControlClient: SessionControlPlane {}
-
-struct DaemonControlClient: SessionControlPlane {
+/// One control request per connection to this Mac's daemon.
+struct DaemonControlClient {
   let socketPath: String
 
   func list() -> [SessionDescriptor] {
@@ -96,15 +72,7 @@ struct DaemonControlClient: SessionControlPlane {
     // Before `connect`, not after: see `DaemonClient.noSignalOnWrite`.
     DaemonClient.noSignalOnWrite(descriptor)
 
-    var address = sockaddr_un()
-    address.sun_family = sa_family_t(AF_UNIX)
-    let pathBytes = Array(socketPath.utf8)
-    // `sun_path` is 104 bytes and must stay NUL-terminated, so the longest usable path is 103.
-    // Truncating would connect to a DIFFERENT socket rather than fail, so refuse instead.
-    guard pathBytes.count < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
-    withUnsafeMutableBytes(of: &address.sun_path) { raw in
-      raw.copyBytes(from: pathBytes)
-    }
+    guard var address = PersistentSessionPaths.address(for: socketPath) else { return nil }
     let size = socklen_t(MemoryLayout<sockaddr_un>.size)
     let connected = withUnsafePointer(to: &address) { pointer in
       pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { rebound in

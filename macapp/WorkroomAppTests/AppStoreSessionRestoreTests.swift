@@ -83,12 +83,12 @@ final class AppStoreSessionRestoreTests: XCTestCase {
       GhosttySurfaceView(workingDirectory: cwd, command: command, spawnsSurface: false)
     }
     store.terminals.sessionService = PersistentSessionService(
-      probe: { _ in
+      probe: {
         XCTAssertFalse(
           Thread.isMainThread, "the first backend probe must not freeze session restore")
         Thread.sleep(forTimeInterval: 0.2)
         return .ready(version: "delayed fixture")
-      }, ownership: { _ in .notOwned })
+      })
     defer { Task { await store.terminals.reapAll() } }
     store.claimSessionIfNeeded()
     await store.bootstrap(restore: true)

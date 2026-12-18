@@ -24,7 +24,7 @@ final class ApplicationSupportTests: XCTestCase {
     let home = FileManager.default.temporaryDirectory
       .appendingPathComponent(String(UUID().uuidString.prefix(8)), isDirectory: true)
     defer { try? FileManager.default.removeItem(at: home) }
-    let socket = try PersistentSessionPaths.preferredSocketPath(home: home.path, backend: .daemon)
+    let socket = try PersistentSessionPaths.preferredSocketPath(home: home.path)
     XCTAssertTrue(
       socket.hasPrefix(home.appendingPathComponent("Library/Application Support/").path), socket)
     XCTAssertTrue(socket.hasSuffix("/sessions/workroomd"), socket)

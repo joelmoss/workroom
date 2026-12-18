@@ -75,7 +75,7 @@ final class FollowedResolveCostTests: XCTestCase {
     store.terminals.recordUnrecognizedTool = { _ in }
     store.terminals.recency = SwitcherRecency()
     store.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       retag: { _, _ in true })
     store.inspectorVisibleOverrideForTesting = true
     store.isolatesInspectorSectionForTesting = true

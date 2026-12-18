@@ -18,35 +18,6 @@ final class SessionRestoreBenchmarkTests: XCTestCase {
     }
   }
 
-  func testStaleSocketCost() throws {
-    try XCTSkipUnless(
-      ProcessInfo.processInfo.environment["WORKROOM_BENCH"] == "1",
-      "benchmark: run make app-bench-restore")
-    let directory = URL(fileURLWithPath: "/tmp/wr-stale-\(UUID().uuidString.prefix(8))")
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let path = directory.appendingPathComponent("session.sock").path
-    let listener = try UnixSocketListener.listen(at: path)
-    close(listener)
-    let client = PersistentSessionControlClient(socketPath: path)
-    let ids = (0..<16).map { _ in SessionIdentifier(UUID()) }
-    var samples: [Double] = []
-    for _ in 0..<5 {
-      let start = DispatchTime.now().uptimeNanoseconds
-      for id in ids {
-        XCTAssertTrue(FileManager.default.fileExists(atPath: path))
-        guard case .notOwned = client.ownership(identifier: id) else {
-          return XCTFail("a stale socket must be a definitive no")
-        }
-      }
-      samples.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
-    }
-    try BenchmarkFixtures.write(
-      ["probes_per_sample": ids.count, "elapsed_ms": samples],
-      to: BenchmarkFixtures.reportURL(named: "session-restore").appendingPathExtension("stale.json")
-    )
-  }
-
   func testHiddenRestoreAndFirstMount() async throws {
     try XCTSkipUnless(
       ProcessInfo.processInfo.environment["WORKROOM_BENCH"] == "1",
@@ -61,8 +32,7 @@ final class SessionRestoreBenchmarkTests: XCTestCase {
       let sessions = TerminalPanes()
       sessions.recency = SwitcherRecency()
       sessions.sessionService = PersistentSessionService(
-        probe: { _ in .unhealthy(reason: "owned restore benchmark") },
-        ownership: { _ in .notOwned })
+        probe: { .unhealthy(reason: "owned restore benchmark") })
       sessions.makeView = { _, cwd, _ in
         let script =
           "printf '%s\\n' \"$$\" >> "

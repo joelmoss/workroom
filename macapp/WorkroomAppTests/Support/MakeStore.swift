@@ -21,7 +21,7 @@ func makeStore(_ projects: [Project]) -> AppStore {
 @MainActor
 func isolatedPaneSessionService() -> PersistentSessionService {
   PersistentSessionService(
-    probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned })
+    probe: { .unhealthy(reason: "isolated") })
 }
 
 /// A window's panes that touch nothing app-wide: no helper (so a new pane gets no session of its

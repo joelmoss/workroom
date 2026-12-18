@@ -48,7 +48,7 @@ final class AgentsTabTests: XCTestCase {
     store.terminals.recordUnrecognizedTool = { _ in }
     store.terminals.recency = SwitcherRecency()
     store.terminals.sessionService = PersistentSessionService(
-      probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+      probe: { .unhealthy(reason: "isolated") },
       retag: { _, _ in true })
     store.agentsLab = lab
     store.agentsDirectory = AgentsDirectory()
@@ -449,7 +449,7 @@ final class AgentsTabTests: XCTestCase {
     let panel = makeQuickTerminalHost(
       notifications: registry.notifications,
       service: PersistentSessionService(
-        probe: { _ in .unhealthy(reason: "isolated") }, ownership: { _ in .notOwned },
+        probe: { .unhealthy(reason: "isolated") },
         retag: { _, _ in true }),
       section: section)
     panel.terminals.addAgentsTab(for: panel.target)

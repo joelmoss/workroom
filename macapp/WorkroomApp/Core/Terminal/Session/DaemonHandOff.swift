@@ -91,8 +91,8 @@ enum DaemonHandOff {
   /// `binary` and `socket` default to this app's; a test passes its own, and awaits the task.
   @MainActor @discardableResult
   static func start(
-    binary: URL? = PersistentSessionPaths.binaryURL(for: .daemon),
-    socket: String? = PersistentSessionService.shared.existingSocketPath(for: .daemon),
+    binary: URL? = PersistentSessionPaths.binaryURL(),
+    socket: String? = PersistentSessionService.shared.existingSocketPath,
     delays: [TimeInterval] = retryDelays
   ) -> Task<[String], Never>? {
     guard let binary, let socket else { return nil }
@@ -172,7 +172,7 @@ enum DaemonHandOff {
   /// for it (`KERN_PROCARGS2`). That survives the file being moved or deleted, where the file's own
   /// path (`proc_pidpath`) reads as missing. Nil when either can't be read.
   static func runningExecutable(socket: String) -> String? {
-    guard var address = PersistentSessionControlClient.address(for: socket) else { return nil }
+    guard var address = PersistentSessionPaths.address(for: socket) else { return nil }
     let descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
     guard descriptor >= 0 else { return nil }
     defer { close(descriptor) }

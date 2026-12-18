@@ -272,8 +272,7 @@ public final class DaemonClient: @unchecked Sendable {
       // Rethrown as `connectionLost`, not wrapped. `LocalDaemonVCS` catches exactly this case to
       // spawn workroomd and retry, and flattening it into `serviceUnavailable` routed a dropped
       // handshake around that recovery entirely — leaving the VCS service dead until the app was
-      // restarted, over a stale socket, which is the common case rather than an exotic one (the
-      // daemon leaves `session.sock` behind on any `pkill`).
+      // restarted, over a stale socket left behind after a crash.
       //
       // Only this case. A handshake that times out against a HUNG daemon (`.requestTimedOut` — which
       // is the reason that case exists; it used to arrive here as `.connectionLost` and take the

@@ -43,8 +43,7 @@ final class PaneSessionAttachment {
   /// `TerminalPanes` points this at when it makes the tab. Read by the tab's id from the app's tab
   /// records, so it follows the tab through a move between windows. Nil for a surface no tab owns.
   var tabSessionID: @MainActor () -> UUID? = { nil }
-  /// Daemon session this pane attaches to: its tab's, never a copy. When set and the helper is
-  /// available, the surface launches `workroom-session attach` instead of a login shell.
+  /// Daemon session this pane attaches to: its tab's, never a copy.
   var sessionID: UUID? { tabSessionID() }
   /// Whether `sessionID` was carried over from a previous launch rather than minted for this pane.
   /// Only a restored id can name a session that has since died, and only a restored id is
@@ -209,13 +208,6 @@ final class PaneSessionAttachment {
     }
     let restored = isRestored || resuming != nil
 
-    // Ask the retired Swift helper once more, before committing to an attach, whether it still holds
-    // this. It CREATES a session on attach for an id it does not hold, so a cached ownership answer
-    // that has outlived its session would turn a reattach into a brand new shell with nothing to
-    // mark it as one. A lost one drops its cached owner, so the attach below re-resolves to the
-    // daemon, whose `--no-create` attach shows the session ended and starts a new one in its place.
-    // See `confirmBeforeAttach`.
-    service.confirmBeforeAttach(sessionID: sessionID, wasRestored: restored)
     // A run session that is gone is never replaced (#522, D2): its tab says the run ended. Any
     // other gone session is made again, running its tab's resume record in its folder when it has
     // one (ADR 0082, #825), which the relay is handed in a file; else it is a new shell. Its
@@ -250,13 +242,7 @@ final class PaneSessionAttachment {
       resumeFile = file
       offerResume(of: record.displayName, boot: record.boot)
     }
-    // Deliberately NOT gated on `PersistentSessionService.isAvailable`, and
-    // `PersistentSessionAttachGateTests` fails if that is ever reintroduced. `isAvailable` answers
-    // for the backend a NEW session would go to, so it goes false whenever the daemon is unhealthy
-    // — which is precisely when a session the retired Swift helper still holds most needs reaching.
-    // Gating here rejected those panes before `attachCommand` could route them, defeating the
-    // attach-only client in its own use case. `attachCommand(forSession:)` already answers nil when
-    // the owning backend has no binary, so the global check bought nothing on this path.
+    // Remote panes use their host's driver even when the local daemon is unavailable.
     guard
       let attach = service.attach(
         forSession: sessionID, restored: restored, by: token)
@@ -267,7 +253,7 @@ final class PaneSessionAttachment {
       Self.logger.error(
         """
         persistent session \(sessionID.uuidString, privacy: .public) unavailable \
-        (no owning helper resolved); falling back to a plain shell
+        (local daemon unavailable); falling back to a plain shell
         """)
       // No relay will claim it.
       if let resumeFile { unlink(resumeFile) }

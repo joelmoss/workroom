@@ -22,7 +22,7 @@ final class QuickTerminalPanesTests: XCTestCase {
     sessions.resolveBranch = { "branch\($0)" }
     // No real daemon: a test surface never attaches, so no session is ever opened.
     sessions.sessionService = PersistentSessionService(
-      probe: { _ in backend }, ownership: { _ in .notOwned })
+      probe: { backend })
     if quickTerminal {
       sessions.readsPaneBranches = true
     }
