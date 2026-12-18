@@ -124,6 +124,7 @@ struct WorkroomApp: App {
     // window gets `.launch` (restores the saved selection).
     WindowGroup(for: WindowSeed.self) { $seed in
       RootWindow(seed: seed ?? .launch)
+        .dashboardVisibility(codingAgentUsage)
         .background(
           WindowDisplayObserver {
             didDisplayWindow()

@@ -51,6 +51,7 @@ extension View {
   /// own once popped out, which is no panel to drag along the screen's edges.
   func quickTerminalPaneEnvironment(host: QuickTerminalHost) -> some View {
     self
+      .dashboardVisibility(CodingAgentUsageMonitor.shared)
       .paneHost(host)
       .environmentObject(host.modals)
       .environmentObject(host.runCommand)

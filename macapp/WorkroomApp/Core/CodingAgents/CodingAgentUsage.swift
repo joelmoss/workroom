@@ -1,3 +1,4 @@
+import Combine
 import Darwin
 import Defaults
 import Foundation
@@ -526,6 +527,20 @@ final class CodingAgentUsageMonitor: ObservableObject {
 
   let usesDashboard: Bool
   @Published private(set) var dashboardFooter: DashboardFooter?
+  @Published private(set) var dashboardLastCheck: DashboardSource.Check?
+  private var dashboardSource: DashboardSource?
+  private var dashboardWindows: Set<UUID> = []
+  private var dashboardDue: Date?
+  private var dashboardAlarm: AnyCancellable?
+  private var dashboardResume: AnyCancellable?
+  private var pendingDashboard: DashboardSource.Pending?
+  @Published private var dashboardReads = 0
+  private var waitingForDashboardCapacity = false
+  var schedulesDashboard: Bool { dashboardSource != nil }
+  var dashboardMode: DashboardSource.Mode? { dashboardSource?.mode }
+  var canRefreshDashboard: Bool {
+    schedulesDashboard && dashboardMode != .sharingDisabled && dashboardReads < 2
+  }
 
   @Published private(set) var snapshots: [CodingAgent: CodingAgentQuotaSnapshot] = [:]
   /// Every Claude account cswap manages, in slot order, or nil when cswap is not installed (or
@@ -610,6 +625,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
     pollers: CodingAgentUsagePollers = .live, pollInterval: TimeInterval = defaultPollInterval,
     initialPollDelay: TimeInterval = 1,
     dashboardExecutable: URL? = nil,
+    dashboardSource: DashboardSource? = nil,
     pollingEnabled: @escaping @MainActor () -> Bool = {
       Defaults[.usageInWindowFooter] || Defaults[.usageInPaneFooter]
     }
@@ -622,7 +638,22 @@ final class CodingAgentUsageMonitor: ObservableObject {
     self.startAutomatically = startAutomatically
     self.initialPollDelay = initialPollDelay
     self.pollingEnabled = pollingEnabled
-    usesDashboard = dashboardExecutable != nil
+    usesDashboard = dashboardExecutable != nil || dashboardSource != nil
+    if let dashboardSource {
+      precondition(dashboardExecutable == nil)
+      self.dashboardSource = dashboardSource
+      if startAutomatically {
+        dashboardResume = DashboardSource.observeResume { [weak self] in
+          self?.refreshDashboardIfDue()
+        }
+        settingsObservation = Defaults.observe(
+          keys: .usageInWindowFooter, .usageInPaneFooter, options: []
+        ) { [weak self] in
+          Task { @MainActor in self?.refreshDashboardIfDue() }
+        }
+      }
+      return
+    }
     if let dashboardExecutable {
       isPolling = true
       pollTask = Task { [weak self] in
@@ -665,9 +696,119 @@ final class CodingAgentUsageMonitor: ObservableObject {
   /// The shared monitor outlives the last window, so fixture quit cannot rely on deinit.
   func cancelDashboardRead() {
     guard usesDashboard else { return }
+    dashboardAlarm = nil
+    waitingForDashboardCapacity = false
+    pendingDashboard = nil
+    if pollTask != nil { dashboardDue = nil }
     pollTask?.cancel()
     pollTask = nil
     isPolling = false
+  }
+
+  /// Invalidate both the old account's readings and its pending requests. A one-shot fixture or
+  /// native monitor cannot switch collectors during the run.
+  func replaceDashboardSource(_ source: DashboardSource) {
+    guard schedulesDashboard else { return }
+    cancelDashboardRead()
+    dashboardSource = source
+    dashboardDue = nil
+    dashboardFooter = nil
+    dashboardLastCheck = nil
+    refreshDashboardIfDue()
+  }
+
+  func setDashboardWindow(_ id: UUID, visible: Bool) {
+    guard dashboardSource != nil else { return }
+    if visible {
+      dashboardWindows.insert(id)
+    } else {
+      dashboardWindows.remove(id)
+    }
+    refreshDashboardIfDue()
+  }
+
+  func refreshDashboardIfDue() {
+    requestDashboard(manual: false)
+  }
+
+  func refreshDashboard(for entry: DashboardFooter.Entry.ID? = nil) {
+    requestDashboard(manual: true, entry: entry)
+  }
+
+  private func requestDashboard(manual: Bool, entry: DashboardFooter.Entry.ID? = nil) {
+    guard let source = dashboardSource, source.mode != .sharingDisabled else { return }
+    guard pollingEnabled(), !dashboardWindows.isEmpty else {
+      cancelDashboardRead()
+      return
+    }
+    let current = now()
+    if let pendingDashboard, current >= pendingDashboard.deadline {
+      timeoutDashboard(pendingDashboard)
+    }
+    guard pollTask == nil else { return }
+    if !manual, let dashboardDue, dashboardDue > current {
+      dashboardAlarm = source.schedule(dashboardDue.timeIntervalSince(current)) { [weak self] in
+        self?.refreshDashboardIfDue()
+      }
+      return
+    }
+    // Permit one replacement while a cancelled source unwinds. If neither read cooperates,
+    // suspend until one exits rather than leaking another task on every tick.
+    guard dashboardReads < 2 else {
+      waitingForDashboardCapacity = true
+      return
+    }
+    let request = DashboardSource.Request(mode: source.mode, manual: manual, entry: entry)
+    let pending = DashboardSource.Pending(request: request, started: current)
+    pendingDashboard = pending
+    dashboardDue = current.addingTimeInterval(source.mode.interval)
+    // A task group would wait for an uncooperative poller even after cancelling it. Release the
+    // monitor's slot independently; the cancelled task can never publish a late snapshot.
+    dashboardAlarm = source.schedule(DashboardSource.Pending.timeout) { [weak self] in
+      self?.timeoutDashboard(pending)
+    }
+    isPolling = true
+    pollTask = Task { [weak self] in
+      guard !Task.isCancelled else { return }
+      self?.dashboardReads += 1
+      let result = await source.read(request)
+      guard let self else { return }
+      dashboardReads -= 1
+      if Task.isCancelled {
+        if waitingForDashboardCapacity {
+          waitingForDashboardCapacity = false
+          refreshDashboardIfDue()
+        }
+        return
+      }
+      finishDashboard(request, result: result, timedOut: now() >= pending.deadline)
+    }
+  }
+
+  private func timeoutDashboard(_ pending: DashboardSource.Pending) {
+    guard pendingDashboard?.id == pending.id else { return }
+    pollTask?.cancel()
+    finishDashboard(pending.request, result: nil, timedOut: true)
+  }
+
+  private func finishDashboard(
+    _ request: DashboardSource.Request, result: CodexBarDashboard?, timedOut: Bool
+  ) {
+    pendingDashboard = nil
+    let outcome: DashboardSource.Check.Outcome
+    if timedOut {
+      outcome = .timedOut
+    } else if let result {
+      outcome = .success
+      dashboardFooter = DashboardFooter(result)
+    } else {
+      outcome = .failed
+    }
+    dashboardLastCheck = .init(request: request, date: now(), outcome: outcome)
+    completedPollCount += 1
+    pollTask = nil
+    isPolling = false
+    refreshDashboardIfDue()
   }
 
   /// A displayed workroom window starts the app-wide cadence once. Local file readings can load sooner;

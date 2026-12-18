@@ -76,6 +76,7 @@ extension View {
   /// (`PaneHost`), and only the main window's chrome takes the store from the environment.
   func detachedPaneEnvironment(store: AppStore, panes: TerminalPanes) -> some View {
     self
+      .dashboardVisibility(CodingAgentUsageMonitor.shared)
       .paneHost(store)
       .environmentObject(store.modals)
       .environmentObject(store.runCommand)
