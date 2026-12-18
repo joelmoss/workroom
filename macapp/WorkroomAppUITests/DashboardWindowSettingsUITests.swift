@@ -22,8 +22,6 @@ final class DashboardWindowSettingsUITests: XCTestCase {
       suite.set(previous, forKey: key)
       suite.set(previousVisibility, forKey: "usageInWindowFooter")
     }
-    suite.removeObject(forKey: key)
-    suite.set(true, forKey: "usageInWindowFooter")
 
     let meters = app.descendants(matching: .any).matching(
       identifier: "terminal.statusBar.codingAgentUsage")
@@ -68,7 +66,10 @@ final class DashboardWindowSettingsUITests: XCTestCase {
       click(settings.buttons["dashboard.account.Codex Account \(number)"])
     }
 
+    // Seed the app's own suite before its first window, then exercise saved choices on relaunch.
+    app.launchArguments += ["-WorkroomUITestResetWindowAccounts", "1"]
     app.launch()
+    app.launchArguments.removeLast(2)
     let original = ["Codex Account 1", "Codex Account 2", "Codex Account 3", "Claude"]
     assertOrder(original)
     openSettings(from: "Codex Account 2", account: 2)
@@ -86,7 +87,7 @@ final class DashboardWindowSettingsUITests: XCTestCase {
     XCTAssertFalse(settings.staticTexts["Workroom reads account usage from CodexBar."].exists)
     XCTAssertFalse(lastCheck.exists)
     diagnostics.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5)).click()
-    XCTAssertTrue(copy.waitForExistence(timeout: 5))
+    XCTAssertTrue(copy.waitForExistence(timeout: 5), "Clicking the text expands diagnostics")
     XCTAssertEqual(diagnostics.frame, collapsedFrame)
     XCTAssertTrue(lastCheck.exists)
     let expanded = XCTAttachment(screenshot: settings.screenshot())
@@ -94,7 +95,7 @@ final class DashboardWindowSettingsUITests: XCTestCase {
     expanded.lifetime = .keepAlways
     add(expanded)
     diagnostics.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).click()
-    XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "Clicking the caret collapses diagnostics")
     XCTAssertEqual(diagnostics.frame, collapsedFrame)
     XCTAssertFalse(lastCheck.exists)
     let toggle = settings.descendants(matching: .any).matching(
@@ -102,7 +103,9 @@ final class DashboardWindowSettingsUITests: XCTestCase {
     ).firstMatch
     toggle.scrollIntoView(in: app)
     toggle.click()
-    XCTAssertTrue(meter("Codex Account 2").waitForNonExistence(timeout: 5))
+    XCTAssertTrue(
+      meter("Codex Account 2").waitForNonExistence(timeout: 5),
+      "Codex Account 2 meter hidden after disabling window footer usage")
     let hidden = XCTAttachment(screenshot: settings.screenshot())
     hidden.name = "Window footer disabled"
     hidden.lifetime = .keepAlways
@@ -111,7 +114,9 @@ final class DashboardWindowSettingsUITests: XCTestCase {
     toggle.click()
     assertOrder(original)
     settings.buttons["Back"].click()
-    XCTAssertTrue(settings.buttons["agent.usage"].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      settings.buttons["agent.usage"].waitForExistence(timeout: 5),
+      "Usage row after navigating back to AI Agents")
     settings.buttons["Forward"].click()
     XCTAssertTrue(settings.textFields["dashboard.windowLabel.Codex Account 2"].exists)
     selectAccount(3)

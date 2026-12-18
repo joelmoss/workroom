@@ -81,24 +81,25 @@ final class CodexBarConnectionUITests: XCTestCase {
       "-WorkroomCodexBarSetup", root.path,
     ]
     app.launch()
-    XCTAssertTrue(app.buttons["usage.setup"].waitForExistence(timeout: 15))
+    XCTAssertTrue(app.buttons["usage.setup"].waitForExistence(timeout: 15), "Usage setup prompt")
     app.typeKey(",", modifierFlags: .command)
     let settings = app.windows["Settings"]
-    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings window")
     settings.buttons["settingsPane.agent"].click()
     let parent = settings.buttons["settings.breadcrumb.parent"]
     for page in ["commands", "integrations", "usage"] {
       settings.buttons["agent.\(page)"].click()
-      XCTAssertTrue(parent.waitForExistence(timeout: 5))
+      XCTAssertTrue(parent.waitForExistence(timeout: 5), "Parent breadcrumb on \(page)")
       XCTAssertEqual(parent.label, "AI Agents")
       if page != "usage" { parent.click() }
     }
     let retry = settings.buttons["usage.check"]
-    XCTAssertTrue(retry.waitForExistence(timeout: 5))
+    XCTAssertTrue(retry.waitForExistence(timeout: 5), "Check Again button before installation")
     try Data().write(to: root.appendingPathComponent("installed"))
     retry.click()
     XCTAssertTrue(
-      settings.buttons["dashboard.account.Codex Account 1"].waitForExistence(timeout: 10))
+      settings.buttons["dashboard.account.Codex Account 1"].waitForExistence(timeout: 10),
+      "Codex Account 1 after detecting CodexBar")
     XCTAssertFalse(retry.exists)
     for key in keys {
       let toggle = settings.descendants(matching: .any).matching(

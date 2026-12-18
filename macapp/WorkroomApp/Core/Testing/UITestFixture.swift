@@ -1566,7 +1566,10 @@ import os
       guard active else { return }
       Defaults[.showInspector] = true
       // The preferences preview exercises the real defaults and keeps edits across launches.
-      if ProcessInfo.processInfo.environment["WR_DASHBOARD_FIXTURE"] != "preferences" {
+      if flag("WorkroomUITestResetWindowAccounts") {
+        Defaults[.dashboardWindowPreferences] = DashboardWindowPreferences()
+        Defaults[.usageInWindowFooter] = true
+      } else if ProcessInfo.processInfo.environment["WR_DASHBOARD_FIXTURE"] != "preferences" {
         Defaults[.usageInPaneFooter] = flag("WorkroomUITestPaneUsage")
         Defaults[.usageInWindowFooter] = !flag("WorkroomUITestHideWindowUsage")
       }
