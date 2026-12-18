@@ -337,6 +337,11 @@ extension Defaults.Keys {
   /// The user chose "Don't Ask Again" on the footer's "Enable usage…" (#480): the footer stops
   /// offering the status-line bridge, and Settings ▸ AI Agents ▸ Usage offers it instead.
   static let claudeUsageDeclined = Key<Bool>("claudeUsageDeclined", default: false, suite: .app)
+  static let codexBarExecutable = Key<String?>("codexBarExecutable", suite: .app)
+  static let usageSetupDismissed = Key<Bool?>("usageSetupDismissed", suite: .app)
+  #if DEBUG
+    static let codexBarFixtureRoot = Key<String?>("codexBarFixtureRoot", suite: .app)
+  #endif
   /// The Workroom skill for Claude Code and Codex (#697): on, `WorkroomSkill` installs it on this
   /// Mac and each host's connect on that host; off, it is removed. Off by default, so Workroom
   /// writes into a coding agent's config only once asked to (ADR 0050).

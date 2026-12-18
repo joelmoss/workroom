@@ -23,7 +23,7 @@ final class CodexBarInstallationTests: XCTestCase {
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     let script = """
       #!/bin/sh
-      : > "$0.invoked"
+      echo "$*" >> "$0.invoked"
       [ "$#" = 1 ] && [ "$1" = '--version' ] || exit 64
       echo '\(output)'
       exit \(exit)
@@ -31,6 +31,67 @@ final class CodexBarInstallationTests: XCTestCase {
     try Data(script.utf8).write(to: url)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
     return url
+  }
+
+  @MainActor
+  func testSkipsOldRunningCopyUntilRetryOrUpgradeEvenWhenAnotherCopyWorks() async throws {
+    let app = root.appendingPathComponent("Running.app")
+    let helper = "Running.app/Contents/Helpers/CodexBarCLI"
+    let old = try executable(helper, output: "CodexBar 0.86.0")
+    let cli = try executable("bin/codexbar", output: "CodexBar 0.87.0")
+    let connection = CodexBarConnection { selected, rejections in
+      await CodexBarInstallation.discover(
+        minimum: CodexBarConnection.minimum, selected: selected, running: [app], installed: [],
+        path: { cli.deletingLastPathComponent().path }, verifyApp: { _ in true },
+        rejections: rejections)
+    }
+    await connection.check().value
+    XCTAssertEqual(connection.installation?.source, .path)
+    try FileManager.default.removeItem(at: cli)
+    await connection.check().value
+    guard case .outdated(let copy) = connection.discovery else { return XCTFail("Expected update") }
+    XCTAssertEqual(copy.source, .runningApp)
+    XCTAssertEqual(
+      try String(contentsOfFile: old.path + ".invoked", encoding: .utf8), "--version\n")
+    await connection.check(retry: true).value
+    XCTAssertEqual(
+      try String(contentsOfFile: old.path + ".invoked", encoding: .utf8),
+      "--version\n--version\n")
+    _ = try executable(helper, output: "CodexBar 0.88.0")
+    await connection.check().value
+    XCTAssertEqual(connection.installation?.source, .runningApp)
+  }
+
+  @MainActor
+  func testConnectionNoticesMovesAndRemovalButNeverSubstitutesForASelection() async throws {
+    let bin = root.appendingPathComponent("bin")
+    let connection = CodexBarConnection { selected, rejections in
+      await CodexBarInstallation.discover(
+        minimum: CodexBarConnection.minimum, selected: selected, running: [], installed: [],
+        path: { bin.path }, rejections: rejections)
+    }
+    await connection.check().value
+    XCTAssertEqual(connection.discovery, .missing)
+    let cli = try executable("bin/codexbar", output: "CodexBar 0.87.0")
+    await connection.check().value
+    XCTAssertEqual(connection.installation?.source, .path)
+    let custom = try executable("custom", output: "CodexBar 0.88.0")
+    await connection.select(custom).value
+    XCTAssertEqual(connection.installation?.executable, custom)
+    let moved = root.appendingPathComponent("moved")
+    try FileManager.default.moveItem(at: custom, to: moved)
+    await connection.executableFailed(custom)?.value
+    XCTAssertEqual(connection.discovery, .missing)
+    await connection.select(moved).value
+    XCTAssertEqual(connection.installation?.executable, moved)
+    await connection.select(nil).value
+    XCTAssertEqual(connection.installation?.executable, cli)
+    try FileManager.default.removeItem(at: cli)
+    await connection.check().value
+    XCTAssertEqual(connection.discovery, .missing)
+    XCTAssertEqual(
+      try String(contentsOfFile: cli.path + ".invoked", encoding: .utf8),
+      "--version\n--version\n")
   }
 
   func testPrefersRunningThenInstalledThenPathAndHonoursExplicitSelection() async throws {

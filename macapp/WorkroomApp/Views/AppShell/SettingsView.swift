@@ -1223,6 +1223,12 @@ private struct CodingAgentSettingsPane: View {
 
   var body: some View {
     Form {
+      if let connection = CodexBarConnection.setup {
+        Section("Usage") {
+          CodexBarConnectionSettings(connection: connection)
+          footerPreferences
+        }
+      }
       // Inline terminal agent (issue #49): always on — a failed command is diagnosed by the local
       // CLI and a fix suggested in the pane's status bar (+ a ✦ badge on the tab).
       Section {
@@ -1252,40 +1258,44 @@ private struct CodingAgentSettingsPane: View {
         }
       }
 
-      Section {
-        Toggle("Show in the window footer", isOn: $usageInWindowFooter)
-          .accessibilityIdentifier("settings.control.usageInWindowFooter")
-        Toggle("Show in the pane footer", isOn: $usageInPaneFooter)
-          .help("Only while a coding agent runs in that pane.")
-          .accessibilityIdentifier("settings.control.usageInPaneFooter")
-        // Only after "Don't Ask Again" in the footer: the one place left to change one's mind. Never
-        // while cswap supplies Claude usage, which would ignore the bridge.
-        if claudeUsageDeclined, claudeUsageBridge.state == .disabled,
-          codingAgentUsage.claudeUsesBridge
-        {
-          LabeledContent("Claude usage") {
-            Button("Enable…") { confirmingClaudeUsage = true }
+      if CodexBarConnection.setup == nil {
+        Section {
+          footerPreferences
+          // Only after "Don't Ask Again" in the footer: the one place left to change one's mind. Never
+          // while cswap supplies Claude usage, which would ignore the bridge.
+          if claudeUsageDeclined, claudeUsageBridge.state == .disabled,
+            codingAgentUsage.claudeUsesBridge
+          {
+            LabeledContent("Claude usage") {
+              Button("Enable…") { confirmingClaudeUsage = true }
+            }
+          }
+        } header: {
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Usage")
+            Text(
+              "Claude usage comes from cswap when it is installed, one reading per account; otherwise "
+                + "from Claude's status line, once you enable it from the footer. Codex usage comes "
+                + "from the Codex app server, or its local session files."
+            )
+            .font(.caption)
+            .fontWeight(.regular)
+            .foregroundStyle(.secondary)
           }
         }
-      } header: {
-        VStack(alignment: .leading, spacing: 4) {
-          Text("Usage")
-          Text(
-            "Claude usage comes from cswap when it is installed, one reading per account; otherwise "
-              + "from Claude's status line, once you enable it from the footer. Codex usage comes "
-              + "from the Codex app server, or its local session files."
-          )
-          .font(.caption)
-          .fontWeight(.regular)
-          .foregroundStyle(.secondary)
-        }
-      }
 
+      }
       WorkroomSkillSection()
     }
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)
-    .onAppear { claudeUsageBridge.refreshState() }
+    .onAppear {
+      if let connection = CodexBarConnection.setup {
+        connection.check()
+      } else {
+        claudeUsageBridge.refreshState()
+      }
+    }
     .alert("Enable Claude usage?", isPresented: $confirmingClaudeUsage) {
       Button("Cancel", role: .cancel) {}
       Button("Enable") {
@@ -1311,5 +1321,13 @@ private struct CodingAgentSettingsPane: View {
     } message: {
       Text(bridgeError ?? "")
     }
+  }
+
+  @ViewBuilder private var footerPreferences: some View {
+    Toggle("Show in the window footer", isOn: $usageInWindowFooter)
+      .accessibilityIdentifier("settings.control.usageInWindowFooter")
+    Toggle("Show in the pane footer", isOn: $usageInPaneFooter)
+      .help("Only while a coding agent runs in that pane.")
+      .accessibilityIdentifier("settings.control.usageInPaneFooter")
   }
 }
