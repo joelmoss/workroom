@@ -530,6 +530,8 @@ public struct ProgramStatusHeld: Sendable, Equatable, Decodable {
   /// Whether Workroom can answer it. False for one only the terminal can answer (several
   /// questions, a multi-select), which is held until it does.
   public var answerable: Bool
+  /// The pane can show its own prompt only after this hook returns. Absent on older hosts.
+  public var releaseOnFocus: Bool
   /// The third button's label for a permission ("Always allow", "Allow all edits"); nil when it
   /// isn't offered.
   public var alwaysLabel: String?
@@ -550,7 +552,7 @@ public struct ProgramStatusHeld: Sendable, Equatable, Decodable {
     summary: String = "", kind: ProgramStatusHeldKind = .permission,
     options: [ProgramStatusHeldOption] = [], answerable: Bool = true, alwaysLabel: String? = nil,
     alwaysScope: String? = nil, detail: ProgramStatusHeldDetail? = nil, at: UInt64 = 0,
-    deadline: UInt64 = 0
+    deadline: UInt64 = 0, releaseOnFocus: Bool = false
   ) {
     self.id = id
     self.program = program
@@ -560,6 +562,7 @@ public struct ProgramStatusHeld: Sendable, Equatable, Decodable {
     self.kind = kind
     self.options = options
     self.answerable = answerable
+    self.releaseOnFocus = releaseOnFocus
     self.alwaysLabel = alwaysLabel
     self.alwaysScope = alwaysScope
     self.detail = detail
@@ -569,7 +572,7 @@ public struct ProgramStatusHeld: Sendable, Equatable, Decodable {
 
   private enum CodingKeys: String, CodingKey {
     case id, program, sessionId, tool, summary, kind, options, answerable, alwaysLabel
-    case alwaysScope, detail, at, deadline
+    case alwaysScope, detail, at, deadline, releaseOnFocus
   }
 
   /// Only `id` is required (a string or a number); a kind this build doesn't know reads as a
@@ -594,6 +597,7 @@ public struct ProgramStatusHeld: Sendable, Equatable, Decodable {
       ?? nil)?.compactMap(\.value) ?? []
     let said = (try? container.decodeIfPresent(Bool.self, forKey: .answerable)) ?? nil
     answerable = (said ?? true) && (rawKind == nil || known != nil)
+    releaseOnFocus = (try? container.decode(Bool.self, forKey: .releaseOnFocus)) ?? false
     alwaysLabel = ((try? container.decodeIfPresent(String.self, forKey: .alwaysLabel)) ?? nil)
       .flatMap { $0.isEmpty ? nil : $0 }
     alwaysScope = ((try? container.decodeIfPresent(String.self, forKey: .alwaysScope)) ?? nil)
@@ -642,7 +646,7 @@ public struct DaemonProgramStatusRequest: Encodable, Sendable {
   /// `subscribe`'s: this app answers held requests (#770), sent while Settings ▸ Labs ▸ Agents is
   /// on. Left out, not false, when off: a daemon that predates it ignores it either way.
   public var answers: Bool?
-  /// `answer`'s: the held request it answers (`ProgramStatusHeld.id`).
+  /// The request `answer` or `releaseForTerminal` names (`ProgramStatusHeld.id`).
   public var held: String?
   /// `answer`'s decision.
   public var decision: ProgramStatusDecision?
@@ -850,14 +854,12 @@ public enum ProgramStatusTranscriptsReply: Sendable, Equatable {
   }
 }
 
-/// An answer to a held request (`answer`'s `decision`): `"allow"`, `"always"`, `"deny"`, `"release"` or
-/// `{"option": n}` for a question's option by its index in `ProgramStatusHeld.options`.
+/// An answer to a held request: `"allow"`, `"always"`, `"deny"` or `{"option": n}` for a
+/// question's option by its index in `ProgramStatusHeld.options`.
 public enum ProgramStatusDecision: Sendable, Equatable, Hashable, Encodable {
   case allow
   case always
   case deny
-  /// End only the named hold without a decision, so the terminal can ask.
-  case release
   case option(Int)
 
   private struct Option: Encodable { let option: Int }
@@ -868,7 +870,6 @@ public enum ProgramStatusDecision: Sendable, Equatable, Hashable, Encodable {
     case .allow: try container.encode("allow")
     case .always: try container.encode("always")
     case .deny: try container.encode("deny")
-    case .release: try container.encode("release")
     case .option(let index): try container.encode(Option(option: index))
     }
   }

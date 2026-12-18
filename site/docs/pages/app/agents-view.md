@@ -92,7 +92,9 @@ Nightly only. For Oh My Pi, **Show the whole request** shows the text of its app
 
 A request waits in Workroom only while a Workroom app with **Agents** on in Labs is connected to the agent's host. With none, such as when only an app with Agents off has the terminal open, the agent's own prompt asks at once.
 
-Nightly only. When the terminal has keyboard focus, answer Codex requests and Claude Code requests to subscribe to MCP events in the terminal. If you focus the terminal while a request is waiting, the agent shows its own prompt and Workroom removes the answer buttons on every Mac. Switching away doesn't bring the buttons back. You can still answer other Claude Code requests in either place.
+Nightly only. Codex shows its permission prompt when its terminal has keyboard focus. Claude Code does the same when it asks to subscribe to MCP events. You can answer other Claude Code requests in either place.
+
+If the terminal is in the background, you can answer in Workroom. Once the agent shows one of these prompts in the terminal, Workroom removes the answer buttons on every Mac. Switching away doesn't bring them back. Requests from `codex exec` or an agent running inside another agent stay in Workroom.
 
 The first answer wins, from any window, the notification or another Mac, and every other surface's buttons go away as it lands. Answering in the terminal instead takes them away too. A question with several parts, or several choices, is answered in its terminal: Workroom offers no answers for it, only the way there (click its row in the Agents tab, or **Go to Terminal** in the panel). A host running an older Workroom can't take answers, so its agents offer only the way to their terminal until it's updated.
 

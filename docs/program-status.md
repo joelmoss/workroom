@@ -445,8 +445,8 @@ that asked, and the outer agent's own blocked record or tool run never ends it.
   decision at once and the program's own prompt asks.
 - **While held**, the `status` event carries `held` (null otherwise): `{id, program, sessionId,
   tool, summary, kind: permission|question, options: [{label, description?}], answerable,
-  alwaysLabel, alwaysScope, detail, at, deadline}`, and the session counts as needing the user (the
-  terminal API lists its coding agent as `blocked`, waiting on the user) whatever its records say:
+  releaseOnFocus?, alwaysLabel, alwaysScope, detail, at, deadline}`. The session counts as
+  needing the user (the terminal API lists it as `blocked`) whatever its records say:
   Codex reports nothing while its hook holds a request. The app alerts it and counts it as a
   waiting request (Alerts and the Dock badge, above).
 - **What is asked, whole.** `summary` is one line, cut at 512 bytes. `detail` is `{text,
@@ -464,11 +464,15 @@ that asked, and the outer agent's own blocked record or tool run never ends it.
   command because another extension can rewrite it before approval. An answer in the terminal
   ends the hook. Pi has no permission prompts and `session.hold` doesn't accept `pi`.
 - **The app answers** with the service's `answer {session, held, decision}`, `decision` one of
-  `"allow"`, `"always"`, `"deny"`, `"release"` or `{"option": n}`. The first answer wins, from any Mac; a later
-  one, or one for a request no longer held, is `stale`. One the request doesn't offer is
-  `unsupported` and leaves it held. For Codex and Claude Code's `McpEvents`, a terminal with
-  keyboard focus sends `answer` with `"release"` to end just that hold without a decision (#965).
-  The program then shows its own prompt. Older daemons refuse that decision as `unsupported`.
+  `"allow"`, `"always"`, `"deny"` or `{"option": n}`. The first answer wins, from any Mac. A
+  later answer, or one for a request no longer held, is `stale`. One the request doesn't offer
+  is `unsupported` and leaves it held.
+- **Focus returns a hidden prompt** (#965). For interactive Codex and Claude Code's `McpEvents`,
+  the daemon sends `releaseOnFocus: true`. A terminal with keyboard focus then sends
+  `releaseForTerminal {session, held}` to end only that request without a decision. A stale id
+  cannot release the next request. Nested conversations and `codex exec` keep their answers in
+  Workroom. Older daemons omit the field and refuse the new method as `unsupported`.
+- **Explicit release.**
   `release {session}` ends the session's current hold with no decision; `release {all:
   true}` (no `session`), which the app sends when the Labs switch turns off, ends every session's
   held request on that daemon and drops every Codex rule (below).

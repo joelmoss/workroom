@@ -237,7 +237,11 @@ fn words(text: &str) -> Vec<String> {
 #[test]
 fn codex_arguments_tell_a_client_and_the_thread_it_resumes() {
     let some = |resumes: Option<&str>, cd: Option<&str>| {
-        Some((resumes.map(str::to_string), cd.map(str::to_string)))
+        Some(CodexArguments {
+            resumes: resumes.map(str::to_string),
+            cd: cd.map(str::to_string),
+            interactive: true,
+        })
     };
     assert_eq!(codex_arguments(&words("")), some(None, None));
     assert_eq!(
@@ -254,9 +258,22 @@ fn codex_arguments_tell_a_client_and_the_thread_it_resumes() {
     );
     assert_eq!(
         codex_arguments(&words(&format!("exec resume {ID} --cd=/x"))),
-        some(Some(ID), Some("/x"))
+        Some(CodexArguments {
+            resumes: Some(ID.to_string()),
+            cd: Some("/x".into()),
+            interactive: false,
+        })
     );
     assert_eq!(codex_arguments(&words("resume --last")), some(None, None));
+    for args in ["-c a=b exec task", "e task", "review --uncommitted"] {
+        assert!(
+            !codex_arguments(&words(args)).unwrap().interactive,
+            "{args}"
+        );
+    }
+    for args in ["-p exec", "-- exec", "resume --last exec"] {
+        assert!(codex_arguments(&words(args)).unwrap().interactive, "{args}");
+    }
     // A fork runs a new thread, not the one it names.
     assert_eq!(
         codex_arguments(&words(&format!("fork {ID}"))),

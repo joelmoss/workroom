@@ -496,6 +496,48 @@ fn a_nested_runs_request_is_held_as_its_own() {
     assert_eq!(store.agent().unwrap().session_id, "outer");
 }
 
+/// Value: protects=focus gives back only a prompt the pane can show (#965); fails_when=a
+/// nested permission loses its only answer or a visible Claude prompt loses its buttons;
+/// why_new=the daemon distinguishes conversations sharing a pane; seam=none
+#[test]
+fn focus_only_releases_the_outer_conversations_hidden_prompt() {
+    use agent::Program::{Claude, Codex};
+
+    for (program, tool, session, release) in [
+        (Codex, "Bash", "nested", false),
+        (Claude, "McpEvents", "nested", false),
+        (Claude, "Bash", "outer", false),
+        (Claude, "mcp__fixture__ping", "outer", false),
+        (Claude, "McpEvents", "outer", true),
+        (Codex, "Bash", "outer", true),
+    ] {
+        let mut store = Store::default();
+        let outer = if session == "nested" { Claude } else { program };
+        store.hook_from(
+            outer,
+            "UserPromptSubmit",
+            &json!({"session_id": "outer", "prompt": "go"}),
+            1,
+            100,
+            |_| true,
+        );
+        let asked = json!({"session_id": session, "tool_name": tool, "tool_input": {}});
+        let held = hold::request(program, &asked, "h".into(), 1, 10).unwrap();
+        store.hold(held);
+        store.commit();
+        let event: Value =
+            serde_json::from_slice(&store.event(uuid(BOOT), uuid(SESSION), 1)).unwrap();
+        assert_eq!(event["held"]["releaseOnFocus"] == true, release, "{event}");
+        if release {
+            assert_eq!(store.release_for_terminal("h"), Ok(()));
+            assert!(store.held().is_none());
+        } else {
+            assert_eq!(store.release_for_terminal("h"), Err("unsupported"));
+            assert_eq!(store.answer("h", hold::Answer::Allow), Ok(()));
+        }
+    }
+}
+
 /// Value: protects=a subscriber's sink tells two status events apart only by what they say, not
 /// by `now`, so a commit that changes nothing visible costs no write; fails_when=the stamp makes
 /// every event look new, or the cut takes more than the stamp; why_new=#762's `now`; seam=none

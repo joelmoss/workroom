@@ -765,10 +765,16 @@ const SERVICES: &[JsonService] = &[
                         answer wins: one for a request no longer held is `stale`, and one the \
                         request doesn't offer (Always allow where the held table's label is \
                         null, an option on a permission or on a question Workroom can't answer, \
-                        a plain allow on a question) is `unsupported` and leaves it held. \
-                        Nightly only: `\"release\"` ends just the named hold with no decision.",
-                app: "An answer button in the Agents tab, the panel or a notification. A focused \
-                      terminal releases a request that hides the program's own prompt.",
+                        a plain allow on a question) is `unsupported` and leaves it held.",
+                app: "An answer button in the Agents tab, the panel or a notification.",
+            },
+            Request {
+                method: "releaseForTerminal",
+                shape: "Nightly only. `session`, `held` → `{ok: true}`. Ends only the named \
+                        request without a decision. A request no longer held is `stale`. One \
+                        the terminal cannot show is `unsupported` and stays held.",
+                app: "The terminal has keyboard focus and the program needs its hook to return \
+                      before it can show its own prompt.",
             },
             Request {
                 method: "release",
@@ -1316,6 +1322,11 @@ const STREAM_EVENTS: &[StreamEvent] = &[
                 "answerable",
                 "Whether Workroom can answer it: false for several questions or a multiple \
                  choice, which only the terminal answers.",
+            ),
+            (
+                "releaseOnFocus",
+                "Nightly only. Present and true when the focused terminal should send \
+                 `releaseForTerminal` to show the program's prompt.",
             ),
             (
                 "alwaysLabel",

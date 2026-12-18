@@ -339,13 +339,23 @@ const CODEX_NOT_CLIENTS: &[&str] = &[
     "doctor",
 ];
 
+#[derive(Debug, PartialEq, Eq)]
+struct CodexArguments {
+    resumes: Option<String>,
+    cd: Option<String>,
+    interactive: bool,
+}
+
 /// What a `codex`'s arguments (the words after its program) say: `None` when it runs a
 /// subcommand that holds no conversation ([`CODEX_NOT_CLIENTS`]), else the thread `codex
 /// resume <id>` (or `codex exec resume <id>`) names, and its `-C`/`--cd` folder. A `fork`'s id
 /// is the thread it copies, not the one it runs, so it names none.
-pub fn codex_arguments(words: &[String]) -> Option<(Option<String>, Option<String>)> {
-    let mut resumes = None;
-    let mut cd = None;
+fn codex_arguments(words: &[String]) -> Option<CodexArguments> {
+    let mut parsed = CodexArguments {
+        resumes: None,
+        cd: None,
+        interactive: true,
+    };
     let mut first = true;
     let mut after_resume = false;
     let mut words = words.iter();
@@ -355,30 +365,46 @@ pub fn codex_arguments(words: &[String]) -> Option<(Option<String>, Option<Strin
         }
         if let Some((option, value)) = word.split_once('=').filter(|_| word.starts_with("--")) {
             if option == "--cd" {
-                cd = Some(value.to_string());
+                parsed.cd = Some(value.to_string());
             }
             continue;
         }
         if CODEX_VALUE_OPTIONS.contains(&word.as_str()) {
             let value = words.next();
             if word == "-C" || word == "--cd" {
-                cd = value.cloned();
+                parsed.cd = value.cloned();
             }
             continue;
         }
         if word.starts_with('-') && word.len() > 1 {
             continue;
         }
-        if first && CODEX_NOT_CLIENTS.contains(&word.as_str()) {
-            return None;
+        if first {
+            if CODEX_NOT_CLIENTS.contains(&word.as_str()) {
+                return None;
+            }
+            parsed.interactive = !matches!(word.as_str(), "exec" | "e" | "review");
+            first = false;
         }
-        first = false;
         if after_resume && is_uuid(word) {
-            resumes = Some(word.to_ascii_lowercase());
+            parsed.resumes = Some(word.to_ascii_lowercase());
         }
         after_resume = word == "resume";
     }
-    Some((resumes, cd))
+    Some(parsed)
+}
+
+/// `codex exec` rejects a request that reaches its client instead of prompting. Use the same
+/// option parsing as thread discovery so an option value or a prompt isn't a subcommand.
+pub(crate) fn noninteractive_codex(pid: i32) -> bool {
+    use crate::terminal::process;
+    let Some(argv) = process::arguments(pid) else {
+        return false;
+    };
+    let Some(at) = process::program_index(&argv, &|path| process::names_a_file(pid, path)) else {
+        return false;
+    };
+    codex_arguments(&argv[at + 1..]).is_some_and(|args| !args.interactive)
 }
 
 /// A held Codex thread among the reply's rows.
@@ -1023,13 +1049,13 @@ fn codex_clients(table: &[wr_exec::Process], default_home: Option<&Path>) -> Vec
         {
             continue;
         }
-        let Some((resumes, cd)) = codex_arguments(&argv[at + 1..]) else {
+        let Some(args) = codex_arguments(&argv[at + 1..]) else {
             continue;
         };
         let Some(cwd) = process::working_directory(entry.pid) else {
             continue;
         };
-        let cwd = match cd {
+        let cwd = match args.cd {
             Some(cd) => Path::new(&cwd).join(cd),
             None => PathBuf::from(cwd),
         };
@@ -1053,7 +1079,7 @@ fn codex_clients(table: &[wr_exec::Process], default_home: Option<&Path>) -> Vec
                 pid,
                 home: canonical(&home),
                 cwd: canonical(&cwd),
-                resumes,
+                resumes: args.resumes,
                 started: entry.started,
             },
         ));

@@ -134,7 +134,7 @@ pub fn hook(call: &Call) -> Result<Answer, ApiError> {
 /// by that program's name (`process::executable_name`, which a self-renaming CLI can't change, and which
 /// sees through a script's interpreter), past any shell its entry runs it through. 0 for not
 /// known: no peer, or no such ancestor.
-fn reporter(peer: Option<i32>, program: Program) -> Pid {
+pub(super) fn reporter(peer: Option<i32>, program: Program) -> Pid {
     let name = program.name();
     let Some(pid) = peer else {
         return 0;

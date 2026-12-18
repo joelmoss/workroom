@@ -79,6 +79,8 @@ struct ProgramStatusSession: Equatable {
   /// When its state last changed, its coding agent's hook reports and its held request (#762,
   /// ADR 0084), which the Agents rows read (`AgentRow`). `now` is left out: it is the clock below.
   var detail = ProgramStatusDetail()
+  /// Focus and status updates can overlap while the daemon still reports the same hold.
+  var releaseSent = false
   /// Places the daemon's stamps on this Mac's clock, from the event that last changed this.
   var clock = ProgramStatusClock()
 
@@ -411,17 +413,23 @@ final class ProgramStatusMonitor: ObservableObject {
     }
   }
 
-  /// Codex and Claude's MCP event subscriptions hide their prompt until the hook returns.
-  /// Give a focused pane its prompt even if another Mac is the one holding it (#965).
-  /// Use `answer` with the held id: an older daemon refuses this decision safely, whereas
-  /// `release(session:)` would release whatever request had taken its place.
-  func releaseForTerminal(_ session: UUID) {
-    guard let record = sessions[session], let held = record.detail.held,
-      held.program == "codex" || (held.program == "claude" && held.tool == "McpEvents"),
+  /// Give the pane its prompt even if another Mac is holding it (#965). Only the daemon
+  /// knows whether the program that asked can show a prompt in this pane.
+  func releaseForTerminal(_ session: UUID, focused: Bool) {
+    guard focused, let record = sessions[session], !record.releaseSent,
+      let held = record.detail.held, held.releaseOnFocus,
       let connection = connections[record.host]
     else { return }
+    let id = held.id
+    sessions[session]?.releaseSent = true
     Task {
-      try? await connection.answer(session: session, held: held.id, decision: .release)
+      do {
+        try await connection.releaseForTerminal(session: session, held: id)
+      } catch {
+        if sessions[session]?.detail.held?.id == id {
+          sessions[session]?.releaseSent = false
+        }
+      }
     }
   }
 
@@ -538,8 +546,12 @@ final class ProgramStatusMonitor: ObservableObject {
     }
     let ended = changed
     // Focus may have moved while the link was down, even on a reconnect within staleGrace.
-    for (id, new) in snapshot where store(new, for: id) || new.detail.held != nil {
-      changed.insert(id)
+    for (id, new) in snapshot {
+      if store(new, for: id) { changed.insert(id) }
+      if new.detail.held?.releaseOnFocus == true {
+        sessions[id]?.releaseSent = false
+        changed.insert(id)
+      }
     }
     let wasStale = hosts[host] == .stale
     hosts[host] = .live
@@ -609,6 +621,9 @@ final class ProgramStatusMonitor: ObservableObject {
     }
     revisions[id] = new.revision
     if let old, !new.differsVisibly(from: old) { return false }
+    if let old, old.releaseSent, old.detail.held?.id == new.detail.held?.id {
+      new.releaseSent = true
+    }
     sessions[id] = new
     return true
   }
