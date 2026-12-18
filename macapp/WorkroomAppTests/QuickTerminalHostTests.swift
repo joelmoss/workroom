@@ -46,9 +46,9 @@ final class QuickTerminalHostTests: XCTestCase {
     let tab = host.investigate(banner, in: target, surface: nil)
 
     XCTAssertEqual(host.terminals.tabCount(forTargetID: target.id), 2)
-    XCTAssertEqual(host.runCommand.investigateTabs[tab.id], target.id)
+    XCTAssertEqual(host.runCommand.inProcessTabs[tab.id], target.id)
     host.terminals.surface(tab)?.onEvent?(.childExited(0))
-    XCTAssertNil(host.runCommand.investigateTabs[tab.id], "its exit ends the session")
+    XCTAssertNil(host.runCommand.inProcessTabs[tab.id], "its exit ends the session")
   }
 
   /// Value: protects=closing the last tab telling the controller, which closes the window;
@@ -104,7 +104,7 @@ final class QuickTerminalHostTests: XCTestCase {
     host.terminals.surface(tab)?.onEvent?(.closeRequested)
 
     XCTAssertNil(host.terminals.tab(tab.id, for: target))
-    XCTAssertNil(host.runCommand.investigateTabs[tab.id])
+    XCTAssertNil(host.runCommand.inProcessTabs[tab.id])
   }
 
   /// Value: protects=find closing when focus leaves the content pane it searches; fails_when=

@@ -372,6 +372,31 @@ final class OpenByPath {
     }
   }
 
+  /// The folder is already resolved. Weigh only local working trees, without interpreting
+  /// a directory under `.git` as a file belonging to another checkout.
+  func localTerminalDestination(
+    for directory: String,
+    done: @escaping (Result<(AppStore, TerminalTarget), Failure>) -> Void
+  ) {
+    let opening = FilesFromOtherApps.opening(directory, adopter: nil)
+    let candidates = candidates(for: opening, forTerminal: true)
+    resolving = Task {
+      let folders = await realFolders(Array(Set(candidates.map(\.folder))))
+      let weighed = realCandidates(candidates, folders: folders)
+      guard let id = OpenByPathOwner.owner(of: directory, among: weighed)?.id else {
+        return done(.failure(.noOwner))
+      }
+      if let destination = showing(id) { return done(.success(destination)) }
+      let failed = { done(.failure(.nowhereToShow)) }
+      let asked = inNewWindow(
+        { store in
+          guard let target = store.terminalTarget(forID: id) else { return failed() }
+          done(.success((store, target)))
+        }, failed: failed)
+      if !asked { failed() }
+    }
+  }
+
   /// The latest `open` on this Mac reading what it weighs. Tests await it.
   private(set) var resolving: Task<Void, Never>?
 
@@ -475,17 +500,7 @@ final class OpenByPath {
         done(show(adopter.holder, adopter.target, nil, nil))
       }
     }
-    // The frontmost window showing the owner.
-    let order = NSApp.orderedWindows
-    let showing = holders().compactMap { holder -> (any TerminalRequestHolder, Int)? in
-      guard holder.isShowingTarget(ownerID), let store = holder as? AppStore,
-        let window = store.hostWindow
-      else { return nil }
-      return (holder, order.firstIndex(of: window) ?? .max)
-    }
-    if let (holder, _) = showing.min(by: { $0.1 < $1.1 }),
-      let target = holder.terminalTarget(forID: ownerID)
-    {
+    if let (holder, target) = showing(ownerID) {
       return deferred(holder, target) { done(show(holder, target, nil, nil)) }
     }
     // A new window for the owner.
@@ -498,6 +513,21 @@ final class OpenByPath {
         self?.deferred(store, target) { done(show(store, target, nil, nil)) }
       }, failed: { done(nil) })
     if !asked { done(nil) }
+  }
+
+  /// The frontmost window showing the owner, including a target visible in a split.
+  private func showing(_ id: TerminalTarget.ID) -> (AppStore, TerminalTarget)? {
+    let order = NSApp.orderedWindows
+    let showing = holders().compactMap { holder -> (AppStore, Int)? in
+      guard holder.isShowingTarget(id), let store = holder as? AppStore,
+        let window = store.hostWindow
+      else { return nil }
+      return (store, order.firstIndex(of: window) ?? .max)
+    }
+    guard let (store, _) = showing.min(by: { $0.1 < $1.1 }),
+      let target = store.terminalTarget(forID: id)
+    else { return nil }
+    return (store, target)
   }
 
   /// How long a new window is waited for before an open gives up on it.
@@ -630,11 +660,7 @@ final class OpenByPath {
   ) -> (TerminalTarget.ID, FileDescriptor)? {
     let named = resolved?.named ?? opening.path
     let real = resolved?.real ?? opening.real ?? named
-    let realFolder = { (folder: String) in resolved?.folders[folder] ?? folder }
-    let weighed = candidates.map {
-      OpenByPathOwner.Candidate(
-        id: $0.id, folder: realFolder($0.folder), root: $0.root.map(realFolder))
-    }
+    let weighed = realCandidates(candidates, folders: resolved?.folders ?? [:])
     let worktree = Self.linkedWorktree(of: real)
     let owner = { (path: String) in
       OpenByPathOwner.owner(of: path, among: weighed) { root, name in
@@ -665,9 +691,20 @@ final class OpenByPath {
     return (caller.target.id, byPath)
   }
 
+  private func realCandidates(
+    _ candidates: [OpenByPathOwner.Candidate], folders: [String: String]
+  ) -> [OpenByPathOwner.Candidate] {
+    guard !folders.isEmpty else { return candidates }
+    let realFolder = { (folder: String) in folders[folder] ?? folder }
+    return candidates.map {
+      OpenByPathOwner.Candidate(
+        id: $0.id, folder: realFolder($0.folder), root: $0.root.map(realFolder))
+    }
+  }
+
   /// The roots and workrooms on `opening`'s host that could own its file: every project's, and
   /// the caller's own target.
-  func candidates(for opening: Opening) -> [OpenByPathOwner.Candidate] {
+  func candidates(for opening: Opening, forTerminal: Bool = false) -> [OpenByPathOwner.Candidate] {
     var seen: Set<TerminalTarget.ID> = []
     var candidates: [OpenByPathOwner.Candidate] = []
     // The windows' project lists, and the app's own with every window closed (#949): a file of a
@@ -682,9 +719,11 @@ final class OpenByPath {
         let root = list.rootTarget(path: project.path, name: project.displayName)
         let workrooms = project.workrooms.map { $0.target(inProject: project.path) }
         for target in [root] + workrooms
-        where target.hostID == opening.host && seen.insert(target.id).inserted {
+        where target.hostID == opening.host {
+          if forTerminal && (target.isRemoteWorkroom || !target.opensTerminals) { continue }
+          guard seen.insert(target.id).inserted else { continue }
           let rootFolder =
-            target.id == root.id ? nil : (root.hostID == target.hostID ? root.path : nil)
+            !forTerminal && target.id != root.id && root.hostID == target.hostID ? root.path : nil
           candidates.append(.init(id: target.id, folder: target.path, root: rootFolder))
         }
       }
@@ -705,7 +744,7 @@ final class OpenByPath {
     return candidates
   }
 
-  private static func raise(_ holder: any TerminalRequestHolder) {
+  static func raise(_ holder: any TerminalRequestHolder) {
     NSApp.activate(ignoringOtherApps: true)
     if let store = holder as? AppStore, let window = store.hostWindow {
       store.raiseWindow(window)

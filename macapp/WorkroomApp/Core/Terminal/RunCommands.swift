@@ -87,15 +87,10 @@ final class RunCommands: ObservableObject {
     windows.first { $0 !== excluding && ($0.runStates[target]?.isRunning ?? false) }
   }
 
-  /// Whether any window has a live Investigate session (issue #146) for any of `targetIDs` — used
-  /// to warn before `deleteWorkroom`/`deleteProject` reap those targets' surfaces. Both delete flows
-  /// stop and reap unconditionally (even `.configOnly`, which keeps files but still tears down live
-  /// terminals), and neither goes through `hasLiveRunCommand`/`gracefullyStopRuns` (which only know
-  /// about `runStates`) — so without this check, deleting silently kills a live agent session with
-  /// no wait or warning, and for `.workrooms`/`.fromDisk` also deletes the directory out from under it.
-  func hasLiveInvestigateSession(for targetIDs: [TerminalTarget.ID]) -> Bool {
+  /// Even removing only the configuration reaps these terminals, so warn before deletion.
+  func hasLiveInProcessCommand(for targetIDs: [TerminalTarget.ID]) -> Bool {
     let ids = Set(targetIDs)
-    return windows.contains { $0.hasLiveInvestigateSession(for: ids) }
+    return windows.contains { $0.hasLiveInProcessCommand(for: ids) }
   }
 
   // MARK: Quit
@@ -145,8 +140,8 @@ final class RunCommands: ObservableObject {
     var toastDismissed = false
     /// Its live toast auto-hid after lingering.
     var toastAutoHidden = false
-    /// The tab is an Investigate session (#146), not a run command.
-    var investigate = false
+    /// The tab runs its own program rather than a supervised project command.
+    var inProcessCommand = false
   }
 
   // MARK: Hand-over between windows (#444)

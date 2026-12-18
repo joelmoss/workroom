@@ -1553,8 +1553,8 @@ final class TerminalPanes {
     tabRegistry.makeRun(of: tabID, heldBy: holder)
   }
 
-  /// The Investigate tabs (#146) this window holds, detached panes included.
-  var investigateTabIDs: [TerminalTab.ID] { tabRegistry.investigateTabs(heldBy: holder) }
+  /// Commands running outside daemon sessions, detached panes included.
+  var inProcessTabIDs: [TerminalTab.ID] { tabRegistry.inProcessTabs(heldBy: holder) }
 
   /// The focused tab (selection), falling back to the first tab in strip order.
   func focusedTab(for target: TerminalTarget) -> TerminalTab? {
@@ -1818,10 +1818,10 @@ final class TerminalPanes {
   /// `focus: false` leaves the strip's focus where it is: a tab `workroom new` asked for (#693),
   /// which must never take the user's keyboard from the pane they are typing in.
   @discardableResult
-  func addTab(for target: TerminalTarget, sessionID: UUID? = nil, focus: Bool = true)
-    -> TerminalTab
-  {
-    let tab = makeTerminalTab(for: target, cwd: target.path, sessionID: sessionID)
+  func addTab(
+    for target: TerminalTarget, sessionID: UUID? = nil, focus: Bool = true, cwd: String? = nil
+  ) -> TerminalTab {
+    let tab = makeTerminalTab(for: target, cwd: cwd ?? target.path, sessionID: sessionID)
     insert(tab, for: target)
     if sessionID != nil, !target.isRemoteWorkroom {
       liveState.reattaching(tab: tab.id, target: target.id)
@@ -2364,11 +2364,8 @@ final class TerminalPanes {
   /// `cwd`, titled "Run" until the program reports its own title, focused like any new tab — through
   /// `setFocused`, so focus observers fire (it is NOT a direct dict write; see the focus-chokepoint
   /// note on `setFocused`). The caller (`AppStore`) owns the run-state and hears the tab's exit as
-  /// `.childExited`; this just creates and shows the tab. Also the mechanism behind an interactive Investigate
-  /// session (issue #49) — `RunCommandController.startInvestigate` is that caller for Investigate, tracking the
-  /// tab in `investigateTabs` rather than `runStates` (issue #146): a single-slot-per-target dev-server
-  /// run and a freely-multiple interactive agent session are different enough lifecycles to warrant
-  /// separate bookkeeping, not a shared one.
+  /// `.childExited`; this just creates and shows the tab. Investigate and files run from other
+  /// apps use `inProcessTabs` instead: many can run alongside the project's one Run command.
   ///
   /// Run-tab lifecycle — one `AppStore.RunState` per target; the pane stays open on exit via
   /// `wait_after_command`:

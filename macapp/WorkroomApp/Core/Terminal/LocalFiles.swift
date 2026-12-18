@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import UniformTypeIdentifiers
 
@@ -5,6 +6,89 @@ import UniformTypeIdentifiers
 /// file system, so each runs off the main actor, bounded (`GitRepositoryProbe.blockingRead`): a
 /// path on a hung mount must never hang the app.
 enum LocalFiles {
+  /// What another app asked Workroom to open. Only the resolved paths here may be used to
+  /// start a terminal. An editor open keeps the path the other app supplied.
+  enum ExternalItem: Sendable, Equatable {
+    case file
+    case directory(String)
+    case executable(path: String, editable: Bool, identity: FileIdentity)
+    case unavailable
+    case unsafePath
+  }
+
+  /// Compared again after confirmation, so replacing a file or editing it in place invalidates
+  /// the choice. Keep both timestamps at the file system's precision.
+  struct FileIdentity: Sendable, Equatable {
+    let device: dev_t
+    let inode: ino_t
+    let size: off_t
+    let modifiedSeconds: time_t
+    let modifiedNanoseconds: Int
+    let changedSeconds: time_t
+    let changedNanoseconds: Int
+
+    init(_ info: stat) {
+      device = info.st_dev
+      inode = info.st_ino
+      size = info.st_size
+      modifiedSeconds = info.st_mtimespec.tv_sec
+      modifiedNanoseconds = info.st_mtimespec.tv_nsec
+      changedSeconds = info.st_ctimespec.tv_sec
+      changedNanoseconds = info.st_ctimespec.tv_nsec
+    }
+  }
+
+  static func externalItem(at path: String) -> ExternalItem {
+    // Reject NUL before passing the path to realpath, which would see only its prefix.
+    guard !path.utf8.contains(0) else { return .unsafePath }
+    guard path.hasPrefix("/"), let real = OpenByPath.Resolved.realPath(path) else {
+      return .unavailable
+    }
+    var info = stat()
+    guard lstat(real, &info) == 0 else { return .unavailable }
+    switch info.st_mode & S_IFMT {
+    case S_IFDIR: return access(real, X_OK) == 0 ? .directory(real) : .unavailable
+    case S_IFREG:
+      guard FileManager.default.isExecutableFile(atPath: real) else {
+        return access(real, R_OK) == 0 ? .file : .unavailable
+      }
+      guard AgentResumeCommand.checkedPath(path) != nil, AgentResumeCommand.checkedPath(real) != nil
+      else { return .unsafePath }
+      return externalExecutable(at: real, identity: FileIdentity(info))
+    default: return .unavailable
+    }
+  }
+
+  private static func externalExecutable(at path: String, identity: FileIdentity) -> ExternalItem {
+    // An execute-only or oversized script can still be opened in the editor, which explains
+    // why it can't show it. Otherwise judge the bytes, not the extension.
+    func withoutPreview() -> ExternalItem {
+      let ext = (path as NSString).pathExtension.lowercased()
+      let type = UTType(filenameExtension: ext)
+      let editable =
+        ext == "command" || type?.conforms(to: .text) == true || type?.conforms(to: .script) == true
+      return .executable(path: path, editable: editable, identity: identity)
+    }
+    guard identity.size <= FileContentLoader.maxBytes else { return withoutPreview() }
+    let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)
+    guard fd >= 0 else {
+      return errno == EACCES || errno == EPERM ? withoutPreview() : .unavailable
+    }
+    defer { close(fd) }
+    var opened = stat()
+    guard fstat(fd, &opened) == 0, opened.st_mode & S_IFMT == S_IFREG,
+      FileIdentity(opened) == identity
+    else { return .unavailable }
+
+    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+    do {
+      let head = try handle.read(upToCount: 8192)
+      return .executable(path: path, editable: head?.contains(0) != true, identity: identity)
+    } catch {
+      return withoutPreview()
+    }
+  }
+
   /// What a ⌘-click on `file`, a path that existed when the click resolved it, does.
   static func classify(_ file: TerminalLinkOpener.ResolvedFile) -> TerminalLinkOpener.LocalHit {
     var folder: ObjCBool = false

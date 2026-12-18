@@ -82,9 +82,6 @@ extension AppStore: TerminalsSectionHolder {
     }
   }
 
-  /// New Standalone Terminal (⌥⌘T), and ⌘T where the selection opens no terminals: a new row just
-  /// below the selected one when that is in the Terminals section, else at the section's end,
-  /// selected, with its one terminal open in "New terminals open in".
   /// A session `workroom new` made from no pane (#693), taken from the detached list: a
   /// standalone terminal of its own, after the selection, selected, its session tagged with it so
   /// a quit brings it back there.
@@ -115,12 +112,45 @@ extension AppStore: TerminalsSectionHolder {
     return true
   }
 
-  func newStandaloneTerminal() {
+  private func makeStandaloneTarget() -> TerminalTarget? {
     let id = terminalsSection.addStandalone(after: selectedTargetID?.targetID)
-    guard let sid = id.sidebarID, let target = target(for: sid) else { return }
+    guard let sid = id.sidebarID, let target = target(for: sid) else { return nil }
     selectedTargetID = sid
+    return target
+  }
+
+  /// New Standalone Terminal (⌥⌘T) uses the folder set in “New terminals open in”.
+  func newStandaloneTerminal() {
+    guard let target = makeStandaloneTarget() else { return }
     terminals.addTab(for: target)
     refreshSelectionHasTabs()
+  }
+
+  /// Another app supplied a folder or a program the user just approved. Recheck the owner in
+  /// this window: it may have disappeared or changed hosts while the window was opening.
+  func openLocalTerminal(in directory: String, executable: String?, owner: TerminalTarget?) -> Bool
+  {
+    let target: TerminalTarget
+    if let owner {
+      guard owner.hostID == .local, !owner.isRemoteWorkroom, owner.opensTerminals,
+        let current = terminalTarget(forID: owner.id)
+      else { return false }
+      target = current
+    } else {
+      guard let standalone = makeStandaloneTarget() else { return false }
+      target = standalone
+    }
+    guard target.hostID == .local, !target.isRemoteWorkroom, target.opensTerminals,
+      let sid = sidebarID(for: target.id)
+    else { return false }
+    let tab =
+      executable.map { runCommand.startLocalExecutable(at: $0, in: target) }
+      ?? terminals.addTab(for: target, cwd: directory)
+    applyLocation(target: sid, tab: tab.id, recordHistory: true)
+    refreshSelectionHasTabs()
+    markSessionDirty()
+    OpenByPath.raise(self)
+    return true
   }
 
   /// Where this window's selection goes when the tabs in `closing` were the last of selected

@@ -13,7 +13,17 @@ final class FilesFromOtherAppsTests: XCTestCase {
   /// A window: its selected target, and the standalone terminals it was asked for.
   private final class Window: FileAdoptingWindow {
     let terminals = TerminalPanes()
-    var hostWindow: NSWindow? { nil }
+    var hostWindow: NSWindow? = NSWindow()
+    var requests: [(directory: String, executable: String?, owner: TerminalTarget?)] = []
+    var accepts = true
+
+    func openLocalTerminal(in directory: String, executable: String?, owner: TerminalTarget?)
+      -> Bool
+    {
+      guard accepts else { return false }
+      requests.append((directory, executable, owner))
+      return true
+    }
     var selectedTarget: TerminalTarget?
     var standalones = 0
 
@@ -40,6 +50,9 @@ final class FilesFromOtherAppsTests: XCTestCase {
     id: .workroom(project: "/p", name: "a"), title: "a", path: "/w/a", isMissing: false)
 
   private var opened: [OpenByPath.Opening] = []
+  private var failures: [String] = []
+  private let script = LocalFiles.ExternalItem.executable(
+    path: "/real/demo", editable: true, identity: LocalFiles.FileIdentity(stat()))
   private var projectStore = ProjectStore()
   private var windowTicks = PassthroughSubject<Void, Never>()
   private var shownWaits: [() -> Void] = []
@@ -53,6 +66,13 @@ final class FilesFromOtherAppsTests: XCTestCase {
     let files = FilesFromOtherApps()
     files.projectStore = projectStore
     files.frontWindow = front
+    files.inspect = { _, _, done in done(.file) }
+    files.destination = { _, done in done(.failure(.noOwner)) }
+    files.choose = { _, _ in
+      XCTFail("Unexpected run prompt")
+      return .cancel
+    }
+    files.showFailure = { [weak self] in self?.failures.append($0) }
     files.open = { [weak self] opening, done in
       self?.opened.append(opening)
       done(opening.adopter != nil ? .opened : .noOwner)
@@ -133,14 +153,160 @@ final class FilesFromOtherAppsTests: XCTestCase {
     XCTAssertEqual(opened.map(\.path), ["/tmp/a.txt"])
   }
 
-  func testFoldersAndOtherURLsAreLeftOut() async {
+  func testOnlyLocalFoldersOpenTerminalsAndIgnoreTheRemoteSelection() async {
     await published()
-    let files = files(front: Window(selected: local))
+    var remote = local
+    remote.remoteHost = UUID()
+    let window = Window(selected: remote)
+    let files = files(front: window)
+    files.inspect = { path, _, done in done(.directory(path)) }
     files.receive([
       URL(fileURLWithPath: "/tmp/folder/", isDirectory: true),
       URL(string: "https://example.com/a.txt")!,
+      URL(string: "file://elsewhere/tmp/remote")!,
+      URL(string: "file://localhost/tmp/second")!,
     ])
     XCTAssertTrue(opened.isEmpty)
+    XCTAssertEqual(window.requests.map(\.directory), ["/tmp/folder", "/tmp/second"])
+    XCTAssertTrue(window.requests.allSatisfy { $0.owner == nil && $0.executable == nil })
+    XCTAssertEqual(window.standalones, 0, "no extra shell beside the requested terminal")
+  }
+
+  func testMixedRequestsWaitForApprovalDestinationAndFreshInspection() async throws {
+    await published()
+    let front = Window(selected: local)
+    let owner = Window(selected: nil)
+    let files = files(front: front)
+    var inspect: ((LocalFiles.ExternalItem) -> Void)?
+    var destination: ((FilesFromOtherApps.Destination) -> Void)?
+    var events: [String] = []
+    files.inspect = { path, fresh, done in
+      events.append(fresh ? "recheck \(path)" : path)
+      inspect = done
+    }
+    files.choose = { path, editable in
+      XCTAssertTrue(editable)
+      events.append("approve \(path)")
+      return .run
+    }
+    files.destination = { directory, done in
+      events.append("locate \(directory)")
+      destination = done
+    }
+    files.receive([URL(fileURLWithPath: "/link"), URL(fileURLWithPath: "/notes")])
+    XCTAssertEqual(events, ["/link"])
+    try XCTUnwrap(inspect)(script)
+    files.receive([URL(fileURLWithPath: "/folder")])
+    XCTAssertEqual(events, ["/link", "approve /real/demo", "locate /real"])
+    try XCTUnwrap(destination)(.success((owner, local)))
+    XCTAssertEqual(events.last, "recheck /link")
+    XCTAssertTrue(owner.requests.isEmpty)
+    try XCTUnwrap(inspect)(script)
+    XCTAssertEqual(owner.requests.first?.executable, "/real/demo")
+    XCTAssertEqual(owner.requests.first?.owner?.id, local.id)
+    XCTAssertEqual(events.last, "/notes")
+    try XCTUnwrap(inspect)(.file)
+    XCTAssertEqual(opened.map(\.path), ["/notes"])
+    XCTAssertEqual(events.last, "/folder")
+    try XCTUnwrap(inspect)(.directory("/folder"))
+    try XCTUnwrap(destination)(.failure(.noOwner))
+    try XCTUnwrap(inspect)(.directory("/folder"))
+    XCTAssertEqual(front.requests.map(\.directory), ["/folder"])
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  func testApprovalIsPerOpenAndEditUsesOriginalLinkWithoutRunning() async {
+    await published()
+    let window = Window(selected: local)
+    let files = files(front: window)
+    files.inspect = { [script] _, _, done in done(script) }
+    var choices: [FilesFromOtherApps.Choice] = [.cancel, .edit, .run, .cancel]
+    files.choose = { _, _ in choices.removeFirst() }
+    let url = URL(fileURLWithPath: "/link")
+    files.receive([url, url, url, url])
+    XCTAssertTrue(choices.isEmpty)
+    XCTAssertEqual(opened.map(\.path), ["/link"])
+    XCTAssertEqual(window.requests.compactMap(\.executable), ["/real/demo"])
+    XCTAssertEqual(window.standalones, 0)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  func testChangedProgramRetargetedFolderAndFailedInspectionsNeverLaunch() async {
+    await published()
+    let window = Window(selected: local)
+    let files = files(front: window)
+    var replacement = stat()
+    replacement.st_ino = 1
+    files.choose = { _, _ in .run }
+    files.inspect = { [script] path, fresh, done in
+      switch path {
+      case "/program":
+        done(
+          fresh
+            ? .executable(
+              path: "/real/demo", editable: true,
+              identity: LocalFiles.FileIdentity(replacement)) : script)
+      case "/gone": done(fresh ? .unavailable : script)
+      case "/folder": done(.directory(fresh ? "/other" : "/real"))
+      case "/unsafe": done(.unsafePath)
+      case "/missing": done(.unavailable)
+      default: done(.file)
+      }
+    }
+    files.receive(
+      ["/program", "/gone", "/folder", "/unsafe", "/missing", "/notes"].map {
+        URL(fileURLWithPath: $0)
+      })
+    XCTAssertTrue(window.requests.isEmpty)
+    XCTAssertEqual(failures.count, 5)
+    XCTAssertEqual(opened.map(\.path), ["/notes"])
+  }
+
+  func testFailedPlacementDoesNotRetryAndAdvancesTheQueue() async {
+    await published()
+    let window = Window(selected: local)
+    let files = files(front: window)
+    files.inspect = { [script] path, _, done in done(path == "/notes" ? .file : script) }
+    files.choose = { _, _ in .run }
+    var attempts = 0
+    files.destination = { [local] _, done in
+      attempts += 1
+      switch attempts {
+      case 1: done(.failure(.nowhereToShow))
+      case 2:
+        window.accepts = false
+        done(.success((window, local)))
+      default:
+        window.hostWindow = nil
+        window.accepts = true
+        done(.success((window, local)))
+      }
+    }
+    let url = URL(fileURLWithPath: "/link")
+    files.receive([url, url, url, URL(fileURLWithPath: "/notes")])
+    XCTAssertEqual(attempts, 3)
+    XCTAssertEqual(failures.count, 3)
+    XCTAssertTrue(window.requests.isEmpty)
+    XCTAssertEqual(opened.map(\.path), ["/notes"])
+  }
+
+  func testNoWindowTimeoutAndRefusalThenSuccessfulStandalone() async {
+    await published()
+    let window = Window(selected: nil)
+    let files = files(front: nil)
+    files.inspect = { path, _, done in done(.directory(path)) }
+    var attempts = 0
+    files.newWindow = { body, failed in
+      attempts += 1
+      if attempts == 1 { return false }
+      if attempts == 2 { failed() } else { body(window) }
+      return true
+    }
+    files.receive(["/first", "/second", "/third"].map { URL(fileURLWithPath: $0) })
+    XCTAssertEqual(failures.count, 2)
+    XCTAssertEqual(window.requests.map(\.directory), ["/third"])
+    XCTAssertNil(window.requests.first?.owner)
+    XCTAssertEqual(window.standalones, 0)
   }
 
   /// A remote workroom selected in front adopts nothing: a file of this Mac can't open in a

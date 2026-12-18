@@ -385,7 +385,7 @@ extension AppStore {
   /// run's own tab is what keeps a window's replaced run, still stopping, from ending the run that
   /// moved in over it (#444 Q12). An Investigate tab's exit ends its session (#146).
   func tabProcessExited(tab tabID: TerminalTab.ID, of target: TerminalTarget, exitCode: UInt32) {
-    runCommand.investigateTabs.removeValue(forKey: tabID)
+    runCommand.inProcessTabs.removeValue(forKey: tabID)
     guard runCommand.runStates[target.id]?.tab == tabID else { return }
     markRunExited(for: target, exitCode: exitCode)
   }

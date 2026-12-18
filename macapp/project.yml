@@ -245,6 +245,18 @@ targets:
               - public.yaml
               - public.xml
               - net.daringfireball.markdown
+          - CFBundleTypeName: Folder
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.directory]
+          - CFBundleTypeName: Unix Executable
+            CFBundleTypeRole: Shell
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.unix-executable]
+          - CFBundleTypeName: Terminal Shell Script
+            CFBundleTypeRole: Shell
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.apple.terminal.shell-script]
         # Types for text files macOS gives none, so they count as text and can be claimed. Imported:
         # a type the system or another app declares for the same extension comes first.
         UTImportedTypeDeclarations:

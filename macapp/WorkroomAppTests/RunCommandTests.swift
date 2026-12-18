@@ -520,7 +520,7 @@ final class RunCommandTests: XCTestCase {
     store.terminals.surface(investigate)?.onEvent?(.closeRequested)
 
     XCTAssertNil(store.terminals.tab(investigate.id, for: t))
-    XCTAssertNil(store.runCommand.investigateTabs[investigate.id])
+    XCTAssertNil(store.runCommand.inProcessTabs[investigate.id])
   }
 
   func testGracefulRestartReplacesTabAfterExit() {
@@ -920,6 +920,73 @@ final class RunCommandTests: XCTestCase {
     waitUntil("a wedged process still proceeds after the timeout (SIGHUP fallback)") { completed }
   }
 
+  // MARK: Terminals opened by another app
+
+  func testExternalFoldersOpenFreshTabsAtTheRequestedDirectory() throws {
+    let store = makeStore([project("/a", workrooms: ["main"])])
+    let owner = target(store, "/a", "main")
+    for folder in ["/a/main/first", "/a/main/second"] {
+      XCTAssertTrue(store.openLocalTerminal(in: folder, executable: nil, owner: owner))
+      XCTAssertEqual(store.selectedTarget?.id, owner.id)
+      let tab = try XCTUnwrap(store.terminals.focusedTab(for: owner))
+      XCTAssertEqual(store.terminals.surface(tab)?.workingDirectory, folder)
+    }
+    XCTAssertEqual(store.terminals.tabCount(forTargetID: owner.id), 2)
+    let ordinary = store.terminals.addTab(for: owner)
+    XCTAssertEqual(store.terminals.surface(ordinary)?.workingDirectory, owner.path)
+
+    XCTAssertTrue(store.openLocalTerminal(in: "/other folder", executable: nil, owner: nil))
+    let standalone = try XCTUnwrap(store.selectedTarget)
+    XCTAssertTrue(standalone.id.isStandaloneTerminal)
+    XCTAssertEqual(store.terminals.tabCount(forTargetID: standalone.id), 1)
+    let tab = try XCTUnwrap(store.terminals.focusedTab(for: standalone))
+    XCTAssertEqual(store.terminals.surface(tab)?.workingDirectory, "/other folder")
+  }
+
+  func testExternalProgramDoesNotReplaceTheProjectRunOrSurviveRestore() throws {
+    let store = makeStore([project("/a", workrooms: ["main"])])
+    store.runCommands.register(store.runCommand)
+    let owner = target(store, "/a", "main")
+    store.runCommands.setRunConfig(RunConfig(command: "echo hi", autoRun: false), forProject: "/a")
+    store.startRunCommand(for: owner)
+    let run = try XCTUnwrap(store.runCommand.runTabID(for: owner.id))
+    let directory = "/a/main/sub folder"
+    let program = directory + "/it's $HOME; demo.command"
+    XCTAssertTrue(store.openLocalTerminal(in: directory, executable: program, owner: owner))
+    let tab = try XCTUnwrap(store.terminals.focusedTab(for: owner))
+    let view = try XCTUnwrap(store.terminals.surface(tab))
+    XCTAssertNotEqual(tab.id, run)
+    XCTAssertEqual(view.workingDirectory, directory)
+    XCTAssertEqual(captured.last, "'/a/main/sub folder/it'\\''s $HOME; demo.command'")
+    XCTAssertFalse(view.isRunSession)
+    XCTAssertEqual(view.surfaceRequests, 1, "start without waiting for a mount")
+    XCTAssertNil(TabSession(key: "external", tab: tab))
+    view.liveProcessOverrideForTesting = true
+    XCTAssertTrue(store.runCommands.hasLiveInProcessCommand(for: [owner.id]))
+    view.handleChildExited(exitCode: 0)
+    XCTAssertFalse(store.runCommands.hasLiveInProcessCommand(for: [owner.id]))
+    XCTAssertEqual(store.runCommand.runTabID(for: owner.id), run)
+    XCTAssertTrue(store.runCommand.isRunCommandRunning(for: owner.id))
+    XCTAssertEqual(store.terminals.focusedTab(for: owner)?.id, tab.id, "output stays visible")
+    XCTAssertTrue(signals.isEmpty)
+  }
+
+  func testExternalProgramRejectsRemoteAndStaleOwnersWithoutOpeningAShell() throws {
+    let store = makeStore([project("/a", workrooms: ["main"])])
+    let owner = target(store, "/a", "main")
+    var remote = owner
+    remote.remoteHost = UUID()
+    XCTAssertFalse(store.openLocalTerminal(in: "/tmp", executable: "/tmp/demo", owner: remote))
+    store.projectStore.projects = []
+    XCTAssertFalse(store.openLocalTerminal(in: "/tmp", executable: "/tmp/demo", owner: owner))
+    XCTAssertTrue(captured.isEmpty)
+    XCTAssertTrue(store.openLocalTerminal(in: "/tmp", executable: "/tmp/demo", owner: nil))
+    let standalone = try XCTUnwrap(store.selectedTarget)
+    XCTAssertTrue(standalone.id.isStandaloneTerminal)
+    XCTAssertEqual(captured, ["'/tmp/demo'"])
+    XCTAssertNil(store.runCommand.runTabID(for: standalone.id))
+  }
+
   // MARK: Investigate (issue #146)
 
   private func investigateBanner(_ target: TerminalTarget) -> CodingAgentBannerState {
@@ -938,7 +1005,7 @@ final class RunCommandTests: XCTestCase {
       bannerState: bannerState, target: t, surface: nil, codingAgentSetting: "auto")
 
     XCTAssertEqual(captured.last, CodingAgentPrompt.investigateCommandLine(for: bannerState))
-    XCTAssertEqual(store.runCommand.investigateTabs[tab.id], t.id)
+    XCTAssertEqual(store.runCommand.inProcessTabs[tab.id], t.id)
   }
 
   /// An Investigate tab is named by its agent with the failed command faded after it, not by its
@@ -1080,7 +1147,7 @@ final class RunCommandTests: XCTestCase {
 
     // Cleanup path 1: the process exits (`.childExited`) — independent of the tab closing.
     surface1.handleChildExited(exitCode: 0)
-    XCTAssertNil(store.runCommand.investigateTabs[tab1.id])
+    XCTAssertNil(store.runCommand.inProcessTabs[tab1.id])
     XCTAssertFalse(store.runCommand.hasLiveRunCommand)
 
     // Cleanup path 2: the tab is closed/reaped (`.tabsRemoved`) — independent of `.childExited`
@@ -1091,7 +1158,7 @@ final class RunCommandTests: XCTestCase {
     XCTAssertTrue(store.runCommand.hasLiveRunCommand)
 
     store.terminals.closeTab(tab2.id, for: t)
-    XCTAssertNil(store.runCommand.investigateTabs[tab2.id])
+    XCTAssertNil(store.runCommand.inProcessTabs[tab2.id])
     XCTAssertFalse(store.runCommand.hasLiveRunCommand)
   }
 
@@ -1111,7 +1178,7 @@ final class RunCommandTests: XCTestCase {
     XCTAssertTrue(completed, "no runStates entries to iterate → completes synchronously")
   }
 
-  /// `RunCommands.hasLiveInvestigateSession` (issue #146) — used to warn before
+  /// `RunCommands.hasLiveInProcessCommand` (issue #146) — used to warn before
   /// deleteWorkroom/deleteProject reap a target's surfaces, since neither goes through
   /// `hasLiveRunCommand`. Must see a live session registered in ANY window, and must not match an
   /// unrelated target id.
@@ -1123,20 +1190,20 @@ final class RunCommandTests: XCTestCase {
     let other = target(store, "/a", "other")
     let runCommands = store.runCommands
 
-    XCTAssertFalse(runCommands.hasLiveInvestigateSession(for: [t.id]))
+    XCTAssertFalse(runCommands.hasLiveInProcessCommand(for: [t.id]))
 
     let tab = store.runCommand.startInvestigate(
       bannerState: investigateBanner(t), target: t, surface: nil)
     try! XCTUnwrap(store.terminals.surface(tab)).liveProcessOverrideForTesting = true
 
-    XCTAssertTrue(runCommands.hasLiveInvestigateSession(for: [t.id]))
+    XCTAssertTrue(runCommands.hasLiveInProcessCommand(for: [t.id]))
     XCTAssertFalse(
-      runCommands.hasLiveInvestigateSession(for: [other.id]),
+      runCommands.hasLiveInProcessCommand(for: [other.id]),
       "must not match an unrelated target id")
   }
 
   /// A third teardown path, distinct from `closeTab`/quit: deleting a workroom/project reaps the
-  /// target directly (`reapTargetLocally`), which must also purge `investigateTabs` via the same
+  /// target directly (`reapTargetLocally`), which must also purge `inProcessTabs` via the same
   /// `.tabsRemoved` route — this exercises that specific caller, not just `closeTab`.
   func testInvestigateTabsClearedWhenTargetReapedWithLiveInvestigateTab() async {
     let store = makeStore([project("/a", workrooms: ["main"])])
@@ -1148,11 +1215,11 @@ final class RunCommandTests: XCTestCase {
 
     await store.reapTargetLocally(t.id)
 
-    XCTAssertNil(store.runCommand.investigateTabs[tab.id])
+    XCTAssertNil(store.runCommand.inProcessTabs[tab.id])
     XCTAssertFalse(store.runCommand.hasLiveRunCommand)
   }
 
-  /// `investigateTabs` allows many tabs per target (unlike the one-slot-per-target `runStates`) —
+  /// `inProcessTabs` allows many tabs per target (unlike the one-slot-per-target `runStates`) —
   /// a second live Investigate session on the same target must not be shadowed by the first one's
   /// (possibly already-dead) liveness, and closing just the live one must drop `hasLiveRunCommand`.
   func testHasLiveRunCommandTrueWithMultipleConcurrentInvestigateTabsOnSameTarget() {

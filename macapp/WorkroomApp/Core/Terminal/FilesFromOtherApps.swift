@@ -3,8 +3,8 @@ import Combine
 import OSLog
 
 /// Opening a file from another app (#949, ADR 0092): a file on this Mac that Finder, `open` or
-/// another app hands to Workroom, with no pane calling. Each opens a normal file tab by
-/// `OpenByPath`'s rule, which brings Workroom to the front:
+/// another app hands to Workroom, with no pane calling. Folders and approved executables open
+/// local terminals. Ordinary files and Edit open a file tab by `OpenByPath`'s rule:
 ///
 /// - **Owner.** A file in a known root or workroom opens where that target is shown, else in a new
 ///   window for it (ADR 0091).
@@ -28,6 +28,59 @@ final class FilesFromOtherApps {
     case noOwner
     /// Its owner couldn't be shown.
     case nowhereToShow
+  }
+
+  enum Choice { case run, edit, cancel }
+
+  var inspect: @MainActor (String, Bool, @escaping (LocalFiles.ExternalItem) -> Void) -> Void = {
+    path, fresh, done in
+    Task {
+      // Never reuse a late result from before the user confirmed or the window opened.
+      let key = "external-open\u{0}\(path)" + (fresh ? "\u{0}\(UUID())" : "")
+      let item = await GitRepositoryProbe.blockingRead(key, timeout: 3) {
+        LocalFiles.externalItem(at: path)
+      }
+      done(item ?? .unavailable)
+    }
+  }
+  var choose: (String, Bool) -> Choice = { path, editable in
+    NSApp.activate(ignoringOtherApps: true)
+    let alert = NSAlert()
+    alert.alertStyle = .warning
+    alert.messageText = "Run this file in a terminal?"
+    alert.informativeText = "Only run files you trust. This file will run on this Mac:\n\n" + path
+    let cancel = alert.addButton(withTitle: "Cancel")
+    let edit = editable ? alert.addButton(withTitle: "Edit") : nil
+    let run = alert.addButton(withTitle: "Run")
+    // Making Cancel the default replaces its Escape equivalent with Return. Keep both
+    // ways to decline, only while this prompt is the active modal window.
+    alert.window.defaultButtonCell = cancel.cell as? NSButtonCell
+    let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+      guard event.keyCode == 53, NSApp.modalWindow === alert.window else { return event }
+      NSApp.stopModal(withCode: .cancel)
+      return nil
+    }
+    defer { if let monitor { NSEvent.removeMonitor(monitor) } }
+    let index =
+      alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+    guard alert.buttons.indices.contains(index) else { return .cancel }
+    let button = alert.buttons[index]
+    if button === run { return .run }
+    if button === edit { return .edit }
+    return .cancel
+  }
+  var showFailure: (String) -> Void = { message in
+    NSApp.activate(ignoringOtherApps: true)
+    let alert = NSAlert()
+    alert.messageText = message
+    alert.addButton(withTitle: "Dismiss")
+    alert.runModal()
+  }
+  typealias Destination = Result<(any FileAdoptingWindow, TerminalTarget), OpenByPath.Failure>
+  var destination: (String, @escaping (Destination) -> Void) -> Void = { directory, done in
+    OpenByPath.shared.localTerminalDestination(for: directory) { result in
+      done(result.map { ($0.0, $0.1) })
+    }
   }
 
   var projectStore: ProjectStore = .shared
@@ -79,9 +132,16 @@ final class FilesFromOtherApps {
   nonisolated static let logger = Logger(
     subsystem: "com.developwithstyle.workroom", category: "files-from-other-apps")
 
-  /// Another app handed Workroom `urls`. Folders and anything not a file are left out.
+  /// Classify local paths on disk, not by the presence of a trailing slash in the URL.
   func receive(_ urls: [URL]) {
-    queue += urls.filter { $0.isFileURL && !$0.hasDirectoryPath }.map(\.path)
+    for url in urls where url.isFileURL {
+      let host = url.host ?? ""
+      guard host.isEmpty || host.lowercased() == "localhost", url.user == nil,
+        url.password == nil, url.port == nil
+      else { continue }
+      let path = url.path
+      if path.hasPrefix("/") { queue.append(path) }
+    }
     guard !queue.isEmpty, !waiting, !opening else { return }
     waiting = true
     whenReady { [weak self] in
@@ -125,9 +185,71 @@ final class FilesFromOtherApps {
     guard !opening, !queue.isEmpty else { return }
     opening = true
     let path = queue.removeFirst()
-    openOne(path) { [weak self] in
-      self?.opening = false
-      self?.openNext()
+    inspect(path, false) { [weak self] item in
+      self?.handle(item, at: path) { [weak self] in
+        self?.opening = false
+        self?.openNext()
+      }
+    }
+  }
+
+  private func handle(_ item: LocalFiles.ExternalItem, at path: String, done: @escaping () -> Void)
+  {
+    switch item {
+    case .file:
+      openOne(path, done: done)
+    case .directory(let directory):
+      openTerminal(in: directory, executable: nil, original: path, item: item, done: done)
+    case .executable(let resolved, let editable, _):
+      switch choose(resolved, editable) {
+      case .cancel: done()
+      case .edit: openOne(path, done: done)
+      case .run:
+        openTerminal(
+          in: (resolved as NSString).deletingLastPathComponent, executable: resolved,
+          original: path, item: item, done: done)
+      }
+    case .unavailable:
+      showFailure("This item is no longer available.")
+      done()
+    case .unsafePath:
+      showFailure("This path contains hidden characters. Workroom won’t run it.")
+      done()
+    }
+  }
+
+  private func openTerminal(
+    in directory: String, executable: String?, original: String, item: LocalFiles.ExternalItem,
+    done: @escaping () -> Void
+  ) {
+    let failed = {
+      self.showFailure("Workroom couldn’t open a terminal.")
+      done()
+    }
+    // Recheck after all waits, including the prompt and a possible new window. A changed
+    // executable needs a new open and its own approval. Never fall back to another target.
+    let place = { (window: any FileAdoptingWindow, owner: TerminalTarget?) in
+      self.inspect(original, true) { current in
+        guard current == item else {
+          self.showFailure("The item changed. Open it again.")
+          return done()
+        }
+        guard window.hostWindow != nil,
+          window.openLocalTerminal(in: directory, executable: executable, owner: owner)
+        else { return failed() }
+        done()
+      }
+    }
+    destination(directory) { result in
+      switch result {
+      case .success(let (window, target)):
+        place(window, target)
+      case .failure(.nowhereToShow):
+        failed()
+      case .failure(.noOwner):
+        if let front = self.frontWindow() { return place(front, nil) }
+        if !self.newWindow({ place($0, nil) }, failed) { failed() }
+      }
     }
   }
 
@@ -193,6 +315,7 @@ protocol FileAdoptingWindow: TerminalRequestHolder {
   var hostWindow: NSWindow? { get }
   var selectedTarget: TerminalTarget? { get }
   func newStandaloneTerminal()
+  func openLocalTerminal(in directory: String, executable: String?, owner: TerminalTarget?) -> Bool
 }
 
 extension AppStore: FileAdoptingWindow {}

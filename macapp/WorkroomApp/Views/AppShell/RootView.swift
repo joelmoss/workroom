@@ -280,13 +280,13 @@ struct RootView: View {
               + "and commits that aren't pushed."
           )
         } else if let target = modals.pendingDeletion,
-          runCommands.hasLiveInvestigateSession(for: [
+          runCommands.hasLiveInProcessCommand(for: [
             TargetID.workroom(project: target.project.path, name: target.workroom.name)
           ])
         {
           Text(
-            "This workroom has an active Investigate agent session running — deleting will stop "
-              + "it. This removes the workroom's directory and runs its teardown script. For Git, "
+            "Deleting this workroom will stop running programs in its terminals. "
+              + "This removes the workroom's directory and runs its teardown script. For Git, "
               + "the branch is left in place."
           )
         } else {
@@ -320,10 +320,7 @@ struct RootView: View {
       .sheet(item: $modals.pendingProjectDeletion) { pending in
         DeleteProjectSheet(
           project: pending.project,
-          // Issue #146: deleteProject reaps live terminals unconditionally (even `.configOnly`,
-          // which keeps files on disk) — warn if any target in this project has a live Investigate
-          // session, since none of the sheet's existing per-scope copy mentions stopping one.
-          hasLiveInvestigateSession: runCommands.hasLiveInvestigateSession(
+          hasLiveInProcessCommand: runCommands.hasLiveInProcessCommand(
             for: [TargetID.root(project: pending.project.path)]
               + pending.project.workrooms.map {
                 TargetID.workroom(project: pending.project.path, name: $0.name)

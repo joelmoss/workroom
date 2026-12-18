@@ -66,10 +66,11 @@ final class TerminalTabs {
     return run
   }
 
-  /// The tabs `holder` holds that are Investigate sessions. Reads only those tabs' cells, so a view
+  /// The tabs `holder` holds running their own commands. Reads only those tabs' cells, so a view
   /// asking tracks nothing of another window's tabs, nor of the layouts.
-  func investigateTabs(heldBy holder: UUID) -> [TerminalTab.ID] {
-    runs.compactMap { id, run in records.holder(of: id) == holder && run.investigate ? id : nil }
+  func inProcessTabs(heldBy holder: UUID) -> [TerminalTab.ID] {
+    runs.compactMap { id, run in records.holder(of: id) == holder && run.inProcessCommand ? id : nil
+    }
   }
 
   /// Drop `id` altogether, record, surface and run: it closed or was reaped. The surface is torn

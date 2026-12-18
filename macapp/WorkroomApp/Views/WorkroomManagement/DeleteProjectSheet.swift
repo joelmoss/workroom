@@ -53,12 +53,9 @@ enum DeleteProjectSheetModel {
     }
   }
 
-  /// Issue #146: every scope (even `.configOnly`, which keeps files on disk) unconditionally reaps
-  /// live terminals across the project's targets before any CLI/disk work — so a live Investigate
-  /// session gets silently killed unless the sheet warns about it up front.
-  static func investigateWarning(hasLiveInvestigateSession: Bool) -> String? {
-    guard hasLiveInvestigateSession else { return nil }
-    return "⚠️ This project has an active Investigate agent session running — deleting will stop it."
+  static func processWarning(hasLiveInProcessCommand: Bool) -> String? {
+    guard hasLiveInProcessCommand else { return nil }
+    return "Removing this project will stop running programs in its terminals."
   }
 
   /// #253: every scope takes the project's remote workrooms and its base machine down, since
@@ -88,11 +85,7 @@ enum DeleteProjectSheetModel {
 /// `onDelete(scope)` passes the selected level; the parent owns clearing the pending state.
 struct DeleteProjectSheet: View {
   let project: Project
-  /// Whether any window has a live Investigate session somewhere in this project (issue #146) —
-  /// computed by the caller via `RunCommands.hasLiveInvestigateSession(for:)`. Defaulted so
-  /// existing previews/tests that don't care about this still construct the sheet with one argument
-  /// fewer.
-  var hasLiveInvestigateSession: Bool = false
+  var hasLiveInProcessCommand: Bool = false
   let onDelete: (_ scope: DeleteProjectScope) -> Void
   let onCancel: () -> Void
 
@@ -113,8 +106,8 @@ struct DeleteProjectSheet: View {
   private var effectFooter: String {
     DeleteProjectSheetModel.effectFooter(scope: scope, workroomCount: count)
   }
-  private var investigateWarning: String? {
-    DeleteProjectSheetModel.investigateWarning(hasLiveInvestigateSession: hasLiveInvestigateSession)
+  private var processWarning: String? {
+    DeleteProjectSheetModel.processWarning(hasLiveInProcessCommand: hasLiveInProcessCommand)
   }
   private var remoteWarning: String? {
     DeleteProjectSheetModel.remoteWarning(
@@ -142,8 +135,8 @@ struct DeleteProjectSheet: View {
         }
       }
 
-      if let investigateWarning {
-        Text(investigateWarning)
+      if let processWarning {
+        Text(processWarning)
           .font(.callout.weight(.semibold))
           .foregroundStyle(tokens.warning)
           .accessibilityIdentifier("deleteProject.investigateWarning")

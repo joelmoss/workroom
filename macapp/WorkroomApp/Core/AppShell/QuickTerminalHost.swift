@@ -104,7 +104,7 @@ final class QuickTerminalHost: PaneHost, PaneNotifierHost, PaneDropZoneHost {
       notifications.dismiss(tab: tabID)
     // An Investigate tab's exit ends its session (#146). It has no run tab whose exit ends a run.
     case .childExited(_, let tabID, _):
-      runCommand.investigateTabs.removeValue(forKey: tabID)
+      runCommand.inProcessTabs.removeValue(forKey: tabID)
     // An Investigate tab closes at once; `closingRunTab` is the one route either kind takes.
     case .closeRequested(let target, let tabID):
       runCommand.closingRunTab(tabID, for: target.id) { [weak self] in

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import DaemonConnection
 import WorkroomDomain
 import XCTest
@@ -51,6 +52,7 @@ final class OpenByPathRequestTests: XCTestCase {
     let opener = OpenByPath()
     opener.holders = { holders }
     opener.projectStores = { [] }
+    opener.newWindowOpener = { nil }
     opener.thisMac = { thisMac }
     opener.documents = FileDocuments()
     opener.report = { [weak self] _, id, report in self?.reports.append((id, report)) }
@@ -333,5 +335,125 @@ final class OpenByPathRequestTests: XCTestCase {
       among: candidates + [.init(id: workroomID, folder: "/w/a", root: nil)], resolved: nil)
     XCTAssertEqual(owner?.0, workroomID)
     XCTAssertEqual(owner?.1.path, "lib/x.rb")
+  }
+
+  // MARK: A terminal from another app
+
+  private func scratchFolder() throws -> URL {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+    let path = try XCTUnwrap(OpenByPath.Resolved.realPath(folder.path))
+    return URL(fileURLWithPath: path, isDirectory: true)
+  }
+
+  /// Visible to `isShowingTarget`, but never key or registered with the app's window registry.
+  private func terminalWindow(_ projects: ProjectStore, showing sid: SidebarID? = nil) -> AppStore {
+    let store = AppStore(projectStore: projects)
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: .borderless,
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    addTeardownBlock { @MainActor in window.close() }
+    store.hostWindow = window
+    store.selectedTargetID = sid
+    showTestWindow(window)
+    return store
+  }
+
+  private func destination(_ directory: String, using opener: OpenByPath) async throws
+    -> Result<(AppStore, TerminalTarget), OpenByPath.Failure>
+  {
+    let finished = expectation(description: "terminal destination for \(directory)")
+    var result: Result<(AppStore, TerminalTarget), OpenByPath.Failure>?
+    opener.localTerminalDestination(for: directory) {
+      result = $0
+      finished.fulfill()
+    }
+    await fulfillment(of: [finished], timeout: 5)
+    return try XCTUnwrap(result)
+  }
+
+  /// The project was added through a symlink. The incoming directory is already resolved.
+  func testLocalTerminalFindsTheExactRootAndDeepestWorkroomInTheirWindows() async throws {
+    let base = try scratchFolder()
+    let tree = base.appendingPathComponent("tree")
+    let link = base.appendingPathComponent("link")
+    try FileManager.default.createDirectory(
+      at: tree.appendingPathComponent("inner/src"), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: tree)
+    let projects = ProjectStore()
+    projects.projects = [
+      Project(
+        path: link.path, vcs: "git",
+        workrooms: [
+          Workroom(name: "inner", path: "\(link.path)/inner", vcsName: "inner", warnings: [])
+        ])
+    ]
+    let root = terminalWindow(projects, showing: .root(project: link.path))
+    let inner = terminalWindow(projects, showing: .workroom(project: link.path, name: "inner"))
+    let opener = opener([])
+    opener.holders = { [inner, root] }
+
+    let (window, target) = try await destination(tree.path, using: opener).get()
+    XCTAssertTrue(window === root)
+    XCTAssertEqual(target.id, .root(project: link.path))
+    for path in ["\(tree.path)/inner", "\(tree.path)/inner/src"] {
+      let (window, target) = try await destination(path, using: opener).get()
+      XCTAssertTrue(window === inner)
+      XCTAssertEqual(target.id, .workroom(project: link.path, name: "inner"))
+    }
+    XCTAssertTrue(root.terminals.activeTargetIDs.isEmpty)
+    XCTAssertTrue(inner.terminals.activeTargetIDs.isEmpty)
+  }
+
+  /// Neither a common prefix nor an unreachable host's identical path gives a local folder an owner.
+  func testLocalTerminalRejectsAPrefixCollisionAndAnUnavailableRemoteAlias() async throws {
+    let base = try scratchFolder()
+    for folder in ["tree", "tree-other", "remote"] {
+      try FileManager.default.createDirectory(
+        at: base.appendingPathComponent(folder), withIntermediateDirectories: false)
+    }
+    let remote = Workroom(
+      name: "r", path: "\(base.path)/remote", vcsName: "r", warnings: [],
+      host: HostDescriptor(provisioner: "another.build", id: UUID()))
+    let project = Project(path: "\(base.path)/tree", vcs: "git", workrooms: [remote])
+    let projects = ProjectStore()
+    projects.projects = [project]
+    let window = terminalWindow(projects, showing: .root(project: project.path))
+    let opener = opener([])
+    opener.holders = { [window] }
+    for path in ["\(base.path)/tree-other", remote.path] {
+      guard case .failure(.noOwner) = try await destination(path, using: opener) else {
+        return XCTFail("the selected project or a remote workroom claimed \(path)")
+      }
+    }
+  }
+
+  func testLocalTerminalWithNoOpenWindowUsesTheProjectListAndOneNewWindow() async throws {
+    let tree = try scratchFolder()
+    let projects = ProjectStore()
+    projects.projects = [Project(path: tree.path, vcs: "git", workrooms: [])]
+    let opener = opener([])
+    opener.projectStores = { [projects] }
+    guard case .failure(.nowhereToShow) = try await destination(tree.path, using: opener) else {
+      return XCTFail("an owner that cannot be shown must not fall back to a standalone")
+    }
+
+    let changes = PassthroughSubject<Void, Never>()
+    var windows: [AppStore] = []
+    opener.holders = { windows }
+    opener.windowsChanged = { changes.eraseToAnyPublisher() }
+    opener.newWindowOpener = {
+      { _ in
+        windows.append(self.terminalWindow(projects))
+        changes.send()
+      }
+    }
+    let (window, target) = try await destination(tree.path, using: opener).get()
+    XCTAssertEqual(windows.count, 1)
+    XCTAssertTrue(window === windows.first)
+    XCTAssertEqual(target.id, .root(project: tree.path))
+    XCTAssertTrue(window.terminals.activeTargetIDs.isEmpty)
   }
 }
