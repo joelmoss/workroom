@@ -172,7 +172,7 @@ If the workroom is still being created, finish setup before opening a terminal f
 
 When you open an executable file, Workroom shows its full path and asks before running it. Choose **Cancel** to do nothing, or **Edit** to read a script without running it. A script with hidden formatting characters in its path opens in the editor without a **Run** option.
 
-Only choose **Run** for files you trust. The program runs once on your Mac in the folder that contains it. The tab keeps the output visible after the program finishes. If you quit while the program is running, Workroom warns you that it will stop. Reopening Workroom won't run it again.
+Only choose **Run** for files you trust. The program runs once on your Mac in the folder that contains it. The tab keeps the output visible after the program finishes. If you quit while the program is running, Workroom warns you that it will stop, even if you moved the tab to the Quick Terminal and hid the panel. Reopening Workroom won't run it again.
 
 ## Open text files from Finder {nightly}
 

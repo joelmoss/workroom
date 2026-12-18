@@ -103,8 +103,12 @@ final class RunCommands: ObservableObject {
   /// running or stop (#522).
   var hasAnyLiveRun: Bool { windows.contains(where: \.hasLiveRun) }
 
-  /// Unlike a project's run command, these programs always lose their terminal on quit.
-  var hasAnyLiveInProcessCommand: Bool { windows.contains { $0.hasLiveInProcessCommand() } }
+  /// The Quick Terminal keeps its panes while hidden but isn't a registered window (ADR 0064).
+  /// Check its existing host independently of the project runs that can survive a quit.
+  func hasLiveProgramsAtQuit(quickTerminal: QuickTerminalHost?) -> Bool {
+    quickTerminal?.runCommand.hasLiveInProcessCommand() == true
+      || windows.contains { $0.hasLiveInProcessCommand() }
+  }
 
   /// Ctrl-C every window's live run commands and let them exit before the process dies, so dev
   /// servers release their ports/pidfiles instead of being orphaned by the OS hangup (issue #7).
