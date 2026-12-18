@@ -684,6 +684,72 @@ final class ProgramStatusPaneTests: XCTestCase {
     XCTAssertEqual(changes, [false])
   }
 
+  /// Value: protects=only prompts hidden by a hook move to the focused terminal (#965);
+  /// fails_when=a background pane loses its buttons, a focused one stays stuck, or an ordinary
+  /// Claude or omp prompt loses its other answers; why_new=both orders of focus and hold;
+  /// seam=FakeProgramStatusConnection, real first responder in an offscreen key window
+  func testFocusReturnsOnlyHiddenPromptsToTheTerminal() async throws {
+    let monitor = ProgramStatusMonitor()
+    let connection = FakeProgramStatusConnection()
+    monitor.watchesHosts = true
+    monitor.connect = { _ in connection }
+    monitor.setAnswers(true)
+    defer { monitor.forget(.local) }
+    let panes = makeSessions(monitor)
+    panes.makeView = { _, cwd, _ in GhosttySurfaceView(workingDirectory: cwd, spawnsSurface: false)
+    }
+    let tab = panes.addTab(for: target)
+    let id = session(of: tab)
+    let view = try XCTUnwrap(panes.surface(tab))
+    let window = AlwaysKeyWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    window.contentView?.addSubview(view)
+    window.makeFirstResponder(nil)
+
+    func until(_ condition: () -> Bool, line: UInt = #line) async throws {
+      for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+      XCTAssertTrue(condition(), line: line)
+    }
+    try await until { !connection.answeringCalls.isEmpty }
+    connection.push(.snapshotComplete(boot: "b", sessions: []))
+    try await until { monitor.hasSnapshot(of: .local) }
+    func hold(_ request: String, _ program: String, _ tool: String) {
+      monitor.seed(
+        id, records: [],
+        detail: .init(held: .init(id: request, program: program, tool: tool)))
+    }
+    func releases() -> [String] { connection.answeringCalls.filter { $0.hasPrefix("answer ") } }
+
+    XCTAssertFalse(view.isEffectivelyFocused)
+    hold("background", "codex", "Bash")
+    XCTAssertEqual(panes.tabs(for: target)[0].indicator, .blocked)
+    window.makeFirstResponder(view)
+    XCTAssertTrue(view.isEffectivelyFocused)
+    try await until { releases().contains("answer \(id) background release") }
+
+    hold("ordinary", "claude", "Bash")
+    hold("tool", "claude", "mcp__fixture__ping")
+    hold("other", "omp", "bash")
+    hold("events", "claude", "McpEvents")
+    try await until { releases().contains("answer \(id) events release") }
+
+    window.makeFirstResponder(nil)
+    XCTAssertFalse(view.isEffectivelyFocused)
+    hold("unfocused", "claude", "McpEvents")
+    hold("still-background", "codex", "Bash")
+    monitor.seed(id, records: [])
+    window.makeFirstResponder(view)
+    hold("already-focused", "codex", "Bash")
+    try await until { releases().contains("answer \(id) already-focused release") }
+    XCTAssertEqual(
+      releases(),
+      [
+        "answer \(id) background release", "answer \(id) events release",
+        "answer \(id) already-focused release",
+      ])
+  }
+
   /// Focus moving into a pane marks its finished records seen; a finish that arrives while the pane
   /// already has focus is marked seen only when focus leaves, and only as finished.
   func testFocusMarksFinishedRecordsSeen() async {

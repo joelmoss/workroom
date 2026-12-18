@@ -78,7 +78,7 @@ Clicking another window closes it too. Change or remove <kbd>⌥⌘A</kbd> in [S
 
 ## Answer a coding agent's request
 
-With [Workroom's hooks](settings.md#agent-hooks) installed, you can answer a permission request or question from Claude Code or Codex in Workroom. Claude Code also shows its prompt in the terminal. Codex waits for Workroom before showing its own prompt. You can answer from three places:
+With [Workroom's hooks](settings.md#agent-hooks) installed, you can answer a permission request or question from Claude Code or Codex without switching to its terminal:
 
 - **The Agents tab**: the waiting row's buttons, or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> on the selected row.
 - **The Agents panel**: the buttons under the chosen agent's screen, or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>.
@@ -91,6 +91,8 @@ The row and the panel show the request on one line. Click **Show the whole reque
 Nightly only. For Oh My Pi, **Show the whole request** shows the text of its approval dialog. **Always Allow** appears only when that dialog lets you approve the tool for the session, for example "covers bash for this session". Use the terminal to remember a file or folder, answer a provider's safety check or approve a call in a restricted folder. Pi has no permission prompts of its own.
 
 A request waits in Workroom only while a Workroom app with **Agents** on in Labs is connected to the agent's host. With none, such as when only an app with Agents off has the terminal open, the agent's own prompt asks at once.
+
+Nightly only. When the terminal has keyboard focus, answer Codex requests and Claude Code requests to subscribe to MCP events in the terminal. If you focus the terminal while a request is waiting, the agent shows its own prompt and Workroom removes the answer buttons on every Mac. Switching away doesn't bring the buttons back. You can still answer other Claude Code requests in either place.
 
 The first answer wins, from any window, the notification or another Mac, and every other surface's buttons go away as it lands. Answering in the terminal instead takes them away too. A question with several parts, or several choices, is answered in its terminal: Workroom offers no answers for it, only the way there (click its row in the Agents tab, or **Go to Terminal** in the panel). A host running an older Workroom can't take answers, so its agents offer only the way to their terminal until it's updated.
 

@@ -411,6 +411,20 @@ final class ProgramStatusMonitor: ObservableObject {
     }
   }
 
+  /// Codex and Claude's MCP event subscriptions hide their prompt until the hook returns.
+  /// Give a focused pane its prompt even if another Mac is the one holding it (#965).
+  /// Use `answer` with the held id: an older daemon refuses this decision safely, whereas
+  /// `release(session:)` would release whatever request had taken its place.
+  func releaseForTerminal(_ session: UUID) {
+    guard let record = sessions[session], let held = record.detail.held,
+      held.program == "codex" || (held.program == "claude" && held.tool == "McpEvents"),
+      let connection = connections[record.host]
+    else { return }
+    Task {
+      try? await connection.answer(session: session, held: held.id, decision: .release)
+    }
+  }
+
   /// Clear status: every record of `session` goes, on the host and here at once.
   func clear(_ session: UUID) {
     guard var record = sessions[session] else { return }
@@ -523,7 +537,10 @@ final class ProgramStatusMonitor: ObservableObject {
       changed.insert(id)
     }
     let ended = changed
-    for (id, new) in snapshot where store(new, for: id) { changed.insert(id) }
+    // Focus may have moved while the link was down, even on a reconnect within staleGrace.
+    for (id, new) in snapshot where store(new, for: id) || new.detail.held != nil {
+      changed.insert(id)
+    }
     let wasStale = hosts[host] == .stale
     hosts[host] = .live
     if wasStale {

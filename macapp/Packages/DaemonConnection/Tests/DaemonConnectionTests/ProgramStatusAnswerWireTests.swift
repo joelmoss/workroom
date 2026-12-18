@@ -22,7 +22,9 @@ final class ProgramStatusAnswerWireTests: XCTestCase {
     XCTAssertNil(allow["answers"])
     XCTAssertNil(allow["all"])
 
-    for (decision, word) in [(ProgramStatusDecision.always, "always"), (.deny, "deny")] {
+    for (decision, word) in [
+      (ProgramStatusDecision.always, "always"), (.deny, "deny"), (.release, "release"),
+    ] {
       let encoded = try json(
         DaemonProgramStatusRequest(
           method: "answer", session: session, held: "h", decision: decision))
