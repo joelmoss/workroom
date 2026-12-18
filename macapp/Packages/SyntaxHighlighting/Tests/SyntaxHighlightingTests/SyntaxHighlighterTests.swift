@@ -11,6 +11,25 @@ final class SyntaxHighlighterTests: XCTestCase {
 
   // MARK: - Real parse + query (proves SPM grammar + query-bundle wiring)
 
+  func testIgnorePatternsAndDotenvFiles() throws {
+    for path in ["src/.gitignore", ".worktreeinclude"] {
+      let grammar = try XCTUnwrap(SyntaxLanguage.grammar(forPath: path))
+      let spans = SyntaxHighlighter.shared.spans(for: "# log\n!**/*.log\n", grammar: grammar)
+      XCTAssertEqual(capture(at: 0, in: spans), "comment")
+      XCTAssertEqual(capture(at: 6, in: spans), "keyword")
+      XCTAssertEqual(capture(at: 7, in: spans), "operator")
+      XCTAssertEqual(capture(at: 12, in: spans), "string")
+    }
+    for path in [".env", "app/.env.local", ".env.test.local", ".env.json", ".env.map"] {
+      let grammar = try XCTUnwrap(SyntaxLanguage.grammar(forPath: path))
+      let spans = SyntaxHighlighter.shared.spans(
+        for: "HOST=\"localhost\"\n# dev\n", grammar: grammar)
+      XCTAssertEqual(capture(at: 7, in: spans), "string", path)
+      XCTAssertEqual(capture(at: 17, in: spans), "comment", path)
+    }
+    XCTAssertNil(SyntaxLanguage.grammar(forPath: ".environment"))
+  }
+
   func testJSONProducesHighlightSpans() {
     let json = """
       {
