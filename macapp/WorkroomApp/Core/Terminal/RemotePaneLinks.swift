@@ -39,6 +39,9 @@ final class RemotePaneLinks {
   /// open a file after a faster one, or open a tab in a workroom that has gone.
   private var opens: [TerminalTarget.ID: Task<Void, Never>] = [:]
 
+  /// Tests can await a click even after a newer one replaces it.
+  func pendingOpen(for target: TerminalTarget.ID) -> Task<Void, Never>? { opens[target] }
+
   init(
     access: TerminalTabAccess,
     opened: @escaping @MainActor (Hit, TerminalTab.ID, TerminalTarget) -> Void

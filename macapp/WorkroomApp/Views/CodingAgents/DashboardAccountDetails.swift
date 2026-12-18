@@ -11,7 +11,7 @@ extension CodingAgentUsageMonitor {
   var dashboardDetailActions: DashboardDetailActions {
     guard canRefreshDashboard else { return DashboardDetailActions() }
     return DashboardDetailActions(
-      opened: { _ in self.refreshDashboardIfDue() },
+      opened: { self.refreshDashboardIfDue(for: $0) },
       refresh: { self.refreshDashboard(for: $0) })
   }
 }
@@ -29,16 +29,23 @@ struct DashboardAccountDetails: View {
   @State private var openedAt = Date()
   @State private var application: URL?
   @State private var openFailed = false
+  @State private var readingHeight: CGFloat = 400
   private let width = CodingAgentUsageDetailView.popoverWidth
 
   var body: some View {
     VStack(alignment: .leading, spacing: Spacing.l) {
       TimelineView(.periodic(from: openedAt, by: 60)) { context in
-        ViewThatFits(in: .vertical) {
-          reading(at: context.date).fixedSize(horizontal: false, vertical: true)
-          ScrollView { reading(at: context.date) }.frame(height: 400)
+        ScrollView {
+          reading(at: context.date)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) {
+              min(400, $0.size.height)
+            } action: {
+              readingHeight = $0
+            }
         }
-        .frame(maxHeight: 400)
+        .frame(height: readingHeight)
+        .scrollBounceBehavior(.basedOnSize)
       }
       Divider()
       TimelineView(.explicit([openedAt, entry.retryAfter].compactMap { $0 }.sorted())) { context in
@@ -102,8 +109,8 @@ struct DashboardAccountDetails: View {
   }
 
   private func notice(_ text: String) -> some View {
-    Label(text, systemImage: "exclamationmark.circle")
-      .font(.callout).foregroundStyle(tokens.warning)
+    WarningLabel(text)
+      .font(.callout)
       .fixedSize(horizontal: false, vertical: true)
   }
 

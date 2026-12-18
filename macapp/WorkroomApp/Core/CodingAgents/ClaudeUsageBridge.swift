@@ -93,11 +93,14 @@ final class ClaudeUsageBridge: ObservableObject {
     #if DEBUG
       if AppEnvironment.current.isFixture, UITestFixture.fixtureFlag,
         let token = ProcessInfo.processInfo.environment["WORKROOM_UI_CLAUDE_BRIDGE_ID"],
-        let id = UUID(uuidString: token)
+        let id = UUID(uuidString: token),
+        let index = CommandLine.arguments.firstIndex(of: "-WorkroomCodexBarSetup"),
+        let path = CommandLine.arguments.dropFirst(index + 1).first,
+        path.hasSuffix("/workroom-agent-usage-ui-\(id.uuidString)"),
+        Self.isRunnerTemporaryDirectory(URL(fileURLWithPath: path).deletingLastPathComponent())
       {
         // Keep both files directly under the runner's private directory so readFile checks
-        // that directory itself with lstat. The runner can supply only a UUID, never a path.
-        let path = "/private/tmp/workroom-agent-usage-ui-\(id.uuidString)"
+        // that directory itself with lstat. The sandboxed runner has its own temporary directory.
         let root = URL(fileURLWithPath: path, isDirectory: true)
         settingsURL = settingsURL ?? root.appendingPathComponent("settings.json")
         directoryURL = directoryURL ?? root
@@ -118,6 +121,16 @@ final class ClaudeUsageBridge: ObservableObject {
     self.beforeRestore = beforeRestore
     refreshState()
   }
+
+  #if DEBUG
+    private static func isRunnerTemporaryDirectory(_ directory: URL) -> Bool {
+      let path = directory.standardizedFileURL.path
+      let home = FileManager.default.homeDirectoryForCurrentUser.path
+      return path == FileManager.default.temporaryDirectory.standardizedFileURL.path
+        || (path.hasPrefix("\(home)/Library/Containers/") && path.hasSuffix("/Data/tmp"))
+        || (path.hasPrefix("/private/var/folders/") && path.contains("/T/"))
+    }
+  #endif
 
   func refreshState() {
     guard let settings = try? readSettingsAllowingMissing() else {

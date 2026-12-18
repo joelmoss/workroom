@@ -48,13 +48,15 @@ struct DashboardPaneUsage: View {
   var body: some View {
     if let meter = links.meter(for: profile, in: footer) {
       TimelineView(.periodic(from: .now, by: 60)) { context in
+        let presentation = DashboardMeterPresentation(
+          now: context.date, showUsed: footer.showUsed, loading: usage.isPolling)
         ViewThatFits(in: .horizontal) {
           ForEach(CodingAgentUsageSegment.barWidths, id: \.self) { width in
             HStack(spacing: Spacing.s) {
               CodingAgentUsageSegment.logo(profile.backend)
               DashboardMeter(
-                group: meter.group, entry: meter.entry, showUsed: footer.showUsed,
-                now: context.date, width: width, loading: usage.isPolling, inPane: true)
+                group: meter.group, entry: meter.entry, presentation: presentation, width: width,
+                inPane: true)
             }.fixedSize()
           }
           Color.clear.frame(width: 0, height: 0)
@@ -63,7 +65,7 @@ struct DashboardPaneUsage: View {
     } else if !links.isIgnored(profile), links.status(for: profile, in: footer) != .missing {
       let choices = footer.choices(for: profile)
       if !choices.isEmpty {
-        Button(links.hasManualLink(profile) ? "Relink account…" : "Link account…") {
+        Button(links.hasManualLink(profile) ? "Relink Account…" : "Link Account…") {
           choosing = true
         }
         .buttonStyle(StatusBarSegmentButtonStyle())

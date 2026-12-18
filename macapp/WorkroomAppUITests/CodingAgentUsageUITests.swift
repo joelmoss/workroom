@@ -26,8 +26,34 @@ final class CodingAgentUsageUITests: XCTestCase {
       app.launchArguments += ["-WorkroomUITestUsageUnavailable", "1"]
     }
     app.launch()
-    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "Workroom to launch")
     return app
+  }
+
+  private func matchingText(in app: XCUIApplication) -> (String) -> XCUIElement {
+    { value in
+      app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", value)).firstMatch
+    }
+  }
+
+  private func capture(_ app: XCUIApplication, _ name: String) {
+    let shot = XCTAttachment(screenshot: app.screenshot())
+    shot.name = name
+    shot.lifetime = .keepAlways
+    add(shot)
+  }
+
+  private func copyDiagnostics(in app: XCUIApplication) throws -> String {
+    app.buttons["dashboard.settings"].click()
+    let settings = app.windows["Settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5), "Usage settings")
+    let copy = settings.buttons["dashboard.copyDiagnostics"]
+    XCTAssertTrue(copy.waitForExistence(timeout: 5), "Copy Diagnostics button")
+    copy.click()
+    XCTAssertTrue(
+      settings.staticTexts["Diagnostics copied"].waitForExistence(timeout: 5),
+      "Diagnostics copy confirmation")
+    return try XCTUnwrap(NSPasteboard.general.string(forType: .string))
   }
 
   private func scheduledApp() -> XCUIApplication {
@@ -40,68 +66,64 @@ final class CodingAgentUsageUITests: XCTestCase {
     defer { app.terminate() }
     let meters = app.descendants(matching: .any).matching(
       identifier: "terminal.statusBar.codingAgentUsage")
-    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15))
+    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15), "First scheduled meter")
     let menu = app.menuBars.menuBarItems["Window"]
     menu.menuItems["New Window"].click()
-    XCTAssertTrue(poll(timeout: 10) { meters.count == 2 })
+    XCTAssertTrue(poll(timeout: 10) { meters.count == 2 }, "Meters in both windows")
     let front = app.windows.firstMatch.descendants(matching: .any)
     front["terminal.statusBar.codingAgentUsage"].click()
     let advance = app.buttons["Advance after request 1"]
-    XCTAssertTrue(advance.waitForExistence(timeout: 5))
+    XCTAssertTrue(advance.waitForExistence(timeout: 5), "First request completed")
     advance.click()
-    XCTAssertTrue(app.buttons["Advance after request 2"].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.buttons["Advance after request 2"].waitForExistence(timeout: 5),
+      "Second request completed")
     let updated = meters.matching(NSPredicate(format: "label CONTAINS '64% used'"))
-    XCTAssertTrue(poll(timeout: 5) { updated.count == 2 })
+    XCTAssertTrue(poll(timeout: 5) { updated.count == 2 }, "Both windows show 64%")
     app.typeKey(.escape, modifierFlags: [])
-    XCTAssertTrue(app.buttons["dashboard.refresh"].waitForNonExistence(timeout: 5))
+    XCTAssertTrue(
+      app.buttons["dashboard.refresh"].waitForNonExistence(timeout: 5), "Details dismissed")
 
     menu.menuItems["Minimize"].click()
     menu.menuItems["Minimize"].click()
     app.typeKey(",", modifierFlags: .command)
     let settings = app.windows["Settings"]
-    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings window")
     settings.buttons["settingsPane.agent"].click()
     let paused = settings.staticTexts["Paused after request 2"]
-    XCTAssertTrue(paused.waitForExistence(timeout: 5))
+    XCTAssertTrue(paused.waitForExistence(timeout: 5), "Polling paused after request 2")
     settings.buttons["Advance one minute"].click()
     XCTAssertTrue(paused.exists)
     settings.buttons[XCUIIdentifierCloseWindow].click()
 
     menu.menuItems["New Window"].click()
     let meter = front["terminal.statusBar.codingAgentUsage"]
-    XCTAssertTrue(meter.waitForExistence(timeout: 10))
+    XCTAssertTrue(meter.waitForExistence(timeout: 10), "Meter after reopening")
     meter.click()
-    XCTAssertTrue(app.buttons["Advance after request 3"].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.buttons["Advance after request 3"].waitForExistence(timeout: 5), "Polling resumed")
   }
 
   func testScheduledDashboardRefreshRetainsReadingUntilRetryInOpenDetails() throws {
     let app = scheduledApp()
     defer { app.terminate() }
     let meter = app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"]
-    XCTAssertTrue(meter.waitForExistence(timeout: 15))
+    XCTAssertTrue(meter.waitForExistence(timeout: 15), "Initial scheduled meter")
     XCTAssertTrue(meter.label.contains("27% used"), meter.label)
     meter.click()
-    func text(_ value: String) -> XCUIElement {
-      app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", value)).firstMatch
-    }
-    func capture(_ name: String) {
-      let shot = XCTAttachment(screenshot: app.screenshot())
-      shot.name = name
-      shot.lifetime = .keepAlways
-      add(shot)
-    }
+    let text = matchingText(in: app)
     let time = text("Last reading:")
-    XCTAssertTrue(time.waitForExistence(timeout: 5))
+    XCTAssertTrue(time.waitForExistence(timeout: 5), "Measurement time")
     let original = try XCTUnwrap(time.value as? String)
     XCTAssertTrue(text("Session 27% used").exists)
     XCTAssertFalse(app.buttons["Open CodexBar"].exists)
-    capture("Current scheduled reading")
+    capture(app, "Current scheduled reading")
 
     let refresh = app.buttons["dashboard.refresh"]
     XCTAssertTrue(refresh.isEnabled)
     refresh.click()
     let progress = app.descendants(matching: .any)["dashboard.refreshing"]
-    XCTAssertTrue(progress.waitForExistence(timeout: 5))
+    XCTAssertTrue(progress.waitForExistence(timeout: 5), "Refresh progress")
     XCTAssertFalse(refresh.isEnabled)
     XCTAssertTrue(meter.label.contains("Checking usage"), meter.label)
     XCTAssertTrue(text("Session 27% used").exists)
@@ -112,31 +134,29 @@ final class CodingAgentUsageUITests: XCTestCase {
     let warning = detail.descendants(matching: .any).matching(
       NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", message, message)
     ).firstMatch
-    XCTAssertTrue(warning.waitForExistence(timeout: 5))
+    XCTAssertTrue(warning.waitForExistence(timeout: 5), message)
     XCTAssertFalse(progress.exists)
     XCTAssertTrue(text("Session 27% used").exists)
     XCTAssertEqual(time.value as? String, original)
     XCTAssertTrue(meter.label.contains("Check your internet connection"), meter.label)
     XCTAssertTrue(meter.label.contains("27% used"), meter.label)
-    capture("Dimmed retained reading after failure")
+    XCTAssertLessThan(detail.frame.height, 400)
+    XCTAssertTrue(refresh.isHittable)
+    capture(app, "Dimmed retained reading after failure")
 
     app.buttons["Advance after request 2"].click()
-    XCTAssertTrue(text("Session 64% used").waitForExistence(timeout: 5))
+    XCTAssertTrue(text("Session 64% used").waitForExistence(timeout: 5), "Recovered reading")
     XCTAssertFalse(warning.exists)
     XCTAssertNotEqual(try XCTUnwrap(time.value as? String), original)
     XCTAssertTrue(refresh.isEnabled)
     XCTAssertTrue(meter.label.contains("64% used"), meter.label)
     XCTAssertFalse(meter.label.contains("Check your internet connection"))
     XCTAssertTrue(app.buttons["Advance after request 3"].exists)
-    capture("Recovered scheduled reading")
+    XCTAssertLessThan(detail.frame.height, 400)
+    XCTAssertTrue(refresh.isHittable)
+    capture(app, "Recovered scheduled reading")
 
-    app.buttons["dashboard.settings"].click()
-    let settings = app.windows["Settings"]
-    let copy = settings.buttons["dashboard.copyDiagnostics"]
-    XCTAssertTrue(copy.waitForExistence(timeout: 5))
-    copy.click()
-    XCTAssertTrue(settings.staticTexts["Diagnostics copied"].waitForExistence(timeout: 5))
-    let report = try XCTUnwrap(NSPasteboard.general.string(forType: .string))
+    let report = try copyDiagnostics(in: app)
     for line in [
       "Connection: Connected", "Source: Synthetic dashboard", "Version: 0.87.0",
       "Mode: Cached", "Accounts: 1 available, 0 unavailable",
@@ -154,14 +174,12 @@ final class CodingAgentUsageUITests: XCTestCase {
     defer { app.terminate() }
     let meters = app.descendants(matching: .any).matching(
       identifier: "terminal.statusBar.codingAgentUsage")
-    func text(_ value: String) -> XCUIElement {
-      app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", value)).firstMatch
-    }
-    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15))
+    let text = matchingText(in: app)
+    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15), "Dashboard meters")
     let first = meters.element(boundBy: 0)
     XCTAssertTrue(first.label.contains("stale"), first.label)
     first.click()
-    XCTAssertTrue(text("Session 0% used").waitForExistence(timeout: 5))
+    XCTAssertTrue(text("Session 0% used").waitForExistence(timeout: 5), "Zero usage reading")
     for value in [
       "Daily unknown", "Weekly 33% used", "On pace", "Resets", "redacted@example.org", "Pro",
       "Saved Codex account", "Usage by model is unavailable", "reading is stale",
@@ -172,22 +190,15 @@ final class CodingAgentUsageUITests: XCTestCase {
     XCTAssertTrue(app.buttons["dashboard.settings"].exists)
     XCTAssertFalse(app.buttons["dashboard.refresh"].isEnabled)
     app.typeKey(.escape, modifierFlags: [])
-    XCTAssertTrue(text("Session 0% used").waitForNonExistence(timeout: 5))
+    XCTAssertTrue(text("Session 0% used").waitForNonExistence(timeout: 5), "Zero reading dismissed")
     let expired = meters.element(boundBy: 1)
     XCTAssertFalse(expired.label.contains("92%"))
     expired.click()
-    XCTAssertTrue(text("Last reading:").waitForExistence(timeout: 5))
+    XCTAssertTrue(text("Last reading:").waitForExistence(timeout: 5), "Expired measurement time")
     XCTAssertTrue(text("Weekly unknown").exists)
     XCTAssertFalse(text("92%").exists)
     XCTAssertFalse(text("private@example.org").exists)
-    app.buttons["dashboard.settings"].click()
-    let settings = app.windows["Settings"]
-    XCTAssertTrue(settings.waitForExistence(timeout: 5))
-    let copy = settings.buttons["dashboard.copyDiagnostics"]
-    XCTAssertTrue(copy.waitForExistence(timeout: 5))
-    copy.click()
-    XCTAssertTrue(settings.staticTexts["Diagnostics copied"].waitForExistence(timeout: 5))
-    let report = try XCTUnwrap(NSPasteboard.general.string(forType: .string))
+    let report = try copyDiagnostics(in: app)
     XCTAssertTrue(report.contains("Version: 0.87.0"))
     XCTAssertTrue(report.contains("Mode: One shot"))
     XCTAssertTrue(report.contains("Accounts: 1 available, 1 unavailable"))
@@ -247,44 +258,38 @@ final class CodingAgentUsageUITests: XCTestCase {
     let window = app.windows.firstMatch
     let meters = window.descendants(matching: .any).matching(
       identifier: "terminal.statusBar.codingAgentUsage")
-    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15))
+    XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15), "Dashboard before resizing")
     func resize(by delta: CGFloat) {
       let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
       edge.click(forDuration: 0.3, thenDragTo: edge.withOffset(CGVector(dx: delta, dy: 0)))
     }
-    func capture(_ name: String) {
-      let shot = XCTAttachment(screenshot: app.screenshot())
-      shot.name = name
-      shot.lifetime = .keepAlways
-      add(shot)
-    }
     resize(by: 900 - window.frame.width)
     let more = window.descendants(matching: .any)["terminal.statusBar.codingAgentUsage.more"]
-    XCTAssertTrue(more.waitForExistence(timeout: 5))
+    XCTAssertTrue(more.waitForExistence(timeout: 5), "Overflow button")
     XCTAssertTrue(more.isHittable)
     let inline = meters.allElementsBoundByIndex.map(\.label)
-    XCTAssertEqual(more.label, "\(21 - inline.count) more accounts")
+    XCTAssertEqual(more.title, "\(21 - inline.count) more accounts")
     XCTAssertTrue(inline.first?.hasPrefix("Codex Account 1 quota") == true)
     XCTAssertFalse(inline.joined().contains("Private"))
     more.click()
     let items = app.menuItems.matching(NSPredicate(format: "title CONTAINS 'used'"))
-    XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 5), "Overflow menu accounts")
     XCTAssertEqual(items.count + inline.count, 21)
     XCTAssertTrue(items.element(boundBy: 0).title.contains("Account \(inline.count + 1) "))
     XCTAssertTrue(items.element(boundBy: items.count - 1).title.contains("77% used"))
     app.typeKey(.upArrow, modifierFlags: [])
-    capture("Keyboard selection in grouped dashboard overflow")
+    capture(app, "Keyboard selection in grouped dashboard overflow")
     app.typeKey(.return, modifierFlags: [])
     let daily = app.staticTexts["Daily 77% used"]
-    XCTAssertTrue(daily.waitForExistence(timeout: 5))
+    XCTAssertTrue(daily.waitForExistence(timeout: 5), "Daily usage details")
     XCTAssertTrue(app.buttons["dashboard.settings"].exists)
     XCTAssertFalse(app.buttons["dashboard.refresh"].isEnabled)
     app.typeKey(.escape, modifierFlags: [])
-    XCTAssertTrue(daily.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(daily.waitForNonExistence(timeout: 5), "Daily usage details dismissed")
     resize(by: 600)
     XCTAssertGreaterThan(meters.count, inline.count)
     XCTAssertEqual(Array(meters.allElementsBoundByIndex.prefix(inline.count).map(\.label)), inline)
-    capture("Wider dashboard after keyboard selection")
+    capture(app, "Wider dashboard after keyboard selection")
   }
 
   func testEmptyDashboardExplainsSetup() throws {
@@ -323,23 +328,23 @@ final class CodingAgentUsageUITests: XCTestCase {
     defer { app.terminate() }
     let window = app.windows.firstMatch
     let links = window.descendants(matching: .any).matching(identifier: "dashboard.link")
-    XCTAssertTrue(poll(timeout: 15) { links.count == 2 })
+    XCTAssertTrue(poll(timeout: 15) { links.count == 2 }, "Two Link Account buttons")
     func topIndex(_ elements: XCUIElementQuery) -> Int {
       let y = elements.element(boundBy: 0).frame.minY
       return y < elements.element(boundBy: 1).frame.minY ? 0 : 1
     }
     links.element(boundBy: topIndex(links)).click()
     let choices = app.descendants(matching: .any).matching(identifier: "dashboard.choice")
-    XCTAssertTrue(poll(timeout: 5) { choices.count == 2 })
+    XCTAssertTrue(poll(timeout: 5) { choices.count == 2 }, "First pane account choices")
     choices.element(boundBy: 0).click()
-    XCTAssertTrue(poll(timeout: 5) { links.count == 1 })
+    XCTAssertTrue(poll(timeout: 5) { links.count == 1 }, "One unlinked pane left")
     links.firstMatch.click()
-    XCTAssertTrue(poll(timeout: 5) { choices.count == 2 })
+    XCTAssertTrue(poll(timeout: 5) { choices.count == 2 }, "Second pane account choices")
     choices.element(boundBy: 1).click()
 
     let panes = window.descendants(matching: .any).matching(identifier: "terminal.pane")
     let meters = window.descendants(matching: .any).matching(identifier: "dashboard.paneMeter")
-    XCTAssertTrue(poll(timeout: 5) { meters.count == 2 })
+    XCTAssertTrue(poll(timeout: 5) { meters.count == 2 }, "Both linked pane meters")
     let footer = window.descendants(matching: .any)["window.footer"]
     let focused = footer.descendants(matching: .any).matching(
       NSPredicate(format: "label CONTAINS 'Focused pane'"))
@@ -352,12 +357,12 @@ final class CodingAgentUsageUITests: XCTestCase {
       XCTAssertTrue(
         poll(timeout: 5) {
           focused.count == 1 && focused.firstMatch.label.contains(reading)
-        })
+        }, "Focused account showing \(reading)")
     }
     app.menuBars.menuBarItems["File"].menuItems["Quick Terminal"].click()
     let quick = app.dialogs.matching(NSPredicate(format: "title == 'Quick Terminal'")).firstMatch
     let shared = quick.descendants(matching: .any)["dashboard.paneMeter"]
-    XCTAssertTrue(shared.waitForExistence(timeout: 15))
+    XCTAssertTrue(shared.waitForExistence(timeout: 15), "Quick Terminal meter")
     XCTAssertTrue(shared.label.contains("\(provider) Account 1"), shared.label)
     XCTAssertTrue(shared.label.contains("17% used"), shared.label)
     app.terminate()
@@ -367,7 +372,7 @@ final class CodingAgentUsageUITests: XCTestCase {
       extraArguments: ["-WorkroomUITestPaneUsage", "1", "-WorkroomUITestHideWindowUsage", "1"])
     defer { restored.terminate() }
     let readings = restored.descendants(matching: .any).matching(identifier: "dashboard.paneMeter")
-    XCTAssertTrue(poll(timeout: 15) { readings.count == 2 })
+    XCTAssertTrue(poll(timeout: 15) { readings.count == 2 }, "Restored pane meters")
     XCTAssertFalse(
       restored.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"].exists)
     let labels = readings.allElementsBoundByIndex.map(\.label)
@@ -383,8 +388,7 @@ final class CodingAgentUsageUITests: XCTestCase {
     let app = launchedApp(
       dashboard: cli, scenario: "associations",
       extraArguments: [
-        "-WorkroomUITestResetDashboardLinks", "1", "-usageInWindowFooter", "NO",
-        "-usageInPaneFooter", "NO",
+        "-WorkroomUITestResetDashboardLinks", "1", "-WorkroomUITestHideWindowUsage", "1",
       ])
     defer { app.terminate() }
     app.menuBarItems.element(boundBy: 1).click()
@@ -396,13 +400,15 @@ final class CodingAgentUsageUITests: XCTestCase {
       return element
     }
     control("settingsPane.agent").click()
-    XCTAssertTrue(app.staticTexts["Automatic: Account 1"].waitForExistence(timeout: 10))
+    XCTAssertTrue(
+      app.staticTexts["Automatic: Account 1"].waitForExistence(timeout: 10), "Automatic link")
     control("dashboard.addProfile").click()
     control("dashboard.addAccount").click()
-    XCTAssertTrue(app.staticTexts["Manual: Account 1"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Manual: Account 1"].waitForExistence(timeout: 5), "Manual link")
     control("dashboard.ignoreProfile").click()
     control("dashboard.undoIgnore").click()
-    XCTAssertTrue(app.staticTexts["Manual: Account 1"].waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.staticTexts["Manual: Account 1"].waitForExistence(timeout: 5), "Restored link")
     control("dashboard.removeLink").click()
     XCTAssertFalse(app.staticTexts["Manual: Account 1"].exists)
     XCTAssertTrue(app.staticTexts["Automatic: Account 1"].exists)
@@ -426,29 +432,21 @@ final class CodingAgentUsageUITests: XCTestCase {
     XCTAssertTrue(codex.label.contains("wk quota 63% used"), codex.label)
     XCTAssertTrue(codex.label.contains("Reading age unverified"))
     codex.click()
-    func text(_ value: String) -> XCUIElement {
-      app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", value)).firstMatch
-    }
-    func capture(_ name: String) {
-      let screenshot = XCTAttachment(screenshot: app.screenshot())
-      screenshot.name = name
-      screenshot.lifetime = .keepAlways
-      add(screenshot)
-    }
-    XCTAssertTrue(text("Session 47% used").waitForExistence(timeout: 5))
-    XCTAssertTrue(text("Reading age unverified").waitForExistence(timeout: 5))
-    capture("Dashboard before reset")
+    let text = matchingText(in: app)
+    XCTAssertTrue(text("Session 47% used").waitForExistence(timeout: 5), "Pre-reset usage")
+    XCTAssertTrue(text("Reading age unverified").waitForExistence(timeout: 5), "Unverified age")
+    capture(app, "Dashboard before reset")
     // The footer and the pinned popover tick independently every minute.
     XCTAssertTrue(
       text("Nothing read since the reset").waitForExistence(timeout: 95),
       "Pinned details should drop the expired session on the next minute tick")
-    expectation(for: NSPredicate(format: "label CONTAINS '5h quota reset'"), evaluatedWith: codex)
-    waitForExpectations(timeout: 70)
+    XCTAssertTrue(
+      poll(timeout: 70) { codex.label.contains("5h quota reset") }, "Session reset in footer")
     XCTAssertFalse(codex.label.contains("5h quota 0% used"), codex.label)
     XCTAssertTrue(codex.label.contains("wk quota 63% used"), codex.label)
     XCTAssertTrue(text("Weekly 63% used").exists)
     XCTAssertFalse(text("Session 0% used").exists)
-    capture("Dashboard after reset")
+    capture(app, "Dashboard after reset")
   }
 
   /// An ordinary terminal (no usage agent) must not show quota usage, and the sidebar's settings
@@ -456,17 +454,18 @@ final class CodingAgentUsageUITests: XCTestCase {
   func testOrdinaryTerminalHidesQuotaUsageAndSettingsButtonOpensSettings() {
     let app = launchedApp()
     XCTAssertTrue(
-      app.descendants(matching: .any)["terminal.statusBar"].waitForExistence(timeout: 15))
+      app.descendants(matching: .any)["terminal.statusBar"].waitForExistence(timeout: 15),
+      "Terminal status bar")
     XCTAssertTrue(app.descendants(matching: .any)["window.footer"].exists)
     XCTAssertTrue(app.buttons["activityBar.settings"].exists)
     XCTAssertTrue(app.buttons["activityBar.notifications"].exists)
     XCTAssertFalse(app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"].exists)
 
     let settingsButton = app.buttons["activityBar.settings"]
-    XCTAssertTrue(settingsButton.waitForExistence(timeout: 15))
+    XCTAssertTrue(settingsButton.waitForExistence(timeout: 15), "Settings button")
     settingsButton.click()
     let settings = app.windows.matching(NSPredicate(format: "title CONTAINS %@", "Settings"))
-    XCTAssertTrue(settings.firstMatch.waitForExistence(timeout: 8))
+    XCTAssertTrue(settings.firstMatch.waitForExistence(timeout: 8), "Settings window")
   }
 
   /// One launch with `-WorkroomUITestUsageCodingAgent codex`, as an ordered chain: the footer's label and
@@ -479,7 +478,7 @@ final class CodingAgentUsageUITests: XCTestCase {
     let usage = app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"]
     let usageSegments = app.descendants(matching: .any).matching(
       identifier: "terminal.statusBar.codingAgentUsage")
-    XCTAssertTrue(usage.waitForExistence(timeout: 15))
+    XCTAssertTrue(usage.waitForExistence(timeout: 15), "Codex usage")
 
     // Step 1: both quota windows and the accessibility detail.
     XCTAssertTrue(usage.label.contains("Codex quota"))
@@ -499,7 +498,7 @@ final class CodingAgentUsageUITests: XCTestCase {
     usage.click()
 
     let detail = app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage.detail"]
-    XCTAssertTrue(detail.waitForExistence(timeout: 5))
+    XCTAssertTrue(detail.waitForExistence(timeout: 5), "Codex details")
 
     // Assert on the ROWS, and on their `value` rather than their `label` — two separate XCUITest
     // quirks stack here. The container is `.accessibilityElement(children: .contain)`, which keeps
@@ -517,7 +516,7 @@ final class CodingAgentUsageUITests: XCTestCase {
     // A second click unpins it, which is the documented dismissal alongside clicking away. The
     // popover must be gone before the split, so it cannot affect the measured width.
     usage.click()
-    XCTAssertTrue(detail.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(detail.waitForNonExistence(timeout: 5), "Codex details dismissed")
 
     // Step 3: splitting a pane must neither duplicate nor resize the window's provider quota
     // controls.
@@ -528,11 +527,9 @@ final class CodingAgentUsageUITests: XCTestCase {
     // Wait for the split to render: the segment already existed before it, so without this the
     // width and count checks below could read the unsplit window and pass for nothing.
     let panes = app.descendants(matching: .any).matching(identifier: "terminal.pane")
-    let twoPanes = NSPredicate(format: "count == 2")
-    expectation(for: twoPanes, evaluatedWith: panes)
-    waitForExpectations(timeout: 10)
+    XCTAssertTrue(poll(timeout: 10) { panes.count == 2 }, "Two panes after splitting")
     let split = usageSegments.firstMatch
-    XCTAssertTrue(split.waitForExistence(timeout: 10))
+    XCTAssertTrue(split.waitForExistence(timeout: 10), "Usage after splitting")
     XCTAssertTrue(split.label.contains("42%"), split.label)
     XCTAssertTrue(split.label.contains("61%"), split.label)
 
@@ -544,9 +541,7 @@ final class CodingAgentUsageUITests: XCTestCase {
 
     // Step 4 (last): an empty second window shows the running agent from the first window.
     app.menuBars.menuBarItems["Window"].menuItems["New Window"].click()
-    let twoSegments = NSPredicate(format: "count == 2")
-    expectation(for: twoSegments, evaluatedWith: usageSegments)
-    waitForExpectations(timeout: 10)
+    XCTAssertTrue(poll(timeout: 10) { usageSegments.count == 2 }, "Usage in both windows")
     XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "window.footer").count, 2)
   }
 
@@ -554,9 +549,9 @@ final class CodingAgentUsageUITests: XCTestCase {
     let app = launchedApp(agent: "claude")
     let enable = app.descendants(matching: .any)[
       "terminal.statusBar.codingAgentUsage.enableClaude"]
-    XCTAssertTrue(enable.waitForExistence(timeout: 15))
+    XCTAssertTrue(enable.waitForExistence(timeout: 15), "Claude usage opt-in")
     enable.click()
-    XCTAssertTrue(app.sheets.buttons["Enable"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.sheets.buttons["Enable"].waitForExistence(timeout: 5), "Enable confirmation")
     XCTAssertTrue(app.sheets.buttons["Cancel"].exists)
   }
 
@@ -564,7 +559,9 @@ final class CodingAgentUsageUITests: XCTestCase {
   /// no spinner, no "unavailable" text, so a refresh never moves the row.
   func testDetectedAgentWithoutSnapshotShowsNothingUntilItsFirstReading() {
     let app = launchedApp(agent: "codex", usageUnavailable: true)
-    XCTAssertTrue(app.descendants(matching: .any)["window.footer"].waitForExistence(timeout: 15))
+    XCTAssertTrue(
+      app.descendants(matching: .any)["window.footer"].waitForExistence(timeout: 15),
+      "Window footer")
     XCTAssertFalse(app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"].exists)
     XCTAssertFalse(
       app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage.unavailable"].exists)
@@ -576,12 +573,12 @@ final class CodingAgentUsageUITests: XCTestCase {
     // in its label, which is how this is known to be the agent's tab.
     let agentTab = app.descendants(matching: .any).matching(identifier: "terminal.tab.Terminal 1")
       .firstMatch
-    XCTAssertTrue(agentTab.waitForExistence(timeout: 15))
+    XCTAssertTrue(agentTab.waitForExistence(timeout: 15), "Agent tab")
     XCTAssertTrue(agentTab.label.contains("Codex"), "the agent's tab: \(agentTab.label)")
     agentTab.click()
     XCTAssertTrue(
       app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"].waitForExistence(
-        timeout: 15)
+        timeout: 15), "Agent tab usage"
     )
     let otherTab = app.descendants(matching: .any).matching(identifier: "terminal.tab.Terminal 2")
       .firstMatch

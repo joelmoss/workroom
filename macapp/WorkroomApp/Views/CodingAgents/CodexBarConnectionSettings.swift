@@ -59,7 +59,7 @@ struct CodexBarSetupPrompt: View {
   var body: some View {
     if connection.discovery == .missing, !(dismissed ?? declined) {
       HStack(spacing: Spacing.m) {
-        Button("Show agent usage…") {
+        Button("Show Agent Usage…") {
           SettingsRoute.shared.show(pane: .agent)
           openSettings()
         }
@@ -137,7 +137,7 @@ struct CodexBarConnectionSettings: View {
     }
     HStack {
       Button("Locate CodexBar…", action: locate)
-      Button("Check again") { connection.check(retry: true) }
+      Button("Check Again") { connection.check(retry: true) }
         .disabled(connection.checking)
         .accessibilityIdentifier("usage.check")
     }

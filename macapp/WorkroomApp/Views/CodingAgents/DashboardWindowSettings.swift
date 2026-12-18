@@ -1,4 +1,5 @@
 import Defaults
+import DesignSystem
 import SwiftUI
 
 extension DashboardWindowPreferences: Defaults.Serializable {}
@@ -49,6 +50,7 @@ struct DashboardWindowSettings: View {
             .labelsHidden()
             .textFieldStyle(.roundedBorder)
             .accessibilityLabel("Window label for \(name)")
+            .accessibilityIdentifier("dashboard.windowLabel.\(name)")
             if entry.preferenceKey == nil {
               Text("Temporary").font(.caption).foregroundStyle(.secondary)
             }
@@ -76,7 +78,7 @@ struct DashboardWindowSettings: View {
     apply: @escaping ([Row]) -> Void
   ) -> some View {
     if rows.count > 1, let index = rows.firstIndex(where: { $0.id == row.id }) {
-      HStack(spacing: 4) {
+      HStack(spacing: Spacing.xs) {
         Button("Move \(name) Up", systemImage: "chevron.up") {
           apply(moved(rows, from: index, to: index - 1))
         }

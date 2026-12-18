@@ -776,21 +776,24 @@ final class CodingAgentUsageMonitor: ObservableObject {
     Defaults[.dashboardPaneLinks] = links
     cancelDashboardRead()
     dashboardSchedule.invalidate(profile, evidence: evidence)
-    refreshDashboardIfDue()
+    requestDashboard(manual: false)
   }
 
   func setDashboardWindow(_ id: UUID, visible: Bool) {
     guard dashboardSource != nil else { return }
     if visible {
-      dashboardWindows.insert(id)
+      guard dashboardWindows.insert(id).inserted else { return }
+      refreshDashboardIfDue()
     } else {
       dashboardWindows.remove(id)
+      requestDashboard(manual: false)
     }
-    refreshDashboardIfDue()
   }
 
-  func refreshDashboardIfDue() {
-    requestDashboard(manual: false)
+  func refreshDashboardIfDue(for entry: DashboardFooter.Entry.ID? = nil) {
+    dashboardSchedule.refreshStale(
+      in: dashboardFooter, scope: entry.map(DashboardSource.Scope.entry) ?? .all, now: now())
+    requestDashboard(manual: false, entry: entry)
   }
 
   func refreshDashboard(for entry: DashboardFooter.Entry.ID? = nil) {
@@ -814,7 +817,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
     if manual, let cooldown = dashboardSchedule.cooldown(scope), cooldown > current { return }
     if !manual, next.date > current {
       dashboardAlarm = source.schedule(next.date.timeIntervalSince(current)) { [weak self] in
-        self?.refreshDashboardIfDue()
+        self?.requestDashboard(manual: false)
       }
       return
     }
@@ -844,7 +847,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
       if Task.isCancelled {
         if waitingForDashboardCapacity {
           waitingForDashboardCapacity = false
-          refreshDashboardIfDue()
+          requestDashboard(manual: false)
         }
         return
       }
@@ -888,7 +891,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
     completedPollCount += 1
     pollTask = nil
     isPolling = false
-    refreshDashboardIfDue()
+    requestDashboard(manual: false)
   }
 
   /// A displayed workroom window starts the app-wide cadence once. Local file readings can load sooner;
