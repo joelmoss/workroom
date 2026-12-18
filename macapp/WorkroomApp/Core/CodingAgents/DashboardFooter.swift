@@ -214,6 +214,8 @@ struct DashboardFooter: Sendable {
   var groups: [Group]
   let partial: Bool
   let linkableIDs: Set<Entry.ID>
+  var profileEvidence: [DashboardProfile: DashboardProfile.Evidence] = [:]
+  var awaitingReading: Set<DashboardProfile> = []
 
   init(_ dashboard: CodexBarDashboard) {
     linkableIDs = dashboard.linkableIDs

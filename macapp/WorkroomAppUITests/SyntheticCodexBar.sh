@@ -62,7 +62,7 @@ EOF
 EOF
     exit
     ;;
-  profiles)
+  profiles|associations|changed|missing)
     /bin/cat <<EOF
 {"schemaVersion":1,"generatedAt":"$now","host":{},"providers":[
   {"id":"claude","name":"Claude","enabled":true,"accounts":[

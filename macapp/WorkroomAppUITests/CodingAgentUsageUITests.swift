@@ -238,6 +238,37 @@ final class CodingAgentUsageUITests: XCTestCase {
     XCTAssertTrue(labels.contains { $0.contains("Claude Account 2") && $0.contains("58% used") })
   }
 
+  func testManageDashboardProfilesWithoutRunningAnAgent() throws {
+    let cli = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
+    let app = launchedApp(
+      dashboard: cli, scenario: "associations",
+      extraArguments: [
+        "-WorkroomUITestResetDashboardLinks", "1", "-usageInWindowFooter", "NO",
+        "-usageInPaneFooter", "NO",
+      ])
+    defer { app.terminate() }
+    app.menuBarItems.element(boundBy: 1).click()
+    app.menuItems["Settings…"].click()
+    func control(_ id: String) -> XCUIElement {
+      let element = app.descendants(matching: .any).matching(identifier: id).firstMatch
+      XCTAssertTrue(element.waitForExistence(timeout: 10), id)
+      element.scrollIntoView(in: app)
+      return element
+    }
+    control("settingsPane.agent").click()
+    XCTAssertTrue(app.staticTexts["Automatic: Account 1"].waitForExistence(timeout: 10))
+    control("dashboard.addProfile").click()
+    control("dashboard.addAccount").click()
+    XCTAssertTrue(app.staticTexts["Manual: Account 1"].waitForExistence(timeout: 5))
+    control("dashboard.ignoreProfile").click()
+    control("dashboard.undoIgnore").click()
+    XCTAssertTrue(app.staticTexts["Manual: Account 1"].waitForExistence(timeout: 5))
+    control("dashboard.removeLink").click()
+    XCTAssertFalse(app.staticTexts["Manual: Account 1"].exists)
+    XCTAssertTrue(app.staticTexts["Automatic: Account 1"].exists)
+  }
+
   func testDashboardWindowMetersAcrossReset() throws {
     let cli = try XCTUnwrap(
       Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))

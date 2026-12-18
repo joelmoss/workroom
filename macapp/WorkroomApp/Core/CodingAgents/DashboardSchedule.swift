@@ -29,6 +29,7 @@ struct DashboardSource {
     let id = UUID()
     let request: Request
     let started: Date
+    let generation: UUID
     var deadline: Date { started.addingTimeInterval(Self.timeout) }
   }
 

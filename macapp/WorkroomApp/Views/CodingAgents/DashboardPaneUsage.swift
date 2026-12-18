@@ -60,26 +60,35 @@ struct DashboardPaneUsage: View {
           Color.clear.frame(width: 0, height: 0)
         }
       }
-    } else {
+    } else if !links.isIgnored(profile), links.status(for: profile, in: footer) != .missing,
+      !footer.awaitingReading.contains(profile)
+    {
       let choices = footer.choices(for: profile)
       if !choices.isEmpty {
-        Button("Link account…") { choosing = true }
-          .buttonStyle(StatusBarSegmentButtonStyle())
-          .accessibilityIdentifier("dashboard.link")
-          .popover(isPresented: $choosing, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: Spacing.s) {
-              Text("Link this \(profile.backend.name) profile").font(.headline)
-              ForEach(choices) { entry in
-                Button(entry.label) {
-                  links.link(profile, to: entry.id, in: footer)
-                  choosing = false
-                }
-                .accessibilityIdentifier("dashboard.choice")
+        Button(links.hasManualLink(profile) ? "Relink account…" : "Link account…") {
+          choosing = true
+        }
+        .buttonStyle(StatusBarSegmentButtonStyle())
+        .accessibilityIdentifier("dashboard.link")
+        .popover(isPresented: $choosing, arrowEdge: .bottom) {
+          VStack(alignment: .leading, spacing: Spacing.s) {
+            Text("Link this \(profile.backend.name) profile").font(.headline)
+            ForEach(choices) { entry in
+              Button(entry.label) {
+                links.link(profile, to: entry.id, in: footer)
+                choosing = false
               }
+              .accessibilityIdentifier("dashboard.choice")
             }
-            .padding()
-            .fixedSize()
+            Button("Ignore Profile") {
+              links.ignore(profile)
+              choosing = false
+            }
+            .accessibilityIdentifier("dashboard.ignore")
           }
+          .padding()
+          .fixedSize()
+        }
       }
     }
   }
