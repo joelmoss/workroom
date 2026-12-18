@@ -469,7 +469,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // Run-or-focus the selected workroom's run command (issue #7), caught here so it fires
         // before the terminal. Consumed unconditionally; with no command configured it opens the
         // project's settings with a warning instead of doing nothing (issue #127).
-        Task { @MainActor in Self.shortcutStore(for: window)?.runOrFocusRunCommand() }
+        // Autorepeat is swallowed: each restart needs its own keypress. A popped-out run terminal's
+        // window is no workroom window, so it restarts through whichever store holds the run.
+        if event.isARepeat { return nil }
+        Task { @MainActor in
+          if let store = Self.shortcutStore(for: window) {
+            store.runOrFocusRunCommand()
+          } else if let window {
+            _ = WindowRegistry.shared.allStores.contains { $0.restartRunHoldingKeyboard(in: window) }
+          }
+        }
         return nil
       case .stop:
         // Stop the run command if it's running (issue #7). No-op when nothing's running; consumed

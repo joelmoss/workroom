@@ -278,7 +278,7 @@ Set a run command for a project, such as `npm run dev`, and start it in any of i
 
 | To do this | Use |
 | --- | --- |
-| Run, or jump to the run if it is already going | <kbd>⌘R</kbd> (**Room ▸ Run**) |
+| Run, jump to the run if it is going, or restart it when its terminal is focused | <kbd>⌘R</kbd> (**Room ▸ Run**) |
 | Restart | <kbd>⌥⌘R</kbd> (**Room ▸ Restart**) |
 | Stop | <kbd>⇧⌘R</kbd> (**Room ▸ Stop**) |
 | Go to the run terminal | **Room ▸ Go to Run Terminal** |

@@ -320,7 +320,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .toggleComment: "Comment or uncomment the selected lines in the focused file tab."
     case .indent: "Indent the selected lines in the focused file tab by one level."
     case .outdent: "Outdent the selected lines in the focused file tab by one level."
-    case .run: "Run the project's run command, or go to it if it's running."
+    case .run:
+      "Run the project's run command. If it's running, go to it, or restart it when its terminal is focused."
     case .restart: "Restart the running run command."
     case .stop: "Stop the running run command."
     case .goToRunTerminal: "Go to the run command's terminal."

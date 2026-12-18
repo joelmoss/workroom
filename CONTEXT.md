@@ -173,6 +173,9 @@ _Avoid_: Snapshot, resume report (the message a record comes from)
 **Run command**:
 A command the user sets to run in a workroom, such as `npm start`, started in a tab. It runs where the workroom lives, this Mac or its host, and its tab survives quit like any terminal (ADR 0058). The daemon runs it as a **run session**, under the run supervisor.
 
+**Run terminal**:
+The terminal for a root's or workroom's **run command**, even after the command stops. It has keyboard focus when typing goes to that terminal, not merely when its **tab** is selected or its **pane** is visible in a split.
+
 **Program status**:
 What the program in a session (Claude Code, say) reports about itself over OSC 7501: working, waiting on the user, finished or failed. The daemon keeps it per session and the app shows it as a mark; not progress (OSC 9;4), which only says a command is busy.
 

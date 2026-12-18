@@ -472,7 +472,30 @@ extension AppStore {
   /// editor, but a deliberate button *click* must (issue #139).
   func runOrFocusRunCommand() {
     guard !isEditingTextField, let target = selectedTarget else { return }
-    runOrFocusRunCommand(for: target)
+    runOrFocusRunCommand(for: target, restartsFocusedRun: true)
+  }
+
+  /// The run shortcut pressed in a popped-out run terminal's own window, which is no registered
+  /// workroom window: restart the run when `window`'s first responder is that terminal's surface.
+  /// Whether it took the key.
+  func restartRunHoldingKeyboard(in window: NSWindow) -> Bool {
+    guard modals.activePicker == nil,
+      let responder = window.firstResponder as? GhosttySurfaceView,
+      let (targetID, state) = runCommand.runStates.first(where: {
+        $0.value.tab.flatMap { terminals.surface(of: $0) } === responder
+      }),
+      let target = terminalTarget(forID: targetID)
+    else { return false }
+    if case .restarting = state { return true }
+    restartRunCommand(for: target)
+    return true
+  }
+
+  /// Whether the keyboard is in `target`'s run terminal: the key window's first responder is that
+  /// tab's surface. A tab merely selected, or visible in a split, does not count.
+  private func runTerminalHoldsKeyboard(_ tab: TerminalTab.ID) -> Bool {
+    guard let surface = terminals.surface(of: tab) else { return false }
+    return NSApp.keyWindow?.firstResponder === surface
   }
 
   /// Raise `target`'s pane so a run started from it is actually visible. A workroom's own Run button
@@ -519,7 +542,14 @@ extension AppStore {
   ///                ▼
   ///          startRunCommand(for: target)
   /// ```
+  ///
+  /// `restartsFocusedRun` is the keyboard path's (⌘R, Room ▸ Run): a running command whose run
+  /// terminal already has the keyboard restarts instead of focusing. Buttons leave it off.
   func runOrFocusRunCommand(for target: TerminalTarget) {
+    runOrFocusRunCommand(for: target, restartsFocusedRun: false)
+  }
+
+  func runOrFocusRunCommand(for target: TerminalTarget, restartsFocusedRun: Bool) {
     guard target.opensTerminals else { return }
     focusTargetPane(target)
     switch runCommand.runStates[target.id] {
@@ -529,7 +559,14 @@ extension AppStore {
       // the stop and respawns a fresh run. Otherwise the start is silently swallowed (the pane just
       // focuses) and the user is left with nothing running after a quick Stop→Run.
       restartRunCommand(for: target)
-    case .running(let tab, false), .restarting(let tab):
+    case .running(let tab, false):
+      if restartsFocusedRun, runTerminalHoldsKeyboard(tab) {
+        restartRunCommand(for: target)
+      } else {
+        raiseDetachedPane(tab)
+        terminals.focus(tab, for: target)
+      }
+    case .restarting(let tab):
       terminals.focus(tab, for: target)
     case .stopped:
       restartRunCommand(for: target)  // re-run a stopped-but-open tab (close + respawn)
