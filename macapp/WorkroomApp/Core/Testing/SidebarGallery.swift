@@ -419,10 +419,7 @@
         ids.append(panes.addTab(for: target, focus: false).id)
       }
       for (terminal, id) in zip(terminals, ids) {
-        panes.seedTerminalForFixture(
-          tab: id, target: target.id, title: terminal.title,
-          tool: terminal.tool.flatMap(ToolLogoRegistry.tool(forExecutableName:)),
-          name: terminal.name)
+        // Seeding status assigns a new session, which clears the live title and active tool.
         if let record = record(for: terminal.mark) {
           let stale = terminal.mark.isStale
           panes.seedProgramStatusForFixture(
@@ -430,6 +427,10 @@
             host: stale ? UITestFixture.staleProgramStatusHost : .local, records: [record],
             stale: stale)
         }
+        panes.seedTerminalForFixture(
+          tab: id, target: target.id, title: terminal.title,
+          tool: terminal.tool.flatMap(ToolLogoRegistry.tool(forExecutableName:)),
+          name: terminal.name)
         if terminal.unread {
           notes.append(note(target: target.id, tab: id, title: "\(terminal.title) printed a bell"))
         }
