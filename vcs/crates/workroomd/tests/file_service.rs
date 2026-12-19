@@ -367,9 +367,9 @@ fn malformed_and_foreign_version_requests_get_typed_errors_through_dispatch() {
     let root = scratch("malformed");
     for payload in [
         br#"{not json"#.to_vec(),
-        br#"{"version":9,"method":"capabilities"}"#.to_vec(),
+        br#"{"version":10,"method":"capabilities"}"#.to_vec(),
         // watch and unwatch skip `handle`, so they need their own version gate proof.
-        br#"{"version":9,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
+        br#"{"version":10,"method":"watch","subscription":1,"root":"/tmp"}"#.to_vec(),
         br#"{"version":1,"method":"watch","root":"/tmp"}"#.to_vec(),
         serde_json::to_vec(&json!({"version":1,"method":"read","root":root})).unwrap(),
         serde_json::to_vec(&json!({"version":1,"method":"list","root":root})).unwrap(),
@@ -624,7 +624,7 @@ fn a_read_reply_carries_the_hash_mode_and_whether_the_file_is_writable() {
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join(".git/config"), b"[core]").unwrap();
     let mut client = Client::connect();
-    for version in 1..=8 {
+    for version in 1..=9 {
         let mut request = read_request(&root, "a.txt");
         request["version"] = json!(version);
         let read = client.request(&request);
@@ -1057,12 +1057,12 @@ fn write_needs_version_two_and_each_reply_answers_in_the_version_asked() {
     );
     assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"x");
 
-    for version in 1..=8 {
+    for version in 1..=9 {
         let capabilities = client.request(&json!({"version": version, "method": "capabilities"}));
         assert_eq!(capabilities["version"], version, "{capabilities}");
         assert_eq!(capabilities["result"]["version"], version);
     }
-    let foreign = client.request(&json!({"version": 9, "method": "capabilities"}));
+    let foreign = client.request(&json!({"version": 10, "method": "capabilities"}));
     assert_eq!(foreign["version"], 1, "{foreign}");
     assert_eq!(
         foreign["error"]["Unsupported"],
@@ -1158,4 +1158,137 @@ fn stat_tells_a_folder_from_a_missing_path_over_the_wire() {
         stat("nothing"),
         json!({"kind": "missing", "size": null, "real": null})
     );
+}
+
+fn git_init(root: &Path) {
+    assert!(
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(root)
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+/// A version 9 search for `needle_xyz` over the wire: its `search_results` events in order, and the
+/// `search_ended` that follows them.
+fn search(client: &mut Client, id: u64, root: &Path, extra: Value) -> (Vec<Value>, Value) {
+    let mut request = json!({
+        "version": 9, "method": "search", "root": root, "subscription": id, "query": "needle_xyz",
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        request[key] = value.clone();
+    }
+    let reply = client.request(&request);
+    assert_eq!(reply, json!({"version": 9, "result": {"subscription": id}}));
+    let mut results = Vec::new();
+    loop {
+        let event = client
+            .event(id, Duration::from_secs(60))
+            .expect("the search ends");
+        match event["event"].as_str() {
+            Some("search_results") => results.push(event),
+            Some("search_ended") => return (results, event),
+            _ => panic!("unexpected event {event}"),
+        }
+    }
+}
+
+fn search_matches(results: &[Value]) -> usize {
+    results
+        .iter()
+        .flat_map(|event| event["files"].as_array().unwrap())
+        .map(|file| file["matches"].as_array().unwrap().len())
+        .sum()
+}
+
+fn names_set(names: &[&str]) -> std::collections::BTreeSet<String> {
+    names.iter().map(|name| name.to_string()).collect()
+}
+
+fn search_paths(results: &[Value]) -> std::collections::BTreeSet<String> {
+    results
+        .iter()
+        .flat_map(|event| event["files"].as_array().unwrap())
+        .map(|file| file["path"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Value: protects=a large result set streams in more than one batch, each one envelope on stream
+/// 0, then ends `done` with every match; fails_when=results are held to the end, a batch overflows
+/// an envelope, or matches are lost at batch edges; seam=the daemon's socket and a real `git grep`
+#[test]
+fn search_streams_batches_then_ends() {
+    let root = scratch("search-stream");
+    git_init(&root);
+    let line = format!("needle_xyz{}\n", "x".repeat(189));
+    assert_eq!(line.len(), 200);
+    for n in 0..3_000 {
+        std::fs::write(root.join(format!("f{n:04}.txt")), &line).unwrap();
+    }
+    let mut client = Client::connect();
+    let (results, ended) = search(&mut client, 1, &root, json!({}));
+    assert_eq!(ended["reason"], "done", "{ended}");
+    assert!(results.len() >= 2, "{} batches", results.len());
+    assert_eq!(search_matches(&results), 3_000);
+    assert_eq!(search_paths(&results).len(), 3_000);
+}
+
+/// Value: protects=the 5,000-match cap holds over the wire and says so; fails_when=the cap is off
+/// or the end reason is `done`; seam=the daemon's socket and a real `git grep`
+#[test]
+fn search_caps_at_5000_and_says_so() {
+    let root = scratch("search-cap");
+    git_init(&root);
+    std::fs::write(root.join("many.txt"), "needle_xyz\n".repeat(6_000)).unwrap();
+    let mut client = Client::connect();
+    let (results, ended) = search(&mut client, 1, &root, json!({}));
+    assert_eq!(ended["reason"], "truncated", "{ended}");
+    assert_eq!(search_matches(&results), 5_000);
+}
+
+/// Value: protects=an ignored file is searched only when asked; fails_when=include_ignored is
+/// dropped on the way to git or ignored files are always searched; seam=the daemon's socket
+#[test]
+fn search_ignored_option() {
+    let root = scratch("search-ignored");
+    git_init(&root);
+    std::fs::write(root.join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(root.join(".env"), "needle_xyz=1\n").unwrap();
+    std::fs::write(root.join("a.txt"), "needle_xyz\n").unwrap();
+    let mut client = Client::connect();
+    let (results, ended) = search(&mut client, 1, &root, json!({}));
+    assert_eq!(ended["reason"], "done", "{ended}");
+    assert_eq!(search_paths(&results), names_set(&["a.txt"]));
+    let (results, ended) = search(&mut client, 2, &root, json!({"include_ignored": true}));
+    assert_eq!(ended["reason"], "done", "{ended}");
+    assert_eq!(search_paths(&results), names_set(&[".env", "a.txt"]));
+}
+
+/// Value: protects=the Files field's globs reach git: a bare name matches at any depth and `!`
+/// excludes a folder's files; fails_when=globs are dropped or excludes miss nested files; a bad
+/// glob is refused as `InvalidPattern`; seam=the daemon's socket
+#[test]
+fn search_globs() {
+    let root = scratch("search-globs");
+    git_init(&root);
+    std::fs::create_dir_all(root.join("app/models")).unwrap();
+    std::fs::create_dir_all(root.join("vendor/x")).unwrap();
+    std::fs::write(root.join("app/models/a.rb"), "needle_xyz\n").unwrap();
+    std::fs::write(root.join("vendor/x/v.rb"), "needle_xyz\n").unwrap();
+    std::fs::write(root.join("notes.txt"), "needle_xyz\n").unwrap();
+    let mut client = Client::connect();
+    let (results, _) = search(&mut client, 1, &root, json!({"globs": ["*.rb"]}));
+    assert_eq!(
+        search_paths(&results),
+        names_set(&["app/models/a.rb", "vendor/x/v.rb"])
+    );
+    let (results, _) = search(&mut client, 2, &root, json!({"globs": ["*.rb", "!vendor"]}));
+    assert_eq!(search_paths(&results), names_set(&["app/models/a.rb"]));
+    let refused = client.request(&json!({
+        "version": 9, "method": "search", "root": root, "subscription": 3,
+        "query": "needle_xyz", "globs": ["../x"],
+    }));
+    assert!(refused["error"]["InvalidPattern"].is_string(), "{refused}");
 }

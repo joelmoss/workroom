@@ -1078,6 +1078,8 @@ fn only_version_seven_writes_get_a_distinct_refusal_while_every_read_slot_is_hel
         std::sync::Arc::new(std::sync::Mutex::new(Box::new(capture.clone())));
     let subscriptions =
         Subscriptions::new(std::sync::Arc::clone(&writer), std::sync::Arc::new(|| {}));
+    let searches =
+        search::Searches::new(std::sync::Arc::clone(&writer), std::sync::Arc::new(|| {}));
     let _held: Vec<_> = (0..MAX_CONCURRENT_READS)
         .map(|_| ReadSlot::acquire().unwrap())
         .collect();
@@ -1108,6 +1110,7 @@ fn only_version_seven_writes_get_a_distinct_refusal_while_every_read_slot_is_hel
             &envelope,
             &writer,
             &subscriptions,
+            &searches,
         );
         let mut decoder = wr_protocol::envelope::EnvelopeDecoder::new();
         decoder.push(&capture.0.lock().unwrap());

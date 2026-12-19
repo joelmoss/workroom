@@ -191,6 +191,21 @@ final class GoToFileTests: XCTestCase {
     XCTAssertNil(caret(1, nil, lines: 0), "an empty file")
   }
 
+  /// Value: protects=Find in Workroom's result opening with its match selected; fails_when=a
+  /// reveal's length is ignored, or a selection runs off its line; why_new=#904;
+  /// seam=FileTextView.selection; no_claim=the scroll
+  func testARevealWithALengthSelectsTheMatchOnItsLine() {
+    func range(_ column: Int, _ length: Int?, lineStart: Int = 0) -> NSRange {
+      let reveal = FileReveal(line: 1, column: column, length: length)
+      let caret = FileTextView.clamped(reveal, lineCount: 1, lineLength: { _ in 10 })!
+      return FileTextView.selection(reveal, caret: caret, lineStart: lineStart, lineLength: 10)
+    }
+    XCTAssertEqual(range(3, 3), NSRange(location: 2, length: 3), "the match")
+    XCTAssertEqual(range(3, 3, lineStart: 20), NSRange(location: 22, length: 3), "a later line")
+    XCTAssertEqual(range(3, nil), NSRange(location: 2, length: 0), "no length: a caret")
+    XCTAssertEqual(range(9, 5), NSRange(location: 8, length: 2), "kept on its line")
+  }
+
   /// Value: protects=a host that stops answering still being searched; fails_when=a re-list
   /// that fails for a reason of the moment drops the listing Go to File shows; why_new=#903;
   /// seam=FileListingStore; no_claim=the banner's drawing, a folder git can't read (blanks)

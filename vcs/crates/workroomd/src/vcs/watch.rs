@@ -43,7 +43,7 @@ use crate::daemon::transport::Closer;
 use crate::util::lock_or_recover;
 use crate::vcs::file::FileError;
 use notify::{EventKind, RecursiveMode, Watcher};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -242,18 +242,22 @@ impl Coalescer {
 /// Where events go: the connection's shared writer, plus the means to end the connection when a
 /// write fails.
 #[derive(Clone)]
-struct Sink {
+pub(crate) struct Sink {
     writer: SharedWriter,
     closer: Closer,
 }
 
 impl Sink {
+    pub(crate) fn new(writer: SharedWriter, closer: Closer) -> Self {
+        Self { writer, closer }
+    }
+
     /// One event, one envelope, `[1] + json`: the same final-chunk framing every File reply uses, so
     /// the client has a single decoder. Returns whether it was written; a failure closes the
     /// connection (see the module doc).
-    fn send(&self, value: Value) -> bool {
+    pub(crate) fn send(&self, value: &impl serde::Serialize) -> bool {
         let mut payload = vec![1u8];
-        payload.extend(serde_json::to_vec(&value).expect("JSON value serializes"));
+        serde_json::to_writer(&mut payload, value).expect("JSON event serializes");
         debug_assert!(payload.len() < MAX_ENVELOPE_PAYLOAD);
         let written = rpc::write(
             &self.writer,
@@ -266,14 +270,14 @@ impl Sink {
     }
 
     fn changed(&self, id: u64, batch: &Batch) -> bool {
-        self.send(json!({
+        self.send(&json!({
             "event": "changed", "subscription": id,
             "paths": batch.paths, "overflow": batch.overflow,
         }))
     }
 
     fn ended(&self, id: u64, reason: &str) {
-        self.send(json!({"event": "ended", "subscription": id, "reason": reason}));
+        self.send(&json!({"event": "ended", "subscription": id, "reason": reason}));
     }
 }
 
@@ -298,7 +302,7 @@ pub struct Subscriptions {
 impl Subscriptions {
     pub fn new(writer: SharedWriter, closer: Closer) -> Self {
         Self {
-            sink: Sink { writer, closer },
+            sink: Sink::new(writer, closer),
             active: Mutex::new(HashMap::new()),
             #[cfg(test)]
             stubbed: false,

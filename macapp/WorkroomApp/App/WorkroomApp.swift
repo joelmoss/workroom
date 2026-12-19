@@ -267,6 +267,7 @@ struct RootWindow: View {
     RootView()
       // Go to File's box (#903), over the window's content at its top centre.
       .overlay(alignment: .top) { GoToFileSlot() }
+      .overlay(alignment: .top) { FindInWorkroomSlot().padding(.bottom, WindowFooter.height) }
       .themeTokensRoot()
       .background(WindowDisplayObserver { store.windowDidDisplay() })
       .environmentObject(store)

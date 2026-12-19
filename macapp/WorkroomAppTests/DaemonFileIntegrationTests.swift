@@ -1171,3 +1171,195 @@ final class DaemonFileIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertEqual(try atLimit.get().count, 11, file: file, line: line)
   }
 }
+
+// MARK: Find in Workroom (#904)
+
+/// A search's events, collected from the client's receive thread.
+private final class SearchEvents: Sendable {
+  private let items = Mutex<[FileSearchEvent]>([])
+  private let firstResults = Mutex<ContinuousClock.Instant?>(nil)
+  func add(_ event: FileSearchEvent) {
+    if case .results = event {
+      let now = ContinuousClock.now
+      firstResults.withLock { if $0 == nil { $0 = now } }
+    }
+    items.withLock { $0.append(event) }
+  }
+  var all: [FileSearchEvent] { items.withLock { $0 } }
+  var firstResultsAt: ContinuousClock.Instant? { firstResults.withLock { $0 } }
+  var ended: Bool {
+    all.contains {
+      switch $0 {
+      case .ended, .lost: return true
+      case .results: return false
+      }
+    }
+  }
+  /// The matched paths, in order, with each file once.
+  var paths: [String] {
+    var seen: [String] = []
+    for case .results(let files) in all {
+      for file in files where seen.last != file.path { seen.append(file.path) }
+    }
+    return seen
+  }
+  var matchCount: Int {
+    var count = 0
+    for case .results(let files) in all { count += files.reduce(0) { $0 + $1.matches.count } }
+    return count
+  }
+  func wait(_ timeout: TimeInterval = 15, until condition: @Sendable () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if condition() { return true }
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return condition()
+  }
+}
+
+extension DaemonFileIntegrationTests {
+  private func write(_ text: String, to path: String, in root: URL) throws {
+    let url = root.appendingPathComponent(path)
+    try FileManager.default.createDirectory(
+      at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data(text.utf8).write(to: url)
+  }
+
+  /// Runs one search on the real daemon to its end.
+  private func searchToEnd(
+    _ connection: DaemonClient, _ root: URL, _ query: FileSearchQuery
+  ) async throws -> SearchEvents {
+    let events = SearchEvents()
+    let path = try await context(root).location.path
+    _ = try await connection.search(root: path, query: query) { events.add($0) }
+    let ended = await events.wait { events.ended }
+    XCTAssertTrue(ended, "the search never ended: \(events.all)")
+    return events
+  }
+
+  // Value: protects=the Rust and Swift halves of `search` agree on the request, the batch shape,
+  // UTF-16 offsets and the end; fails_when=a field is renamed, a unit drifts or `search_ended` is
+  // not delivered; why_new=only the shipped daemon proves the wire; seam=none
+  func testASearchStreamsItsMatchThenEnds() async throws {
+    let (connection, _) = try await connect()
+    let root = try gitRepo()
+    try write("x\nneedle\n", to: "a.txt", in: root)
+    let events = try await searchToEnd(connection, root, FileSearchQuery(text: "needle"))
+    XCTAssertEqual(
+      events.all,
+      [
+        .results([
+          FileSearchFile(
+            path: "a.txt",
+            matches: [
+              FileSearchMatch(line: 2, column: 1, length: 6, text: "needle", ranges: [0..<6])
+            ])
+        ]),
+        .ended(.done),
+      ])
+  }
+
+  // Value: protects=ignored files stay out of a search unless the user asks for them;
+  // fails_when=`include_ignored` is dropped on the wire or ignored by the daemon; why_new=the
+  // option crosses both halves; seam=none
+  func testASearchIncludesIgnoredFilesOnlyWhenAsked() async throws {
+    let (connection, _) = try await connect()
+    let root = try gitRepo()
+    try write(".env\n", to: ".gitignore", in: root)
+    try write("needle\n", to: ".env", in: root)
+    try write("needle\n", to: "a.txt", in: root)
+    let plain = try await searchToEnd(connection, root, FileSearchQuery(text: "needle"))
+    XCTAssertEqual(plain.paths, ["a.txt"])
+    let ignored = try await searchToEnd(
+      connection, root, FileSearchQuery(text: "needle", includeIgnored: true))
+    XCTAssertEqual(ignored.paths, [".env", "a.txt"])
+  }
+
+  // Value: protects=the Files field narrows a search, including a `!` exclude and a name glob at
+  // any depth; fails_when=globs are dropped on the wire or mistranslated to pathspecs;
+  // why_new=the translation lives in the daemon, the field in the app; seam=none
+  func testASearchKeepsToItsGlobs() async throws {
+    let (connection, _) = try await connect()
+    let root = try gitRepo()
+    try write("needle\n", to: "app/models/x.rb", in: root)
+    try write("needle\n", to: "lib/y.py", in: root)
+    let rb = try await searchToEnd(
+      connection, root, FileSearchQuery(text: "needle", globs: ["*.rb"]))
+    XCTAssertEqual(rb.paths, ["app/models/x.rb"])
+    let notApp = try await searchToEnd(
+      connection, root, FileSearchQuery(text: "needle", globs: ["!app"]))
+    XCTAssertEqual(notApp.paths, ["lib/y.py"])
+  }
+
+  // Value: protects=a cancelled search goes quiet, so a stale query never paints over a new one;
+  // fails_when=the handle leaves the handler registered or the client delivers after cancel;
+  // why_new=the race is between the daemon's batches and the client's teardown; seam=none
+  func testACancelledSearchDeliversNothingMore() async throws {
+    let (connection, _) = try await connect()
+    let root = try gitRepo()
+    let line = String(repeating: "needle ", count: 28) + "\n"
+    for index in 0..<3_000 {
+      try write(line, to: String(format: "f%05d.txt", index), in: root)
+    }
+    let events = SearchEvents()
+    let handle = try await connection.search(
+      root: try await context(root).location.path, query: FileSearchQuery(text: "needle")
+    ) { events.add($0) }
+    await handle.cancel()
+    let count = events.all.count
+    try await Task.sleep(for: .seconds(1))
+    XCTAssertEqual(events.all.count, count, "an event arrived after cancel")
+    XCTAssertFalse(events.ended, "a cancelled search reports no end")
+  }
+
+  // Value: protects=a host from before #904 fails as too old, not with a confusing daemon error;
+  // fails_when=the version gate is skipped and `search` reaches a daemon that can't parse it;
+  // why_new=the gate is the provider's; seam=FakeDaemon
+  func testADaemonBeforeVersionNineCannotSearchAndIsNeverAsked() async throws {
+    let fake = try FakeDaemon(version: DaemonHandshake.minFileVersion)
+    fakes.append(fake)
+    let connection = try await DaemonClient.connect(host: .local, socketPath: fake.socketPath)
+    connections.append(connection)
+    XCTAssertEqual(connection.fileVersion, 1)
+    let root = try gitRepo()
+    let files = try connection.files(context: try await context(root))
+    let searcher = try XCTUnwrap(files as? FileSearching)
+    do {
+      _ = try await searcher.search(FileSearchQuery(text: "needle")) { _ in }
+      XCTFail("a version 1 daemon can't search")
+    } catch FileServiceError.searchUnsupported {}
+    XCTAssertFalse(
+      fake.receivedFileRequests.contains { $0.contains(#""search""#) }, "no search was sent")
+  }
+
+  // Value: protects=Find in Workroom's first results show at typing speed on a large repository;
+  // fails_when=batching or the reader waits for more output, or for git to finish, before the
+  // first send; why_new=speed is the feature's first requirement and only the real daemon has the
+  // timing; seam=none
+  func testFirstResultsArriveQuickly() async throws {
+    let (connection, _) = try await connect()
+    let root = try gitRepo()
+    let filler = (1...50).map { "line \($0) of some ordinary filler text\n" }.joined()
+    try write("needle\n" + filler, to: "a00000.txt", in: root)
+    for index in 1..<20_000 {
+      try write(filler, to: String(format: "a%05d.txt", index), in: root)
+    }
+    let path = try await context(root).location.path
+    var times: [Duration] = []
+    for _ in 0..<3 {
+      let events = SearchEvents()
+      let handle = try await connection.search(
+        root: path, query: FileSearchQuery(text: "needle"), onEvent: { events.add($0) })
+      let returned = ContinuousClock.now
+      let arrived = await events.wait { events.firstResultsAt != nil }
+      await handle.cancel()
+      let first = try XCTUnwrap(events.firstResultsAt, "no results arrived")
+      XCTAssertTrue(arrived)
+      times.append(max(.zero, first - returned))
+    }
+    let median = times.sorted()[1]
+    print("Find in Workroom first results: \(times), median \(median)")
+    XCTAssertLessThan(median, .milliseconds(250), "first results took \(times)")
+  }
+}

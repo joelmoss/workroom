@@ -21,6 +21,8 @@ struct WorkroomCommands: Commands {
   /// inverse. Observed directly because a detached window is not a scene: nothing about it reaches
   /// `@FocusedValue`, so without this the body would never re-evaluate when one becomes key.
   @ObservedObject private var detachedFocus = DetachedPaneFocus.shared
+  // Which scopes have Find in Workroom results (#904), so Next/Previous Result enable with them.
+  @ObservedObject private var findInWorkroom = FindInWorkroomPresenter.shared
   /// Whether a daemon restart runs, so Restart Daemon… is disabled meanwhile.
   @ObservedObject private var daemonRestart = DaemonRestart.shared
   /// The focused window's store (issue #70). Optional — nil when no Workroom window is key, in which
@@ -792,6 +794,26 @@ struct WorkroomCommands: Commands {
       Button("Find Previous") { store?.navigateFocusedPaneSearch(forward: false) }
         .shortcut(.findPrevious)
         .disabled(!workroomCommandEnabled(hasTerminal))
+      // Find in Workroom (#904): searches the text of every file in the scope Go to File uses. The
+      // key monitor handles its keys first, so they also close the box from its own field and step
+      // through results while it is open. Next/Previous Result step through the last search's
+      // results in file tabs without reopening the box.
+      Button(ShortcutAction.findInWorkroom.label) { FindInWorkroom.toggle(in: NSApp.keyWindow) }
+        .shortcut(.findInWorkroom)
+        .disabled(!(workroomCommandEnabled(canGoToFile) || goToFileInAuxiliaryWindow))
+        .help(ShortcutAction.findInWorkroom.summary)
+      Button(ShortcutAction.nextFindResult.label) {
+        FindInWorkroom.step(forward: true, in: NSApp.keyWindow)
+      }
+      .shortcut(.nextFindResult)
+      .disabled(!findInWorkroom.hasResults(for: NSApp.keyWindow))
+      .help(ShortcutAction.nextFindResult.summary)
+      Button(ShortcutAction.previousFindResult.label) {
+        FindInWorkroom.step(forward: false, in: NSApp.keyWindow)
+      }
+      .shortcut(.previousFindResult)
+      .disabled(!findInWorkroom.hasResults(for: NSApp.keyWindow))
+      .help(ShortcutAction.previousFindResult.summary)
 
       // Edit menu: toggle copy-on-select (checkmark reflects state). A divider sets it apart
       // from the standard Cut/Copy/Paste group above, since it governs clipboard behaviour

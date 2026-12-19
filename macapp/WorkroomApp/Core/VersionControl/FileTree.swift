@@ -63,12 +63,14 @@ struct FileDescriptor: Equatable, Hashable, Sendable {
 }
 
 /// Where a file tab's caret goes when it opens (#903): a 1-based line, and a 1-based column on it
-/// (nil for its start). Each request is its own, so asking for the same line again moves the caret
-/// back there.
+/// (nil for its start). With a `length`, that many UTF-16 units from the column are selected
+/// (Find in Workroom's match, #904). Each request is its own, so asking for the same line again
+/// moves the caret back there.
 struct FileReveal: Equatable, Sendable {
   var line: Int
   var column: Int?
   var id = UUID()
+  var length: Int? = nil
 }
 
 extension FileDescriptor: ContentDescriptor {

@@ -55,19 +55,13 @@ pub(crate) struct Captured {
     pub(crate) signaled: bool,
 }
 
-/// Run `executable` to completion, capturing everything a `StatusCommandRunning` conformer needs
-/// to classify the outcome exactly as the native path would. Mirrors `StatusCommandRunner.run`'s
-/// SIGTERM-then-grace-then-SIGKILL shape (`CLIVCSWriter.commitTimeout`'s doc: "Killing a commit is
-/// categorically more dangerous than killing a fetch" — an immediate SIGKILL denies a `post-commit`
-/// hook the chance to exit cleanly and can leave `index.lock` behind).
-pub(crate) fn run_exec(
+fn command(
     dir: &Path,
     executable: &str,
     args: &[String],
-    timeout: Duration,
-    stdin: Option<&[u8]>,
+    stdin: Stdio,
     env: &[(&str, &str)],
-) -> model::Result<Captured> {
+) -> Command {
     // `/usr/bin/env <executable>`, byte-for-byte what native does
     // (`StatusCommandRunner.run`: `proc.executableURL = /usr/bin/env`). Not a style choice — it is
     // what makes a MISSING tool exit 127 (`env` ran and searched PATH) instead of failing to spawn.
@@ -83,11 +77,7 @@ pub(crate) fn run_exec(
         .arg(executable)
         .current_dir(dir)
         .args(args)
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
@@ -109,7 +99,41 @@ pub(crate) fn run_exec(
     if let Some(ceiling) = wr_vcs_git::diff::ceiling_directories(dir) {
         command.env("GIT_CEILING_DIRECTORIES", ceiling);
     }
-    let mut child = command.spawn().map_err(io)?;
+    command
+}
+
+pub(crate) fn spawn_streaming(
+    dir: &Path,
+    executable: &str,
+    args: &[String],
+    env: &[(&str, &str)],
+) -> model::Result<std::process::Child> {
+    command(dir, executable, args, Stdio::null(), env)
+        .spawn()
+        .map_err(io)
+}
+
+/// Run `executable` to completion, capturing everything a `StatusCommandRunning` conformer needs
+/// to classify the outcome exactly as the native path would. Mirrors `StatusCommandRunner.run`'s
+/// SIGTERM-then-grace-then-SIGKILL shape (`CLIVCSWriter.commitTimeout`'s doc: "Killing a commit is
+/// categorically more dangerous than killing a fetch" — an immediate SIGKILL denies a `post-commit`
+/// hook the chance to exit cleanly and can leave `index.lock` behind).
+pub(crate) fn run_exec(
+    dir: &Path,
+    executable: &str,
+    args: &[String],
+    timeout: Duration,
+    stdin: Option<&[u8]>,
+    env: &[(&str, &str)],
+) -> model::Result<Captured> {
+    let input = if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
+    let mut child = command(dir, executable, args, input, env)
+        .spawn()
+        .map_err(io)?;
 
     if let Some(payload) = stdin {
         let mut handle = child.stdin.take().expect("piped stdin");

@@ -7,8 +7,8 @@ import WorkroomVCS
 /// What Go to File (⌘P, #903) searches, and where the file it finds opens: from the focused
 /// window's target. A workroom's or project's working tree; for a standalone terminal, a terminal
 /// group or the Quick Terminal, the repository containing the terminal's folder (ADR 0089).
-struct GoToFileScope: Equatable {
-  enum Repository: Equatable {
+struct GoToFileScope: Hashable {
+  enum Repository: Hashable {
     /// A remote workroom's tree, by its location on its host.
     case location(RepositoryLocation)
     /// A repository's root on this Mac.
@@ -57,6 +57,35 @@ struct GoToFileScope: Equatable {
       return GoToFileScope(repository: .none, target: target)
     }
     return GoToFileScope(repository: .containing(folder), target: target)
+  }
+}
+
+extension GoToFileScope {
+  /// The repository this scope searches, and the folder on this Mac its paths are relative to
+  /// (`root`): the repository's root for `.containing`, else the scope's own `root`. Nil outside a
+  /// repository. Tells `listings` which folders on this Mac are the repository.
+  @MainActor
+  func resolveRepository(
+    listings: FileListingStore,
+    resolveContaining: @Sendable (String) async -> GitRepositoryProbe.Discovery
+  ) async -> (location: RepositoryLocation, root: String?)? {
+    switch repository {
+    case .none:
+      return nil
+    case .location(let location):
+      return (location, root)
+    case .folder(let path):
+      guard let location = await GitRepositoryProbe.localLocation(path) else { return nil }
+      listings.remember(alias: path, for: location)
+      return (location, root)
+    case .containing(let folder):
+      guard case .repository(let repository) = await resolveContaining(folder) else { return nil }
+      guard let location = await GitRepositoryProbe.localLocation(repository.root) else {
+        return nil
+      }
+      listings.remember(alias: repository.root, for: location)
+      return (location, repository.root)
+    }
   }
 }
 
@@ -193,22 +222,12 @@ final class GoToFileModel: ObservableObject {
 
   /// The repository's location, nil outside one.
   private func resolve() async -> RepositoryLocation? {
-    switch scope.repository {
-    case .none:
-      return nil
-    case .location(let location):
-      return location
-    case .folder(let path):
-      let location = await GitRepositoryProbe.localLocation(path)
-      if let location { listings.remember(alias: path, for: location) }
-      return location
-    case .containing(let folder):
-      guard case .repository(let repository) = await resolveContaining(folder) else { return nil }
-      root = repository.root
-      let location = await GitRepositoryProbe.localLocation(repository.root)
-      if let location { listings.remember(alias: repository.root, for: location) }
-      return location
-    }
+    guard
+      let resolved = await scope.resolveRepository(
+        listings: listings, resolveContaining: resolveContaining)
+    else { return nil }
+    root = resolved.root
+    return resolved.location
   }
 
   /// List the repository again, and show what it lists.

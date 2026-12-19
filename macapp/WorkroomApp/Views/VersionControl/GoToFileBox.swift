@@ -292,22 +292,38 @@ struct GoToFileField: NSViewRepresentable {
   let onMove: (Int) -> Void
   let onReturn: () -> Void
   let onCancel: () -> Void
+  var placeholder = "Go to File"
+  var accessibilityLabel = "Go to File"
+  var identifier = "goToFile.field"
+  var fontSize = NSFont.systemFontSize + 3
+  /// Whether the field takes the keyboard as soon as it is in a window.
+  var autoFocus = true
+  /// Whether taking the keyboard selects all of the field, rather than putting the caret at its
+  /// end.
+  var selectsAllOnFocus = false
+  /// Tab and ⇧Tab, when set: Find in Workroom moves between its two fields.
+  var onTab: (() -> Void)? = nil
+  /// Hands over the AppKit field once it is made, for a box that moves the keyboard between fields.
+  var onMake: ((NSTextField) -> Void)? = nil
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
   func makeNSView(context: Context) -> FocusingTextField {
     let field = FocusingTextField()
+    field.autoFocus = autoFocus
+    field.selectsAllOnFocus = selectsAllOnFocus
     field.isBordered = false
     field.drawsBackground = false
     field.focusRingType = .none
-    field.font = .systemFont(ofSize: NSFont.systemFontSize + 3)
-    field.placeholderString = "Go to File"
+    field.font = .systemFont(ofSize: fontSize)
+    field.placeholderString = placeholder
     field.cell?.isScrollable = true
     field.cell?.wraps = false
     field.lineBreakMode = .byClipping
     field.delegate = context.coordinator
-    field.setAccessibilityLabel("Go to File")
-    field.setAccessibilityIdentifier("goToFile.field")
+    field.setAccessibilityLabel(accessibilityLabel)
+    field.setAccessibilityIdentifier(identifier)
+    onMake?(field)
     return field
   }
 
@@ -338,6 +354,9 @@ struct GoToFileField: NSViewRepresentable {
         parent.onReturn()
       case #selector(NSResponder.cancelOperation(_:)):
         parent.onCancel()
+      case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
+        guard let onTab = parent.onTab else { return false }
+        onTab()
       default:
         return false
       }
@@ -346,18 +365,22 @@ struct GoToFileField: NSViewRepresentable {
   }
 }
 
-/// A text field that takes the keyboard as soon as it is in a window.
+/// A text field that takes the keyboard as soon as it is in a window, unless `autoFocus` is off.
 final class FocusingTextField: NSTextField {
+  var autoFocus = true
+  var selectsAllOnFocus = false
+
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    guard let window else { return }
+    guard autoFocus, let window else { return }
     DispatchQueue.main.async { [weak self] in
       guard let self, self.window === window else { return }
       window.makeFirstResponder(self)
-      // The caret after what the field starts with (Go to Line's `:`), not all of it selected,
-      // so the line number is typed after it.
-      let end = (self.stringValue as NSString).length
-      self.currentEditor()?.selectedRange = NSRange(location: end, length: 0)
+      let length = (self.stringValue as NSString).length
+      // Find in Workroom selects its last query, so typing replaces it. Go to File puts the caret
+      // after what the field starts with (Go to Line's `:`), so the line number is typed after it.
+      let start = self.selectsAllOnFocus ? 0 : length
+      self.currentEditor()?.selectedRange = NSRange(location: start, length: length - start)
     }
   }
 }

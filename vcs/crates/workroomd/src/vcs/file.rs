@@ -35,6 +35,7 @@
 //!   rename without ever replacing, copy an item beside itself under Finder's `copy` names, and
 //!   delete permanently. Version 5 only; see `operations.rs`.
 //! - `watch` / `unwatch` — subscribe to filesystem changes; see `watch.rs`.
+//! - `search` / `cancel_search` — stream matching lines from git grep; see `search.rs`.
 //!
 //! **Errors are this crate's own [`FileError`]**, not `wr_vcs_model::VcsError`: it is a type only this
 //! daemon and its Swift client care about.
@@ -65,6 +66,7 @@ use wr_vcs_model::VcsError;
 /// JSON, one NUL, then raw bytes or a single raw LZ4 block. Sizes and hashes always
 /// name the original bytes. Errors and unchanged replies remain JSON alone. Version 8
 /// adds `delta` writes against `expected_sha256`, with the final file's size and hash.
+/// Version 9 adds `search` and `cancel_search` (#904), whose results come as stream-0 events.
 ///
 /// **Each request is answered in the version it was asked in**, from `MIN_FILE_SERVICE_VERSION` up
 /// to this: the reply envelope's `version`, and `capabilities`' own `version`, are the request's.
@@ -73,7 +75,7 @@ use wr_vcs_model::VcsError;
 /// beside a Nightly one on the same host, or a second Mac. A plain bump would take that app's file
 /// service away. A newer app can probe `capabilities` and fall back when an older daemon answers
 /// `Unsupported`.
-pub const FILE_SERVICE_VERSION: u32 = 8;
+pub const FILE_SERVICE_VERSION: u32 = 9;
 
 /// The oldest wire version this daemon still answers, and the version a request that can't be
 /// parsed is answered at (it has no version of its own to echo).
@@ -144,6 +146,8 @@ pub enum FileError {
     /// A request this service does not understand: bad JSON, wrong version, unknown method, a
     /// missing or invalid parameter.
     Unsupported(String),
+    /// A search's regular expression or file pattern is invalid.
+    InvalidPattern(String),
     Io(String),
     NotFound(String),
     /// Containment refused it: a path escaping the repository root, a symlink under the `refuse`
@@ -260,6 +264,18 @@ struct Request {
     paths: Option<Vec<String>>,
     #[serde(default)]
     subscription: Option<u64>,
+    #[serde(default)]
+    query: Option<String>,
+    #[serde(default)]
+    case_sensitive: Option<bool>,
+    #[serde(default)]
+    whole_word: Option<bool>,
+    #[serde(default)]
+    regex: Option<bool>,
+    #[serde(default)]
+    include_ignored: Option<bool>,
+    #[serde(default)]
+    globs: Option<Vec<String>>,
     /// A save's new bytes, standard base64 with padding.
     #[serde(default)]
     content: Option<String>,
@@ -390,8 +406,9 @@ pub fn dispatch(
     envelope: &Envelope,
     writer: &SharedWriter,
     subscriptions: &Subscriptions,
+    searches: &search::Searches,
 ) {
-    // Stream 0 belongs to the daemon: it is where watch events go, never where a request arrives.
+    // Stream 0 belongs to the daemon: it is where events go, never where a request arrives.
     if envelope.stream == 0 {
         return;
     }
@@ -435,6 +452,8 @@ pub fn dispatch(
     drop(bytes);
     let version = request.version;
     match request.method.as_str() {
+        "search" => send(version, reply(version, search::start(&request, searches))),
+        "cancel_search" => send(version, reply(version, search::cancel(&request, searches))),
         "watch" => send(version, reply(version, subscribe(&request, subscriptions))),
         "unwatch" => send(
             version,
@@ -530,6 +549,16 @@ fn parse(bytes: &[u8]) -> Result<Request, FileError> {
         .map_err(|error| FileError::Unsupported(error.to_string()))?;
     if !(MIN_FILE_SERVICE_VERSION..=FILE_SERVICE_VERSION).contains(&request.version) {
         return Err(unsupported("unsupported file service version"));
+    }
+    if request.method != "search"
+        && (request.query.is_some()
+            || request.case_sensitive.is_some()
+            || request.whole_word.is_some()
+            || request.regex.is_some()
+            || request.include_ignored.is_some()
+            || request.globs.is_some())
+    {
+        return Err(unsupported("search options are only valid for search"));
     }
     if request.payload.is_some()
         || body.is_some()
@@ -1255,6 +1284,7 @@ pub(crate) fn bounded<T: Send + 'static>(
     })
     .map_err(|error| match error {
         FileError::Unsupported(message)
+        | FileError::InvalidPattern(message)
         | FileError::Io(message)
         | FileError::NotFound(message)
         | FileError::Refused(message)
@@ -2268,6 +2298,7 @@ fn link_new_at(
 
 mod delta;
 mod operations;
+pub(crate) mod search;
 
 #[cfg(test)]
 mod tests;

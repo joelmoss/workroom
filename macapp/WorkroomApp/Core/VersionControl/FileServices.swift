@@ -447,6 +447,32 @@ extension HostFileWriter: FileOperating {
   }
 }
 
+/// A search on a host's connection (#904), started on the lease that produced it as a watch is:
+/// one asked on a connection since replaced fails rather than going out on the new one. Its
+/// events end with the connection itself (`.lost`), not with the lease.
+struct HostFileSearcher: FileSearching {
+  let context: FileContext
+  let service: FileSearching
+  let manager: HostConnectionManager
+  let lease: HostConnectionManager.Lease
+
+  func search(
+    _ query: FileSearchQuery, onEvent: @escaping @Sendable (FileSearchEvent) -> Void
+  ) async throws -> FileSearchHandle {
+    try await manager.perform(on: lease) {
+      let handle = try await service.search(query, onEvent: onEvent)
+      // As `HostFileProvider.watch`: `perform` drops a result that arrives after its caller was
+      // cancelled or its lease ended, and the daemon's `git grep` would run on with nobody
+      // holding the handle, so it is cancelled here.
+      if Task.isCancelled {
+        await handle.cancel()
+        throw CancellationError()
+      }
+      return handle
+    }
+  }
+}
+
 /// Retains the connection generation that produced the service, like `HostRepositoryReader`: a call
 /// on a lease the manager has since invalidated fails rather than running against a replaced
 /// connection. Reacquiring is an explicit caller decision, never a retry.

@@ -404,6 +404,7 @@ struct ConnectionServices {
     /// The File service's own, for a save too large for one envelope (#896).
     file_partial: crate::daemon::rpc::PartialRequests,
     subscriptions: crate::vcs::watch::Subscriptions,
+    searches: crate::vcs::file::search::Searches,
     forwards: crate::host::forward::Forwards,
     /// The terminal API's own requests, as the Layout service has (ADR 0079), and its waits, ended
     /// with it.
@@ -608,6 +609,7 @@ pub fn handle_connection_with<T: Transport>(
             Arc::clone(&writer),
             Arc::clone(&closer),
         ),
+        searches: crate::vcs::file::search::Searches::new(Arc::clone(&writer), Arc::clone(&closer)),
         forwards: crate::host::forward::Forwards::new(),
         program_status: crate::terminal::program_status::Connection::new(
             Arc::clone(&sessions.hooks().program_status),
@@ -689,6 +691,7 @@ fn dispatch(
             envelope,
             writer,
             &services.subscriptions,
+            &services.searches,
         );
         return None;
     }

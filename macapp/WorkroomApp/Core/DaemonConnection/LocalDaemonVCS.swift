@@ -76,6 +76,13 @@ actor LocalDaemonVCS {
     return try await manager.fileWriter(context: context)
   }
 
+  /// Searching files on this Mac (#904): through its daemon only, as a save is, with no cooldown:
+  /// the user asked for it.
+  func fileSearcher(context: FileContext) async throws -> FileSearching {
+    try await ensureConnected(host: context.location.host)
+    return try await manager.fileSearcher(context: context)
+  }
+
   /// The local daemon's connection for program status (#358), connecting (and starting the daemon)
   /// as a VCS read does: a daemon-backed pane means the daemon is running anyway.
   func programStatus() async throws -> any HostServiceConnection {

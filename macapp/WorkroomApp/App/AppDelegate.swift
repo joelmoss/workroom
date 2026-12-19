@@ -283,11 +283,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
           || KeyChord.functionKeyCodes.contains(Int(event.keyCode))
         ? KeyChord(event) : nil
       let match = chord.flatMap { Shortcuts.current.match($0) }
+      // Find in Workroom's box is open in this window (#904): it holds the keys, as Go to File's
+      // does below. ⌥⌘C, ⌥⌘W and ⌥⌘R switch its options, ahead of their usual commands; Next and
+      // Previous Result move its selection; its own key and Go to File's go on to close or swap
+      // the box. Every other Workroom shortcut is held back.
+      if MainActor.assumeIsolated({
+        FindInWorkroomPresenter.shared.isShown(in: event.window ?? NSApp.keyWindow)
+      }) {
+        if MainActor.assumeIsolated({ FindInWorkroomPresenter.shared.handleBoxKey(event) }) {
+          return nil
+        }
+        if let match {
+          switch match.action {
+          case .nextFindResult, .previousFindResult:
+            let forward = match.action == .nextFindResult
+            MainActor.assumeIsolated {
+              _ = FindInWorkroom.step(forward: forward, in: event.window ?? NSApp.keyWindow)
+            }
+            return nil
+          case .findInWorkroom, .goToFile: break
+          default: return nil
+          }
+        }
+      }
       // Go to File's box is open in this window (#903): it holds the keys. Every Workroom
-      // shortcut but its own ⌘P is held back, so ⌘W or ⌘T can't change the tabs under it. Typing
-      // and the standard keys (copy, paste, undo, select all, Quit) go on to its field and the
-      // menus, as they do in the Agents panel.
+      // shortcut but its own ⌘P (and Find in Workroom's, which swaps the box) is held back, so ⌘W
+      // or ⌘T can't change the tabs under it. Typing and the standard keys (copy, paste, undo,
+      // select all, Quit) go on to its field and the menus, as they do in the Agents panel.
       if let match, match.action != .goToFile, match.action != .goToLine,
+        match.action != .findInWorkroom,
         MainActor.assumeIsolated({
           GoToFilePresenter.shared.isShown(in: event.window ?? NSApp.keyWindow)
         })
@@ -519,6 +543,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // Anywhere else the key goes on: ⌘L stays a terminal program's. Caught here so it also
         // closes the box from its own field.
         let acted = MainActor.assumeIsolated { GoToFile.toggleGoToLine(in: window) }
+        return acted ? nil : event
+      case .findInWorkroom:
+        // Find in Workroom (#904): caught here, as ⌘P is, so the key still opens the box outside
+        // a repository to say so, and closes an open box from its own field.
+        let acted = MainActor.assumeIsolated { FindInWorkroom.toggle(in: window) }
+        return acted ? nil : event
+      case .nextFindResult, .previousFindResult:
+        // Step through the last Find in Workroom results in file tabs. With none, the key goes on.
+        let forward = match.action == .nextFindResult
+        let acted = MainActor.assumeIsolated { FindInWorkroom.step(forward: forward, in: window) }
         return acted ? nil : event
       default:
         // Everything else is its menu item's. A binding with ⌘ reaches the menu the usual way, after

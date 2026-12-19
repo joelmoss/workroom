@@ -362,3 +362,19 @@ extension DaemonFileProvider: FileOperating {
     ).path
   }
 }
+
+/// The File service's `search` (#904): `git grep` on the daemon's host, its results streamed as
+/// events. Only a version-9 daemon has it: an older one is `searchUnsupported`, said before
+/// anything is sent, as a save on a daemon too old to write is. There is no native fallback, even
+/// on this Mac (ADR 0088's rule for saves).
+extension DaemonFileProvider: FileSearching {
+  func search(
+    _ query: FileSearchQuery, onEvent: @escaping @Sendable (FileSearchEvent) -> Void
+  ) async throws -> FileSearchHandle {
+    guard connection.fileVersion >= DaemonFileVersion.search else {
+      throw FileServiceError.searchUnsupported
+    }
+    return try await connection.search(
+      root: context.location.path, query: query, onEvent: onEvent)
+  }
+}
