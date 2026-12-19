@@ -120,7 +120,6 @@ final class FindInWorkroomModel: ObservableObject {
     fileRoot = scope.root
   }
 
-  var rootName: String { ((location?.path ?? scope.target.path) as NSString).lastPathComponent }
   var selectedRow: FindInWorkroomRow? {
     selectedID.flatMap { position[$0] }.map { visibleRows[$0] }
   }

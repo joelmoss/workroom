@@ -97,7 +97,12 @@ final class FindInWorkroomUITests: XCTestCase {
     let field = openFromMenu(app)
     let box = element(app, id: "findInWorkroom.box")
     XCTAssertTrue(box.exists, "the box is identified")
-    XCTAssertLessThanOrEqual(box.frame.width, 761, "the box is at most 760 wide")
+    XCTAssertLessThanOrEqual(box.frame.width, 761, "the box starts at most 760 wide")
+
+    element(app, id: "findInWorkroom.wholeWord").hover()
+    // Capture the settled toolbar hover fill, not the first frame of its 120 ms fade.
+    usleep(200_000)
+    attach(app, "Find in Workroom, empty query and Whole Word hover")
 
     // Live search over tracked and untracked files; the ignored .env is left out.
     app.typeText(query)
@@ -131,14 +136,22 @@ final class FindInWorkroomUITests: XCTestCase {
       envFile.firstMatch.waitForExistence(timeout: 5), "the .env is searched when asked")
     includeIgnored.click()
 
-    // The Files field filters by glob; Tab reaches it.
+    // Tab reaches the file filter.
     replace(field, with: query, in: app)
     expectMatches(app, 2, "both files match again")
     app.typeKey(.tab, modifierFlags: [])
     app.typeText("lib/")
     expectMatches(app, 1, "lib/ keeps only other.rb")
     replace(element(app, id: "findInWorkroom.globs"), with: "", in: app)
-    expectMatches(app, 2, "an empty Files field searches every file")
+    expectMatches(app, 2, "an empty filter searches every file")
+    let before = box.frame
+    let grip = element(app, id: "findInWorkroom.resize")
+    let corner = grip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    corner.click(forDuration: 0.3, thenDragTo: corner.withOffset(CGVector(dx: 90, dy: 100)))
+    XCTAssertGreaterThan(box.frame.width, before.width + 100)
+    XCTAssertGreaterThan(box.frame.height, before.height + 60)
+    XCTAssertEqual(box.frame.midX, before.midX, accuracy: 2)
+    let resized = box.frame.size
     attach(app, "Find in Workroom, large window")
 
     // Opening a result closes the box and selects the match at its line.
@@ -159,6 +172,7 @@ final class FindInWorkroomUITests: XCTestCase {
     XCTAssertTrue(field.waitForExistence(timeout: 5), "⇧⌘F opens the box again")
     XCTAssertEqual(field.value as? String, query, "the box keeps its query")
     expectMatches(app, 2, "the box keeps its results")
+    XCTAssertEqual(box.frame.size, resized, "the window keeps the chosen box size")
     app.typeKey("f", modifierFlags: [.command, .shift])
     XCTAssertTrue(box.waitForNonExistence(timeout: 5), "⇧⌘F again closes the box")
   }
