@@ -350,7 +350,7 @@ fn a_command_that_writes_before_registration_still_delivers_output_and_exit() {
     let capture = Capture::default();
     let writer: SharedWriter = Arc::new(Mutex::new(Box::new(capture.clone())));
     store
-        .create_then(spec(id(80), &args, &e), |info| {
+        .create_then(spec(id(80), &args, &e), None, |info| {
             // Wait for pending output without consuming it. Waiting for child exit instead
             // deadlocks on macOS, where PTY close can wait for the output to be drained.
             let (pty, _, _) = store.parts(info.id).expect("new session");
@@ -397,6 +397,73 @@ fn a_command_that_writes_before_registration_still_delivers_output_and_exit() {
     }
 }
 
+/// Value: protects=session.new inherits the caller's environment even during a failed handshake;
+/// fails_when=recipes are recorded only after registration or another launch loses one;
+/// why_new=the drain test's child exits before another pane can use it; seam=none
+#[test]
+fn overlapping_launches_keep_their_recipes_even_when_registration_fails() {
+    use crate::terminal::dispatch::{Launch, launch};
+
+    let store = SessionStore::new();
+    let request = |n| Launch {
+        id: id(n),
+        recipe: Recipe {
+            shell: "/bin/sh".into(),
+            environment: vec![("MARKER".into(), n.to_string().into())],
+            ..Default::default()
+        },
+        command: "sleep 30".into(),
+        run: false,
+        cwd: None,
+        columns: 80,
+        rows: 24,
+        metadata: vec![],
+        resume: None,
+    };
+    let result: Result<(), String> = launch(&store, request(1), |_| {
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    launch(&store, request(2), |_| {
+                        assert_eq!(store.recipe(id(1)).as_deref(), Some(&request(1).recipe));
+                        Ok(())
+                    })
+                })
+                .join()
+                .unwrap()
+                .unwrap();
+        });
+        Err("client disconnected".into())
+    });
+    assert_eq!(result, Err("client disconnected".into()));
+    for n in [1, 2] {
+        assert_eq!(store.recipe(id(n)).as_deref(), Some(&request(n).recipe));
+    }
+    store.kill_all();
+}
+
+/// Value: protects=an older hand-off cannot inherit another shell's environment by id;
+/// fails_when=the previous session's recipe outlives its removal;
+/// why_new=the table tests decode missing recipes but never reuse a live store; seam=none
+#[test]
+fn adopting_an_older_record_with_a_reused_id_does_not_inherit_a_recipe() {
+    let store = SessionStore::new();
+    let args = [OsString::from("-c"), OsString::from("sleep 30")];
+    let e = env();
+    let spawn = || Pty::spawn(OsStr::new("/bin/sh"), None, &args, &e, None, 80, 24).unwrap();
+    let mut frozen = frozen_with(id(7), b"");
+    frozen.recipe = Some(Recipe {
+        shell: "/bin/zsh".into(),
+        ..Default::default()
+    });
+    store.adopt(spawn(), frozen).unwrap();
+    assert_eq!(store.recipe(id(7)).unwrap().shell, "/bin/zsh");
+    assert!(store.kill(id(7)));
+    store.adopt(spawn(), frozen_with(id(7), b"")).unwrap();
+    assert!(store.recipe(id(7)).is_none());
+    store.kill_all();
+}
+
 #[test]
 fn failed_initial_registration_still_drains_and_retires_the_session() {
     let store = SessionStore::new();
@@ -406,7 +473,7 @@ fn failed_initial_registration_still_drains_and_retires_the_session() {
         OsString::from("head -c 131072 /dev/zero"),
     ];
     let e = env();
-    let result: Result<(), SessionError> = store.create_then(spec(id(81), &args, &e), |_| {
+    let result: Result<(), SessionError> = store.create_then(spec(id(81), &args, &e), None, |_| {
         Err(SessionError::RepaintFailed(id(81).to_hyphenated()))
     });
     assert!(matches!(result, Err(SessionError::RepaintFailed(_))));
@@ -2056,7 +2123,7 @@ fn a_session_survives_detach_and_reattach() {
     let first = Capture::default();
     let writer: SharedWriter = Arc::new(Mutex::new(Box::new(first.clone())));
     let (_, token) = store
-        .create_then(spec(id(3), &args, &e), |_| {
+        .create_then(spec(id(3), &args, &e), None, |_| {
             store.attach(id(3), writer, 1, Size::cells(80, 24))
         })
         .expect("create and attach");

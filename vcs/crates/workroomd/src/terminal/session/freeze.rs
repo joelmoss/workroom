@@ -6,8 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::reader::read_session;
 use super::{
-    Attached, FrozenSession, Metadata, NEXT_SESSION, Session, SessionError, SessionId,
-    SessionParts, SessionStore, TERMINATING, until,
+    Attached, FrozenSession, NEXT_SESSION, Session, SessionError, SessionStore, TERMINATING, until,
 };
 use crate::terminal::images::ImageRef;
 use crate::terminal::pty::{Pty, Size};
@@ -56,34 +55,22 @@ impl SessionStore {
         // Within the deadline too: `list` and the end of `attach` hold the store lock while they
         // wait on a session's attachment lock, so a repaint holds the store lock as well.
         let store = until(deadline, || try_recover(self.sessions.try_lock()))?;
-        use crate::terminal::resume::SharedResume;
-        let parts: Vec<(SessionId, SessionParts, Metadata, SharedResume)> = store
-            .values()
-            .map(|session| {
-                (
-                    session.id,
-                    (
-                        Arc::clone(&session.pty),
-                        Arc::clone(&session.shadow),
-                        Arc::clone(&session.attached),
-                    ),
-                    session.metadata.clone(),
-                    Arc::clone(&session.resume),
-                )
-            })
-            .collect();
-        let mut held = Vec::with_capacity(parts.len());
-        for (_, (_, _, attached), _, _) in &parts {
-            held.push(until(deadline, || try_recover(attached.try_lock()))?);
+        let mut held = Vec::with_capacity(store.len());
+        for session in store.values() {
+            held.push(until(deadline, || {
+                try_recover(session.attached.try_lock())
+            })?);
         }
         let share =
-            crate::terminal::shadow::record_budget(HANDOFF_TOTAL_BYTES / parts.len().max(1));
+            crate::terminal::shadow::record_budget(HANDOFF_TOTAL_BYTES / store.len().max(1));
         let started = Instant::now();
         let format_until = started + format_within;
         let mut late = 0;
-        let mut sessions: Vec<FrozenSession> = parts
-            .iter()
-            .map(|(id, (pty, shadow, _), metadata, resume)| {
+        let (shadows, mut sessions): (Vec<_>, Vec<_>) = store
+            .values()
+            .map(|session| {
+                let pty = &session.pty;
+                let shadow = &session.shadow;
                 // The kernel's size, which is what the shell was last told.
                 let (columns, rows) = pty.size().unwrap_or((
                     crate::terminal::pty::DEFAULT_COLUMNS,
@@ -110,8 +97,8 @@ impl SessionStore {
                     .status()
                     .cloned()
                     .unwrap_or_default();
-                FrozenSession {
-                    id: *id,
+                let frozen = FrozenSession {
+                    id: session.id,
                     pid: pty.child_pid(),
                     master: pty.master_fd(),
                     columns,
@@ -121,19 +108,18 @@ impl SessionStore {
                     // frozen whole would become the shell's, busy at its prompt (#359). A stopped
                     // sender (^Z) loses its report here and shows idle until its next one.
                     screen,
-                    metadata: metadata.clone(),
+                    metadata: session.metadata.clone(),
                     program_status,
-                    recipe: lock_or_recover(&self.recipes)
-                        .get(id)
-                        .map(|recipe| (**recipe).clone()),
+                    recipe: session.recipe.as_deref().cloned(),
                     // Under the attachment lock its reader feeds it under, so its stream offset
                     // matches the bytes read.
-                    resume: lock_or_recover(resume)
+                    resume: lock_or_recover(&session.resume)
                         .as_ref()
                         .map(crate::terminal::resume::Resume::carried),
-                }
+                };
+                (shadow, frozen)
             })
-            .collect();
+            .unzip();
         if late > 0 {
             eprintln!(
                 "workroomd: hand-off: capturing screens took longer than {} ms; {late} of {} \
@@ -142,10 +128,6 @@ impl SessionStore {
                 sessions.len()
             );
         }
-        let shadows: Vec<_> = parts
-            .iter()
-            .map(|(_, (_, shadow, _), _, _)| shadow)
-            .collect();
         carry_images(
             &shadows,
             &mut sessions,
@@ -246,6 +228,7 @@ impl SessionStore {
             );
         }
         let session = Session {
+            recipe: recipe.map(Arc::new),
             resume: Arc::new(Mutex::new(resume)),
             id,
             pty: Arc::new(pty),
@@ -268,10 +251,6 @@ impl SessionStore {
                 return Err(SessionError::AlreadyExists(id.to_hyphenated()));
             }
             sessions.insert(id, session);
-        }
-        // What its shell was built from, carried, so a `session.new` from it is built so (#693).
-        if let Some(recipe) = recipe {
-            self.remember_recipe(id, recipe);
         }
         let pid = pty.child_pid();
         // Spawned now, so a thread that can't start fails the adoption, and parked until `start`:
