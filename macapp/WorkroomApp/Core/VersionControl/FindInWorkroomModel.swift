@@ -76,7 +76,7 @@ final class FindInWorkroomModel: ObservableObject {
   @Published private(set) var preview: FindPreview?
   var onResultsChanged: ((Bool) -> Void)?
   private(set) var fileRoot: String?
-  private let scope: GoToFileScope
+  private var scope: GoToFileScope
   private let listings: FileListingStore
   private let resolveContaining: @Sendable (String) async -> GitRepositoryProbe.Discovery
   private let searcher: @Sendable (RepositoryLocation) async throws -> FileSearching
@@ -154,6 +154,14 @@ final class FindInWorkroomModel: ObservableObject {
       escaped.append(character)
     }
     query = escaped
+  }
+
+  /// A field shown while git resolves the terminal's directory can already hold typed text.
+  /// Keep the field, but bind its future searches to the repository we actually found.
+  func bindRepository(_ resolved: GoToFileScope) {
+    guard case .containing = scope.repository else { return }
+    scope = resolved
+    fileRoot = resolved.root
   }
 
   func start() {
@@ -387,7 +395,11 @@ final class FindInWorkroomModel: ObservableObject {
     }
     guard let match = row.match else { return nil }
     if position[row.id] != nil { selectedID = row.id }
-    return (row.path, FileReveal(line: match.line, column: match.column, length: match.length))
+    return (
+      row.path,
+      FileReveal(
+        line: match.line, column: match.column, length: match.length, lineFeedsOnly: true)
+    )
   }
 }
 

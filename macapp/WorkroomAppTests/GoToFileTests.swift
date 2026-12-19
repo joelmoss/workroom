@@ -206,6 +206,29 @@ final class GoToFileTests: XCTestCase {
     XCTAssertEqual(range(9, 5), NSRange(location: 8, length: 2), "kept on its line")
   }
 
+  /// Value: protects=Find in Workroom opening the match git found when the file has line breaks
+  /// git doesn't count; fails_when=a CR, U+2028, U+2029 or NEL before the match, on an earlier
+  /// line or the same git line, shifts the selection; why_new=#904;
+  /// seam=FileTextView.lineFeedSelection; no_claim=the scroll, the caret probe
+  func testALineFeedRevealCountsLinesAsGitDoes() {
+    func range(_ text: String, _ line: Int, _ column: Int?, _ length: Int?) -> NSRange {
+      FileTextView.lineFeedSelection(
+        FileReveal(line: line, column: column, length: length, lineFeedsOnly: true),
+        in: text as NSString)
+    }
+    let text = "a\rb\u{2028}c\nd\u{2029}e\u{85}needle\r\nf\n"
+    XCTAssertEqual(range(text, 2, 5, 6), NSRange(location: 10, length: 6), "same git line")
+    XCTAssertEqual(range(text, 3, 1, 1), NSRange(location: 18, length: 1), "after a CRLF")
+    XCTAssertEqual(range(text, 1, 5, 1), NSRange(location: 4, length: 1), "after CR and U+2028")
+    XCTAssertEqual(range(text, 2, 5, 99), NSRange(location: 10, length: 6), "kept before CRLF")
+    XCTAssertEqual(range(text, 2, 50, 3), NSRange(location: 16, length: 0), "column clamped")
+    XCTAssertEqual(range(text, 99, nil, nil), NSRange(location: 20, length: 0), "the last line")
+    XCTAssertEqual(range("", 1, 3, 3), NSRange(location: 0, length: 0), "an empty file")
+    let long = String(repeating: "x\r", count: 5_000) + "\nab needle"
+    XCTAssertEqual(
+      range(long, 2, 4, 6), NSRange(location: 10_004, length: 6), "a break past one chunk")
+  }
+
   /// Value: protects=a host that stops answering still being searched; fails_when=a re-list
   /// that fails for a reason of the moment drops the listing Go to File shows; why_new=#903;
   /// seam=FileListingStore; no_claim=the banner's drawing, a folder git can't read (blanks)

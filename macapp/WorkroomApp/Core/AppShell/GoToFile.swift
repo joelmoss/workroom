@@ -99,6 +99,18 @@ enum GoToFile {
   static func lineTarget(for window: NSWindow?, in registry: WindowRegistry = .shared)
     -> (target: TerminalTarget, go: (FileReveal) -> Void)?
   {
+    guard let (host, target, tab) = textTab(for: window, in: registry) else { return nil }
+    let tabID = tab.id
+    return (
+      target,
+      { [weak host] reveal in host?.terminals.setFileReveal(reveal, forTab: tabID, in: target) }
+    )
+  }
+
+  /// The file tab showing its text that has the keyboard in `window`, as `lineTarget` finds it.
+  static func textTab(for window: NSWindow?, in registry: WindowRegistry = .shared)
+    -> (host: PaneHost, target: TerminalTarget, tab: TerminalTab)?
+  {
     guard let window else { return nil }
     let found: (PaneHost, TerminalTarget, TerminalTab)?
     if let tabID = (window as? DetachedPaneWindow)?.tabID {
@@ -118,12 +130,8 @@ enum GoToFile {
     } else {
       found = nil
     }
-    guard let (host, target, tab) = found, FileTabCommands.showsText(tab) else { return nil }
-    let tabID = tab.id
-    return (
-      target,
-      { [weak host] reveal in host?.terminals.setFileReveal(reveal, forTab: tabID, in: target) }
-    )
+    guard let found, FileTabCommands.showsText(found.2) else { return nil }
+    return found
   }
 
   /// Whether `target` searches the repository of a terminal's folder rather than its own tree:
