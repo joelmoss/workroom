@@ -319,7 +319,9 @@ If Workroom's daemon isn't running, the run tab says so and runs nothing. Press 
 
 ### Idle stopped runs
 
-Stopped Run tabs keep their output and remain ready for Run or Restart.
+Stopped Run tabs keep their output and remain ready for Run or Restart. When the tab prompts you to press any key to close it, you can restart the command instead.
+
+Nightly only. Once you ask for a restart, typing in the tab no longer closes it while you wait for the command to start.
 
 ### Run on a remote workroom
 

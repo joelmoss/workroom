@@ -506,7 +506,7 @@ final class RunCommandTests: XCTestCase {
     store.startRunCommand(for: t)
     let run = try XCTUnwrap(store.runCommand.runTabID(for: t.id))
     store.applyRunStatus("exited 0", for: t)
-    XCTAssertEqual(runView(store, t)?.runStoppedAwaitingClose, true, "at the close prompt")
+    XCTAssertEqual(runView(store, t)?.closesRunOnKeyPress, true, "at the close prompt")
 
     runView(store, t)?.onEvent?(.closeRequested)
 
@@ -521,6 +521,29 @@ final class RunCommandTests: XCTestCase {
 
     XCTAssertNil(store.terminals.tab(investigate.id, for: t))
     XCTAssertNil(store.runCommand.inProcessTabs[investigate.id])
+  }
+
+  /// A key must not quit the supervisor between Restart and its first new status.
+  func testRestartDisarmsTheClosePromptUntilTheRunStopsAgain() throws {
+    let store = makeStore([project("/a", workrooms: ["main"])])
+    store.runCommands.setRunConfig(RunConfig(command: "echo hi", autoRun: false), forProject: "/a")
+    let t = target(store, "/a", "main")
+    store.startRunCommand(for: t)
+    let view = try XCTUnwrap(runView(store, t))
+    store.applyRunStatus("exited 0 1", for: t)
+    XCTAssertTrue(view.closesRunOnKeyPress)
+
+    store.restartRunCommand(for: t)
+    XCTAssertFalse(view.closesRunOnKeyPress, "delivered, still waiting for the next status")
+    store.applyRunStatus("stopped 2", for: t)
+    XCTAssertTrue(view.closesRunOnKeyPress)
+
+    store.runCommand.signalSupervisorForTesting = { _, _ in
+      XCTAssertFalse(view.closesRunOnKeyPress, "before the daemon replies")
+      return .unknown("no answer")
+    }
+    store.restartRunCommand(for: t)
+    XCTAssertTrue(view.closesRunOnKeyPress, "an unconfirmed restart restores the prompt")
   }
 
   func testGracefulRestartReplacesTabAfterExit() {

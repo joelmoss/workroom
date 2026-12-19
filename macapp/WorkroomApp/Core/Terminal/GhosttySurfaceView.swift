@@ -1324,6 +1324,10 @@ final class GhosttySurfaceView: NSView {
   /// cases (dev server / test suite).
   var isRunCommandSurface: Bool { runCommand != nil }
 
+  var closesRunOnKeyPress: Bool {
+    isRunCommandSurface && (processHasExited || runStoppedAwaitingClose)
+  }
+
   // MARK: Keyboard
 
   override func keyDown(with event: NSEvent) {
@@ -1335,7 +1339,7 @@ final class GhosttySurfaceView: NSView {
     // libghostty shows the prompt but never emits a close action here, so close the tab ourselves on
     // the next key. Only a run-command pane its sessions own does; ordinary tabs fall through and
     // forward keys as usual (a finished login shell just keeps its pane) (issue #7).
-    if isRunCommandSurface, let onEvent, processHasExited || runStoppedAwaitingClose {
+    if closesRunOnKeyPress, let onEvent {
       onEvent(.closeRequested)
       return
     }
