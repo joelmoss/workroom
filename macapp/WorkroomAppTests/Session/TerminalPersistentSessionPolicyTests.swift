@@ -115,7 +115,7 @@ final class OrphanedSessionTests: XCTestCase {
     let live = session(workroom: "wr|/p|live")
     let gone = session(workroom: "wr|/p|gone")
     let untagged = session(workroom: nil)
-    let orphans = PersistentSessionService.orphanedSessionIDs(
+    let orphans = LocalSessionControl.orphanedSessionIDs(
       [live, gone, untagged], resolves: { $0 == "wr|/p|live" })
     XCTAssertEqual(orphans, [gone.identifier.uuid!])
   }
@@ -128,7 +128,7 @@ final class OrphanedSessionTests: XCTestCase {
     let goneButAttached = session(workroom: "wr|/p|gone", attached: true)
     let untagged = session(workroom: nil)
     var ended: [UUID] = []
-    let returned = await PersistentSessionService.endOrphans(
+    let returned = await LocalSessionControl.endOrphans(
       in: [live, gone, goneButAttached, untagged], resolves: { $0 == "wr|/p|live" },
       end: { ended.append($0) })
     XCTAssertEqual(ended, [gone.identifier.uuid!])
@@ -146,7 +146,7 @@ final class OrphanedSessionTests: XCTestCase {
     let builtIn = session(workroom: TargetID.quickTerminal.encoded)
     let workroom = session(workroom: "wr|/p|gone")
     var ended: [UUID] = []
-    _ = await PersistentSessionService.endOrphans(
+    _ = await LocalSessionControl.endOrphans(
       in: [orphan, live, builtIn, workroom], resolves: QuickTerminalController.sweepResolves,
       end: { ended.append($0) })
     XCTAssertEqual(ended, [orphan.identifier.uuid!])

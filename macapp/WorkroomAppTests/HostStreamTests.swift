@@ -417,6 +417,11 @@ final class HostStreamTests: XCTestCase {
     service.registerRemoteSession(
       session, on: .remote(host), via: driver, workingDirectory: "/home/w")
 
+    guard case .unreachable = await service.lookup(sessionID: session) else {
+      return XCTFail("a local lookup cannot establish that a remote session is gone")
+    }
+    let retagged = await service.retag(sessionID: session, workroom: "local")
+    XCTAssertFalse(retagged)
     XCTAssertFalse(service.willReplaceRestoredSession(session, wasRestored: true))
     let command = try XCTUnwrap(service.attachCommand(forSession: session, restored: true))
     XCTAssertTrue(command.contains("/usr/bin/ssh"), command)
@@ -484,12 +489,11 @@ final class HostStreamTests: XCTestCase {
   @MainActor
   func testAHostsRemoteKillsAreBoundedAndOneFailureHoldsNoneUp() async throws {
     let (busy, other) = (UUID(), UUID())
-    let limit = PersistentSessionService.remoteKillsPerHost
+    let limit = RemoteSessionRegistry.remoteKillsPerHost
     var active: [HostID: Int] = [:]
     var most: [HostID: Int] = [:]
     var asked = 0
-    let service = PersistentSessionService(
-      probe: { .unhealthy(reason: "none here") },
+    let service = RemoteSessionRegistry(
       endRemote: { _, host in
         asked += 1
         let first = asked == 1

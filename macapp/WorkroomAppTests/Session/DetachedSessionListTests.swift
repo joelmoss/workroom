@@ -322,7 +322,7 @@ final class DetachedSessionListTests: XCTestCase {
     await list.refresh(remote, ownedSessionIDs: [])
     XCTAssertEqual(list.detached(for: remote).count, 1, "fixture: listed while it drains")
 
-    clock.withLock { $0 += PersistentSessionService.releaseDrain + 1 }
+    clock.withLock { $0 += RemoteSessionRegistry.releaseDrain + 1 }
     await list.refresh(remote, ownedSessionIDs: [])
 
     XCTAssertTrue(list.detached(for: remote).isEmpty)
