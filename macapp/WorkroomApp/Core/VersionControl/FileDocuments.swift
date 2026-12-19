@@ -78,9 +78,9 @@ final class FileDocuments {
     }
   }
 
-  /// Auto saves every dirty document that `trigger` saves in the current mode.
+  /// Auto saves every document that `trigger` saves in the current mode (`FileDocument.autoSave`).
   func autoSaveAll(_ trigger: FileAutoSave.Trigger) {
-    for document in documents.values where document.isDirty { document.autoSave(trigger) }
+    for document in documents.values { document.autoSave(trigger) }
   }
 
   /// Whether the file's buffer has unsaved changes.
@@ -688,6 +688,8 @@ final class FileDocument {
   @ObservationIgnored private var lastEdit = ContinuousClock.now
   /// The write under way spares caret lines from the save rules (#931).
   @ObservationIgnored private var writingCarets = false
+  /// ⌘S came during that write: a save with the rules in full follows it, of the text it leaves.
+  @ObservationIgnored private var fullSaveFollows = false
   /// Bumped by each save that lands: a read begun before one is stale.
   @ObservationIgnored private var saves = 0
   @ObservationIgnored private var hasRead = false
@@ -1719,7 +1721,7 @@ final class FileDocument {
         pendingCarets = nil
       } else if explicit, pendingSave == nil, writingCarets {
         // ⌘S while an auto save spares the caret lines: the rules in full follow it.
-        pendingSave = TextSnapshot(self)
+        fullSaveFollows = true
       }
       return saving
     }
@@ -1748,6 +1750,7 @@ final class FileDocument {
         self.pendingCarets = nil
         self.writingRevision = nil
         self.writingCarets = false
+        self.fullSaveFollows = false
         self.updateDirty(confirmedRevision: confirmedRevision)
         if self.checkAfterSave {
           self.checkAfterSave = false
@@ -1761,6 +1764,12 @@ final class FileDocument {
         confirmedRevision = self.writingRevision
         // A follow-up always guards against the bytes just confirmed, never an old override.
         overwrite = nil
+        if self.fullSaveFollows {
+          // Taken now, so it holds the edits the write's own rules made.
+          self.fullSaveFollows = false
+          if self.pendingSave == nil { self.pendingSave = TextSnapshot(self) }
+          self.pendingCarets = nil
+        }
       } while self.pendingSave != nil && self.key == key
     }
     saving = task
@@ -1769,17 +1778,17 @@ final class FileDocument {
 
   // MARK: Auto save (#931)
 
-  /// Whether an auto save may write it now: its changes, while it is the file's buffer, in step
-  /// with the file on disk, with no conflict, no close asking about it, no discard chosen for it
-  /// and no text being composed in an input method.
+  /// Whether an auto save may write it now: while it is the file's buffer, in step with the file
+  /// on disk, with no conflict, no close asking about it, no discard chosen for it and no text
+  /// being composed in an input method.
   private var mayAutoSave: Bool {
-    owner?.existingDocument(for: key) === self && isDirty && disk == .inStep && conflict == nil
+    owner?.existingDocument(for: key) === self && disk == .inStep && conflict == nil
       && !isClosing && !isDiscardChosen && !isComposing
   }
 
   /// Whether a close saves it rather than ask (On Focus Change): what leaving its tab would do.
   var autoSavesOnClose: Bool {
-    owner?.autoSave.mode == .onFocusChange && mayAutoSave
+    owner?.autoSave.mode == .onFocusChange && isDirty && mayAutoSave
   }
 
   /// Text being composed in an input method, in one of its views: a save's rules would move the
@@ -1787,9 +1796,14 @@ final class FileDocument {
   private var isComposing: Bool { views.contains { $0.textView?.hasMarkedText() == true } }
 
   /// Auto save (#931): saves the changes when Settings ▸ Editor's Auto Save saves on `trigger`
-  /// and the document may be auto saved (`mayAutoSave`).
+  /// and the document may be auto saved (`mayAutoSave`). With After Delay, leaving a file (a
+  /// focus or window change) finishes the save rules an auto save spared its caret lines from.
   func autoSave(_ trigger: FileAutoSave.Trigger) {
-    guard let owner, trigger.saves(in: owner.autoSave.mode), mayAutoSave,
+    guard let owner, mayAutoSave else { return }
+    let mode = owner.autoSave.mode
+    let finishesSpared =
+      trigger != .delay && mode == .afterDelay && !isDirty && sparedRevision == revision
+    guard finishesSpared || (isDirty && trigger.saves(in: mode)),
       let task = save(keepingCaretLines: trigger == .delay)
     else { return }
     // A conflict the watch hadn't seen yet: its changed-on-disk bar stops the next auto save

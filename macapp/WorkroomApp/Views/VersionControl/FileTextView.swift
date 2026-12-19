@@ -116,8 +116,12 @@ struct FileTextView: NSViewRepresentable {
       coordinator.redrawFind()
     }
     if coordinator.document !== document {
-      // Another file in this pane: the last one's view lets go of its document.
-      if let previous = coordinator.document { previous.detach(textView) }
+      // Another file in this pane: the last one's view lets go of its document, which On Focus
+      // Change saves as it leaves (#931).
+      if let previous = coordinator.document {
+        previous.autoSave(.focusChange)
+        previous.detach(textView)
+      }
       coordinator.document = document
       // The new text takes the typing attributes.
       textView.font = font
