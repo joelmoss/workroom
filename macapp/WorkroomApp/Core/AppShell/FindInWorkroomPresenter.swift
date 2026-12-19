@@ -257,17 +257,22 @@ final class FindInWorkroomPresenter: ObservableObject {
 struct FindInWorkroomSlot: View {
   @ObservedObject private var presenter = FindInWorkroomPresenter.shared
   @State private var window: NSWindow?
+  @State private var width = FindInWorkroomPresenter.width
+  @State private var height: CGFloat?
 
   var body: some View {
     GeometryReader { proxy in
       if let shown = presenter.shown, let window, shown.window === window {
         FindInWorkroomBox(
-          model: shown.model, availableHeight: proxy.size.height - Spacing.m - Spacing.xxl,
+          model: shown.model,
+          available: CGSize(
+            width: proxy.size.width, height: max(0, proxy.size.height - Spacing.m - Spacing.xxl)),
+          width: $width, height: $height,
           onOpen: { presenter.open(rowID: $0) }, onClose: { presenter.close() },
           onFrame: { presenter.boxFrame = $0 }
         )
         .id(ObjectIdentifier(shown.model))
-        .frame(maxWidth: FindInWorkroomPresenter.width)
+        .frame(maxWidth: width)
         .frame(maxWidth: .infinity)
         .padding(.top, Spacing.m)
       }

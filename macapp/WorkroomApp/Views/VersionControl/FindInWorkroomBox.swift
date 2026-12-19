@@ -4,15 +4,18 @@ import SwiftUI
 import WorkroomVCS
 
 /// Find in Workroom's box (#904): a query with its Match Case, Whole Word and Regular Expression
-/// toggles, a Files field and Include ignored files, then the results grouped by file, with the
+/// toggles, a file filter and Include ignored files, then the results grouped by file, with the
 /// lines around the selected match under them. Attached to the top centre of the window it opened
 /// in (`FindInWorkroomPresenter`), as Go to File's box is. Typing goes to the query field; ↑ and ↓,
 /// or ⌃P and ⌃N, move between matches; Return opens one; Tab moves between the two fields; Esc
 /// closes the box.
 struct FindInWorkroomBox: View {
   @ObservedObject var model: FindInWorkroomModel
-  /// The height the box may take in its window: the list shrinks, and the preview hides, to fit.
-  let availableHeight: CGFloat
+  let available: CGSize
+  @Binding var width: CGFloat
+  @Binding var height: CGFloat?
+  @State private var dragStart: CGSize?
+  @State private var boxSize = CGSize.zero
   /// Opens a row: a match, or a file's first match.
   let onOpen: (Int) -> Void
   let onClose: () -> Void
@@ -49,15 +52,18 @@ struct FindInWorkroomBox: View {
       }
     }
     .frame(maxWidth: .infinity)
+    .frame(height: height.map { min($0, available.height) }, alignment: .top)
     .background(tokens.panel)
     .clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
     .overlay(
       RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
         .strokeBorder(tokens.border, lineWidth: 1)
     )
+    .overlay(alignment: .bottomTrailing) { resizeGrip(size: boxSize) }
     .onGeometryChange(for: CGRect.self) {
       $0.frame(in: .global)
     } action: {
+      boxSize = $0.size
       onFrame($0)
     }
     .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
@@ -138,6 +144,40 @@ struct FindInWorkroomBox: View {
     .frame(height: Self.queryRowHeight)
   }
 
+  private func resizeGrip(size: CGSize) -> some View {
+    Image(systemName: "arrow.up.left.and.arrow.down.right")
+      .font(.caption2)
+      .foregroundStyle(tokens.fgMuted)
+      .frame(width: 20, height: 20)
+      .contentShape(Rectangle())
+      .pointerStyle(.frameResize(position: .bottomTrailing))
+      .gesture(
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+          .onChanged { drag in
+            let start = dragStart ?? size
+            dragStart = start
+            resize(from: start, by: drag.translation)
+          }
+          .onEnded { _ in dragStart = nil }
+      )
+      .help("Drag to resize Find in Workroom")
+      .accessibilityLabel("Resize Find in Workroom")
+      .accessibilityIdentifier("findInWorkroom.resize")
+      .accessibilityAdjustableAction { direction in
+        let step: CGFloat = direction == .increment ? Self.rowHeight : -Self.rowHeight
+        resize(from: size, by: CGSize(width: step, height: step))
+      }
+  }
+
+  private func resize(from size: CGSize, by delta: CGSize) {
+    // The box stays centred, so both sides move. Its outer width includes the shadow margins.
+    let outer = size.width + 2 * Spacing.xxl
+    width = min(available.width, max(480, outer + 2 * delta.width))
+    if height != nil || abs(delta.height) > 3 {
+      height = min(available.height, max(160, size.height + delta.height))
+    }
+  }
+
   private func optionToggle(
     isOn: Binding<Bool>, help: String, label: String, identifier: String,
     @ViewBuilder glyph: () -> some View
@@ -152,10 +192,10 @@ struct FindInWorkroomBox: View {
           RoundedRectangle(cornerRadius: Radius.s, style: .continuous)
             .fill(isOn.wrappedValue ? tokens.accentSoft : Color.clear)
         )
-        .contentShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+        .contentShape(Rectangle())
+        .help(help)
     }
-    .buttonStyle(.plain)
-    .help(help)
+    .buttonStyle(ToolbarIconButtonStyle(horizontalPadding: 0))
     .accessibilityLabel(label)
     .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
     .accessibilityIdentifier(identifier)
@@ -163,7 +203,7 @@ struct FindInWorkroomBox: View {
 
   private var optionsRow: some View {
     HStack(spacing: Spacing.m) {
-      Text("Files")
+      Text("Filter files")
         .foregroundStyle(tokens.fgMuted)
         .accessibilityHidden(true)
         .fixedSize()
@@ -173,7 +213,7 @@ struct FindInWorkroomBox: View {
         onReturn: openSelected,
         onCancel: onClose,
         placeholder: "e.g. app/**/*.rb, !vendor",
-        accessibilityLabel: "Files to search",
+        accessibilityLabel: "Filter files",
         identifier: "findInWorkroom.globs",
         fontSize: NSFont.systemFontSize,
         autoFocus: false,
@@ -232,7 +272,7 @@ struct FindInWorkroomBox: View {
   /// Whether anything shows under the options.
   private var hasBody: Bool {
     switch model.phase {
-    case .resolving: false
+    case .resolving, .idle: false
     case .searching: !model.visibleRows.isEmpty || showsSearchingNote
     default: true
     }
@@ -240,26 +280,10 @@ struct FindInWorkroomBox: View {
 
   @ViewBuilder private var content: some View {
     switch model.phase {
-    case .resolving:
+    case .resolving, .idle:
       EmptyView()
     case .notARepository:
       note("Not a git repository")
-    case .idle:
-      VStack(alignment: .leading, spacing: Spacing.xs) {
-        Text("Type to search every file in \(model.rootName).")
-        Text(
-          "Tab to filter by file. ⌥⌘C, ⌥⌘W and ⌥⌘R switch Match Case, Whole Word and "
-            + "Regular Expression."
-        )
-        .fixedSize(horizontal: false, vertical: true)
-      }
-      .font(.callout)
-      .foregroundStyle(tokens.fgDim)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, Spacing.l)
-      .padding(.vertical, Spacing.m)
-      .accessibilityElement(children: .combine)
-      .accessibilityIdentifier("findInWorkroom.note")
     case .failed(let message, let retryable):
       HStack(spacing: Spacing.m) {
         Image(systemName: "exclamationmark.triangle")
@@ -310,6 +334,7 @@ struct FindInWorkroomBox: View {
         .scrollContentBackground(.hidden)
         .frame(height: listHeight)
         .onAppear { scrollToSelection(proxy) }
+        .onChange(of: listHeight) { _, _ in scrollToSelection(proxy) }
         .onChange(of: model.selectedID) { _, _ in scrollToSelection(proxy) }
       }
       if let row = model.selectedRow, case .match(let match) = row.kind, showsPreview {
@@ -344,7 +369,11 @@ struct FindInWorkroomBox: View {
     }
   }
 
-  private var showsPreview: Bool { availableHeight >= Self.previewMinimumHeight }
+  private var showsPreview: Bool {
+    guard let height else { return available.height >= Self.previewMinimumHeight }
+    return min(available.height, height) >= Self.queryRowHeight + Self.optionsRowHeight
+      + Spacing.xxs + Self.previewHeight + 2 + 3 * Self.rowHeight
+  }
 
   /// The model's preview when it is of this match, so a previous match's lines never show.
   private func preview(of row: FindInWorkroomRow, _ match: FileSearchMatch) -> FindPreview? {
@@ -357,13 +386,13 @@ struct FindInWorkroomBox: View {
     previewHeaderHeight + CGFloat(previewLines) * previewLineHeight
   }
 
-  /// Up to sixteen rows, then whatever the window leaves after the fields and the preview, and
-  /// never less than one row.
+  /// Grow with results up to sixteen rows unless the user has chosen a height.
   private var listHeight: CGFloat {
     let preview = model.selectedRow != nil && showsPreview ? Self.previewHeight + 1 : 0
-    let room = availableHeight - Self.queryRowHeight - Self.optionsRowHeight - preview - 2
+    let limit = min(height ?? available.height, available.height)
+    let room = limit - Self.queryRowHeight - Self.optionsRowHeight - Spacing.xxs - preview - 1
     let wanted = CGFloat(min(model.visibleRows.count, Self.visibleRows)) * Self.rowHeight
-    return max(Self.rowHeight, min(wanted, room))
+    return max(Self.rowHeight, height == nil ? min(wanted, room) : room)
   }
 
   private func scrollToSelection(_ proxy: ScrollViewProxy) {

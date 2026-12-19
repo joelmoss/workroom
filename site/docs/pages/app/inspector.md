@@ -281,19 +281,21 @@ Add a line number to open the file at that line: `routes.rb:42`, or `routes.rb:4
 
 Press <kbd>⇧⌘F</kbd> or choose **Edit ▸ Find in Workroom…** to search the text of files on disk. It searches the same repository as [Go to File](#go-to-file), on this Mac or on the host that holds the files. Select text on one line in a file tab or terminal to start with that text. Otherwise the box brings back your last query, options, results and selection for that repository.
 
-Type to search. Results appear as Workroom finds them, grouped by file with one row per matching line. As you type more of a word, Workroom narrows the results already on screen while it searches again. Click the arrow beside a file to collapse or expand it. In a tall enough window, a preview below the list shows the selected line and up to four lines on either side.
+Type to search. Results appear as Workroom finds them, grouped by file with one row per matching line. As you type more of a word, Workroom narrows the results already on screen while it searches again. Click the arrow beside a file to collapse or expand it.
+
+Drag the bottom-right corner to resize the search box. Workroom remembers the size while the window stays open. When there’s enough room, a preview below the list shows the selected line and up to four lines on either side.
 
 - **Match Case** (<kbd>⌥⌘C</kbd>) distinguishes capitals from lowercase letters. With it off, only A to Z match both cases.
 - **Whole Word** (<kbd>⌥⌘W</kbd>) matches `name` but not `username` or `file_name`.
 - **Regular Expression** (<kbd>⌥⌘R</kbd>) uses POSIX extended expressions, as in `git grep -E`. Workroom rejects patterns with very large counted repetitions. Extensions outside POSIX can behave differently across hosts.
-- In **Files**, separate patterns with commas. For example, `*.rb, !vendor` searches Ruby files but skips `vendor` folders. A name without `/` matches at any depth. Use `app/` for the folder at the root or `app/**/*.rb` for Ruby files under it. File patterns always match case.
+- In **Filter files**, separate patterns with commas. For example, `*.rb, !vendor` searches Ruby files but skips `vendor` folders. A name without `/` matches at any depth. Use `app/` for the folder at the root or `app/**/*.rb` for Ruby files under it. File patterns always match case.
 - Workroom searches tracked files even when their names match an ignore rule. Turn on **Include ignored files** to also search ignored, untracked files such as `.env`. Workroom skips symbolic links, submodules, nested repositories and binary files.
 
 | Key | What it does |
 | --- | --- |
 | <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>⌃P</kbd> <kbd>⌃N</kbd> | Move between results. |
 | <kbd>Return</kbd> or a click | Opens the result in a file tab, selects the match and closes the box. Click a file name to open its first result. |
-| <kbd>Tab</kbd>, <kbd>⇧Tab</kbd> | Switch between the query and **Files**. |
+| <kbd>Tab</kbd>, <kbd>⇧Tab</kbd> | Switch between the query and **Filter files**. |
 | <kbd>Esc</kbd>, <kbd>⇧⌘F</kbd> | Close the box. |
 | <kbd>⌥⌘G</kbd>, <kbd>⌥⇧⌘G</kbd> | Open the next or previous result without reopening the box. With the box open, move the selection instead. |
 
