@@ -603,8 +603,14 @@ final class FileDocument {
   /// closing it unsaved creates nothing. False once a save, or someone else, creates it.
   private(set) var isNewFile = false
   /// Whether a save has something to do: changes, or a file to create, because it was deleted on
-  /// disk (#897) or is new (#906), even while the buffer is clean. File ▸ Save's precondition.
-  var hasSomethingToSave: Bool { isDirty || disk == .deleted || isNewFile }
+  /// disk (#897) or is new (#906), even while the buffer is clean, or an auto save left lines the
+  /// save rules would change (#931). File ▸ Save's precondition.
+  var hasSomethingToSave: Bool {
+    isDirty || disk == .deleted || isNewFile || sparedRevision == revision
+  }
+  /// The revision an auto save wrote with the caret lines spared from the save rules (#931): ⌘S
+  /// saves it again with the rules in full while the buffer still holds it.
+  private(set) var sparedRevision: Int?
   /// Why the last save failed; nil once one succeeds. Each of the document's tabs shows it.
   private(set) var saveFailure: FileSaveFailure?
   /// Set when a save found the file changed on disk since it was loaded: the hash of what is there
@@ -615,6 +621,9 @@ final class FileDocument {
   /// A close is asking about it or saving it for one (`FileCloseGuard`). It shows its own "changed
   /// on disk" question, so its tabs don't show theirs, and auto save holds off meanwhile (#931).
   var isClosing = false
+  /// The person chose to drop its changes for a flow that discards it later, once it succeeds (a
+  /// delete): auto save holds off until it goes, or until it is edited again (#931).
+  var isDiscardChosen = false
   /// How the file on disk stands against the buffer (#897): what its tabs' banners show.
   private(set) var disk: Disk = .inStep {
     didSet {
@@ -677,6 +686,8 @@ final class FileDocument {
   /// runs out.
   @ObservationIgnored private var autoSaving: Task<Void, Never>?
   @ObservationIgnored private var lastEdit = ContinuousClock.now
+  /// The write under way spares caret lines from the save rules (#931).
+  @ObservationIgnored private var writingCarets = false
   /// Bumped by each save that lands: a read begun before one is stale.
   @ObservationIgnored private var saves = 0
   @ObservationIgnored private var hasRead = false
@@ -1663,12 +1674,15 @@ final class FileDocument {
     let edits: [SaveRules.Edit]
     let text: String
     let bytes: Data
+    /// Caret lines kept something the rules in full would have changed (#931).
+    let spared: Bool
 
     nonisolated init(
       _ request: TextSnapshot, rules: SaveRules, bom: Bool, keepingLinesAt carets: [Int] = []
     ) {
       let source = request.text as String
       edits = rules.edits(for: source, keepingLinesAt: carets)
+      spared = !carets.isEmpty && rules.edits(for: source) != edits
       text = edits.isEmpty ? source : SaveRules.applying(edits, to: source)
       var data = bom ? FileDocument.byteOrderMarkBytes : Data()
       data.append(contentsOf: text.utf8)
@@ -1696,12 +1710,16 @@ final class FileDocument {
   {
     guard isEditable else { return nil }
     if let saving {
+      let explicit = !keepingCaretLines && diskSHA256 == nil
       if diskSHA256 == nil, revision != (pendingSave?.revision ?? writingRevision) {
         pendingSave = TextSnapshot(self)
         pendingCarets = keepingCaretLines ? caretOffsets : nil
-      } else if revision == pendingSave?.revision, !keepingCaretLines, diskSHA256 == nil {
+      } else if explicit, revision == pendingSave?.revision {
         // An explicit save of the queued revision applies the rules in full.
         pendingCarets = nil
+      } else if explicit, pendingSave == nil, writingCarets {
+        // ⌘S while an auto save spares the caret lines: the rules in full follow it.
+        pendingSave = TextSnapshot(self)
       }
       return saving
     }
@@ -1729,6 +1747,7 @@ final class FileDocument {
         self.pendingSave = nil
         self.pendingCarets = nil
         self.writingRevision = nil
+        self.writingCarets = false
         self.updateDirty(confirmedRevision: confirmedRevision)
         if self.checkAfterSave {
           self.checkAfterSave = false
@@ -1750,16 +1769,28 @@ final class FileDocument {
 
   // MARK: Auto save (#931)
 
-  /// The mode Settings ▸ Editor's Auto Save is in for this document.
-  var autoSaveMode: FileAutoSave.Mode { owner?.autoSave.mode ?? .off }
+  /// Whether an auto save may write it now: its changes, while it is the file's buffer, in step
+  /// with the file on disk, with no conflict, no close asking about it, no discard chosen for it
+  /// and no text being composed in an input method.
+  private var mayAutoSave: Bool {
+    owner?.existingDocument(for: key) === self && isDirty && disk == .inStep && conflict == nil
+      && !isClosing && !isDiscardChosen && !isComposing
+  }
 
-  /// Auto save (#931): saves the changes when Settings ▸ Editor's Auto Save saves on `trigger`.
-  /// Not a file changed or deleted on disk, one with a pending conflict, or one a close is asking
-  /// about.
+  /// Whether a close saves it rather than ask (On Focus Change): what leaving its tab would do.
+  var autoSavesOnClose: Bool {
+    owner?.autoSave.mode == .onFocusChange && mayAutoSave
+  }
+
+  /// Text being composed in an input method, in one of its views: a save's rules would move the
+  /// text from under the composition.
+  private var isComposing: Bool { views.contains { $0.textView?.hasMarkedText() == true } }
+
+  /// Auto save (#931): saves the changes when Settings ▸ Editor's Auto Save saves on `trigger`
+  /// and the document may be auto saved (`mayAutoSave`).
   func autoSave(_ trigger: FileAutoSave.Trigger) {
-    guard let owner, trigger.saves(in: owner.autoSave.mode),
-      owner.existingDocument(for: key) === self, isDirty, disk == .inStep, conflict == nil,
-      !isClosing, let task = save(keepingCaretLines: trigger == .delay)
+    guard let owner, trigger.saves(in: owner.autoSave.mode), mayAutoSave,
+      let task = save(keepingCaretLines: trigger == .delay)
     else { return }
     // A conflict the watch hadn't seen yet: its changed-on-disk bar stops the next auto save
     // asking again.
@@ -1772,19 +1803,30 @@ final class FileDocument {
 
   /// Starts After Delay's timer for a user's edit, or moves its end on.
   private func scheduleAutoSave() {
+    // An edit wants the buffer again, whatever a delete still to finish was told.
+    isDiscardChosen = false
     guard owner?.autoSave.mode == .afterDelay else { return }
     lastEdit = .now
     guard autoSaving == nil else { return }
     autoSaving = Task { [weak self] in
       // A changed delay or mode applies when the timer next looks.
-      while let due = self?.autoSaveDue, due > .now {
-        guard (try? await Task.sleep(until: due, clock: .continuous)) != nil else { return }
+      while let due = self?.autoSaveDue {
+        if due > .now {
+          guard (try? await Task.sleep(until: due, clock: .continuous)) != nil else { return }
+        } else if self?.delayedSaveWaits == true {
+          // A close question or a composition: the save waits another delay, then looks again.
+          self?.lastEdit = .now
+        } else {
+          self?.autoSaving = nil
+          self?.autoSave(.delay)
+          return
+        }
       }
-      guard let self else { return }
-      self.autoSaving = nil
-      self.autoSave(.delay)
     }
   }
+
+  /// A close is asking about it, or text is being composed: After Delay's save waits for either.
+  private var delayedSaveWaits: Bool { isClosing || isComposing }
 
   /// The last edit plus the delay as it stands now; nil once the document has no owner.
   private var autoSaveDue: ContinuousClock.Instant? { owner.map { lastEdit + $0.autoSave.delay } }
@@ -1856,6 +1898,7 @@ final class FileDocument {
     pendingSave = nil
     pendingCarets = nil
     writingRevision = request.revision
+    writingCarets = !carets.isEmpty
     let prepared: PreparedSave
     if let ready {
       prepared = ready
@@ -1927,6 +1970,7 @@ final class FileDocument {
       savedMode = written.mode
       savedText = prepared.text as NSString
       savedTextUnknown = false
+      sparedRevision = prepared.spared ? writingRevision : nil
       saveFailure = nil
       conflict = nil
       keptOver = nil
