@@ -34,6 +34,31 @@ fn matcher(query: &Query) -> Matcher {
     Matcher::new(query).unwrap_or_else(|_| panic!("{:?} is a valid pattern", query.text))
 }
 
+// Value: protects=bounded compilation of typed regexes; fails_when=nested repetitions reach
+// libc with an excessive expansion or ordinary date patterns are refused; seam=preflight.
+#[test]
+fn bounds_nested_intervals_before_compiling() {
+    assert!(!bounded_repetitions("(a{1,255}){1,255}"));
+    assert!(!bounded_repetitions("((a{1,60}){1,60}){1,60}"));
+    assert!(bounded_repetitions("[0-9]{4}-[0-9]{2}-[0-9]{2}"));
+}
+
+// Value: protects=the range cap counts characters for single-byte hits; fails_when=a dot
+// consumes several slots per character; seam=the parser of git's output.
+#[test]
+fn byte_matches_share_one_highlight_per_scalar() {
+    let q = Query {
+        regex: true,
+        ..query(".")
+    };
+    let line = "日".repeat(64);
+    let hits = records(record("a", 1, 1, line.as_bytes()), &q);
+    assert_eq!(
+        hits[0].1.ranges,
+        (0..64).map(|i| [i, i + 1]).collect::<Vec<_>>()
+    );
+}
+
 fn ranges(query: &Query, line: &str) -> Vec<(usize, usize)> {
     matcher(query).ranges(line.as_bytes())
 }
@@ -61,7 +86,7 @@ fn record(path: &str, line: u64, column: u64, text: &[u8]) -> Vec<u8> {
 
 fn records(bytes: Vec<u8>, query: &Query) -> Vec<(String, SearchMatch)> {
     let (tx, rx) = mpsc::sync_channel(1024);
-    read_records(Cursor::new(bytes), matcher(query), tx).unwrap();
+    read_records(Cursor::new(bytes), &matcher(query), tx).unwrap();
     rx.try_iter().collect()
 }
 
@@ -80,12 +105,16 @@ fn permit() -> Permit {
 }
 
 /// A command standing in for git: `/bin/sh -c <script>`, run in the search's root.
-fn fake(script: &str) -> (&'static str, Vec<String>) {
-    ("/bin/sh", vec!["-c".into(), script.into()])
+fn fake(script: &str) -> SearchCommand {
+    SearchCommand {
+        executable: "/bin/sh",
+        args: vec!["-c".into(), script.into()],
+        recover_from: None,
+    }
 }
 
 /// A fake that prints one `foo` result for `a.txt`, then stalls.
-fn stalling(root: &Path) -> (&'static str, Vec<String>) {
+fn stalling(root: &Path) -> SearchCommand {
     std::fs::write(root.join("stall"), record("a.txt", 1, 1, b"foo")).unwrap();
     fake("/bin/cat stall; /bin/sleep 30")
 }
@@ -257,13 +286,64 @@ fn literal_and_whole_word_matching_follow_git() {
 // fails_when=the pattern is escaped in regex mode or `(` builds; seam=Matcher::new
 #[test]
 fn regex_mode_matches_and_rejects_a_bad_pattern() {
-    let regex = |text: &str| Query {
-        regex: true,
-        ..query(text)
-    };
     assert_eq!(ranges(&regex("fo+"), "fooo"), [(0, 4)]);
     assert!(Matcher::new(&regex("(")).is_err());
     assert_eq!(ranges(&query("("), "a(b"), [(1, 2)]);
+}
+
+fn regex(text: &str) -> Query {
+    Query {
+        regex: true,
+        ..query(text)
+    }
+}
+
+// Value: protects=highlights are the match git found: POSIX picks the longest alternative at the
+// leftmost start; fails_when=the matcher is leftmost-first (a backtracker's or regex crate's),
+// highlighting `Repo` of `Repository`; seam=Matcher over the C library's regexec
+#[test]
+fn regex_matches_are_leftmost_longest() {
+    assert_eq!(ranges(&regex("Repo|Repository"), "a Repository"), [(2, 12)]);
+    assert_eq!(ranges(&regex("a|ab|abc"), "xabc"), [(1, 4)]);
+}
+
+// Value: protects=regex mode is git's POSIX extended dialect, where a bracket expression holds
+// bytes and `&` and `\` are themselves; fails_when=another dialect reads `[a&&ab]` as an
+// intersection (only `a`) or `\` in a bracket as an escape; seam=Matcher::new
+#[test]
+fn regex_mode_speaks_posix_extended() {
+    assert_eq!(ranges(&regex("[a&&ab]"), "ba"), [(0, 1), (1, 2)]);
+    assert_eq!(ranges(&regex(r"[\d]"), r"x\"), [(1, 2)]);
+    assert_eq!(
+        ranges(&regex("^a"), "aa"),
+        [(0, 1)],
+        "^ holds only at the line's start"
+    );
+    assert!(
+        ranges(&regex("É"), "é").is_empty(),
+        "case folds for ASCII only"
+    );
+    assert_eq!(ranges(&regex("[[:digit:]]+"), "ab 123"), [(3, 6)]);
+}
+
+// Value: protects=in the C locale a regex matches bytes, as git's does, yet the highlight and
+// the selection cover the whole character it touched; fails_when=`.` matches a whole emoji (not
+// git's byte semantics), or the preview drops a range that splits a character, or counts its
+// length in bytes; seam=Matcher then preview
+#[test]
+fn a_match_inside_a_character_covers_the_character() {
+    let raw = "😀x".as_bytes();
+    let found = matcher(&regex("^.")).ranges(raw);
+    assert_eq!(found, [(0, 4)], "widen the one-byte hit to the whole emoji");
+    let emoji = preview(raw, false, 1, &found);
+    assert_eq!(emoji.ranges, [[0, 2]]);
+    assert_eq!(emoji.column, Some(1));
+    assert_eq!(emoji.length, Some(2));
+    let raw = "aé😀z".as_bytes();
+    let split = preview(raw, false, 2, &matcher(&regex("é.")).ranges(raw));
+    assert_eq!(split.ranges, [[1, 4]], "é and 😀 whole");
+    assert_eq!(split.column, Some(2));
+    assert_eq!(split.length, Some(3));
 }
 
 // Value: protects=one pathological line can't produce an unbounded highlight list;
@@ -625,7 +705,7 @@ fn git_search(
         value[key] = option.clone();
     }
     assert_eq!(
-        start(&request(value), searches),
+        answered(&request(value), searches),
         Ok(json!({"subscription": id}))
     );
     capture.until_end(id)
@@ -705,6 +785,51 @@ fn git_searches_tracked_untracked_and_asked_for_ignored_files_only() {
     assert_eq!(ruby, set(&["vendor/x/v.rb"]));
 }
 
+// Value: protects=indexed files remain searchable under ignore rules; fails_when=git's directory
+// traversal skips them, duplicates ordinary matches or widens literal names; seam=real git.
+#[test]
+fn tracked_files_matching_ignore_rules_are_searched_once() {
+    let root = scratch("tracked-ignored");
+    git(&root, &["init", "-q"]);
+    for path in ["plain", "config[1]", "config1", "config2"] {
+        std::fs::write(root.join(path), "needle_xyz\n").unwrap();
+    }
+    git(
+        &root,
+        &[
+            "--literal-pathspecs",
+            "add",
+            "plain",
+            "config[1]",
+            "config2",
+        ],
+    );
+    std::fs::write(root.join("config3"), "old").unwrap();
+    git(&root, &["add", "config3"]);
+    std::fs::remove_file(root.join("config3")).unwrap();
+    std::fs::create_dir(root.join("config3")).unwrap();
+    std::fs::write(root.join("config3/secret"), "needle_xyz\n").unwrap();
+    std::fs::write(root.join(".gitignore"), "config*\n").unwrap();
+    let (searches, capture) = searches();
+    let (results, ended) = git_search(&searches, &capture, 1, &root, json!({}));
+    assert_eq!(ended["reason"], "done", "{ended}");
+    assert_eq!(match_count(&results), 3);
+    assert_eq!(paths(&results), ["plain", "config2", "config[1]"]);
+    let filtered = found(&searches, &capture, 2, &root, json!({"globs":["!config2"]}));
+    assert_eq!(
+        filtered,
+        BTreeSet::from(["plain".into(), "config[1]".into()])
+    );
+    let (results, _) = git_search(
+        &searches,
+        &capture,
+        3,
+        &root,
+        json!({"include_ignored":true}),
+    );
+    assert_eq!(match_count(&results), 5);
+}
+
 // Value: protects=a pattern git refuses ends `failed` with git's own message; fails_when=exit
 // status 128 is read as no match, or the message is lost; seam=Searches::start with the real argv
 // and a valid highlight matcher, bypassing Matcher's earlier refusal
@@ -741,6 +866,122 @@ fn search_request(root: &Path, id: u64) -> Value {
     json!({"version": 9, "method": "search", "root": root, "subscription": id, "query": "foo"})
 }
 
+/// `start`'s reply, whether refused at once or answered from the search's thread.
+fn answered(request: &Request, searches: &Searches) -> Result<Value, FileError> {
+    let (tx, rx) = mpsc::channel();
+    start(request, searches, move |result| {
+        let _ = tx.send(result);
+    })?;
+    rx.recv_timeout(Duration::from_secs(20))
+        .expect("the search was answered")
+}
+
+fn cancel_request(id: u64) -> Request {
+    request(json!({"version": 9, "method": "cancel_search", "subscription": id}))
+}
+
+/// Wait up to 2 s for the search thread to let go of its `Control`.
+fn assert_thread_ended(control: &Arc<Control>) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Arc::strong_count(control) > 1 {
+        assert!(Instant::now() < deadline, "the search thread never ended");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+// Value: protects=the root lookup never runs on the connection's thread, so a mount that has
+// stopped answering can't stall every other request, and a cancel that overtakes the reply still
+// stops the search before its command starts; fails_when=start waits for the check, the search
+// registers only after it, or a search cancelled during the check runs its command anyway;
+// seam=Searches::start_admitted with a check held open
+#[test]
+fn the_root_check_runs_off_the_connection_and_an_early_cancel_wins() {
+    let root = scratch("early-cancel");
+    let (searches, capture) = searches();
+    let (release, held) = mpsc::channel::<()>();
+    let (tx, answer) = mpsc::channel();
+    let began = Instant::now();
+    searches
+        .start_admitted(
+            1,
+            root.to_path_buf(),
+            fake("/usr/bin/touch spawned"),
+            matcher(&query("foo")),
+            limits(),
+            (
+                permit(),
+                move || {
+                    held.recv().unwrap();
+                    Ok(())
+                },
+                move |result: Result<Value, FileError>| tx.send(result).unwrap(),
+            ),
+        )
+        .unwrap();
+    assert!(
+        began.elapsed() < Duration::from_secs(1),
+        "start waited for the root check"
+    );
+    let control = control(&searches, 1);
+    assert_eq!(
+        cancel(&cancel_request(1), &searches),
+        Ok(json!({"subscription": 1}))
+    );
+    release.send(()).unwrap();
+    assert_eq!(
+        answer.recv_timeout(Duration::from_secs(5)).unwrap(),
+        Ok(json!({"subscription": 1}))
+    );
+    assert_thread_ended(&control);
+    assert!(
+        !root.join("spawned").exists(),
+        "a cancelled search ran its command"
+    );
+    assert!(capture.events(1).is_empty(), "{:?}", capture.events(1));
+}
+
+// Value: protects=a cancel_search sent after the reply ends the search and kills its git, now
+// that the reply comes from the search's thread; fails_when=the search unregisters before it
+// replies or ignores a later cancel; seam=start_admitted, then cancel
+#[test]
+fn a_cancel_after_the_reply_kills_the_search() {
+    let root = scratch("cancel-after-reply");
+    let (searches, capture) = searches();
+    let (tx, answer) = mpsc::channel();
+    searches
+        .start_admitted(
+            1,
+            root.to_path_buf(),
+            stalling(&root),
+            matcher(&query("foo")),
+            limits(),
+            (
+                permit(),
+                || Ok(()),
+                move |result: Result<Value, FileError>| tx.send(result).unwrap(),
+            ),
+        )
+        .unwrap();
+    assert_eq!(
+        answer.recv_timeout(Duration::from_secs(5)).unwrap(),
+        Ok(json!({"subscription": 1}))
+    );
+    let control = control(&searches, 1);
+    let pid = spawned_pid(&control);
+    capture.first_results(1);
+    assert_eq!(
+        cancel(&cancel_request(1), &searches),
+        Ok(json!({"subscription": 1}))
+    );
+    assert_ended_and_killed(control, pid);
+    assert!(
+        capture
+            .events(1)
+            .iter()
+            .all(|e| e["event"] != "search_ended")
+    );
+}
+
 // Value: protects=search is refused before any process starts when the request is malformed;
 // fails_when=a check is missing or answers a different error kind; seam=start
 #[test]
@@ -748,7 +989,7 @@ fn malformed_searches_are_refused_by_kind() {
     let root = scratch("refusals");
     git(&root, &["init", "-q"]);
     let (searches, _capture) = searches();
-    let refused = |value: Value| start(&request(value), &searches);
+    let refused = |value: Value| answered(&request(value), &searches);
     let mut old = search_request(&root, 1);
     old["version"] = json!(8);
     assert!(matches!(refused(old), Err(FileError::Unsupported(_))));
@@ -772,8 +1013,14 @@ fn malformed_searches_are_refused_by_kind() {
     assert!(
         matches!(refused(glob), Err(FileError::InvalidPattern(message)) if message.starts_with("Invalid file pattern"))
     );
-    let mut file = search_request(&root, 1);
-    file["root"] = json!(root.join("missing"));
+    let mut missing_root = search_request(&root, 1);
+    missing_root["root"] = json!(root.join("missing"));
+    assert!(matches!(refused(missing_root), Err(FileError::NotFound(_))));
+    // A failed root check is forgotten before it is answered.
+    assert!(searches.active.lock().unwrap().is_empty());
+    std::fs::write(root.join("plain"), "foo\n").unwrap();
+    let mut file = search_request(&root, 2);
+    file["root"] = json!(root.join("plain"));
     assert!(matches!(refused(file), Err(FileError::NotFound(_))));
     assert!(searches.active.lock().unwrap().is_empty());
 
@@ -805,7 +1052,7 @@ fn searches_are_capped_unique_and_killed_with_their_connection() {
         )
         .unwrap();
     assert!(matches!(
-        start(&request(search_request(&root, 1)), &searches),
+        answered(&request(search_request(&root, 1)), &searches),
         Err(FileError::Unsupported(_))
     ));
     for id in 2..=MAX_SEARCHES as u64 {
@@ -821,12 +1068,11 @@ fn searches_are_capped_unique_and_killed_with_their_connection() {
             .unwrap();
     }
     assert!(matches!(
-        start(&request(search_request(&root, 99)), &searches),
+        answered(&request(search_request(&root, 99)), &searches),
         Err(FileError::Busy(_))
     ));
-    let unknown = json!({"version": 9, "method": "cancel_search", "subscription": 42});
     assert_eq!(
-        cancel(&request(unknown), &searches),
+        cancel(&cancel_request(42), &searches),
         Ok(json!({"subscription": 42}))
     );
 

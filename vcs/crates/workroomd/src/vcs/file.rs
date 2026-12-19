@@ -397,7 +397,9 @@ fn reassembly_error(error: VcsError) -> FileError {
 
 /// Handle one envelope. Requests that do real work run on their own thread holding a `Permit`, like
 /// `vcs::service::dispatch`; `watch`/`unwatch` are answered inline because they only register with the
-/// connection's `Subscriptions` (and deliberately take no permit — see `watch.rs`).
+/// connection's `Subscriptions` (and deliberately take no permit — see `watch.rs`). A `search` is
+/// refused inline when malformed, and otherwise answered by its own thread once it has looked its
+/// root up (see `search::start`); `cancel_search` is answered inline.
 ///
 /// `partial` is the connection's own buffer of chunked File requests, kept apart from the VCS and
 /// Layout services' (see `PartialRequests`).
@@ -452,7 +454,23 @@ pub fn dispatch(
     drop(bytes);
     let version = request.version;
     match request.method.as_str() {
-        "search" => send(version, reply(version, search::start(&request, searches))),
+        "search" => {
+            let answer = {
+                let writer = std::sync::Arc::clone(writer);
+                move |result| {
+                    rpc::send_with(
+                        &writer,
+                        Service::File,
+                        stream,
+                        reply(version, result),
+                        too_large(version),
+                    );
+                }
+            };
+            if let Err(error) = search::start(&request, searches, answer) {
+                send(version, reply(version, Err(error)));
+            }
+        }
         "cancel_search" => send(version, reply(version, search::cancel(&request, searches))),
         "watch" => send(version, reply(version, subscribe(&request, subscriptions))),
         "unwatch" => send(

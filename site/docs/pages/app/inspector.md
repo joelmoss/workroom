@@ -285,9 +285,9 @@ Type to search. Results appear as Workroom finds them, grouped by file with one 
 
 - **Match Case** (<kbd>⌥⌘C</kbd>) distinguishes capitals from lowercase letters. With it off, only A to Z match both cases.
 - **Whole Word** (<kbd>⌥⌘W</kbd>) matches `name` but not `username` or `file_name`.
-- **Regular Expression** (<kbd>⌥⌘R</kbd>) uses POSIX extended expressions, as in `git grep -E`.
+- **Regular Expression** (<kbd>⌥⌘R</kbd>) uses POSIX extended expressions, as in `git grep -E`. Workroom rejects patterns with very large counted repetitions. Extensions outside POSIX can behave differently across hosts.
 - In **Files**, separate patterns with commas. For example, `*.rb, !vendor` searches Ruby files but skips `vendor` folders. A name without `/` matches at any depth. Use `app/` for the folder at the root or `app/**/*.rb` for Ruby files under it. File patterns always match case.
-- Turn on **Include ignored files** to search files Git ignores, such as `.env`. Workroom skips symbolic links, submodules, nested repositories and binary files.
+- Workroom searches tracked files even when their names match an ignore rule. Turn on **Include ignored files** to also search ignored, untracked files such as `.env`. Workroom skips symbolic links, submodules, nested repositories and binary files.
 
 | Key | What it does |
 | --- | --- |
