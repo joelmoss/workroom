@@ -124,7 +124,7 @@ JSON on the chunked envelope: each payload starts with one byte, `0` for a conti
 
 ### File
 
-JSON on the VCS service's chunked envelope: `{"version": 1, "method", "root", …}` with `path`, `symlinks`, `max_bytes`, `known_sha256`, `paths`, `subscription`, `content`, `expected_sha256`, `expect_absent`, `mode` and `to` as it needs them. Paths are relative to the repository and resolved where its files are. The app sends it as it sends VCS requests, falling back to reading a local workroom's files itself; a save or a file operation has no such fallback. Nightly only: the daemon takes versions 1 to 8 (2 adds `write`, 3 its `expect_absent`, 4 `stat`, 5 the file operations `create_file`, `create_directory`, `rename`, `duplicate` and `delete`, 6 `known_sha256` and `read_configs`, 7 binary file transfers and 8 delta writes) and answers each request in the version it was asked in, so an app that knows only 1 still gets 1; a request it can't parse is answered at 1. A request too large for one envelope may come in chunks, as a VCS request does: each payload starts `0x02`, then `1` on the last chunk and `0` before it, up to 16 MiB in all. A binary transfer appends one NUL byte to the JSON, then the file bytes (`payload: raw`) or one raw LZ4 block (`payload: lz4`). Sizes and SHA-256 hashes refer to the uncompressed bytes.
+JSON on the VCS service's chunked envelope: `{"version": 1, "method", "root", …}` with `path`, `symlinks`, `max_bytes`, `known_sha256`, `paths`, `subscription`, `content`, `expected_sha256`, `expect_absent`, `mode`, `to`, `query`, `case_sensitive`, `whole_word`, `regex`, `include_ignored` and `globs` as it needs them. Paths are relative to the repository and resolved where its files are. The app sends it as it sends VCS requests, falling back to reading a local workroom's files itself; saves, file operations and searches have no such fallback. Nightly only: the daemon takes versions 1 to 9 (2 adds `write`, 3 its `expect_absent`, 4 `stat`, 5 the file operations `create_file`, `create_directory`, `rename`, `duplicate` and `delete`, 6 `known_sha256` and `read_configs`, 7 binary file transfers, 8 delta writes and 9 `search` and `cancel_search`) and answers each request in the version it was asked in, so an app that knows only 1 still gets 1; a request it can't parse is answered at 1. A request too large for one envelope may come in chunks, as a VCS request does: each payload starts `0x02`, then `1` on the last chunk and `0` before it, up to 16 MiB in all. A binary transfer appends one NUL byte to the JSON, then the file bytes (`payload: raw`) or one raw LZ4 block (`payload: lz4`). Sizes and SHA-256 hashes refer to the uncompressed bytes.
 
 | Request | Takes and answers | When the app sends it |
 | ------- | ----------------- | --------------------- |
@@ -144,6 +144,8 @@ JSON on the VCS service's chunked envelope: `{"version": 1, "method", "root", �
 | `delete` | Nightly only. Version 5. `root`, `path` → `path`: deletes permanently, a folder with everything in it. A link is deleted, never followed. A folder that is a mount, or holds one, is refused before anything is deleted. A folder too big to delete within the app's wait still finishes. | Deleting an item in the Files tree. |
 | `watch` | `root`, `subscription` → changes, sent on stream 0 until `unwatch`. | Refreshing what the app shows of a workroom when its files change. |
 | `unwatch` | `subscription` → stops it. | Closing what watched. |
+| `search` | Nightly only. Version 9. `root`, `subscription`, `query` (1 to 1,024 bytes, one line), and optional `case_sensitive`, `whole_word`, `regex` (POSIX extended, as git's `-E`), `include_ignored` and `globs` (up to 32; a leading `!` excludes, and a glob with no `/` matches at any depth) → `subscription`. Runs `git grep` over tracked and untracked files, and ignored ones when asked. Never searches links, submodules, nested repositories or binary files. Results follow as `search_results` events on stream 0, then one `search_ended`. At most 5,000 matches, 60 s and 4 searches per connection. A bad pattern or glob is `InvalidPattern`. | Find in Workroom (⇧⌘F). |
+| `cancel_search` | Nightly only. Version 9. `subscription` → `subscription`. Ends the search and its `git`, with no further events. Idempotent. | A new query, or closing the box. |
 
 ### Layout
 
@@ -184,7 +186,7 @@ JSON, one envelope per request, each answered `{"version": 1, "result" | "error"
 
 *Internal: not covered by ADR 0079's compatibility promise, and may change in any release.*
 
-The ProgramStatus service sends its events to every subscribed connection, and the File service its watches' changes. Each table lists an event's fields as the daemon writes them.
+The ProgramStatus service sends its events to every subscribed connection, and the File service sends changes for its watches and results for its searches. Each table lists an event's fields as the daemon writes them.
 
 ### ProgramStatus `status`
 
@@ -316,6 +318,27 @@ A watch ended without an `unwatch`.
 | `event` | `ended`. |
 | `subscription` | The `watch` that ended. |
 | `reason` | Why, such as `root_removed`. |
+
+### File `search_results` {nightly}
+
+A batch of matching lines, grouped by file.
+
+| Field | What it says |
+| ----- | ------------ |
+| `event` | `search_results`. |
+| `subscription` | The `search` it belongs to. |
+| `files` | Nightly only. Each `{path, matches}`. A match is `{line, column` (1-based UTF-16, or null)`, length` (the first match's UTF-16 length, or null)`, text` (at most 240 bytes of the line around the match)`, ranges` (`[start, end)` UTF-16 offsets in `text`)`, cut_start, cut_end}`. A file's matches may continue in the next event. |
+
+### File `search_ended` {nightly}
+
+The search finished without a `cancel_search`.
+
+| Field | What it says |
+| ----- | ------------ |
+| `event` | `search_ended`. |
+| `subscription` | The `search` that ended. |
+| `reason` | `done`, `truncated`, `timed_out` or `failed`. |
+| `message` | The error when the search failed, otherwise null. |
 
 ### The terminal API, as the app uses it
 

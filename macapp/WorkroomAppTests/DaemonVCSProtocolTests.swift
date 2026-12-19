@@ -388,6 +388,11 @@ final class DaemonVCSProtocolTests: XCTestCase {
       (#"{"Conflict":"abc123"}"#, FileServiceError.conflict(diskSHA256: "abc123")),
       // A name a create, rename or duplicate would take is taken (#902).
       (#"{"Exists":"src/a.rb"}"#, FileServiceError.exists("src/a.rb")),
+      // A search's bad regular expression or glob (#904), shown as the daemon words it.
+      (
+        #"{"InvalidPattern":"Invalid file pattern: ../x"}"#,
+        FileServiceError.invalidPattern("Invalid file pattern: ../x")
+      ),
     ]
     for (failure, expected) in cases {
       let text = #"{"version":1,"error":"# + failure + "}"
@@ -441,6 +446,23 @@ final class DaemonVCSProtocolTests: XCTestCase {
     var rename = DaemonFileRequest(method: "rename", root: "/r", path: "a")
     rename.to = "b"
     XCTAssertEqual(try keys(rename), ["version", "method", "root", "path", "to"])
+    // Find in Workroom (#904): every option is sent, false or empty included.
+    var search = DaemonFileRequest(method: "search", root: "/r", subscription: 7)
+    search.query = "needle"
+    search.caseSensitive = false
+    search.wholeWord = false
+    search.regex = false
+    search.includeIgnored = false
+    search.globs = []
+    XCTAssertEqual(
+      try keys(search),
+      [
+        "version", "method", "root", "subscription", "query", "case_sensitive", "whole_word",
+        "regex", "include_ignored", "globs",
+      ])
+    XCTAssertEqual(
+      try keys(DaemonFileRequest(method: "cancel_search", subscription: 7)),
+      ["version", "method", "subscription"])
     XCTAssertEqual(FileSymlinkPolicy.followWithinRoot.rawValue, "follow_within_root")
     XCTAssertEqual(FileSymlinkPolicy.follow.rawValue, "follow")
     XCTAssertEqual(FileSymlinkPolicy.refuse.rawValue, "refuse")
@@ -460,6 +482,48 @@ final class DaemonVCSProtocolTests: XCTestCase {
     XCTAssertEqual(
       try model(#"{"event":"ended","subscription":7,"reason":"root_removed"}"#),
       .ended(reason: "root_removed"))
+    XCTAssertNil(try model(#"{"event":"from-the-future","subscription":7}"#))
+  }
+
+  /// A search's events (#904) decode to the app's model; a watch's do not, and an unknown kind
+  /// is still dropped. A range that isn't two ordered offsets is dropped rather than trusted.
+  func testSearchEventsDecode() throws {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    func model(_ json: String) throws -> FileSearchEvent? {
+      try decoder.decode(DaemonFileEvent.self, from: Data(json.utf8)).searchModel
+    }
+    let results = #"""
+      {"event":"search_results","subscription":7,"files":[{"path":"app/a.rb","matches":[
+        {"line":12,"column":5,"length":3,"text":"let foo = 1","ranges":[[4,7],[9,8],[1]],
+         "cut_start":false,"cut_end":true},
+        {"line":40,"column":null,"length":null,"text":"x","ranges":[],
+         "cut_start":true,"cut_end":false}]}]}
+      """#
+    XCTAssertEqual(
+      try model(results),
+      .results([
+        FileSearchFile(
+          path: "app/a.rb",
+          matches: [
+            FileSearchMatch(
+              line: 12, column: 5, length: 3, text: "let foo = 1", ranges: [4..<7], cutEnd: true),
+            FileSearchMatch(line: 40, text: "x", cutStart: true),
+          ])
+      ]))
+    XCTAssertEqual(
+      try model(#"{"event":"search_ended","subscription":7,"reason":"timed_out","message":null}"#),
+      .ended(.timedOut))
+    XCTAssertEqual(
+      try model(#"{"event":"search_ended","subscription":7,"reason":"done","message":null}"#),
+      .ended(.done))
+    XCTAssertEqual(
+      try model(#"{"event":"search_ended","subscription":7,"reason":"truncated"}"#),
+      .ended(.truncated))
+    XCTAssertEqual(
+      try model(#"{"event":"search_ended","subscription":7,"reason":"failed","message":"bad"}"#),
+      .ended(.failed("bad")))
+    XCTAssertNil(try model(#"{"event":"changed","subscription":7,"paths":[]}"#))
     XCTAssertNil(try model(#"{"event":"from-the-future","subscription":7}"#))
   }
 }

@@ -24,9 +24,7 @@ final class GoToFilePresenter: ObservableObject {
   }
   @Published private(set) var shown: Shown?
 
-  private weak var previousResponder: NSResponder?
-  private var monitor: Any?
-  private var observers: [NSObjectProtocol] = []
+  private let dismissal = BoxDismissal()
   /// The box's frame in its window's content view, top-left origin, as its slot last laid it out.
   var boxFrame: CGRect = .zero
 
@@ -46,28 +44,15 @@ final class GoToFilePresenter: ObservableObject {
     goToLine: ((FileReveal) -> Void)? = nil, open: @escaping Open
   ) {
     if isShown(in: window) { return close() }
+    // One box at a time: Find in Workroom's closes first.
+    FindInWorkroomPresenter.shared.close()
     close()
     let model = GoToFileModel(scope: scope, query: query, goToLine: goToLine)
-    previousResponder = window.firstResponder
     boxFrame = .zero
     shown = Shown(window: window, model: model, open: open)
-    // A click anywhere but the box closes it, and goes on to whatever it was on.
-    monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
-      [weak self] event in
-      MainActor.assumeIsolated {
-        guard let self, let window = self.shown?.window else { return }
-        if event.window !== window || !self.contains(event.locationInWindow, in: window) {
-          self.close(restoringFocus: false)
-        }
-      }
-      return event
-    }
-    observers.append(
-      NotificationCenter.default.addObserver(
-        forName: NSWindow.didResignKeyNotification, object: window, queue: .main
-      ) { [weak self] _ in
-        MainActor.assumeIsolated { self?.close(restoringFocus: false) }
-      })
+    dismissal.begin(
+      in: window, frame: { [weak self] in self?.boxFrame ?? .zero },
+      close: { [weak self] in self?.close(restoringFocus: false) })
     model.start()
   }
 
@@ -107,22 +92,7 @@ final class GoToFilePresenter: ObservableObject {
   func close(restoringFocus: Bool = true) {
     guard let shown else { return }
     self.shown = nil
-    if let monitor { NSEvent.removeMonitor(monitor) }
-    monitor = nil
-    for observer in observers { NotificationCenter.default.removeObserver(observer) }
-    observers = []
-    if restoringFocus, let window = shown.window, let previousResponder {
-      window.makeFirstResponder(previousResponder)
-    }
-    previousResponder = nil
-  }
-
-  /// Whether `point`, in `window`'s coordinates, is on the box.
-  private func contains(_ point: NSPoint, in window: NSWindow) -> Bool {
-    guard let content = window.contentView else { return false }
-    var local = content.convert(point, from: nil)
-    if !content.isFlipped { local.y = content.bounds.height - local.y }
-    return boxFrame.contains(local)
+    dismissal.end(window: shown.window, restoringFocus: restoringFocus)
   }
 
   /// The box's width, where the window is wide enough.

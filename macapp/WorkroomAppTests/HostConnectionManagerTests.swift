@@ -556,6 +556,206 @@ private actor ConnectionCount {
   func increment() { value += 1 }
 }
 
+// MARK: - Find in Workroom routing (#904)
+
+// Value: protects=a search is handed out only on the host and context that hold the files, and
+// only by a daemon that can search, never natively; fails_when=fileSearcher skips the context
+// check, maps another error, or the lease binding goes; why_new=DaemonFileIntegrationTests drives
+// one real daemon and can't pose a wrong context, a lease replaced mid-call or a cancelled caller;
+// seam=none
+extension HostConnectionManagerTests {
+  private func remote() throws -> RepositoryLocation {
+    try RepositoryLocation.remote(host: UUID(), path: "/repo")
+  }
+
+  func testASearchOnAServiceForAnotherContextIsRefused() async throws {
+    let manager = HostConnectionManager()
+    let router = RepositoryRouter(connections: manager)
+    let root = try remote()
+    let other = try remote()
+    try router.register(.init(location: root, sharedLocation: root))
+    let stub = SearchStub()
+    let lease = try await manager.connect(host: root.host) {
+      ConnectionFixture(fileService: { _ in
+        stub.provider(context: FileContext(location: other, sharedLocation: nil))
+      })
+    }
+    do {
+      _ = try await router.fileSearcher(for: root)
+      XCTFail("accepted another host's file service")
+    } catch { XCTAssertEqual(error as? HostConnectionError, .mismatchedContext) }
+    await manager.disconnect(lease)
+  }
+
+  func testADaemonThatCannotSearchIsSearchUnsupportedNotAnotherFailure() async throws {
+    let manager = HostConnectionManager()
+    let router = RepositoryRouter(connections: manager)
+    let root = try remote()
+    try router.register(.init(location: root, sharedLocation: root))
+    let stub = SearchStub()
+    // A File service with no `search` (version below 9), then a peer with no File service at all.
+    let versions: [@Sendable (FileContext) throws -> FileProviding] = [
+      { stub.provider(context: $0, searchable: false) },
+      { _ in throw VCSError.backendVersion("Daemon does not support the file service.") },
+    ]
+    for fileService in versions {
+      let lease = try await manager.connect(host: root.host) {
+        ConnectionFixture(fileService: fileService)
+      }
+      do {
+        _ = try await router.fileSearcher(for: root)
+        XCTFail("handed out a searcher the daemon can't serve")
+      } catch { XCTAssertEqual(error as? FileServiceError, .searchUnsupported) }
+      await manager.disconnect(lease)
+    }
+    XCTAssertEqual(stub.searches.count, 0)
+  }
+
+  func testAnUnconnectedRemoteHostHasNoSearcher() async throws {
+    let router = RepositoryRouter(connections: HostConnectionManager())
+    let root = try remote()
+    try router.register(.init(location: root, sharedLocation: root))
+    do {
+      _ = try await router.fileSearcher(for: root)
+      XCTFail("searched a host with no connection")
+    } catch { XCTAssertEqual(error as? RepositoryRoutingError, .unavailable(root.host)) }
+  }
+
+  func testALocalSearchNeedsItsDaemonAndAnOldOneIsSearchUnsupported() async throws {
+    let local = try await RepositoryLocation.local("/tmp")
+    let bare = RepositoryRouter()
+    do {
+      _ = try await bare.fileSearcher(for: local)
+      XCTFail("a router without a local daemon searched natively")
+    } catch { XCTAssertEqual(error as? RepositoryRoutingError, .unavailable(.local)) }
+    let old = RepositoryRouter(localFileSearcher: { _ in
+      throw VCSError.backendVersion("Daemon does not support the file service.")
+    })
+    do {
+      _ = try await old.fileSearcher(for: local)
+      XCTFail("an old local daemon searched")
+    } catch { XCTAssertEqual(error as? FileServiceError, .searchUnsupported) }
+    let stub = SearchStub()
+    let current = RepositoryRouter(localFileSearcher: { context in
+      stub.provider(context: context) as! FileSearching
+    })
+    let searcher = try await current.fileSearcher(for: local)
+    XCTAssertEqual(searcher.context.location, local)
+  }
+
+  func testASearchOnAReplacedLeaseFailsWithoutReachingTheDaemon() async throws {
+    let manager = HostConnectionManager()
+    let router = RepositoryRouter(connections: manager)
+    let root = try remote()
+    try router.register(.init(location: root, sharedLocation: root))
+    let stub = SearchStub()
+    let lease = try await manager.connect(host: root.host) {
+      ConnectionFixture(fileService: { stub.provider(context: $0) })
+    }
+    let searcher = try await router.fileSearcher(for: root)
+    await manager.disconnect(lease)
+    do {
+      _ = try await searcher.search(FileSearchQuery(text: "x"), onEvent: { _ in })
+      XCTFail("searched on a lease that ended")
+    } catch { XCTAssertFalse(error is FileServiceError) }
+    XCTAssertEqual(stub.searches.count, 0)
+  }
+
+  func testASearchStartedByACancelledCallerIsCancelledOnTheDaemon() async throws {
+    let manager = HostConnectionManager()
+    let router = RepositoryRouter(connections: manager)
+    let root = try remote()
+    try router.register(.init(location: root, sharedLocation: root))
+    let stub = SearchStub(holdsStart: true)
+    let lease = try await manager.connect(host: root.host) {
+      ConnectionFixture(fileService: { stub.provider(context: $0) })
+    }
+    let searcher = try await router.fileSearcher(for: root)
+    let search = Task { try await searcher.search(FileSearchQuery(text: "x"), onEvent: { _ in }) }
+    try await stub.started.arrived()
+    search.cancel()
+    await stub.release.open()
+    do {
+      _ = try await withTimeout(seconds: 2) { try await search.value }
+      XCTFail("a cancelled search handed its handle to nobody")
+    } catch { XCTAssertTrue(error is CancellationError) }
+    let deadline = Date().addingTimeInterval(2)
+    while stub.cancelled == 0, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+    XCTAssertEqual(stub.cancelled, 1)
+    await manager.disconnect(lease)
+  }
+}
+
+/// A File service for the routing tests above that records what reaches it. Not a daemon: the real
+/// one is driven by `DaemonFileIntegrationTests`.
+private final class SearchStub: @unchecked Sendable {
+  private let lock = NSLock()
+  private var recorded: [FileSearchQuery] = []
+  private var cancels = 0
+  let holdsStart: Bool
+  let started = ConnectionSignal()
+  let release = ConnectionSignal()
+
+  init(holdsStart: Bool = false) { self.holdsStart = holdsStart }
+
+  var searches: [FileSearchQuery] { lock.withLock { recorded } }
+  var cancelled: Int { lock.withLock { cancels } }
+
+  func record(_ query: FileSearchQuery) { lock.withLock { recorded.append(query) } }
+  func countCancel() { lock.withLock { cancels += 1 } }
+
+  func provider(context: FileContext, searchable: Bool = true) -> FileProviding {
+    searchable
+      ? SearchableFiles(context: context, stub: self)
+      : PlainFiles(context: context)
+  }
+}
+
+private struct PlainFiles: FileProviding {
+  let context: FileContext
+  func list() async throws -> CommandResult { throw VCSError.io("unused") }
+  func listIgnored() async throws -> CommandResult { throw VCSError.io("unused") }
+  func listDirectory(path: String) async throws -> [FileDirectoryEntry] { [] }
+  func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
+    throw VCSError.io("unused")
+  }
+  func readConfigs(paths: [String]) async throws -> [Data?] { [] }
+  func resolve(path: String) async throws -> String { path }
+  func stat(path: String) async throws -> FileStat { .missing }
+  func watch(root: String, onEvent: @escaping @Sendable (FileWatchEvent) -> Void) async throws
+    -> FileWatchHandle?
+  { nil }
+}
+
+private struct SearchableFiles: FileProviding, FileSearching {
+  let context: FileContext
+  let stub: SearchStub
+  private var plain: PlainFiles { PlainFiles(context: context) }
+  func list() async throws -> CommandResult { try await plain.list() }
+  func listIgnored() async throws -> CommandResult { try await plain.listIgnored() }
+  func listDirectory(path: String) async throws -> [FileDirectoryEntry] { [] }
+  func read(path: String, symlinks: FileSymlinkPolicy, maxBytes: Int) async throws -> Data {
+    try await plain.read(path: path, symlinks: symlinks, maxBytes: maxBytes)
+  }
+  func readConfigs(paths: [String]) async throws -> [Data?] { [] }
+  func resolve(path: String) async throws -> String { path }
+  func stat(path: String) async throws -> FileStat { .missing }
+  func watch(root: String, onEvent: @escaping @Sendable (FileWatchEvent) -> Void) async throws
+    -> FileWatchHandle?
+  { nil }
+
+  func search(
+    _ query: FileSearchQuery, onEvent: @escaping @Sendable (FileSearchEvent) -> Void
+  ) async throws -> FileSearchHandle {
+    stub.record(query)
+    if stub.holdsStart {
+      await stub.started.open()
+      await stub.release.wait()
+    }
+    return FileSearchHandle { stub.countCancel() }
+  }
+}
+
 private actor EndedSessions {
   private(set) var ids: [UUID] = []
   func record(_ id: UUID) { ids.append(id) }
@@ -574,6 +774,8 @@ private final class ConnectionFixture: HostServiceConnection, Sendable {
   let ended = EndedSessions()
   let marker: String
   let readerContext: RepositoryContext?
+  /// What `files(context:)` answers; nil keeps the protocol's "no file service".
+  let fileService: (@Sendable (FileContext) throws -> FileProviding)?
   let delayStatus: Bool
   /// A link that went dead without the transport noticing: a ping is never answered.
   let silent: Bool
@@ -586,8 +788,10 @@ private final class ConnectionFixture: HostServiceConnection, Sendable {
 
   init(
     marker: String = "fixture", readerContext: RepositoryContext? = nil, delayStatus: Bool = false,
-    silent: Bool = false, pingFails: Bool = false
+    silent: Bool = false, pingFails: Bool = false,
+    fileService: (@Sendable (FileContext) throws -> FileProviding)? = nil
   ) {
+    self.fileService = fileService
     self.pingFails = pingFails
     self.marker = marker
     self.readerContext = readerContext
@@ -602,6 +806,12 @@ private final class ConnectionFixture: HostServiceConnection, Sendable {
   }
   func reader(context: RepositoryContext) throws -> VCSProviding {
     ConnectionReader(context: readerContext ?? context, marker: marker, connection: self)
+  }
+  func files(context: FileContext) throws -> FileProviding {
+    guard let fileService else {
+      throw HostConnectionError.serviceUnavailable("Host has no file service.")
+    }
+    return try fileService(context)
   }
   func writer(context: RepositoryContext, reader: VCSProviding) throws -> VCSWriting {
     ConnectionWriter(context: context, reader: reader, connection: self)

@@ -53,9 +53,15 @@ final class AppShortcutReservationTests: XCTestCase {
 
   func testExistingShiftCommandShortcutsStayReserved() {
     XCTAssertFalse(reserved("o", [.command, .shift]), "⇧⌘O is unassigned")
-    for key in ["d", "g", "k", "l", "m", "n", "r"] {
+    for key in ["d", "f", "g", "k", "l", "m", "n", "r"] {
       XCTAssertTrue(reserved(key, [.command, .shift]), "⇧⌘\(key.uppercased())")
     }
+  }
+
+  /// Find in Workroom's Next and Previous Result (#904) step through results from a terminal too.
+  func testFindInWorkroomStepShortcutsAreReserved() {
+    XCTAssertTrue(reserved("g", [.command, .option]), "⌥⌘G")
+    XCTAssertTrue(reserved("g", [.command, .option, .shift]), "⇧⌥⌘G")
   }
 
   func testExistingOptionCommandShortcutsStayReserved() {

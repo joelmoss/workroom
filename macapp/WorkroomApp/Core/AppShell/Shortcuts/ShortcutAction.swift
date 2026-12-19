@@ -96,7 +96,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   case projects, showOpenView, showProjectsView, showAgentsView, inspector, details, changes
   case history, pullRequestPane, files
   // Navigation & Attention
-  case back, forward, goToFile, nextNotification, goToWaitingTerminal, agentsTab
+  case back, forward, goToFile, findInWorkroom, nextFindResult, previousFindResult
+  case nextNotification, goToWaitingTerminal, agentsTab
   // Windows
   case newWindow, nextWindow, previousWindow
   // Appearance
@@ -137,7 +138,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .projects, .showOpenView, .showProjectsView, .showAgentsView, .inspector, .details,
       .changes, .history, .pullRequestPane, .files:
       .sidebar
-    case .back, .forward, .goToFile, .nextNotification, .goToWaitingTerminal, .agentsTab:
+    case .back, .forward, .goToFile, .findInWorkroom, .nextFindResult, .previousFindResult,
+      .nextNotification, .goToWaitingTerminal, .agentsTab:
       .navigation
     case .newWindow, .nextWindow, .previousWindow: .windows
     case .theme, .toggleLightDark: .appearance
@@ -245,6 +247,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .back: "Back"
     case .forward: "Forward"
     case .goToFile: "Go to File…"
+    case .findInWorkroom: "Find in Workroom…"
+    case .nextFindResult: "Next Find in Workroom Result"
+    case .previousFindResult: "Previous Find in Workroom Result"
     case .nextNotification: "Next Notification"
     case .goToWaitingTerminal: "Go to Terminal That Needs You"
     case .agentsTab: "Agents Tab"
@@ -345,6 +350,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .forward: "Go forward again."
     case .goToFile:
       "Find a file in the selected repository by typing part of its path, and open it."
+    case .findInWorkroom:
+      "Search the text of every file in the selected repository, and open a match."
+    case .nextFindResult: "Open the next result of the last Find in Workroom search."
+    case .previousFindResult: "Open the previous result of the last Find in Workroom search."
     case .nextNotification: "Open the oldest unread notification."
     case .goToWaitingTerminal: "Go to the terminal that has waited longest for you."
     case .agentsTab: "Open the Agents tab: every coding agent, in every window and on every host."
@@ -433,6 +442,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .back: return key("[", .command)
     case .forward: return key("]", .command)
     case .goToFile: return key("p", .command)
+    case .findInWorkroom: return key("f", [.command, .shift])
+    case .nextFindResult: return key("g", [.command, .option])
+    case .previousFindResult: return key("g", [.command, .option, .shift])
     case .nextNotification: return key("n", [.command, .shift])
     case .goToWaitingTerminal: return key("m", [.command, .shift])
     case .agentsTab: return key("a", [.command, .shift])

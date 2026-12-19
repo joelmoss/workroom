@@ -1714,9 +1714,18 @@ import os
                 hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIUITestUITestUITestUITestUITestUITe"))
           ))
       }
+      // A real git repository for Find in Workroom (#904), as a workroom of its own: a `.git` in
+      // `uitest-room` would switch its reads to real git and change what other tests see.
+      let findDir = workroomsBase.appendingPathComponent(findWorkroomName, isDirectory: true)
+      if findInWorkroom {
+        dirs.append(findDir)
+        workrooms.append(
+          Workroom(name: findWorkroomName, path: findDir.path, vcsName: vcs, warnings: []))
+      }
       for dir in dirs {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
       }
+      if findInWorkroom { seedFindInWorkroomRepository(findDir) }
       // Seed one real working-tree file matching a `changedFiles` entry (`Gemfile`), so the in-app
       // "Open File" (issue #117) renders actual content instead of `PlainFileViewer`'s "File
       // unavailable" placeholder — `ChangesPanelUITests` asserts the marker below is on screen.
@@ -1747,6 +1756,42 @@ import os
     /// `binaryFileName`, listed in Changes, so a file tab's placeholder and its actions (#906) are
     /// reachable. Opt-in, as it adds a Changes row other tests count.
     static var binaryFile: Bool { fixtureFlag && flag("WorkroomUITestBinaryFile") }
+
+    // MARK: - Find in Workroom (#904)
+
+    /// When set (`-WorkroomUITestFindInWorkroom 1`), the fixture project gets one more workroom,
+    /// `findWorkroomName`, which is a real git repository holding a few files, one of them ignored,
+    /// so Find in Workroom runs `git grep` through a real daemon.
+    static var findInWorkroom: Bool { fixtureFlag && flag("WorkroomUITestFindInWorkroom") }
+
+    /// The name of the workroom `findInWorkroom` adds.
+    static let findWorkroomName = "uitest-find"
+
+    /// The files `seedFindInWorkroomRepository` writes, by path in the repository.
+    static let findInWorkroomFiles: [(path: String, content: String)] = [
+      ("app/models/needle.rb", "class Needle\n  # marker\n  FIND_IN_WORKROOM_NEEDLE = 1\nend\n"),
+      ("lib/other.rb", "FIND_IN_WORKROOM_NEEDLE_TOO = 2\n"),
+      (".gitignore", ".env\n"),
+      (".env", "FIND_IN_WORKROOM_NEEDLE=ignored\n"),
+    ]
+
+    /// Make `dir` a git repository holding `findInWorkroomFiles`. `git init` again is harmless; the
+    /// files are rewritten every launch, so a stale copy never outlives a change to them.
+    private static func seedFindInWorkroomRepository(_ dir: URL) {
+      let process = Process()
+      process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+      process.arguments = ["git", "init", "-q"]
+      process.currentDirectoryURL = dir
+      process.standardOutput = FileHandle.nullDevice
+      process.standardError = FileHandle.nullDevice
+      if (try? process.run()) != nil { process.waitUntilExit() }
+      for file in findInWorkroomFiles {
+        let url = dir.appendingPathComponent(file.path)
+        try? FileManager.default.createDirectory(
+          at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? file.content.write(to: url, atomically: true, encoding: .utf8)
+      }
+    }
 
     /// The binary file `binaryFile` seeds: the diff fixture reads it as binary too.
     static let binaryFileName = "binary.bin"

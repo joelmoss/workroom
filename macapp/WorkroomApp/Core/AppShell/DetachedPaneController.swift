@@ -271,6 +271,7 @@ final class DetachedPaneWindows {
       rootView: content()
         // Go to File's box (#903), over the pane at the window's top centre.
         .overlay(alignment: .top) { GoToFileSlot() }
+        .overlay(alignment: .top) { FindInWorkroomSlot() }
         .modifier(GlassWindowRoot(titlebar: .standard)).themeTokensRoot())
     // Glass now, as that root will resolve it, not when it first mounts on a display cycle.
     WindowBackgroundThemer.applyResolved(to: window, titlebar: .standard)

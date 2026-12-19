@@ -46,6 +46,7 @@ final class RepositoryRouter: @unchecked Sendable {
       localWriter: { try await LocalDaemonVCS.shared.writer(context: $0) },
       localFiles: { try await LocalDaemonVCS.shared.files(context: $0) },
       localFileWriter: { try await LocalDaemonVCS.shared.fileWriter(context: $0) },
+      localFileSearcher: { try await LocalDaemonVCS.shared.fileSearcher(context: $0) },
       connectRemote: { try await RemoteHosts.shared.reachability.ensureConnected($0) })
   }()
   private let lock = NSLock()
@@ -71,6 +72,9 @@ final class RepositoryRouter: @unchecked Sendable {
   /// This Mac's daemon's File service, for saving (#896). nil in a test router that doesn't opt
   /// in: a local save is then refused, since there is no native writer (ADR 0088).
   private let localFileWriter: (@Sendable (FileContext) async throws -> FileWriting)?
+  /// This Mac's daemon's File service, for Find in Workroom (#904). nil in a test router that
+  /// doesn't opt in: a local search is then refused, since there is no native search.
+  private let localFileSearcher: (@Sendable (FileContext) async throws -> FileSearching)?
   /// Brings a remote host's service connection up before a read, write or listing on it: nothing
   /// else connects it for the inspector (#253). nil in tests, whose connections are injected.
   private let connectRemote: (@Sendable (HostID) async throws -> Void)?
@@ -83,6 +87,7 @@ final class RepositoryRouter: @unchecked Sendable {
     localWriter: (@Sendable (RepositoryContext) async throws -> VCSWriting)? = nil,
     localFiles: (@Sendable (FileContext) async throws -> FileProviding)? = nil,
     localFileWriter: (@Sendable (FileContext) async throws -> FileWriting)? = nil,
+    localFileSearcher: (@Sendable (FileContext) async throws -> FileSearching)? = nil,
     connectRemote: (@Sendable (HostID) async throws -> Void)? = nil
   ) {
     self.connections = connections
@@ -90,6 +95,7 @@ final class RepositoryRouter: @unchecked Sendable {
     self.localWriter = localWriter
     self.localFiles = localFiles
     self.localFileWriter = localFileWriter
+    self.localFileSearcher = localFileSearcher
     self.connectRemote = connectRemote
     self.remoteReader = { throw RepositoryRoutingError.unavailable($0.location.host) }
     self.remoteWriter = { context, _ in
@@ -108,6 +114,7 @@ final class RepositoryRouter: @unchecked Sendable {
     self.localWriter = nil
     self.localFiles = nil
     self.localFileWriter = nil
+    self.localFileSearcher = nil
     self.connectRemote = nil
     self.remoteReader = remoteReader
     self.remoteWriter = remoteWriter
@@ -344,6 +351,26 @@ final class RepositoryRouter: @unchecked Sendable {
       throw FileServiceError.operationsUnsupported
     }
     return operating
+  }
+
+  /// Find in Workroom's search of `location`'s files (#904): through the daemon of the host that
+  /// holds them, never natively, as a save is. A remote host's connection is brought up first, as
+  /// a Files tree operation's is: the user asked, and nothing has been sent. A daemon from before
+  /// `search` is `FileServiceError.searchUnsupported`.
+  func fileSearcher(for location: RepositoryLocation) async throws -> FileSearching {
+    let context = FileContext(
+      location: location, sharedLocation: entry(for: location)?.sharedLocation)
+    if location.host == .local {
+      guard let localFileSearcher else { throw RepositoryRoutingError.unavailable(.local) }
+      do {
+        return try await localFileSearcher(context)
+      } catch VCSError.backendVersion(_) {
+        throw FileServiceError.searchUnsupported
+      }
+    }
+    try await connectRemote?(location.host)
+    guard let connections else { throw RepositoryRoutingError.unavailable(location.host) }
+    return try await connections.fileSearcher(context: context)
   }
 
   private func registeredEntry(for location: RepositoryLocation) throws -> Entry {

@@ -411,6 +411,23 @@ actor HostConnectionManager {
     return HostFileWriter(context: context, service: writer, manager: self, lease: lease)
   }
 
+  /// Searching `context`'s files over the host's connection (#904), bound to its lease as a save
+  /// is. A daemon with no File service, or one that can't search, is `searchUnsupported`.
+  func fileSearcher(context: FileContext) throws -> FileSearching {
+    let (lease, connection) = try connected(context.location.host)
+    let service: FileProviding
+    do {
+      service = try connection.files(context: context)
+    } catch VCSError.backendVersion(_) {
+      throw FileServiceError.searchUnsupported
+    }
+    guard service.context == context else { throw HostConnectionError.mismatchedContext }
+    guard let searcher = service as? FileSearching else {
+      throw FileServiceError.searchUnsupported
+    }
+    return HostFileSearcher(context: context, service: searcher, manager: self, lease: lease)
+  }
+
   /// Not wrapped in a lease-tracking proxy the way `reader`/`files` are: a forward has no repository
   /// context to go stale.
   /// The lease is returned with the service because the one failure that matters — the connection

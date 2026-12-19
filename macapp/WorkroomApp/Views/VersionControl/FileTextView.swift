@@ -192,8 +192,6 @@ struct FileTextView: NSViewRepresentable {
       generation: find.sourceGeneration, editGeneration: find.editGeneration)
   }
 
-  /// Put the caret at `reveal`'s line and column and scroll it to the middle of the view. A line
-  /// past the end goes to the last line, a column past the line's end to its end.
   /// Place `reveal` once the tab shows its text at its size: a tab Go to File has just opened
   /// is laid out after its first update, and centring the line in no height left it at the top
   /// edge, cut off. Gives up after about half a second.
@@ -214,6 +212,9 @@ struct FileTextView: NSViewRepresentable {
     place(reveal, in: container)
   }
 
+  /// Put the caret at `reveal`'s line and column, selecting its `length`, and scroll it to the
+  /// middle of the view. A line past the end goes to the last line, a column past the line's end to
+  /// its end.
   static func place(_ reveal: FileReveal, in container: FileTextContainerView) {
     let textView = container.textView
     let layoutManager = textView.layoutManager
@@ -229,10 +230,21 @@ struct FileTextView: NSViewRepresentable {
         }),
       let line = layoutManager.textLineForIndex(caret.line - 1)
     else { return }
-    let offset = line.range.location + caret.column - 1
-    textView.selectionManager.setSelectedRange(NSRange(location: offset, length: 0))
-    textView.scrollToRange(NSRange(location: offset, length: 0), center: true)
+    let range = selection(
+      reveal, caret: caret, lineStart: line.range.location,
+      lineLength: visibleLength(of: line.range, in: text))
+    textView.selectionManager.setSelectedRange(range)
+    textView.scrollToRange(range, center: true)
     container.caretProbe?.report(line: caret.line, column: caret.column)
+  }
+
+  /// What placing `reveal` selects, given its clamped `caret` and its line's start and visible
+  /// length: `reveal.length` units from the caret, kept on the line.
+  nonisolated static func selection(
+    _ reveal: FileReveal, caret: (line: Int, column: Int), lineStart: Int, lineLength: Int
+  ) -> NSRange {
+    let length = max(0, min(reveal.length ?? 0, lineLength - (caret.column - 1)))
+    return NSRange(location: lineStart + caret.column - 1, length: length)
   }
 
   /// Where a caret asked for at `reveal` goes, 1-based, in a file of `lineCount` lines: a line past

@@ -42,6 +42,9 @@ public final class DaemonClient: @unchecked Sendable {
   /// Live watch subscriptions, keyed by the client-chosen id the daemon echoes in every event. Read by
   /// `receive()` for each event and cleared by `fail()`, so both hold `lock`.
   private var watchHandlers: [UInt64: @Sendable (FileWatchEvent) -> Void] = [:]
+  /// Live searches (#904), keyed like `watchHandlers` and from the same id counter, so a search and
+  /// a watch never share an id. Each is removed at its `.ended`. Held under `lock`.
+  private var searchHandlers: [UInt64: @Sendable (FileSearchEvent) -> Void] = [:]
   /// The program-status subscriber; one per connection, since the daemon keeps one subscription per
   /// connection. Held under `lock` like `watchHandlers`.
   private var programStatusHandler: (@Sendable (ProgramStatusEvent) -> Void)?
@@ -592,6 +595,55 @@ public final class DaemonClient: @unchecked Sendable {
 
   private func sendUnwatch(_ id: UInt64) async {
     _ = try? await fileRequest(DaemonFileRequest(method: "unwatch", subscription: id), timeout: 5)
+  }
+
+  /// Search the text of the files under `root` (#904). Like `watch`, the handler is registered
+  /// BEFORE the request is sent, since results follow the acknowledgement on the same socket. It
+  /// hears batches in order, then one `.ended` or `.lost`; after `cancel` it hears nothing more.
+  public func search(
+    root: String, query: FileSearchQuery,
+    onEvent: @escaping @Sendable (FileSearchEvent) -> Void
+  ) async throws -> FileSearchHandle {
+    let id: UInt64 = try lock.withLock {
+      guard !closed else { throw HostConnectionError.connectionLost }
+      let id = nextSubscription
+      nextSubscription += 1
+      searchHandlers[id] = onEvent
+      return id
+    }
+    var request = DaemonFileRequest(method: "search", root: root, subscription: id)
+    request.query = query.text
+    request.caseSensitive = query.caseSensitive
+    request.wholeWord = query.wholeWord
+    request.regex = query.regex
+    request.includeIgnored = query.includeIgnored
+    request.globs = query.globs
+    do {
+      let reply = try await fileRequest(request)
+      _ = try DaemonFileReply<DaemonFileSubscription>.decode(reply)
+    } catch {
+      lock.withLock { _ = searchHandlers.removeValue(forKey: id) }
+      // As `watch`: the request may have started a search before it failed here.
+      Task.detached { [weak self] in await self?.sendCancelSearch(id) }
+      throw error
+    }
+    // Detached for the same reason as `watch`'s handle: a cancelled caller still ends the search.
+    return FileSearchHandle { [weak self] in
+      await Task.detached { await self?.cancelSearch(id) }.value
+    }
+  }
+
+  /// Handler first, so a batch already in flight is dropped. A search that ended has nothing to
+  /// cancel.
+  private func cancelSearch(_ id: UInt64) async {
+    let known = lock.withLock { searchHandlers.removeValue(forKey: id) != nil }
+    guard known else { return }
+    await sendCancelSearch(id)
+  }
+
+  private func sendCancelSearch(_ id: UInt64) async {
+    _ = try? await fileRequest(
+      DaemonFileRequest(method: "cancel_search", subscription: id), timeout: 5)
   }
 
   /// Subscribe to the host's program status (#358). The handler is registered BEFORE the request,
@@ -1373,9 +1425,16 @@ public final class DaemonClient: @unchecked Sendable {
     }
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
-    guard let wire = try? decoder.decode(DaemonFileEvent.self, from: payload),
-      let event = wire.model
-    else { return }
+    guard let wire = try? decoder.decode(DaemonFileEvent.self, from: payload) else { return }
+    if let event = wire.searchModel {
+      let handler = lock.withLock {
+        if case .ended = event { return searchHandlers.removeValue(forKey: wire.subscription) }
+        return searchHandlers[wire.subscription]
+      }
+      handler?(event)
+      return
+    }
+    guard let event = wire.model else { return }
     let handler = lock.withLock { watchHandlers[wire.subscription] }
     handler?(event)
   }
@@ -1397,6 +1456,7 @@ public final class DaemonClient: @unchecked Sendable {
     let failed:
       (
         pending: [Pending], watchers: [@Sendable (FileWatchEvent) -> Void],
+        searches: [@Sendable (FileSearchEvent) -> Void],
         forwards: [@Sendable (UInt8, Data) -> Void],
         programStatus: (@Sendable (ProgramStatusEvent) -> Void)?,
         replyStreams: [@Sendable () -> Void]
@@ -1406,18 +1466,20 @@ public final class DaemonClient: @unchecked Sendable {
           closed = true
           let values = Array(pending.values)
           let watchers = Array(watchHandlers.values)
+          let searches = Array(searchHandlers.values)
           let forwards = Array(forwardHandlers.values)
           pending.removeAll()
           abandoned.removeAll()
           let programStatus = programStatusHandler
           let replyStreams = self.replyStreams.values.map(\.onLost)
           watchHandlers.removeAll()
+          searchHandlers.removeAll()
           programStatusHandler = nil
           self.replyStreams.removeAll()
           silencedStreams.removeAll()
           forwardHandlers.removeAll()
           shutdown(descriptor, SHUT_RDWR)
-          return (values, watchers, forwards, programStatus, replyStreams)
+          return (values, watchers, searches, forwards, programStatus, replyStreams)
         }
     guard let failed else { return }
     carrier?.end()
@@ -1425,6 +1487,7 @@ public final class DaemonClient: @unchecked Sendable {
     // Outside the lock: a handler is caller code. Every subscription learns its watch is gone, so it
     // can resubscribe on the next generation and refresh whatever it was showing.
     for watcher in failed.watchers { watcher(.lost) }
+    for search in failed.searches { search(.lost) }
     failed.programStatus?(.lost)
     for lost in failed.replyStreams { lost() }
     // Every live forward hears exactly what the daemon would have said, because it is true: the daemon

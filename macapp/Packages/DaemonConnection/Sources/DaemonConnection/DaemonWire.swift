@@ -35,6 +35,13 @@ public struct DaemonFileRequest: Encodable, Sendable {
   public var knownSha256: String?
   /// Version 6: repository-relative `.editorconfig` paths for `read_configs`.
   public var paths: [String]?
+  /// Version 9, `search` only (#904): the text, its options and the file globs.
+  public var query: String?
+  public var caseSensitive: Bool?
+  public var wholeWord: Bool?
+  public var regex: Bool?
+  public var includeIgnored: Bool?
+  public var globs: [String]?
 
   public init(
     method: String, backend: String? = nil, root: String? = nil, sharedRoot: String? = nil,
@@ -68,8 +75,9 @@ public enum DaemonFileVersion {
   /// `writable`, and chunked requests (#896); 3 adds `write`'s `expect_absent` (#897); 4 adds
   /// `stat` (#906); 5 adds `create_file`, `create_directory`, `rename`, `duplicate` and `delete`,
   /// and the `Exists` failure (#902); 6 adds conditional `read` and `read_configs`; 7 adds
-  /// optional raw or LZ4 block payloads to `read` and `write`; 8 adds delta writes.
-  public static let current = 8
+  /// optional raw or LZ4 block payloads to `read` and `write`; 8 adds delta writes; 9 adds
+  /// `search` and `cancel_search` (#904).
+  public static let current = 9
   /// The first version with `write`.
   public static let write = 2
   /// The first version whose `write` can create a file that must not exist.
@@ -82,6 +90,8 @@ public enum DaemonFileVersion {
   public static let editorReads = 6
   public static let binaryPayloads = 7
   public static let deltaWrites = 8
+  /// The first version with Find in Workroom's `search` (#904).
+  public static let search = 9
   /// Each version asked in turn until a daemon answers: newest first, down to 1.
   public static let asked = Array((1...current).reversed())
   /// What a daemon that predates version 2 refuses a newer request with (`parse` in `file.rs`).
@@ -115,6 +125,10 @@ public struct DaemonFileEvent: Decodable {
   public var paths: [String]?
   public var overflow: Bool?
   public var reason: String?
+  /// A `search_results` batch (#904).
+  public var files: [DaemonSearchFile]?
+  /// A `search_ended`'s detail.
+  public var message: String?
 
   /// Unknown event kinds are dropped rather than treated as errors, so a newer daemon can add one
   /// without failing the connection of an older client.
@@ -126,15 +140,75 @@ public struct DaemonFileEvent: Decodable {
     }
   }
 
+  /// A search's event, or nil for any other kind.
+  public var searchModel: FileSearchEvent? {
+    switch event {
+    case "search_results": return .results((files ?? []).map(\.model))
+    case "search_ended": return .ended(FileSearchEnd(wire: reason ?? "", message: message))
+    default: return nil
+    }
+  }
+
   public init(
     event: String, subscription: UInt64, paths: [String]? = nil, overflow: Bool? = nil,
-    reason: String? = nil
+    reason: String? = nil, files: [DaemonSearchFile]? = nil, message: String? = nil
   ) {
     self.event = event
     self.subscription = subscription
     self.paths = paths
     self.overflow = overflow
     self.reason = reason
+    self.files = files
+    self.message = message
+  }
+}
+
+/// One file of a `search_results` batch (`SearchFile` in `search.rs`).
+public struct DaemonSearchFile: Decodable, Sendable {
+  public let path: String
+  public let matches: [DaemonSearchMatch]
+
+  public var model: FileSearchFile { FileSearchFile(path: path, matches: matches.map(\.model)) }
+
+  public init(path: String, matches: [DaemonSearchMatch] = []) {
+    self.path = path
+    self.matches = matches
+  }
+}
+
+/// One matching line (`SearchMatch` in `search.rs`). Offsets are UTF-16.
+public struct DaemonSearchMatch: Decodable, Sendable {
+  public let line: Int
+  public let column: Int?
+  public let length: Int?
+  public let text: String
+  /// `[start, end)` pairs in `text`.
+  public let ranges: [[Int]]
+  public let cutStart: Bool
+  public let cutEnd: Bool
+
+  /// A range that isn't two ordered offsets is dropped.
+  public var model: FileSearchMatch {
+    FileSearchMatch(
+      line: line, column: column, length: length, text: text,
+      ranges: ranges.compactMap { pair in
+        guard pair.count == 2, pair[0] >= 0, pair[0] <= pair[1] else { return nil }
+        return pair[0]..<pair[1]
+      },
+      cutStart: cutStart, cutEnd: cutEnd)
+  }
+
+  public init(
+    line: Int, column: Int? = nil, length: Int? = nil, text: String, ranges: [[Int]] = [],
+    cutStart: Bool = false, cutEnd: Bool = false
+  ) {
+    self.line = line
+    self.column = column
+    self.length = length
+    self.text = text
+    self.ranges = ranges
+    self.cutStart = cutStart
+    self.cutEnd = cutEnd
   }
 }
 
@@ -166,6 +240,7 @@ public struct DaemonFileReply<T: Decodable>: Decodable {
       case "LockContention": throw VCSError.lockContention
       case "Busy": throw FileServiceError.busy(message)
       case "WriteSlotBusy" where version >= 7: throw FileServiceError.writeSlotBusy(message)
+      case "InvalidPattern": throw FileServiceError.invalidPattern(message)
       case "Unsupported", "Io": throw FileServiceError.failed(message)
       default: throw HostConnectionError.serviceUnavailable("Unknown daemon failure: \(kind)")
       }
