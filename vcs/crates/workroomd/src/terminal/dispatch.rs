@@ -566,6 +566,7 @@ pub(crate) fn launch<T>(
             metadata: &metadata,
             interactive: invocation.interactive,
         },
+        Some(recipe),
         |info| {
             // Before the reader starts, so the session's first status carries the record.
             if let (Some(record), Some(file)) = (record, launch_file.clone()) {
@@ -579,20 +580,13 @@ pub(crate) fn launch<T>(
             })
         },
     );
-    match created {
-        Ok(registered) => {
-            sessions.remember_recipe(id, recipe);
-            Ok(registered)
+    created.map_err(|error| {
+        // Another attach may have made this id first. Discard only this call's file.
+        if let Some(file) = &launch_file {
+            crate::terminal::resume::launch::discard(file, id);
         }
-        Err(error) => {
-            // No session runs to claim it (another attach may have made this id first, whose own
-            // file has another name): this call's file alone goes.
-            if let Some(file) = &launch_file {
-                crate::terminal::resume::launch::discard(file, id);
-            }
-            Err(failure.unwrap_or_else(|| error.to_string()))
-        }
-    }
+        failure.unwrap_or_else(|| error.to_string())
+    })
 }
 
 /// A test's pause between a resume's launch file and its create (`WORKROOMD_TEST_RESUME_PAUSE_MS`),
