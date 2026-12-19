@@ -526,6 +526,34 @@ final class HostStreamTests: XCTestCase {
     XCTAssertEqual(sessions.filter { service.isRemote($0.0) }.count, 1, "the failed one stays")
   }
 
+  @MainActor
+  func testQueuedRetryLeavesAForgottenOrReclaimedSessionAlone() async throws {
+    let host = HostID.remote(UUID())
+    let driver = ContainerHostDriver(hosts: [:], directory: FileManager.default.temporaryDirectory)
+    var kills: [UUID] = []
+    let registry = RemoteSessionRegistry(endRemote: { id, _ in
+      kills.append(id)
+      return false
+    })
+    for reclaim in [false, true] {
+      let id = UUID()
+      registry.registerRemoteSession(id, on: host, via: driver, workingDirectory: "/w")
+      let ended = await registry.endSession(sessionID: id)
+      XCTAssertFalse(ended)
+      kills.removeAll()
+      let retry = try XCTUnwrap(registry.scheduleRetry(for: id, on: host, generation: UUID()))
+      // Do not yield the main actor until the pane has changed its registration.
+      if reclaim {
+        registry.registerRemoteSession(id, on: host, via: driver, workingDirectory: "/w")
+      } else {
+        registry.forgetRemoteSession(id)
+      }
+      await retry.value
+      XCTAssertTrue(kills.isEmpty)
+      XCTAssertEqual(registry.isRemote(id), reclaim)
+    }
+  }
+
   /// Why a carrier ended, read from its termination handler (#231 moved it off `isRunning` and
   /// `terminationStatus`): its own exit status, our SIGTERM, or still running when the wait gave up.
   func testAFailedCarrierSaysHowItEnded() async throws {

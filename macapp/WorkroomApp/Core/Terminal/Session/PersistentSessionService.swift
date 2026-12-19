@@ -33,10 +33,12 @@ final class PersistentSessionService {
       _ in AsyncStream { $0.finish() }
     },
     retag: ((UUID, String) async -> Bool)? = nil,
-    endLocal: ((UUID) async -> Bool)? = nil
+    endLocal: ((UUID) async -> Bool)? = nil,
+    listing: [SessionDescriptor]? = nil
   ) {
     local = LocalSessionControl(
-      probe: probe, ownership: ownership, now: now, retag: retag, endLocal: endLocal)
+      probe: probe, ownership: ownership, now: now, retag: retag, endLocal: endLocal,
+      listing: listing)
     remote = RemoteSessionRegistry(now: now, endRemote: endRemote, hostUpdates: hostUpdates)
   }
 

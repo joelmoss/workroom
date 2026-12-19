@@ -1,3 +1,4 @@
+import HostDrivers
 import WorkroomDomain
 import WorkroomWire
 import XCTest
@@ -107,6 +108,31 @@ final class OrphanedSessionTests: XCTestCase {
         [SessionEnvironmentEntry(key: SessionMetadataKey.workroom, value: $0)]
       }
         ?? [])
+  }
+
+  @MainActor
+  func testLocalSweepsNeverRouteADaemonListingToAHostWithTheSameID() async throws {
+    let listed = session(workroom: "gone")
+    let id = try XCTUnwrap(listed.identifier.uuid)
+    var localKills: [UUID] = []
+    let service = PersistentSessionService(
+      probe: { .notBundled },
+      endRemote: { _, _ in
+        XCTFail("the listing came from this Mac")
+        return false
+      },
+      endLocal: {
+        localKills.append($0)
+        return true
+      }, listing: [listed])
+    let driver = ContainerHostDriver(hosts: [:], directory: FileManager.default.temporaryDirectory)
+    service.registerRemoteSession(id, on: .remote(UUID()), via: driver, workingDirectory: "/w")
+
+    await service.endOrphanedSessions { _ in false }
+    XCTAssertEqual(localKills, [id])
+    await service.endSessions(matchingWorkroom: "gone")
+    XCTAssertEqual(localKills, [id, id])
+    XCTAssertTrue(service.isRemote(id))
   }
 
   /// Only a session tagged with a workroom that no longer resolves is orphaned. An untagged one

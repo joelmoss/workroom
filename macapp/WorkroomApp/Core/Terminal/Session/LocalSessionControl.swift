@@ -35,9 +35,9 @@ final class LocalSessionControl {
   private let now: () -> Double
   /// A test's answer to `retag`, in place of this Mac's daemon. Nil in production.
   private var retagOverride: ((UUID, String) async -> Bool)?
-  /// A test's answer to `endSession` for a session on this Mac, in place of its daemon. Nil for
-  /// `shared`.
+  /// Test answers in place of this Mac's daemon.
   private var endLocalOverride: ((UUID) async -> Bool)?
+  private var listingOverride: [SessionDescriptor]?
 
   init() {
     let probeLogger = Logger(
@@ -57,14 +57,16 @@ final class LocalSessionControl {
     self.now = { ProcessInfo.processInfo.systemUptime }
   }
 
-  /// Test seam. `shared` never uses it; every other behaviour is identical.
+  /// Tests can substitute the daemon's probe, listing and replies.
   init(
     probe: @escaping @Sendable () -> SessionBackendAvailability,
     ownership: @escaping (UUID) -> SessionOwnership = { _ in .notOwned },
     now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime },
     retag: ((UUID, String) async -> Bool)? = nil,
-    endLocal: ((UUID) async -> Bool)? = nil
+    endLocal: ((UUID) async -> Bool)? = nil,
+    listing: [SessionDescriptor]? = nil
   ) {
+    self.listingOverride = listing
     self.retagOverride = retag
     self.endLocalOverride = endLocal
     self.probe = probe
@@ -199,8 +201,8 @@ final class LocalSessionControl {
     workingDirectory: String,
     metadata: [(key: String, value: String)],
     runCommand: String? = nil,
-    shell: String = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh",
-    resourcesDirectory: String? = GhosttyResources.bundledURL?.path
+    shell: String,
+    resourcesDirectory: String?
   ) -> [(key: String, value: String)] {
     guard let launch = localLaunch else { return [] }
     var entries: [(key: String, value: String)] = [
@@ -227,6 +229,7 @@ final class LocalSessionControl {
 
   /// List a running daemon's sessions even when the bundled binary failed its startup probe.
   func liveSessions() async -> [SessionDescriptor] {
+    if let listingOverride { return listingOverride }
     guard let existingSocketPath else { return [] }
     return await Task.detached(priority: .utility) {
       DaemonControlClient(socketPath: existingSocketPath).list()
@@ -256,8 +259,8 @@ final class LocalSessionControl {
     return .init(reply)
   }
 
-  /// Tags this Mac's session `sessionID` with `workroom`, so it is that workroom's from now on: kept
-  /// at quit, reattached at launch and swept with it. False when it could not be (a daemon that predates retagging or one that refused).
+  /// Tags the session so it survives quit and is restored and swept with its workroom.
+  /// Returns false if the daemon refuses or predates retagging.
   func retag(sessionID: UUID, workroom: String) async -> Bool {
     if let retagOverride { return await retagOverride(sessionID, workroom) }
     guard isDaemonReady, let socketPath = existingSocketPath
