@@ -80,16 +80,16 @@ checkout "$TMP/workrooms/abcdefghijklmnopqrs-uvwxyz" git-worktree
 expect_suffix "$TMP/workrooms/abcdefghijklmnopqrs-uvwxyz" "abcdefghijklmnopqrs" \
   "a long name cut at a separator"
 
-# The whole suffix must fit the session socket's /tmp fallback,
-# `/tmp/workroom-<uid>-com.developwithstyle.workroom.dev<suffix>/session.sock`, inside sun_path's
-# 104 bytes (NUL included) even for a ten-digit uid — nothing checks that path's length at runtime.
+# Both daemon socket names must fit sun_path's 104 bytes (NUL included) for a ten-digit uid.
 checkout "$TMP/workrooms/$(printf 'n%.0s' $(seq 1 60))" git-worktree
 longest="$(identity "$TMP/workrooms/$(printf 'n%.0s' $(seq 1 60))")"
-fallback="/tmp/workroom-4294967295-com.developwithstyle.workroom.dev$longest/session.sock"
-if [ "${#fallback}" -gt 103 ]; then
-  echo "FAIL: suffix '$longest' makes the socket fallback ${#fallback} bytes, over sun_path's 103"
-  fails=$((fails + 1))
-fi
+for socket in workroomd agent.sock; do
+  fallback="/tmp/workroom-4294967295-com.developwithstyle.workroom.dev$longest/$socket"
+  if [ "${#fallback}" -gt 103 ]; then
+    echo "FAIL: '$fallback' is ${#fallback} bytes, over sun_path's 103"
+    fails=$((fails + 1))
+  fi
+done
 
 # A name with nothing usable still gets a unique suffix.
 checkout "$TMP/workrooms/___" git-worktree
