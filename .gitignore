@@ -17,7 +17,7 @@ CLAUDE.local.md
 # SourceKit-LSP's build server config (make app-lsp): absolute paths, so one per checkout.
 /buildServer.json
 # `swift test` output and SwiftPM's editor state in each local package (make app-package-test).
-/macapp/Packages/*/.build/
+/macapp/Packages/**/.build/
 /macapp/Packages/*/.swiftpm/
 # Link to vcs/scripts/build-ghostty-vt.sh's build, made by project.yml's preGenCommand.
 /macapp/GhosttyKit/GhosttyKit.xcframework
