@@ -74,7 +74,7 @@ final class RemoteSessionRegistry {
     self.hostUpdates = { await HostConnectionManager.shared.updates(for: $0) }
   }
 
-  /// Test seam. `shared` never uses it; every other behaviour is identical.
+  /// Tests can substitute the clock, host connection and kill reply.
   init(
     now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime },
     endRemote: @escaping (UUID, HostID) async throws -> Bool = { _, _ in false },
@@ -193,7 +193,7 @@ final class RemoteSessionRegistry {
     return remote.driver.lastAttach(of: sessionID, on: remote.host)
   }
 
-  /// Nil means unregistered. Driver failures must still return a remote notice, never a local shell.
+  /// Nil means unregistered. Driver failures return a remote notice, never a local shell.
   func attach(
     forSession sessionID: UUID, restored: Bool, by pane: UUID?, resume: @autoclosure () -> Bool
   ) -> PersistentSessionService.PaneAttach? {
@@ -330,21 +330,24 @@ final class RemoteSessionRegistry {
         guard snapshot.status == .connected, let generation = snapshot.lease?.generation else {
           continue
         }
-        for id in self.unendedRemote
-        where self.remoteSessions[id]?.host == host && self.unendedTriedOn[id] != generation {
-          self.unendedTriedOn[id] = generation
-          self.logger.notice(
-            "retrying the end of remote session \(id.uuidString, privacy: .public)")
-          // Through `endSession`, so its host's kill limit holds, and a success forgets it.
-          Task {
-            guard self.unendedTriedOn[id] == generation, self.remoteSessions[id]?.host == host
-            else {
-              return
-            }
-            await self.endSession(sessionID: id)
-          }
+        for id in self.unendedRemote {
+          self.scheduleRetry(for: id, on: host, generation: generation)
         }
       }
+    }
+  }
+
+  /// A pane can reclaim the session between the connection update and the retry's actor turn.
+  @discardableResult
+  func scheduleRetry(for id: UUID, on host: HostID, generation: UUID) -> Task<Void, Never>? {
+    guard unendedRemote.contains(id), remoteSessions[id]?.host == host,
+      unendedTriedOn[id] != generation
+    else { return nil }
+    unendedTriedOn[id] = generation
+    return Task {
+      guard unendedTriedOn[id] == generation, remoteSessions[id]?.host == host else { return }
+      logger.notice("retrying the end of remote session \(id.uuidString, privacy: .public)")
+      await endSession(sessionID: id)
     }
   }
 

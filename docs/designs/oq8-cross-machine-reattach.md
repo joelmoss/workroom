@@ -81,7 +81,7 @@ Agreed by the owner, with premise 3 revised after the Codex cold read.
 4. **The agent's session list loses metadata today, which looks like a local bug as well.** Read
    in code, not yet proven by a test or a live probe: `encode_descriptor_list` (`serve.rs`) writes
    only `command`, and neither `SessionInfo` nor `FrozenSession` has a metadata field. If that
-   holds, then for every agent-backed session `PersistentSessionService.orphanedSessionIDs`,
+   holds, then for every agent-backed session `LocalSessionControl.orphanedSessionIDs`,
    `endSessions(matchingWorkroom:)`, the workroom filter in `TerminalSessionsStore` and the
    Detached Terminals titles never match. Next Steps 1 proves it with a failing test before
    anything else relies on it.
