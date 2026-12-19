@@ -29,7 +29,7 @@ struct FileAutoSave: Equatable, Sendable {
       case .afterDelay: "A file saves once you stop typing for the delay below."
       case .onFocusChange:
         "A file saves when its tab loses the keyboard to another tab, pane, window or app. "
-          + "Closing its tab saves it without asking."
+          + "Closing its tab or window saves it without asking."
       case .onWindowChange: "Files save when you switch to another window or app."
       }
     }

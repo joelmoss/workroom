@@ -246,7 +246,7 @@ The bar shows on every tab of the file, in any split or window, and a choice in 
 
 Workroom asks before anything drops changes you haven't saved: closing a tab, other tabs, all tabs or a window, closing a workroom, quitting, and deleting a workroom or project. It asks last, after any question about running processes, so your changes go only once the close, quit or delete is certain.
 
-- With **Auto save** set to **On Focus Change** in [Settings ▸ Editor](settings.md#editor), closing a tab or window saves its files instead of asking. It asks only about a file it couldn't save.
+- With **Auto save** set to **On Focus Change** in [Settings ▸ Editor](settings.md#editor), closing a tab or window, or a **Delete Project** that keeps the files, saves them instead of asking. It still asks about a file changed or deleted on disk, and about one it couldn't save.
 - With one file, it asks **Save**, **Don't Save** or **Cancel**.
 - With two or more, one sheet lists them all, each with its path in the workroom: **Save All**, **Discard** or **Cancel**. <kbd>↩</kbd> is **Save All**, <kbd>⎋</kbd> is **Cancel** and <kbd>⌘D</kbd> is **Discard**. When you quit or delete a project, the files are grouped by workroom, and a workroom on a remote host shows its host.
 - **Save All** saves the files in order. If a file changed on disk since you opened it, it asks **Overwrite** or **Cancel** for that file. If any file isn't saved, nothing closes: the files that saved stay saved, and the sheet comes back with only the rest, each saying why.

@@ -251,8 +251,9 @@ struct EditorSettingsPane: View {
                 .monospacedDigit()
                 .frame(width: 64)
                 .help(
-                  "How long after you stop typing a file saves, in milliseconds, from 100 to "
-                    + "600,000."
+                  "How long after you stop typing a file saves, in milliseconds, from "
+                    + "\(FileAutoSave.delayRange.lowerBound.formatted()) to "
+                    + "\(FileAutoSave.delayRange.upperBound.formatted())."
                 )
                 .accessibilityIdentifier("settings.control.editorAutoSaveDelay")
               Text("ms").foregroundStyle(.secondary)

@@ -195,6 +195,18 @@ enum FileCloseGuard {
     _ unsaved: [Entry], for purpose: Purpose, grouped: Bool = false,
     ask: Asker = { await FileCloseGuard.ask($0) }
   ) async -> [FileDocuments.Key]? {
+    let discarding = await choose(unsaved, for: purpose, grouped: grouped, ask: ask)
+    // Auto save leaves the dropped changes alone until the caller discards them (#931).
+    for entry in unsaved where discarding?.contains(entry.key) == true {
+      entry.document.isDiscardChosen = true
+    }
+    return discarding
+  }
+
+  /// `decide`'s questions and saves.
+  private static func choose(
+    _ unsaved: [Entry], for purpose: Purpose, grouped: Bool, ask: Asker
+  ) async -> [FileDocuments.Key]? {
     var remaining: [Entry] = []
     for entry in unsaved {
       // A save already running (⌘S, then a close) may settle the question.
@@ -206,8 +218,9 @@ enum FileCloseGuard {
     let purpose = purpose.offersSave || remaining.contains { !$0.survives } ? purpose : .close
     var reasons: [FileDocuments.Key: String] = [:]
     // On Focus Change auto save (#931): a close saves, as leaving the tab would, rather than ask.
+    // A file changed or deleted on disk is asked about, as auto save leaves it alone.
     if purpose == .close {
-      let saving = remaining.map(\.document).filter { $0.autoSaveMode == .onFocusChange }
+      let saving = remaining.map(\.document).filter(\.autoSavesOnClose)
       if !saving.isEmpty {
         reasons = await saveAll(saving, ask: ask)
         remaining = remaining.filter(\.document.isDirty)
