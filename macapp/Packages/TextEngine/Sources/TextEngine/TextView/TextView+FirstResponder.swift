@@ -18,10 +18,13 @@ extension TextView {
   }
 
   open override func resignFirstResponder() -> Bool {
+    let wasFirstResponder = isFirstResponder
     isFirstResponder = false
     selectionManager.removeCursors()
     needsDisplay = true
-    return super.resignFirstResponder()
+    let resigned = super.resignFirstResponder()
+    if wasFirstResponder { delegate?.textViewDidResignFirstResponder(self) }
+    return resigned
   }
 
   open override var canBecomeKeyView: Bool {

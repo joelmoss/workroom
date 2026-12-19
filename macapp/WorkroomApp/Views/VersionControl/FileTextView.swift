@@ -259,6 +259,8 @@ struct FileTextView: NSViewRepresentable {
     let textView = container.textView
     container.removeFromSuperview()
     container.cancelRequests()
+    // On Focus Change (#931): a tab switch can take the view away without it resigning first.
+    coordinator.document?.autoSave(.focusChange)
     coordinator.document?.detach(textView)
     coordinator.stop()
     textView.delegate = nil
@@ -348,6 +350,11 @@ struct FileTextView: NSViewRepresentable {
     func textView(_ textView: TextView, didReplaceContentsIn range: NSRange, with string: String) {
       document?.didEdit(in: range, with: string, from: textView)
       container?.layoutGutter()
+    }
+
+    /// The text lost the keyboard: On Focus Change auto save saves it (#931).
+    func textViewDidResignFirstResponder(_ textView: TextView) {
+      document?.autoSave(.focusChange)
     }
 
     /// Find's matches, in document order, and which is current.

@@ -204,6 +204,20 @@ enum FileCloseGuard {
     guard !remaining.isEmpty else { return [] }
     // A delete that leaves every one of these files on disk asks as a close does.
     let purpose = purpose.offersSave || remaining.contains { !$0.survives } ? purpose : .close
+    var reasons: [FileDocuments.Key: String] = [:]
+    // On Focus Change auto save (#931): a close saves, as leaving the tab would, rather than ask.
+    if purpose == .close {
+      let saving = remaining.map(\.document).filter { $0.autoSaveMode == .onFocusChange }
+      if !saving.isEmpty {
+        reasons = await saveAll(saving, ask: ask)
+        remaining = remaining.filter(\.document.isDirty)
+        guard !remaining.isEmpty else { return [] }
+      }
+    }
+    // A sheet takes the keyboard, which would auto save a file before its Don't Save.
+    let asked = remaining.map(\.document)
+    for document in asked { document.isClosing = true }
+    defer { for document in asked { document.isClosing = false } }
     if remaining.count == 1, !purpose.alwaysSheet {
       let document = remaining[0].document
       let name = (document.key.path as NSString).lastPathComponent
@@ -215,7 +229,6 @@ enum FileCloseGuard {
         return await save(document, named: name, ask: ask) ? [] : nil
       }
     }
-    var reasons: [FileDocuments.Key: String] = [:]
     while true {
       let rows = remaining.map {
         Row(
@@ -284,8 +297,10 @@ enum FileCloseGuard {
   private static func saveForClose(_ document: FileDocument, named name: String, ask: Asker)
     async -> String?
   {
+    // Inside `decide`, which holds the flag for its questions.
+    let wasClosing = document.isClosing
     document.isClosing = true
-    defer { document.isClosing = false }
+    defer { document.isClosing = wasClosing }
     await document.save()?.value
     // Deleted before the watch said so: the save found no file, so it creates it, as Save All
     // does for a file known to be deleted (#897 review).

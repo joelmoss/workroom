@@ -230,6 +230,11 @@ extension Defaults.Keys {
     "editorTrimTrailingWhitespace", default: false, suite: .app)
   static let editorInsertFinalNewline = Key<Bool>(
     "editorInsertFinalNewline", default: false, suite: .app)
+  /// Settings ▸ Editor's Auto Save (#931), read through `FileAutoSave.current`.
+  static let editorAutoSave = Key<FileAutoSave.Mode>("editorAutoSave", default: .off, suite: .app)
+  /// After Delay's wait after the last edit, in milliseconds.
+  static let editorAutoSaveDelay = Key<Int>(
+    "editorAutoSaveDelay", default: FileAutoSave.defaultDelay, suite: .app)
   /// Whether a Markdown file opens rendered (its preview) rather than as source, unless its tab's
   /// Source/Preview switch says otherwise: Settings ▸ Editor.
   static let markdownOpensPreview = Key<Bool>("markdownOpensPreview", default: true, suite: .app)

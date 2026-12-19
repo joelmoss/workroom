@@ -8,12 +8,15 @@ import Testing
 struct TextViewTests {
   class MockDelegate: TextViewDelegate {
     var shouldReplaceContents: ((_ textView: TextView, _ range: NSRange, _ string: String) -> Bool)?
+    var resignations = 0
 
     func textView(_ textView: TextView, shouldReplaceContentsIn range: NSRange, with string: String)
       -> Bool
     {
       shouldReplaceContents?(textView, range, string) ?? true
     }
+
+    func textViewDidResignFirstResponder(_ textView: TextView) { resignations += 1 }
   }
 
   let textView: TextView
@@ -23,6 +26,15 @@ struct TextViewTests {
     textView = TextView(string: "Lorem Ipsum")
     delegate = MockDelegate()
     textView.delegate = delegate
+  }
+
+  @Test
+  func resigningFirstResponderTellsTheDelegateOnce() {
+    _ = textView.becomeFirstResponder()
+    _ = textView.resignFirstResponder()
+    #expect(delegate.resignations == 1)
+    _ = textView.resignFirstResponder()
+    #expect(delegate.resignations == 1, "already resigned")
   }
 
   @Test
