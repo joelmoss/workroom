@@ -222,7 +222,7 @@ enum FileCloseGuard {
     if purpose == .close {
       let saving = remaining.map(\.document).filter(\.autoSavesOnClose)
       if !saving.isEmpty {
-        reasons = await saveAll(saving, ask: ask)
+        reasons = await autoSave(saving)
         remaining = remaining.filter(\.document.isDirty)
         guard !remaining.isEmpty else { return [] }
       }
@@ -263,6 +263,20 @@ enum FileCloseGuard {
         remaining = unsaved + goes
       }
     }
+  }
+
+  /// A close's saves under On Focus Change (#931), as auto save makes them: they ask nothing and
+  /// create nothing, so a file found changed or deleted on disk as it saves is asked about with
+  /// the rest, its tabs' bar saying which. Gives why each one left unsaved failed.
+  private static func autoSave(_ documents: [FileDocument]) async -> [FileDocuments.Key: String] {
+    var reasons: [FileDocuments.Key: String] = [:]
+    for document in documents {
+      await document.save()?.value
+      // A change the watch hadn't seen yet: its bar, and the question's row, say so.
+      if document.conflict != nil { await document.checkDisk() }
+      if let failure = document.saveFailure { reasons[document.key] = failure.message }
+    }
+    return reasons
   }
 
   /// A row's reason before any save (#897): its file changed or went on disk. Save All asks

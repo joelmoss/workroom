@@ -179,7 +179,7 @@ How file tabs show text. These are the editor's own: the Terminal pane's font, s
 | **Trim trailing whitespace** | Saving takes the spaces and tabs off the end of every line. Off by default. |
 | **Insert final newline** | Saving ends the file with a line break when it doesn't end with one. Off by default. A final line break is never taken away. |
 | **Auto save** | When file tabs save their changes without <kbd>⌘S</kbd>. **Off**, the default, saves only when you choose **File ▸ Save**. **After Delay** saves a file once you stop typing for the delay below. **On Focus Change** saves a file when its tab loses the keyboard to another tab, pane, window or app, and closing its tab or window saves it without asking. **On Window Change** saves every file when you switch to another window or app. A file changed or deleted on disk isn't saved on its own. |
-| **Delay** | Shown for **After Delay**: how long after your last edit a file saves, in milliseconds, from 100 to 600,000. 1000 by default. Trimming trailing whitespace leaves the line you're typing on alone, and no final line break is added after the cursor, until you choose **File ▸ Save**. Nothing saves while you're composing text with an input method. |
+| **Delay** | Shown for **After Delay**: how long after your last edit a file saves, in milliseconds, from 100 to 600,000. 1000 by default. Trimming trailing whitespace leaves the line you're typing on alone, and no final line break is added after the cursor, until you choose **File ▸ Save**, the tab loses the keyboard or you switch window or app. Nothing saves while you're composing text with an input method. |
 
 A workroom's `.editorconfig` overrides the indentation and on-save settings. See [Indentation](inspector.md#indentation).
 

@@ -1007,6 +1007,38 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertEqual(try disk("a.txt", in: root), "yxa\nb\n")
   }
 
+  /// Leaving a file (a focus or window change) finishes the rules After Delay spared it.
+  func testLeavingAFileFinishesWhatAnAutoSaveSpared() async throws {
+    Defaults[.editorTrimTrailingWhitespace] = true
+    Defaults[.editorInsertFinalNewline] = true
+    defer { Defaults.reset(.editorTrimTrailingWhitespace, .editorInsertFinalNewline) }
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("a".utf8)], route: .local)
+    documents.autoSave = FileAutoSave(mode: .afterDelay, delay: .milliseconds(200))
+    let document = await open("a.txt", documents, root, location)
+    let view = View(document)
+    func typeAndPause(_ string: String) async {
+      let end = document.length
+      document.edit(in: NSRange(location: end, length: 0), with: string)
+      view.textView.selectionManager.setSelectedRange(
+        NSRange(location: end + (string as NSString).length, length: 0))
+      _ = await waitUntil { await !document.isDirty && document.sparedRevision != nil }
+    }
+
+    await typeAndPause("b ")
+    XCTAssertEqual(try disk("a.txt", in: root), "ab ", "spared while typing")
+    document.autoSave(.focusChange)
+    await document.saveSettled()
+    XCTAssertEqual(try disk("a.txt", in: root), "ab\n")
+    XCTAssertFalse(document.hasSomethingToSave)
+
+    await typeAndPause("c ")
+    XCTAssertEqual(try disk("a.txt", in: root), "ab\nc ")
+    documents.autoSaveAll(.windowChange)
+    await document.saveSettled()
+    XCTAssertEqual(try disk("a.txt", in: root), "ab\nc\n")
+  }
+
   /// ⌘S while an auto save that spares the caret's line is writing: the rules in full follow it.
   func testASaveDuringAnAutoSaveAppliesTheRulesInFull() async throws {
     Defaults[.editorTrimTrailingWhitespace] = true
@@ -1166,6 +1198,27 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     }
     XCTAssertFalse(closes)
     XCTAssertEqual(asked, [.unsaved(name: "a.txt", purpose: .close)])
+    XCTAssertFalse(
+      FileManager.default.fileExists(atPath: root.appendingPathComponent("a.txt").path))
+  }
+
+  /// Deleted on disk before the watch says so: the close's save finds it gone and asks, rather
+  /// than create it again.
+  func testOnFocusChangeCloseAsksAboutAFileDeletedAsItSaves() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("a\n".utf8)], route: .local)
+    documents.autoSave = FileAutoSave(mode: .onFocusChange, delay: .seconds(1))
+    let a = await open("a.txt", documents, root, location)
+    a.edit(in: NSRange(location: 0, length: 0), with: "1")
+    try FileManager.default.removeItem(at: root.appendingPathComponent("a.txt"))
+    var asked: [FileCloseGuard.Question] = []
+    let closes = await FileCloseGuard.resolve([.init(document: a)], documents: documents) {
+      asked.append($0)
+      return .cancel
+    }
+    XCTAssertFalse(closes)
+    XCTAssertEqual(asked, [.unsaved(name: "a.txt", purpose: .close)])
+    XCTAssertEqual(a.disk, .deleted)
     XCTAssertFalse(
       FileManager.default.fileExists(atPath: root.appendingPathComponent("a.txt").path))
   }
