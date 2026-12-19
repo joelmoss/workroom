@@ -1,22 +1,7 @@
 import Foundation
 
-/// Asks the bundled daemon whether it actually works, rather than whether its file exists.
-///
-/// `PersistentSessionService.isAvailable` is `socketPath != nil && binaryPath != nil` — a static
-/// check. It tells you the binary is on disk; it cannot tell you the binary runs, which is the
-/// failure a rollback exists for. A helper that is present but broken (wrong architecture, a
-/// missing dylib, a bad codesign after a partial update, a build that simply predates a protocol
-/// change) passes `isAvailable` and then fails at the worst moment — with a terminal on screen.
-///
-/// So the probe executes the helper's cheapest self-describing subcommand and requires a parseable
-/// answer. `workroomd protocol` prints the protocol version it speaks, which is both a liveness
-/// check and the compatibility check the versioned handshake needs.
-///
-/// **This is deliberately not the socket handshake — yet.** Once `workroomd serve` owns ptys, the
-/// stronger probe is to connect, exchange `Hello`, and negotiate, because that also exercises the
-/// socket path and permissions. Until `serve` exists there is nothing to connect to, and running
-/// the binary is the honest check available today. The result type does not change when it is
-/// upgraded.
+/// Runs `workroom protocol` to check that the bundled binary starts and reports a version.
+/// The daemon need not be running yet. The attach client negotiates with it when it connects.
 enum SessionBackendProbe {
   /// Short enough that a hung helper cannot stall app launch or the Settings pane.
   static let timeout: TimeInterval = 2
@@ -45,7 +30,7 @@ enum SessionBackendProbe {
     }
   }
 
-  /// Reads the version out of `workroomd protocol`'s first line ("protocol 1 (minimum supported 1)").
+  /// Reads the version out of `workroom protocol`'s first line ("protocol 1 (minimum supported 1)").
   /// Tolerant of trailing detail by design — the contract is the leading token, so the binary can
   /// add to that line without the app needing a matching release.
   static func parseProtocolVersion(_ output: String) -> Int? {

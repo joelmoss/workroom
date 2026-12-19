@@ -394,7 +394,8 @@ extension DaemonRestart {
   }
 
   /// The pane `view` is to a restart of this Mac's daemon, nil when the restart doesn't touch it:
-  /// torn down, without a session, on a remote host, or using a fallback shell.
+  /// torn down, without a session id, on a remote host, or awaiting a successful daemon probe.
+  /// A successful probe does not tell us whether the relay later fell back to a plain shell.
   static func pane(for view: GhosttySurfaceView) -> DaemonRestartPane? {
     let attachment = view.attachment
     guard !view.isTornDown, let session = attachment.sessionID,

@@ -32,12 +32,10 @@ fi
 
 # Bundle ids allow only [A-Za-z0-9.-], and this suffix is one component, so no dots either.
 #
-# The 20-character cap is a socket-path budget, not tidiness. The session helper's socket lives at
-# `Application Support/<bundle id>/sessions/`, which a workroom's longer id pushes past sun_path's
-# 104 bytes, so PersistentSessionPaths falls back to `/tmp/workroom-<uid>-<bundle id>/session.sock`
-# — and nothing checks THAT length. At most 31 suffix characters keep it under 104 even for a
-# ten-digit directory-service uid (14 + 10 + 1 + 33 + 31 + 13 = 102). The checksum carries the
-# uniqueness, not the name.
+# A longer bundle id can push the daemon's Application Support path past sun_path's 104 bytes.
+# The 20-character cap keeps the whole suffix within 31 characters. Even with a ten-digit uid,
+# `/tmp/workroom-<uid>-<bundle id>/workroomd` and the older `agent.sock` path both fit.
+# The checksum carries the uniqueness, not the name.
 name="$(basename "$root" | LC_ALL=C tr '[:upper:]' '[:lower:]' |
   LC_ALL=C sed -e 's/[^a-z0-9][^a-z0-9]*/-/g' -e 's/^-//' | cut -c1-20 | sed -e 's/-*$//')"
 # cksum is POSIX, so this is the same number on every Mac and on Linux CI.

@@ -247,9 +247,7 @@ final class PaneSessionAttachment {
       let attach = service.attach(
         forSession: sessionID, restored: restored, by: token)
     else {
-      // A pane that expected a persisted session fell back to a plain login shell. Whatever the
-      // helper-side session was doing is now orphaned/unreachable from this pane — worth a log
-      // line since the resulting terminal otherwise looks identical to a normal fresh shell.
+      // A plain shell looks like a fresh persistent session, so log why this pane fell back.
       Self.logger.error(
         """
         persistent session \(sessionID.uuidString, privacy: .public) unavailable \

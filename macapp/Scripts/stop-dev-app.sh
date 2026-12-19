@@ -99,8 +99,7 @@ while read -r pid cmdline; do
       # bundle its binary lives in: a daemon runs whichever copy spawned it or last handed it off,
       # so one still serving the plain id can run from a workroom's bundle that has since been
       # rebuilt under the workroom's own id — and stopping it would end the project checkout's
-      # sessions. Only `serve` names its socket; anything else (a pane's attach client,
-      # an old Swift helper) goes by its bundle.
+      # sessions. Only `serve` names its socket. A pane's attach client goes by its bundle.
       served="$(served_id "$executable")" || served="$(bundle_id "$owner")" || served=""
       [ "$served" = "$want" ] || continue
       helper="${executable%% *}"
