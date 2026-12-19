@@ -290,7 +290,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       if MainActor.assumeIsolated({
         FindInWorkroomPresenter.shared.isShown(in: event.window ?? NSApp.keyWindow)
       }) {
-        if MainActor.assumeIsolated({ FindInWorkroomPresenter.shared.handleBoxKey(event) }) {
+        if let chord,
+          MainActor.assumeIsolated({
+            FindInWorkroomPresenter.shared.handleBoxKey(
+              chord, in: event.window ?? NSApp.keyWindow)
+          })
+        {
           return nil
         }
         if let match {

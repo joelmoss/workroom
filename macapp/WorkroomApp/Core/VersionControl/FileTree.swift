@@ -65,12 +65,14 @@ struct FileDescriptor: Equatable, Hashable, Sendable {
 /// Where a file tab's caret goes when it opens (#903): a 1-based line, and a 1-based column on it
 /// (nil for its start). With a `length`, that many UTF-16 units from the column are selected
 /// (Find in Workroom's match, #904). Each request is its own, so asking for the same line again
-/// moves the caret back there.
+/// moves the caret back there. `lineFeedsOnly` counts lines as git does, by line feeds alone, so a
+/// CR, U+2028, U+2029 or NEL doesn't start a line; otherwise lines are the editor's.
 struct FileReveal: Equatable, Sendable {
   var line: Int
   var column: Int?
   var id = UUID()
   var length: Int? = nil
+  var lineFeedsOnly = false
 }
 
 extension FileDescriptor: ContentDescriptor {

@@ -1,3 +1,5 @@
+import AppKit
+import Carbon.HIToolbox
 import Foundation
 import Synchronization
 import WorkroomVCS
@@ -249,5 +251,145 @@ final class FindInWorkroomTests: XCTestCase {
     source.send(.results([file("a", 8)]), to: 1)
     try await waitUntil { model.preview?.state == .ready }
     XCTAssertEqual(source.reads.withLock { $0 }, ["a", "binary", "a"])
+  }
+
+  /// A presenter whose terminal folders sit in `/r`, except `/r/nested`, a repository of its own,
+  /// and whose searches all go to `source`.
+  private func makePresenter() async throws -> (FindInWorkroomPresenter, SearchSource) {
+    let location = try await RepositoryLocation.local(NSTemporaryDirectory())
+    let source = SearchSource(location)
+    let presenter = FindInWorkroomPresenter(
+      resolveContaining: { folder in
+        let root = folder.hasPrefix("/r/nested") ? "/r/nested" : "/r"
+        return .repository(FollowedFolder.Repository(root: root, branch: nil, isWritable: true))
+      },
+      makeModel: { scope in
+        FindInWorkroomModel(
+          scope: GoToFileScope(repository: .location(location), target: scope.target),
+          searcher: { _ in source }, reader: { _, path in source.read(path) }, debounce: .zero)
+      })
+    return (presenter, source)
+  }
+
+  private func terminal(_ title: String) -> TerminalTarget {
+    TerminalTarget(
+      id: .standalone(UUID(uuidString: "00000000-0000-0000-0000-000000000904")!), title: title,
+      path: "/r", unavailability: nil)
+  }
+
+  // Value: protects=one kept search per target and repository; fails_when=a cd within the
+  // repository, the inspector resolving the folder or a title change loses the search, or a
+  // nested repository steps through its parent's results; seam=presenter cache and step
+  func testSearchIsKeptPerTargetAndRepository() async throws {
+    let (presenter, source) = try await makePresenter()
+    let window = NSWindow(
+      contentRect: CGRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    let atRoot = GoToFileScope(repository: .containing("/r"), target: terminal("zsh"))
+    presenter.toggle(in: window, scope: atRoot, seed: { _ in "seed" }, open: { _, _, _ in })
+    let draft = try XCTUnwrap(presenter.model)
+    draft.query = "typing"
+    try await waitUntil { source.queries.count == 1 }
+    XCTAssertTrue(presenter.model === draft)
+    XCTAssertEqual(draft.query, "typing")
+    presenter.close()
+    presenter.toggle(in: window, scope: atRoot, seed: { _ in "foo" }, open: { _, _, _ in })
+    try await waitUntil { presenter.isShown(in: window) && source.queries.count == 2 }
+    let model = try XCTUnwrap(presenter.model)
+    source.send(.results([file("a", 4)]), to: 1)
+    source.send(.ended(.done), to: 1)
+    try await waitUntil { model.phase == .finished }
+    presenter.close()
+
+    let resolved = GoToFileScope(repository: .folder("/r"), target: terminal("vim"), root: "/r")
+    XCTAssertTrue(presenter.cachedModel(for: resolved) === model)
+    XCTAssertTrue(presenter.hasResults(for: resolved))
+    let inSource = GoToFileScope(repository: .containing("/r/src"), target: terminal("make"))
+    let sourceScope = await presenter.resolved(inSource)
+    XCTAssertTrue(presenter.cachedModel(for: sourceScope) === model)
+    let nested = GoToFileScope(repository: .containing("/r/nested/x"), target: terminal("zsh"))
+    let nestedScope = await presenter.resolved(nested)
+    XCTAssertNil(presenter.cachedModel(for: nestedScope))
+
+    var opened: [String] = []
+    XCTAssertTrue(
+      presenter.step(
+        forward: true, scope: inSource,
+        open: { path, _, _ in
+          opened.append(path)
+        }))
+    XCTAssertTrue(
+      presenter.step(
+        forward: true, scope: inSource,
+        open: { path, _, _ in
+          opened.append(path)
+        }))
+    try await waitUntil { opened == ["a", "a"] }
+
+    presenter.toggle(in: window, scope: inSource, seed: { _ in nil }, open: { _, _, _ in })
+    try await waitUntil { presenter.model === model }
+    XCTAssertEqual(model.query, "foo")
+    model.globsText = "*.swift"
+    model.caseSensitive = true
+    presenter.close()
+
+    presenter.toggle(in: window, scope: inSource, seed: { _ in nil }, open: { _, _, _ in })
+    let typing = try XCTUnwrap(presenter.model)
+    typing.query = "fresh"
+    try await waitUntil { presenter.cachedModel(for: resolved) === typing }
+    XCTAssertEqual(typing.query, "fresh")
+    XCTAssertEqual(typing.globsText, "*.swift")
+    XCTAssertTrue(typing.caseSensitive)
+    presenter.close()
+  }
+
+  // Value: protects=a saved query survives reopening over the match it revealed, and only that
+  // match; fails_when=another file's or another text's selection at the same place is taken for
+  // the reveal and dropped; seam=selection comparison
+  func testOnlyTheRevealedMatchKeepsTheQuery() async throws {
+    let (model, source) = try await started()
+    defer { model.stop() }
+    source.send(
+      .results([
+        FileSearchFile(
+          path: "a.txt",
+          matches: [FileSearchMatch(line: 1, column: 1, length: 3, text: "foo", ranges: [0..<3])])
+      ]))
+    try await waitUntil { model.selectedRow?.match != nil }
+    let root = "/w"
+    let revealed = FindSelection(file: "/w/a.txt", text: "foo", line: 1, column: 1)
+    XCTAssertTrue(FindInWorkroom.isReveal(revealed, of: model, targetPath: root))
+    for other in [
+      FindSelection(file: "/w/b.txt", text: "foo", line: 1, column: 1),
+      FindSelection(file: "/w/a.txt", text: "bar", line: 1, column: 1),
+      FindSelection(file: "/w/a.txt", text: "foo", line: 2, column: 1),
+    ] {
+      XCTAssertFalse(FindInWorkroom.isReveal(other, of: model, targetPath: root), "\(other)")
+    }
+  }
+
+  // Value: protects=⌥⌘C/W/R switch the options with Caps Lock on, and only in the box's window;
+  // fails_when=an exact flag comparison or a literal character misses the chord; seam=key chords
+  func testBoxKeysReadChords() async throws {
+    let (presenter, _) = try await makePresenter()
+    let window = NSWindow(
+      contentRect: CGRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    let scope = GoToFileScope(repository: .folder("/r"), target: terminal("zsh"), root: "/r")
+    presenter.toggle(in: window, scope: scope, seed: { _ in nil }, open: { _, _, _ in })
+    defer { presenter.close() }
+    let model = try XCTUnwrap(presenter.model)
+    func chord(_ keyCode: Int, _ character: String, _ flags: NSEvent.ModifierFlags) -> KeyChord {
+      KeyChord(keyCode: keyCode, flags: flags, unshifted: character)!
+    }
+    let capsLock: NSEvent.ModifierFlags = [.command, .option, .capsLock]
+    XCTAssertTrue(presenter.handleBoxKey(chord(kVK_ANSI_C, "C", capsLock), in: window))
+    XCTAssertTrue(presenter.handleBoxKey(chord(kVK_ANSI_W, "w", [.command, .option]), in: window))
+    XCTAssertTrue(presenter.handleBoxKey(chord(kVK_ANSI_R, "R", capsLock), in: window))
+    XCTAssertEqual([model.caseSensitive, model.wholeWord, model.regex], [true, true, true])
+    XCTAssertFalse(
+      presenter.handleBoxKey(chord(kVK_ANSI_C, "c", [.command, .option, .shift]), in: window))
+    XCTAssertFalse(presenter.handleBoxKey(chord(kVK_ANSI_C, "c", [.command, .option]), in: nil))
+    XCTAssertTrue(model.caseSensitive)
   }
 }

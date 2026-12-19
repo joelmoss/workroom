@@ -221,6 +221,16 @@ struct FileTextView: NSViewRepresentable {
     guard let layoutManager else { return }
     let text = textView.textStorage.string as NSString
     let lines = layoutManager.lineCount
+    if reveal.lineFeedsOnly {
+      guard lines > 0 else { return }
+      let range = lineFeedSelection(reveal, in: text)
+      guard let line = layoutManager.textLineForOffset(range.location) else { return }
+      textView.selectionManager.setSelectedRange(range)
+      textView.scrollToRange(range, center: true)
+      container.caretProbe?.report(
+        line: line.index + 1, column: range.location - line.range.location + 1)
+      return
+    }
     guard
       let caret = clamped(
         reveal, lineCount: lines,
@@ -256,6 +266,39 @@ struct FileTextView: NSViewRepresentable {
     let line = min(max(reveal.line, 1), lineCount)
     let column = min(max(reveal.column ?? 1, 1), lineLength(line - 1) + 1)
     return (line, column)
+  }
+
+  /// What placing `reveal` selects when it counts lines by line feeds alone, as git does (#904):
+  /// a CR, U+2028, U+2029 or NEL ends an editor line but not a git one, so the editor's line
+  /// numbers can't find it. One pass over `text` up to the end of the line asked for. A line past
+  /// the end is the last line, and the column and length stay within the line, before its CRLF.
+  nonisolated static func lineFeedSelection(_ reveal: FileReveal, in text: NSString) -> NSRange {
+    let length = text.length
+    let target = max(reveal.line, 1) - 1
+    var feeds = 0
+    var lineStart = 0
+    var lineEnd: Int?
+    let chunk = 4096
+    withUnsafeTemporaryAllocation(of: unichar.self, capacity: chunk) { buffer in
+      var at = 0
+      scan: while at < length {
+        let count = min(chunk, length - at)
+        text.getCharacters(buffer.baseAddress!, range: NSRange(location: at, length: count))
+        for index in 0..<count where buffer[index] == 0x0A {
+          if feeds == target {
+            lineEnd = at + index
+            break scan
+          }
+          feeds += 1
+          lineStart = at + index + 1
+        }
+        at += count
+      }
+    }
+    var end = lineEnd ?? length
+    if end > lineStart, text.character(at: end - 1) == 0x0D { end -= 1 }
+    let location = lineStart + min(max((reveal.column ?? 1) - 1, 0), end - lineStart)
+    return NSRange(location: location, length: max(0, min(reveal.length ?? 0, end - location)))
   }
 
   /// The length of the line at `range` in `text` without its line break.
