@@ -535,6 +535,9 @@ final class RunCommandTests: XCTestCase {
 
     store.restartRunCommand(for: t)
     XCTAssertFalse(view.closesRunOnKeyPress, "delivered, still waiting for the next status")
+    store.applyRunStatus("exited 0 1", for: t)  // a reconnect's snapshot of the previous launch
+    XCTAssertFalse(view.closesRunOnKeyPress, "the old exit cannot bring the prompt back")
+    XCTAssertTrue(store.runCommand.isRunCommandRunning(for: t.id))
     store.applyRunStatus("stopped 2", for: t)
     XCTAssertTrue(view.closesRunOnKeyPress)
 
@@ -544,6 +547,31 @@ final class RunCommandTests: XCTestCase {
     }
     store.restartRunCommand(for: t)
     XCTAssertTrue(view.closesRunOnKeyPress, "an unconfirmed restart restores the prompt")
+  }
+
+  func testUnconfirmedRestartRestoresThePromptInTheWindowThatTookTheRun() throws {
+    let projects = [project("/a", workrooms: ["main"])]
+    let runs = RunCommands()
+    let origin = makeStore(projects, runCommands: runs)
+    let destination = makeStore(projects, runCommands: runs)
+    let window = NSWindow()
+    WindowRegistry.shared.register(window: window, store: destination)
+    registeredWindows.append(window)
+    runs.setRunConfig(RunConfig(command: "bin/dev", autoRun: false), forProject: "/a")
+    let t = target(origin, "/a", "main")
+    origin.startRunCommand(for: t)
+    let tab = try XCTUnwrap(origin.runCommand.runTabID(for: t.id))
+    origin.applyRunStatus("stopped 1", for: t)
+    origin.runCommand.signalSupervisorForTesting = { [weak origin] _, _ in
+      origin?.moveWorkroom(.workroom(project: "/a", name: "main"), to: destination)
+      return .unknown("no answer")
+    }
+
+    origin.restartRunCommand(for: t)
+
+    XCTAssertNil(origin.runCommand.runStates[t.id])
+    XCTAssertEqual(destination.runCommand.runStates[t.id], .stopped(tab: tab))
+    XCTAssertEqual(runView(destination, t)?.closesRunOnKeyPress, true)
   }
 
   func testGracefulRestartReplacesTabAfterExit() {
@@ -1966,6 +1994,20 @@ final class RunCommandTests: XCTestCase {
     XCTAssertEqual(store.runCommand.runStates[t.id], .stopped(tab: tab.id))
     XCTAssertTrue(store.runToastItems.isEmpty)
     XCTAssertTrue(signals.isEmpty, "nothing was started or signalled")
+  }
+
+  func testUnconfirmedRestartDoesNotTurnALostSessionNoticeIntoAClosePrompt() throws {
+    let store = makeStore([project("/a", workrooms: ["main"])])
+    let t = target(store, "/a", "main")
+    let tab = restoredRun(store, t)
+    store.terminals.onEvent?(.runSessionGone(t.id, tab.id))
+    let view = try XCTUnwrap(runView(store, t))
+    store.runCommand.signalSupervisorForTesting = { _, _ in .unknown("no answer") }
+
+    store.restartRunCommand(for: t)
+
+    XCTAssertEqual(store.runCommand.runStates[t.id], .stopped(tab: tab.id))
+    XCTAssertFalse(view.closesRunOnKeyPress)
   }
 
   /// Gone matters only for a run that has not reported since it was reattached: a run that was

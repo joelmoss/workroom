@@ -651,20 +651,27 @@ extension AppStore {
       // Show "Restarting…" even if the prior run auto-hid.
       runCommand.runningToastAutoHidden.remove(target.id)
       runCommand.signalSupervisor(.restart, for: target.id) { [weak self] outcome in
-        guard let self, self.runCommand.runStates[target.id]?.tab == tab else { return }
+        // A move hands the pending restart to the window that took this exact tab.
+        let moved = self?.runCommand.runTabID(for: target.id) != tab
+        guard let owner = moved ? WindowRegistry.shared.ownerOf(tabID: tab) : self,
+          owner.runCommand.runTabID(for: target.id) == tab
+        else { return }
+        let runs = owner.runCommand
         switch outcome {
         case .delivered:
-          // Its next status is a fresh run's: let the same line apply again.
-          self.runCommand.lastRunStatus[target.id] = nil
-        case .gone:
-          self.respawnRunCommand(replacing: tab, for: target)  // supervisor gone → fresh session
-        case .unknown(let reason):
-          if case .restarting = self.runCommand.runStates[target.id] {
-            self.runCommand.runStates[target.id] = before
-            self.runCommand.setRunStoppedAwaitingClose(
-              wasAwaitingClose, tab: tab, target: target.id)
+          // A running report can repeat. Keep a stopped run's last line, though: a reconnect
+          // can replay it before the supervisor starts again. New exits carry a new launch number.
+          if case .running = before, case .restarting = runs.runStates[target.id] {
+            runs.lastRunStatus[target.id] = nil
           }
-          self.runSignalUnconfirmed(targetID: target.id, reason: reason)
+        case .gone:
+          owner.respawnRunCommand(replacing: tab, for: target)  // supervisor gone → fresh session
+        case .unknown(let reason):
+          if case .restarting = runs.runStates[target.id] {
+            runs.runStates[target.id] = before
+            runs.setRunStoppedAwaitingClose(wasAwaitingClose, tab: tab, target: target.id)
+          }
+          owner.runSignalUnconfirmed(targetID: target.id, reason: reason)
         }
       }
     case .armed, .none:
