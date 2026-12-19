@@ -642,6 +642,11 @@ extension AppStore {
     switch runCommand.runStates[target.id] {
     case .running(let tab, _), .restarting(let tab), .stopped(let tab):
       let before = runCommand.runStates[target.id]
+      // A key at the old prompt would quit the supervisor before its next status arrives.
+      // Remember the prompt itself: a stopped tab showing a lost-session notice has none.
+      let view = terminals.view(forTab: tab, inTarget: target.id)
+      let wasAwaitingClose = view?.runStoppedAwaitingClose == true
+      view?.runStoppedAwaitingClose = false
       runCommand.runStates[target.id] = .restarting(tab: tab)  // status: stopping → running
       // Show "Restarting…" even if the prior run auto-hid.
       runCommand.runningToastAutoHidden.remove(target.id)
@@ -656,6 +661,8 @@ extension AppStore {
         case .unknown(let reason):
           if case .restarting = self.runCommand.runStates[target.id] {
             self.runCommand.runStates[target.id] = before
+            self.runCommand.setRunStoppedAwaitingClose(
+              wasAwaitingClose, tab: tab, target: target.id)
           }
           self.runSignalUnconfirmed(targetID: target.id, reason: reason)
         }

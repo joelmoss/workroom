@@ -294,6 +294,10 @@ final class WorkroomHandOverTests: XCTestCase {
 
     XCTAssertEqual(destination.runCommand.runStates[t.id], .stopped(tab: run.id))
     XCTAssertEqual(destination.runCommand.runOutcomes[t.id], .stoppedByUser)
+    XCTAssertEqual(destination.terminals.surface(run)?.closesRunOnKeyPress, true)
+    destination.runCommand.signalSupervisorForTesting = { _, _ in .delivered }
+    destination.restartRunCommand(for: t)
+    XCTAssertEqual(destination.terminals.surface(run)?.closesRunOnKeyPress, false)
   }
 
   /// Of two run tabs for one workroom, the running one stays and a stopped one closes (Q12).
