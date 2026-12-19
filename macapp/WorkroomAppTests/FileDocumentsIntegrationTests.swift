@@ -948,6 +948,147 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     }
   }
 
+  // MARK: Auto save (#931)
+
+  func testAutoSaveIsOffWithADefaultDelayOfOneSecond() {
+    Defaults.reset(.editorAutoSave, .editorAutoSaveDelay)
+    XCTAssertEqual(FileAutoSave.current, FileAutoSave(mode: .off, delay: .milliseconds(1000)))
+  }
+
+  /// After Delay waits for the delay after the last edit, not the first, and saves once.
+  func testAfterDelaySavesOncePausedAfterTheLastEdit() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    documents.autoSave = FileAutoSave(mode: .afterDelay, delay: .seconds(2))
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "1")
+    try await Task.sleep(for: .seconds(1))
+    document.edit(in: NSRange(location: 0, length: 0), with: "2")
+    try await Task.sleep(for: .milliseconds(1500))
+    XCTAssertEqual(try disk("a.txt", in: root), "one\n", "the first edit's wait moved on")
+    XCTAssertTrue(document.isDirty)
+
+    let clean = await waitUntil { await !document.isDirty }
+    XCTAssertTrue(clean)
+    XCTAssertEqual(try disk("a.txt", in: root), "21one\n")
+    XCTAssertEqual(documents.saveCount(document.key), 1)
+  }
+
+  /// An auto save while typing spares the caret's line; an explicit save applies the rules in
+  /// full.
+  func testAfterDelaySparesTheCaretLine() async throws {
+    Defaults[.editorTrimTrailingWhitespace] = true
+    Defaults[.editorInsertFinalNewline] = true
+    defer { Defaults.reset(.editorTrimTrailingWhitespace, .editorInsertFinalNewline) }
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("a  \nb  ".utf8)], route: .local)
+    documents.autoSave = FileAutoSave(mode: .afterDelay, delay: .milliseconds(200))
+    let document = await open("a.txt", documents, root, location)
+    let view = View(document)
+    document.edit(in: NSRange(location: 0, length: 0), with: "x")
+    view.textView.selectionManager.setSelectedRange(NSRange(location: 4, length: 0))
+
+    let clean = await waitUntil { await !document.isDirty }
+    XCTAssertTrue(clean)
+    XCTAssertEqual(try disk("a.txt", in: root), "xa  \nb\n")
+    XCTAssertEqual(document.text as String, "xa  \nb\n")
+
+    document.edit(in: NSRange(location: 0, length: 0), with: "y")
+    await saved(document)
+    XCTAssertEqual(try disk("a.txt", in: root), "yxa\nb\n")
+  }
+
+  func testAutoSaveSkipsAFileChangedOnDisk() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("one\n".utf8)], route: .local)
+    let document = await open("a.txt", documents, root, location)
+    document.edit(in: NSRange(location: 0, length: 0), with: "1")
+    try write("other\n", to: "a.txt", in: root)
+    await document.checkDisk()
+    guard case .changed = document.disk else {
+      return XCTFail("changed on disk: \(document.disk)")
+    }
+
+    // On only now, so the first edit's timer can't race the check.
+    documents.autoSave = FileAutoSave(mode: .afterDelay, delay: .milliseconds(200))
+    document.edit(in: NSRange(location: 0, length: 0), with: "2")
+    try await Task.sleep(for: .milliseconds(600))
+    XCTAssertEqual(try disk("a.txt", in: root), "other\n")
+    XCTAssertTrue(document.isDirty)
+  }
+
+  func testFocusAndWindowTriggersFollowTheMode() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("a\n".utf8), "b.txt": Data("b\n".utf8)], route: .local)
+    let a = await open("a.txt", documents, root, location)
+    let b = await open("b.txt", documents, root, location)
+
+    documents.autoSave = FileAutoSave(mode: .onWindowChange, delay: .seconds(1))
+    for document in [a, b] { document.edit(in: NSRange(location: 0, length: 0), with: "1") }
+    a.autoSave(.focusChange)
+    await a.saveSettled()
+    XCTAssertTrue(a.isDirty, "On Window Change doesn't save on a focus change")
+    XCTAssertEqual(try disk("a.txt", in: root), "a\n")
+    documents.autoSaveAll(.windowChange)
+    await a.saveSettled()
+    await b.saveSettled()
+    XCTAssertFalse(a.isDirty)
+    XCTAssertFalse(b.isDirty)
+    XCTAssertEqual(try disk("a.txt", in: root), "1a\n")
+    XCTAssertEqual(try disk("b.txt", in: root), "1b\n")
+
+    documents.autoSave.mode = .onFocusChange
+    a.edit(in: NSRange(location: 0, length: 0), with: "2")
+    a.autoSave(.focusChange)
+    await a.saveSettled()
+    XCTAssertFalse(a.isDirty)
+    XCTAssertEqual(try disk("a.txt", in: root), "21a\n")
+
+    a.edit(in: NSRange(location: 0, length: 0), with: "3")
+    documents.autoSave = FileAutoSave(mode: .afterDelay, delay: .seconds(60))
+    documents.autoSaveAll(.windowChange)
+    await a.saveSettled()
+    XCTAssertTrue(a.isDirty, "After Delay doesn't save on a window change")
+    XCTAssertEqual(try disk("a.txt", in: root), "21a\n")
+  }
+
+  func testOnFocusChangeCloseSavesWithoutAsking() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("a\n".utf8)], route: .local)
+    documents.autoSave = FileAutoSave(mode: .onFocusChange, delay: .seconds(1))
+    let a = await open("a.txt", documents, root, location)
+    a.edit(in: NSRange(location: 0, length: 0), with: "1")
+    var asked: [FileCloseGuard.Question] = []
+    let closes = await FileCloseGuard.resolve([.init(document: a)], documents: documents) {
+      asked.append($0)
+      return .cancel
+    }
+    XCTAssertTrue(closes)
+    XCTAssertEqual(asked, [])
+    XCTAssertEqual(try disk("a.txt", in: root), "1a\n")
+  }
+
+  /// The negative control for a close's saves: a question up holds auto save off, so Don't Save
+  /// still discards.
+  func testAutoSaveHoldsOffWhileACloseAsks() async throws {
+    let (documents, root, location) = try await documents(
+      ["a.txt": Data("a\n".utf8)], route: .local)
+    documents.autoSave = FileAutoSave(mode: .onFocusChange, delay: .seconds(1))
+    let a = await open("a.txt", documents, root, location)
+    a.edit(in: NSRange(location: 0, length: 0), with: "1")
+    let discarding = await FileCloseGuard.decide(
+      [.init(document: a)], for: .delete(project: false)
+    ) { _ in
+      XCTAssertTrue(a.isClosing)
+      a.autoSave(.focusChange)
+      XCTAssertFalse(a.isSaving)
+      return .dontSave
+    }
+    XCTAssertEqual(discarding, [a.key])
+    XCTAssertFalse(a.isClosing)
+    XCTAssertEqual(try disk("a.txt", in: root), "a\n")
+  }
+
   // MARK: Changes on disk (#897)
 
   private func write(_ text: String, to path: String, in root: URL) throws {

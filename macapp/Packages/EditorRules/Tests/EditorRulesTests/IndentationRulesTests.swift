@@ -168,4 +168,16 @@ struct SaveRulesTests {
   func off() {
     #expect(SaveRules(false, false).edits(for: "a  ").isEmpty)
   }
+
+  @Test("A caret's line keeps its trailing whitespace, and a caret at the end gets no newline")
+  func editsSpareCaretLinesAndAnEndCaret() {
+    let rules = SaveRules(true, true)
+    let text = "a  \nb  \nc  "
+    func saved(_ carets: [Int]) -> String {
+      SaveRules.applying(rules.edits(for: text, keepingLinesAt: carets), to: text)
+    }
+    #expect(saved([5]) == "a\nb  \nc\n")
+    #expect(saved([11]) == "a\nb\nc  ")
+    #expect(saved([]) == "a\nb\nc\n")
+  }
 }

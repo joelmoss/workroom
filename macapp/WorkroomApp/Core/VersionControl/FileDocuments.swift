@@ -1,4 +1,5 @@
 import AppKit
+import Defaults
 import EditorRules
 import SyntaxHighlighting
 import TextEngine
@@ -30,6 +31,7 @@ final class FileDocuments {
   static let shared: FileDocuments = {
     let documents = FileDocuments(backups: FileBackupStore.forCurrentEnvironment)
     if documents.backups != nil { LaunchBackups.start(documents) }
+    documents.followAutoSaveSettings()
     return documents
   }()
 
@@ -49,6 +51,37 @@ final class FileDocuments {
   @ObservationIgnored private var documents: [Key: FileDocument] = [:]
   /// Keys by last use, oldest first.
   @ObservationIgnored private var used: [Key] = []
+
+  // MARK: Auto save (#931)
+
+  /// When documents save without ⌘S: `shared` follows Settings ▸ Editor's Auto Save, tests set it
+  /// themselves, and any other instance leaves it off.
+  @ObservationIgnored var autoSave = FileAutoSave.off
+  @ObservationIgnored private var autoSaveWatch: Task<Void, Never>?
+  @ObservationIgnored private var windowObservers: [NSObjectProtocol] = []
+
+  /// Keeps `autoSave` to the preferences, and saves on every window or app change for the modes
+  /// that do.
+  func followAutoSaveSettings() {
+    autoSave = .current
+    autoSaveWatch = Task { @MainActor [weak self] in
+      for await _ in Defaults.updates([.editorAutoSave, .editorAutoSaveDelay], initial: false) {
+        self?.autoSave = .current
+      }
+    }
+    let center = NotificationCenter.default
+    let names = [NSWindow.didResignMainNotification, NSApplication.didResignActiveNotification]
+    windowObservers = names.map { name in
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.autoSaveAll(.windowChange) }
+      }
+    }
+  }
+
+  /// Auto saves every dirty document that `trigger` saves in the current mode.
+  func autoSaveAll(_ trigger: FileAutoSave.Trigger) {
+    for document in documents.values where document.isDirty { document.autoSave(trigger) }
+  }
 
   /// Whether the file's buffer has unsaved changes.
   func isDirty(_ key: Key) -> Bool { dirtyKeys.contains(key) }
@@ -579,8 +612,8 @@ final class FileDocument {
   private(set) var conflict: String?
   /// The grammar that colours it, from its path or else its shebang; nil leaves it plain.
   private(set) var grammar: GrammarID?
-  /// A close is asking about it (`FileCloseGuard`), which shows its own "changed on disk"
-  /// question: its tabs don't show theirs meanwhile.
+  /// A close is asking about it or saving it for one (`FileCloseGuard`). It shows its own "changed
+  /// on disk" question, so its tabs don't show theirs, and auto save holds off meanwhile (#931).
   var isClosing = false
   /// How the file on disk stands against the buffer (#897): what its tabs' banners show.
   private(set) var disk: Disk = .inStep {
@@ -637,6 +670,13 @@ final class FileDocument {
   @ObservationIgnored private var saving: Task<Void, Never>?
   @ObservationIgnored private var writingRevision: Int?
   @ObservationIgnored private var pendingSave: TextSnapshot?
+  /// The caret offsets whose lines the pending save's rules spare (#931); nil applies the rules
+  /// everywhere.
+  @ObservationIgnored private var pendingCarets: [Int]?
+  /// After Delay's timer (#931): one per burst of typing, which sleeps until the last edit's wait
+  /// runs out.
+  @ObservationIgnored private var autoSaving: Task<Void, Never>?
+  @ObservationIgnored private var lastEdit = ContinuousClock.now
   /// Bumped by each save that lands: a read begun before one is stale.
   @ObservationIgnored private var saves = 0
   @ObservationIgnored private var hasRead = false
@@ -1298,6 +1338,7 @@ final class FileDocument {
       other.applyMirroredEdit(in: range, with: string)
     }
     edited(change: (range, (string as NSString).length))
+    scheduleAutoSave()
   }
 
   /// An edit made other than by typing in a view (a test, or a command): applied to the text and
@@ -1308,6 +1349,7 @@ final class FileDocument {
       view.textView?.applyMirroredEdit(in: range, with: string)
     }
     edited(change: (range, (string as NSString).length))
+    scheduleAutoSave()
   }
 
   /// `change`: the range replaced and its new length, or nil for an untracked edit.
@@ -1622,9 +1664,11 @@ final class FileDocument {
     let text: String
     let bytes: Data
 
-    nonisolated init(_ request: TextSnapshot, rules: SaveRules, bom: Bool) {
+    nonisolated init(
+      _ request: TextSnapshot, rules: SaveRules, bom: Bool, keepingLinesAt carets: [Int] = []
+    ) {
       let source = request.text as String
-      edits = rules.edits(for: source)
+      edits = rules.edits(for: source, keepingLinesAt: carets)
       text = edits.isEmpty ? source : SaveRules.applying(edits, to: source)
       var data = bom ? FileDocument.byteOrderMarkBytes : Data()
       data.append(contentsOf: text.utf8)
@@ -1643,12 +1687,21 @@ final class FileDocument {
   ///
   /// It reads the `.editorconfig` files again and applies their rules to the requested text
   /// (#900). If the buffer still holds that revision, its tabs show those edits as one undo step.
+  ///
+  /// `keepingCaretLines`: an auto save while typing (#931), whose rules spare the lines the
+  /// carets are on and add no line ending after a caret at the end.
   @discardableResult
-  func save(overwriting diskSHA256: String? = nil) -> Task<Void, Never>? {
+  func save(overwriting diskSHA256: String? = nil, keepingCaretLines: Bool = false)
+    -> Task<Void, Never>?
+  {
     guard isEditable else { return nil }
     if let saving {
       if diskSHA256 == nil, revision != (pendingSave?.revision ?? writingRevision) {
         pendingSave = TextSnapshot(self)
+        pendingCarets = keepingCaretLines ? caretOffsets : nil
+      } else if revision == pendingSave?.revision, !keepingCaretLines, diskSHA256 == nil {
+        // An explicit save of the queued revision applies the rules in full.
+        pendingCarets = nil
       }
       return saving
     }
@@ -1656,6 +1709,7 @@ final class FileDocument {
     let key = key
     let router = owner?.router ?? .shared
     pendingSave = TextSnapshot(self)
+    pendingCarets = keepingCaretLines ? caretOffsets : nil
     isSaving = true
     conflict = nil
     let task = Task { [weak self] in
@@ -1673,6 +1727,7 @@ final class FileDocument {
         self.saving = nil
         self.isSaving = false
         self.pendingSave = nil
+        self.pendingCarets = nil
         self.writingRevision = nil
         self.updateDirty(confirmedRevision: confirmedRevision)
         if self.checkAfterSave {
@@ -1691,6 +1746,57 @@ final class FileDocument {
     }
     saving = task
     return task
+  }
+
+  // MARK: Auto save (#931)
+
+  /// The mode Settings ▸ Editor's Auto Save is in for this document.
+  var autoSaveMode: FileAutoSave.Mode { owner?.autoSave.mode ?? .off }
+
+  /// Auto save (#931): saves the changes when Settings ▸ Editor's Auto Save saves on `trigger`.
+  /// Not a file changed or deleted on disk, one with a pending conflict, or one a close is asking
+  /// about.
+  func autoSave(_ trigger: FileAutoSave.Trigger) {
+    guard let owner, trigger.saves(in: owner.autoSave.mode),
+      owner.existingDocument(for: key) === self, isDirty, disk == .inStep, conflict == nil,
+      !isClosing, let task = save(keepingCaretLines: trigger == .delay)
+    else { return }
+    // A conflict the watch hadn't seen yet: its changed-on-disk bar stops the next auto save
+    // asking again.
+    Task { [weak self] in
+      await task.value
+      guard let self, self.conflict != nil else { return }
+      await self.checkDisk()
+    }
+  }
+
+  /// Starts After Delay's timer for a user's edit, or moves its end on.
+  private func scheduleAutoSave() {
+    guard owner?.autoSave.mode == .afterDelay else { return }
+    lastEdit = .now
+    guard autoSaving == nil else { return }
+    autoSaving = Task { [weak self] in
+      // A changed delay or mode applies when the timer next looks.
+      while let due = self?.autoSaveDue, due > .now {
+        guard (try? await Task.sleep(until: due, clock: .continuous)) != nil else { return }
+      }
+      guard let self else { return }
+      self.autoSaving = nil
+      self.autoSave(.delay)
+    }
+  }
+
+  /// The last edit plus the delay as it stands now; nil once the document has no owner.
+  private var autoSaveDue: ContinuousClock.Instant? { owner.map { lastEdit + $0.autoSave.delay } }
+
+  /// Where every view's carets and selection ends are, in UTF-16 offsets.
+  private var caretOffsets: [Int] {
+    views.flatMap { view -> [Int] in
+      guard let textView = view.textView else { return [] }
+      return textView.selectionManager.textSelections.flatMap {
+        [$0.range.location, $0.range.max]
+      }
+    }
   }
 
   /// The save rules' edits, made in the text and every view as one undo step. Each is its own
@@ -1746,7 +1852,9 @@ final class FileDocument {
     if candidate != pendingSave?.revision { ready = nil }
     if ready == nil { await refresh }
     guard isEditable, self.key == key, let request = pendingSave else { return false }
+    let carets = pendingCarets ?? []
     pendingSave = nil
+    pendingCarets = nil
     writingRevision = request.revision
     let prepared: PreparedSave
     if let ready {
@@ -1755,7 +1863,7 @@ final class FileDocument {
       let rules = EditorRulesResolver.saveRules(
         config: editorConfig, settings: EditorSettings.current)
       prepared = await Task.detached(priority: .userInitiated) { [byteOrderMark] in
-        PreparedSave(request, rules: rules, bom: byteOrderMark)
+        PreparedSave(request, rules: rules, bom: byteOrderMark, keepingLinesAt: carets)
       }.value
     }
     guard isEditable, self.key == key else { return false }
@@ -1870,6 +1978,9 @@ final class FileDocument {
   /// The document is let go: its parse stops, and its views stop mirroring.
   func close() {
     pendingSave = nil
+    pendingCarets = nil
+    autoSaving?.cancel()
+    autoSaving = nil
     backingUp?.cancel()
     backingUp = nil
     releaseSyntax()

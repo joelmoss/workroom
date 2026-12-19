@@ -174,6 +174,7 @@ A file you open to work on takes the keyboard, so you can start typing at once. 
 - A tab with unsaved changes shows a dot in place of its file icon.
 - The same file open in two tabs, splits or windows is one set of changes: an edit shows in each, and **Edit ▸ Undo** undoes the last edit whichever tab made it. Each view has its own cursor and scroll position. When you switch back to a recently used tab, Workroom can restore your selection and scroll position if the text hasn't changed.
 - A save keeps the file's line endings (LF or CRLF), whether it ends in a newline, and its permissions, except the setuid and setgid bits, which a save clears. It replaces the file in one step, so nothing ever reads a half-written file. It does not keep the file's owner, extended attributes or ACLs, and a file with hard links is replaced by a new file. A symbolic link stays a link, and the file it points to is saved.
+- Files can save on their own after a pause in typing, when a tab loses the keyboard, or when you switch window or app. See **Auto save** in [Settings ▸ Editor](settings.md#editor).
 - Saving never stops you typing. If a save takes a moment, three dots appear beside the file name in the pane’s title bar. If you edit the file and press <kbd>⌘S</kbd> again during a write, Workroom saves the newer changes once that write succeeds. Anything you type after the last <kbd>⌘S</kbd> stays unsaved.
 - If a save fails, a bar at the top of the tab says why, with **Retry**, and the changes stay unsaved. A workroom whose host is offline says **Couldn't save: host is offline**. Nothing is saved on its own when the host comes back.
 - If the file changed on disk since you opened it, Workroom asks before it saves. **Overwrite** replaces it with your changes; **Cancel** keeps editing.
@@ -245,6 +246,7 @@ The bar shows on every tab of the file, in any split or window, and a choice in 
 
 Workroom asks before anything drops changes you haven't saved: closing a tab, other tabs, all tabs or a window, closing a workroom, quitting, and deleting a workroom or project. It asks last, after any question about running processes, so your changes go only once the close, quit or delete is certain.
 
+- With **Auto save** set to **On Focus Change** in [Settings ▸ Editor](settings.md#editor), closing a tab or window saves its files instead of asking. It asks only about a file it couldn't save.
 - With one file, it asks **Save**, **Don't Save** or **Cancel**.
 - With two or more, one sheet lists them all, each with its path in the workroom: **Save All**, **Discard** or **Cancel**. <kbd>↩</kbd> is **Save All**, <kbd>⎋</kbd> is **Cancel** and <kbd>⌘D</kbd> is **Discard**. When you quit or delete a project, the files are grouped by workroom, and a workroom on a remote host shows its host.
 - **Save All** saves the files in order. If a file changed on disk since you opened it, it asks **Overwrite** or **Cancel** for that file. If any file isn't saved, nothing closes: the files that saved stay saved, and the sheet comes back with only the rest, each saying why.

@@ -131,7 +131,11 @@ public struct SaveRules: Equatable, Sendable {
 
   /// What a save changes in `text`, ascending and not overlapping: the spaces and tabs at the end
   /// of each line taken away, and a line ending added at the end, in the text's own.
-  public func edits(for text: String) -> [Edit] {
+  ///
+  /// Lines holding one of `offsets` (UTF-16 offsets of carets or selection ends) keep their
+  /// trailing whitespace, and a caret at the very end gets no line ending after it. This is what
+  /// an auto save while typing needs (#931).
+  public func edits(for text: String, keepingLinesAt offsets: [Int] = []) -> [Edit] {
     let string = text as NSString
     var edits: [Edit] = []
     if trimTrailingWhitespace {
@@ -145,7 +149,7 @@ public struct SaveRules: Equatable, Sendable {
         while trimmed > start, [0x20, 0x09].contains(string.character(at: trimmed - 1)) {
           trimmed -= 1
         }
-        if trimmed < contentsEnd {
+        if trimmed < contentsEnd, !offsets.contains(where: { start <= $0 && $0 <= contentsEnd }) {
           edits.append(
             Edit(range: NSRange(location: trimmed, length: contentsEnd - trimmed), string: ""))
         }
@@ -156,7 +160,9 @@ public struct SaveRules: Equatable, Sendable {
     // What the text ends with once trimmed: a last line of only spaces is gone by then.
     var end = string.length
     if let last = edits.last, NSMaxRange(last.range) == end { end = last.range.location }
-    if insertFinalNewline, end > 0, !Self.lineBreaks.contains(string.character(at: end - 1)) {
+    if insertFinalNewline, end > 0, !Self.lineBreaks.contains(string.character(at: end - 1)),
+      !offsets.contains(string.length)
+    {
       edits.append(
         Edit(range: NSRange(location: string.length, length: 0), string: lineEnding(of: string)))
     }

@@ -25,6 +25,8 @@ struct EditorSettingsPane: View {
   @Default(.editorTabWidth) private var tabWidth
   @Default(.editorTrimTrailingWhitespace) private var trimTrailingWhitespace
   @Default(.editorInsertFinalNewline) private var insertFinalNewline
+  @Default(.editorAutoSave) private var autoSave
+  @Default(.editorAutoSaveDelay) private var autoSaveDelay
 
   /// The monospaced families on this Mac, found off the main thread when the pane opens.
   @State private var families: [String] = []
@@ -32,6 +34,9 @@ struct EditorSettingsPane: View {
   /// loses focus, as Settings ▸ Terminal's does.
   @State private var sizeDraft: Double = 13
   @FocusState private var sizeFieldFocused: Bool
+  /// What the Delay field holds while it is being typed in, committed as the Size field's is.
+  @State private var delayDraft = FileAutoSave.defaultDelay
+  @FocusState private var delayFieldFocused: Bool
 
   private var typography: EditorTypography {
     EditorTypography(
@@ -222,6 +227,48 @@ struct EditorSettingsPane: View {
 
       Section {
         VStack(alignment: .leading, spacing: Spacing.xs) {
+          Picker("Auto save", selection: $autoSave) {
+            ForEach(FileAutoSave.Mode.allCases) { Text($0.label).tag($0) }
+          }
+          .help("When file tabs save their changes without ⌘S.")
+          .accessibilityIdentifier("settings.control.editorAutoSave")
+          Text(autoSave.detail)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+
+        if autoSave == .afterDelay {
+          LabeledContent("Delay") {
+            HStack(spacing: Spacing.s) {
+              TextField("Delay", value: $delayDraft, format: .number.grouping(.never))
+                .labelsHidden()
+                .focused($delayFieldFocused)
+                .onSubmit(commitDelayDraft)
+                .onChange(of: delayFieldFocused) { _, focused in
+                  if !focused { commitDelayDraft() }
+                }
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: 64)
+                .help(
+                  "How long after you stop typing a file saves, in milliseconds, from 100 to "
+                    + "600,000."
+                )
+                .accessibilityIdentifier("settings.control.editorAutoSaveDelay")
+              Text("ms").foregroundStyle(.secondary)
+              Stepper("Delay", value: $autoSaveDelay, in: FileAutoSave.delayRange, step: 100)
+                .labelsHidden()
+                .accessibilityValue(Text("\(autoSaveDelay) milliseconds"))
+            }
+          }
+          .onChange(of: autoSaveDelay) { _, delay in delayDraft = delay }
+        }
+      } header: {
+        Text("Auto Save")
+      }
+
+      Section {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
           Picker("Open Markdown files as", selection: $markdownOpensPreview) {
             Text("Preview").tag(true)
             Text("Source").tag(false)
@@ -239,7 +286,17 @@ struct EditorSettingsPane: View {
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)
     .task { await loadFamilies() }
-    .onAppear { sizeDraft = typography.baseSize }
+    .onAppear {
+      sizeDraft = typography.baseSize
+      delayDraft = FileAutoSave.clampedDelay(autoSaveDelay)
+    }
+  }
+
+  /// The typed delay, clamped to the range.
+  private func commitDelayDraft() {
+    let committed = FileAutoSave.clampedDelay(delayDraft)
+    delayDraft = committed
+    if committed != autoSaveDelay { autoSaveDelay = committed }
   }
 
   /// The typed size, clamped to the range, rounded to a tenth of a point (what the field shows).
