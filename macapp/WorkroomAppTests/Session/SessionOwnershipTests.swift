@@ -8,7 +8,7 @@ final class PersistentSessionRoutingTests: XCTestCase {
   func testStartupWindowsShareBackendPreparation() async {
     let probeCount = Counter()
     let started = expectation(description: "first background probe")
-    let service = PersistentSessionService(
+    let service = LocalSessionControl(
       probe: {
         probeCount.add()
         if probeCount.count == 1 { started.fulfill() }
@@ -27,7 +27,7 @@ final class PersistentSessionRoutingTests: XCTestCase {
   @MainActor
   func testFailedStartupPreparationIsCachedForTheCooldown() async {
     let probeCount = Counter()
-    let service = PersistentSessionService(
+    let service = LocalSessionControl(
       probe: {
         probeCount.add()
         return .unhealthy(reason: "fixture failure")
@@ -45,7 +45,7 @@ final class PersistentSessionRoutingTests: XCTestCase {
   @MainActor
   func testTheDaemonProbeRunsOnceEvenWhenItAnswersNothing() {
     let probeCount = Counter()
-    let service = PersistentSessionService(
+    let service = LocalSessionControl(
       probe: {
         probeCount.add()
         return .unhealthy(reason: "hung")
@@ -66,7 +66,7 @@ final class PersistentSessionRoutingTests: XCTestCase {
   func testAFailedProbeIsRetriedAfterTheCooldown() async {
     let probeCount = Counter()
     var clock = 1000.0
-    let service = PersistentSessionService(
+    let service = LocalSessionControl(
       probe: {
         probeCount.add()
         if probeCount.count == 1 { return .unhealthy(reason: "transient") }
@@ -77,7 +77,7 @@ final class PersistentSessionRoutingTests: XCTestCase {
     XCTAssertFalse(service.isDaemonReady)
     XCTAssertEqual(probeCount.count, 1)
 
-    clock += PersistentSessionService.probeRetryInterval - 1
+    clock += LocalSessionControl.probeRetryInterval - 1
     XCTAssertFalse(service.isDaemonReady, "still inside the cooldown")
     XCTAssertEqual(probeCount.count, 1, "the cooldown is what keeps the main actor free")
 
@@ -105,7 +105,7 @@ final class PersistentSessionRoutingTests: XCTestCase {
     let probeCount = Counter()
     let released = DispatchSemaphore(value: 0)
     var clock = 1000.0
-    let service = PersistentSessionService(
+    let service = LocalSessionControl(
       probe: {
         probeCount.add()
         // Only the retries block. The first probe is synchronous, so waiting there would freeze
@@ -119,7 +119,7 @@ final class PersistentSessionRoutingTests: XCTestCase {
     XCTAssertFalse(service.isDaemonReady)
     XCTAssertEqual(probeCount.count, 1)
 
-    clock += PersistentSessionService.probeRetryInterval + 1
+    clock += LocalSessionControl.probeRetryInterval + 1
     XCTAssertFalse(service.isDaemonReady, "arms a retry, which has not answered yet")
 
     // Wait for that retry to actually be running: if the next read arrived first it would be
@@ -130,7 +130,7 @@ final class PersistentSessionRoutingTests: XCTestCase {
     }
     XCTAssertEqual(probeCount.count, 2, "the retry reached the probe")
 
-    clock += PersistentSessionService.probeRetryInterval + 1
+    clock += LocalSessionControl.probeRetryInterval + 1
     XCTAssertFalse(
       service.isDaemonReady, "the cooldown has lapsed again while the probe is still out")
 
@@ -149,7 +149,7 @@ final class PersistentSessionRoutingTests: XCTestCase {
   func testAStalledDaemonIsAskedOncePerCooldownDuringRestore() {
     let probes = Counter()
     var clock = 1000.0
-    let service = PersistentSessionService(
+    let service = LocalSessionControl(
       probe: { .ready(version: "protocol 1") },
       ownership: { _ in
         probes.add()
@@ -161,7 +161,7 @@ final class PersistentSessionRoutingTests: XCTestCase {
       XCTAssertTrue(service.willReplaceRestoredSession(UUID(), wasRestored: true))
     }
     XCTAssertEqual(probes.count, 1, "one timeout per window, not per pane")
-    clock += PersistentSessionService.probeRetryInterval + 1
+    clock += LocalSessionControl.probeRetryInterval + 1
     XCTAssertFalse(service.willReplaceRestoredSession(UUID(), wasRestored: true))
     XCTAssertEqual(probes.count, 2, "the recovered daemon can report a live session")
   }
@@ -172,7 +172,7 @@ final class PersistentSessionRoutingTests: XCTestCase {
   func testAHealthyAnswerIsNeverReprobed() {
     let probeCount = Counter()
     var clock = 1000.0
-    let service = PersistentSessionService(
+    let service = LocalSessionControl(
       probe: {
         probeCount.add()
         return .ready(version: "protocol 1")
@@ -180,7 +180,7 @@ final class PersistentSessionRoutingTests: XCTestCase {
       now: { clock })
 
     XCTAssertTrue(service.isDaemonReady)
-    clock += PersistentSessionService.probeRetryInterval * 10
+    clock += LocalSessionControl.probeRetryInterval * 10
     XCTAssertTrue(service.isDaemonReady)
     XCTAssertEqual(probeCount.count, 1)
   }

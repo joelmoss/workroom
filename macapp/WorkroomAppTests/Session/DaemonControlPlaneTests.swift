@@ -110,7 +110,7 @@ final class DaemonControlPlaneTests: XCTestCase {
       ttyDevice: listed.ttyDevice, workingDirectory: listed.workingDirectory, isAttached: false,
       metadata: listed.metadata)
     XCTAssertEqual(
-      PersistentSessionService.orphanedSessionIDs([detached], resolves: { _ in false }),
+      LocalSessionControl.orphanedSessionIDs([detached], resolves: { _ in false }),
       [identifier],
       "a detached session whose workroom is gone is not swept")
   }

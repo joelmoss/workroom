@@ -133,13 +133,6 @@ deferred (2026-10-05). Neither loses data from a single window.
 
 **Priority:** P2 (deferred in the #255 `/review`, D3, 2026-10-05)
 
-### Split PersistentSessionService (macapp, #591)
-
-After the shim retirement lands, split local session control from remote session registration
-and lifecycle ([architecture cleanup](docs/designs/architecture-cleanup-2026-11.md), row 3.7).
-[ADR 0006](docs/adr/0006-workroomwire-frozen-shim-until-2027.md) records the decision to retire
-the client after 37 days without a reported reattachment across Stable and Nightly.
-
 ### Automate the rest of §N's IO-layer checklist (macapp) — libghostty-bump follow-up, filed 2026-08-13
 
 **What:** the 1.3.2 bump added exactly one automated tripwire
