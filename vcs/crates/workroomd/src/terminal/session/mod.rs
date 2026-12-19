@@ -322,9 +322,6 @@ static TERMINATING: std::sync::RwLock<()> = std::sync::RwLock::new(());
 /// out of the store so no store lock is held while any of them is touched.
 type SessionParts = (Arc<Pty>, Arc<Mutex<Shadow>>, Arc<Mutex<Attached>>);
 
-/// What a client said about a session (`Session::metadata`), as key and value pairs.
-type Metadata = Vec<(String, String)>;
-
 /// The metadata key for when a session was created, in milliseconds since the epoch, which orders
 /// sessions the app's layout does not name (#255). A hand-off carries it, so it never resets.
 pub const CREATED_KEY: &str = "created";
@@ -412,6 +409,8 @@ pub struct Foreground {
 
 pub struct Session {
     pub id: SessionId,
+    /// What `session.new` inherits from this shell. Older hand-offs may not carry it.
+    recipe: Option<Arc<Recipe>>,
     /// Shared with the session's reader thread, which outlives any one connection. The `Arc` is
     /// also what keeps the master descriptor open until that thread has finished with it, so
     /// killing a session cannot pull the fd out from under a read in progress.
@@ -662,10 +661,6 @@ pub struct SessionStore {
     socket: Arc<OnceLock<PathBuf>>,
     /// The thread that probes the clients that asked for it (#593), started by the first.
     keepalive: Arc<keepalive::Ticker>,
-    /// What each live session's shell was built from (`Recipe`), so the terminal API's
-    /// `session.new` (#693) builds a new session as its caller's was. Kept apart from the map, by
-    /// id, and only for sessions this program created: one a hand-off adopted has none.
-    recipes: Arc<Mutex<HashMap<SessionId, Arc<Recipe>>>>,
 }
 
 /// What a session's shell was built from, before `shell::invocation` added the shell

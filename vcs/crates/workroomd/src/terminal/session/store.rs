@@ -68,23 +68,9 @@ impl SessionStore {
             .find_map(|pid| shells.get(&pid).copied())
     }
 
-    /// Keeps what `id`'s shell was built from (#693), forgetting every session's that has ended.
-    pub fn remember_recipe(&self, id: SessionId, recipe: super::Recipe) {
-        let live: std::collections::HashSet<SessionId> =
-            lock_or_recover(&self.sessions).keys().copied().collect();
-        let mut recipes = lock_or_recover(&self.recipes);
-        recipes.retain(|kept, _| live.contains(kept));
-        if live.contains(&id) {
-            recipes.insert(id, Arc::new(recipe));
-        }
-    }
-
-    /// What `id`'s shell was built from, when this program created it and it is live.
+    /// What `id`'s shell was built from, if the live session has a recipe.
     pub fn recipe(&self, id: SessionId) -> Option<Arc<super::Recipe>> {
-        if !self.contains(id) {
-            return None;
-        }
-        lock_or_recover(&self.recipes).get(&id).cloned()
+        lock_or_recover(&self.sessions).get(&id)?.recipe.clone()
     }
 
     /// The live run sessions.
@@ -190,7 +176,7 @@ impl SessionStore {
     /// few when another process's pty wins macOS's `/dev/ptmx` race (`retry_ptmx_race`).
     #[cfg(any(test, feature = "test-support"))]
     pub fn create(&self, spec: SessionSpec<'_>) -> Result<SessionInfo, SessionError> {
-        self.create_then(spec, Ok)
+        self.create_then(spec, None, Ok)
     }
 
     /// Registers the initial client before the reader can drain and retire a short-lived command.
@@ -202,6 +188,7 @@ impl SessionStore {
     pub(crate) fn create_then<T>(
         &self,
         spec: SessionSpec<'_>,
+        recipe: Option<super::Recipe>,
         register: impl FnOnce(SessionInfo) -> Result<T, SessionError>,
     ) -> Result<T, SessionError> {
         let mut sessions = lock_or_recover(&self.sessions);
@@ -257,6 +244,7 @@ impl SessionStore {
                 resume
             });
         let session = Session {
+            recipe: recipe.map(Arc::new),
             resume: Arc::new(Mutex::new(resume)),
             id: spec.id,
             pty: Arc::new(pty),
