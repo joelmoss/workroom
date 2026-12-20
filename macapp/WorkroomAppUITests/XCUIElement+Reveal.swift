@@ -56,12 +56,13 @@ extension XCUIElement {
     let page = max(60, view.height * 0.8)
     func inView() -> Bool {
       guard exists else { return false }
-      if fullyVisible { return frame.minY >= view.minY && frame.maxY <= view.maxY }
-      let y = frame.midY
-      return y > view.minY && y < view.maxY
+      let row = frame
+      if fullyVisible { return row.minY >= view.minY && row.maxY <= view.maxY }
+      return row.midY > view.minY && row.midY < view.maxY
     }
     for sweep: CGFloat in [-1, 1] {
-      for _ in 0..<maxScrolls where !inView() {
+      for _ in 0..<maxScrolls {
+        if inView() { return true }
         var delta = sweep * page
         if exists {
           let row = frame
