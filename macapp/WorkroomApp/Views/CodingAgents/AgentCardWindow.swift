@@ -49,7 +49,7 @@ final class AgentCardWindowModel {
 /// Owns one Agents view's card window: shows it beside the row the presenter opened, sizes it to
 /// its card, and takes it away. The Agents view hands it the presenter's state as it changes.
 @MainActor
-final class AgentCardWindow {
+final class AgentCardWindow: NSObject {
   /// Every Agents view's card window, for the app's key monitor: ⌥ and Esc reach the presenters
   /// through here.
   private(set) static var live = WeakList<AgentCardWindow>()
@@ -84,6 +84,7 @@ final class AgentCardWindow {
   init(presenter: AgentCardPresenter, list: AgentsList) {
     self.presenter = presenter
     self.list = list
+    super.init()
     Self.live.insert(self)
     let center = NotificationCenter.default
     // Leaving the app (⌘Tab with the pointer in the card) may never say the pointer left: the
@@ -197,7 +198,48 @@ final class AgentCardWindow {
       visible: placement.visible)
     let margin = Self.shadowMargin
     panel.setFrame(frame.insetBy(dx: -margin, dy: -margin), display: true)
+    trackPointer(in: panel)
     if panel.alphaValue < 1, !fadingIn { fade(panel, to: 1, duration: 0.12) }
+  }
+
+  // The panel never becomes key. Track the card itself, excluding the transparent shadow, even
+  // when SwiftUI misses the hover as the pointer crosses from the row into this window.
+  private var cardArea: NSTrackingArea?
+  private var pointerInside = false
+
+  private func trackPointer(in panel: AgentCardPanel) {
+    guard let content = panel.contentView else { return }
+    let margin = Self.shadowMargin
+    let rect = content.bounds.insetBy(dx: margin, dy: margin)
+    if cardArea?.rect != rect {
+      if let cardArea { content.removeTrackingArea(cardArea) }
+      let area = NSTrackingArea(
+        rect: rect, options: [.mouseEnteredAndExited, .activeAlways], owner: self)
+      content.addTrackingArea(area)
+      cardArea = area
+    }
+    // Moving or resizing the panel under a stationary pointer needn't send an enter or exit.
+    let point = content.convert(panel.mouseLocationOutsideOfEventStream, from: nil)
+    setPointerInside(rect.contains(point))
+  }
+
+  @objc(mouseEntered:) private func mouseEntered(with event: NSEvent) {
+    if event.trackingArea === cardArea { setPointerInside(true) }
+  }
+
+  @objc(mouseExited:) private func mouseExited(with event: NSEvent) {
+    if event.trackingArea === cardArea { setPointerInside(false) }
+  }
+
+  private func setPointerInside(_ inside: Bool) {
+    guard pointerInside != inside else { return }
+    pointerInside = inside
+    if inside {
+      presenter.pointerEnteredCard()
+    } else {
+      presenter.pointerLeftCard()
+    }
+    onPointerInCard(inside)
   }
 
   /// The Agents view went: the window goes with it.
@@ -232,10 +274,12 @@ final class AgentCardWindow {
     guard isShown, let panel else { return }
     isShown = false
     fadingIn = false
+    if let cardArea { panel.contentView?.removeTrackingArea(cardArea) }
+    cardArea = nil
+    setPointerInside(false)
     panel.parent?.removeChildWindow(panel)
     panel.orderOut(nil)
     panel.alphaValue = 0
-    onPointerInCard(false)
   }
 
   /// Row `id`'s place on screen, beside the sidebar: nil when it isn't on screen.
@@ -426,14 +470,6 @@ private struct AgentCardRoot: View {
       .clipShape(shape)
       .overlay(shape.strokeBorder(tokens.border, lineWidth: 1))
       .background { AgentCardShadow(shape: shape) }
-      .onHover { inside in
-        if inside {
-          presenter.pointerEnteredCard()
-        } else {
-          presenter.pointerLeftCard()
-        }
-        window.onPointerInCard(inside)
-      }
       .onGeometryChange(for: CGSize.self, of: \.size) { window.place($0) }
       .padding(AgentCardWindow.shadowMargin)
       .accessibilityElement(children: .contain)
