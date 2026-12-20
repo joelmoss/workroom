@@ -178,5 +178,8 @@ final class AgentCardUITests: XCTestCase {
         format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "terminal.tab.", "Login")
     )
     XCTAssertEqual(tabs.count, 0, "Allow only answers: it doesn't go to the terminal")
+
+    element("terminal.surface").coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).hover()
+    XCTAssertTrue(card.waitForNonExistence(timeout: 3), "leaving the row and card closes it")
   }
 }
