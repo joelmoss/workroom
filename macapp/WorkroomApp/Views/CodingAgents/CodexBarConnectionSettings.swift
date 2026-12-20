@@ -36,12 +36,18 @@ extension CodexBarConnection {
         let root = arguments.dropFirst(index + 1).first, root.hasPrefix("/"),
         !root.contains(":")
       else { return nil }
+      let environment = ProcessInfo.processInfo.environment
       if Defaults[.codexBarFixtureRoot] != root {
         Defaults[.codexBarFixtureRoot] = root
         Defaults[.codexBarExecutable] = nil
         Defaults[.usageSetupDismissed] = nil
+        // A fresh preview root is a first-time setup, so neither footer has been opted into yet.
+        // Other fixture launches persist the opt-ins they seed (`applyFixtureDefaults`), and the
+        // sandboxed UI-test runner cannot clear the app's preferences domain.
+        if environment["WR_DASHBOARD_FIXTURE"] == "preferences" {
+          Defaults.reset(.usageInWindowFooter, .usageInPaneFooter)
+        }
       }
-      let environment = ProcessInfo.processInfo.environment
       let preview = environment["WR_CODEXBAR_SETUP_CLI"].flatMap { path -> URL? in
         guard environment["WR_DASHBOARD_FIXTURE"] == "preferences",
           path.hasPrefix("/"),
