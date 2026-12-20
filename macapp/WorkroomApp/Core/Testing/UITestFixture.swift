@@ -656,11 +656,13 @@ import os
       if terminals.tabs(for: sender).isEmpty { _ = terminals.addTab(for: sender) }
       let receiving = terminals.tabs(for: receiver)[0]
       let sending = terminals.tabs(for: sender).last ?? receiving
+      // Sessions first, as a real pane has its session before Claude starts in it: a new session
+      // clears the tab's foreground (`TerminalState.sessionID`), agent included.
+      let receiverSession = terminals.assignFixtureSession(tab: receiving.id, target: receiver.id)
+      let senderSession = terminals.assignFixtureSession(tab: sending.id, target: sender.id)
       // The title Claude Code's shell integration sets, which latches the agent on its tab as a
       // real one does (`PaneLiveState`), so the marker names it as it would a real one.
       terminals.surface(sending)?.handleTitleChange("claude")
-      let receiverSession = terminals.assignFixtureSession(tab: receiving.id, target: receiver.id)
-      let senderSession = terminals.assignFixtureSession(tab: sending.id, target: sender.id)
       terminals.select(receiving.id, for: receiver)
       typeForever(into: receiverSession, by: senderSession)
     }

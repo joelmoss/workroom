@@ -64,14 +64,7 @@ final class CodexBarConnectionUITests: XCTestCase {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: root) }
     let app = XCUIApplication()
-    let suite = try XCTUnwrap(UserDefaults(suiteName: "com.developwithstyle.workroom.tests"))
-    let keys = ["usageInWindowFooter", "usageInPaneFooter"]
-    let previous = keys.map { suite.object(forKey: $0) }
-    defer {
-      app.terminate()
-      for (key, value) in zip(keys, previous) { suite.set(value, forKey: key) }
-    }
-    for key in keys { suite.removeObject(forKey: key) }
+    defer { app.terminate() }
     let fixture = try XCTUnwrap(
       Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh"))
     app.launchEnvironment["WR_CODEXBAR_SETUP_CLI"] = fixture.path
@@ -101,7 +94,8 @@ final class CodexBarConnectionUITests: XCTestCase {
       settings.buttons["dashboard.account.Codex Account 1"].waitForExistence(timeout: 10),
       "Codex Account 1 after detecting CodexBar")
     XCTAssertFalse(retry.exists)
-    for key in keys {
+    // The fresh setup root starts both opt-ins unset, so detection alone must leave them off.
+    for key in ["usageInWindowFooter", "usageInPaneFooter"] {
       let toggle = settings.descendants(matching: .any).matching(
         identifier: "settings.control.\(key)"
       ).firstMatch
