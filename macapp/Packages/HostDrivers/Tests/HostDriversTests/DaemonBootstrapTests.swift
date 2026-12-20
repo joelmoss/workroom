@@ -183,9 +183,10 @@ final class DaemonBootstrapTests: XCTestCase {
     XCTAssertNil(result)
     XCTAssertEqual(driver.commands, [])
 
-    XCTAssertEqual(
-      DaemonBootstrap.resumeHookOutcome(status: 1, output: "Error: unknown command"),
-      .failed("Error: unknown command"))
+    driver = StubDriver([.init(output: "Error: unknown command", status: 1)])
+    result = await DaemonBootstrap.syncResumeHook(
+      .install, host: host, driver: driver, socket: socket)
+    XCTAssertEqual(result, .failed("Error: unknown command"))
   }
 
   /// The Agents hooks plugin (#768, #769) on a host: installed and removed by the host's own
@@ -248,18 +249,25 @@ final class DaemonBootstrapTests: XCTestCase {
     XCTAssertNil(result)
     XCTAssertEqual(driver.commands, [])
 
+    let unsupported = "Error: unknown command \"agent-hooks\" for \"workroom\""
+    driver = StubDriver([.init(output: unsupported, status: 2), .init(output: "", status: 1)])
+    result = await DaemonBootstrap.syncAgentHooks(
+      .install, owner: .everyone, host: host, driver: driver, socket: socket)
+    XCTAssertEqual(result, .failed(unsupported))
     XCTAssertEqual(
-      DaemonBootstrap.agentHooksOutcome(
-        status: 2, output: "Error: unknown command \"agent-hooks\" for \"workroom\""),
-      .failed("Error: unknown command \"agent-hooks\" for \"workroom\""))
-    XCTAssertEqual(
-      DaemonBootstrap.agentHooksOutcome(status: 1, output: ""), .failed("agent-hooks exited 1"))
+      driver.commands, ["'\(binary)' 'agent-hooks' 'install' '--login-environment' '--json'"])
+    result = await DaemonBootstrap.syncAgentHooks(
+      .install, owner: app, host: host, driver: driver, socket: socket)
+    XCTAssertEqual(result, .failed("agent-hooks exited 1"))
+
     // A removal says which profiles it kept, and only those.
+    let removed =
+      #"{"ok":true,"profiles":[{"agent":"claude","path":"/r/.claude","state":"removed"},"#
+      + #"{"agent":"codex","path":"/r/.codex","state":"program-missing","kept":true}]}"#
+    result = await DaemonBootstrap.syncAgentHooks(
+      .remove, owner: app, host: host, driver: StubDriver([.init(output: removed)]), socket: socket)
     XCTAssertEqual(
-      DaemonBootstrap.agentHooksOutcome(
-        status: 0,
-        output: #"{"ok":true,"profiles":[{"agent":"claude","path":"/r/.claude","state":"removed"},"#
-          + #"{"agent":"codex","path":"/r/.codex","state":"program-missing","kept":true}]}"#),
+      result,
       .done([
         .init(agent: "claude", path: "/r/.claude", state: "removed"),
         .init(agent: "codex", path: "/r/.codex", state: "program-missing", kept: true),
@@ -294,8 +302,31 @@ final class DaemonBootstrapTests: XCTestCase {
     XCTAssertEqual(outcome.daemon, .current)
     XCTAssertEqual(
       outcome.workroomSkill, .failed("Error: unknown command \"skill\" for \"workroom\""))
-    XCTAssertEqual(
-      DaemonBootstrap.workroomSkillOutcome(status: 0, output: ""), .failed("skill exited 0"))
+    let empty = await DaemonBootstrap.syncWorkroomSkill(
+      .install, found: false, host: host, driver: StubDriver([.init(output: "")]), socket: socket)
+    XCTAssertEqual(empty, .failed("skill exited 0"))
+  }
+
+  func testInstallersRejectWrongOrMalformedReplies() async {
+    let profiles = #"{"ok":true,"profiles":[]}"#
+    let skills = #"{"ok":true,"skills":[]}"#
+    let malformed = #"{"ok":true,"profiles":["#
+    let driver = StubDriver([
+      .init(output: profiles), .init(output: skills), .init(output: malformed),
+      .init(output: profiles, status: 1),
+    ])
+    let skill = await DaemonBootstrap.syncWorkroomSkill(
+      .install, found: false, host: host, driver: driver, socket: socket)
+    XCTAssertEqual(skill, .failed(profiles))
+    let resume = await DaemonBootstrap.syncResumeHook(
+      .remove, host: host, driver: driver, socket: socket)
+    XCTAssertEqual(resume, .failed(skills))
+    let hooks = await DaemonBootstrap.syncAgentHooks(
+      .install, host: host, driver: driver, socket: socket)
+    XCTAssertEqual(hooks, .failed(malformed))
+    let unsuccessful = await DaemonBootstrap.syncResumeHook(
+      .install, host: host, driver: driver, socket: socket)
+    XCTAssertEqual(unsuccessful, .failed(profiles))
   }
 
   /// A container's skill is installed by its placed daemon, at the entrypoint.
