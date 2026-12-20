@@ -43,17 +43,23 @@ final class CodingAgentUsageUITests: XCTestCase {
     add(shot)
   }
 
+  private func openDiagnostics(in settings: XCUIElement) -> XCUIElement {
+    let diagnostics = settings.buttons["usage.diagnostics"]
+    XCTAssertTrue(diagnostics.waitForExistence(timeout: 5), "Diagnostics disclosure")
+    let form = settings.scrollViews.containing(.any, identifier: "usage.diagnostics").firstMatch
+    // A partly visible disclosure can put its centre on the window's resize border.
+    diagnostics.scrollIntoExistence(scrolling: form, fullyVisible: true)
+    diagnostics.click()
+    return form
+  }
+
   private func copyDiagnostics(in app: XCUIApplication) throws -> String {
     app.buttons["dashboard.settings"].click()
     let settings = app.windows["Settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5), "Usage settings")
-    let diagnostics = settings.buttons["usage.diagnostics"]
-    XCTAssertTrue(diagnostics.waitForExistence(timeout: 5), "Diagnostics disclosure")
-    diagnostics.scrollIntoView(in: app)
-    diagnostics.click()
+    let form = openDiagnostics(in: settings)
     let copy = settings.buttons["dashboard.copyDiagnostics"]
     XCTAssertTrue(copy.waitForExistence(timeout: 5), "Copy Diagnostics button")
-    let form = settings.scrollViews.containing(.any, identifier: "usage.diagnostics").firstMatch
     copy.scrollIntoExistence(scrolling: form, fullyVisible: true)
     copy.click()
     XCTAssertTrue(
@@ -96,12 +102,9 @@ final class CodingAgentUsageUITests: XCTestCase {
     XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings window")
     settings.buttons["settingsPane.agent"].click()
     settings.buttons["agent.usage"].click()
-    let diagnostics = settings.buttons["usage.diagnostics"]
-    diagnostics.scrollIntoView(in: app)
-    diagnostics.click()
+    let form = openDiagnostics(in: settings)
     let paused = settings.staticTexts["Paused after request 2"]
     XCTAssertTrue(paused.waitForExistence(timeout: 5), "Polling paused after request 2")
-    let form = settings.scrollViews.containing(.any, identifier: "usage.diagnostics").firstMatch
     settings.buttons["Advance one minute"].scrollIntoExistence(scrolling: form, fullyVisible: true)
     settings.buttons["Advance one minute"].click()
     XCTAssertTrue(paused.exists)

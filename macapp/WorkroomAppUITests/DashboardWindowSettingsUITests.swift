@@ -78,7 +78,8 @@ final class DashboardWindowSettingsUITests: XCTestCase {
     inspector.lifetime = .keepAlways
     add(inspector)
     let diagnostics = settings.buttons["usage.diagnostics"]
-    diagnostics.scrollIntoView(in: app)
+    let form = settings.scrollViews.containing(.any, identifier: "usage.diagnostics").firstMatch
+    diagnostics.scrollIntoExistence(scrolling: form, fullyVisible: true)
     let copy = settings.buttons["dashboard.copyDiagnostics"]
     let lastCheck = settings.descendants(matching: .any).matching(
       NSPredicate(format: "label BEGINSWITH 'Last check' OR value BEGINSWITH 'Last check'")

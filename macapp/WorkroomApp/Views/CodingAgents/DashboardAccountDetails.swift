@@ -26,6 +26,7 @@ struct DashboardAccountDetails: View {
   @Environment(\.themeTokens) private var tokens
   @Environment(\.openSettings) private var openSettings
   @Environment(\.dismiss) private var dismiss
+  @FocusState private var focused: Bool
   @State private var openedAt = Date()
   @State private var application: URL?
   @State private var openFailed = false
@@ -60,9 +61,18 @@ struct DashboardAccountDetails: View {
     .padding(Spacing.xl)
     .frame(width: width)
     .lineLimit(nil)
+    // Without keyboard navigation enabled, the buttons don't take focus and Escape can go to
+    // the terminal instead of closing the popover.
+    .focusable()
+    .focusEffectDisabled()
+    .focused($focused)
+    .onExitCommand { dismiss() }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("terminal.statusBar.codingAgentUsage.detail")
-    .onAppear { actions.opened?(entry.id) }
+    .onAppear {
+      focused = true
+      actions.opened?(entry.id)
+    }
     .task {
       #if DEBUG
         guard UITestFixture.scheduledDashboard == nil else { return }
