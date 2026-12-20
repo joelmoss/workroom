@@ -347,35 +347,8 @@ public enum DaemonBootstrap {
     case .remove: action = "remove"
     case .install: action = "install"
     }
-    let binary =
-      (driver as? any DaemonPlacingDriver)?.daemonPath(on: host)
-      ?? DaemonInstall.binary(besideSocket: socket)
-    do {
-      let stream = try await driver.exec(
-        [binary, "skill", action, "--login-environment", "--json"].map(PosixShell.quoted)
-          .joined(separator: " "),
-        on: host)
-      let answer = try await stream.communicate(nil, timeout: skillTimeout)
-      return workroomSkillOutcome(status: answer.status, output: answer.output)
-    } catch {
-      return .failed(error.localizedDescription)
-    }
-  }
-
-  /// What `workroom skill --json` answered: each coding agent's state, or why it didn't run. Anything a
-  /// login's startup printed ahead of the envelope is skipped.
-  static func workroomSkillOutcome(status: Int32, output: String) -> Outcome.WorkroomSkill {
-    struct Envelope: Decodable {
-      let ok: Bool
-      let skills: [Outcome.WorkroomSkill.Entry]?
-    }
-    let envelope = output.split(whereSeparator: \.isNewline).reversed().lazy
-      .compactMap { try? JSONDecoder().decode(Envelope.self, from: Data($0.utf8)) }.first
-    guard status == 0, let envelope, envelope.ok, let skills = envelope.skills else {
-      let said = output.trimmingCharacters(in: .whitespacesAndNewlines)
-      return .failed(said.isEmpty ? "skill exited \(status)" : said)
-    }
-    return .done(skills)
+    return await runInstaller(
+      .skill, action: action, timeout: skillTimeout, host: host, driver: driver, socket: socket)
   }
 
   /// Installs or removes Claude Code's resume hook (#828) in each Claude profile on the host with
@@ -394,35 +367,9 @@ public enum DaemonBootstrap {
     case .remove: action = "remove"
     case .install: action = "install"
     }
-    let binary =
-      (driver as? any DaemonPlacingDriver)?.daemonPath(on: host)
-      ?? DaemonInstall.binary(besideSocket: socket)
-    do {
-      let stream = try await driver.exec(
-        [binary, "resume-hook", action, "--login-environment", "--json"].map(PosixShell.quoted)
-          .joined(separator: " "),
-        on: host)
-      let answer = try await stream.communicate(nil, timeout: skillTimeout)
-      return resumeHookOutcome(status: answer.status, output: answer.output)
-    } catch {
-      return .failed(error.localizedDescription)
-    }
-  }
-
-  /// What `workroom resume-hook --json` answered: each profile's state, or why it didn't run.
-  /// Anything a login's startup printed ahead of the envelope is skipped.
-  static func resumeHookOutcome(status: Int32, output: String) -> Outcome.WorkroomSkill {
-    struct Envelope: Decodable {
-      let ok: Bool
-      let profiles: [Outcome.WorkroomSkill.Entry]?
-    }
-    let envelope = output.split(whereSeparator: \.isNewline).reversed().lazy
-      .compactMap { try? JSONDecoder().decode(Envelope.self, from: Data($0.utf8)) }.first
-    guard status == 0, let envelope, envelope.ok, let profiles = envelope.profiles else {
-      let said = output.trimmingCharacters(in: .whitespacesAndNewlines)
-      return .failed(said.isEmpty ? "resume-hook exited \(status)" : said)
-    }
-    return .done(profiles)
+    return await runInstaller(
+      .resumeHook, action: action, timeout: skillTimeout, host: host, driver: driver, socket: socket
+    )
   }
 
   /// How long an Agents hooks sync may go silent. `workroom agent-hooks` prints only once it is
@@ -454,36 +401,67 @@ public enum DaemonBootstrap {
     case .remove: action = "remove"
     case .install: action = "install"
     }
+    return await runInstaller(
+      .agentHooks, action: action, options: owner.arguments(removing: policy == .remove),
+      timeout: agentHooksTimeout, host: host, driver: driver, socket: socket)
+  }
+
+  private enum Installer: String {
+    case skill
+    case resumeHook = "resume-hook"
+    case agentHooks = "agent-hooks"
+
+    /// Decode only the field this command promises. A missing field is not an empty result.
+    func decode(_ line: Substring, using decoder: JSONDecoder) throws -> (
+      ok: Bool, entries: [Outcome.WorkroomSkill.Entry]?
+    ) {
+      struct Skills: Decodable {
+        let ok: Bool
+        let skills: [Outcome.WorkroomSkill.Entry]?
+      }
+      struct Profiles: Decodable {
+        let ok: Bool
+        let profiles: [Outcome.WorkroomSkill.Entry]?
+      }
+      let data = Data(line.utf8)
+      switch self {
+      case .skill:
+        let answer = try decoder.decode(Skills.self, from: data)
+        return (answer.ok, answer.skills)
+      case .resumeHook, .agentHooks:
+        let answer = try decoder.decode(Profiles.self, from: data)
+        return (answer.ok, answer.profiles)
+      }
+    }
+  }
+
+  private static func runInstaller(
+    _ command: Installer, action: String, options: [String] = [], timeout: TimeInterval,
+    host: HostID, driver: any HostDriver, socket: String
+  ) async -> Outcome.WorkroomSkill {
     let binary =
       (driver as? any DaemonPlacingDriver)?.daemonPath(on: host)
       ?? DaemonInstall.binary(besideSocket: socket)
     let arguments =
-      [binary, "agent-hooks", action] + owner.arguments(removing: policy == .remove)
-      + ["--login-environment", "--json"]
+      [binary, command.rawValue, action] + options + ["--login-environment", "--json"]
     do {
       let stream = try await driver.exec(
         arguments.map(PosixShell.quoted).joined(separator: " "), on: host)
-      let answer = try await stream.communicate(nil, timeout: agentHooksTimeout)
-      return agentHooksOutcome(status: answer.status, output: answer.output)
+      let answer = try await stream.communicate(nil, timeout: timeout)
+      // A login shell may print a greeting before the CLI's last JSON envelope.
+      if answer.status == 0 {
+        let decoder = JSONDecoder()
+        for line in answer.output.split(whereSeparator: \.isNewline).reversed() {
+          guard let result = try? command.decode(line, using: decoder) else { continue }
+          guard result.ok, let entries = result.entries else { break }
+          return .done(entries)
+        }
+      }
+      let said = answer.output.trimmingCharacters(in: .whitespacesAndNewlines)
+      return .failed(said.isEmpty ? "\(command.rawValue) exited \(answer.status)" : said)
     } catch {
       return .failed(error.localizedDescription)
     }
-  }
-
-  /// What `workroom agent-hooks --json` answered: each profile's state, or why it didn't run.
-  /// Anything a login's startup printed ahead of the envelope is skipped.
-  static func agentHooksOutcome(status: Int32, output: String) -> Outcome.WorkroomSkill {
-    struct Envelope: Decodable {
-      let ok: Bool
-      let profiles: [Outcome.WorkroomSkill.Entry]?
-    }
-    let envelope = output.split(whereSeparator: \.isNewline).reversed().lazy
-      .compactMap { try? JSONDecoder().decode(Envelope.self, from: Data($0.utf8)) }.first
-    guard status == 0, let envelope, envelope.ok, let profiles = envelope.profiles else {
-      let said = output.trimmingCharacters(in: .whitespacesAndNewlines)
-      return .failed(said.isEmpty ? "agent-hooks exited \(status)" : said)
-    }
-    return .done(profiles)
   }
 
   private static func prepare(
