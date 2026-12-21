@@ -679,10 +679,35 @@ extension HostConnectionManagerTests {
       _ = try await withTimeout(seconds: 2) { try await search.value }
       XCTFail("a cancelled search handed its handle to nobody")
     } catch { XCTAssertTrue(error is CancellationError) }
-    let deadline = Date().addingTimeInterval(2)
-    while stub.cancelled == 0, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+    try await stub.didCancel.arrived()
     XCTAssertEqual(stub.cancelled, 1)
+
+    // The same lease can still deliver a handle. Only its owner should cancel it.
+    let next = try await searcher.search(FileSearchQuery(text: "next"), onEvent: { _ in })
+    XCTAssertEqual(stub.cancelled, 1)
+    await next.cancel()
+    XCTAssertEqual(stub.cancelled, 2)
     await manager.disconnect(lease)
+  }
+
+  func testWatchReturningAfterDisconnectIsUnsubscribed() async throws {
+    let manager = HostConnectionManager()
+    let root = try remote()
+    let stub = SearchStub(holdsStart: true)
+    let lease = try await manager.connect(host: root.host) {
+      ConnectionFixture(fileService: { stub.provider(context: $0) })
+    }
+    let files = try await manager.files(context: FileContext(location: root, sharedLocation: nil))
+    let watch = Task { try await files.watch(root: root.path, onEvent: { _ in }) }
+    try await stub.started.arrived()
+    await manager.disconnect(lease)
+    await stub.release.open()
+    do {
+      _ = try await watch.value
+      XCTFail("returned a watch on a disconnected lease")
+    } catch { XCTAssertEqual(error as? HostConnectionError, .connectionLost) }
+    try await stub.didCancel.arrived()
+    XCTAssertEqual(stub.cancelled, 1)
   }
 }
 
@@ -694,6 +719,7 @@ private final class SearchStub: @unchecked Sendable {
   private var cancels = 0
   let holdsStart: Bool
   let started = ConnectionSignal()
+  let didCancel = ConnectionSignal()
   let release = ConnectionSignal()
 
   init(holdsStart: Bool = false) { self.holdsStart = holdsStart }
@@ -702,7 +728,16 @@ private final class SearchStub: @unchecked Sendable {
   var cancelled: Int { lock.withLock { cancels } }
 
   func record(_ query: FileSearchQuery) { lock.withLock { recorded.append(query) } }
-  func countCancel() { lock.withLock { cancels += 1 } }
+  func holdIfRequested() async {
+    guard holdsStart else { return }
+    await started.open()
+    await release.wait()
+  }
+
+  func countCancel() async {
+    lock.withLock { cancels += 1 }
+    await didCancel.open()
+  }
 
   func provider(context: FileContext, searchable: Bool = true) -> FileProviding {
     searchable
@@ -742,17 +777,17 @@ private struct SearchableFiles: FileProviding, FileSearching {
   func stat(path: String) async throws -> FileStat { .missing }
   func watch(root: String, onEvent: @escaping @Sendable (FileWatchEvent) -> Void) async throws
     -> FileWatchHandle?
-  { nil }
+  {
+    await stub.holdIfRequested()
+    return FileWatchHandle { await stub.countCancel() }
+  }
 
   func search(
     _ query: FileSearchQuery, onEvent: @escaping @Sendable (FileSearchEvent) -> Void
   ) async throws -> FileSearchHandle {
     stub.record(query)
-    if stub.holdsStart {
-      await stub.started.open()
-      await stub.release.wait()
-    }
-    return FileSearchHandle { stub.countCancel() }
+    await stub.holdIfRequested()
+    return FileSearchHandle { await stub.countCancel() }
   }
 }
 
