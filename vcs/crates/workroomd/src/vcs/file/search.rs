@@ -223,7 +223,7 @@ struct Matcher {
 enum Pattern {
     /// `-F`: the leftmost occurrence, by memmem over the line (lowercased when folding).
     Literal {
-        finder: memchr::memmem::Finder<'static>,
+        finder: Box<memchr::memmem::Finder<'static>>,
         fold: bool,
     },
     /// `-E`: the C library's POSIX regcomp/regexec, as git's, so the dialect is the system's POSIX
@@ -273,7 +273,7 @@ impl Matcher {
                 query.text.clone()
             };
             Pattern::Literal {
-                finder: memchr::memmem::Finder::new(needle.as_bytes()).into_owned(),
+                finder: Box::new(memchr::memmem::Finder::new(needle.as_bytes()).into_owned()),
                 fold,
             }
         };
