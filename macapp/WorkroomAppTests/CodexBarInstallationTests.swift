@@ -9,6 +9,15 @@ final class CodexBarInstallationTests: XCTestCase {
   private let root = FileManager.default.temporaryDirectory.appendingPathComponent(
     UUID().uuidString)
 
+  @MainActor
+  func testDevConnectsToCodexBarExceptInTestProcesses() {
+    let select = AppEnvironment.select
+    XCTAssertTrue(CodexBarConnection.usesLiveDashboard(in: select(false, false, false)))
+    XCTAssertFalse(CodexBarConnection.usesLiveDashboard(in: select(true, false, false)))
+    XCTAssertFalse(CodexBarConnection.usesLiveDashboard(in: select(false, true, false)))
+    XCTAssertNil(CodexBarConnection.live)
+  }
+
   override func setUpWithError() throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
   }

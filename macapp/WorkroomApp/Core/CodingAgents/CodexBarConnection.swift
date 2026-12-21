@@ -34,13 +34,17 @@ final class CodexBarConnection {
     return copy
   }
 
-  /// The live connection on a real Nightly build, never in a UI test fixture launch. Stable keeps
-  /// native usage until Nightly has run on CodexBar and the owner signs off.
-  static let nightly: CodexBarConnection? = {
-    guard ReleaseChannel.isNightlyBuild else { return nil }
+  /// Dev follows Nightly. Even tests exercising real bootstrap must not contact providers.
+  static func usesLiveDashboard(in environment: AppEnvironment) -> Bool {
     #if DEBUG
-      if UITestFixture.fixtureFlag { return nil }
+      !environment.isTestProcess
+    #else
+      ReleaseChannel.isNightlyBuild
     #endif
+  }
+
+  static let live: CodexBarConnection? = {
+    guard usesLiveDashboard(in: .current) else { return nil }
     return CodexBarConnection(
       selected: Defaults[.codexBarExecutable].map { URL(fileURLWithPath: $0) },
       saveSelection: { Defaults[.codexBarExecutable] = $0?.path },

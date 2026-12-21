@@ -525,7 +525,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
         return CodingAgentUsageMonitor(dashboardExecutable: URL(fileURLWithPath: path))
       }
     #endif
-    if let connection = CodexBarConnection.nightly {
+    if let connection = CodexBarConnection.live {
       let monitor = connected(to: connection) { installation in
         await CodexBarDashboard.collect(installation: installation)
       }
