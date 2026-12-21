@@ -183,6 +183,16 @@ class WatchTests(unittest.TestCase):
                 current = docs_snapshot([old, docs_job(11)], [cancelled, latest])
                 self.assertEqual(self.run_watch([current])[0], 1)
 
+    def test_same_head_cannot_link_runs_without_a_unique_pr_on_both_sides(self):
+        jobs = [docs_job(10, "CANCELLED"), docs_job(11)]
+        this_pr = [{"number": 1}]
+        both = [*this_pr, {"number": 2}]
+        for old, new in (([], []), ([], this_pr), (this_pr, []), (both, this_pr), (this_pr, both)):
+            with self.subTest(old=old, new=new):
+                runs = [docs_run(10, 260, "cancelled", pull_requests=old),
+                        docs_run(11, 261, "success", pull_requests=new)]
+                self.assertEqual(self.run_watch([docs_snapshot(jobs, runs)])[0], 1)
+
     def test_duplicate_matrix_jobs_or_missing_urls_cannot_clear_a_cancellation(self):
         old = docs_job(10, "CANCELLED")
         new = docs_job(11)

@@ -23,8 +23,9 @@ names a check that must register before success. Drafts do not wait for expected
 
 A label change can cancel the docs check and start another on the same commit. The watcher gives
 a cancellation 30 seconds for a replacement to register. `replaced` means GitHub Actions identifies
-a newer run of the same workflow and job on this PR head. The watcher follows that job instead.
-An unmatched cancellation still fails, and a later success never clears an earlier failure.
+a newer run of the same workflow and job on this PR head. Both runs must name this PR alone.
+If GitHub omits that information, the cancellation still fails. A later success never clears
+an earlier failure.
 
 ## Handling the result
 

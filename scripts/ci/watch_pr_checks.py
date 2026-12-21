@@ -70,8 +70,8 @@ def head_runs(snapshot):
                 or run["head_repository"]["full_name"] != snapshot["headRepository"]["nameWithOwner"]
                 or not run["workflow_id"] or not isinstance(run["run_number"], int)):
             continue
-        # GitHub can omit this association, for example after branch deletion.
-        if run["pull_requests"] and [pr["number"] for pr in run["pull_requests"]] != [int(number)]:
+        # One branch and commit can target multiple bases. Both runs must name this PR alone.
+        if [pr["number"] for pr in run["pull_requests"]] != [int(number)]:
             continue
         runs[run["html_url"]] = run
     return runs
