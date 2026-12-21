@@ -27,6 +27,49 @@ struct CodexBarDashboard: Decodable, Sendable {
     return (try? decode(Data(result.stdout.utf8)), installation.version)
   }
 
+  /// Remembers per executable build whether `dashboard` accepts `--all-accounts`. Released
+  /// 0.87.0 does not; later builds list it in `dashboard --help`. Never caches a failed probe.
+  actor Capabilities {
+    private var probed: [String: Bool] = [:]
+
+    func allAccounts(
+      _ installation: CodexBarInstallation, runner: some StatusCommandRunning, home: String
+    ) async -> Bool {
+      let key = installation.executable.path + "\0" + installation.version.dashboardDisplayVersion
+      if let known = probed[key] { return known }
+      let result = await runner.run(
+        installation.executable.path, ["dashboard", "--help"], in: home, timeout: 5)
+      guard result.ok, !result.stdoutTruncated else { return false }
+      let supported = result.stdout.split(whereSeparator: \.isWhitespace)
+        .contains { $0.hasPrefix("[--all-accounts") || $0 == "--all-accounts" }
+      probed[key] = supported
+      return supported
+    }
+  }
+
+  static let sharedCapabilities = Capabilities()
+
+  /// One background snapshot from a selected installation. Identity is always redacted: with
+  /// `--all-accounts` upstream then numbers the labels and replaces account errors with generic
+  /// text, so no email or provider message leaves CodexBar. Returns nil on any failure of the
+  /// whole run; per-account failures (expired or missing auth) stay as row errors.
+  static func collect(
+    installation: CodexBarInstallation,
+    runner: some StatusCommandRunning = StatusCommandRunner(maxBytes: 4 * 1024 * 1024),
+    capabilities: Capabilities = sharedCapabilities,
+    home: String = FileManager.default.homeDirectoryForCurrentUser.path
+  ) async -> Self? {
+    guard !Task.isCancelled else { return nil }
+    var args = ["dashboard", "--no-cost", "--identity", "redacted"]
+    if await capabilities.allAccounts(installation, runner: runner, home: home) {
+      args.append("--all-accounts")
+    }
+    guard !Task.isCancelled else { return nil }
+    let result = await runner.run(installation.executable.path, args, in: home, timeout: 30)
+    guard !Task.isCancelled, result.ok, !result.stdoutTruncated else { return nil }
+    return try? decode(Data(result.stdout.utf8))
+  }
+
   /// Decode each element in its own decoder so a failure consumes exactly that row. Keep the
   /// distinction between a rejected row and an empty array, especially for account inventories.
   private struct Row<Value: Decodable>: Decodable {

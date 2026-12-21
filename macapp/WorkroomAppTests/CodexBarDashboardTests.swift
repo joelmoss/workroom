@@ -1,4 +1,6 @@
 import Foundation
+import Synchronization
+import WorkroomSystem
 import XCTest
 
 @testable import Workroom
@@ -162,6 +164,86 @@ final class CodexBarDashboardTests: XCTestCase {
     XCTAssertEqual(snapshot.providers.last?.error?.code, 2)
   }
 
+  private func installation(_ version: String) throws -> CodexBarInstallation {
+    CodexBarInstallation(
+      executable: URL(fileURLWithPath: "/fake/\(UUID().uuidString)/codexbar"), source: .selected,
+      version: try XCTUnwrap(SemanticVersion(version)))
+  }
+
+  /// Redacted `--all-accounts` output as the pinned upstream builder shapes it: numbered labels,
+  /// generic account errors, and an expired and a missing login beside a healthy sibling.
+  static let expandedFixture = """
+    {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","staleAfterSeconds":180,
+     "host":{"codexBarVersion":"0.88.0","refreshIntervalSeconds":0,"usageBarsShowUsed":false},
+     "providers":[{"id":"codex","name":"Codex","enabled":true,"source":"oauth",
+      "display":{"sortKey":0},"identity":null,"windows":[{"kind":"session","usedPercent":12}],
+      "error":null,"updatedAt":"2026-07-16T11:59:00Z","accountsError":"Account list incomplete",
+      "accounts":[
+       {"id":"codex:a","label":"Account 1","active":true,"identity":null,
+        "windows":[{"kind":"session","usedPercent":12},{"kind":"weekly","usedPercent":40}],
+        "updatedAt":"2026-07-16T11:59:00Z"},
+       {"id":"codex:b","label":"Account 2","active":false,"identity":null,"windows":[],
+        "error":"Account usage unavailable"},
+       {"id":"codex:c","label":"Account 3","active":false,"windows":[],
+        "error":"Account usage unavailable"}]}]}
+    """
+
+  func testCapableBuildCollectsEveryAccountPrivatelyAndKeepsFailedSiblingsAsRowErrors()
+    async throws
+  {
+    let runner = DashboardRunner(help: "codexbar dashboard [--no-cost] [--all-accounts]")
+    let collected = await CodexBarDashboard.collect(
+      installation: try installation("0.88.0"), runner: runner,
+      capabilities: CodexBarDashboard.Capabilities(), home: "/tmp")
+    let snapshot = try XCTUnwrap(collected)
+    XCTAssertEqual(
+      runner.calls.last, ["dashboard", "--no-cost", "--identity", "redacted", "--all-accounts"])
+    let codex = try XCTUnwrap(snapshot.providers.first)
+    guard case .partial(let accounts) = codex.inventory else {
+      return XCTFail("An incomplete expanded list must not establish removal")
+    }
+    XCTAssertEqual(accounts.map(\.id), ["codex:a", "codex:b", "codex:c"])
+    XCTAssertEqual(accounts.first?.windows.compactMap(\.usedPercent), [12, 40])
+    XCTAssertNil(accounts.first?.error)
+    XCTAssertEqual(
+      accounts.dropFirst().map(\.error), ["Account usage unavailable", "Account usage unavailable"])
+    XCTAssertTrue(accounts.dropFirst().allSatisfy(\.windows.isEmpty))
+    XCTAssertTrue(accounts.allSatisfy { $0.identity?.accountEmail == nil })
+  }
+
+  func testReleasedBuildWithoutTheFlagUsesThePlainDashboardAndProbesOnce() async throws {
+    let runner = DashboardRunner(help: "codexbar dashboard [--pretty] [--no-cost]")
+    let capabilities = CodexBarDashboard.Capabilities()
+    let released = try installation("0.87.0")
+    for _ in 0..<2 {
+      let snapshot = await CodexBarDashboard.collect(
+        installation: released, runner: runner, capabilities: capabilities, home: "/tmp")
+      XCTAssertNotNil(snapshot)
+    }
+    XCTAssertEqual(
+      runner.calls,
+      [
+        ["dashboard", "--help"], ["dashboard", "--no-cost", "--identity", "redacted"],
+        ["dashboard", "--no-cost", "--identity", "redacted"],
+      ])
+  }
+
+  func testFailedOrTruncatedRunReportsNoSnapshot() async throws {
+    for result in [
+      CommandResult(stdout: "", stderr: "", exitCode: 1, timedOut: false),
+      CommandResult(
+        stdout: Self.expandedFixture, stderr: "", exitCode: 0, timedOut: false,
+        stdoutTruncated: true),
+      CommandResult(stdout: Self.expandedFixture, stderr: "", exitCode: 0, timedOut: true),
+    ] {
+      let runner = DashboardRunner(help: "", dashboard: result)
+      let snapshot = await CodexBarDashboard.collect(
+        installation: try installation("0.87.0"), runner: runner,
+        capabilities: CodexBarDashboard.Capabilities(), home: "/tmp")
+      XCTAssertNil(snapshot)
+    }
+  }
+
   func testRejectsUnknownSchemaBeforeInterpretingItsFieldsAndRejectsBrokenOutput() {
     XCTAssertThrowsError(try CodexBarDashboard.decode(Data(#"{"schemaVersion":2}"#.utf8))) {
       XCTAssertEqual($0 as? CodexBarDashboard.Failure, .unsupportedSchema(2))
@@ -169,5 +251,39 @@ final class CodexBarDashboardTests: XCTestCase {
     for json in ["not JSON", "{}", #"{"schemaVersion":1,"providers":[]}"#] {
       XCTAssertThrowsError(try CodexBarDashboard.decode(Data(json.utf8)))
     }
+  }
+}
+
+/// Answers `dashboard --help` with `help` and any other call with `dashboard`.
+private final class DashboardRunner: StatusCommandRunning, Sendable {
+  private let help: String
+  private let dashboard: CommandResult
+  private let recorded = Mutex<[[String]]>([])
+  var calls: [[String]] { recorded.withLock { $0 } }
+
+  init(
+    help: String,
+    dashboard: CommandResult = CommandResult(
+      stdout: CodexBarDashboardTests.expandedFixture, stderr: "", exitCode: 0, timedOut: false)
+  ) {
+    self.help = help
+    self.dashboard = dashboard
+  }
+
+  func run(_ executable: String, _ args: [String], in directory: String, timeout: TimeInterval)
+    async -> CommandResult
+  {
+    recorded.withLock { $0.append(args) }
+    guard args != ["dashboard", "--help"] else {
+      return CommandResult(stdout: help, stderr: "", exitCode: 0, timedOut: false)
+    }
+    return dashboard
+  }
+
+  func run(
+    _ executable: String, _ args: [String], in directory: String, timeout: TimeInterval,
+    environment: [String: String]
+  ) async -> CommandResult {
+    await run(executable, args, in: directory, timeout: timeout)
   }
 }

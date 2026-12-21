@@ -17,7 +17,10 @@ struct WindowFooter: View {
     let showsUsage = usage.showsWindowUsage(savedVisibility)
     HStack(spacing: 20) {
       // Every coding agent's usage, whatever is running (#480).
-      if let connection = CodexBarConnection.setup, savedVisibility != false {
+      if let connection = CodexBarConnection.setup,
+        connection !== CodexBarConnection.nightly || connection.installation == nil,
+        savedVisibility != false
+      {
         CodexBarSetupPrompt(connection: connection)
       } else if showsUsage {
         if usage.usesDashboard {

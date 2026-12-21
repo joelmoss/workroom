@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import Foundation
 
-/// Synthetic snapshots only. The current dashboard command can prompt and must stay one-shot.
+/// A single collection policy shared by all windows and panes.
 struct DashboardSource {
   enum Scope: Hashable {
     case all

@@ -1324,7 +1324,9 @@ private struct CodingAgentSettingsPane: View {
             row(.integrations)
           }
         case .usage:
-          if codingAgentUsage.usesDashboard || CodexBarConnection.setup?.installation != nil {
+          if (codingAgentUsage.usesDashboard && !CodexBarConnection.awaitingInstallation)
+            || CodexBarConnection.setup?.installation != nil
+          {
             Section {
               usageToggle(
                 SettingsPaneIcon(symbol: "macwindow", tint: .blue),
