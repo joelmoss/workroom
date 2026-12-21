@@ -37,13 +37,18 @@ Each package builds and tests alone with `swift test --package-path macapp/Packa
 | `macapp/Packages/WorkroomDomain/` | Shared models, such as `HostDescriptor`, `HostKind`, `PaneLayout` | `joelmoss` |
 | `macapp/Packages/WorkroomVCS/` | VCS protocols and models: `LocalVCSProviding`, `WorkroomStatus` | `joelmoss` |
 | `macapp/Packages/WorkroomGit/` | The local git engine: `GitProvider`, over libgit2's C API | `joelmoss` |
+| `macapp/Packages/LibGit2/` | The bundled libgit2 C library, built without network transports | `joelmoss` |
 | `macapp/Packages/WorkroomWire/` | The session wire format | `joelmoss` |
 | `macapp/Packages/WorkroomSystem/` | Processes, shells, sockets and timeouts | `joelmoss` |
 | `macapp/Packages/DaemonConnection/` | The client for the daemon (`workroom serve`) | `joelmoss` |
 | `macapp/Packages/HostDrivers/` | Container, boxd, exe.dev and SSH drivers | `joelmoss` |
 | `macapp/Packages/DevContainer/` | `devcontainer.json` reading and setup | `joelmoss` |
 | `macapp/Packages/DesignSystem/` | `ThemeTokens` and shared UI | `joelmoss` |
+| `macapp/Packages/FuzzyMatch/` | File matching and ranking for Go to File | `joelmoss` |
+| `macapp/Packages/TextEngine/` | The text editor for file tabs, a fork of CodeEditTextView | `joelmoss` |
+| `macapp/Packages/EditorRules/` | `.editorconfig`, indentation detection and save rules for file tabs | `joelmoss` |
 | `macapp/Packages/SyntaxHighlighting/` | tree-sitter highlighting | `joelmoss` |
+| `macapp/Packages/TreeSitter/` | The bundled tree-sitter C runtime for parsing and queries | `joelmoss` |
 | `macapp/Packages/TerminalModel/` | `PaneState` and its rules, `TargetPanes`, `TerminalLaunch` | `joelmoss` |
 
 ## Rust: the CLI and the daemon
