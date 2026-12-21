@@ -3,8 +3,7 @@ import DesignSystem
 import SwiftUI
 
 extension CodexBarConnection {
-  /// Before cutover, only an explicit isolated launch can mount setup. Never consult Launch
-  /// Services or the user's login shell in a fixture, even after restoring automatic discovery.
+  /// Never consult Launch Services or the user's login shell in a setup fixture.
   private static let setupConnection = makeSetup()
   static var setup: CodexBarConnection? {
     if let nightly { return nightly }
@@ -48,6 +47,9 @@ extension CodexBarConnection {
         Defaults[.codexBarFixtureRoot] = root
         Defaults[.codexBarExecutable] = nil
         Defaults[.usageSetupDismissed] = nil
+        Defaults[.nativeUsageDisplayed] = false
+        Defaults[.nativeUsageMigrationChecked] = false
+        Defaults[.claudeUsageDeclined] = false
         // A fresh preview root is a first-time setup, so neither footer has been opted into yet.
         // Other fixture launches persist the opt-ins they seed (`applyFixtureDefaults`), and the
         // sandboxed UI-test runner cannot clear the app's preferences domain.
@@ -89,6 +91,74 @@ extension CodexBarConnection {
   }
 }
 
+struct CodexBarMigrationNotice: View {
+  let connection: CodexBarConnection
+  @Binding var presented: Bool
+  @Environment(\.themeTokens) private var tokens
+  @Environment(\.openSettings) private var openSettings
+
+  private var detail: String {
+    switch connection.discovery {
+    case .found:
+      "CodexBar is connected. Your footer settings haven’t changed."
+    case .missing:
+      "Install the CodexBar app or CLI to see your meters again. Your footer settings haven’t changed."
+    case .outdated:
+      "Update CodexBar to see your meters again. Your footer settings haven’t changed."
+    case .untrusted, .probeFailed:
+      "Check your CodexBar installation to see your meters again. Your footer settings haven’t changed."
+    case nil, .cancelled:
+      "Checking for CodexBar… Your footer settings haven’t changed."
+    }
+  }
+
+  var body: some View {
+    HStack(spacing: Spacing.m) {
+      Image(systemName: "chart.bar.fill")
+        .foregroundStyle(tokens.accent)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: Spacing.xxs) {
+        Text("Agent usage now comes from CodexBar").fontWeight(.medium)
+        Text(detail)
+          .foregroundStyle(tokens.fgMuted)
+          .accessibilityIdentifier("usage.migration.detail")
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      Button(connection.installation == nil ? "Set Up Usage…" : "Usage Settings…") {
+        SettingsRoute.shared.show(pane: .agent)
+        openSettings()
+        presented = false
+      }
+      .controlSize(.small)
+      .fixedSize()
+      .accessibilityIdentifier("usage.migration.settings")
+      Button {
+        if connection.installation == nil { Defaults[.usageSetupDismissed] = true }
+        presented = false
+      } label: {
+        Image(systemName: "xmark")
+      }
+      .buttonStyle(ToolbarIconButtonStyle(wellSize: 20, horizontalPadding: 0))
+      .help(connection.installation == nil ? "Don’t show setup again" : "Dismiss usage notice")
+      .accessibilityLabel(
+        connection.installation == nil ? "Don’t show setup again" : "Dismiss usage notice"
+      )
+      .accessibilityIdentifier("usage.migration.dismiss")
+    }
+    .font(.callout)
+    .foregroundStyle(tokens.fg)
+    .padding(.horizontal, Spacing.l)
+    .padding(.vertical, Spacing.m)
+    .background(tokens.accentSoft)
+    .accessibilityElement(children: .contain)
+    .onChange(of: detail, initial: true) {
+      AccessibilityNotification.Announcement("Agent usage now comes from CodexBar. \(detail)")
+        .post()
+    }
+  }
+}
+
 struct CodexBarSetupPrompt: View {
   let connection: CodexBarConnection
   @Default(.usageSetupDismissed) private var dismissed
@@ -96,14 +166,14 @@ struct CodexBarSetupPrompt: View {
   @Environment(\.openSettings) private var openSettings
 
   var body: some View {
-    if connection.discovery == .missing, !(dismissed ?? declined) {
+    if connection.discovery != nil, connection.installation == nil, !(dismissed ?? declined) {
       HStack(spacing: Spacing.xs) {
         Group {
           Button {
             SettingsRoute.shared.show(pane: .agent)
             openSettings()
           } label: {
-            Text("Show Agent Usage…").padding(.horizontal, Spacing.s)
+            Text("Set Up Agent Usage with CodexBar…").padding(.horizontal, Spacing.s)
           }
           .accessibilityIdentifier("usage.setup")
           Button {
@@ -212,13 +282,20 @@ struct CodexBarConnectionSettings: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Spacing.s) {
-      Text("CodexBar is required in order to show your agent usage")
+      Text("Workroom now uses CodexBar for agent usage")
         .fontWeight(.medium)
+      Text("Set up your accounts in CodexBar. You can keep using Workroom without usage meters.")
+        .foregroundStyle(.secondary)
       if connection.checking && connection.discovery == nil {
         Text("Checking CodexBar…")
       } else {
         status
       }
+      Text(
+        "Use cswap? In CodexBar’s Claude settings, turn on “Read accounts from claude-swap” and choose your cswap executable."
+      )
+      .font(.callout)
+      .foregroundStyle(.secondary)
       if let selected = connection.selected {
         Text(selected.path)
           .font(.caption)

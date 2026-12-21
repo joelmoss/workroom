@@ -8,20 +8,35 @@ struct WindowFooter: View {
   static let dividerGap: CGFloat = 24
 
   @Default(.usageInWindowFooter) private var savedVisibility
+  @State private var showMigration = false
   @EnvironmentObject private var usage: CodingAgentUsageMonitor
   /// The free space between the usage row and the notifications button.
   @State private var gap: CGFloat = .infinity
   @Environment(\.themeTokens) private var tokens
 
   var body: some View {
+    let connection = CodexBarConnection.setup
+    VStack(spacing: 0) {
+      if showMigration, let connection {
+        CodexBarMigrationNotice(connection: connection, presented: $showMigration)
+      }
+      bar(connection)
+    }
+    .onAppear {
+      if connection != nil {
+        showMigration = NativeUsageMigration.takeNotice(preferences: .app, bridge: .shared)
+      }
+    }
+  }
+
+  private func bar(_ connection: CodexBarConnection?) -> some View {
     let showsUsage = usage.showsWindowUsage(savedVisibility)
-    HStack(spacing: 20) {
+    return HStack(spacing: 20) {
       // Every coding agent's usage, whatever is running (#480).
-      if let connection = CodexBarConnection.setup,
-        connection !== CodexBarConnection.nightly || connection.installation == nil,
-        savedVisibility != false
-      {
-        CodexBarSetupPrompt(connection: connection)
+      if let connection, connection.installation == nil {
+        if !showMigration, savedVisibility != false {
+          CodexBarSetupPrompt(connection: connection)
+        }
       } else if showsUsage {
         if usage.usesDashboard {
           DashboardWindowUsage(footer: usage.dashboardFooter, loading: usage.isPolling)

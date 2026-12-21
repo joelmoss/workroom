@@ -64,6 +64,10 @@ Workroom reads how much of each coding agent's usage allowance you have used and
 
 Nightly reads usage from [CodexBar](https://github.com/steipete/CodexBar) instead of reading it itself. Stable keeps its own readings, described in the rest of this section, and there is no setting to choose between the two. Nightly needs CodexBar 0.87.0 or newer. If Workroom can't find it, **Settings ▸ AI Agents ▸ Usage** offers **Get CodexBar for free**, **Locate CodexBar…** and **Check Again**. Set up your accounts in CodexBar; Workroom doesn't sign you in or switch accounts.
 
+When you update, Nightly keeps your footer settings and leaves your Claude status line alone. If you already had usage meters, you may see a one-time notice above the footer. Choose **Set Up Usage…** to install or locate CodexBar, or **Usage Settings…** if it's already connected. You can dismiss the notice and keep working without meters.
+
+If you use `cswap`, open **CodexBar ▸ Settings ▸ Providers ▸ Claude**, turn on **Read accounts from claude-swap** and choose your `cswap` executable.
+
 Workroom asks CodexBar for fresh readings, using `--all-accounts` where your CodexBar supports it. These reads can make CodexBar or a coding agent ask you to sign in or allow access to the keychain. If the CodexBar app is also running, both it and Workroom check usage, so your accounts are polled twice.
 
 CodexBar may not report every account, and readings may be missing or mixed when you use several accounts or custom Claude profiles. An account with no reading isn't shown.

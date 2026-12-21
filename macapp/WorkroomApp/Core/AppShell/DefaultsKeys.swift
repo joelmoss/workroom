@@ -332,14 +332,16 @@ extension Defaults.Keys {
   /// Diagnose). Prevents re-asking on every manual diagnosis.
   static let terminalCodingAgentAutoDiagnosePrompted = Key<Bool>(
     "terminalAgentAutoDiagnosePrompted", default: false, suite: .app)
-  /// An absent preference means on for native monitoring and off for CodexBar.
+  /// An absent preference keeps window usage on across the switch to CodexBar.
   static let usageInWindowFooter = Key<Bool?>("usageInWindowFooter", suite: .app)
   static let dashboardWindowPreferences = Key<DashboardWindowPreferences>(
     "dashboardWindowPreferences", default: .init(), suite: .app)
   static let dashboardPaneLinks = Key<DashboardPaneLinks>(
     "dashboardPaneLinks", default: DashboardPaneLinks(), suite: .app)
-  static let nativeUsageMigrationNoticeShown = Key<Bool>(
-    "nativeUsageMigrationNoticeShown", default: false, suite: .app)
+  /// A native meter was displayed. Never store its value, provider or account for migration.
+  static let nativeUsageDisplayed = Key<Bool>("nativeUsageDisplayed", default: false, suite: .app)
+  static let nativeUsageMigrationChecked = Key<Bool>(
+    "nativeUsageMigrationChecked", default: false, suite: .app)
   /// Coding-agent usage in a pane's footer while an agent runs in it (#480). Off by default.
   static let usageInPaneFooter = Key<Bool>("usageInPaneFooter", default: false, suite: .app)
   /// Set the first time Claude is seen running in a pane, so the footer's one-time "Enable usage…" for
