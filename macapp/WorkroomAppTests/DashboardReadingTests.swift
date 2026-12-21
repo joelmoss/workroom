@@ -174,12 +174,42 @@ final class DashboardReadingTests: XCTestCase {
     XCTAssertEqual(windows.map { $0.percentage(at: reset) }, [nil, 44, nil])
   }
 
+  func testSuccessfulSavedReadingsCanBeOlderThanTheDashboardRefreshInterval() throws {
+    let json = """
+      {"schemaVersion":1,"generatedAt":"2026-07-16T12:07:20Z","staleAfterSeconds":180,
+       "host":{"refreshIntervalSeconds":0},"providers":[
+        {"id":"claude","name":"Claude","enabled":true,"accounts":[
+          {"id":"claude-swap:1","active":false,"updatedAt":"2026-07-16T12:00:00Z",
+           "windows":[{"kind":"weekly","usedPercent":44}]},
+          {"id":"claude-swap:2","active":true,"updatedAt":"2026-07-16T12:00:00Z",
+           "error":"offline","windows":[{"kind":"weekly","usedPercent":10}]}]},
+        {"id":"codex","name":"Codex","enabled":true,"accounts":[
+          {"id":"codex-managed:1","active":true,"updatedAt":"2026-07-16T12:00:00Z",
+           "windows":[{"kind":"weekly","usedPercent":7}]}]}]}
+      """
+    let snapshot = try CodexBarDashboard.decode(Data(json.utf8))
+    let now = snapshot.generatedAt
+    let entries = DashboardFooter(snapshot).groups.flatMap(\.entries)
+    XCTAssertEqual(entries.count, 3)
+    for reading in entries {
+      XCTAssertEqual(reading.measuredAt, now.addingTimeInterval(-440))
+      if reading.id.account == "claude-swap:2" {
+        XCTAssertNotNil(reading.warning(at: now))
+        XCTAssertTrue(reading.dimmed(at: now))
+      } else {
+        XCTAssertNil(reading.warning(at: now))
+        XCTAssertFalse(reading.dimmed(at: now.addingTimeInterval(5 * 60)))
+        XCTAssertNotNil(reading.warning(at: now.addingTimeInterval(10 * 60)))
+      }
+    }
+  }
+
   func testAgeUsesMeasurementAndLiveIntervalEvenWhenSnapshotsArriveEveryMinute() throws {
     let reading = try entry()
     let start = try XCTUnwrap(CodingAgentUsageDecoding.parseISO8601("2026-07-16T12:00:00Z"))
     XCTAssertEqual(reading.freshness(at: start.addingTimeInterval(359)), .current)
     XCTAssertEqual(reading.freshness(at: start.addingTimeInterval(360)), .stale)
-    XCTAssertEqual(try entry(threshold: "90").freshness(at: start.addingTimeInterval(90)), .stale)
+    XCTAssertNil(try entry(threshold: "90").warning(at: start.addingTimeInterval(180)))
     XCTAssertEqual(try entry(time: "null").freshness(at: start), .unverified)
     XCTAssertEqual(reading.freshness(at: start.addingTimeInterval(-1)), .unverified)
     let cutoff = start.addingTimeInterval(86400)

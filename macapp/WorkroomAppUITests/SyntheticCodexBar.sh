@@ -54,7 +54,7 @@ EOF
     exit
     ;;
   details)
-    stale=$(/bin/date -u -v-10M +%FT%TZ)
+    stale=$(/bin/date -u -v-20M +%FT%TZ)
     expired=$(/bin/date -u -v-25H +%FT%TZ)
     /bin/cat <<EOF
 {"schemaVersion":1,"generatedAt":"$now","host":{},"providers":[
@@ -98,19 +98,20 @@ EOF
     exit
     ;;
   mixed)
+    saved=$(/bin/date -u -v-440S +%FT%TZ)
     /bin/cat <<EOF
-{"schemaVersion":1,"generatedAt":"$now","host":{"usageBarsShowUsed":false},"providers":[
+{"schemaVersion":1,"generatedAt":"$now","staleAfterSeconds":180,"host":{"usageBarsShowUsed":false},"providers":[
   {"id":"claude","name":"Claude","enabled":true,"display":{"sortKey":1},
    "accountsError":"private@example.com","accounts":[
      {"id":"claude-swap:1","active":true,"label":"Private","updatedAt":"$now",
       "windows":[{"kind":"session","usedPercent":14,"resetAt":"$session"}]},
      {"id":"claude-swap:2","active":false,"label":"Private","windows":[],
       "error":"private@example.com"},
-     {"id":"claude-swap:3","active":false,
+     {"id":"claude-swap:3","active":false,"updatedAt":"$saved",
       "windows":[{"kind":"weekly","usedPercent":42,"resetAt":"$later"}]}]},
   {"id":"codex","name":"Codex","enabled":true,"display":{"sortKey":0},
    "windows":[{"kind":"weekly","usedPercent":31,"resetAt":"$later"}],"accounts":[
-     {"id":"codex-managed:1","active":true,"label":"Private","updatedAt":"$now",
+     {"id":"codex-managed:1","active":true,"label":"Private","updatedAt":"$saved",
       "windows":[{"kind":"session","usedPercent":27,"resetAt":"$session"}]},
      {"id":"codex-managed:2","active":false,"label":"Private",
       "windows":[{"kind":"weekly","usedPercent":63,"resetAt":"$later"}]}]},

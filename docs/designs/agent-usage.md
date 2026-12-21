@@ -222,7 +222,10 @@ provider cooldown.
 
 Use the account's usage `updatedAt`, not `generatedAt`, receipt time or a provider timestamp
 that may describe credits or service status. A repeated measurement doesn't become newer.
-Use `staleAfterSeconds` when supplied, otherwise twice the live interval (six minutes).
+`staleAfterSeconds` applies to the dashboard's `generatedAt`, not an account's `updatedAt`.
+Allow two live intervals (six minutes) for account readings. Allow 15 minutes for saved Codex
+and claude-swap readings. Their sources poll independently, and an idle claude-swap account
+can wait ten minutes plus jitter before the next check. Workroom then needs to poll again.
 Treat unknown measurement times as unverified rather than current.
 
 | State | What the user sees |
