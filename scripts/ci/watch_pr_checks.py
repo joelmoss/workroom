@@ -8,7 +8,8 @@ import subprocess
 import time
 
 
-FIELDS = "number,url,headRefOid,state,isDraft,mergeStateStatus,statusCheckRollup"
+FIELDS = ("number,url,headRefOid,headRefName,headRepository,state,isDraft,"
+          "mergeStateStatus,statusCheckRollup")
 
 
 class SnapshotError(Exception):
@@ -47,9 +48,79 @@ def read_snapshot(pr=None, repo=None):
         if (snapshot["state"] not in ("OPEN", "CLOSED", "MERGED")
                 or not snapshot["headRefOid"] or not snapshot["url"]):
             raise ValueError("missing PR state or head")
+        if snapshot["state"] == "OPEN":
+            mark_replacements(snapshot)
         return snapshot
     except (ValueError, KeyError, TypeError) as error:
         raise SnapshotError("Unexpected GitHub PR snapshot; no passing verdict issued") from error
+
+
+def head_runs(snapshot):
+    """Actions run numbers order runs of one workflow, even when they start in the same second."""
+    repo, number = repo_and_number(snapshot)
+    head = snapshot["headRefOid"]
+    path = f"repos/{repo}/actions/runs?head_sha={head}&event=pull_request&per_page=100"
+    runs = {}
+    host = snapshot["url"].split("/")[2]
+    output = run_gh(["gh", "api", "--hostname", host, path])
+    for run in json.loads(output)["workflow_runs"]:
+        if (run["head_sha"] != head or run["event"] != "pull_request"
+                or run["head_branch"] != snapshot["headRefName"]
+                or not run["head_repository"] or not snapshot["headRepository"]
+                or run["head_repository"]["full_name"] != snapshot["headRepository"]["nameWithOwner"]
+                or not run["workflow_id"] or not isinstance(run["run_number"], int)):
+            continue
+        # GitHub can omit this association, for example after branch deletion.
+        if run["pull_requests"] and [pr["number"] for pr in run["pull_requests"]] != [int(number)]:
+            continue
+        runs[run["html_url"]] = run
+    return runs
+
+
+def mark_replacements(snapshot):
+    """A label change can cancel one PR workflow and start another on the very same commit."""
+    checks = snapshot.get("statusCheckRollup") or []
+    groups = {}
+    for check in checks:
+        if (check["__typename"] == "CheckRun" and check.get("workflowName")
+                and (check.get("conclusion") or "").lower() == "cancelled"):
+            groups[(check["workflowName"], check["name"])] = []
+    if not groups:
+        return
+    for check in checks:
+        if check["__typename"] == "CheckRun":
+            group = groups.get((check.get("workflowName"), check["name"]))
+            if group is not None:
+                group.append(check)
+
+    # A name suggests a replacement, but only the Actions metadata can establish it.
+    runs = None
+    for jobs in groups.values():
+        if len(jobs) < 2:
+            continue
+        if runs is None:
+            runs = head_runs(snapshot)
+        by_number = {}
+        workflows = set()
+        for job in jobs:
+            url, _, job_id = (job.get("detailsUrl") or "").rpartition("/job/")
+            run = runs.get(url)
+            # Missing metadata (including runs outside the page), a rerun of an older
+            # workflow, or two same-named matrix jobs makes the ordering ambiguous.
+            if not job_id.isdecimal() or not run or run["run_attempt"] != 1:
+                break
+            workflows.add(run["workflow_id"])
+            by_number[run["run_number"]] = (job, run)
+        if len(workflows) != 1 or len(by_number) != len(jobs):
+            continue
+        latest, _ = by_number.pop(max(by_number))
+        if (latest["status"].lower() == "completed"
+                and (latest.get("conclusion") or "").lower() != "success"):
+            continue
+        for job, run in by_number.values():
+            if (run["conclusion"] == "cancelled"
+                    and (job.get("conclusion") or "").lower() == "cancelled"):
+                job["replacedBy"] = latest["detailsUrl"]
 
 
 def pr_reader(pr=None, repo=None):
@@ -74,6 +145,11 @@ def evaluate(snapshot, expect):
                 "pass" if detail in ("success", "neutral") else
                 "skip" if detail == "skipped" else "fail"
             )
+            if state == "fail" and detail == "cancelled":
+                if check.get("replacedBy"):
+                    state, detail = "replaced", f"watching {check['replacedBy']}"
+                else:
+                    state = "cancel"
             workflow = check.get("workflowName") or ""
             url = check.get("detailsUrl") or ""
         elif kind == "StatusContext":
@@ -119,6 +195,7 @@ def watch(read, emit, *, now=time.monotonic, sleep=time.sleep, interval=15, time
     changed_at = start
     head_since = start
     outage_since = None
+    cancelled_since = None
     cached = None
     while now() - start < timeout:
         try:
@@ -128,6 +205,7 @@ def watch(read, emit, *, now=time.monotonic, sleep=time.sleep, interval=15, time
             if snapshot["headRefOid"] != head:
                 head = snapshot["headRefOid"]
                 head_since = now()
+                cancelled_since = None
                 seen = {}
                 last_missing = None
                 signature = None
@@ -139,7 +217,7 @@ def watch(read, emit, *, now=time.monotonic, sleep=time.sleep, interval=15, time
             for key, status in sorted(rows.items()):
                 if seen.get(key) != status:
                     emit(f"{status[0]:7} {label(key)} ({status[1]})")
-                    if status[0] == "fail" and key[3]:
+                    if status[0] in ("fail", "cancel") and key[3]:
                         emit(f"        {key[3]}")
             seen = rows
             if missing != last_missing:
@@ -150,6 +228,13 @@ def watch(read, emit, *, now=time.monotonic, sleep=time.sleep, interval=15, time
                 last_missing = missing
 
             failed = sum(status[0] == "fail" for status in rows.values())
+            cancelled = sum(status[0] == "cancel" for status in rows.values())
+            # The old job can finish before its replacement registers. Allow one bounded
+            # registration window for cancellations alone, never for a real failure.
+            if not cancelled:
+                cancelled_since = None
+            elif cancelled_since is None:
+                cancelled_since = now()
             pending = sum(status[0] == "pending" for status in rows.values())
             outcome = None
             if snapshot["state"] == "MERGED":
@@ -158,8 +243,10 @@ def watch(read, emit, *, now=time.monotonic, sleep=time.sleep, interval=15, time
                 outcome = 1, "closed without merge"
             elif snapshot.get("mergeStateStatus") == "DIRTY":
                 outcome = 2, "conflicts with the base branch"
-            elif failed:
-                outcome = 1, f"{failed} failed; {pending} other checks still pending"
+            elif failed or cancelled:
+                if failed or now() - cancelled_since >= settle:
+                    count = failed + cancelled
+                    outcome = 1, f"{count} failed; {pending} other checks still pending"
             elif not rows:
                 grace = max(registration_grace, expect_grace) if missing else registration_grace
                 if now() - head_since >= grace:
