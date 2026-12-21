@@ -123,6 +123,31 @@ final class SyntaxDocumentTests: XCTestCase {
     XCTAssertEqual(switched.captures(in: NSRange(location: 0, length: 10)), [])
   }
 
+  /// #1011: an HTML file's embedded CSS and JavaScript follow each edit as a fresh parse would
+  /// colour them: typing inside a style, moving it, retyping its tag or a script's `type`, and
+  /// closing or unclosing the element.
+  func testHTMLEmbeddedLanguagesFollowSuccessiveEdits() throws {
+    let style = "<style>*, *::before { box-sizing: border-box; } html {font-size:16px;}</style>\n"
+    let script = "<script>let x = 1</script>\n"
+    var previous = try XCTUnwrap(SyntaxDocument(content: style + script, grammar: .html))
+    for text in [
+      style.replacingOccurrences(of: "16px", with: "18px") + script,
+      style.replacingOccurrences(of: "box-sizing", with: "margin") + script,
+      "<p>café 😀</p>\n" + style + script,
+      "<p>café 😀</p>\n" + style.replacingOccurrences(of: "style>", with: "styles>") + script,
+      "<p>café 😀</p>\n" + style + script,
+      style + script.replacingOccurrences(of: "<script>", with: "<script type=\"text/x-tpl\">"),
+      style + script.replacingOccurrences(of: "<script>", with: "<script type=\"importmap\">"),
+      style.replacingOccurrences(of: "</style>", with: "") + script,
+      style + style + script,
+    ] {
+      let next = try XCTUnwrap(SyntaxDocument(content: text, grammar: .html, previous: previous))
+      let whole = NSRange(location: 0, length: text.utf16.count)
+      XCTAssertEqual(next.captures(in: whole), wholeFileCaptures(text, grammar: .html), text)
+      previous = next
+    }
+  }
+
   func testMarkdownUpdatesFenceLanguageBodyAndPositionsThroughSuccessiveEdits() throws {
     let first = "```swift\nlet value = 42\nprint(value)\n```\n\n"
     let second = "```swift\nlet other = true\n```\n"

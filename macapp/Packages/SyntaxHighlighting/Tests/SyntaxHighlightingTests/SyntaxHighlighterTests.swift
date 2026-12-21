@@ -30,6 +30,29 @@ final class SyntaxHighlighterTests: XCTestCase {
     XCTAssertNil(SyntaxLanguage.grammar(forPath: ".environment"))
   }
 
+  /// Dockerfiles are coloured by their own grammar under each name they go by, and a
+  /// `Dockerfile.dockerignore` (BuildKit's per-Dockerfile ignore file) is not one.
+  func testDockerfilesHighlightUnderEveryName() throws {
+    let source = "# base\nFROM ruby:3.3 AS build\nENV PATH=\"/app\"\nWORKDIR ${APP}\n"
+    for path in [
+      "Dockerfile", "docker/Containerfile", "dockerfile", "Dockerfile.dev", "containerfile.prod",
+      "api.Dockerfile", "web.containerfile",
+    ] {
+      XCTAssertEqual(SyntaxLanguage.grammar(forPath: path), .dockerfile, path)
+    }
+    XCTAssertNil(SyntaxLanguage.grammar(forPath: "Dockerfile.dockerignore"))
+    XCTAssertNil(SyntaxLanguage.grammar(forPath: "Dockerfiles"))
+
+    let spans = SyntaxHighlighter.shared.spans(for: source, grammar: .dockerfile)
+    XCTAssertEqual(capture(at: 0, in: spans), "comment")
+    XCTAssertEqual(capture(at: 7, in: spans), "keyword", "FROM")
+    XCTAssertEqual(capture(at: 21, in: spans), "keyword", "AS")
+    XCTAssertEqual(capture(at: 30, in: spans), "keyword", "ENV")
+    XCTAssertEqual(capture(at: 40, in: spans), "string", "\"/app\"")
+    XCTAssertEqual(capture(at: 46, in: spans), "keyword", "WORKDIR")
+    XCTAssertEqual(capture(at: 56, in: spans), "constant", "${APP}")
+  }
+
   func testJSONProducesHighlightSpans() {
     let json = """
       {
@@ -95,6 +118,7 @@ final class SyntaxHighlighterTests: XCTestCase {
       .css: "a { color: red; }\n",
       .sql: "SELECT id FROM users;\n",
       .make: "CC := clang\nall: main.o\n\t$(CC) -o app main.o\n",
+      .dockerfile: "FROM alpine\nRUN echo hi\n",
     ]
     // Every case must have a snippet (guards against forgetting one when a grammar is added).
     XCTAssertEqual(Set(snippets.keys), Set(GrammarID.allCases))

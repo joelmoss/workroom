@@ -1,10 +1,11 @@
 import Foundation
 // Bundled tree-sitter grammars. Each `import` links one grammar's C parser (+ any `src/scanner.c`
 // external scanner) and copies its `queries/` into an SPM resource bundle. Adding a language =
-// pin the package in project.yml, import it here, add a `GrammarID` case with its `tree_sitter_*`
+// pin the package in Package.swift, import it here, add a `GrammarID` case with its `tree_sitter_*`
 // pointer + query-bundle name, and map its extensions/filenames below.
 import TreeSitterBash
 import TreeSitterCSS
+import TreeSitterDockerfile
 import TreeSitterGitignore
 import TreeSitterGo
 import TreeSitterHTML
@@ -26,16 +27,17 @@ import TreeSitterYAML
 /// the colours. Phase 1 ships ~14 languages; everything else (and the skip-list) renders plain.
 public enum GrammarID: String, CaseIterable, Sendable {
   case swift, go, ruby, javascript, typescript, tsx, python, json, yaml, toml, markdown, bash, html,
-    css, sql, make, gitignore
+    css, sql, make, gitignore, dockerfile
   /// Markdown's inline grammar (emphasis, code spans, links): never a file's own, only run inside
   /// a Markdown file's paragraphs and headings by its injections. Named as the injection names it.
   case markdownInline = "markdown_inline"
 
   /// Whether the grammar's `injections.scm` is run: other languages embedded in its files are
-  /// parsed with their own grammars and coloured over it. Only Markdown's so far: its paragraphs
-  /// need the inline grammar, and its fenced code blocks name their language. Injected layers don't
-  /// run their own injections.
-  var runsInjections: Bool { self == .markdown }
+  /// parsed with their own grammars and coloured over it. Markdown's and HTML's so far: Markdown's
+  /// paragraphs need the inline grammar and its fenced code blocks name their language; HTML's
+  /// `<style>` and `<script>` contents are CSS and JavaScript (or JSON, by the script's `type`).
+  /// Injected layers don't run their own injections.
+  var runsInjections: Bool { self == .markdown || self == .html }
 
   /// Nodes whose captures paint beneath every other capture of the grammar, wherever their pattern
   /// sits in its query: Make's query captures a whole value or argument (`text`) as a string after
@@ -71,6 +73,7 @@ public enum GrammarID: String, CaseIterable, Sendable {
     case .sql: return tree_sitter_sql()
     case .make: return tree_sitter_make()
     case .gitignore: return tree_sitter_gitignore()
+    case .dockerfile: return tree_sitter_dockerfile()
     }
   }
 
@@ -97,6 +100,7 @@ public enum GrammarID: String, CaseIterable, Sendable {
     case .sql: return "TreeSitterSql_TreeSitterSql"
     case .make: return "TreeSitterMake_TreeSitterMake"
     case .gitignore: return "TreeSitterGitignore_TreeSitterGitignore"
+    case .dockerfile: return "TreeSitterDockerfile_TreeSitterDockerfile"
     }
   }
 }
@@ -127,6 +131,7 @@ public enum SyntaxLanguage {
     "css": .css,
     "sql": .sql,
     "mk": .make, "mak": .make, "make": .make,
+    "dockerfile": .dockerfile, "containerfile": .dockerfile,
   ]
 
   /// Exact (case-sensitive) filename → grammar, for extension-less or specially-named files.
@@ -136,7 +141,12 @@ public enum SyntaxLanguage {
     ".profile": .bash, ".env": .bash,
     ".gitignore": .gitignore, ".worktreeinclude": .gitignore,
     "Makefile": .make, "makefile": .make, "GNUmakefile": .make,
+    "Dockerfile": .dockerfile, "dockerfile": .dockerfile,
+    "Containerfile": .dockerfile, "containerfile": .dockerfile,
   ]
+
+  /// Name prefixes of a Dockerfile for one stage or environment (`Dockerfile.dev`), any case.
+  static let dockerfilePrefixes = ["dockerfile.", "containerfile."]
 
   /// Exact filenames that must render plain even though their extension would otherwise match a
   /// grammar — lockfiles (huge, machine-generated, no value highlighted) and friends.
@@ -215,6 +225,12 @@ public enum SyntaxLanguage {
     }
 
     if let g = byFilename[name] { return g }
+    // BuildKit reads `Dockerfile.dockerignore` as that Dockerfile's ignore file, not a Dockerfile.
+    if dockerfilePrefixes.contains(where: lowerName.hasPrefix),
+      !lowerName.hasSuffix(".dockerignore")
+    {
+      return .dockerfile
+    }
 
     let ext = (lowerName as NSString).pathExtension
     if skipExtensions.contains(ext) { return nil }

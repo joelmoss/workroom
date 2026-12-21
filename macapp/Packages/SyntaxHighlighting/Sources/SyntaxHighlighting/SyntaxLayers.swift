@@ -448,8 +448,17 @@ final class SyntaxLayers {
       } else {
         language = fixed[pattern]
       }
-      guard let grammar = language else { continue }
+      guard let named = language else { continue }
       for capture in captures where capture.index == contentID {
+        let grammar: GrammarID
+        if loaded.grammar == .html {
+          guard let typed = htmlGrammar(of: capture.node, named: named, bytes: bytes) else {
+            continue
+          }
+          grammar = typed
+        } else {
+          grammar = named
+        }
         let ranges = contentRanges(
           capture.node, includingChildren: injections.includeChildren[pattern])
         if !ranges.isEmpty { found.append(Injection(grammar: grammar, ranges: ranges)) }
@@ -457,6 +466,60 @@ final class SyntaxLayers {
     }
     return found
   }
+
+  /// The language of an HTML `<script>` or `<style>` element's text, `content`, by the element's
+  /// `type`. HTML's injections query names JavaScript for every script and CSS for every style, so
+  /// a `<script type="application/json">` would take JavaScript's colours and a template
+  /// (`text/x-template`) would too. Nil leaves the text the host's.
+  private static func htmlGrammar(of content: TSNode, named: GrammarID, bytes: [UInt8])
+    -> GrammarID?
+  {
+    let element = ts_node_parent(content)
+    guard !ts_node_is_null(element) else { return named }
+    var type = ""
+    let tag = ts_node_named_child(element, 0)
+    if !ts_node_is_null(tag), String(cString: ts_node_type(tag)) == "start_tag" {
+      for index in 0..<ts_node_named_child_count(tag) {
+        let attribute = ts_node_named_child(tag, index)
+        guard String(cString: ts_node_type(attribute)) == "attribute",
+          ts_node_named_child_count(attribute) == 2,
+          text(of: ts_node_named_child(attribute, 0), in: bytes).lowercased() == "type"
+        else { continue }
+        var value = ts_node_named_child(attribute, 1)
+        if String(cString: ts_node_type(value)) == "quoted_attribute_value" {
+          value = ts_node_named_child(value, 0)
+        }
+        type = ts_node_is_null(value) ? "" : text(of: value, in: bytes)
+        break
+      }
+    }
+    let essence = (type.split(separator: ";", maxSplits: 1).first ?? "")
+      .trimmingCharacters(in: .whitespaces).lowercased()
+    if essence.isEmpty { return named }
+    switch named {
+    case .javascript:
+      if essence == "module" || javaScriptTypes.contains(essence) { return .javascript }
+      if essence == "importmap" || essence == "speculationrules" || essence == "application/json"
+        || essence == "text/json" || essence.hasSuffix("+json")
+      {
+        return .json
+      }
+      return nil
+    case .css:
+      return essence == "text/css" ? .css : nil
+    default:
+      return named
+    }
+  }
+
+  /// The MIME types HTML runs as classic JavaScript.
+  private static let javaScriptTypes: Set<String> = [
+    "text/javascript", "application/javascript", "application/ecmascript", "text/ecmascript",
+    "application/x-javascript", "application/x-ecmascript", "text/x-javascript",
+    "text/x-ecmascript", "text/jscript", "text/livescript", "text/javascript1.0",
+    "text/javascript1.1", "text/javascript1.2", "text/javascript1.3", "text/javascript1.4",
+    "text/javascript1.5",
+  ]
 
   /// The ranges of `node` a layer reads: all of it, or with `includingChildren` false, the gaps
   /// between its named children (a block quote's `>` markers, `block_continuation` nodes inside a

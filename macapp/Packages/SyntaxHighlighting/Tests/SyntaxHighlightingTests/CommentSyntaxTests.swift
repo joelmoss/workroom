@@ -13,6 +13,7 @@ final class CommentSyntaxTests: XCTestCase {
       .markdown: .block("<!--", "-->"), .markdownInline: .block("<!--", "-->"),
       .bash: .line("#"), .gitignore: .line("#"), .html: .block("<!--", "-->"),
       .css: .block("/*", "*/"), .sql: .line("--", block: ("/*", "*/")), .make: .line("#"),
+      .dockerfile: .line("#"),
     ]
     for grammar in GrammarID.allCases {
       XCTAssertEqual(grammar.commentSyntax, expected[grammar] ?? nil, "\(grammar)")
@@ -22,7 +23,7 @@ final class CommentSyntaxTests: XCTestCase {
   func testFilesWithNoGrammarFallBackByName() {
     XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "src/lib.rs")?.line, "//")
     XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "Justfile")?.line, "#")
-    XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "Dockerfile")?.line, "#")
+    XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: ".dockerignore")?.line, "#")
     XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "init.lua")?.line, "--")
     XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "a.xml")?.blockStart, "<!--")
     XCTAssertNil(SyntaxLanguage.commentSyntax(forPath: "notes.txt"))
@@ -46,6 +47,13 @@ final class CommentSyntaxTests: XCTestCase {
   func testSkipListedFilesStillComment() {
     XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: "dist/app.min.js")?.line, "//")
     XCTAssertNil(SyntaxLanguage.commentSyntax(forPath: "package-lock.json"))
+  }
+
+  /// Dockerfiles comment through their grammar, under every name they go by.
+  func testDockerfilesCommentWithAHash() {
+    for path in ["Dockerfile", "Containerfile", "Dockerfile.dev", "api.dockerfile"] {
+      XCTAssertEqual(SyntaxLanguage.commentSyntax(forPath: path)?.line, "#", path)
+    }
   }
 
   func testAShebangPicksTheGrammar() {

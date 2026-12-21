@@ -169,10 +169,85 @@ final class SyntaxLayersTests: XCTestCase {
   /// Negative control: a grammar that runs no injections parses one layer, so its spans are
   /// exactly what its own query gives.
   func testAGrammarWithoutInjectionsHasOneLayer() throws {
-    let source = "<script>let x = 1</script>\n"
+    let source = "a { color: red; }\n"
     let layers = try XCTUnwrap(
-      SyntaxLayers(bytes: Array(source.utf8), grammar: .html, highlighter: .shared))
+      SyntaxLayers(bytes: Array(source.utf8), grammar: .css, highlighter: .shared))
     XCTAssertTrue(layers.injected.isEmpty)
+  }
+
+  /// The capture at the first byte of the `occurrence`th `needle` in an HTML file.
+  private func htmlCapture(of needle: String, occurrence: Int = 0, in text: String) -> String? {
+    var search = text.startIndex..<text.endIndex
+    var found: Range<String.Index>?
+    for _ in 0...occurrence {
+      guard let range = text.range(of: needle, range: search) else { return nil }
+      found = range
+      search = range.upperBound..<text.endIndex
+    }
+    guard let found else { return nil }
+    let byte = text.utf8.distance(from: text.startIndex, to: found.lowerBound)
+    return SyntaxHighlighter.shared.computeSpans(for: text, grammar: .html)
+      .first { $0.byteRange.contains(byte) }?.capture
+  }
+
+  /// #1011: a `<style>` element's contents are CSS, coloured by the CSS grammar over HTML's own
+  /// captures; the tags round it stay HTML's.
+  func testAStyleElementsContentsAreColouredAsCSS() throws {
+    let html =
+      "<style>*, *::before { box-sizing: border-box; } html {font-size:16px;}</style>\n"
+    let layers = try XCTUnwrap(
+      SyntaxLayers(bytes: Array(html.utf8), grammar: .html, highlighter: .shared))
+    XCTAssertEqual(layers.injected.map(\.loaded.grammar), [.css])
+    XCTAssertEqual(htmlCapture(of: "style", in: html), "tag")
+    XCTAssertEqual(htmlCapture(of: "::", in: html), "punctuation.delimiter")
+    XCTAssertEqual(htmlCapture(of: "before", in: html), "attribute")
+    XCTAssertEqual(htmlCapture(of: "{", in: html), "punctuation.bracket")
+    XCTAssertEqual(htmlCapture(of: "box-sizing", in: html), "property")
+    XCTAssertEqual(htmlCapture(of: "html", in: html), "tag")
+    XCTAssertEqual(htmlCapture(of: "font-size", in: html), "property")
+    XCTAssertEqual(htmlCapture(of: "16", in: html), "number")
+    XCTAssertEqual(htmlCapture(of: "px", in: html), "type")
+    XCTAssertEqual(htmlCapture(of: "style", occurrence: 1, in: html), "tag")
+    // Inside the element the spans are exactly a CSS file's of the same text. (Its last `}` runs
+    // on into `</`, both brackets, so the spans are cut to the text.)
+    let css = "*, *::before { box-sizing: border-box; } html {font-size:16px;}"
+    let start = "<style>".utf8.count
+    let inside = start..<start + css.utf8.count
+    XCTAssertEqual(
+      SyntaxHighlighter.shared.computeSpans(for: html, grammar: .html)
+        .compactMap {
+          let part = $0.byteRange.clamped(to: inside)
+          return part.isEmpty ? nil : HighlightSpan(byteRange: part, capture: $0.capture)
+        },
+      SyntaxHighlighter.shared.computeSpans(for: css, grammar: .css).map {
+        HighlightSpan(
+          byteRange: $0.byteRange.lowerBound + start..<$0.byteRange.upperBound + start,
+          capture: $0.capture)
+      })
+    // Negative control: the same text outside a style element is HTML's text, uncoloured.
+    XCTAssertNil(htmlCapture(of: "box-sizing", in: "<p>* { box-sizing: border-box; }</p>\n"))
+  }
+
+  /// A script's language follows its `type`: JavaScript by default or as a module, JSON for JSON
+  /// types, and the host's plain text for anything else (a template), never JavaScript's colours.
+  /// A style of another type is left plain too.
+  func testAScriptOrStyleIsColouredByItsType() throws {
+    func grammars(_ html: String) throws -> [GrammarID] {
+      try XCTUnwrap(SyntaxLayers(bytes: Array(html.utf8), grammar: .html, highlighter: .shared))
+        .injected.map(\.loaded.grammar)
+    }
+    XCTAssertEqual(try grammars("<script>let x = 1</script>\n"), [.javascript])
+    XCTAssertEqual(try grammars("<script type=\"module\">let x = 1</script>\n"), [.javascript])
+    XCTAssertEqual(
+      try grammars("<script type='Text/JavaScript; charset=utf-8'>let x</script>\n"),
+      [.javascript])
+    XCTAssertEqual(
+      try grammars("<script type=\"application/ld+json\">{\"a\": 1}</script>\n"), [.json])
+    XCTAssertEqual(try grammars("<script type=importmap>{\"a\": 1}</script>\n"), [.json])
+    XCTAssertEqual(try grammars("<script type=\"text/x-template\">let x</script>\n"), [])
+    XCTAssertEqual(try grammars("<style type=\"text/less\">a { b: c }</style>\n"), [])
+    XCTAssertEqual(htmlCapture(of: "let", in: "<script>let x = 1</script>\n"), "keyword")
+    XCTAssertNil(htmlCapture(of: "let", in: "<script type=\"text/x-template\">let x</script>\n"))
   }
 
   func testTheTopLayerWinsWhereItCapturesAndTheBaseShowsElsewhere() {
