@@ -459,17 +459,9 @@ struct HostFileSearcher: FileSearching {
   func search(
     _ query: FileSearchQuery, onEvent: @escaping @Sendable (FileSearchEvent) -> Void
   ) async throws -> FileSearchHandle {
-    try await manager.perform(on: lease) {
-      let handle = try await service.search(query, onEvent: onEvent)
-      // As `HostFileProvider.watch`: `perform` drops a result that arrives after its caller was
-      // cancelled or its lease ended, and the daemon's `git grep` would run on with nobody
-      // holding the handle, so it is cancelled here.
-      if Task.isCancelled {
-        await handle.cancel()
-        throw CancellationError()
-      }
-      return handle
-    }
+    try await manager.perform(
+      on: lease, onDiscard: { await $0.cancel() },
+      operation: { try await service.search(query, onEvent: onEvent) })
   }
 }
 
@@ -520,17 +512,8 @@ struct HostFileProvider: FileProviding {
   func watch(root: String, onEvent: @escaping @Sendable (FileWatchEvent) -> Void) async throws
     -> FileWatchHandle?
   {
-    try await manager.perform(on: lease) {
-      let handle = try await service.watch(root: root, onEvent: onEvent)
-      // `perform` discards a result that arrives after its caller was cancelled or its lease ended,
-      // and this operation's own task is cancelled in exactly those cases. A subscription created
-      // just before that is a daemon-side watcher nobody holds a handle to, so it is unsubscribed
-      // here, where the handle still exists.
-      if Task.isCancelled, let handle {
-        await handle.cancel()
-        throw CancellationError()
-      }
-      return handle
-    }
+    try await manager.perform(
+      on: lease, onDiscard: { await $0?.cancel() },
+      operation: { try await service.watch(root: root, onEvent: onEvent) })
   }
 }

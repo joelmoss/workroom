@@ -340,11 +340,14 @@ actor HostConnectionManager {
     invalidate(host: lease.host, error: HostConnectionError.connectionLost)
   }
 
+  /// For subscriptions, `onDiscard` releases a handle that cannot be handed to the caller.
+  /// A provider's cancellation check alone misses cancellation on the hop back to this actor.
   func perform<Value: Sendable>(
-    on lease: Lease, operation: @escaping @Sendable () async throws -> Value
+    on lease: Lease, onDiscard: (@Sendable (Value) async -> Void)? = nil,
+    operation: @escaping @Sendable () async throws -> Value
   ) async throws -> Value {
     let id = UUID()
-    return try await withTaskCancellationHandler {
+    let value: Value = try await withTaskCancellationHandler {
       try Task.checkCancellation()
       guard let slot = slots[lease.host], slot.lease == lease, slot.connection != nil else {
         throw HostConnectionError.staleGeneration
@@ -356,7 +359,14 @@ actor HostConnectionManager {
             try Task.checkCancellation()
             result = .success(try await operation())
           } catch { result = .failure(error) }
-          self.finish(lease: lease, id: id, result: result, continuation: continuation)
+          // Taking the pending entry and resuming the caller must be one actor turn.
+          guard self.slots[lease.host]?.lease == lease,
+            self.slots[lease.host]?.pending.removeValue(forKey: id) != nil
+          else {
+            if case .success(let value) = result { await onDiscard?(value) }
+            return
+          }
+          continuation.resume(with: result)
         }
         slots[lease.host]?.pending[id] = Pending(
           task: task, fail: { continuation.resume(throwing: $0) })
@@ -364,6 +374,12 @@ actor HostConnectionManager {
     } onCancel: {
       Task { await self.cancelOperation(lease: lease, id: id) }
     }
+    // Completion can win the actor race even though the caller already cancelled.
+    if let onDiscard, Task.isCancelled {
+      await onDiscard(value)
+      throw CancellationError()
+    }
+    return value
   }
 
   func reader(context: RepositoryContext) throws -> VCSProviding {
@@ -571,16 +587,6 @@ actor HostConnectionManager {
       activity = nil
       pingActivity.end(held)
     }
-  }
-
-  private func finish<Value: Sendable>(
-    lease: Lease, id: UUID, result: Result<Value, Error>,
-    continuation: CheckedContinuation<Value, Error>
-  ) {
-    guard slots[lease.host]?.lease == lease,
-      slots[lease.host]?.pending.removeValue(forKey: id) != nil
-    else { return }
-    continuation.resume(with: result)
   }
 
   private func cancelOperation(lease: Lease, id: UUID) {
