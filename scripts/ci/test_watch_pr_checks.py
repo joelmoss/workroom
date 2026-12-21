@@ -16,6 +16,27 @@ def check(name="app", status="completed", conclusion="success"):
             "detailsUrl": f"https://github.com/owner/repo/actions/runs/1/job/{name}"}
 
 
+def docs_job(run, conclusion="SUCCESS"):
+    return {"__typename": "CheckRun", "name": "docs-site", "workflowName": "Docs site",
+            "status": "COMPLETED" if conclusion else "IN_PROGRESS", "conclusion": conclusion,
+            "detailsUrl": f"https://github.com/owner/repo/actions/runs/{run}/job/{run + 100}"}
+
+
+def docs_run(run, number, conclusion, **changes):
+    return {"html_url": f"https://github.com/owner/repo/actions/runs/{run}",
+            "event": "pull_request", "workflow_id": 42, "run_number": number, "run_attempt": 1,
+            "head_sha": "a" * 40, "head_branch": "topic", "head_repository": {"full_name": "owner/repo"},
+            "pull_requests": [{"number": 1}], "conclusion": conclusion, **changes}
+
+
+def docs_snapshot(jobs, runs=(), **changes):
+    pr = snapshot(jobs, headRefName="topic", headRepository={"nameWithOwner": "owner/repo"}, **changes)
+    with patch("watch_pr_checks.run_gh", side_effect=[
+        json.dumps(pr), json.dumps({"workflow_runs": runs})
+    ]):
+        return read_snapshot("1")
+
+
 def snapshot(checks=None, **changes):
     return {"number": 1, "url": "https://github.com/owner/repo/pull/1",
             "headRefOid": "a" * 40, "state": "OPEN", "isDraft": False,
@@ -123,6 +144,71 @@ class WatchTests(unittest.TestCase):
         passed = check()
         failed["detailsUrl"] = passed["detailsUrl"] = ""
         code, _, _ = self.run_watch([snapshot([failed, passed])])
+        self.assertEqual(code, 1)
+
+    def test_relabel_waits_for_the_new_docs_run_and_counts_it_once(self):
+        # PR #1010: the runs were created in the same second. Neither the API's order
+        # nor a timestamp distinguishes the replacement.
+        old = docs_job(10, "CANCELLED")
+        cancelled = docs_run(10, 260, "cancelled")
+        latest = docs_run(11, 261, "success")
+        code, messages, elapsed = self.run_watch([
+            docs_snapshot([old]),
+            docs_snapshot([docs_job(11, None), old], [cancelled, docs_run(11, 261, None)]),
+            docs_snapshot([old, docs_job(11)], [latest, cancelled]),
+        ], expect=["docs-site"], settle=2)
+        self.assertEqual(code, 0)
+        self.assertEqual(elapsed, 4)
+        self.assertTrue(any(line.startswith("replaced") and "/job/111" in line for line in messages))
+        self.assertIn("1 passed, 0 skipped", messages[-1])
+
+    def test_cancellation_without_a_replacement_fails_after_one_settle_window(self):
+        old = docs_job(10, "CANCELLED")
+        code, messages, elapsed = self.run_watch([
+            docs_snapshot([old]), docs_snapshot([old, check()]),
+        ], settle=2)
+        self.assertEqual((code, elapsed), (1, 2))
+        self.assertIn("1 failed", messages[-1])
+
+    def test_cancelled_job_needs_an_unambiguous_newer_run_on_this_pr_head(self):
+        old = docs_job(10, "CANCELLED")
+        cancelled = docs_run(10, 260, "cancelled")
+        for change in ({"head_sha": "b" * 40}, {"head_branch": "another"},
+                       {"head_repository": {"full_name": "fork/repo"}},
+                       {"event": "push"}, {"pull_requests": [{"number": 2}]},
+                       {"workflow_id": 43}, {"run_attempt": 2}, {"run_number": 259},
+                       {"run_number": 260}, {"html_url": "https://example.org/unrelated"}):
+            with self.subTest(change=change):
+                latest = dict(docs_run(11, 261, "success"), **change)
+                current = docs_snapshot([old, docs_job(11)], [cancelled, latest])
+                self.assertEqual(self.run_watch([current])[0], 1)
+
+    def test_duplicate_matrix_jobs_or_missing_urls_cannot_clear_a_cancellation(self):
+        old = docs_job(10, "CANCELLED")
+        new = docs_job(11)
+        runs = [docs_run(10, 260, "cancelled"), docs_run(11, 261, "success")]
+        sibling = dict(new, detailsUrl=new["detailsUrl"] + "2")
+        for jobs in ([old, new, sibling], [old, dict(new, detailsUrl="")],
+                     [old, dict(new, name="other")], [old, docs_job(11, "SKIPPED")]):
+            with self.subTest(jobs=jobs):
+                self.assertEqual(self.run_watch([docs_snapshot(jobs, runs)])[0], 1)
+
+    def test_replacement_never_hides_a_failed_job_or_delays_failure(self):
+        runs = [docs_run(10, 260, "cancelled"), docs_run(11, 261, "failure"),
+                docs_run(12, 262, "success")]
+        jobs = [docs_job(10, "CANCELLED"), docs_job(11, "FAILURE")]
+        for current in (jobs, jobs + [docs_job(12)]):
+            with self.subTest(jobs=current):
+                code, messages, elapsed = self.run_watch([docs_snapshot(current, runs)])
+                self.assertEqual((code, elapsed), (1, 0))
+                self.assertTrue(any("/job/111" in line for line in messages))
+
+    def test_replacement_disappearing_during_confirmation_prevents_a_pass(self):
+        old = docs_job(10, "CANCELLED")
+        runs = [docs_run(10, 260, "cancelled"), docs_run(11, 261, "success")]
+        code, _, _ = self.run_watch([
+            docs_snapshot([old, docs_job(11)], runs), docs_snapshot([old]),
+        ], settle=0)
         self.assertEqual(code, 1)
 
     def test_unknown_check_type_does_not_issue_a_pass(self):
