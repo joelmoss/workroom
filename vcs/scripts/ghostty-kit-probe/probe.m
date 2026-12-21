@@ -56,6 +56,12 @@ static void until(BOOL (^ready)(void)) {
   }
 }
 
+// A PTY read can stop halfway through a row of Unicode placeholders. The first coloured
+// pixel then belongs to an incomplete image, not the rectangle capture() checks.
+static void sendFixture(NSString *text) {
+  sendOutput([NSString stringWithFormat:@"\033[?2026h%@\033[?2026l", text]);
+}
+
 static BOOL parsedMarker(void) {
   ghostty_selection_s range = {{GHOSTTY_POINT_VIEWPORT, GHOSTTY_POINT_COORD_TOP_LEFT},
                                {GHOSTTY_POINT_VIEWPORT, GHOSTTY_POINT_COORD_BOTTOM_RIGHT}, false};
@@ -251,7 +257,7 @@ int main(int argc, char **argv) { @autoreleasepool {
   backgroundOcclusion(ghostty_surface_size(surface));
   for (NSString *key in @[@"fixed", @"bands", @"file", @"virtual"]) {
     blank();
-    sendOutput([key isEqual:@"file"] ? file : inputs[key]);
+    sendFixture([key isEqual:@"file"] ? file : inputs[key]);
     capture(key, NO);
   }
   id<MTLTexture> saved = capture(@"before", NO);
@@ -275,7 +281,7 @@ int main(int argc, char **argv) { @autoreleasepool {
   capture(@"narrow", YES);
   resize(800, 600);
   blank();
-  sendOutput(inputs[@"virtual"]);
+  sendFixture(inputs[@"virtual"]);
   capture(@"restored", NO);
   stage = @"scroll off";
   sendOutput(@"\033[999;1H\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n");
