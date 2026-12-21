@@ -1,6 +1,7 @@
 import AppKit
 import Defaults
 import WorkroomDomain
+import WorkroomVCS
 import XCTest
 
 @testable import Workroom
@@ -34,6 +35,27 @@ final class AppStoreFileTabTests: XCTestCase {
     XCTAssertTrue(store.canScrollFocusedTerminal)
     store.openFilePreview(path: "Sources/main.swift")
     XCTAssertFalse(store.canScrollFocusedTerminal)
+  }
+
+  func testImageFilesRejectGoToLineEvenBeforeTheCanvasAppears() throws {
+    let store = store()
+    let target = try XCTUnwrap(store.target(for: sid))
+    let window = NSWindow()
+    let registry = WindowRegistry()
+    registry.register(window: window, store: store)
+    store.openFilePreview(path: "\(UUID()).png")
+    let tab = try XCTUnwrap(focused(store))
+    guard case .file(let file) = tab.content else { return XCTFail("Expected a file") }
+    let key = FileDocuments.Key(file: file, in: target)
+    let document = FileDocuments.shared.document(for: key)
+    defer { FileDocuments.shared.discard(key) }
+    document.apply(
+      FileContents(data: FileDocumentImageTests.png(width: 8, height: 8), access: .writable))
+    XCTAssertNil(GoToFile.lineTarget(for: window, in: registry))
+    XCTAssertNil(store.focusedFileTab)
+    document.apply(FileContents(data: Data("text".utf8), access: .writable))
+    XCTAssertNotNil(GoToFile.lineTarget(for: window, in: registry))
+    XCTAssertEqual(store.focusedFileTab?.id, tab.id)
   }
 
   func testATerminalHasNoFileTabToZoomOrWrap() {

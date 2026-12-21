@@ -1,5 +1,6 @@
 import AppKit
 import Defaults
+import DesignSystem
 import SwiftUI
 import WorkroomDomain
 import WorkroomVCS
@@ -558,7 +559,7 @@ struct PaneLeafView: View {
       }
     // A popped-out content pane renders in its own window only: its slot here shows the
     // placeholder over nothing. It has no surface, so the branch re-parents nothing.
-    case .diff, .file, .changeset, .agents:
+    case .diff, .file, .changeset, .agents, .inlineImage:
       if poppedOut {
         Color.clear
       } else {
@@ -638,7 +639,7 @@ struct PaneLeafView: View {
         },
         // Deleted on disk's Close Tab: asks first when the buffer has unsaved changes.
         onCloseTab: { [host, target, tabID] in host.requestCloseTerminalTab(tabID, for: target) },
-        tabID: tabID
+        tabID: tabID, fileImage: tab?.fileImage
       )
       if let tab {
         contentPanel(
@@ -668,6 +669,20 @@ struct PaneLeafView: View {
       } else {
         contentPanel(detail)
       }
+    case .inlineImage(let snapshot):
+      contentPanel(
+        Group {
+          if let image = snapshot.image {
+            ImageViewer(image: image, title: content.title, controls: snapshot.controls)
+          } else if snapshot.failed {
+            MessageState(
+              "Can't open image", systemImage: "photo", detail: "Couldn't read the terminal image.")
+          } else {
+            ProgressView().controlSize(.small)
+          }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task { await snapshot.load() })
     case .agents(let state):
       // Every coding agent (#754). No chip menu over it: its rows have menus of their own, and its
       // chip and title bar carry the tab's.
@@ -765,8 +780,9 @@ struct PaneLeafView: View {
       } else { nil }
     return PaneTitleBar(
       content: content,
-      glyph: content.glyph,
+      glyph: document?.image == nil ? content.glyph : "photo",
       readOnly: readOnly, showsSaving: document?.showsSaving == true,
+      imageControls: tab?.imageControls(in: target),
       controls: PaneToolbarPresentation.controls(for: content),
       diffMode: tab?.diffViewModeOverride ?? defaultDiffViewMode,
       markdownPreview: tab?.markdownPreviewOverride ?? markdownOpensPreview,

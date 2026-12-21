@@ -118,6 +118,65 @@ final class OpenByPathCmdClickTests: XCTestCase {
     XCTAssertEqual(defaultApp, [root.appendingPathComponent("logo.png").path])
   }
 
+  /// An image file a tab can show (#1017) opens in a file tab, not its default app, even when
+  /// reached through a link; one over the size limit still goes to its default app.
+  func testAnImageOpensInAFileTab() async throws {
+    try FileDocumentImageTests.png(width: 4, height: 4)
+      .write(to: root.appendingPathComponent("shot.png"))
+    try FileManager.default.createSymbolicLink(
+      at: root.appendingPathComponent("alias.png"),
+      withDestinationURL: root.appendingPathComponent("shot.png"))
+    let huge = root.appendingPathComponent("huge.png")
+    var big = FileDocumentImageTests.png(width: 4, height: 4)
+    big.append(Data(count: FileContentLoader.maxBytes))
+    try big.write(to: huge)
+    await click(["shot.png"])
+    await click(["alias.png"])
+    await click(["huge.png"])
+    XCTAssertFalse(fileTabs.isEmpty)
+    XCTAssertEqual(defaultApp, [huge.path])
+    XCTAssertTrue(fileTabs.contains { $0.filePath == "shot.png" })
+    XCTAssertTrue(fileTabs.contains { $0.filePath == "alias.png" })
+  }
+
+  private func finderAlias(_ name: String, to path: String) throws {
+    let bookmark = try root.appendingPathComponent(path).bookmarkData(
+      options: .suitableForBookmarkFile, includingResourceValuesForKeys: nil, relativeTo: nil)
+    try URL.writeBookmarkData(bookmark, to: root.appendingPathComponent(name))
+  }
+
+  func testFinderAliasesOpenTheInspectedTargetAndKeepThePosition() async throws {
+    try FileDocumentImageTests.png(width: 4, height: 3)
+      .write(to: root.appendingPathComponent("shot.png"))
+    try finderAlias("picture", to: "shot.png")
+    try finderAlias("source", to: "lib/user.rb")
+    await click(["picture"])
+    XCTAssertEqual(fileTabs.first?.filePath, "shot.png")
+    await click(["source:2:3"])
+    let source = try XCTUnwrap(fileTabs.first { $0.filePath == "lib/user.rb" })
+    XCTAssertEqual(source.fileReveal?.line, 2)
+    XCTAssertEqual(source.fileReveal?.column, 3)
+    XCTAssertEqual(defaultApp, [])
+    XCTAssertEqual(finder, [])
+  }
+
+  func testAnAliasToAnUnshowableImageUsesItsTargetsApp() async throws {
+    try finderAlias("image", to: "logo.png")
+    await click(["image"])
+    XCTAssertTrue(fileTabs.isEmpty)
+    XCTAssertEqual(defaultApp, [root.appendingPathComponent("logo.png").path])
+    XCTAssertEqual(finder, [])
+  }
+
+  func testAnInertLookingFinderAliasCannotLaunchAScript() async throws {
+    try Data([0]).write(to: root.appendingPathComponent("run.command"))
+    try finderAlias("picture.png", to: "run.command")
+    await click(["picture.png"])
+    XCTAssertTrue(fileTabs.isEmpty)
+    XCTAssertEqual(defaultApp, [])
+    XCTAssertEqual(finder, [root.appendingPathComponent("picture.png").path])
+  }
+
   /// What a terminal printed is never run: an executable or a file whose app runs it is shown in
   /// Finder instead of opened.
   func testAFileThatWouldRunCodeShowsInFinder() async throws {

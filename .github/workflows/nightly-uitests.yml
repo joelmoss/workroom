@@ -115,7 +115,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/workroom/ghostty-vt
-          key: ghostty-vt-kit-${{ runner.os }}-${{ hashFiles('vcs/scripts/build-ghostty-vt.sh') }}
+          key: ghostty-vt-kit-${{ runner.os }}-${{ hashFiles('vcs/scripts/build-ghostty-vt.sh', 'vcs/scripts/ghostty-kit-patches/*', 'vcs/scripts/ghostty-kit-probe/*') }}
 
       # Restore only, under ci-app.yml's exact key (see its comment on why there is no fallback).
       # ci-app.yml's cargo and Xcode build-dir caches are left alone: reusing them needs its

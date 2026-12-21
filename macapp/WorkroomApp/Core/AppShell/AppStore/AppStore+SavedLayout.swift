@@ -71,6 +71,7 @@ extension AppStore {
         let key = tab.id.uuidString
         guard !stoppedAtQuit.contains(tab.id), var session = TabSession(key: key, tab: tab)
         else { continue }
+        session.terminal?.viewport = terminals.surface(tab)?.lastViewport
         // A detached pane records its window's LIVE frame (issue #172) — asked of the controller
         // rather than cached, so a window the user moved is persisted where it actually is.
         if let frame = detachedPanes.frame(for: tab.id) {

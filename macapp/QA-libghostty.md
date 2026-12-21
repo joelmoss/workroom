@@ -180,7 +180,10 @@ bump is worthless.
   `jetbrains_mono_variable_italic` sources (`src/build/SharedDeps.zig`), so they match the font the
   engine embeds, and update the version in `third-party/components.json`.
 - Check whether ghostty#14444 (the pane-close freeze, #547) has merged, and whether the new sha holds
-  it. We carry no patches, so a fix arrives only through a bump (ADR 0061).
+  it. We take that fix only through a bump (ADR 0061).
+- Check whether upstream now accepts an initial surface size or exposes the presented image. Retire
+  each patch it replaces. The kit build checks the PTY grid, the first image before any resize and
+  access to the presented texture (ADR 0094).
 - Check the app's terminal still ignores OSC 7501: `src/termio/stream_handler.zig` at the new sha
   must keep `.program_status` a no-op. The daemon answers a program's probe for every daemon-backed
   pane (#358), so if the app's terminal starts answering too, the program reads two replies. If it

@@ -68,8 +68,14 @@ The inspector's tree of a workroom's working tree, folder by folder. Besides ope
 _Avoid_: File browser, Files panel (the code's name for its view)
 
 **File tab**:
-A content tab showing one file, which the user can edit and save, on this Mac or on a host. Usually a working-tree file; a file opened by path (`workroom open`, ⌘-clicking a path in a terminal) can be any file on the terminal's machine (ADR 0091). Workroom opens files only in file tabs, never in an outside editor. Opening by path and the diff viewer's Edit File open a normal tab, never a preview tab.
+A content tab showing one file, which the user can edit and save, on this Mac or on a host. Usually a working-tree file; a file opened by path (`workroom open`, ⌘-clicking a path in a terminal) can be any file on the terminal's machine (ADR 0091). Workroom opens supported image files in **image tabs** and other files in file tabs, never in an outside editor. Opening by path and the diff viewer's Edit File open a normal tab, never a preview tab.
 _Avoid_: File viewer, file editor, Open in Editor
+
+**Image tab**:
+A read-only **tab** showing an image opened from a terminal or the **Files tree**. It shows an image file from this Mac or a **host**, or a snapshot of an **inline image**.
+
+**Inline image**:
+An image a terminal program displays inside a **pane**, with or without a file path. An **image tab** keeps the image as it was when opened, even if the program replaces it or it scrolls out of view.
 
 **Buffer**:
 The text of one file open in one workroom, shared by every file tab, split and window showing that file. Typing changes the buffer; saving writes it to the file.
@@ -119,7 +125,7 @@ Whether a workroom's working copy has uncommitted changes, and how many lines th
 Owns panes, tabs, splits, sessions, surfaces and run commands. The terminal is libghostty, and sessions outlive the panes that show them.
 
 **Tab**:
-One terminal, or one diff, file or changeset view, opened in a target.
+One terminal, or one diff, file, image or changeset view, opened in a target.
 
 **Terminal name**:
 What a terminal is labelled with: the name the user gave it, kept across a quit, or else the title its program sets, or else its program and folder, `<program> <folder>` ("zsh ~/dev/workroom", "claude ~/workrooms/calm-dune"), drawn with the program bright and the folder faded, and joined by a space wherever it is plain text. The program is the terminal's foreground process by its short name; the folder is the shell's live folder, else where it started, in full with the home folder as `~`. This holds for every terminal, in a workroom, a terminal group or standalone, and nothing numbers two alike apart. A terminal that runs a command is named by the command in place of its program and folder: a run tab by the command it was started with, on one line ("npm run dev"), and an Investigate tab by its agent with the failed command faded after it ("claude npm test"); both are cut at their end, and their tooltip shows the whole command. Any terminal can be renamed.
@@ -276,8 +282,8 @@ Giving the coding agent in a session a prompt in one step (`workroom prompt`): i
 _Avoid_: Spawn, create (a workroom is created; a terminal is opened)
 
 **Opening a file** (through the terminal API):
-`workroom open <path>[:line[:col]]`: a file tab for that path, at that position, that the Mac showing the caller's pane opens as a tab, or a split beside it; a file already shown is focused there instead. The file belongs to the root or workroom whose working tree holds it, and its tab opens where that target is shown; any other file belongs to the caller's target (ADR 0091). A file Workroom can't show opens as a file tab with its placeholder; only ⌘-clicking one on this Mac opens it in the default app instead. A relative path is from the caller's folder. `--wait` returns once no file tab shows the file. A position past the file's end goes to its end. Workroom never sets `$EDITOR`; a user may set it to `workroom open --wait`.
-_Avoid_: Edit, launch (it opens a file tab, nothing else)
+`workroom open <path>[:line[:col]]` opens a supported image in an **image tab** or another file in a **file tab** at the requested position. The Mac showing the caller's pane opens the tab or a split beside it, or focuses the file if already shown. The file belongs to the root or workroom whose working tree holds it, and its tab opens where that target is shown; any other file belongs to the caller's target (ADR 0091). A file Workroom can't show opens as a file tab with its placeholder; only ⌘-clicking one on this Mac opens it in the default app instead. A relative path is from the caller's folder. `--wait` returns once no tab shows the file. A position past the file's end goes to its end. Workroom never sets `$EDITOR`; a user may set it to `workroom open --wait`.
+_Avoid_: Edit, launch
 
 **Opening a file from another app**:
 A file on this Mac that Finder, `open` or another app hands to Workroom, with no pane calling. It opens a normal file tab where the root or workroom whose working tree holds it is shown; any other file belongs to the frontmost window's selected target (ADR 0092). Settings ▸ Editor's **Open text files in Workroom** makes the running build the system's default app for text files; Workroom is otherwise only listed under Open With.

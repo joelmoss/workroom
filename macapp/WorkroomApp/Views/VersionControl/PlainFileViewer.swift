@@ -51,7 +51,8 @@ struct PlainFileViewer: View {
   var onCloseTab: (() -> Void)? = nil
   /// The buffers of every file tab (#896).
   var documents: FileDocuments = .shared
-  var tabID: UUID?
+  let tabID: UUID
+  let fileImage: FileImageState?
 
   // Settings ▸ Editor: read in `body`, so a change there redraws the text at once.
   @Default(.editorFontFamily) private var editorFamily
@@ -157,7 +158,7 @@ struct PlainFileViewer: View {
         // Find bar (source mode only — preview has no in-text find), top-trailing over a focused
         // pane.
         .overlay(alignment: .topTrailing) {
-          if isFocused && !showingPreview { FileFindBar(model: find) }
+          if isFocused && !showingPreview && document.image == nil { FileFindBar(model: find) }
         }
     }
     .background(ThemeFill.background)
@@ -239,7 +240,15 @@ struct PlainFileViewer: View {
     case .ready:
       fileBody(document)
     case .binary:
-      unshowable("Binary file", detail: "Workroom can't show binary files.")
+      if let image = document.image, let fileImage {
+        FileImageViewer(
+          document: document, image: image, title: (descriptor.path as NSString).lastPathComponent,
+          tabID: tabID, controls: fileImage.controls
+        )
+        .id(ObjectIdentifier(document))
+      } else {
+        unshowable("Binary file", detail: "Workroom can't show binary files.")
+      }
     case .tooLarge:
       unshowable("File too large to preview", detail: "Workroom can't show files over 8 MB.")
     case .failed(let reason):

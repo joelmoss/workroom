@@ -74,7 +74,8 @@ final class ShortcutRegistryTests: XCTestCase {
     XCTAssertEqual(
       ShortcutGroup.fileTabs.actions,
       [
-        .save, .zoomIn, .zoomOut, .actualSize, .softWrap, .goToLine, .toggleComment, .indent,
+        .save, .zoomIn, .zoomOut, .actualSize, .fitImage, .softWrap, .goToLine, .toggleComment,
+        .indent,
         .outdent,
       ])
   }

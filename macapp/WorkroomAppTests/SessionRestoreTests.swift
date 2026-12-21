@@ -1,3 +1,4 @@
+import AppKit
 import Defaults
 import WorkroomDomain
 import WorkroomVCS
@@ -37,6 +38,42 @@ final class SessionRestoreTests: XCTestCase {
     .split(
       orientation: LayoutNode<String>.vertical, ratio: 0.35, first: .leaf(first),
       second: .leaf(second))
+  }
+
+  func testHiddenRestoreStartsAtLastBackingSizeAndMountTakesPrecedence() throws {
+    let store = makeStore([])
+    isolate(store.terminals, service: isolatedPaneSessionService())
+    let tab = store.terminals.addTab(for: target)
+    let view = try XCTUnwrap(store.terminals.surface(tab))
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 400), styleMask: [],
+      backing: .buffered, defer: true)
+    view.frame = NSRect(x: 0, y: 0, width: 417, height: 253)
+    window.contentView?.addSubview(view)
+    let expected = try XCTUnwrap(view.initialViewport)
+    view.removeFromSuperview()
+    let captured = try XCTUnwrap(store.captureWindowSession().targets.first)
+    let data = try JSONEncoder().encode(captured)
+    let restored = makeIsolatedPanes()
+    restored.restore(try JSONDecoder().decode(TargetSession.self, from: data), for: target)
+    let hidden = try XCTUnwrap(restored.focusedSurface(for: target))
+    XCTAssertEqual(hidden.initialViewport, expected)
+    XCTAssertEqual(expected.points, CGSize(width: 417, height: 253))
+    hidden.frame = NSRect(x: 0, y: 0, width: 612, height: 318)
+    window.contentView?.addSubview(hidden)
+    XCTAssertEqual(hidden.initialViewport?.points, hidden.bounds.size)
+    XCTAssertNotEqual(hidden.initialViewport, expected)
+  }
+
+  func testInvalidSavedViewportDoesNotForceAnOffscreenAllocation() throws {
+    var saved = terminal("a", title: "Terminal 1")
+    saved.terminal?.viewport = TerminalViewport(width: .max, height: .max, scale: 0)
+    let restored = makeIsolatedPanes()
+    restored.restore(TargetSession(targetID: target.id.encoded, tabs: [saved]), for: target)
+    let view = try XCTUnwrap(restored.focusedSurface(for: target))
+    XCTAssertNil(view.initialViewport)
+    view.setFrameSize(CGSize(width: 400, height: 260))
+    XCTAssertEqual(view.initialViewport?.points, view.bounds.size)
   }
 
   func testFallbackDiscardsRestoredDaemonProfileAndIgnoresLaterLists() async throws {

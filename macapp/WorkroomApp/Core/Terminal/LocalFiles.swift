@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
 /// What a file on this Mac is, for the clicks that open one (#906). Every call here touches the
@@ -95,18 +96,23 @@ enum LocalFiles {
 
   /// What a ⌘-click on `file`, a path that existed when the click resolved it, does.
   static func classify(_ file: TerminalLinkOpener.ResolvedFile) -> TerminalLinkOpener.LocalHit {
-    var folder: ObjCBool = false
-    _ = FileManager.default.fileExists(atPath: file.path, isDirectory: &folder)
-    if folder.boolValue { return .folder(file.path) }
     let url = URL(fileURLWithPath: file.path)
-    guard isUnshowable(url) else { return .file(file) }
-    if let inert = inertFile(url) { return .openInApp(inert) }
+    guard let (target, throughAlias) = resolvedFile(url) else { return .revealInFinder(url) }
+    // OpenByPath keeps an in-tree symlink's spelling, but the file service can't follow Finder
+    // aliases. In that case open the same target whose bytes we inspect.
+    let path = throughAlias ? target.path : file.path
+    var folder: ObjCBool = false
+    _ = FileManager.default.fileExists(atPath: path, isDirectory: &folder)
+    if folder.boolValue { return .folder(path) }
+    guard isUnshowable(target) else {
+      return .file(.init(path: path, line: file.line, column: file.column))
+    }
+    if let inert = inertFile(target) { return .openInApp(inert) }
     return .revealInFinder(url)
   }
 
-  /// Whether a file tab can't show `url`, as `FileDocument` judges it: over 8 MB, or not text (a
-  /// NUL in its first 8 KB).
-  static func isUnshowable(_ url: URL) -> Bool {
+  /// Check the resolved target. Text and images share the size limit.
+  private static func isUnshowable(_ url: URL) -> Bool {
     if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
       size > FileContentLoader.maxBytes
     {
@@ -115,7 +121,9 @@ enum LocalFiles {
     guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
     defer { try? handle.close() }
     let head = (try? handle.read(upToCount: 8192)) ?? Data()
-    return head.contains(0)
+    guard FileDocument.isBinary(head) else { return false }
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return true }
+    return FileDocument.DecodedImage.longestSide(of: source) == nil
   }
 
   /// The file `url` names, links and aliases followed, when its default app only shows it: an
@@ -125,10 +133,9 @@ enum LocalFiles {
   /// runs it. An allowlist, judged on the file itself, since a link named `logo.png` may lead to
   /// `run.command`, and LaunchServices opens what it leads to.
   static func inertFile(_ url: URL) -> URL? {
-    let resolved = resolvedFile(url)
-    guard !runsCode(resolved), let type = UTType(filenameExtension: resolved.pathExtension) else {
-      return nil
-    }
+    guard let resolved = resolvedFile(url)?.target, !runsCode(atResolvedURL: resolved),
+      let type = UTType(filenameExtension: resolved.pathExtension)
+    else { return nil }
     let inert: [UTType] = [.image, .audiovisualContent, .pdf, .font]
     return inert.contains(where: { type.conforms(to: $0) }) ? resolved : nil
   }
@@ -137,7 +144,11 @@ enum LocalFiles {
   /// (an app is one), an executable, or an app, installer, script or location file by its type.
   /// A file tab's Open with Default App, a deliberate click, is refused only for these.
   static func runsCode(_ url: URL) -> Bool {
-    let resolved = resolvedFile(url)
+    guard let resolved = resolvedFile(url)?.target else { return true }
+    return runsCode(atResolvedURL: resolved)
+  }
+
+  private static func runsCode(atResolvedURL resolved: URL) -> Bool {
     var folder: ObjCBool = false
     guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &folder),
       !folder.boolValue, !FileManager.default.isExecutableFile(atPath: resolved.path)
@@ -159,9 +170,17 @@ enum LocalFiles {
   ]
 
   /// `url` with its links and any Finder alias followed: what LaunchServices would open.
-  private static func resolvedFile(_ url: URL) -> URL {
-    let resolved = url.resolvingSymlinksInPath()
-    guard let alias = try? URL(resolvingAliasFileAt: resolved) else { return resolved }
-    return alias.resolvingSymlinksInPath()
+  private static func resolvedFile(_ url: URL) -> (target: URL, throughAlias: Bool)? {
+    var target = url.resolvingSymlinksInPath()
+    var aliases: Set<URL> = []
+    // Foundation returns the input URL for a non-alias, nil on failure. No separate stat.
+    while let alias = try? URL(
+      resolvingAliasFileAt: target, options: [.withoutUI, .withoutMounting])
+    {
+      if alias == target { return (target, !aliases.isEmpty) }
+      guard alias.isFileURL, aliases.insert(target).inserted else { return nil }
+      target = alias.resolvingSymlinksInPath()
+    }
+    return nil
   }
 }

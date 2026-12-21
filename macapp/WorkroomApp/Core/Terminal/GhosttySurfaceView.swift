@@ -1,6 +1,7 @@
 import AppKit
 import Defaults
 import GhosttyKit
+import Metal
 import SwiftUI
 import WorkroomDomain
 import WorkroomVCS
@@ -15,6 +16,8 @@ enum SurfaceEvent {
   /// (`TerminalLinkOpener.wrappedPathCandidates`, #788), at least one of which
   /// `resolveCmdHoverFile` passed. The host picks the one to open.
   case cmdClickFile([String], cwd: String?)
+  /// The full source texture for the inline image in the frame the user ⌘-clicked.
+  case cmdClickImage(any MTLTexture)
   /// The latest title (OSC 0/2, via shell integration): the running command while busy, the
   /// working directory when idle (issue #2).
   case titleChanged(String)
@@ -252,10 +255,12 @@ final class GhosttySurfaceView: NSView {
   nonisolated(unsafe) private var envVarsBuffer: UnsafeMutablePointer<ghostty_env_var_s>?
   nonisolated(unsafe) private var envVarCount = 0
   private var pendingSurfaceCreation = false
-  private var isShowingHandCursor = false
+  private(set) var isShowingHandCursor = false
+  private var imageFrameObservation: NSKeyValueObservation?
+  private var hoveringImage = false
   /// The pointer shape the engine last asked for (#466). It never sends a starting one.
   private var mouseShape = GhosttySurfaceView.restingMouseShape
-  /// Set in mouseDown when a ⌘-click opened a file (no terminal press was sent); makes the matching
+  /// Set when a ⌘-click opened a file or image (no terminal press was sent); makes the matching
   /// mouseUp a no-op so it doesn't send an unbalanced RELEASE or run copy-on-select.
   private var suppressNextMouseUp = false
   private var trackingAreaRef: NSTrackingArea?
@@ -365,7 +370,7 @@ final class GhosttySurfaceView: NSView {
 
   private func createSurface() {
     guard canSpawnSurface, let app = GhosttyApp.shared.app else { return }
-    guard let backingSize = backingPixelSize() else {
+    guard let backingSize = initialViewport else {
       pendingSurfaceCreation = true
       return
     }
@@ -376,7 +381,7 @@ final class GhosttySurfaceView: NSView {
     config.platform = ghostty_platform_u(
       macos: ghostty_platform_macos_s(nsview: Unmanaged.passUnretained(self).toOpaque()))
     config.userdata = Unmanaged.passUnretained(self).toOpaque()
-    config.scale_factor = Double(window?.backingScaleFactor ?? 2.0)
+    config.scale_factor = backingSize.scale
     config.context = GHOSTTY_SURFACE_CONTEXT_TAB  // Workroom: one surface per tab (no splits yet)
 
     // Spawn a login shell in the target directory. No explicit `command` → libghostty launches the
@@ -448,7 +453,9 @@ final class GhosttySurfaceView: NSView {
 
     recordLaunch(startedPersistent: startedPersistent)
     let creationInterval = LaunchSignposts.begin("Create terminal surface")
-    surface = ghostty_surface_new(app, &config)
+    // The attach helper reads the PTY size at launch. A resize after creation can arrive after
+    // the daemon has already cropped and placed the restored images.
+    surface = ghostty_surface_new_with_size(app, &config, backingSize.width, backingSize.height)
     LaunchSignposts.end("Create terminal surface", creationInterval)
     guard let surface else {
       freeSurfaceCStrings()
@@ -457,9 +464,6 @@ final class GhosttySurfaceView: NSView {
       return
     }
 
-    let scale = Double(window?.backingScaleFactor ?? 2.0)
-    ghostty_surface_set_content_scale(surface, scale, scale)
-    ghostty_surface_set_size(surface, backingSize.width, backingSize.height)
     applyColorScheme(isDark: Self.isCurrentAppearanceDark())
     syncDisplayID()
     applyOcclusionState()
@@ -486,7 +490,7 @@ final class GhosttySurfaceView: NSView {
   /// `createSurface` fires from `viewDidMoveToWindow`, so a run tab that's started in the background and
   /// never made active would never mount — and its command would never start (the toast would claim
   /// "running" while nothing ran). `createSurface` only hard-requires positive bounds
-  /// (`backingPixelSize`); every window reference inside it is a soft fallback. So give the view a
+  /// (`initialViewport`); every window reference inside it is a soft fallback. So give the view a
   /// non-zero frame and create the surface now; it re-sizes correctly when it later mounts into a real
   /// pane. No-op if the surface already exists or this is a test view (`spawnsSurface == false`).
   func ensureSurfaceCreated(initialSize: CGSize) {
@@ -496,15 +500,14 @@ final class GhosttySurfaceView: NSView {
       // Positive bounds are the one thing `createSurface` can't proceed without (it defers via
       // `pendingSurfaceCreation` otherwise). A sane initial size also gives the spawned command a
       // reasonable COLUMNS/LINES until the first on-window resize.
-      let size =
-        (initialSize.width > 0 && initialSize.height > 0)
-        ? initialSize : CGSize(width: 800, height: 480)
-      setFrameSize(size)
+      let valid = initialSize.width > 0 && initialSize.height > 0
+      setFrameSize(valid ? initialSize : TerminalPanes.backgroundRunInitialSize)
     }
     createSurface()
   }
 
   private func destroySurface() {
+    endCommandHover()
     if let surface { ghostty_surface_free(surface) }
     surface = nil
     usesLocalPTY = false
@@ -519,7 +522,6 @@ final class GhosttySurfaceView: NSView {
   func tearDown() {
     isTornDown = true  // dead view: block any later re-spawn (issue #7 phantom respawn)
     attachment.close()
-    setHandCursor(false)
     onEvent = nil
     onOpenURL = nil
     resolveCmdHoverFile = nil
@@ -570,29 +572,37 @@ final class GhosttySurfaceView: NSView {
   func respawnSurface() {
     destroySurface()
     if bounds.width <= 0 || bounds.height <= 0 {
-      setFrameSize(CGSize(width: 800, height: 480))
+      setFrameSize(lastViewport?.points ?? TerminalPanes.backgroundRunInitialSize)
     }
     createSurface()
   }
 
   // MARK: Geometry / render sizing
 
-  private func backingPixelSize() -> (width: UInt32, height: UInt32)? {
-    let size = convertToBacking(bounds).size
-    let w = Int(floor(size.width))
-    let h = Int(floor(size.height))
-    guard w > 0, h > 0 else { return nil }
-    return (UInt32(w), UInt32(h))
+  /// A hidden pane has no window to convert its bounds to backing pixels. Use the exact size
+  /// it last sent to Ghostty, not a temporary size that can crop the daemon's first repaint.
+  var lastViewport: TerminalViewport?
+
+  var initialViewport: TerminalViewport? {
+    if window == nil, let lastViewport { return lastViewport }
+    let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+    let size: CGSize
+    if window != nil {
+      size = convertToBacking(bounds).size
+    } else {
+      size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+    }
+    guard size.width >= 1, size.height >= 1 else { return nil }
+    return TerminalViewport(width: UInt32(size.width), height: UInt32(size.height), scale: scale)
   }
 
   private func updateMetalLayerSize() {
-    guard let surface, let window else { return }
+    guard let window, let viewport = initialViewport else { return }
+    lastViewport = viewport
+    guard let surface else { return }
     layer?.contentsScale = window.backingScaleFactor
-    let scale = Double(window.backingScaleFactor)
-    ghostty_surface_set_content_scale(surface, scale, scale)
-    if let backingSize = backingPixelSize() {
-      ghostty_surface_set_size(surface, backingSize.width, backingSize.height)
-    }
+    ghostty_surface_set_content_scale(surface, viewport.scale, viewport.scale)
+    ghostty_surface_set_size(surface, viewport.width, viewport.height)
   }
 
   /// Points the renderer's display link at this view's screen. Only on surface creation and screen
@@ -617,6 +627,7 @@ final class GhosttySurfaceView: NSView {
       // Detached from any window → stop rendering. `updateWindowVisibility` defaults to "visible"
       // when window is nil, so set it explicitly here rather than leaving the last (stale) value.
       isWindowVisible = false
+      endCommandHover()
       applyOcclusionState()
       stopAccessibilityPolling()
       // Leaving the window never calls `resignFirstResponder` (the window takes first responder
@@ -644,7 +655,12 @@ final class GhosttySurfaceView: NSView {
       ) { [weak self] _ in MainActor.assumeIsolated { self?.syncFocusToKeyWindow() } },
       center.addObserver(
         forName: NSWindow.didResignKeyNotification, object: window, queue: .main
-      ) { [weak self] _ in MainActor.assumeIsolated { self?.syncFocusToKeyWindow() } },
+      ) { [weak self] _ in
+        MainActor.assumeIsolated {
+          self?.endCommandHover()
+          self?.syncFocusToKeyWindow()
+        }
+      },
       center.addObserver(
         forName: NSWindow.didChangeScreenNotification, object: window, queue: .main
       ) { [weak self] _ in MainActor.assumeIsolated { self?.syncDisplayID() } },
@@ -1691,7 +1707,11 @@ final class GhosttySurfaceView: NSView {
   // MARK: Mouse
 
   private func mousePoint(from event: NSEvent) -> CGPoint {
-    let local = convert(event.locationInWindow, from: nil)
+    mousePoint(inWindow: event.locationInWindow)
+  }
+
+  private func mousePoint(inWindow point: CGPoint) -> CGPoint {
+    let local = convert(point, from: nil)
     return CGPoint(x: local.x, y: bounds.height - local.y)  // libghostty uses a top-left origin
   }
 
@@ -1700,6 +1720,11 @@ final class GhosttySurfaceView: NSView {
     guard let surface else { return }
     let pt = mousePoint(from: event)
     ghostty_surface_mouse_pos(surface, pt.x, pt.y, modsFromEvent(event))
+    if let onEvent, let texture = inlineImage(at: pt, flags: event.modifierFlags) {
+      suppressNextMouseUp = true
+      onEvent(.cmdClickImage(texture))
+      return
+    }
     // ⌘-click a (non-OSC8) word that RESOLVES TO A REAL FILE → open in a file tab and
     // consume the gesture (suppress the matching mouseUp). Any other ⌘-click falls through to a
     // normal terminal press, so plain-text ⌘-clicks aren't swallowed and the press/release balance.
@@ -1716,10 +1741,32 @@ final class GhosttySurfaceView: NSView {
       surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, modsFromEvent(event))
   }
 
+  /// Hover and click both test the currently presented frame. Hover releases the retained texture
+  /// immediately, without reading its pixels or keeping a stale hit for the click.
+  private func inlineImage(at point: CGPoint, flags: NSEvent.ModifierFlags) -> (any MTLTexture)? {
+    // A foreground image covers a link; a background image leaves the link clickable.
+    guard let surface, Self.shouldProbeInlineImage(at: point, in: bounds, flags: flags),
+      let raw = ghostty_surface_copy_image_texture(
+        surface, point.x, point.y, hasOSC8LinkUnderCursor)
+    else { return nil }
+    return Unmanaged<AnyObject>.fromOpaque(raw).takeRetainedValue() as? any MTLTexture
+  }
+
+  /// Whether to hit-test an inline image: exactly ⌘ (caps lock aside), a finite point
+  /// inside the view (top-left origin, in points like `ghostty_surface_mouse_pos`).
+  static func shouldProbeInlineImage(
+    at pt: CGPoint, in bounds: CGRect, flags: NSEvent.ModifierFlags
+  ) -> Bool {
+    let mods = flags.intersection(.deviceIndependentFlagsMask)
+      .subtracting([.capsLock, .numericPad, .function])
+    guard mods == .command else { return false }
+    return pt.x >= 0 && pt.y >= 0 && pt.x < bounds.width && pt.y < bounds.height
+  }
+
   override func mouseUp(with event: NSEvent) {
     guard let surface else { return }
     if suppressNextMouseUp {
-      // The matching mouseDown opened a file: no PRESS was sent and the selection was left intact,
+      // The click opened a file or image: no PRESS was sent and the selection was left intact,
       // so skip the RELEASE and copy-on-select (which would otherwise clobber the pasteboard).
       suppressNextMouseUp = false
       return
@@ -1738,7 +1785,7 @@ final class GhosttySurfaceView: NSView {
     guard let surface else { return }
     let pt = mousePoint(from: event)
     ghostty_surface_mouse_pos(surface, pt.x, pt.y, modsFromEvent(event))
-    updateCmdHoverCursor(modifierFlags: event.modifierFlags)
+    updateCmdHoverCursor(modifierFlags: event.modifierFlags, at: pt)
   }
 
   // mouseExited leaves the engine a negative position; put the real one back, or it treats the
@@ -1749,11 +1796,12 @@ final class GhosttySurfaceView: NSView {
     guard let surface else { return }
     let pt = mousePoint(from: event)
     ghostty_surface_mouse_pos(surface, pt.x, pt.y, modsFromEvent(event))
+    updateCmdHoverCursor(modifierFlags: event.modifierFlags, at: pt)
   }
 
   override func mouseExited(with event: NSEvent) {
     super.mouseExited(with: event)
-    setHandCursor(false)
+    endCommandHover()
     // A negative position tells the engine the pointer left, so it drops its link hover and
     // highlight. Not mid-drag: the drag keeps sending positions, and the engine reports a
     // negative one to a mouse-reporting program and scrolls the selection by it.
@@ -1874,16 +1922,62 @@ final class GhosttySurfaceView: NSView {
 
   // MARK: ⌘-hover cursor
 
-  private func updateCmdHoverCursor(modifierFlags: NSEvent.ModifierFlags) {
-    guard modifierFlags.contains(.command) else {
-      setHandCursor(false)
-      return
+  /// AppKit sends modifiers to the first responder, which can be a different split or an editor.
+  /// Update the cursor over the pointer without sending keystrokes to an unfocused terminal.
+  static func updateUnfocusedHover(
+    in window: NSWindow, at point: NSPoint, flags: NSEvent.ModifierFlags
+  ) {
+    guard let content = window.contentView, let frame = content.superview,
+      let hovered = content.hitTest(frame.convert(point, from: nil)) as? GhosttySurfaceView,
+      hovered !== window.firstResponder
+    else { return }
+    hovered.updateCmdHoverCursor(modifierFlags: flags, at: hovered.mousePoint(inWindow: point))
+  }
+
+  private func endCommandHover() {
+    imageFrameObservation = nil
+    hoveringImage = false
+    setHandCursor(false)
+  }
+
+  private func updateCmdHoverCursor(modifierFlags: NSEvent.ModifierFlags, at point: CGPoint? = nil)
+  {
+    guard modifierFlags.contains(.command),
+      let position = point
+        ?? window.map({ mousePoint(inWindow: $0.mouseLocationOutsideOfEventStream) }),
+      bounds.contains(position)
+    else { return endCommandHover() }
+
+    if onEvent != nil, Self.shouldProbeInlineImage(at: position, in: bounds, flags: modifierFlags) {
+      hoveringImage = inlineImage(at: position, flags: modifierFlags) != nil
+      if imageFrameObservation == nil {
+        // A new frame can move an image without moving the pointer. Recheck after presentation,
+        // outside the renderer lock, and only while ⌘ is over this surface.
+        imageFrameObservation = layer?.observe(\.contents) { [weak self] _, _ in
+          DispatchQueue.main.async { self?.imageFrameChanged() }
+        }
+      }
+    } else {
+      imageFrameObservation = nil
+      hoveringImage = false
     }
-    if hasOSC8LinkUnderCursor {
+    updateHandCursor()
+  }
+
+  private func imageFrameChanged() {
+    guard imageFrameObservation != nil, let window else { return }
+    let point = mousePoint(inWindow: window.mouseLocationOutsideOfEventStream)
+    let hit = inlineImage(at: point, flags: .command) != nil
+    // Don't run file resolution on every frame of an animating terminal.
+    guard hit != hoveringImage else { return }
+    hoveringImage = hit
+    updateHandCursor()
+  }
+
+  private func updateHandCursor() {
+    if hasOSC8LinkUnderCursor || hoveringImage {
       setHandCursor(true)
-      return
-    }
-    if let resolve = resolveCmdHoverFile {
+    } else if let resolve = resolveCmdHoverFile {
       setHandCursor(cmdClickCandidates().contains(where: resolve))
     } else {
       setHandCursor(false)

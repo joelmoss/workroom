@@ -266,7 +266,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
       // ⌥ on its own: on the way to ⌥⌘A or ⌥Tab, it lets go of the peek as the other key joins.
       let held =
         event.modifierFlags.intersection([.command, .shift, .option, .control]) == .option
-      MainActor.assumeIsolated { AgentCardWindow.optionChanged(held: held) }
+      MainActor.assumeIsolated {
+        AgentCardWindow.optionChanged(held: held)
+        if let window = event.window ?? NSApp.keyWindow {
+          GhosttySurfaceView.updateUnfocusedHover(
+            in: window, at: window.mouseLocationOutsideOfEventStream, flags: event.modifierFlags)
+        }
+      }
       return event
     }
 

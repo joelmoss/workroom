@@ -146,7 +146,9 @@ A very large tree is cut off, with a line that says how many more there are.
 
 ### Reading a file {nightly}
 
-A file tab shows the whole file, with line numbers, for any text file up to 8 MB. Syntax highlighting covers the whole file too: it fills in as the lines come into view, so a large file opens at once. A larger file says **Workroom can't show files over 8 MB.**, and a file that isn't text says **Workroom can't show binary files.** On this Mac the tab offers **Open with Default App**, which opens the file in the app macOS opens it with, and **Reveal in Finder**. **Open with Default App** is off for a program, an app, an installer or a script, since opening it would run it. For a file on a remote host the tab says that no app on this Mac can open it.
+In Nightly, click an image in **Files** to [view it in a read-only image tab](terminals-and-tabs.md#view-an-image). This works on this Mac and on a host.
+
+A file tab shows the whole file, with line numbers, for any text file up to 8 MB. Syntax highlighting covers the whole file too: it fills in as the lines come into view, so a large file opens at once. A larger file says **Workroom can't show files over 8 MB.**, and an unsupported binary file says **Workroom can't show binary files.** On this Mac the tab offers **Open with Default App**, which opens the file in the app macOS opens it with, and **Reveal in Finder**. **Open with Default App** is off for a program, an app, an installer or a script, since opening it would run it. For a file on a remote host the tab says that no app on this Mac can open it.
 
 #### Files outside the workroom
 

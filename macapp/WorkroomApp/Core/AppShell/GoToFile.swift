@@ -114,10 +114,9 @@ enum GoToFile {
     guard let window else { return nil }
     let found: (PaneHost, TerminalTarget, TerminalTab)?
     if let tabID = (window as? DetachedPaneWindow)?.tabID {
-      guard let owner = registry.ownerOf(tabID: tabID), !owner.modals.hasModalPresentation,
-        let target = owner.targetOwning(tabID), let tab = owner.terminals.tab(tabID, for: target)
+      guard let pane = AppStore.detachedTab(tabID, in: registry), !pane.modals.hasModalPresentation
       else { return nil }
-      found = (owner, target, tab)
+      found = (pane.host, pane.target, pane.tab)
     } else if let quickTerminal = registry.quickTerminal, quickTerminal.owns(window),
       let host = quickTerminal.host
     {
@@ -130,7 +129,7 @@ enum GoToFile {
     } else {
       found = nil
     }
-    guard let found, FileTabCommands.showsText(found.2) else { return nil }
+    guard let found, found.2.showsFileText(in: found.1) else { return nil }
     return found
   }
 

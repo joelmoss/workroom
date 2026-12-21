@@ -54,7 +54,10 @@ final class AppStore: ObservableObject {
   /// the window outlives the store's need for it, and the registry holds the authoritative mapping.
   weak var hostWindow: NSWindow?
   /// Brings a window forward. A seam: a test host's windows never become key.
-  @ObservationIgnored var raiseWindow: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
+  @ObservationIgnored var raiseWindow: (NSWindow) -> Void = { window in
+    if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+    window.makeKeyAndOrderFront(nil)
+  }
   /// How long a remote workroom waits for its host's layout before restoring this Mac's own copy
   /// (D4). The connect is inside it, so a host that is slow to answer never blanks the workroom.
   /// A seam: a test that waits it out shortens it.
@@ -1050,6 +1053,7 @@ final class AppStore: ObservableObject {
     // Everything `TerminalPanes` reports comes through one synchronous sink, handled in
     // `handleTerminalEvent` (eng review D8).
     terminals.onEvent = { [weak self] event in self?.handleTerminalEvent(event) }
+    terminals.focusHost = self
     // Any terminal moves anywhere, from its right-click menu too (#660).
     terminals.moveToWorkroomChoices = { [weak self] tabID, target in
       self?.paneMoveChoices(tabID, of: target) ?? []
@@ -1256,6 +1260,12 @@ final class AppStore: ObservableObject {
     // A popped-out pane's placeholder asked for its window (Go to Window).
     case .paneRaiseRequested(let tabID):
       raiseDetachedPane(tabID)
+    case .paneRevealRequested(let tabID):
+      if let targetID = terminals.targetID(ofTab: tabID) {
+        revealPane(tabID, in: targetID)
+      } else {
+        WindowRegistry.shared.revealPane(tabID)
+      }
     case .paneWindowToggleRequested(let targetID, let tabID):
       togglePaneWindow(tabID, targetID: targetID)
     case .paneCommandRequested(let target, let tabID, let command):
@@ -1656,6 +1666,15 @@ final class AppStore: ObservableObject {
   func window(forTab tabID: TerminalTab.ID?) -> NSWindow? {
     guard let tabID else { return hostWindow }
     return detachedPanes.window(for: tabID) ?? hostWindow
+  }
+
+  /// Select a docked pane before raising its window. A popped-out pane leaves this window's
+  /// selection alone. Unlike opening a notification, neither action marks a notification read.
+  func revealPane(_ tabID: TerminalTab.ID, in targetID: TerminalTarget.ID) {
+    if !terminals.detachedTabIDs.contains(tabID), let sid = sidebarID(for: targetID) {
+      applyLocation(target: sid, tab: tabID, recordHistory: true)
+    }
+    if let window = window(forTab: tabID) { raiseWindow(window) }
   }
 
   /// Raise a detached pane's window and return true, or return false when the tab isn't detached.
@@ -2991,6 +3010,7 @@ final class AppStore: ObservableObject {
     case .terminal: focusedSurface?.startSearch()
     case .file, .diff, .changeset: contentFind.open()
     case .agents(let state): state.requestFind()
+    case .inlineImage: break
     }
   }
 
@@ -3012,7 +3032,7 @@ final class AppStore: ObservableObject {
         guard contentFind.isOpen, contentFind.hasMatches else { break }
         forward ? contentFind.next() : contentFind.previous()
         return true
-      case .terminal, .agents:
+      case .terminal, .agents, .inlineImage:
         break
       }
     }

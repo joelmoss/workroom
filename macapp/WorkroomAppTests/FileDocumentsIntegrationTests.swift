@@ -2,6 +2,7 @@ import DaemonConnection
 import Defaults
 import EditorRules
 import TextEngine
+import UniformTypeIdentifiers
 import WorkroomDomain
 import WorkroomGit
 import WorkroomVCS
@@ -277,6 +278,57 @@ final class FileDocumentsIntegrationTests: DaemonFileIntegrationTestCase {
     XCTAssertTrue(document.isSaving)
     edit()
     return first
+  }
+
+  func testImageFilesOpenReadOnlyThroughBothFileServices() async throws {
+    // A 3 × 2 WebP. ImageIO reads WebP but doesn't encode it.
+    let webp = try XCTUnwrap(
+      Data(
+        base64Encoded:
+          "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoDAAIAAgA0JaACdLoB+AADsAD+8MQL/yC5YXXI1/8gP+QH/ID/+PIAAAA="
+      ))
+    let files = [
+      "shot.webp": webp,
+      "shot.png": FileDocumentImageTests.png(width: 3, height: 2),
+      "shot.jpg": FileDocumentImageTests.encode(.jpeg, width: 3, height: 2),
+    ]
+    for route in [Route.local, .host] {
+      let (documents, root, location) = try await documents(files, route: route)
+      for path in files.keys {
+        let document = await open(path, documents, root, location)
+        XCTAssertEqual(document.image?.width, 3, "\(route) \(path)")
+        XCTAssertEqual(document.image?.height, 2, "\(route) \(path)")
+        XCTAssertFalse(document.isEditable)
+      }
+    }
+  }
+
+  func testAnImageCanSkipUnchangedBytesOnlyWhileItStillHasPixels() async throws {
+    let bytes = FileDocumentImageTests.png(width: 3, height: 2)
+    let (documents, root, location) = try await documents(["shot.png": bytes], route: .host)
+    let url = root.appendingPathComponent("shot.png")
+    let document = await open("shot.png", documents, root, location)
+    let original = try XCTUnwrap(document.image)
+    XCTAssertEqual(document.knownDiskHash, FileContents.sha256(of: bytes))
+    await document.read()
+    XCTAssertTrue(document.image === original)
+
+    try FileManager.default.removeItem(at: url)
+    await document.checkDisk()
+    XCTAssertNil(document.image)
+    XCTAssertNil(document.knownDiskHash)
+    guard case .failed = document.status else { return XCTFail("missing image not reported") }
+    XCTAssertFalse(document.hasSomethingToSave)
+    XCTAssertNil(document.save())
+    XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+
+    try bytes.write(to: url)
+    await document.read()
+    XCTAssertEqual(document.image?.width, 3)
+    XCTAssertFalse(document.isEditable)
+    try FileDocumentImageTests.png(width: 7, height: 2).write(to: url)
+    await document.checkDisk()
+    XCTAssertEqual(document.image?.width, 7)
   }
 
   func testASaveWritesTheBufferAndKeepsLineEndingsFinalNewlineAndMode() async throws {

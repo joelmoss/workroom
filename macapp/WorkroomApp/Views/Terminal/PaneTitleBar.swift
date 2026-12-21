@@ -68,7 +68,7 @@ enum PaneToolbarPresentation {
     // A terminal has no per-file actions; a changeset's own `DiffViewer` header carries the switch for
     // whichever file is selected inside it, so a second one on the pane would fight it. The Agents
     // tab's own header carries its controls.
-    case .terminal, .changeset, .agents:
+    case .terminal, .changeset, .agents, .inlineImage:
       return Controls(diffMode: false, openFile: false, markdownMode: false)
     }
   }
@@ -154,6 +154,7 @@ struct PaneTitleBar: View {
   /// Set for a read-only file tab (#896): a lock takes the glyph's place, its tooltip saying why.
   var readOnly: FileReadOnlyReason? = nil
   var showsSaving = false
+  var imageControls: ImageViewControls?
   let controls: PaneToolbarPresentation.Controls
   /// This pane's effective diff mode / markdown mode — the lit segment. Resolved by the leaf from the
   /// tab's override and the global default.
@@ -331,7 +332,12 @@ struct PaneTitleBar: View {
   /// glyph, so it would not inherit the group and the row would carry two button sizes.
   private func trailing(collapsed: Bool) -> some View {
     HStack(spacing: PaneTitleBarMetrics.controlSpacing) {
-      if collapsed {
+      if let imageControls {
+        if !collapsed {
+          ImageZoomButtons(controls: imageControls)
+          TitlebarDivider()
+        }
+      } else if collapsed {
         if controls.hasOptional {
           overflowMenu
           TitlebarDivider()
