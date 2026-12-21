@@ -511,7 +511,9 @@ final class CodingAgentUsageMonitor: ObservableObject {
   /// (issue #172) injects it too — environment does not cross an `NSHostingView`, so that window has
   /// to reach the same instance by name rather than inherit it. Tests keep building their own with
   /// injected roots; nothing forces them through this.
-  static let shared: CodingAgentUsageMonitor = {
+  static let shared = makeShared()
+
+  private static func makeShared() -> CodingAgentUsageMonitor {
     #if DEBUG
       // Require a deliberate launch argument, never a persisted preference.
       if let fixture = UITestFixture.scheduledDashboard { return fixture.monitor() }
@@ -523,14 +525,44 @@ final class CodingAgentUsageMonitor: ObservableObject {
         return CodingAgentUsageMonitor(dashboardExecutable: URL(fileURLWithPath: path))
       }
     #endif
+    if let connection = CodexBarConnection.nightly {
+      let monitor = connected(to: connection) { installation in
+        await CodexBarDashboard.collect(installation: installation)
+      }
+      connection.start()
+      return monitor
+    }
     return CodingAgentUsageMonitor(bridge: .shared)
-  }()
+  }
+
+  /// Keep the dashboard scheduler mounted while discovery runs, so already visible windows
+  /// start collecting when a compatible installation appears. Never fall back to native data.
+  static func connected(
+    to connection: CodexBarConnection,
+    collect: @escaping @MainActor (CodexBarInstallation) async -> CodexBarDashboard?
+  ) -> CodingAgentUsageMonitor {
+    let source = DashboardSource(mode: .live) { [weak connection] _ in
+      guard let connection, let installation = connection.installation else { return nil }
+      let result = await collect(installation)
+      if result == nil, !Task.isCancelled, !connection.checking {
+        connection.check()
+      }
+      return result
+    }
+    let monitor = CodingAgentUsageMonitor(dashboardSource: source)
+    monitor.dashboardConnection = connection
+    connection.installationDidChange = { [weak monitor] _ in
+      monitor?.replaceDashboardSource(source)
+    }
+    return monitor
+  }
 
   @Published private(set) var usesDashboard: Bool
   @Published private var dashboardReadings = DashboardPaneReadings()
   var dashboardFooter: DashboardFooter? { dashboardReadings.footer }
   @Published private(set) var dashboardLastCheck: DashboardSource.Check?
   private var dashboardSource: DashboardSource?
+  private var dashboardConnection: CodexBarConnection?
   private var dashboardWindows: Set<UUID> = []
   private var dashboardSchedule = DashboardSchedule()
   private var dashboardAlarm: AnyCancellable?
@@ -554,7 +586,12 @@ final class CodingAgentUsageMonitor: ObservableObject {
       recovery: dashboardFooter?.recovery ?? dashboardSchedule.recovery)
   }
   var canRefreshDashboard: Bool {
-    schedulesDashboard && dashboardMode != .sharingDisabled && dashboardReads < 2
+    dashboardAvailable && dashboardReads < 2
+  }
+
+  private var dashboardAvailable: Bool {
+    if let dashboardConnection { return dashboardConnection.installation != nil }
+    return schedulesDashboard && dashboardMode != .sharingDisabled
   }
 
   @Published private(set) var snapshots: [CodingAgent: CodingAgentQuotaSnapshot] = [:]
@@ -609,7 +646,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   private let pollingOverride: (@MainActor () -> Bool)?
 
   func showsWindowUsage(_ saved: Bool?) -> Bool {
-    saved ?? (!usesDashboard && CodexBarConnection.setup == nil)
+    saved ?? (dashboardConnection != nil || (!usesDashboard && CodexBarConnection.setup == nil))
   }
 
   private func pollingEnabled() -> Bool {
@@ -849,7 +886,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   }
 
   private func requestDashboard(manual: Bool, entry: DashboardFooter.Entry.ID? = nil) {
-    guard let source = dashboardSource, source.mode != .sharingDisabled else { return }
+    guard let source = dashboardSource, dashboardAvailable else { return }
     guard pollingEnabled(), !dashboardWindows.isEmpty else {
       cancelDashboardRead()
       return

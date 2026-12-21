@@ -99,6 +99,41 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     return try CodexBarDashboard.decode(Data(json.utf8))
   }
 
+  func testLiveDashboardWaitsForInstallationAndDropsRemovedAccounts() async throws {
+    let window = Defaults[.usageInWindowFooter]
+    let terminal = Defaults[.usageInPaneFooter]
+    defer {
+      Defaults[.usageInWindowFooter] = window
+      Defaults[.usageInPaneFooter] = terminal
+    }
+    Defaults.reset(.usageInWindowFooter, .usageInPaneFooter)
+    let connection = CodexBarConnection { selected, _ in
+      guard let selected else { return .missing }
+      return .found(
+        .init(executable: selected, source: .selected, version: CodexBarConnection.minimum))
+    }
+    let snapshot = try dashboard(38)
+    var reads: [URL] = []
+    let monitor = CodingAgentUsageMonitor.connected(to: connection) { installation in
+      reads.append(installation.executable)
+      return snapshot
+    }
+    let id = UUID()
+    monitor.setDashboardWindow(id, visible: true)
+    defer { monitor.setDashboardWindow(id, visible: false) }
+    XCTAssertFalse(monitor.canRefreshDashboard)
+    XCTAssertFalse(monitor.isPolling)
+    let cli = root.appendingPathComponent("codexbar")
+    await connection.select(cli).value
+    await waitForPoll(monitor)
+    XCTAssertNotNil(monitor.dashboardFooter)
+    await connection.select(nil).value
+    XCTAssertNil(monitor.dashboardFooter)
+    XCTAssertFalse(monitor.canRefreshDashboard)
+    XCTAssertTrue(monitor.usesDashboard)
+    XCTAssertEqual(reads, [cli])
+  }
+
   func testDashboardWaitsForOptInWithoutChangingNativeDefaults() async throws {
     let window = Defaults[.usageInWindowFooter]
     let terminal = Defaults[.usageInPaneFooter]

@@ -1,8 +1,8 @@
 # Subscription usage in Workroom
 
 Agreed 2026-12-16. [ADR 0093](../adr/0093-delegate-agent-usage-to-codexbar.md) records the
-decision. Start Workroom integration now. Upstream changes gate the replacement of native
-monitoring, not the start of development.
+decision. Start Workroom integration now. Nightly already replaces native monitoring (see
+**Current rollout** below); Stable's replacement waits on the Nightly trial and owner sign-off.
 
 The window footer answers "How much have I used on each subscription?" The pane footer answers
 "Which allowance is this terminal using?" Workroom can answer the first question even when it
@@ -10,7 +10,17 @@ can't answer the second. A missing pane meter is preferable to the wrong account
 
 ## What we can build now
 
-Keep native monitoring as the default throughout development. Build and review the following
+**Current rollout.** Nightly replaces native monitoring with live CodexBar reads by default,
+without waiting for the upstream changes below. Stable keeps native monitoring until Nightly has
+run this way for 7 days and the owner signs off. There is no interim setting to choose between
+the two in either channel. Nightly requires CodexBar 0.87.0 or newer and passes `--all-accounts`
+where the installed release supports it. Live reads can trigger authentication or keychain
+prompts, and a running CodexBar app polls the same accounts, so users may see duplicate polling.
+Nothing guarantees a complete inventory or correct handling of mixed and custom accounts; missing
+entries are hidden and still can't invalidate saved links. The guidance below about separate
+testing and not polling the current command applies to Stable and to the pre-rollout work.
+
+Keep native monitoring as the default in Stable. Build and review the following
 increments against CodexBar 0.87.0's public dashboard v1 without waiting for upstream acceptance.
 The remaining sections describe the target behaviour unless explicitly marked otherwise.
 
@@ -95,8 +105,9 @@ nor the account in use.
 
 ## Installation and setup
 
-Under **Settings ▸ AI Agents ▸ Usage**, default both footer switches to off for CodexBar.
-Native monitoring defaults to window on and terminal off. Preserve explicit choices across upgrades.
+Under **Settings ▸ AI Agents ▸ Usage**, Nightly keeps native monitoring's defaults when CodexBar is
+installed: the window footer on and the terminal footer off. An explicit choice to turn the
+window footer off is respected. Preserve explicit choices across upgrades.
 
 1. Respect a user-selected executable until the user returns to automatic discovery. Otherwise
    try the running CodexBar app's bundled CLI, an installed app found through macOS, then

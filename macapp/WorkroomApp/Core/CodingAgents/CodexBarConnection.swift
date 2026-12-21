@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Defaults
 import Observation
 
 /// Installation state only. A successful version check never authorises background collection.
@@ -16,7 +17,15 @@ final class CodexBarConnection {
   private var rejections = CodexBarInstallation.Rejections()
   private var pending: Task<Void, Never>?
   private(set) var selected: URL?
-  private(set) var discovery: CodexBarInstallation.Discovery?
+  private(set) var discovery: CodexBarInstallation.Discovery? {
+    didSet {
+      let previous: CodexBarInstallation? =
+        if case .found(let copy) = oldValue { copy } else { nil }
+      if previous != installation { installationDidChange?(installation) }
+    }
+  }
+  /// Called whenever `installation` changes, including when a check or reselection clears it.
+  var installationDidChange: ((CodexBarInstallation?) -> Void)?
   private(set) var lastCheck: Date?
   var checking: Bool { pending != nil }
 
@@ -24,6 +33,22 @@ final class CodexBarConnection {
     guard case .found(let copy) = discovery else { return nil }
     return copy
   }
+
+  /// The live connection on a real Nightly build, never in a UI test fixture launch. Stable keeps
+  /// native usage until Nightly has run on CodexBar and the owner signs off.
+  static let nightly: CodexBarConnection? = {
+    guard ReleaseChannel.isNightlyBuild else { return nil }
+    #if DEBUG
+      if UITestFixture.fixtureFlag { return nil }
+    #endif
+    return CodexBarConnection(
+      selected: Defaults[.codexBarExecutable].map { URL(fileURLWithPath: $0) },
+      saveSelection: { Defaults[.codexBarExecutable] = $0?.path },
+      search: { selected, rejections in
+        await CodexBarInstallation.discover(
+          minimum: minimum, selected: selected, rejections: rejections)
+      })
+  }()
 
   init(
     selected: URL? = nil, saveSelection: @escaping (URL?) -> Void = { _ in },

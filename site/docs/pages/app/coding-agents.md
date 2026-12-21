@@ -60,6 +60,14 @@ A failed command's text and output go to the local CLI to get a suggested fix.
 
 Workroom reads how much of each coding agent's usage allowance you have used and shows it as small bars.
 
+### Usage from CodexBar {nightly}
+
+Nightly reads usage from [CodexBar](https://github.com/steipete/CodexBar) instead of reading it itself. Stable keeps its own readings, described in the rest of this section, and there is no setting to choose between the two. Nightly needs CodexBar 0.87.0 or newer. If Workroom can't find it, **Settings ▸ AI Agents ▸ Usage** offers **Get CodexBar for free**, **Locate CodexBar…** and **Check Again**. Set up your accounts in CodexBar; Workroom doesn't sign you in or switch accounts.
+
+Workroom asks CodexBar for fresh readings, using `--all-accounts` where your CodexBar supports it. These reads can make CodexBar or a coding agent ask you to sign in or allow access to the keychain. If the CodexBar app is also running, both it and Workroom check usage, so your accounts are polled twice.
+
+CodexBar may not report every account, and readings may be missing or mixed when you use several accounts or custom Claude profiles. An account with no reading isn't shown.
+
 ### The window footer
 
 The footer along the bottom of the window shows each coding agent's usage on the left, once Workroom has a reading, whether or not an agent is running. Each agent has its logo and one bar per usage window. Hover a bar for the numbers, or click it to open the details: **Session** and **Weekly** percentages used, when each resets, and a note on your pace. The refresh button at the bottom reads the usage again.
