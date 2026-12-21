@@ -6,15 +6,15 @@ extension CodexBarConnection {
   /// Never consult Launch Services or the user's login shell in a setup fixture.
   private static let setupConnection = makeSetup()
   static var setup: CodexBarConnection? {
-    if let nightly { return nightly }
+    if let live { return live }
     guard let setupConnection, !CodingAgentUsageMonitor.shared.usesDashboard else { return nil }
     return setupConnection
   }
 
-  /// Nightly is always on the dashboard, but has no accounts to show until CodexBar is found.
+  /// Dev and Nightly have no accounts to show until CodexBar is found.
   static var awaitingInstallation: Bool {
-    guard let nightly else { return false }
-    return nightly.installation == nil
+    guard let live else { return false }
+    return live.installation == nil
   }
 
   #if DEBUG
@@ -302,7 +302,7 @@ struct CodexBarConnectionSettings: View {
           .foregroundStyle(.secondary)
           .textSelection(.enabled)
       }
-      if connection.installation != nil, connection !== CodexBarConnection.nightly {
+      if connection.installation != nil, connection !== CodexBarConnection.live {
         Text("This setup checks the CLI version without reading your usage.")
           .font(.caption)
           .foregroundStyle(.secondary)
@@ -369,7 +369,7 @@ struct CodexBarConnectionSettings: View {
   private var message: String {
     let minimum = CodexBarConnection.minimum.dashboardDisplayVersion
     switch connection.discovery {
-    case .found(let copy) where connection === CodexBarConnection.nightly:
+    case .found(let copy) where connection === CodexBarConnection.live:
       return "\(description(copy)) is connected."
     case .found(let copy):
       return "\(description(copy)) is compatible with dashboard v1."

@@ -10,7 +10,7 @@ can't answer the second. A missing pane meter is preferable to the wrong account
 
 ## What we can build now
 
-**Current rollout.** Nightly replaces native monitoring with live CodexBar reads by default,
+**Current rollout.** Dev and Nightly replace native monitoring with live CodexBar reads by default,
 without waiting for the upstream changes below. Stable keeps native monitoring until Nightly has
 run this way for 7 days and the owner signs off. There is no interim setting to choose between
 the two in either channel. Nightly requires CodexBar 0.87.0 or newer and passes `--all-accounts`

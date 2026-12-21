@@ -62,7 +62,7 @@ Workroom reads how much of each coding agent's usage allowance you have used and
 
 ### Usage from CodexBar {nightly}
 
-Nightly reads usage from [CodexBar](https://github.com/steipete/CodexBar) instead of reading it itself. Stable keeps its own readings, described in the rest of this section, and there is no setting to choose between the two. Nightly needs CodexBar 0.87.0 or newer. If Workroom can't find it, **Settings ▸ AI Agents ▸ Usage** offers **Get CodexBar for free**, **Locate CodexBar…** and **Check Again**. Set up your accounts in CodexBar; Workroom doesn't sign you in or switch accounts.
+Nightly and local Dev builds read usage from [CodexBar](https://github.com/steipete/CodexBar) 0.87.0 or newer. Stable keeps its own readings, described in the rest of this section, and there is no setting to choose between the two. If Workroom can't find CodexBar, **Settings ▸ AI Agents ▸ Usage** offers **Get CodexBar for free**, **Locate CodexBar…** and **Check Again**. Set up your accounts in CodexBar; Workroom doesn't sign you in or switch accounts.
 
 When you update, Nightly keeps your footer settings and leaves your Claude status line alone. If you already had usage meters, you may see a one-time notice above the footer. Choose **Set Up Usage…** to install or locate CodexBar, or **Usage Settings…** if it's already connected. You can dismiss the notice and keep working without meters.
 
