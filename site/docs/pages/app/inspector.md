@@ -140,6 +140,8 @@ To check CI again right away, click the refresh button in the **Changes** header
 
 **Files** shows the workroom's working tree as a list you can expand. A click on a file opens it in the main pane, in a preview tab. Click again quickly to keep it open. In Nightly, <kbd>⌘</kbd>-click opens a file in a tab that stays open. In the stable release it opens in your editor. Markdown files open as a rendered preview, with a switch to the source. [Settings ▸ Editor](settings.md#editor) can open them as source instead. A `mermaid` code block is drawn as a diagram in the preview. A diagram Workroom cannot draw shows its source instead. A diagram is drawn in your theme's colours, so a theme change recolours it at once. Files are shown with syntax highlighting. Nightly only. Workroom also highlights Makefiles, patterns in `.gitignore` and `.worktreeinclude`, and shell assignments in `.env` and `.env.*` files. Markdown source highlighting covers headings, code, links, bold, italic and list markers, and a fenced code block in the language its fence names, such as ```` ```swift ````.
 
+Nightly also highlights Dockerfiles and Containerfiles, including names such as `Dockerfile.dev` and `api.Dockerfile`. In HTML files, Workroom highlights CSS inside `<style>` tags.
+
 A very large tree is cut off, with a line that says how many more there are.
 
 ### Reading a file {nightly}

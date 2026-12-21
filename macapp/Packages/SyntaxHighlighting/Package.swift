@@ -69,6 +69,11 @@ let package = Package(
     .package(
       url: "https://github.com/tree-sitter-grammars/tree-sitter-make",
       revision: "5e9e8f8ff3387b0edcaa90f46ddf3629f4cfeb1d"),
+    // v0.2.0 (868e44ce). Its manifest lists `src/parser.c` and `src/scanner.c` outright, so SwiftPM
+    // builds it from here as it is. The query in its `queries/` is the one written for this commit.
+    .package(
+      url: "https://github.com/camdencheek/tree-sitter-dockerfile",
+      revision: "868e44ce378deb68aac902a9db68ff82d2299dd0"),
     .package(
       url: "https://github.com/tree-sitter/tree-sitter-html",
       revision: "73a3947324f6efddf9e17c0ea58d454843590cc0"),
@@ -99,6 +104,7 @@ let package = Package(
         .product(name: "TreeSitterTOML", package: "tree-sitter-toml"),
         .product(name: "TreeSitterMarkdown", package: "tree-sitter-markdown"),
         .product(name: "TreeSitterMake", package: "tree-sitter-make"),
+        .product(name: "TreeSitterDockerfile", package: "tree-sitter-dockerfile"),
         .product(name: "TreeSitterHTML", package: "tree-sitter-html"),
         .product(name: "TreeSitterCSS", package: "tree-sitter-css"),
         .product(name: "TreeSitterSql", package: "tree-sitter-sql"),
