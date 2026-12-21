@@ -56,7 +56,7 @@ struct DashboardFooter: Sendable {
     var label: String { windowLabel ?? number.map { "Account \($0)" } ?? "Default" }
     var shortLabel: String { compactLabel ?? number.map { "Acct \($0)" } ?? "Default" }
     let measuredAt: Date?
-    let staleAfter: TimeInterval
+    private let staleAfter: TimeInterval
     var windows: [Window]
     var failed: Bool
     var failureReason = DashboardSource.Failure.Reason.unknown
@@ -68,11 +68,10 @@ struct DashboardFooter: Sendable {
 
     init(
       provider: CodexBarDashboard.Provider, account: CodexBarDashboard.Account?, number: Int?,
-      staleAfter: TimeInterval, showUsed: Bool
+      showUsed: Bool
     ) {
       id = ID(provider: provider.id, account: account?.id)
       self.number = number
-      self.staleAfter = staleAfter
       measuredAt = account?.updatedAt
       windows = (account?.windows ?? provider.windows).compactMap {
         Window(
@@ -92,14 +91,19 @@ struct DashboardFooter: Sendable {
         return address
       }
       plan = DashboardFooter.displayText(identity?.plan)
+      // staleAfterSeconds describes the dashboard's generatedAt, not an account's updatedAt.
+      // Saved sources poll independently. Allow a ten-minute idle cswap cycle, jitter and
+      // the next Workroom poll before asking the user to investigate.
       if provider.id == "codex", account?.id.hasPrefix("codex-managed:") == true {
         source = "Saved Codex account"
+        staleAfter = Self.savedReadingLifetime
       } else if provider.id == "claude", account?.id.hasPrefix("claude-swap:") == true {
         source = "claude-swap"
-      } else if account == nil || account?.active == true {
-        source = DashboardFooter.displayText(provider.source)
+        staleAfter = Self.savedReadingLifetime
       } else {
-        source = nil
+        let selected = account == nil || account?.active == true
+        source = selected ? DashboardFooter.displayText(provider.source) : nil
+        staleAfter = 2 * DashboardSource.Mode.live.interval
       }
       if provider.warnings?.contains("model-breakdown-unavailable") == true {
         providerWarning = "Usage by model is unavailable."
@@ -109,6 +113,8 @@ struct DashboardFooter: Sendable {
         providerWarning = nil
       }
     }
+
+    private static let savedReadingLifetime: TimeInterval = 15 * 60
 
     enum Freshness: Sendable {
       case unverified, current, stale, expired
@@ -229,9 +235,6 @@ struct DashboardFooter: Sendable {
   init(_ dashboard: CodexBarDashboard) {
     linkableIDs = dashboard.linkableIDs
     let used = dashboard.host.usageBarsShowUsed ?? true
-    // A cache check can be more frequent than a live collection.
-    let threshold = dashboard.staleAfterSeconds.flatMap { $0 > 0 ? TimeInterval($0) : nil }
-    let staleAfter = threshold ?? 2 * 180
     showUsed = used
     var incomplete = dashboard.hasMalformedProviders
     var groups: [Group] = []
@@ -261,7 +264,7 @@ struct DashboardFooter: Sendable {
       }
       if ambient, provider.error == nil {
         let entry = Entry(
-          provider: provider, account: nil, number: nil, staleAfter: staleAfter, showUsed: used)
+          provider: provider, account: nil, number: nil, showUsed: used)
         if !entry.windows.isEmpty { entries.append(entry) }
       }
       var ids: Set<String> = []
@@ -271,8 +274,7 @@ struct DashboardFooter: Sendable {
           continue
         }
         let entry = Entry(
-          provider: provider, account: account, number: index + 1, staleAfter: staleAfter,
-          showUsed: used)
+          provider: provider, account: account, number: index + 1, showUsed: used)
         if entry.failed {
           incomplete = true
           if recovery == nil { recovery = entry.failureReason.guidance }

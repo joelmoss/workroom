@@ -257,6 +257,7 @@ final class CodingAgentUsageUITests: XCTestCase {
     for (name, value) in expected {
       let meter = meters.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
       XCTAssertTrue(meter.label.contains(value), meter.label)
+      XCTAssertFalse(meter.label.contains("stale"), meter.label)
       XCTAssertFalse(meter.label.localizedCaseInsensitiveContains("private"))
       XCTAssertGreaterThan(meter.frame.minX, previous)
       previous = meter.frame.minX
@@ -265,6 +266,7 @@ final class CodingAgentUsageUITests: XCTestCase {
     XCTAssertTrue(
       app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'Session 73% remaining'"))
         .firstMatch.waitForExistence(timeout: 5), "Missing managed Codex session details")
+    XCTAssertFalse(matchingText(in: app)("reading is stale").exists)
     let shot = XCTAttachment(screenshot: app.screenshot())
     shot.name = "Grouped dashboard accounts"
     shot.lifetime = .keepAlways

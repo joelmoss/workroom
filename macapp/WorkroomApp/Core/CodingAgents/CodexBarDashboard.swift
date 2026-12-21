@@ -6,7 +6,6 @@ import WorkroomSystem
 /// Contract: https://github.com/steipete/CodexBar/blob/v0.87.0/docs/dashboard-api.md
 struct CodexBarDashboard: Decodable, Sendable {
   let generatedAt: Date
-  let staleAfterSeconds: Int?
   let host: Host
   let providers: [Provider]
   let hasMalformedProviders: Bool
@@ -258,7 +257,7 @@ struct CodexBarDashboard: Decodable, Sendable {
   }
 
   private enum CodingKeys: CodingKey {
-    case schemaVersion, generatedAt, staleAfterSeconds, host, providers
+    case schemaVersion, generatedAt, host, providers
   }
 
   init(from decoder: Decoder) throws {
@@ -266,7 +265,6 @@ struct CodexBarDashboard: Decodable, Sendable {
     let version = try fields.decode(Int.self, forKey: .schemaVersion)
     guard version == 1 else { throw Failure.unsupportedSchema(version) }
     generatedAt = try fields.decode(Date.self, forKey: .generatedAt)
-    staleAfterSeconds = try? fields.decode(Int.self, forKey: .staleAfterSeconds)
     host = try fields.decode(Host.self, forKey: .host)
     let rows = try fields.decode([Row<Provider>].self, forKey: .providers)
     providers = rows.compactMap(\.value)

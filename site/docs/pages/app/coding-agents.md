@@ -70,6 +70,8 @@ If you use `cswap`, open **CodexBar ▸ Settings ▸ Providers ▸ Claude**, tur
 
 Workroom asks CodexBar for fresh readings, using `--all-accounts` where your CodexBar supports it. These reads can make CodexBar or a coding agent ask you to sign in or allow access to the keychain. If the CodexBar app is also running, both it and Workroom check usage, so your accounts are polled twice.
 
+Click a meter to see when the account was last checked. **Refresh** can return the same reading because CodexBar and `cswap` check accounts on their own schedules. Workroom marks saved Codex and `cswap` readings as stale after 15 minutes, and other readings after six minutes. If a check fails, Workroom warns you right away.
+
 CodexBar may not report every account, and readings may be missing or mixed when you use several accounts or custom Claude profiles. An account with no reading isn't shown.
 
 ### The window footer

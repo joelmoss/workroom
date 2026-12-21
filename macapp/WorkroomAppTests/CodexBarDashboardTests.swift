@@ -91,7 +91,6 @@ final class CodexBarDashboardTests: XCTestCase {
                      {"id":"b","active":false,"label":"Work","error":"Unavailable"}]}]}
       """
     let result = try CodexBarDashboard.decode(Data(json.utf8))
-    XCTAssertNil(result.staleAfterSeconds)
     XCTAssertNil(result.host.refreshIntervalSeconds)
     XCTAssertNil(result.host.usageBarsShowUsed)
     let provider = try XCTUnwrap(result.providers.first)
@@ -113,7 +112,6 @@ final class CodexBarDashboardTests: XCTestCase {
       Bundle(for: Self.self).url(forResource: "CodexBarDashboardV1", withExtension: "json"))
     let snapshot = try CodexBarDashboard.decode(Data(contentsOf: file))
     XCTAssertEqual(snapshot.host.usageBarsShowUsed, false)
-    XCTAssertEqual(snapshot.staleAfterSeconds, 180)
     XCTAssertEqual(snapshot.providers.map(\.id), ["codex", "claude", "other"])
     let codex = try XCTUnwrap(snapshot.providers.first)
     XCTAssertEqual(codex.windows.first?.usedPercent, 28)
