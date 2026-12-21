@@ -68,7 +68,7 @@ struct DashboardFooter: Sendable {
 
     init(
       provider: CodexBarDashboard.Provider, account: CodexBarDashboard.Account?, number: Int?,
-      showUsed: Bool
+      showUsed: Bool, expandedAccounts: Bool = false
     ) {
       id = ID(provider: provider.id, account: account?.id)
       self.number = number
@@ -94,7 +94,8 @@ struct DashboardFooter: Sendable {
       // staleAfterSeconds describes the dashboard's generatedAt, not an account's updatedAt.
       // Saved sources poll independently. Allow a ten-minute idle cswap cycle, jitter and
       // the next Workroom poll before asking the user to investigate.
-      if provider.id == "codex", account?.id.hasPrefix("codex-managed:") == true {
+      if !expandedAccounts, provider.id == "codex", account?.id.hasPrefix("codex-managed:") == true
+      {
         source = "Saved Codex account"
         staleAfter = Self.savedReadingLifetime
       } else if provider.id == "claude", account?.id.hasPrefix("claude-swap:") == true {
@@ -259,7 +260,8 @@ struct DashboardFooter: Sendable {
       // Dashboard v1's saved Codex and claude-swap adapters augment an independent ambient
       // reading, even with an active row. Expanded inventories project the selection instead.
       let ambient = accounts.allSatisfy { account in
-        (provider.id == "codex" && account.id.hasPrefix("codex-managed:"))
+        (!dashboard.expandedAccounts && provider.id == "codex"
+          && account.id.hasPrefix("codex-managed:"))
           || (provider.id == "claude" && account.id.hasPrefix("claude-swap:"))
       }
       if ambient, provider.error == nil {
@@ -274,7 +276,8 @@ struct DashboardFooter: Sendable {
           continue
         }
         let entry = Entry(
-          provider: provider, account: account, number: index + 1, showUsed: used)
+          provider: provider, account: account, number: index + 1, showUsed: used,
+          expandedAccounts: dashboard.expandedAccounts)
         if entry.failed {
           incomplete = true
           if recovery == nil { recovery = entry.failureReason.guidance }

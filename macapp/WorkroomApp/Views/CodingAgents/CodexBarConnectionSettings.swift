@@ -67,7 +67,7 @@ extension CodexBarConnection {
       let connection = CodexBarConnection(
         selected: Defaults[.codexBarExecutable].map { URL(fileURLWithPath: $0) },
         saveSelection: { Defaults[.codexBarExecutable] = $0?.path },
-        search: { selected, rejections in
+        search: { selected, rejections, _ in
           if preview != nil, selected == nil, !previewInstallationRequested { return .missing }
           let fixture = await setupFixture(in: root)
           let result = await CodexBarInstallation.discover(
@@ -94,11 +94,22 @@ extension CodexBarConnection {
 struct CodexBarMigrationNotice: View {
   let connection: CodexBarConnection
   @Binding var presented: Bool
+  @Default(.usageInWindowFooter) private var windowUsage
+  @Default(.usageInPaneFooter) private var paneUsage
+  private var terminalOnly: Bool { windowUsage == false && paneUsage }
   @Environment(\.themeTokens) private var tokens
   @Environment(\.openSettings) private var openSettings
 
   private var detail: String {
-    switch connection.discovery {
+    if terminalOnly {
+      if connection.installation != nil {
+        return
+          "Claude usage is only available in the window footer. Turn it on to see usage for all visible accounts."
+      }
+      return
+        "Claude usage needs CodexBar and the window footer. Turn on the window footer after setup."
+    }
+    return switch connection.discovery {
     case .found:
       "CodexBar is connected. Your footer settings haven’t changed."
     case .missing:
@@ -122,6 +133,14 @@ struct CodexBarMigrationNotice: View {
         Text(detail)
           .foregroundStyle(tokens.fgMuted)
           .accessibilityIdentifier("usage.migration.detail")
+        if terminalOnly, connection.installation != nil {
+          Button("Show in Window Footer") {
+            windowUsage = true
+            presented = false
+          }
+          .controlSize(.small)
+          .accessibilityIdentifier("usage.migration.showWindow")
+        }
       }
       .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -276,6 +295,7 @@ private struct DashboardDiagnosticsView: View {
 
 struct CodexBarConnectionSettings: View {
   let connection: CodexBarConnection
+  @EnvironmentObject private var usage: CodingAgentUsageMonitor
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var retries = 0
   private static let releases = URL(string: "https://github.com/steipete/CodexBar/releases/latest")!
@@ -339,7 +359,12 @@ struct CodexBarConnectionSettings: View {
     if connection.selected != nil {
       Button("Use Automatic Discovery") { connection.select(nil) }
     }
-    DashboardDiagnosticsDisclosure { DashboardDiagnostics(connection: connection) }
+    DashboardDiagnosticsDisclosure {
+      if connection === CodexBarConnection.live, connection.installation != nil {
+        return usage.dashboardDiagnostics
+      }
+      return DashboardDiagnostics(connection: connection)
+    }
   }
 
   @ViewBuilder private var status: some View {

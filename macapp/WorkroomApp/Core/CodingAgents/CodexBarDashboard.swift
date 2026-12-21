@@ -6,6 +6,7 @@ import WorkroomSystem
 /// Contract: https://github.com/steipete/CodexBar/blob/v0.87.0/docs/dashboard-api.md
 struct CodexBarDashboard: Decodable, Sendable {
   let generatedAt: Date
+  private(set) var expandedAccounts = false
   let host: Host
   let providers: [Provider]
   let hasMalformedProviders: Bool
@@ -60,13 +61,14 @@ struct CodexBarDashboard: Decodable, Sendable {
   ) async -> Self? {
     guard !Task.isCancelled else { return nil }
     var args = ["dashboard", "--no-cost", "--identity", "redacted"]
-    if await capabilities.allAccounts(installation, runner: runner, home: home) {
-      args.append("--all-accounts")
-    }
+    let expanded = await capabilities.allAccounts(installation, runner: runner, home: home)
+    if expanded { args.append("--all-accounts") }
     guard !Task.isCancelled else { return nil }
     let result = await runner.run(installation.executable.path, args, in: home, timeout: 30)
     guard !Task.isCancelled, result.ok, !result.stdoutTruncated else { return nil }
-    return try? decode(Data(result.stdout.utf8))
+    guard var snapshot = try? decode(Data(result.stdout.utf8)) else { return nil }
+    snapshot.expandedAccounts = expanded
+    return snapshot
   }
 
   /// Decode each element in its own decoder so a failure consumes exactly that row. Keep the

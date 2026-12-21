@@ -149,7 +149,8 @@ struct DashboardDiagnostics {
 
 extension DashboardDiagnostics {
   init(
-    mode: DashboardSource.Mode?, version: SemanticVersion?, checked: Date?, loading: Bool,
+    mode: DashboardSource.Mode?, version: SemanticVersion?, installation: CodexBarInstallation?,
+    checked: Date?, loading: Bool,
     footer: DashboardFooter?, now: Date, recovery: String?
   ) {
     let entries = footer?.groups.flatMap(\.entries) ?? []
@@ -158,8 +159,8 @@ extension DashboardDiagnostics {
     }.count
     let missing = footer == nil || (entries.isEmpty && footer?.partial == true)
     self.checked = checked
-    self.version = version?.dashboardDiagnosticVersion ?? "Unknown"
-    source = mode == nil ? "Selected CLI" : "Synthetic dashboard"
+    self.version = (installation?.version ?? version)?.dashboardDiagnosticVersion ?? "Unknown"
+    source = installation?.source.title ?? (mode == nil ? "Selected CLI" : "Synthetic dashboard")
     self.mode =
       switch mode {
       case .cached: "Cached"

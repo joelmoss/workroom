@@ -9,7 +9,7 @@ import Observation
 final class CodexBarConnection {
   nonisolated static let minimum = SemanticVersion("0.87.0")!
   typealias Search =
-    @MainActor (URL?, CodexBarInstallation.Rejections) async -> CodexBarInstallation.Discovery
+    @MainActor (URL?, CodexBarInstallation.Rejections, Bool) async -> CodexBarInstallation.Discovery
 
   private let search: Search
   private let saveSelection: (URL?) -> Void
@@ -21,7 +21,11 @@ final class CodexBarConnection {
     didSet {
       let previous: CodexBarInstallation? =
         if case .found(let copy) = oldValue { copy } else { nil }
-      if previous != installation { installationDidChange?(installation) }
+      if previous?.executable != installation?.executable
+        || previous?.version != installation?.version
+      {
+        installationDidChange?(installation)
+      }
     }
   }
   /// Called whenever `installation` changes, including when a check or reselection clears it.
@@ -48,9 +52,9 @@ final class CodexBarConnection {
     return CodexBarConnection(
       selected: Defaults[.codexBarExecutable].map { URL(fileURLWithPath: $0) },
       saveSelection: { Defaults[.codexBarExecutable] = $0?.path },
-      search: { selected, rejections in
+      search: { selected, rejections, retry in
         await CodexBarInstallation.discover(
-          minimum: minimum, selected: selected, rejections: rejections)
+          minimum: minimum, selected: selected, rejections: rejections, refreshPath: retry)
       })
   }()
 
@@ -105,7 +109,7 @@ final class CodexBarConnection {
     pending?.cancel()
     if retry { rejections = CodexBarInstallation.Rejections() }
     let task = Task { [search, selected, rejections, weak self] in
-      let result = await search(selected, rejections)
+      let result = await search(selected, rejections, retry)
       guard !Task.isCancelled else { return }
       self?.pending = nil
       if result != .cancelled {

@@ -581,6 +581,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   var dashboardDiagnostics: DashboardDiagnostics {
     DashboardDiagnostics(
       mode: dashboardMode, version: dashboardVersion,
+      installation: dashboardConnection?.installation,
       checked: dashboardLastCheck?.date ?? oneShotDate,
       loading: isPolling, footer: dashboardFooter, now: now(),
       recovery: dashboardFooter?.recovery ?? dashboardSchedule.recovery)

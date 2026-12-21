@@ -107,13 +107,23 @@ struct CodexBarInstallation: Equatable, Sendable {
 
   @MainActor
   static func discover(
-    minimum: SemanticVersion, selected: URL? = nil, rejections: Rejections = Rejections()
+    minimum: SemanticVersion, selected: URL? = nil, rejections: Rejections = Rejections(),
+    refreshPath: Bool
   ) async -> Discovery {
     return await discover(
       minimum: minimum, selected: selected,
       running: NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
         .compactMap(\.bundleURL),
       installed: NSWorkspace.shared.urlsForApplications(withBundleIdentifier: bundleID),
+      path: { @Sendable in
+        // Share the launch probe. Only Check Again needs to pick up shell configuration edits.
+        if refreshPath {
+          await ShellEnvironment.refresh()
+        } else {
+          await ShellEnvironment.settled()
+        }
+        return ShellEnvironment.path()
+      },
       rejections: rejections)
   }
 
@@ -121,10 +131,7 @@ struct CodexBarInstallation: Equatable, Sendable {
   /// build. A user-selected executable is exclusive, even when it has gone missing.
   static func discover(
     minimum: SemanticVersion, selected: URL? = nil, running: [URL], installed: [URL],
-    path: () async -> String = {
-      let environment = await ShellEnvironment.refresh()
-      return environment["PATH"] ?? ShellEnvironment.path()
-    },
+    path: () async -> String = { ShellEnvironment.path() },
     verifyApp: @Sendable @escaping (URL) -> Bool = verifiedApp,
     rejections: Rejections = Rejections()
   ) async -> Discovery {
