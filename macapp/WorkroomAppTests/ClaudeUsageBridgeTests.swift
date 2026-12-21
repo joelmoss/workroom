@@ -427,32 +427,44 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     let suite = "workroom.tests.\(UUID())"
     let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { preferences.removePersistentDomain(forName: suite) }
-    func notice(reading: Bool = false) -> String? {
-      NativeUsageMigration.takeNotice(
-        preferences: preferences, bridge: makeBridge(), hasRecordedReading: reading)
+    let nightly = ClaudeUsageBridge(settingsURL: settings, directoryURL: support, nightly: true)
+    func notice() -> Bool {
+      NativeUsageMigration.takeNotice(preferences: preferences, bridge: nightly)
     }
-    XCTAssertNil(notice())
+
     preferences.set(true, forKey: "usageInWindowFooter")
     preferences.set(true, forKey: "claudeSessionSeen")
-    XCTAssertNil(notice())
+    XCTAssertFalse(notice())
+    preferences.set(true, forKey: "usageInPaneFooter")
+    XCTAssertFalse(notice(), "Enabling usage after the switch isn't an upgrade")
+
+    for key in ["claudeUsageDeclined", "usageSetupDismissed"] {
+      preferences.removePersistentDomain(forName: suite)
+      preferences.set(true, forKey: "usageInPaneFooter")
+      preferences.set(true, forKey: key)
+      XCTAssertFalse(notice())
+      XCTAssertTrue(preferences.bool(forKey: key))
+    }
+
+    preferences.removePersistentDomain(forName: suite)
     preferences.set(false, forKey: "usageInWindowFooter")
     preferences.set(true, forKey: "usageInPaneFooter")
-    preferences.set(true, forKey: "claudeUsageDeclined")
-    XCTAssertNil(notice(reading: true))
-    XCTAssertTrue(preferences.bool(forKey: "claudeUsageDeclined"))
-    preferences.set(false, forKey: "claudeUsageDeclined")
-    let message = try XCTUnwrap(notice())
-    XCTAssertTrue(message.contains("CodexBar"))
-    XCTAssertTrue(message.contains("cswap"))
-    XCTAssertNil(notice(reading: true))
+    XCTAssertTrue(notice())
+    XCTAssertFalse(notice())
     XCTAssertTrue(preferences.bool(forKey: "usageInPaneFooter"))
     XCTAssertFalse(preferences.bool(forKey: "usageInWindowFooter"))
+
     preferences.removePersistentDomain(forName: suite)
-    XCTAssertNotNil(notice(reading: true))
+    preferences.set(true, forKey: "nativeUsageDisplayed")
+    XCTAssertTrue(notice())
     preferences.removePersistentDomain(forName: suite)
     try makeBridge().enable()
-    XCTAssertNotNil(notice())
-    XCTAssertNil(notice())
+    nightly.refreshState()
+    preferences.set(false, forKey: "usageInWindowFooter")
+    XCTAssertFalse(notice(), "Both footers are off")
+    preferences.removePersistentDomain(forName: suite)
+    XCTAssertTrue(notice())
+    XCTAssertFalse(notice())
     XCTAssertEqual(makeBridge().state, .enabled)
   }
 

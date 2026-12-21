@@ -34,11 +34,29 @@ final class CodexBarConnectionUITests: XCTestCase {
     ]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.buttons["usage.setup"].waitForExistence(timeout: 15), "Usage setup prompt")
-    app.typeKey(",", modifierFlags: .command)
+    let setup = app.buttons["usage.migration.settings"]
+    XCTAssertTrue(setup.waitForExistence(timeout: 15), "Upgrade guidance for an existing bridge")
+    XCTAssertFalse(app.buttons["usage.setup"].exists)
+    let detail = app.staticTexts["usage.migration.detail"]
+    let guidance = NSPredicate(format: "value CONTAINS 'Install the CodexBar'")
+    let ready = XCTNSPredicateExpectation(predicate: guidance, object: detail)
+    XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+    let window = app.windows.firstMatch
+    for delta in [-450, 600] {
+      let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+        .withOffset(CGVector(dx: -2, dy: -2))
+      corner.click(forDuration: 0.3, thenDragTo: corner.withOffset(CGVector(dx: delta, dy: delta)))
+      let shot = XCTAttachment(screenshot: window.screenshot())
+      shot.name = "Usage upgrade \(window.frame.size)"
+      shot.lifetime = .keepAlways
+      add(shot)
+      XCTAssertTrue(setup.isHittable)
+    }
+    setup.click()
     let settings = app.windows["Settings"]
-    XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings for Claude recovery")
-    settings.buttons["settingsPane.agent"].click()
+    XCTAssertTrue(settings.buttons["usage.check"].waitForExistence(timeout: 5))
+    XCTAssertFalse(setup.exists)
+    settings.buttons["settings.breadcrumb.parent"].click()
     settings.buttons["agent.integrations"].click()
     let repair = settings.buttons["settings.control.repairClaudeBridge"]
     let remove = settings.buttons["settings.control.removeClaudeBridge"]
@@ -56,6 +74,52 @@ final class CodexBarConnectionUITests: XCTestCase {
     remove.click()
     XCTAssertTrue(remove.waitForNonExistence(timeout: 5), "Remove button to disappear")
     XCTAssertFalse(repair.exists)
+  }
+
+  func testUpgradeWithCodexBarKeepsTerminalOnlyChoiceAndDismissesOnce() throws {
+    continueAfterFailure = false
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try Data().write(to: root.appendingPathComponent("installed"))
+    let app = XCUIApplication()
+    defer { app.terminate() }
+    app.launchEnvironment["WR_CODEXBAR_SETUP_CLI"] = try XCTUnwrap(
+      Bundle(for: Self.self).url(forResource: "SyntheticCodexBar", withExtension: "sh")
+    ).path
+    app.launchArguments += [
+      "-WorkroomUITestFixture", "1", "-ApplePersistenceIgnoreState", "YES",
+      "-WorkroomCodexBarSetup", root.path, "-WorkroomUITestPaneUsage", "1",
+      "-WorkroomUITestHideWindowUsage", "1", "-appearance", "dark",
+    ]
+    app.launch()
+    let dismiss = app.buttons["usage.migration.dismiss"]
+    XCTAssertTrue(dismiss.waitForExistence(timeout: 15))
+    let settingsButton = app.buttons["usage.migration.settings"]
+    XCTAssertTrue(settingsButton.wait(for: \.label, toEqual: "Usage Settings…", timeout: 10))
+    let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+    shot.name = "Usage upgrade connected"
+    shot.lifetime = .keepAlways
+    add(shot)
+    dismiss.click()
+    XCTAssertTrue(dismiss.waitForNonExistence(timeout: 5))
+    app.terminate()
+    app.launch()
+    app.typeKey(",", modifierFlags: .command)
+    let settings = app.windows["Settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    settings.buttons["settingsPane.agent"].click()
+    settings.buttons["agent.usage"].click()
+    XCTAssertTrue(settings.staticTexts["usage.compatible"].waitForExistence(timeout: 10))
+    XCTAssertFalse(dismiss.exists)
+    XCTAssertFalse(app.buttons["usage.setup"].exists)
+    for (key, expected) in [("usageInWindowFooter", false), ("usageInPaneFooter", true)] {
+      let toggle = settings.descendants(matching: .any).matching(
+        identifier: "settings.control.\(key)"
+      ).firstMatch
+      XCTAssertTrue(toggle.exists)
+      XCTAssertEqual(["1", "true"].contains("\(toggle.value ?? "")"), expected)
+    }
   }
 
   func testDetectionShowsAccountsWithoutEnablingEitherFooter() throws {
@@ -124,7 +188,8 @@ final class CodexBarConnectionUITests: XCTestCase {
     app.launch()
     defer { app.terminate() }
     let prompt = app.buttons["usage.setup"]
-    XCTAssertTrue(prompt.waitForExistence(timeout: 15), "Show Agent Usage prompt")
+    XCTAssertTrue(prompt.waitForExistence(timeout: 15), "Set up agent usage")
+    XCTAssertFalse(app.buttons["usage.migration.settings"].exists)
     prompt.click()
     let settings = app.windows["Settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5), "Usage settings")
@@ -139,7 +204,7 @@ final class CodexBarConnectionUITests: XCTestCase {
     XCTAssertFalse(toggle.exists)
     XCTAssertFalse(terminal.exists)
     XCTAssertTrue(
-      settings.staticTexts["CodexBar is required in order to show your agent usage"].exists)
+      settings.staticTexts["Workroom now uses CodexBar for agent usage"].exists)
     XCTAssertTrue(settings.descendants(matching: .any)["Get CodexBar for free"].exists)
     let retryFrame = retry.frame
     retry.click()
