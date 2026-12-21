@@ -170,5 +170,5 @@ bundled Ghostty set.
 
 The Zig toolchain and the pinned Ghostty engine come from `vcs/scripts/build-ghostty-vt.sh`
 (cached per `(engine sha, Zig version, target)` outside the repo). The same script builds the
-GhosttyKit the app links, so a remote pane's shadow and the local engine are one stock revision with
-no patches on either side (ADR 0061).
+GhosttyKit the app links, so a remote pane's shadow and the local engine use the same revision.
+Only the app applies the initial size and image patches (ADRs 0061 and 0094).

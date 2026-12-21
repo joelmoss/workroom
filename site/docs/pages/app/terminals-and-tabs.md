@@ -130,13 +130,25 @@ On that release, choose the editor in **Settings ▸ Terminal ▸ Open file path
 
 A <kbd>⌘</kbd>-click on anything else goes to the terminal as an ordinary click.
 
+### View an image {nightly}
+
+Hold <kbd>⌘</kbd> over an image in a terminal. The pointer turns into a hand. Click while holding <kbd>⌘</kbd> to open the full image in a read-only tab, even if you can see only part of it. The tab keeps that image if the terminal scrolls, replaces the image or closes. You don't need a file on disk.
+
+For an image file such as a PNG, JPEG or WebP, click it in **Files**, <kbd>⌘</kbd>-click its path in a terminal or run `workroom open screenshot.png`. This works for files up to 8 MB on this Mac or on a host.
+
+The image fits the pane without enlarging small images. A checkerboard shows where the image is transparent. When you switch tabs and come back, the image keeps its zoom and position.
+
+- Pinch or press <kbd>⌘+</kbd> or <kbd>⌘-</kbd> to zoom. Drag or scroll with two fingers to pan.
+- Press <kbd>⌘0</kbd> for one screen pixel per image pixel, or <kbd>⇧⌘0</kbd> to fit the pane. Double-click to switch between the two.
+- Press <kbd>⌘W</kbd> to close the tab. If you opened an inline image, you return to its terminal if it's still open.
+
 ### Open file paths in a file tab {nightly}
 
 In Nightly, <kbd>⌘</kbd>-click a path to open it in a file tab. You can edit and save the file there. A path such as `main.swift:42:7` takes you to line 42, column 7. A path that a program broke over two lines, as Claude Code and Codex do, works too.
 
 - A file in a workroom's folder opens in that workroom. Any other file on the same machine opens too, in the terminal's own workroom. See [Files outside the workroom](inspector.md#files-outside-the-workroom).
 - If the file is already open in a tab, that tab comes to the front.
-- A file that a tab can't show, because it isn't text or is over 8 MB, opens in the app macOS opens it with. Workroom only does this for images, audio, video, PDFs and fonts. Any other such file is shown in Finder, so a click never runs a program, an installer or a script.
+- A supported image opens in an [image tab](#view-an-image). If Workroom can't show the file, for example because it's over 8 MB, macOS opens images, audio, video, PDFs and fonts in their default app. Workroom shows other unsupported files in Finder so a click never runs a program, an installer or a script.
 - A folder in the workroom's folder is selected in **Files**, which opens the inspector. Any other folder opens in Finder.
 - A path where nothing exists does nothing.
 
@@ -144,7 +156,7 @@ In a terminal on a remote host, the path is read on that host. Any file there op
 
 ## Open a file from the command line {nightly}
 
-`workroom open` opens a file in a file tab, from a Workroom terminal or anywhere else on your Mac:
+`workroom open` opens an [image](#view-an-image) in an image tab or another file in a file tab, from a Workroom terminal or anywhere else on your Mac:
 
 ```sh
 workroom open app/models/user.rb:42

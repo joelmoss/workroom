@@ -2,21 +2,27 @@ import AppKit
 import DaemonConnection
 import Foundation
 
-/// What a `PaneNotifier` asks of the host it notifies for: where the user is looking, and how the
-/// host names its terminals. Read on each use, never kept, so a host that changes its window,
-/// selection or system notifier (tests stand a fake in after init) is answered live.
+/// The host knows which window and target are active. A pane's slot can stay selected in the
+/// layout even while its window or workroom is in the background.
 @MainActor
-protocol PaneNotifierHost: NotifyingHost {
-  /// The host's notifications and toast queue, which its notifying members forward to.
-  var paneNotifier: PaneNotifier { get }
+protocol PaneFocusHost: AnyObject {
   /// Whether the host's window is the key window: the user is looking at it.
   var isHostWindowKey: Bool { get }
   /// The target the host's window shows first: its pinned one, else its selection.
   var primaryTargetID: TerminalTarget.ID? { get }
-  /// The on-screen target for `targetID`, nil when it isn't shown.
-  func onScreenTarget(forID targetID: TerminalTarget.ID) -> TerminalTarget?
   /// Whether the window `tabID` is popped out into is key; nil for a docked pane (issue #172).
   func detachedWindowIsKey(forTab tabID: TerminalTab.ID) -> Bool?
+}
+
+/// What a `PaneNotifier` asks of the host it notifies for: where the user is looking, and how the
+/// host names its terminals. Read on each use, never kept, so a host that changes its window,
+/// selection or system notifier (tests stand a fake in after init) is answered live.
+@MainActor
+protocol PaneNotifierHost: NotifyingHost, PaneFocusHost {
+  /// The host's notifications and toast queue, which its notifying members forward to.
+  var paneNotifier: PaneNotifier { get }
+  /// The on-screen target for `targetID`, nil when it isn't shown.
+  func onScreenTarget(forID targetID: TerminalTarget.ID) -> TerminalTarget?
   /// The origin line of an ordinary notification.
   func notificationSource(forTargetID id: TerminalTarget.ID) -> String
   /// The origin line under an alert's title, which already names the workroom.

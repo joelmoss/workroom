@@ -2,13 +2,41 @@ import AppKit
 import Defaults
 import Foundation
 
-/// View ▸ Zoom In, Zoom Out, Actual Size and Soft Wrap (#895): they act on the focused file tab
-/// while it shows its text, and are off otherwise, so in a terminal ⌘+, ⌘- and ⌘0 stay its own.
+extension TerminalTab {
+  @MainActor func imageControls(in target: TerminalTarget) -> ImageViewControls? {
+    if case .inlineImage(let snapshot) = content {
+      return snapshot.image == nil ? nil : snapshot.controls
+    }
+    guard case .file(let file) = content,
+      let document = FileDocuments.shared.existing(.init(file: file, in: target)),
+      document.image != nil
+    else { return nil }
+    return document.imageControls[id]
+  }
+
+  /// Both the menu and the keyboard monitor must exclude an image, even between a document
+  /// loading and its visible canvas registering the zoom controls.
+  @MainActor func showsFileText(in target: TerminalTarget) -> Bool {
+    guard case .file(let file) = content else { return false }
+    if let document = FileDocuments.shared.existing(.init(file: file, in: target)),
+      document.status != .ready && document.status != .loading
+    {
+      return false
+    }
+    return !PlainFileViewer.isMarkdown(file.path)
+      || !(markdownPreviewOverride ?? Defaults[.markdownOpensPreview])
+  }
+}
+
+/// View ▸ Zoom acts on images and file text, leaving the terminal its own font shortcuts.
 /// A file tab moved into its own window is the one they act on while that window is key.
 extension AppStore {
   /// The focused tab, when it is a file tab showing its text: not a Markdown file's rendered
   /// preview.
-  var focusedFileTab: TerminalTab? { focusedFileTabCommands?.tab }
+  var focusedFileTab: TerminalTab? {
+    guard let commands = focusedFileTabCommands, commands.image == nil else { return nil }
+    return commands.tab
+  }
 
   /// The focused file tab, with what holds it, for the View menu's file items.
   var focusedFileTabCommands: FileTabCommands? {
@@ -32,17 +60,31 @@ extension AppStore {
       terminals: key.terminals, modals: key.modals, target: key.target, tab: key.tab)
   }
 
+  /// A detached pane has no focused scene. Resolve its actual host, including a hidden panel.
+  static func detachedTab(_ id: TerminalTab.ID, in registry: WindowRegistry)
+    -> (host: PaneHost, modals: ModalState, target: TerminalTarget, tab: TerminalTab)?
+  {
+    switch registry.paneHolder(ofTab: id) {
+    case .window(let store):
+      guard let target = store.targetOwning(id), let tab = store.terminals.tab(id, for: target)
+      else { return nil }
+      return (store, store.modals, target, tab)
+    case .quickTerminal(let host):
+      guard let tab = host.terminals.tab(id, for: host.target) else { return nil }
+      return (host, host.modals, host.target, tab)
+    case nil:
+      return nil
+    }
+  }
+
   /// The tab with the keyboard, and what holds it: the key detached window's, the Quick
   /// Terminal's while its panel is key, else `store`'s focused tab.
   private static func keyTab(
     store: AppStore?, detachedTabID: TerminalTab.ID?, in registry: WindowRegistry
   ) -> (terminals: TerminalPanes, modals: ModalState, target: TerminalTarget, tab: TerminalTab)? {
     if let detachedTabID {
-      guard let owner = registry.ownerOf(tabID: detachedTabID),
-        let target = owner.targetOwning(detachedTabID),
-        let tab = owner.terminals.tab(detachedTabID, for: target)
-      else { return nil }
-      return (owner.terminals, owner.modals, target, tab)
+      guard let pane = detachedTab(detachedTabID, in: registry) else { return nil }
+      return (pane.host.terminals, pane.modals, pane.target, pane.tab)
     }
     if let host = registry.keyQuickTerminal {
       guard let tab = host.terminals.focusedTab(for: host.target) else { return nil }
@@ -77,7 +119,10 @@ extension AppStore {
   }
 
   /// Whether the focused file tab wraps long lines; nil without one.
-  var focusedFileTabWraps: Bool? { focusedFileTabCommands?.wraps }
+  var focusedFileTabWraps: Bool? {
+    guard let commands = focusedFileTabCommands, commands.image == nil else { return nil }
+    return commands.wraps
+  }
 
   /// Whether `step` would change the focused file tab's zoom: off without one, at the size range's
   /// ends, and for Actual Size at its own size.
@@ -103,20 +148,17 @@ struct FileTabCommands {
   let target: TerminalTarget
   let tab: TerminalTab
 
-  /// Nil unless `tab` is a file tab showing its text: not a Markdown file's rendered preview.
+  let image: ImageViewControls?
+  var showsText: Bool { image == nil }
+
+  /// A rendered Markdown preview has neither text nor image commands.
   init?(terminals: TerminalPanes, modals: ModalState, target: TerminalTarget, tab: TerminalTab) {
-    guard Self.showsText(tab) else { return nil }
+    image = tab.imageControls(in: target)
+    guard image != nil || tab.showsFileText(in: target) else { return nil }
     self.terminals = terminals
     self.modals = modals
     self.target = target
     self.tab = tab
-  }
-
-  /// Whether `tab` is a file tab showing its text: not a Markdown file's rendered preview.
-  static func showsText(_ tab: TerminalTab) -> Bool {
-    guard case .file(let file) = tab.content else { return false }
-    return !PlainFileViewer.isMarkdown(file.path)
-      || !(tab.markdownPreviewOverride ?? Defaults[.markdownOpensPreview])
   }
 
   /// Whether the tab's buffer takes edits: Toggle Comment, Indent and Outdent are off while it
@@ -138,15 +180,18 @@ struct FileTabCommands {
   var wraps: Bool { tab.softWrapOverride ?? EditorTypography.current.softWrap }
 
   func canZoom(_ step: FileZoomStep) -> Bool {
-    EditorTypography.current.zoom(after: step, from: tab.fileZoom) != tab.fileZoom
+    if let image { return image.canZoom(step) }
+    return EditorTypography.current.zoom(after: step, from: tab.fileZoom) != tab.fileZoom
   }
 
   func zoom(_ step: FileZoomStep) {
+    if let image { return image.zoom(step) }
     let zoom = EditorTypography.current.zoom(after: step, from: tab.fileZoom)
     terminals.setFileZoom(zoom, forTab: tab.id, in: target)
   }
 
   func toggleSoftWrap() {
+    guard image == nil else { return }
     terminals.setSoftWrap(!wraps, forTab: tab.id, in: target)
   }
 }

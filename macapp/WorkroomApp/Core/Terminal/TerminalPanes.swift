@@ -28,7 +28,28 @@ typealias TerminalPaneLayout = PaneLayout<TerminalTab.ID>
 /// holding it frees it in `teardown(_:)` (a no-op for content tabs — they have no surface).
 struct TerminalTab: Identifiable {
   let id = UUID()
-  var content: TabContent
+  var content: TabContent {
+    didSet {
+      if case .file(let previous) = oldValue, case .file(let next) = content,
+        previous.sameFile(as: next)
+      {
+        return
+      }
+      fileImage = Self.imageState(for: content)
+    }
+  }
+
+  init(
+    content: TabContent, diffViewModeOverride: DiffViewMode? = nil,
+    markdownPreviewOverride: Bool? = nil, fileZoom: Double = 0, softWrapOverride: Bool? = nil
+  ) {
+    self.content = content
+    self.diffViewModeOverride = diffViewModeOverride
+    self.markdownPreviewOverride = markdownPreviewOverride
+    self.fileZoom = fileZoom
+    self.softWrapOverride = softWrapOverride
+    fileImage = Self.imageState(for: content)
+  }
 
   /// Per-tab diff layout override (issue #66), set by the tab toolbar's unified/side-by-side toggle;
   /// `nil` ⇒ follow the global `Defaults[.diffViewMode]`. Lives on the tab (not the diff view) so the
@@ -45,7 +66,15 @@ struct TerminalTab: Identifiable {
   /// A file tab's zoom (#895): points added to the editor font size, set by View ▸ Zoom In, Zoom
   /// Out and Actual Size (⌘+, ⌘-, ⌘0). 0 is the size Settings ▸ Editor sets. Only meaningful for a
   /// `.file` tab.
-  var fileZoom: Double = 0
+  var fileZoom: Double
+
+  /// Transient image zoom belongs to the tab, not the shared file or a preview's previous file.
+  private(set) var fileImage: FileImageState?
+
+  private static func imageState(for content: TabContent) -> FileImageState? {
+    guard case .file = content else { return nil }
+    return FileImageState()
+  }
 
   /// A file tab's soft wrap, set by View ▸ Soft Wrap (#895); nil follows Settings ▸ Editor's
   /// default. Only meaningful for a `.file` tab.
@@ -93,7 +122,7 @@ struct TerminalTab: Identifiable {
     case .diff(let d): return d.isPreview
     case .file(let f): return f.isPreview
     case .changeset(let c): return c.isPreview
-    case .terminal, .agents: return false
+    case .terminal, .agents, .inlineImage: return false
     }
   }
 
@@ -205,6 +234,7 @@ struct CommandName: Equatable, Hashable, Sendable {
 /// compiler-guided change (you can't forget a site).
 enum TabContent {
   case terminal(TerminalState)
+  case inlineImage(InlineImage)
   case diff(DiffDescriptor)
   case file(FileDescriptor)
   case changeset(ChangesetDescriptor)
@@ -227,7 +257,7 @@ enum TabContent {
   var moves: Bool {
     switch self {
     case .terminal, .agents: return true
-    case .diff, .file, .changeset: return false
+    case .diff, .file, .changeset, .inlineImage: return false
     }
   }
 
@@ -241,6 +271,7 @@ enum TabContent {
     case .file(let f): return (f.path as NSString).lastPathComponent
     case .changeset(let c): return c.title
     case .agents: return Self.agentsTitle
+    case .inlineImage: return "Terminal Image"
     }
   }
 
@@ -301,7 +332,7 @@ enum TabContent {
     case .file(let f): return f.path
     // A terminal's footer shows its cwd instead; a changeset's in-pane `DiffViewer` header already
     // names the selected file (`showsFileHeader`), so a footer path would just duplicate it.
-    case .terminal, .changeset, .agents: return nil
+    case .terminal, .changeset, .agents, .inlineImage: return nil
     }
   }
 
@@ -317,7 +348,7 @@ enum TabContent {
     switch self {
     case .diff(let d): return d.repositoryRoot
     case .file(let f): return f.root
-    case .terminal, .changeset, .agents: return nil
+    case .terminal, .changeset, .agents, .inlineImage: return nil
     }
   }
 
@@ -334,6 +365,7 @@ enum TabContent {
     case .file: return "doc"
     case .changeset: return "clock"
     case .agents: return AgentsIcon.systemImage
+    case .inlineImage: return "photo"
     }
   }
 }
@@ -355,7 +387,7 @@ extension NavPayload {
   init?(_ content: TabContent) {
     switch content {
     // The Agents tab, like a terminal, is no content to re-open: replay focuses the tab itself.
-    case .terminal, .agents:
+    case .terminal, .agents, .inlineImage:
       return nil
     case .diff(var d):
       d.isPreview = false
@@ -410,7 +442,7 @@ extension FocusedTabSelection {
       self = .diff(
         path: descriptor.path, source: descriptor.source, root: descriptor.repositoryRoot)
     case .file(let descriptor): self = .file(path: descriptor.path, root: descriptor.root)
-    case .terminal, .agents: return nil
+    case .terminal, .agents, .inlineImage: return nil
     }
   }
 }
@@ -436,6 +468,7 @@ extension TabSession {
   /// saved as what it is.
   @MainActor init?(key: String, tab: TerminalTab) {
     switch tab.content {
+    case .inlineImage: return nil
     case .terminal(let state):
       guard state.launch.isSaved else { return nil }
       self.init(
@@ -1059,6 +1092,9 @@ final class TerminalPanes {
     /// Bring this popped-out pane's own window to the front: its placeholder's Go to Window
     /// (`raiseDetachedPane`). The host that owns the window raises it.
     case paneRaiseRequested(TerminalTab.ID)
+    /// Show this pane wherever it lives: a snapshot opened from a popped-out terminal, or the
+    /// terminal to return to after closing the snapshot. The terminal may have moved or closed.
+    case paneRevealRequested(TerminalTab.ID)
     /// The terminal's own right-click "Move to New Window" / "Move Back to Main Window" (#444):
     /// detach this pane, or dock it when it is already in its own window.
     case paneWindowToggleRequested(TerminalTarget.ID, TerminalTab.ID)
@@ -1119,6 +1155,7 @@ final class TerminalPanes {
   /// Set once by `AppStore`. A closure, not a store reference, so sessions stay ignorant of
   /// `AppStore`.
   @ObservationIgnored var onEvent: ((Event) -> Void)?
+  @ObservationIgnored weak var focusHost: (any PaneFocusHost)?
 
   /// Factory seam (plan T1): how a surface view is created for a target at a working directory.
   /// Overridable in tests so the lifecycle can be exercised without a real window/shell. The cwd
@@ -1714,6 +1751,9 @@ final class TerminalPanes {
         contentTabs.append(tab)
       } else {
         continue
+      }
+      if let viewport = saved.terminal?.viewport, viewport.isUsable {
+        surface(of: tab.id)?.lastViewport = viewport
       }
       idsByKey[saved.key] = tab.id
       order.append(tab.id)
@@ -3033,11 +3073,29 @@ final class TerminalPanes {
     guard let tab = record(tabID, in: target.id) else { return }
     let wasFocused = targets[target.id]?.state.focused == tabID
 
-    // Compute the focus successor BEFORE mutating, using the on-screen order.
-    let successor = closeSuccessor(of: tabID, for: target)
+    // Capture key status before undetach closes the window. Its slot need not be selected.
+    let origin: TerminalTab.ID?
+    if case .inlineImage(let image) = tab.content,
+      isActivePane(tabID, in: target.id, focused: wasFocused)
+    {
+      origin = image.origin
+    } else {
+      origin = nil
+    }
+
+    // An active snapshot returns to its terminal even from a split. Other closes stay in the
+    // surviving split, including when the snapshot's terminal has moved or gone away.
+    let successor: TerminalTab.ID?
+    if !wasFocused {
+      successor = nil
+    } else if let origin, record(origin, in: target.id)?.terminal != nil {
+      successor = origin
+    } else {
+      successor = closeSuccessor(of: tabID, for: target)
+    }
 
     // Close the detached window first, so it can never outlive the tab it hosts (issue #172).
-    undetach(tabID)
+    let wasDetached = undetach(tabID)
     let remote = isRemoteSession(tab)
     // Counted on the service, which outlives this window: a quit right after the window closes
     // still waits for the kill (#297).
@@ -3065,6 +3123,19 @@ final class TerminalPanes {
     reconcileOcclusion(for: target)
     codingAgentManager.tabClosed(tabID)
     onEvent?(.tabsRemoved(target.id, [tabID]))
+    if let origin, wasDetached || successor != origin || detachedTabIDs.contains(origin) {
+      onEvent?(.paneRevealRequested(origin))
+    }
+  }
+
+  private func isActivePane(_ tabID: TerminalTab.ID, in targetID: TerminalTarget.ID, focused: Bool)
+    -> Bool
+  {
+    if detachedTabIDs.contains(tabID) {
+      return focusHost?.detachedWindowIsKey(forTab: tabID) == true
+    }
+    guard let focusHost else { return focused }
+    return focused && focusHost.isHostWindowKey && focusHost.primaryTargetID == targetID
   }
 
   /// Terminate and forget every terminal for a target (on delete / when its directory disappears).
@@ -3516,6 +3587,15 @@ final class TerminalPanes {
       onEvent?(.closeRequested(target, tabID))
     case .paneCommand(let command):
       onEvent?(.paneCommandRequested(target, tabID, command))
+    case .cmdClickImage(let texture):
+      let tab = TerminalTab(content: .inlineImage(InlineImage(texture: texture, origin: tabID)))
+      insert(tab, for: target)
+      if detachedTabIDs.contains(tabID) {
+        focus(tab.id, for: target)
+        onEvent?(.paneRevealRequested(tab.id))
+      } else {
+        select(tab.id, for: target)
+      }
     case .cmdClickFile(let words, let cwd):
       if target.remoteHost != nil {
         remoteLinks.openCmdClick(words, tab: tabID, target: target)
@@ -3778,7 +3858,8 @@ final class TerminalPanes {
         guard reattaches(target), record(tab.id, in: target)?.terminal?.sessionID == sessionID,
           surface(of: tab.id) === view
         else { continue }
-        view.ensureSurfaceCreated(initialSize: CGSize(width: 800, height: 480))
+        view.ensureSurfaceCreated(
+          initialSize: view.lastViewport?.points ?? Self.backgroundRunInitialSize)
       }
     }
   }

@@ -2,6 +2,7 @@ import Carbon.HIToolbox
 import DaemonConnection
 import Defaults
 import WorkroomDomain
+import WorkroomVCS
 import XCTest
 
 @testable import Workroom
@@ -637,6 +638,37 @@ final class QuickTerminalControllerTests: XCTestCase {
     XCTAssertTrue(controller.isVisible)
     XCTAssertEqual(host.terminals.activeTab(for: target)?.id, first)
     XCTAssertTrue(registry.notifications.items.isEmpty, "opening dismisses it")
+  }
+
+  func testDetachedQuickTerminalImageCommandsReachOnlyItsCanvas() throws {
+    let controller = makeController()
+    defer { controller.close() }
+    controller.toggle()
+    let host = try XCTUnwrap(controller.host)
+    let registry = WindowRegistry()
+    registry.quickTerminal = controller
+    let target = host.target
+    let file = FileDescriptor(path: "\(UUID()).png", isPreview: false)
+    let tabID = host.terminals.openFilePersistent(file, for: target)
+    let key = FileDocuments.Key(file: file, in: target)
+    let document = FileDocuments.shared.document(for: key)
+    defer { FileDocuments.shared.discard(key) }
+    document.apply(
+      FileContents(data: FileDocumentImageTests.png(width: 80, height: 40), access: .writable))
+    let controls = ImageViewControls()
+    controls.load(imagePixels: CGSize(width: 80, height: 40))
+    controls.setViewport(CGSize(width: 40, height: 40), backingScale: 1)
+    document.attachImage(in: tabID, controls: controls)
+    defer { document.detachImage(in: tabID, controls: controls) }
+    controller.hide()
+    let window = DetachedPaneWindow()
+    window.tabID = tabID
+    let commands = try XCTUnwrap(AppDelegate.zoomAliasTarget(for: window, in: registry))
+    commands.zoom(.actualSize)
+    XCTAssertEqual(controls.percent, 100)
+    commands.image?.fit()
+    XCTAssertEqual(controls.percent, 50)
+    XCTAssertNil(GoToFile.lineTarget(for: window, in: registry))
   }
 
   /// The Editor and View menus' file items and ⌘= act on the Quick Terminal's focused file tab

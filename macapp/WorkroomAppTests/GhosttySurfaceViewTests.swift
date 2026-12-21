@@ -402,3 +402,61 @@ final class TerminalContextMenuTests: XCTestCase {
     XCTAssertEqual(titles(), ["Paste"])
   }
 }
+
+/// The ⌘-click inline image gate (#1017): only a plain ⌘-click inside the view, with an owner
+/// listening, is worth a hit-test; everything else stays an ordinary terminal press.
+@MainActor
+final class InlineImageClickGateTests: XCTestCase {
+  private let bounds = CGRect(x: 0, y: 0, width: 200, height: 100)
+
+  func testCmdClickInsideTheViewProbes() {
+    XCTAssertTrue(
+      GhosttySurfaceView.shouldProbeInlineImage(
+        at: CGPoint(x: 10, y: 10), in: bounds, flags: .command))
+  }
+
+  func testStationaryCommandHoverInAnotherSplitLeavesTheKeyboardWhereItIs() throws {
+    let window = NSWindow(contentRect: bounds, styleMask: [], backing: .buffered, defer: true)
+    let content = try XCTUnwrap(window.contentView)
+    let focused = GhosttySurfaceView(workingDirectory: "/tmp", spawnsSurface: false)
+    let hovered = GhosttySurfaceView(workingDirectory: "/tmp", spawnsSurface: false)
+    focused.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+    hovered.frame = CGRect(x: 100, y: 0, width: 100, height: 100)
+    content.addSubview(focused)
+    content.addSubview(hovered)
+    XCTAssertTrue(window.makeFirstResponder(focused))
+    hovered.hasOSC8LinkUnderCursor = true
+    let point = NSPoint(x: 150, y: 50)
+    GhosttySurfaceView.updateUnfocusedHover(in: window, at: point, flags: .command)
+    XCTAssertTrue(hovered.isShowingHandCursor)
+    XCTAssertFalse(focused.isShowingHandCursor)
+    GhosttySurfaceView.updateUnfocusedHover(in: window, at: point, flags: [])
+    XCTAssertFalse(hovered.isShowingHandCursor)
+    XCTAssertTrue(window.firstResponder === focused)
+  }
+
+  func testPlainOrModifiedClicksDoNotProbe() {
+    for flags: NSEvent.ModifierFlags in [[], .option, [.command, .shift], [.command, .option]] {
+      XCTAssertFalse(
+        GhosttySurfaceView.shouldProbeInlineImage(
+          at: CGPoint(x: 10, y: 10), in: bounds, flags: flags), "\(flags)")
+    }
+  }
+
+  func testCapsLockDoesNotBlockTheProbe() {
+    XCTAssertTrue(
+      GhosttySurfaceView.shouldProbeInlineImage(
+        at: CGPoint(x: 10, y: 10), in: bounds, flags: [.command, .capsLock]))
+  }
+
+  func testPointsOutsideTheViewDoNotProbe() {
+    for pt in [
+      CGPoint(x: -1, y: 10), CGPoint(x: 10, y: -1), CGPoint(x: 200, y: 10),
+      CGPoint(x: 10, y: 100), CGPoint(x: CGFloat.nan, y: 10),
+    ] {
+      XCTAssertFalse(
+        GhosttySurfaceView.shouldProbeInlineImage(
+          at: pt, in: bounds, flags: .command), "\(pt)")
+    }
+  }
+}

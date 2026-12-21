@@ -13,6 +13,14 @@
 # --kit builds the app's arm64 GhosttyKit.xcframework instead and prints its path. It needs Xcode's
 # Metal toolchain, and macapp/project.yml's preGenCommand runs it.
 #
+# Only the kit carries patches. ADR 0094 allows ghostty-kit-patches/ for the initial surface size
+# and the presented frame's image texture as exceptions to ADR 0061's stock GhosttyKit.
+# A changed patch is a different kit at the same sha, so the kit's cache is keyed by the
+# patches; the vt library stays stock and its cache is unaffected. Each kit build applies the
+# patches with `git apply`, which fails on any drift, and runs ghostty-kit-probe/ before caching the
+# result. At an engine upgrade, a patch that no longer applies or a probe that fails means: drop
+# inline image support rather than delay the upgrade (ADR 0094).
+#
 # THE PIN IS THE POINT. The daemon and the app must run the same engine revision, because a snapshot
 # written by one and decoded by another is not a supported combination — snapshot format v1 carries
 # no binary-compatibility guarantee. libghostty-vt 1.0.0 made its C ABI stable across 1.x, but its
@@ -37,10 +45,17 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="$2"; shift 2 ;;
     --print-prefix) print_prefix=true; shift ;;
-    --kit) kit=true; target="kit"; shift ;;
+    --kit) kit=true; shift ;;
     *) echo "error: unknown argument '$1'" >&2; exit 1 ;;
   esac
 done
+
+# Only the authored patches count, in the order they apply.
+PATCH_DIR="$(cd "$(dirname "$0")" && pwd)/ghostty-kit-patches"
+if $kit; then
+  PATCH_HASH="$(cat "$PATCH_DIR"/*.patch | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-8)"
+  target="kit-p${PATCH_HASH}"
+fi
 
 if [ -z "$target" ]; then
   case "$(uname -s)-$(uname -m)" in
@@ -73,7 +88,7 @@ fi
 # half-populated prefix from an interrupted build would otherwise look done.
 KIT="${PREFIX}/GhosttyKit.xcframework"
 if $kit && [ -f "${KIT}/Info.plist" ]; then
-  echo "GhosttyKit: cached ($GHOSTTY_SHA)" >&2
+  echo "GhosttyKit: cached ($GHOSTTY_SHA + patches $PATCH_HASH)" >&2
   echo "$KIT"
   exit 0
 fi
@@ -157,7 +172,6 @@ if [ "$actual" != "$GHOSTTY_SHA" ]; then
   exit 1
 fi
 
-echo "libghostty-vt: building ($target, $GHOSTTY_SHA)" >&2
 BUILD_TMP="${PREFIX}.building.$$"
 rm -rf "$BUILD_TMP"
 KIT_SRC="${PREFIX}.src.$$"
@@ -170,15 +184,24 @@ cleanup() {
 trap cleanup EXIT
 
 if $kit; then
+  # Upstream writes the xcframework into the source tree, and the patches edit it, so build in a
+  # scratch worktree: $SRC may be a checkout somebody else is working in, and every workroom shares
+  # the cache's. The Zig cache runs to a gigabyte and a rebuild only follows a pin or patch change,
+  # so that stays scratch too, out of CI's cache.
+  mkdir -p "$BUILD_TMP"
+  git -C "$SRC" worktree add --quiet --detach "$KIT_SRC" "$GHOSTTY_SHA" >&2
+  for patch in "$PATCH_DIR"/*.patch; do
+    git -C "$KIT_SRC" apply "$patch" >&2 || {
+      echo "error: kit patch $(basename "$patch") does not apply to ghostty ${GHOSTTY_SHA}." >&2
+      echo "       ADR 0094: refresh it if that is quick, otherwise drop inline image support" >&2
+      echo "       rather than delay the engine upgrade." >&2
+      exit 1
+    }
+  done
+  echo "GhosttyKit: building ($GHOSTTY_SHA + patches $PATCH_HASH)" >&2
   # Compiling Ghostty's shaders needs this component, which Xcode 26+ does not install by default.
   xcodebuild -showComponent MetalToolchain 2>/dev/null | grep -q 'Status: installed' \
     || xcodebuild -downloadComponent MetalToolchain >&2
-  # Upstream writes the xcframework into the source tree, so build in a scratch worktree: $SRC may
-  # be a checkout somebody else is working in, and every workroom shares the cache's. The Zig cache
-  # runs to a gigabyte and a rebuild only follows a pin change, so that stays scratch too, out of
-  # CI's cache.
-  mkdir -p "$BUILD_TMP"
-  git -C "$SRC" worktree add --quiet --detach "$KIT_SRC" "$GHOSTTY_SHA" >&2
   ( cd "$KIT_SRC" && $ZIG build \
       -Demit-xcframework=true \
       -Demit-macos-app=false \
@@ -186,9 +209,15 @@ if $kit; then
       -Di18n=false \
       -Doptimize=ReleaseFast \
       --cache-dir "${BUILD_TMP}/zig-cache" >&2 )
+  # The upgrade gate: never cache a kit whose image access does not work.
+  "$(dirname "$0")/ghostty-kit-probe/probe.sh" "${KIT_SRC}/include" "${KIT_SRC}/macos/GhosttyKit.xcframework" >&2 || {
+    echo "error: the GhosttyKit image probe failed on ghostty ${GHOSTTY_SHA}. See ADR 0094." >&2
+    exit 1
+  }
   mv "${KIT_SRC}/macos/GhosttyKit.xcframework" "$BUILD_TMP/"
   rm -rf "${BUILD_TMP}/zig-cache"
 else
+  echo "libghostty-vt: building ($target, $GHOSTTY_SHA)" >&2
   ( cd "$SRC" && $ZIG build \
       -Demit-lib-vt=true \
       -Doptimize=ReleaseFast \

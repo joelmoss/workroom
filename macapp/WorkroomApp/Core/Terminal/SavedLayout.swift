@@ -297,6 +297,24 @@ extension LayoutNode {
 
 // MARK: - Tab payloads
 
+/// The last mounted pane in backing pixels, including padding. The scale determines Ghostty's
+/// cell size, so the same pixel dimensions alone don't reproduce the grid on a hidden restore.
+struct TerminalViewport: Codable, Hashable, Sendable {
+  let width: UInt32
+  let height: UInt32
+  let scale: Double
+
+  var points: CGSize {
+    CGSize(width: Double(width) / scale, height: Double(height) / scale)
+  }
+
+  /// Session files can be edited. Never ask Metal for an unbounded offscreen render target.
+  var isUsable: Bool {
+    (1...16384).contains(width) && (1...16384).contains(height)
+      && UInt64(width) * UInt64(height) <= 8192 * 4320 && (1...3).contains(scale)
+  }
+}
+
 /// A restored terminal: a fresh login shell in the remembered directory, titled as it was.
 struct TerminalPayload: Codable, Hashable, Sendable {
   /// The stable "Terminal N" title, never the live OSC title — that describes a dead process.
@@ -327,6 +345,8 @@ struct TerminalPayload: Codable, Hashable, Sendable {
   /// #824; `TerminalState.resume`), kept so the pane can resume it once the session is gone.
   /// Additive: an older build ignores it, and drops it at its next save.
   var resume: ResumeRecord? = nil
+  /// Absent until the pane has been displayed, and on layouts saved before #1017.
+  var viewport: TerminalViewport? = nil
 }
 
 /// A label this Mac and its daemon agreed on (#694), `label` nil when they agreed on none: kept
@@ -915,6 +935,7 @@ extension TabSession {
       }
       // Dropped whole rather than clamped: a cut argument is another command.
       if terminal.resume?.isWellFormed == false { terminal.resume = nil }
+      if terminal.viewport?.isUsable == false { terminal.viewport = nil }
       tab.terminal = terminal
     }
     if var diff = tab.diff {

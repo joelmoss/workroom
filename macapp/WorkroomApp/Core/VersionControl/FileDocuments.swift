@@ -1,8 +1,10 @@
 import AppKit
 import Defaults
 import EditorRules
+import ImageIO
 import SyntaxHighlighting
 import TextEngine
+import UniformTypeIdentifiers
 import WorkroomVCS
 
 /// The buffers of the files open in file tabs (#896): one per file per workroom, shared by every
@@ -36,7 +38,7 @@ final class FileDocuments {
   }()
 
   @ObservationIgnored let router: RepositoryRouter
-  /// The most text kept in clean documents no view shows, in UTF-16 units.
+  /// Clean documents no view shows, in UTF-16 units (two bytes of pixels count as one unit).
   @ObservationIgnored let byteBudget: Int
   /// Trees can cost many times their source. Keep a separate allowance for recently hidden
   /// files, including dirty ones, measured in UTF-16 units of the parsed snapshot.
@@ -441,6 +443,7 @@ final class FileDocuments {
       guard let document = documents[key], !document.hasViews else { continue }
       if document.isEvictable {
         kept += document.length
+        if let image = document.image { kept += image.bytesPerRow * image.height / 2 }
         if kept > byteBudget {
           documents[key] = nil
           used.removeAll { $0 == key }
@@ -654,6 +657,22 @@ final class FileDocument {
     case deleted
   }
 
+  /// The file's picture when its bytes are an image ImageIO decodes, not text (#1017). Only with
+  /// status `.binary`: a read-only buffer with no text to edit or save. Nil otherwise.
+  private(set) var image: CGImage?
+  /// A file's panes share decoded pixels, but each has its own size, scroll position and zoom.
+  private(set) var imageControls: [UUID: ImageViewControls] = [:]
+
+  func attachImage(in tab: UUID, controls: ImageViewControls) {
+    imageControls[tab] = controls
+  }
+
+  func detachImage(in tab: UUID, controls: ImageViewControls) {
+    guard imageControls[tab] === controls else { return }
+    imageControls[tab] = nil
+    owner?.evict()
+  }
+
   /// The text. Only `edit` and a read change it.
   @ObservationIgnored private(set) var text = NSMutableString()
   /// The text as last loaded or saved: what `isDirty` compares with.
@@ -783,7 +802,7 @@ final class FileDocument {
   var isEditable: Bool { status == .ready && access == .writable }
   /// Whether `FileDocuments` may let it go: clean, no view showing it, no save running.
   var isEvictable: Bool { !isDirty && !isSaving && !hasViews }
-  fileprivate var hasViews: Bool { views.contains { $0.textView != nil } }
+  fileprivate var hasViews: Bool { !imageControls.isEmpty || views.contains { $0.textView != nil } }
 
   // MARK: Reading
 
@@ -867,6 +886,8 @@ final class FileDocument {
     let contents: FileContents
     let decoded: DecodedText?
     let indent: DetectedIndent?
+    /// The decoded picture, for bytes that are not text but are an image.
+    let image: DecodedImage?
     /// The file may stay behind a Reload banner while the user keeps typing.
     fileprivate var change: DiskChange?
 
@@ -874,6 +895,42 @@ final class FileDocument {
       self.contents = contents
       decoded = FileDocument.decode(contents.data)
       indent = detectIndent ? decoded.flatMap { IndentDetection.detect($0.text) } : nil
+      image = decoded == nil ? DecodedImage(contents.data) : nil
+    }
+  }
+
+  /// A fully decoded image, upright as its EXIF orientation says. `CGImage` is immutable.
+  struct DecodedImage: @unchecked Sendable {
+    let cgImage: CGImage
+    /// The most pixels decoded, so a small file can't claim gigabytes of memory (256 MP).
+    nonisolated static let maxPixels = 256 * 1024 * 1024
+
+    nonisolated static func longestSide(of source: CGImageSource) -> Int? {
+      guard let identifier = CGImageSourceGetType(source),
+        let type = UTType(identifier as String), type.conforms(to: .image),
+        CGImageSourceGetCount(source) > 0,
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        let width = properties[kCGImagePropertyPixelWidth] as? Int,
+        let height = properties[kCGImagePropertyPixelHeight] as? Int,
+        width > 0, height > 0, width <= maxPixels / height
+      else { return nil }
+      return max(width, height)
+    }
+
+    nonisolated init?(_ data: Data) {
+      guard data.count <= FileContentLoader.maxBytes,
+        let source = CGImageSourceCreateWithData(data as CFData, nil),
+        let side = Self.longestSide(of: source)
+      else { return nil }
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: side,
+        kCGImageSourceShouldCacheImmediately: true,
+      ]
+      guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+      else { return nil }
+      cgImage = image
     }
   }
 
@@ -978,6 +1035,7 @@ final class FileDocument {
   private func setStatus(_ status: Status) {
     guard self.status != status else { return }
     self.status = status
+    if status != .binary { image = nil }
     guard status != .ready else { return }
     // A placeholder holds no text, so there is nothing left to save: a dirty buffer reloaded onto
     // a file now binary or too large is clean (#897).
@@ -1004,8 +1062,10 @@ final class FileDocument {
     guard let decoded = file.decoded else {
       setStatus(contents.data.count > Self.maxBytes ? .tooLarge : .binary)
       savedSHA256 = contents.sha256
+      if status == .binary, image !== file.image?.cgImage { image = file.image?.cgImage }
       return
     }
+    if image != nil { image = nil }
     savedSHA256 = contents.sha256
     if let mode = contents.mode { savedMode = mode }
     byteOrderMark = decoded.byteOrderMark
@@ -1095,6 +1155,14 @@ final class FileDocument {
 
   // MARK: Changes on disk (#897)
 
+  /// A matching hash lets the host skip sending the file. Only skip when we still have the
+  /// pixels or text: a placeholder, new file or backup without its base needs a full read.
+  var knownDiskHash: String? {
+    if image != nil { return savedSHA256 }
+    guard status == .ready, !isNewFile, !savedTextUnknown else { return nil }
+    return keptOver ?? savedSHA256
+  }
+
   /// Checks the file on disk against the buffer, after its watch saw a change (or a gap in which
   /// it might have missed one), or a tab showed it again. A clean buffer takes a changed file; a
   /// dirty one is `changed`, or clean when the file now holds its text; a file gone is `deleted`.
@@ -1125,12 +1193,7 @@ final class FileDocument {
     }
     let saves = saves
     let path = key
-    // A placeholder, a new file or a backup without its base needs a full read, even
-    // when the file that has come back is empty.
-    let known =
-      status == .ready && !isNewFile && !savedTextUnknown
-      ? keptOver ?? savedSHA256 : nil
-    var outcome = await readFile(knownHash: known)
+    var outcome = await readFile(knownHash: knownDiskHash)
     if case .success(var file) = outcome, let decoded = file.decoded,
       file.contents.sha256 != savedSHA256, file.contents.sha256 != keptOver
     {
@@ -1161,9 +1224,13 @@ final class FileDocument {
       // A new file not saved yet: there is nothing on disk to be in step with.
       settle(.inStep)
     case .failure(FileServiceError.notFound):
-      // Only text that was shown can be saved again; a tab that never loaded keeps saying the
-      // file is unavailable.
-      if status == .ready { settle(.deleted) }
+      // Only text can be saved again. Drop the pixels and their hash so even an identical
+      // replacement will be read and decoded again.
+      if status == .ready {
+        settle(.deleted)
+      } else if image != nil {
+        setStatus(.failed("File unavailable"))
+      }
     case .failure(FileServiceError.tooLarge):
       // Kept over a file too large to read: its hash is unknown, so it stays kept until the
       // file reads again.
@@ -1282,11 +1349,19 @@ final class FileDocument {
     settle(.inStep)
   }
 
-  /// What a file's bytes show as. Nil for a file that isn't text (a NUL in its first 8 KB). A UTF-8
-  /// file's text is exact, its byte order mark set aside; any other is shown as Windows Latin 1,
-  /// read-only, since a save of it couldn't give back the same bytes (`roundTrips`).
+  nonisolated private static let jpegHeader: [UInt8] = [0xFF, 0xD8, 0xFF]
+
+  /// JPEG comments can fill the entire sample before the first NUL. Check the start marker too,
+  /// so the Latin 1 fallback doesn't take those bytes for text.
+  nonisolated static func isBinary(_ head: Data) -> Bool {
+    head.contains(0) || head.starts(with: jpegHeader)
+  }
+
+  /// Nil for a file that isn't text. A UTF-8 file's text is exact, its byte order mark set aside;
+  /// any other is shown as Windows Latin 1, read-only, since a save of it couldn't give back the
+  /// same bytes (`roundTrips`).
   nonisolated static func decode(_ data: Data) -> DecodedText? {
-    if data.prefix(8192).contains(0) { return nil }
+    if isBinary(data.prefix(8192)) { return nil }
     let byteOrderMark = data.starts(with: byteOrderMarkBytes)
     let body = byteOrderMark ? data.dropFirst(byteOrderMarkBytes.count) : data[...]
     if let text = String(data: body, encoding: .utf8) {

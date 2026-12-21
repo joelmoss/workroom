@@ -86,7 +86,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   // In the Terminal
   case find, findNext, findPrevious, scrollToTop, scrollToBottom, copyOnSelect
   // In File Tabs
-  case save, zoomIn, zoomOut, actualSize, softWrap
+  case save, zoomIn, zoomOut, actualSize, fitImage, softWrap
   case goToLine, toggleComment, indent, outdent
   // Run Command
   case run, restart, stop, goToRunTerminal
@@ -130,7 +130,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
       .movePaneWindow:
       .panes
     case .find, .findNext, .findPrevious, .scrollToTop, .scrollToBottom, .copyOnSelect: .terminal
-    case .save, .zoomIn, .zoomOut, .actualSize, .softWrap, .goToLine, .toggleComment, .indent,
+    case .save, .zoomIn, .zoomOut, .actualSize, .fitImage, .softWrap, .goToLine, .toggleComment,
+      .indent,
       .outdent:
       .fileTabs
     case .run, .restart, .stop, .goToRunTerminal: .run
@@ -219,6 +220,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .zoomIn: "Zoom In"
     case .zoomOut: "Zoom Out"
     case .actualSize: "Actual Size"
+    case .fitImage: "Fit Image to Pane"
     case .softWrap: "Soft Wrap"
     case .goToLine: "Go to Line…"
     case .toggleComment: "Toggle Comment"
@@ -317,9 +319,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .scrollToBottom: "Scroll the focused terminal to the bottom."
     case .copyOnSelect: "Turn copying selected terminal text on or off."
     case .save: "Save the focused file tab's changes."
-    case .zoomIn: "Make the focused file tab's text larger."
-    case .zoomOut: "Make the focused file tab's text smaller."
-    case .actualSize: "Put the focused file tab's text back to the size in Settings."
+    case .zoomIn: "Make the focused image or file text larger."
+    case .zoomOut: "Make the focused image or file text smaller."
+    case .actualSize: "Show the image pixel for pixel or reset the file's text size."
+    case .fitImage: "Fit the whole image in the focused pane."
     case .softWrap: "Wrap long lines in the focused file tab, or turn wrapping off."
     case .goToLine: "Move the cursor to a line, or a line and column, in the focused file tab."
     case .toggleComment: "Comment or uncomment the selected lines in the focused file tab."
@@ -419,6 +422,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .zoomIn: return key("+", .command)
     case .zoomOut: return key("-", .command)
     case .actualSize: return key("0", .command)
+    case .fitImage: return key("0", [.command, .shift])
     case .goToLine: return key("l", .command)
     case .toggleComment: return key("/", .command)
     case .run: return key("r", .command)
@@ -474,7 +478,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .switchToWorkroomTab1, .switchToWorkroomTab2, .switchToWorkroomTab3, .switchToWorkroomTab4,
       .switchToWorkroomTab5, .switchToWorkroomTab6, .switchToWorkroomTab7, .switchToWorkroomTab8,
       .switchToWorkroomTab9, .focusPaneLeft, .focusPaneRight, .focusPaneUp, .focusPaneDown,
-      .lastUsedWorkroom, .lastUsedPane, .save, .zoomIn, .zoomOut, .actualSize, .softWrap,
+      .lastUsedWorkroom, .lastUsedPane, .save, .zoomIn, .zoomOut, .actualSize, .fitImage, .softWrap,
       .goToLine, .toggleComment, .indent, .outdent:
       false
     default: true

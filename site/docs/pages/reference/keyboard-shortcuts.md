@@ -120,6 +120,7 @@ In the stable release, <kbd>⇧⌘O</kbd> opens the workroom in your editor. Nig
 | Zoom In | <kbd>⌘+</kbd> |
 | Zoom Out | <kbd>⌘-</kbd> |
 | Actual Size | <kbd>⌘0</kbd> |
+| Fit Image to Pane | <kbd>⇧⌘0</kbd> |
 | Go to Line… | <kbd>⌘L</kbd> |
 | Toggle Comment | <kbd>⌘/</kbd> |
 

@@ -182,6 +182,7 @@ enum PaneMiniature: Equatable {
   case diff(ChangedFile.Change)
   /// Abstract text lines — a page of prose or code, with no attempt to render the real content.
   case file
+  case image
   /// A chain of commit dots.
   case changeset
   /// The Agents tab's glyph (#754).
@@ -192,6 +193,7 @@ enum PaneMiniature: Equatable {
     case .terminal: self = .terminal(running: isRunning)
     case .diff(let descriptor): self = .diff(descriptor.change)
     case .file: self = .file
+    case .inlineImage: self = .image
     case .changeset: self = .changeset
     case .agents: self = .agents
     }
@@ -208,6 +210,7 @@ enum PaneMiniature: Equatable {
     case .terminal(let running): running ? "Running" : "Idle"
     case .diff(let change): change.rawValue.capitalized
     case .file: "File"
+    case .image: "Image"
     case .changeset: "Commit"
     case .agents: "Every coding agent"
     }

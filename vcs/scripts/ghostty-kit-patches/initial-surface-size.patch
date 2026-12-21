@@ -1,0 +1,67 @@
+--- a/include/ghostty.h
++++ b/include/ghostty.h
+@@ -1204,5 +1204,8 @@
+ GHOSTTY_API ghostty_surface_t GHOSTTY_NULLABLE ghostty_surface_new(ghostty_app_t,
+                                                      const ghostty_surface_config_s*);
++// Backing pixels, including padding, just like ghostty_surface_set_size.
++GHOSTTY_API ghostty_surface_t GHOSTTY_NULLABLE ghostty_surface_new_with_size(ghostty_app_t,
++                                                     const ghostty_surface_config_s*, uint32_t, uint32_t);
+ GHOSTTY_API void ghostty_surface_free(ghostty_surface_t);
+ GHOSTTY_API void* GHOSTTY_NULLABLE ghostty_surface_userdata(ghostty_surface_t);
+ GHOSTTY_API ghostty_app_t ghostty_surface_app(ghostty_surface_t);
+--- a/src/apprt/embedded.zig
++++ b/src/apprt/embedded.zig
+@@ -277,9 +277,9 @@
+     /// Create a new surface for the app.
+-    fn newSurface(self: *App, opts: Surface.Options) !*Surface {
++    fn newSurface(self: *App, opts: Surface.Options, size: apprt.SurfaceSize) !*Surface {
+         // Grab a surface allocation because we're going to need it.
+         var surface = try self.core_app.alloc.create(Surface);
+         errdefer self.core_app.alloc.destroy(surface);
+ 
+         // Create the surface
+-        try surface.init(self, opts);
++        try surface.init(self, opts, size);
+         errdefer surface.deinit();
+@@ -664,5 +664,5 @@
+     };
+ 
+-    pub fn init(self: *Surface, app: *App, opts: Options) !void {
++    pub fn init(self: *Surface, app: *App, opts: Options, size: apprt.SurfaceSize) !void {
+         self.* = .{
+             .app = app,
+@@ -674,5 +674,5 @@
+                 .y = @floatCast(opts.scale_factor),
+             },
+-            .size = .{ .width = 800, .height = 600 },
++            .size = size,
+             .cursor_pos = .{ .x = -1, .y = -1 },
+         };
+@@ -1980,17 +1980,19 @@
+         app: *App,
+         opts: *const apprt.Surface.Options,
+     ) ?*Surface {
+-        return surface_new_(app, opts) catch |err| {
++        return ghostty_surface_new_with_size(app, opts, 800, 600);
++    }
++
++    export fn ghostty_surface_new_with_size(
++        app: *App,
++        opts: *const apprt.Surface.Options,
++        width: u32,
++        height: u32,
++    ) ?*Surface {
++        return app.newSurface(opts.*, .{ .width = width, .height = height }) catch |err| {
+             log.err("error initializing surface err={}", .{err});
+             return null;
+         };
+     }
+ 
+-    fn surface_new_(
+-        app: *App,
+-        opts: *const apprt.Surface.Options,
+-    ) !*Surface {
+-        return try app.newSurface(opts.*);
+-    }
+-
+     export fn ghostty_surface_free(ptr: *Surface) void {

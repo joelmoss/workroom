@@ -72,6 +72,7 @@ final class QuickTerminalHost: PaneHost, PaneNotifierHost, PaneDropZoneHost {
     self.runCommand = runCommand
     self.closeFlow = TabCloseFlow(terminals: terminals, runCommand: runCommand)
     terminals.onEvent = { [weak self] event in self?.handleTerminalEvent(event) }
+    terminals.focusHost = self
     // `paneWillChange` fires before the change lands, so the coordinator schedules its capture.
     sessionObservation = terminals.paneWillChange.sink { _ in
       SavedLayoutCoordinator.shared.markDirty()
@@ -136,6 +137,12 @@ final class QuickTerminalHost: PaneHost, PaneNotifierHost, PaneDropZoneHost {
       detachedPanes.close(tabID: tabID)
     case .paneRaiseRequested(let tabID):
       raiseDetachedPane(tabID)
+    case .paneRevealRequested(let tabID):
+      if terminals.containsTab(tabID) {
+        onReveal?(tabID)
+      } else {
+        WindowRegistry.shared.revealPane(tabID)
+      }
     case .paneWindowToggleRequested(let targetID, let tabID):
       togglePaneWindow(tabID, targetID: targetID)
     // Its panes are this Mac's, so no host can fail to end one.
@@ -443,6 +450,7 @@ extension QuickTerminalHost: TerminalsSectionHolder {
       guard tabs.count < SessionLimits.maxTabsPerTarget else { break }
       let key = tab.id.uuidString
       guard var session = TabSession(key: key, tab: tab) else { continue }
+      session.terminal?.viewport = terminals.surface(tab)?.lastViewport
       if let frame = detachedPanes.frame(for: tab.id) {
         session.detachedFrame = NSStringFromRect(frame)
       }

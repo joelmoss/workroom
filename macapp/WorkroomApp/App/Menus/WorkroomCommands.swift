@@ -601,7 +601,8 @@ struct WorkroomCommands: Commands {
       let fileTab = AppStore.fileTabCommands(store: store, detachedTabID: detachedFocus.keyTabID)
       // Read here, not in the binding's getter, which runs too late to be observed. The default
       // it falls back to is `editorSoftWrap`, a `@Default`, so a change in Settings re-runs this.
-      let wraps = fileTab.map { $0.tab.softWrapOverride ?? editorSoftWrap } ?? false
+      let wraps =
+        fileTab.map { $0.image == nil && ($0.tab.softWrapOverride ?? editorSoftWrap) } ?? false
       // Read for the zoom items' enablement, which `canZoom` reads from `Defaults`.
       let _ = editorFontSize
       Button("Zoom In") { fileTab?.zoom(.zoomIn) }
@@ -613,6 +614,9 @@ struct WorkroomCommands: Commands {
       Button("Actual Size") { fileTab?.zoom(.actualSize) }
         .shortcut(.actualSize)
         .disabled(!fileTabCommandEnabled(fileTab?.canZoom(.actualSize), for: fileTab))
+      Button("Fit Image to Pane") { fileTab?.image?.fit() }
+        .shortcut(.fitImage)
+        .disabled(!fileTabCommandEnabled(fileTab?.image != nil, for: fileTab))
       Toggle(
         "Soft Wrap",
         isOn: Binding(
@@ -620,7 +624,7 @@ struct WorkroomCommands: Commands {
           set: { _ in fileTab?.toggleSoftWrap() })
       )
       .shortcut(.softWrap)
-      .disabled(!fileTabCommandEnabled(fileTab != nil, for: fileTab))
+      .disabled(!fileTabCommandEnabled(fileTab?.showsText, for: fileTab))
 
       // Split the focused pane with a new terminal beside it (issue #3): ⌘D right, ⇧⌘D down by
       // default; left/up have no default key.
@@ -652,7 +656,7 @@ struct WorkroomCommands: Commands {
       let editable = fileTab?.isEditable ?? false
       Button(ShortcutAction.goToLine.label) { GoToFile.toggleGoToLine(in: NSApp.keyWindow) }
         .shortcut(.goToLine)
-        .disabled(!fileTabCommandEnabled(fileTab != nil, for: fileTab))
+        .disabled(!fileTabCommandEnabled(fileTab?.showsText, for: fileTab))
         .help(ShortcutAction.goToLine.summary)
       Divider()
       Button(ShortcutAction.toggleComment.label) {

@@ -50,8 +50,8 @@ Release channels and Sparkle feeds are documented in
   asserts the link exists, is relative, and can actually dispatch `+ssh-cache` on the shipped
   artifact; `GhosttyCLITests` covers the rest. See `Resources/ghostty/SOURCE.md`.
 
-- **The terminal is libghostty** (the `GhosttyKit` xcframework, built from stock upstream with no
-  patches; ADR 0061). The embedding C API is not yet stable, so the engine is pinned to one commit.
+- **The terminal is libghostty** (the `GhosttyKit` xcframework, built from upstream with the initial
+  size and image patches in ADR 0094). The embedding C API is not yet stable, so the engine is pinned.
   **`GHOSTTY_SHA` in `vcs/scripts/build-ghostty-vt.sh` is the single source of truth for the engine
   the app and the daemon ship** — read it there rather than trusting a version quoted anywhere else.
   Bumping it is not a one-line change (see the procedure under §N of `macapp/QA-libghostty.md`). The

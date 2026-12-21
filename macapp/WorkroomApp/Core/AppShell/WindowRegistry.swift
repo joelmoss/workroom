@@ -364,6 +364,19 @@ final class WindowRegistry: ObservableObject {
     return nil
   }
 
+  /// A pane that left its original host. Never open a replacement if it has since closed.
+  func revealPane(_ tabID: TerminalTab.ID) {
+    switch paneHolder(ofTab: tabID) {
+    case .window(let store):
+      if let targetID = store.terminals.targetID(ofTab: tabID) {
+        store.revealPane(tabID, in: targetID)
+      }
+    case .quickTerminal(let host):
+      host.revealTerminal(tabID, inTarget: .quickTerminal)
+    case nil: break
+    }
+  }
+
   /// Docks popped-out pane `tabID` back into whichever holds it, and shows it there: the Window
   /// menu's "Move back to main window", which runs while the pane's own window is key. Whether a
   /// holder took it.

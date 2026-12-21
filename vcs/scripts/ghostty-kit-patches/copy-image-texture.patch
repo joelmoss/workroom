@@ -1,0 +1,328 @@
+--- a/include/ghostty.h
++++ b/include/ghostty.h
+@@ -1268,6 +1268,8 @@
+ GHOSTTY_API void ghostty_surface_free_text(ghostty_surface_t, ghostty_text_s*);
+ 
+ #ifdef __APPLE__
++// Main thread. Points from the top left, like mouse_pos. Returns a retained MTLTexture or NULL.
++GHOSTTY_API void* GHOSTTY_NULLABLE ghostty_surface_copy_image_texture(ghostty_surface_t, double, double, bool over_link);
+ GHOSTTY_API void ghostty_surface_set_display_id(ghostty_surface_t, uint32_t);
+ GHOSTTY_API void* GHOSTTY_NULLABLE ghostty_surface_quicklook_font(ghostty_surface_t);
+ GHOSTTY_API bool ghostty_surface_quicklook_word(ghostty_surface_t, ghostty_text_s*);
+--- a/src/apprt/embedded.zig
++++ b/src/apprt/embedded.zig
+@@ -2597,6 +2597,10 @@
+ 
+     // Darwin-only C APIs.
+     const Darwin = struct {
++        export fn ghostty_surface_copy_image_texture(ptr: *Surface, x: f64, y: f64, over_link: bool) ?*anyopaque {
++            return ptr.core_surface.renderer.api.layer.copyImageTexture(x, y, over_link);
++        }
++
+         export fn ghostty_surface_set_display_id(ptr: *Surface, display_id: u32) void {
+             const surface = &ptr.core_surface;
+             _ = surface.renderer_thread.mailbox.push(
+--- a/src/renderer/Metal.zig
++++ b/src/renderer/Metal.zig
+@@ -234,11 +234,11 @@
+ }
+ 
+ /// Present the provided target.
+-pub inline fn present(self: *Metal, target: Target, sync: bool) !void {
++pub inline fn present(self: *Metal, target: Target, sync: bool, hits: IOSurfaceLayer.Hits) void {
+     if (sync) {
+-        self.layer.setSurfaceSync(target.surface);
++        self.layer.setSurfaceSync(target.surface, hits);
+     } else {
+-        try self.layer.setSurface(target.surface);
++        self.layer.setSurface(target.surface, hits);
+     }
+ }
+ 
+--- a/src/renderer/metal/Frame.zig
++++ b/src/renderer/metal/Frame.zig
+@@ -11,6 +11,7 @@
+ const Target = @import("Target.zig");
+ const RenderPass = @import("RenderPass.zig");
+ 
++const Hits = @import("IOSurfaceLayer.zig").Hits;
+ const Health = @import("../../renderer.zig").Health;
+ 
+ const log = std.log.scoped(.metal);
+@@ -41,12 +42,18 @@
+         .{},
+     );
+ 
++    const hits = Hits.capture(renderer, target.width, target.height) catch |err| fallback: {
++        log.warn("Failed to capture image placements: err={}", .{err});
++        break :fallback Hits{};
++    };
++
+     // Create our block to register for completion updates.
+     // The block is deallocated by the objC runtime on success.
+     const block = CompletionBlock.init(
+         .{
+             .renderer = renderer,
+             .target = target,
++            .hits = hits,
+             .sync = false,
+         },
+         &bufferCompleted,
+@@ -59,6 +66,7 @@
+ const CompletionBlock = objc.Block(struct {
+     renderer: *Renderer,
+     target: *Target,
++    hits: Hits,
+     sync: bool,
+ }, .{
+     objc.c.id, // MTLCommandBuffer
+@@ -82,10 +90,9 @@
+         block.renderer.api.present(
+             block.target.*,
+             block.sync,
+-        ) catch |err| {
+-            log.err("Failed to present render target: err={}", .{err});
+-        };
+-    }
++            block.hits,
++        );
++    } else block.hits.release();
+ 
+     block.renderer.frameCompleted(health);
+ }
+--- a/src/renderer/metal/IOSurfaceLayer.zig
++++ b/src/renderer/metal/IOSurfaceLayer.zig
+@@ -17,6 +17,7 @@
+ 
+ /// The underlying CALayer
+ layer: objc.Object,
++hits: Hits = .{},
+ 
+ pub fn init() !IOSurfaceLayer {
+     // The layer returned by `[CALayer layer]` is autoreleased, which means
+@@ -44,13 +45,167 @@
+     // Clear the callback first so that a later display pass can't access the
+     // renderer that owned this wrapper after it has been freed.
+     self.setDisplayCallback(null, null);
++    self.hits.release();
+     self.layer.release();
++}
++
++// Workroom, ADR 0094. One owner at a time: command buffer, queued presentation, then
++// the published layer. Only the records travel with the frame, never a copy of image pixels.
++pub const Hits = extern struct {
++    records: ?[*]Placement = null,
++    capacity: usize = 0,
++    count: usize = 0,
++    background: ?*Background = null,
++
++    const alloc = std.heap.c_allocator;
++    const Placement = struct {
++        left: f64,
++        top: f64,
++        right: f64,
++        bottom: f64,
++        layer: @import("../../terminal/main.zig").RenderState.ImageLayer,
++        texture: objc.Object,
++    };
++
++    // Match cell_bg_fragment, including extension of edge cells into the padding. The grid
++    // is mutable, so save one bit per cell only for frames with images below backgrounds.
++    const Axis = struct {
++        origin: f64,
++        step: f64,
++        size: usize,
++        extend_before: bool,
++        extend_after: bool,
++
++        fn index(self: Axis, pixel: f64) ?usize {
++            const pos = (pixel - self.origin) / self.step;
++            if (pos < 0) return if (self.extend_before) 0 else null;
++            if (pos >= @as(f64, @floatFromInt(self.size))) return if (self.extend_after) self.size - 1 else null;
++            return @intFromFloat(pos);
++        }
++    };
++
++    const Background = struct {
++        columns: Axis,
++        rows: Axis,
++        covered: std.bit_set.Dynamic,
++
++        fn capture(r: anytype) !?*Background {
++            const cells = r.cells.bg_cells;
++            const u = &r.uniforms;
++            const extend = u.padding_extend;
++            var mask: ?*Background = null;
++            for (cells, 0..) |cell, i| {
++                if (cell[3] != 255) continue;
++                if (mask == null) {
++                    const bg = try alloc.create(Background);
++                    errdefer alloc.destroy(bg);
++                    bg.* = .{
++                        .columns = .{
++                            .origin = u.grid_padding[3],
++                            .step = u.cell_size[0],
++                            .size = u.grid_size[0],
++                            .extend_before = extend.left,
++                            .extend_after = extend.right,
++                        },
++                        .rows = .{
++                            .origin = u.grid_padding[0],
++                            .step = u.cell_size[1],
++                            .size = u.grid_size[1],
++                            .extend_before = extend.up,
++                            .extend_after = extend.down,
++                        },
++                        .covered = try .initEmpty(alloc, cells.len),
++                    };
++                    mask = bg;
++                }
++                mask.?.covered.set(i);
++            }
++            return mask;
++        }
++
++        fn covers(self: *const Background, x: f64, y: f64) bool {
++            const col = self.columns.index(x) orelse return false;
++            const row = self.rows.index(y) orelse return false;
++            return self.covered.isSet(row * self.columns.size + col);
++        }
++    };
++
++    pub fn capture(r: anytype, width: usize, height: usize) !Hits {
++        const placements = r.images.kitty_placements.items;
++        var hits: Hits = .{};
++        errdefer hits.release();
++        for (placements, 0..) |p, i| {
++            const entry = r.images.images.getPtr(p.image_id) orelse continue;
++            const texture = switch (entry.image) {
++                .ready, .unload_ready => |*t| t.texture,
++                else => continue,
++            };
++            // Same transform as image_vertex. Clip now to the target: during growth the
++            // layer may already be larger than the top-left-aligned frame it displays.
++            const left = @as(f64, @floatFromInt(p.x)) * r.uniforms.cell_size[0] +
++                @as(f64, @floatFromInt(r.size.padding.left + p.cell_offset_x));
++            const top = @as(f64, @floatFromInt(p.y)) * r.uniforms.cell_size[1] +
++                @as(f64, @floatFromInt(r.size.padding.top + p.cell_offset_y));
++            const right = @min(@as(f64, @floatFromInt(width)), left + @as(f64, @floatFromInt(p.width)));
++            const bottom = @min(@as(f64, @floatFromInt(height)), top + @as(f64, @floatFromInt(p.height)));
++            if (right <= @max(left, 0) or bottom <= @max(top, 0)) continue;
++
++            if (hits.records == null) {
++                hits.capacity = placements.len - i;
++                hits.records = (try alloc.alloc(Placement, hits.capacity)).ptr;
++                // Placements are sorted from back to front.
++                if (p.layer == .below_background) hits.background = try Background.capture(r);
++            }
++            hits.records.?[hits.count] = .{
++                .left = left,
++                .top = top,
++                .right = right,
++                .bottom = bottom,
++                .layer = p.layer,
++                .texture = texture.retain(),
++            };
++            hits.count += 1;
++        }
++        return hits;
++    }
++
++    pub fn release(self: Hits) void {
++        const records = self.records orelse return;
++        for (records[0..self.count]) |p| p.texture.release();
++        alloc.free(records[0..self.capacity]);
++        if (self.background) |bg| {
++            bg.covered.deinit(alloc);
++            alloc.destroy(bg);
++        }
++    }
++};
++
++pub fn copyImageTexture(self: *const IOSurfaceLayer, x: f64, y: f64, over_link: bool) ?*anyopaque {
++    const records = self.hits.records orelse return null;
++    const bounds = self.layer.getProperty(macos.graphics.Rect, "bounds");
++    if (!(x >= 0 and y >= 0 and x < bounds.size.width and y < bounds.size.height)) return null;
++    const scale = self.layer.getProperty(f64, "contentsScale");
++    const px = x * scale;
++    const py = y * scale;
++    var i = self.hits.count;
++    while (i > 0) {
++        i -= 1;
++        const p = &records[i];
++        if (over_link and p.layer != .above_text) return null;
++        if (px < p.left or px >= p.right or py < p.top or py >= p.bottom) continue;
++        // Every remaining placement is also under this cell.
++        if (p.layer == .below_background) {
++            if (self.hits.background) |bg| if (bg.covers(px, py)) return null;
++        }
++        return p.texture.retain().value;
++    }
++    return null;
+ }
+ 
+ /// Sets the layer's `contents` to the provided IOSurface.
+ ///
+ /// Makes sure to do so on the main thread to avoid visual artifacts.
+-pub inline fn setSurface(self: *IOSurfaceLayer, surface: *IOSurface) !void {
++pub inline fn setSurface(self: *IOSurfaceLayer, surface: *IOSurface, hits: Hits) void {
+     // We retain the surface to make sure it's not GC'd
+     // before we can set it as the contents of the layer.
+     //
+@@ -63,6 +218,8 @@
+     var block = SetSurfaceBlock.init(.{
+         .layer = self.layer.value,
+         .surface = surface,
++        .owner = self,
++        .hits = hits,
+     }, &setSurfaceCallback);
+ 
+     // We check if we're on the main thread and run the block directly if so.
+@@ -83,14 +240,18 @@
+ 
+ /// Sets the layer's `contents` to the provided IOSurface.
+ ///
+-/// Does not ensure this happens on the main thread.
+-pub inline fn setSurfaceSync(self: *IOSurfaceLayer, surface: *IOSurface) void {
++/// Main thread only. Install the map first: contents observers can look up a hit synchronously.
++pub inline fn setSurfaceSync(self: *IOSurfaceLayer, surface: *IOSurface, hits: Hits) void {
++    self.hits.release();
++    self.hits = hits;
+     self.layer.setProperty("contents", surface);
+ }
+ 
+ const SetSurfaceBlock = objc.Block(struct {
+     layer: objc.c.id,
+     surface: *IOSurface,
++    owner: *IOSurfaceLayer,
++    hits: Hits,
+ }, .{}, void);
+ 
+ fn setSurfaceCallback(
+@@ -101,6 +262,13 @@
+ 
+     // See explanation of why we retain and release in `setSurface`.
+     defer surface.release();
++
++    // The block retains the CALayer, not its owner. release() clears display_ctx on the
++    // main thread before destroying the wrapper, so a queued frame can outlive it safely.
++    if (layer.getInstanceVariable("display_ctx").value == null) {
++        block.hits.release();
++        return;
++    }
+ 
+     // We check to see if the surface is the appropriate size for
+     // the layer, if it's not then we discard it. This is because
+@@ -116,10 +284,11 @@
+             "setSurfaceCallback(): surface is wrong size for layer, discarding. surface = {d}x{d}, layer = {d}x{d}",
+             .{ surface.getWidth(), surface.getHeight(), width, height },
+         );
++        block.hits.release();
+         return;
+     }
+ 
+-    layer.setProperty("contents", surface);
++    block.owner.setSurfaceSync(surface, block.hits);
+ }
+ 
+ pub const DisplayCallback = ?*align(8) const fn (?*anyopaque) void;
