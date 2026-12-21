@@ -1336,7 +1336,8 @@ private struct CodingAgentSettingsPane: View {
               usageToggle(
                 SettingsPaneIcon(symbol: "rectangle.split.2x1", tint: .teal),
                 title: "Show usage in the terminal footer",
-                detail: "Show usage for the Claude Code or Codex account active in each terminal.",
+                detail:
+                  "Show linked Codex accounts in terminals. For Claude, use the window footer.",
                 isOn: $usageInPaneFooter, id: "settings.control.usageInPaneFooter")
             }
             if let inventory = codingAgentUsage.dashboardFooter, !inventory.groups.isEmpty {

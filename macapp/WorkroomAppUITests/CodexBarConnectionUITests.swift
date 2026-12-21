@@ -77,6 +77,14 @@ final class CodexBarConnectionUITests: XCTestCase {
   }
 
   func testUpgradeWithCodexBarKeepsTerminalOnlyChoiceAndDismissesOnce() throws {
+    try checkTerminalUpgrade(showWindow: false)
+  }
+
+  func testTerminalOnlyUpgradeCanEnableWindowWithoutDisablingTerminal() throws {
+    try checkTerminalUpgrade(showWindow: true)
+  }
+
+  private func checkTerminalUpgrade(showWindow: Bool) throws {
     continueAfterFailure = false
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -101,10 +109,10 @@ final class CodexBarConnectionUITests: XCTestCase {
     shot.name = "Usage upgrade connected"
     shot.lifetime = .keepAlways
     add(shot)
-    dismiss.click()
+    let offer = app.buttons["usage.migration.showWindow"]
+    XCTAssertTrue(offer.isHittable)
+    if showWindow { offer.click() } else { dismiss.click() }
     XCTAssertTrue(dismiss.waitForNonExistence(timeout: 5))
-    app.terminate()
-    app.launch()
     app.typeKey(",", modifierFlags: .command)
     let settings = app.windows["Settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5))
@@ -113,13 +121,17 @@ final class CodexBarConnectionUITests: XCTestCase {
     XCTAssertTrue(settings.staticTexts["usage.compatible"].waitForExistence(timeout: 10))
     XCTAssertFalse(dismiss.exists)
     XCTAssertFalse(app.buttons["usage.setup"].exists)
-    for (key, expected) in [("usageInWindowFooter", false), ("usageInPaneFooter", true)] {
+    for (key, expected) in [("usageInWindowFooter", showWindow), ("usageInPaneFooter", true)] {
       let toggle = settings.descendants(matching: .any).matching(
         identifier: "settings.control.\(key)"
       ).firstMatch
       XCTAssertTrue(toggle.exists)
       XCTAssertEqual(["1", "true"].contains("\(toggle.value ?? "")"), expected)
     }
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 15))
+    XCTAssertFalse(dismiss.exists)
   }
 
   func testDetectionShowsAccountsWithoutEnablingEitherFooter() throws {

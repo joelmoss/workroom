@@ -89,15 +89,15 @@ Hide the footer usage with **Settings ▸ AI Agents ▸ Usage ▸ Show in the wi
 
 **Show in the terminal footer** (**Show in the pane footer** in Stable) adds the agent’s usage to the bottom of the terminal while the agent is running. It is off by default. Workroom hides it in remote workrooms, whose agents may use a different login.
 
-Nightly only. If Workroom can’t confirm which Claude profile a launcher uses, it hides the account meter for that terminal.
+Nightly only. Terminal meters require a linked Codex account. Workroom can’t reliably match Claude accounts to terminals. If you previously used only terminal meters, choose **Show in Window Footer** in the upgrade notice when CodexBar is connected, or turn on the window footer under **Settings ▸ AI Agents ▸ Usage**. This shows all visible accounts and leaves terminal meters enabled.
 
 ### Several Claude accounts
 
-If you use [cswap](https://github.com/realiti4/claude-swap) to manage more than one Claude account, the footer shows every account it manages, each labelled with its alias, shortened to 8 characters, or with `#` and its slot number when it has no alias. The details show the alias and slot together. When there is no room for all of them, a **+N** button lists the rest. Click an account's bars to see its organisation and email.
+In Stable, if you use [cswap](https://github.com/realiti4/claude-swap) to manage more than one Claude account, the footer shows every account it manages, each labelled with its alias, shortened to 8 characters, or with `#` and its slot number when it has no alias. The details show the alias and slot together. When there is no room for all of them, a **+N** button lists the rest. Click an account's bars to see its organisation and email.
 
 ### Claude usage without cswap
 
-Without cswap, Workroom reads Claude’s usage from Claude’s status line. Enable it once in Stable. Nightly uses the same setting:
+Stable reads Claude’s usage from Claude’s status line when you don’t use cswap. Nightly uses CodexBar instead and doesn’t need the status line. To enable it in Stable:
 
 1. Once you have run Claude Code in a pane, click **Enable usage…** in the footer.
 2. Read the prompt. It says Workroom will update `~/.claude/settings.json` to run its status-line wrapper. The wrapper stores only Claude's `rate_limits` data and passes the original status-line input, unchanged, to your current status-line command.

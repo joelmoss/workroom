@@ -46,7 +46,7 @@ final class CodexBarInstallationTests: XCTestCase {
   func testSetupDiagnosticsNeverCopyTheSelectedPathOrFreeFormVersionSuffix() async throws {
     let cli = URL(fileURLWithPath: "/Users/private@example.org/codexbar")
     let version = try XCTUnwrap(SemanticVersion("0.88.0-private+secret"))
-    let connection = CodexBarConnection(selected: cli) { _, _ in
+    let connection = CodexBarConnection(selected: cli) { _, _, _ in
       .found(.init(executable: cli, source: .selected, version: version))
     }
     await connection.check().value
@@ -66,7 +66,7 @@ final class CodexBarInstallationTests: XCTestCase {
     let helper = "Running.app/Contents/Helpers/CodexBarCLI"
     let old = try executable(helper, output: "CodexBar 0.86.0")
     let cli = try executable("bin/codexbar", output: "CodexBar 0.87.0")
-    let connection = CodexBarConnection { selected, rejections in
+    let connection = CodexBarConnection { selected, rejections, _ in
       await CodexBarInstallation.discover(
         minimum: CodexBarConnection.minimum, selected: selected, running: [app], installed: [],
         path: { @Sendable in cli.deletingLastPathComponent().path }, verifyApp: { _ in true },
@@ -92,7 +92,7 @@ final class CodexBarInstallationTests: XCTestCase {
   @MainActor
   func testConnectionNoticesMovesAndRemovalButNeverSubstitutesForASelection() async throws {
     let bin = root.appendingPathComponent("bin")
-    let connection = CodexBarConnection { selected, rejections in
+    let connection = CodexBarConnection { selected, rejections, _ in
       await CodexBarInstallation.discover(
         minimum: CodexBarConnection.minimum, selected: selected, running: [], installed: [],
         path: { @Sendable in bin.path }, rejections: rejections)

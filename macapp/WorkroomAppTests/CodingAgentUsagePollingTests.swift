@@ -107,10 +107,12 @@ final class CodingAgentUsagePollingTests: XCTestCase {
       Defaults[.usageInPaneFooter] = terminal
     }
     Defaults.reset(.usageInWindowFooter, .usageInPaneFooter)
-    let connection = CodexBarConnection { selected, _ in
+    let connection = CodexBarConnection { selected, _, retry in
       guard let selected else { return .missing }
       return .found(
-        .init(executable: selected, source: .selected, version: CodexBarConnection.minimum))
+        .init(
+          executable: selected, source: retry ? .installedApp : .runningApp,
+          version: CodexBarConnection.minimum))
     }
     let snapshot = try dashboard(38)
     var reads: [URL] = []
@@ -126,6 +128,14 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     let cli = root.appendingPathComponent("codexbar")
     await connection.select(cli).value
     await waitForPoll(monitor)
+    let report = monitor.dashboardDiagnostics
+    XCTAssertEqual(report.mode, "Live")
+    XCTAssertEqual(report.source, "Installed app")
+    XCTAssertEqual(report.accounts, "1 available, 0 unavailable")
+    XCTAssertNotNil(report.checked)
+    await connection.check().value
+    XCTAssertEqual(monitor.dashboardDiagnostics.source, "Running app")
+    XCTAssertEqual(monitor.dashboardLastCheck?.date, report.checked)
     XCTAssertNotNil(monitor.dashboardFooter)
     await connection.select(nil).value
     XCTAssertNil(monitor.dashboardFooter)

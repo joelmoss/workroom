@@ -209,6 +209,22 @@ final class CodexBarDashboardTests: XCTestCase {
     XCTAssertTrue(accounts.allSatisfy { $0.identity?.accountEmail == nil })
   }
 
+  func testManagedOnlyExpansionDoesNotRepeatSelectedAccountAsDefault() async throws {
+    let payload = Self.expandedFixture.replacingOccurrences(of: "codex:", with: "codex-managed:")
+    for expanded in [true, false] {
+      let runner = DashboardRunner(
+        help: expanded ? "[--all-accounts]" : "[--pretty]",
+        dashboard: CommandResult(stdout: payload, stderr: "", exitCode: 0, timedOut: false))
+      let result = await CodexBarDashboard.collect(
+        installation: try installation("0.88.0"), runner: runner,
+        capabilities: CodexBarDashboard.Capabilities(), home: "/tmp")
+      let snapshot = try XCTUnwrap(result)
+      let entries = try XCTUnwrap(DashboardFooter(snapshot).groups.first?.entries)
+      XCTAssertEqual(entries.count, expanded ? 3 : 4)
+      XCTAssertEqual(entries.first?.id.account, expanded ? "codex-managed:a" : nil)
+    }
+  }
+
   func testReleasedBuildWithoutTheFlagUsesThePlainDashboardAndProbesOnce() async throws {
     let runner = DashboardRunner(help: "codexbar dashboard [--pretty] [--no-cost]")
     let capabilities = CodexBarDashboard.Capabilities()
