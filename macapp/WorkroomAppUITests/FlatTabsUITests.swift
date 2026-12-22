@@ -1,7 +1,8 @@
 import XCTest
 
 /// Flat tabs (#1005): one row of tabs in the title bar and none above the panes, every tab
-/// reachable when they overflow, the buttons beside them, and a drag along the bar.
+/// reachable when they overflow, the buttons beside them, drags along the bar and into the panes,
+/// and a tab's menu.
 final class FlatTabsUITests: XCTestCase {
   override func setUpWithError() throws { continueAfterFailure = false }
 
@@ -17,6 +18,8 @@ final class FlatTabsUITests: XCTestCase {
     app.launch()
     addTeardownBlock { app.terminate() }
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+    // Wherever the last test left the pointer.
+    leaveBar(app)
     return app
   }
 
@@ -29,6 +32,7 @@ final class FlatTabsUITests: XCTestCase {
     app.descendants(matching: .any).matching(
       NSPredicate(
         format: "identifier BEGINSWITH 'terminal.tab.' AND NOT (identifier CONTAINS 'splitBracket')"
+          + " AND NOT (identifier CONTAINS 'waitingEdge')"
       ))
   }
 
@@ -52,12 +56,21 @@ final class FlatTabsUITests: XCTestCase {
 
   /// Clicks a tab near its start, clear of the ✕ at its end, once it has stopped moving.
   private func choose(_ tab: XCUIElement) {
-    var last = CGRect.null
-    _ = wait(5) {
-      defer { last = tab.frame }
-      return tab.frame == last
-    }
+    settle(tab)
     tab.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).click()
+  }
+
+  /// Waits for `tab` to stop moving, as a scroll of the bar goes on after the last wheel event.
+  private func settle(_ tab: XCUIElement) {
+    var frame = CGRect.null
+    var still = 0
+    _ = wait(8) {
+      let now = tab.frame
+      still = now == frame ? still + 1 : 0
+      frame = now
+      Thread.sleep(forTimeInterval: 0.2)
+      return still >= 3
+    }
   }
 
   private func shoot(_ app: XCUIApplication, _ name: String) {
@@ -91,8 +104,12 @@ final class FlatTabsUITests: XCTestCase {
       let ninth = bar.element(boundBy: 8)
       XCTAssertTrue(
         wait { ninth.isSelected && ninth.frame.maxX <= plus.frame.minX }, "\(size): ⌘9 shows it")
-      // To the end of the row, past what the keys reach.
+      // To the end of the row, past what the keys reach. The pointer is there first, as a hand's is:
+      // a wheel that starts as it arrives goes to what was under it before, not to the bar.
+      ninth.hover()
+      Thread.sleep(forTimeInterval: 0.5)
       ninth.scroll(byDeltaX: -4000, deltaY: 0)
+      settle(bar.element(boundBy: 0))
       leaveBar(app)
       let last = bar.element(boundBy: 14)
       XCTAssertTrue(wait { last.frame.maxX <= plus.frame.minX }, "\(size): scrolled to the last")
@@ -169,6 +186,108 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertTrue(wait { workroomTabs.count > 0 }, "grouped tabs are back")
     toggle.click()
     XCTAssertTrue(wait { workroomTabs.count == 0 && bar.count == count }, "and flat ones again")
+  }
+
+  /// A tab let go on its own workroom's panes splits them, and on another's splits the two
+  /// workrooms; the tab stays where it belongs, and the brackets show one split inside the other.
+  func testATabDraggedIntoThePanesSplitsThem() {
+    let app = launch(
+      frame: "{{0, 40}, {1700, 900}}",
+      ["-WorkroomUITestWorkroomCount", "3", "-WorkroomUITestTerminalTabs", "2"])
+    let bar = tabs(app)
+    XCTAssertTrue(wait { bar.count == 4 }, names(bar))
+    func drop(_ index: Int, onPaneAt x: CGFloat) {
+      let tab = bar.element(boundBy: index)
+      let pane = element(app, "workroom.pane")
+      tab.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click(
+        forDuration: 0.3,
+        thenDragTo: pane.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.6)),
+        withVelocity: .slow, thenHoldForDuration: 0.4)
+      leaveBar(app)
+    }
+
+    drop(0, onPaneAt: 0.9)
+    XCTAssertTrue(element(app, "flatTab.split.0").waitForExistence(timeout: 5), "its own panes")
+    XCTAssertFalse(element(app, "flatTab.workroomSplit.0").exists)
+    let label = bar.element(boundBy: 2).label
+    drop(2, onPaneAt: 0.95)
+    XCTAssertTrue(
+      element(app, "flatTab.workroomSplit.0").waitForExistence(timeout: 5), "another workroom's")
+    XCTAssertTrue(element(app, "flatTab.split.0").exists, "and the split inside it still shows")
+    XCTAssertEqual(bar.count, 4, "nothing moved between workrooms: \(names(bar))")
+    XCTAssertTrue(bar.element(boundBy: 2).isSelected)
+    XCTAssertTrue(bar.element(boundBy: 2).label.hasPrefix(label), bar.element(boundBy: 2).label)
+    let outer = element(app, "flatTab.workroomSplit.0").frame
+    XCTAssertLessThan(outer.maxX, bar.element(boundBy: 3).frame.minX + 1, "round three tabs")
+    shoot(app, "flat-nested-splits")
+  }
+
+  /// A tab dragged out of the window gets a window of its own, alone: its workroom and the rest of
+  /// its tabs stay, and so does its own place in the bar.
+  func testATabDraggedOutOfTheWindowGoesAlone() {
+    let app = launch(
+      frame: "{{0, 400}, {1100, 600}}",
+      ["-WorkroomUITestWorkroomCount", "2", "-WorkroomUITestTerminalTabs", "2"])
+    let bar = tabs(app)
+    XCTAssertTrue(wait { bar.count == 3 }, names(bar))
+    let windows = app.windows.count
+    bar.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click(
+      forDuration: 0.3,
+      thenDragTo: app.windows.firstMatch.coordinate(
+        withNormalizedOffset: CGVector(dx: 1.3, dy: 0.5)),
+      withVelocity: .slow, thenHoldForDuration: 0.4)
+    XCTAssertTrue(wait { app.windows.count == windows + 1 }, "a window of its own")
+    XCTAssertTrue(wait { bar.count == 3 }, "every tab keeps its place: \(names(bar))")
+    XCTAssertTrue(
+      wait {
+        bar.allElementsBoundByIndex.filter { $0.label.contains("another window") }.count == 1
+      },
+      names(bar))
+  }
+
+  /// A tab's menu says whose tabs it closes, and has its workroom's items in one submenu.
+  func testATabsMenuNamesItsWorkroom() {
+    let app = launch(
+      frame: "{{0, 40}, {1500, 800}}",
+      ["-WorkroomUITestWorkroomCount", "2", "-WorkroomUITestTerminalTabs", "2"])
+    let bar = tabs(app)
+    XCTAssertTrue(wait { bar.count == 3 }, names(bar))
+    bar.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+      .rightClick()
+    XCTAssertTrue(app.menuItems["Close Others in uitest-room"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.menuItems["Close All in uitest-room"].exists)
+    let workroom = app.menuItems["uitest-room"].firstMatch
+    XCTAssertTrue(workroom.exists, "its workroom's submenu")
+    workroom.hover()
+    XCTAssertTrue(app.menuItems["Delete Workroom…"].firstMatch.waitForExistence(timeout: 5))
+    shoot(app, "flat-menu")
+    app.typeKey(.escape, modifierFlags: [])
+    app.typeKey(.escape, modifierFlags: [])
+
+    app.typeKey(.rightArrow, modifierFlags: [.command, .option])
+    app.typeKey(.rightArrow, modifierFlags: [.command, .option])
+    XCTAssertTrue(wait { bar.element(boundBy: 2).isSelected || bar.element(boundBy: 0).isSelected })
+  }
+
+  /// A waiting terminal scrolled off the end shows a button there that goes to it, and the
+  /// sidebar's None lists the bar's order.
+  func testAWaitingTabOffTheEndAndTheSidebarsOrder() {
+    let app = launch(
+      frame: "{{0, 80}, {900, 560}}",
+      ["-WorkroomUITestProgramStatus", "1", "-WorkroomUITestWorkroomCount", "5"])
+    let bar = tabs(app)
+    XCTAssertTrue(wait { bar.count == 8 }, names(bar))
+    app.typeKey("8", modifierFlags: .command)
+    XCTAssertTrue(wait { bar.element(boundBy: 7).isSelected })
+    let edge = element(app, "terminal.tab.waitingEdge.leading")
+    XCTAssertTrue(edge.waitForExistence(timeout: 5), "the waiting tab is off the leading end")
+    element(app, "sidebar.open.groupBy").click()
+    app.menuItems["None"].firstMatch.click()
+    // The list animates from one grouping to the other.
+    Thread.sleep(forTimeInterval: 1)
+    shoot(app, "flat-waiting-and-sidebar")
+    edge.click()
+    XCTAssertTrue(wait { bar.element(boundBy: 1).isSelected }, names(bar))
   }
 
   /// The grouped look, for comparison with the shots above.

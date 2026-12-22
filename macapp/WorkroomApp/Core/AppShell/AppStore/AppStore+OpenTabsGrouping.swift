@@ -85,6 +85,9 @@ enum OpenTabsGroup {
 struct OpenTabsLayout {
   let grouping: OpenTabsGrouping
   let groups: [OpenTabsGroup]
+  /// The title bar's flat tabs (#1005): a group for each, holding that tab alone, or none where the
+  /// target's own row is it (a standalone terminal, a workroom being created).
+  var isFlat = false
 
   /// Every target's row, in list order.
   var rows: [OpenTabsRow] { groups.flatMap(\.rows) }
@@ -98,7 +101,8 @@ extension AppStore {
   }
 
   /// The Open Tabs view as `grouping` lays it out. Targets keep the title bar's order, but a
-  /// project's go together under its header, where its first one is in the title bar. A target
+  /// project's go together under its header, where its first one is in the title bar. With flat tabs
+  /// on, None lists the tabs in the title bar's own order instead (`flatOpenTabsLayout`). A target
   /// with no project stays where it is among them. Where no workroom row says so, each tab names
   /// its workroom (`OpenTabsTabRowModel.context`), and its tabs are built whatever the workroom's
   /// fold, which shows nowhere. `showing`: as `openTabsRows(showing:)`.
@@ -106,6 +110,7 @@ extension AppStore {
     grouping: OpenTabsGrouping? = nil, showing: OpenTabsItem? = nil
   ) -> OpenTabsLayout {
     let grouping = grouping ?? openTabsGrouping
+    if grouping == .ungrouped, showsFlatTabs { return flatOpenTabsLayout() }
     var groups: [OpenTabsGroup] = []
     var projectRows: [String: [OpenTabsRow]] = [:]
     var projectOrder: [String] = []
@@ -140,6 +145,31 @@ extension AppStore {
       return .project(openTabsProjectModel(path, rows: rows), rows: rows)
     }
     return OpenTabsLayout(grouping: grouping, groups: groups)
+  }
+
+  /// None with flat tabs on: one row per tab, in the title bar's order (#1005).
+  private func flatOpenTabsLayout() -> OpenTabsLayout {
+    var rows: [SidebarID: OpenTabsRow] = [:]
+    let groups = flatTabs().map { item -> OpenTabsGroup in
+      let row =
+        rows[item.sid]
+        ?? {
+          let row = openTabsRow(item.sid, item.target, showing: nil, unfolded: true)
+          return openTabsContext(of: row, grouping: .ungrouped).map(row.withTabs) ?? row
+        }()
+      rows[item.sid] = row
+      return .target(OpenTabsRow(model: row.model, tabs: row.tabs.filter { $0.id == item.tabID }))
+    }
+    return OpenTabsLayout(grouping: .ungrouped, groups: groups, isFlat: true)
+  }
+
+  /// The flat tab the Open Tabs view's `item` is a row of.
+  func flatTabSlot(of item: OpenTabsItem) -> FlatTabSlot? {
+    switch item {
+    case .tab(let id, _): .tab(id)
+    case .workroom(let sid): flatTabs().first { $0.sid == sid }?.slot
+    case .project: nil
+    }
   }
 
   /// Project `path`'s header, over `rows`.

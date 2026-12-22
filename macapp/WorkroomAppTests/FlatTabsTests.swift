@@ -512,6 +512,173 @@ final class FlatTabsTests: XCTestCase {
       "not measured yet")
   }
 
+  // MARK: Splits
+
+  /// Both kinds of split are bracketed apart, and a drop along the bar keeps them so.
+  func testBothKindsOfSplitAreToldApartAndStayTogether() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    let c1 = try open(other, in: store)
+    store.terminals.splitTab(a1, on: .right, for: try target(one, in: store))
+    let a2 = try XCTUnwrap(shown(store).first { ![a1, b1, c1].contains($0) })
+    XCTAssertTrue(store.insertWorkroomSplit(two, beside: one, edge: .right))
+
+    let splits = store.flatTabSplits(store.flatTabs())
+    XCTAssertEqual(Set(splits.workroom.keys), [.tab(a1), .tab(a2), .tab(b1)])
+    XCTAssertEqual(Set(splits.terminal.keys), [.tab(a1), .tab(a2)])
+    XCTAssertEqual(splits.spoken(.tab(a1)), "in a split of 2 tabs, in a workroom split")
+    XCTAssertNil(splits.spoken(.tab(c1)))
+
+    move(c1, to: 1, in: store)
+    XCTAssertEqual(shown(store), [c1, a1, a2, b1], "not inside the bracket")
+    move(b1, to: 1, in: store)
+    XCTAssertEqual(shown(store), [c1, b1, a1, a2], "along inside it")
+    move(b1, to: 0, in: store)
+    XCTAssertEqual(shown(store), [b1, a1, a2, c1], "past its edge, all of it")
+    XCTAssertEqual(try shown(relaunch(store)).count, 4)
+  }
+
+  /// A tab let go on another workroom's panes shows the two side by side, itself in front, and is
+  /// still its own workroom's: one step back undoes the visit.
+  func testATabDroppedOnAnotherWorkroomsPanesSplitsTheTwo() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    let item = try XCTUnwrap(store.flatTabs().first { $0.tabID == a1 })
+    store.splitWorkroom(
+      droppingFlatTab: item, beside: two, edge: .left,
+      destinationRect: CGRect(x: 0, y: 0, width: 1400, height: 800))
+
+    XCTAssertEqual(store.visibleWorkroomSplit?.tabIDs, [one, two])
+    XCTAssertEqual(focused(store), a1)
+    XCTAssertEqual(store.terminals.targetID(ofTab: a1), try target(one, in: store).id)
+    XCTAssertEqual(shown(store), [a1, a2, b1])
+    store.navigateBack()
+    XCTAssertEqual(focused(store), b1)
+  }
+
+  // MARK: The other shortcuts
+
+  func testNextAndPreviousTabGoThroughEveryWorkroomAndWrap() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    let a2 = try open(one, in: store)
+    move(b1, to: 1, in: store)
+    XCTAssertEqual(shown(store), [a1, b1, a2])
+    store.selectFlatTab(store.flatTabs()[0])
+    for expected in [b1, a2, a1] {
+      XCTAssertTrue(store.cycleTerminalTab(forward: true))
+      XCTAssertEqual(focused(store), expected)
+    }
+    XCTAssertTrue(store.cycleTerminalTab(forward: false))
+    XCTAssertEqual(focused(store), a2)
+  }
+
+  /// ⌥⌘1–9 and the next workroom count workrooms by their first tab in the bar, and land on the tab
+  /// each last had in front.
+  func testWorkroomShortcutsGoByTheFirstTabOfEach() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    XCTAssertEqual(store.navigableWorkroomTargets().map(\.sid), [one, two])
+    move(b1, to: 0, in: store)
+    XCTAssertEqual(store.navigableWorkroomTargets().map(\.sid), [two, one])
+    XCTAssertTrue(store.focusWorkroomTab(at: 1))
+    XCTAssertEqual(focused(store), a2, "not \(a1), its first")
+    XCTAssertTrue(store.cycleWorkroomTab(forward: true))
+    XCTAssertEqual(focused(store), b1)
+    store.tabGrouping.groupsByWorkroom = true
+    XCTAssertEqual(store.navigableWorkroomTargets().map(\.sid), [one, two], "the grouped order")
+  }
+
+  /// The brief's A, B, C, A, B: ⌃⇥ goes back to A, whichever workroom it is in.
+  func testLastUsedPaneGoesThroughEveryWorkroomsTabs() throws {
+    let store = makeStore()
+    let a = try open(one, in: store)
+    let b = try open(two, in: store)
+    let c = try open(other, in: store)
+    store.selectWorkroomTab(one)
+    store.selectWorkroomTab(two)
+    let recency = store.terminals.recency
+    XCTAssertEqual(QuickSwitcher.paneSlots(in: store, recency: recency).map(\.tab.id), [b, a, c])
+    XCTAssertEqual(
+      QuickSwitcher.paneSlots(in: store, recency: recency).map(\.place), ["two", "one", "other"])
+    XCTAssertTrue(QuickSwitcher.step(.panes, reverse: false, in: store, recency: recency))
+    XCTAssertEqual(focused(store), a)
+    XCTAssertTrue(QuickSwitcher.step(.panes, reverse: false, in: store, recency: recency))
+    XCTAssertEqual(focused(store), b, "and back")
+
+    store.tabGrouping.groupsByWorkroom = true
+    XCTAssertEqual(
+      QuickSwitcher.paneSlots(in: store, recency: recency).map(\.tab.id), [b],
+      "grouped, its own workroom's alone")
+  }
+
+  /// "tab N" in a typing marker and Go ▸ Terminal Tab both say what ⌘N goes to.
+  func testNumbersAndMenuNamesFollowTheBar() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    move(b1, to: 0, in: store)
+    XCTAssertEqual([b1, a1].map { store.flatTabNumber(ofTab: $0) }, [1, 2])
+    try name(a1, "server", of: one, in: store)
+    XCTAssertEqual(store.positionedTabTitles([a1, nil]), ["server in one", "New Workroom"])
+    store.tabGrouping.groupsByWorkroom = true
+    XCTAssertNil(store.flatTabNumber(ofTab: b1), "its strip's place")
+    XCTAssertEqual(store.positionedTabTitles([a1]), ["server"])
+  }
+
+  /// Close Others and Close All say whose tabs they close.
+  func testBulkClosesNameTheirWorkroom() throws {
+    let store = makeStore()
+    try open(one, in: store)
+    try open(twin, in: store)
+    XCTAssertEqual(store.tabScopeName(for: try target(one, in: store)), "p / one")
+    store.tabGrouping.groupsByWorkroom = true
+    XCTAssertNil(store.tabScopeName(for: try target(one, in: store)))
+  }
+
+  // MARK: The sidebar
+
+  /// The Open Tabs view's None is the bar's order, and a reorder in either shows in both.
+  func testTheSidebarsNoneListsTheBarsOrder() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    move(b1, to: 1, in: store)
+    func listed() -> [TerminalTab.ID] {
+      SidebarOpenList.items(of: store.openTabsLayout(grouping: .ungrouped)).compactMap {
+        if case .tab(let id, _) = $0 { id } else { nil }
+      }
+    }
+    XCTAssertEqual(listed(), [a1, b1, a2])
+
+    // Row three's drag to the top, as the list takes it.
+    let layout = store.openTabsLayout(grouping: .ungrouped)
+    XCTAssertTrue(layout.isFlat)
+    let items = SidebarOpenList.items(of: layout)
+    var reflow = try XCTUnwrap(
+      OpenRowReflow(items: items, dragged: .tab(a2, in: one), isFlat: true))
+    reflow.pointer(at: 14, pitch: 10)
+    XCTAssertEqual(reflow.order, [items[0], items[2], items[1]], "between two workrooms' tabs")
+    XCTAssertNil(reflow.liftedY(for: 4, pitch: 10), "no row takes it")
+    reflow.pointer(at: -1, pitch: 10)
+    XCTAssertEqual(reflow.movedIndex, 0)
+    store.moveFlatTab(try XCTUnwrap(store.flatTabSlot(of: reflow.dragged)), toIndex: 0)
+    XCTAssertEqual(shown(store), [a2, a1, b1])
+    XCTAssertEqual(listed(), shown(store))
+    XCTAssertEqual(store.terminals.targetID(ofTab: a2), try target(one, in: store).id)
+
+    XCTAssertFalse(store.openTabsLayout(grouping: .workroom).isFlat)
+    store.tabGrouping.groupsByWorkroom = true
+    XCTAssertFalse(store.openTabsLayout(grouping: .ungrouped).isFlat)
+  }
+
   // MARK: The setting
 
   /// Value: protects=a new install starts flat, one that has run before keeps grouped tabs, and
@@ -569,7 +736,7 @@ final class FlatTabsTests: XCTestCase {
     try open(two, in: store)
     let surface = try XCTUnwrap(store.terminals.surface(of: a1))
     let (window, view) = hostInWindow(
-      FlatTabBar()
+      FlatTabBar(paneDrag: .constant(nil), localize: { _ in nil }, dropTarget: { _ in nil })
         .environmentObject(store)
         .environmentObject(store.projectStore)
         .environmentObject(store.runCommand)

@@ -164,7 +164,7 @@ struct SidebarOpenList: View, Equatable {
   static func shape(
     of layout: OpenTabsLayout, titleBar: [SidebarID], showing: OpenTabsItem? = nil
   ) -> OpenRowShape? {
-    guard layout.grouping != .workroom else { return nil }
+    guard layout.grouping != .workroom, !layout.isFlat else { return nil }
     let place = Dictionary(
       titleBar.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
     var block: [OpenTabsItem: SidebarID] = [:]
@@ -443,11 +443,13 @@ struct SidebarOpenList: View, Equatable {
     joinable: () -> Set<SidebarID> = { [] }
   ) -> Bool {
     let lift = OpenRowLift.shared
-    guard lift.reflow(for: store)?.dragged != item || lift.geometry == nil,
+    guard lift.reflow(for: store)?.dragged != item || lift.geometry == nil else { return false }
+    let layout = store.openTabsLayout()
+    guard
       let reflow = OpenRowReflow(
         items: items, dragged: item, leavesWorkroom: leavesWorkroom(), joinable: joinable(),
-        shape: Self.shape(
-          of: store.openTabsLayout(), titleBar: store.displayedWorkroomTargets().map(\.sid)))
+        shape: Self.shape(of: layout, titleBar: store.displayedWorkroomTargets().map(\.sid)),
+        isFlat: layout.isFlat)
     else { return false }
     lift.lift(
       reflow, in: store, zone: zone, report: report, content: Self.ghost(of: row, store: store))

@@ -44,6 +44,15 @@ Open a second workroom beside the one you are in. Any of these work:
 
 To take a workroom out of the split, right-click its title bar and choose **Remove from Split**, or click the **Remove this workroom from the split** button in the title bar. It keeps running. The **Close all tabs in this workroom** button next to it closes its terminals. See [Workrooms](workrooms.md).
 
+## Splits with every tab in one row {nightly}
+
+With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row), a line round the tabs in the title bar shows which are split together: one round the tabs of a terminal split, and a taller one round every tab of the workrooms shown side by side.
+
+- Drag a tab onto its own workroom's panes to split them. A band shows where it will land.
+- Drag a tab onto another workroom's panes to show the two workrooms side by side. The terminal stays in its own workroom.
+- Split tabs stay together. Dragging one tab of a terminal split along the row moves the whole split. Within workrooms shown side by side, a tab moves among their tabs, and dragging it past the end of the line moves them all.
+- When a split ends, its tabs stay where they are.
+
 ## Even out a split
 
 With **Automatically resize splits evenly** on, Workroom evens out the dividers whenever a pane joins or leaves a split, or you drag a pane to a new place in it. A third pane then never lands at a quarter of the width. Only the dividers that run the same way as the pane that joined or left are evened: adding or closing a pane beside another never changes a pane's height, and adding or closing one above or below never changes its width. It is on by default. Turn it off in **Settings ▸ Appearance**.

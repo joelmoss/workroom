@@ -6,7 +6,7 @@ import SwiftUI
 enum QuickSwitcherKind: Equatable {
   /// ⌥Tab — open workrooms, across every window.
   case workrooms
-  /// ⌃Tab — the key window's current workroom's panes.
+  /// ⌃Tab — the key window's current workroom's panes, or every pane in it with flat tabs on (#1005).
   case panes
 }
 
@@ -190,41 +190,57 @@ enum QuickSwitcher {
     return true
   }
 
-  // MARK: Panes (⌃Tab, the current workroom)
+  // MARK: Panes (⌃Tab)
 
-  /// The selected workroom's panes in MRU order, or `[]` when nothing is selected.
-  static func paneTabs(in store: AppStore, recency: SwitcherRecency = .shared) -> [TerminalTab] {
-    guard let target = store.selectedTarget, target.opensTerminals else { return [] }
-    return recency.paneOrder(store.terminals.tabs(for: target))
+  /// The panes ⌃Tab goes through, in MRU order: the selected workroom's, or with flat tabs on every
+  /// one in the window, as the title bar has them (#1005).
+  static func paneSlots(in store: AppStore, recency: SwitcherRecency = .shared) -> [SwitcherPane] {
+    if store.showsFlatTabs {
+      let shown = store.flatTabs()
+      let contexts = store.flatTabContexts(shown)
+      let slots = shown.compactMap { item -> SwitcherPane? in
+        guard item.target.opensTerminals, let id = item.tabID,
+          let tab = store.terminals.tab(id, for: item.target)
+        else { return nil }
+        return SwitcherPane(
+          sid: item.sid, target: item.target, tab: tab, place: contexts[item.sid]?.spoken)
+      }
+      return recency.paneOrder(slots)
+    }
+    guard let sid = store.selectedTargetID, let target = store.selectedTarget,
+      target.opensTerminals
+    else { return [] }
+    return recency.paneOrder(
+      store.terminals.tabs(for: target).map { SwitcherPane(sid: sid, target: target, tab: $0) })
   }
 
   private static func stepPanes(
     reverse: Bool, in store: AppStore, recency: SwitcherRecency
   ) -> (switched: Bool, spoken: String?) {
-    guard let target = store.selectedTarget, target.opensTerminals else { return (false, nil) }
-    let tabs = paneTabs(in: store, recency: recency)
-    guard tabs.count > 1 else { return (false, nil) }
-    let activeID = store.terminals.activeTab(for: target)?.id
-    let current = activeID.flatMap { id in tabs.firstIndex { $0.id == id } }
-    let next = destination(from: current, count: tabs.count, reverse: reverse)
-    let tab = tabs[next]
-    guard commit(pane: tab.id, in: store, target: target) else { return (false, nil) }
-    return (true, tab.title)
+    let slots = paneSlots(in: store, recency: recency)
+    guard slots.count > 1 else { return (false, nil) }
+    let activeID = store.selectedTarget.flatMap { store.terminals.activeTab(for: $0)?.id }
+    let current = activeID.flatMap { id in slots.firstIndex { $0.tab.id == id } }
+    let slot = slots[destination(from: current, count: slots.count, reverse: reverse)]
+    guard commit(slot, in: store) else { return (false, nil) }
+    return (true, slot.place.map { "\(slot.tab.title) in \($0)" } ?? slot.tab.title)
   }
 
-  /// Switch to one pane by id, within `target`. Shared with the held-modifier session's release commit
-  /// (T10), which passes the workroom it froze at open rather than whatever is selected now — a
-  /// mid-gesture selection change would otherwise write the pane into the wrong workroom.
+  /// Switch to one pane in its own workroom. Shared with the held-modifier session's release commit
+  /// (T10), whose slots froze that workroom at open: read then instead, a mid-gesture selection
+  /// change would write the pane into the wrong one.
   @discardableResult
-  static func commit(
-    pane id: TerminalTab.ID, in store: AppStore, target: TerminalTarget? = nil
-  ) -> Bool {
-    guard let target = target ?? store.selectedTarget, target.opensTerminals else { return false }
-    guard !store.modals.hasModalPresentation else { return false }
-    guard store.terminals.activeTab(for: target)?.id != id else { return false }
-    guard store.terminals.tabs(for: target).contains(where: { $0.id == id }) else { return false }
+  static func commit(_ slot: SwitcherPane, in store: AppStore) -> Bool {
+    guard slot.isAlive(in: store), !store.modals.hasModalPresentation else { return false }
+    if store.showsFlatTabs {
+      guard store.selectedFlatTab != .tab(slot.tab.id) else { return false }
+      // Its workroom and it, as one step in the history.
+      store.revealTerminal(slot.tab.id, at: slot.sid)
+      return true
+    }
+    guard store.terminals.activeTab(for: slot.target)?.id != slot.tab.id else { return false }
     // `select`, not `focus`: it also promotes the owning workroom in a split and takes keyboard focus.
-    store.terminals.select(id, for: target)
+    store.terminals.select(slot.tab.id, for: slot.target)
     return true
   }
 

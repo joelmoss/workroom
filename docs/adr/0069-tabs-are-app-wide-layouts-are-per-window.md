@@ -2,6 +2,8 @@
 
 Decided 2026-11-05 (owner, architecture cleanup plan, decision D2 as revised by eng review D4). Built in step 3.9.
 
+Amended 2026-12-22 (owner, #1005, [ADR 0095](0095-a-window-shows-every-tab-in-one-title-bar-row.md)): a window also keeps one order across all its targets' tabs, for the title bar's flat tabs. It is an order of tab ids over the layouts below, saved with the window's, and owns no tab.
+
 Two windows can show one workroom, each with tabs, splits and focus of its own, and moving a workroom into a window that already shows it appends the moved tabs after that window's own and keeps its layout (#444 Q12). So a tab is not a workroom's, and not a window's for good: it is the app's, and a window shows some of them.
 
 Every terminal tab lives once, app-wide, in `TerminalTabs.shared`: its record (`TerminalTab`: content, session id, launch, live title, cwd, agent and program status) and, for a terminal, its surface. Each window's pane store (`TerminalPanes`, which was `TerminalSessions`) keeps, per target it shows, only a layout over tab ids (`TargetPanes` over a `PaneState`: order, split groups, focus and "Terminal N" counter). A window reads a tab only through its own layout, so it never sees another window's tabs. A move between windows, and the Q12 merge, hand over a layout (`TargetHandOff`): the window it leaves lets the ids go, the window it joins takes them, and the tabs stay where they are. No per-tab field travels, so none can be dropped on the way. A surface stays wired to the window that holds its tab: adopting re-points its events at the new window, as before.

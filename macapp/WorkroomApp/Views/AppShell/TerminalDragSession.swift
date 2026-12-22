@@ -17,9 +17,10 @@ import WorkroomDomain
 @MainActor
 final class TerminalDragSession {
   /// Where a drag started, which decides what an item's edges mean: on the sidebar a row's edges
-  /// are the List's gaps (a reorder), on the title bar a tab's are its reorder.
+  /// are the List's gaps (a reorder), on the title bar a tab's are its reorder. `flatTabs`: a
+  /// terminal's own tab in the title bar (#1005), whose row takes no drop but its reorder.
   enum Surface: Equatable {
-    case sidebar, titleBar, paneTabs, groupTitleBar
+    case sidebar, titleBar, flatTabs, paneTabs, groupTitleBar
   }
 
   /// A zone and where it was on screen when the drag started.
@@ -153,6 +154,9 @@ final class TerminalDragSession {
     switch surface {
     case .titleBar:
       return zones.compactMap { $0.titleBarTabs == nil ? nil : $0.rect }
+    case .flatTabs:
+      guard let row = store?.flatTabRun, let window = row.window else { return [] }
+      return [window.convertToScreen(row.convert(row.bounds, to: nil)).insetBy(dx: -8, dy: -8)]
     case .paneTabs:
       guard case .terminal(_, let owner) = source else { return [] }
       let strip = zones.filter {

@@ -23,6 +23,24 @@ Nightly only. Tabs also show logos for OpenCode, Pi, Oh My Pi (`omp`), Gemini CL
 
 A workroom or a project's root with two or more terminals can list them under its row in the sidebar. Hover over the row and click the arrow that takes the place of its icon to show them or fold them away, or right-click the row and choose **Expand** or **Collapse**, which VoiceOver also offers as an action on the row. A click anywhere on the row opens it and shows its terminals, and a click on it while they show folds them away. While its terminals are listed, the row shows no marks or controls of its own: each terminal's row shows its own.
 
+### Every tab in one row {nightly}
+
+A new install of Workroom shows every tab open in the window in one row in the title bar, whichever workroom it belongs to. Each tab has its workroom's name after its title, with the project's name too when two open workrooms share a name. There is no second row of tabs above the panes.
+
+An app you already had keeps a tab for each workroom in the title bar, with that workroom's own tabs below. Switch between the two with **Settings ▸ Appearance ▸ Group tabs by workroom**. Every window follows at once, nothing restarts, and each arrangement keeps its own order.
+
+With every tab in one row:
+
+- **Order.** Drag a tab anywhere along the row. Tabs of different workrooms can sit in any order, and each window keeps its order after a quit. A drag along the row never moves a terminal to another workroom. A new tab opens after its workroom's last one.
+- **Drag elsewhere.** Drag a tab into the panes to split them, or out of the window to give it a window of its own. Drag it onto a workroom's row in the sidebar to move the terminal there. See [Splits with every tab in one row](splits-and-windows.md#splits-with-every-tab-in-one-row).
+- **Shortcuts.** <kbd>⌘1</kbd> to <kbd>⌘9</kbd>, <kbd>⌥⌘→</kbd>, <kbd>⌥⌘←</kbd> and <kbd>⌃Tab</kbd> go through every tab in the window. <kbd>⌥⌘1</kbd> to <kbd>⌥⌘9</kbd> go to a workroom, counted by where its first tab is.
+- **Closing a tab** takes you to the tab you used last in the window. In a split, it stays in the split.
+- **Close Others** and **Close All** in a tab's menu close only its own workroom's tabs, and name it, such as **Close Others in fix-auth**. A submenu with the workroom's name has its own actions, such as **Run** and **Delete Workroom…**.
+- **Buttons.** After the last tab, **+** opens a terminal, the arrow opens a workroom and the cube makes a new one.
+- **When space is short,** names shorten first, and then the row scrolls. A terminal that needs you and is scrolled out of view shows a hand at that end of the row. Click it to go there.
+
+The Quick Terminal keeps a row of tabs of its own.
+
 ### Terminal names
 
 A terminal with no name of yours, whose program sets no title, is named after the program running in it and the folder it is in, such as **zsh ~/dev/workroom**, **vim ~/dev/workroom/macapp** or **zsh ~**. That goes for every terminal: in a workroom, standalone, in a group or in the Quick Terminal. The folder is shown in full, with your home folder as **~**, and the name follows the terminal as you `cd` and as programs start and end. Terminals in the same folder share a name; nothing numbers them apart. In tabs, title bars and the sidebar the program stands out and the folder is faded. When a tab or row is too narrow, the folder gives way first and is cut in the middle, so the program and the end of the folder stay in view. A name you give a terminal, or a title its program sets, shows instead.
@@ -118,7 +136,7 @@ With **Copy on select** on, anything you select in a terminal is copied to the c
 
 ## When something else types into a terminal
 
-A coding agent or a script can type into a terminal with `workroom send`, for example a Claude in one tab typing a command into the tab beside it. Whenever that happens, the terminal shows who is typing in a small marker at the top, such as **Claude · tab 2**. The marker shows the agent's logo, or a terminal symbol for any other program, and the tab it is typing from: its place in its workroom's tab strip, the one <kbd>⌘2</kbd> selects, with the workroom's name when it is another workroom's. It reads **Outside Workroom** for a script run outside any Workroom terminal.
+A coding agent or a script can type into a terminal with `workroom send`, for example a Claude in one tab typing a command into the tab beside it. Whenever that happens, the terminal shows who is typing in a small marker at the top, such as **Claude · tab 2**. The marker shows the agent's logo, or a terminal symbol for any other program, and the tab it is typing from: its place in its row of tabs, the one <kbd>⌘2</kbd> selects, with the workroom's name when it is another workroom's. It reads **Outside Workroom** for a script run outside any Workroom terminal.
 
 The marker fades out 3 seconds after the last keystroke. Hover over it to read who is typing, from which tab, into this terminal. When several are typing at once, it names the first and counts the others (**Claude · tab 2 +1**), and its tooltip names them all. It never takes a click or the keyboard from the terminal, and it can't be turned off, so typing you didn't do is never invisible.
 

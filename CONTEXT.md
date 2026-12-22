@@ -405,7 +405,7 @@ With **grouped tabs**, a chip in a window's title bar for one target that has te
 _Avoid_: Tab (alone), chip
 
 **Open Tabs view**:
-The sidebar's list of the workroom tabs open in this window, in the title bar's order, each unfolding to its tabs. It shows exactly what the title bar and the tab strip show, so a standalone terminal or terminal group is in it only while it has tabs. The sidebar's switcher shows it or the Projects view, one at a time, and each window keeps which (ADR 0083).
+The sidebar's list of the targets with tabs in this window, in the order of their **workroom tabs**, each unfolding to its tabs. Grouped by None it is every tab in one list, which with **flat tabs** is the title bar's own order. It shows exactly what the title bar and the tab strip show, so a standalone terminal or terminal group is in it only while it has tabs. The sidebar's switcher shows it or the Projects view, one at a time, and each window keeps which (ADR 0083).
 _Avoid_: Open view or Open alone (reads as a verb), Open section (before ADR 0083), Terminals section (retired). Code keeps `open` and `OpenTabs` in its names.
 
 **Projects view**:

@@ -130,25 +130,16 @@ struct FlatTabOrder: Equatable {
     }
   }
 
-  /// Moves `slot`, with the rest of its terminal split when it is in one (`run`), to `index` of
-  /// `shown`, the slots on screen in this order. A tab not on screen keeps its place beside the
-  /// ones around it.
-  mutating func move(
-    _ slot: FlatTabSlot, with run: [FlatTabSlot], toIndex index: Int, of shown: [FlatTabSlot]
-  ) {
-    guard let from = shown.firstIndex(of: slot), shown.indices.contains(index) else { return }
-    let moving = slots.filter { $0 == slot || run.contains($0) }
-    var rest = shown
-    rest.remove(at: from)
-    // What the run lands in front of; nothing for the end of the bar.
-    let next = rest[index...].first { !moving.contains($0) }
-    slots.removeAll(where: moving.contains)
-    if let at = next.flatMap(slots.firstIndex(of:)) {
-      slots.insert(contentsOf: moving, at: at)
-    } else {
-      let last = rest.last { !moving.contains($0) }.flatMap(slots.firstIndex(of:))
-      slots.insert(contentsOf: moving, at: last.map { $0 + 1 } ?? slots.endIndex)
+  /// Puts the tabs on screen in `order`, which holds each of them once. A slot not on screen stays
+  /// after the one it follows.
+  mutating func arrange(_ order: [FlatTabSlot]) {
+    let shown = Set(order)
+    var followers: [FlatTabSlot?: [FlatTabSlot]] = [:]
+    var last: FlatTabSlot?
+    for slot in slots {
+      if shown.contains(slot) { last = slot } else { followers[last, default: []].append(slot) }
     }
+    slots = (followers[nil] ?? []) + order.flatMap { [$0] + (followers[$0] ?? []) }
   }
 
   /// Puts `tab` just after `anchor`, when this order holds that one.

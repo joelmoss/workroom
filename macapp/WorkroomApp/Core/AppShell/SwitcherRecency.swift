@@ -39,6 +39,22 @@ struct WorkroomSlot {
   var id: WorkroomSlotID? { store.map { WorkroomSlotID(window: $0.windowToken, sid: sid) } }
 }
 
+/// One entry of the ⌃Tab rail: a pane, and the workroom it is in as the session opened.
+struct SwitcherPane {
+  let sid: SidebarID
+  let target: TerminalTarget
+  let tab: TerminalTab
+  /// Its workroom's name, where the rail holds more than one's (#1005).
+  var place: String?
+
+  /// Whether it can still be switched to: its workroom is there and opens terminals, and holds it.
+  @MainActor
+  func isAlive(in store: AppStore) -> Bool {
+    guard let target = store.target(for: sid), target.opensTerminals else { return false }
+    return store.terminals.tabs(for: target).contains { $0.id == tab.id }
+  }
+}
+
 /// A most-recently-used order over ids, and the ordering rule the switcher rail is built from.
 ///
 /// ```
@@ -168,8 +184,8 @@ final class SwitcherRecency {
     return workrooms.ordered(identified) { $0.id }.map(\.slot)
   }
 
-  /// MRU-order one workroom's panes.
-  func paneOrder(_ tabs: [TerminalTab]) -> [TerminalTab] {
-    panes.ordered(tabs) { $0.id }
+  /// MRU-order the rail's panes.
+  func paneOrder(_ slots: [SwitcherPane]) -> [SwitcherPane] {
+    panes.ordered(slots) { $0.tab.id }
   }
 }

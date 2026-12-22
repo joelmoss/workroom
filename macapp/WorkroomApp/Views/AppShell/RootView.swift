@@ -115,7 +115,11 @@ struct RootView: View {
       } else {
         // Reads the tabs itself: they change with each target's layout, which must not re-run this
         // body.
-        FlatTabBar()
+        FlatTabBar(
+          paneDrag: $workroomChipDrag,
+          localize: { workroomChipLocal($0) },
+          dropTarget: { workroomChipDropTarget(at: $0) }
+        )
       }
     }
     .frame(maxWidth: .infinity)

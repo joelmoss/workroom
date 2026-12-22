@@ -6,8 +6,9 @@ struct PaneTypingPlace: Equatable {
   let target: TerminalTarget.ID
   /// The workroom the target is, or its project for a root; nil when no window can name it.
   let targetName: String?
-  /// Its tab as the user sees it: its place in its target's strip, from 1, as ⌘1–9 count. Nil for
-  /// a pane popped out into a window of its own, which is in no strip.
+  /// Its tab as the user sees it: its place in its target's strip, or with flat tabs on in the title
+  /// bar (#1005), from 1, as ⌘1–9 count. Nil for a pane popped out into a window of its own, which is
+  /// in no strip.
   let tab: Int?
   /// The coding agent running in it, as its tab latched it (`TerminalState`).
   let agent: CodingAgent?
@@ -19,8 +20,8 @@ struct PaneTypingPlace: Equatable {
     for host in WindowRegistry.shared.notifyingHosts {
       guard let found = host.terminals.typingPlace(ofSession: session) else { continue }
       return PaneTypingPlace(
-        target: found.target, targetName: host.targetName(found.target), tab: found.tab,
-        agent: found.agent)
+        target: found.target, targetName: host.targetName(found.target),
+        tab: found.place.map { host.flatTabNumber(ofTab: found.tab) ?? $0 }, agent: found.agent)
     }
     return nil
   }

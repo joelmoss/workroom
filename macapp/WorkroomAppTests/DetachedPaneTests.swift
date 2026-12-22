@@ -470,8 +470,8 @@ final class DetachedPaneTests: XCTestCase {
     s.detachPane(popped.id, for: target, at: .zero)
 
     XCTAssertNotNil(s.typingPlace(ofSession: poppedSession))
-    XCTAssertNil(s.typingPlace(ofSession: poppedSession)?.tab, "\"own window\"")
-    XCTAssertEqual(s.typingPlace(ofSession: dockedSession)?.tab, 2, "⌘2 still selects it")
+    XCTAssertNil(s.typingPlace(ofSession: poppedSession)?.place, "\"own window\"")
+    XCTAssertEqual(s.typingPlace(ofSession: dockedSession)?.place, 2, "⌘2 still selects it")
   }
 
   // MARK: Hand-off to another window (#444)

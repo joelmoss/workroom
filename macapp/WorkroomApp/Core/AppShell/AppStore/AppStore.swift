@@ -122,6 +122,8 @@ final class AppStore: ObservableObject {
   /// The view behind that row, which says where the row is on screen at the moment of a drop. The
   /// tab bar lives in a title-bar accessory, so SwiftUI's own frames are not in the window's space.
   @ObservationIgnored weak var workroomTabRun: NSView?
+  /// The title bar's row of flat tabs (#1005), where a dragged tab shows itself.
+  @ObservationIgnored weak var flatTabRun: NSView?
   private var didApplyInitialSize = false
   /// The saved frame `attachWindow` gave this window, until it shows: SwiftUI places a window over
   /// it afterwards, so `applyRestoredFrame` puts it back.
@@ -1951,7 +1953,7 @@ final class AppStore: ObservableObject {
   func focusWorkroomTab(at index: Int) -> Bool {
     // Index the on-screen order (`displayedWorkroomTargets`, == ordered with no split), so ⌥⌘N maps to
     // the Nth *visible* chip — a split reorders members in the bar, and nav must follow the eye.
-    let tabs = displayedWorkroomTargets()
+    let tabs = navigableWorkroomTargets()
     guard tabs.indices.contains(index) else { return false }
     selectedTargetID = tabs[index].sid
     selectedProjectID = Self.projectPath(of: tabs[index].sid)
@@ -1979,7 +1981,7 @@ final class AppStore: ObservableObject {
     // Step the on-screen order (`displayedWorkroomTargets`, == ordered with no split): a split pulls its
     // members into a contiguous run in the bar, so the raw `orderedWorkroomTargets` index no longer
     // matches a chip's visual position — ←/→ must move by what's actually on screen.
-    let tabs = displayedWorkroomTargets()
+    let tabs = navigableWorkroomTargets()
     guard !tabs.isEmpty else { return false }
     let next: Int
     if let current = tabs.firstIndex(where: { $0.sid == selectedTargetID }) {
@@ -3015,12 +3017,14 @@ final class AppStore: ObservableObject {
     terminals.select(tabs[index].id, for: target)
   }
 
-  /// Switch to the next (`forward`) or previous terminal tab in the selected target, wrapping at the
+  /// Switch to the next (`forward`) or previous terminal tab in the selected target, or with flat
+  /// tabs on in the whole title bar (`cycleFlatTab`), wrapping at the
   /// ends — bound to ⌥⌘→ / ⌥⌘← (issue #29). Returns whether it switched, so the AppDelegate monitor
   /// consumes the key in the monitor only when there's more than one tab (a no-op otherwise — the
   /// key is reserved in `isAppShortcut` either way, so it never reaches the terminal).
   @discardableResult
   func cycleTerminalTab(forward: Bool) -> Bool {
+    if showsFlatTabs { return cycleFlatTab(forward: forward) }
     guard let target = selectedTarget else { return false }
     let tabs = terminals.tabs(for: target)
     guard tabs.count > 1 else { return false }

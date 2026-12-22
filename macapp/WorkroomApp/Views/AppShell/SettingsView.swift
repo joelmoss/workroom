@@ -963,7 +963,7 @@ private struct AppearanceSettingsPane: View {
         .help(
           "Show a tab in the title bar for each open workroom, terminal and terminal group. Off "
             + "hides them; the sidebar's Open Tabs view still lists everything open, and the "
-            + "workroom tab shortcuts still switch between them."
+            + "shortcuts still switch between them."
         )
         .accessibilityIdentifier("settings.control.showTitleBarTabs")
 

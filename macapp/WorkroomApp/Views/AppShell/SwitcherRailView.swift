@@ -116,12 +116,14 @@ extension SwitcherCard {
           waitingLabel = ProgramStatusPresentation.waitingLabel(count: waiting, stale: waitingStale)
         }
       }
-    case .pane(let tab):
+    case .pane(let slot):
+      let tab = slot.tab
       id = "pane:\(tab.id)"
       title = tab.title
       let miniature = PaneMiniature(content: tab.content, isRunning: tab.isRunning)
       well = .miniature(miniature)
-      stableSubtitle = miniature.label
+      // Among other workrooms' panes, whose it is; the miniature says what it is.
+      stableSubtitle = slot.place ?? miniature.label
       liveSubtitle = nil
       badge = 0
       isRunning = tab.isRunning

@@ -384,23 +384,7 @@ struct TerminalTabStrip: View {
   /// Reveals and focuses a waiting terminal that is scrolled out of the strip (#358): selecting it
   /// is what scrolls its chip into view.
   private func waitingEdgeButton(_ tab: TerminalTab, edge: String) -> some View {
-    let sentence = ProgramStatusPresentation.sentence(
-      tab.programStatus?.blocked.first?.kind ?? .none)
-    return Button {
-      panes.select(tab.id, for: target)
-    } label: {
-      ProgramStatusGlyph(mark: .blocked, stale: tab.programStatus?.stale == true, size: 10)
-        .frame(width: 24, height: 24)
-        .background(Circle().fill(tokens.panel))
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .withTabTitle(tab.content) { button, title in
-      button
-        .help("\(title): \(sentence)")
-        .accessibilityLabel("Show \(title), \(sentence.lowercased())")
-    }
-    .accessibilityIdentifier("terminal.tab.waitingEdge.\(edge)")
+    WaitingTabButton(tab: tab, edge: edge) { panes.select(tab.id, for: target) }
   }
 
   /// A reorder translation kept within the tab run (`TabReorderDrag.clamped`), as `WorkroomTabBar`'s.
@@ -435,6 +419,35 @@ struct TerminalTabStrip: View {
   private func showsTrailingDivider(groupOf: [TerminalTab.ID: Int]) -> Bool {
     TabStripSeparators.atEdge(
       of: tabs.last?.id, active: activeID, hovered: hoveredTab, groupOf: groupOf)
+  }
+}
+
+/// A waiting terminal scrolled off the end of a row of tabs (#358), at that end: a strip's, or the
+/// title bar's flat tabs' (#1005). `place`: its workroom, among other workrooms' tabs.
+struct WaitingTabButton: View {
+  let tab: TerminalTab
+  let edge: String
+  var place: String? = nil
+  let action: () -> Void
+  @Environment(\.themeTokens) private var tokens
+
+  var body: some View {
+    let sentence = ProgramStatusPresentation.sentence(
+      tab.programStatus?.blocked.first?.kind ?? .none)
+    Button(action: action) {
+      ProgramStatusGlyph(mark: .blocked, stale: tab.programStatus?.stale == true, size: 10)
+        .frame(width: 24, height: 24)
+        .background(Circle().fill(tokens.panel))
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .withTabTitle(tab.content) { button, title in
+      let name = place.map { "\(title) in \($0)" } ?? title
+      button
+        .help("\(name): \(sentence)")
+        .accessibilityLabel("Show \(name), \(sentence.lowercased())")
+    }
+    .accessibilityIdentifier("terminal.tab.waitingEdge.\(edge)")
   }
 }
 
@@ -509,6 +522,8 @@ struct TerminalTabChip: View {
   /// Where it lives, after its title: among other workrooms' tabs in the title bar (#1005), never
   /// in a target's own strip.
   var context: OpenTabsTabContext? = nil
+  /// The splits it is in, for VoiceOver, where a row draws more than one kind (#1005).
+  var splitNote: String? = nil
   /// The most room the title and `context` take, less where tabs crowd the title bar.
   var maxTitle = TabStripMetrics.maxChipTitle
   var maxContext = TabStripMetrics.maxChipContext
@@ -561,6 +576,7 @@ struct TerminalTabChip: View {
   private func chipAccessibilityLabel(_ title: String) -> String {
     var parts = [title]
     if let context { parts.append(context.spoken) }
+    if let splitNote { parts.append(splitNote) }
     if isPoppedOut { parts.append(PoppedOutMark.label) }
     if hasUnsavedChanges { parts.append("Unsaved changes") }
     if let diskNote { parts.append(diskNote) }
@@ -712,7 +728,7 @@ struct TerminalTabChip: View {
           // terminal title) tail-truncates with an ellipsis instead of stretching the chip
           // arbitrarily wide; the full title rides in the chip's `.help` tooltip below. A short
           // title stays tight (leading alignment, Text sizes to its ideal width up to the cap).
-          .frame(maxWidth: maxTitle, alignment: .leading)
+          .hugging(upTo: maxTitle)
       }
       // Smaller and fainter than the title, and capped apart from it, so neither name takes the
       // other's room and the marks before them always show.
@@ -722,7 +738,7 @@ struct TerminalTabChip: View {
           .foregroundStyle(tokens.fgMuted)
           .lineLimit(1)
           .truncationMode(.middle)
-          .frame(maxWidth: maxContext, alignment: .leading)
+          .hugging(upTo: maxContext)
           .accessibilityHidden(true)
       }
       // The Agents tab counts the coding agents waiting on the user (#754), read in its own leaf.
@@ -845,6 +861,30 @@ struct TerminalTabChip: View {
     .scaleEffect(isDragging ? 1.04 : 1)
     .shadow(color: .black.opacity(isDragging ? 0.2 : 0), radius: isDragging ? 2.5 : 0, y: 1)
   }
+}
+
+/// Its content's own width, up to a cap past which it truncates. Not `.frame(maxWidth:)`, which takes
+/// all it is offered up to the cap: with two capped names in a row, the shorter took room it left
+/// empty, and the longer was cut to pay for it.
+private struct HuggingWidth: Layout {
+  let cap: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let content = subviews.first else { return .zero }
+    let size = content.sizeThatFits(.unspecified)
+    return CGSize(width: min(size.width, cap), height: size.height)
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+  }
+}
+
+extension View {
+  /// As wide as it needs, and no wider than `cap`.
+  func hugging(upTo cap: CGFloat) -> some View { HuggingWidth(cap: cap) { self } }
 }
 
 /// Split brackets observe these widths live; a strip without groups leaves them unobserved.
@@ -1121,10 +1161,13 @@ extension View {
   /// (disabled when the source was deleted — review D4) and, while still a preview, "Keep Open"
   /// (promotes it to persisted, #66). Both tab types then get the split items — disabled for a tab
   /// outside the currently visible split so it can't silently dissolve it (review D5) — and the close
-  /// group (Close / Close Others / Close All).
+  /// group (Close / Close Others / Close All). With flat tabs on (#1005) the last two name the workroom
+  /// whose tabs they close, and a standalone terminal, which is one tab, has neither.
+  /// `more`: what a flat tab's menu adds, its workroom's items.
   @ViewBuilder
   func tabChipContextMenu(
-    tab: TerminalTab, target: TerminalTarget, host: any PaneHost, panes: TerminalPanes
+    tab: TerminalTab, target: TerminalTarget, host: any PaneHost, panes: TerminalPanes,
+    @ViewBuilder more: @escaping () -> some View = { EmptyView() }
   ) -> some View {
     self.contextMenu {
       if host.runTabID(for: target.id) == tab.id {
@@ -1327,17 +1370,21 @@ extension View {
       } label: {
         Label("Close", systemImage: "xmark")
       }
-      Button(role: .destructive) {
-        host.requestCloseOtherTerminalTabs(tab.id, for: target)
-      } label: {
-        Label("Close Others", systemImage: "xmark")
+      if host.showsTabStrips || !target.id.isStandaloneTerminal {
+        let scope = host.tabScopeName(for: target).map { " in \($0)" } ?? ""
+        Button(role: .destructive) {
+          host.requestCloseOtherTerminalTabs(tab.id, for: target)
+        } label: {
+          Label("Close Others\(scope)", systemImage: "xmark")
+        }
+        .disabled(panes.tabs(for: target).count <= 1)
+        Button(role: .destructive) {
+          host.requestCloseAllTerminalTabs(for: target)
+        } label: {
+          Label("Close All\(scope)", systemImage: "xmark")
+        }
       }
-      .disabled(panes.tabs(for: target).count <= 1)
-      Button(role: .destructive) {
-        host.requestCloseAllTerminalTabs(for: target)
-      } label: {
-        Label("Close All", systemImage: "xmark")
-      }
+      more()
     }
   }
 }
