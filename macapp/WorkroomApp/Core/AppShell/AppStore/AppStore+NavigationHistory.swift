@@ -73,7 +73,11 @@ extension AppStore {
   func applyLocation(target sid: SidebarID, tab tabID: TerminalTab.ID?, recordHistory: Bool) {
     withHistorySuppressed {
       selectedProjectID = Self.projectPath(of: sid)
+      arrivingTab = tabID.flatMap { id in
+        sid.targetID == terminals.targetID(ofTab: id) ? id : nil
+      }
       selectedTargetID = sid
+      arrivingTab = nil
       guard let target = selectedTarget, target.opensTerminals else { return }
       let resolved =
         tabID.flatMap { id in terminals.allTabs(for: target).contains { $0.id == id } ? id : nil }

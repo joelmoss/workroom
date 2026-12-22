@@ -103,13 +103,21 @@ struct RootView: View {
     // hosts the provisional "Creating…" chip before any tab resolves — issue #116.) With an empty
     // run the bar is just those two buttons over the draggable title bar.
     // With "Show tabs in the title bar" off, the bar hides them itself (`WorkroomTabBar.tabs`).
-    WorkroomTabBar(
-      openTabs: store.displayedWorkroomTargets(), selectedID: store.selectedTargetID,
-      onSelect: { store.selectWorkroomTab($0) },
-      chipPaneDrag: $workroomChipDrag,
-      localize: { workroomChipLocal($0) },
-      dropTarget: { workroomChipDropTarget(at: $0) }
-    )
+    Group {
+      if store.tabGrouping.groupsByWorkroom {
+        WorkroomTabBar(
+          openTabs: store.displayedWorkroomTargets(), selectedID: store.selectedTargetID,
+          onSelect: { store.selectWorkroomTab($0) },
+          chipPaneDrag: $workroomChipDrag,
+          localize: { workroomChipLocal($0) },
+          dropTarget: { workroomChipDropTarget(at: $0) }
+        )
+      } else {
+        // Reads the tabs itself: they change with each target's layout, which must not re-run this
+        // body.
+        FlatTabBar()
+      }
+    }
     .frame(maxWidth: .infinity)
   }
 

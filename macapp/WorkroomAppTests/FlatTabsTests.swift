@@ -1,0 +1,595 @@
+import AppKit
+import Defaults
+import SwiftUI
+import WorkroomDomain
+import XCTest
+
+@testable import Workroom
+
+/// Flat tabs (#1005): the window's one order over every target's tabs, what it does as tabs open,
+/// close, split and move, where closing one lands, and its place in the saved layout.
+@MainActor
+final class FlatTabsTests: XCTestCase {
+  private let one = SidebarID.workroom(project: "/p", name: "one")
+  private let two = SidebarID.workroom(project: "/p", name: "two")
+  private let other = SidebarID.workroom(project: "/q", name: "other")
+  private let twin = SidebarID.workroom(project: "/q", name: "one")
+  private let root = SidebarID.root(project: "/p")
+
+  private func workroom(_ project: String, _ name: String) -> Workroom {
+    Workroom(name: name, path: "\(project)/\(name)", vcsName: "workroom/\(name)", warnings: [])
+  }
+
+  private func makeStore(flat: Bool = true) -> AppStore {
+    let projects = ProjectStore()
+    projects.projects = [
+      Project(path: "/p", vcs: "git", workrooms: ["one", "two"].map { workroom("/p", $0) }),
+      Project(path: "/q", vcs: "git", workrooms: ["other", "one"].map { workroom("/q", $0) }),
+    ]
+    let store = AppStore(projectStore: projects, terminalsSection: TerminalsSection())
+    makeInert(store)
+    store.confirmOnCloseOverrideForTesting = false
+    store.terminals.recordUnrecognizedTool = { _ in }
+    store.terminals.recency = SwitcherRecency()
+    store.tabGrouping = TabGroupingSetting(groupsByWorkroom: !flat)
+    store.workroomTabOrder = []
+    store.workroomPaneSpace = CGRect(x: 0, y: 0, width: 1400, height: 800)
+    return store
+  }
+
+  private func target(_ sid: SidebarID, in store: AppStore) throws -> TerminalTarget {
+    try XCTUnwrap(store.target(for: sid))
+  }
+
+  /// Selects `sid` and opens a terminal in it.
+  @discardableResult
+  private func open(_ sid: SidebarID, in store: AppStore) throws -> TerminalTab.ID {
+    store.selectWorkroomTab(sid)
+    return store.terminals.addTab(for: try target(sid, in: store)).id
+  }
+
+  private func shown(_ store: AppStore) -> [TerminalTab.ID] { store.flatTabs().compactMap(\.tabID) }
+
+  private func move(_ tab: TerminalTab.ID, to index: Int, in store: AppStore) {
+    store.moveFlatTab(.tab(tab), toIndex: index)
+  }
+
+  private func focused(_ store: AppStore) -> TerminalTab.ID? {
+    guard case .tab(let id) = store.selectedFlatTab else { return nil }
+    return id
+  }
+
+  /// `store`'s session restored into a new window, as a relaunch does, each tab by the title it was
+  /// given.
+  private func relaunch(_ store: AppStore, flat: Bool = true) throws -> AppStore {
+    let data = try JSONEncoder().encode(
+      SessionFile(savedAt: Date(), windows: [store.captureWindowSession()]))
+    let file = try JSONDecoder().decode(SessionFile.self, from: data).sanitized().file
+    let next = makeStore(flat: flat)
+    next.workroomTabOrder = store.workroomTabOrder
+    next.pendingSessionRestore = try XCTUnwrap(file.windows.first)
+    next.restorePersistedSessionIfPending(in: next.projectStore.projects)
+    return next
+  }
+
+  private func name(_ tab: TerminalTab.ID, _ name: String, of sid: SidebarID, in store: AppStore)
+    throws
+  {
+    store.terminals.setUserTitle(name, forTab: tab, in: try target(sid, in: store))
+  }
+
+  private func titles(_ store: AppStore) -> [String] {
+    store.flatTabs().compactMap { item in
+      item.tabID.flatMap { store.terminals.tab($0, for: item.target)?.title }
+    }
+  }
+
+  // MARK: Order
+
+  /// Value: protects=flat tabs start from the grouped order, and a new tab goes after its target's
+  /// last, or at the end for a target with none (#1005); fails_when=a tab lands elsewhere;
+  /// seam=AppStore.flatTabs over real panes.
+  func testANewTabGoesAfterItsTargetsLastOrAtTheEnd() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    let a2 = try open(one, in: store)
+    XCTAssertEqual(shown(store), [a1, a2, b1])
+    move(a2, to: 2, in: store)
+    XCTAssertEqual(shown(store), [a1, b1, a2])
+    let a3 = try open(one, in: store)
+    let c1 = try open(other, in: store)
+    XCTAssertEqual(shown(store), [a1, b1, a2, a3, c1])
+  }
+
+  /// Value: protects=a split's new pane sits beside the tab it was split from, not after its
+  /// target's last tab across the bar; fails_when=it joins the end; seam=TerminalPanes.tabPlaced.
+  func testASplitSitsBesideItsTabAndClosingANeighbourMovesNothing() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    let a2 = try open(one, in: store)
+    move(a2, to: 2, in: store)
+    let a = try target(one, in: store)
+    store.terminals.splitTab(a1, on: .right, for: a)
+    let split = try XCTUnwrap(store.terminals.focusedTabID(forTargetID: a.id))
+    XCTAssertEqual(shown(store), [a1, split, b1, a2])
+
+    // The split ends where it stands.
+    store.terminals.extractFromSplit(split, for: a)
+    XCTAssertEqual(shown(store), [a1, split, b1, a2])
+    // A middle tab's going leaves the rest in place, its own target's included.
+    store.terminals.closeTab(b1, for: try target(two, in: store))
+    XCTAssertEqual(shown(store), [a1, split, a2])
+  }
+
+  /// Value: protects=grouping two workrooms in a split pulls their tabs into one run with nothing
+  /// between them, and ending it leaves them there; fails_when=a stranger stays inside the run, or
+  /// tabs jump back; seam=AppStore.workroomSplitGroups.
+  func testAWorkroomSplitGathersItsTabsAndLeavesThemThereWhenItEnds() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let c1 = try open(other, in: store)
+    let b1 = try open(two, in: store)
+    let a2 = try open(one, in: store)
+    move(a2, to: 3, in: store)
+    XCTAssertEqual(shown(store), [a1, c1, b1, a2])
+    XCTAssertTrue(store.insertWorkroomSplit(two, beside: one, edge: .right))
+    XCTAssertEqual(shown(store), [a1, b1, a2, c1])
+    store.removeWorkroomSplitMember(two)
+    XCTAssertEqual(shown(store), [a1, b1, a2, c1])
+  }
+
+  /// Value: protects=a run tab's restart keeps its place among other workrooms' tabs, though it is
+  /// a close and an open; fails_when=it goes after its target's last; seam=respawnRunTab.
+  func testARestartedRunTabKeepsItsPlace() throws {
+    let store = makeStore()
+    let a = try target(one, in: store)
+    store.selectWorkroomTab(one)
+    let run = store.terminals.addRunTab(for: a, command: "true", cwd: "/p/one").id
+    let b1 = try open(two, in: store)
+    let a2 = try open(one, in: store)
+    move(a2, to: 2, in: store)
+    XCTAssertEqual(shown(store), [run, b1, a2])
+    let again = store.terminals.respawnRunTab(
+      replacing: run, for: a, command: "true", cwd: "/p/one", focus: false)
+    XCTAssertEqual(shown(store), [again.id, b1, a2])
+  }
+
+  /// Value: protects=dragging along the bar changes only the flat order: not whose tab it is, and
+  /// not the grouped orders, nor they it; fails_when=either order follows the other;
+  /// seam=AppStore.moveFlatTab, moveWorkroomTab, TerminalPanes.moveTab.
+  func testTheFlatAndGroupedOrdersAreApart() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    let a = try target(one, in: store)
+    move(b1, to: 1, in: store)
+    XCTAssertEqual(shown(store), [a1, b1, a2])
+    XCTAssertEqual(store.displayedWorkroomTargets().map(\.sid), [one, two])
+    XCTAssertEqual(store.terminals.displayedTabIDs(for: a), [a1, a2])
+    XCTAssertEqual(store.terminals.targetID(ofTab: b1), two.targetID)
+
+    store.tabGrouping.groupsByWorkroom = true
+    store.moveWorkroomTab(two, toIndex: 0)
+    store.terminals.moveTab(a2, toIndex: 0, for: a)
+    store.tabGrouping.groupsByWorkroom = false
+    XCTAssertEqual(shown(store), [a1, b1, a2])
+    XCTAssertEqual(store.displayedWorkroomTargets().map(\.sid), [two, one])
+    XCTAssertEqual(store.terminals.displayedTabIDs(for: a), [a2, a1])
+  }
+
+  /// Value: protects=turning flat tabs on for the first time shows today's order, whatever the
+  /// order the tabs opened in; fails_when=the flat order was written while grouped;
+  /// seam=commitFlatTabOrder.
+  func testFirstTurningFlatTabsOnStartsFromTheGroupedOrderThen() throws {
+    let store = makeStore(flat: false)
+    let a1 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    let a2 = try open(one, in: store)
+    store.moveWorkroomTab(two, toIndex: 0)
+    XCTAssertNil(store.captureWindowSession().flatTabs, "nothing saved for a grouped window")
+    store.tabGrouping.groupsByWorkroom = false
+    XCTAssertEqual(shown(store), [b1, a1, a2])
+  }
+
+  /// A tab dragged out of a terminal split takes the split along, so a drag never breaks one.
+  func testDraggingASplitMemberMovesTheWholeSplit() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a = try target(one, in: store)
+    store.terminals.splitTab(a1, on: .right, for: a)
+    let a2 = try XCTUnwrap(store.terminals.focusedTabID(forTargetID: a.id))
+    let b1 = try open(two, in: store)
+    let c1 = try open(other, in: store)
+    move(a1, to: 2, in: store)
+    XCTAssertEqual(shown(store), [b1, a1, a2, c1])
+    move(a2, to: 0, in: store)
+    XCTAssertEqual(shown(store), [a1, a2, b1, c1])
+    move(a1, to: 3, in: store)
+    XCTAssertEqual(shown(store), [b1, c1, a1, a2])
+  }
+
+  // MARK: A workroom being created
+
+  /// Value: protects=a workroom being created holds a place its first terminal takes, through the
+  /// run's end and its pane's change of name; fails_when=the terminal goes to the end;
+  /// seam=WorkroomLifecycle runs over AppStore.replacePane.
+  func testACreatingWorkroomsPlaceholderGivesWayToItsFirstTerminal() async throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let run = CreationRun(
+      project: try XCTUnwrap(store.projectStore.project(at: "/p")), kind: nil, splitAnchor: nil,
+      previousSelection: nil)
+    store.lifecycle.register(run)
+    XCTAssertEqual(store.flatTabs().map(\.tabID), [a1, nil])
+    let b1 = try open(other, in: store)
+    XCTAssertEqual(store.flatTabs().map(\.tabID), [a1, nil, b1])
+
+    await store.lifecycle.nameCreationRun(run, "two") {}
+    XCTAssertEqual(store.flatTabs().map(\.tabID), [a1, nil, b1], "named, in place")
+    XCTAssertEqual(store.flatTabs()[1].sid, two)
+
+    store.lifecycle.discardCreationRun(run)
+    let made = try open(two, in: store)
+    XCTAssertEqual(shown(store), [a1, made, b1])
+  }
+
+  // MARK: Choosing
+
+  /// Value: protects=⌘1–9 pick by place in the flat bar, across workrooms, as one history step;
+  /// fails_when=they index the selected workroom's tabs, or a step in between is recorded;
+  /// seam=AppStore.focusTerminalTab.
+  func testFocusTerminalTabGoesByPlaceInTheBarInOneHistoryStep() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    move(b1, to: 1, in: store)
+    XCTAssertEqual(shown(store), [a1, b1, a2])
+
+    store.focusTerminalTab(at: 0)
+    XCTAssertEqual(store.selectedTargetID, one)
+    XCTAssertEqual(focused(store), a1)
+    store.navigateBack()
+    XCTAssertEqual(focused(store), b1, "one step: a2, workroom one's last tab, was never shown")
+    store.focusTerminalTab(at: 2)
+    XCTAssertEqual(focused(store), a2)
+    store.focusTerminalTab(at: 9)
+    XCTAssertEqual(focused(store), a2, "no tab there")
+    XCTAssertEqual(store.positionedTabIDs(for: try target(two, in: store)), [a1, b1, a2])
+
+    store.tabGrouping.groupsByWorkroom = true
+    store.focusTerminalTab(at: 0)
+    XCTAssertEqual(focused(store), a1, "grouped: the selected workroom's first")
+    store.selectWorkroomTab(two)
+    store.focusTerminalTab(at: 1)
+    XCTAssertEqual(focused(store), b1, "grouped: it has no second")
+  }
+
+  // MARK: Closing
+
+  /// Value: protects=closing a tab goes to the one last used anywhere in the window, where going
+  /// back to a workroom counts as using its tab; fails_when=it goes to C, the last tab that took
+  /// focus for the first time; seam=AppStore.recordShownTab and flatCloseSuccessor.
+  func testClosingATabGoesToTheOneLastUsedInTheWindow() throws {
+    let store = makeStore()
+    let a = try open(one, in: store)
+    let b = try open(two, in: store)
+    _ = try open(other, in: store)
+    store.selectWorkroomTab(one)
+    store.selectWorkroomTab(two)
+    store.terminals.closeTab(b, for: try target(two, in: store))
+    XCTAssertEqual(store.selectedTargetID, one)
+    XCTAssertEqual(focused(store), a)
+  }
+
+  /// Value: protects=picking another workroom's second tab doesn't count as using its first, and a
+  /// workroom left by a close doesn't either; fails_when=closing lands on a tab nobody went to;
+  /// seam=AppStore.applyLocation's arrivingTab, closeTab's notify.
+  func testClosingSkipsTabsTheUserOnlyPassedThrough() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    let c = try open(other, in: store)
+    let b = try open(two, in: store)
+    // Straight to a1: a2, workroom one's focused tab, was not used on the way.
+    store.focusTerminalTab(at: 0)
+    XCTAssertEqual(focused(store), a1)
+    store.terminals.closeTab(a1, for: try target(one, in: store))
+    XCTAssertEqual(focused(store), b, "not a2, though it is in the closed tab's own workroom")
+    // Nor did closing a1 use a2, which its workroom now shows.
+    store.terminals.closeTab(b, for: try target(two, in: store))
+    XCTAssertEqual(focused(store), c)
+    store.terminals.closeTab(c, for: try target(other, in: store))
+    XCTAssertEqual(focused(store), a2)
+  }
+
+  /// Value: protects=closing a split's tab stays in the split; fails_when=it goes to a tab in
+  /// another workroom used since; seam=flatCloseSuccessor.
+  func testClosingASplitMemberStaysInTheSplit() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a = try target(one, in: store)
+    store.terminals.splitTab(a1, on: .right, for: a)
+    let a2 = try XCTUnwrap(store.terminals.focusedTabID(forTargetID: a.id))
+    _ = try open(two, in: store)
+    store.selectWorkroomTab(one)
+    store.terminals.closeTab(a2, for: a)
+    XCTAssertEqual(store.selectedTargetID, one)
+    XCTAssertEqual(focused(store), a1)
+  }
+
+  /// Value: protects=closing a workroom split member's last tab goes to the tab last used, not to
+  /// the member beside it; fails_when=the split's own tidy-up moves the selection first;
+  /// seam=.tabsRemoved's order.
+  func testClosingASplitWorkroomsLastTabGoesToTheOneLastUsed() throws {
+    let store = makeStore()
+    _ = try open(one, in: store)
+    let b = try open(two, in: store)
+    XCTAssertTrue(store.insertWorkroomSplit(two, beside: one, edge: .right))
+    let c = try open(other, in: store)
+    store.selectWorkroomTab(two)
+    store.terminals.closeTab(b, for: try target(two, in: store))
+    XCTAssertEqual(store.selectedTargetID, other)
+    XCTAssertEqual(focused(store), c)
+    XCTAssertTrue(store.workroomSplits.isEmpty)
+  }
+
+  /// Closing the last tab of all leaves nothing selected, and closing one in the background moves
+  /// nothing.
+  func testClosingInTheBackgroundOrTheVeryLastTab() throws {
+    let store = makeStore()
+    let a = try open(one, in: store)
+    let b = try open(two, in: store)
+    store.terminals.closeTab(a, for: try target(one, in: store))
+    XCTAssertEqual(focused(store), b)
+    store.terminals.closeTab(b, for: try target(two, in: store))
+    XCTAssertNil(store.selectedTargetID)
+    XCTAssertEqual(shown(store), [])
+  }
+
+  /// Value: protects=Close Others keeps the user on the tab they kept, and closes only its own
+  /// workroom's; fails_when=a victim's close carries the window off to another workroom;
+  /// seam=TabCloseFlow over closeTab.
+  func testCloseOthersStaysOnTheKeptTab() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let b = try open(two, in: store)
+    _ = try open(one, in: store)
+    store.requestCloseOtherTerminalTabs(a1, for: try target(one, in: store))
+    XCTAssertEqual(shown(store), [a1, b])
+    XCTAssertEqual(focused(store), a1)
+  }
+
+  /// With grouped tabs, a close stays in its workroom, as it always has.
+  func testGroupedTabsCloseWithinTheirWorkroom() throws {
+    let store = makeStore(flat: false)
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    _ = try open(two, in: store)
+    store.selectWorkroomTab(one)
+    store.terminals.closeTab(a2, for: try target(one, in: store))
+    XCTAssertEqual(store.selectedTargetID, one)
+    XCTAssertEqual(focused(store), a1)
+  }
+
+  // MARK: Saving
+
+  /// Value: protects=an interleaved order survives a relaunch, in either mode, though every tab
+  /// comes back with a new id; fails_when=it is saved by tab id, or dropped while grouped;
+  /// seam=captureWindowSession through SessionFile to restorePersistedSessionIfPending.
+  func testAnInterleavedOrderSurvivesARelaunchAndTheSetting() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    try name(a1, "a1", of: one, in: store)
+    try name(a2, "a2", of: one, in: store)
+    try name(b1, "b1", of: two, in: store)
+    move(b1, to: 1, in: store)
+
+    let grouped = try relaunch(store, flat: false)
+    XCTAssertEqual(titles(grouped), ["a1", "b1", "a2"], "kept while grouped")
+    let again = try relaunch(grouped)
+    XCTAssertEqual(titles(again), ["a1", "b1", "a2"])
+    XCTAssertTrue(Set(shown(again)).isDisjoint(with: [a1, a2, b1]), "with new ids")
+  }
+
+  /// A layout saved before flat tabs, or while grouped, starts from the grouped order, not the
+  /// order its targets happen to be saved in.
+  func testALayoutWithNoFlatOrderStartsFromTheGroupedOne() throws {
+    let store = makeStore(flat: false)
+    try name(try open(one, in: store), "a1", of: one, in: store)
+    try name(try open(two, in: store), "b1", of: two, in: store)
+    store.moveWorkroomTab(two, toIndex: 0)
+    XCTAssertEqual(titles(try relaunch(store)), ["b1", "a1"])
+  }
+
+  /// Value: protects=places for tabs that aren't in the file, or named twice, are dropped and a
+  /// tab the order misses is still shown; fails_when=a gap, a duplicate or a missing tab;
+  /// seam=WindowSession.sanitized.
+  func testABadSavedOrderLosesNoTabAndShowsNoneTwice() throws {
+    let store = makeStore()
+    try name(try open(one, in: store), "a1", of: one, in: store)
+    try name(try open(two, in: store), "b1", of: two, in: store)
+    var session = store.captureWindowSession()
+    let saved = try XCTUnwrap(session.flatTabs)
+    XCTAssertEqual(saved.count, 2)
+    session.flatTabs = [
+      FlatTabReference(target: "wr|/p|gone", key: "x"), saved[1], saved[1],
+      FlatTabReference(target: saved[0].target, key: "unknown"),
+    ]
+    let file = SessionFile(savedAt: Date(), windows: [session]).sanitized().file
+    let next = makeStore()
+    next.pendingSessionRestore = file.windows.first
+    next.restorePersistedSessionIfPending(in: next.projectStore.projects)
+    XCTAssertEqual(titles(next), ["b1", "a1"])
+  }
+
+  /// Value: protects=a remote workroom's tabs keep their places while they wait to be restored,
+  /// are saved with them, and take them when its host hands back a layout with other keys, a tab
+  /// only the host has going after them; fails_when=they are pruned as unknown, or go to the end;
+  /// seam=deferredTargetSessions and restoreTabs, as `applyHostLayout` calls them; no_claim=the
+  /// host fetch itself (`HostLayoutSyncTests`).
+  func testAWorkroomRestoredLateByItsHostsLayoutTakesItsPlaces() throws {
+    let store = makeStore()
+    let a = try target(one, in: store)
+    func terminal(_ key: String, _ title: String, _ session: UUID) -> TabSession {
+      TabSession(
+        key: key, kind: TabSession.terminalKind,
+        terminal: TerminalPayload(defaultTitle: title, sessionID: session.uuidString))
+    }
+    let (s1, s2, s3, sGone) = (UUID(), UUID(), UUID(), UUID())
+    let held = TargetSession(
+      targetID: a.id.encoded,
+      tabs: [terminal("k1", "a1", s1), terminal("k2", "a2", s2), terminal("k9", "gone", sGone)])
+    let b = TargetSession(
+      targetID: try XCTUnwrap(two.targetID).encoded, tabs: [terminal("kb", "b1", UUID())])
+    store.deferredTargetSessions[a.id] = held
+    store.adoptFlatTabs([
+      FlatTabReference(target: held.targetID, key: "k2"),
+      FlatTabReference(target: b.targetID, key: "kb"),
+      FlatTabReference(target: held.targetID, key: "k9"),
+      FlatTabReference(target: held.targetID, key: "k1"),
+    ])
+    store.restoreTabs(b, for: try target(two, in: store))
+    store.selectWorkroomTab(two)
+    // Something else happens while it waits.
+    let c1 = try open(other, in: store)
+    try name(c1, "c1", of: other, in: store)
+    XCTAssertEqual(titles(store).count, 2)
+    XCTAssertEqual(store.flatTabOrder?.slots.count, 5, "its three places are kept")
+
+    let host = TargetSession(
+      targetID: a.id.encoded,
+      tabs: [terminal("h1", "a1", s1), terminal("h3", "new", s3), terminal("h2", "a2", s2)])
+    store.deferredTargetSessions[a.id] = nil
+    store.restoreTabs(host, for: a, held: held)
+    let order = store.flatTabs().compactMap { item in
+      item.tabID.flatMap { store.terminals.tab($0, for: item.target)?.terminal?.sessionID }
+    }
+    XCTAssertEqual(order.filter { [s1, s2, s3].contains($0) }, [s2, s1, s3])
+    XCTAssertEqual(store.flatTabs().map(\.sid), [one, two, one, one, other])
+    XCTAssertFalse(
+      store.flatTabOrder?.slots.contains { if case .saved = $0 { true } else { false } } ?? true,
+      "no place is left for the one that is gone")
+  }
+
+  // MARK: Names
+
+  /// Value: protects=two tabs titled alike can be told apart, by workroom, and by project where
+  /// two open workrooms share a name; fails_when=the project shows on every tab or on none;
+  /// seam=flatTabContexts.
+  func testATabNamesItsProjectOnlyWhereTwoWorkroomsShareAName() throws {
+    let store = makeStore()
+    for sid in [one, two, twin, root] { try open(sid, in: store) }
+    store.vcsStatus.rootRefs["/p"] = RootRef(branch: "main", kind: .branch)
+    store.newStandaloneTerminal()
+    let contexts = store.flatTabContexts(store.flatTabs())
+    XCTAssertEqual(contexts[one]?.spoken, "p / one")
+    XCTAssertEqual(contexts[twin]?.spoken, "q / one")
+    XCTAssertEqual(contexts[two]?.spoken, "two")
+    XCTAssertEqual(contexts[root]?.spoken, "main")
+    XCTAssertEqual(contexts.count, 4, "a standalone terminal's tab says only its title")
+  }
+
+  /// The names narrow together as tabs crowd, to a floor, and never past their usual size.
+  func testNamesGiveWayAsTabsCrowdButNeverToNothing() {
+    let roomy = TabStripMetrics.flatChipCaps(available: 1200, count: 2)
+    XCTAssertEqual(roomy.title, TabStripMetrics.maxChipTitle)
+    XCTAssertEqual(roomy.context, TabStripMetrics.maxChipContext)
+    let some = TabStripMetrics.flatChipCaps(available: 1200, count: 5)
+    let crowded = TabStripMetrics.flatChipCaps(available: 600, count: 15)
+    XCTAssertLessThan(some.title, roomy.title)
+    XCTAssertLessThan(crowded.title, some.title)
+    XCTAssertEqual(crowded.title + crowded.context, 150, accuracy: 1)
+    XCTAssertEqual(
+      crowded.title, TabStripMetrics.flatChipCaps(available: 600, count: 40).title, "a floor")
+    XCTAssertEqual(
+      TabStripMetrics.flatChipCaps(available: 0, count: 3).title, TabStripMetrics.maxChipTitle,
+      "not measured yet")
+  }
+
+  // MARK: The setting
+
+  /// Value: protects=a new install starts flat, one that has run before keeps grouped tabs, and
+  /// neither is asked twice; fails_when=an update flips an existing install, or a later launch a
+  /// new one; seam=TabGroupingSetting.decideAtLaunch over a throwaway suite.
+  func testANewInstallStartsFlatAndAnExistingOneStaysGrouped() throws {
+    let key = Defaults.Keys.groupTabsByWorkroom.name
+    func decide(_ prepare: (UserDefaults) -> Void = { _ in }) throws -> Bool {
+      let name = "FlatTabsTests.\(UUID().uuidString)"
+      let suite = try XCTUnwrap(UserDefaults(suiteName: name))
+      defer { suite.removePersistentDomain(forName: name) }
+      prepare(suite)
+      TabGroupingSetting.decideAtLaunch(in: suite)
+      let first = suite.bool(forKey: key)
+      // The launch leaves its traces, and the next one decides nothing.
+      suite.set("1.0.0", forKey: Defaults.Keys.lastSeenVersion.name)
+      TabGroupingSetting.decideAtLaunch(in: suite)
+      XCTAssertEqual(suite.bool(forKey: key), first, "decided once")
+      return first
+    }
+    XCTAssertFalse(try decide(), "new")
+    XCTAssertTrue(try decide { $0.set(true, forKey: Defaults.Keys.hasCompletedOnboarding.name) })
+    XCTAssertTrue(try decide { $0.set("1.2.3", forKey: Defaults.Keys.lastSeenVersion.name) })
+    XCTAssertTrue(
+      try decide { $0.set("{{0, 0}, {900, 560}}", forKey: Defaults.Keys.mainWindowFrame.name) })
+    XCTAssertFalse(try decide { $0.set(false, forKey: key) }, "chosen by the user")
+  }
+
+  /// Value: protects=the setting swaps the strip and the bar live, keeping every tab, split and
+  /// focus; fails_when=a strip stays with flat tabs on, or a toggle rebuilds the panes;
+  /// seam=AppStore.showsTabStrips and TerminalPanes state.
+  func testTheSettingSwitchesLiveAndKeepsTheTabsAndSplits() throws {
+    let store = makeStore(flat: false)
+    let a1 = try open(one, in: store)
+    let a = try target(one, in: store)
+    store.terminals.splitTab(a1, on: .right, for: a)
+    let surface = store.terminals.surface(of: a1)
+    let split = store.terminals.splits(for: a)
+    XCTAssertTrue(store.showsTabStrips)
+    for grouped in [false, true, false] {
+      store.tabGrouping.groupsByWorkroom = grouped
+      XCTAssertEqual(store.showsTabStrips, grouped)
+      XCTAssertEqual(store.terminals.splits(for: a), split)
+      XCTAssertTrue(store.terminals.surface(of: a1) === surface)
+    }
+  }
+
+  // MARK: Rendering
+
+  /// Value: protects=a working terminal's titles and progress re-run its own tab, never the bar
+  /// (ADR 0018); fails_when=the bar reads a tab's record; seam=FlatTabBar hosted over AppStore.
+  func testABusyTerminalDoesNotReRunTheBar() async throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    try open(two, in: store)
+    let surface = try XCTUnwrap(store.terminals.surface(of: a1))
+    let (window, view) = hostInWindow(
+      FlatTabBar()
+        .environmentObject(store)
+        .environmentObject(store.projectStore)
+        .environmentObject(store.runCommand)
+        .environmentObject(store.notifications)
+        .environmentObject(store.vcsStatus)
+        .themeTokensRoot()
+        .frame(width: 900, height: 40),
+      size: NSSize(width: 900, height: 40))
+    defer { window.close() }
+    try await render(view)
+    XCTAssertGreaterThan(FlatTabBar.bodyPasses, 0, "the bar rendered")
+    FlatTabBar.bodyPasses = 0
+
+    try await agentStartsWorking(on: surface)
+    try await render(view)
+    XCTAssertTrue(store.terminals.isRunning(forTargetID: try target(one, in: store).id))
+    XCTAssertEqual(FlatTabBar.bodyPasses, 0, "a terminal's progress re-ran the whole bar")
+
+    try open(two, in: store)
+    try await render(view)
+    XCTAssertGreaterThan(FlatTabBar.bodyPasses, 0, "a new tab does re-run it")
+  }
+}

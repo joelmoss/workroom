@@ -93,6 +93,11 @@ struct WorkroomApp: App {
       UITestFixture.endLiveDaemonWhenTheAppExits()
     #endif
 
+    // Flat or grouped tabs, for an install that hasn't chosen (#1005). Before any window reads it,
+    // and before this launch writes what tells a new install from an old one. A test process says
+    // which it wants instead.
+    if !AppEnvironment.current.isTestProcess { TabGroupingSetting.decideAtLaunch() }
+
     // The app's services, chosen once (ADR 0022): every window's `AppStore`, and the views under
     // it, use these. Before any store is built.
     #if DEBUG

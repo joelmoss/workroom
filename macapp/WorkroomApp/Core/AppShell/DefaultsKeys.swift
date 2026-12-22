@@ -300,6 +300,12 @@ extension Defaults.Keys {
   /// (`TitlebarContextMenu`); app-wide, so every window follows it live.
   static let showTitleBarTabs = Key<Bool>("showTitleBarTabs", default: true, suite: .app)
 
+  /// Whether the title bar has a tab per workroom, with its own tabs in a strip above its panes, or
+  /// every tab in one row (#1005). Shown as "Group tabs by workroom" in Settings; app-wide, read
+  /// through `TabGroupingSetting`. Nil only until the first launch decides (`decideAtLaunch`): off
+  /// for a new install, on for one that has run before.
+  static let groupTabsByWorkroom = Key<Bool?>("groupTabsByWorkroom", suite: .app)
+
   /// Re-even a split's dividers whenever a pane is added to or removed from it (issue #126). On by
   /// default: a third pane otherwise lands at a quarter width, and removing one leaves the survivors
   /// budgeted for a pane that's gone. Only dividers along the axis of the pane that joined or left

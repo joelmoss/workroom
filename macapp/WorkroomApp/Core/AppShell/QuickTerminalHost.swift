@@ -122,7 +122,9 @@ final class QuickTerminalHost: PaneHost, PaneNotifierHost, PaneDropZoneHost {
     // No navigation history, workroom split or selection to follow a content change, a pane count
     // or a surface focus. Its saved layout follows `paneWillChange`, which every pane change sends.
     // And no inspector to follow a folder change: the Quick Terminal never feeds one (#803).
-    case .tabContentChanged, .paneCountChanged, .surfaceFocused, .cwdChanged, .commandFinished:
+    // Nor has its strip an order apart from its layout's (#1005).
+    case .tabContentChanged, .paneCountChanged, .surfaceFocused, .cwdChanged, .commandFinished,
+      .tabPlaced, .tabReplaced:
       break
     // Pop-out panes (issue #172), as a window's store opens and closes them.
     case .paneDetached(_, let tabID, let screenPoint, let byDrag):
@@ -163,6 +165,11 @@ final class QuickTerminalHost: PaneHost, PaneNotifierHost, PaneDropZoneHost {
   func ensureInitialTerminal(for target: TerminalTarget) {}
 
   func newTerminal(in target: TerminalTarget) { _ = terminals.addTab(for: target) }
+  /// The panel has no title bar, so its strip and numbering are its own, flat tabs or not.
+  var showsTabStrips: Bool { true }
+  func positionedTabIDs(for target: TerminalTarget) -> [TerminalTab.ID] {
+    terminals.displayedTabIDs(for: target)
+  }
 
   /// Settings ▸ Labs ▸ Agents went off: the panel's Agents tab, if it holds one, closes (#754).
   func agentsLabDidChange(_ on: Bool) {

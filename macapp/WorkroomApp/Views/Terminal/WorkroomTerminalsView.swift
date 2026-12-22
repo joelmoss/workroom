@@ -100,8 +100,9 @@ struct WorkroomTerminalsView: View {
       // adding one, so the strip and its "+" would be redundant. A split member's remove-from-split ✕
       // now lives in its pane title bar (issue #110), drawn by the leaf above this view and present
       // even with zero tabs — so the strip no longer needs to stay alive just to host the ✕.
-      // A standalone terminal's one terminal shows none (`showsTabStrip`).
-      if TerminalPanes.showsTabStrip(tabCount: tabs.count, for: target.id) {
+      // A standalone terminal's one terminal shows none (`showsTabStrip`), nor does any target with
+      // flat tabs on: the title bar has them.
+      if host.showsTabStrips, TerminalPanes.showsTabStrip(tabCount: tabs.count, for: target.id) {
         TerminalTabStrip(
           tabs: tabs, activeID: active?.id, target: target, panes: panes,
           chipPaneDrag: Binding(get: { drop.preview }, set: { drop.preview = $0 }),
@@ -154,9 +155,21 @@ struct WorkroomTerminalsView: View {
     .focusedSceneValue(\.hasTerminal, !tabs.isEmpty && !modals.hasModalPresentation)
     // Drive the Go-menu Previous/Next Terminal Tab items (issue #29) — only meaningful with ≥2 tabs.
     .focusedSceneValue(\.multipleTerminalTabs, tabs.count > 1 && !modals.hasModalPresentation)
-    // Go ▸ Terminal Tab's items (#148): ids only, see `TerminalTabIDsKey`.
-    .focusedSceneValue(
-      \.terminalTabIDs, modals.hasModalPresentation ? [] : tabs.prefix(9).map(\.id))
+    .modifier(PositionedTabIDsValue(target: target, modal: modals.hasModalPresentation))
+  }
+}
+
+/// Publishes Go ▸ Terminal Tab's items (#148): ids only, see `TerminalTabIDsKey`. Its own modifier
+/// because with flat tabs on it reads every target's arrangement, which must not re-run the
+/// terminals' view.
+private struct PositionedTabIDsValue: ViewModifier {
+  let target: TerminalTarget
+  let modal: Bool
+  @Environment(\.paneHost) private var host
+
+  func body(content: Content) -> some View {
+    content.focusedSceneValue(
+      \.terminalTabIDs, modal ? [] : Array(host.positionedTabIDs(for: target).prefix(9)))
   }
 }
 

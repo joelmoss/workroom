@@ -525,12 +525,6 @@ struct WorkroomTabBar: View {
     return PointerReorder(index: target, inRow: (row.minY...row.maxY).contains(point.y))
   }
 
-  /// The glyph box inside each trailing button's hover well. **Fixed**, not the symbol's intrinsic
-  /// size: "chevron.down" is wide and short where "plus" is square, so sizing each well off its own
-  /// glyph gave the two side-by-side buttons visibly different wells and different hit areas (the
-  /// chevron's was several points shorter). Both glyphs fit inside 13pt at `.system(size: 11)`.
-  private static let glyphBox: CGFloat = 13
-
   /// The "new workroom" (+) button — raises the New Workroom picker (`requestNewWorkroomPicker`, the
   /// same flag File ▸ New Workroom / ⌘N sets). Styled like the terminal strip's `addTerminalButton`:
   /// a hover-washed rounded glyph. Icon-only, and present even with no tabs open — it and ⌘O are the
@@ -558,26 +552,13 @@ struct WorkroomTabBar: View {
   }
 
   /// One builder for both trailing buttons, so their well and hit area are identical **by
-  /// construction** rather than by two modifier chains that agree today. The glyph is centred in the
-  /// fixed `glyphBox` before the padding, which is what makes the two wells the same size despite the
-  /// symbols not being.
+  /// construction** rather than by two modifier chains that agree today.
   private func glyphButton(
     _ systemName: String, hovering: Bool, help: String, label: String, identifier: String,
     onHover: @escaping (Bool) -> Void, action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
-      Image(systemName: systemName)
-        .font(.system(size: 11))
-        .foregroundStyle(.secondary)
-        .frame(width: Self.glyphBox, height: Self.glyphBox)
-        .padding(4)
-        .background(
-          RoundedRectangle(cornerRadius: 5)
-            .fill(tokens.hover.opacity(hovering ? 1 : 0))
-        )
-        // The whole padded glyph (the hover well's area) is clickable/hoverable, not just the symbol —
-        // the transparent padding wouldn't hit-test on its own.
-        .contentShape(Rectangle())
+      TitleBarGlyph(systemName: systemName, hovering: hovering)
     }
     .buttonStyle(.plain)
     .onHover(perform: onHover)
@@ -585,6 +566,34 @@ struct WorkroomTabBar: View {
     .help(help)
     .accessibilityLabel(label)
     .accessibilityIdentifier(identifier)
+  }
+}
+
+/// The look of a button after the title bar's tabs, grouped or flat: its glyph in a hover well.
+struct TitleBarGlyph: View {
+  let systemName: String
+  let hovering: Bool
+  @Environment(\.themeTokens) private var tokens
+
+  /// The glyph box inside each trailing button's hover well. **Fixed**, not the symbol's intrinsic
+  /// size: "chevron.down" is wide and short where "plus" is square, so sizing each well off its own
+  /// glyph gave the two side-by-side buttons visibly different wells and different hit areas (the
+  /// chevron's was several points shorter). Both glyphs fit inside 13pt at `.system(size: 11)`.
+  private static let glyphBox: CGFloat = 13
+
+  var body: some View {
+    Image(systemName: systemName)
+      .font(.system(size: 11))
+      .foregroundStyle(.secondary)
+      .frame(width: Self.glyphBox, height: Self.glyphBox)
+      .padding(4)
+      .background(
+        RoundedRectangle(cornerRadius: 5)
+          .fill(tokens.hover.opacity(hovering ? 1 : 0))
+      )
+      // The whole padded glyph (the hover well's area) is clickable/hoverable, not just the symbol —
+      // the transparent padding wouldn't hit-test on its own.
+      .contentShape(Rectangle())
   }
 }
 

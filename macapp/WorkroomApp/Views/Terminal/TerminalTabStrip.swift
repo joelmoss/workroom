@@ -203,7 +203,9 @@ struct TerminalTabStrip: View {
             get: { codingAgentPopoverTab == tab.id },
             set: { if !$0 { codingAgentPopoverTab = nil } })
         ) {
-          codingAgentPopover(for: tab)
+          TabDiagnosisPopover(tabID: tab.id, target: target, panes: panes) {
+            codingAgentPopoverTab = nil
+          }
         }
         .onHover { inside in
           if inside { hoveredTab = tab.id } else if hoveredTab == tab.id { hoveredTab = nil }
@@ -434,25 +436,34 @@ struct TerminalTabStrip: View {
     TabStripSeparators.atEdge(
       of: tabs.last?.id, active: activeID, hovered: hoveredTab, groupOf: groupOf)
   }
+}
 
-  /// The ✦ agent popover for a tab (inline presentation): the diagnosis + its actions, off the grid.
-  @ViewBuilder private func codingAgentPopover(for tab: TerminalTab) -> some View {
-    if let state = codingAgentManager.banners[tab.id] {
+/// A tab's ✦ agent popover (inline presentation): the diagnosis + its actions, off the grid.
+struct TabDiagnosisPopover: View {
+  let tabID: TerminalTab.ID
+  let target: TerminalTarget
+  let panes: TerminalPanes
+  let close: () -> Void
+  @Environment(\.paneHost) private var host
+  @EnvironmentObject private var codingAgentManager: TerminalCodingAgentManager
+
+  var body: some View {
+    if let state = codingAgentManager.banners[tabID] {
       TerminalCodingAgentBanner(
         state: state,
-        onDiagnose: { codingAgentManager.diagnose(tab: tab.id, target: target.id) },
+        onDiagnose: { codingAgentManager.diagnose(tab: tabID, target: target.id) },
         onInsertFix: { fix in
-          panes.surface(of: tab.id)?.sendText(fix)
-          codingAgentPopoverTab = nil
+          panes.surface(of: tabID)?.sendText(fix)
+          close()
         },
         onInvestigate: {
-          host.investigate(state, in: target, surface: panes.surface(of: tab.id))
-          codingAgentManager.dismiss(tab: tab.id)
-          codingAgentPopoverTab = nil
+          host.investigate(state, in: target, surface: panes.surface(of: tabID))
+          codingAgentManager.dismiss(tab: tabID)
+          close()
         },
         onDismiss: {
-          codingAgentManager.dismiss(tab: tab.id)
-          codingAgentPopoverTab = nil
+          codingAgentManager.dismiss(tab: tabID)
+          close()
         }
       )
       .frame(width: 360)
@@ -461,9 +472,10 @@ struct TerminalTabStrip: View {
 }
 
 /// A single terminal tab chip: its title, a close button shown on hover, and the active/hover/
-/// activity/dragging styling. Purely presentational — the strip wraps it with the hover, tap, and
-/// drag gestures, since those drive (and read) the strip's shared drag state.
-private struct TerminalTabChip: View {
+/// activity/dragging styling. Purely presentational — the strip, or the title bar with flat tabs
+/// on (`FlatTabBar`), wraps it with the hover, tap, and drag gestures, since those drive (and read)
+/// its shared drag state.
+struct TerminalTabChip: View {
   /// The run-command state shown as a leading chip icon — only the dedicated run tab has one (#7).
   /// `failed` (issue #79) renders a distinct glyph + colour, not just a red tint, so it stays legible
   /// for red/green colourblind users (the running/stopped play glyph vs the failed octagon).
@@ -494,6 +506,12 @@ private struct TerminalTabChip: View {
   /// A file tab whose file changed or went on disk (#897): changed puts a warning glyph in the
   /// dot's place; both say so in the tooltip.
   var disk: FileDocument.Disk? = nil
+  /// Where it lives, after its title: among other workrooms' tabs in the title bar (#1005), never
+  /// in a target's own strip.
+  var context: OpenTabsTabContext? = nil
+  /// The most room the title and `context` take, less where tabs crowd the title bar.
+  var maxTitle = TabStripMetrics.maxChipTitle
+  var maxContext = TabStripMetrics.maxChipContext
   let onClose: () -> Void
 
   /// What the tooltip and VoiceOver add for `disk`.
@@ -542,6 +560,7 @@ private struct TerminalTabChip: View {
   /// budget on a clean build.
   private func chipAccessibilityLabel(_ title: String) -> String {
     var parts = [title]
+    if let context { parts.append(context.spoken) }
     if isPoppedOut { parts.append(PoppedOutMark.label) }
     if hasUnsavedChanges { parts.append("Unsaved changes") }
     if let diskNote { parts.append(diskNote) }
@@ -569,7 +588,8 @@ private struct TerminalTabChip: View {
     // Hovering the chip anywhere says it, not only over the unsaved dot (#896).
     let unsaved = hasUnsavedChanges ? ["Unsaved changes"] : []
     let disk = diskNote.map { [$0] } ?? []
-    return ([tab.filePath ?? tab.content.fullTitle(title)] + unsaved + disk + statusLines)
+    let place = context.map { [$0.spoken] } ?? []
+    return ([tab.filePath ?? tab.content.fullTitle(title)] + place + unsaved + disk + statusLines)
       .joined(separator: "\n")
   }
 
@@ -692,7 +712,18 @@ private struct TerminalTabChip: View {
           // terminal title) tail-truncates with an ellipsis instead of stretching the chip
           // arbitrarily wide; the full title rides in the chip's `.help` tooltip below. A short
           // title stays tight (leading alignment, Text sizes to its ideal width up to the cap).
-          .frame(maxWidth: TabStripMetrics.maxChipTitle, alignment: .leading)
+          .frame(maxWidth: maxTitle, alignment: .leading)
+      }
+      // Smaller and fainter than the title, and capped apart from it, so neither name takes the
+      // other's room and the marks before them always show.
+      if let context {
+        Text(context.spoken)
+          .font(.caption)
+          .foregroundStyle(tokens.fgMuted)
+          .lineLimit(1)
+          .truncationMode(.middle)
+          .frame(maxWidth: maxContext, alignment: .leading)
+          .accessibilityHidden(true)
       }
       // The Agents tab counts the coding agents waiting on the user (#754), read in its own leaf.
       if tab.content.agentsState != nil {

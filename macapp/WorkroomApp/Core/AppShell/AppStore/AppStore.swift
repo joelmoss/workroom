@@ -213,6 +213,7 @@ final class AppStore: ObservableObject {
     // where the switcher just took you — ⌥Tab would flip to the same place forever. Recency means
     // "where did the user end up", which is equally true of a ⌘[ replay.
     SwitcherRecency.shared.recordWorkroom(store: self, sid: selectedTargetID)
+    recordShownTab()
     // Record the new location for back/forward (issue #26), unless we're replaying history.
     if !isNavigatingHistory { recordCurrentLocation() }
     // Freshen the newly-selected workroom's status (incl. CI) — debounced so arrow-key
@@ -243,6 +244,13 @@ final class AppStore: ObservableObject {
       // the dialog up would ask about a workroom the user is no longer looking at.
       if modals.pendingRemoteConfirm != nil { modals.pendingRemoteConfirm = nil }
     }
+  }
+
+  /// Going to a target uses the tab it shows. Its focus didn't move, so `setFocused` records
+  /// nothing, and the tab last used in the window would be read as one in the target just left.
+  func recordShownTab() {
+    guard let id = selectedTargetID?.targetID else { return }
+    terminals.recency.recordPane(arrivingTab ?? terminals.focusedTabID(forTargetID: id))
   }
 
   /// True while the selected target has ≥1 open tab. The inspector (History / Changes / Pull
@@ -308,10 +316,24 @@ final class AppStore: ObservableObject {
   var workroomTabOrder: [TerminalTarget.ID] =
     Defaults[.workroomTabOrder].compactMap(TargetID.init(encoded:))
   {
+    willSet { commitFlatTabOrder() }
     didSet {
       if persistsSidebarPrefs { Defaults[.workroomTabOrder] = workroomTabOrder.map(\.encoded) }
     }
   }
+  /// The order of this window's flat tabs (#1005, `AppStore+FlatTabs`), saved with its layout. Nil
+  /// until flat tabs are first on here: they then start from the grouped order.
+  var flatTabOrder: FlatTabOrder?
+  /// Whether `commitFlatTabOrder` waits: a restore puts its tabs in their places itself.
+  @ObservationIgnored var holdsFlatTabOrder = false
+  /// Whether tabs are grouped by workroom or flat. The app's setting; a test gives its own.
+  @ObservationIgnored var tabGrouping = TabGroupingSetting.shared
+  /// The flat tab a closing tab hands the keyboard to, from before it goes (`closeDestination`)
+  /// until `.tabsRemoved` goes there.
+  @ObservationIgnored private var flatTabLanding: FlatTabItem?
+  /// The tab the selection is moving to with its target, which is the one the user is using, not
+  /// the target's last (`applyLocation`).
+  @ObservationIgnored var arrivingTab: TerminalTab.ID?
   /// Whether the projects sidebar column is visible. The single source of truth for showing the
   /// custom `SidebarColumn` *and* the View ▸ Projects checkmark — a bare AppKit `toggleSidebar` has no
   /// state a menu checkmark can bind to, so it could never show a tick. Persisted to
@@ -400,6 +422,7 @@ final class AppStore: ObservableObject {
   /// `AppStore+WorkroomSplit.swift`, over the shared `PaneSplitGroups` rules; stale leaves resolve
   /// away in `resolvedSplitLeaves(of:)`, so it's self-healing. See that file for the transforms.
   var workroomSplitGroups = PaneSplitGroups<SidebarID>() {
+    willSet { commitFlatTabOrder() }
     didSet { markSessionDirty() }
   }
   /// `workroomSplitGroups`' trees, for the readers (and the restore and fixture writers) that want
@@ -1054,6 +1077,15 @@ final class AppStore: ObservableObject {
     // `handleTerminalEvent` (eng review D8).
     terminals.onEvent = { [weak self] event in self?.handleTerminalEvent(event) }
     terminals.focusHost = self
+    terminals.layoutWillChange = { [weak self] in self?.commitFlatTabOrder() }
+    terminals.closeDestination = { [weak self] tabID, targetID in
+      guard let self, let next = self.flatCloseSuccessor(of: tabID, in: targetID),
+        let tab = next.tabID
+      else { return nil }
+      if next.target.id == targetID { return .tab(tab) }
+      self.flatTabLanding = next
+      return .anotherTarget
+    }
     // Any terminal moves anywhere, from its right-click menu too (#660).
     terminals.moveToWorkroomChoices = { [weak self] tabID, target in
       self?.paneMoveChoices(tabID, of: target) ?? []
@@ -1181,6 +1213,13 @@ final class AppStore: ObservableObject {
     case .tabsRemoved(let targetID, let ids):
       // Handed to another target of this window in place: the tabs are still here.
       guard !self.isMovingTerminalsInPlace else { return }
+      self.pruneFlatTabOrderSoon()
+      // With flat tabs the window has already chosen the tab to go to, maybe in another workroom.
+      // Before the split tidy-up below, which would otherwise move the selection for itself.
+      if let landing = self.flatTabLanding {
+        self.flatTabLanding = nil
+        self.applyLocation(target: landing.sid, tab: landing.tabID, recordHistory: true)
+      }
       // A selected terminal outside any project closing with its row hands the selection back to
       // the previous place, read before the prune and the row going take it away.
       let successor = self.closeSuccessor(of: targetID, closing: Set(ids))
@@ -1223,6 +1262,10 @@ final class AppStore: ObservableObject {
       self.refreshSelectionHasTabs()
       // A closed pane's waiting requests stop counting.
       WindowRegistry.shared.recomputeBadge()
+    case .tabPlaced(let tab, let anchor):
+      flatTabPlaced(tab, after: anchor)
+    case .tabReplaced(let old, let new):
+      flatTabOrder?.replace(.tab(old), with: .tab(new))
     // A click into a co-displayed split pane's terminal focuses that workroom (issue #23 follow-up),
     // so commands target it. History-suppressed (the routing method) — glancing between panes isn't
     // navigation.
@@ -2726,6 +2769,9 @@ final class AppStore: ObservableObject {
   func replacePane(_ old: SidebarID, with new: SidebarID) {
     if selectedTargetID == old { withHistorySuppressed { selectedTargetID = new } }
     workroomSplits = workroomSplits.map { $0.contains(old) ? $0.replacingLeaf(old, with: new) : $0 }
+    if let old = old.targetID, let new = new.targetID {
+      flatTabOrder?.replace(.creating(old), with: .creating(new))
+    }
   }
 
   /// Reaps a single terminal target's in-app surface and clears all the per-target state
@@ -2956,7 +3002,13 @@ final class AppStore: ObservableObject {
 
   /// Focus the terminal tab at `index` (0-based, left-to-right across solo + split panes) in the
   /// selected target (⌘1…⌘9). No-ops if there's no tab at that position.
+  /// With flat tabs on, the tab at that place in the title bar, whichever target it belongs to.
   func focusTerminalTab(at index: Int) {
+    if showsFlatTabs {
+      let shown = flatTabs()
+      if shown.indices.contains(index) { selectFlatTab(shown[index]) }
+      return
+    }
     guard let target = selectedTarget else { return }
     let tabs = terminals.tabs(for: target)
     guard tabs.indices.contains(index) else { return }

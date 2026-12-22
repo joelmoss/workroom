@@ -1,0 +1,40 @@
+import Defaults
+import Foundation
+import Observation
+
+/// Whether the title bar groups tabs by workroom (grouped tabs) or shows every tab in one row (flat
+/// tabs, #1005): Settings ▸ Appearance's Group tabs by workroom, one choice for every window. Kept
+/// in `Defaults[.groupTabsByWorkroom]`, read once: an observed object, so a change re-renders each
+/// window at once, which a `@Default` read does not reliably do (`OpenTabsGroupingSetting`).
+@MainActor @Observable
+final class TabGroupingSetting {
+  static let shared = TabGroupingSetting()
+
+  var groupsByWorkroom: Bool {
+    didSet {
+      if groupsByWorkroom != oldValue { Defaults[.groupTabsByWorkroom] = groupsByWorkroom }
+    }
+  }
+
+  /// Undecided reads as grouped: only a test process gets this far without `decideAtLaunch`.
+  init(groupsByWorkroom: Bool = Defaults[.groupTabsByWorkroom] ?? true) {
+    self.groupsByWorkroom = groupsByWorkroom
+  }
+
+  /// Chooses for an install that never has, once, before the first window: flat tabs for a new
+  /// one, grouped for one that has run before, whose tabs must not move under it on an update. The
+  /// choice is stored, so nothing later flips it.
+  nonisolated static func decideAtLaunch(in defaults: UserDefaults = .app) {
+    let key = Defaults.Keys.groupTabsByWorkroom.name
+    guard defaults.object(forKey: key) == nil else { return }
+    defaults.set(hasRunBefore(defaults), forKey: key)
+  }
+
+  /// Whether this app has run on this Mac before: it left a preference that every run that got as
+  /// far as a window or the end of onboarding writes.
+  private nonisolated static func hasRunBefore(_ defaults: UserDefaults) -> Bool {
+    defaults.bool(forKey: Defaults.Keys.hasCompletedOnboarding.name)
+      || defaults.string(forKey: Defaults.Keys.lastSeenVersion.name) != nil
+      || defaults.string(forKey: Defaults.Keys.mainWindowFrame.name)?.isEmpty == false
+  }
+}

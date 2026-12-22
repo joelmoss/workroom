@@ -22,6 +22,11 @@ protocol PaneHost: AnyObject, Sendable {
   func newTerminal(in target: TerminalTarget)
   func whenHostLayoutRestored(_ target: TerminalTarget, _ open: @escaping (TerminalTarget) -> Void)
   func togglePaneWindow(_ tabID: TerminalTab.ID, targetID: TerminalTarget.ID)
+  /// Whether a target's tabs show in a strip above its panes: not in a window with flat tabs on,
+  /// whose title bar shows them (#1005).
+  var showsTabStrips: Bool { get }
+  /// The tabs Focus Terminal Tab 1–9 go to, in order, while `target`'s panes are in front.
+  func positionedTabIDs(for target: TerminalTarget) -> [TerminalTab.ID]
 
   // MARK: Closing tabs
 

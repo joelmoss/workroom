@@ -627,15 +627,21 @@ struct WindowSession: Codable, Hashable, Sendable {
   /// tab; such a window comes back with an Agents tab. Never written: the Agents tab is saved as
   /// any tab is (`TabSession.agentsKind`).
   var agentsTab: Bool?
+  /// `AppStore.flatTabOrder` — the order of the window's flat tabs (#1005), over the tabs in
+  /// `targets`. Written only by a window that has shown flat tabs; without it they start from the
+  /// grouped order. Additive: an older build ignores it.
+  var flatTabs: [FlatTabReference]?
 
   init(
     windowKey: String, frame: String? = nil, isKey: Bool = false,
     selectedTargetID: String? = nil, targets: [TargetSession] = [],
     workroomSplits: [LayoutNode<String>] = [], expandedTargets: [String]? = nil,
     unfoldedOpenTargets: [String]? = nil, foldedSelectedTarget: String? = nil,
-    foldedOpenProjects: [String]? = nil, sidebarView: String? = nil, agentsTab: Bool? = nil
+    foldedOpenProjects: [String]? = nil, sidebarView: String? = nil, agentsTab: Bool? = nil,
+    flatTabs: [FlatTabReference]? = nil
   ) {
     self.agentsTab = agentsTab
+    self.flatTabs = flatTabs
     self.windowKey = windowKey
     self.frame = frame
     self.isKey = isKey
@@ -829,6 +835,12 @@ extension WindowSession {
       Array(Set(folded)).sorted().map { String($0.prefix(SessionLimits.maxStringLength)) }
     }
     window.sidebarView = sidebarView.map { String($0.prefix(SessionLimits.maxStringLength)) }
+    // Only places of tabs that are here to restore, each once, which bounds it by the caps above.
+    var places = Set(
+      targets.flatMap { target in
+        target.tabs.map { FlatTabReference(target: target.targetID, key: $0.key) }
+      })
+    window.flatTabs = flatTabs?.filter { places.remove($0) != nil }
     return window
   }
 }
