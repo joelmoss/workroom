@@ -392,8 +392,16 @@ One app window, with its own selection and layout. Windows share projects.
 **Window footer**:
 The strip along the bottom of a window about the whole app, such as every coding agent's usage and notifications; not tied to any pane.
 
+**Grouped tabs**:
+The title bar showing one **workroom tab** per target, with each target's own tabs in a strip above its panes. One of the two ways a window shows its tabs; the other is **flat tabs**.
+_Avoid_: Project mode, project tabs (the grouping is by target, not project)
+
+**Flat tabs**:
+The title bar showing every tab open in the window in one row, whichever target each belongs to, with no strip above any target's panes. Tabs of different targets may sit in any order, and each still belongs to its own target.
+_Avoid_: Ungrouped tabs, unified tab bar, non-project mode
+
 **Workroom tab**:
-A chip in a window's title bar for one target that has terminals open in that window; choosing it selects that target.
+With **grouped tabs**, a chip in a window's title bar for one target that has terminals open in that window; choosing it selects that target. **Flat tabs** have none.
 _Avoid_: Tab (alone), chip
 
 **Open Tabs view**:
