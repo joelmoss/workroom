@@ -74,7 +74,7 @@ A terminal's name is also its session's label, so it is one name everywhere. Eve
 
 #### Terminal groups
 
-A terminal group keeps several terminals with no project together. A window selects it and uses it as it does a workroom, with no branch or worktree behind it; the header above its terminals shows its name. It has one tab in the title bar, with a group icon and its name, and the usual tab strip underneath: <kbd>⌘T</kbd>, <kbd>⌘W</kbd>, splits and <kbd>⌘1</kbd> to <kbd>⌘9</kbd> work inside it as in a workroom. Each window keeps its own terminals in a group. Its row in the **Open Tabs** view lists them under it. Hover the row and click the arrow that takes the place of its icon, or right-click the row and choose **Collapse** or **Expand**, to fold them away or show them again. Selecting the group unfolds it. VoiceOver offers the same as an action on the row. Drag rows to reorder them, as you reorder the title-bar tabs.
+A terminal group keeps several terminals with no project together. A window selects it and uses it as it does a workroom, with no branch or worktree behind it. It has one tab in the title bar, with a group icon and its name, and the usual tab strip underneath: <kbd>⌘T</kbd>, <kbd>⌘W</kbd>, splits and <kbd>⌘1</kbd> to <kbd>⌘9</kbd> work inside it as in a workroom. Each window keeps its own terminals in a group. Its row in the **Open Tabs** view lists them under it. Hover the row and click the arrow that takes the place of its icon, or right-click the row and choose **Collapse** or **Expand**, to fold them away or show them again. Selecting the group unfolds it. VoiceOver offers the same as an action on the row. Drag rows to reorder them, as you reorder the title-bar tabs.
 
 A group is named or unnamed:
 
@@ -97,7 +97,7 @@ What you can drag:
 
 - A terminal: its tab in the tab strip, its pane's title bar, or its row in the sidebar (under a group, the Quick Terminal or a workroom).
 - A standalone terminal: its row or its title-bar tab.
-- A terminal group, meaning all its terminals in order: its row, its title-bar tab, or its title bar above its panes.
+- A terminal group, meaning all its terminals in order: its row, its title-bar tab, or, while it is side by side with another, the title bar above its panes.
 
 A workroom's row or tab doesn't take part. Dragging one reorders, splits the window or moves the workroom to another window, as before.
 

@@ -159,9 +159,9 @@ final class TerminalGroupUITests: XCTestCase {
       .completed, "tab: \(tab.label) / \(tab.value ?? "-")")
   }
 
-  /// The group's row menu names it in New Terminal, and its pane header shows its name where a
-  /// workroom's shows "project / workroom" (#652 critique).
-  func testTheGroupsMenuAndPaneHeaderNameIt() {
+  /// The group's row menu names it in New Terminal (#652 critique). Its tab names it, so its panes
+  /// have no title bar saying so again (#1005).
+  func testTheGroupsMenuNamesItAndItsPanesHaveNoTitleBar() {
     let app = launchedApp()
     let row = element(app, "sidebar.open.workroom.\(group)")
     XCTAssertTrue(row.waitForExistence(timeout: 15))
@@ -173,13 +173,13 @@ final class TerminalGroupUITests: XCTestCase {
     app.typeKey(.escape, modifierFlags: [])
 
     element(app, "workroom.tab.\(group)").click()
-    let header = element(app, "workroom.pane.titlebar")
-    XCTAssertTrue(header.waitForExistence(timeout: 6), "the pane header")
-    let named = NSPredicate(format: "label == %@", "Ops")
-    XCTAssertEqual(
-      XCTWaiter().wait(
-        for: [XCTNSPredicateExpectation(predicate: named, object: header)], timeout: 6),
-      .completed, "the header names the group: \(header.label)")
+    XCTAssertTrue(
+      element(app, "terminal.pane.titlebar").waitForExistence(timeout: 6), "its terminal's pane")
+    XCTAssertFalse(element(app, "workroom.pane.titlebar").exists)
+    let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+    shot.name = "group-solo"
+    shot.lifetime = .keepAlways
+    add(shot)
   }
 
   /// A group terminal's Move to… lists Standalone Terminal and the group it is in, its own place

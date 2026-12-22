@@ -1,3 +1,4 @@
+import WorkroomDomain
 import XCTest
 
 @testable import Workroom
@@ -56,18 +57,32 @@ final class WorkroomPaneToolbarPresentationTests: XCTestCase {
   }
 
   /// "Close all tabs in this workroom" moved here from the terminal tab strip's toolbar when issue #150
-  /// emptied it. It is the one control gated on NOTHING: it needs no owning project (it acts on this
+  /// emptied it. Every workroom and root has it: it needs no owning project (it acts on this
   /// target's tabs) or directory, because tabs live in `TerminalPanes`.
   ///
   /// The missing case is the load-bearing one. A missing target withholds `WorkroomTerminalsView`, so
   /// its tab strip, its chip context menu and its `focusedSceneValue(\.hasTerminal)` all go with it —
   /// leaving File ▸ Close All Tabs disabled and this button the only way to close sessions the
   /// vanished directory stranded.
-  func testCloseAllIsNeverGated() {
+  func testAWorkroomAlwaysHasCloseAll() {
     XCTAssertTrue(controls().closeAll)
     XCTAssertTrue(controls(projectPath: nil).closeAll)
     XCTAssertTrue(controls(multi: true).closeAll)
     XCTAssertTrue(controls(opensTerminals: false).closeAll)
+  }
+
+  /// A terminal group's tab names it and closes all of it, so on its own it has no title bar, and in
+  /// a split only the way out.
+  func testATerminalGroupHasATitleBarOnlyInASplitAndNoCloseAll() {
+    let group = SidebarID.terminalGroup(UUID())
+    XCTAssertFalse(WorkroomSplitTitlePresentation.showsTitleBar(sid: group, multi: false))
+    XCTAssertTrue(WorkroomSplitTitlePresentation.showsTitleBar(sid: group, multi: true))
+    let workroom = SidebarID.workroom(project: "/a", name: "one")
+    XCTAssertTrue(WorkroomSplitTitlePresentation.showsTitleBar(sid: workroom, multi: false))
+    XCTAssertEqual(
+      WorkroomPaneToolbarPresentation.controls(
+        opensTerminals: true, projectPath: nil, isWorkroom: false, multi: true, isCreating: false),
+      .init(run: false, closeAll: false, removeFromSplit: true))
   }
 
   /// The ✕ is the one control that is genuinely split-only: a solo pane has no group to leave. It is
