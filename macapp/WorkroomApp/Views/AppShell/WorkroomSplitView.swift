@@ -209,6 +209,18 @@ enum WorkroomSplitTitlePresentation {
   /// Whether the title bar leads with the house or workroom glyph. A standalone terminal or a
   /// terminal group is neither a root nor a workroom, so its name stands alone.
   static func showsGlyph(sid: SidebarID) -> Bool { !sid.isInTerminalsSection }
+
+  /// Whether the pane has a title bar at all. A standalone terminal never does: its row and its
+  /// pane's own bar name it, and in a split that bar carries its way out (`removeFromWorkroomSplit`).
+  /// A terminal group's has nothing to say on its own, its tab naming it already and it having no
+  /// run command; in a split it says which side this is, moves it and takes it out.
+  static func showsTitleBar(sid: SidebarID, multi: Bool) -> Bool {
+    switch sid {
+    case .standalone: false
+    case .terminalGroup: multi
+    default: true
+    }
+  }
 }
 
 /// One workroom pane: a title bar naming the workroom and carrying its own actions, above the full
@@ -244,7 +256,8 @@ private struct WorkroomPaneLeaf: View {
     // This mirrors `PaneLeafView`, which keeps its content in one slot and expresses the `multiPane`
     // chrome as always-mounted overlays (issue #3).
     //
-    // Since issue #139 every workroom has the title bar; only a create's bare pane (#483) goes
+    // Since issue #139 every workroom has the title bar; a create's bare pane (#483), a standalone
+    // terminal and a terminal group on its own (`WorkroomSplitTitlePresentation.showsTitleBar`) go
     // without, as an optional sibling, so the content's slot never moves. The hazard of the same
     // shape that remains is the missing-directory choice, which is why `TargetTerminalDetail` owns it
     // as a ZStack sibling rather than this view branching on it.
@@ -253,12 +266,13 @@ private struct WorkroomPaneLeaf: View {
       // *which* member this is and offers the way back out of the group. A create's pane is bare
       // (#483): its checklist names it, and it has no ✕ or menu to close it by while it runs. The
       // bar is a sibling above the content, so the content keeps its one structural slot.
-      // A standalone terminal goes without one too: its row and its pane's own bar name it, and in
-      // a split that bar carries its way out (`removeFromWorkroomSplit`).
       if store.lifecycle.creationRun(forTargetID: target.id) == nil,
-        !target.id.isStandaloneTerminal
+        WorkroomSplitTitlePresentation.showsTitleBar(sid: sid, multi: multi)
       {
         titleBar
+      } else if case .terminalGroup = sid, store.showsTabStrips {
+        // Its tab strip is at the card's top, clear of the card's border.
+        Color.clear.frame(height: 4)
       }
       // One unconditional slot. The "Directory not found" state and the withheld-during-setup state
       // both live INSIDE `TargetTerminalDetail`'s own ZStack, so nothing here ever swaps branches.
@@ -410,7 +424,7 @@ private struct WorkroomPaneLeaf: View {
   private var toolbarControls: WorkroomPaneToolbarPresentation.Controls {
     WorkroomPaneToolbarPresentation.controls(
       opensTerminals: target.opensTerminals, projectPath: projectPath,
-      multi: multi,
+      isWorkroom: !sid.isInTerminalsSection, multi: multi,
       // The same predicate `startRunCommand` guards on, so the button and the action can't disagree
       // about whether a run could start (issue #171).
       isCreating: store.lifecycle.isRunBlocked(target.id))
@@ -509,7 +523,7 @@ enum WorkroomPaneToolbarPresentation {
 
   /// Remote workrooms can run commands on their host whenever they can open terminals.
   static func controls(
-    opensTerminals: Bool, projectPath: String?, multi: Bool,
+    opensTerminals: Bool, projectPath: String?, isWorkroom: Bool = true, multi: Bool,
     isCreating: Bool
   ) -> Controls {
     // Run is deliberately NOT gated on a configured command: the button is always there for a present
@@ -529,11 +543,14 @@ enum WorkroomPaneToolbarPresentation {
     // menu and `focusedSceneValue(\.hasTerminal)` with it — so File ▸ Close All Tabs is disabled too.
     // This button is then the only bulk-close left. Ungated it is harmless where there is nothing to
     // close, which is already true of a present workroom with no tabs.
-    return Controls(run: run, closeAll: true, removeFromSplit: multi)
+    //
+    // Not a terminal group's: closing its tab closes them all, whatever its panes show.
+    return Controls(run: run, closeAll: isWorkroom, removeFromSplit: multi)
   }
 }
 
-/// The header atop **every** workroom pane (issue #110 for split members, issue #139 for all of them):
+/// The header atop a workroom's pane (issue #110 for split members, issue #139 for all of them), and a
+/// terminal group's in a split (`WorkroomSplitTitlePresentation.showsTitleBar`):
 /// a leading identity glyph, the `project / workroom` label (matching the tab chip's format), and a
 /// trailing toolbar carrying this workroom's own actions — run/stop/restart, and (for a
 /// real split member) the remove-from-split ✕. It spans the pane's full width and, together with the
@@ -549,7 +566,7 @@ private struct WorkroomPaneTitleBar: View {
   /// The project name, derived (with `workroomName`) by the leaf — which needs it for the close prompt
   /// anyway, so deriving it a second time here would be two copies of one format to keep in step.
   let projectLabel: String
-  /// False for a standalone terminal or a terminal group: its name alone, no house or cube.
+  /// False for a terminal group: its name alone, no house or cube.
   let showsGlyph: Bool
   let workroomName: String?
   let focused: Bool
@@ -565,16 +582,8 @@ private struct WorkroomPaneTitleBar: View {
   let onClose: () -> Void
   let onCloseAll: () -> Void
 
-  /// The close-all button's name: a standalone terminal or a terminal group isn't a workroom.
-  private var closeAllLabel: String {
-    showsGlyph ? "Close all tabs in this workroom" : "Close all tabs"
-  }
-
-  /// What this pane is, for its remove-from-split button: a workroom, a standalone terminal or a
-  /// terminal group.
-  private var paneNoun: String {
-    showsGlyph ? "workroom" : target.id.isStandaloneTerminal ? "terminal" : "terminal group"
-  }
+  /// What this pane is, for its remove-from-split button: a workroom or a terminal group.
+  private var paneNoun: String { showsGlyph ? "workroom" : "terminal group" }
 
   /// The animation for this bar's focus fade — nil while the group is changing shape, so a member
   /// closing lands instantly. One decision, shared with the terminal panes.
@@ -639,8 +648,8 @@ private struct WorkroomPaneTitleBar: View {
           // Shares `PaneToolbarButton` with the detail-panel title bar below this one, so both bars'
           // buttons carry the same hover well and the same tooltip tracking.
           PaneToolbarButton(
-            systemImage: "xmark.square", help: closeAllLabel,
-            accessibilityLabel: closeAllLabel,
+            systemImage: "xmark.square", help: "Close all tabs in this workroom",
+            accessibilityLabel: "Close all tabs in this workroom",
             identifier: "workroom.pane.closeAll", action: onCloseAll)
         }
         if controls.removeFromSplit {

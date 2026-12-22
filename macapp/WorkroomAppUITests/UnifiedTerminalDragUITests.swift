@@ -190,23 +190,24 @@ final class UnifiedTerminalDragUITests: XCTestCase {
 
     // Over the Open list the tab lifts its row (#819), and the list opens the gaps an Open row's
     // drag does: over a row's top or bottom edge the gap opens there and the row slides away from
-    // the pointer. Ops is the first row, level with the strip, so the drag comes onto it from the
-    // side: kept level with Ops's middle all the way, it is onto Ops from the moment it is over
-    // the list, and no gap opens. (From the tab's own middle it comes on over Ops's top edge,
-    // where the gap opens above Ops and the drop makes a standalone terminal there.)
-    let tab = paneTabs(app)[0]
-    drag(tab, fromDY: level(of: tab, with: opsRow), onto: opsRow, hold: 0.8)
+    // the pointer. So the drag starts on the pane's title bar, which lifts the same row as its tab
+    // and is level with Ops, the first row: kept level with Ops's middle all the way, it is onto
+    // Ops from the moment it is over the list, and no gap opens. (From the tab, a little higher, it
+    // comes on over Ops's top edge, where the gap opens above Ops and the drop makes a standalone
+    // terminal there.)
+    let bar = element(app, "terminal.pane.titlebar")
+    drag(bar, fromDY: level(of: bar, with: opsRow), onto: opsRow, hold: 0.8)
 
     XCTAssertTrue(waitFor { self.groupRows(app) == 1 }, "Dev, emptied, goes")
     XCTAssertTrue(waitFor { self.opsTerminals(app) == 3 }, "Ops has its terminal")
   }
 
-  /// The normalized height in `tab` level with `row`'s middle, from which a drag to the row stays
-  /// on its middle: the strip must be level with the row.
-  private func level(of tab: XCUIElement, with row: XCUIElement) -> CGFloat {
-    let (from, to) = (tab.frame, row.frame)
+  /// The normalized height in `bar` level with `row`'s middle, from which a drag to the row stays
+  /// on its middle: the bar must be level with the row.
+  private func level(of bar: XCUIElement, with row: XCUIElement) -> CGFloat {
+    let (from, to) = (bar.frame, row.frame)
     XCTAssertTrue(
-      from.minY < to.midY && to.midY < from.maxY, "the strip is level with the row: \(from) \(to)")
+      from.minY < to.midY && to.midY < from.maxY, "the bar is level with the row: \(from) \(to)")
     return (to.midY - from.minY) / from.height
   }
 
@@ -240,16 +241,25 @@ final class UnifiedTerminalDragUITests: XCTestCase {
     XCTAssertTrue(waitFor { self.opsTerminals(app) == 3 }, "Ops has its terminal")
   }
 
-  /// Value: protects=a group's title bar dropped on another group's title-bar tab merges into it;
-  /// fails_when=the title bar only splits or moves the window; why_new=#652 unify; seam=the real
-  /// title bar drag; no_claim=order
+  /// Value: protects=a group's title bar, which it has in a split, dropped on another group's
+  /// title-bar tab merges into it; fails_when=the title bar only splits or moves the window;
+  /// why_new=#652 unify; seam=the real title bar drag; no_claim=order
   func testAGroupsTitleBarDroppedOnAnotherGroupsTabMerges() {
     let app = launchedApp()
     let opsTab = element(app, "workroom.tab.\(ops)")
     XCTAssertTrue(opsTab.waitForExistence(timeout: 15))
     select(app, dev, tabs: 1)
     let bar = element(app, "workroom.pane.titlebar")
-    XCTAssertTrue(bar.waitForExistence(timeout: 5))
+    XCTAssertFalse(bar.exists, "none on its own")
+    drag(
+      element(app, "workroom.tab.\(standalone)"), onto: element(app, "workroom.pane"), dx: 0.9,
+      hold: 0.8)
+    XCTAssertTrue(bar.waitForExistence(timeout: 5), "one in a split")
+    XCTAssertFalse(app.buttons["workroom.pane.closeAll"].exists, "with no Close All")
+    let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+    shot.name = "group-split"
+    shot.lifetime = .keepAlways
+    add(shot)
 
     drag(bar, onto: opsTab, hold: 0.8)
 
@@ -398,15 +408,12 @@ final class UnifiedTerminalDragUITests: XCTestCase {
     let (opsTabs, devTabs) = showBothGroupsTerminals(app)
     guard opsTabs.count == 2, let moving = devTabs.first else { return XCTFail("rows") }
 
-    // Into the list level with Ops's row, which lifts Dev's terminal's row (#819): past Ops's
-    // lower edge the gap opens under Ops, Ops's terminals sliding down a row, and from there it
+    // Into the list by Ops's row, which lifts Dev's terminal's row (#819): past Ops's lower edge
+    // the gap opens under Ops, Ops's terminals sliding down a row, and from there it
     // follows the pointer as an Open row's does. Ops's second terminal then shows a row lower
     // than it is now: let go on its upper half there, the gap is between Ops's two.
     let tab = paneTabs(app)[0]
-    let opsRow = element(app, "sidebar.open.workroom.\(ops)")
-    drag(
-      tab, fromDY: level(of: tab, with: opsRow), onto: element(app, opsTabs[1]), dy: 1.2,
-      hold: 0.5)
+    drag(tab, onto: element(app, opsTabs[1]), dy: 1.2, hold: 0.5)
 
     XCTAssertTrue(
       waitFor { self.tabRowIDs(app, of: self.ops) == [opsTabs[0], moving, opsTabs[1]] },
