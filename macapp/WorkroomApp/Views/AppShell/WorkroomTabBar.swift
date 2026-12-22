@@ -68,8 +68,6 @@ struct WorkroomTabBar: View {
   /// Which show or hide set `controlsFlipAnimation`, so only the latest one clears it.
   @State private var controlsFlipGeneration = 0
   @State private var hoveredID: SidebarID?
-  @State private var addHovering = false
-  @State private var openHovering = false
 
   // Drag-to-reorder: the order is frozen during a drag (the dragged chip follows the cursor, the rest
   // slide aside to open a gap), committed once on drop — mirrors `TerminalTabStrip`.
@@ -530,50 +528,46 @@ struct WorkroomTabBar: View {
   /// a hover-washed rounded glyph. Icon-only, and present even with no tabs open — it and ⌘O are the
   /// mouse route to a first workroom in a fresh window.
   private var addWorkroomButton: some View {
-    glyphButton(
-      "plus", hovering: addHovering,
-      help: "New workroom" + Shortcuts.shared.table.hint(for: .newWorkroom), label: "New workroom",
-      identifier: "NewWorkroom",
-      onHover: { addHovering = $0 },
-      action: { store.raiseWorkroomPicker(.new) })
+    TitleBarButton("plus", label: "New workroom", shortcut: .newWorkroom, identifier: "NewWorkroom")
+    { store.raiseWorkroomPicker(.new) }
   }
 
   /// The "open workroom" button — raises the Open Workroom picker (`requestOpenWorkroomPicker`, the
   /// same flag File ▸ Open workroom… / ⌘O sets). Sits just left of the "+" and shares its exact
   /// size/style (a hover-washed rounded glyph).
   private var openWorkroomButton: some View {
-    glyphButton(
-      "chevron.down", hovering: openHovering,
-      help: "Open workroom" + Shortcuts.shared.table.hint(for: .openWorkroom),
-      label: "Open workroom",
-      identifier: "OpenWorkroom",
-      onHover: { openHovering = $0 },
-      action: { store.raiseWorkroomPicker(.open) })
-  }
-
-  /// One builder for both trailing buttons, so their well and hit area are identical **by
-  /// construction** rather than by two modifier chains that agree today.
-  private func glyphButton(
-    _ systemName: String, hovering: Bool, help: String, label: String, identifier: String,
-    onHover: @escaping (Bool) -> Void, action: @escaping () -> Void
-  ) -> some View {
-    Button(action: action) {
-      TitleBarGlyph(systemName: systemName, hovering: hovering)
-    }
-    .buttonStyle(.plain)
-    .onHover(perform: onHover)
-    .padding(.leading, 2)
-    .help(help)
-    .accessibilityLabel(label)
-    .accessibilityIdentifier(identifier)
+    TitleBarButton(
+      "chevron.down", label: "Open workroom", shortcut: .openWorkroom, identifier: "OpenWorkroom"
+    ) { store.raiseWorkroomPicker(.open) }
   }
 }
 
-/// The look of a button after the title bar's tabs, grouped or flat: its glyph in a hover well.
-struct TitleBarGlyph: View {
+/// A button after the title bar's tabs, grouped or flat: its glyph in a hover well. One view for
+/// them all, so their wells and hit areas are identical **by construction** rather than by modifier
+/// chains that agree today.
+struct TitleBarButton: View {
   let systemName: String
-  let hovering: Bool
+  /// Marks the glyph with a small plus, for making one of what it shows.
+  let adds: Bool
+  let label: String
+  let shortcut: ShortcutAction
+  let identifier: String
+  let action: () -> Void
+
+  @State private var hovering = false
   @Environment(\.themeTokens) private var tokens
+
+  init(
+    _ systemName: String, adds: Bool = false, label: String, shortcut: ShortcutAction,
+    identifier: String, action: @escaping () -> Void
+  ) {
+    self.systemName = systemName
+    self.adds = adds
+    self.label = label
+    self.shortcut = shortcut
+    self.identifier = identifier
+    self.action = action
+  }
 
   /// The glyph box inside each trailing button's hover well. **Fixed**, not the symbol's intrinsic
   /// size: "chevron.down" is wide and short where "plus" is square, so sizing each well off its own
@@ -582,8 +576,32 @@ struct TitleBarGlyph: View {
   private static let glyphBox: CGFloat = 13
 
   var body: some View {
+    Button(action: action) { well }
+      .buttonStyle(.plain)
+      .onHover { hovering = $0 }
+      .padding(.leading, 2)
+      .help(label + Shortcuts.shared.table.hint(for: shortcut))
+      .accessibilityLabel(label)
+      .accessibilityIdentifier(identifier)
+  }
+
+  private var glyph: some View {
     Image(systemName: systemName)
       .font(.system(size: 11))
+      .overlay(alignment: .bottomTrailing) {
+        if adds {
+          // The plus sits in a gap cut from the glyph, as the system's own badged symbols have.
+          Image(systemName: "plus")
+            .font(.system(size: 6, weight: .heavy))
+            .background { Circle().frame(width: 9, height: 9).blendMode(.destinationOut) }
+            .offset(x: 2, y: 1)
+        }
+      }
+      .compositingGroup()
+  }
+
+  private var well: some View {
+    glyph
       .foregroundStyle(.secondary)
       .frame(width: Self.glyphBox, height: Self.glyphBox)
       .padding(4)

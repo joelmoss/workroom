@@ -100,15 +100,25 @@ final class FlatTabsUITests: XCTestCase {
       leaveBar(app)
       XCTAssertTrue(wait { last.isSelected }, "\(size): the last is chosen")
       XCTAssertTrue(plus.isHittable, "\(size): the new-terminal button stays")
-      XCTAssertTrue(element(app, "FlatTabs.workrooms").isHittable, "\(size): so does the menu")
       shoot(app, "flat-\(size)-last")
+      // Each workroom button is there beside a full row, and opens its own picker.
+      for (button, picker) in [
+        ("OpenWorkroom", "openWorkroom.filter"), ("NewWorkroom", "newWorkroom.filter"),
+      ] {
+        XCTAssertTrue(element(app, button).isHittable, "\(size): \(button) stays")
+        element(app, button).click()
+        let shown = element(app, picker)
+        XCTAssertTrue(shown.waitForExistence(timeout: 5), "\(size): \(button) opens \(picker)")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(shown.waitForNonExistence(timeout: 5), "\(size): \(picker) closes")
+      }
       app.terminate()
     }
   }
 
-  /// "+" opens a terminal in the selected workroom, beside its others; the menu names both workroom
-  /// pickers; and a tab dragged along the bar lands where it is let go, still its workroom's.
-  func testTheButtonsAndADragAlongTheBar() {
+  /// "+" opens a terminal in the selected workroom, beside its others, and a tab dragged along the
+  /// bar lands where it is let go, still its workroom's.
+  func testANewTerminalAndADragAlongTheBar() {
     let app = launch(
       frame: "{{0, 40}, {1500, 800}}",
       ["-WorkroomUITestWorkroomCount", "3", "-WorkroomUITestStandaloneTerminals", "1"])
@@ -129,11 +139,6 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertTrue(wait { bar.element(boundBy: 3).isSelected }, "it moved two places")
     XCTAssertEqual(bar.element(boundBy: 3).label, label, "and is its own workroom's still")
     shoot(app, "flat-dragged")
-
-    element(app, "FlatTabs.workrooms").click()
-    XCTAssertTrue(app.menuItems["New Workroom…"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.menuItems["Open Workroom…"].exists)
-    shoot(app, "flat-menu")
   }
 
   /// Side by side workrooms have no strips either, their tabs together in the bar, and the setting
@@ -170,7 +175,6 @@ final class FlatTabsUITests: XCTestCase {
   func testGroupedTabsForComparison() {
     let app = launch(flat: false, frame: "{{0, 40}, {1500, 800}}", many)
     XCTAssertTrue(wait { self.tabs(app).count >= 1 })
-    XCTAssertFalse(element(app, "FlatTabs.workrooms").exists)
     shoot(app, "grouped")
   }
 }

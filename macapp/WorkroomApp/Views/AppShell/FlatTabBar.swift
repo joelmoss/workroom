@@ -26,8 +26,6 @@ struct FlatTabBar: View {
   @State private var drag = TabReorderDrag<FlatTabSlot>()
   /// Where the bar and its tabs are, for telling a right-click on a tab from one beside it.
   @State private var places = Places()
-  @State private var addHovering = false
-  @State private var workroomsHovering = false
   /// The room the bar has, in steps, so a window resize re-runs it only as the names' room changes.
   @State private var width: CGFloat = 0
   /// The last tab clicked, so a second click soon after keeps a preview tab open, as on a strip.
@@ -195,39 +193,24 @@ struct FlatTabBar: View {
 
   // MARK: The buttons
 
-  /// "+" is a new terminal, as ⌘T, now that the tabs here are terminals; the workroom pickers,
-  /// which the grouped bar has as buttons, are named in the menu beside it.
+  /// "+" is a new terminal, as ⌘T, now that the tabs here are terminals. The workroom pickers keep
+  /// the grouped bar's buttons, New workroom under the workroom's own glyph as "+" is taken.
   private var trailingControls: some View {
     HStack(spacing: tabSpacing) {
-      Button {
-        store.newTerminalInSelectedTarget()
-      } label: {
-        TitleBarGlyph(systemName: "plus", hovering: addHovering)
-      }
-      .buttonStyle(.plain)
-      .onHover { addHovering = $0 }
-      .padding(.leading, 2)
-      .help("New terminal" + Shortcuts.shared.table.hint(for: .newTerminal))
-      .accessibilityLabel("New terminal")
-      .accessibilityIdentifier("NewTerminal")
+      TitleBarButton(
+        "plus", label: "New terminal", shortcut: .newTerminal, identifier: "NewTerminal"
+      ) { store.newTerminalInSelectedTarget() }
       if store.sidebarHasContent {
-        Menu {
-          Button("Open Workroom…") { store.raiseWorkroomPicker(.open) }
-            .accessibilityIdentifier("OpenWorkroom")
-          if !projectStore.projects.isEmpty {
-            Button("New Workroom…") { store.raiseWorkroomPicker(.new) }
-              .accessibilityIdentifier("NewWorkroom")
-          }
-        } label: {
-          TitleBarGlyph(systemName: "chevron.down", hovering: workroomsHovering)
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .onHover { workroomsHovering = $0 }
-        .help("Open or create a workroom")
-        .accessibilityLabel("Workrooms")
-        .accessibilityIdentifier("FlatTabs.workrooms")
+        TitleBarButton(
+          "chevron.down", label: "Open workroom", shortcut: .openWorkroom,
+          identifier: "OpenWorkroom"
+        ) { store.raiseWorkroomPicker(.open) }
+      }
+      if !projectStore.projects.isEmpty {
+        TitleBarButton(
+          "cube", adds: true, label: "New workroom", shortcut: .newWorkroom,
+          identifier: "NewWorkroom"
+        ) { store.raiseWorkroomPicker(.new) }
       }
     }
     .fixedSize()
