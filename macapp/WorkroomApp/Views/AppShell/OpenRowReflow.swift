@@ -42,6 +42,7 @@ struct OpenRowShape: Equatable {
 ///
 /// With flat tabs on and no grouping (`isFlat`, #1005) every row is one tab of the title bar's, and
 /// a lifted one lands between any two of them: a reorder, never a move into the workroom around it.
+/// Another target's row's middle half is onto it (`liftedY`), which moves the terminal there.
 ///
 /// A drag that started outside the list (a strip or title-bar tab) lifts its row as it comes over
 /// the list; a tab whose workroom is folded is in `items` as a placeholder, which `measured`, the
@@ -346,8 +347,7 @@ struct OpenRowReflow: Equatable {
   /// row the gap goes before it while the pointer is in its upper half and after it in its lower
   /// half (lifting a workroom, after another workroom's tabs too), so a row the gap passes slides
   /// under a pointer that is then in the gap: no row flickers back. `holds`: the pointer is onto a row
-  /// that takes the drop (or refuses it), which shows that instead of moving the gap. No row of a
-  /// flat list does.
+  /// that takes the drop (or refuses it), which shows that instead of moving the gap.
   mutating func pointer(at y: CGFloat?, pitch: CGFloat, holds: Bool = false) {
     guard let y, pitch > 0 else {
       landing = nil
@@ -485,14 +485,21 @@ struct OpenRowReflow: Equatable {
   /// and over another
   /// workroom row's upper quarter (lifting a tab that can leave its workroom) and lower quarter
   /// (that, or one whose tabs it can join), which are gaps: only its middle half is onto it
-  /// (`AppStore.groupBand`).
+  /// (`AppStore.groupBand`). In a flat list that goes for every row of another target.
   func liftedY(for y: CGFloat, pitch: CGFloat) -> CGFloat? {
     guard pitch > 0, y >= 0 else { return y }
     let rows = order
     let slot = Int((y / pitch).rounded(.down))
     guard rows.indices.contains(slot) else { return y }
     let row = rows[slot]
-    if row == dragged || isFlat { return nil }
+    if row == dragged { return nil }
+    if isFlat {
+      let fraction = y / pitch - CGFloat(slot)
+      guard row.owner != dragged.owner, fraction >= 0.25, fraction < 0.75,
+        let was = measuredIndex[row]
+      else { return nil }
+      return y + CGFloat(was - slot) * pitch
+    }
     if case .project = row { return nil }
     if liftsTab, row.owner == dragged.owner { return nil }
     // A workroom row under a header showing tabs it can join only opens a gap; folded, it is a
