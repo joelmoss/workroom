@@ -262,7 +262,7 @@ final class DetachedPaneEnvironmentTests: XCTestCase {
     // The title bar accessory and the workroom tab bar.
     "LeadingTitlebarBar", "TrailingTitlebarBar", "WorkroomTabBar", "WorkroomTabChip", "RunControls",
     // The same bar with flat tabs on (#1005), which only `RootView` shows.
-    "FlatTabBar", "FlatTabChip", "CreatingFlatTab",
+    "FlatTabBar", "FlatTabChip", "CreatingFlatTab", "FlatWaitingTab", "FlatTabWorkroomItems",
     // The workroom menu of the tab chip, split title bar, sidebar row and inspector header.
     "WorkroomMenuAdapter",
     // The sidebar and activity bar.

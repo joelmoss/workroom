@@ -76,11 +76,11 @@ struct MenuStateAdapter: ViewModifier {
           vcsCanPush: remoteState.canPush && store.vcsAllowsRemoteActions && !modal,
           vcsCanPull: remoteState.canPull && store.vcsAllowsRemoteActions && !modal,
           hasRunTerminal: runCommand.hasAnyRunTerminal && !modal,
-          // Go-menu Previous/Next Workroom Tab (issue #29) — only meaningful with ≥2 tabs.
+          // Go-menu Previous/Next Workroom (issue #29) — only meaningful with ≥2 open.
           multipleWorkroomTabs: store.hasMultipleWorkroomTargets && !modal,
-          // Go ▸ Workroom Tab's items, by name, in the bar's order (#148).
+          // Go ▸ Workroom's items, by name, in the bar's order (#148).
           workroomTabTitles: modal
-            ? [] : store.displayedWorkroomTargets().prefix(9).map(\.target.title),
+            ? [] : store.navigableWorkroomTargets().prefix(9).map(\.target.title),
           // Go-menu "Last-Used Workroom" (⌥⇥, issue #132). Counted across every window, so it
           // stays enabled when this window holds the only workroom and another window holds a
           // second one. Observation tracks the other windows' reads too, and they ask only whether

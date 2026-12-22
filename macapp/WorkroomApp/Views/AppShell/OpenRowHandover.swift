@@ -27,6 +27,14 @@ extension OpenRowLift {
   func landInGap(at screen: CGPoint, in store: AppStore) -> Bool {
     guard let reflow = reflow(for: store), isOverList(screen) else { return false }
     switch reflow.dragged {
+    case _ where reflow.isFlat:
+      // A flat tab's place in the title bar, whichever workroom's tabs it is among.
+      guard let index = reflow.movedIndex, let slot = store.flatTabSlot(of: reflow.dragged) else {
+        cancel()
+        return true
+      }
+      store.moveFlatTab(slot, toIndex: index)
+      settle()
     case .workroom where reflow.shape != nil, .project:
       // Grouped: its block's title-bar tabs, or its workroom's beside a sibling.
       guard let move = reflow.titleBarMove else {
@@ -78,7 +86,8 @@ extension OpenRowLift {
     for source: TerminalDragSource, from surface: TerminalDragSession.Surface
   ) -> OpenTabsItem? {
     switch (source, surface) {
-    case (.terminal(let tab, let owner), .paneTabs): return .tab(tab, in: owner)
+    case (.terminal(let tab, let owner), .paneTabs), (.terminal(let tab, let owner), .flatTabs):
+      return .tab(tab, in: owner)
     case (.entry(let sid), .titleBar), (.entry(let sid), .groupTitleBar): return .workroom(sid)
     default: return nil
     }
@@ -121,7 +130,10 @@ extension OpenRowLift {
         of: SidebarOpenWorkroomRow(row: row.model, hovered: false, store: store), store: store)
       (leaves, joinable) = (false, [])
     case .tab(let tab, let owner):
-      guard let tabRow = row.tabs.first(where: { $0.tab.id == tab }) else { return }
+      // A flat list has a row for each tab of its target.
+      guard let tabRow = rows.lazy.flatMap(\.tabs).first(where: { $0.tab.id == tab }) else {
+        return
+      }
       // Measured on its own row, or its folded workroom's, or its folded project's header
       // (`OpenRowReflow.anchor`).
       zone =
@@ -145,7 +157,7 @@ extension OpenRowLift {
     guard let (rowRect, list) = Self.listRow(zone, in: store), list.contains(screen),
       let reflow = OpenRowReflow(
         items: items, dragged: item, leavesWorkroom: leaves, joinable: joinable,
-        measured: measured, shape: shape)
+        measured: measured, shape: shape, isFlat: layout.isFlat)
     else { return }
     // Held by its middle, where the pointer came onto the list.
     start(

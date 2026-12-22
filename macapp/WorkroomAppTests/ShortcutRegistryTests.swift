@@ -221,7 +221,7 @@ final class ShortcutRegistryTests: XCTestCase {
     XCTAssertEqual(table.match(.key("4", .command)), ShortcutMatch(.focusTerminalTab4))
     XCTAssertEqual(ShortcutAction.focusTerminalTab5.terminalTabIndex, 4)
     XCTAssertEqual(ShortcutAction.focusPaneDown.paneDirection, .down)
-    XCTAssertEqual(ShortcutAction.switchToWorkroomTab9.label, "Switch to Workroom Tab 9")
+    XCTAssertEqual(ShortcutAction.switchToWorkroomTab9.label, "Switch to Workroom 9")
   }
 
   func testANewDefaultTheUserAlreadyHoldsStartsUnset() {

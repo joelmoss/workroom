@@ -48,7 +48,8 @@ final class OpenTabsGroupingUITests: XCTestCase {
     let button = element(app, "sidebar.open.groupBy")
     XCTAssertTrue(button.waitForExistence(timeout: 15), "the header's Group by button")
     button.click()
-    let item = app.menuItems[title]
+    // The button's own menu: the menu bar's Go has a Workroom item too.
+    let item = app.windows.menuItems[title]
     XCTAssertTrue(item.waitForExistence(timeout: 5), "Group by offers \(title)")
     item.click()
   }

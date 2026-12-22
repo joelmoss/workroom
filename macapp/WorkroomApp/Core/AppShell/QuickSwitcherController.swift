@@ -26,7 +26,7 @@ final class QuickSwitcherController {
   /// MRU order changes the instant anything is selected, which is exactly what a commit does.
   enum Item {
     case workroom(WorkroomSlot)
-    case pane(TerminalTab)
+    case pane(SwitcherPane)
   }
 
   // MARK: Injected seams (production defaults; tests replace)
@@ -87,10 +87,6 @@ final class QuickSwitcherController {
   private(set) var items: [Item] = []
   /// The window the gesture started in — the commit's "am I already here" reference.
   private weak var originStore: AppStore?
-  /// For a `.panes` session, the workroom whose panes are on the rail, frozen at open. Resolving it
-  /// live off `originStore.selectedTarget` instead let a sidebar click (or a project reload) mid-gesture
-  /// either kill every item or, worse, commit a pane into whatever workroom is selected *now*.
-  private var paneTargetID: SidebarID?
   /// The modifier that must stay held. Released ⇒ commit.
   private var triggerFlags: NSEvent.ModifierFlags = []
   private var observers: [NSObjectProtocol] = []
@@ -157,7 +153,6 @@ final class QuickSwitcherController {
     guard effect != .none else { return false }
     items = frozen
     originStore = store
-    paneTargetID = kind == .panes ? store.selectedTargetID : nil
     triggerFlags =
       Shortcuts.current.binding(for: kind == .workrooms ? .lastUsedWorkroom : .lastUsedPane)?
       .heldModifiers.eventFlags ?? []
@@ -258,7 +253,7 @@ final class QuickSwitcherController {
   private static func sameItem(_ lhs: Item, _ rhs: Item) -> Bool {
     switch (lhs, rhs) {
     case (.workroom(let a), .workroom(let b)): a.id == b.id && a.id != nil
-    case (.pane(let a), .pane(let b)): a.id == b.id
+    case (.pane(let a), .pane(let b)): a.tab.id == b.tab.id
     default: false
     }
   }
@@ -281,18 +276,15 @@ final class QuickSwitcherController {
     case .end(let commit):
       let chosen = commit.flatMap { items.indices.contains($0) ? items[$0] : nil }
       let store = originStore
-      let target = store.flatMap(frozenPaneTarget(in:))
       teardown()
       onEnd?()
-      // `target` was read before `teardown()` cleared it.
-      if let chosen, let store { Self.perform(chosen, from: store, target: target) }
+      if let chosen, let store { Self.perform(chosen, from: store) }
     }
   }
 
   private func teardown() {
     items = []
     originStore = nil
-    paneTargetID = nil
     triggerFlags = []
     pointerAtReveal = nil
     for observer in observers { NotificationCenter.default.removeObserver(observer) }
@@ -379,7 +371,7 @@ final class QuickSwitcherController {
     case .workrooms:
       return QuickSwitcher.workroomSlots(registry: registry, recency: recency).map(Item.workroom)
     case .panes:
-      return QuickSwitcher.paneTabs(in: store, recency: recency).map(Item.pane)
+      return QuickSwitcher.paneSlots(in: store, recency: recency).map(Item.pane)
     }
   }
 
@@ -391,27 +383,14 @@ final class QuickSwitcherController {
     case .workroom(let slot):
       guard let store = slot.store, !store.modals.hasModalPresentation else { return false }
       return store.displayedWorkroomTargets().contains { $0.sid == slot.sid }
-    case .pane(let tab):
-      guard let store = originStore, let target = frozenPaneTarget(in: store) else { return false }
-      return store.terminals.tabs(for: target).contains { $0.id == tab.id }
+    case .pane(let slot): return originStore.map(slot.isAlive(in:)) ?? false
     }
   }
 
-  /// The `.panes` session's workroom, resolved from the id frozen at open.
-  private func frozenPaneTarget(in store: AppStore) -> TerminalTarget? {
-    guard let sid = paneTargetID, let target = store.target(for: sid), target.opensTerminals else {
-      return nil
-    }
-    return target
-  }
-
-  /// `target` is the session's frozen workroom, needed only by a pane commit.
-  private static func perform(_ item: Item, from store: AppStore, target: TerminalTarget?) {
+  private static func perform(_ item: Item, from store: AppStore) {
     switch item {
     case .workroom(let slot): QuickSwitcher.commit(slot, from: store)
-    case .pane(let tab):
-      guard let target else { return }
-      QuickSwitcher.commit(pane: tab.id, in: store, target: target)
+    case .pane(let slot): QuickSwitcher.commit(slot, in: store)
     }
   }
 }

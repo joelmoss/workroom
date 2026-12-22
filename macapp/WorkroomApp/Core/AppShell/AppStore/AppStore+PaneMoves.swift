@@ -271,12 +271,20 @@ extension AppStore {
   func paneDragMoved(_ tabID: TerminalTab.ID, of target: TerminalTarget, to screenPoint: CGPoint?)
     -> Bool
   {
+    paneDragMoved(tabID, of: target, to: screenPoint, from: .paneTabs)
+  }
+
+  /// `paneDragMoved` for a drag from `surface`: a pane's handle, or its flat tab (#1005).
+  func paneDragMoved(
+    _ tabID: TerminalTab.ID, of target: TerminalTarget, to screenPoint: CGPoint?,
+    from surface: TerminalDragSession.Surface
+  ) -> Bool {
     guard let screenPoint, let owner = target.id.sidebarID else {
       terminalDrag.cancel()
       showPaneDragRefusing(false)
       return false
     }
-    let accepts = terminalDrag.moved(.terminal(tabID, of: owner), from: .paneTabs, to: screenPoint)
+    let accepts = terminalDrag.moved(.terminal(tabID, of: owner), from: surface, to: screenPoint)
     let refusing = !accepts && refusesPaneDrag(at: screenPoint)
     showPaneDragRefusing(refusing)
     return accepts || refusing
@@ -288,8 +296,16 @@ extension AppStore {
   func paneDragEnded(_ tabID: TerminalTab.ID, of target: TerminalTarget, at screenPoint: CGPoint)
     -> Bool
   {
+    paneDragEnded(tabID, of: target, at: screenPoint, from: .paneTabs)
+  }
+
+  /// `paneDragEnded` for a drag from `surface`.
+  func paneDragEnded(
+    _ tabID: TerminalTab.ID, of target: TerminalTarget, at screenPoint: CGPoint,
+    from surface: TerminalDragSession.Surface
+  ) -> Bool {
     if let owner = target.id.sidebarID, terminalDrag.source != .terminal(tabID, of: owner) {
-      terminalDrag.moved(.terminal(tabID, of: owner), from: .paneTabs, to: screenPoint)
+      terminalDrag.moved(.terminal(tabID, of: owner), from: surface, to: screenPoint)
     }
     let refusing = refusesPaneDrag(at: screenPoint)
     showPaneDragRefusing(false)

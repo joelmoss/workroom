@@ -237,7 +237,7 @@ final class KeyboardShortcutsSettingsUITests: XCTestCase {
     XCTAssertTrue(
       app.menuItems["WRTABNAME"].waitForExistence(timeout: 5),
       "the tab is listed by the title its program set")
-    XCTAssertTrue(go.menuItems["Workroom Tab"].exists)
+    XCTAssertTrue(go.menuItems["Workroom"].exists)
     for direction in ["Left", "Right", "Up", "Down"] {
       XCTAssertTrue(go.menuItems["Focus Pane \(direction)"].exists, "Focus Pane \(direction)")
     }

@@ -33,8 +33,12 @@ protocol NotifyingHost: AnyObject {
   /// "fix-auth": the workroom `targetID` is, or its project for a root, as the typing marker names
   /// where a sender's tab is (#696). Nil for a target the host can't name.
   func targetName(_ targetID: TerminalTarget.ID) -> String?
+  /// Tab `id`'s place in the title bar's flat tabs, from 1, which ⌘1–9 count there (#1005). Nil where
+  /// they count its strip's.
+  func flatTabNumber(ofTab id: TerminalTab.ID) -> Int?
 }
 
 extension NotifyingHost {
   func targetName(_ targetID: TerminalTarget.ID) -> String? { nil }
+  func flatTabNumber(ofTab id: TerminalTab.ID) -> Int? { nil }
 }

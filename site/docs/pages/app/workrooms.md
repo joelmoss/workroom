@@ -85,19 +85,19 @@ You can also right-click a workroom in the sidebar and choose **Open (split righ
 
 | To do this | Use |
 | --- | --- |
-| Switch to the 1st to 9th workroom tab | <kbd>⌥⌘1</kbd> to <kbd>⌥⌘9</kbd> |
-| Step through workroom tabs | <kbd>⇧⌥⌘→</kbd> and <kbd>⇧⌥⌘←</kbd> (**Go ▸ Next Workroom Tab** and **Previous Workroom Tab**) |
+| Switch to the 1st to 9th workroom <!-- stable --> | <kbd>⌥⌘1</kbd> to <kbd>⌥⌘9</kbd> |
+| Step through open workrooms <!-- stable --> | <kbd>⇧⌥⌘→</kbd> and <kbd>⇧⌥⌘←</kbd> (**Go ▸ Next Workroom** and **Previous Workroom**, called **Next Workroom Tab** and **Previous Workroom Tab** in the stable release) |
 | Flip to the workroom you used last | <kbd>⌥Tab</kbd> (**Go ▸ Last-Used Workroom**) |
 | Go back and forward through where you have been | <kbd>⌘[</kbd> and <kbd>⌘]</kbd> |
 | Jump to a terminal that needs you | <kbd>⇧⌘M</kbd> (see [Notifications](notifications.md)) |
 
-Open workrooms also appear as tabs in a bar across the top of the window. Drag a tab to reorder it.
+Open workrooms also appear as tabs in a bar across the top of the window. Drag a tab to reorder it. Nightly only. A new install shows [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row) there instead, each naming its workroom.
 
 ### The workroom switcher
 
 Hold <kbd>⌥</kbd> and press <kbd>Tab</kbd>. A quick tap flips to the workroom you were in before. If you keep the key held, or press <kbd>Tab</kbd> again, a rail of cards appears, ordered by how recently you used each workroom. Press <kbd>Tab</kbd> or the arrow keys to move along the rail, and release <kbd>⌥</kbd> to switch. You can also click a card. <kbd>Esc</kbd> cancels.
 
-The switcher steps through workrooms in every window. <kbd>⌃Tab</kbd> does the same for the panes of the current workroom.
+The switcher steps through workrooms in every window. <kbd>⌃Tab</kbd> does the same for the panes of the current workroom, or for every pane in the window with [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row).
 
 ## Label a workroom
 

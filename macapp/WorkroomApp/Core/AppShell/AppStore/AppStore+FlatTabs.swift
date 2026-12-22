@@ -39,18 +39,24 @@ extension AppStore {
   /// a group's name, with the project's before it where two of them would read alike. A standalone
   /// terminal's tab says nothing more than its title.
   func flatTabContexts(_ items: [FlatTabItem]) -> [SidebarID: OpenTabsTabContext] {
+    flatTabContexts(of: items.map { ($0.sid, $0.target) })
+  }
+
+  private func flatTabContexts(of targets: [(sid: SidebarID, target: TerminalTarget)])
+    -> [SidebarID: OpenTabsTabContext]
+  {
     var names: [SidebarID: (project: String?, name: String)] = [:]
-    for item in items where names[item.sid] == nil {
-      switch item.sid {
+    for (sid, target) in targets where names[sid] == nil {
+      switch sid {
       // Its presentation reads its terminal's live title, so it isn't asked for one.
       case .standalone, .project, .creation: continue
-      case .terminalGroup: names[item.sid] = (nil, item.target.title)
+      case .terminalGroup: names[sid] = (nil, target.title)
       case .root(let path):
-        names[item.sid] = (
+        names[sid] = (
           (path as NSString).lastPathComponent, vcsStatus.rootPresentation(for: path).label
         )
       case .workroom(let path, let name):
-        names[item.sid] = (
+        names[sid] = (
           (path as NSString).lastPathComponent, displayName(forWorkroom: name, inProject: path)
         )
       }
@@ -59,6 +65,34 @@ extension AppStore {
     return names.mapValues { project, name in
       OpenTabsTabContext(project: uses[name, default: 0] > 1 ? project : nil, name: .text(name))
     }
+  }
+
+  /// Which of `items` are split together, for the bar's brackets and what a move may do.
+  func flatTabSplits(_ items: [FlatTabItem]) -> FlatTabSplits {
+    var splits = FlatTabSplits()
+    let workroomSplitOf = workroomSplitGroupIndices()
+    var terminalSplitOf: [TerminalTab.ID: Int] = [:]
+    var seen: Set<SidebarID> = []
+    var count = 0
+    for item in items {
+      if seen.insert(item.sid).inserted {
+        for group in terminals.splitGroups(item.target.id).groups {
+          for tab in group.tabIDs { terminalSplitOf[tab] = count }
+          count += 1
+        }
+      }
+      splits.workroom[item.slot] = workroomSplitOf[item.sid]
+      splits.terminal[item.slot] = item.tabID.flatMap { terminalSplitOf[$0] }
+    }
+    return splits
+  }
+
+  /// What `target` is called where an action on its tabs has to say whose they are: the name on its
+  /// flat tabs. Nil with grouped tabs, whose strips hold one target's, and for a standalone
+  /// terminal, which is one tab.
+  func tabScopeName(for target: TerminalTarget) -> String? {
+    guard showsFlatTabs, let sid = target.id.sidebarID else { return nil }
+    return flatTabContexts(of: displayedWorkroomTargets())[sid]?.spoken
   }
 
   // MARK: Choosing and moving
@@ -71,18 +105,76 @@ extension AppStore {
     }
   }
 
-  /// Move flat tab `slot` to `index` in the bar, as a drag along it does. A tab in a terminal split
-  /// takes the split with it. Whose tab it is never changes.
+  /// The next flat tab, or the one before, wrapping at the ends (⌥⌘→ and ⌥⌘←). From a workroom with
+  /// no tab it comes in at the end the arrow points to, as `cycleWorkroomTab` does. Whether it moved.
+  func cycleFlatTab(forward: Bool) -> Bool {
+    let shown = flatTabs()
+    guard !shown.isEmpty else { return false }
+    guard let current = shown.firstIndex(where: { $0.slot == selectedFlatTab }) else {
+      selectFlatTab(forward ? shown[shown.count - 1] : shown[0])
+      return true
+    }
+    guard shown.count > 1 else { return false }
+    selectFlatTab(
+      shown[Self.wrapped(index: current, by: forward ? 1 : -1, count: shown.count)])
+    return true
+  }
+
+  /// The targets the workroom shortcuts go through (⌥⌘1–9, ⇧⌥⌘→ and ⇧⌥⌘←): with flat tabs on, by
+  /// where the first tab of each is.
+  func navigableWorkroomTargets() -> [(sid: SidebarID, target: TerminalTarget)] {
+    guard showsFlatTabs else { return displayedWorkroomTargets() }
+    var seen: Set<SidebarID> = []
+    return flatTabs().compactMap { seen.insert($0.sid).inserted ? ($0.sid, $0.target) : nil }
+  }
+
+  /// The place in the bar ⌘1–9 count to tab `id`, from 1. Nil with grouped tabs, where its strip's
+  /// place is what they count.
+  func flatTabNumber(ofTab id: TerminalTab.ID) -> Int? {
+    guard showsFlatTabs else { return nil }
+    return flatTabs().firstIndex { $0.tabID == id }.map { $0 + 1 }
+  }
+
+  /// Move flat tab `slot` to `index` in the bar, as near as its splits allow (`FlatTabReorder`).
+  /// Whose tab it is never changes.
   func moveFlatTab(_ slot: FlatTabSlot, toIndex index: Int) {
     let shown = flatTabs()
-    guard let item = shown.first(where: { $0.slot == slot }) else { return }
+    guard shown.indices.contains(index), let reorder = reorder(slot, in: shown) else { return }
+    arrangeFlatTabs(reorder.order(toIndex: index, of: slot))
+  }
+
+  /// Move flat tab `slot` one place along the bar, as VoiceOver's Move Left and Move Right do.
+  func stepFlatTab(_ slot: FlatTabSlot, forward: Bool) {
+    guard let order = reorder(slot, in: flatTabs())?.order(steppingForward: forward) else { return }
+    arrangeFlatTabs(order)
+  }
+
+  private func reorder(_ slot: FlatTabSlot, in shown: [FlatTabItem]) -> FlatTabReorder? {
+    FlatTabReorder(slot, in: shown.map(\.slot), splits: flatTabSplits(shown))
+  }
+
+  /// Puts the bar's tabs in `order`, which a `FlatTabReorder` made.
+  func arrangeFlatTabs(_ order: [FlatTabSlot]) {
     commitFlatTabOrder()
-    var run: [FlatTabSlot] = []
-    if case .tab(let id) = slot {
-      run = terminals.split(containing: id, for: item.target)?.tabIDs.map(FlatTabSlot.tab) ?? []
-    }
-    flatTabOrder?.move(slot, with: run, toIndex: index, of: shown.map(\.slot))
+    flatTabOrder?.arrange(order)
     markSessionDirty()
+  }
+
+  /// Flat tab `item` let go on the panes of workroom `sid`, another than its own: the two show side
+  /// by side with the tab in front, still in its own workroom. One step in the history.
+  func splitWorkroom(
+    droppingFlatTab item: FlatTabItem, beside sid: SidebarID, edge: PaneEdge,
+    destinationRect: CGRect
+  ) {
+    var split = false
+    withHistorySuppressed {
+      // The tab dropped is the one this visit uses, not the one its workroom had in front.
+      arrivingTab = item.tabID
+      split = insertWorkroomSplit(
+        item.sid, beside: sid, edge: edge, destinationRect: destinationRect)
+      arrivingTab = nil
+    }
+    if split { applyLocation(target: item.sid, tab: item.tabID, recordHistory: true) }
   }
 
   // MARK: Keeping the order
@@ -243,9 +335,22 @@ extension AppStore {
   var showsTabStrips: Bool { tabGrouping.groupsByWorkroom }
 
   /// The tabs Focus Terminal Tab 1–9 go to, for Go ▸ Terminal Tab: with flat tabs on, the title
-  /// bar's, whichever `target`'s panes ask.
-  func positionedTabIDs(for target: TerminalTarget) -> [TerminalTab.ID] {
-    showsFlatTabs ? flatTabs().compactMap(\.tabID) : terminals.displayedTabIDs(for: target)
+  /// bar's, whichever `target`'s panes ask, nil in the place of a workroom being created.
+  func positionedTabIDs(for target: TerminalTarget) -> [TerminalTab.ID?] {
+    showsFlatTabs
+      ? flatTabs().map(\.tabID) : terminals.displayedTabIDs(for: target).map(Optional.some)
+  }
+
+  /// `ids`' names for Go ▸ Terminal Tab, read without observing them, since a title changes at a
+  /// spinner's rate. With flat tabs on each says its workroom, as the title bar does.
+  func positionedTabTitles(_ ids: [TerminalTab.ID?]) -> [String] {
+    let scopes = showsFlatTabs ? flatTabContexts(of: displayedWorkroomTargets()) : [:]
+    return ids.map { id in
+      guard let id else { return "New Workroom" }
+      let title = terminals.untrackedTitle(ofTab: id) ?? "Terminal"
+      let scope = terminals.targetID(ofTab: id)?.sidebarID.flatMap { scopes[$0]?.spoken }
+      return scope.map { "\(title) in \($0)" } ?? title
+    }
   }
 }
 

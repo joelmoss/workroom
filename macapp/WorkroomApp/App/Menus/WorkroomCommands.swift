@@ -87,7 +87,7 @@ struct WorkroomCommands: Commands {
   /// The size a file tab zooms from, which says whether Zoom In and Zoom Out can step.
   /// A `@Default`, so a change in Settings re-runs this body.
   @Default(.editorFontSize) private var editorFontSize
-  // Go ▸ Terminal Tab and Workroom Tab list these by name (#148).
+  // Go ▸ Terminal Tab and Workroom list these by name (#148).
   @FocusedValue(\.terminalTabIDs) private var terminalTabIDs
   @FocusedValue(\.workroomTabTitles) private var workroomTabTitles
   /// Opens a new Workroom window (issue #70) — a fresh `WindowSeed` so the window starts blank.
@@ -424,12 +424,13 @@ struct WorkroomCommands: Commands {
 
       // Bulk close (issue #72), no shortcuts. Labelled "Tabs" (not "Terminals") since they act on
       // diff/content tabs too. "Close Other Tabs" needs ≥2 tabs; "Close All Tabs" needs ≥1.
-      Button("Close Other Tabs") {
+      // With flat tabs on they say whose: the title bar shows other workrooms' beside them (#1005).
+      Button("Close Other Tabs\(closeScope)") {
         store?.closeOtherTerminalTabsInSelectedTarget()
       }
       .shortcut(.closeOtherTabs)
       .disabled(!workroomCommandEnabled(multipleTerminalTabs))
-      Button("Close All Tabs") {
+      Button("Close All Tabs\(closeScope)") {
         store?.closeAllTerminalTabsInSelectedTarget()
       }
       .shortcut(.closeAllTabs)
@@ -895,26 +896,26 @@ struct WorkroomCommands: Commands {
         .shortcut(.scrollToBottom)
         .disabled(!workroomCommandEnabled(store?.canScrollFocusedTerminal))
 
-      // Cycle terminal tabs (⌥⌘←/→) and workroom tabs (⇧⌥⌘←/→) (issue #29). The keys are caught by
+      // Cycle terminal tabs (⌥⌘←/→) and workrooms (⇧⌥⌘←/→) (issue #29). The keys are caught by
       // the AppDelegate monitor so they fire before the terminal; shown here for discoverability (the
       // monitor consumes them, so no double-fire — like Room ▸ Run). Disabled when there's nothing
       // to cycle between (≤1 tab).
       Divider()
       Button("Next Terminal Tab") { store?.cycleTerminalTab(forward: true) }
         .shortcut(.nextTerminalTab)
-        .disabled(!workroomCommandEnabled(multipleTerminalTabs))
+        .disabled(!workroomCommandEnabled(multiplePositionedTabs))
       Button("Previous Terminal Tab") { store?.cycleTerminalTab(forward: false) }
         .shortcut(.previousTerminalTab)
-        .disabled(!workroomCommandEnabled(multipleTerminalTabs))
-      Button("Next Workroom Tab") { store?.cycleWorkroomTab(forward: true) }
+        .disabled(!workroomCommandEnabled(multiplePositionedTabs))
+      Button("Next Workroom") { store?.cycleWorkroomTab(forward: true) }
         .shortcut(.nextWorkroomTab)
         .disabled(!workroomCommandEnabled(multipleWorkroomTabs))
-      Button("Previous Workroom Tab") { store?.cycleWorkroomTab(forward: false) }
+      Button("Previous Workroom") { store?.cycleWorkroomTab(forward: false) }
         .shortcut(.previousWorkroomTab)
         .disabled(!workroomCommandEnabled(multipleWorkroomTabs))
 
       // The tabs by position (#148): the key monitor handles the keys first (Focus Terminal Tab and
-      // Switch to Workroom Tab, ⌘1–9 / ⌥⌘1–9 by default), so these items show them and make each
+      // Switch to Workroom, ⌘1–9 / ⌥⌘1–9 by default), so these items show them and make each
       // tab mouse-reachable, named as its chip is.
       Menu("Terminal Tab") {
         ForEach(Array(terminalTabTitles.enumerated()), id: \.offset) { index, title in
@@ -924,7 +925,7 @@ struct WorkroomCommands: Commands {
         }
       }
       .disabled(!workroomCommandEnabled(terminalTabIDs.map { !$0.isEmpty }))
-      Menu("Workroom Tab") {
+      Menu("Workroom") {
         ForEach(Array((workroomTabTitles ?? []).enumerated()), id: \.offset) { index, title in
           Button(title) { _ = store?.focusWorkroomTab(at: index) }
             .shortcut(ShortcutAction.workroomTabs[index])
@@ -964,7 +965,7 @@ struct WorkroomCommands: Commands {
         .disabled(!workroomCommandEnabled(canSwitchWorkrooms))
       Button("Last-Used Pane") { QuickSwitcher.stepFromKeyWindow(.panes) }
         .shortcut(.lastUsedPane)
-        .disabled(!workroomCommandEnabled(multipleTerminalTabs))
+        .disabled(!workroomCommandEnabled(multiplePositionedTabs))
 
       Divider()
 
@@ -1014,7 +1015,19 @@ struct WorkroomCommands: Commands {
   private var terminalTabTitles: [String] {
     _ = MenuBarRefresh.shared.opens
     guard let ids = terminalTabIDs, !ids.isEmpty, let store else { return [] }
-    return ids.compactMap { store.terminals.untrackedTitle(ofTab: $0) }
+    return store.positionedTabTitles(ids)
+  }
+
+  /// Whether the tab shortcuts have more than one tab to go through: the selected workroom's, or
+  /// with flat tabs on the title bar's (`TerminalTabIDsKey`).
+  private var multiplePositionedTabs: Bool? { terminalTabIDs.map { $0.count > 1 } }
+
+  /// " in fix-auth", for the File menu's Close Other Tabs and Close All Tabs with flat tabs on. Read
+  /// as each menu opens, as the titles above are.
+  private var closeScope: String {
+    _ = MenuBarRefresh.shared.opens
+    let name = store.flatMap { store in store.selectedTarget.flatMap(store.tabScopeName(for:)) }
+    return name.map { " in \($0)" } ?? ""
   }
 
   /// Settings ▸ Keyboard Shortcuts (#148), whether the Settings window was open already or not.

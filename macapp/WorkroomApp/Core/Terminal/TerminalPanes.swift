@@ -3756,7 +3756,7 @@ final class TerminalPanes {
   /// it. Nil when no tab here is attached to it.
   func typingPlace(
     ofSession session: UUID
-  ) -> (target: TerminalTarget.ID, tab: Int?, agent: CodingAgent?)? {
+  ) -> (target: TerminalTarget.ID, tab: TerminalTab.ID, place: Int?, agent: CodingAgent?)? {
     for targetID in targets.keys {
       for id in normalizedTabIDs(forTargetID: targetID) {
         guard let state = tabRegistry.record(id)?.terminal, state.sessionID == session else {
@@ -3764,10 +3764,10 @@ final class TerminalPanes {
         }
         // A popped-out pane keeps its strip slot (issue #172), but the user sees and types into it
         // in its own window, so it is named by that.
-        let tab =
+        let place =
           detachedTabIDs.contains(id)
           ? nil : displayedTabIDs(forTargetID: targetID).firstIndex(of: id).map { $0 + 1 }
-        return (targetID, tab, state.activeCodingAgentBackend)
+        return (targetID, id, place, state.activeCodingAgentBackend)
       }
     }
     return nil

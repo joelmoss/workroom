@@ -25,8 +25,12 @@ protocol PaneHost: AnyObject, Sendable {
   /// Whether a target's tabs show in a strip above its panes: not in a window with flat tabs on,
   /// whose title bar shows them (#1005).
   var showsTabStrips: Bool { get }
-  /// The tabs Focus Terminal Tab 1–9 go to, in order, while `target`'s panes are in front.
-  func positionedTabIDs(for target: TerminalTarget) -> [TerminalTab.ID]
+  /// The tabs Focus Terminal Tab 1–9 go to, in order, while `target`'s panes are in front. Nil holds
+  /// the place of a workroom being created, which has none yet.
+  func positionedTabIDs(for target: TerminalTarget) -> [TerminalTab.ID?]
+  /// What Close Others and Close All call `target`, where a window shows more than one target's tabs
+  /// together (#1005). Nil where they say nothing.
+  func tabScopeName(for target: TerminalTarget) -> String?
 
   // MARK: Closing tabs
 
@@ -96,6 +100,10 @@ protocol PaneHost: AnyObject, Sendable {
   var vcsToolWarnings: [VCSToolVersions.ToolWarning] { get }
   func dismissToolWarning(tool: String)
   func notificationSource(forTargetID id: TerminalTarget.ID) -> String
+}
+
+extension PaneHost {
+  func tabScopeName(for target: TerminalTarget) -> String? { nil }
 }
 
 private struct PaneHostKey: EnvironmentKey {

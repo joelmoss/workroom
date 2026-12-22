@@ -40,6 +40,9 @@ struct OpenRowShape: Equatable {
 /// half; between blocks it is a standalone terminal there; a header's lower half, or a workroom
 /// row under one, starts that workroom's tabs.
 ///
+/// With flat tabs on and no grouping (`isFlat`, #1005) every row is one tab of the title bar's, and
+/// a lifted one lands between any two of them: a reorder, never a move into the workroom around it.
+///
 /// A drag that started outside the list (a strip or title-bar tab) lifts its row as it comes over
 /// the list; a tab whose workroom is folded is in `items` as a placeholder, which `measured`, the
 /// list as the drag measured its drop zones, doesn't have.
@@ -90,6 +93,8 @@ struct OpenRowReflow: Equatable {
   let blocks: [SidebarID]
   /// How a grouped list nests its rows; nil grouped by workroom.
   let shape: OpenRowShape?
+  /// The rows are the title bar's flat tabs, one each.
+  let isFlat: Bool
   /// `domain` without the lifted row.
   private let others: [OpenTabsItem]
   /// Each row's index in `measured`.
@@ -106,15 +111,22 @@ struct OpenRowReflow: Equatable {
 
   init?(
     items: [OpenTabsItem], dragged: OpenTabsItem, leavesWorkroom: Bool = false,
-    joinable: Set<SidebarID> = [], measured: [OpenTabsItem]? = nil, shape: OpenRowShape? = nil
+    joinable: Set<SidebarID> = [], measured: [OpenTabsItem]? = nil, shape: OpenRowShape? = nil,
+    isFlat: Bool = false
   ) {
     guard items.contains(dragged) else { return nil }
     self.shape = shape
+    self.isFlat = isFlat
     let blockOf = { (item: OpenTabsItem) in shape?.block[item] ?? item.owner }
     var blocks: [SidebarID] = []
     for item in items where blocks.last != blockOf(item) { blocks.append(blockOf(item)) }
     let owner = dragged.owner
     switch dragged {
+    case _ where isFlat:
+      domain = items
+      hidden = []
+      self.leavesWorkroom = false
+      self.joinable = []
     case .workroom, .project:
       if let shape, shape.nested.contains(dragged) {
         // Among its project's workrooms; its root, which the list keeps first, alone.
@@ -276,6 +288,7 @@ struct OpenRowReflow: Equatable {
     case .among(let landing):
       var leads = others
       leads.insert(dragged, at: min(landing, leads.count))
+      if isFlat { return leads }
       if !liftsTab {
         // Each lead with the rows it heads: its block's, or, under a header, its workroom's.
         let inUnits = Set(leads.map(unit(of:)))
@@ -333,13 +346,24 @@ struct OpenRowReflow: Equatable {
   /// row the gap goes before it while the pointer is in its upper half and after it in its lower
   /// half (lifting a workroom, after another workroom's tabs too), so a row the gap passes slides
   /// under a pointer that is then in the gap: no row flickers back. `holds`: the pointer is onto a row
-  /// that takes the drop (or refuses it), which shows that instead of moving the gap.
+  /// that takes the drop (or refuses it), which shows that instead of moving the gap. No row of a
+  /// flat list does.
   mutating func pointer(at y: CGFloat?, pitch: CGFloat, holds: Bool = false) {
     guard let y, pitch > 0 else {
       landing = nil
       return
     }
     if holds { return }
+    if isFlat {
+      let row = Int((y / pitch).rounded(.down))
+      guard y >= 0, order.indices.contains(row) else {
+        landing = .among(y < 0 ? 0 : others.count)
+        return
+      }
+      guard let index = others.firstIndex(of: order[row]) else { return }
+      landing = .among(y / pitch - CGFloat(row) < 0.5 ? index : index + 1)
+      return
+    }
     if liftsTab {
       return tabPointer(at: y, pitch: pitch)
     }
@@ -468,7 +492,7 @@ struct OpenRowReflow: Equatable {
     let slot = Int((y / pitch).rounded(.down))
     guard rows.indices.contains(slot) else { return y }
     let row = rows[slot]
-    if row == dragged { return nil }
+    if row == dragged || isFlat { return nil }
     if case .project = row { return nil }
     if liftsTab, row.owner == dragged.owner { return nil }
     // A workroom row under a header showing tabs it can join only opens a gap; folded, it is a

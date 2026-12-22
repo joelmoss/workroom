@@ -15,7 +15,7 @@ enum ShortcutGroup: String, CaseIterable, Identifiable, Sendable {
     switch self {
     case .global: "Global"
     case .workrooms: "Projects & Workrooms"
-    case .workroomTabs: "Workroom Tabs"
+    case .workroomTabs: "Switching Workrooms"
     case .terminalTabs: "Terminal Tabs"
     case .panes: "Panes & Splits"
     case .terminal: "In the Terminal"
@@ -67,7 +67,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   // Projects & Workrooms
   case newProject, newWorkroom, newWorkroomSplit, openWorkroom, openWorkroomSplit
   case revealInFinder, editLabel, removeLabel, moveWorkroomToNewWindow, deleteWorkroom
-  // Workroom Tabs
+  // Switching Workrooms. The raw values are saved with the user's own keys, so they stay as they were
+  // when these were named after workroom tabs.
   case switchToWorkroomTab1, switchToWorkroomTab2, switchToWorkroomTab3, switchToWorkroomTab4
   case switchToWorkroomTab5, switchToWorkroomTab6, switchToWorkroomTab7, switchToWorkroomTab8
   case switchToWorkroomTab9
@@ -186,9 +187,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .switchToWorkroomTab1, .switchToWorkroomTab2, .switchToWorkroomTab3, .switchToWorkroomTab4,
       .switchToWorkroomTab5, .switchToWorkroomTab6, .switchToWorkroomTab7, .switchToWorkroomTab8,
       .switchToWorkroomTab9:
-      "Switch to Workroom Tab \(position)"
-    case .nextWorkroomTab: "Next Workroom Tab"
-    case .previousWorkroomTab: "Previous Workroom Tab"
+      "Switch to Workroom \(position)"
+    case .nextWorkroomTab: "Next Workroom"
+    case .previousWorkroomTab: "Previous Workroom"
     case .lastUsedWorkroom: "Last-Used Workroom"
     case .newTerminal: "New Terminal"
     case .newStandaloneTerminal: "New Standalone Terminal"
@@ -287,14 +288,14 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .switchToWorkroomTab1, .switchToWorkroomTab2, .switchToWorkroomTab3, .switchToWorkroomTab4,
       .switchToWorkroomTab5, .switchToWorkroomTab6, .switchToWorkroomTab7, .switchToWorkroomTab8,
       .switchToWorkroomTab9:
-      "Switch to the workroom tab at position \(position)."
-    case .nextWorkroomTab: "Switch to the workroom tab on the right."
-    case .previousWorkroomTab: "Switch to the workroom tab on the left."
+      "Switch to workroom \(position), counted along the title bar."
+    case .nextWorkroomTab: "Switch to the next workroom along the title bar."
+    case .previousWorkroomTab: "Switch to the previous workroom along the title bar."
     case .lastUsedWorkroom: "Step through open workrooms, most recent first. Hold to see them all."
     case .newTerminal: "Open a terminal tab in the selected workroom."
     case .newStandaloneTerminal: "Open a terminal that belongs to no project, with its own row."
     case .closeTab: "Close the focused tab or pane."
-    case .closeOtherTabs: "Close every tab but the focused one."
+    case .closeOtherTabs: "Close the selected workroom's other tabs."
     case .closeAllTabs: "Close every tab in the selected workroom."
     case .focusTerminalTab1, .focusTerminalTab2, .focusTerminalTab3, .focusTerminalTab4,
       .focusTerminalTab5, .focusTerminalTab6, .focusTerminalTab7, .focusTerminalTab8,
@@ -433,7 +434,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case .push: return key("p", [.command, .shift])
     case .pullWithRebase: return key("p", [.command, .option, .shift])
     case .projects: return key("s", [.command, .control])
-    // Beside ⌃⌘S, Show Sidebar: ⌘1 and ⌘2, the obvious keys, are Switch to Workroom Tab 1 and 2.
+    // Beside ⌃⌘S, Show Sidebar: ⌘1 and ⌘2, the obvious keys, are Switch to Workroom 1 and 2.
     case .showOpenView: return key("t", [.command, .control])
     case .showProjectsView: return key("p", [.command, .control])
     case .showAgentsView: return key("a", [.command, .control])
@@ -489,7 +490,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
   /// Empty for an action with no single menu item.
   var menuTitles: [String] {
     switch self {
-    // Go ▸ Terminal Tab and Workroom Tab name their items after the tabs.
+    // Go ▸ Terminal Tab and Workroom name their items after the tabs and workrooms.
     case .focusTerminalTab1, .focusTerminalTab2, .focusTerminalTab3, .focusTerminalTab4,
       .focusTerminalTab5, .focusTerminalTab6, .focusTerminalTab7, .focusTerminalTab8,
       .focusTerminalTab9, .switchToWorkroomTab1, .switchToWorkroomTab2, .switchToWorkroomTab3,
@@ -577,7 +578,7 @@ extension ShortcutAction {
     .focusTerminalTab5, .focusTerminalTab6, .focusTerminalTab7, .focusTerminalTab8,
     .focusTerminalTab9,
   ]
-  /// Switch to Workroom Tab 1–9, in order.
+  /// Switch to Workroom 1–9, in order.
   static let workroomTabs: [ShortcutAction] = [
     .switchToWorkroomTab1, .switchToWorkroomTab2, .switchToWorkroomTab3, .switchToWorkroomTab4,
     .switchToWorkroomTab5, .switchToWorkroomTab6, .switchToWorkroomTab7, .switchToWorkroomTab8,
@@ -590,7 +591,7 @@ extension ShortcutAction {
 
   /// The 0-based tab position a Focus Terminal Tab action is for.
   var terminalTabIndex: Int? { Self.terminalTabs.firstIndex(of: self) }
-  /// The 0-based tab position a Switch to Workroom Tab action is for.
+  /// The 0-based position a Switch to Workroom action is for.
   var workroomTabIndex: Int? { Self.workroomTabs.firstIndex(of: self) }
 
   /// The direction a Focus Pane action moves.

@@ -167,7 +167,7 @@ final class QuickTerminalHost: PaneHost, PaneNotifierHost, PaneDropZoneHost {
   func newTerminal(in target: TerminalTarget) { _ = terminals.addTab(for: target) }
   /// The panel has no title bar, so its strip and numbering are its own, flat tabs or not.
   var showsTabStrips: Bool { true }
-  func positionedTabIDs(for target: TerminalTarget) -> [TerminalTab.ID] {
+  func positionedTabIDs(for target: TerminalTarget) -> [TerminalTab.ID?] {
     terminals.displayedTabIDs(for: target)
   }
 
