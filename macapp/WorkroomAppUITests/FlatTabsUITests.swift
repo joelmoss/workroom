@@ -290,6 +290,32 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertTrue(wait { bar.element(boundBy: 1).isSelected }, names(bar))
   }
 
+  /// In the sidebar's None, a tab let go on the middle of another workroom's row moves there.
+  func testARowDroppedOnAnotherWorkroomsRowMovesThere() {
+    let app = launch(
+      frame: "{{0, 40}, {1500, 800}}",
+      ["-WorkroomUITestWorkroomCount", "2", "-WorkroomUITestTerminalTabs", "2"])
+    let bar = tabs(app)
+    XCTAssertTrue(wait { bar.count == 3 }, names(bar))
+    element(app, "sidebar.open.groupBy").click()
+    app.menuItems["None"].firstMatch.click()
+    let rows = app.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier BEGINSWITH 'sidebar.open.tab.'"))
+    XCTAssertTrue(wait { rows.count == 3 }, "\(rows.count)")
+    // The list animates from one grouping to the other.
+    Thread.sleep(forTimeInterval: 1)
+    // Its workroom is last in its label, after its title, which has the folder it is in.
+    XCTAssertTrue(bar.element(boundBy: 2).label.contains(", uitest-room-2"), names(bar))
+    let last = rows.element(boundBy: 2).coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+    let second = rows.element(boundBy: 1).coordinate(
+      withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+    last.click(forDuration: 0.4, thenDragTo: second, withVelocity: .slow, thenHoldForDuration: 0.6)
+    XCTAssertTrue(
+      wait { bar.allElementsBoundByIndex.allSatisfy { !$0.label.contains(", uitest-room-2") } },
+      names(bar))
+    XCTAssertEqual(bar.count, 3, names(bar))
+  }
+
   /// The grouped look, for comparison with the shots above.
   func testGroupedTabsForComparison() {
     let app = launch(flat: false, frame: "{{0, 40}, {1500, 800}}", many)

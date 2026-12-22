@@ -666,7 +666,7 @@ final class FlatTabsTests: XCTestCase {
       OpenRowReflow(items: items, dragged: .tab(a2, in: one), isFlat: true))
     reflow.pointer(at: 14, pitch: 10)
     XCTAssertEqual(reflow.order, [items[0], items[2], items[1]], "between two workrooms' tabs")
-    XCTAssertNil(reflow.liftedY(for: 4, pitch: 10), "no row takes it")
+    XCTAssertNil(reflow.liftedY(for: 5, pitch: 10), "its own workroom's row only reorders")
     reflow.pointer(at: -1, pitch: 10)
     XCTAssertEqual(reflow.movedIndex, 0)
     store.moveFlatTab(try XCTUnwrap(store.flatTabSlot(of: reflow.dragged)), toIndex: 0)
@@ -677,6 +677,34 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertFalse(store.openTabsLayout(grouping: .workroom).isFlat)
     store.tabGrouping.groupsByWorkroom = true
     XCTAssertFalse(store.openTabsLayout(grouping: .ungrouped).isFlat)
+  }
+
+  /// Let go on the middle of another workroom's row in None, a tab moves there and keeps its place;
+  /// nearer the row's edges it only reorders.
+  func testOntoARowOfNoneMovesTheTerminalAndBetweenRowsReorders() async throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    move(b1, to: 1, in: store)
+    let items = SidebarOpenList.items(of: store.openTabsLayout(grouping: .ungrouped))
+    var reflow = try XCTUnwrap(
+      OpenRowReflow(items: items, dragged: .tab(a2, in: one), isFlat: true))
+    // b1's row, the second of three: 10 to 20.
+    XCTAssertEqual(reflow.liftedY(for: 15, pitch: 10), 15, "its middle is onto it")
+    XCTAssertNil(reflow.liftedY(for: 11, pitch: 10), "its top edge: a gap")
+    XCTAssertNil(reflow.liftedY(for: 19, pitch: 10), "its bottom edge: a gap")
+    reflow.pointer(at: 15, pitch: 10, holds: true)
+    XCTAssertNil(reflow.movedIndex, "no gap opens under it")
+    // Once the gap is above b1, its row shows a row lower than its drop zone was measured.
+    reflow.pointer(at: 11, pitch: 10)
+    XCTAssertEqual(reflow.liftedY(for: 25, pitch: 10), 15)
+
+    let moved = await store.dropTerminals(
+      .terminal(a2, of: one), on: .terminalRow(b1, in: two))
+    XCTAssertTrue(moved)
+    XCTAssertEqual(store.terminals.targetID(ofTab: a2), try target(two, in: store).id)
+    XCTAssertEqual(shown(store), [a1, b1, a2], "where it was in the bar")
   }
 
   // MARK: The setting
