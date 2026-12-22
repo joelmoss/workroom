@@ -1013,12 +1013,8 @@ struct WorkroomCommands: Commands {
   /// time a menu opens, so the names are current when they're seen.
   private var terminalTabTitles: [String] {
     _ = MenuBarRefresh.shared.opens
-    guard let ids = terminalTabIDs, !ids.isEmpty, let target = store?.selectedTarget,
-      let tabs = store?.terminals.tabs(for: target)
-    else { return [] }
-    let titles = Dictionary(
-      tabs.map { ($0.id, $0.untrackedTitle) }, uniquingKeysWith: { first, _ in first })
-    return ids.compactMap { titles[$0] }
+    guard let ids = terminalTabIDs, !ids.isEmpty, let store else { return [] }
+    return ids.compactMap { store.terminals.untrackedTitle(ofTab: $0) }
   }
 
   /// Settings ▸ Keyboard Shortcuts (#148), whether the Settings window was open already or not.

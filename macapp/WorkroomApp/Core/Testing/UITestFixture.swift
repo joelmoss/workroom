@@ -1578,6 +1578,9 @@ import os
       // Title-bar tabs, for the same reason: hidden once (from the title bar's right-click menu), they'd stay hidden
       // for every later launch, and every test that reads or drags a tab would fail.
       Defaults[.showTitleBarTabs] = true
+      // Grouped tabs, which every test of the title bar and the tab strips reads, unless the launch
+      // asks for flat ones (#1005).
+      Defaults[.groupTabsByWorkroom] = !flag("WorkroomUITestFlatTabs")
       // Program resume (#827), for the same reason: a test that turns it off and fails would leave
       // every later launch's restored panes as new shells.
       if !keepsResumePrograms { Defaults[.resumePrograms] = true }

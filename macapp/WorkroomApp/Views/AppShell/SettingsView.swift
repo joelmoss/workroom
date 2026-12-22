@@ -866,6 +866,7 @@ private struct AppearanceSettingsPane: View {
   @Default(.diffViewMode) private var diffViewMode
   @Default(.loadRemoteAvatars) private var loadRemoteAvatars
   @Default(.showTitleBarTabs) private var showTitleBarTabs
+  @Bindable private var tabGrouping = TabGroupingSetting.shared
   @Default(.dimUnfocusedPanes) private var dimUnfocusedPanes
   @Default(.autoResizeSplitsEvenly) private var autoResizeSplitsEvenly
   /// Goes to Settings ▸ Themes.
@@ -965,6 +966,15 @@ private struct AppearanceSettingsPane: View {
             + "workroom tab shortcuts still switch between them."
         )
         .accessibilityIdentifier("settings.control.showTitleBarTabs")
+
+      // Grouped or flat tabs (#1005), in every window at once.
+      Toggle("Group tabs by workroom", isOn: $tabGrouping.groupsByWorkroom)
+        .help(
+          "Give each workroom, terminal and terminal group one tab in the title bar, with its own "
+            + "tabs in a second row above its panes. Off puts every tab in the title bar, in one "
+            + "row."
+        )
+        .accessibilityIdentifier("settings.control.groupTabsByWorkroom")
 
       // Pane dimming (issue #162): the scrim over every non-focused pane. On by default — it's what
       // makes the active terminal read instantly in a split. See `PaneTreeView.shouldDim`.

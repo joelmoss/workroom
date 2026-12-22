@@ -915,6 +915,7 @@ final class TerminalPanes {
   private var targets: [TerminalTarget.ID: TargetPanes<TerminalTab.ID>] {
     get { panesByTarget }
     set {
+      layoutWillChange?()
       paneWillChange.send()
       panesByTarget = newValue
     }
@@ -936,6 +937,24 @@ final class TerminalPanes {
   /// the window list's coding-agent count. It fires before the change lands, so a subscriber
   /// that wants the new state schedules its read rather than taking it inline.
   let paneWillChange = PassthroughSubject<Void, Never>()
+  /// Called synchronously before each change to a target's arrangement (its order, splits or
+  /// focus), or to which targets are here, and not before a tab's own (its status, its content):
+  /// the window writes its flat tab order down as it stands (`AppStore.commitFlatTabOrder`).
+  @ObservationIgnored var layoutWillChange: (() -> Void)?
+  /// Where focus goes as the focused tab closes, when the window has a say: with flat tabs on it
+  /// can leave the target (`AppStore.flatCloseSuccessor`). Nil for the target's own rule
+  /// (`closeSuccessor`).
+  @ObservationIgnored var closeDestination:
+    ((TerminalTab.ID, TerminalTarget.ID) -> CloseDestination?)?
+
+  /// Where focus goes as a target's focused tab closes.
+  enum CloseDestination: Equatable {
+    /// Another tab of the target.
+    case tab(TerminalTab.ID)
+    /// Another target, which the window selects once the tab has gone. This one's next focused tab
+    /// is then not one the user went to.
+    case anotherTarget
+  }
 
   /// Bumped when a *visible but non-focused* pane reports activity (D3): the renderer flashes that
   /// pane's border instead of badging it (you can see it, so no banner/badge — just a glance cue).
@@ -1070,6 +1089,10 @@ final class TerminalPanes {
     /// The tabs just removed by a `closeTab` or `reap`, so navigation history
     /// can prune their now-dead entries (issue #26 — honest back/forward enablement).
     case tabsRemoved(TerminalTarget.ID, [TerminalTab.ID])
+    /// The first tab was put beside the second: opened or dropped there, or split from it.
+    case tabPlaced(TerminalTab.ID, after: TerminalTab.ID)
+    /// The second tab took the closed first one's place: a run tab restarted.
+    case tabReplaced(TerminalTab.ID, with: TerminalTab.ID)
     /// An Agents tab moved in while these panes already held one (#754): the holder keeps the one
     /// that arrived and closes the other, so it holds one.
     case agentsTabArrived(TerminalTab.ID)
@@ -1561,6 +1584,11 @@ final class TerminalPanes {
     record(id, in: target.id)
   }
 
+  /// Tab `id`'s title now, whichever target here holds it, without observing it.
+  func untrackedTitle(ofTab id: TerminalTab.ID) -> String? {
+    targetID(ofTab: id).flatMap { record(id, in: $0) }?.untrackedTitle
+  }
+
   /// The surface view for a tab, located by target + tab id without a `TerminalTarget` value. Lets
   /// the run-command graceful-stop paths (issue #7) reach a live process by id alone — e.g. on quit,
   /// where `AppStore` iterates `runStates` keyed by `TerminalTarget.ID`.
@@ -1599,6 +1627,14 @@ final class TerminalPanes {
       return match
     }
     return displayedTabIDs(for: target).first.flatMap { tabRegistry.record($0) }
+  }
+
+  /// `focusedTab(for:)`'s id. A view reading it re-renders on the target's arrangement alone, not
+  /// on the tab's record.
+  func focusedTabID(forTargetID id: TerminalTarget.ID) -> TerminalTab.ID? {
+    guard let panes = targets[id] else { return nil }
+    if let focused = panes.state.focused, panes.holds(focused) { return focused }
+    return panes.state.normalizedOrder.first
   }
 
   /// Whether `target`'s focused tab is a terminal: what Go ▸ Scroll to Top and Scroll to Bottom
@@ -1661,9 +1697,11 @@ final class TerminalPanes {
 
   // MARK: Session restore (issue #46)
 
-  /// What a restore produced: how many tabs of any kind came back.
+  /// What a restore produced: how many tabs of any kind came back, and each one's new id by its
+  /// key in the saved layout.
   struct RestoreResult: Equatable {
     var count: Int
+    var tabIDs: [String: TerminalTab.ID] = [:]
 
     static let nothing = RestoreResult(count: 0)
   }
@@ -1787,7 +1825,7 @@ final class TerminalPanes {
     reopenDetachedWindows(restoredDetached, reopen: reopen)
     if let restoredRun { onEvent?(.runTabRestored(target.id, restoredRun)) }
     reconcileOcclusion(for: target)
-    return RestoreResult(count: order.count)
+    return RestoreResult(count: order.count, tabIDs: idsByKey)
   }
 
   /// The host's (`AppStore`, `QuickTerminalHost`) rebuild of a restored popped-out pane's window at
@@ -2525,6 +2563,7 @@ final class TerminalPanes {
           overGroupOf: priorSplit.tabIDs.first { $0 != oldID }),
         for: target.id)
     }
+    onEvent?(.tabReplaced(oldID, with: tab.id))
     if focus {
       setFocused(tab.id, for: target.id)
     } else {
@@ -3084,14 +3123,23 @@ final class TerminalPanes {
     }
 
     // An active snapshot returns to its terminal even from a split. Other closes stay in the
-    // surviving split, including when the snapshot's terminal has moved or gone away.
-    let successor: TerminalTab.ID?
+    // surviving split, including when the snapshot's terminal has moved or gone away. Computed
+    // BEFORE mutating, using the on-screen order. A restart's close leaves the target's focus to it.
+    var successor: TerminalTab.ID?
+    var leavesTarget = false
     if !wasFocused {
       successor = nil
     } else if let origin, record(origin, in: target.id)?.terminal != nil {
       successor = origin
     } else {
       successor = closeSuccessor(of: tabID, for: target)
+      if !holdingPaneCountChanges {
+        switch closeDestination?(tabID, target.id) {
+        case .tab(let id): successor = id
+        case .anotherTarget: leavesTarget = true
+        case nil: break
+        }
+      }
     }
 
     // Close the detached window first, so it can never outlive the tab it hosts (issue #172).
@@ -3118,7 +3166,7 @@ final class TerminalPanes {
     discard(tabID)
     forgetPerTabWork(tabID)
 
-    if wasFocused { setFocused(successor, for: target.id) }
+    if wasFocused { setFocused(successor, for: target.id, notify: !leavesTarget) }
     recency.forgetPanes([tabID])  // after the successor is picked, before anyone else looks
     reconcileOcclusion(for: target)
     codingAgentManager.tabClosed(tabID)
@@ -3305,13 +3353,16 @@ final class TerminalPanes {
   /// where each is wired to send `paneWillChange` before its every change.
   private func openPanes(_ targetID: TerminalTarget.ID) -> TargetPanes<TerminalTab.ID> {
     if let panes = targets[targetID] { return panes }
-    let panes = TargetPanes<TerminalTab.ID> { [weak self] in self?.paneWillChange.send() }
+    let panes = TargetPanes<TerminalTab.ID> { [weak self] in
+      self?.layoutWillChange?()
+      self?.paneWillChange.send()
+    }
     targets[targetID] = panes
     return panes
   }
 
   /// The target's split groups, empty when it has none.
-  private func splitGroups(_ targetID: TerminalTarget.ID) -> PaneSplitGroups<TerminalTab.ID> {
+  func splitGroups(_ targetID: TerminalTarget.ID) -> PaneSplitGroups<TerminalTab.ID> {
     targets[targetID]?.state.splits ?? PaneSplitGroups()
   }
 
@@ -3403,6 +3454,7 @@ final class TerminalPanes {
     _ id: TerminalTab.ID, after other: TerminalTab.ID, for target: TerminalTarget
   ) {
     openPanes(target.id).updateState { $0.place(id, after: other) }
+    onEvent?(.tabPlaced(id, after: other))
   }
 
   /// `runSession`: `command` is the project's run command, run by the daemon as a run session

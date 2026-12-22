@@ -16,12 +16,13 @@ extension AppStore {
   /// ceiling) at a steady cadence while terminals are busy. It walks a few dozen small values and
   /// allocates no views — the expensive part, encoding, happens off the main actor in `SavedLayoutStore`.
   func captureWindowSession() -> WindowSession {
-    WindowSession(
+    let targets = captureTargetSessions()
+    return WindowSession(
       windowKey: sessionKey.uuidString,
       frame: hostWindow.map { NSStringFromRect($0.frame) },
       isKey: hostWindow?.isKeyWindow ?? false,
       selectedTargetID: selectedTargetID?.targetID?.encoded,
-      targets: captureTargetSessions(),
+      targets: targets,
       workroomSplits: captureWorkroomSplits(),
       expandedTargets: expandedTerminalTargets.isEmpty
         ? nil : expandedTerminalTargets.sorted().map(\.encoded),
@@ -29,7 +30,8 @@ extension AppStore {
         ? nil : unfoldedOpenTargets.sorted().map(\.encoded),
       foldedSelectedTarget: foldedSelectedOpenTarget?.encoded,
       foldedOpenProjects: foldedOpenProjects.isEmpty ? nil : foldedOpenProjects.sorted(),
-      sidebarView: sidebarView == .open ? nil : sidebarView.rawValue)
+      sidebarView: sidebarView == .open ? nil : sidebarView.rawValue,
+      flatTabs: captureFlatTabs(of: targets))
   }
 
   private static let sessionLogger = Logger(
@@ -153,6 +155,10 @@ extension AppStore {
     pendingSessionRestore = nil
     defer { projectStore.finishSessionRestore() }
 
+    // Each tab goes back to its own place in the flat order, or, saved without one, all of them to
+    // the grouped order's, so nothing is written down until every target is in.
+    adoptFlatTabs(session.flatTabs)
+    holdsFlatTabOrder = true
     var restoredTargetIDs: Set<TerminalTarget.ID> = []
     for saved in session.targets {
       // A target that no longer resolves — its workroom was deleted between launches — is dropped
@@ -175,12 +181,11 @@ extension AppStore {
         fetchHostLayoutIfNeeded(for: target)
         continue
       }
-      let result = terminals.restore(saved, for: target) {
-        reopenDetachedPane($0, frame: $1, in: target)
-      }
+      let result = restoreTabs(saved, for: target)
       guard result.count > 0 else { continue }
       restoredTargetIDs.insert(target.id)
     }
+    holdsFlatTabOrder = false
 
     // The workroom-into-workroom split groups (issue #23). A leaf whose workroom is gone collapses,
     // and a group left with fewer than two leaves dissolves — `materialize` enforces that, so a
@@ -224,6 +229,8 @@ extension AppStore {
     }
 
     refreshSelectionHasTabs()
+    // The selection came back before its tabs, so the one on screen isn't yet the last used.
+    recordShownTab()
 
     scheduleSessionRecoveryAfterDisplay()
   }
@@ -357,7 +364,7 @@ extension AppStore {
     guard target.remoteHost != nil, terminals.tabCount(forTargetID: target.id) == 0,
       let saved = deferredTargetSessions.removeValue(forKey: target.id)
     else { return }
-    terminals.restore(saved, for: target) { reopenDetachedPane($0, frame: $1, in: target) }
+    restoreTabs(saved, for: target)
     // `restore` focuses without notifying, so nothing else tells the inspector there are tabs.
     refreshSelectionHasTabs()
     markSessionDirty()

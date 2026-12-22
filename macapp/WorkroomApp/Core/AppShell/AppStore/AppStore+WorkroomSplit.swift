@@ -310,7 +310,13 @@ extension AppStore {
   /// `focusWorkroomMember` on the non-empty path, matching how the neighbour auto-focused after a close
   /// is a real back/forward step (`NavigationHistory`). Shared by the close-path hook above and
   /// `deleteWorkroom`'s last-workroom re-point.
+  ///
+  /// With flat tabs on there is no rightmost workroom: it goes to the tab last used.
   func selectFallbackWorkroom() {
+    if showsFlatTabs, let landing = flatTabToLandOn() {
+      applyLocation(target: landing.sid, tab: landing.tabID, recordHistory: true)
+      return
+    }
     guard let last = displayedWorkroomTargets().last else {
       selectedTargetID = nil
       return
