@@ -412,6 +412,20 @@ final class FlatTabsUITests: XCTestCase {
     settings.name = "groups-setting"
     settings.lifetime = .keepAlways
     add(settings)
+
+    // With grouped tabs it does nothing, so it shows off and disabled, and keeps the choice.
+    func isOn(_ toggle: XCUIElement) -> Bool { "\(toggle.value ?? "")" == "1" }
+    let grouping = element(app, "settings.control.groupTabsByWorkroom")
+    XCTAssertTrue(isOn(toggle))
+    grouping.click()
+    XCTAssertTrue(wait { !toggle.isEnabled && !isOn(toggle) })
+    let disabled = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    disabled.name = "groups-disabled"
+    disabled.lifetime = .keepAlways
+    add(disabled)
+    grouping.click()
+    XCTAssertTrue(wait { toggle.isEnabled && isOn(toggle) }, "the choice is back")
+    XCTAssertTrue(wait { state(ops) == "collapsed" && state(dev) == "collapsed" })
     app.typeKey("w", modifierFlags: .command)
 
     app.typeKey("\(inOps)", modifierFlags: .command)
