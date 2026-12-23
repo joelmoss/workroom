@@ -1581,6 +1581,7 @@ import os
       // Grouped tabs, which every test of the title bar and the tab strips reads, unless the launch
       // asks for flat ones (#1005).
       Defaults[.groupTabsByWorkroom] = !flag("WorkroomUITestFlatTabs")
+      Defaults[.collapseIdleTerminalGroups] = false
       // Program resume (#827), for the same reason: a test that turns it off and fails would leave
       // every later launch's restored panes as new shells.
       if !keepsResumePrograms { Defaults[.resumePrograms] = true }
