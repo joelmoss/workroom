@@ -31,7 +31,8 @@ extension AppStore {
       foldedSelectedTarget: foldedSelectedOpenTarget?.encoded,
       foldedOpenProjects: foldedOpenProjects.isEmpty ? nil : foldedOpenProjects.sorted(),
       sidebarView: sidebarView == .open ? nil : sidebarView.rawValue,
-      flatTabs: captureFlatTabs(of: targets))
+      flatTabs: captureFlatTabs(of: targets),
+      foldedFlatGroups: foldedFlatGroups.isEmpty ? nil : foldedFlatGroups.sorted().map(\.encoded))
   }
 
   private static let sessionLogger = Logger(
@@ -211,6 +212,11 @@ extension AppStore {
     // `reconcileWindow` has restored by now.
     foldedSelectedOpenTarget = session.foldedSelectedTarget.flatMap(TargetID.init(encoded:))
       .flatMap { $0 == selectedTargetID?.targetID ? $0 : nil }
+    // Terminal groups folded in the title bar (#1005), the selected one too if it was.
+    foldedFlatGroups = Set(
+      (session.foldedFlatGroups ?? []).compactMap(TargetID.init(encoded:))
+    )
+    .intersection(restoredTargetIDs)
     // Project groups folded in the Open Tabs view. A project no longer listed folds nothing.
     foldedOpenProjects = Set(session.foldedOpenProjects ?? [])
 

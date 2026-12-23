@@ -20,13 +20,15 @@ final class FlatTabsTests: XCTestCase {
     Workroom(name: name, path: "\(project)/\(name)", vcsName: "workroom/\(name)", warnings: [])
   }
 
-  private func makeStore(flat: Bool = true) -> AppStore {
+  private func makeStore(flat: Bool = true, terminalsSection: TerminalsSection = TerminalsSection())
+    -> AppStore
+  {
     let projects = ProjectStore()
     projects.projects = [
       Project(path: "/p", vcs: "git", workrooms: ["one", "two"].map { workroom("/p", $0) }),
       Project(path: "/q", vcs: "git", workrooms: ["other", "one"].map { workroom("/q", $0) }),
     ]
-    let store = AppStore(projectStore: projects, terminalsSection: TerminalsSection())
+    let store = AppStore(projectStore: projects, terminalsSection: terminalsSection)
     makeInert(store)
     store.confirmOnCloseOverrideForTesting = false
     store.terminals.recordUnrecognizedTool = { _ in }
@@ -65,7 +67,7 @@ final class FlatTabsTests: XCTestCase {
     let data = try JSONEncoder().encode(
       SessionFile(savedAt: Date(), windows: [store.captureWindowSession()]))
     let file = try JSONDecoder().decode(SessionFile.self, from: data).sanitized().file
-    let next = makeStore(flat: flat)
+    let next = makeStore(flat: flat, terminalsSection: store.terminalsSection)
     next.workroomTabOrder = store.workroomTabOrder
     next.pendingSessionRestore = try XCTUnwrap(file.windows.first)
     next.restorePersistedSessionIfPending(in: next.projectStore.projects)
@@ -640,6 +642,90 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertEqual(store.tabScopeName(for: try target(one, in: store)), "p / one")
     store.tabGrouping.groupsByWorkroom = true
     XCTAssertNil(store.tabScopeName(for: try target(one, in: store)))
+  }
+
+  // MARK: Terminal groups
+
+  /// A group's tabs stand together whatever else opens, and a terminal that joins goes after them:
+  /// one from before the group would otherwise bring all of it over.
+  func testAGroupsTabsStayTogetherAndATerminalJoinsAtTheirEnd() async throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    let ops = try XCTUnwrap(store.newTerminalGroup(named: "Ops"))
+    let g1 = try XCTUnwrap(shown(store).last)
+    let b1 = try open(two, in: store)
+    let g2 = try open(ops, in: store)
+    XCTAssertEqual(shown(store), [a1, a2, g1, g2, b1])
+
+    move(g1, to: 4, in: store)
+    XCTAssertEqual(shown(store), [a1, a2, g2, g1, b1], "no further than its group's end")
+    move(a2, to: 3, in: store)
+    XCTAssertEqual(shown(store), [a1, g2, g1, a2, b1], "past the group, never into it")
+
+    let joined = await store.dropPane(a1, of: try target(one, in: store), on: .target(ops))
+    XCTAssertTrue(joined)
+    XCTAssertEqual(shown(store), [g2, g1, a1, a2, b1])
+    XCTAssertEqual(try shown(relaunch(store)).count, 5)
+  }
+
+  /// An order saved while tabs could sit inside a group comes back with the group whole.
+  func testAnOlderInterleavedOrderGathersTheGroup() throws {
+    let group = TargetID.terminalGroup(UUID())
+    let work = TargetID.workroom(project: "/p", name: "one")
+    let ids = (0..<4).map { _ in UUID() }
+    func held(_ id: TargetID, _ tabs: [UUID]) -> FlatTabOrder.Target {
+      FlatTabOrder.Target(id: id, tabs: tabs, splits: PaneSplitGroups(), workroomSplit: nil)
+    }
+    let order = FlatTabOrder(slots: ids.map(FlatTabSlot.tab))
+      .reconciled(with: [held(group, [ids[1], ids[3]]), held(work, [ids[0], ids[2]])])
+    XCTAssertEqual(order.slots, [ids[0], ids[1], ids[3], ids[2]].map(FlatTabSlot.tab))
+  }
+
+  /// Folding is by hand; going to a group unfolds it, and one folded while it is on screen stays so
+  /// as you move among its terminals, until the window next goes to it.
+  func testGoingToAFoldedGroupUnfoldsIt() throws {
+    let store = makeStore()
+    let ops = try XCTUnwrap(store.newTerminalGroup(named: "Ops"))
+    let g1 = try XCTUnwrap(shown(store).last)
+    let g2 = try open(ops, in: store)
+    let a1 = try open(one, in: store)
+    let id = try target(ops, in: store).id
+    func isFolded() -> Bool {
+      store.flatTabSplits(store.flatTabs()).cell(of: .tab(g1)) == .group(id)
+    }
+    XCTAssertFalse(isFolded(), "a group starts unfolded")
+
+    store.toggleFlatGroup(id)
+    XCTAssertTrue(isFolded())
+    XCTAssertEqual(store.flatTabNumber(ofTab: a1), 3, "⌘1–9 count the tabs folded away")
+    XCTAssertTrue(try isFoldedAfterRelaunch(store, id))
+
+    // ⌘2, a tab folded away.
+    store.selectFlatTab(store.flatTabs()[1])
+    XCTAssertEqual(focused(store), g2)
+    XCTAssertFalse(isFolded(), "going there unfolds it")
+
+    store.toggleFlatGroup(id)
+    store.selectFlatTab(store.flatTabs()[0])
+    XCTAssertEqual(focused(store), g1)
+    XCTAssertTrue(isFolded(), "it was folded while on screen")
+    XCTAssertTrue(try isFoldedAfterRelaunch(store, id), "with the selection inside it")
+    store.selectWorkroomTab(one)
+    XCTAssertTrue(isFolded(), "leaving it changes nothing")
+    store.selectWorkroomTab(ops)
+    XCTAssertFalse(isFolded())
+  }
+
+  private func isFoldedAfterRelaunch(_ store: AppStore, _ id: TargetID) throws -> Bool {
+    let next = makeStore(terminalsSection: store.terminalsSection)
+    let data = try JSONEncoder().encode(
+      SessionFile(savedAt: Date(), windows: [store.captureWindowSession()]))
+    let file = try JSONDecoder().decode(SessionFile.self, from: data).sanitized().file
+    next.pendingSessionRestore = try XCTUnwrap(file.windows.first)
+    next.restorePersistedSessionIfPending(in: next.projectStore.projects)
+    XCTAssertEqual(next.flatTabs().count, store.flatTabs().count)
+    return next.foldedFlatGroups == [id]
   }
 
   // MARK: The sidebar

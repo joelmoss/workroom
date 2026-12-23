@@ -297,8 +297,14 @@ final class TerminalDragSession {
   {
     var point = screenPoint
     // A title-bar tab over the Open list it has lifted its row in: rows' edges are its gaps.
-    let bandsRows =
-      (surface == .titleBar || surface == .groupTitleBar) && ownGhost?(screenPoint) == true
+    // So is a group dragged by its name among the flat tabs (#1005).
+    let isWholeTab: Bool
+    switch surface {
+    case .titleBar, .groupTitleBar: isWholeTab = true
+    case .flatTabs: if case .entry = source { isWholeTab = true } else { isWholeTab = false }
+    default: isWholeTab = false
+    }
+    let bandsRows = isWholeTab && ownGhost?(screenPoint) == true
     if let hitMap {
       guard let mapped = hitMap(screenPoint) else { return nil }
       point = mapped

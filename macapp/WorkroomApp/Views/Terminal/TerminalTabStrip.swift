@@ -522,6 +522,9 @@ struct TerminalTabChip: View {
   /// Where it lives, after its title: among other workrooms' tabs in the title bar (#1005), never
   /// in a target's own strip.
   var context: OpenTabsTabContext? = nil
+  /// Off where the row already says it: a terminal group's tabs follow its name (#1005). The tooltip
+  /// and VoiceOver still do.
+  var showsContext = true
   /// The splits it is in, for VoiceOver, where a row draws more than one kind (#1005).
   var splitNote: String? = nil
   /// The most room the title and `context` take, less where tabs crowd the title bar.
@@ -732,7 +735,7 @@ struct TerminalTabChip: View {
       }
       // Smaller and fainter than the title, and capped apart from it, so neither name takes the
       // other's room and the marks before them always show.
-      if let context {
+      if let context, showsContext {
         Text(context.spoken)
           .font(.caption)
           .foregroundStyle(tokens.fgMuted)

@@ -112,6 +112,7 @@ extension AppStore {
       replacePane(old, with: new)
     }
     if expandedTerminalTargets.remove(oldID) != nil { expandedTerminalTargets.insert(newID) }
+    foldedFlatGroups.remove(oldID)
     history.retarget(old, to: new)
   }
 }

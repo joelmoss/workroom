@@ -234,6 +234,8 @@ final class AppStore: ObservableObject {
       // Selecting a target unfolds its Open Tabs view row (#819), and its project's group.
       foldedSelectedOpenTarget = nil
       if let path = Self.projectPath(of: selectedTargetID) { foldedOpenProjects.remove(path) }
+      // And its flat tabs, when it is a terminal group (#1005).
+      if let id = selectedTargetID?.targetID { foldedFlatGroups.remove(id) }
       // Opening a container workroom starts its container if it was stopped (#309).
       let selected = selectedWorkroom?.reachableHost.map(HostID.remote)
       RemoteHosts.shared.reachability.select(selected, in: ObjectIdentifier(self))
@@ -326,6 +328,12 @@ final class AppStore: ObservableObject {
   /// The order of this window's flat tabs (#1005, `AppStore+FlatTabs`), saved with its layout. Nil
   /// until flat tabs are first on here: they then start from the grouped order.
   var flatTabOrder: FlatTabOrder?
+  /// The terminal groups whose flat tabs are folded behind the group's name (#1005). Every other
+  /// group's show, and selecting a group unfolds it. Persisted with the session, like
+  /// `unfoldedOpenTargets`.
+  var foldedFlatGroups: Set<TerminalTarget.ID> = [] {
+    didSet { if foldedFlatGroups != oldValue { markSessionDirty() } }
+  }
   /// Whether `commitFlatTabOrder` waits: a restore puts its tabs in their places itself.
   @ObservationIgnored var holdsFlatTabOrder = false
   /// Whether tabs are grouped by workroom or flat. The app's setting; a test gives its own.
@@ -1233,6 +1241,9 @@ final class AppStore: ObservableObject {
       if self.terminals.tabCount(forTargetID: targetID) < 2 {
         self.expandedTerminalTargets.remove(targetID)
       }
+      if self.terminals.tabCount(forTargetID: targetID) == 0 {
+        self.foldedFlatGroups.remove(targetID)
+      }
       // If the target's run terminal was closed/reaped, drop its whole run state (issue #7, review
       // #1). A move to another window lifts the run first (`takeHandOff`), so this finds none. What
       // is known of a run, or that a tab is an Investigate session (#146), is the tab's and went
@@ -1266,6 +1277,8 @@ final class AppStore: ObservableObject {
       WindowRegistry.shared.recomputeBadge()
     case .tabPlaced(let tab, let anchor):
       flatTabPlaced(tab, after: anchor)
+    case .tabsJoining(let targetID, let tabs):
+      flatTabsJoining(targetID, tabs)
     case .tabReplaced(let old, let new):
       flatTabOrder?.replace(.tab(old), with: .tab(new))
     // A click into a co-displayed split pane's terminal focuses that workroom (issue #23 follow-up),
