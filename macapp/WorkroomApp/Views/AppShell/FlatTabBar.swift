@@ -220,7 +220,7 @@ struct FlatTabBar: View {
     // Hidden during a drag, as the strips' are.
     .background(alignment: .leading) {
       if drag == nil {
-        FlatTabBrackets(
+        FlatWorkroomBrackets(
           ids: ids, splits: splits, layout: layout, spacing: tabSpacing, reach: Self.bracketReach)
       }
     }
@@ -274,7 +274,7 @@ struct FlatTabBar: View {
       FlatTabChip(
         item: item, isActive: item.slot == row.selected,
         isHovered: hovered == cell && drag == nil, isDragging: drag?.cell == cell,
-        showLeadingSeparator: separated, isGrouped: row.splits.terminal[item.slot] != nil,
+        showLeadingSeparator: separated,
         splitNote: row.splits.spoken(item.slot), context: row.contexts[item.sid],
         showsContext: group == nil, caps: row.caps, choose: { click(item) }
       )
@@ -349,23 +349,20 @@ struct FlatTabBar: View {
   }
 
   /// Whether a hairline separates the stretch at `index` from the one before it: not at the edge of
-  /// either kind of split, whose bracket does, nor beside a group's tray.
+  /// a workroom split, whose bracket does, nor beside a group's tray.
   private func showsSeparator(before index: Int, of stretches: [Stretch], _ row: Row) -> Bool {
     guard index > 0, drag == nil, !isTray(stretches[index - 1], row), !isTray(stretches[index], row)
     else { return false }
-    return row.splits.brackets.allSatisfy {
-      TabStripSeparators.between(
-        lastCell(of: stretches[index - 1], row), stretches[index].cell, active: row.active,
-        hovered: hovered, groupOf: $0)
-    }
+    return TabStripSeparators.between(
+      lastCell(of: stretches[index - 1], row), stretches[index].cell, active: row.active,
+      hovered: hovered, groupOf: row.splits.workroomBrackets)
   }
 
   private func showsTrailingDivider(after last: Stretch?, _ row: Row) -> Bool {
     guard let last, !isTray(last, row) else { return false }
-    return row.splits.brackets.allSatisfy {
-      TabStripSeparators.atEdge(
-        of: lastCell(of: last, row), active: row.active, hovered: hovered, groupOf: $0)
-    }
+    return TabStripSeparators.atEdge(
+      of: lastCell(of: last, row), active: row.active, hovered: hovered,
+      groupOf: row.splits.workroomBrackets)
   }
 
   private func isTray(_ stretch: Stretch, _ row: Row) -> Bool {
@@ -615,19 +612,14 @@ private struct FlatCellInput: ViewModifier {
 }
 
 extension FlatTabSplits {
-  /// Which bracket each cell of the row is in: the terminal splits', then the workroom splits',
-  /// which hold a group's name with its tabs.
-  fileprivate var brackets: [[FlatTabCell: Int]] {
-    var terminals: [FlatTabCell: Int] = [:]
-    for (slot, split) in terminal where cell(of: slot) == .tab(slot) {
-      terminals[.tab(slot)] = split
-    }
-    var workrooms: [FlatTabCell: Int] = [:]
+  /// Which workroom split's bracket each cell of the row is in, a group's name with its tabs.
+  fileprivate var workroomBrackets: [FlatTabCell: Int] {
+    var brackets: [FlatTabCell: Int] = [:]
     for (slot, split) in workroom {
-      workrooms[cell(of: slot)] = split
-      if let group = group[slot] { workrooms[.group(group)] = split }
+      brackets[cell(of: slot)] = split
+      if let group = group[slot] { brackets[.group(group)] = split }
     }
-    return [terminals, workrooms]
+    return brackets
   }
 }
 
@@ -655,10 +647,9 @@ private final class FlatTabLayout {
   }
 }
 
-/// The brackets round the split tabs: a terminal split's round its tabs, as on a strip, and a
-/// workroom split's round every tab of its workrooms, standing clear of them so that a terminal
-/// split inside it still shows.
-private struct FlatTabBrackets: View {
+/// The bracket round every tab of the workrooms in a workroom split, standing clear of them. Tabs
+/// split within one workroom have none: the panes show that split, and the tabs only stay together.
+private struct FlatWorkroomBrackets: View {
   let ids: [FlatTabCell]
   let splits: FlatTabSplits
   let layout: FlatTabLayout
@@ -666,19 +657,10 @@ private struct FlatTabBrackets: View {
   let reach: CGFloat
 
   var body: some View {
-    let brackets = splits.brackets
-    ZStack(alignment: .leading) {
-      if !brackets[1].isEmpty {
-        TabStripSplitBrackets(
-          ids: ids, width: width, groupOf: brackets[1], spacing: spacing,
-          identifierPrefix: "flatTab.workroomSplit", reach: CGSize(width: 1.5, height: reach))
-      }
-      if !brackets[0].isEmpty {
-        TabStripSplitBrackets(
-          ids: ids, width: width, groupOf: brackets[0], spacing: spacing,
-          identifierPrefix: "flatTab.split",
-          reach: CGSize(width: brackets[1].isEmpty ? 0 : -1, height: 0))
-      }
+    if !splits.workroom.isEmpty {
+      TabStripSplitBrackets(
+        ids: ids, width: width, groupOf: splits.workroomBrackets, spacing: spacing,
+        identifierPrefix: "flatTab.workroomSplit", reach: CGSize(width: 1.5, height: reach))
     }
   }
 
@@ -737,7 +719,6 @@ private struct FlatTabChip: View {
   let isHovered: Bool
   let isDragging: Bool
   let showLeadingSeparator: Bool
-  let isGrouped: Bool
   let splitNote: String?
   let context: OpenTabsTabContext?
   let showsContext: Bool
@@ -783,7 +764,7 @@ private struct FlatTabChip: View {
       tab: tab, isActive: isActive, isHovered: isHovered, isDragging: isDragging,
       hasActivity: notifications.count(tab: tab.id) > 0,
       runState: runCommand.runState(ofTab: tab.id, in: item.target.id),
-      showLeadingSeparator: showLeadingSeparator, isGrouped: isGrouped,
+      showLeadingSeparator: showLeadingSeparator, isGrouped: false,
       codingAgentBadge: codingAgentManager.banners[tab.id] != nil,
       onCodingAgentTap: { showsDiagnosis = true },
       statusLines: ProgramStatusPresentation.tooltipLines(

@@ -23,7 +23,7 @@ struct TabStripSplitBrackets: View {
   /// Bracket `i`'s accessibility identifier is `"\(identifierPrefix).\(i)"`.
   let identifierPrefix: String
   /// How far past its tabs each bracket reaches, sideways and up and down: a workroom split's stands
-  /// clear of the terminal splits' inside it (#1005), and one inside another draws in from it.
+  /// clear of its flat tabs (#1005).
   let reach: CGSize
   @Environment(\.themeTokens) private var tokens
 

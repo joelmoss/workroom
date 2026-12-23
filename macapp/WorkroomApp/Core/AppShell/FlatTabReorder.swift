@@ -20,7 +20,7 @@ struct FlatTabSplits: Equatable {
   /// The groups whose tabs are folded away behind their name.
   var folded: Set<TargetID> = []
 
-  /// What VoiceOver adds to `slot`'s name, since the brackets around a split are only drawn.
+  /// What VoiceOver adds to `slot`'s name, since the bar only draws a split, or doesn't.
   func spoken(_ slot: FlatTabSlot) -> String? {
     var parts: [String] = []
     if let split = terminal[slot] {
