@@ -194,7 +194,7 @@ final class FlatTabsUITests: XCTestCase {
   }
 
   /// A tab let go on its own workroom's panes splits them, and on another's splits the two
-  /// workrooms; the tab stays where it belongs, and the brackets show one split inside the other.
+  /// workrooms; the tab stays where it belongs, and a bracket goes round the two workrooms' tabs.
   func testATabDraggedIntoThePanesSplitsThem() {
     let app = launch(
       frame: "{{0, 40}, {1700, 900}}",
@@ -212,13 +212,15 @@ final class FlatTabsUITests: XCTestCase {
     }
 
     drop(0, onPaneAt: 0.9)
-    XCTAssertTrue(element(app, "flatTab.split.0").waitForExistence(timeout: 5), "its own panes")
+    XCTAssertTrue(
+      wait { bar.element(boundBy: 0).label.contains("in a split of 2 tabs") }, "its own panes")
     XCTAssertFalse(element(app, "flatTab.workroomSplit.0").exists)
     let label = bar.element(boundBy: 2).label
     drop(2, onPaneAt: 0.95)
     XCTAssertTrue(
       element(app, "flatTab.workroomSplit.0").waitForExistence(timeout: 5), "another workroom's")
-    XCTAssertTrue(element(app, "flatTab.split.0").exists, "and the split inside it still shows")
+    XCTAssertTrue(
+      bar.element(boundBy: 0).label.contains("in a split of 2 tabs"), "the first split stays")
     XCTAssertEqual(bar.count, 4, "nothing moved between workrooms: \(names(bar))")
     XCTAssertTrue(bar.element(boundBy: 2).isSelected)
     XCTAssertTrue(bar.element(boundBy: 2).label.hasPrefix(label), bar.element(boundBy: 2).label)
