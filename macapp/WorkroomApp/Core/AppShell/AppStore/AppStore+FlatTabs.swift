@@ -99,6 +99,14 @@ extension AppStore {
     if foldedFlatGroups.remove(id) == nil { foldedFlatGroups.insert(id) }
   }
 
+  /// Goes to the terminal of group `id` that has waited longest in this window. Those are the ones
+  /// its name in the bar counts; the group's terminals in another window are not (`showWaiting(
+  /// inSectionTarget:)` takes in every window's).
+  func showWaiting(inFlatGroup id: TargetID) {
+    guard let tab = terminals.blockedTabs(forTargetID: id).first?.tab else { return }
+    revealTerminal(tab, inTarget: id)
+  }
+
   /// What `target` is called where an action on its tabs has to say whose they are: the name on its
   /// flat tabs. Nil with grouped tabs, whose strips hold one target's, and for a standalone
   /// terminal, which is one tab.
