@@ -803,6 +803,7 @@ struct PaneLeafView: View {
       },
       onSplitRight: { panes.splitTab(tabID, on: .right, for: target) },
       onSplitDown: { panes.splitTab(tabID, on: .bottom, for: target) },
+      onRemoveFromSplit: multiPane ? { panes.extractFromSplit(tabID, for: target) } : nil,
       onClose: { host.requestCloseTerminalTab(tabID, for: target) },
       onActivate: onActivate,
       // Same screen placement a drag-out would produce, minus the drag: put the window under the

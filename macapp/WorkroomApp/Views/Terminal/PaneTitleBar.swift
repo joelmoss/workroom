@@ -173,6 +173,9 @@ struct PaneTitleBar: View {
   let onOpenFile: () -> Void
   let onSplitRight: () -> Void
   let onSplitDown: () -> Void
+  /// Takes this pane out of its target's own split, still running, as its tab's menu does. Nil on
+  /// its own.
+  let onRemoveFromSplit: (() -> Void)?
   let onClose: () -> Void
   let onActivate: () -> Void
   /// Pop this pane out into its own window (issue #172). Only that direction: a detached pane renders
@@ -366,6 +369,9 @@ struct PaneTitleBar: View {
       if let moveToWorkroom { moveToWorkroom }
       if let removeFromWorkroomSplit {
         CloseWorkroomPaneButton(noun: "terminal", action: removeFromWorkroomSplit.run)
+      } else if let onRemoveFromSplit {
+        CloseWorkroomPaneButton(
+          noun: "pane", identifier: "pane.toolbar.removeFromSplit", action: onRemoveFromSplit)
       }
       PaneToolbarButton(
         systemImage: "rectangle.trailinghalf.inset.filled",

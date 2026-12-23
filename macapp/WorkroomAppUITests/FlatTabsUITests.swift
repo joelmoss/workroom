@@ -473,6 +473,34 @@ final class FlatTabsUITests: XCTestCase {
     shoot(app, "groups-split")
   }
 
+  /// Each pane of a split within a group has a button that takes it out, its terminal still open; a
+  /// pane on its own has none.
+  func testAPaneOfAGroupsSplitHasItsWayOut() {
+    let app = launch(
+      frame: "{{0, 40}, {1700, 900}}", ["-WorkroomUITestTerminalGroup", "1"])
+    let bar = tabs(app)
+    XCTAssertTrue(element(app, "flatTab.group.Ops").waitForExistence(timeout: 10))
+    XCTAssertTrue(wait { bar.count >= 3 }, names(bar))
+    guard let tab = inOrder(bar).first(where: { $0.label.contains(", Ops") }) else {
+      return XCTFail(names(bar))
+    }
+    choose(tab)
+    leaveBar(app)
+    let remove = app.buttons.matching(identifier: "pane.toolbar.removeFromSplit")
+    let split = app.buttons.matching(identifier: "pane.toolbar.splitRight")
+    XCTAssertTrue(wait { split.count == 1 })
+    XCTAssertEqual(remove.count, 0, "nothing to leave")
+    let count = bar.count
+
+    split.firstMatch.click()
+    XCTAssertTrue(wait { remove.count == 2 && bar.count == count + 1 }, names(bar))
+    shoot(app, "group-own-split")
+
+    remove.element(boundBy: 0).click()
+    XCTAssertTrue(wait { remove.count == 0 && split.count == 1 }, "shown on its own")
+    XCTAssertEqual(bar.count, count + 1, "and nothing closed: \(names(bar))")
+  }
+
   /// In the sidebar's None, a tab let go on the middle of another workroom's row moves there.
   func testARowDroppedOnAnotherWorkroomsRowMovesThere() {
     let app = launch(
