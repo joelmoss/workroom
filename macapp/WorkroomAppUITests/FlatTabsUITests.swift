@@ -300,7 +300,11 @@ final class FlatTabsUITests: XCTestCase {
   func testATerminalGroupFoldsByItsNameAndMovesWhole() {
     let app = launch(
       frame: "{{0, 40}, {1500, 800}}",
-      ["-WorkroomUITestTerminalGroup", "1", "-WorkroomUITestSecondTerminalGroup", "1"])
+      [
+        "-WorkroomUITestTerminalGroup", "1", "-WorkroomUITestSecondTerminalGroup", "1",
+        // A tray stands out most in the dark.
+        "-WorkroomUITestAppearance", "dark",
+      ])
     let bar = tabs(app)
     let ops = element(app, "flatTab.group.Ops")
     let dev = element(app, "flatTab.group.Dev")
@@ -370,6 +374,11 @@ final class FlatTabsUITests: XCTestCase {
       wait { self.inOrder(bar).prefix(2).allSatisfy { $0.label.contains(", Ops") } },
       "both first in the bar: \(names(bar))")
     shoot(app, "groups-moved")
+    // Away from the group, whose tabs still show: nothing about it looks selected.
+    choose(first)
+    leaveBar(app)
+    XCTAssertTrue(wait { first.isSelected }, names(bar))
+    shoot(app, "groups-idle")
   }
 
   /// In the smallest window a group folds and unfolds in view.

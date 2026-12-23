@@ -11,8 +11,9 @@ import WorkroomDomain
 /// It reads the tabs' order, splits and focus, never a tab's own title or status, which each tab
 /// reads for itself (`FlatTabChip`), so a busy terminal re-runs its own tab and not the bar.
 ///
-/// A terminal group's tabs stand together on a tray, led by the group's name (`FlatGroupChip`),
-/// which folds them away and shows them again.
+/// A terminal group's tabs stand together after the group's name (`FlatGroupChip`), which folds them
+/// away and shows them again. The group on screen lies on a tray; any other is only set apart by the
+/// hairlines at its ends, since a tray in the bar reads as a selection.
 ///
 /// A drag along it only reorders (`FlatTabReorder`): whose tab it is never changes. Let go on the
 /// panes the tab splits them; out of the window it gets a window of its own; on a sidebar row it
@@ -280,7 +281,8 @@ struct FlatTabBar: View {
       at: cell, in: row, group: group)
   }
 
-  /// A terminal group: its name, and, unfolded, its tabs, on one tray.
+  /// A terminal group: its name, and, unfolded, its tabs, on one tray while it holds the selection
+  /// or something of it is dragged, when the hairlines around it are hidden.
   private func group(_ id: TargetID, _ items: [FlatTabItem], in row: Row, separated: Bool)
     -> some View
   {
@@ -318,7 +320,7 @@ struct FlatTabBar: View {
       .background {
         RoundedRectangle(cornerRadius: 7, style: .continuous)
           .fill(tokens.surface)
-          .opacity(isFolded ? 0 : 1)
+          .opacity(isTray(id, row) || (!isFolded && (holdsDrag || drag?.cell == cell)) ? 1 : 0)
       }
       .accessibilityElement(children: .contain)
       .accessibilityLabel(items[0].target.title),
@@ -349,20 +351,33 @@ struct FlatTabBar: View {
     else { return false }
     return row.splits.brackets.allSatisfy {
       TabStripSeparators.between(
-        stretches[index - 1].cell, stretches[index].cell, active: row.active, hovered: hovered,
-        groupOf: $0)
+        lastCell(of: stretches[index - 1], row), stretches[index].cell, active: row.active,
+        hovered: hovered, groupOf: $0)
     }
   }
 
   private func showsTrailingDivider(after last: Stretch?, _ row: Row) -> Bool {
     guard let last, !isTray(last, row) else { return false }
     return row.splits.brackets.allSatisfy {
-      TabStripSeparators.atEdge(of: last.cell, active: row.active, hovered: hovered, groupOf: $0)
+      TabStripSeparators.atEdge(
+        of: lastCell(of: last, row), active: row.active, hovered: hovered, groupOf: $0)
     }
   }
 
   private func isTray(_ stretch: Stretch, _ row: Row) -> Bool {
-    if case .group(let id, _) = stretch { !row.splits.folded.contains(id) } else { false }
+    if case .group(let id, _) = stretch { isTray(id, row) } else { false }
+  }
+
+  /// Whether group `id` is drawn on a tray: unfolded, with the selection among its tabs.
+  private func isTray(_ id: TargetID, _ row: Row) -> Bool {
+    guard let selected = row.selected else { return false }
+    return row.splits.group[selected] == id && !row.splits.folded.contains(id)
+  }
+
+  /// What `stretch` ends with: an unfolded group's last tab.
+  private func lastCell(of stretch: Stretch, _ row: Row) -> FlatTabCell {
+    guard case .group(_, let items) = stretch, let last = items.last else { return stretch.cell }
+    return row.splits.cell(of: last.slot)
   }
 
   /// Selects on the first click; a second soon after on the same tab keeps a preview open (#66).
@@ -929,7 +944,7 @@ private struct FlatGroupChip: View {
 
   private func toggle() { store.toggleFlatGroup(target.id) }
 
-  private func showWaiting() { store.showWaiting(inSectionTarget: target.id) }
+  private func showWaiting() { store.showWaiting(inFlatGroup: target.id) }
 
   private func spoken(_ marks: WorkroomTabMarks) -> String {
     var parts = [

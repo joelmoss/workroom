@@ -1,4 +1,5 @@
 import AppKit
+import DaemonConnection
 import Defaults
 import SwiftUI
 import WorkroomDomain
@@ -715,6 +716,39 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertTrue(isFolded(), "leaving it changes nothing")
     store.selectWorkroomTab(ops)
     XCTAssertFalse(isFolded())
+  }
+
+  /// The hand on a folded group counts this window's waiting terminals, so it goes to one of them,
+  /// however long the same group's have waited in another window.
+  func testAFoldedGroupsHandGoesToThisWindowsTerminal() throws {
+    let section = TerminalsSection()
+    let elsewhere = makeStore(terminalsSection: section)
+    let here = makeStore(terminalsSection: section)
+    let ops = try XCTUnwrap(elsewhere.newTerminalGroup(named: "Ops"))
+    let id = try target(ops, in: elsewhere).id
+    let older = try XCTUnwrap(shown(elsewhere).last)
+    let mine = try open(ops, in: here)
+    try open(one, in: here)
+    let away = try open(one, in: elsewhere)
+    func wait(_ tab: TerminalTab.ID, in store: AppStore, since: UInt64) {
+      store.terminals.seedProgramStatusForFixture(
+        tab: tab, target: id,
+        records: [
+          ProgramStatusRecord(
+            id: "", state: .blocked, kind: .permission, message: "Apply?", episode: 1,
+            changedAt: since)
+        ])
+    }
+    wait(older, in: elsewhere, since: 1_000)
+    wait(mine, in: here, since: 2_000_000)
+    XCTAssertEqual(elsewhere.terminals.blockedTabs(forTargetID: id).map(\.tab), [older])
+    XCTAssertEqual(here.terminals.blockedTabs(forTargetID: id).map(\.tab), [mine])
+
+    here.toggleFlatGroup(id)
+    here.showWaiting(inFlatGroup: id)
+    XCTAssertEqual(focused(here), mine)
+    XCTAssertFalse(here.foldedFlatGroups.contains(id), "going there unfolds it")
+    XCTAssertEqual(focused(elsewhere), away, "the other window stays where it was")
   }
 
   private func isFoldedAfterRelaunch(_ store: AppStore, _ id: TargetID) throws -> Bool {
