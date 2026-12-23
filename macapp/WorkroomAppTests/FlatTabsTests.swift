@@ -34,7 +34,7 @@ final class FlatTabsTests: XCTestCase {
     store.confirmOnCloseOverrideForTesting = false
     store.terminals.recordUnrecognizedTool = { _ in }
     store.terminals.recency = SwitcherRecency()
-    store.tabGrouping = TabGroupingSetting(groupsByWorkroom: !flat)
+    store.tabGrouping = TabGroupingSetting(groupsByWorkroom: !flat, collapsesIdleGroups: false)
     store.workroomTabOrder = []
     store.workroomPaneSpace = CGRect(x: 0, y: 0, width: 1400, height: 800)
     return store
@@ -716,6 +716,37 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertTrue(isFolded(), "leaving it changes nothing")
     store.selectWorkroomTab(ops)
     XCTAssertFalse(isFolded())
+  }
+
+  /// With Collapse terminal groups you're not in on, a group folds as the window leaves it, one
+  /// opened by hand to look inside stays open until then, and turning it on folds the rest at once.
+  func testLeavingAGroupFoldsItWithTheSettingOn() throws {
+    let store = makeStore()
+    // It saves itself as it changes.
+    defer { store.tabGrouping.collapsesIdleGroups = false }
+    let ops = try XCTUnwrap(store.newTerminalGroup(named: "Ops"))
+    let dev = try XCTUnwrap(store.newTerminalGroup(named: "Dev"))
+    let (opsID, devID) = (try target(ops, in: store).id, try target(dev, in: store).id)
+    try open(one, in: store)
+    store.selectWorkroomTab(dev)
+    XCTAssertEqual(store.foldedFlatGroups, [], "off, leaving folds nothing")
+
+    store.tabGrouping.collapsesIdleGroups = true
+    store.foldIdleFlatGroups()
+    XCTAssertEqual(store.foldedFlatGroups, [opsID], "not the one selected")
+    store.selectWorkroomTab(one)
+    XCTAssertEqual(store.foldedFlatGroups, [opsID, devID], "no workroom folds")
+
+    store.toggleFlatGroup(opsID)
+    XCTAssertEqual(store.foldedFlatGroups, [devID], "opened to look inside")
+    store.selectWorkroomTab(ops)
+    store.selectWorkroomTab(dev)
+    XCTAssertEqual(store.foldedFlatGroups, [opsID])
+
+    // A group whose last tab closes leaves no fold behind.
+    let last = try XCTUnwrap(focused(store))
+    store.terminals.closeTab(last, for: try target(dev, in: store))
+    XCTAssertFalse(store.foldedFlatGroups.contains(devID))
   }
 
   /// The hand on a folded group counts this window's waiting terminals, so it goes to one of them,

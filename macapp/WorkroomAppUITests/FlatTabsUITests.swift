@@ -381,6 +381,45 @@ final class FlatTabsUITests: XCTestCase {
     shoot(app, "groups-idle")
   }
 
+  /// Settings ▸ Appearance ▸ Collapse terminal groups you're not in: turning it on folds them at
+  /// once, and from then on one unfolds as you go to it and folds as you leave.
+  func testGroupsYouAreNotInCollapseWithTheSettingOn() {
+    let app = launch(
+      frame: "{{0, 40}, {1500, 800}}",
+      ["-WorkroomUITestTerminalGroup", "1", "-WorkroomUITestSecondTerminalGroup", "1"])
+    let ops = element(app, "flatTab.group.Ops")
+    let dev = element(app, "flatTab.group.Dev")
+    XCTAssertTrue(ops.waitForExistence(timeout: 10))
+    func state(_ group: XCUIElement) -> String? { group.value as? String }
+    XCTAssertEqual(state(ops), "expanded")
+    let places = inOrder(tabs(app)).map(\.label)
+    let inOps = (places.firstIndex { $0.contains(", Ops") } ?? 0) + 1
+    let inDev = (places.firstIndex { $0.contains(", Dev") } ?? 0) + 1
+
+    app.typeKey(",", modifierFlags: .command)
+    let appearance = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label == 'Appearance' OR value == 'Appearance'")
+    ).firstMatch
+    XCTAssertTrue(appearance.waitForExistence(timeout: 10))
+    appearance.click()
+    let toggle = element(app, "settings.control.collapseIdleTerminalGroups")
+    XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+    XCTAssertTrue(toggle.isEnabled)
+    toggle.click()
+    XCTAssertTrue(wait { state(ops) == "collapsed" && state(dev) == "collapsed" })
+    let settings = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    settings.name = "groups-setting"
+    settings.lifetime = .keepAlways
+    add(settings)
+    app.typeKey("w", modifierFlags: .command)
+
+    app.typeKey("\(inOps)", modifierFlags: .command)
+    XCTAssertTrue(wait { state(ops) == "expanded" && state(dev) == "collapsed" }, "in Ops")
+    shoot(app, "groups-auto")
+    app.typeKey("\(inDev)", modifierFlags: .command)
+    XCTAssertTrue(wait { state(ops) == "collapsed" && state(dev) == "expanded" }, "in Dev")
+  }
+
   /// In the smallest window a group folds and unfolds in view.
   func testAGroupInTheSmallestWindow() {
     let app = launch(

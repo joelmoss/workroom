@@ -236,6 +236,7 @@ final class AppStore: ObservableObject {
       if let path = Self.projectPath(of: selectedTargetID) { foldedOpenProjects.remove(path) }
       // And its flat tabs, when it is a terminal group (#1005).
       if let id = selectedTargetID?.targetID { foldedFlatGroups.remove(id) }
+      if tabGrouping.collapsesIdleGroups, let left = oldValue?.targetID { foldFlatGroup(left) }
       // Opening a container workroom starts its container if it was stopped (#309).
       let selected = selectedWorkroom?.reachableHost.map(HostID.remote)
       RemoteHosts.shared.reachability.select(selected, in: ObjectIdentifier(self))

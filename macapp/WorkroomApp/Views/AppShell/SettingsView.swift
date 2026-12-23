@@ -976,6 +976,17 @@ private struct AppearanceSettingsPane: View {
         )
         .accessibilityIdentifier("settings.control.groupTabsByWorkroom")
 
+      // Only a group's flat tabs fold: with grouped tabs it is one tab already.
+      Toggle(
+        "Collapse terminal groups you're not in", isOn: $tabGrouping.collapsesIdleGroups
+      )
+      .disabled(tabGrouping.groupsByWorkroom)
+      .help(
+        "With every tab in one row, fold a terminal group's tabs behind its name when you go to a "
+          + "tab outside it. Going back shows them again. Needs Group tabs by workroom off."
+      )
+      .accessibilityIdentifier("settings.control.collapseIdleTerminalGroups")
+
       // Pane dimming (issue #162): the scrim over every non-focused pane. On by default — it's what
       // makes the active terminal read instantly in a split. See `PaneTreeView.shouldDim`.
       Toggle("Dim unfocused panes", isOn: $dimUnfocusedPanes)

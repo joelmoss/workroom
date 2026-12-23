@@ -16,9 +16,22 @@ final class TabGroupingSetting {
     }
   }
 
+  /// Collapse terminal groups you're not in: with flat tabs, a group folds as the window leaves it.
+  var collapsesIdleGroups: Bool {
+    didSet {
+      if collapsesIdleGroups != oldValue {
+        Defaults[.collapseIdleTerminalGroups] = collapsesIdleGroups
+      }
+    }
+  }
+
   /// Undecided reads as grouped: only a test process gets this far without `decideAtLaunch`.
-  init(groupsByWorkroom: Bool = Defaults[.groupTabsByWorkroom] ?? true) {
+  init(
+    groupsByWorkroom: Bool = Defaults[.groupTabsByWorkroom] ?? true,
+    collapsesIdleGroups: Bool = Defaults[.collapseIdleTerminalGroups]
+  ) {
     self.groupsByWorkroom = groupsByWorkroom
+    self.collapsesIdleGroups = collapsesIdleGroups
   }
 
   /// Chooses for an install that never has, once, before the first window: flat tabs for a new

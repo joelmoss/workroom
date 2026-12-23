@@ -99,6 +99,21 @@ extension AppStore {
     if foldedFlatGroups.remove(id) == nil { foldedFlatGroups.insert(id) }
   }
 
+  /// Folds target `id`'s flat tabs, if it is a terminal group with any here.
+  func foldFlatGroup(_ id: TargetID) {
+    guard case .terminalGroup = id, terminals.tabCount(forTargetID: id) > 0 else { return }
+    foldedFlatGroups.insert(id)
+  }
+
+  /// Folds every group but the one selected, for Collapse terminal groups you're not in as it is
+  /// turned on. From then on each folds as the window leaves it (`selectedTargetID`), so one opened
+  /// by hand to look inside stays open until then.
+  func foldIdleFlatGroups() {
+    for id in terminals.activeTargetIDs where id != selectedTargetID?.targetID {
+      foldFlatGroup(id)
+    }
+  }
+
   /// Goes to the terminal of group `id` that has waited longest in this window. Those are the ones
   /// its name in the bar counts; the group's terminals in another window are not (`showWaiting(
   /// inSectionTarget:)` takes in every window's).

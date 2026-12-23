@@ -152,6 +152,10 @@ struct FlatTabBar: View {
     .background(WindowMovableController(movable: drag == nil && hovered == nil))
     .background(TitlebarContextMenu(isOverTab: { [places] in places.isOverTab($0) }))
     .task { await followsShowTitleBarTabs() }
+    // Turned on, or on as this bar takes over from the grouped one: groups already left fold now.
+    .onChange(of: store.tabGrouping.collapsesIdleGroups, initial: true) { _, collapses in
+      if collapses { store.foldIdleFlatGroups() }
+    }
     // The grouped bar's measurements would go on taking drops for tabs that aren't there.
     .onAppear {
       store.workroomTabFrames = [:]
@@ -850,8 +854,9 @@ private struct FlatGroupChip: View {
         SidebarDisclosureChevron(expanded: !isFolded, visible: isHovered)
       }
       .frame(width: 12)
+      // Smaller and heavier than a tab's title, so that it reads as a label for the tabs after it.
       Text(target.title)
-        .font(.callout.weight(.medium))
+        .font(.caption.weight(.semibold))
         .foregroundStyle(nameColor(unread: marks.hasUnread))
         .lineLimit(1)
         .truncationMode(.middle)
