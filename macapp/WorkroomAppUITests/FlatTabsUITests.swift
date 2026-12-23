@@ -194,7 +194,7 @@ final class FlatTabsUITests: XCTestCase {
   }
 
   /// A tab let go on its own workroom's panes splits them, and on another's splits the two
-  /// workrooms; the tab stays where it belongs, and a bracket goes round the two workrooms' tabs.
+  /// workrooms; the tab stays where it belongs.
   func testATabDraggedIntoThePanesSplitsThem() {
     let app = launch(
       frame: "{{0, 40}, {1700, 900}}",
@@ -214,18 +214,17 @@ final class FlatTabsUITests: XCTestCase {
     drop(0, onPaneAt: 0.9)
     XCTAssertTrue(
       wait { bar.element(boundBy: 0).label.contains("in a split of 2 tabs") }, "its own panes")
-    XCTAssertFalse(element(app, "flatTab.workroomSplit.0").exists)
+    XCTAssertFalse(bar.element(boundBy: 0).label.contains("workroom split"), names(bar))
     let label = bar.element(boundBy: 2).label
     drop(2, onPaneAt: 0.95)
     XCTAssertTrue(
-      element(app, "flatTab.workroomSplit.0").waitForExistence(timeout: 5), "another workroom's")
+      wait { bar.element(boundBy: 2).label.contains("in a workroom split") }, "another workroom's")
     XCTAssertTrue(
       bar.element(boundBy: 0).label.contains("in a split of 2 tabs"), "the first split stays")
     XCTAssertEqual(bar.count, 4, "nothing moved between workrooms: \(names(bar))")
     XCTAssertTrue(bar.element(boundBy: 2).isSelected)
     XCTAssertTrue(bar.element(boundBy: 2).label.hasPrefix(label), bar.element(boundBy: 2).label)
-    let outer = element(app, "flatTab.workroomSplit.0").frame
-    XCTAssertLessThan(outer.maxX, bar.element(boundBy: 3).frame.minX + 1, "round three tabs")
+    XCTAssertFalse(bar.element(boundBy: 3).label.contains("workroom split"), names(bar))
     shoot(app, "flat-nested-splits")
   }
 
@@ -454,7 +453,7 @@ final class FlatTabsUITests: XCTestCase {
     shoot(app, "groups-small-folded")
   }
 
-  /// Side by side with a workroom, a group's name is inside the bracket with its tabs.
+  /// Side by side with a workroom, a group's name says so.
   func testAGroupInAWorkroomSplit() {
     let app = launch(
       frame: "{{0, 40}, {1700, 900}}", ["-WorkroomUITestTerminalGroup", "1"])
@@ -470,8 +469,7 @@ final class FlatTabsUITests: XCTestCase {
     ops.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click(
       forDuration: 0.3, thenDragTo: point, withVelocity: .slow, thenHoldForDuration: 0.6)
     leaveBar(app)
-    XCTAssertTrue(element(app, "flatTab.workroomSplit.0").waitForExistence(timeout: 5))
-    XCTAssertTrue(ops.label.contains("in a workroom split"), ops.label)
+    XCTAssertTrue(wait { ops.label.contains("in a workroom split") }, ops.label)
     shoot(app, "groups-split")
   }
 

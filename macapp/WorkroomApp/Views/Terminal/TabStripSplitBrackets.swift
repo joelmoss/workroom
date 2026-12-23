@@ -22,30 +22,25 @@ struct TabStripSplitBrackets: View {
   let runs: [(x: CGFloat, width: CGFloat)]
   /// Bracket `i`'s accessibility identifier is `"\(identifierPrefix).\(i)"`.
   let identifierPrefix: String
-  /// How far past its tabs each bracket reaches, sideways and up and down: a workroom split's stands
-  /// clear of its flat tabs (#1005).
-  let reach: CGSize
   @Environment(\.themeTokens) private var tokens
 
   /// The brackets of the strip whose chips are `ids` in display order (`TabStripSplitRun.rects`).
   init<ID: Hashable>(
     ids: [ID], width: (ID) -> CGFloat, groupOf: [ID: Int], spacing: CGFloat,
-    identifierPrefix: String, reach: CGSize = .zero
+    identifierPrefix: String
   ) {
     runs = TabStripSplitRun.rects(ids: ids, width: width, groupOf: groupOf, spacing: spacing)
     self.identifierPrefix = identifierPrefix
-    self.reach = reach
   }
 
   var body: some View {
     ZStack(alignment: .leading) {
       ForEach(Array(runs.enumerated()), id: \.offset) { index, run in
-        RoundedRectangle(cornerRadius: 7 + max(0, reach.height))
+        RoundedRectangle(cornerRadius: 7)
           .strokeBorder(tokens.border, lineWidth: 1)
-          .frame(width: max(0, run.width + 2 * reach.width))
-          .padding(.vertical, -reach.height)
+          .frame(width: run.width)
           .overlay(alignment: .bottom) { testHandle(index) }
-          .offset(x: run.x - reach.width)
+          .offset(x: run.x)
       }
     }
   }

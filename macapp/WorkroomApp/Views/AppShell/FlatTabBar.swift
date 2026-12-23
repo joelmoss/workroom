@@ -50,8 +50,6 @@ struct FlatTabBar: View {
 
   private let tabSpacing: CGFloat = 4
   fileprivate static let runSpace = "flatTabRun"
-  /// How far a workroom split's bracket stands clear of the tabs, above and below.
-  private static let bracketReach: CGFloat = 3
 
   /// Measurements nothing renders from.
   private final class Places {
@@ -217,13 +215,6 @@ struct FlatTabBar: View {
       }
     }
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: splits.folded)
-    // Hidden during a drag, as the strips' are.
-    .background(alignment: .leading) {
-      if drag == nil {
-        FlatWorkroomBrackets(
-          ids: ids, splits: splits, layout: layout, spacing: tabSpacing, reach: Self.bracketReach)
-      }
-    }
     .coordinateSpace(.named(Self.runSpace))
     .background {
       ViewAnchor { [places, store] in
@@ -233,8 +224,6 @@ struct FlatTabBar: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Tabs")
-    // Room for a workroom split's bracket, which the scroller would otherwise cut.
-    .padding(.vertical, splits.workroom.isEmpty ? 0 : Self.bracketReach)
     // Kept out of the drag's own state until one starts: a tab changes width with its program's
     // glyph, which must not re-run the bar.
     .onPreferenceChange(FlatTabFrameKey.self) { [places, layout] frames in
@@ -348,21 +337,20 @@ struct FlatTabBar: View {
       .animation(isDragging || reduceMotion ? nil : .easeInOut(duration: 0.18), value: offsetX)
   }
 
-  /// Whether a hairline separates the stretch at `index` from the one before it: not at the edge of
-  /// a workroom split, whose bracket does, nor beside a group's tray.
+  /// Whether a hairline separates the stretch at `index` from the one before it: not beside a
+  /// group's tray. Splits have no outline here, so their edges are as any other tab's.
   private func showsSeparator(before index: Int, of stretches: [Stretch], _ row: Row) -> Bool {
     guard index > 0, drag == nil, !isTray(stretches[index - 1], row), !isTray(stretches[index], row)
     else { return false }
     return TabStripSeparators.between(
       lastCell(of: stretches[index - 1], row), stretches[index].cell, active: row.active,
-      hovered: hovered, groupOf: row.splits.workroomBrackets)
+      hovered: hovered, groupOf: [:])
   }
 
   private func showsTrailingDivider(after last: Stretch?, _ row: Row) -> Bool {
     guard let last, !isTray(last, row) else { return false }
     return TabStripSeparators.atEdge(
-      of: lastCell(of: last, row), active: row.active, hovered: hovered,
-      groupOf: row.splits.workroomBrackets)
+      of: lastCell(of: last, row), active: row.active, hovered: hovered, groupOf: [:])
   }
 
   private func isTray(_ stretch: Stretch, _ row: Row) -> Bool {
@@ -611,18 +599,6 @@ private struct FlatCellInput: ViewModifier {
   }
 }
 
-extension FlatTabSplits {
-  /// Which workroom split's bracket each cell of the row is in, a group's name with its tabs.
-  fileprivate var workroomBrackets: [FlatTabCell: Int] {
-    var brackets: [FlatTabCell: Int] = [:]
-    for (slot, split) in workroom {
-      brackets[cell(of: slot)] = split
-      if let group = group[slot] { brackets[.group(group)] = split }
-    }
-    return brackets
-  }
-}
-
 /// How the flat tabs lie in their row. Observed, and read only by the leaves that draw from it, so a
 /// scroll or a tab changing width re-runs those and not the bar.
 @MainActor
@@ -645,26 +621,6 @@ private final class FlatTabLayout {
     let kept = visible.intersection(cells)
     if kept != visible { visible = kept }
   }
-}
-
-/// The bracket round every tab of the workrooms in a workroom split, standing clear of them. Tabs
-/// split within one workroom have none: the panes show that split, and the tabs only stay together.
-private struct FlatWorkroomBrackets: View {
-  let ids: [FlatTabCell]
-  let splits: FlatTabSplits
-  let layout: FlatTabLayout
-  let spacing: CGFloat
-  let reach: CGFloat
-
-  var body: some View {
-    if !splits.workroom.isEmpty {
-      TabStripSplitBrackets(
-        ids: ids, width: width, groupOf: splits.workroomBrackets, spacing: spacing,
-        identifierPrefix: "flatTab.workroomSplit", reach: CGSize(width: 1.5, height: reach))
-    }
-  }
-
-  private func width(_ cell: FlatTabCell) -> CGFloat { layout.widths[cell] ?? 0 }
 }
 
 /// The terminal that has waited longest (#358) among the tabs scrolled off one end of the bar, as a

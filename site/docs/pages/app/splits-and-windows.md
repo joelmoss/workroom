@@ -46,7 +46,7 @@ To take a workroom out of the split, right-click its title bar and choose **Remo
 
 ## Splits with every tab in one row {nightly}
 
-With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row), a line in the title bar goes round every tab of the workrooms shown side by side. The tabs of a terminal split have no line round them, but they always sit next to each other.
+With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row), the tabs of a split always sit next to each other in the title bar, and so do all the tabs of workrooms shown side by side. They have no line round them.
 
 - Drag a tab onto its own workroom's panes to split them. A band shows where it will land.
 - Drag a tab onto another workroom's panes to show the two workrooms side by side. The terminal stays in its own workroom.

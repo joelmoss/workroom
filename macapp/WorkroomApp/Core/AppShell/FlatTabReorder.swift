@@ -20,7 +20,7 @@ struct FlatTabSplits: Equatable {
   /// The groups whose tabs are folded away behind their name.
   var folded: Set<TargetID> = []
 
-  /// What VoiceOver adds to `slot`'s name, since the bar only draws a split, or doesn't.
+  /// What VoiceOver adds to `slot`'s name, since only the panes show a split.
   func spoken(_ slot: FlatTabSlot) -> String? {
     var parts: [String] = []
     if let split = terminal[slot] {
@@ -42,8 +42,8 @@ struct FlatTabSplits: Equatable {
 ///
 /// - A tab in a terminal split takes the split with it, in pane order.
 /// - A terminal group's tab moves within the group and never out of it. Its name takes them all.
-/// - A tab or group of a workroom split moves within its bracket; taken past the bracket's edge, it
-///   moves the whole bracket, whose own order stays. A group's tab stays in its group there too.
+/// - A tab or group of a workroom split moves within the split's run of tabs; taken past the run's
+///   edge, it moves the whole run, whose own order stays. A group's tab stays in its group there too.
 /// - Nothing else lands inside a split or a group.
 struct FlatTabReorder {
   /// A stretch of the bar that moves whole.
@@ -153,8 +153,8 @@ struct FlatTabReorder {
     return pieces
   }
 
-  /// One place on, or back: past the next piece of its group or bracket, or, at a bracket's edge,
-  /// the bracket past what is beside it. Nil at the end of the bar or of its group.
+  /// One place on, or back: past the next piece of its group or workroom split, or, at the split's
+  /// edge, the whole split past what is beside it. Nil at the end of the bar or of its group.
   func order(steppingForward forward: Bool) -> [FlatTabSlot]? {
     for level in (reach..<levels.count).reversed() {
       let to = levels[level].index + (forward ? 1 : -1)
