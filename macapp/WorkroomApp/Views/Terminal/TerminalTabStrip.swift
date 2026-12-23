@@ -1133,8 +1133,10 @@ struct MarkdownModeSwitch: View {
 /// used to be `.plain` with its own 8pt horizontal padding, so it was the one control in the header
 /// whose well was a different size and shape from its neighbours'.
 struct CloseWorkroomPaneButton: View {
-  /// What the pane is: "workroom", "terminal" or "terminal group".
+  /// What the pane is: "workroom", "terminal" or "terminal group", or "pane" for one of a target's
+  /// own split.
   var noun = "workroom"
+  var identifier = "workroom.pane.close"
   let action: () -> Void
   @State private var hovering = false
 
@@ -1148,7 +1150,7 @@ struct CloseWorkroomPaneButton: View {
     .onHover { hovering = $0 }
     .help("Remove this \(noun) from the split")
     .accessibilityLabel("Remove \(noun) from split")
-    .accessibilityIdentifier("workroom.pane.close")
+    .accessibilityIdentifier(identifier)
   }
 }
 

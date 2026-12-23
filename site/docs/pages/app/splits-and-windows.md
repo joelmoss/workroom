@@ -23,7 +23,7 @@ Workroom keeps your layout across launches.
 
 Each pane's title bar has **Split right** and **Split down** buttons. You can also right-click a tab, or the terminal, and choose a split from the menu.
 
-The new pane opens next to the focused one, with a new terminal in it. To take a tab out of a split without closing it, right-click the tab and choose **Remove from Split**. The tab keeps running.
+The new pane opens next to the focused one, with a new terminal in it. To take a tab out of a split without closing it, right-click the tab and choose **Remove from Split**. On Nightly, each pane of a split also has a **Remove this pane from the split** button in its title bar. The tab keeps running.
 
 ## Move focus between panes
 
