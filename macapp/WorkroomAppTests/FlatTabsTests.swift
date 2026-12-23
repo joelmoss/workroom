@@ -517,7 +517,7 @@ final class FlatTabsTests: XCTestCase {
 
   // MARK: Splits
 
-  /// Both kinds of split are bracketed apart, and a drop along the bar keeps them so.
+  /// The two kinds of split are told apart, and a drop along the bar keeps both together.
   func testBothKindsOfSplitAreToldApartAndStayTogether() throws {
     let store = makeStore()
     let a1 = try open(one, in: store)
@@ -534,7 +534,7 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertNil(splits.spoken(.tab(c1)))
 
     move(c1, to: 1, in: store)
-    XCTAssertEqual(shown(store), [c1, a1, a2, b1], "not inside the bracket")
+    XCTAssertEqual(shown(store), [c1, a1, a2, b1], "not inside the split")
     move(b1, to: 1, in: store)
     XCTAssertEqual(shown(store), [c1, b1, a1, a2], "along inside it")
     move(b1, to: 0, in: store)
