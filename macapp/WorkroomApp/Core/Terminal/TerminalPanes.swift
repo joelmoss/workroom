@@ -1091,6 +1091,8 @@ final class TerminalPanes {
     case tabsRemoved(TerminalTarget.ID, [TerminalTab.ID])
     /// The first tab was put beside the second: opened or dropped there, or split from it.
     case tabPlaced(TerminalTab.ID, after: TerminalTab.ID)
+    /// Tabs handed over from another target or window are about to join a target that has some.
+    case tabsJoining(TerminalTarget.ID, [TerminalTab.ID])
     /// The second tab took the closed first one's place: a run tab restarted.
     case tabReplaced(TerminalTab.ID, with: TerminalTab.ID)
     /// An Agents tab moved in while these panes already held one (#754): the holder keeps the one
@@ -2957,6 +2959,7 @@ final class TerminalPanes {
     let merging = !heldTabs(target.id).isEmpty
     // A target keeps at most one preview: with this window's own, a moved one stays open, pinned.
     let ownPreview = merging && previewTabID(in: target.id) != nil
+    if merging { onEvent?(.tabsJoining(target.id, ids)) }
     openPanes(target.id).updateState { $0.order.append(contentsOf: ids) }
     for id in ids {
       guard let state = tabRegistry.record(id)?.terminal, let view = surface(of: id) else {

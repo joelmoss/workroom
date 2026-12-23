@@ -124,7 +124,7 @@ final class QuickTerminalHost: PaneHost, PaneNotifierHost, PaneDropZoneHost {
     // And no inspector to follow a folder change: the Quick Terminal never feeds one (#803).
     // Nor has its strip an order apart from its layout's (#1005).
     case .tabContentChanged, .paneCountChanged, .surfaceFocused, .cwdChanged, .commandFinished,
-      .tabPlaced, .tabReplaced:
+      .tabPlaced, .tabsJoining, .tabReplaced:
       break
     // Pop-out panes (issue #172), as a window's store opens and closes them.
     case .paneDetached(_, let tabID, let screenPoint, let byDrag):

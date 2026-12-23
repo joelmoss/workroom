@@ -67,7 +67,8 @@ extension AppStore {
     }
   }
 
-  /// Which of `items` are split together, for the bar's brackets and what a move may do.
+  /// Which of `items` are split together or in one terminal group, for how the bar draws them and
+  /// what a move may do.
   func flatTabSplits(_ items: [FlatTabItem]) -> FlatTabSplits {
     var splits = FlatTabSplits()
     let workroomSplitOf = workroomSplitGroupIndices()
@@ -83,8 +84,19 @@ extension AppStore {
       }
       splits.workroom[item.slot] = workroomSplitOf[item.sid]
       splits.terminal[item.slot] = item.tabID.flatMap { terminalSplitOf[$0] }
+      if case .terminalGroup = item.target.id {
+        splits.group[item.slot] = item.target.id
+        if foldedFlatGroups.contains(item.target.id) { splits.folded.insert(item.target.id) }
+      }
     }
     return splits
+  }
+
+  /// Folds terminal group `id`'s tabs behind its name in the bar, or shows them again. Folded while
+  /// the window shows it, it stays so until the window next goes to it (`selectedTargetID`), as its
+  /// sidebar row does.
+  func toggleFlatGroup(_ id: TargetID) {
+    if foldedFlatGroups.remove(id) == nil { foldedFlatGroups.insert(id) }
   }
 
   /// What `target` is called where an action on its tabs has to say whose they are: the name on its
@@ -135,22 +147,25 @@ extension AppStore {
     return flatTabs().firstIndex { $0.tabID == id }.map { $0 + 1 }
   }
 
-  /// Move flat tab `slot` to `index` in the bar, as near as its splits allow (`FlatTabReorder`).
-  /// Whose tab it is never changes.
+  /// Move flat tab `slot` to `index` in the bar, as near as its splits and group allow
+  /// (`FlatTabReorder`). Whose tab it is never changes.
   func moveFlatTab(_ slot: FlatTabSlot, toIndex index: Int) {
     let shown = flatTabs()
-    guard shown.indices.contains(index), let reorder = reorder(slot, in: shown) else { return }
+    guard shown.indices.contains(index), let reorder = reorder(.tab(slot), in: shown) else {
+      return
+    }
     arrangeFlatTabs(reorder.order(toIndex: index, of: slot))
   }
 
-  /// Move flat tab `slot` one place along the bar, as VoiceOver's Move Left and Move Right do.
-  func stepFlatTab(_ slot: FlatTabSlot, forward: Bool) {
-    guard let order = reorder(slot, in: flatTabs())?.order(steppingForward: forward) else { return }
+  /// Move a flat tab, or a terminal group by its name, one place along the bar, as VoiceOver's Move
+  /// Left and Move Right do.
+  func stepFlatTab(_ cell: FlatTabCell, forward: Bool) {
+    guard let order = reorder(cell, in: flatTabs())?.order(steppingForward: forward) else { return }
     arrangeFlatTabs(order)
   }
 
-  private func reorder(_ slot: FlatTabSlot, in shown: [FlatTabItem]) -> FlatTabReorder? {
-    FlatTabReorder(slot, in: shown.map(\.slot), splits: flatTabSplits(shown))
+  private func reorder(_ cell: FlatTabCell, in shown: [FlatTabItem]) -> FlatTabReorder? {
+    FlatTabReorder(cell, in: shown.map(\.slot), splits: flatTabSplits(shown))
   }
 
   /// Puts the bar's tabs in `order`, which a `FlatTabReorder` made.
@@ -226,6 +241,14 @@ extension AppStore {
   /// where it was.
   func flatTabPlaced(_ tab: TerminalTab.ID, after anchor: TerminalTab.ID) {
     flatTabOrder?.place(tab, after: anchor)
+  }
+
+  /// Terminals of this window are about to join `target`, which has some already. A group's tabs
+  /// stand together, so they go after its last: kept in place, one from before the group in the bar
+  /// would bring all of it over. In any other target each keeps its place.
+  func flatTabsJoining(_ target: TargetID, _ tabs: [TerminalTab.ID]) {
+    guard case .terminalGroup = target, !isMovingTerminalsInPlace else { return }
+    flatTabOrder?.forget(tabs)
   }
 
   /// Forgets the places of closed tabs, once whatever closed them is done: a run tab's restart

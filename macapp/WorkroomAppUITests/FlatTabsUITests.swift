@@ -43,6 +43,11 @@ final class FlatTabsUITests: XCTestCase {
       == .completed
   }
 
+  /// The tabs left to right. A query lists those on a terminal group's tray after all the others.
+  private func inOrder(_ bar: XCUIElementQuery) -> [XCUIElement] {
+    bar.allElementsBoundByIndex.map { ($0, $0.frame.minX) }.sorted { $0.1 < $1.1 }.map(\.0)
+  }
+
   /// What the bar holds, for a failure's message.
   private func names(_ bar: XCUIElementQuery) -> String {
     bar.allElementsBoundByIndex.map { "\($0.identifier)=\($0.label)" }.joined(separator: "; ")
@@ -288,6 +293,136 @@ final class FlatTabsUITests: XCTestCase {
     shoot(app, "flat-waiting-and-sidebar")
     edge.click()
     XCTAssertTrue(wait { bar.element(boundBy: 1).isSelected }, names(bar))
+  }
+
+  /// A terminal group's name folds its tabs away and shows them again, says which one has the
+  /// keyboard while it is folded over it, and drags the group; going to a tab folded away unfolds it.
+  func testATerminalGroupFoldsByItsNameAndMovesWhole() {
+    let app = launch(
+      frame: "{{0, 40}, {1500, 800}}",
+      ["-WorkroomUITestTerminalGroup", "1", "-WorkroomUITestSecondTerminalGroup", "1"])
+    let bar = tabs(app)
+    let ops = element(app, "flatTab.group.Ops")
+    let dev = element(app, "flatTab.group.Dev")
+    XCTAssertTrue(ops.waitForExistence(timeout: 10))
+    // Ops has two terminals and Dev one; the rest are the workroom's.
+    XCTAssertTrue(wait { bar.count >= 4 }, names(bar))
+    let count = bar.count
+    XCTAssertEqual(ops.value as? String, "expanded")
+    XCTAssertTrue(ops.label.contains("2 tabs"), ops.label)
+    shoot(app, "groups-unfolded")
+
+    // ⌘1–9 count every tab, so the group's own places come from the bar before it folds.
+    let inOps = (inOrder(bar).firstIndex { $0.label.contains(", Ops") } ?? 0) + 1
+    func click(_ name: XCUIElement) {
+      name.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+      leaveBar(app)
+    }
+    // From the workroom, so that folding hides no selection.
+    let inWorkroom = bar.allElementsBoundByIndex.first {
+      !$0.label.contains(", Ops") && !$0.label.contains(", Dev")
+    }
+    choose(inWorkroom ?? bar.element(boundBy: 0))
+    leaveBar(app)
+    click(ops)
+    XCTAssertTrue(wait { bar.count == count - 2 }, names(bar))
+    XCTAssertEqual(ops.value as? String, "collapsed")
+    click(dev)
+    XCTAssertTrue(wait { bar.count == count - 3 }, names(bar))
+    shoot(app, "groups-folded")
+
+    app.typeKey("\(inOps)", modifierFlags: .command)
+    XCTAssertTrue(wait { bar.count == count - 1 }, "going there unfolds it: \(names(bar))")
+    XCTAssertEqual(dev.value as? String, "collapsed", "and only it")
+    click(ops)
+    XCTAssertTrue(wait { ops.isSelected && ops.label.contains("showing") }, ops.label)
+    shoot(app, "groups-folded-selected")
+
+    // Its name drags it, folded, past the other group.
+    let opsFirst = ops.frame.minX < dev.frame.minX
+    let from = opsFirst ? ops : dev
+    let past = opsFirst ? dev : ops
+    from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click(
+      forDuration: 0.3,
+      thenDragTo: past.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)),
+      withVelocity: .slow, thenHoldForDuration: 0.3)
+    leaveBar(app)
+    XCTAssertTrue(wait { (ops.frame.minX < dev.frame.minX) != opsFirst }, "the two changed places")
+    XCTAssertEqual(bar.count, count - 3, "still folded: \(names(bar))")
+
+    // Unfolded, a drag of its name takes its tabs with it, and its menu names it.
+    click(ops)
+    XCTAssertTrue(wait { bar.count == count - 1 }, names(bar))
+    ops.rightClick()
+    XCTAssertTrue(app.menuItems["Collapse"].firstMatch.waitForExistence(timeout: 5))
+    shoot(app, "groups-menu")
+    app.typeKey(.escape, modifierFlags: [])
+    XCTAssertTrue(app.menuItems["Collapse"].firstMatch.waitForNonExistence(timeout: 5))
+    // To the start of the first tab, past the middle of every other.
+    let first = inOrder(bar)[0]
+    XCTAssertFalse(first.label.contains(", Ops"), "not first yet: \(names(bar))")
+    ops.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click(
+      forDuration: 0.3,
+      thenDragTo: first.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)),
+      withVelocity: .slow, thenHoldForDuration: 0.3)
+    leaveBar(app)
+    XCTAssertTrue(
+      wait { self.inOrder(bar).prefix(2).allSatisfy { $0.label.contains(", Ops") } },
+      "both first in the bar: \(names(bar))")
+    shoot(app, "groups-moved")
+  }
+
+  /// In the smallest window a group folds and unfolds in view.
+  func testAGroupInTheSmallestWindow() {
+    let app = launch(
+      frame: "{{0, 80}, {900, 560}}", ["-WorkroomUITestTerminalGroup", "1"] + many)
+    let bar = tabs(app)
+    XCTAssertTrue(wait { bar.count == 17 }, names(bar))
+    // Back round from the first tab till one of the group's has the keyboard.
+    app.typeKey("1", modifierFlags: .command)
+    let ops = element(app, "flatTab.group.Ops")
+    let plus = element(app, "NewTerminal")
+    let selected = bar.matching(NSPredicate(format: "selected == YES")).firstMatch
+    XCTAssertTrue(wait { selected.exists }, names(bar))
+    for _ in 0..<17 where !selected.label.contains(", Ops") {
+      let label = selected.label
+      app.typeKey(.leftArrow, modifierFlags: [.command, .option])
+      _ = wait(2) { selected.label != label }
+    }
+    XCTAssertTrue(selected.label.contains(", Ops"), names(bar))
+    XCTAssertTrue(wait { selected.frame.maxX <= plus.frame.minX }, "it is in view")
+    // The other of its two, so that its name comes into view with it.
+    app.typeKey(.leftArrow, modifierFlags: [.command, .option])
+    settle(ops)
+    shoot(app, "groups-small")
+    ops.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+    leaveBar(app)
+    XCTAssertTrue(wait { bar.count == 15 && ops.isSelected }, names(bar))
+    settle(ops)
+    XCTAssertLessThanOrEqual(ops.frame.maxX, plus.frame.minX, "its name is in view")
+    XCTAssertTrue(ops.isHittable)
+    shoot(app, "groups-small-folded")
+  }
+
+  /// Side by side with a workroom, a group's name is inside the bracket with its tabs.
+  func testAGroupInAWorkroomSplit() {
+    let app = launch(
+      frame: "{{0, 40}, {1700, 900}}", ["-WorkroomUITestTerminalGroup", "1"])
+    let ops = element(app, "flatTab.group.Ops")
+    XCTAssertTrue(ops.waitForExistence(timeout: 10))
+    // Onto the right half of the panes on screen.
+    let window = app.windows.firstMatch
+    let pane = element(app, "terminal.pane.titlebar")
+    XCTAssertTrue(pane.waitForExistence(timeout: 5))
+    let point = window.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(
+        dx: pane.frame.maxX - 30 - window.frame.minX, dy: window.frame.height / 2))
+    ops.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click(
+      forDuration: 0.3, thenDragTo: point, withVelocity: .slow, thenHoldForDuration: 0.6)
+    leaveBar(app)
+    XCTAssertTrue(element(app, "flatTab.workroomSplit.0").waitForExistence(timeout: 5))
+    XCTAssertTrue(ops.label.contains("in a workroom split"), ops.label)
+    shoot(app, "groups-split")
   }
 
   /// In the sidebar's None, a tab let go on the middle of another workroom's row moves there.

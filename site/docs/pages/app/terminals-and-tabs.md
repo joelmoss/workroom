@@ -32,6 +32,7 @@ An app you already had keeps a tab for each workroom in the title bar, with that
 With every tab in one row:
 
 - **Order.** Drag a tab anywhere along the row. Tabs of different workrooms can sit in any order, and each window keeps its order after a quit. A drag along the row never moves a terminal to another workroom. A new tab opens after its workroom's last one.
+- **Terminal groups.** A [terminal group](#terminal-groups)'s tabs always stand together, after the group's name. Click the name to fold them away, and again to show them. While they are folded, the name shows how many there are, whether one is waiting for you or working, and which one you are in. Going to a group shows its tabs again. Each window keeps its folded groups after a quit. Drag a tab to reorder it within its group, or drag the name to move the whole group. Right-click the name for **Collapse** or **Expand** and the group's other actions.
 - **Drag elsewhere.** Drag a tab into the panes to split them, or out of the window to give it a window of its own. Drag it onto a workroom's row in the sidebar to move the terminal there. See [Splits with every tab in one row](splits-and-windows.md#splits-with-every-tab-in-one-row).
 - **Shortcuts.** <kbd>⌘1</kbd> to <kbd>⌘9</kbd>, <kbd>⌥⌘→</kbd>, <kbd>⌥⌘←</kbd> and <kbd>⌃Tab</kbd> go through every tab in the window. <kbd>⌥⌘1</kbd> to <kbd>⌥⌘9</kbd> go to a workroom, counted by where its first tab is.
 - **Closing a tab** takes you to the tab you used last in the window. In a split, it stays in the split.

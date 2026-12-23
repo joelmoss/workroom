@@ -17,7 +17,8 @@ enum FlatTabSlot: Hashable {
 ///
 /// Only an order. Each target's tabs, splits and focus stay its own (`TargetPanes`, ADR 0069), and
 /// this is brought in line with them on every read (`reconciled(with:)`): a tab it doesn't name
-/// goes after its target's last, a tab that has closed isn't shown, and split members sit together.
+/// goes after its target's last, a tab that has closed isn't shown, and split members and a terminal
+/// group's tabs sit together.
 struct FlatTabOrder: Equatable {
   /// What a window holds of one target, in its grouped (workroom tab) order.
   struct Target {
@@ -35,7 +36,7 @@ struct FlatTabOrder: Equatable {
 
   var slots: [FlatTabSlot] = []
 
-  /// This order holding exactly what `targets` hold, with every split's tabs together.
+  /// This order holding exactly what `targets` hold, with every split's and group's tabs together.
   func reconciled(with targets: [Target]) -> FlatTabOrder {
     var ownerOf: [TerminalTab.ID: Int] = [:]
     for (index, target) in targets.enumerated() {
@@ -90,27 +91,37 @@ struct FlatTabOrder: Equatable {
     return FlatTabOrder(slots: Self.gathered(result, targets: targets, ownerOf: ownerOf))
   }
 
-  /// `slots` with each terminal split's tabs in pane order as one run, and then the tabs of each
-  /// workroom split's targets as one run. The second keeps the first's runs whole, since a
-  /// terminal split's tabs are all one target's.
+  /// `slots` with each terminal split's tabs in pane order as one run, then each terminal group's
+  /// tabs, and then the tabs of each workroom split's targets. Each keeps the runs before it whole,
+  /// since a terminal split's tabs are all one target's, and a target is in one workroom split.
   private static func gathered(
     _ slots: [FlatTabSlot], targets: [Target], ownerOf: [TerminalTab.ID: Int]
   ) -> [FlatTabSlot] {
-    let slots = gathered(
+    var slots = gathered(
       slots, runs: targets.flatMap(\.splits.groups).map { $0.tabIDs.map(FlatTabSlot.tab) })
+    func target(of slot: FlatTabSlot) -> TargetID? {
+      switch slot {
+      case .tab(let id): ownerOf[id].map { targets[$0].id }
+      case .saved(let id, _), .creating(let id): id
+      }
+    }
+    slots = gathered(slots) { slot in
+      if let id = target(of: slot), case .terminalGroup = id { id } else { nil }
+    }
     guard targets.contains(where: { $0.workroomSplit != nil }) else { return slots }
     let splitOf = Dictionary(
       targets.compactMap { target in target.workroomSplit.map { (target.id, $0) } },
       uniquingKeysWith: { first, _ in first })
-    func split(_ slot: FlatTabSlot) -> Int? {
-      switch slot {
-      case .tab(let id): ownerOf[id].flatMap { targets[$0].workroomSplit }
-      case .saved(let id, _), .creating(let id): splitOf[id]
-      }
-    }
-    var runs: [Int: [FlatTabSlot]] = [:]
+    return gathered(slots) { target(of: $0).flatMap { splitOf[$0] } }
+  }
+
+  /// `slots` with those of each `key` together, in the order they are in.
+  private static func gathered<Key: Hashable>(
+    _ slots: [FlatTabSlot], by key: (FlatTabSlot) -> Key?
+  ) -> [FlatTabSlot] {
+    var runs: [Key: [FlatTabSlot]] = [:]
     for slot in slots {
-      if let group = split(slot) { runs[group, default: []].append(slot) }
+      if let key = key(slot) { runs[key, default: []].append(slot) }
     }
     return gathered(slots, runs: Array(runs.values))
   }
@@ -148,6 +159,12 @@ struct FlatTabOrder: Equatable {
     slots.removeAll { $0 == .tab(tab) }
     guard let at = slots.firstIndex(of: .tab(anchor)) else { return }
     slots.insert(.tab(tab), at: at + 1)
+  }
+
+  /// Forgets where `tabs` are, so that each goes after its target's last.
+  mutating func forget(_ tabs: [TerminalTab.ID]) {
+    let tabs = Set(tabs.map(FlatTabSlot.tab))
+    slots.removeAll(where: tabs.contains)
   }
 
   /// Gives `old`'s place to `new`, which leaves its own.
