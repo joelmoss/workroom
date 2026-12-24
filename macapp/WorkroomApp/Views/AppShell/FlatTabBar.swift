@@ -338,19 +338,19 @@ struct FlatTabBar: View {
   }
 
   /// Whether a hairline separates the stretch at `index` from the one before it: not beside a
-  /// group's tray. Splits have no outline here, so their edges are as any other tab's.
+  /// group's tray.
   private func showsSeparator(before index: Int, of stretches: [Stretch], _ row: Row) -> Bool {
     guard index > 0, drag == nil, !isTray(stretches[index - 1], row), !isTray(stretches[index], row)
     else { return false }
     return TabStripSeparators.between(
       lastCell(of: stretches[index - 1], row), stretches[index].cell, active: row.active,
-      hovered: hovered, groupOf: [:])
+      hovered: hovered)
   }
 
   private func showsTrailingDivider(after last: Stretch?, _ row: Row) -> Bool {
     guard let last, !isTray(last, row) else { return false }
     return TabStripSeparators.atEdge(
-      of: lastCell(of: last, row), active: row.active, hovered: hovered, groupOf: [:])
+      of: lastCell(of: last, row), active: row.active, hovered: hovered)
   }
 
   private func isTray(_ stretch: Stretch, _ row: Row) -> Bool {
@@ -720,7 +720,7 @@ private struct FlatTabChip: View {
       tab: tab, isActive: isActive, isHovered: isHovered, isDragging: isDragging,
       hasActivity: notifications.count(tab: tab.id) > 0,
       runState: runCommand.runState(ofTab: tab.id, in: item.target.id),
-      showLeadingSeparator: showLeadingSeparator, isGrouped: false,
+      showLeadingSeparator: showLeadingSeparator,
       codingAgentBadge: codingAgentManager.banners[tab.id] != nil,
       onCodingAgentTap: { showsDiagnosis = true },
       statusLines: ProgramStatusPresentation.tooltipLines(

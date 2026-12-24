@@ -1261,33 +1261,6 @@ final class TerminalPanesTests: XCTestCase {
     XCTAssertNil(s.split(containing: c, for: target), "and that group is gone — c is solo")
   }
 
-  /// The tab strip's only view of the split model: `member → group index`, which is what lets it draw
-  /// one bracket per group and tell a group boundary from an interior one. Asserted as two DISTINCT
-  /// indices addressing `splits(for:)`'s own positions — "both tabs are grouped" would pass against a
-  /// map that put every member in group 0 and so drew one bracket across both groups.
-  func testSplitGroupIndicesMapsEachMemberToItsOwnGroup() throws {
-    let s = makeSessions()
-    s.addTab(for: target)
-    let a = s.activeTab(for: target)!.id
-    s.splitFocusedPane(for: target, orientation: .horizontal)
-    let b = s.activeTab(for: target)!.id
-    let c = s.addTab(for: target).id
-    let d = s.addTab(for: target).id
-    s.moveTabIntoSplit(d, ontoEdge: .right, of: c, for: target)
-    let solo = s.addTab(for: target).id
-
-    let groupOf = s.splitGroupIndices(for: target)
-    let first = try XCTUnwrap(groupOf[a])
-    let second = try XCTUnwrap(groupOf[c])
-    XCTAssertEqual(groupOf[b], first)
-    XCTAssertEqual(groupOf[d], second)
-    XCTAssertNotEqual(first, second, "two groups, two brackets — not one drawn over both")
-    XCTAssertNil(groupOf[solo], "an ungrouped chip gets no bracket")
-    let groups = s.splits(for: target)
-    XCTAssertEqual(groups[first].tabIDs, [a, b])
-    XCTAssertEqual(Set(groups[second].tabIDs), Set([c, d]))
-  }
-
   func testExtractFromSplitMakesItSolo() throws {
     let s = makeSessions()
     s.addTab(for: target)

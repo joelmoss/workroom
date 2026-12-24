@@ -31,8 +31,7 @@ final class FlatTabsUITests: XCTestCase {
   private func tabs(_ app: XCUIApplication) -> XCUIElementQuery {
     app.descendants(matching: .any).matching(
       NSPredicate(
-        format: "identifier BEGINSWITH 'terminal.tab.' AND NOT (identifier CONTAINS 'splitBracket')"
-          + " AND NOT (identifier CONTAINS 'waitingEdge')"
+        format: "identifier BEGINSWITH 'terminal.tab.' AND NOT (identifier CONTAINS 'waitingEdge')"
       ))
   }
 

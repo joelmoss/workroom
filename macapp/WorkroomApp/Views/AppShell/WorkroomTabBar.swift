@@ -101,15 +101,13 @@ struct WorkroomTabBar: View {
 
   /// Whether the hairline before the trailing controls shows (`TabStripSeparators.atEdge`, the
   /// terminal strip's rule too). Hidden when the last tab stands apart on its own (selected or
-  /// hovered — its filled pill already separates it), when it's in a split group (the split bracket
-  /// frames it, so a divider would double against its rounded edge), and once the controls have
-  /// pinned (issue #129): the fade and gutter already separate the regions. Hidden too when the run
-  /// is empty — the bar is mounted with no tabs at all (a fresh window), and a hairline with nothing
-  /// to its left is a divider between nothing and the buttons.
-  private func showsTrailingDivider(overflowing: Bool, groupOf: [SidebarID: Int]) -> Bool {
+  /// hovered — its filled pill already separates it), and once the controls have pinned (issue #129):
+  /// the fade and gutter already separate the regions. Hidden too when the run is empty — the bar is
+  /// mounted with no tabs at all (a fresh window), and a hairline with nothing to its left is a
+  /// divider between nothing and the buttons.
+  private func showsTrailingDivider(overflowing: Bool) -> Bool {
     guard !overflowing else { return false }
-    return TabStripSeparators.atEdge(
-      of: tabs.last?.sid, active: selectedID, hovered: hoveredID, groupOf: groupOf)
+    return TabStripSeparators.atEdge(of: tabs.last?.sid, active: selectedID, hovered: hoveredID)
   }
 
   var body: some View {
@@ -209,18 +207,11 @@ struct WorkroomTabBar: View {
   /// controls apart — everything that scrolls, and everything that stays put across an overflow flip.
   /// Measured as one run for the overflow predicate — which covers the provisional chip and the trailing
   /// hairline too, since both live in this measured row (so neither needs its own bookkeeping; notably
-  /// the provisional chip is deliberately absent from `WorkroomTabWidthKey`). The split bracket is drawn
-  /// behind it (leading-aligned, so x = 0 is the first chip's leading edge, which is what
-  /// `TabStripSplitRun.rects` computes against).
-  ///
-  /// The split-group map is built ONCE here and threaded into the three readers (per-chip separator,
-  /// trailing divider, brackets) — it walks every leaf of every group, and this body re-renders on every
-  /// hover and every divider-drag frame.
+  /// the provisional chip is deliberately absent from `WorkroomTabWidthKey`).
   @ViewBuilder
   private func chipRun(
     draggedIndex: Int?, dropIndex: Int?, draggedWidth: CGFloat, overflowing: Bool
   ) -> some View {
-    let groupOf = store.workroomSplitGroupIndices()
     HStack(spacing: tabSpacing) {
       ForEach(Array(tabs.enumerated()), id: \.element.sid) { index, tab in
         let isDragging = drag.id == tab.sid
@@ -234,7 +225,7 @@ struct WorkroomTabBar: View {
         WorkroomTabChip(
           sid: tab.sid, target: tab.target, isActive: tab.sid == selectedID,
           isHovered: isHovered, isDragging: isDragging,
-          showLeadingSeparator: showsLeadingSeparator(at: index, groupOf: groupOf)
+          showLeadingSeparator: showsLeadingSeparator(at: index)
         )
         // Over a tab it would group with, the dragged tab lets the target's accent show through.
         .opacity(isDragging && landing == tab.sid ? 0 : isDragging && overTerminalDrop ? 0.55 : 1)
@@ -360,16 +351,7 @@ struct WorkroomTabBar: View {
         .frame(width: 1, height: 16)
         .padding(.leading, -2)
         .padding(.trailing, 4)
-        .opacity(showsTrailingDivider(overflowing: overflowing, groupOf: groupOf) ? 1 : 0)
-    }
-    .background(alignment: .leading) {
-      // One bracket per group: `displayedWorkroomTargets` keeps each group's members contiguous, so
-      // every group is one block. Hidden during a drag, and skipped when nothing is grouped.
-      if !drag.isDragging, !groupOf.isEmpty {
-        TabStripSplitBrackets(
-          ids: tabs.map(\.sid), width: { drag.widths[$0] ?? 0 }, groupOf: groupOf,
-          spacing: tabSpacing, identifierPrefix: "workroom.tab.splitBracket")
-      }
+        .opacity(showsTrailingDivider(overflowing: overflowing) ? 1 : 0)
     }
     // The row's own space and its view, so a drop from another window maps a screen point onto
     // these tabs (#444).
@@ -434,22 +416,18 @@ struct WorkroomTabBar: View {
   }
 
   /// Whether to draw a hairline on the leading edge of tab `index`. Every tab gets a leading divider
-  /// (including the first — so all tabs are bracketed left and right, the right one being the next
+  /// (including the first — so all tabs are divided left and right, the right one being the next
   /// tab's leading hairline or the trailing "+" divider); the terminal strip draws none before its
   /// first tab, and that difference is this bar's own. The rules are `TabStripSeparators`': none
-  /// beside the selected or hovered pill, and none at a split group's **outer** boundary — the first
-  /// member's leading edge (index 0 member, or a member following a non-member or a DIFFERENT group's
-  /// member) and, symmetrically, whatever follows a member, where the brackets separate the groups
-  /// instead. Interior member↔member boundaries (same group) keep their hairline. Never mid-drag.
-  private func showsLeadingSeparator(at index: Int, groupOf: [SidebarID: Int]) -> Bool {
+  /// beside the selected or hovered pill. Never mid-drag.
+  private func showsLeadingSeparator(at index: Int) -> Bool {
     guard !drag.isDragging else { return false }
     guard index > 0 else {
       return TabStripSeparators.atEdge(
-        of: tabs[index].sid, active: selectedID, hovered: hoveredID, groupOf: groupOf)
+        of: tabs[index].sid, active: selectedID, hovered: hoveredID)
     }
     return TabStripSeparators.between(
-      tabs[index - 1].sid, tabs[index].sid, active: selectedID, hovered: hoveredID,
-      groupOf: groupOf)
+      tabs[index - 1].sid, tabs[index].sid, active: selectedID, hovered: hoveredID)
   }
 
   /// Which edge of tab `sid` (at `index`) the title bar's caret sits on while a pane hovers in the
