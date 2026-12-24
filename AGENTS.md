@@ -73,7 +73,7 @@ command or flag, a terminal API method or event, a daemon request or an error ki
 Validate user docs with `make docs-check`.
 
 Use concise commit subjects such as `fix(macapp): …` or plain imperatives. PRs explain behaviour
-changes, link issues (`Fixes #177`), report validation and skipped checks, and include screenshots
+changes, quote the card's number (`WORK-12`), report validation and skipped checks, and include screenshots
 for visible UI changes. After every push to a PR branch, run the [PR watcher](docs/agents/pr-watching.md)
 and report its verdict before calling the work done.
 
@@ -88,7 +88,7 @@ answers in the finding:
 - **Cost:** Lost or corrupted data, a paid resource left running, misleading UI, or nothing lasting?
 
 Fix it only when likely or costly enough. Otherwise reply with the reasoning and close the thread.
-File an issue only if a future change could make it reachable. Comment wording, test-timing
+File a card only if a future change could make it reachable. Comment wording, test-timing
 hypotheticals and style suggestions never justify another review round. Treat findings listed as
 reviewed and skipped in a PR body as decided unless the diff changes the code they name.
 
@@ -109,5 +109,7 @@ Use relevant skills through the client's supported mechanism. Edit repository sk
 `.agents/skills/`; `.claude/skills` links there. `make ci-scripts-test` checks the alias,
 relative Markdown links in agent guidance and new ADR number collisions.
 
-Use `gh` for [GitHub issues](docs/agents/issue-tracker.md) in `joelmoss/workroom` and the
-[five standard triage labels](docs/agents/triage-labels.md).
+Codaset is the only tracker: cards such as `WORK-12`, through the `codaset` CLI. Before you read,
+create, claim or close one, or name one in a commit or PR, read
+[the tracker commands](docs/agents/issue-tracker.md). Statuses and types stand in for
+[triage labels](docs/agents/triage-labels.md).

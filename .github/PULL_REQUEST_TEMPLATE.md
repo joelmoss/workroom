@@ -2,9 +2,9 @@
 
 <!-- What changes, and why. Describe any behavior change. If nothing changes for users, say so. -->
 
-## Linked issues
+## Card
 
-<!-- `Fixes #123` closes the issue on merge; `Refs #123` only links it. -->
+<!-- The Codaset card's number, such as WORK-12, if there is one. -->
 
 ## Validation
 
