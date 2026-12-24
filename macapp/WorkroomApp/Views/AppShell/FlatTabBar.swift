@@ -798,7 +798,7 @@ private struct FlatGroupChip: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.themeTokens) private var tokens
 
-  private static let maxName: CGFloat = 200
+  private static let maxName: CGFloat = 240
 
   private var sid: SidebarID { items[0].sid }
   private var target: TerminalTarget { items[0].target }
@@ -814,8 +814,8 @@ private struct FlatGroupChip: View {
         SidebarDisclosureChevron(expanded: !isFolded, visible: isHovered)
       }
       .frame(width: 12)
-      // The project, then the workroom, as `WorkroomTabTitle` has them. Smaller and heavier than a
-      // tab's title, so that it reads as a label for the tabs after it.
+      // The project, then the workroom, as `WorkroomTabTitle` has them. The size of a tab's title
+      // (`TerminalTabChip`), and heavier, so that it reads as a label for the tabs after it.
       HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
         Text(presentation.primaryLabel)
           .fontWeight(.semibold)
@@ -827,7 +827,7 @@ private struct FlatGroupChip: View {
             .foregroundStyle(selected == nil ? tokens.fgMuted : .primary)
         }
       }
-      .font(.caption)
+      .font(.callout)
       .lineLimit(1)
       .truncationMode(.middle)
       .hugging(upTo: Self.maxName)
