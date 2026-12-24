@@ -25,7 +25,7 @@ jobs:
   # Optional: SENTRY_AUTH_TOKEN / SENTRY_ORG / SENTRY_PROJECT enable Sentry dSYM upload so release
   # crashes symbolicate; release.sh skips that step when any of them (or sentry-cli) is absent.
   macapp:
-    runs-on: xcode-27
+    runs-on: namespace-profile-macos
     # The app took about 60 minutes before #681; the standalone archives add four builds, a
     # notarization and the contract suite's build.
     timeout-minutes: 150
