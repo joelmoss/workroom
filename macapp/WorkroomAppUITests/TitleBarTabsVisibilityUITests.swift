@@ -65,7 +65,7 @@ final class TitleBarTabsVisibilityUITests: XCTestCase {
     XCTAssertTrue(waitForCount(tabs(app), 0), "the tabs hide")
     chooseToggle(app) {
       plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        .withOffset(CGVector(dx: 200, dy: 0)).rightClick()
+        .withOffset(CGVector(dx: -200, dy: 0)).rightClick()
     }
     XCTAssertTrue(waitForCount(tabs(app), 10), "the tabs come back")
 
@@ -84,16 +84,25 @@ final class TitleBarTabsVisibilityUITests: XCTestCase {
     let tab = tabs(app).firstMatch
     XCTAssertTrue(tab.waitForExistence(timeout: 15), "the fixture shows a tab")
     let shown = tabs(app).count
+    // New terminal, open workroom, new workroom, at the bar's far right with the tabs or without.
+    func assertButtonsAtTheRight(_ state: String) {
+      let buttons = ["TitleBar.NewTerminal", "OpenWorkroom", "NewWorkroom"].map { element(app, $0) }
+      for button in buttons { XCTAssertTrue(button.isHittable, "\(state): \(button)") }
+      let frames = buttons.map(\.frame)
+      XCTAssertLessThan(frames[0].maxX, frames[1].minX + 1, state)
+      XCTAssertLessThan(frames[1].maxX, frames[2].minX + 1, state)
+      XCTAssertLessThan(app.windows.firstMatch.frame.maxX - frames[2].maxX, 24, state)
+    }
+    assertButtonsAtTheRight("tabs shown")
 
     chooseToggle(app) { tab.rightClick() }
     XCTAssertTrue(waitForCount(tabs(app), 0), "unchecking it on a tab hides every tab")
     let newWorkroom = element(app, "NewWorkroom")
-    XCTAssertTrue(element(app, "OpenWorkroom").isHittable, "the open-workroom button stays")
-    XCTAssertTrue(newWorkroom.isHittable, "the new-workroom button stays")
+    assertButtonsAtTheRight("tabs hidden")
 
-    // The empty bar past the buttons, where the tabs were.
+    // The empty bar before the buttons, where the tabs were.
     let emptyBar = newWorkroom.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-      .withOffset(CGVector(dx: 200, dy: 0))
+      .withOffset(CGVector(dx: -200, dy: 0))
     chooseToggle(app) { emptyBar.rightClick() }
     XCTAssertTrue(waitForCount(tabs(app), shown), "checking it on the bar brings every tab back")
 

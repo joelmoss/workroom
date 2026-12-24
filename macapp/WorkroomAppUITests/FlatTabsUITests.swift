@@ -101,7 +101,9 @@ final class FlatTabsUITests: XCTestCase {
       XCTAssertTrue(
         bar.allElementsBoundByIndex.allSatisfy { $0.frame.minY < window.minY + 45 },
         "\(size): none in a strip above the panes")
-      let plus = element(app, "NewTerminal")
+      let plus = element(app, "TitleBar.NewTerminal")
+      XCTAssertLessThan(
+        window.maxX - element(app, "NewWorkroom").frame.maxX, 24, "\(size): at the far right")
       shoot(app, "flat-\(size)-first")
 
       app.typeKey("9", modifierFlags: .command)
@@ -148,7 +150,7 @@ final class FlatTabsUITests: XCTestCase {
       ])
     let bar = tabs(app)
     XCTAssertTrue(wait { bar.count == 5 }, names(bar))
-    element(app, "NewTerminal").click()
+    element(app, "TitleBar.NewTerminal").click()
     leaveBar(app)
     XCTAssertTrue(wait { bar.count == 6 }, names(bar))
     func selected() -> Int? { inOrder(bar).firstIndex { $0.isSelected } }
@@ -517,7 +519,7 @@ final class FlatTabsUITests: XCTestCase {
     // Back round from the first tab till one of the group's has the keyboard.
     app.typeKey("1", modifierFlags: .command)
     let ops = element(app, "flatTab.group.Ops")
-    let plus = element(app, "NewTerminal")
+    let plus = element(app, "TitleBar.NewTerminal")
     let selected = bar.matching(NSPredicate(format: "selected == YES")).firstMatch
     XCTAssertTrue(wait { selected.exists }, names(bar))
     for _ in 0..<17 where !selected.label.contains(", Ops") {

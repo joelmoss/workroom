@@ -37,14 +37,21 @@ With every tab in one row:
 - **Shortcuts.** <kbd>⌘1</kbd> to <kbd>⌘9</kbd>, <kbd>⌥⌘→</kbd>, <kbd>⌥⌘←</kbd> and <kbd>⌃Tab</kbd> go through every tab in the window. <kbd>⌥⌘1</kbd> to <kbd>⌥⌘9</kbd> go to a workroom, counted by where its first tab is.
 - **Closing a tab** takes you to the tab you used last in the window. In a split, it stays in the split.
 - **Close Others** and **Close All** in a tab's menu close only its own workroom's tabs, and name it, such as **Close Others in fix-auth**. A submenu with the workroom's name has its own actions, such as **Run** and **Delete Workroom…**.
-- **Buttons.** After the last tab, **+** opens a terminal, the arrow opens a workroom and the cube makes a new one.
 - **When space is short,** names shorten first, and then the row scrolls. A terminal that needs you and is scrolled out of view shows a hand at that end of the row. Click it to go there.
 
 The Quick Terminal keeps a row of tabs of its own.
 
+### Title bar buttons {nightly}
+
+Three buttons stay at the far right of the title bar, whichever way it shows tabs:
+
+- **+** opens a new terminal in the workroom, group or project you're in. Where that can't take one, such as a workroom still being set up, it opens a standalone terminal.
+- The cube with an arrow opens a workroom, as <kbd>⌘O</kbd> does.
+- The cube with a plus makes a new workroom, as <kbd>⌘N</kbd> does.
+
 ### Terminal names
 
-A terminal with no name of yours, whose program sets no title, is named after the program running in it and the folder it is in, such as **zsh ~/dev/workroom**, **vim ~/dev/workroom/macapp** or **zsh ~**. That goes for every terminal: in a workroom, standalone, in a group or in the Quick Terminal. The folder is shown in full, with your home folder as **~**, and the name follows the terminal as you `cd` and as programs start and end. Terminals in the same folder share a name; nothing numbers them apart. In tabs, title bars and the sidebar the program stands out and the folder is faded. In Nightly, turn off **Settings ▸ Appearance ▸ Show folder on terminal tabs** to leave the folder off tabs. When a tab or row is too narrow, the folder gives way first and is cut in the middle, so the program and the end of the folder stay in view. A name you give a terminal, or a title its program sets, shows instead.
+A terminal with no name of yours, whose program sets no title, is named after the program running in it and the folder it is in, such as **zsh ~/dev/workroom**, **vim ~/dev/workroom/macapp** or **zsh ~**. That goes for every terminal: in a workroom, standalone, in a group or in the Quick Terminal. The folder is shown in full, with your home folder as **~**, and the name follows the terminal as you `cd` and as programs start and end. Terminals in the same folder share a name; nothing numbers them apart. In tabs, title bars and the sidebar the program stands out and the folder is faded. In Nightly, turn off **Settings ▸ Appearance ▸ Show current working directory on tabs** to leave the folder off tabs. When a tab or row is too narrow, the folder gives way first and is cut in the middle, so the program and the end of the folder stay in view. A name you give a terminal, or a title its program sets, shows instead.
 
 | To do this | Use |
 | --- | --- |

@@ -312,8 +312,8 @@ extension Defaults.Keys {
     "collapseIdleTerminalGroups", default: true, suite: .app)
 
   /// Whether a terminal's tab shows the folder it is in after its program (`TabTerminalTitle`), in
-  /// the title bar and the tab strips. Shown as "Show folder on terminal tabs". A pane's own title
-  /// bar and the sidebar show it either way.
+  /// the title bar and the tab strips. Shown as "Show current working directory on tabs". A pane's
+  /// own title bar and the sidebar show it either way.
   static let showTabFolders = Key<Bool>("showTabFolders", default: true, suite: .app)
 
   /// Re-even a split's dividers whenever a pane is added to or removed from it (issue #126). On by

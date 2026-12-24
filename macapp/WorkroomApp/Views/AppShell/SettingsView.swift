@@ -996,7 +996,7 @@ private struct AppearanceSettingsPane: View {
         )
         .accessibilityIdentifier("settings.control.collapseIdleTerminalGroups")
 
-        Toggle("Show folder on terminal tabs", isOn: $showTabFolders)
+        Toggle("Show current working directory on tabs", isOn: $showTabFolders)
           .help(
             "Show the folder a terminal is in after its program's name on its tab. Off leaves the "
               + "program alone; the folder is still in the tab's tooltip and the pane's title bar."

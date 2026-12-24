@@ -26,8 +26,8 @@ extension View {
   }
 }
 
-/// A terminal's title on its tab: `TerminalTitleLabel`, without the folder while Show folder on
-/// terminal tabs is off. Its tooltip and what VoiceOver says keep the folder.
+/// A terminal's title on its tab: `TerminalTitleLabel`, without the folder while Show current working
+/// directory on tabs is off. Its tooltip and what VoiceOver says keep the folder.
 struct TabTerminalTitle: View {
   let title: TerminalTitle
   let folderFont: Font
