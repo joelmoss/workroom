@@ -30,9 +30,9 @@ concurrency:
 # job. So each call below always runs, and passes its jobs their filter as inputs: the checks keep
 # their names, as "<call> / <job>" (`app / app`), whatever a change touches.
 #
-# The macOS jobs (ci-app.yml) are off for this repository's own pull requests to master: hosted
-# macOS runners were the wait, often never assigned at all. `make pre-push` runs the same checks on
-# the author's Mac and `make pre-push-status` reports them as `local / macos`. They still run here
+# The macOS jobs (ci-app.yml) are off for this repository's own pull requests to master: waiting
+# for a macOS runner was most of the delay. `make pre-push` runs the same checks on the author's
+# Mac and `make pre-push-status` reports them as `local / macos`. They still run here
 # for forks, Dependabot and `release/**` (which the local gate doesn't compare against), on every
 # branch push, and through ci-full.yml for a pull request labelled `full-ci`.
 #

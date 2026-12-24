@@ -29,6 +29,11 @@ Dependabot or against `release/**`. The `full-ci` label runs them unfiltered on 
 later push while the label stays (`ci-full.yml`, checks named `full / <job>`). `cli-archives` still
 runs on branch pushes only.
 
+Every macOS job, in CI, Nightly, Nightly UI tests and Release, runs on [Namespace](https://namespace.so)
+through the runner profile `namespace-profile-macos`. The profile, not this repository, picks the
+machine and base image: it needs macOS 27 with the Xcode that `setup-app-build` pins. Raising that
+pin means checking the image has the new version first. Linux jobs stay on `ubuntu-latest`.
+
 `ci-docs.yml` asks for the site to be published to workroom.computer: it dispatches `site.yml`
 (`gh workflow run site.yml --ref master`, which `actions: write` allows). Only `site.yml` uploads to
 production, and it always builds master's tip, in its own queued `site-production` concurrency
@@ -78,14 +83,14 @@ composite actions under `.github/actions/`.
   the docs-site checks (the CLI pages, and the format and Nightly markers, for which it checks out
   the tags). `make vcs-lint` runs the same format, lint and doc checks locally, plus the
   `daemon-terminal-state` job's clippy pass and a `terminal-state` doc check CI does not run.
-- **`app-packages` job** (`xcode-27`): sets up Xcode 27.3 and runs `make app-package-test`, the local
+- **`app-packages` job** (`namespace-profile-macos`): sets up Xcode 27.3 and runs `make app-package-test`, the local
   Swift packages' own `swift test` suites, beside `app` rather than ahead of its build.
   CI builds the local packages together in a temporary SwiftPM workspace so they compile shared
   dependencies once. Each package still runs its own tests. SwiftPM resolves SyntaxHighlighting's
   pinned grammar revisions from the app's cached Git repositories when available.
   To reproduce the CI build locally, run `make app-package-test CI_SHARED_BUILD=1`. Local builds
   normally use each package's existing build directory, as do Nightly and release builds.
-- **`app` job** (`xcode-27`): sets up Xcode 27.3, `brew install xcodegen`, runs `make app-lint`
+- **`app` job** (`namespace-profile-macos`): sets up Xcode 27.3, `brew install xcodegen`, runs `make app-lint`
   (swift-format `--strict`), restores the sources' mtimes to their landing times (`macapp/Scripts/restore-mtime.py`,
   so the cached build dir rebuilds only what changed since the checkout it was built from), then
   `make app-test` with **ad-hoc signing** flags (hosted runners have no signing cert), e.g.:
@@ -105,7 +110,7 @@ composite actions under `.github/actions/`.
   Master saves the Xcode build when the app tree changes. It saves Cargo artifacts separately
   when the Rust workspace, shared fixtures, project settings or daemon build script change.
   Both caches also track the toolchain. A cache hit still runs the build and tests.
-- **`build-daemon` job** (`xcode-27`): runs the packaging tests against real builds for macOS and
+- **`build-daemon` job** (`namespace-profile-macos`): runs the packaging tests against real builds for macOS and
   both Linux architectures. Branch pushes exercise Debug and Release. PRs exercise Debug. Master
   saves Cargo's intermediate files, including Workroom's. Each run starts with an empty output
   directory. A saved Git index keeps changed sources newer than cached products. A toolchain or
@@ -340,7 +345,7 @@ too, until it has an entry. Install the pinned cargo-about with
 
 ## The macOS app release pipeline
 
-The `macapp` job runs `make app-release` (`macapp/Scripts/release.sh`) on `xcode-27` with Xcode 27.3:
+The `macapp` job runs `make app-release` (`macapp/Scripts/release.sh`) on `namespace-profile-macos` with Xcode 27.3:
 
 1. `xcodegen generate`, then `xcodebuild archive` with `MARKETING_VERSION` from the tag and
    `CURRENT_PROJECT_VERSION` from the commit count (a monotonic build number for Sparkle).

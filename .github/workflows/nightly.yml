@@ -94,7 +94,7 @@ jobs:
   macapp:
     needs: check
     if: needs.check.outputs.should_build == 'true'
-    runs-on: xcode-27
+    runs-on: namespace-profile-macos
     # The app took 49-69 minutes before #681; the standalone archives add four builds, a
     # notarization and the contract suite's build.
     timeout-minutes: 150

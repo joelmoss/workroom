@@ -1,0 +1,5 @@
+# Read by jactionlint (`make actions-lint`), which otherwise rejects a runner label it doesn't know.
+self-hosted-runner:
+  labels:
+    # The Namespace runner profile every macOS job runs on.
+    - namespace-profile-macos

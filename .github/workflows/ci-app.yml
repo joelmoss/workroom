@@ -52,7 +52,7 @@ jobs:
   # the app's cached git repositories, without trusting Xcode's workspace state or checkouts.
   app-packages:
     if: inputs.packages
-    runs-on: xcode-27
+    runs-on: namespace-profile-macos
     timeout-minutes: 30
     permissions:
       contents: read
@@ -90,7 +90,7 @@ jobs:
 
   app:
     if: inputs.app
-    runs-on: xcode-27
+    runs-on: namespace-profile-macos
     timeout-minutes: 60
     permissions:
       contents: read
@@ -431,7 +431,7 @@ jobs:
   # run inside `app`, so requiring only `app` would stop them gating a merge.
   app-scripts:
     if: inputs.scripts
-    runs-on: xcode-27
+    runs-on: namespace-profile-macos
     timeout-minutes: 20
     permissions:
       contents: read
@@ -480,7 +480,7 @@ jobs:
   # binary and its Linux builds, run as Debug and Release builds do, outside Xcode.
   build-daemon:
     if: inputs.builds
-    runs-on: xcode-27
+    runs-on: namespace-profile-macos
     env:
       CARGO_INCREMENTAL: "0"
     # Room for a cold run, which must finish to save the caches every later run starts from: the
@@ -606,7 +606,7 @@ jobs:
   # Nightly or a release builds the real archives.
   cli-archives:
     if: inputs.builds && github.event_name != 'pull_request'
-    runs-on: xcode-27
+    runs-on: namespace-profile-macos
     env:
       CARGO_INCREMENTAL: "0"
     # Two release builds of the workroom crate; 435-448s warm (2026-12-11/12).

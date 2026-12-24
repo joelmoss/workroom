@@ -13,7 +13,8 @@ runs:
   using: composite
   steps:
     # Xcode 16+ bundles swift-format (used by `make app-lint`) and builds for macOS 14+.
-    # Pinned to the Xcode the app is developed with; xcode-27 is the only runner image that has it.
+    # Pinned to the Xcode the app is developed with. The Namespace profile's base image
+    # (namespace-profile-macos) must include it, or this step fails.
     - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
       with:
         xcode-version: "27.3"
@@ -29,7 +30,7 @@ runs:
       env:
         FORMULAE: ${{ inputs.formulae }}
       run: |
-        brew untap aws/tap
+        if brew tap | grep -x aws/tap >/dev/null; then brew untap aws/tap; fi
         for formula in $FORMULAE; do
           case "$formula" in
             */*/*) brew trust --tap "${formula%/*}" ;;
