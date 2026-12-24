@@ -140,7 +140,7 @@ final class FlatTabsUITests: XCTestCase {
   }
 
   /// "+" opens a terminal in the selected workroom, beside its others, and a tab dragged along the
-  /// bar lands where it is let go among them, and no further than their end.
+  /// bar lands where it is let go among them, and past their end is a standalone terminal.
   func testANewTerminalAndADragAlongTheBar() {
     let app = launch(
       frame: "{{0, 40}, {1500, 800}}",
@@ -171,9 +171,66 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertTrue(wait { selected() == start - 2 }, "first of its workroom's: \(names(bar))")
     XCTAssertEqual(inOrder(bar)[start - 2].label, label, "and is its own workroom's still")
     shoot(app, "flat-dragged")
-    // The next workroom's tab: one further along can be past the window's edge.
+    // Past the standalone terminal after them.
     drag(start - 2, to: start + 1, at: 0.9)
-    XCTAssertTrue(wait { selected() == start }, "no further than their end: \(names(bar))")
+    XCTAssertTrue(
+      wait { self.inOrder(bar).filter { !$0.label.contains("UITestProject") }.count == 2 },
+      "out of its workroom: \(names(bar))")
+    XCTAssertFalse(inOrder(bar)[start + 1].label.contains("UITestProject"), names(bar))
+    shoot(app, "flat-dragged-out")
+  }
+
+  /// A tab dragged along the bar onto another group's tabs joins it, onto a folded group's name too,
+  /// and clear of every group goes alone.
+  func testATabDraggedIntoAndOutOfAGroup() {
+    let app = launch(
+      frame: "{{0, 40}, {1500, 800}}",
+      ["-WorkroomUITestTerminalGroup", "1", "-WorkroomUITestSecondTerminalGroup", "1"])
+    let bar = tabs(app)
+    let ops = element(app, "flatTab.group.Ops")
+    let dev = element(app, "flatTab.group.Dev")
+    XCTAssertTrue(ops.waitForExistence(timeout: 10))
+    XCTAssertTrue(wait { bar.count >= 4 }, names(bar))
+    let count = bar.count
+    func members(_ group: String) -> [XCUIElement] {
+      inOrder(bar).filter { $0.label.contains(", \(group)") }
+    }
+    XCTAssertEqual(members("Ops").count, 2, names(bar))
+    XCTAssertEqual(members("Dev").count, 1, names(bar))
+    func drag(_ tab: XCUIElement, to end: XCUICoordinate) {
+      tab.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click(
+        forDuration: 0.3, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+      leaveBar(app)
+    }
+
+    drag(
+      members("Ops")[0],
+      to: members("Dev")[0].coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)))
+    XCTAssertTrue(
+      wait { members("Dev").count == 2 && members("Ops").count == 1 }, "into Dev: \(names(bar))")
+    shoot(app, "groups-joined")
+
+    // The empty bar before the buttons.
+    let plus = element(app, "TitleBar.NewTerminal")
+    drag(
+      members("Dev")[0],
+      to: plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        .withOffset(CGVector(dx: -120, dy: 0)))
+    XCTAssertTrue(wait { members("Dev").count == 1 }, "out of Dev: \(names(bar))")
+    XCTAssertEqual(bar.count, count, names(bar))
+    let last = inOrder(bar)[count - 1]
+    XCTAssertFalse(last.label.contains(", Dev") || last.label.contains(", Ops"), names(bar))
+    shoot(app, "groups-left")
+
+    ops.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+    leaveBar(app)
+    XCTAssertTrue(wait { ops.value as? String == "collapsed" }, names(bar))
+    settle(ops)
+    drag(
+      inOrder(bar).last ?? last,
+      to: ops.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+    XCTAssertTrue(wait { ops.label.contains("2 tabs") }, "onto the folded name: \(ops.label)")
+    XCTAssertTrue(dev.exists)
   }
 
   /// A workroom's name folds its tabs away, says how many there are, and drags the workroom.

@@ -216,6 +216,39 @@ extension AppStore {
     for (target, tabs) in tabs { terminals.arrangeTabs(tabs, forTargetID: target) }
   }
 
+  /// Whether flat tab `item`'s terminal can go to `landing`, by the rules of every terminal drag
+  /// (`terminalDrop`): a file's tab or a run command's stays in its workroom.
+  func canLandFlatTab(_ item: FlatTabItem, _ landing: FlatTabReorder.Landing) -> Bool {
+    guard let tab = item.tabID, let zone = dropZone(of: landing) else { return false }
+    return terminalDrop(.terminal(tab, of: item.sid), on: zone) != nil
+  }
+
+  /// Moves flat tab `item`'s terminal to `landing`: into another group, or out on its own. Whether
+  /// it went.
+  @discardableResult
+  func landFlatTab(_ item: FlatTabItem, _ landing: FlatTabReorder.Landing) async -> Bool {
+    guard canLandFlatTab(item, landing), let tab = item.tabID, let zone = dropZone(of: landing)
+    else { return false }
+    guard case .alone(_, let after, let before) = landing else {
+      return await dropTerminals(.terminal(tab, of: item.sid), on: zone)
+    }
+    let shown = flatTabs()
+    func owner(_ slot: FlatTabSlot?) -> SidebarID? { shown.first { $0.slot == slot }?.sid }
+    return await movePaneToStandalone(
+      tab, of: item.target, source: terminals, notifications: notifications,
+      titleBarBefore: .some(owner(before)), titleBarAfter: .some(owner(after)))
+  }
+
+  private func dropZone(of landing: FlatTabReorder.Landing) -> PaneDropZone? {
+    switch landing {
+    case .alone: return .standalone
+    case .join(let id, let before):
+      guard let sid = id.sidebarID else { return nil }
+      if case .tab(let tab) = before { return .tab(tab, in: sid, after: false) }
+      return .target(sid)
+    }
+  }
+
   /// Flat tab `item` let go on the panes of workroom `sid`, another than its own: the two show side
   /// by side with the tab in front, still in its own workroom. One step in the history.
   func splitWorkroom(
