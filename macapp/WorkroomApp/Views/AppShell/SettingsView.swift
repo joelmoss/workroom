@@ -866,6 +866,7 @@ private struct AppearanceSettingsPane: View {
   @Default(.diffViewMode) private var diffViewMode
   @Default(.loadRemoteAvatars) private var loadRemoteAvatars
   @Default(.showTitleBarTabs) private var showTitleBarTabs
+  @Default(.showTabFolders) private var showTabFolders
   @Bindable private var tabGrouping = TabGroupingSetting.shared
   @Default(.dimUnfocusedPanes) private var dimUnfocusedPanes
   @Default(.autoResizeSplitsEvenly) private var autoResizeSplitsEvenly
@@ -994,6 +995,13 @@ private struct AppearanceSettingsPane: View {
             + "tabs in title bar on."
         )
         .accessibilityIdentifier("settings.control.collapseIdleTerminalGroups")
+
+        Toggle("Show folder on terminal tabs", isOn: $showTabFolders)
+          .help(
+            "Show the folder a terminal is in after its program's name on its tab. Off leaves the "
+              + "program alone; the folder is still in the tab's tooltip and the pane's title bar."
+          )
+          .accessibilityIdentifier("settings.control.showTabFolders")
       }
 
       Section("Panes") {

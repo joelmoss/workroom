@@ -691,7 +691,7 @@ struct TerminalTabChip: View {
       // and only this text re-renders for it, not the chip.
       TabTitleReader(content: tab.content) { _ in
         // A default title's folder is one size smaller than its program, on the same baseline.
-        TerminalTitleLabel(title: tab.content.titleParts, folderFont: .subheadline)
+        TabTerminalTitle(title: tab.content.titleParts, folderFont: .subheadline)
           .font(.callout)
           .foregroundStyle(titleColors.program, titleColors.folder)
           // A preview tab's name is italic until it's persisted (VS-Code semantics, #66).
@@ -703,6 +703,9 @@ struct TerminalTabChip: View {
           // arbitrarily wide; the full title rides in the chip's `.help` tooltip below. A short
           // title stays tight (leading alignment, Text sizes to its ideal width up to the cap).
           .hugging(upTo: maxTitle)
+          // Cut to its new width at once as the tabs around it fold: animated, the text would open up
+          // around its "…". The chip's own move is still animated (its `geometryGroup`).
+          .transaction { $0.animation = nil }
       }
       // The Agents tab counts the coding agents waiting on the user (#754), read in its own leaf.
       if tab.content.agentsState != nil {
@@ -712,6 +715,8 @@ struct TerminalTabChip: View {
     .padding(.horizontal, 10)
     // A fixed height, so the row is centred by construction whatever its tallest glyph is.
     .frame(height: TabStripMetrics.chipHeight)
+    // It moves as one thing, its unanimated title with it.
+    .geometryGroup()
     // The ✕ shows on hover only, over the title's trailing end: the chip keeps no room for it.
     .tabHoverClose(isHovered: isHovered) {
       TabCloseButton(action: onClose)

@@ -11,6 +11,8 @@ struct WorkroomTabTitle: View {
   let folderFont: Font
   /// The workroom's name at full strength, as on the focused chip, rather than secondary.
   var emphasizesWorkroom = false
+  /// Drawn on a tab, where the user can hide a terminal's folder (`TabTerminalTitle`).
+  var isTab = false
   @Environment(\.themeTokens) private var tokens
 
   var body: some View {
@@ -19,12 +21,18 @@ struct WorkroomTabTitle: View {
         // Its terminal popped out into a window of its own (issue #172): the mark leads the
         // title, which goes secondary.
         if presentation.isPoppedOut { PoppedOutMark() }
-        TerminalTitleLabel(title: standalone, folderFont: folderFont)
-          .foregroundStyle(
-            hasUnread ? tokens.accent : (presentation.isPoppedOut ? Color.secondary : .primary),
-            hasUnread ? tokens.accent.opacity(0.7) : tokens.fgMuted
-          )
-          .truncationMode(.middle)
+        Group {
+          if isTab {
+            TabTerminalTitle(title: standalone, folderFont: folderFont)
+          } else {
+            TerminalTitleLabel(title: standalone, folderFont: folderFont)
+          }
+        }
+        .foregroundStyle(
+          hasUnread ? tokens.accent : (presentation.isPoppedOut ? Color.secondary : .primary),
+          hasUnread ? tokens.accent.opacity(0.7) : tokens.fgMuted
+        )
+        .truncationMode(.middle)
       } else {
         Text(presentation.primaryLabel)
           .foregroundStyle(hasUnread ? tokens.accent : Color.primary)
