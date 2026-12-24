@@ -101,7 +101,7 @@ In the stable release, these are called **Switch to Workroom Tab 1** to **9**, *
 | Last-Used Pane | <kbd>⌃⇥</kbd> |
 | Move Pane into New Window / Back | <kbd>⌃⌘O</kbd> |
 
-<kbd>⌘D</kbd> and <kbd>⇧⌘D</kbd> on a standalone terminal turn it and the new terminal into an unnamed terminal group. See [Terminal groups](../app/terminals-and-tabs.md#terminal-groups).
+<kbd>⌘D</kbd> and <kbd>⇧⌘D</kbd> on a standalone terminal turn it and the new terminal into an unnamed terminal group. In Nightly they open another standalone terminal beside it instead. See [Terminal groups](../app/terminals-and-tabs.md#terminal-groups).
 
 <!-- stable -->
 ## In the Terminal

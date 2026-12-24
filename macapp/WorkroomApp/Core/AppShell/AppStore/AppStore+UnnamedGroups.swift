@@ -1,26 +1,12 @@
 import Foundation
 import WorkroomDomain
 
-/// Unnamed terminal groups in a window (#659, ADR 0077): splitting a standalone terminal, or
-/// dropping one standalone terminal's row on another's, makes one in its place, and a group that is
-/// down to one terminal across every holder dissolves back into a standalone terminal; any group
-/// goes with its last terminal. Each is a
+/// Unnamed terminal groups in a window (#659, ADR 0077): one that is down to one terminal across
+/// every holder dissolves back into a standalone terminal; any group goes with its last terminal.
+/// Dropping one standalone terminal's row on another's makes a named one in its place. Each is a
 /// move of terminals between targets in place (`TerminalsSection.rehome`), which every holder
 /// applies to its own terminals here.
 extension AppStore {
-  /// A split in a standalone terminal (⌘D, ⌘⇧D, a pane's or tab's split): it and the new terminal
-  /// become an unnamed group in its place, then the split runs in the group as usual. The split's
-  /// fit has been checked; a terminal that can't be moved into the group splits nothing.
-  func splitStandalone(_ tabID: TerminalTab.ID, on edge: PaneEdge, in id: TargetID) {
-    let section = terminalsSection
-    section.enqueueRegroup { [weak self] in
-      guard let group = await section.convertToGroup(id), let self,
-        let target = self.terminalTarget(forID: group)
-      else { return }
-      self.terminals.splitTab(tabID, on: edge, for: target)
-    }
-  }
-
   /// Drops standalone terminal `dropped`'s row on standalone terminal `destination`'s: once the
   /// user names it (`askGroupName`), a group of the two in `destination`'s place,
   /// `dropped`'s terminal its second tab. Each terminal stays in the window that holds it. Whether

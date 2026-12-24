@@ -1,7 +1,7 @@
 import XCTest
 
-/// Terminal groups made in the real window (#659, ADR 0077): ⌘D on a standalone terminal turns
-/// its row into an unnamed group's in the same place, and closing the new half turns it back; a
+/// Terminal groups made in the real window (#659, ADR 0077), and one not made: ⌘D on a standalone
+/// terminal opens another beside it, and closing the new one leaves the first on its own; a
 /// standalone terminal's row, or a workroom terminal's tab, dropped on a standalone terminal's row
 /// or title-bar tab asks for a name and groups the two under it. Seeded by the fixture's
 /// `-WorkroomUITestStandaloneTerminals`, never a real project or config.
@@ -52,7 +52,7 @@ final class UnnamedTerminalGroupUITests: XCTestCase {
     return false
   }
 
-  func testCommandDTurnsAStandaloneRowIntoAGroupInPlaceAndClosingAHalfTurnsItBack() {
+  func testCommandDOpensAnotherStandaloneTerminalBesideItAndMakesNoGroup() {
     let app = launchedApp()
     let first = element(app, "sidebar.open.workroom.\(seeded[0])")
     let second = element(app, "sidebar.open.workroom.\(seeded[1])")
@@ -69,22 +69,34 @@ final class UnnamedTerminalGroupUITests: XCTestCase {
     app.typeKey("d", modifierFlags: .command)
 
     let groups = elements(app, prefix: "sidebar.open.workroom.group:")
-    XCTAssertTrue(waitForRows(groups, 1), "the row becomes a group's")
     XCTAssertTrue(
-      waitForRows(elements(app, prefix: "sidebar.open.workroom.standalone:"), 1), "one is left")
-    XCTAssertFalse(first.exists, "the split terminal's own row has gone")
-    let group = groups.firstMatch
-    XCTAssertLessThan(group.frame.minY, second.frame.minY, "in its place, above the other")
-    XCTAssertTrue(
-      waitForRows(elements(app, prefix: "workroom.tab.group:"), 1), "one title-bar tab for it")
-    XCTAssertTrue(
-      waitForRows(elements(app, prefix: "sidebar.open.tab."), 2), "its two terminals under it")
-    let label = [group.label, group.value as? String ?? ""].joined(separator: " ")
-    XCTAssertTrue(label.contains("Group 1"), "numbered, not labelled by its terminals: \(label)")
+      waitForRows(elements(app, prefix: "sidebar.open.workroom.standalone:"), 3), "one more")
+    XCTAssertTrue(waitForRows(groups, 0), "and no group")
+    XCTAssertTrue(first.exists, "the split terminal keeps its row")
+    XCTAssertTrue(waitForRows(elements(app, prefix: "workroom.tab.standalone:"), 3))
+    let panes = app.descendants(matching: .any).matching(
+      identifier: "terminal.pane.titlebar")
+    let deadline = Date().addingTimeInterval(8)
+    while panes.count != 2, Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
+    XCTAssertEqual(panes.count, 2, "side by side")
+    let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+    shot.name = "standalone-split"
+    shot.lifetime = .keepAlways
+    add(shot)
 
+    // ⌃⌘← to the first and back, so ⌘W closes the new one.
+    let tab = element(app, "workroom.tab.\(seeded[0])")
+    XCTAssertFalse(tab.isSelected)
+    app.typeKey(.leftArrow, modifierFlags: [.command, .control])
+    let selected = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "isSelected == true"), object: tab)
+    XCTAssertEqual(XCTWaiter().wait(for: [selected], timeout: 5), .completed, "focus crosses")
+    app.typeKey(.rightArrow, modifierFlags: [.command, .control])
+    let left = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "isSelected == false"), object: tab)
+    XCTAssertEqual(XCTWaiter().wait(for: [left], timeout: 5), .completed, "and back")
     app.typeKey("w", modifierFlags: .command)
 
-    XCTAssertTrue(waitForRows(groups, 0), "one terminal left: the group dissolves")
     XCTAssertTrue(
       waitForRows(elements(app, prefix: "sidebar.open.workroom.standalone:"), 2),
       "back to two standalone rows")

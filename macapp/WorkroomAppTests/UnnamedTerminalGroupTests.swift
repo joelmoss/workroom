@@ -84,14 +84,24 @@ final class UnnamedTerminalGroupTests: XCTestCase {
 
   private func settle() async { await section.regroupsSettled() }
 
-  // MARK: ⌘D
+  /// Makes the selected standalone terminal an unnamed group in its place, split in two.
+  private func splitIntoGroup(_ store: AppStore) async throws {
+    let id = try XCTUnwrap(store.selectedTargetID?.targetID)
+    let converted = await section.convertToGroup(id)
+    let group = try XCTUnwrap(converted)
+    store.terminals.splitFocusedPane(
+      for: try XCTUnwrap(store.terminalTarget(forID: group)), edge: .right)
+    await settle()
+  }
 
-  /// Value: protects=⌘D on a standalone terminal makes an unnamed group in its place, and closing
+  // MARK: A split
+
+  /// Value: protects=a standalone terminal made an unnamed group keeps its place, and closing
   /// one half returns exactly to one standalone terminal there (stories 19–20); fails_when=the
   /// split happens in place, the group lands elsewhere in the section or the title bar, the
   /// session keeps the old tag, or the close leaves a one-terminal group behind; why_new=#659;
   /// seam=AppStore over a shared section; no_claim=the row's drawing
-  func testSplittingAStandaloneTerminalMakesAGroupAndClosingAHalfReturnsToTheStart() async throws {
+  func testAGroupTakesAStandaloneTerminalsPlaceAndClosingAHalfReturnsToTheStart() async throws {
     let store = makeStore()
     let a = try standalone(store)
     let session = UUID()
@@ -103,8 +113,7 @@ final class UnnamedTerminalGroupTests: XCTestCase {
     XCTAssertEqual(rows, [a, s, b])
     let middle = try XCTUnwrap(titleBar.firstIndex(of: s))
 
-    store.splitFocusedRight()
-    await settle()
+    try await splitIntoGroup(store)
 
     let group = try XCTUnwrap(store.selectedTargetID)
     XCTAssertTrue(isUnnamedGroup(group), "\(group) is an unnamed group")
@@ -134,25 +143,66 @@ final class UnnamedTerminalGroupTests: XCTestCase {
     XCTAssertEqual(retags.last?.1, try XCTUnwrap(back.targetID).encoded)
   }
 
-  /// ⌘⇧D, and a pane's own split, convert as ⌘D does.
-  func testEverySplitOfAStandaloneTerminalMakesAGroup() async throws {
+  /// Value: protects=⌘D, ⌘⇧D and a pane's own split of a standalone terminal open another beside it
+  /// and make no group (owner, 2026-12-24), ⌃⌘arrows cross between them, and closing one leaves the
+  /// other; fails_when=a group is made, the new terminal isn't beside the split one on the side
+  /// asked, focus can't cross, or a close lands elsewhere; seam=AppStore over a shared section;
+  /// no_claim=the panes' drawing
+  func testSplittingAStandaloneTerminalOpensAnotherBesideIt() async throws {
     let store = makeStore()
+    let elsewhere = try standalone(store)
     let s = try standalone(store)
     let tab = try XCTUnwrap(tabs(store, s).first)
 
-    store.splitFocusedDown()
+    store.splitFocusedRight()
     await settle()
-    let group = try XCTUnwrap(store.selectedTargetID)
-    XCTAssertTrue(isUnnamedGroup(group))
-    XCTAssertEqual(tabs(store, group).count, 2)
 
-    let t = try standalone(store)
-    let target = try XCTUnwrap(store.target(for: t))
-    store.terminals.splitTab(try XCTUnwrap(tabs(store, t).first), on: .right, for: target)
+    let right = try XCTUnwrap(store.selectedTargetID)
+    XCTAssertTrue(rows.allSatisfy(isStandalone), "\(rows)")
+    XCTAssertEqual(rows, [elsewhere, s, right], "its row below the split one's")
+    XCTAssertEqual(tabs(store, s), [tab], "which stays as it was")
+    XCTAssertEqual(tabs(store, right).count, 1)
+    XCTAssertEqual(store.workroomSplits.map(\.tabIDs), [[s, right]])
+    XCTAssertTrue(retags.isEmpty, "nothing moved")
+
+    XCTAssertTrue(store.focusPane(.left))
+    XCTAssertEqual(store.selectedTargetID, s)
+    XCTAssertFalse(store.focusPane(.up), "nothing above")
+    XCTAssertTrue(store.focusPane(.right))
+    XCTAssertEqual(store.selectedTargetID, right)
+
+    store.splitFocusedDown()
+    let below = try XCTUnwrap(store.selectedTargetID)
+    XCTAssertEqual(store.workroomSplits.map(\.tabIDs), [[s, right, below]])
+    XCTAssertTrue(store.focusPane(.up))
+    XCTAssertEqual(store.selectedTargetID, right)
+
+    store.terminals.splitTab(tab, on: .left, for: try XCTUnwrap(store.target(for: s)))
+    let left = try XCTUnwrap(store.selectedTargetID)
+    XCTAssertEqual(store.workroomSplits.map(\.tabIDs), [[left, s, right, below]])
+
+    // From a place outside the split, straight to one half: the close stays in the split.
+    for sid in [left, below] { store.removeWorkroomSplitMember(sid) }
+    store.selectedTargetID = elsewhere
+    store.selectedTargetID = right
+    store.closeCurrentTerminalTab()
     await settle()
-    XCTAssertEqual(rows.count, 2)
-    XCTAssertTrue(rows.allSatisfy(isUnnamedGroup))
-    XCTAssertEqual(tabs(store, group).first, tab)
+    XCTAssertEqual(store.selectedTargetID, s)
+    XCTAssertTrue(store.workroomSplits.isEmpty)
+    XCTAssertEqual(tabs(store, s), [tab])
+  }
+
+  /// With no room beside it, a split of a standalone terminal opens nothing and leaves no row.
+  func testSplittingAStandaloneTerminalWithNoRoomOpensNothing() throws {
+    let store = makeStore()
+    let s = try standalone(store)
+    store.workroomPaneSpace = CGRect(x: 0, y: 0, width: 400, height: 900)
+
+    store.splitFocusedRight()
+
+    XCTAssertEqual(rows, [s])
+    XCTAssertEqual(store.selectedTargetID, s)
+    XCTAssertTrue(store.workroomSplits.isEmpty)
   }
 
   /// The old id is rewritten to the group wherever this window had it: a side-by-side split and
@@ -169,8 +219,7 @@ final class UnnamedTerminalGroupTests: XCTestCase {
     store.recordCurrentLocation()
     XCTAssertTrue(store.history.entries.contains { $0.target == s })
 
-    store.splitFocusedRight()
-    await settle()
+    try await splitIntoGroup(store)
 
     let group = try XCTUnwrap(store.selectedTargetID)
     XCTAssertTrue(isUnnamedGroup(group))
@@ -181,14 +230,14 @@ final class UnnamedTerminalGroupTests: XCTestCase {
     XCTAssertTrue(store.history.entries.contains { $0.target == group && $0.tab == tab })
   }
 
-  /// A terminal whose session can't be retagged isn't moved, and nothing is split.
-  func testAStandaloneTerminalThatCannotMoveStaysAndDoesNotSplit() async throws {
+  /// A terminal whose session can't be retagged isn't moved into a group.
+  func testAStandaloneTerminalThatCannotMoveStaysAsItWas() async throws {
     let store = makeStore()
     let s = try standalone(store)
     retagSucceeds = false
 
-    store.splitFocusedRight()
-    await settle()
+    let group = await section.convertToGroup(try XCTUnwrap(s.targetID))
+    XCTAssertNil(group)
 
     XCTAssertEqual(rows, [s])
     XCTAssertEqual(store.selectedTargetID, s)
@@ -219,8 +268,7 @@ final class UnnamedTerminalGroupTests: XCTestCase {
     let first = makeStore()
     let second = makeStore()
     _ = try standalone(first)
-    first.splitFocusedRight()
-    await settle()
+    try await splitIntoGroup(first)
     let group = try XCTUnwrap(first.selectedTargetID)
     XCTAssertTrue(isUnnamedGroup(group))
     second.selectedTargetID = group
@@ -247,8 +295,7 @@ final class UnnamedTerminalGroupTests: XCTestCase {
     let first = makeStore()
     var second: AppStore? = makeStore()
     _ = try standalone(first)
-    first.splitFocusedRight()
-    await settle()
+    try await splitIntoGroup(first)
     let group = try XCTUnwrap(first.selectedTargetID)
     second?.selectedTargetID = group
     second?.ensureInitialTerminal(for: try XCTUnwrap(second?.selectedTarget))
@@ -275,8 +322,7 @@ final class UnnamedTerminalGroupTests: XCTestCase {
     var second: AppStore? = makeStore()
     let kept = UUID()
     _ = try standalone(first, session: kept)
-    first.splitFocusedRight()
-    await settle()
+    try await splitIntoGroup(first)
     let group = try XCTUnwrap(first.selectedTargetID)
     let target = try XCTUnwrap(second?.target(for: group))
     let mine = [UUID(), UUID()]
@@ -298,8 +344,7 @@ final class UnnamedTerminalGroupTests: XCTestCase {
   func testAQuitsCloseEndsNoGroupSession() async throws {
     let store = makeStore()
     _ = try standalone(store, session: UUID())
-    store.splitFocusedRight()
-    await settle()
+    try await splitIntoGroup(store)
     ended = []
     WindowRegistry.shared.isTerminating = true
     defer { WindowRegistry.shared.isTerminating = false }
@@ -320,8 +365,7 @@ final class UnnamedTerminalGroupTests: XCTestCase {
     let store = makeStore()
     let session = UUID()
     _ = try standalone(store, session: session)
-    store.splitFocusedRight()
-    await settle()
+    try await splitIntoGroup(store)
     let group = try XCTUnwrap(store.selectedTargetID)
     let target = try XCTUnwrap(store.target(for: group))
     let all = store.terminals.allTabs(for: target).map(\.id)

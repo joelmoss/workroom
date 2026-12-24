@@ -401,28 +401,29 @@ final class AgentsTabTests: XCTestCase {
     XCTAssertFalse(section.contains(held.targetID), "the standalone row it left goes")
   }
 
-  /// Value: protects=⌘D on a standalone Agents tab makes an unnamed group of it and a new
-  /// terminal, and closing that terminal makes it standalone again; fails_when=the split is
-  /// refused, the group keeps one member, or the Agents tab is lost on the way back;
-  /// seam=AppStore.splitStandalone / groupTabsRemoved
-  func testSplittingItMakesAGroupAndClosingTheOtherHalfReturnsIt() async throws {
+  /// Value: protects=⌘D on a standalone Agents tab opens a terminal beside it, and closing that
+  /// terminal goes back to it; fails_when=the split is refused, makes a group, or the Agents tab is
+  /// lost on the way back; seam=AppStore.splitStandalone
+  func testSplittingItOpensATerminalBesideItAndClosingThatReturnsToIt() async throws {
     let store = store()
     store.showAgentsTab()
-    let tab = try agentsTab(store).tabID
+    let before = try agentsTab(store)
+    let tab = before.tabID
 
     store.splitFocusedRight()
     await section.regroupsSettled()
-    let group = try XCTUnwrap(store.selectedTargetID?.targetID)
-    XCTAssertNotNil(section.group(group), "an unnamed group")
-    XCTAssertEqual(section.terminalNames(of: group).count, 2)
-    XCTAssertEqual(try agentsTab(store).targetID, group)
+    let beside = try XCTUnwrap(store.selectedTargetID)
+    XCTAssertTrue(try XCTUnwrap(beside.targetID).isStandaloneTerminal, "no group")
+    XCTAssertEqual(
+      store.workroomSplits.map(\.tabIDs), [[try XCTUnwrap(before.targetID.sidebarID), beside]])
+    XCTAssertEqual(try agentsTab(store).targetID, before.targetID)
 
     store.closeCurrentTerminalTab()
     await section.regroupsSettled()
     let back = try agentsTab(store)
     XCTAssertEqual(back.tabID, tab)
-    XCTAssertTrue(back.targetID.isStandaloneTerminal, "standalone again")
-    XCTAssertNil(section.group(group))
+    XCTAssertEqual(store.selectedTargetID, back.targetID.sidebarID)
+    XCTAssertTrue(store.workroomSplits.isEmpty)
   }
 
   /// Value: protects=a popped-out Agents tab is still its window's, so ⇧⌘A raises it there and

@@ -1574,13 +1574,6 @@ final class TerminalPanes {
     splitGroups(target.id).group(containing: tabID)
   }
 
-  /// `member → group index` for every grouped tab, so the strip can bracket each group's run
-  /// (`PaneSplitGroups.groupIndices`, as the workroom tab bar's). Build it ONCE per render pass and
-  /// thread it down — it walks every leaf of every group, and the strip consults it per chip.
-  func splitGroupIndices(for target: TerminalTarget) -> [TerminalTab.ID: Int] {
-    splitGroups(target.id).groupIndices
-  }
-
   /// Look up a tab by id (the pane renderer resolves leaves → surfaces through this).
   func tab(_ id: TerminalTab.ID, for target: TerminalTarget) -> TerminalTab? {
     record(id, in: target.id)
@@ -2614,12 +2607,13 @@ final class TerminalPanes {
   /// is solo, this seeds a NEW group — every other group is left exactly as it was.
   func splitFocusedPane(for target: TerminalTarget, edge: PaneEdge) {
     guard let focused = focusedTab(for: target) else { return }
-    guard fits(splitting: focused, orientation: edge.orientation, for: target) else { return }
-    // A standalone terminal is one terminal: its window makes it a group to split in (#659).
+    // A standalone terminal is one terminal: its window opens another beside it (ADR 0077), and
+    // judges the room for it.
     if target.id.isStandaloneTerminal, let splitStandalone {
       splitStandalone(focused.id, edge, target.id)
       return
     }
+    guard fits(splitting: focused, orientation: edge.orientation, for: target) else { return }
 
     let newTab = newPaneTab(splitting: focused, for: target)
     store(newTab)
@@ -2675,6 +2669,10 @@ final class TerminalPanes {
   /// diff anchor splits into a second diff pane, a terminal into a new shell — see `newPaneTab`).
   func splitTab(_ tabID: TerminalTab.ID, on edge: PaneEdge, for target: TerminalTarget) {
     guard let tab = record(tabID, in: target.id) else { return }
+    if target.id.isStandaloneTerminal, let splitStandalone {
+      splitStandalone(tabID, edge, target.id)
+      return
+    }
     // Check the fit BEFORE `select`, not after. `splitFocusedPane` refuses silently when the pane is
     // too small to halve, and `select` has already moved the focused tab and promoted this workroom
     // to the focused split member by then — so a refused split still visibly changed the selection,
@@ -2872,7 +2870,7 @@ final class TerminalPanes {
   @ObservationIgnored private(set) var handingOffTo: TerminalTarget.ID?
 
   /// Runs a split asked in a standalone terminal instead of splitting it: the tab to split, the
-  /// edge, and the standalone terminal's target. Its window turns it into a group first (#659).
+  /// edge, and the standalone terminal's target. Its window opens another beside it (ADR 0077).
   @ObservationIgnored var splitStandalone: ((TerminalTab.ID, PaneEdge, TerminalTarget.ID) -> Void)?
 
   /// Lift `target`'s tabs out of this window WITHOUT ending a session or freeing a surface: the one
