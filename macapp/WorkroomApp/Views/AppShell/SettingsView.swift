@@ -885,147 +885,155 @@ private struct AppearanceSettingsPane: View {
   var body: some View {
     let familyLabel = ThemeCatalog.familyLabel(light: lightTheme, dark: darkTheme)
     Form {
-      Picker("Appearance", selection: $appearance) {
-        ForEach(AppearanceMode.allCases, id: \.self) { mode in
-          Text(mode.label).tag(mode)
-        }
-      }
-      .help("Match the system appearance, or force Light or Dark.")
-
-      // Themes (issues #36, #733): chosen in their own pane, where every theme is in view. This row
-      // names the family the light and dark themes match, or "Custom", and goes there.
-      LabeledContent("Themes") {
-        Button {
-          openThemes()
-        } label: {
-          HStack(spacing: 4) {
-            Text(familyLabel)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-              .accessibilityHidden(true)
+      Section {
+        Picker("Appearance", selection: $appearance) {
+          ForEach(AppearanceMode.allCases, id: \.self) { mode in
+            Text(mode.label).tag(mode)
           }
         }
-        .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
-        .help(
-          "\(ThemeCatalog.familySummary(light: lightTheme, dark: darkTheme)). Choose themes in "
-            + "Settings ▸ Themes."
-        )
-        .accessibilityIdentifier("settings.control.themes")
-      }
+        .help("Match the system appearance, or force Light or Dark.")
 
-      // Glass (#725): one slider, 70–100%, that frosts the main window, terminals included, at its
-      // opacity. 100% is opaque, which is Glass off (and the default). Independent of the theme.
-      // Whether it applies is `GlassResolver`'s call: never under Reduce transparency or in full
-      // screen. A drag recolours each window's base each percent; only crossing 100% rewrites the
-      // terminals' config (`GlassService.refresh`).
-      LabeledContent {
-        HStack(spacing: 10) {
-          Slider(value: $glassOpacity, in: GlassResolver.opacityRange, step: Self.glassStep)
-            .labelsHidden()
-            .frame(width: 160)
-            .accessibilityLabel("Glass")
-            .accessibilityValue(Text(Self.glassReadout(GlassService.shared.opacity)))
-            .accessibilityIdentifier("settings.control.glass")
-          // Fixed width, so the slider holds still as the readout changes length. Identified by
-          // its text: on macOS 27 the Text redraws with the new value but its accessibility element
-          // kept the first one ("Off" while it showed 85%), so each value gets a fresh element.
-          let readout = Self.glassReadout(GlassService.shared.opacity)
-          Text(readout)
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
-            .frame(width: 34, alignment: .trailing)
-            .id(readout)
-            .accessibilityIdentifier("settings.control.glassReadout")
+        // Themes (issues #36, #733): chosen in their own pane, where every theme is in view. This row
+        // names the family the light and dark themes match, or "Custom", and goes there.
+        LabeledContent("Themes") {
+          Button {
+            openThemes()
+          } label: {
+            HStack(spacing: 4) {
+              Text(familyLabel)
+              Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                .accessibilityHidden(true)
+            }
+          }
+          .buttonStyle(.borderless)
+          .foregroundStyle(.secondary)
+          .help(
+            "\(ThemeCatalog.familySummary(light: lightTheme, dark: darkTheme)). Choose themes in "
+              + "Settings ▸ Themes."
+          )
+          .accessibilityIdentifier("settings.control.themes")
         }
-      } label: {
-        Text("Glass")
-        Text("Off at 100%, in full screen, and when Reduce transparency is on.")
-      }
-      .help(
-        "Frost the window: the desktop shows through, blurred, behind the theme's colours. Lower "
-          + "shows more through; 100% is off. Off while the window is in full screen or Reduce "
-          + "transparency is on."
-      )
 
-      // Diff viewer layout (issue #66): unified (default) or side-by-side. Applies to newly opened
-      // diff tabs; a narrow diff pane falls back to unified regardless.
-      Picker("Diff view", selection: $diffViewMode) {
-        ForEach(DiffViewMode.allCases, id: \.self) { mode in
-          Text(mode.label).tag(mode)
+        // Glass (#725): one slider, 70–100%, that frosts the main window, terminals included, at its
+        // opacity. 100% is opaque, which is Glass off (and the default). Independent of the theme.
+        // Whether it applies is `GlassResolver`'s call: never under Reduce transparency or in full
+        // screen. A drag recolours each window's base each percent; only crossing 100% rewrites the
+        // terminals' config (`GlassService.refresh`).
+        LabeledContent {
+          HStack(spacing: 10) {
+            Slider(value: $glassOpacity, in: GlassResolver.opacityRange, step: Self.glassStep)
+              .labelsHidden()
+              .frame(width: 160)
+              .accessibilityLabel("Glass")
+              .accessibilityValue(Text(Self.glassReadout(GlassService.shared.opacity)))
+              .accessibilityIdentifier("settings.control.glass")
+            // Fixed width, so the slider holds still as the readout changes length. Identified by
+            // its text: on macOS 27 the Text redraws with the new value but its accessibility element
+            // kept the first one ("Off" while it showed 85%), so each value gets a fresh element.
+            let readout = Self.glassReadout(GlassService.shared.opacity)
+            Text(readout)
+              .monospacedDigit()
+              .foregroundStyle(.secondary)
+              .frame(width: 34, alignment: .trailing)
+              .id(readout)
+              .accessibilityIdentifier("settings.control.glassReadout")
+          }
+        } label: {
+          Text("Glass")
+          Text("Off at 100%, in full screen, and when Reduce transparency is on.")
         }
+        .help(
+          "Frost the window: the desktop shows through, blurred, behind the theme's colours. Lower "
+            + "shows more through; 100% is off. Off while the window is in full screen or Reduce "
+            + "transparency is on."
+        )
       }
-      .help("Layout for newly opened diff tabs. A narrow pane falls back to unified.")
-      .accessibilityIdentifier("settings.control.diffView")
 
-      // The title bar's tabs, also in the title bar's right-click menu. Off leaves only the open and new workroom
-      // buttons there; the sidebar's Open Tabs view still lists what's open.
-      Toggle("Show tabs in the title bar", isOn: $showTitleBarTabs)
+      Section("Tabs") {
+        // The title bar's tabs, also in the title bar's right-click menu. Off leaves only the open and new workroom
+        // buttons there; the sidebar's Open Tabs view still lists what's open.
+        Toggle("Show tabs in the title bar", isOn: $showTitleBarTabs)
+          .help(
+            "Show a tab in the title bar for each open workroom, terminal and terminal group. Off "
+              + "hides them; the sidebar's Open Tabs view still lists everything open, and the "
+              + "shortcuts still switch between them."
+          )
+          .accessibilityIdentifier("settings.control.showTitleBarTabs")
+
+        // Grouped or flat tabs (#1005), in every window at once.
+        Toggle("Group tabs by workroom", isOn: $tabGrouping.groupsByWorkroom)
+          .help(
+            "Give each workroom, terminal and terminal group one tab in the title bar, with its own "
+              + "tabs in a second row above its panes. Off puts every tab in the title bar, in one "
+              + "row."
+          )
+          .accessibilityIdentifier("settings.control.groupTabsByWorkroom")
+
+        // Only a group's flat tabs fold: with grouped tabs it is one tab already. A disabled switch
+        // that is on looks much like one in use, so it shows off then, says why, and keeps the choice.
+        let grouped = tabGrouping.groupsByWorkroom
+        Toggle(
+          isOn: Binding(
+            get: { !grouped && tabGrouping.collapsesIdleGroups },
+            set: { tabGrouping.collapsesIdleGroups = $0 })
+        ) {
+          Text("Collapse terminal groups you're not in")
+            .foregroundStyle(grouped ? .secondary : .primary)
+          if grouped { Text("Only when Group tabs by workroom is off.") }
+        }
+        .disabled(grouped)
         .help(
-          "Show a tab in the title bar for each open workroom, terminal and terminal group. Off "
-            + "hides them; the sidebar's Open Tabs view still lists everything open, and the "
-            + "shortcuts still switch between them."
+          "With every tab in one row, fold a terminal group's tabs behind its name when you go to a "
+            + "tab outside it. Going back shows them again. Needs Group tabs by workroom off."
         )
-        .accessibilityIdentifier("settings.control.showTitleBarTabs")
-
-      // Grouped or flat tabs (#1005), in every window at once.
-      Toggle("Group tabs by workroom", isOn: $tabGrouping.groupsByWorkroom)
-        .help(
-          "Give each workroom, terminal and terminal group one tab in the title bar, with its own "
-            + "tabs in a second row above its panes. Off puts every tab in the title bar, in one "
-            + "row."
-        )
-        .accessibilityIdentifier("settings.control.groupTabsByWorkroom")
-
-      // Only a group's flat tabs fold: with grouped tabs it is one tab already. A disabled switch
-      // that is on looks much like one in use, so it shows off then, says why, and keeps the choice.
-      let grouped = tabGrouping.groupsByWorkroom
-      Toggle(
-        isOn: Binding(
-          get: { !grouped && tabGrouping.collapsesIdleGroups },
-          set: { tabGrouping.collapsesIdleGroups = $0 })
-      ) {
-        Text("Collapse terminal groups you're not in")
-          .foregroundStyle(grouped ? .secondary : .primary)
-        if grouped { Text("Only when Group tabs by workroom is off.") }
+        .accessibilityIdentifier("settings.control.collapseIdleTerminalGroups")
       }
-      .disabled(grouped)
-      .help(
-        "With every tab in one row, fold a terminal group's tabs behind its name when you go to a "
-          + "tab outside it. Going back shows them again. Needs Group tabs by workroom off."
-      )
-      .accessibilityIdentifier("settings.control.collapseIdleTerminalGroups")
 
-      // Pane dimming (issue #162): the scrim over every non-focused pane. On by default — it's what
-      // makes the active terminal read instantly in a split. See `PaneTreeView.shouldDim`.
-      Toggle("Dim unfocused panes", isOn: $dimUnfocusedPanes)
-        .help(
-          "Shade every pane except the focused one, so the active terminal stands out in a split. "
-            + "Off keeps every pane at full contrast."
-        )
-        .accessibilityIdentifier("settings.control.dimUnfocusedPanes")
+      Section("Panes") {
+        // Pane dimming (issue #162): the scrim over every non-focused pane. On by default — it's what
+        // makes the active terminal read instantly in a split. See `PaneTreeView.shouldDim`.
+        Toggle("Dim unfocused panes", isOn: $dimUnfocusedPanes)
+          .help(
+            "Shade every pane except the focused one, so the active terminal stands out in a split. "
+              + "Off keeps every pane at full contrast."
+          )
+          .accessibilityIdentifier("settings.control.dimUnfocusedPanes")
 
-      // Auto-even splits (issue #126): a third pane otherwise lands at a quarter width, and removing
-      // one leaves the survivors budgeted for a pane that's gone. Only the dividers running the same
-      // way as that pane move, and workrooms side by side are weighted by their terminals. Off keeps
-      // every divider put.
-      Toggle("Automatically resize splits evenly", isOn: $autoResizeSplitsEvenly)
-        .help(
-          "When you add or close a pane, the panes in its row or column resize to match. With "
-            + "workrooms side by side, every terminal in the window ends up the same size. Off "
-            + "leaves the dividers where you put them."
-        )
-        .accessibilityIdentifier("settings.control.autoResizeSplitsEvenly")
+        // Auto-even splits (issue #126): a third pane otherwise lands at a quarter width, and removing
+        // one leaves the survivors budgeted for a pane that's gone. Only the dividers running the same
+        // way as that pane move, and workrooms side by side are weighted by their terminals. Off keeps
+        // every divider put.
+        Toggle("Automatically resize splits evenly", isOn: $autoResizeSplitsEvenly)
+          .help(
+            "When you add or close a pane, the panes in its row or column resize to match. With "
+              + "workrooms side by side, every terminal in the window ends up the same size. Off "
+              + "leaves the dividers where you put them."
+          )
+          .accessibilityIdentifier("settings.control.autoResizeSplitsEvenly")
+      }
 
-      // Privacy: author/reviewer avatars are fetched from Gravatar (by email hash) and GitHub. Off ⇒
-      // only the coloured initials chip shows and nothing is requested, so viewing an untrusted
-      // repo's history can't beacon your IP + author-email hashes to those services.
-      Toggle("Load author avatars", isOn: $loadRemoteAvatars)
-        .help(
-          "Fetch author and reviewer avatars from Gravatar and GitHub. Off shows coloured initials "
-            + "only and makes no network request — so opening an untrusted repo's history can't "
-            + "beacon your IP to those services."
-        )
-        .accessibilityIdentifier("settings.control.loadRemoteAvatars")
+      Section("Version Control") {
+        // Diff viewer layout (issue #66): unified (default) or side-by-side. Applies to newly opened
+        // diff tabs; a narrow diff pane falls back to unified regardless.
+        Picker("Diff view", selection: $diffViewMode) {
+          ForEach(DiffViewMode.allCases, id: \.self) { mode in
+            Text(mode.label).tag(mode)
+          }
+        }
+        .help("Layout for newly opened diff tabs. A narrow pane falls back to unified.")
+        .accessibilityIdentifier("settings.control.diffView")
+
+        // Privacy: author/reviewer avatars are fetched from Gravatar (by email hash) and GitHub. Off ⇒
+        // only the coloured initials chip shows and nothing is requested, so viewing an untrusted
+        // repo's history can't beacon your IP + author-email hashes to those services.
+        Toggle("Load author avatars", isOn: $loadRemoteAvatars)
+          .help(
+            "Fetch author and reviewer avatars from Gravatar and GitHub. Off shows coloured initials "
+              + "only and makes no network request — so opening an untrusted repo's history can't "
+              + "beacon your IP to those services."
+          )
+          .accessibilityIdentifier("settings.control.loadRemoteAvatars")
+      }
     }
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)

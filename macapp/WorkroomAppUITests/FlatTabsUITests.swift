@@ -387,7 +387,10 @@ final class FlatTabsUITests: XCTestCase {
   func testGroupsYouAreNotInCollapseWithTheSettingOn() {
     let app = launch(
       frame: "{{0, 40}, {1500, 800}}",
-      ["-WorkroomUITestTerminalGroup", "1", "-WorkroomUITestSecondTerminalGroup", "1"])
+      [
+        "-WorkroomUITestTerminalGroup", "1", "-WorkroomUITestSecondTerminalGroup", "1",
+        "-WorkroomUITestAppearance", "dark",
+      ])
     let ops = element(app, "flatTab.group.Ops")
     let dev = element(app, "flatTab.group.Dev")
     XCTAssertTrue(ops.waitForExistence(timeout: 10))
