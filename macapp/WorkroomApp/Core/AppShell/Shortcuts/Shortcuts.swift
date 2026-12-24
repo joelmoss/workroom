@@ -63,7 +63,7 @@ final class Shortcuts {
     // The app's registry follows the Labs switch on its write, before the menu bar's body
     // (which re-runs on the same write, `WorkroomCommands.agentsLab`) reads the keys it binds.
     if publishes {
-      labObservation = Defaults.observe(.agentsLab, options: []) { [weak self] change in
+      labObservation = Defaults.observe(.agentsLab, options: []) { @Sendable [weak self] change in
         let on = change.newValue
         if Thread.isMainThread {
           MainActor.assumeIsolated { self?.setAgentsLab(on) }

@@ -31,6 +31,14 @@ import WorkroomDomain
 //
 // New keys should simply avoid the dot — prefer `sidebarVisible` over `sidebar.visible`.
 
+// MARK: - A `Defaults.observe` closure must be `@Sendable`
+//
+// The change arrives on whichever thread delivers it, which needn't be the main one or the one that
+// wrote it. Written in a `@MainActor` type without `@Sendable`, the closure is isolated to the main
+// actor, and Swift traps as it is entered on any other thread, before a `Thread.isMainThread` check
+// or a `Task { @MainActor in … }` inside it can run. The compiler doesn't warn.
+// `OffMainPreferenceChangeTests` covers each one: add to it with a new observer.
+
 /// A project's "Run command" config (issue #7). Configured per PROJECT (keyed by the project's
 /// absolute path in `Defaults[.runCommands]`), but executed in the SELECTED WORKROOM's directory.
 /// `Codable` → `Defaults` serialises it as JSON. The field names (`command`/`autoRun`) and the key

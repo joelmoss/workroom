@@ -26,7 +26,7 @@ final class AgentsLab {
   init(key: Defaults.Key<Bool> = .agentsLab) {
     self.key = key
     isOn = Defaults[key]
-    observation = Defaults.observe(key, options: []) { [weak self] _ in
+    observation = Defaults.observe(key, options: []) { @Sendable [weak self] _ in
       if Thread.isMainThread {
         MainActor.assumeIsolated { self?.sync() }
       } else {

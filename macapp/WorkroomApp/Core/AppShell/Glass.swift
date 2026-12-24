@@ -95,7 +95,8 @@ final class GlassService {
       GlassResolver.resolve(
         opacity: opacity, reduceTransparency: reduceTransparency, fullScreen: false
       ).isGlass
-    settingsObservation = Defaults.observe(keys: .glassOpacity, options: []) { [weak self] in
+    settingsObservation = Defaults.observe(keys: .glassOpacity, options: []) {
+      @Sendable [weak self] in
       Task { @MainActor in self?.refresh() }
     }
     accessibilityObserver = accessibilityCenter.addObserver(
