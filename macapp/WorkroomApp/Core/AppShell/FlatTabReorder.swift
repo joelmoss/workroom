@@ -18,6 +18,8 @@ struct FlatTabSplits: Equatable {
   var workroom: [FlatTabSlot: Int] = [:]
   /// Tabs that follow their target's name, by that target.
   var group: [FlatTabSlot: TargetID] = [:]
+  /// Standalone terminals' tabs, by whose they are: the terminal, and any file opened beside it.
+  var standalone: [FlatTabSlot: TargetID] = [:]
   /// The groups whose tabs are folded away behind their name.
   var folded: Set<TargetID> = []
 
@@ -41,7 +43,8 @@ struct FlatTabSplits: Equatable {
 /// bar's drag, its preview, VoiceOver's moves and the sidebar's drag all ask this, so none of them
 /// can break a split or a group:
 ///
-/// - A tab in a terminal split takes the split with it, in pane order.
+/// - A tab in a terminal split takes the split with it, in pane order. So does a standalone
+///   terminal's the files opened beside it.
 /// - A group's tab moves within the group. Its name takes them all. Only a drag takes a terminal out
 ///   of its group or into another, or a whole group into another (`landing(at:)`).
 /// - A workroom split's tabs and groups move as one, in pane order, but for a group's own tabs, which
@@ -51,7 +54,7 @@ struct FlatTabReorder {
   /// A stretch of the bar that moves whole.
   private indirect enum Piece {
     case tab(FlatTabSlot)
-    /// A terminal split's tabs.
+    /// A terminal split's tabs, or a standalone terminal's with files opened beside it.
     case split([FlatTabSlot])
     case group(TargetID, [Piece])
     /// A workroom split's tabs and groups.
@@ -121,10 +124,18 @@ struct FlatTabReorder {
 
   private static func groups(_ slots: [FlatTabSlot], _ splits: FlatTabSplits) -> [Piece] {
     runs(slots, by: { splits.group[$0] }).flatMap { group, run in
-      let pieces = runs(run, by: { splits.terminal[$0] }).flatMap { split, run in
-        split == nil ? run.map(Piece.tab) : [.split(run)]
+      guard let group else {
+        return runs(run, by: { splits.standalone[$0] }).flatMap { standalone, run in
+          standalone == nil || run.count == 1 ? tabs(run, splits) : [.split(run)]
+        }
       }
-      return group.map { [.group($0, pieces)] } ?? pieces
+      return [.group(group, tabs(run, splits))]
+    }
+  }
+
+  private static func tabs(_ slots: [FlatTabSlot], _ splits: FlatTabSplits) -> [Piece] {
+    runs(slots, by: { splits.terminal[$0] }).flatMap { split, run in
+      split == nil ? run.map(Piece.tab) : [.split(run)]
     }
   }
 
@@ -365,7 +376,16 @@ extension FlatTabReorder {
         tab += size + ruler.spacing
       }
       return .join(id, before: nil)
-    case (.split, _), (.workrooms, _): return nil
+    case (.split(let slots), _):
+      // A standalone terminal's, a group's being inside the group: on the middle of any of its tabs.
+      var tab = left
+      for slot in slots {
+        let size = ruler.width(.tab(slot))
+        if x >= tab + size / 4, x <= tab + size * 3 / 4 { return .onto(.tab(slot)) }
+        tab += size + ruler.spacing
+      }
+      return nil
+    case (.workrooms, _): return nil
     }
   }
 

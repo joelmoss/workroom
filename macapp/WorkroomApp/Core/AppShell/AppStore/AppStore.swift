@@ -239,8 +239,7 @@ final class AppStore: ObservableObject {
       foldedSelectedOpenTarget = nil
       if let path = Self.projectPath(of: selectedTargetID) { foldedOpenProjects.remove(path) }
       // And its flat tabs (#1005).
-      if let id = selectedTargetID?.targetID { foldedFlatGroups.remove(id) }
-      followFlatGroupsOnScreen()
+      unfoldSelectedFlatGroup()
       // Opening a container workroom starts its container if it was stopped (#309).
       let selected = selectedWorkroom?.reachableHost.map(HostID.remote)
       RemoteHosts.shared.reachability.select(selected, in: ObjectIdentifier(self))
@@ -253,6 +252,15 @@ final class AppStore: ObservableObject {
       // the dialog up would ask about a workroom the user is no longer looking at.
       if modals.pendingRemoteConfirm != nil { modals.pendingRemoteConfirm = nil }
     }
+  }
+
+  /// Shows the selected target's flat tabs, and folds those it took off screen. Not for the target
+  /// selected only while a terminal is between two of this window's, which its arrival replaces
+  /// (`paneDidMove`).
+  func unfoldSelectedFlatGroup() {
+    guard !terminals.isHandingOffHere else { return }
+    if let id = selectedTargetID?.targetID { foldedFlatGroups.remove(id) }
+    followFlatGroupsOnScreen()
   }
 
   /// Going to a target uses the tab it shows. Its focus didn't move, so `setFocused` records

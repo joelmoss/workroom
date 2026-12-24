@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import WorkroomDomain
 
 /// Flat tabs in a window (#1005): every tab in one title-bar row. Nothing of their own is kept: they
@@ -72,6 +72,8 @@ extension AppStore {
       if item.tabID != nil, item.target.id.groupsFlatTabs {
         splits.group[item.slot] = item.target.id
         if foldedFlatGroups.contains(item.target.id) { splits.folded.insert(item.target.id) }
+      } else if item.target.id.isStandaloneTerminal {
+        splits.standalone[item.slot] = item.target.id
       }
     }
     return splits
@@ -95,10 +97,21 @@ extension AppStore {
     }
   }
 
-  /// Folds target `id`'s flat tabs, if it has any here to fold.
+  /// Folds target `id`'s flat tabs, if it has any here to fold, or has some coming: a remote
+  /// workroom's wait for its host.
   func foldFlatGroup(_ id: TargetID) {
-    guard id.groupsFlatTabs, terminals.tabCount(forTargetID: id) > 0 else { return }
+    guard id.groupsFlatTabs,
+      terminals.tabCount(forTargetID: id) > 0 || deferredTargetSessions[id] != nil
+        || hostLayouts.fetching.contains(id)
+    else { return }
     foldedFlatGroups.insert(id)
+  }
+
+  /// Folds group `id`, just made of terminals that aren't on screen, as Collapse workrooms and
+  /// groups you're not in folds any other: its panes never leave the screen to fold it.
+  func foldNewFlatGroup(_ id: TargetID) {
+    guard tabGrouping.collapsesIdleGroups, !targetsOnScreen.contains(id) else { return }
+    foldFlatGroup(id)
   }
 
   /// Folds every group with no panes on screen, for Collapse workrooms and groups you're not in as
@@ -138,10 +151,11 @@ extension AppStore {
 
   /// What `target` is called where an action on its tabs has to say whose they are: the name before
   /// its flat tabs. Nil with grouped tabs, whose strips hold one target's, and for a standalone
-  /// terminal, which is one tab.
+  /// terminal, which has no name before it. Every tab's menu asks, each time the tab is drawn, so it
+  /// reads no other target.
   func tabScopeName(for target: TerminalTarget) -> String? {
     guard showsFlatTabs, let sid = target.id.sidebarID else { return nil }
-    return flatTabContexts(of: displayedWorkroomTargets())[sid]?.spoken
+    return flatTabContexts(of: [(sid, target)])[sid]?.spoken
   }
 
   /// What shows of the row of flat tabs, in the row's own space: with more tabs than fit, the rest
@@ -169,6 +183,64 @@ extension AppStore {
     case .group(let id): return sidebarID(for: id)
     case .tab(let slot): return flatTabs().first { $0.slot == slot }?.sid
     }
+  }
+
+  /// Where a terminal dragged from anywhere but the flat tabs themselves can be let go among them, in
+  /// `window`: before or after a group's tab, on a group's name or a standalone terminal's tab, or in
+  /// the space round them. Only on what shows of the row: tabs scrolled out of sight take nothing.
+  func flatTabDropZones(in window: NSWindow) -> [TerminalDragSession.Zone] {
+    guard showsFlatTabs, let run = flatTabRun, run.window === window else { return [] }
+    let row = window.convertToScreen(run.convert(run.bounds, to: nil))
+    let shown = flatTabsShown
+    // What shows of `rect`, on screen. Nil for nothing.
+    func visible(_ rect: CGRect) -> CGRect? {
+      let from = max(rect.minX, shown.minX)
+      let to = min(rect.maxX, shown.maxX)
+      guard from < to else { return nil }
+      return CGRect(
+        x: row.minX + from, y: row.maxY - rect.maxY, width: to - from, height: rect.height)
+    }
+    var zones: [TerminalDragSession.Zone] = []
+    var targets: [(sid: SidebarID, rect: CGRect)] = []
+    for item in flatTabs() {
+      let groups = item.target.id.groupsFlatTabs
+      let isFirst = targets.last?.sid != item.sid
+      let cells: [FlatTabCell] =
+        groups && isFirst ? [.group(item.target.id), .tab(item.slot)] : [.tab(item.slot)]
+      for cell in cells {
+        guard let frame = flatTabFrames[cell] else { continue }
+        if let last = targets.last, last.sid == item.sid {
+          targets[targets.count - 1].rect = last.rect.union(frame)
+        } else {
+          targets.append((item.sid, frame))
+        }
+        guard let rect = visible(frame) else { continue }
+        if groups, case .tab(.tab(let tab)) = cell {
+          zones.append(
+            .init(
+              zone: .tab(tab, in: item.sid, after: false), rect: rect, isPaneTab: true,
+              isFlatTab: true))
+        } else {
+          zones.append(
+            .init(zone: .target(item.sid), rect: rect, isTitleBarTab: true, isFlatTab: true))
+        }
+      }
+    }
+    // Those out of sight past the end count as at the window's edge, so that one let go over the
+    // buttons goes before them, where the row was cut off.
+    let edge = window.frame.maxX
+    let places = targets.compactMap { target -> (sid: SidebarID, rect: CGRect)? in
+      if let rect = visible(target.rect) { return (target.sid, rect) }
+      guard target.rect.minX >= shown.maxX else { return nil }
+      return (target.sid, CGRect(x: edge, y: row.minY, width: 0, height: row.height))
+    }
+    let start = row.minX + shown.minX
+    zones.append(
+      .init(
+        zone: .titleBarGap(before: nil),
+        rect: CGRect(x: start, y: row.minY, width: max(edge - start, 0), height: row.height),
+        isFlatTab: true, titleBarTabs: places))
+    return zones
   }
 
   // MARK: Choosing and moving
@@ -318,12 +390,18 @@ extension AppStore {
   /// Where the keyboard goes when tab `id` closes as the selected target's focused tab: nil to
   /// leave it to the target's own rule. Its split keeps it when it has one; otherwise it goes to
   /// the tab last used anywhere in the window, or, when none has been used since launch, the one
-  /// that slides into its place.
+  /// that slides into its place. A standalone terminal side by side with something is split with it
+  /// too, as splitting one makes the two (ADR 0077), so the other half keeps it.
   func flatCloseSuccessor(of id: TerminalTab.ID, in targetID: TargetID) -> FlatTabItem? {
-    guard showsFlatTabs, selectedTargetID?.targetID == targetID, !isMovingTerminalsInPlace,
-      !WindowRegistry.shared.isTerminating,
+    guard showsFlatTabs, let selected = selectedTargetID, selected.targetID == targetID,
+      !isMovingTerminalsInPlace, !WindowRegistry.shared.isTerminating,
       terminals.splitGroups(targetID).group(containing: id) == nil
     else { return nil }
+    if selected.isStandaloneTerminal, terminals.tabCount(forTargetID: targetID) <= 1,
+      workroomSplit(containing: selected) != nil
+    {
+      return nil
+    }
     return flatTabToLandOn(leaving: id)
   }
 
@@ -359,7 +437,8 @@ extension AppStore {
   /// `ids`' names for Go ▸ Terminal Tab, read without observing them, since a title changes at a
   /// spinner's rate. With flat tabs on each says its workroom, as the title bar does.
   func positionedTabTitles(_ ids: [TerminalTab.ID?]) -> [String] {
-    let scopes = showsFlatTabs ? flatTabContexts(of: displayedWorkroomTargets()) : [:]
+    let scopes =
+      showsFlatTabs ? flatTabContexts(of: displayedWorkroomTargets(observingTitles: false)) : [:]
     return ids.map { id in
       guard let id else { return "New Workroom" }
       let title = terminals.untrackedTitle(ofTab: id) ?? "Terminal"

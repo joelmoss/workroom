@@ -176,8 +176,72 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertTrue(
       wait { self.inOrder(bar).filter { !$0.label.contains("UITestProject") }.count == 2 },
       "out of its workroom: \(names(bar))")
-    XCTAssertFalse(inOrder(bar)[start + 1].label.contains("UITestProject"), names(bar))
+    XCTAssertTrue(wait { selected() == start + 1 }, "after the other one: \(names(bar))")
     shoot(app, "flat-dragged-out")
+  }
+
+  /// A pane dragged by its title bar lands among the flat tabs: in a group where it is let go, and in
+  /// the space beside them on its own.
+  func testAPaneDraggedByItsTitleBarLandsAmongTheTabs() {
+    let app = launch(
+      frame: "{{0, 40}, {1500, 800}}", ["-WorkroomUITestTerminalGroup", "1"])
+    let bar = tabs(app)
+    XCTAssertTrue(element(app, "flatTab.group.Ops").waitForExistence(timeout: 10))
+    func members() -> [XCUIElement] { inOrder(bar).filter { $0.label.contains(", Ops") } }
+    XCTAssertTrue(wait { members().count == 2 }, names(bar))
+    let count = bar.count
+    func dragPane(to end: XCUICoordinate) {
+      let pane = element(app, "terminal.pane.titlebar")
+      pane.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).click(
+        forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.6)
+      leaveBar(app)
+    }
+    dragPane(to: members()[0].coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
+    XCTAssertTrue(wait { members().count == 3 }, "into Ops: \(names(bar))")
+    XCTAssertTrue(wait { members()[0].isSelected }, "before its first: \(names(bar))")
+    shoot(app, "pane-joined")
+
+    dragPane(
+      to: element(app, "TitleBar.NewTerminal").coordinate(
+        withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)
+      ).withOffset(CGVector(dx: -120, dy: 0)))
+    XCTAssertTrue(wait { members().count == 2 }, "out of Ops: \(names(bar))")
+    XCTAssertEqual(bar.count, count, names(bar))
+    XCTAssertTrue(wait { self.inOrder(bar).last?.isSelected == true }, "last: \(names(bar))")
+    shoot(app, "pane-alone")
+  }
+
+  /// Folding a workroom scrolled to, and its menu's Expand, leave the bar where it is, though the tab
+  /// with the keyboard is out of sight.
+  func testExpandingAFoldedNameStaysThere() {
+    let app = launch(frame: "{{0, 80}, {900, 560}}", many)
+    let bar = tabs(app)
+    XCTAssertTrue(wait { bar.count == 15 }, names(bar))
+    let plus = element(app, "TitleBar.NewTerminal")
+    let window = app.windows.firstMatch.frame
+    let first = inOrder(bar)[1]
+    first.hover()
+    Thread.sleep(forTimeInterval: 0.5)
+    first.scroll(byDeltaX: -4000, deltaY: 0)
+    let name = element(app, "flatTab.group.uitest-room-5")
+    settle(name)
+    func isShown() -> Bool {
+      name.frame.minX > window.minX + 90 && name.frame.maxX <= plus.frame.minX
+    }
+    XCTAssertTrue(wait { isShown() }, "\(name.frame)")
+    name.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+    XCTAssertTrue(wait { name.value as? String == "collapsed" }, "it folds")
+    // Longer than the fold, and any scroll after it, take.
+    Thread.sleep(forTimeInterval: 1.5)
+    XCTAssertTrue(isShown(), "folding stays there: \(name.frame)")
+    name.rightClick()
+    let expand = app.menuItems["Expand"].firstMatch
+    XCTAssertTrue(expand.waitForExistence(timeout: 5), "its menu")
+    expand.click()
+    XCTAssertTrue(wait { name.value as? String == "expanded" }, "it unfolds")
+    Thread.sleep(forTimeInterval: 1.5)
+    XCTAssertTrue(isShown(), "expanding stays there: \(name.frame)")
+    shoot(app, "expanded-in-place")
   }
 
   /// A tab dragged along the bar onto another group's tabs joins it, onto a folded group's name too,
@@ -321,8 +385,13 @@ final class FlatTabsUITests: XCTestCase {
         "-WorkroomUITestProgramStatus", "1",
       ])
     let bar = tabs(app)
-    XCTAssertTrue(wait { bar.count >= 6 }, "\(bar.count)")
-    let count = bar.count
+    /// Every tab, once, in the title bar: a strip's would be the same tabs again, above the panes.
+    func isFlat() -> Bool {
+      let top = app.windows.containing(.any, identifier: "TitleBar.NewTerminal").firstMatch.frame
+      let shown = bar.allElementsBoundByIndex
+      return shown.count == 6 && shown.allSatisfy { $0.frame.minY < top.minY + 45 }
+    }
+    XCTAssertTrue(wait { isFlat() }, names(bar))
     shoot(app, "flat-split")
 
     app.typeKey(",", modifierFlags: .command)
@@ -338,8 +407,9 @@ final class FlatTabsUITests: XCTestCase {
     let workroomTabs = app.descendants(matching: .any).matching(
       NSPredicate(format: "identifier BEGINSWITH 'workroom.tab.'"))
     XCTAssertTrue(wait { workroomTabs.count > 0 }, "grouped tabs are back")
+    XCTAssertTrue(wait { bar.count > 0 && !isFlat() }, "and the strips: \(names(bar))")
     toggle.click()
-    XCTAssertTrue(wait { workroomTabs.count == 0 && bar.count == count }, "and flat ones again")
+    XCTAssertTrue(wait { workroomTabs.count == 0 && isFlat() }, "and flat ones again")
 
     // Without its folder a tab is only as wide as its program, and is still called the same.
     let first = bar.element(boundBy: 0)
@@ -400,7 +470,7 @@ final class FlatTabsUITests: XCTestCase {
     let bar = tabs(app)
     XCTAssertTrue(wait { bar.count == 3 }, names(bar))
     let windows = app.windows.count
-    bar.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click(
+    inOrder(bar)[0].coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click(
       forDuration: 0.3,
       thenDragTo: app.windows.firstMatch.coordinate(
         withNormalizedOffset: CGVector(dx: 1.3, dy: 0.5)),
@@ -409,9 +479,9 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertTrue(wait { bar.count == 3 }, "every tab keeps its place: \(names(bar))")
     XCTAssertTrue(
       wait {
-        bar.allElementsBoundByIndex.filter { $0.label.contains("another window") }.count == 1
+        self.inOrder(bar).map { $0.label.contains("another window") } == [true, false, false]
       },
-      names(bar))
+      "the one dragged, still first: \(names(bar))")
   }
 
   /// A tab's menu says whose tabs it closes, and has its workroom's items in one submenu.
@@ -690,6 +760,9 @@ final class FlatTabsUITests: XCTestCase {
     }
     choose(tab)
     leaveBar(app)
+    func members() -> [XCUIElement] { inOrder(bar).filter { $0.label.contains(", Ops") } }
+    XCTAssertTrue(wait { members().contains { $0.isSelected } }, "in Ops: \(names(bar))")
+    XCTAssertEqual(members().count, 2, names(bar))
     let remove = app.buttons.matching(identifier: "pane.toolbar.removeFromSplit")
     let split = app.buttons.matching(identifier: "pane.toolbar.splitRight")
     XCTAssertTrue(wait { split.count == 1 })
@@ -698,6 +771,7 @@ final class FlatTabsUITests: XCTestCase {
 
     split.firstMatch.click()
     XCTAssertTrue(wait { remove.count == 2 && bar.count == count + 1 }, names(bar))
+    XCTAssertEqual(members().count, 3, "the new one is in Ops: \(names(bar))")
     shoot(app, "group-own-split")
 
     remove.element(boundBy: 0).click()
@@ -776,15 +850,22 @@ final class FlatTabsUITests: XCTestCase {
       withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
     last.click(forDuration: 0.4, thenDragTo: second, withVelocity: .slow, thenHoldForDuration: 0.6)
     XCTAssertTrue(
-      wait { bar.allElementsBoundByIndex.allSatisfy { !$0.label.contains(place) } },
-      names(bar))
+      wait {
+        bar.allElementsBoundByIndex.allSatisfy {
+          $0.label.contains(", UITestProject / uitest-room") && !$0.label.contains(place)
+        }
+      }, names(bar))
     XCTAssertEqual(bar.count, 3, names(bar))
   }
 
   /// The grouped look, for comparison with the shots above.
   func testGroupedTabsForComparison() {
     let app = launch(flat: false, frame: "{{0, 40}, {1500, 800}}", many)
-    XCTAssertTrue(wait { self.tabs(app).count >= 1 })
+    let workrooms = app.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier BEGINSWITH 'workroom.tab.'"))
+    XCTAssertTrue(wait { workrooms.count == 5 }, "a tab per workroom: \(workrooms.count)")
+    XCTAssertTrue(wait { self.tabs(app).count == 11 }, "and one's strip: \(names(tabs(app)))")
+    XCTAssertFalse(element(app, "flatTab.group.uitest-room").exists, "no names in one row")
     shoot(app, "grouped")
   }
 }
