@@ -5,8 +5,8 @@ import SwiftUI
 import WorkroomDomain
 import WorkroomVCS
 
-/// The title bar's tabs with Show a workroom's tabs in a second row off (#1005): every tab open in
-/// the window in one row, whichever target it belongs to. `WorkroomTabBar` is its grouped
+/// The title bar's tabs with Show grouped tabs in title bar on (#1005): every tab open in the
+/// window in one row, whichever target it belongs to. `WorkroomTabBar` is its grouped
 /// counterpart, and the strips above the panes go while this is shown.
 ///
 /// It reads the tabs' order, splits and focus, never a tab's own title or status, which each tab
@@ -758,8 +758,8 @@ private struct FlatTabChip: View {
 /// them away behind it, and shows them again; its glyph turns into the chevron that says so under
 /// the pointer, as its sidebar row's does. The glyph's colour says whether a workroom or root has
 /// uncommitted changes, as on a grouped tab. Folded, it speaks for them: how many there are, whether
-/// its run command runs, whether one waits on you, works or has something unread, and, in the group
-/// on screen, which one has the keyboard.
+/// its run command runs, and whether one waits on you, works or has something unread. Which one has
+/// the keyboard only VoiceOver says; its pane shows it.
 ///
 /// A leaf that reads the group's status, so a busy terminal re-runs this and not the bar.
 private struct FlatGroupChip: View {
@@ -779,7 +779,6 @@ private struct FlatGroupChip: View {
   @Environment(\.themeTokens) private var tokens
 
   private static let maxName: CGFloat = 110
-  private static let maxSelectedTitle: CGFloat = 120
 
   private var sid: SidebarID { items[0].sid }
   private var target: TerminalTarget { items[0].target }
@@ -803,16 +802,6 @@ private struct FlatGroupChip: View {
         .truncationMode(.middle)
         .hugging(upTo: Self.maxName)
       if isFolded {
-        if let tab = selectedTab {
-          TabTitleReader(content: tab.content) { _ in
-            TerminalTitleLabel(title: tab.content.titleParts, folderFont: .caption)
-              .font(.subheadline)
-              .foregroundStyle(tokens.fgMuted, tokens.fgDim)
-              .lineLimit(1)
-              .truncationMode(.middle)
-              .hugging(upTo: Self.maxSelectedTitle)
-          }
-        }
         Text("\(items.count)")
           .font(.caption.monospacedDigit())
           .foregroundStyle(tokens.fgMuted)

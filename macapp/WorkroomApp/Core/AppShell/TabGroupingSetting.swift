@@ -3,10 +3,10 @@ import Foundation
 import Observation
 
 /// Whether the title bar has one tab per workroom (grouped tabs) or shows every tab in one row (flat
-/// tabs, #1005): Settings ▸ Appearance's Show a workroom's tabs in a second row, one choice for
-/// every window. Kept in `Defaults[.groupTabsByWorkroom]`, read once: an observed object, so a
-/// change re-renders each window at once, which a `@Default` read does not reliably do
-/// (`OpenTabsGroupingSetting`).
+/// tabs, #1005): Settings ▸ Appearance's Show grouped tabs in title bar, which is on for flat tabs,
+/// whose groups are in the one row. One choice for every window. Kept in
+/// `Defaults[.groupTabsByWorkroom]`, read once: an observed object, so a change re-renders each
+/// window at once, which a `@Default` read does not reliably do (`OpenTabsGroupingSetting`).
 @MainActor @Observable
 final class TabGroupingSetting {
   static let shared = TabGroupingSetting()
