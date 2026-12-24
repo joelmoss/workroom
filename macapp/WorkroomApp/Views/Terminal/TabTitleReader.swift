@@ -1,3 +1,4 @@
+import Defaults
 import SwiftUI
 
 /// Reads a tab's title where it is shown, and nowhere above. A terminal's title changes ten times
@@ -22,6 +23,18 @@ extension View {
     _ content: TabContent, @ViewBuilder apply: @escaping (Self, String) -> Modified
   ) -> some View {
     TabTitleReader(content: content) { title in apply(self, title) }
+  }
+}
+
+/// A terminal's title on its tab: `TerminalTitleLabel`, without the folder while Show folder on
+/// terminal tabs is off. Its tooltip and what VoiceOver says keep the folder.
+struct TabTerminalTitle: View {
+  let title: TerminalTitle
+  let folderFont: Font
+  @Default(.showTabFolders) private var showsFolder
+
+  var body: some View {
+    TerminalTitleLabel(title: showsFolder ? title : title.withoutFolder, folderFont: folderFont)
   }
 }
 

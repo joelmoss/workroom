@@ -47,10 +47,15 @@ struct FlatTabBar: View {
   @State private var layout = FlatTabLayout()
   /// The room the bar has, in steps, so a window resize re-runs it only as the names' room changes.
   @State private var width: CGFloat = 0
+  /// What was folded once the last fold or unfold had settled. Nil before the bar first shows.
+  @State private var settledFolds: Set<TargetID>?
   /// The last tab clicked, so a second click soon after keeps a preview tab open, as on a strip.
   @State private var lastClick: (slot: FlatTabSlot, at: Date)?
 
   private let tabSpacing: CGFloat = 4
+  /// Everything a fold moves goes by this one curve, so the tabs beside the ones going away close up
+  /// exactly as those are covered.
+  private static let foldAnimation = Animation.smooth(duration: 0.25)
   fileprivate static let runSpace = "flatTabRun"
 
   /// Measurements nothing renders from.
@@ -126,9 +131,12 @@ struct FlatTabBar: View {
     let selected = store.selectedFlatTab
     let contexts = store.flatTabContexts(tabs)
     let splits = store.flatTabSplits(tabs)
+    let fold = reduceMotion ? nil : Self.foldAnimation
     return OverflowingTabScroller(
       leadingInset: 8, spacing: tabSpacing, inlineLead: 0,
-      scrollTarget: showsTabs ? selected.map(splits.cell) : nil, scrollSuspended: drag != nil
+      scrollTarget: showsTabs ? selected.map(splits.cell) : nil, scrollSuspended: drag != nil,
+      // A fold can end an overflow, or start one: the buttons then slide between their two places.
+      flipAnimation: settledFolds == nil || settledFolds == splits.folded ? nil : fold
     ) { overflowing in
       run(tabs, splits: splits, contexts: contexts, selected: selected, overflowing: overflowing)
     } controls: {
@@ -138,6 +146,13 @@ struct FlatTabBar: View {
         trailingControls
       }
       .fixedSize()
+    }
+    // Around the buttons after the tabs too, which would otherwise jump ahead of them.
+    .animation(fold, value: splits.folded)
+    .task(id: splits.folded) {
+      // Long enough for the overflow's own change, which lands a layout pass after the fold.
+      if settledFolds != nil { try? await Task.sleep(for: .milliseconds(450)) }
+      if !Task.isCancelled, settledFolds != splits.folded { settledFolds = splits.folded }
     }
     .overlay(alignment: .leading) {
       FlatWaitingTab(
@@ -185,7 +200,7 @@ struct FlatTabBar: View {
     let ids = cells(of: stretches, splits)
     let row = Row(
       splits: splits, contexts: contexts,
-      maxTitle: TabStripMetrics.flatChipTitleCap(available: width, count: ids.count),
+      maxTitle: TabStripMetrics.flatChipTitleCap(available: width, count: roomCount(stretches)),
       selected: selected,
       preview: drag.flatMap {
         $0.leftBar ? nil : self.preview(of: $0, in: tabs.map(\.slot), splits: splits)
@@ -217,7 +232,6 @@ struct FlatTabBar: View {
           }
       }
     }
-    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: splits.folded)
     .coordinateSpace(.named(Self.runSpace))
     .background {
       ViewAnchor { [places, store] in
@@ -245,6 +259,18 @@ struct FlatTabBar: View {
       }
       layout.keep(ids)
     }
+  }
+
+  /// How many tabs and names the titles share the row's room with. Not what is folded now: the titles
+  /// would then change size with every fold, and push along the tabs that are closing up. With idle
+  /// groups collapsed it is every name and the largest group's tabs; otherwise, all of them.
+  private func roomCount(_ stretches: [Stretch]) -> Int {
+    let grouped = stretches.map { stretch in
+      if case .group(_, let items) = stretch { items.count } else { 0 }
+    }
+    let unfolded =
+      store.tabGrouping.collapsesIdleGroups ? grouped.max() ?? 0 : grouped.reduce(0, +)
+    return stretches.count + unfolded
   }
 
   /// What the row draws, left to right: each tab, and each group's name before its tabs, or alone
@@ -289,7 +315,9 @@ struct FlatTabBar: View {
     return placed(
       HStack(spacing: tabSpacing) {
         FlatGroupChip(
-          items: items, name: name, isFolded: isFolded,
+          items: items, name: name,
+          presentation: store.workroomTabPresentation(sid: items[0].sid, target: items[0].target),
+          isFolded: isFolded,
           selected: isFolded && row.active == cell ? row.selected : nil,
           isHovered: hovered == cell && drag == nil, isDragging: drag?.cell == cell,
           showLeadingSeparator: separated,
@@ -298,22 +326,28 @@ struct FlatTabBar: View {
         .modifier(
           FlatCellInput(
             cell: cell, hovered: $hovered, layout: layout,
-            click: { store.toggleFlatGroup(id) },
+            click: { store.clickFlatGroup(id) },
             dragged: { dragged(group: items[0], by: $0) },
             letGo: { letGo(group: items[0], by: $0) })
         )
         if !isFolded {
-          ForEach(items) { item in
-            chip(item, in: row, separated: false, group: id)
-              .background {
-                FlatGroupTabTarget(
-                  cell: .tab(item.slot), name: item.slot == items[0].slot ? cell : nil,
-                  layout: layout, spacing: tabSpacing)
-              }
-              .transition(.opacity)
+          HStack(spacing: tabSpacing) {
+            ForEach(items) { item in
+              chip(item, in: row, separated: false, group: id)
+                .background {
+                  FlatGroupTabTarget(
+                    cell: .tab(item.slot), name: item.slot == items[0].slot ? cell : nil,
+                    layout: layout, spacing: tabSpacing)
+                }
+            }
           }
+          .transition(
+            .modifier(active: FlatTabReveal(shown: 0), identity: FlatTabReveal(shown: 1)))
         }
       }
+      // Its tabs come and go where the name is as it slides, not where it will end up, when another
+      // group folds or unfolds at the same time.
+      .geometryGroup()
       .background {
         RoundedRectangle(cornerRadius: 7, style: .continuous)
           .fill(tokens.surface)
@@ -552,6 +586,33 @@ struct FlatTabBar: View {
   }
 }
 
+/// A group's tabs as they fold and unfold: standing still, covered from their far end back to the
+/// name, or uncovered the other way, by what comes after them closing up or making room.
+private struct FlatTabReveal: ViewModifier {
+  /// How much of them shows, from the name on.
+  let shown: CGFloat
+  /// About what the count adds to the folded name, which takes that much of the tabs' room.
+  private static let countWidth: CGFloat = 26
+
+  func body(content: Content) -> some View { content.clipShape(Uncovered(shown: shown)) }
+
+  private struct Uncovered: Shape {
+    var shown: CGFloat
+    var animatableData: CGFloat {
+      get { shown }
+      set { shown = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+      // All of them: nothing is cut, so that a tab can be dragged out of the row.
+      guard shown < 1 else { return Path(rect.insetBy(dx: -10_000, dy: -10_000)) }
+      let width = rect.width * shown - FlatTabReveal.countWidth * (1 - shown)
+      return Path(
+        CGRect(x: rect.minX, y: rect.minY, width: max(width, 0), height: rect.height))
+    }
+  }
+}
+
 /// What the bar scrolls to for a tab of a group. The first's takes in the group's name
 /// before it, so that going there from further along the bar shows whose tab it is.
 private struct FlatGroupTabTarget: View {
@@ -764,7 +825,9 @@ private struct FlatTabChip: View {
 /// A leaf that reads the group's status, so a busy terminal re-runs this and not the bar.
 private struct FlatGroupChip: View {
   let items: [FlatTabItem]
+  /// The whole of it, as VoiceOver and the tooltip say it.
   let name: String
+  let presentation: WorkroomTabPresentation
   let isFolded: Bool
   /// The tab with the keyboard, while the group is folded over it.
   let selected: FlatTabSlot?
@@ -778,7 +841,7 @@ private struct FlatGroupChip: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.themeTokens) private var tokens
 
-  private static let maxName: CGFloat = 110
+  private static let maxName: CGFloat = 200
 
   private var sid: SidebarID { items[0].sid }
   private var target: TerminalTarget { items[0].target }
@@ -787,20 +850,30 @@ private struct FlatGroupChip: View {
     let marks = store.workroomTabMarks(sid: sid, target: target)
     HStack(spacing: 6) {
       ZStack {
-        Image(systemName: store.workroomTabPresentation(sid: sid, target: target).glyph)
+        Image(systemName: presentation.glyph)
           .font(.system(size: 10, weight: .medium))
           .foregroundStyle(VCSStatusPresentation.iconTint(status, tokens))
           .opacity(isHovered ? 0 : 1)
         SidebarDisclosureChevron(expanded: !isFolded, visible: isHovered)
       }
       .frame(width: 12)
-      // Smaller and heavier than a tab's title, so that it reads as a label for the tabs after it.
-      Text(name)
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(nameColor(unread: marks.hasUnread))
-        .lineLimit(1)
-        .truncationMode(.middle)
-        .hugging(upTo: Self.maxName)
+      // The project, then the workroom, as `WorkroomTabTitle` has them. Smaller and heavier than a
+      // tab's title, so that it reads as a label for the tabs after it.
+      HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
+        Text(presentation.primaryLabel)
+          .fontWeight(.semibold)
+          .foregroundStyle(nameColor(unread: marks.hasUnread))
+        if let workroom = presentation.workroomName {
+          Text("/").foregroundStyle(.tertiary)
+          Text(workroom)
+            .fontWeight(.medium)
+            .foregroundStyle(selected == nil ? tokens.fgMuted : .primary)
+        }
+      }
+      .font(.caption)
+      .lineLimit(1)
+      .truncationMode(.middle)
+      .hugging(upTo: Self.maxName)
       if isFolded {
         Text("\(items.count)")
           .font(.caption.monospacedDigit())
@@ -809,6 +882,11 @@ private struct FlatGroupChip: View {
           .padding(.vertical, 1)
           .background(tokens.surface, in: Capsule())
           .fixedSize()
+          // Out of the way before the first tab comes out from under it, and in once that has gone.
+          .transition(
+            .asymmetric(
+              insertion: .opacity.animation(.easeOut(duration: 0.1).delay(0.18)),
+              removal: .opacity.animation(.easeOut(duration: 0.05))))
         if marks.unsavedFiles > 0 { UnsavedDot(files: marks.unsavedFiles) }
         if let run = marks.run { WorkroomRunMark(run: run) }
         if marks.isWaiting {
@@ -842,7 +920,7 @@ private struct FlatGroupChip: View {
     .opacity(isDragging ? 0.8 : 1)
     .help(tooltip)
     .contextMenu {
-      Button(isFolded ? "Expand" : "Collapse", action: toggle)
+      Button(isFolded ? "Expand" : "Collapse") { store.toggleFlatGroup(target.id) }
       Divider()
       FlatTabWorkroomItems(item: items[0])
       Divider()
@@ -851,9 +929,11 @@ private struct FlatGroupChip: View {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(spoken(marks))
     .accessibilityValue(isFolded ? "collapsed" : "expanded")
-    .accessibilityIdentifier("flatTab.group.\(name)")
+    .accessibilityIdentifier(
+      "flatTab.group.\(presentation.workroomName ?? presentation.primaryLabel)"
+    )
     .accessibilityAddTraits(selected == nil ? .isButton : [.isButton, .isSelected])
-    .accessibilityAction { toggle() }
+    .accessibilityAction { click() }
     .accessibilityActions {
       if isFolded, marks.isWaiting, !marks.waitingStale {
         Button(ProgramStatusPresentation.showWaitingAction, action: showWaiting)
@@ -863,7 +943,7 @@ private struct FlatGroupChip: View {
     }
     .focusable(interactions: .activate)
     .onKeyPress(keys: [.return, .space]) { _ in
-      toggle()
+      click()
       return .handled
     }
   }
@@ -878,7 +958,7 @@ private struct FlatGroupChip: View {
     return selected == nil ? tokens.fgMuted : .primary
   }
 
-  private func toggle() { store.toggleFlatGroup(target.id) }
+  private func click() { store.clickFlatGroup(target.id) }
 
   private func showWaiting() { store.showWaiting(inFlatGroup: target.id) }
 

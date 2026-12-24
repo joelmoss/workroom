@@ -721,7 +721,7 @@ private struct WorkroomTabChip: View {
       }
       WorkroomTabTitle(
         presentation: presentation, hasUnread: hasActivity, folderFont: .caption,
-        emphasizesWorkroom: isActive
+        emphasizesWorkroom: isActive, isTab: true
       )
       .font(.subheadline)
       // Cap the title group as a whole rather than each `Text`, so the pair shares one budget
