@@ -297,7 +297,7 @@ do {
 }
 
 // Same glyph again, in brand yellow and NOT template-rendered — for spots that want the full-colour
-// mark with no plate/tile behind it (e.g. the onboarding welcome step), as opposed to `AppMark`'s
+// mark with no plate/tile behind it, as opposed to `AppMark`'s
 // monochrome/system-tinted use elsewhere.
 do {
     let dir = URL(fileURLWithPath: assetsDir, isDirectory: true)

@@ -533,9 +533,9 @@ fixture's `over_ssh_the_bootstrap_*` test; 2 is mechanical.
 
 ### `Defaults` keys with dots in their names cannot be observed (macapp) — measured, NOT fixed (2026-09-03)
 
-**What:** twelve `Defaults.Key`s use dotted `UserDefaults` names (`"sidebar.visible"`,
+**What:** eleven `Defaults.Key`s use dotted `UserDefaults` names (`"sidebar.visible"`,
 `"inspector.width"`, `"sidebar.width"`, `"sidebar.selectionTargetID"`, `"sidebar.collapsedProjects"`,
-`"settings.selectedPane"`, `"onboarding.hasCompleted"`, `"vcs.lastFetch"`, `"app.lastSeenVersion"`,
+`"settings.selectedPane"`, `"vcs.lastFetch"`, `"app.lastSeenVersion"`,
 `"app.whatsNewAttemptVersion"`, `"app.whatsNewAttempts"`, `"workroomsView.tabOrder"`), which is why
 every launch logs a dozen `[Defaults] The key name must be ASCII…` faults.
 

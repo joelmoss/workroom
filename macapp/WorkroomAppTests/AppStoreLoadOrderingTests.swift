@@ -207,7 +207,7 @@ final class AppStoreLoadOrderingTests: XCTestCase {
     await background.value
     let result = await adding.value
     guard case .failure(let error) = result else {
-      XCTFail("An unresolved project must not report success to onboarding")
+      XCTFail("An unresolved project must not report success")
       return
     }
     XCTAssertEqual(

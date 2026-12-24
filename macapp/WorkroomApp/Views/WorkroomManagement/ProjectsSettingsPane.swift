@@ -255,7 +255,7 @@ private struct ProjectSettingsForm: View {
   private func saveBaseBranch() {
     guard projectExists, let branch = draft.branchToSave() else { return }
     // The CLI owns the branch; any window's store can ask it, and with none open a throwaway one
-    // can, as onboarding's does, since every store shares `ProjectStore.shared`.
+    // can, since every store shares `ProjectStore.shared`.
     let store =
       WindowRegistry.shared.lastActiveStore
       ?? AppStore(runCommands: .shared, lifecycle: .shared, terminalsSection: .shared)

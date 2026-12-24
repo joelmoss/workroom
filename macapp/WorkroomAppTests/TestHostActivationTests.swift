@@ -19,7 +19,7 @@ final class TestHostActivationTests: XCTestCase {
       AppEnvironment.opensWindowsAtLaunch(environment: ["XCTestConfigurationFilePath": "/x"]))
     XCTAssertTrue(
       AppEnvironment.opensWindowsAtLaunch(environment: [:]),
-      "a fixture or XCUITest launch opens its main window or the Welcome wizard as a user's does")
+      "a fixture or XCUITest launch opens its main window as a user's does")
   }
 
   func testThisTestHostCannotActivate() {

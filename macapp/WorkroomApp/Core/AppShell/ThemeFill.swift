@@ -20,7 +20,7 @@ import SwiftUI
 /// base into the panel colour, and `raised` keeps its light wash. Opaque, every case draws exactly
 /// the colour it always did.
 ///
-/// Dialog overlays, sheets, onboarding and the Settings window stay opaque under Glass, so they
+/// Dialog overlays, sheets and the Settings window stay opaque under Glass, so they
 /// paint their tokens directly and never use this.
 enum ThemeFill: ShapeStyle {
   /// The chrome panel around the terminals (`tokens.panel`). Under glass, the panel wash

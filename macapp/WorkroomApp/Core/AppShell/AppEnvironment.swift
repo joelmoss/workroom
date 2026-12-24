@@ -100,7 +100,7 @@ struct AppEnvironment: Equatable {
     #endif
   }
 
-  /// Whether the app opens its windows (the main window, or the Welcome wizard) at launch. Not in a
+  /// Whether the app opens its main window at launch. Not in a
   /// hosted unit run: one launches per parallel `make app-test` worker, and each window would appear
   /// over the developer's work. The tests make the windows they need, which the test bundle hides
   /// from the developer; a launch window opens before that bundle loads. Never in Release, which

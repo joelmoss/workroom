@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import WorkroomDomain
 import XCTest
 
@@ -54,14 +53,12 @@ final class FilesFromOtherAppsTests: XCTestCase {
   private let script = LocalFiles.ExternalItem.executable(
     path: "/real/demo", editable: true, identity: LocalFiles.FileIdentity(stat()))
   private var projectStore = ProjectStore()
-  private var windowTicks = PassthroughSubject<Void, Never>()
   private var shownWaits: [() -> Void] = []
 
   /// Files from other apps, opening through a fake that finds somewhere only for an adopted file,
   /// as `OpenByPath` does for a file in no working tree.
   private func files(
-    front: @escaping () -> Window?, newWindow: Window? = nil, onboarding: Bool = false,
-    windowShows: Bool = true
+    front: @escaping () -> Window?, newWindow: Window? = nil, windowShows: Bool = true
   ) -> FilesFromOtherApps {
     let files = FilesFromOtherApps()
     files.projectStore = projectStore
@@ -82,8 +79,6 @@ final class FilesFromOtherAppsTests: XCTestCase {
       body(newWindow)
       return true
     }
-    files.onboardingShows = { onboarding }
-    files.windowsChanged = { [windowTicks] in windowTicks.eraseToAnyPublisher() }
     files.whenShown = { [weak self] _, body in
       if windowShows { body() } else { self?.shownWaits.append(body) }
     }
@@ -135,21 +130,6 @@ final class FilesFromOtherAppsTests: XCTestCase {
     XCTAssertTrue(opened.isEmpty, "opened into a window not on screen yet")
     XCTAssertEqual(shownWaits.count, 1)
     shownWaits.removeFirst()()
-    XCTAssertEqual(opened.map(\.path), ["/tmp/a.txt"])
-  }
-
-  /// During first-run onboarding there's no main window: files wait for the one it opens.
-  func testFilesWaitOutOnboardingForTheMainWindow() async {
-    await published()
-    var front: Window?
-    let files = files(front: { front }, onboarding: true)
-    files.receive([URL(fileURLWithPath: "/tmp/a.txt")])
-    XCTAssertTrue(opened.isEmpty, "a file was dropped while onboarding showed")
-
-    windowTicks.send()
-    XCTAssertTrue(opened.isEmpty, "a tick with no main window yet")
-    front = Window(selected: local)
-    windowTicks.send()
     XCTAssertEqual(opened.map(\.path), ["/tmp/a.txt"])
   }
 

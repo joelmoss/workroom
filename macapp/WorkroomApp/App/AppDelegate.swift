@@ -157,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
   private var didScheduleWarmups = false
 
-  /// The first visible normal or onboarding window has completed its update. Keep optional
+  /// The first visible window has completed its update. Keep optional
   /// preparation out of that update and give input/display a turn between the two warmups.
   func prewarmAfterDisplay() {
     guard !didScheduleWarmups else { return }

@@ -141,7 +141,7 @@ enum AddProjectSheetModel {
   /// agree.
   static let finderJunk: Set<String> = [".DS_Store", ".localized"]
 
-  /// The confirm button's title and tooltip, the same in the sheet and the onboarding step.
+  /// The confirm button's title and tooltip.
   static func confirmTitle(mode: AddProjectMode) -> String {
     mode == .clone ? "Clone Project" : "Add Project"
   }
@@ -179,7 +179,7 @@ enum AddProjectSheetModel {
   }
 }
 
-/// A clone the New Project sheet or the onboarding wizard runs (#620): the latest progress line
+/// A clone the New Project sheet runs (#620): the latest progress line
 /// while it runs, and its error after. One per form; `start` again retries.
 @MainActor @Observable
 final class CloneRun {
@@ -252,11 +252,9 @@ final class CloneRun {
   func clearError() { error = nil }
 }
 
-/// The `Picker`/URL/path-`TextField`/"Choose…" rows shared by `AddProjectSheet` (which wraps them in
-/// its own header + Cancel/Add footer) and the onboarding wizard's Add-Project step (issue #151,
-/// which wraps them in a step header + the wizard's own footer buttons instead) — one tested core,
-/// two differently-chromed shells, so neither has to duplicate path validation/normalization, the
-/// clone's progress and error (#620), or the folder-picker wiring.
+/// The `Picker`/URL/path-`TextField`/"Choose…" rows of `AddProjectSheet`, which wraps them in its
+/// own header + Cancel/Add footer: path validation/normalization, the clone's progress and error
+/// (#620), and the folder-picker wiring.
 struct AddProjectFields: View {
   @Binding var mode: AddProjectMode
   @Binding var path: String

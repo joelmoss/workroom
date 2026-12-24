@@ -105,17 +105,7 @@ struct WorkroomApp: App {
   }
 
   var body: some Scene {
-    // First-run onboarding (issue #151): computed once per `body` evaluation (effectively once, at
-    // launch — nothing here is `@Default`-observed, so this doesn't re-run reactively later), and
-    // used to flip BOTH scenes' `.defaultLaunchBehavior` below so that at genuine app launch, EXACTLY
-    // ONE of them auto-opens: the wizard while onboarding might still be needed, the normal main
-    // window once it's done. `projectsEmpty` isn't knowable this early (it needs the async
-    // project-list load), so `mightShow` is a synchronous approximation — `OnboardingWindow`'s own
-    // `.task` double-checks the real gate once it can, and corrects course if this guess was wrong
-    // (an existing install with projects that just never completed onboarding).
-    let onboardingMightShow = OnboardingGate.mightShow(
-      hasCompleted: Defaults[.hasCompletedOnboarding])
-    // A hosted unit run opens neither (`AppEnvironment.opensWindowsAtLaunch`).
+    // A hosted unit run opens no window (`AppEnvironment.opensWindowsAtLaunch`).
     let opensAtLaunch = AppEnvironment.opensWindowsAtLaunch()
 
     // Value-based scene (issue #70): SwiftUI mints one window — and one fresh `AppStore` — per
@@ -143,13 +133,9 @@ struct WorkroomApp: App {
     // recompute that caused the macOS-26 AppHangs (see WindowBackgroundThemer). The chrome lives in a
     // full-width `.left` titlebar accessory (never overflows).
     .commands { WorkroomCommands(updater: updater) }
-    // Suppressed while onboarding might still be needed — an `orderOut(nil)` in `RootWindow`'s
-    // `WindowAccessor` was tried first and doesn't reliably stick (SwiftUI's own WindowGroup launch
-    // machinery re-asserts the window's visibility after that callback runs); `.defaultLaunchBehavior`
-    // is the actual, Apple-provided lever for "don't auto-open this scene's window at launch."
-    // Explicit `openWindow(value:)` calls later (from `OnboardingWindow`, once it's done) are
-    // unaffected by this — it only governs automatic launch behavior.
-    .defaultLaunchBehavior(opensAtLaunch && !onboardingMightShow ? .automatic : .suppressed)
+    // `.defaultLaunchBehavior` only governs automatic launch behavior; explicit
+    // `openWindow(value:)` calls are unaffected.
+    .defaultLaunchBehavior(opensAtLaunch ? .automatic : .suppressed)
     // `session.json` reopens the windows; macOS restoring one too adds a window. See
     // `AppStore.attachWindow` for why `isRestorable = false` isn't enough on its own.
     .restorationBehavior(.disabled)
@@ -163,31 +149,6 @@ struct WorkroomApp: App {
     }
     .windowResizability(.contentMinSize)
     .restorationBehavior(.disabled)
-
-    // The first-run onboarding wizard (issue #151). A plain `Window` scene, like `Settings` — no
-    // `AppStore`, so it falls through the same aux-window carve-outs (⌘W fallback, shortcut/switcher
-    // no-ops, quit/window-count exclusion, ⌘` cycle exclusion) for free; see `OnboardingWindow`'s doc
-    // comment. `.windowResizability(.contentSize)` is required because — unlike `Settings`, whose
-    // non-resizability comes from the scene TYPE — a plain `Window` defaults to user-resizable
-    // regardless of a fixed content `.frame()`.
-    //
-    // `.presented` forces this scene to auto-open at launch instead of `WindowGroup`'s suppressed
-    // one, exactly when `onboardingMightShow` — so a genuinely fresh launch shows ONLY the wizard,
-    // not the (empty) main window underneath it. See `OnboardingWindow`'s own `.task` for what
-    // happens if this guess turns out wrong, and its close-notification handler for bringing the main
-    // window up once the wizard is dismissed or finished, by any path.
-    //
-    // `.commandsRemoved()` drops this scene's auto Window-menu entry ("Welcome to Workroom") —
-    // reopening it is still possible via the explicit `openWindow(value:)` calls above, unaffected.
-    Window("Welcome to Workroom", id: OnboardingWindow.sceneID) {
-      OnboardingWindow()
-        .themeTokensRoot()
-        .background(WindowDisplayObserver { didDisplayWindow() })
-    }
-    .windowResizability(.contentSize)
-    .windowStyle(.hiddenTitleBar)
-    .defaultLaunchBehavior(opensAtLaunch && onboardingMightShow ? .presented : .suppressed)
-    .commandsRemoved()
 
     // The system menu-bar item (issue #33) is hand-managed by `AppDelegate`'s `MenuBarController`
     // (an `NSStatusItem`), not a SwiftUI `MenuBarExtra`, so a click with no pending notifications can
@@ -304,9 +265,8 @@ struct RootWindow: View {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
           return
         }
-        // Everything below reads what `attachWindow` claims, and a window opened as the onboarding
-        // window closes gets here first. Going on would reopen this window's own saved session as a
-        // sibling and leave this one blank.
+        // Everything below reads what `attachWindow` claims, and this can run before it has. Going
+        // on would reopen this window's own saved session as a sibling and leave this one blank.
         guard store.hostWindow != nil else { return }
         // Again now it shows: SwiftUI has placed it by now, over where it was set up to go.
         // Once: a `.task` that re-fires must not put back a window the user has since moved.

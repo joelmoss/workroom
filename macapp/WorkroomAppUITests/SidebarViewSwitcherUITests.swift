@@ -89,9 +89,7 @@ final class SidebarViewSwitcherUITests: XCTestCase {
   /// adds one. (With nothing at all the sidebar stays hidden and the empty state offers Add
   /// Project itself.)
   func testWithNoProjectsTheProjectsViewOffersAddProject() {
-    let app = launchedApp([
-      "-WorkroomUITestNoProjects", "1", "-WorkroomUITestOnboarding", "hide",
-    ])
+    let app = launchedApp(["-WorkroomUITestNoProjects", "1"])
     let newTerminal = element(app, "EmptyStateNewTerminal")
     XCTAssertTrue(newTerminal.waitForExistence(timeout: 15), "the empty state")
     newTerminal.click()

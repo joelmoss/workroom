@@ -77,7 +77,7 @@ recognising rather than chasing.
 ### 3. Fixed names that are not keyed by identity
 
 - The XCUITest preferences suite is one stable name, `com.developwithstyle.workroom.tests`
-  (`UserDefaults.app`), never wiped. `runCommands`, `hasCompletedOnboarding`, `vcsLastFetch`,
+  (`UserDefaults.app`), never wiped. `runCommands`, `vcsLastFetch`,
   `showInspector`, `diffViewMode`, `lightTheme` and `darkTheme` are last-writer-wins between concurrent runs.
 - The fixture tree is `$TMPDIR/workroom-uitest` (`UITestFixture.projects`), per user, not per app.
 - `~/Library/Application Support/Workroom/ghostty.conf` (`GhosttyApp.themeConfigURL`) was shared by
