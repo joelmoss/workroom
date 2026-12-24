@@ -14,15 +14,13 @@ extension AppStore: TerminalRequestHolder {
 
   var isKeyHolder: Bool { hostWindow?.isKeyWindow == true }
 
-  /// In a standalone terminal, the new terminal joins it in an unnamed group made in its place,
-  /// as a split does (ADR 0077), and its session is tagged with the group, as the caller's is by
-  /// the move; anywhere else, it opens in the caller's target.
+  /// In a standalone terminal, the new terminal is a standalone one too, as a split's is (ADR 0077,
+  /// `openRequestedStandalone`); anywhere else, it opens in the caller's target.
   ///
   /// A standalone terminal's or a group's request waits its turn behind every regroup queued
-  /// before it (`enqueueRegroup`), then looks again for where the caller's tab is now: an earlier
-  /// `new` from the same standalone terminal may have made it a group meanwhile, which this one
-  /// then joins, and a group may have dissolved. One whose caller's tab has gone, or whose
-  /// standalone terminal can't become a group, is `unplaced`, never dropped.
+  /// before it (`enqueueRegroup`), then looks again for where the caller's tab is now: it may have
+  /// joined a group meanwhile, or its group may have dissolved. One whose caller's tab has gone is
+  /// `unplaced`, never dropped.
   func showRequestedSession(
     _ session: UUID, label: String?, caller: TerminalTab.ID, in target: TerminalTarget,
     split edge: PaneEdge?, unplaced: @escaping () -> Void
@@ -36,13 +34,11 @@ extension AppStore: TerminalRequestHolder {
     let section = terminalsSection
     section.enqueueRegroup { [weak self] in
       guard let self, let nowID = self.terminals.targetID(ofTab: caller),
-        var now = self.terminalTarget(forID: nowID)
+        let now = self.terminalTarget(forID: nowID)
       else { return unplaced() }
       if now.id.isStandaloneTerminal {
-        guard let group = await section.convertToGroup(now.id),
-          let grouped = self.terminalTarget(forID: group)
-        else { return unplaced() }
-        now = grouped
+        return await self.openRequestedStandalone(
+          session, label: label, beside: now.id, on: edge, unplaced: unplaced)
       }
       // Tagged with the caller's target as it was asked; with where it opens, if that moved.
       if now.sessionWorkroomKey != target.sessionWorkroomKey {
@@ -53,6 +49,30 @@ extension AppStore: TerminalRequestHolder {
         session, label: label, in: now, beside: edge.map { _ in caller }, on: edge)
       self.markSessionDirty()
     }
+  }
+
+  /// Shows `session` as a standalone terminal of its own, listed after `caller`; with `edge`, on
+  /// that side of it in a split of the window, when there is room. The selection stays where it is,
+  /// so the agent that asked keeps the user's keyboard. Its session was made with the caller's tag,
+  /// so it is tagged with its own, which a quit brings it back by.
+  private func openRequestedStandalone(
+    _ session: UUID, label: String?, beside caller: TargetID, on edge: PaneEdge?,
+    unplaced: () -> Void
+  ) async {
+    let id = terminalsSection.addStandalone(after: caller)
+    guard let sid = id.sidebarID, let anchor = caller.sidebarID, let target = target(for: sid)
+    else {
+      terminalsSection.remove(id)
+      return unplaced()
+    }
+    openRequestedPane(session, label: label, in: target, beside: nil, on: nil)
+    if let edge {
+      insertWorkroomSplit(
+        sid, beside: anchor, edge: edge, destinationRect: workroomPaneRect(for: anchor),
+        focus: false)
+    }
+    markSessionDirty()
+    _ = await terminals.sessionService.retag(sessionID: session, workroom: id.encoded)
   }
 
   func closeRequestedTab(_ tabID: TerminalTab.ID, in target: TerminalTarget) {

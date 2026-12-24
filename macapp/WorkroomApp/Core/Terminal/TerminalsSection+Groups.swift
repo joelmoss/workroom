@@ -232,8 +232,8 @@ extension TerminalsSection {
     return true
   }
 
-  /// Turns standalone terminal `id` into a group in its place, named `name` (nil: unnamed, as a
-  /// split makes), its terminal the group's first, and returns the group; nil when it couldn't
+  /// Turns standalone terminal `id` into a group in its place, named `name` (nil: unnamed), its
+  /// terminal the group's first, and returns the group; nil when it couldn't
   /// (`id` isn't a listed standalone terminal, or its session couldn't be retagged), leaving it as
   /// it was.
   func convertToGroup(_ id: TargetID, named name: String? = nil) async -> TargetID? {
