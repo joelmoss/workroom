@@ -34,6 +34,9 @@ RELEASE_INPUTS = frozenset((*PACKAGING, *ARCHIVE_NOTICES, ARCHIVES_TEST, DAEMON_
 # Linux binaries. `site` is the smaller alternative to `rust` for site changes.
 JOBS = ("rust", "linux", "site", "packages", "app", "scripts", "builds")
 ALL = frozenset(JOBS)
+# ci-app.yml's jobs. MACOS_LOCAL=true turns them off: ci.yml sets it for the pull requests whose
+# macOS checks `make pre-push` runs instead.
+MACOS_JOBS = ("packages", "app", "scripts", "builds")
 
 # First match wins. Patterns are fnmatch globs, matched case-sensitively, whose `*` also matches
 # "/": "mk/*" is everything under mk/, and "*.md" is every Markdown file in the tree.
@@ -73,6 +76,7 @@ RULES = (
     # Run by no pull request job. The `workflows` job, which is never filtered, lints every file
     # here and is ci-actions.yml itself.
     ((".github/workflows/ci-actions.yml", ".github/workflows/ci-docs.yml",
+      ".github/workflows/ci-full.yml",
       ".github/workflows/download-stats.yml", ".github/workflows/appcast-notes.yml",
       ".github/workflows/docs-site-check.yml", ".github/workflows/site.yml",
       ".github/workflows/site-deploy.yml", ".github/workflows/site-preview.yml",
@@ -332,6 +336,8 @@ def main():
     paths = [path for path in sys.stdin.read().splitlines() if path]
     pr = os.environ.get("GITHUB_EVENT_NAME", "pull_request") == "pull_request"
     jobs = areas(paths, pull_request=pr)
+    if pr and os.environ.get("MACOS_LOCAL") == "true":
+        jobs.update(dict.fromkeys(MACOS_JOBS, False))
     for job, needed in jobs.items():
         print(f"{job}={'true' if needed else 'false'}")
     if not pr:

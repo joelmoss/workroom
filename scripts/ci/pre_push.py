@@ -1,11 +1,52 @@
-"""Run the local gates for a proposed push, using the same selectors as pull requests."""
+"""Run the local gates for a proposed push, using the same selectors as pull requests.
+
+CI runs no macOS job for this repository's own pull requests to master, so a pass here is their
+only macOS check before the merge. A pass on a clean, up-to-date checkout is recorded for its
+commit. `--status`, run after the push, reports it to GitHub as the commit status `local / macos`.
+"""
 
 import os
+from pathlib import Path
 import subprocess
 import sys
 
-from changed_areas import (ALL, ARCHIVES_TEST, DAEMON_TEST, RELEASE_INPUTS, areas, jobs_for,
-                           package_paths, rust_tests)
+from changed_areas import (ALL, ARCHIVES_TEST, DAEMON_TEST, RELEASE_INPUTS, app_tests, areas,
+                           jobs_for, needs_mac_daemon, package_paths, rust_tests)
+
+STATUS = "local / macos"
+
+
+def git(*args, cwd="."):
+    return subprocess.check_output(["git", *args], cwd=cwd, text=True).strip()
+
+
+def clean_head(root="."):
+    """HEAD when the checkout holds exactly that commit, untracked files included, else None."""
+    return None if git("status", "--porcelain", cwd=root) else git("rev-parse", "HEAD", cwd=root)
+
+
+def record_file(root="."):
+    """In the worktree's own git directory, so workrooms don't share it."""
+    return Path(root, git("rev-parse", "--git-path", "pre-push-passed", cwd=root))
+
+
+def post_status():
+    record = record_file()
+    passed = record.read_text().strip() if record.exists() else None
+    head = git("rev-parse", "HEAD")
+    if passed != head:
+        print(f"pre-push-status: no recorded pass for HEAD {head}. Commit everything, rebase onto "
+              "origin/master and run make pre-push.")
+        return 1
+    macos = subprocess.check_output(["sw_vers", "-productVersion"], text=True).strip()
+    xcode = " ".join(subprocess.check_output(["xcodebuild", "-version"], text=True).split())
+    if subprocess.run(["gh", "api", "--silent", f"repos/{{owner}}/{{repo}}/statuses/{head}",
+                       "-f", "state=success", "-f", f"context={STATUS}",
+                       "-f", f"description=make pre-push passed on macOS {macos}, {xcode}"]).returncode:
+        print(f"pre-push-status: GitHub refused the status. Push {head} first.")
+        return 1
+    print(f"pre-push-status: reported {STATUS} for {head}")
+    return 0
 
 
 def changed_paths(root="."):
@@ -56,9 +97,18 @@ def gates(paths):
         yield ["app-lint"]
     if jobs["packages"]:
         yield ["app-package-test", f"CI_PACKAGE_PATHS={package_paths(paths)}"]
+    if jobs["app"]:
+        # The app job's macOS-only Rust tests need no gate of their own: vcs-test runs them on this
+        # Mac whenever anything they read changes.
+        if needs_mac_daemon(paths):
+            yield ["app-test-supervisor"]
+        yield ["app-test-gate", f"CI_APP_TESTS={app_tests(paths)}"]
 
 
 def main(make, merges):
+    record = record_file()
+    record.unlink(missing_ok=True)
+    head = clean_head()
     paths = []
     if os.environ.get("PRE_PUSH_FULL") != "1":
         try:
@@ -74,8 +124,16 @@ def main(make, merges):
         print("pre-push: FAILED:", *failed)
         return 1
     print("pre-push: every gate passed")
+    # Agents and editors keep working while the gates run, so look again.
+    if os.environ.get("PRE_PUSH_RECORD") == "0":
+        print("pre-push: pass not recorded: the branch is behind origin/master or the fetch failed")
+    elif head is None or clean_head() != head:
+        print("pre-push: pass not recorded: the checkout had uncommitted changes or HEAD moved")
+    else:
+        record.write_text(head + "\n")
+        print(f"pre-push: recorded for {head}. After pushing it, run make pre-push-status")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:]))
+    sys.exit(post_status() if sys.argv[1:] == ["--status"] else main(*sys.argv[1:]))

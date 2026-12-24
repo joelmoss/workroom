@@ -44,7 +44,7 @@ maintainer follows.
 
 **To develop the app** (the primary product):
 
-- **Xcode 27.2**, the version CI, Nightly and Release build with.
+- **Xcode 27.3**, the version CI, Nightly and Release build with.
 - **[XcodeGen](https://github.com/yonaskolb/XcodeGen)** (`brew install xcodegen`) — the `.xcodeproj`
   is generated from `macapp/project.yml`, not checked in.
 - **Rust 1.100.1** through rustup (`rustup toolchain install 1.100.1`, then `rustup target add
@@ -249,7 +249,14 @@ make docs-cli
 
 Run `make pre-push` before pushing. It checks the commits since `origin/master` and includes
 staged, unstaged and untracked files. It uses the [PR selectors](docs/contributing/releasing.md#continuous-integration)
-for Rust tests and Swift packages. It always runs the CI script tests and the docs policy check.
+for Rust tests, Swift packages and app tests. It always runs the CI script tests and the docs policy
+check. The app tests open a test app that never takes focus, and wait for any UI-test run on this Mac.
+
+CI doesn't run the macOS jobs on this repository's own PRs to `master`, so `make pre-push` is their
+macOS check. When it passes on a checkout with nothing uncommitted that isn't behind `origin/master`,
+it records the commit. Push, then run `make pre-push-status` to report it as the `local / macos`
+status. Add the `full-ci` label to run the hosted macOS jobs on a PR as well. PRs from forks always
+get the hosted jobs and need no status.
 
 `make pre-push PRE_PUSH_FULL=1` runs all local gates, including Release packaging. You also get
 the full run if the diff is empty, the branch is behind, the fetch fails or a path is unknown.

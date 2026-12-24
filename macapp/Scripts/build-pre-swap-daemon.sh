@@ -3,8 +3,8 @@
 # Builds the daemon an app from before the swap (#681, ADR 0078) runs, from the last commit before
 # it, for DaemonHandOffTests' first launch after the swap: that test starts it at the old bundle's
 # `Contents/MacOS/workroomd` and has the new app hand it off to `Contents/Resources/workroom`. The
-# test's `TEST_RUNNER_WR_FORMER_DAEMON` names the file this writes. ci-app.yml's `app` job builds it,
-# cached by PRE_SWAP_COMMIT.
+# test's `TEST_RUNNER_WR_FORMER_DAEMON` names the file this writes. ci-app.yml's `app` job and
+# `make app-test-gate` build it, cached by PRE_SWAP_COMMIT.
 #
 #   build-pre-swap-daemon.sh <out-file>   build that commit's daemon and put it at <out-file>
 #   build-pre-swap-daemon.sh --commit     print the commit, for a cache key
@@ -56,8 +56,10 @@ echo "Building the pre-swap daemon ($PRE_SWAP_COMMIT, Rust $VCS_RUST) -> $OUT"
     rustup run "$VCS_RUST" cargo build --release -p workroom --features terminal-state
 )
 mkdir -p "$(dirname "$OUT")"
-cp -f "$WORK/target/release/workroom" "$OUT.tmp"
-codesign --force --sign - "$OUT.tmp"
-mv -f "$OUT.tmp" "$OUT"
+# Per process: two workrooms' gates can build it at once.
+TMP_OUT="$OUT.$$"
+cp -f "$WORK/target/release/workroom" "$TMP_OUT"
+codesign --force --sign - "$TMP_OUT"
+mv -f "$TMP_OUT" "$OUT"
 # It runs here, so a test that fails on it fails on the hand-off, not on a broken file.
 "$OUT" protocol >/dev/null

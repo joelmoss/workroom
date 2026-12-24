@@ -13,7 +13,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 import pre_push
-from changed_areas import areas
+from changed_areas import app_tests, areas
 from makevars import INHERITED, ROOT
 from test_changed_areas import jobs_of
 
@@ -37,6 +37,16 @@ class PrePushTests(unittest.TestCase):
         self.assertIn("build-daemon_test.sh", skips)
         self.assertIn("cli-archives_test.sh", skips)
         self.assertEqual(set(plan("docs/design.md")), {"ci-scripts-test", "docs-site-check"})
+
+    def test_app_changes_run_the_app_tests_ci_would_select(self):
+        path = "macapp/WorkroomApp/Core/Terminal/Pane.swift"
+        app = plan(path)
+        self.assertEqual(app["app-test-gate"], [f"CI_APP_TESTS={app_tests([path])}"])
+        self.assertIn("DaemonHandOffTests", app["app-test-gate"][0])
+        self.assertNotIn("app-test-supervisor", app)
+        shared = plan("macapp/project.yml")
+        self.assertEqual(shared["app-test-gate"], ["CI_APP_TESTS="])
+        self.assertIn("app-test-supervisor", shared)
 
     def test_guidance_changes_run_instruction_checks_without_builds(self):
         for path in ("AGENTS.md", "macapp/AGENTS.md", ".claude/skills",
@@ -68,10 +78,12 @@ class PrePushTests(unittest.TestCase):
         self.assertEqual(set(full), {
             "app-test-scripts", "ci-scripts-test", "docs-check", "docs-site-check", "site-js-test",
             "vcs-lint", "vcs-lint-linux", "vcs-test", "notices-check", "app-lint", "app-package-test",
+            "app-test-supervisor", "app-test-gate",
         })
         self.assertEqual(full["app-test-scripts"], [])
         self.assertEqual(full, plan("unclassified", "macapp/Packages/TextEngine/Tests/A.swift"))
         with patch.dict(os.environ, PRE_PUSH_FULL="1"), patch("pre_push.changed_paths") as diff, \
+                patch("pre_push.record_file"), patch("pre_push.clean_head"), \
                 patch("pre_push.subprocess.run") as run, redirect_stdout(StringIO()) as log:
             run.return_value.returncode = 1
             self.assertEqual(pre_push.main("make", "0"), 1)
@@ -92,6 +104,82 @@ class PrePushTests(unittest.TestCase):
             Path(tmp, "note with spaces").touch()
             self.assertEqual(set(pre_push.changed_paths(tmp)),
                              {"old.swift", "new.swift", "note with spaces"})
+
+
+class RecordedPassTests(unittest.TestCase):
+    """Runs the script itself in a throwaway repository, with recording make and gh tools."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name, "repo")
+        self.root.mkdir()
+        self.bin = Path(tmp.name, "bin")
+        self.bin.mkdir()
+        self.calls = Path(tmp.name, "calls")
+        for name, body in (("make", 'eval "${ON_MAKE:-:}"'), ("sw_vers", "echo 27.3"),
+                           ("xcodebuild", "echo Xcode 27.3"),
+                           ("gh", 'echo "$*" >> "$CALLS"; exit "${GH_EXIT:-0}"')):
+            tool = self.bin / name
+            tool.write_text(f"#!/bin/sh\n{body}\n")
+            tool.chmod(0o755)
+        git(self.root, "init", "-q")
+        self.commit("base")
+        git(self.root, "update-ref", "refs/remotes/origin/master", "HEAD")
+        self.commit("change.md")
+
+    def commit(self, name):
+        (self.root / name).touch()
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-qm", name)
+
+    def script(self, *args, **env):
+        return subprocess.run(
+            ["python3", str(ROOT / "scripts/ci/pre_push.py"), *args], cwd=self.root, text=True,
+            capture_output=True, env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}",
+                                      "CALLS": str(self.calls), "PRE_PUSH_RECORD": "1",
+                                      "PRE_PUSH_FULL": "0", **env})
+
+    def push(self, merges="0", **env):
+        return self.script("make", merges, **env)
+
+    def test_a_clean_pass_is_reported_for_exactly_its_commit(self):
+        self.assertEqual(self.push().returncode, 0)
+        result = self.script("--status")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        head = pre_push.git("rev-parse", "HEAD", cwd=self.root)
+        self.assertIn(f"/statuses/{head} -f state=success -f context=local / macos",
+                      self.calls.read_text())
+        self.calls.unlink()
+        self.commit("later.md")
+        self.assertEqual(self.script("--status").returncode, 1)
+        self.assertFalse(self.calls.exists())
+
+    def test_a_pass_that_does_not_describe_the_commit_is_not_recorded(self):
+        for name, env in (("behind or fetch failed", {"PRE_PUSH_RECORD": "0"}),
+                          ("HEAD moved", {"ON_MAKE": "git -c user.name=t -c user.email=t@example.org "
+                                          "-c commit.gpgsign=false commit -q --allow-empty -m moved"}),
+                          ("edited during the run", {"ON_MAKE": "touch untracked"})):
+            with self.subTest(name):
+                self.assertEqual(self.push(**env).returncode, 0)
+                self.assertEqual(self.script("--status").returncode, 1)
+        # "untracked" is still there, so this run starts dirty.
+        self.assertEqual(self.push().returncode, 0)
+        self.assertEqual(self.script("--status").returncode, 1)
+        self.assertFalse(self.calls.exists())
+
+    def test_a_failure_or_a_merge_commit_withdraws_an_earlier_pass(self):
+        for args, env in ((("0",), {"ON_MAKE": "exit 2"}), (("1",), {})):
+            with self.subTest(args=args):
+                self.assertEqual(self.push().returncode, 0)
+                self.assertEqual(self.push(*args, **env).returncode, 1)
+                self.assertEqual(self.script("--status").returncode, 1)
+
+    def test_a_status_github_refuses_fails(self):
+        self.push()
+        result = self.script("--status", GH_EXIT="1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Push ", result.stdout)
 
 
 class CacheTests(unittest.TestCase):

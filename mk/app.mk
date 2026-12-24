@@ -169,6 +169,15 @@ app-test: ## Run the app's unit tests (other workrooms' unit runs can overlap)
 	    $(APP_TEST_DIAGNOSTICS) $(APP_TEST_RETRY) $${CI_APP_TESTS-} "$$@"; \
 	  $(call test_summary,WorkroomApp); }
 
+# app-test with the pre-swap daemon CI's app job gives DaemonHandOffTests: without it a local run
+# hands off this build's own binary and passes without crossing versions. Built once per pinned
+# commit (which never moves) and kept outside the checkout. `CI_APP_TESTS=` narrows the classes.
+app-test-gate: ## Run app-test as pre-push does, handing off from the real pre-swap daemon
+	@commit="$$(bash macapp/Scripts/build-pre-swap-daemon.sh --commit)" && \
+	daemon="$$HOME/.cache/workroom/pre-swap-daemon/$$commit/workroom" && \
+	{ [ -x "$$daemon" ] || bash macapp/Scripts/build-pre-swap-daemon.sh "$$daemon"; } && \
+	TEST_RUNNER_WR_FORMER_DAEMON="$$daemon" $(MAKE) --no-print-directory app-test
+
 # Proves a unit test covers a line (macapp/Scripts/red-proof.sh): breaks FILE by replacing PATTERN,
 # the exact text, which must occur once, with REPLACE (default: nothing), runs TEST through
 # app-test, and restores FILE however the run ends. RED only counts when test-summary.sh reports
