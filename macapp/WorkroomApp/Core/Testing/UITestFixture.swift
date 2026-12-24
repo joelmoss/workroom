@@ -1578,6 +1578,7 @@ import os
       // Title-bar tabs, for the same reason: hidden once (from the title bar's right-click menu), they'd stay hidden
       // for every later launch, and every test that reads or drags a tab would fail.
       Defaults[.showTitleBarTabs] = true
+      Defaults[.showTabFolders] = true
       // Grouped tabs, which every test of the title bar and the tab strips reads, unless the launch
       // asks for flat ones (#1005).
       Defaults[.groupTabsByWorkroom] = !flag("WorkroomUITestFlatTabs")

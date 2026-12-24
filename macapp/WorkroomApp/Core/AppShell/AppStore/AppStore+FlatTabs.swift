@@ -1,30 +1,25 @@
 import Foundation
 import WorkroomDomain
 
-/// Flat tabs in a window (#1005): every tab in one title-bar row, in an order of the window's own.
-/// The tabs, splits and focus stay each target's (`TerminalPanes`); `flatTabOrder` holds only the
-/// order, kept up to date before every change to what it is read with (`commitFlatTabOrder`).
+/// Flat tabs in a window (#1005): every tab in one title-bar row. Nothing of their own is kept: they
+/// are the window's workroom tabs in their order, each as its tabs in strip order, so the bar, the
+/// grouped bar and the sidebar always agree.
 extension AppStore {
   /// Whether this window shows flat tabs, rather than a tab per workroom.
   var showsFlatTabs: Bool { !tabGrouping.groupsByWorkroom }
 
   // MARK: What the bar shows
 
-  /// The window's tabs in flat order, with a placeholder for each workroom being created. Reads
+  /// The window's tabs, left to right, with a placeholder for each workroom being created. Reads
   /// each target's layout and no tab's record, so a title or status change re-runs nothing that
   /// reads only this.
   func flatTabs() -> [FlatTabItem] {
-    let targets = flatTargets()
-    var ownerOf: [FlatTabSlot: (sid: SidebarID, target: TerminalTarget)] = [:]
-    for entry in targets {
-      guard let sid = entry.sid, let target = entry.target else { continue }
-      for tab in entry.held.tabs { ownerOf[.tab(tab)] = (sid, target) }
-      if entry.held.isCreating { ownerOf[.creating(entry.held.id)] = (sid, target) }
+    displayedWorkroomTargets().flatMap { sid, target -> [FlatTabItem] in
+      let tabs = terminals.displayedTabIDs(forTargetID: target.id)
+      // Only a workroom being created is shown with no tab.
+      let slots = tabs.isEmpty ? [.creating(target.id)] : tabs.map(FlatTabSlot.tab)
+      return slots.map { FlatTabItem(slot: $0, sid: sid, target: target) }
     }
-    return (flatTabOrder ?? FlatTabOrder()).reconciled(with: targets.map(\.held)).slots
-      .compactMap { slot in
-        ownerOf[slot].map { FlatTabItem(slot: slot, sid: $0.sid, target: $0.target) }
-      }
   }
 
   /// The flat tab on screen with the keyboard: the selected target's focused tab, or its
@@ -35,10 +30,9 @@ extension AppStore {
     return lifecycle.isCreationBlocking(target.id) ? .creating(target.id) : nil
   }
 
-  /// What each of `items`' targets is called before its tabs: the workroom's name, a root's project
-  /// or a group's name. Where two of them would read alike, a workroom's project goes before it, and
-  /// before a project the folder it is in. A standalone terminal's tab says nothing more than its
-  /// title.
+  /// What each of `items`' targets is called before its tabs, as its grouped tab is: a workroom's
+  /// project and name, a root's project or a group's name. A standalone terminal's tab says nothing
+  /// more than its title.
   func flatTabContexts(_ items: [FlatTabItem]) -> [SidebarID: OpenTabsTabContext] {
     flatTabContexts(of: items.map { ($0.sid, $0.target) })
   }
@@ -46,25 +40,15 @@ extension AppStore {
   private func flatTabContexts(of targets: [(sid: SidebarID, target: TerminalTarget)])
     -> [SidebarID: OpenTabsTabContext]
   {
-    var names: [SidebarID: (project: String?, name: String)] = [:]
-    for (sid, target) in targets where names[sid] == nil {
-      switch sid {
-      // Its presentation reads its terminal's live title, so it isn't asked for one.
-      case .standalone, .project, .creation: continue
-      case .terminalGroup: names[sid] = (nil, target.title)
-      case .root(let path):
-        let folder = (path as NSString).deletingLastPathComponent
-        names[sid] = ((folder as NSString).lastPathComponent, (path as NSString).lastPathComponent)
-      case .workroom(let path, let name):
-        names[sid] = (
-          (path as NSString).lastPathComponent, displayName(forWorkroom: name, inProject: path)
-        )
-      }
+    var names: [SidebarID: OpenTabsTabContext] = [:]
+    // A standalone terminal's presentation reads its live title, so it isn't asked for one.
+    for (sid, target) in targets where names[sid] == nil && target.id.groupsFlatTabs {
+      let tab = workroomTabPresentation(sid: sid, target: target)
+      names[sid] = OpenTabsTabContext(
+        project: tab.workroomName == nil ? nil : tab.primaryLabel,
+        name: .text(tab.workroomName ?? tab.primaryLabel))
     }
-    let uses = Dictionary(names.values.map { ($0.name, 1) }, uniquingKeysWith: +)
-    return names.mapValues { project, name in
-      OpenTabsTabContext(project: uses[name, default: 0] > 1 ? project : nil, name: .text(name))
-    }
+    return names
   }
 
   /// Which of `items` are split together or grouped after one name, for how the bar draws them and
@@ -97,6 +81,15 @@ extension AppStore {
   /// sidebar row does.
   func toggleFlatGroup(_ id: TargetID) {
     if foldedFlatGroups.remove(id) == nil { foldedFlatGroups.insert(id) }
+  }
+
+  /// A click on target `id`'s name in the bar: folds its tabs away, or, folded, goes to the first of
+  /// them, which shows them. The one the user is in already keeps the tab it has.
+  func clickFlatGroup(_ id: TargetID) {
+    guard foldedFlatGroups.contains(id), selectedTargetID?.targetID != id,
+      let first = flatTabs().first(where: { $0.target.id == id })
+    else { return toggleFlatGroup(id) }
+    selectFlatTab(first)
   }
 
   /// Folds target `id`'s flat tabs, if it has any here to fold.
@@ -154,7 +147,7 @@ extension AppStore {
   func selectFlatTab(_ item: FlatTabItem) {
     switch item.slot {
     case .tab(let id): revealTerminal(id, at: item.sid)
-    case .creating, .saved: selectWorkroomTab(item.sid)
+    case .creating: selectWorkroomTab(item.sid)
     }
   }
 
@@ -171,14 +164,6 @@ extension AppStore {
     selectFlatTab(
       shown[Self.wrapped(index: current, by: forward ? 1 : -1, count: shown.count)])
     return true
-  }
-
-  /// The targets the workroom shortcuts go through (⌥⌘1–9, ⇧⌥⌘→ and ⇧⌥⌘←): with flat tabs on, by
-  /// where the first tab of each is.
-  func navigableWorkroomTargets() -> [(sid: SidebarID, target: TerminalTarget)] {
-    guard showsFlatTabs else { return displayedWorkroomTargets() }
-    var seen: Set<SidebarID> = []
-    return flatTabs().compactMap { seen.insert($0.sid).inserted ? ($0.sid, $0.target) : nil }
   }
 
   /// The place in the bar ⌘1–9 count to tab `id`, from 1. Nil with grouped tabs, where its strip's
@@ -209,11 +194,24 @@ extension AppStore {
     FlatTabReorder(cell, in: shown.map(\.slot), splits: flatTabSplits(shown))
   }
 
-  /// Puts the bar's tabs in `order`, which a `FlatTabReorder` made.
+  /// Puts the bar's tabs in `order`, which a `FlatTabReorder` made, each target's together: the
+  /// workroom tabs in the order of their first ones, and each one's own tabs as they come.
   func arrangeFlatTabs(_ order: [FlatTabSlot]) {
-    commitFlatTabOrder()
-    flatTabOrder?.arrange(order)
-    markSessionDirty()
+    let owners = Dictionary(
+      flatTabs().map { ($0.slot, $0.target.id) }, uniquingKeysWith: { first, _ in first })
+    var targets: [TargetID] = []
+    var tabs: [TargetID: [TerminalTab.ID]] = [:]
+    for slot in order {
+      guard let owner = owners[slot] else { continue }
+      if tabs[owner] == nil { targets.append(owner) }
+      if case .tab(let id) = slot {
+        tabs[owner, default: []].append(id)
+      } else {
+        tabs[owner] = []
+      }
+    }
+    arrangeWorkroomTabs(targets)
+    for (target, tabs) in tabs { terminals.arrangeTabs(tabs, forTargetID: target) }
   }
 
   /// Flat tab `item` let go on the panes of workroom `sid`, another than its own: the two show side
@@ -231,76 +229,6 @@ extension AppStore {
       arrivingTab = nil
     }
     if split { applyLocation(target: item.sid, tab: item.tabID, recordHistory: true) }
-  }
-
-  // MARK: Keeping the order
-
-  /// The targets this window holds anything of, in grouped order: those with tabs or being
-  /// created, and those whose saved tabs are still to be restored.
-  private func flatTargets() -> [FlatTarget] {
-    let splitOf = workroomSplitGroupIndices()
-    let creating = Dictionary(
-      lifecycle.creationRuns.values.compactMap { run in
-        lifecycle.paneID(of: run).targetID.map { ($0, lifecycle.paneID(of: run)) }
-      }, uniquingKeysWith: { first, _ in first })
-    var held: [FlatTarget] = []
-    let active = terminals.activeTargetIDs.union(deferredTargetSessions.keys).union(creating.keys)
-    for id in Self.orderedActiveTargets(persisted: workroomTabOrder, active: active) {
-      let sid = sidebarID(for: id) ?? creating[id]
-      let tabs = terminals.displayedTabIDs(forTargetID: id)
-      held.append(
-        FlatTarget(
-          held: FlatTabOrder.Target(
-            id: id, tabs: tabs, splits: terminals.splitGroups(id),
-            workroomSplit: sid.flatMap { splitOf[$0] }, isCreating: creating[id] != nil,
-            savedKeys: tabs.isEmpty ? deferredTargetSessions[id]?.tabs.map(\.key) ?? [] : []),
-          sid: sid, target: sid.flatMap { target(for: $0) }))
-    }
-    return held
-  }
-
-  private struct FlatTarget {
-    let held: FlatTabOrder.Target
-    let sid: SidebarID?
-    let target: TerminalTarget?
-  }
-
-  /// Writes down the order as the window shows it now. Run before each change to a target's layout,
-  /// a workroom split or the grouped order, so the change is the only thing the next read has to
-  /// place: a tab keeps its place when the one beside it closes or its split ends.
-  ///
-  /// Nothing until flat tabs are first on in this window, so they start from the grouped order as
-  /// it is then.
-  func commitFlatTabOrder() {
-    guard !holdsFlatTabOrder, flatTabOrder != nil || showsFlatTabs else { return }
-    let order = (flatTabOrder ?? FlatTabOrder()).reconciled(with: flatTargets().map(\.held))
-    if order != flatTabOrder { flatTabOrder = order }
-  }
-
-  /// A tab opened beside `anchor` (a split, `workroom open`), or dropped there: it sits beside it
-  /// in the bar too. The order was written down just before this change, so it holds the anchor
-  /// where it was.
-  func flatTabPlaced(_ tab: TerminalTab.ID, after anchor: TerminalTab.ID) {
-    flatTabOrder?.place(tab, after: anchor)
-  }
-
-  /// Terminals of this window are about to join `target`, which has some already. Its tabs stand
-  /// together, so they go after its last: kept in place, one from before them in the bar would bring
-  /// all of them over.
-  func flatTabsJoining(_ target: TargetID, _ tabs: [TerminalTab.ID]) {
-    guard target.groupsFlatTabs, !isMovingTerminalsInPlace else { return }
-    flatTabOrder?.forget(tabs)
-  }
-
-  /// Forgets the places of closed tabs, once whatever closed them is done: a run tab's restart
-  /// closes it and gives its place to the new one.
-  func pruneFlatTabOrderSoon() {
-    guard flatTabOrder != nil else { return }
-    Task { [weak self] in
-      guard let self, let order = self.flatTabOrder else { return }
-      let pruned = order.pruned(isOpen: self.terminals.containsTab)
-      if pruned != order { self.flatTabOrder = pruned }
-    }
   }
 
   // MARK: Closing
@@ -330,65 +258,6 @@ extension AppStore {
     }
     guard let id, let at = shown.firstIndex(where: { $0.tabID == id }) else { return others.last }
     return shown[(at + 1)...].first { $0.tabID != nil } ?? shown[..<at].last { $0.tabID != nil }
-  }
-
-  // MARK: Saving and restoring
-
-  /// The flat order as `session.json` keeps it, over the tabs in `targets`, which is what is being
-  /// saved. Nil in a window that has never shown flat tabs.
-  func captureFlatTabs(of targets: [TargetSession]) -> [FlatTabReference]? {
-    guard flatTabOrder != nil || showsFlatTabs else { return nil }
-    var targetOf: [String: String] = [:]
-    for target in targets {
-      for tab in target.tabs { targetOf["\(target.targetID)\n\(tab.key)"] = target.targetID }
-    }
-    let held = flatTargets().map(\.held)
-    let ownerOf = Dictionary(
-      held.flatMap { target in target.tabs.map { ($0, target.id) } },
-      uniquingKeysWith: { first, _ in first })
-    return (flatTabOrder ?? FlatTabOrder()).reconciled(with: held).slots.compactMap { slot in
-      let reference: FlatTabReference
-      switch slot {
-      case .tab(let id):
-        guard let owner = ownerOf[id] else { return nil }
-        reference = FlatTabReference(target: owner.encoded, key: id.uuidString)
-      case .saved(let target, let key):
-        reference = FlatTabReference(target: target.encoded, key: key)
-      case .creating: return nil
-      }
-      return targetOf["\(reference.target)\n\(reference.key)"] == nil ? nil : reference
-    }
-  }
-
-  /// Takes up a saved window's flat order before its tabs are restored: each place is its target's
-  /// saved tab's until `restoreTabs` brings it back.
-  func adoptFlatTabs(_ saved: [FlatTabReference]?) {
-    flatTabOrder = saved.map { references in
-      FlatTabOrder(
-        slots: references.compactMap { reference in
-          TargetID(encoded: reference.target).map { .saved($0, key: reference.key) }
-        })
-    }
-  }
-
-  /// Restores `saved`'s tabs into `target`, each into its own place in the flat order. `held` is
-  /// this Mac's copy when `saved` is its host's: the order names this Mac's keys, so the host's
-  /// tabs are matched to them.
-  @discardableResult
-  func restoreTabs(_ saved: TargetSession, for target: TerminalTarget, held: TargetSession? = nil)
-    -> TerminalPanes.RestoreResult
-  {
-    let wasHolding = holdsFlatTabOrder
-    holdsFlatTabOrder = true
-    defer { holdsFlatTabOrder = wasHolding }
-    let result = terminals.restore(saved, for: target) {
-      reopenDetachedPane($0, frame: $1, in: target)
-    }
-    guard flatTabOrder != nil else { return result }
-    let keys = FlatTabOrder.keys(of: held ?? saved, in: saved)
-    flatTabOrder?.resolveSaved(
-      target.id, restored: keys.compactMapValues { result.tabIDs[$0] })
-    return result
   }
 }
 

@@ -50,7 +50,7 @@ With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row), the tab
 
 - Drag a tab onto its own workroom's panes to split them. A band shows where it will land.
 - Drag a tab onto another workroom's panes to show the two workrooms side by side. The terminal stays in its own workroom.
-- Split tabs stay together. Dragging one tab of a terminal split along the row moves the whole split. Dragging the name of a workroom shown side by side with others moves it among them, and past the end of them moves them all.
+- Split tabs stay together. Dragging one tab of a terminal split along the row moves the whole split. Dragging the name of a workroom shown side by side with others moves them all. Their tabs are in the order of their panes, so to change it, move the panes.
 - When a split ends, its tabs stay where they are.
 
 ## Even out a split

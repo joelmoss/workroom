@@ -109,10 +109,11 @@ final class OpenTabsUITests: XCTestCase {
       app, "workroom.tab." + rowID.replacingOccurrences(of: "sidebar.open.workroom.", with: ""))
   }
 
-  /// The first workroom row, dragged down to the lower edge of the second's row (between rows,
-  /// never onto it), lifts out of the list and, let go there, lands second: the list and the title
-  /// bar both show the new order (#819). The ghost and the gap are what it looks like on the way,
-  /// not asserted here (`OpenRowReflowTests`).
+  /// A standalone terminal's row, dragged down to the lower edge of the next one's row (between
+  /// rows, never onto it), lifts out of the list and, let go there, lands after it: the list and the
+  /// title bar both show the new order (#819). Neither has rows of its own, which would fold away as
+  /// the drag starts and move the rows under the pointer. The ghost and the gap are what it looks
+  /// like on the way, not asserted here (`OpenRowReflowTests`).
   func testDraggingAWorkroomRowPastTheNextReordersThem() {
     let app = launchedApp()
     XCTAssertTrue(
@@ -121,8 +122,10 @@ final class OpenTabsUITests: XCTestCase {
     XCTAssertTrue(
       poll { self.workroomRowOrder(app).count >= 3 }, "the fixture's terminals, group and more")
     let before = workroomRowOrder(app)
-    let first = element(app, before[0])
-    let second = element(app, before[1])
+    let at = before.firstIndex { $0.contains("standalone:") } ?? 0
+    XCTAssertTrue(before[at + 1].contains("standalone:"), "\(before)")
+    let first = element(app, before[at])
+    let second = element(app, before[at + 1])
 
     first.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click(
       forDuration: 0.6,
@@ -130,12 +133,12 @@ final class OpenTabsUITests: XCTestCase {
       withVelocity: .slow, thenHoldForDuration: 0.4)
 
     var expected = before
-    expected.swapAt(0, 1)
+    expected.swapAt(at, at + 1)
     XCTAssertTrue(
       poll(timeout: 8) { self.workroomRowOrder(app) == expected },
-      "it lands second: \(workroomRowOrder(app))")
-    let moved = chip(app, ofRow: before[0])
-    let passed = chip(app, ofRow: before[1])
+      "it lands after it: \(workroomRowOrder(app))")
+    let moved = chip(app, ofRow: before[at])
+    let passed = chip(app, ofRow: before[at + 1])
     XCTAssertTrue(
       poll { passed.frame.minX < moved.frame.minX }, "and its title-bar tab follows the other's")
   }

@@ -311,6 +311,11 @@ extension Defaults.Keys {
   static let collapseIdleTerminalGroups = Key<Bool>(
     "collapseIdleTerminalGroups", default: true, suite: .app)
 
+  /// Whether a terminal's tab shows the folder it is in after its program (`TabTerminalTitle`), in
+  /// the title bar and the tab strips. Shown as "Show folder on terminal tabs". A pane's own title
+  /// bar and the sidebar show it either way.
+  static let showTabFolders = Key<Bool>("showTabFolders", default: true, suite: .app)
+
   /// Re-even a split's dividers whenever a pane is added to or removed from it (issue #126). On by
   /// default: a third pane otherwise lands at a quarter width, and removing one leaves the survivors
   /// budgeted for a pane that's gone. Only dividers along the axis of the pane that joined or left

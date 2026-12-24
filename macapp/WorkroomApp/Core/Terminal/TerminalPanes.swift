@@ -185,6 +185,9 @@ struct TerminalTitle: Equatable, Hashable, Sendable {
   /// The title as one string: "zsh ~/dev/workroom", or `name` alone.
   var text: String { folder.map { "\(name) \($0)" } ?? name }
 
+  /// This title without the folder its program is in. A command keeps what it is about.
+  var withoutFolder: TerminalTitle { isCommand ? self : TerminalTitle(name: name) }
+
   /// This title without its folder when the folder is `path` (home as `~`, as the folder is
   /// written): a workroom's terminal row names only the program while it is in the workroom's own
   /// folder.
@@ -939,7 +942,7 @@ final class TerminalPanes {
   let paneWillChange = PassthroughSubject<Void, Never>()
   /// Called synchronously before each change to a target's arrangement (its order, splits or
   /// focus), or to which targets are here, and not before a tab's own (its status, its content):
-  /// the window writes its flat tab order down as it stands (`AppStore.commitFlatTabOrder`).
+  /// the window writes its workroom tabs' order down as it stands (`commitWorkroomTabOrder`).
   @ObservationIgnored var layoutWillChange: (() -> Void)?
   /// Where focus goes as the focused tab closes, when the window has a say: with flat tabs on it
   /// can leave the target (`AppStore.flatCloseSuccessor`). Nil for the target's own rule
@@ -1089,12 +1092,6 @@ final class TerminalPanes {
     /// The tabs just removed by a `closeTab` or `reap`, so navigation history
     /// can prune their now-dead entries (issue #26 — honest back/forward enablement).
     case tabsRemoved(TerminalTarget.ID, [TerminalTab.ID])
-    /// The first tab was put beside the second: opened or dropped there, or split from it.
-    case tabPlaced(TerminalTab.ID, after: TerminalTab.ID)
-    /// Tabs handed over from another target or window are about to join a target that has some.
-    case tabsJoining(TerminalTarget.ID, [TerminalTab.ID])
-    /// The second tab took the closed first one's place: a run tab restarted.
-    case tabReplaced(TerminalTab.ID, with: TerminalTab.ID)
     /// An Agents tab moved in while these panes already held one (#754): the holder keeps the one
     /// that arrived and closes the other, so it holds one.
     case agentsTabArrived(TerminalTab.ID)
@@ -1696,7 +1693,6 @@ final class TerminalPanes {
   /// key in the saved layout.
   struct RestoreResult: Equatable {
     var count: Int
-    var tabIDs: [String: TerminalTab.ID] = [:]
 
     static let nothing = RestoreResult(count: 0)
   }
@@ -1820,7 +1816,7 @@ final class TerminalPanes {
     reopenDetachedWindows(restoredDetached, reopen: reopen)
     if let restoredRun { onEvent?(.runTabRestored(target.id, restoredRun)) }
     reconcileOcclusion(for: target)
-    return RestoreResult(count: order.count, tabIDs: idsByKey)
+    return RestoreResult(count: order.count)
   }
 
   /// The host's (`AppStore`, `QuickTerminalHost`) rebuild of a restored popped-out pane's window at
@@ -2558,7 +2554,6 @@ final class TerminalPanes {
           overGroupOf: priorSplit.tabIDs.first { $0 != oldID }),
         for: target.id)
     }
-    onEvent?(.tabReplaced(oldID, with: tab.id))
     if focus {
       setFocused(tab.id, for: target.id)
     } else {
@@ -2957,7 +2952,6 @@ final class TerminalPanes {
     let merging = !heldTabs(target.id).isEmpty
     // A target keeps at most one preview: with this window's own, a moved one stays open, pinned.
     let ownPreview = merging && previewTabID(in: target.id) != nil
-    if merging { onEvent?(.tabsJoining(target.id, ids)) }
     openPanes(target.id).updateState { $0.order.append(contentsOf: ids) }
     for id in ids {
       guard let state = tabRegistry.record(id)?.terminal, let view = surface(of: id) else {
@@ -3082,6 +3076,15 @@ final class TerminalPanes {
   func moveTab(_ draggedID: TerminalTab.ID, toIndex index: Int, for target: TerminalTarget) {
     guard let panes = targets[target.id], panes.state.order.contains(draggedID) else { return }
     panes.updateState { $0.move(draggedID, toIndex: index) }
+  }
+
+  /// Reorder (the title bar's flat tabs, #1005): `targetID`'s tabs in `order`, which holds each of
+  /// them once, or nothing changes.
+  func arrangeTabs(_ order: [TerminalTab.ID], forTargetID targetID: TerminalTarget.ID) {
+    guard let panes = targets[targetID], panes.state.order != order,
+      panes.state.order.count == order.count, Set(panes.state.order) == Set(order)
+    else { return }
+    panes.updateState { $0.order = order }
   }
 
   /// Reorder (a terminal's row let go above another's in the sidebar, #652): move the tab just
@@ -3455,7 +3458,6 @@ final class TerminalPanes {
     _ id: TerminalTab.ID, after other: TerminalTab.ID, for target: TerminalTarget
   ) {
     openPanes(target.id).updateState { $0.place(id, after: other) }
-    onEvent?(.tabPlaced(id, after: other))
   }
 
   /// `runSession`: `command` is the project's run command, run by the daemon as a run session

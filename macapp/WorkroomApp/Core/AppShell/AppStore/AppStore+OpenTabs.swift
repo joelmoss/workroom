@@ -132,6 +132,43 @@ extension AppStore {
     terminals.persist(tabID, for: target)
   }
 
+  /// The window's workroom tab order as it shows it now, with the places of those not on screen
+  /// that may come back: a closed workroom's, or a remote one's still to be restored.
+  var currentWorkroomTabOrder: [TargetID] {
+    workroomTabOrder(showing: displayedWorkroomTargets().compactMap(\.sid.targetID))
+  }
+
+  /// Writes the order down as the window shows it. Run before each change to a target's layout or
+  /// to a workroom split, so the change is the only thing the next read has to place: a new target
+  /// goes last, and a workroom stays where it is when its split ends.
+  func commitWorkroomTabOrder() { workroomTabOrder = currentWorkroomTabOrder }
+
+  /// Puts the workroom tabs on screen in `order`.
+  func arrangeWorkroomTabs(_ order: [TargetID]) {
+    workroomTabOrder = workroomTabOrder(showing: order)
+  }
+
+  /// `order`, with each other target `workroomTabOrder` names still after the one it follows there,
+  /// while it is one this window could show again. Nothing is let go before the projects have loaded,
+  /// nor a target whose terminals are on their way to another (a terminal becoming a group), which
+  /// takes its place.
+  private func workroomTabOrder(showing order: [TargetID]) -> [TargetID] {
+    let shown = Set(order)
+    let active = terminals.activeTargetIDs
+    var followers: [TargetID?: [TargetID]] = [:]
+    var last: TargetID?
+    for id in workroomTabOrder {
+      if shown.contains(id) {
+        last = id
+      } else if projectStore.projects.isEmpty || active.contains(id)
+        || deferredTargetSessions[id] != nil || terminalTarget(forID: id) != nil
+      {
+        followers[last, default: []].append(id)
+      }
+    }
+    return (followers[nil] ?? []) + order.flatMap { [$0] + (followers[$0] ?? []) }
+  }
+
   /// Move workroom tab `sid` to `index` among the displayed tabs, as a title-bar reorder does.
   /// Returns whether it moved.
   @discardableResult
@@ -140,7 +177,7 @@ extension AppStore {
     guard let from = sids.firstIndex(of: sid), sids.indices.contains(index), index != from
     else { return false }
     sids.insert(sids.remove(at: from), at: index)
-    workroomTabOrder = sids.compactMap(\.targetID)
+    arrangeWorkroomTabs(sids.compactMap(\.targetID))
     return true
   }
 
@@ -158,7 +195,7 @@ extension AppStore {
       var next = order.makeIterator()
       let reordered = current.map { moving.contains($0) ? next.next() ?? $0 : $0 }
       guard reordered != current else { return false }
-      workroomTabOrder = reordered.compactMap(\.targetID)
+      arrangeWorkroomTabs(reordered.compactMap(\.targetID))
       return true
     }
     var rest = current.filter { !moving.contains($0) }
@@ -175,7 +212,7 @@ extension AppStore {
     }
     rest.insert(contentsOf: moving, at: at)
     guard rest != current else { return false }
-    workroomTabOrder = rest.compactMap(\.targetID)
+    arrangeWorkroomTabs(rest.compactMap(\.targetID))
     return true
   }
 
@@ -305,7 +342,7 @@ struct OpenTabsTabContext: Equatable {
     case root(projectPath: String)
   }
 
-  /// The project's name, before the workroom's: in None only.
+  /// The project's name, before the workroom's: in None and on flat tabs only.
   let project: String?
   let name: Name
 

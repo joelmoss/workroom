@@ -43,8 +43,8 @@ struct FlatTabSplits: Equatable {
 ///
 /// - A tab in a terminal split takes the split with it, in pane order.
 /// - A group's tab moves within the group and never out of it. Its name takes them all.
-/// - A tab or group of a workroom split moves within the split's run of tabs; taken past the run's
-///   edge, it moves the whole run, whose own order stays. A group's tab stays in its group there too.
+/// - A workroom split's tabs and groups move as one, in pane order, but for a group's own tabs, which
+///   still move within it.
 /// - Nothing else lands inside a split or a group.
 struct FlatTabReorder {
   /// A stretch of the bar that moves whole.
@@ -80,10 +80,10 @@ struct FlatTabReorder {
     var piece: Piece { pieces[index] }
   }
 
-  /// From the whole bar down to the pieces beside the moving one.
-  private let levels: [Level]
-  /// The outermost level the moving piece can change: past a group, none.
-  private let reach: Int
+  /// The pieces the moving one is among, which it never leaves: its group's, or the bar's.
+  private let own: Level
+  /// What those are inside, from the whole bar down. None for the bar's own.
+  private let outer: [Level]
   private let folded: Set<TargetID>
 
   init?(_ cell: FlatTabCell, in slots: [FlatTabSlot], splits: FlatTabSplits) {
@@ -91,12 +91,9 @@ struct FlatTabReorder {
       let pieces = Self.groups(run, splits)
       return split == nil ? pieces : [.workrooms(pieces)]
     }
-    guard let levels = Self.path(to: cell, in: pieces) else { return nil }
-    self.levels = levels
-    reach =
-      levels.indices.dropFirst().last {
-        if case .group = levels[$0 - 1].piece { true } else { false }
-      } ?? 0
+    guard let levels = Self.path(to: cell, in: pieces), let own = levels.last else { return nil }
+    self.own = own
+    outer = levels.dropLast()
     folded = splits.folded
   }
 
@@ -132,8 +129,13 @@ struct FlatTabReorder {
       case (.tab(let slot), .tab(let moving)) where slot == moving: return [level]
       case (.split(let slots), .tab(let moving)) where slots.contains(moving): return [level]
       case (.group(let id, _), .group(let moving)) where id == moving: return [level]
-      case (.group(_, let inner), _), (.workrooms(let inner), _):
+      case (.group(_, let inner), _):
         if let rest = path(to: cell, in: inner) { return [level] + rest }
+      case (.workrooms(let inner), _):
+        // A tab or group of the split itself takes all of it; a tab of one of its groups doesn't.
+        if let rest = path(to: cell, in: inner) {
+          return rest.count == 1 ? [level] : [level] + rest
+        }
       case (.tab, _), (.split, _): break
       }
     }
@@ -142,57 +144,39 @@ struct FlatTabReorder {
 
   // MARK: Moves
 
-  /// The bar with the piece at `level` moved to `index` among those beside it.
-  private func bar(moving level: Int, to index: Int) -> [Piece] {
-    var pieces = levels[level].pieces
-    pieces.insert(pieces.remove(at: levels[level].index), at: index)
-    for outer in levels[..<level].reversed() {
-      var outer = outer
-      outer.pieces[outer.index] = outer.piece.holding(pieces)
-      pieces = outer.pieces
+  /// The bar with the moving piece at `index` among those beside it.
+  private func bar(movedTo index: Int) -> [Piece] {
+    var pieces = own.pieces
+    pieces.insert(pieces.remove(at: own.index), at: index)
+    for level in outer.reversed() {
+      var level = level
+      level.pieces[level.index] = level.piece.holding(pieces)
+      pieces = level.pieces
     }
     return pieces
   }
 
-  /// One place on, or back: past the next piece of its group or workroom split, or, at the split's
-  /// edge, the whole split past what is beside it. Nil at the end of the bar or of its group.
+  /// One place on, or back. Nil at the end of the bar or of its group.
   func order(steppingForward forward: Bool) -> [FlatTabSlot]? {
-    for level in (reach..<levels.count).reversed() {
-      let to = levels[level].index + (forward ? 1 : -1)
-      if levels[level].pieces.indices.contains(to) {
-        return bar(moving: level, to: to).flatMap(\.slots)
-      }
-    }
-    return nil
+    let to = own.index + (forward ? 1 : -1)
+    return own.pieces.indices.contains(to) ? bar(movedTo: to).flatMap(\.slots) : nil
   }
 
   /// With the tab at `index` among the bar's tabs, as near as its splits and group allow.
   func order(toIndex index: Int, of slot: FlatTabSlot) -> [FlatTabSlot] {
-    let shown = levels[0].pieces.flatMap(\.slots)
+    let shown = (outer.first ?? own).pieces.flatMap(\.slots)
     let from = shown.firstIndex(of: slot) ?? 0
     // Where each tab that isn't `slot` is once it is lifted out.
     let rest = shown.filter { $0 != slot }
     let place = Dictionary(uniqueKeysWithValues: rest.enumerated().map { ($1, $0) })
-    for level in (reach..<levels.count).reversed() {
-      let own = levels[level]
-      if level > reach {
-        let within = own.pieces.flatMap(\.slots).compactMap { place[$0] }
-        guard own.pieces.count > 1, let first = within.first, let last = within.last,
-          (first...last + 1).contains(index)
-        else { continue }
-      }
-      // How many of the others are before the gap. One it falls inside is passed, going the way it
-      // moved.
-      let passed = own.pieces.enumerated().filter { at, piece in
-        let places = piece.slots.compactMap { place[$0] }
-        guard at != own.index, let first = places.first, let last = places.last else {
-          return false
-        }
-        return index > from ? first < index : last < index
-      }.count
-      return bar(moving: level, to: passed).flatMap(\.slots)
-    }
-    return shown
+    // How many of the others are before the gap. One it falls inside is passed, going the way it
+    // moved.
+    let passed = own.pieces.enumerated().filter { at, piece in
+      let places = piece.slots.compactMap { place[$0] }
+      guard at != own.index, let first = places.first, let last = places.last else { return false }
+      return index > from ? first < index : last < index
+    }.count
+    return bar(movedTo: passed).flatMap(\.slots)
   }
 
   // MARK: The drag
@@ -209,49 +193,20 @@ struct FlatTabReorder {
     translation: CGFloat, width: @escaping (FlatTabCell) -> CGFloat, spacing: CGFloat
   ) -> Preview {
     let ruler = Ruler(width: width, spacing: spacing, folded: folded)
-    // Where each level's pieces start, and the moving one's place within them.
-    var start: CGFloat = 0
-    var starts: [CGFloat] = []
-    var leads: [CGFloat] = []
-    for level in levels {
-      starts.append(start)
-      let lead = ruler.start(of: level.index, in: level.pieces)
-      leads.append(lead)
-      start += lead + ruler.lead(level.piece)
-    }
-    let last = levels.count - 1
-    let from = starts[last] + leads[last]
-    let to = starts[reach] + ruler.size(levels[reach].pieces)
-    let size = ruler.size(levels[last].piece)
+    let lead = ruler.start(of: own.index, in: own.pieces)
     let moved = min(
-      max(translation, starts[reach] - from), max(starts[reach] - from, to - from - size))
+      max(translation, -lead),
+      max(-lead, ruler.size(own.pieces) - lead - ruler.size(own.piece)))
+    let index = TabReorder.dropTargetIndex(
+      widths: own.pieces.map(ruler.size), draggedIndex: own.index, translation: moved,
+      spacing: spacing)
+    let bar = bar(movedTo: index)
 
-    // How far each level's own piece has been taken: past the edge of the pieces inside it.
-    var taken = Array(repeating: moved, count: levels.count)
-    for level in (reach..<last).reversed() {
-      let inner = levels[level + 1]
-      let trailing = ruler.size(inner.pieces) - leads[level + 1] - ruler.size(inner.piece)
-      let by = taken[level + 1]
-      taken[level] = by > trailing ? by - trailing : min(0, by + leads[level + 1])
-    }
-    // The outermost that has gone anywhere is the one that moves.
-    var bar = levels[0].pieces
-    for level in reach..<levels.count {
-      let own = levels[level]
-      let index = TabReorder.dropTargetIndex(
-        widths: own.pieces.map(ruler.size), draggedIndex: own.index, translation: taken[level],
-        spacing: spacing)
-      if index != own.index {
-        bar = self.bar(moving: level, to: index)
-        break
-      }
-    }
-
-    let before = ruler.places(levels[0].pieces)
+    let before = ruler.places((outer.first ?? own).pieces)
     var offsets = ruler.places(bar).reduce(into: [:]) { offsets, place in
       offsets[place.key] = place.value - (before[place.key] ?? 0)
     }
-    for cell in ruler.places([levels[last].piece]).keys { offsets[cell] = moved }
+    for cell in ruler.places([own.piece]).keys { offsets[cell] = moved }
     return Preview(order: bar.flatMap(\.slots), offsets: offsets)
   }
 

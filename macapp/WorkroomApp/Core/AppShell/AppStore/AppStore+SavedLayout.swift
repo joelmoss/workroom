@@ -31,8 +31,23 @@ extension AppStore {
       foldedSelectedTarget: foldedSelectedOpenTarget?.encoded,
       foldedOpenProjects: foldedOpenProjects.isEmpty ? nil : foldedOpenProjects.sorted(),
       sidebarView: sidebarView == .open ? nil : sidebarView.rawValue,
-      flatTabs: captureFlatTabs(of: targets),
+      workroomTabOrder: captureWorkroomTabOrder(of: targets),
       foldedFlatGroups: foldedFlatGroups.isEmpty ? nil : foldedFlatGroups.sorted().map(\.encoded))
+  }
+
+  /// The order of the workroom tabs of `targets`, which is what is being saved. Nil with none.
+  private func captureWorkroomTabOrder(of targets: [TargetSession]) -> [String]? {
+    let saved = Set(targets.map(\.targetID))
+    let order = currentWorkroomTabOrder.map(\.encoded).filter(saved.contains)
+    return order.isEmpty ? nil : order
+  }
+
+  /// Restores `saved`'s tabs into `target`.
+  @discardableResult
+  func restoreTabs(_ saved: TargetSession, for target: TerminalTarget)
+    -> TerminalPanes.RestoreResult
+  {
+    terminals.restore(saved, for: target) { reopenDetachedPane($0, frame: $1, in: target) }
   }
 
   private static let sessionLogger = Logger(
@@ -156,10 +171,11 @@ extension AppStore {
     pendingSessionRestore = nil
     defer { projectStore.finishSessionRestore() }
 
-    // Each tab goes back to its own place in the flat order, or, saved without one, all of them to
-    // the grouped order's, so nothing is written down until every target is in.
-    adoptFlatTabs(session.flatTabs)
-    holdsFlatTabOrder = true
+    // Before any tab is back, so that each target takes its place. A window saved without one, by an
+    // older build, keeps the app's last order.
+    if let order = session.workroomTabOrder {
+      arrangeWorkroomTabs(order.compactMap(TargetID.init(encoded:)))
+    }
     var restoredTargetIDs: Set<TerminalTarget.ID> = []
     for saved in session.targets {
       // A target that no longer resolves — its workroom was deleted between launches — is dropped
@@ -186,7 +202,6 @@ extension AppStore {
       guard result.count > 0 else { continue }
       restoredTargetIDs.insert(target.id)
     }
-    holdsFlatTabOrder = false
 
     // The workroom-into-workroom split groups (issue #23). A leaf whose workroom is gone collapses,
     // and a group left with fewer than two leaves dissolves — `materialize` enforces that, so a

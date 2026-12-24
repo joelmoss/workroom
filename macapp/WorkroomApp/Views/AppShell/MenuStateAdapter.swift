@@ -80,7 +80,7 @@ struct MenuStateAdapter: ViewModifier {
           multipleWorkroomTabs: store.hasMultipleWorkroomTargets && !modal,
           // Go ▸ Workroom's items, by name, in the bar's order (#148).
           workroomTabTitles: modal
-            ? [] : store.navigableWorkroomTargets().prefix(9).map(\.target.title),
+            ? [] : store.displayedWorkroomTargets().prefix(9).map(\.target.title),
           // Go-menu "Last-Used Workroom" (⌥⇥, issue #132). Counted across every window, so it
           // stays enabled when this window holds the only workroom and another window holds a
           // second one. Observation tracks the other windows' reads too, and they ask only whether

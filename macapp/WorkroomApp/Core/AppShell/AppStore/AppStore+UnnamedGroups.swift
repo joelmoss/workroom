@@ -88,7 +88,7 @@ extension AppStore {
     for id in order where !replaced.contains(id == oldID ? newID : id) {
       replaced.append(id == oldID ? newID : id)
     }
-    if replaced != workroomTabOrder { workroomTabOrder = replaced }
+    arrangeWorkroomTabs(replaced)
     if workroomSplits.contains(where: { $0.contains(new) }) {
       removeWorkroomSplitMember(old)
       if selectedTargetID == old { withHistorySuppressed { selectedTargetID = new } }
