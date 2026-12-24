@@ -111,5 +111,9 @@ relative Markdown links in agent guidance and new ADR number collisions.
 
 Codaset is the only tracker: cards such as `WORK-12`, through the `codaset` CLI. Before you read,
 create, claim or close one, or name one in a commit or PR, read
-[the tracker commands](docs/agents/issue-tracker.md). Statuses and types stand in for
-[triage labels](docs/agents/triage-labels.md).
+[the tracker commands](docs/agents/issue-tracker.md). Merging a PR doesn't close its card: close each
+one it names. Statuses and types stand in for [triage labels](docs/agents/triage-labels.md).
+
+Before closing an enhancement as Won't do because it is rejected, record why in
+`.out-of-scope/<concept>.md`: one file per concept, listing every card that asked for it. Name that
+file in the closing comment.
