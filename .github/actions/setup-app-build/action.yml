@@ -13,8 +13,8 @@ runs:
   using: composite
   steps:
     # Xcode 16+ bundles swift-format (used by `make app-lint`) and builds for macOS 14+.
-    # Pinned to the Xcode the app is developed with. The Namespace profile's base image
-    # (namespace-profile-macos) must include it, or this step fails.
+    # Pinned to the Xcode the app is developed with. Both runners that use this action, CI's
+    # namespace-profile-macos and the release builds' xcode-27, must include it, or this step fails.
     - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
       with:
         xcode-version: "27.3"

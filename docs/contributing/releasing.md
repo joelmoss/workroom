@@ -29,10 +29,11 @@ Dependabot or against `release/**`. The `full-ci` label runs them unfiltered on 
 later push while the label stays (`ci-full.yml`, checks named `full / <job>`). `cli-archives` still
 runs on branch pushes only.
 
-Every macOS job, in CI, Nightly, Nightly UI tests and Release, runs on [Namespace](https://namespace.so)
-through the runner profile `namespace-profile-macos`. The profile, not this repository, picks the
-machine and base image: it needs macOS 27 with the Xcode that `setup-app-build` pins. Raising that
-pin means checking the image has the new version first. Linux jobs stay on `ubuntu-latest`.
+CI's macOS jobs run on [Namespace](https://namespace.so) through the runner profile
+`namespace-profile-macos`. The profile, not this repository, picks the machine and base image: it
+needs macOS 27 with the Xcode that `setup-app-build` pins. Nightly, Nightly UI tests and Release
+don't use Namespace: their macOS jobs run on GitHub's `xcode-27` runner. Raising the Xcode pin
+means checking both images have the new version first. Linux jobs stay on `ubuntu-latest`.
 
 `ci-docs.yml` asks for the site to be published to workroom.computer: it dispatches `site.yml`
 (`gh workflow run site.yml --ref master`, which `actions: write` allows). Only `site.yml` uploads to
@@ -345,7 +346,7 @@ too, until it has an entry. Install the pinned cargo-about with
 
 ## The macOS app release pipeline
 
-The `macapp` job runs `make app-release` (`macapp/Scripts/release.sh`) on `namespace-profile-macos` with Xcode 27.3:
+The `macapp` job runs `make app-release` (`macapp/Scripts/release.sh`) on `xcode-27` with Xcode 27.3:
 
 1. `xcodegen generate`, then `xcodebuild archive` with `MARKETING_VERSION` from the tag and
    `CURRENT_PROJECT_VERSION` from the commit count (a monotonic build number for Sparkle).

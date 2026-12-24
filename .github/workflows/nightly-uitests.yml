@@ -40,7 +40,7 @@ concurrency:
 jobs:
   uitests:
     name: uitests (${{ matrix.shard }} of 4)
-    runs-on: namespace-profile-macos
+    runs-on: xcode-27
     # A cold build (no build-dir cache: see below), about 12 minutes, then a quarter of the suite,
     # 26 to 28 minutes on the 2026-12-05 run's timings. The per-test allowance below stops a stalled
     # test long before this does.
