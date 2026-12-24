@@ -282,12 +282,10 @@ enum PaneMove {
       destination.terminals !== source || into.id != target.id,
       source.tab(tabID, for: target) != nil
     else { return false }
-    // Nil for a pane with no background session (an Investigate tab's agent): nothing to retag.
-    let sessionID = source.sessionID(forTab: tabID, inTarget: target.id)
-    let service = source.sessionService
-    if let sessionID,
-      !(await service.retag(sessionID: sessionID, workroom: into.sessionWorkroomKey))
-    {
+    guard
+      await source.retagSession(
+        ofTab: tabID, inTarget: target.id, as: into.sessionWorkroomKey)
+    else {
       let place = target.id == .quickTerminal ? "the Quick Terminal" : target.title
       destination.paneMoveRetagFailed(into: into, stayingIn: place)
       return false
@@ -295,9 +293,8 @@ enum PaneMove {
     // Checked again after the wait: the target may have gone, or the window moved on. The shell
     // keeps its old tag then.
     guard destination.paneMoveTarget(forID: targetID)?.id == into.id else {
-      if let sessionID {
-        _ = await service.retag(sessionID: sessionID, workroom: target.sessionWorkroomKey)
-      }
+      await source.restoreSessionTag(
+        ofTab: tabID, inTarget: target.id, to: target.sessionWorkroomKey)
       return false
     }
     // Before the hand-off, whose `.tabsRemoved` may close the Quick Terminal and drop what it raised.

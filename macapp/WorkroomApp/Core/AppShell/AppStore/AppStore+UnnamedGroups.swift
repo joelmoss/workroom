@@ -44,17 +44,15 @@ extension AppStore {
     // nothing moves, and the regroup is refused rather than leave it under a target that goes.
     let tabs = terminals.allTabs(for: from).map(\.id)
     guard tabs.allSatisfy({ !terminals.detachedTabIDs.contains($0) }) else { return false }
-    let service = terminals.sessionService
-    var done: [UUID] = []
+    var done: [TerminalTab.ID] = []
     for tab in tabs {
-      guard let session = terminals.sessionID(forTab: tab, inTarget: targetID) else { continue }
-      guard await service.retag(sessionID: session, workroom: newID.encoded) else {
-        for session in done {
-          _ = await service.retag(sessionID: session, workroom: targetID.encoded)
+      guard await terminals.retagSession(ofTab: tab, inTarget: targetID, as: newID.encoded) else {
+        for tab in done {
+          await terminals.restoreSessionTag(ofTab: tab, inTarget: targetID, to: targetID.encoded)
         }
         return false
       }
-      done.append(session)
+      done.append(tab)
     }
     return true
   }

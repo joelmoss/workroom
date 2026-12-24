@@ -15,6 +15,8 @@ final class TerminalGroupTests: XCTestCase {
   private let workroom = SidebarID.workroom(project: "/p", name: "a")
   /// Whether the (daemon-less) retag of a moved terminal's session succeeds.
   private var retagSucceeds = true
+  /// What the daemon says of a session it wouldn't retag.
+  private var ownership = SessionOwnership.owned
 
   override func setUp() async throws {
     try await super.setUp()
@@ -35,6 +37,7 @@ final class TerminalGroupTests: XCTestCase {
     store.terminals.recency = SwitcherRecency()
     store.terminals.sessionService = PersistentSessionService(
       probe: { .unhealthy(reason: "isolated") },
+      ownership: { [weak self] _ in self?.ownership ?? .unreachable },
       retag: { [weak self] _, _ in self?.retagSucceeds ?? false })
     return store
   }
@@ -336,6 +339,28 @@ final class TerminalGroupTests: XCTestCase {
     XCTAssertEqual(rows.first, sid)
     XCTAssertEqual(
       store.terminals.tabs(for: target).compactMap(\.terminal?.sessionID), [session])
+  }
+
+  /// Value: protects=deleting a group holding a tab not opened since the daemon restarted frees
+  /// that tab too and the group goes; fails_when=the daemon's "no such session" keeps the group;
+  /// why_new=#1005; seam=AppStore over the daemon's answers; no_claim=the daemon's own handling.
+  func testAGroupWithATerminalThatHasNotStartedIsDeleted() async throws {
+    let store = makeStore()
+    let sid = try group(store)
+    let target = try XCTUnwrap(store.target(for: sid))
+    let session = UUID()
+    let tab = store.terminals.addTab(for: target, sessionID: session)
+    retagSucceeds = false
+    ownership = .notOwned
+
+    await store.deleteTerminalGroup(sid)
+
+    XCTAssertFalse(rows.contains(sid))
+    XCTAssertEqual(rows.count, 2, "each terminal on its own")
+    let row = try XCTUnwrap(rows.last)
+    let own = try XCTUnwrap(store.target(for: row))
+    XCTAssertEqual(store.terminals.tabs(for: own).map(\.id), [tab.id])
+    XCTAssertEqual(store.terminals.sessionID(forTab: tab.id, inTarget: own.id), session)
   }
 
   // MARK: Reordering

@@ -1,5 +1,6 @@
 import AppKit
 import WorkroomDomain
+import WorkroomWire
 import XCTest
 
 @testable import Workroom
@@ -32,7 +33,8 @@ final class PaneMoveAnywhereTests: XCTestCase {
     ]
   }
 
-  private func makeWindow(retag: Bool = true) -> AppStore {
+  /// `ownership`: what the daemon says of a session it wouldn't retag.
+  private func makeWindow(retag: Bool = true, ownership: SessionOwnership = .owned) -> AppStore {
     let window = AppStore(
       projectStore: projects, terminalsSection: section, notifications: registry.notifications)
     window.services.notifier = SilentNotifier()
@@ -43,6 +45,7 @@ final class PaneMoveAnywhereTests: XCTestCase {
     window.terminals.recordUnrecognizedTool = { _ in }
     window.terminals.sessionService = PersistentSessionService(
       probe: { .unhealthy(reason: "isolated") },
+      ownership: { _ in ownership },
       retag: { _, _ in retag })
     return window
   }
@@ -254,6 +257,70 @@ final class PaneMoveAnywhereTests: XCTestCase {
     XCTAssertFalse(group)
     XCTAssertTrue(rows.isEmpty)
     XCTAssertNotNil(window.terminals.tab(pane.id, for: from))
+  }
+
+  // MARK: A tab not opened since its session ended
+
+  /// The workroom tag `pane`'s session will be made with when it starts.
+  private func tagAtLaunch(_ pane: TerminalTab, in window: AppStore) -> [String] {
+    window.terminals.surface(of: pane.id)?.attachment.metadata
+      .filter { $0.key == SessionMetadataKey.workroom }.map(\.value) ?? []
+  }
+
+  /// Value: protects=a restored tab not opened since the daemon restarted moves, and its shell
+  /// starts as its new target's; fails_when=the daemon's "no such session" counts as a failed move,
+  /// or the shell would start under the old target, whose deletion would end it; why_new=the move
+  /// failed with an alert (#1005); seam=the daemon's answers; no_claim=the daemon's own handling.
+  func testATabWhoseShellHasNotStartedMoves() async throws {
+    let window = makeWindow(retag: false, ownership: .notOwned)
+    let group = try XCTUnwrap(window.newTerminalGroup(named: "Servers"))
+    let (pane, from) = try paneInA(window)
+    window.terminals.giveSession(UUID(), toTab: pane.id, in: from)
+
+    let moved = await window.dropPane(pane.id, of: from, on: .target(group))
+
+    let into = try target(window, group)
+    XCTAssertTrue(moved)
+    XCTAssertNil(window.modals.errorMessage)
+    XCTAssertNotNil(window.terminals.tab(pane.id, for: into))
+    XCTAssertEqual(tagAtLaunch(pane, in: window), [into.sessionWorkroomKey])
+  }
+
+  /// Value: protects=a tab whose shell is still starting stays put: the daemon doesn't hold its
+  /// session yet, but is about to make it with the old tag; fails_when=any session the daemon
+  /// doesn't hold is taken as not started; why_new=the neighbour of the rule above; seam=the
+  /// daemon's answers; no_claim=the attach itself.
+  func testATabWhoseShellIsStartingStays() async throws {
+    let window = makeWindow(retag: false, ownership: .notOwned)
+    let group = try XCTUnwrap(window.newTerminalGroup(named: "Servers"))
+    let (pane, from) = try paneInA(window)
+    window.terminals.giveSession(UUID(), toTab: pane.id, in: from)
+    _ = window.terminals.surface(of: pane.id)?.attachment
+      .launch(workingDirectory: "/", runCommand: nil, isRunSession: false)
+
+    let moved = await window.dropPane(pane.id, of: from, on: .target(group))
+
+    XCTAssertFalse(moved)
+    XCTAssertNotNil(window.modals.errorMessage)
+    XCTAssertNotNil(window.terminals.tab(pane.id, for: from))
+    XCTAssertEqual(tagAtLaunch(pane, in: window), [from.sessionWorkroomKey])
+  }
+
+  /// Value: protects=a tab stays put when the daemon can't be asked, as its shell may be running
+  /// there under the old tag; fails_when=no answer is taken as no session; why_new=the neighbour
+  /// of the rule above; seam=the daemon's answers; no_claim=the socket.
+  func testAnUnopenedTabStaysWhenTheDaemonCannotBeAsked() async throws {
+    let window = makeWindow(retag: false, ownership: .unreachable)
+    let group = try XCTUnwrap(window.newTerminalGroup(named: "Servers"))
+    let (pane, from) = try paneInA(window)
+    window.terminals.giveSession(UUID(), toTab: pane.id, in: from)
+
+    let moved = await window.dropPane(pane.id, of: from, on: .target(group))
+
+    XCTAssertFalse(moved)
+    XCTAssertNotNil(window.modals.errorMessage)
+    XCTAssertNotNil(window.terminals.tab(pane.id, for: from))
+    XCTAssertEqual(tagAtLaunch(pane, in: window), [from.sessionWorkroomKey])
   }
 
   // MARK: Dropping a tab

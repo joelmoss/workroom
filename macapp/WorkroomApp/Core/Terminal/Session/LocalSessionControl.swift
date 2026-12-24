@@ -247,6 +247,17 @@ final class LocalSessionControl {
     }.value
   }
 
+  /// Whether the daemon holds `sessionID`. `.notOwned` only when it answered without naming it,
+  /// which `lookup` can't say: its `.missing` is also a daemon that didn't answer.
+  func ownership(of sessionID: UUID) async -> SessionOwnership {
+    if let ownershipOverride { return ownershipOverride(sessionID) }
+    guard isDaemonReady, let existingSocketPath else { return .unreachable }
+    return await Task.detached(priority: .userInitiated) {
+      DaemonControlClient(socketPath: existingSocketPath)
+        .ownership(identifier: SessionIdentifier(sessionID))
+    }.value
+  }
+
   func signalRun(sessionID: UUID, _ signal: RunSignal) async
     -> PersistentSessionService.RunSignalOutcome
   {

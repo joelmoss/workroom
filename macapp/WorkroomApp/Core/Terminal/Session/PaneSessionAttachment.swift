@@ -1,5 +1,6 @@
 import Foundation
 import WorkroomDomain
+import WorkroomWire
 import os
 
 /// What a `PaneSessionAttachment` needs from the surface it attaches: `GhosttySurfaceView`, or a
@@ -57,6 +58,9 @@ final class PaneSessionAttachment {
   private var replacedNotice = PaneNoticeToast.sessionReplaced
   /// Project / workroom / tab / title metadata sent on attach.
   var metadata: [(key: String, value: String)] = []
+  /// Whether this pane has started its session, or tried to. Until then `metadata` is still what
+  /// the session will be made with; afterwards an attach may be on its way with what it held.
+  private(set) var hasLaunched = false
   /// Where the tab's resume record is read (ADR 0082, #825): `TerminalState.resume`, by the tab's
   /// id, as `tabSessionID` is. Nil for a surface no tab owns.
   var tabResume: @MainActor () -> ResumeRecord? = { nil }
@@ -174,6 +178,15 @@ final class PaneSessionAttachment {
   /// Whether the pane may attach: it has a surface, and that surface was not torn down.
   private var surfaceIsLive: Bool { surface.map { !$0.isTornDown } ?? false }
 
+  /// Makes `workroom` the one this pane's session will be tagged with when it starts. Whether it
+  /// could: not once the pane has launched, whose session may be being made with the old tag.
+  func retagBeforeLaunch(as workroom: String) -> Bool {
+    guard !hasLaunched else { return false }
+    metadata.removeAll { $0.key == SessionMetadataKey.workroom }
+    metadata.append((SessionMetadataKey.workroom, workroom))
+    return true
+  }
+
   /// What the surface launches for its session, asked synchronously before it creates the surface;
   /// nil for a login shell (or the surface's own command).
   ///
@@ -185,6 +198,7 @@ final class PaneSessionAttachment {
   func launch(workingDirectory: String, runCommand: String?, isRunSession: Bool) -> Launch? {
     // No session was requested for this pane — not a failure, nothing to log.
     guard let sessionID else { return nil }
+    hasLaunched = true
     // Read once, by this launch: a later one (a reconnect, a reload) is no restart's doing.
     replacedNotice =
       reopensAfterDaemonRestart

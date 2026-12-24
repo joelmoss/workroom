@@ -256,6 +256,13 @@ final class PersistentSessionService {
     return await local.lookup(sessionID: sessionID)
   }
 
+  /// Whether this Mac's daemon holds `sessionID`; `.unreachable` for a remote session, which it
+  /// can't speak for.
+  func ownership(of sessionID: UUID) async -> SessionOwnership {
+    guard !isRemote(sessionID) else { return .unreachable }
+    return await local.ownership(of: sessionID)
+  }
+
   func isLive(sessionID: UUID) async -> Bool {
     if case .live = await lookup(sessionID: sessionID) { return true }
     return false
