@@ -1,5 +1,6 @@
 import AppKit
 import WorkroomDomain
+import WorkroomWire
 import XCTest
 
 @testable import Workroom
@@ -16,6 +17,8 @@ final class UnnamedTerminalGroupTests: XCTestCase {
   /// Every retag of a moved terminal's session, in order: (session, tag).
   private var retags: [(UUID, String)] = []
   private var retagSucceeds = true
+  /// What the daemon says of a session it wouldn't retag.
+  private var ownership = SessionOwnership.owned
   /// Every session on this Mac ended, in order.
   private var ended: [UUID] = []
 
@@ -38,6 +41,7 @@ final class UnnamedTerminalGroupTests: XCTestCase {
     store.terminals.recency = SwitcherRecency()
     store.terminals.sessionService = PersistentSessionService(
       probe: { .unhealthy(reason: "isolated") },
+      ownership: { [weak self] _ in self?.ownership ?? .unreachable },
       retag: { [weak self] session, tag in
         guard let self, self.retagSucceeds else { return false }
         self.retags.append((session, tag))
@@ -242,6 +246,60 @@ final class UnnamedTerminalGroupTests: XCTestCase {
     XCTAssertEqual(rows, [s])
     XCTAssertEqual(store.selectedTargetID, s)
     XCTAssertEqual(tabs(store, s).count, 1)
+  }
+
+  /// One not opened since the daemon restarted has no session to retag, and is moved.
+  func testAStandaloneTerminalThatHasNotStartedJoinsAGroup() async throws {
+    let store = makeStore()
+    let s = try standalone(store)
+    let moved = tabs(store, s)
+    retagSucceeds = false
+    ownership = .notOwned
+
+    let made = await section.convertToGroup(try XCTUnwrap(s.targetID))
+
+    let group = try XCTUnwrap(made?.sidebarID)
+    XCTAssertEqual(rows, [group])
+    XCTAssertEqual(tabs(store, group), moved)
+  }
+
+  /// Value: protects=a tab not opened since the daemon restarted takes the new target's tag as soon
+  /// as a regroup tags it (it may open before the regroup ends), and gets the old one back when a
+  /// later tab stops the regroup, even with the daemon gone by then; fails_when=only the hand-off
+  /// writes the tag, or the undo needs the daemon's answer: a shell started then would be another
+  /// target's, whose end would end it; why_new=#1005; seam=the daemon's answers; no_claim=the
+  /// daemon's own handling.
+  func testARegroupThatStopsGivesAnUnopenedTabItsTagBack() async throws {
+    let store = makeStore()
+    let s = try standalone(store)
+    let id = try XCTUnwrap(s.targetID)
+    let target = try XCTUnwrap(store.target(for: s))
+    let tab = try XCTUnwrap(tabs(store, s).first)
+    let second = store.terminals.addTab(for: target, sessionID: UUID()).id
+    let newID = TargetID.terminalGroup(UUID())
+    func tag(_ tab: TerminalTab.ID) -> String? {
+      store.terminals.surface(of: tab)?.attachment.metadata
+        .first { $0.key == SessionMetadataKey.workroom }?.value
+    }
+    retagSucceeds = false
+    ownership = .notOwned
+
+    let tagged = await store.retagTerminals(forTargetID: id, as: newID)
+    XCTAssertTrue(tagged)
+    XCTAssertEqual([tag(tab), tag(second)], [newID.encoded, newID.encoded])
+    _ = await store.retagTerminals(forTargetID: id, as: id)
+    XCTAssertEqual([tag(tab), tag(second)], [id.encoded, id.encoded])
+
+    // The daemon answers for the first tab, then goes.
+    var answers = [SessionOwnership.notOwned]
+    store.terminals.sessionService = PersistentSessionService(
+      probe: { .unhealthy(reason: "isolated") },
+      ownership: { _ in answers.popLast() ?? .unreachable },
+      retag: { _, _ in false })
+    let stopped = await store.retagTerminals(forTargetID: id, as: newID)
+
+    XCTAssertFalse(stopped)
+    XCTAssertEqual([tag(tab), tag(second)], [id.encoded, id.encoded])
   }
 
   /// ⌘D in a workroom splits in place, as it always has.

@@ -1015,6 +1015,7 @@ final class WorkroomHandOverTests: XCTestCase {
       notifications: notifications,
       service: PersistentSessionService(
         probe: { .unhealthy(reason: "isolated") },
+        ownership: { _ in .owned },
         retag: retag),
       notifier: notifier)
     quick.terminals.moveToWorkroomChoices = { _, _ in [] }

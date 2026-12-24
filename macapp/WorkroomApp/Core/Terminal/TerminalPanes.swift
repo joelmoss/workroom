@@ -3728,6 +3728,32 @@ final class TerminalPanes {
     terminalState(tabID, in: targetID)?.sessionID
   }
 
+  /// Tags the session of `tabID`, in `targetID`, with `workroom`, the first step of moving it to
+  /// another target. Whether the move can go on: true too for a tab with no session, and for one
+  /// not opened since its session ended (a restored tab after the daemon restarted), whose session
+  /// is made with the new tag when it opens. False when the daemon couldn't be asked or refused, and
+  /// for a pane whose session is still starting, which would be made with the old tag.
+  func retagSession(
+    ofTab tabID: TerminalTab.ID, inTarget targetID: TerminalTarget.ID, as workroom: String
+  ) async -> Bool {
+    guard let session = sessionID(forTab: tabID, inTarget: targetID) else { return true }
+    if await sessionService.retag(sessionID: session, workroom: workroom) { return true }
+    guard await sessionService.ownership(of: session) == .notOwned else { return false }
+    // Checked after the last wait, in which the pane may have opened.
+    return surface(of: tabID)?.attachment.retagBeforeLaunch(as: workroom) ?? false
+  }
+
+  /// Undoes `retagSession` for a tab that stays in `targetID` after all, tagging it `workroom`
+  /// again. A tab not opened yet gets its tag back whatever the daemon answers: it was changed
+  /// only here, and the daemon may be why the move failed.
+  func restoreSessionTag(
+    ofTab tabID: TerminalTab.ID, inTarget targetID: TerminalTarget.ID, to workroom: String
+  ) async {
+    guard let session = sessionID(forTab: tabID, inTarget: targetID) else { return }
+    _ = surface(of: tabID)?.attachment.retagBeforeLaunch(as: workroom)
+    _ = await sessionService.retag(sessionID: session, workroom: workroom)
+  }
+
   /// The program-status session of `target`'s focused terminal, only while it has keyboard focus:
   /// what ⇧⌘M starts from in the host showing `target`.
   func focusedTerminalSession(in target: TerminalTarget) -> UUID? {
