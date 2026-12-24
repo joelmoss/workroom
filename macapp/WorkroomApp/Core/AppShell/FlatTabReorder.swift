@@ -296,6 +296,14 @@ extension FlatTabReorder {
     case between(index: Int, after: FlatTabSlot?, before: FlatTabSlot?)
   }
 
+  /// `x` along the bar's row, which is `row`, held at the edge of what shows of it (`visible`) on a
+  /// side where more is scrolled out of sight. Past an end that shows, it is as it is.
+  static func reach(_ x: CGFloat, along row: CGRect, visible: CGRect) -> CGFloat {
+    let from = visible.minX > row.minX + 1 ? visible.minX : -.infinity
+    let to = visible.maxX < row.maxX - 1 ? visible.maxX : .infinity
+    return min(max(x, from), max(from, to))
+  }
+
   /// How far inside an unfolded group its ends still count as beside it, so that a tab can be let go
   /// between two groups, which have next to no room between them.
   private static let groupEdge: CGFloat = 12

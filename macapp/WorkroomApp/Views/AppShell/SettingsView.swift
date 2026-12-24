@@ -951,8 +951,8 @@ private struct AppearanceSettingsPane: View {
       }
 
       Section("Tabs") {
-        // The title bar's tabs, also in the title bar's right-click menu. Off leaves only the open and new workroom
-        // buttons there; the sidebar's Open Tabs view still lists what's open.
+        // The title bar's tabs, also in the title bar's right-click menu. Off leaves only the title
+        // bar's buttons there; the sidebar's Open Tabs view still lists what's open.
         Toggle("Show tabs in the title bar", isOn: $showTitleBarTabs)
           .help(
             "Show a tab in the title bar for each open workroom, terminal and terminal group. Off "

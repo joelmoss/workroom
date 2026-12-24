@@ -260,14 +260,22 @@ final class TerminalsSection {
   /// A standalone terminal is titled by its terminal's name and starts in "New terminals open in";
   /// a group is titled and started as `TerminalGroup` says. Neither is ever unavailable: they need
   /// nothing but this Mac.
-  func target(for sid: SidebarID) -> TerminalTarget? {
+  func target(for sid: SidebarID) -> TerminalTarget? { target(for: sid, observingTitle: true) }
+
+  /// `target(for:)`. A reader that must not re-run as a standalone terminal's title or status
+  /// changes passes false for `observingTitle`, and gets the title as it is now.
+  func target(for sid: SidebarID, observingTitle: Bool) -> TerminalTarget? {
     guard let id = sid.targetID, let entry = rows.first(where: { $0.targetID == id }) else {
       return nil
     }
     switch entry {
     case .standalone:
+      let name =
+        observingTitle
+        ? terminalNames(of: id).first
+        : holders.elements.lazy.compactMap { $0.terminals.untrackedName(forTargetID: id) }.first
       return TerminalTarget(
-        id: id, title: terminalNames(of: id).first ?? Self.untitled,
+        id: id, title: name ?? Self.untitled,
         path: Self.newTerminalDirectory(), unavailability: nil)
     case .group(let group):
       return TerminalTarget(
@@ -347,7 +355,8 @@ protocol TerminalsSectionHolder: AnyObject {
   var terminals: TerminalPanes { get }
   /// The first half of moving this holder's terminals in `targetID` to `newID` in place: retags
   /// their sessions as `newID`'s, so a quit in between reattaches them there. False, with nothing
-  /// left retagged, when one can't be; `newID` is `targetID` to undo it.
+  /// left retagged, when one can't be. `newID` is `targetID` to undo it, which gives every tab its
+  /// own tag back whether or not the daemon answers.
   func retagTerminals(forTargetID targetID: TargetID, as newID: TargetID) async -> Bool
   /// The second half: hands this holder's terminals in `from` over to `newID`, keeping their
   /// shells, and puts `newID` wherever `from` was in this holder (selection, title-bar order,

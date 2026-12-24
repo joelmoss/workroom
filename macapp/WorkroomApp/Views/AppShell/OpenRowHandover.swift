@@ -82,16 +82,28 @@ extension OpenRowLift {
   }
 
   /// The Open row `source`'s drag from `surface` stands for: a pane's tab (a strip's tab or a
-  /// pane's title bar) is its tab row, a title-bar tab its workroom's row. Nil for any other.
+  /// pane's title bar) is its tab row, a title-bar tab or a name among the flat tabs its workroom's
+  /// row. Nil for any other.
   nonisolated static func item(
     for source: TerminalDragSource, from surface: TerminalDragSession.Surface
   ) -> OpenTabsItem? {
     switch (source, surface) {
     case (.terminal(let tab, let owner), .paneTabs), (.terminal(let tab, let owner), .flatTabs):
       return .tab(tab, in: owner)
-    case (.entry(let sid), .titleBar), (.entry(let sid), .groupTitleBar): return .workroom(sid)
+    case (.entry(let sid), .titleBar), (.entry(let sid), .groupTitleBar),
+      (.entry(let sid), .flatTabs):
+      return .workroom(sid)
     default: return nil
     }
+  }
+
+  /// `item(for:from:)`, but a standalone terminal's flat tab stands for its workroom's row too: the
+  /// only one it has.
+  private static func item(
+    for source: TerminalDragSource, from surface: TerminalDragSession.Surface, in store: AppStore
+  ) -> OpenTabsItem? {
+    if surface == .flatTabs, let whole = store.wholeFlatTab(source) { return .workroom(whole) }
+    return item(for: source, from: surface)
   }
 
   /// `source`'s drag from `surface`, which started outside the Open list, is at `screen`: once it
@@ -103,7 +115,7 @@ extension OpenRowLift {
     in store: AppStore
   ) {
     guard reflow == nil, store.sidebarView == .open, let window = store.hostWindow,
-      let item = Self.item(for: source, from: surface),
+      let item = Self.item(for: source, from: surface, in: store),
       // Cheap first, as this runs on every move of the drag: over the list at all.
       let (_, shown) = Self.listRow(.target(item.owner), in: store)
         ?? Self.listRow(Self.zone(of: item), in: store)

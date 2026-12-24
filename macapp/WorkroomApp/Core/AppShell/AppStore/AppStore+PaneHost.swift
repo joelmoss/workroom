@@ -18,7 +18,12 @@ extension AppStore: PaneHost {
     // focus as it mounts. Done first, so history records the new tab in the workroom it opened in.
     // The status bar and the ✦ popover don't activate their pane, and the popover's
     // first-responder restore that used to do it by accident is now ignored (#598).
-    focusWorkroomMemberFromSurface(target.id)
+    if onScreenTarget(forID: target.id) == nil, let sid = sidebarID(for: target.id) {
+      // From a flat tab of a workroom not on screen: its new tab starts only once it is shown.
+      applyLocation(target: sid, tab: nil, recordHistory: false)
+    } else {
+      focusWorkroomMemberFromSurface(target.id)
+    }
     return runCommand.startInvestigate(bannerState: bannerState, target: target, surface: surface)
   }
 

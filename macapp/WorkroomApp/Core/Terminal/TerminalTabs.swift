@@ -30,6 +30,9 @@ final class TerminalTabs {
   /// `id`'s record, observed per tab.
   func record(_ id: TerminalTab.ID) -> TerminalTab? { records[id] }
 
+  /// `id`'s record as it is now, without observing it.
+  func untrackedRecord(_ id: TerminalTab.ID) -> TerminalTab? { records.untracked(id) }
+
   /// The records of `ids`, in that order, skipping any that has gone.
   func records(_ ids: [TerminalTab.ID]) -> [TerminalTab] { records.records(ids) }
 

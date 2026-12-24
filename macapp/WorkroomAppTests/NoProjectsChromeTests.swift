@@ -113,10 +113,24 @@ final class NoProjectsChromeTests: XCTestCase {
     }
   }
 
+  /// Value: protects=the title bar's empty space takes a terminal let go there with no tabs in it
+  /// too, as while they are hidden; fails_when=the empty row has no height, so no drop is in it;
+  /// seam=WorkroomTabBar hosted, whose row `ownTerminalDropZones` measures.
+  func testTheTabRowKeepsItsHeightWithNoTabs() {
+    let store = AppStore()
+    store.projectStore.projects = []
+    var height: CGFloat = 0
+    _ = identifiers(rendering: store) { height = store.workroomTabRun?.bounds.height ?? 0 }
+    XCTAssertGreaterThanOrEqual(height, TabStripMetrics.chipHeight)
+  }
+
   /// Every accessibility identifier in the title bar's two halves, the workroom tab bar and the
   /// activity bar, hosted together off screen for `store`; with `selectedOnly`, only those of
   /// selected elements (the `.isSelected` trait `RailTabButton` takes from its selected look).
-  private func identifiers(rendering store: AppStore, selectedOnly: Bool = false) -> Set<String> {
+  /// `rendered` runs while it is still on screen.
+  private func identifiers(
+    rendering store: AppStore, selectedOnly: Bool = false, rendered: () -> Void = {}
+  ) -> Set<String> {
     let root = HStack(spacing: 0) {
       LeadingTitlebarBar()
       WorkroomTabBar(
@@ -156,6 +170,7 @@ final class NoProjectsChromeTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
       }
     }
+    rendered()
     return selectedOnly ? Self.identifiers(under: hosting, selectedOnly: true) : found
   }
 

@@ -297,6 +297,8 @@ struct WorkroomTabBar: View {
       // The HStack's own spacing before it makes up the rest of the gap.
       if let incomingRoom { Color.clear.frame(width: incomingRoom, height: 1) }
     }
+    // A tab's height with none to show too, or the title bar's empty space would take no drop.
+    .frame(minHeight: TabStripMetrics.chipHeight)
     // The row's own space and its view, so a drop from another window maps a screen point onto
     // these tabs (#444).
     .coordinateSpace(.named(Self.runSpace))

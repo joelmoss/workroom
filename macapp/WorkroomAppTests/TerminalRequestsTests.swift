@@ -385,6 +385,30 @@ final class TerminalRequestsTests: XCTestCase {
     XCTAssertEqual(madeGroups, [])
   }
 
+  /// Value: protects=a `new` whose standalone caller becomes a group's while it waits its turn opens
+  /// in that group, tagged as its; fails_when=it opens where the caller was, or keeps the tag of a
+  /// standalone terminal that has gone; seam=AppStore.showRequestedSession behind a queued regroup.
+  func testANewWhoseCallerJoinsAGroupMeanwhileOpensInIt() async throws {
+    let store = makeStore()
+    let standalone = section.addStandalone(after: nil)
+    let target = try XCTUnwrap(store.terminalTarget(forID: standalone))
+    let callerTab = store.terminals.addTab(for: target, sessionID: caller)
+    store.selectedTargetID = standalone.sidebarID
+    section.enqueueRegroup { [section] in _ = await section.convertToGroup(standalone) }
+    store.showRequestedSession(
+      created, label: nil, caller: callerTab.id, in: target, split: .right,
+      unplaced: { XCTFail("unplaced") })
+    await section.regroupsSettled()
+
+    let group = try XCTUnwrap(store.terminalTarget(forID: try XCTUnwrap(madeGroups.first)))
+    XCTAssertEqual(
+      store.terminals.tabs(for: group).map(\.terminal?.sessionID), [caller, created])
+    XCTAssertEqual(store.terminals.splitGroups(group.id).groups.count, 1, "beside the caller")
+    for session in [caller, created] {
+      XCTAssertEqual(retags.last { $0.0 == session }?.1, group.id.encoded)
+    }
+  }
+
   /// A request whose caller's tab has gone by its turn is never dropped: it is listed as
   /// detached.
   func testANewWhoseCallerHasGoneIsListedAsDetached() async throws {

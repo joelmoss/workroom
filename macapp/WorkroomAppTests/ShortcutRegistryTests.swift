@@ -258,6 +258,20 @@ final class ShortcutRegistryTests: XCTestCase {
     XCTAssertEqual(table.resolved[.newTerminal]?.displacedBy, .theme)
   }
 
+  /// Set in System Settings under the menu item's title before it was renamed (#1005).
+  func testAShortcutSetUnderAnItemsOldTitleIsKept() {
+    let table = ShortcutTable(
+      overrides: [:],
+      systemSettings: [
+        "Next Workroom Tab": .key("j", [.command, .control]),
+        "Previous Workroom": .key("k", [.command, .control]),
+      ])
+    XCTAssertEqual(
+      table.match(.key("j", [.command, .control])), ShortcutMatch(.nextWorkroomTab))
+    XCTAssertEqual(
+      table.match(.key("k", [.command, .control])), ShortcutMatch(.previousWorkroomTab))
+  }
+
   /// All Applications' App Shortcuts count even when Workroom has one of its own, which wins.
   func testSystemSettingsMergesTheAppsShortcutsOverAllApplications() {
     let merged = Shortcuts.mergeSystemSettings(

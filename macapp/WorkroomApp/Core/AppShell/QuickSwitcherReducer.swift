@@ -53,7 +53,8 @@ struct QuickSwitcherReducer: Equatable {
 
   enum Event: Equatable {
     /// A trigger keypress with no session live. `count` is the frozen item count.
-    case open(kind: QuickSwitcherKind, count: Int, reverse: Bool)
+    /// `startsOnCurrent`: the first item is where the user is, so the first press goes past it.
+    case open(kind: QuickSwitcherKind, count: Int, startsOnCurrent: Bool = true, reverse: Bool)
     /// Another trigger press, or ←/→.
     case step(reverse: Bool)
     /// The pointer moved onto a card. Ignored until `armHover` (D17).
@@ -106,15 +107,16 @@ struct QuickSwitcherReducer: Equatable {
 
   mutating func handle(_ event: Event) -> Effect {
     switch event {
-    case .open(let kind, let count, let reverse):
+    case .open(let kind, let count, let startsOnCurrent, let reverse):
       // Not a fresh session: an `open` arriving mid-session is another step (holding ⌥ and tapping Tab
       // again re-enters through the same monitor branch).
       if phase != .idle { return handle(.step(reverse: reverse)) }
       // Nothing to switch to — the monitor passes the key through instead, so ⌃Tab still reaches a TUI.
-      guard count > 1 else { return .none }
+      guard count > (startsOnCurrent ? 1 : 0) else { return .none }
       self.kind = kind
       self.count = count
-      cursor = Self.destination(from: 0, count: count, reverse: reverse)
+      cursor = QuickSwitcher.destination(
+        from: startsOnCurrent ? 0 : nil, count: count, reverse: reverse)
       hoverArmed = false
       phase = .pending
       return .armReveal

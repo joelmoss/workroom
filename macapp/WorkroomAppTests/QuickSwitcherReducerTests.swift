@@ -50,6 +50,21 @@ final class QuickSwitcherReducerTests: XCTestCase {
     XCTAssertEqual(r.phase, .idle)
   }
 
+  /// From a place not among the items, the first press lands on the first of them, though it is the
+  /// only one (#1005: ⌃Tab from a workroom still being created).
+  func testOpenFromOutsideTheItemsStartsAtTheFirst() {
+    for (count, reverse, cursor) in [(1, false, 0), (3, false, 0), (3, true, 2)] {
+      var r = QuickSwitcherReducer()
+      XCTAssertEqual(
+        r.handle(.open(kind: .panes, count: count, startsOnCurrent: false, reverse: reverse)),
+        .armReveal)
+      XCTAssertEqual(r.handle(.modifierReleased), .end(commit: cursor))
+    }
+    var empty = QuickSwitcherReducer()
+    XCTAssertEqual(
+      empty.handle(.open(kind: .panes, count: 0, startsOnCurrent: false, reverse: false)), .none)
+  }
+
   func testOpenMidSessionIsTreatedAsAStep() {
     var r = opened(count: 5)
     // Holding ⌥ and tapping Tab again re-enters the same monitor branch — it must advance, not restart.

@@ -302,6 +302,33 @@ final class UnnamedTerminalGroupTests: XCTestCase {
     XCTAssertEqual([tag(tab), tag(second)], [id.encoded, id.encoded])
   }
 
+  /// Value: protects=the same across two terminals: the first, not opened yet, has taken the new
+  /// group's tag when the daemon goes before the second's; fails_when=the undo asks the daemon, and
+  /// the first keeps the tag of a group that was never made, whose shell a later launch would end;
+  /// seam=TerminalsSection.groupStandalone; no_claim=that launch's sweep.
+  func testAGroupingTheDaemonStopsGivesTheFirstTerminalItsTagBack() async throws {
+    let store = makeStore()
+    let first = try standalone(store)
+    let second = try standalone(store)
+    let tab = try XCTUnwrap(tabs(store, first).first)
+    var answers = [SessionOwnership.notOwned]
+    store.terminals.sessionService = PersistentSessionService(
+      probe: { .unhealthy(reason: "isolated") },
+      ownership: { _ in answers.popLast() ?? .unreachable },
+      retag: { _, _ in false })
+
+    let group = await section.groupStandalone(
+      try XCTUnwrap(second.targetID), onto: try XCTUnwrap(first.targetID), named: "Pair")
+
+    XCTAssertNil(group)
+    XCTAssertTrue(answers.isEmpty, "the first was tagged before the daemon went")
+    XCTAssertEqual(rows, [first, second])
+    XCTAssertEqual(
+      store.terminals.surface(of: tab)?.attachment.metadata
+        .first { $0.key == SessionMetadataKey.workroom }?.value,
+      first.targetID?.encoded)
+  }
+
   /// ⌘D in a workroom splits in place, as it always has.
   func testSplittingAWorkroomIsUnchanged() async throws {
     let store = makeStore()

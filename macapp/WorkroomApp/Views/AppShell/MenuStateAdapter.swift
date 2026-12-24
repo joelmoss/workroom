@@ -31,6 +31,7 @@ struct MenuStateAdapter: ViewModifier {
     return
       content
       .modifier(RoomCommandStateValues(store: store))
+      .modifier(FlatTabValues(store: store, modal: modal))
       .modifier(
         MenuStateValues(
           // `workroomSelected`: while a setup script blocks the selected workroom's terminal,
@@ -118,6 +119,23 @@ struct MenuStateAdapter: ViewModifier {
   private var selectedRunCommandActive: Bool {
     guard let target = store.selectedTarget else { return false }
     return runCommand.isRunCommandRunning(for: target.id)
+  }
+}
+
+/// Publishes the title bar's tabs for the Go menu while flat tabs are on (#1005). Its own modifier, as
+/// it reads every target's layout.
+private struct FlatTabValues: ViewModifier {
+  let store: AppStore
+  let modal: Bool
+
+  func body(content: Content) -> some View {
+    let isFlat = store.showsFlatTabs
+    let ids: [UUID?]? = isFlat ? (modal ? [] : store.flatTabs().prefix(9).map(\.tabID)) : nil
+    let canSwitch = isFlat ? !modal && QuickSwitcher.canSwitchFlatPanes(in: store) : nil
+    return
+      content
+      .focusedSceneValue(\.flatTabIDs, ids)
+      .focusedSceneValue(\.canSwitchFlatPanes, canSwitch)
   }
 }
 

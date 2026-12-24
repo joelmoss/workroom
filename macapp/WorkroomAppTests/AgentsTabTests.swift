@@ -426,6 +426,28 @@ final class AgentsTabTests: XCTestCase {
     XCTAssertTrue(store.workroomSplits.isEmpty)
   }
 
+  /// Value: protects=a standalone Agents tab, which has no session, becomes a group in its place and
+  /// goes back to standalone when it is that group's only one; fails_when=either is refused for the
+  /// session it hasn't got, or the tab is lost; seam=TerminalsSection.convertToGroup / settleGroup
+  func testItBecomesAGroupInPlaceAndGoesBack() async throws {
+    let store = store()
+    store.showAgentsTab()
+    let before = try agentsTab(store)
+
+    let made = await section.convertToGroup(before.targetID)
+    let group = try XCTUnwrap(made)
+    XCTAssertEqual(try agentsTab(store).tabID, before.tabID)
+    XCTAssertEqual(try agentsTab(store).targetID, group)
+    XCTAssertFalse(section.contains(before.targetID))
+
+    section.settleGroup(group)
+    await section.regroupsSettled()
+    let back = try agentsTab(store)
+    XCTAssertEqual(back.tabID, before.tabID)
+    XCTAssertTrue(back.targetID.isStandaloneTerminal)
+    XCTAssertFalse(section.contains(group))
+  }
+
   /// Value: protects=a popped-out Agents tab is still its window's, so ⇧⌘A raises it there and
   /// opens no second; fails_when=the pop-out hides it from the window; seam=AppStore.showAgentsTab
   func testAPoppedOutAgentsTabIsStillTheWindowsOne() throws {

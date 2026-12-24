@@ -43,6 +43,13 @@ extension AppStore {
     // `allTabs`, popped-out panes included: one can't be handed over in place (`handOffTab`), so
     // nothing moves, and the regroup is refused rather than leave it under a target that goes.
     let tabs = terminals.allTabs(for: from).map(\.id)
+    if newID == targetID {
+      // An undo: every tab, whatever the daemon answers, which may be why the move stopped.
+      for tab in tabs {
+        await terminals.restoreSessionTag(ofTab: tab, inTarget: targetID, to: targetID.encoded)
+      }
+      return true
+    }
     guard tabs.allSatisfy({ !terminals.detachedTabIDs.contains($0) }) else { return false }
     var done: [TerminalTab.ID] = []
     for tab in tabs {
@@ -78,12 +85,13 @@ extension AppStore {
   }
 
   /// Puts `new` wherever `old` is in this window: the selection, the title-bar order (pinned first,
-  /// so the new tab takes the old one's place), the side-by-side splits, the expanded terminal rows
-  /// and the back/forward history.
+  /// so the new tab takes the old one's place, unless it has one of its own, which it keeps), the
+  /// side-by-side splits, the expanded terminal rows and the back/forward history.
   private func replaceTarget(_ old: SidebarID, with new: SidebarID) {
     guard let oldID = old.targetID, let newID = new.targetID else { return }
     let order = Self.orderedActiveTargets(
       persisted: workroomTabOrder, active: terminals.activeTargetIDs)
+    let joins = order.contains(newID)
     var replaced: [TargetID] = []
     for id in order where !replaced.contains(id == oldID ? newID : id) {
       replaced.append(id == oldID ? newID : id)
@@ -93,7 +101,7 @@ extension AppStore {
       removeWorkroomSplitMember(old)
       if selectedTargetID == old { withHistorySuppressed { selectedTargetID = new } }
     } else {
-      replacePane(old, with: new)
+      replacePane(old, with: new, takingItsPlace: !joins)
     }
     if expandedTerminalTargets.remove(oldID) != nil { expandedTerminalTargets.insert(newID) }
     foldedFlatGroups.remove(oldID)

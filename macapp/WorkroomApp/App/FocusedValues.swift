@@ -136,6 +136,19 @@ struct TerminalTabIDsKey: FocusedValueKey {
   typealias Value = [UUID?]
 }
 
+/// `TerminalTabIDsKey` for the whole window with flat tabs on, published by RootView: the selected
+/// workroom may show no terminals (one being created, or whose folder is gone) while other tabs are
+/// there to go to. Nil with grouped tabs.
+struct FlatTabIDsKey: FocusedValueKey {
+  typealias Value = [UUID?]
+}
+
+/// Whether ⌃Tab has anywhere to go with flat tabs on (`QuickSwitcher.canSwitchFlatPanes`): a
+/// workroom being created has a place among the tabs but no pane. Nil with grouped tabs.
+struct CanSwitchFlatPanesKey: FocusedValueKey {
+  typealias Value = Bool
+}
+
 /// The window's open workrooms' titles, in the bar's order, the first nine, for Go ▸ Workroom
 /// (#148). Empty while a modal is up.
 struct WorkroomTabTitlesKey: FocusedValueKey {
@@ -255,6 +268,14 @@ extension FocusedValues {
   var terminalTabIDs: [UUID?]? {
     get { self[TerminalTabIDsKey.self] }
     set { self[TerminalTabIDsKey.self] = newValue }
+  }
+  var flatTabIDs: [UUID?]? {
+    get { self[FlatTabIDsKey.self] }
+    set { self[FlatTabIDsKey.self] = newValue }
+  }
+  var canSwitchFlatPanes: Bool? {
+    get { self[CanSwitchFlatPanesKey.self] }
+    set { self[CanSwitchFlatPanesKey.self] = newValue }
   }
   var workroomTabTitles: [String]? {
     get { self[WorkroomTabTitlesKey.self] }

@@ -69,12 +69,14 @@ struct FlatTabBar: View {
       return frames.values.contains { $0.contains(point) }
     }
 
-    /// How far along the row `screenPoint` is, past its ends included. Nil well above or below it.
-    func along(_ screenPoint: CGPoint) -> CGFloat? {
+    /// How far along the row `screenPoint` is, past its ends included, but no further than what
+    /// shows of a row that is scrolled (`shown`): the tabs beyond are out of sight, or under the
+    /// buttons. Nil well above or below it.
+    func along(_ screenPoint: CGPoint, shown: CGRect) -> CGFloat? {
       guard let run, let point = inRow(screenPoint),
         (-10...run.bounds.height + 10).contains(point.y)
       else { return nil }
-      return point.x
+      return FlatTabReorder.reach(point.x, along: run.bounds, visible: shown)
     }
 
     private func inRow(_ screenPoint: CGPoint) -> CGPoint? {
@@ -178,6 +180,7 @@ struct FlatTabBar: View {
         TitleBarButtons()
       }
       .fixedSize()
+      .background { ViewAnchor { [store] in store.flatTabButtons = $0 } }
     }
     .animation(fold, value: splits.folded)
     .task(id: splits.folded) {
@@ -198,10 +201,6 @@ struct FlatTabBar: View {
     .background(WindowMovableController(movable: drag == nil && hovered == nil))
     .background(TitlebarContextMenu(isOverTab: { [places] in places.isOverTab($0) }))
     .task { await followsShowTitleBarTabs() }
-    // Turned on, or on as this bar takes over from the grouped one: groups already left fold now.
-    .onChange(of: store.tabGrouping.collapsesIdleGroups, initial: true) { _, collapses in
-      if collapses { store.foldIdleFlatGroups() }
-    }
     // The grouped bar's measurements would go on taking drops for tabs that aren't there.
     .onAppear {
       store.workroomTabFrames = [:]
@@ -263,9 +262,10 @@ struct FlatTabBar: View {
     .accessibilityLabel("Tabs")
     // Kept out of the drag's own state until one starts: a tab changes width with its program's
     // glyph, which must not re-run the bar.
-    .onPreferenceChange(FlatTabFrameKey.self) { [places, layout] frames in
+    .onPreferenceChange(FlatTabFrameKey.self) { [places, layout, store] frames in
       MainActor.assumeIsolated {
         places.frames = frames
+        store.flatTabFrames = frames
         layout.measured(frames.mapValues(\.width))
       }
     }
@@ -481,11 +481,16 @@ struct FlatTabBar: View {
       spacing: tabSpacing)
   }
 
+  /// How far along the row the pointer is, nil off the row (`Places.along`).
+  private var pointerAlongBar: CGFloat? {
+    places.along(NSEvent.mouseLocation, shown: store.flatTabsShown)
+  }
+
   /// Where in the bar `cell`, `item` or the group it leads, would go, let go where the pointer is.
   private func landing(
     of cell: FlatTabCell, _ item: FlatTabItem, widths: [FlatTabCell: CGFloat]
   ) -> FlatTabReorder.Landing? {
-    guard let x = places.along(NSEvent.mouseLocation) else { return nil }
+    guard let x = pointerAlongBar else { return nil }
     let shown = store.flatTabs()
     return FlatTabReorder(cell, in: shown.map(\.slot), splits: store.flatTabSplits(shown))?
       .landing(
@@ -510,7 +515,8 @@ struct FlatTabBar: View {
     var next = drag ?? Drag(cell: cell, widths: places.frames.mapValues(\.width), translation: 0)
     guard next.cell == cell, next.leaving == nil else { return }
     next.translation = value.translation.width
-    next.leftBar = leavesBar()
+    // Off the bar's own row it is somewhere else, whether or not that takes it.
+    next.leftBar = leavesBar() || pointerAlongBar == nil
     next.landing = next.leftBar ? nil : landing(of: cell, item, widths: next.widths)
     drag = next
   }
@@ -576,8 +582,13 @@ struct FlatTabBar: View {
     guard drag?.leaving == nil else { return }
     var last = drag ?? Drag(cell: cell, widths: places.frames.mapValues(\.width), translation: 0)
     paneDrag = nil
+    let back = reduceMotion ? nil : Animation.easeInOut(duration: 0.2)
     if dropped() {
       drag = nil
+      return
+    }
+    guard pointerAlongBar != nil else {
+      withAnimation(back) { drag = nil }
       return
     }
     // From the gesture's own last distance and where the pointer is now, which a fast drag's last
@@ -587,7 +598,6 @@ struct FlatTabBar: View {
     last.landing = landing(of: cell, item, widths: last.widths)
     let shown = store.flatTabs()
     let splits = store.flatTabSplits(shown)
-    let back = reduceMotion ? nil : Animation.easeInOut(duration: 0.2)
     switch last.landing {
     case .onto(.tab)?:
       // The user may be asked to name the group, so it doesn't wait there.

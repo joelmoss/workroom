@@ -50,6 +50,18 @@ final class FlatTabReorderTests: XCTestCase {
     return letters(reorder.preview(translation: distance, width: { _ in 100 }, spacing: 0).order)
   }
 
+  /// Under the buttons, a scrolled row's hidden tabs take no drop: the pointer counts as at the edge
+  /// of what shows. Past an end of the row that shows, it is as it is.
+  func testThePointerReachesNoTabScrolledOutOfSight() {
+    let row = CGRect(x: 0, y: 0, width: 1000, height: 24)
+    let middle = CGRect(x: 200, y: 0, width: 400, height: 24)
+    XCTAssertEqual(FlatTabReorder.reach(300, along: row, visible: middle), 300)
+    XCTAssertEqual(FlatTabReorder.reach(700, along: row, visible: middle), 600)
+    XCTAssertEqual(FlatTabReorder.reach(50, along: row, visible: middle), 200)
+    XCTAssertEqual(FlatTabReorder.reach(1200, along: row, visible: row), 1200)
+    XCTAssertEqual(FlatTabReorder.reach(-40, along: row, visible: row), -40)
+  }
+
   func testATabDraggedAlongTheBarPassesOthersAtTheirMiddles() throws {
     XCTAssertEqual(try dragged("A", by: 40, in: "ABC", splits()), "ABC")
     XCTAssertEqual(try dragged("A", by: 60, in: "ABC", splits()), "BAC")

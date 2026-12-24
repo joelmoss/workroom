@@ -27,6 +27,9 @@ final class TabGroupingSetting {
     }
   }
 
+  /// Whether groups off screen fold now: that setting, with flat tabs to fold.
+  var foldsIdleGroups: Bool { collapsesIdleGroups && !groupsByWorkroom }
+
   /// Undecided reads as grouped: only a test process gets this far without `decideAtLaunch`.
   init(
     groupsByWorkroom: Bool = Defaults[.groupTabsByWorkroom] ?? true,
