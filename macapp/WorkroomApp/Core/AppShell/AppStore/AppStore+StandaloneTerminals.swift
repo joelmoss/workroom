@@ -177,10 +177,10 @@ extension AppStore: TerminalsSectionHolder {
 
   /// Where this window's selection goes when the tabs in `closing` were the last of selected
   /// Terminals-section row `targetID`, and so the row goes: a standalone terminal closed, or a
-  /// group's last terminal. The previous place this window showed that is still live
+  /// group's last tab. The previous place this window showed that is still live
   /// (`previousLiveLocation`), else the nearest row above with terminals in this window, else the
   /// nearest below. nil leaves it to the fallback every target has (`selectFallbackWorkroomAfterEmpty`),
-  /// and so does a row that stays: moved, or a group another window still has terminals in.
+  /// and so does a row that stays: moved, or a group another window still has tabs in.
   /// Read before the close prunes the history and drops the row.
   func closeSuccessor(of targetID: TargetID, closing: Set<TerminalTab.ID>)
     -> (sid: SidebarID, tab: TerminalTab.ID?)?
@@ -188,7 +188,7 @@ extension AppStore: TerminalsSectionHolder {
     guard let sid = targetID.sidebarID, sid.isInTerminalsSection, targetID != .quickTerminal,
       selectedTargetID == sid, terminals.tabCount(forTargetID: targetID) == 0,
       terminals.handingOffTo == nil, !WindowRegistry.shared.isTerminating,
-      terminalsSection.contains(targetID), terminalsSection.terminalNames(of: targetID).isEmpty
+      terminalsSection.contains(targetID), !terminalsSection.isHeld(targetID)
     else { return nil }
     if let previous = previousLiveLocation(excluding: sid, closing: closing) {
       return (previous.target, previous.tab)
@@ -206,8 +206,7 @@ extension AppStore: TerminalsSectionHolder {
   /// too, or there would be no way back to it.
   func standaloneTabsRemoved(_ targetID: TargetID) {
     guard case .standalone = targetID, terminals.handingOffTo != targetID,
-      !WindowRegistry.shared.isTerminating, terminalsSection.terminalNames(of: targetID).isEmpty,
-      !terminalsSection.allHolders.contains(where: { $0.holdsTerminals(forTargetID: targetID) })
+      !WindowRegistry.shared.isTerminating, !terminalsSection.isHeld(targetID)
     else { return }
     terminalsSection.remove(targetID)
   }

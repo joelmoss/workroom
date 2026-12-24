@@ -164,6 +164,87 @@ final class TerminalGroupTests: XCTestCase {
     XCTAssertEqual(rows, [kept], "only the group no other window holds goes: \(sid)")
   }
 
+  @discardableResult
+  private func openDiff(in sid: SidebarID, of store: AppStore) throws -> TerminalTab.ID {
+    store.terminals.openDiffPreview(
+      DiffDescriptor(path: "A.md", change: .modified, source: .gitWorktree, isPreview: false),
+      for: try XCTUnwrap(store.target(for: sid)))
+  }
+
+  /// What was opened beside a group's terminals stays reachable once the last of them has closed,
+  /// and the group goes with it.
+  func testADiffKeepsItsGroupAfterTheLastTerminalCloses() async throws {
+    let store = makeStore()
+    let sid = try group(store)
+    let target = try XCTUnwrap(store.target(for: sid))
+    let terminal = try XCTUnwrap(store.terminals.focusedTab(for: target)?.id)
+    let diff = try openDiff(in: sid, of: store)
+
+    store.terminals.closeTab(terminal, for: target)
+    await section.regroupsSettled()
+    XCTAssertEqual(rows, [sid], "the diff's group is still listed")
+    XCTAssertEqual(store.selectedTargetID, sid)
+    XCTAssertEqual(store.terminals.focusedTab(for: target)?.id, diff)
+
+    store.terminals.closeTab(diff, for: target)
+    await section.regroupsSettled()
+    XCTAssertTrue(rows.isEmpty, "the group goes with the diff")
+    XCTAssertNil(store.liveSelection(sid, in: projects.projects))
+  }
+
+  /// An unnamed group down to a diff and no terminal stays; down to one terminal, the diff goes with
+  /// that terminal.
+  func testADiffInAnUnnamedGroupStaysReachable() async throws {
+    let store = makeStore()
+    let sid = try group(store)
+    store.newTerminalInSelectedTarget()
+    let target = try XCTUnwrap(store.target(for: sid))
+    let terminals = store.terminals.allTabs(for: target).map(\.id)
+    let diff = try openDiff(in: sid, of: store)
+    section.renameGroup(try XCTUnwrap(sid.targetID), to: "")
+
+    store.terminals.closeTab(terminals[0], for: target)
+    await section.regroupsSettled()
+    let alone = try XCTUnwrap(store.terminals.targetID(ofTab: diff))
+    XCTAssertTrue(alone.isStandaloneTerminal)
+    XCTAssertEqual(rows.map(\.targetID), [alone])
+    XCTAssertEqual(store.terminals.targetID(ofTab: terminals[1]), alone)
+
+    let other = try group(store)
+    let otherTarget = try XCTUnwrap(store.target(for: other))
+    let last = try XCTUnwrap(store.terminals.focusedTab(for: otherTarget)?.id)
+    let kept = try openDiff(in: other, of: store)
+    store.terminals.closeTab(last, for: otherTarget)
+    section.renameGroup(otherTarget.id, to: "")
+    section.settleGroup(otherTarget.id)
+    await section.regroupsSettled()
+    XCTAssertTrue(rows.contains(other))
+    XCTAssertEqual(store.terminals.targetID(ofTab: kept), otherTarget.id)
+  }
+
+  /// A window closing takes its files with it, so a group it had only a diff in goes.
+  func testClosingTheWindowHoldingAGroupsOnlyDiffDeletesIt() async throws {
+    let store = makeStore()
+    let sid = try XCTUnwrap(section.addGroup(named: "Ops").sidebarID)
+    try openDiff(in: sid, of: store)
+
+    await store.endStandaloneTerminalsOnClose()
+    await section.regroupsSettled()
+
+    XCTAssertTrue(rows.isEmpty)
+  }
+
+  func testTheLaunchPruneKeepsAGroupHoldingOnlyADiff() throws {
+    let store = makeStore()
+    let named = try XCTUnwrap(section.addGroup(named: "Ops").sidebarID)
+    let unnamed = try XCTUnwrap(section.addGroup(named: nil).sidebarID)
+    try openDiff(in: named, of: store)
+    try openDiff(in: unnamed, of: store)
+
+    XCTAssertEqual(section.pruneUnheld(), [])
+    XCTAssertEqual(Set(rows), [named, unnamed])
+  }
+
   func testAQuitsWindowTeardownKeepsTheGroup() async throws {
     let holder = makeStore()
     let sid = try group(holder)

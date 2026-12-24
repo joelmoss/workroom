@@ -135,29 +135,28 @@ final class TerminalsSection {
     holders.elements.first { $0 !== asker && $0.holdsTerminals(forTargetID: id) }
   }
 
-  /// Drops the rows nothing restored, and returns them. A standalone terminal is exactly one live
-  /// terminal, so a row no holder has (a crash that lost its window's layout) has nothing to show;
-  /// nor has a group none of whose terminals came back, named or not, since a group goes with its
-  /// last terminal. An unnamed group with one terminal back is settled as any such group is: that
-  /// terminal becomes standalone in its place (#659). Run once, at launch, after the saved windows are
-  /// restored. Does nothing while no window has registered, which would read every row as empty.
+  /// Whether any holder has a tab in `id`. A file or diff opened beside its terminals counts
+  /// (`terminalNames(of:)` leaves those out): a row that went before it would leave no way back to it.
+  func isHeld(_ id: TargetID) -> Bool {
+    holders.elements.contains { $0.holdsTerminals(forTargetID: id) }
+  }
+
+  /// Drops the rows nothing restored, and returns them: a standalone terminal's or a group's, named
+  /// or not, that no holder has a tab in (a crash that lost its window's layout) has nothing to show.
+  /// An unnamed group with one terminal back is settled as any such group is: that terminal becomes
+  /// standalone in its place (#659). Run once, at launch, after the saved windows are restored. Does
+  /// nothing while no window has registered, which would read every row as empty.
   @discardableResult
   func pruneUnheld() -> [TargetID] {
     guard !holders.elements.isEmpty else { return [] }
     var unheld: [TargetID] = []
     for entry in entries {
       let id = entry.targetID
-      switch entry {
-      case .standalone:
-        if !holders.elements.contains(where: { $0.holdsTerminals(forTargetID: id) }) {
-          unheld.append(id)
-        }
-      case .group(let group):
-        switch terminalNames(of: id).count {
-        case 0: unheld.append(id)
-        case 1 where group.name == nil: settleGroup(id)
-        default: break
-        }
+      if !isHeld(id) {
+        unheld.append(id)
+      } else if case .group(let group) = entry, group.name == nil, terminalNames(of: id).count == 1
+      {
+        settleGroup(id)
       }
     }
     for id in unheld { remove(id) }
@@ -344,8 +343,8 @@ protocol TerminalsSectionHolder: AnyObject {
   /// after `anchor` in turn, and returns the last row it listed (`anchor` when none): a group's
   /// delete, asked of every holder. A terminal that can't be moved stays in the group.
   func releaseTerminals(of group: TargetID, after anchor: TargetID) async -> TargetID
-  /// Whether this holder has a terminal in `targetID`, one popped out into a window of its own
-  /// included.
+  /// Whether this holder has a tab in `targetID`: a terminal, one popped out into a window of its own
+  /// included, or a file or diff opened beside one.
   func holdsTerminals(forTargetID targetID: TargetID) -> Bool
   /// Brings this holder forward and shows `targetID`'s terminal in it.
   func revealTerminals(forTargetID targetID: TargetID)
