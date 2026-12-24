@@ -13,12 +13,23 @@ enum FlatTabSlot: Hashable {
   case creating(TargetID)
 }
 
+extension TargetID {
+  /// Whether this target's flat tabs stand together after its name, which folds them away: every
+  /// target's but a standalone terminal, which is one tab, and a workroom with no name yet (#1005).
+  var groupsFlatTabs: Bool {
+    switch self {
+    case .root, .workroom, .terminalGroup: true
+    case .standalone, .creation: false
+    }
+  }
+}
+
 /// The order of every tab in a window with flat tabs on, whichever target each belongs to (#1005).
 ///
 /// Only an order. Each target's tabs, splits and focus stay its own (`TargetPanes`, ADR 0069), and
 /// this is brought in line with them on every read (`reconciled(with:)`): a tab it doesn't name
-/// goes after its target's last, a tab that has closed isn't shown, and split members and a terminal
-/// group's tabs sit together.
+/// goes after its target's last, a tab that has closed isn't shown, and split members and a target's
+/// tabs sit together.
 struct FlatTabOrder: Equatable {
   /// What a window holds of one target, in its grouped (workroom tab) order.
   struct Target {
@@ -36,7 +47,7 @@ struct FlatTabOrder: Equatable {
 
   var slots: [FlatTabSlot] = []
 
-  /// This order holding exactly what `targets` hold, with every split's and group's tabs together.
+  /// This order holding exactly what `targets` hold, with every split's and target's tabs together.
   func reconciled(with targets: [Target]) -> FlatTabOrder {
     var ownerOf: [TerminalTab.ID: Int] = [:]
     for (index, target) in targets.enumerated() {
@@ -91,8 +102,8 @@ struct FlatTabOrder: Equatable {
     return FlatTabOrder(slots: Self.gathered(result, targets: targets, ownerOf: ownerOf))
   }
 
-  /// `slots` with each terminal split's tabs in pane order as one run, then each terminal group's
-  /// tabs, and then the tabs of each workroom split's targets. Each keeps the runs before it whole,
+  /// `slots` with each terminal split's tabs in pane order as one run, then each target's tabs, and
+  /// then the tabs of each workroom split's targets. Each keeps the runs before it whole,
   /// since a terminal split's tabs are all one target's, and a target is in one workroom split.
   private static func gathered(
     _ slots: [FlatTabSlot], targets: [Target], ownerOf: [TerminalTab.ID: Int]
@@ -106,7 +117,7 @@ struct FlatTabOrder: Equatable {
       }
     }
     slots = gathered(slots) { slot in
-      if let id = target(of: slot), case .terminalGroup = id { id } else { nil }
+      target(of: slot).flatMap { $0.groupsFlatTabs ? $0 : nil }
     }
     guard targets.contains(where: { $0.workroomSplit != nil }) else { return slots }
     let splitOf = Dictionary(

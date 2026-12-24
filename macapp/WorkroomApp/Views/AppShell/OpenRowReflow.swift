@@ -41,8 +41,9 @@ struct OpenRowShape: Equatable {
 /// row under one, starts that workroom's tabs.
 ///
 /// With flat tabs on and no grouping (`isFlat`, #1005) every row is one tab of the title bar's, and
-/// a lifted one lands between any two of them: a reorder, never a move into the workroom around it.
-/// Another target's row's middle half is onto it (`liftedY`), which moves the terminal there.
+/// a lifted one's gap goes only where the bar lets the tab: among its own workroom's, or, for a
+/// standalone terminal, between whole workrooms. Another target's row's middle half is onto it
+/// (`liftedY`), which moves the terminal there.
 ///
 /// A drag that started outside the list (a strip or title-bar tab) lifts its row as it comes over
 /// the list; a tab whose workroom is folded is in `items` as a placeholder, which `measured`, the
@@ -124,7 +125,7 @@ struct OpenRowReflow: Equatable {
     let owner = dragged.owner
     switch dragged {
     case _ where isFlat:
-      domain = items
+      domain = dragged.isTab ? items.filter { $0.owner == owner } : items
       hidden = []
       self.leavesWorkroom = false
       self.joinable = []
@@ -202,6 +203,14 @@ struct OpenRowReflow: Equatable {
   var movedIndex: Int? {
     guard case .among(let index) = landing, index != origin else { return nil }
     return index
+  }
+
+  /// `movedIndex` among all the bar's tabs, for a flat list, where a workroom's stand together.
+  var movedFlatIndex: Int? {
+    guard isFlat, let index = movedIndex, let first = items.firstIndex(of: domain[0]) else {
+      return nil
+    }
+    return first + index
   }
 
   /// A lifted row of a grouped list let go now: the title-bar tabs it moves, and where they go,
@@ -289,7 +298,7 @@ struct OpenRowReflow: Equatable {
     case .among(let landing):
       var leads = others
       leads.insert(dragged, at: min(landing, leads.count))
-      if isFlat { return leads }
+      if !liftsTab, isFlat { return leads }
       if !liftsTab {
         // Each lead with the rows it heads: its block's, or, under a header, its workroom's.
         let inUnits = Set(leads.map(unit(of:)))
@@ -355,14 +364,7 @@ struct OpenRowReflow: Equatable {
     }
     if holds { return }
     if isFlat {
-      let row = Int((y / pitch).rounded(.down))
-      guard y >= 0, order.indices.contains(row) else {
-        landing = .among(y < 0 ? 0 : others.count)
-        return
-      }
-      guard let index = others.firstIndex(of: order[row]) else { return }
-      landing = .among(y / pitch - CGFloat(row) < 0.5 ? index : index + 1)
-      return
+      return flatPointer(at: y, pitch: pitch)
     }
     if liftsTab {
       return tabPointer(at: y, pitch: pitch)
@@ -388,6 +390,35 @@ struct OpenRowReflow: Equatable {
     // row's middle, where a drop is onto it, and the row would slide away from under the pointer.
     let fraction = (y - CGFloat(unit.top) * pitch) / pitch
     landing = .among(fraction < 0.5 ? index : index + 1)
+  }
+
+  /// `pointer(at:)` in a flat list.
+  private mutating func flatPointer(at y: CGFloat, pitch: CGFloat) {
+    let row = Int((y / pitch).rounded(.down))
+    guard y >= 0, order.indices.contains(row) else {
+      landing = .among(y < 0 ? 0 : others.count)
+      return
+    }
+    guard order[row] != dragged else { return }
+    let owner = order[row].owner
+    if owner == dragged.owner {
+      guard let index = others.firstIndex(of: order[row]) else { return }
+      landing = .among(y / pitch - CGFloat(row) < 0.5 ? index : index + 1)
+      return
+    }
+    guard let first = order.firstIndex(where: { $0.owner == owner }),
+      let last = order.lastIndex(where: { $0.owner == owner })
+    else { return }
+    if liftsTab {
+      // Past its own workroom's tabs: the end of them nearest the pointer.
+      let own = order.firstIndex { $0.owner == dragged.owner } ?? 0
+      landing = .among(first < own ? 0 : others.count)
+      return
+    }
+    // Before or after all of another workroom's, by which half of them the pointer is over.
+    guard let index = others.firstIndex(of: order[first]) else { return }
+    let middle = CGFloat(first + last + 1) / 2 * pitch
+    landing = .among(y < middle ? index : index + last - first + 1)
   }
 
   /// `pointer(at:)` for a lifted tab.

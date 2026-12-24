@@ -305,8 +305,8 @@ extension Defaults.Keys {
   /// through `TabGroupingSetting`. Nil only until the first launch decides (`decideAtLaunch`): off
   /// for a new install, on for one that has run before.
   static let groupTabsByWorkroom = Key<Bool?>("groupTabsByWorkroom", suite: .app)
-  /// Whether leaving a terminal group folds its flat tabs behind its name (#1005): Settings ▸
-  /// Appearance, held by `TabGroupingSetting`. Off, a group stays as the user last had it.
+  /// Whether leaving a workroom or terminal group folds its flat tabs behind its name (#1005):
+  /// Settings ▸ Appearance, held by `TabGroupingSetting`. Off, each stays as the user last had it.
   static let collapseIdleTerminalGroups = Key<Bool>(
     "collapseIdleTerminalGroups", default: false, suite: .app)
 

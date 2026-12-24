@@ -42,7 +42,7 @@ final class FlatTabsUITests: XCTestCase {
       == .completed
   }
 
-  /// The tabs left to right. A query lists those on a terminal group's tray after all the others.
+  /// The tabs left to right. A query lists those that follow a name after all the others.
   private func inOrder(_ bar: XCUIElementQuery) -> [XCUIElement] {
     bar.allElementsBoundByIndex.map { ($0, $0.frame.minX) }.sorted { $0.1 < $1.1 }.map(\.0)
   }
@@ -138,28 +138,79 @@ final class FlatTabsUITests: XCTestCase {
   }
 
   /// "+" opens a terminal in the selected workroom, beside its others, and a tab dragged along the
-  /// bar lands where it is let go, still its workroom's.
+  /// bar lands where it is let go among them, and no further than their end.
   func testANewTerminalAndADragAlongTheBar() {
     let app = launch(
       frame: "{{0, 40}, {1500, 800}}",
-      ["-WorkroomUITestWorkroomCount", "3", "-WorkroomUITestStandaloneTerminals", "1"])
+      [
+        "-WorkroomUITestWorkroomCount", "3", "-WorkroomUITestTerminalTabs", "2",
+        "-WorkroomUITestStandaloneTerminals", "1",
+      ])
     let bar = tabs(app)
-    XCTAssertTrue(wait { bar.count == 4 }, names(bar))
+    XCTAssertTrue(wait { bar.count == 5 }, names(bar))
     element(app, "NewTerminal").click()
     leaveBar(app)
-    XCTAssertTrue(wait { bar.count == 5 }, names(bar))
-    XCTAssertTrue(bar.element(boundBy: 1).isSelected, "after its workroom's last tab")
-    let label = bar.element(boundBy: 1).label
+    XCTAssertTrue(wait { bar.count == 6 }, names(bar))
+    func selected() -> Int? { inOrder(bar).firstIndex { $0.isSelected } }
+    let start = selected() ?? -1
+    XCTAssertGreaterThanOrEqual(start, 2, "after its workroom's last tab")
+    let label = inOrder(bar)[start].label
     shoot(app, "flat-mixed")
 
-    let from = bar.element(boundBy: 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    let to = bar.element(boundBy: 3).coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
-    from.click(
-      forDuration: 0.3, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
-    leaveBar(app)
-    XCTAssertTrue(wait { bar.element(boundBy: 3).isSelected }, "it moved two places")
-    XCTAssertEqual(bar.element(boundBy: 3).label, label, "and is its own workroom's still")
+    func drag(_ index: Int, to target: Int, at x: CGFloat) {
+      let tabs = inOrder(bar)
+      tabs[index].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click(
+        forDuration: 0.3,
+        thenDragTo: tabs[target].coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)),
+        withVelocity: .slow, thenHoldForDuration: 0.3)
+      leaveBar(app)
+    }
+    drag(start, to: start - 2, at: 0.1)
+    XCTAssertTrue(wait { selected() == start - 2 }, "first of its workroom's: \(names(bar))")
+    XCTAssertEqual(inOrder(bar)[start - 2].label, label, "and is its own workroom's still")
     shoot(app, "flat-dragged")
+    drag(start - 2, to: 5, at: 0.9)
+    XCTAssertTrue(wait { selected() == start }, "no further than their end: \(names(bar))")
+  }
+
+  /// A workroom's name folds its tabs away, says how many there are, and drags the workroom.
+  func testAWorkroomFoldsByItsNameAndMovesWhole() {
+    let app = launch(
+      frame: "{{0, 40}, {1500, 800}}",
+      [
+        "-WorkroomUITestWorkroomCount", "3", "-WorkroomUITestTerminalTabs", "3",
+        "-WorkroomUITestStandaloneTerminals", "1", "-WorkroomUITestAppearance", "dark",
+      ])
+    let bar = tabs(app)
+    let first = element(app, "flatTab.group.uitest-room")
+    let second = element(app, "flatTab.group.uitest-room-2")
+    XCTAssertTrue(first.waitForExistence(timeout: 10))
+    XCTAssertTrue(wait { bar.count == 6 }, names(bar))
+    XCTAssertTrue(first.label.contains("workroom, 3 tabs"), first.label)
+    XCTAssertEqual(first.value as? String, "expanded")
+    shoot(app, "workrooms-unfolded")
+
+    func click(_ name: XCUIElement) {
+      name.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+      leaveBar(app)
+    }
+    click(second)
+    XCTAssertTrue(wait { bar.count == 5 && second.value as? String == "collapsed" }, names(bar))
+    click(first)
+    XCTAssertTrue(wait { bar.count == 2 && first.isSelected }, names(bar))
+    XCTAssertTrue(first.label.contains("showing"), first.label)
+    shoot(app, "workrooms-folded")
+
+    XCTAssertLessThan(first.frame.minX, second.frame.minX)
+    first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click(
+      forDuration: 0.3,
+      thenDragTo: second.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)),
+      withVelocity: .slow, thenHoldForDuration: 0.3)
+    leaveBar(app)
+    XCTAssertTrue(wait { first.frame.minX > second.frame.minX }, "it moved past the other")
+    click(first)
+    XCTAssertTrue(wait { bar.count == 5 }, names(bar))
+    shoot(app, "workrooms-moved")
   }
 
   /// Side by side workrooms have no strips either, their tabs together in the bar, and the setting
@@ -381,8 +432,8 @@ final class FlatTabsUITests: XCTestCase {
     shoot(app, "groups-idle")
   }
 
-  /// Settings ▸ Appearance ▸ Collapse terminal groups you're not in: turning it on folds them at
-  /// once, and from then on one unfolds as you go to it and folds as you leave.
+  /// Settings ▸ Appearance ▸ Collapse workrooms and groups you're not in: turning it on folds them
+  /// at once, and from then on one unfolds as you go to it and folds as you leave.
   func testGroupsYouAreNotInCollapseWithTheSettingOn() {
     let app = launch(
       frame: "{{0, 40}, {1500, 800}}",
@@ -432,6 +483,8 @@ final class FlatTabsUITests: XCTestCase {
 
     app.typeKey("\(inOps)", modifierFlags: .command)
     XCTAssertTrue(wait { state(ops) == "expanded" && state(dev) == "collapsed" }, "in Ops")
+    XCTAssertEqual(
+      state(element(app, "flatTab.group.uitest-room")), "collapsed", "the workroom too")
     shoot(app, "groups-auto")
     app.typeKey("\(inDev)", modifierFlags: .command)
     XCTAssertTrue(wait { state(ops) == "collapsed" && state(dev) == "expanded" }, "in Dev")

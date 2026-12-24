@@ -28,8 +28,9 @@ extension OpenRowLift {
     guard let reflow = reflow(for: store), isOverList(screen) else { return false }
     switch reflow.dragged {
     case _ where reflow.isFlat:
-      // A flat tab's place in the title bar, whichever workroom's tabs it is among.
-      guard let index = reflow.movedIndex, let slot = store.flatTabSlot(of: reflow.dragged) else {
+      // A flat tab's place in the title bar.
+      guard let index = reflow.movedFlatIndex, let slot = store.flatTabSlot(of: reflow.dragged)
+      else {
         cancel()
         return true
       }

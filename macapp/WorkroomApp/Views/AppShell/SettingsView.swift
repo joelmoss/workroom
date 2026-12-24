@@ -969,7 +969,7 @@ private struct AppearanceSettingsPane: View {
           )
           .accessibilityIdentifier("settings.control.groupTabsByWorkroom")
 
-        // Only a group's flat tabs fold: with grouped tabs it is one tab already. A disabled switch
+        // Only flat tabs fold: with grouped tabs each target is one tab already. A disabled switch
         // that is on looks much like one in use, so it shows off then, says why, and keeps the choice.
         let grouped = tabGrouping.groupsByWorkroom
         Toggle(
@@ -977,14 +977,15 @@ private struct AppearanceSettingsPane: View {
             get: { !grouped && tabGrouping.collapsesIdleGroups },
             set: { tabGrouping.collapsesIdleGroups = $0 })
         ) {
-          Text("Collapse terminal groups you're not in")
+          Text("Collapse workrooms and groups you're not in")
             .foregroundStyle(grouped ? .secondary : .primary)
           if grouped { Text("Only when Group tabs by workroom is off.") }
         }
         .disabled(grouped)
         .help(
-          "With every tab in one row, fold a terminal group's tabs behind its name when you go to a "
-            + "tab outside it. Going back shows them again. Needs Group tabs by workroom off."
+          "With every tab in one row, fold a workroom's or terminal group's tabs behind its name when "
+            + "you go to a tab outside it. Going back shows them again. Needs Group tabs by workroom "
+            + "off."
         )
         .accessibilityIdentifier("settings.control.collapseIdleTerminalGroups")
       }

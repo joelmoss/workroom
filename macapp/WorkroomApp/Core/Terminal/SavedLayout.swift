@@ -631,7 +631,7 @@ struct WindowSession: Codable, Hashable, Sendable {
   /// `targets`. Written only by a window that has shown flat tabs; without it they start from the
   /// grouped order. Additive: an older build ignores it.
   var flatTabs: [FlatTabReference]?
-  /// `AppStore.foldedFlatGroups` — which terminal groups' flat tabs are folded behind their name.
+  /// `AppStore.foldedFlatGroups` — which targets' flat tabs are folded behind their name.
   /// Additive too.
   var foldedFlatGroups: [String]?
 

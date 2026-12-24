@@ -4,18 +4,19 @@ import WorkroomDomain
 /// Something drawn in the title bar's row of flat tabs (#1005).
 enum FlatTabCell: Hashable {
   case tab(FlatTabSlot)
-  /// A terminal group's name, which leads its tabs, or stands for them while it is folded.
+  /// A workroom's, project root's or terminal group's name, which leads its tabs, or stands for them
+  /// while it is folded.
   case group(TargetID)
 }
 
 /// Which of a window's flat tabs stay together (#1005): each split, numbered apart from the others,
-/// and each terminal group.
+/// and each group, which is the tabs of one target (`TargetID.groupsFlatTabs`).
 struct FlatTabSplits: Equatable {
   /// Tabs split together within their workroom.
   var terminal: [FlatTabSlot: Int] = [:]
   /// Tabs of the workrooms shown side by side: every tab of each, whether or not it is on screen.
   var workroom: [FlatTabSlot: Int] = [:]
-  /// Tabs of a terminal group, by its target.
+  /// Tabs that follow their target's name, by that target.
   var group: [FlatTabSlot: TargetID] = [:]
   /// The groups whose tabs are folded away behind their name.
   var folded: Set<TargetID> = []
@@ -36,12 +37,12 @@ struct FlatTabSplits: Equatable {
   }
 }
 
-/// How one flat tab, or a terminal group by its name, moves along the title bar (#1005). The bar's
-/// drag, its preview, VoiceOver's moves and the sidebar's drag all ask this, so none of them can
-/// break a split or a group:
+/// How one flat tab, or a target's group of them by its name, moves along the title bar (#1005). The
+/// bar's drag, its preview, VoiceOver's moves and the sidebar's drag all ask this, so none of them
+/// can break a split or a group:
 ///
 /// - A tab in a terminal split takes the split with it, in pane order.
-/// - A terminal group's tab moves within the group and never out of it. Its name takes them all.
+/// - A group's tab moves within the group and never out of it. Its name takes them all.
 /// - A tab or group of a workroom split moves within the split's run of tabs; taken past the run's
 ///   edge, it moves the whole run, whose own order stays. A group's tab stays in its group there too.
 /// - Nothing else lands inside a split or a group.
@@ -81,7 +82,7 @@ struct FlatTabReorder {
 
   /// From the whole bar down to the pieces beside the moving one.
   private let levels: [Level]
-  /// The outermost level the moving piece can change: past a terminal group, none.
+  /// The outermost level the moving piece can change: past a group, none.
   private let reach: Int
   private let folded: Set<TargetID>
 

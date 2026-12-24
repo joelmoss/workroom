@@ -91,7 +91,7 @@ You can also right-click a workroom in the sidebar and choose **Open (split righ
 | Go back and forward through where you have been | <kbd>⌘[</kbd> and <kbd>⌘]</kbd> |
 | Jump to a terminal that needs you | <kbd>⇧⌘M</kbd> (see [Notifications](notifications.md)) |
 
-Open workrooms also appear as tabs in a bar across the top of the window. Drag a tab to reorder it. Nightly only. A new install shows [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row) there instead, each naming its workroom.
+Open workrooms also appear as tabs in a bar across the top of the window. Drag a tab to reorder it. Nightly only. A new install shows [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row) there instead, with each workroom's tabs after its name.
 
 ### The workroom switcher
 
