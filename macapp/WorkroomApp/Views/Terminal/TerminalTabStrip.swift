@@ -1090,9 +1090,10 @@ struct MarkdownModeSwitch: View {
 /// tooltip's tracking area is installed (a bare `.help` without any hover tracking can silently fail to
 /// show).
 ///
-/// Takes the group's inherited `ToolbarIconButtonStyle` and glyph size rather than styling itself: it
-/// used to be `.plain` with its own 8pt horizontal padding, so it was the one control in the header
-/// whose well was a different size and shape from its neighbours'.
+/// Takes the group's inherited `ToolbarIconButtonStyle` rather than styling itself: it used to be
+/// `.plain` with its own 8pt horizontal padding, so it was the one control in the header whose well was
+/// a different size and shape from its neighbours'. Its glyph is one size in every bar: the symbol is
+/// wider than the rest, so at a workroom title bar's 13pt it dwarfs them.
 struct CloseWorkroomPaneButton: View {
   /// What the pane is: "workroom", "terminal" or "terminal group", or "pane" for one of a target's
   /// own split.
@@ -1106,6 +1107,7 @@ struct CloseWorkroomPaneButton: View {
       // `pip.exit` (a pane with an arrow leaving its corner) reads as "pop this workroom out of the
       // split", not "close the workroom" — the ✕ was ambiguous (issue #110).
       Image(systemName: "pip.exit")
+        .font(.system(size: PaneTitleBarMetrics.glyph))
         .foregroundStyle(hovering ? .primary : .secondary)
     }
     .onHover { hovering = $0 }

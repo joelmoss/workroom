@@ -655,7 +655,7 @@ private struct WorkroomPaneTitleBar: View {
             identifier: "workroom.pane.closeAll", action: onCloseAll)
         }
         if controls.removeFromSplit {
-          TitlebarDivider()
+          if controls.run || controls.closeAll { TitlebarDivider() }
           CloseWorkroomPaneButton(noun: paneNoun, action: onClose)
         }
       }
