@@ -3131,12 +3131,20 @@ final class AppStore: ObservableObject {
     terminals.splitFocusedPane(for: target, edge: .top)
   }
 
-  /// Move keyboard focus to the adjacent pane in a split (⌃⌘arrows). Returns whether focus moved, so
-  /// the key monitor passes the event through to the terminal when there's no pane that way.
+  /// Move keyboard focus to the adjacent pane in a split (⌃⌘arrows): the target's own, else the
+  /// window's, whose panes are targets side by side. Returns whether focus moved, so the key monitor
+  /// passes the event through to the terminal when there's no pane that way.
   @discardableResult
   func focusPane(_ direction: PaneDirection) -> Bool {
     guard let target = selectedTarget else { return false }
-    return terminals.focusAdjacentPane(direction, for: target)
+    if terminals.focusAdjacentPane(direction, for: target) { return true }
+    guard let selected = selectedTargetID,
+      let next = PaneTreeLayout.adjacentPane(
+        to: selected, direction: direction, in: visibleWorkroomLayout(for: selected)),
+      let nextID = next.targetID
+    else { return false }
+    focusWorkroomMemberFromSurface(nextID)
+    return selectedTargetID == next
   }
 
   // MARK: Sidebar terminal subtree (issue #30)

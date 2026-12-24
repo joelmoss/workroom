@@ -188,10 +188,10 @@ final class TerminalGroupFollowsFocusTests: XCTestCase {
     XCTAssertEqual(provider.logRoots.count, reads, "focus within one repository reads no log")
   }
 
-  /// Value: protects=⌘D on a standalone terminal keeping the inspector on its folder through the
-  /// conversion to a group (story 7); fails_when=the new group has nothing to inspect, leaves the
-  /// focused pane's folder, or empties History mid-conversion (the selection moves before the
-  /// terminals do), so it re-reads the log; why_new=#806; seam=AppStore over a shared section;
+  /// Value: protects=⌘D on a standalone terminal keeping the inspector on its folder in the one it
+  /// opens beside it (story 7); fails_when=the new one has nothing to inspect, opens in another
+  /// folder, or empties History on the way (it is selected before it has a terminal), so it
+  /// re-reads the log; why_new=#806; seam=AppStore over a shared section;
   /// no_claim=the panels' rendering
   func testSplittingAStandaloneTerminalKeepsFollowingItsFolder() async throws {
     let store = makeStore()
@@ -206,26 +206,25 @@ final class TerminalGroupFollowsFocusTests: XCTestCase {
     store.splitFocusedRight()
     await settle(store)
 
-    guard case .terminalGroup = store.selectedTargetID else {
-      return XCTFail("\(String(describing: store.selectedTargetID)) is not a group")
-    }
-    let group = try XCTUnwrap(store.selectedTarget)
-    XCTAssertNotEqual(store.terminals.focusedTab(for: group)?.id, tab.id, "the new pane is focused")
+    let beside = try XCTUnwrap(store.selectedTarget)
+    XCTAssertTrue(beside.id.isStandaloneTerminal, "\(beside.id)")
+    XCTAssertNotEqual(beside.id, standalone.id, "the new terminal is focused")
     XCTAssertEqual(followed(store)?.folder, root + "/src", "it opened in the split one's folder")
     XCTAssertEqual(followed(store)?.repository?.root, root)
 
-    store.terminals.select(tab.id, for: group)
+    XCTAssertTrue(store.focusPane(.left))
     await settle(store)
+    XCTAssertEqual(store.selectedTarget?.id, standalone.id)
     XCTAssertEqual(followed(store)?.folder, root + "/src")
     XCTAssertEqual(provider.logRoots.count, reads, "the same repository reads no log")
 
-    // The split's panes: a click (`focus`) and the keyboard (`focusAdjacentPane`) move focus.
-    let pane = try XCTUnwrap(store.terminals.tabs(for: group).first { $0.id != tab.id })
+    // The two panes: a click (`select`) and the keyboard (`focusPane`) move focus.
+    let pane = try XCTUnwrap(store.terminals.tabs(for: beside).first)
     let other = repo("other")
-    store.terminals.focus(pane.id, for: group)
+    store.terminals.select(pane.id, for: beside)
     try await cd(store, pane, other)
     XCTAssertEqual(followed(store)?.repository?.root, other, "a click into the other pane")
-    XCTAssertTrue(store.terminals.focusAdjacentPane(.left, for: group))
+    XCTAssertTrue(store.focusPane(.left))
     await settle(store)
     XCTAssertEqual(followed(store)?.repository?.root, root, "the keyboard back to the first")
     XCTAssertEqual(provider.logRoots.last, root)
@@ -340,7 +339,9 @@ final class TerminalGroupFollowsFocusTests: XCTestCase {
     let kept = try XCTUnwrap(store.terminals.tabs(for: standalone).first)
     let one = repo("one")
     try await cd(store, kept, one)
-    store.splitFocusedRight()
+    let converted = await store.terminalsSection.convertToGroup(standalone.id)
+    store.terminals.splitFocusedPane(
+      for: try XCTUnwrap(store.terminalTarget(forID: try XCTUnwrap(converted))), edge: .right)
     await settle(store)
     let group = try XCTUnwrap(store.selectedTarget)
     guard case .terminalGroup = group.id else { return XCTFail("\(group.id) is not a group") }

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import WorkroomDomain
 
 /// Standalone terminals in a window (ADR 0077): opening one, and its row going when its terminal
@@ -124,6 +124,28 @@ extension AppStore: TerminalsSectionHolder {
     guard let target = makeStandaloneTarget() else { return }
     terminals.addTab(for: target)
     refreshSelectionHasTabs()
+  }
+
+  /// A split in a standalone terminal (⌘D, ⌘⇧D, a pane's or tab's split): a new standalone terminal
+  /// in its folder, shown on that side of it in a split of the window. No group is made (ADR 0077).
+  /// One the window has no room for opens nothing, and beeps.
+  func splitStandalone(_ tabID: TerminalTab.ID, on edge: PaneEdge, in id: TargetID) {
+    guard let anchor = id.sidebarID, let split = target(for: anchor) else { return }
+    let folder = terminals.tab(tabID, for: split)?.terminal?.cwd
+    let new = terminalsSection.addStandalone(after: id)
+    let slot = workroomPaneRect(for: anchor)
+    guard let sid = new.sidebarID, let target = target(for: sid),
+      canInsertWorkroomSplit(sid, beside: anchor, edge: edge, destinationRect: slot)
+    else {
+      terminalsSection.remove(new)
+      NSSound.beep()
+      return
+    }
+    // Its tab first: selected with none, it would empty the inspector and make it load again.
+    terminals.addTab(for: target, cwd: folder)
+    insertWorkroomSplit(sid, beside: anchor, edge: edge, destinationRect: slot)
+    refreshSelectionHasTabs()
+    markSessionDirty()
   }
 
   /// Another app supplied a folder or a program the user just approved. Recheck the owner in

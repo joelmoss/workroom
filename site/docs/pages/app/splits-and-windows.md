@@ -27,7 +27,7 @@ The new pane opens next to the focused one, with a new terminal in it. To take a
 
 ## Move focus between panes
 
-Click a pane to focus it. From the keyboard, use <kbd>⌃⌘←</kbd>, <kbd>⌃⌘→</kbd>, <kbd>⌃⌘↑</kbd> and <kbd>⌃⌘↓</kbd>. At the edge of a split they wrap around to the pane on the far side.
+Click a pane to focus it. From the keyboard, use <kbd>⌃⌘←</kbd>, <kbd>⌃⌘→</kbd>, <kbd>⌃⌘↑</kbd> and <kbd>⌃⌘↓</kbd>. At the edge of a split they wrap around to the pane on the far side. In Nightly they also move between workrooms and terminals shown side by side, when the one you are in has no pane of its own that way.
 
 <kbd>⌃Tab</kbd> flips to the pane you used last. See [Terminals and tabs](terminals-and-tabs.md#tabs).
 
@@ -46,7 +46,7 @@ To take a workroom out of the split, right-click its title bar and choose **Remo
 
 ## Splits with every tab in one row {nightly}
 
-With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row), the tabs of a split always sit next to each other in the title bar, and so do all the tabs of workrooms shown side by side. They have no line round them.
+With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row), the tabs of a split always sit next to each other in the title bar, and so do all the tabs of workrooms shown side by side.
 
 - Drag a tab onto its own workroom's panes to split them. A band shows where it will land.
 - Drag a tab onto another workroom's panes to show the two workrooms side by side. The terminal stays in its own workroom.

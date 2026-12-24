@@ -370,8 +370,10 @@ final class FollowedResolveCostTests: XCTestCase {
     let a = repo("a")
     let b = repo("b")
     try await cd(store, tab, a)
-    // Split: the standalone terminal becomes a group of two panes, the new one focused.
-    store.splitFocusedRight()
+    // The standalone terminal becomes a group of two panes, the new one focused.
+    let converted = await section.convertToGroup(try XCTUnwrap(store.selectedTarget).id)
+    store.terminals.splitFocusedPane(
+      for: try XCTUnwrap(store.terminalTarget(forID: try XCTUnwrap(converted))), edge: .right)
     await section.regroupsSettled()
     await settle(store)
     let group = try XCTUnwrap(store.selectedTarget)
