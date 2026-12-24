@@ -65,23 +65,15 @@ final class FlatTabReorderTests: XCTestCase {
     XCTAssertEqual(try dragged("A", by: 110, in: "ABCD", split), "BCAD")
   }
 
-  func testATabMovesWithinItsBracketAndPastItsEdgeTakesTheBracket() throws {
+  /// Workrooms side by side are in pane order in the bar, so any of them moves them all.
+  func testAWorkroomSplitMovesWholeWhicheverIsDragged() throws {
     // A | B C D | E, the middle three in a workroom split.
-    let split = splits(workroom: ["BCD"])
-    XCTAssertEqual(try dragged("B", by: 60, in: "ABCDE", split), "ACBDE")
-    XCTAssertEqual(try dragged("B", by: 160, in: "ABCDE", split), "ACDBE")
-    // At the edge, 200 along, and up to halfway past E, it is still the tab that moves.
-    XCTAssertEqual(try dragged("B", by: 240, in: "ABCDE", split), "ACDBE")
-    // Past E's middle, the whole bracket goes, in its own order.
-    XCTAssertEqual(try dragged("B", by: 260, in: "ABCDE", split), "AEBCD")
-    XCTAssertEqual(try dragged("D", by: -260, in: "ABCDE", split), "BCDAE")
-  }
-
-  func testATerminalSplitInsideABracketStaysWhole() throws {
     let split = splits(terminal: ["CD"], workroom: ["BCD"])
-    XCTAssertEqual(try dragged("B", by: 110, in: "ABCDE", split), "ACDBE")
-    XCTAssertEqual(try dragged("D", by: -60, in: "ABCDE", split), "ACDBE")
-    XCTAssertEqual(try dragged("D", by: 60, in: "ABCDE", split), "AEBCD")
+    for letter: Character in ["B", "C", "D"] {
+      XCTAssertEqual(try dragged(letter, by: 40, in: "ABCDE", split), "ABCDE")
+      XCTAssertEqual(try dragged(letter, by: 60, in: "ABCDE", split), "AEBCD")
+      XCTAssertEqual(try dragged(letter, by: -60, in: "ABCDE", split), "BCDAE")
+    }
   }
 
   /// The tabs dragged together follow the pointer, held within the bar; the rest open the gap.
@@ -134,17 +126,15 @@ final class FlatTabReorderTests: XCTestCase {
     XCTAssertEqual(try dragged("A", by: 60, in: "ABCD", splits(group: "BC", folded: true)), "BCAD")
   }
 
-  /// In a workroom split a group moves within the bracket by its name, and past the edge takes it;
-  /// its tabs still go nowhere, and a terminal split inside it stays whole.
-  func testAGroupInsideABracket() throws {
+  /// In a workroom split a group's name takes the whole split along; its tabs still move only within
+  /// it, a terminal split among them whole.
+  func testAGroupInsideAWorkroomSplit() throws {
     // A | [ name (B C) D | E ] F.
     let split = splits(terminal: ["BC"], workroom: ["BCDE"], group: "BCD")
-    XCTAssertEqual(try dragged(.group(group), by: 60, in: "ABCDEF", split), "AEBCDF")
-    XCTAssertEqual(try dragged(.group(group), by: 160, in: "ABCDEF", split), "AFBCDE")
+    XCTAssertEqual(try dragged(.group(group), by: 60, in: "ABCDEF", split), "AFBCDE")
     XCTAssertEqual(try dragged("D", by: 900, in: "ABCDEF", split), "ABCDEF")
     XCTAssertEqual(try dragged("B", by: 60, in: "ABCDEF", split), "ADBCEF")
     XCTAssertEqual(try dragged("E", by: -900, in: "ABCDEF", split), "BCDEAF")
-    XCTAssertEqual(try dragged("E", by: -210, in: "ABCDEF", split), "AEBCDF")
   }
 
   func testAnIndexInsideASplitLandsBesideIt() throws {
@@ -158,7 +148,6 @@ final class FlatTabReorderTests: XCTestCase {
     XCTAssertEqual(try moved("D", to: 2, terminal), "ADBCE")
     XCTAssertEqual(try moved("E", to: 0, terminal), "EABCD")
     let workroom = splits(workroom: ["BCD"])
-    XCTAssertEqual(try moved("B", to: 3, workroom), "ACDBE")
     XCTAssertEqual(try moved("B", to: 4, workroom), "AEBCD")
     XCTAssertEqual(try moved("D", to: 0, workroom), "BCDAE")
     XCTAssertEqual(try moved("A", to: 2, workroom), "BCDAE")
@@ -173,7 +162,8 @@ final class FlatTabReorderTests: XCTestCase {
     let split = splits(workroom: ["BC"])
     XCTAssertNil(try step("A", false, split))
     XCTAssertEqual(try step("A", true, split), "BCAD")
-    XCTAssertEqual(try step("B", true, split), "ACBD")
+    XCTAssertEqual(try step("B", true, split), "ADBC")
+    XCTAssertEqual(try step("C", false, split), "BCAD")
     XCTAssertEqual(try step("C", true, split), "ADBC")
     XCTAssertNil(try step("D", true, split))
   }

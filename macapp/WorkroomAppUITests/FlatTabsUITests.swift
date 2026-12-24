@@ -169,7 +169,8 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertTrue(wait { selected() == start - 2 }, "first of its workroom's: \(names(bar))")
     XCTAssertEqual(inOrder(bar)[start - 2].label, label, "and is its own workroom's still")
     shoot(app, "flat-dragged")
-    drag(start - 2, to: 5, at: 0.9)
+    // The next workroom's tab: one further along can be past the window's edge.
+    drag(start - 2, to: start + 1, at: 0.9)
     XCTAssertTrue(wait { selected() == start }, "no further than their end: \(names(bar))")
   }
 
@@ -243,6 +244,20 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertTrue(wait { workroomTabs.count > 0 }, "grouped tabs are back")
     toggle.click()
     XCTAssertTrue(wait { workroomTabs.count == 0 && bar.count == count }, "and flat ones again")
+
+    // Without its folder a tab is only as wide as its program, and is still called the same.
+    let first = bar.element(boundBy: 0)
+    let (width, label) = (first.frame.width, first.label)
+    let folders = element(app, "settings.control.showTabFolders")
+    folders.click()
+    XCTAssertTrue(wait { first.frame.width < width - 20 }, "\(first.frame.width) of \(width)")
+    XCTAssertEqual(first.label, label)
+    let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    shot.name = "flat-no-folders"
+    shot.lifetime = .keepAlways
+    add(shot)
+    folders.click()
+    XCTAssertTrue(wait { first.frame.width == width })
   }
 
   /// A tab let go on its own workroom's panes splits them, and on another's splits the two
@@ -312,9 +327,10 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertTrue(wait { bar.count == 3 }, names(bar))
     bar.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
       .rightClick()
-    XCTAssertTrue(app.menuItems["Close Others in uitest-room"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.menuItems["Close All in uitest-room"].exists)
-    let workroom = app.menuItems["uitest-room"].firstMatch
+    let name = "UITestProject / uitest-room"
+    XCTAssertTrue(app.menuItems["Close Others in \(name)"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.menuItems["Close All in \(name)"].exists)
+    let workroom = app.menuItems[name].firstMatch
     XCTAssertTrue(workroom.exists, "its workroom's submenu")
     workroom.hover()
     XCTAssertTrue(app.menuItems["Delete Workroom…"].firstMatch.waitForExistence(timeout: 5))
@@ -587,13 +603,14 @@ final class FlatTabsUITests: XCTestCase {
     // The list animates from one grouping to the other.
     Thread.sleep(forTimeInterval: 1)
     // Its workroom is last in its label, after its title, which has the folder it is in.
-    XCTAssertTrue(bar.element(boundBy: 2).label.contains(", uitest-room-2"), names(bar))
+    let place = ", UITestProject / uitest-room-2"
+    XCTAssertTrue(bar.element(boundBy: 2).label.contains(place), names(bar))
     let last = rows.element(boundBy: 2).coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
     let second = rows.element(boundBy: 1).coordinate(
       withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
     last.click(forDuration: 0.4, thenDragTo: second, withVelocity: .slow, thenHoldForDuration: 0.6)
     XCTAssertTrue(
-      wait { bar.allElementsBoundByIndex.allSatisfy { !$0.label.contains(", uitest-room-2") } },
+      wait { bar.allElementsBoundByIndex.allSatisfy { !$0.label.contains(place) } },
       names(bar))
     XCTAssertEqual(bar.count, 3, names(bar))
   }

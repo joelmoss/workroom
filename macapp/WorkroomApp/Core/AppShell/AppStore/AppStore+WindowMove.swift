@@ -418,6 +418,6 @@ extension AppStore {
     var slot = index ?? order.count
     if let index, let wasAt, wasAt < index { slot -= 1 }
     order.insert(targetID, at: min(max(slot, 0), order.count))
-    workroomTabOrder = order
+    arrangeWorkroomTabs(order)
   }
 }

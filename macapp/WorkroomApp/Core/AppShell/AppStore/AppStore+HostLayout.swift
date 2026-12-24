@@ -219,7 +219,7 @@ extension AppStore {
       // window must not write over it this launch.
       hostLayouts.readOnly.insert(targetID)
     } else if let session {
-      restoreTabs(session, for: target, held: held)
+      restoreTabs(session, for: target)
       refreshSelectionHasTabs()
       let encoded = targetID.encoded
       if hostHasIt,
@@ -228,8 +228,6 @@ extension AppStore {
         hostLayouts.written[targetID] = try? HostLayout.encode(shown, key: key)
       }
     }
-    // Its saved tabs are back, or never will be: any place still kept for one goes.
-    flatTabOrder?.resolveSaved(targetID, restored: [:])
     for open in heldOpens { open(target) }
     markSessionDirty()
     if wasWaiting {

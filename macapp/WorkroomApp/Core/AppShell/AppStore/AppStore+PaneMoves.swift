@@ -78,7 +78,7 @@ extension AppStore {
       }
     }
     order.insert(id, at: index)
-    if order != workroomTabOrder { workroomTabOrder = order }
+    arrangeWorkroomTabs(order)
   }
 
   /// Move to → New Terminal Group…: a group named `name`, just below `target`'s row when that is in
