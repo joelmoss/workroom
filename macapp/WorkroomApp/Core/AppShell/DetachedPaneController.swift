@@ -231,7 +231,7 @@ final class DetachedPaneWindows {
     window.titleVisibility = .hidden
     // We own the lifetime (see `close`); don't let AppKit free the window out from under us.
     window.isReleasedWhenClosed = false
-    // Only the window-level a11y id in this app besides the onboarding window's — XCUITest has no
+    // The only window-level a11y id in this app — XCUITest has no
     // other way to scope a query to this window (see `DetachedPaneUITests`).
     window.setAccessibilityIdentifier("detachedPane.window")
     if let restored {

@@ -96,25 +96,4 @@ final class CloneProjectUITests: XCTestCase {
     XCTAssertEqual(error.value as? String ?? error.label, "Clone cancelled.")
     XCTAssertTrue(sheet.exists, "Cancel during a clone keeps the sheet open")
   }
-
-  /// The onboarding wizard's Add Project step offers the same clone mode.
-  func testOnboardingClonesAndAdvancesToDone() {
-    let app = launchedApp(extraArgs: [
-      "-WorkroomUITestNoProjects", "1", "-WorkroomUITestOnboarding", "show",
-    ])
-    let window = app.windows["onboarding.window"]
-    XCTAssertTrue(window.waitForExistence(timeout: 10))
-    window.buttons["Next"].click()  // welcome -> tour
-    window.buttons["Next"].click()  // tour -> addProject
-
-    window.radioButtons["Clone a repository…"].click()
-    let urlField = window.textFields["addProject.urlField"]
-    XCTAssertTrue(urlField.waitForExistence(timeout: 4))
-    urlField.click()
-    urlField.typeText("https://github.com/acme/fixture-web")
-    window.buttons["Clone Project"].click()
-
-    XCTAssertTrue(
-      window.buttons["Get Started"].waitForExistence(timeout: 10), "should advance to Done")
-  }
 }

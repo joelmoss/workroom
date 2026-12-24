@@ -85,7 +85,7 @@ A main-window surface paints its solid theme fill through `ThemeFill` (`.panel`,
 pane cards, the sidebar card, the inspector split's headers and the creation pane. It is a
 `ShapeStyle` that resolves against `\.themeTokens`, so it goes wherever a token did
 (`.background(ThemeFill.panel)`, `Rectangle().fill(ThemeFill.background)`). It is the one place
-Glass (#725) changes how those fills draw. Dialog overlays, sheets, onboarding and the Settings
+Glass (#725) changes how those fills draw. Dialog overlays, sheets and the Settings
 window stay opaque, so they paint their tokens directly.
 
 Glass is one slider (Settings → Appearance), 70–100% in 5% stops, with no separate toggle: 100%

@@ -18,8 +18,7 @@ The app is signed and notarized by Apple, so it opens without a security warning
 the background. To check for an update yourself, choose **Workroom ▸ Check for Updates…**. See
 [Updates and channels](../app/updates-and-channels.md).
 
-The first time you open it, a short welcome walks you through what Workroom does and asks you to add
-your first project. You can skip that and add a project later from the sidebar.
+The first time you open it, the window offers to add your first project or open a terminal.
 
 ## Use the workroom command in Workroom's terminals
 

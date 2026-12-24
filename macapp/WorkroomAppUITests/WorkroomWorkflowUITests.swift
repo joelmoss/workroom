@@ -280,10 +280,7 @@ final class WorkroomWorkflowUITests: XCTestCase {
   /// projects, the detail empty state when there are none (the sidebar is hidden then). Either one
   /// passes, so this has no dependency on the developer's projects; a fresh Dev build has none.
   func testAppLaunchesWithChrome() {
-    // Runs against real config/Defaults (fixture: false) — without this, a machine with zero
-    // registered projects and a never-set `hasCompletedOnboarding` would pop the onboarding wizard
-    // (issue #151) over this unrelated chrome smoke test.
-    let app = launchedApp(fixture: false, extraArgs: ["-WorkroomUITestOnboarding", "hide"])
+    let app = launchedApp(fixture: false)
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "app did not reach foreground")
     XCTAssertGreaterThan(app.windows.count, 0, "expected a main window")
     // The sidebar's Projects tab (whose view's "+" adds a project, ADR 0083) or the empty state's

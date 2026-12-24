@@ -2525,9 +2525,9 @@ final class AppStore: ObservableObject {
   /// created and git-initialized by the CLI (issue #103, "Create new directory…");
   /// otherwise `path` must already be a Git repo ("From existing path…").
   ///
-  /// Returns the outcome so a caller with its own inline error UI (the onboarding wizard, issue
-  /// #151) can react locally, in addition to (not instead of) the alert this always presents on
-  /// failure — the sidebar's own Add Project flow relies on that alert and ignores the return value.
+  /// Returns the outcome so a caller with its own inline error UI can react locally, in addition to
+  /// (not instead of) the alert this always presents on failure — the sidebar's own Add Project
+  /// flow relies on that alert and ignores the return value.
   @discardableResult
   func addProject(_ path: String, create: Bool) async -> Result<Void, Error> {
     // Fixture mode never shells out to the real CLI for anything else (`bootstrap`/`load` both

@@ -173,7 +173,6 @@ final class StandaloneTerminalUITests: XCTestCase {
   func testWithNoProjectsNewTerminalOpensATerminalWithARow() {
     let app = XCUIApplication()
     app.launchArguments += ["-WorkroomUITestFixture", "1", "-WorkroomUITestNoProjects", "1"]
-    app.launchArguments += ["-WorkroomUITestOnboarding", "hide"]
     app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
     app.launch()
     app.activate()
@@ -194,7 +193,6 @@ final class StandaloneTerminalUITests: XCTestCase {
   func testTheOpenPickerListsAStandaloneTerminalWithNoProjects() {
     let app = XCUIApplication()
     app.launchArguments += ["-WorkroomUITestFixture", "1", "-WorkroomUITestNoProjects", "1"]
-    app.launchArguments += ["-WorkroomUITestOnboarding", "hide"]
     app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
     app.launch()
     app.activate()

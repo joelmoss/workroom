@@ -260,9 +260,7 @@ final class FollowedFolderInspectorUITests: XCTestCase {
   /// as a workroom's does, a click opens the inspector, and View ▸ Inspector is enabled (#803).
   /// Before the terminal opens, with nothing selected, the rail has no panes and the item is off.
   func testAWindowWithOnlyATerminalCanOpenItsInspector() {
-    app = launchedApp(extraArgs: [
-      "-WorkroomUITestNoProjects", "1", "-WorkroomUITestOnboarding", "hide",
-    ])
+    app = launchedApp(extraArgs: ["-WorkroomUITestNoProjects", "1"])
 
     let newTerminal = element("EmptyStateNewTerminal")
     XCTAssertTrue(newTerminal.waitForExistence(timeout: 20), "the no-projects empty state")

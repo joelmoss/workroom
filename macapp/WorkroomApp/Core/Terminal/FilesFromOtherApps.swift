@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import OSLog
 
 /// Opening a file from another app (#949, ADR 0092): a file on this Mac that Finder, `open` or
@@ -14,8 +13,7 @@ import OSLog
 ///   frontmost window, or in a new window when none is open.
 ///
 /// Files wait until a window can take them (`whenReady`): the project list (or a timeout), the end
-/// of the saved session's restore however it ended, a main window rather than onboarding's, and
-/// that window on screen, since content put in a window before it shows never appears. Several
+/// of the saved session's restore however it ended, and a main window on screen, since content put in a window before it shows never appears. Several
 /// open one after another, in the order given, so the last one ends up in front.
 @MainActor
 final class FilesFromOtherApps {
@@ -107,16 +105,6 @@ final class FilesFromOtherApps {
     body, failed in
     OpenByPath.shared.inNewWindow({ body($0) }, failed: failed)
   }
-  /// Whether the first-run onboarding window shows, with no main window yet. A seam for tests.
-  var onboardingShows: () -> Bool = {
-    NSApp.windows.contains {
-      $0.isVisible && $0.identifier?.rawValue.contains(OnboardingWindow.sceneID) == true
-    }
-  }
-  /// Ticks as windows come and go. A seam for tests.
-  var windowsChanged: () -> AnyPublisher<Void, Never> = {
-    WindowRegistry.shared.$windowsChanged.dropFirst().map { _ in () }.eraseToAnyPublisher()
-  }
   /// Runs the closure once the window is on screen. A seam for tests.
   var whenShown: (NSWindow?, @escaping () -> Void) -> Void = { window, body in
     OpenByPath.whenShown(window, body)
@@ -127,7 +115,6 @@ final class FilesFromOtherApps {
   private var queue: [String] = []
   private var waiting = false
   private var opening = false
-  private var windowWatch: AnyCancellable?
 
   nonisolated static let logger = Logger(
     subsystem: "com.developwithstyle.workroom", category: "files-from-other-apps")
@@ -150,8 +137,7 @@ final class FilesFromOtherApps {
     }
   }
 
-  /// Runs `body` once a window can take a file: see the type's comment. Each wait is bounded but
-  /// onboarding's, which lasts as long as the user takes over it.
+  /// Runs `body` once a window can take a file: see the type's comment. Each wait is bounded.
   private func whenReady(_ body: @escaping () -> Void) {
     final class Listed { var done = false }
     let listed = Listed()
@@ -168,16 +154,10 @@ final class FilesFromOtherApps {
     }
   }
 
-  /// A main window on screen, or none at all (one opens for the file). While onboarding shows
-  /// instead, the files wait for the main window it opens when it's done.
+  /// A main window on screen, or none at all (one opens for the file).
   private func whenAWindowCanTakeIt(_ body: @escaping () -> Void) {
     if let front = frontWindow() { return whenShown(front.hostWindow, body) }
-    guard onboardingShows() else { return body() }
-    windowWatch = windowsChanged().sink { [weak self] in
-      guard let self, self.frontWindow() != nil else { return }
-      self.windowWatch = nil
-      self.whenAWindowCanTakeIt(body)
-    }
+    body()
   }
 
   /// Opens the first file waiting, then the next once it has.

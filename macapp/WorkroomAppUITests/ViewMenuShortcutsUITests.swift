@@ -126,10 +126,7 @@ final class ViewMenuShortcutsUITests: XCTestCase {
   /// enabled as the control, so a menu that never opened, or reads every item as disabled, can't pass.
   func testWithNoProjectsTheSidebarAndInspectorItemsAreDisabled() {
     let app = XCUIApplication()
-    app.launchArguments += [
-      "-WorkroomUITestFixture", "1", "-WorkroomUITestNoProjects", "1",
-      "-WorkroomUITestOnboarding", "hide",
-    ]
+    app.launchArguments += ["-WorkroomUITestFixture", "1", "-WorkroomUITestNoProjects", "1"]
     app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
     app.launch()
     addTeardownBlock { app.terminate() }

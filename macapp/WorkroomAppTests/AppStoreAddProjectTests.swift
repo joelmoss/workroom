@@ -127,8 +127,7 @@ final class AppStoreAddProjectTests: XCTestCase {
     XCTAssertEqual(store.selectedProjectID, canonical)
   }
 
-  /// The `Result` contract (issue #151 — the onboarding wizard reads this to decide whether to
-  /// advance, instead of relying on `errorMessage`): a successful add returns `.success`.
+  /// The `Result` contract: a successful add returns `.success`.
   func testAddProjectReturnsSuccessOnSuccess() async {
     let canonical = "/private/var/tmp/wr-result-success"
     let fake = FakeWorkroomCLI(
