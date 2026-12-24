@@ -983,9 +983,9 @@ private struct AppearanceSettingsPane: View {
         }
         .disabled(grouped)
         .help(
-          "With every tab in one row, fold a workroom's or terminal group's tabs behind its name when "
-            + "you go to a tab outside it. Going back shows them again. Needs Group tabs by workroom "
-            + "off."
+          "With every tab in one row, fold a workroom's or terminal group's tabs behind its name while "
+            + "none of its panes are on screen. Going back shows them again. Needs Group tabs by "
+            + "workroom off."
         )
         .accessibilityIdentifier("settings.control.collapseIdleTerminalGroups")
       }

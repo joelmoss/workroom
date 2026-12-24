@@ -305,10 +305,11 @@ extension Defaults.Keys {
   /// through `TabGroupingSetting`. Nil only until the first launch decides (`decideAtLaunch`): off
   /// for a new install, on for one that has run before.
   static let groupTabsByWorkroom = Key<Bool?>("groupTabsByWorkroom", suite: .app)
-  /// Whether leaving a workroom or terminal group folds its flat tabs behind its name (#1005):
-  /// Settings ▸ Appearance, held by `TabGroupingSetting`. Off, each stays as the user last had it.
+  /// Whether a workroom's or terminal group's flat tabs fold behind its name as its panes leave the
+  /// screen (#1005): Settings ▸ Appearance, held by `TabGroupingSetting`. On by default, or a row of
+  /// every workroom's tabs soon outgrows the title bar. Off, each stays as the user last had it.
   static let collapseIdleTerminalGroups = Key<Bool>(
-    "collapseIdleTerminalGroups", default: false, suite: .app)
+    "collapseIdleTerminalGroups", default: true, suite: .app)
 
   /// Re-even a split's dividers whenever a pane is added to or removed from it (issue #126). On by
   /// default: a third pane otherwise lands at a quarter width, and removing one leaves the survivors

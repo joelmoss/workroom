@@ -187,6 +187,7 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertTrue(first.waitForExistence(timeout: 10))
     XCTAssertTrue(wait { bar.count == 6 }, names(bar))
     XCTAssertTrue(first.label.contains("workroom, 3 tabs"), first.label)
+    XCTAssertTrue(first.label.contains("dirty"), "its uncommitted changes: \(first.label)")
     XCTAssertEqual(first.value as? String, "expanded")
     shoot(app, "workrooms-unfolded")
 

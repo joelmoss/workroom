@@ -500,8 +500,20 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertEqual(contexts[one]?.spoken, "p / one")
     XCTAssertEqual(contexts[twin]?.spoken, "q / one")
     XCTAssertEqual(contexts[two]?.spoken, "two")
-    XCTAssertEqual(contexts[root]?.spoken, "main")
+    XCTAssertEqual(contexts[root]?.spoken, "p", "its project, whatever branch it is on")
     XCTAssertEqual(contexts.count, 4, "a standalone terminal's tab says only its title")
+  }
+
+  /// Two projects whose folders share a name are told apart by the folders those are in.
+  func testTwoRootsOfTheSameNameSayWhereTheyAre() throws {
+    let store = makeStore()
+    store.projectStore.projects = ["/work/app", "/home/app"].map {
+      Project(path: $0, vcs: "git", workrooms: [])
+    }
+    let roots = ["/work/app", "/home/app"].map { SidebarID.root(project: $0) }
+    for sid in roots { try open(sid, in: store) }
+    let contexts = store.flatTabContexts(store.flatTabs())
+    XCTAssertEqual(roots.map { contexts[$0]?.spoken }, ["work / app", "home / app"])
   }
 
   /// The names narrow together as tabs crowd, to a floor, and never past their usual size.
@@ -802,6 +814,39 @@ final class FlatTabsTests: XCTestCase {
     let last = try XCTUnwrap(focused(store))
     store.terminals.closeTab(last, for: try target(dev, in: store))
     XCTAssertFalse(store.foldedFlatGroups.contains(devID))
+  }
+
+  /// Side by side, workrooms stay unfolded together while the keyboard goes between them, and fold
+  /// together as the window leaves both, or as the split ends for the one it takes away.
+  func testWorkroomsSideBySideStayUnfoldedTogether() throws {
+    let store = makeStore()
+    defer { store.tabGrouping.collapsesIdleGroups = false }
+    for sid in [one, two, other] { try open(sid, in: store) }
+    let (oneID, twoID) = (try target(one, in: store).id, try target(two, in: store).id)
+    let otherID = try target(other, in: store).id
+    store.selectWorkroomTab(one)
+    store.tabGrouping.collapsesIdleGroups = true
+    store.foldIdleFlatGroups()
+    XCTAssertEqual(store.foldedFlatGroups, [twoID, otherID])
+
+    XCTAssertTrue(store.insertWorkroomSplit(two, beside: one, edge: .right))
+    XCTAssertEqual(store.foldedFlatGroups, [otherID], "the split brought it on screen")
+    store.selectWorkroomTab(one)
+    store.selectWorkroomTab(two)
+    XCTAssertEqual(store.foldedFlatGroups, [otherID], "both are still on screen")
+    store.foldIdleFlatGroups()
+    XCTAssertEqual(store.foldedFlatGroups, [otherID], "nor does turning the setting on fold one")
+
+    store.selectWorkroomTab(other)
+    XCTAssertEqual(store.foldedFlatGroups, [oneID, twoID], "left together")
+    store.selectWorkroomTab(one)
+    XCTAssertEqual(store.foldedFlatGroups, [otherID], "back together")
+
+    store.removeWorkroomSplitMember(two)
+    let selected = try XCTUnwrap(store.selectedTargetID?.targetID)
+    XCTAssertEqual(
+      store.foldedFlatGroups, Set([oneID, twoID, otherID]).subtracting([selected]),
+      "only the one still on screen shows its tabs")
   }
 
   /// The hand on a folded group counts this window's waiting terminals, so it goes to one of them,
