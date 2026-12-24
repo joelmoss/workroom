@@ -22,8 +22,9 @@ final class FlatTabReorderTests: XCTestCase {
 
   private func splits(
     terminal: [String] = [], workroom: [String] = [], group grouped: String = "",
-    folded: Bool = false
+    standalone: String = "", folded: Bool = false
   ) -> FlatTabSplits {
+    let alone = TargetID.standalone(UUID())
     func numbered(_ groups: [String]) -> [FlatTabSlot: Int] {
       var split: [FlatTabSlot: Int] = [:]
       for (index, group) in groups.enumerated() {
@@ -34,6 +35,7 @@ final class FlatTabReorderTests: XCTestCase {
     return FlatTabSplits(
       terminal: numbered(terminal), workroom: numbered(workroom),
       group: Dictionary(uniqueKeysWithValues: row(grouped).map { ($0, group) }),
+      standalone: Dictionary(uniqueKeysWithValues: row(standalone).map { ($0, alone) }),
       folded: folded ? [group] : [])
   }
 
@@ -75,6 +77,24 @@ final class FlatTabReorderTests: XCTestCase {
     // The split is passed at its own middle, 100 along.
     XCTAssertEqual(try dragged("A", by: 90, in: "ABCD", split), "ABCD")
     XCTAssertEqual(try dragged("A", by: 110, in: "ABCD", split), "BCAD")
+  }
+
+  /// A standalone terminal and a file opened beside it are one target's, which the bar keeps
+  /// together, so they move as one, nothing lands between them, and either's middle takes a drop.
+  func testAStandaloneTerminalAndItsFileMoveAsOne() throws {
+    let split = splits(standalone: "BC")
+    XCTAssertEqual(try dragged("C", by: 60, in: "ABCD", split), "ADBC")
+    XCTAssertEqual(try dragged("B", by: -60, in: "ABCD", split), "BCAD")
+    XCTAssertEqual(try dragged("A", by: 90, in: "ABCD", split), "ABCD")
+    XCTAssertEqual(
+      try reorder("B", in: "ABCD", split).order(steppingForward: true).map(letters), "ADBC")
+    XCTAssertNil(try reorder("C", in: "ABC", split).order(steppingForward: true))
+
+    // A 0–100 | B –200, C –300 | D –400.
+    let a = try reorder("A", in: "ABCD", split)
+    XCTAssertEqual(landing(a, 150), .onto(.tab(try XCTUnwrap(slots["B"]))))
+    XCTAssertEqual(landing(a, 250), .onto(.tab(try XCTUnwrap(slots["C"]))))
+    XCTAssertEqual(landing(a, 205), .between(index: 1, after: slots["C"], before: slots["D"]))
   }
 
   /// Workrooms side by side are in pane order in the bar, so any of them moves them all.

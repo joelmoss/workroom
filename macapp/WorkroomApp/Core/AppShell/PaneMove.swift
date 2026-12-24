@@ -301,7 +301,9 @@ enum PaneMove {
     notifications.repoint(tab: tabID, to: into.id, in: destination.paneMoveOrigin)
     // An Investigate pane stays one there (the mark is its tab's), so deleting its workroom asks
     // first (#146), and its exit, which the destination's sessions now raise, ends it there.
-    guard let handOff = source.handOffTab(tabID, from: target, to: into) else { return false }
+    let isHere = destination.terminals === source
+    guard let handOff = source.handOffTab(tabID, from: target, to: into, isHere: isHere)
+    else { return false }
     destination.terminals.adopt(handOff) { destination.reopenDetachedPane($0, frame: $1, in: into) }
     destination.paneDidMove(into: into)
     return true
@@ -329,6 +331,8 @@ extension AppStore: PaneMoveDestination {
     if let sid = sidebarID(for: target.id) {
       selectedTargetID = sid
       selectedProjectID = AppStore.projectPath(of: sid)
+      // Already selected when the terminal was the last of the target it left.
+      unfoldSelectedFlatGroup()
     }
     refreshSelectionHasTabs()
     WindowRegistry.shared.recomputeBadge()

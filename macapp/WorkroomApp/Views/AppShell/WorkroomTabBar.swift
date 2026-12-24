@@ -457,7 +457,7 @@ struct TitleBarButtons: View {
   @EnvironmentObject private var projectStore: ProjectStore
 
   var body: some View {
-    HStack(spacing: 4) {
+    HStack(spacing: Spacing.xs) {
       // Not "NewTerminal", which the "+" of the tab strips above the panes has.
       TitleBarButton(
         "plus", label: "New terminal", shortcut: .newTerminal, identifier: "TitleBar.NewTerminal"
@@ -527,10 +527,13 @@ struct TitleBarButton: View {
       .font(.system(size: 11))
       .overlay(alignment: .bottomTrailing) {
         if let badge {
-          // It sits in a gap cut from the glyph, as the system's own badged symbols have.
+          // It sits in a gap cut from the glyph, as the system's own badged symbols have. The cut is
+          // as deep as its fill is opaque, so not in the button's own faded style.
           Image(systemName: badge)
             .font(.system(size: 6, weight: .heavy))
-            .background { Circle().frame(width: 9, height: 9).blendMode(.destinationOut) }
+            .background {
+              Circle().fill(.black).frame(width: 9, height: 9).blendMode(.destinationOut)
+            }
             .offset(x: 2, y: 1)
         }
       }
@@ -543,7 +546,7 @@ struct TitleBarButton: View {
       .frame(width: Self.glyphBox, height: Self.glyphBox)
       .padding(4)
       .background(
-        RoundedRectangle(cornerRadius: 5)
+        RoundedRectangle(cornerRadius: Radius.xs)
           .fill(tokens.hover.opacity(hovering ? 1 : 0))
       )
       // The whole padded glyph (the hover well's area) is clickable/hoverable, not just the symbol —

@@ -40,9 +40,12 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
   /// Whether the controls sit at the trailing edge even while everything fits, as the title bar's do:
   /// an overflow then only turns the fade on. False (the default) is the terminal strip's "+".
   let alwaysPins: Bool
-  /// While set, a change in the run's width animates with it, and the target is revealed again once
-  /// that settles: the title bar sets it while its tabs fade in or out together, or fold.
+  /// While set, a change in the run's width animates with it, and a target chosen meanwhile is
+  /// revealed again once that settles: the title bar sets it while its tabs fade in or out together,
+  /// or fold.
   let flipAnimation: Animation?
+  /// Asked as such a change settles: whether a target chosen before it is revealed again too.
+  let keepsTargetInView: () -> Bool
   /// The scrolling chip run, built against the current overflow state: both strips drop the hairline
   /// that sets the trailing controls apart once those controls pin — the fade and the gutter already
   /// separate the two regions, and a hairline beside a dissolving edge reads as a cut.
@@ -56,7 +59,7 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
   init(
     leadingInset: CGFloat, spacing: CGFloat, inlineLead: CGFloat,
     scrollTarget: ScrollID?, scrollSuspended: Bool, alwaysPins: Bool = false,
-    flipAnimation: Animation? = nil,
+    flipAnimation: Animation? = nil, keepsTargetInView: @escaping () -> Bool = { false },
     @ViewBuilder content: @escaping (Bool) -> Content,
     @ViewBuilder controls: @escaping () -> Controls
   ) {
@@ -67,6 +70,7 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
     self.scrollSuspended = scrollSuspended
     self.alwaysPins = alwaysPins
     self.flipAnimation = flipAnimation
+    self.keepsTargetInView = keepsTargetInView
     self.content = content
     self.controls = controls
   }
@@ -99,6 +103,8 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
   /// Counts width changes made under `flipAnimation` once their animation settles: the cue to reveal
   /// the target, which the animated layout would otherwise have scrolled away from.
   @State private var animatedFlipsSettled = 0
+  /// Whether the target has changed while `flipAnimation` was on, so its reveal was undone.
+  @State private var targetMovedInFlip = false
 
   /// Whether the chips no longer fit with the controls inline, so they pin at the trailing edge and the
   /// scroller takes its fade (issue #129). See `TabStripOverflow.pinsControls` for why this can't
@@ -192,6 +198,7 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
       // synthetic double-clicks pass straight through it.
       .onChange(of: scrollTarget) { _, newValue in
         pendingTarget = newValue
+        if flipAnimation != nil { targetMovedInFlip = true }
         guard let newValue, !scrollSuspended else { return }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
           proxy.scrollTo(newValue)
@@ -218,12 +225,16 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
         }
       }
       // An animated change (`flipAnimation`, the workroom bar's tabs coming back over an overflow)
-      // undoes any reveal made while it runs, the width retry above included, so the target is
-      // revealed again once it has settled.
+      // undoes any reveal made while it runs, the width retry above included, so a target chosen in
+      // it is revealed again once it has settled. One chosen before it stays where the user has
+      // scrolled to, unless `keepsTargetInView` says otherwise.
       .onChange(of: animatedFlipsSettled) { _, _ in
-        guard let target = scrollTarget, !scrollSuspended else { return }
+        guard targetMovedInFlip || keepsTargetInView(), let target = scrollTarget, !scrollSuspended
+        else { return }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { proxy.scrollTo(target) }
       }
+      // Not as each settles: two folds close together each settle for themselves.
+      .onChange(of: flipAnimation == nil) { _, isOver in if isOver { targetMovedInFlip = false } }
       // The drag case: a selection made while `scrollSuspended` was true was dropped, not deferred —
       // the pre-drag tap selects, and the reveal never came back. Flush it when the drag ends.
       .onChange(of: scrollSuspended) { _, suspended in

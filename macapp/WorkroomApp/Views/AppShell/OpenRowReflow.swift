@@ -402,7 +402,9 @@ struct OpenRowReflow: Equatable {
     guard order[row] != dragged else { return }
     let owner = order[row].owner
     if owner == dragged.owner {
-      guard let index = others.firstIndex(of: order[row]) else { return }
+      // A standalone terminal and a file opened beside it move as one in the bar.
+      guard !owner.isStandaloneTerminal, let index = others.firstIndex(of: order[row])
+      else { return }
       landing = .among(y / pitch - CGFloat(row) < 0.5 ? index : index + 1)
       return
     }

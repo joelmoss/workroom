@@ -271,9 +271,11 @@ final class TerminalsSection {
     switch entry {
     case .standalone:
       let name =
-        observingTitle
-        ? terminalNames(of: id).first
-        : holders.elements.lazy.compactMap { $0.terminals.untrackedName(forTargetID: id) }.first
+        if observingTitle {
+          terminalNames(of: id).first
+        } else {
+          holders.elements.lazy.compactMap { $0.terminals.untrackedName(forTargetID: id) }.first
+        }
       return TerminalTarget(
         id: id, title: name ?? Self.untitled,
         path: Self.newTerminalDirectory(), unavailability: nil)

@@ -1587,7 +1587,8 @@ final class TerminalPanes {
 
   /// Tab `id`'s title now, whichever target here holds it, without observing it.
   func untrackedTitle(ofTab id: TerminalTab.ID) -> String? {
-    targetID(ofTab: id).flatMap { record(id, in: $0) }?.untrackedTitle
+    guard containsTab(id) else { return nil }
+    return tabRegistry.untrackedRecord(id)?.untrackedTitle
   }
 
   /// The surface view for a tab, located by target + tab id without a `TerminalTarget` value. Lets
@@ -2612,7 +2613,7 @@ final class TerminalPanes {
     guard let focused = focusedTab(for: target) else { return }
     // A standalone terminal is one terminal: its window opens another beside it (ADR 0077), and
     // judges the room for it.
-    if target.id.isStandaloneTerminal, let splitStandalone {
+    if splitsStandalone(focused, in: target), let splitStandalone {
       splitStandalone(focused.id, edge, target.id)
       return
     }
@@ -2632,6 +2633,15 @@ final class TerminalPanes {
     insertID(newTab.id, after: focused.id, for: target)
     setFocused(newTab.id, for: target.id)
     reconcileOcclusion(for: target)
+  }
+
+  /// Whether splitting `tab` opens another standalone terminal. Not for a diff or a commit open in a
+  /// standalone terminal: that splits into a second view of it, which is no terminal.
+  private func splitsStandalone(_ tab: TerminalTab, in target: TerminalTarget) -> Bool {
+    switch tab.content {
+    case .diff, .changeset: false
+    default: target.id.isStandaloneTerminal
+    }
   }
 
   /// The tab to spawn when splitting `anchor`. A **terminal** anchor → a new shell in its cwd. A
@@ -2672,7 +2682,7 @@ final class TerminalPanes {
   /// diff anchor splits into a second diff pane, a terminal into a new shell — see `newPaneTab`).
   func splitTab(_ tabID: TerminalTab.ID, on edge: PaneEdge, for target: TerminalTarget) {
     guard let tab = record(tabID, in: target.id) else { return }
-    if target.id.isStandaloneTerminal, let splitStandalone {
+    if splitsStandalone(tab, in: target), let splitStandalone {
       splitStandalone(tabID, edge, target.id)
       return
     }
@@ -2875,6 +2885,9 @@ final class TerminalPanes {
   /// Runs a split asked in a standalone terminal instead of splitting it: the tab to split, the
   /// edge, and the standalone terminal's target. Its window opens another beside it (ADR 0077).
   @ObservationIgnored var splitStandalone: ((TerminalTab.ID, PaneEdge, TerminalTarget.ID) -> Void)?
+  /// While a tab leaves one target for another of this window (`handOffTab`), which is selected once
+  /// the tab is there.
+  @ObservationIgnored private(set) var isHandingOffHere = false
 
   /// Lift `target`'s tabs out of this window WITHOUT ending a session or freeing a surface: the one
   /// removal that leaves the tabs alive, for another window to `adopt`. Fires `.tabsRemoved`, so this
@@ -2908,15 +2921,21 @@ final class TerminalPanes {
   /// Lift one live tab out of `target`, for `destination` in another window to `adopt`: a Quick
   /// Terminal pane moving into a workroom. As `handOff`, nothing ends and nothing is freed; the
   /// tab leaves as a close would (its split, focus, `.tabsRemoved`), so its last tab leaving empties
-  /// the target. Its session's metadata names `destination` from now on, for a reattach.
+  /// the target. Its session's metadata names `destination` from now on, for a reattach. `isHere`:
+  /// `destination` is another target of this window (`isHandingOffHere`).
   func handOffTab(
-    _ tabID: TerminalTab.ID, from target: TerminalTarget, to destination: TerminalTarget
+    _ tabID: TerminalTab.ID, from target: TerminalTarget, to destination: TerminalTarget,
+    isHere: Bool = false
   ) -> TargetHandOff? {
     guard let tab = record(tabID, in: target.id), !detachedTabIDs.contains(tabID) else {
       return nil
     }
     handingOffTo = destination.id
-    defer { handingOffTo = nil }
+    isHandingOffHere = isHere
+    defer {
+      handingOffTo = nil
+      isHandingOffHere = false
+    }
     let wasFocused = targets[target.id]?.state.focused == tabID
     let successor = closeSuccessor(of: tabID, for: target)
     if tab.isPreview { persist(tabID, for: target) }

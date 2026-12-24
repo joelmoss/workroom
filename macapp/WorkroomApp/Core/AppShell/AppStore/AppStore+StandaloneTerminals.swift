@@ -202,10 +202,12 @@ extension AppStore: TerminalsSectionHolder {
 
   /// A standalone terminal's row goes once its terminal has left it in every holder: closed, or
   /// moved into another target. Moving to another window keeps it, and so does a quit, which must
-  /// bring it back at the next launch.
+  /// bring it back at the next launch. A file or diff opened beside it keeps the row till that goes
+  /// too, or there would be no way back to it.
   func standaloneTabsRemoved(_ targetID: TargetID) {
     guard case .standalone = targetID, terminals.handingOffTo != targetID,
-      !WindowRegistry.shared.isTerminating, terminalsSection.terminalNames(of: targetID).isEmpty
+      !WindowRegistry.shared.isTerminating, terminalsSection.terminalNames(of: targetID).isEmpty,
+      !terminalsSection.allHolders.contains(where: { $0.holdsTerminals(forTargetID: targetID) })
     else { return }
     terminalsSection.remove(targetID)
   }
