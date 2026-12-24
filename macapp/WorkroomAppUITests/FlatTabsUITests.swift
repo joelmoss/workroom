@@ -230,7 +230,44 @@ final class FlatTabsUITests: XCTestCase {
       inOrder(bar).last ?? last,
       to: ops.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
     XCTAssertTrue(wait { ops.label.contains("2 tabs") }, "onto the folded name: \(ops.label)")
-    XCTAssertTrue(dev.exists)
+
+    // A group on another, by its name: one group.
+    XCTAssertTrue(wait { members("Dev").count == 1 }, names(bar))
+    settle(dev)
+    let into = members("Ops")
+    drag(dev, to: into[0].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+    XCTAssertTrue(wait { !dev.exists && members("Ops").count == 3 }, "merged: \(names(bar))")
+    XCTAssertEqual(bar.count, count, names(bar))
+    shoot(app, "groups-merged")
+  }
+
+  /// A tab let go on the middle of a standalone terminal's asks for a name, and makes a group.
+  func testATabDroppedOnAStandaloneTerminalMakesAGroup() {
+    let app = launch(
+      frame: "{{0, 40}, {1500, 800}}",
+      [
+        "-WorkroomUITestTerminalTabs", "2", "-WorkroomUITestStandaloneTerminals", "1",
+      ])
+    let bar = tabs(app)
+    XCTAssertTrue(wait { bar.count == 3 }, names(bar))
+    func alone() -> [XCUIElement] {
+      inOrder(bar).filter { !$0.label.contains("UITestProject") }
+    }
+    XCTAssertEqual(alone().count, 1, names(bar))
+    let dragged = inOrder(bar).first { $0.label.contains("UITestProject") } ?? bar.firstMatch
+    dragged.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click(
+      forDuration: 0.3,
+      thenDragTo: alone()[0].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+      withVelocity: .slow, thenHoldForDuration: 0.5)
+    let field = app.sheets.textFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 5), "it asks for a name")
+    field.typeKey("a", modifierFlags: .command)
+    field.typeText("Pair\n")
+    leaveBar(app)
+    let pair = element(app, "flatTab.group.Pair")
+    XCTAssertTrue(pair.waitForExistence(timeout: 10), names(bar))
+    XCTAssertTrue(wait { pair.label.contains("2 tabs") }, pair.label)
+    shoot(app, "groups-named")
   }
 
   /// A workroom's name folds its tabs away, says how many there are, and drags the workroom.
@@ -490,12 +527,13 @@ final class FlatTabsUITests: XCTestCase {
     shoot(app, "groups-menu")
     app.typeKey(.escape, modifierFlags: [])
     XCTAssertTrue(app.menuItems["Collapse"].firstMatch.waitForNonExistence(timeout: 5))
-    // To the start of the first tab, past the middle of every other.
+    // To the start of the workroom before it, clear of its middle, which would take the terminals.
     let first = inOrder(bar)[0]
     XCTAssertFalse(first.label.contains(", Ops"), "not first yet: \(names(bar))")
     ops.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click(
       forDuration: 0.3,
-      thenDragTo: first.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)),
+      thenDragTo: element(app, "flatTab.group.uitest-room").coordinate(
+        withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)),
       withVelocity: .slow, thenHoldForDuration: 0.3)
     leaveBar(app)
     XCTAssertTrue(

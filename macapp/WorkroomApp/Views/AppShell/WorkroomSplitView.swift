@@ -167,13 +167,15 @@ struct WorkroomSplitView: View {
 /// they can't drift apart.
 struct DropAccent: View {
   let cornerRadius: CGFloat
+  /// Lighter, for the title bar's row of tabs, where it covers a whole group.
+  var isSoft = false
   @Environment(\.themeTokens) private var tokens
 
   var body: some View {
     let accent = tokens.accent
     RoundedRectangle(cornerRadius: cornerRadius)
-      .fill(accent.opacity(0.25))
-      .strokeBorder(accent, lineWidth: 2)
+      .fill(accent.opacity(isSoft ? 0.1 : 0.25))
+      .strokeBorder(accent.opacity(isSoft ? 0.35 : 1), lineWidth: isSoft ? 1 : 2)
       .allowsHitTesting(false)
   }
 

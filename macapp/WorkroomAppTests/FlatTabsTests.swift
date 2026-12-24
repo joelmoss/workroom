@@ -708,27 +708,52 @@ final class FlatTabsTests: XCTestCase {
       try XCTUnwrap(store.flatTabs().first { $0.tabID == tab })
     }
 
-    var moved = await store.landFlatTab(try item(a1), .join(opsID, before: .tab(g2)))
+    func land(_ tab: TerminalTab.ID, _ landing: FlatTabReorder.Landing) async throws -> Bool {
+      await store.landFlatTab(.tab(.tab(tab)), of: try item(tab), landing)
+    }
+
+    var moved = try await land(a1, .join(opsID, before: .tab(g2)))
     XCTAssertTrue(moved)
     XCTAssertEqual(shown(store), [a2, g1, a1, g2, b1])
     XCTAssertEqual(try item(a1).target.id, opsID)
 
-    moved = await store.landFlatTab(try item(a1), .alone(index: 0, after: nil, before: .tab(a2)))
+    moved = try await land(a1, .between(index: 0, after: nil, before: .tab(a2)))
     XCTAssertTrue(moved)
     XCTAssertEqual(shown(store), [a1, a2, g1, g2, b1])
     XCTAssertTrue(try item(a1).target.id.isStandaloneTerminal)
 
     // Its workroom's only tab: the workroom leaves the bar, and the tab takes the place it was in.
-    moved = await store.landFlatTab(
-      try item(a2), .alone(index: 2, after: .tab(a1), before: .tab(g1)))
+    moved = try await land(a2, .between(index: 2, after: .tab(a1), before: .tab(g1)))
     XCTAssertTrue(moved)
     XCTAssertEqual(shown(store), [a1, a2, g1, g2, b1])
 
-    let own = store.canLandFlatTab(try item(g1), .join(opsID, before: nil))
-    XCTAssertFalse(own, "it is there already")
     XCTAssertFalse(
-      store.canLandFlatTab(try item(a1), .alone(index: 0, after: nil, before: nil)),
-      "it is alone already")
+      store.canLandFlatTab(.tab(.tab(g1)), of: try item(g1), .join(opsID, before: nil)),
+      "it is there already")
+
+    // On a standalone terminal's tab, a group of the two, once it is named; not named, nothing.
+    store.askGroupName = { _ in nil }
+    moved = try await land(a1, .onto(.tab(.tab(a2))))
+    XCTAssertFalse(moved)
+    XCTAssertTrue(try item(a1).target.id.isStandaloneTerminal)
+    store.askGroupName = { _ in "Pair" }
+    moved = try await land(a1, .onto(.tab(.tab(a2))))
+    XCTAssertTrue(moved)
+    // Queued once it is named.
+    await store.terminalsSection.regroupsSettled()
+    XCTAssertEqual(shown(store), [a2, a1, g1, g2, b1], "the one let go joins second")
+    let pair = try item(a1).target
+    XCTAssertEqual(pair.title, "Pair")
+    XCTAssertEqual(try item(a2).target.id, pair.id)
+
+    // A group on a group: one, with the name of the one it was let go on. A workroom joins nothing.
+    let workroom = try item(b1)
+    XCTAssertFalse(
+      store.canLandFlatTab(.group(workroom.target.id), of: workroom, .onto(.group(opsID))))
+    moved = await store.landFlatTab(.group(pair.id), of: try item(a2), .onto(.group(opsID)))
+    XCTAssertTrue(moved)
+    XCTAssertEqual(shown(store), [g1, g2, a2, a1, b1])
+    XCTAssertEqual(try item(a1).target.title, "Ops")
   }
 
   /// Folding is by hand; going to a group unfolds it, and one folded while it is on screen stays so
