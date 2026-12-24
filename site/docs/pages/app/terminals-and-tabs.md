@@ -38,7 +38,7 @@ With every tab in one row:
 - **Drag elsewhere.** Drag a tab into the panes to split them, or out of the window to give it a window of its own. Drag it onto a workroom's row in the sidebar to move the terminal there. See [Splits with every tab in one row](splits-and-windows.md#splits-with-every-tab-in-one-row).
 - **Shortcuts.** <kbd>⌘1</kbd> to <kbd>⌘9</kbd>, <kbd>⌥⌘→</kbd>, <kbd>⌥⌘←</kbd> and <kbd>⌃Tab</kbd> go through every tab in the window. <kbd>⌥⌘1</kbd> to <kbd>⌥⌘9</kbd> go to a workroom, counted by where its first tab is.
 - **Closing a tab** takes you to the tab you used last in the window. In a split, it stays in the split.
-- **Close Others** and **Close All** in a tab's menu close only its own workroom's tabs, and name it, such as **Close Others in fix-auth**. A submenu with the workroom's name has its own actions, such as **Run** and **Delete Workroom…**.
+- **Close Others** and **Close All** in a tab's menu close only its own workroom's tabs, and name it, such as **Close Others in codaset / fix-login**. A submenu with the same name has its own actions, such as **Run** and **Delete Workroom…**.
 - **When space is short,** names shorten first, and then the row scrolls. A terminal that needs you and is scrolled out of view shows a hand at that end of the row. Click it to go there.
 
 The Quick Terminal keeps a row of tabs of its own.
@@ -74,7 +74,7 @@ A terminal in the **Open Tabs** view is named like any other, after its program 
 
 Select a standalone terminal that another window holds, and that window comes forward. Closing a window closes its standalone terminals, and asks first when it has any.
 
-When you close the terminal you're in and its row goes with it, because it was a standalone terminal or the last terminal of a group, the window goes back to where you were before. That is the last place you selected in that window that still has a terminal open, a workroom's included, so you can type straight away. If there isn't one, the nearest row above it in the **Open Tabs** view that has a terminal in this window is selected, else the nearest one below. Closing a terminal in a group that has others left stays in the group, on the tab beside it.
+When you close the terminal you're in and its row goes with it, because it was a standalone terminal or the last terminal of a group, the window goes back to where you were before. That is the last place you selected in that window that still has a terminal open, a workroom's included, so you can type straight away. If there isn't one, the nearest row above it in the **Open Tabs** view that has a terminal in this window is selected, else the nearest one below. Closing a terminal in a group that has others left stays in the group, on the tab beside it. In Nightly, with [every tab in one row](#every-tab-in-one-row), it goes to the tab you used last in the window instead, unless the terminal was in a split.
 
 #### Rename a terminal
 
@@ -84,7 +84,7 @@ A terminal's name is also its session's label, so it is one name everywhere. Eve
 
 #### Terminal groups
 
-A terminal group keeps several terminals with no project together. A window selects it and uses it as it does a workroom, with no branch or worktree behind it. It has one tab in the title bar, with a group icon and its name, and the usual tab strip underneath: <kbd>⌘T</kbd>, <kbd>⌘W</kbd>, splits and <kbd>⌘1</kbd> to <kbd>⌘9</kbd> work inside it as in a workroom. Each window keeps its own terminals in a group. Its row in the **Open Tabs** view lists them under it. Hover the row and click the arrow that takes the place of its icon, or right-click the row and choose **Collapse** or **Expand**, to fold them away or show them again. Selecting the group unfolds it. VoiceOver offers the same as an action on the row. Drag rows to reorder them, as you reorder the title-bar tabs.
+A terminal group keeps several terminals with no project together. A window selects it and uses it as it does a workroom, with no branch or worktree behind it; the header above its terminals shows its name. In Nightly, that header shows only while the group is side by side with another. It has one tab in the title bar, with a group icon and its name, and the usual tab strip underneath: <kbd>⌘T</kbd>, <kbd>⌘W</kbd>, splits and <kbd>⌘1</kbd> to <kbd>⌘9</kbd> work inside it as in a workroom. Each window keeps its own terminals in a group. Its row in the **Open Tabs** view lists them under it. Hover the row and click the arrow that takes the place of its icon, or right-click the row and choose **Collapse** or **Expand**, to fold them away or show them again. Selecting the group unfolds it. VoiceOver offers the same as an action on the row. Drag rows to reorder them, as you reorder the title-bar tabs.
 
 A group is named or unnamed:
 
@@ -107,7 +107,7 @@ What you can drag:
 
 - A terminal: its tab in the tab strip, its pane's title bar, or its row in the sidebar (under a group, the Quick Terminal or a workroom).
 - A standalone terminal: its row or its title-bar tab.
-- A terminal group, meaning all its terminals in order: its row, its title-bar tab, or, while it is side by side with another, the title bar above its panes.
+- A terminal group, meaning all its terminals in order: its row, its title-bar tab, or its title bar above its panes. In Nightly, a group has that title bar only while it is side by side with another.
 
 A workroom's row or tab doesn't take part. Dragging one reorders, splits the window or moves the workroom to another window, as before.
 

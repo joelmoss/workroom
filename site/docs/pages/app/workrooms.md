@@ -97,7 +97,7 @@ Open workrooms also appear as tabs in a bar across the top of the window. Drag a
 
 Hold <kbd>⌥</kbd> and press <kbd>Tab</kbd>. A quick tap flips to the workroom you were in before. If you keep the key held, or press <kbd>Tab</kbd> again, a rail of cards appears, ordered by how recently you used each workroom. Press <kbd>Tab</kbd> or the arrow keys to move along the rail, and release <kbd>⌥</kbd> to switch. You can also click a card. <kbd>Esc</kbd> cancels.
 
-The switcher steps through workrooms in every window. <kbd>⌃Tab</kbd> does the same for the panes of the current workroom, or for every pane in the window with [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row).
+The switcher steps through workrooms in every window. <kbd>⌃Tab</kbd> does the same for the panes of the current workroom. Nightly only. With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row), it does so for every pane in the window.
 
 ## Label a workroom
 
