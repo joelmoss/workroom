@@ -139,6 +139,39 @@ final class FlatTabsUITests: XCTestCase {
     }
   }
 
+  /// With the bar overflowing, the selected tab is in view again when the tabs come back: hiding them
+  /// scrolls the empty run back to its start.
+  func testShowingTheTabsAgainRevealsTheSelectedTab() {
+    let app = launch(frame: "{{0, 80}, {900, 560}}", many)
+    let bar = tabs(app)
+    XCTAssertTrue(wait { bar.count == 15 }, "\(bar.count)")
+    let plus = element(app, "TitleBar.NewTerminal")
+    app.typeKey("9", modifierFlags: .command)
+    let ninth = bar.element(boundBy: 8)
+    XCTAssertTrue(wait { ninth.isSelected && ninth.frame.maxX <= plus.frame.minX }, "⌘9 shows it")
+    settle(ninth)
+
+    // Twice, as the second starts from what the first left.
+    for round in 1...2 {
+      ninth.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).rightClick()
+      let hide = app.menuItems["Show Tabs"]
+      XCTAssertTrue(hide.waitForExistence(timeout: 5), "\(round): the tab's menu")
+      hide.click()
+      XCTAssertTrue(wait { bar.count == 0 }, "\(round): the tabs hide")
+      plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        .withOffset(CGVector(dx: -150, dy: 0)).rightClick()
+      let show = app.menuItems["Show Tabs"]
+      XCTAssertTrue(show.waitForExistence(timeout: 5), "\(round): the bar's menu")
+      show.click()
+      leaveBar(app)
+      XCTAssertTrue(wait { bar.count == 15 }, "\(round): the tabs come back")
+      settle(ninth)
+      XCTAssertTrue(ninth.isSelected, "\(round)")
+      XCTAssertLessThanOrEqual(ninth.frame.maxX, plus.frame.minX, "\(round): in view again")
+      XCTAssertTrue(ninth.isHittable, "\(round)")
+    }
+  }
+
   /// "+" opens a terminal in the selected workroom, beside its others, and a tab dragged along the
   /// bar lands where it is let go among them, and past their end is a standalone terminal.
   func testANewTerminalAndADragAlongTheBar() {
