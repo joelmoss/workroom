@@ -5,9 +5,9 @@ import SwiftUI
 import WorkroomDomain
 import WorkroomVCS
 
-/// The title bar's tabs with Group tabs by workroom off (#1005): every tab open in the window in
-/// one row, whichever target it belongs to. `WorkroomTabBar` is its grouped counterpart, and the
-/// strips above the panes go while this is shown.
+/// The title bar's tabs with Show a workroom's tabs in a second row off (#1005): every tab open in
+/// the window in one row, whichever target it belongs to. `WorkroomTabBar` is its grouped
+/// counterpart, and the strips above the panes go while this is shown.
 ///
 /// It reads the tabs' order, splits and focus, never a tab's own title or status, which each tab
 /// reads for itself (`FlatTabChip`), so a busy terminal re-runs its own tab and not the bar.

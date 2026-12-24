@@ -27,7 +27,7 @@ A workroom or a project's root with two or more terminals can list them under it
 
 A new install of Workroom shows every tab open in the window in one row in the title bar, whichever workroom it belongs to. A workroom's tabs stand together after its name, with the project's name too when two open workrooms share a name. A project root is named after its project. The icon before the name changes colour when there are uncommitted changes. There is no second row of tabs above the panes.
 
-An app you already had keeps a tab for each workroom in the title bar, with that workroom's own tabs below. Switch between the two with **Settings ▸ Appearance ▸ Group tabs by workroom**. Every window follows at once, nothing restarts, and each arrangement keeps its own order.
+An app you already had keeps a tab for each workroom in the title bar, with that workroom's own tabs below. Switch between the two with **Settings ▸ Appearance ▸ Show a workroom's tabs in a second row**. Every window follows at once, nothing restarts, and each arrangement keeps its own order.
 
 With every tab in one row:
 
