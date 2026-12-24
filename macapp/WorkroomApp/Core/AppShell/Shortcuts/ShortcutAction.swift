@@ -498,6 +498,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
       .switchToWorkroomTab8, .switchToWorkroomTab9:
       []
     case .editLabel: ["Set Label…", "Edit Label…"]
+    // Their titles before #1005 too, which a shortcut set in System Settings then is kept under.
+    case .nextWorkroomTab: [label, "Next Workroom Tab"]
+    case .previousWorkroomTab: [label, "Previous Workroom Tab"]
     case .movePaneWindow: ["Move pane into new window", "Move back to main window"]
     case .changeDraft: ["Ready for Review", "Convert to Draft"]
     case .toggleLightDark: ["Light Mode", "Dark Mode"]

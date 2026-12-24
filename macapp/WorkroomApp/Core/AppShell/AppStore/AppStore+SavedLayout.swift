@@ -42,12 +42,17 @@ extension AppStore {
     return order.isEmpty ? nil : order
   }
 
-  /// Restores `saved`'s tabs into `target`.
+  /// Restores `saved`'s tabs into `target`. The selected one's shown tab counts as the last used,
+  /// though the selection came back before it.
   @discardableResult
   func restoreTabs(_ saved: TargetSession, for target: TerminalTarget)
     -> TerminalPanes.RestoreResult
   {
-    terminals.restore(saved, for: target) { reopenDetachedPane($0, frame: $1, in: target) }
+    let result = terminals.restore(saved, for: target) {
+      reopenDetachedPane($0, frame: $1, in: target)
+    }
+    if selectedTargetID?.targetID == target.id { recordShownTab() }
+    return result
   }
 
   private static let sessionLogger = Logger(
@@ -227,11 +232,12 @@ extension AppStore {
     // `reconcileWindow` has restored by now.
     foldedSelectedOpenTarget = session.foldedSelectedTarget.flatMap(TargetID.init(encoded:))
       .flatMap { $0 == selectedTargetID?.targetID ? $0 : nil }
-    // Terminal groups folded in the title bar (#1005), the selected one too if it was.
+    // Workrooms and groups folded in the title bar (#1005), the selected one too if it was. A held
+    // target's is kept for when it comes back.
     foldedFlatGroups = Set(
       (session.foldedFlatGroups ?? []).compactMap(TargetID.init(encoded:))
     )
-    .intersection(restoredTargetIDs)
+    .intersection(restoredTargetIDs.union(deferredTargetSessions.keys))
     // Project groups folded in the Open Tabs view. A project no longer listed folds nothing.
     foldedOpenProjects = Set(session.foldedOpenProjects ?? [])
 
@@ -250,8 +256,6 @@ extension AppStore {
     }
 
     refreshSelectionHasTabs()
-    // The selection came back before its tabs, so the one on screen isn't yet the last used.
-    recordShownTab()
 
     scheduleSessionRecoveryAfterDisplay()
   }

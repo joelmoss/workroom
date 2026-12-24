@@ -51,13 +51,13 @@ final class UnifiedTerminalDragUITests: XCTestCase {
     Set(paneTabs(app).map { "\(Int($0.frame.minX))" }).count
   }
 
-  /// Drags `from`, pressed at normalized height `fromDY`, onto `to` at normalized `(dx, dy)`,
+  /// Drags `from`, pressed at normalized `fromDX` along it, onto `to` at normalized `(dx, dy)`,
   /// holding `hold` seconds before letting go.
   private func drag(
-    _ from: XCUIElement, fromDY: CGFloat = 0.5, onto to: XCUIElement, dx: CGFloat = 0.5,
+    _ from: XCUIElement, fromDX: CGFloat = 0.3, onto to: XCUIElement, dx: CGFloat = 0.5,
     dy: CGFloat = 0.5, hold: TimeInterval = 0
   ) {
-    let start = from.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: fromDY))
+    let start = from.coordinate(withNormalizedOffset: CGVector(dx: fromDX, dy: 0.5))
     let end = to.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
     if hold > 0 {
       start.click(
@@ -190,25 +190,13 @@ final class UnifiedTerminalDragUITests: XCTestCase {
 
     // Over the Open list the tab lifts its row (#819), and the list opens the gaps an Open row's
     // drag does: over a row's top or bottom edge the gap opens there and the row slides away from
-    // the pointer. So the drag starts on the pane's title bar, which lifts the same row as its tab
-    // and is level with Ops, the first row: kept level with Ops's middle all the way, it is onto
-    // Ops from the moment it is over the list, and no gap opens. (From the tab, a little higher, it
-    // comes on over Ops's top edge, where the gap opens above Ops and the drop makes a standalone
-    // terminal there.)
-    let bar = element(app, "terminal.pane.titlebar")
-    drag(bar, fromDY: level(of: bar, with: opsRow), onto: opsRow, hold: 0.8)
+    // the pointer. So the drag starts far along the pane's title bar, which lifts the same row as
+    // its tab, and ends at Ops's near end: by the time it is over the list it is level with Ops's
+    // middle, and no gap opens.
+    drag(element(app, "terminal.pane.titlebar"), fromDX: 0.6, onto: opsRow, dx: 0.9, hold: 0.8)
 
     XCTAssertTrue(waitFor { self.groupRows(app) == 1 }, "Dev, emptied, goes")
     XCTAssertTrue(waitFor { self.opsTerminals(app) == 3 }, "Ops has its terminal")
-  }
-
-  /// The normalized height in `bar` level with `row`'s middle, from which a drag to the row stays
-  /// on its middle: the bar must be level with the row.
-  private func level(of bar: XCUIElement, with row: XCUIElement) -> CGFloat {
-    let (from, to) = (bar.frame, row.frame)
-    XCTAssertTrue(
-      from.minY < to.midY && to.midY < from.maxY, "the bar is level with the row: \(from) \(to)")
-    return (to.midY - from.minY) / from.height
   }
 
   /// Value: protects=a group's pane tab dropped on another group's title-bar tab joins it;

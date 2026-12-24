@@ -852,8 +852,7 @@ extension View {
   func hugging(upTo cap: CGFloat) -> some View { HuggingWidth(cap: cap) { self } }
 }
 
-/// Split brackets observe these widths live; a strip without groups leaves them unobserved.
-@Observable
+/// Each tab chip's width, for the drag's own math: nothing renders from it.
 private final class TerminalChipWidths {
   var values: [TerminalTab.ID: CGFloat] = [:]
 }
@@ -1337,7 +1336,10 @@ extension View {
       } label: {
         Label("Close", systemImage: "xmark")
       }
-      if host.showsTabStrips || !target.id.isStandaloneTerminal {
+      // A standalone terminal is one flat tab, but for a file opened beside it.
+      if host.showsTabStrips || !target.id.isStandaloneTerminal
+        || panes.tabs(for: target).count > 1
+      {
         let scope = host.tabScopeName(for: target).map { " in \($0)" } ?? ""
         Button(role: .destructive) {
           host.requestCloseOtherTerminalTabs(tab.id, for: target)

@@ -874,14 +874,14 @@ enum PaneIndicator: Equatable {
 /// of replacing them (which is what the old single-layout model did — grouping C+D silently unsplit
 /// A+B). The rules are `PaneSplitGroups`', which `AppStore+WorkroomSplit` uses one level up too.
 ///
-/// The shared tab strip lists every tab; each group's members render as a contiguous bracketed run,
+/// The shared tab strip lists every tab; each group's members render as a contiguous run,
 /// ordered by its split tree (`displayedTabIDs`). The whole layout — tabs, order, splits, focus — is
 /// captured to disk and rehydrated by `restore(_:for:)` (issue #46); ordinary workroom shells reattach
 /// via `sessionID`.
 ///
 /// ```
 ///   STRIP:  A  [ B │ C ]  D  [ E │ F ]    focused == C  →  CONTENT renders B│C.
-///              └ bracket ┘     └ bracket ┘    focused == A  →  CONTENT renders just A; both groups persist.
+///                                       focused == A  →  CONTENT renders just A; both groups persist.
 /// ```
 ///
 /// The tabs themselves are app-wide (`TerminalTabs`, ADR 0069): a window holds, per target, only
@@ -957,6 +957,9 @@ final class TerminalPanes {
     /// Another target, which the window selects once the tab has gone. This one's next focused tab
     /// is then not one the user went to.
     case anotherTarget
+    /// The target's own rule, though the user is in another one, so its next tab isn't one they
+    /// went to either.
+    case inBackground
   }
 
   /// Bumped when a *visible but non-focused* pane reports activity (D3): the renderer flashes that
@@ -1346,7 +1349,7 @@ final class TerminalPanes {
   ///
   /// The loose order, with every group's members replaced by that group's tree order as a contiguous
   /// block at its earliest member's slot (`PaneSplitGroups.normalized`, which the workroom tab bar's
-  /// order uses too). So each bracket is always one run and strip order always matches pane order
+  /// order uses too). So each split is always one run and strip order always matches pane order
   /// (rearranging panes IS strip reorder).
   func normalizedTabIDs(forTargetID targetID: TerminalTarget.ID) -> [TerminalTab.ID] {
     targets[targetID]?.state.normalizedOrder ?? []
@@ -1456,6 +1459,12 @@ final class TerminalPanes {
   func terminalTitles(forTargetID id: TerminalTarget.ID) -> [TerminalTitle] {
     heldTabs(id).filter { $0.terminal != nil || $0.content.agentsState != nil }
       .map(\.content.titleParts)
+  }
+
+  /// The first of `terminalNames(forTargetID:)`, observing which tabs `id` has but no tab's record.
+  func untrackedName(forTargetID id: TerminalTarget.ID) -> String? {
+    (targets[id]?.state.order ?? []).lazy.compactMap { self.tabRegistry.untrackedRecord($0) }
+      .first { $0.terminal != nil || $0.content.agentsState != nil }?.untrackedTitle
   }
 
   /// Whether any target owns the tab `id`. Tab ids are unique across windows, so `WindowRegistry`
@@ -1689,8 +1698,7 @@ final class TerminalPanes {
 
   // MARK: Session restore (issue #46)
 
-  /// What a restore produced: how many tabs of any kind came back, and each one's new id by its
-  /// key in the saved layout.
+  /// What a restore produced: how many tabs of any kind came back.
   struct RestoreResult: Equatable {
     var count: Int
 
@@ -3038,8 +3046,10 @@ final class TerminalPanes {
   /// and `restore` are the two callers that pass `notify: false`, and a restore is eager across
   /// every saved target at launch — recording those would push a pane the user has never touched to
   /// the head of the app-wide MRU, retargeting the first ⌃Tab and the first close of the session.
+  /// `countsAsUsed` false leaves out the recency write alone, for a close in a target the user isn't in.
   private func setFocused(
-    _ tabID: TerminalTab.ID?, for targetID: TerminalTarget.ID, notify: Bool = true
+    _ tabID: TerminalTab.ID?, for targetID: TerminalTarget.ID, notify: Bool = true,
+    countsAsUsed: Bool = true
   ) {
     // A popped-out pane may be focused here (issue #172): its slot then shows its placeholder. The
     // slot's leaf never hosts the surface (`mayHostSurface`), so this cannot pull the libghostty
@@ -3055,7 +3065,7 @@ final class TerminalPanes {
     }
     panes.updateState { $0.focused = tabID }
     guard notify else { return }
-    recency.recordPane(tabID)
+    if countsAsUsed { recency.recordPane(tabID) }
     onEvent?(.focusChanged(targetID, tabID))
   }
 
@@ -3096,6 +3106,8 @@ final class TerminalPanes {
       panes.state.order.contains(draggedID)
     else { return }
     panes.updateState { state in
+      // As it is shown: a split's tabs can lie in another order here, and `other` is a place on screen.
+      state.order = state.normalizedOrder
       state.order.removeAll { $0 == draggedID }
       state.order.insert(draggedID, at: state.order.firstIndex(of: other) ?? state.order.endIndex)
     }
@@ -3131,6 +3143,7 @@ final class TerminalPanes {
     // BEFORE mutating, using the on-screen order. A restart's close leaves the target's focus to it.
     var successor: TerminalTab.ID?
     var leavesTarget = false
+    var countsAsUsed = true
     if !wasFocused {
       successor = nil
     } else if let origin, record(origin, in: target.id)?.terminal != nil {
@@ -3141,6 +3154,7 @@ final class TerminalPanes {
         switch closeDestination?(tabID, target.id) {
         case .tab(let id): successor = id
         case .anotherTarget: leavesTarget = true
+        case .inBackground: countsAsUsed = false
         case nil: break
         }
       }
@@ -3170,7 +3184,10 @@ final class TerminalPanes {
     discard(tabID)
     forgetPerTabWork(tabID)
 
-    if wasFocused { setFocused(successor, for: target.id, notify: !leavesTarget) }
+    if wasFocused {
+      setFocused(
+        successor, for: target.id, notify: !leavesTarget, countsAsUsed: countsAsUsed)
+    }
     recency.forgetPanes([tabID])  // after the successor is picked, before anyone else looks
     reconcileOcclusion(for: target)
     codingAgentManager.tabClosed(tabID)

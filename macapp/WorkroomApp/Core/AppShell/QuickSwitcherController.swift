@@ -148,8 +148,11 @@ final class QuickSwitcherController {
     }
 
     let frozen = Self.collect(kind, in: store, registry: registry, recency: recency)
-    let effect = reducer.handle(.open(kind: kind, count: frozen.count, reverse: reverse))
-    // Under 2 items there is nothing to switch to, so the key passes through to the terminal.
+    let effect = reducer.handle(
+      .open(
+        kind: kind, count: frozen.count, startsOnCurrent: Self.startsOnCurrent(frozen, in: store),
+        reverse: reverse))
+    // With nothing to switch to, the key passes through to the terminal.
     guard effect != .none else { return false }
     items = frozen
     originStore = store
@@ -373,6 +376,14 @@ final class QuickSwitcherController {
     case .panes:
       return QuickSwitcher.paneSlots(in: store, recency: recency).map(Item.pane)
     }
+  }
+
+  /// Whether `items` start with the place the user is in. Panes don't, with flat tabs on, from a
+  /// workroom still being created.
+  private static func startsOnCurrent(_ items: [Item], in store: AppStore) -> Bool {
+    guard store.showsFlatTabs, case .pane = items.first else { return true }
+    let panes = items.compactMap { if case .pane(let slot) = $0 { slot } else { nil } }
+    return QuickSwitcher.currentPane(among: panes, in: store) != nil
   }
 
   /// Still switchable? A slot whose window has gone (or has raised a sheet since) is dead; a pane is

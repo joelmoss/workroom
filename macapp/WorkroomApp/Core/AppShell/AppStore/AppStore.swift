@@ -124,6 +124,10 @@ final class AppStore: ObservableObject {
   @ObservationIgnored weak var workroomTabRun: NSView?
   /// The title bar's row of flat tabs (#1005), where a dragged tab shows itself.
   @ObservationIgnored weak var flatTabRun: NSView?
+  /// The buttons after that row, which it runs under when it is scrolled (`flatTabsShown`).
+  @ObservationIgnored weak var flatTabButtons: NSView?
+  /// Each flat tab's and group name's frame within that row, top-left origin (`flatTabTarget`).
+  @ObservationIgnored var flatTabFrames: [FlatTabCell: CGRect] = [:]
   private var didApplyInitialSize = false
   /// The saved frame `attachWindow` gave this window, until it shows: SwiftUI places a window over
   /// it afterwards, so `applyRestoredFrame` puts it back.
@@ -1091,8 +1095,9 @@ final class AppStore: ObservableObject {
     terminals.focusHost = self
     terminals.layoutWillChange = { [weak self] in self?.commitWorkroomTabOrder() }
     terminals.closeDestination = { [weak self] tabID, targetID in
-      guard let self, let next = self.flatCloseSuccessor(of: tabID, in: targetID),
-        let tab = next.tabID
+      guard let self else { return nil }
+      if self.showsFlatTabs, self.selectedTargetID?.targetID != targetID { return .inBackground }
+      guard let next = self.flatCloseSuccessor(of: tabID, in: targetID), let tab = next.tabID
       else { return nil }
       if next.target.id == targetID { return .tab(tab) }
       self.flatTabLanding = next
@@ -1229,6 +1234,8 @@ final class AppStore: ObservableObject {
       // Before the split tidy-up below, which would otherwise move the selection for itself.
       if let landing = self.flatTabLanding {
         self.flatTabLanding = nil
+        // As `.focusChanged` does, which a close that leaves its target doesn't send.
+        if self.contentFind.isOpen { self.contentFind.close() }
         self.applyLocation(target: landing.sid, tab: landing.tabID, recordHistory: true)
       }
       // A selected terminal outside any project closing with its row hands the selection back to
@@ -1699,8 +1706,12 @@ final class AppStore: ObservableObject {
   /// Resolve any `SidebarID` to its live `TerminalTarget` against the current project list (nil for
   /// `.project` or a since-removed target), as the lifecycle resolves it for every window. Backs
   /// `selectedTarget` and the history `isLive` check.
-  func target(for sid: SidebarID) -> TerminalTarget? {
-    sid.isInTerminalsSection ? terminalsSection.target(for: sid) : lifecycle.target(for: sid)
+  func target(for sid: SidebarID) -> TerminalTarget? { target(for: sid, observingTitle: true) }
+
+  /// `target(for:)`; `observingTitle` as `TerminalsSection`'s.
+  func target(for sid: SidebarID, observingTitle: Bool) -> TerminalTarget? {
+    guard sid.isInTerminalsSection else { return lifecycle.target(for: sid) }
+    return terminalsSection.target(for: sid, observingTitle: observingTitle)
   }
 
   /// Resolve a `TerminalTarget.ID` straight to its live target — the id-addressed sibling of
@@ -1900,11 +1911,11 @@ final class AppStore: ObservableObject {
   /// (observed per target, changing only when a workroom gains its first terminal or loses its
   /// last) too — so the bar updates as terminals open/close.
   /// `order:` is for tests.
-  func orderedWorkroomTargets(order: [TerminalTarget.ID]? = nil)
+  func orderedWorkroomTargets(order: [TerminalTarget.ID]? = nil, observingTitles: Bool = true)
     -> [(sid: SidebarID, target: TerminalTarget)]
   {
     var targets: [(sid: SidebarID, target: TerminalTarget)] = []
-    visitWorkroomTargets(order: order) { sid, target in
+    visitWorkroomTargets(order: order, observingTitles: observingTitles) { sid, target in
       targets.append((sid, target))
       return true
     }
@@ -1934,7 +1945,8 @@ final class AppStore: ObservableObject {
   /// Hands `visit` each of `orderedWorkroomTargets` in order, until it returns false, resolving
   /// none after that.
   private func visitWorkroomTargets(
-    order: [TerminalTarget.ID]? = nil, _ visit: (SidebarID, TerminalTarget) -> Bool
+    order: [TerminalTarget.ID]? = nil, observingTitles: Bool = true,
+    _ visit: (SidebarID, TerminalTarget) -> Bool
   ) {
     // Include every in-progress creation's target (issue #116): its terminal is withheld during a
     // setup script, so it isn't yet "active" (no terminal), but its chip must still show through setup.
@@ -1947,7 +1959,8 @@ final class AppStore: ObservableObject {
       guard
         let sid = sidebarID(for: tid)
           ?? lifecycle.creationRun(forTargetID: tid).map(lifecycle.paneID(of:)),
-        let target = target(for: sid), seen.insert(sid).inserted
+        let target = target(for: sid, observingTitle: observingTitles),
+        seen.insert(sid).inserted
       else { continue }
       if !visit(sid, target) { return }
     }
@@ -2774,12 +2787,15 @@ final class AppStore: ObservableObject {
     if selectedTargetID == sid { selectedTargetID = nil }
   }
 
-  /// Puts `new` wherever `old` is in this window: the selection, or its split member. Every window
-  /// applies it when the lifecycle swaps a create's pane (`.paneReplaced`).
-  func replacePane(_ old: SidebarID, with new: SidebarID) {
+  /// Puts `new` wherever `old` is in this window: the selection, or its split member, and its place
+  /// in the title bar, unless `new` keeps one of its own. Every window applies it when the lifecycle
+  /// swaps a create's pane (`.paneReplaced`).
+  func replacePane(_ old: SidebarID, with new: SidebarID, takingItsPlace: Bool = true) {
     if selectedTargetID == old { withHistorySuppressed { selectedTargetID = new } }
     workroomSplits = workroomSplits.map { $0.contains(old) ? $0.replacingLeaf(old, with: new) : $0 }
-    if let old = old.targetID, let new = new.targetID {
+    if takingItsPlace, let old = old.targetID, let new = new.targetID,
+      workroomTabOrder.contains(old)
+    {
       // In its place, which `new` leaves any other for.
       workroomTabOrder = workroomTabOrder.filter { $0 != new }.map { $0 == old ? new : $0 }
     }

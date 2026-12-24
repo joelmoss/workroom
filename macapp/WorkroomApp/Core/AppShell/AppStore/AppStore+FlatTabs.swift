@@ -14,7 +14,7 @@ extension AppStore {
   /// each target's layout and no tab's record, so a title or status change re-runs nothing that
   /// reads only this.
   func flatTabs() -> [FlatTabItem] {
-    displayedWorkroomTargets().flatMap { sid, target -> [FlatTabItem] in
+    displayedWorkroomTargets(observingTitles: false).flatMap { sid, target -> [FlatTabItem] in
       let tabs = terminals.displayedTabIDs(forTargetID: target.id)
       // Only a workroom being created is shown with no tab.
       let slots = tabs.isEmpty ? [.creating(target.id)] : tabs.map(FlatTabSlot.tab)
@@ -25,7 +25,8 @@ extension AppStore {
   /// The flat tab on screen with the keyboard: the selected target's focused tab, or its
   /// placeholder while it is being created. Nil for a selected target with no tabs.
   var selectedFlatTab: FlatTabSlot? {
-    guard let target = selectedTarget else { return nil }
+    guard let sid = selectedTargetID, let target = target(for: sid, observingTitle: false)
+    else { return nil }
     if let tab = terminals.focusedTabID(forTargetID: target.id) { return .tab(tab) }
     return lifecycle.isCreationBlocking(target.id) ? .creating(target.id) : nil
   }
@@ -141,6 +142,33 @@ extension AppStore {
   func tabScopeName(for target: TerminalTarget) -> String? {
     guard showsFlatTabs, let sid = target.id.sidebarID else { return nil }
     return flatTabContexts(of: displayedWorkroomTargets())[sid]?.spoken
+  }
+
+  /// What shows of the row of flat tabs, in the row's own space: with more tabs than fit, the rest
+  /// is clipped, or lies under the buttons.
+  var flatTabsShown: CGRect {
+    guard let run = flatTabRun else { return .zero }
+    var shown = run.visibleRect
+    if let buttons = flatTabButtons, buttons.window === run.window {
+      let end = min(shown.maxX, run.convert(buttons.bounds, from: buttons).minX)
+      shown.size.width = max(end - shown.minX, 0)
+    }
+    return shown
+  }
+
+  /// Whose flat tab, or name, is under `screenPoint`; nil for one scrolled out of sight there.
+  func flatTabTarget(at screenPoint: CGPoint) -> SidebarID? {
+    guard showsFlatTabs, let run = flatTabRun, let window = run.window else { return nil }
+    let row = window.convertToScreen(run.convert(run.bounds, to: nil))
+    let point = CGPoint(x: screenPoint.x - row.minX, y: row.maxY - screenPoint.y)
+    let shown = flatTabsShown
+    guard (shown.minX...shown.maxX).contains(point.x),
+      let cell = flatTabFrames.first(where: { $0.value.contains(point) })?.key
+    else { return nil }
+    switch cell {
+    case .group(let id): return sidebarID(for: id)
+    case .tab(let slot): return flatTabs().first { $0.slot == slot }?.sid
+    }
   }
 
   // MARK: Choosing and moving
@@ -324,8 +352,8 @@ extension AppStore {
   /// The tabs Focus Terminal Tab 1–9 go to, for Go ▸ Terminal Tab: with flat tabs on, the title
   /// bar's, whichever `target`'s panes ask, nil in the place of a workroom being created.
   func positionedTabIDs(for target: TerminalTarget) -> [TerminalTab.ID?] {
-    showsFlatTabs
-      ? flatTabs().map(\.tabID) : terminals.displayedTabIDs(for: target).map(Optional.some)
+    if showsFlatTabs { return flatTabs().map(\.tabID) }
+    return terminals.displayedTabIDs(for: target)
   }
 
   /// `ids`' names for Go ▸ Terminal Tab, read without observing them, since a title changes at a

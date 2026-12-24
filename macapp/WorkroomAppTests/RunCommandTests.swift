@@ -1195,6 +1195,24 @@ final class RunCommandTests: XCTestCase {
       "history records the Investigate tab, in the workroom it opened in")
   }
 
+  /// Value: protects=Investigate from the ✦ on a flat tab whose workroom isn't on screen (#1005) goes
+  /// to that workroom, on its new tab; fails_when=the window stays where it is and the agent waits
+  /// unseen, unstarted, for its pane to show; seam=`AppStore.investigate`; no_claim=the start itself.
+  func testInvestigateInAWorkroomOffScreenGoesThere() {
+    let store = makeStore([project("/a", workrooms: ["main", "feature"])])
+    let b = SidebarID.workroom(project: "/a", name: "feature")
+    let tb = target(store, "/a", "feature")
+    store.terminals.addTab(for: tb)
+    store.terminals.addTab(for: target(store, "/a", "main"))
+    store.selectedTargetID = .workroom(project: "/a", name: "main")
+
+    let investigate = store.investigate(investigateBanner(tb), in: tb, surface: nil)
+
+    XCTAssertEqual(store.selectedTargetID, b)
+    XCTAssertEqual(store.terminals.focusedTab(for: tb)?.id, investigate.id)
+    XCTAssertEqual(store.history.entries.last?.tab, investigate.id)
+  }
+
   func testInvestigateLivenessClearsViaChildExitAndViaTabRemoval() {
     let store = makeStore([project("/a", workrooms: ["main"])])
     let t = target(store, "/a", "main")

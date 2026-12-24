@@ -78,15 +78,17 @@ extension AppStore {
   /// run at that group's earliest member's slot — so grouped workrooms sit together and one bracket can
   /// span each group (`PaneSplitGroups.normalized`, which the terminal strip's order uses too). No
   /// groups ⇒ just `orderedWorkroomTargets()`.
-  func displayedWorkroomTargets() -> [(sid: SidebarID, target: TerminalTarget)] {
-    let ordered = orderedWorkroomTargets()
+  func displayedWorkroomTargets(observingTitles: Bool = true)
+    -> [(sid: SidebarID, target: TerminalTarget)]
+  {
+    let ordered = orderedWorkroomTargets(observingTitles: observingTitles)
     guard !workroomSplitGroups.isEmpty else { return ordered }
     let byID = Dictionary(ordered.map { ($0.sid, $0) }, uniquingKeysWith: { a, _ in a })
     // A member with no chip of its own (no terminal yet) is left out of the bar.
     return workroomSplitGroups.normalized(ordered.map(\.sid)).compactMap { byID[$0] }
   }
 
-  /// `member → group index` for every grouped workroom, so the tab bar can bracket each group's run
+  /// `member → group index` for every grouped workroom, so the tab bar can keep each group's run whole
   /// (`PaneSplitGroups.groupIndices`). Build it ONCE per render pass and thread it down — it walks
   /// every leaf of every group, and the bar consults it per chip.
   func workroomSplitGroupIndices() -> [SidebarID: Int] {

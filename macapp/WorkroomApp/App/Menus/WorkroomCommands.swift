@@ -89,6 +89,8 @@ struct WorkroomCommands: Commands {
   @Default(.editorFontSize) private var editorFontSize
   // Go ▸ Terminal Tab and Workroom list these by name (#148).
   @FocusedValue(\.terminalTabIDs) private var terminalTabIDs
+  @FocusedValue(\.flatTabIDs) private var flatTabIDs
+  @FocusedValue(\.canSwitchFlatPanes) private var canSwitchFlatPanes
   @FocusedValue(\.workroomTabTitles) private var workroomTabTitles
   /// Opens a new Workroom window (issue #70) — a fresh `WindowSeed` so the window starts blank.
   @Environment(\.openWindow) private var openWindow
@@ -924,7 +926,7 @@ struct WorkroomCommands: Commands {
             .disabled(detachedWindowKey)
         }
       }
-      .disabled(!workroomCommandEnabled(terminalTabIDs.map { !$0.isEmpty }))
+      .disabled(!workroomCommandEnabled(positionedTabIDs.map { !$0.isEmpty }))
       Menu("Workroom") {
         ForEach(Array((workroomTabTitles ?? []).enumerated()), id: \.offset) { index, title in
           Button(title) { _ = store?.focusWorkroomTab(at: index) }
@@ -965,7 +967,7 @@ struct WorkroomCommands: Commands {
         .disabled(!workroomCommandEnabled(canSwitchWorkrooms))
       Button("Last-Used Pane") { QuickSwitcher.stepFromKeyWindow(.panes) }
         .shortcut(.lastUsedPane)
-        .disabled(!workroomCommandEnabled(multiplePositionedTabs))
+        .disabled(!workroomCommandEnabled(canSwitchFlatPanes ?? multiplePositionedTabs))
 
       Divider()
 
@@ -1014,13 +1016,16 @@ struct WorkroomCommands: Commands {
   /// time a menu opens, so the names are current when they're seen.
   private var terminalTabTitles: [String] {
     _ = MenuBarRefresh.shared.opens
-    guard let ids = terminalTabIDs, !ids.isEmpty, let store else { return [] }
+    guard let ids = positionedTabIDs, !ids.isEmpty, let store else { return [] }
     return store.positionedTabTitles(ids)
   }
 
-  /// Whether the tab shortcuts have more than one tab to go through: the selected workroom's, or
-  /// with flat tabs on the title bar's (`TerminalTabIDsKey`).
-  private var multiplePositionedTabs: Bool? { terminalTabIDs.map { $0.count > 1 } }
+  /// The tabs ⌘1–9 go to: the title bar's with flat tabs on, whatever the selected workroom shows,
+  /// else that workroom's.
+  private var positionedTabIDs: [UUID?]? { flatTabIDs ?? terminalTabIDs }
+
+  /// Whether the tab shortcuts have more than one tab to go through.
+  private var multiplePositionedTabs: Bool? { positionedTabIDs.map { $0.count > 1 } }
 
   /// " in fix-auth", for the File menu's Close Other Tabs and Close All Tabs with flat tabs on. Read
   /// as each menu opens, as the titles above are.

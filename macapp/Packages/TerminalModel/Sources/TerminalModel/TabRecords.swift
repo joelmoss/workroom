@@ -8,6 +8,9 @@ import Observation
 public final class TabRecord<Tab> {
   public fileprivate(set) var tab: Tab?
 
+  /// `tab`, read without registering an Observation access.
+  fileprivate var untrackedTab: Tab? { _tab }
+
   fileprivate init(_ tab: Tab) {
     self.tab = tab
   }
@@ -35,6 +38,9 @@ public final class TabRecords<Tab: Identifiable, Holder: Hashable> {
 
   /// `id`'s record, or nil when there is no such tab. Observed per tab.
   public subscript(id: Tab.ID) -> Tab? { records[id]?.tab }
+
+  /// `id`'s record as it is now, for a reader that must not re-run when it changes.
+  public func untracked(_ id: Tab.ID) -> Tab? { records[id]?.untrackedTab }
 
   /// The records of `ids`, in that order, skipping any that has none.
   public func records(_ ids: [Tab.ID]) -> [Tab] { ids.compactMap { self[$0] } }

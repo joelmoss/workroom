@@ -193,7 +193,7 @@ enum QuickSwitcher {
   // MARK: Panes (⌃Tab)
 
   /// The panes ⌃Tab goes through, in MRU order: the selected workroom's, or with flat tabs on every
-  /// one in the window, as the title bar has them (#1005).
+  /// one in the window, as the title bar has them (#1005), the one the user is in first.
   static func paneSlots(in store: AppStore, recency: SwitcherRecency = .shared) -> [SwitcherPane] {
     if store.showsFlatTabs {
       let shown = store.flatTabs()
@@ -205,7 +205,11 @@ enum QuickSwitcher {
         return SwitcherPane(
           sid: item.sid, target: item.target, tab: tab, place: contexts[item.sid]?.spoken)
       }
-      return recency.paneOrder(slots)
+      var ordered = recency.paneOrder(slots)
+      if let current = currentPane(among: ordered, in: store) {
+        ordered.insert(ordered.remove(at: current), at: 0)
+      }
+      return ordered
     }
     guard let sid = store.selectedTargetID, let target = store.selectedTarget,
       target.opensTerminals
@@ -214,13 +218,32 @@ enum QuickSwitcher {
       store.terminals.tabs(for: target).map { SwitcherPane(sid: sid, target: target, tab: $0) })
   }
 
+  /// Which of `slots` the user is in. Nil in a workroom still being created, which has no pane.
+  static func currentPane(among slots: [SwitcherPane], in store: AppStore) -> Int? {
+    let current: FlatTabSlot? =
+      if store.showsFlatTabs {
+        store.selectedFlatTab
+      } else {
+        store.selectedTarget.flatMap { store.terminals.activeTab(for: $0) }.map { .tab($0.id) }
+      }
+    return slots.firstIndex { .tab($0.tab.id) == current }
+  }
+
+  /// Whether ⌃Tab has anywhere to go with flat tabs on, for its Go-menu item: as
+  /// `canSwitchWorkrooms`, an item that is on takes a key the monitor passed through. Reads the
+  /// layouts alone.
+  static func canSwitchFlatPanes(in store: AppStore) -> Bool {
+    let panes = store.flatTabs().filter { $0.tabID != nil && $0.target.opensTerminals }
+    let isInOne = panes.contains { $0.slot == store.selectedFlatTab }
+    return panes.count > (isInOne ? 1 : 0)
+  }
+
   private static func stepPanes(
     reverse: Bool, in store: AppStore, recency: SwitcherRecency
   ) -> (switched: Bool, spoken: String?) {
     let slots = paneSlots(in: store, recency: recency)
-    guard slots.count > 1 else { return (false, nil) }
-    let activeID = store.selectedTarget.flatMap { store.terminals.activeTab(for: $0)?.id }
-    let current = activeID.flatMap { id in slots.firstIndex { $0.tab.id == id } }
+    let current = currentPane(among: slots, in: store)
+    guard slots.count > (current == nil ? 0 : 1) else { return (false, nil) }
     let slot = slots[destination(from: current, count: slots.count, reverse: reverse)]
     guard commit(slot, in: store) else { return (false, nil) }
     return (true, slot.place.map { "\(slot.tab.title) in \($0)" } ?? slot.tab.title)

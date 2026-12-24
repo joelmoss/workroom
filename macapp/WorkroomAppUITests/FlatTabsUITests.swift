@@ -415,7 +415,7 @@ final class FlatTabsUITests: XCTestCase {
   }
 
   /// A tab's menu says whose tabs it closes, and has its workroom's items in one submenu.
-  func testATabsMenuNamesItsWorkroom() {
+  func testATabsMenuNamesItsWorkroom() throws {
     let app = launch(
       frame: "{{0, 40}, {1500, 800}}",
       ["-WorkroomUITestWorkroomCount", "2", "-WorkroomUITestTerminalTabs", "2"])
@@ -424,19 +424,21 @@ final class FlatTabsUITests: XCTestCase {
     bar.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
       .rightClick()
     let name = "UITestProject / uitest-room"
-    XCTAssertTrue(app.menuItems["Close Others in \(name)"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.menuItems["Close All in \(name)"].exists)
-    let workroom = app.menuItems[name].firstMatch
-    XCTAssertTrue(workroom.exists, "its workroom's submenu")
+    XCTAssertNotNil(app.waitForHittableMenuItem(titled: "Close Others in \(name)", timeout: 5))
+    XCTAssertNotNil(app.hittableMenuItem(titled: "Close All in \(name)"))
+    let workroom = try XCTUnwrap(app.hittableMenuItem(titled: name), "its workroom's submenu")
     workroom.hover()
-    XCTAssertTrue(app.menuItems["Delete Workroom…"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertNotNil(app.waitForHittableMenuItem(titled: "Delete Workroom…", timeout: 5))
     shoot(app, "flat-menu")
     app.typeKey(.escape, modifierFlags: [])
     app.typeKey(.escape, modifierFlags: [])
 
+    leaveBar(app)
+    XCTAssertTrue(wait { self.inOrder(bar)[1].isSelected }, "the one opened last: \(names(bar))")
     app.typeKey(.rightArrow, modifierFlags: [.command, .option])
+    XCTAssertTrue(wait { self.inOrder(bar)[2].isSelected }, "into the next workroom")
     app.typeKey(.rightArrow, modifierFlags: [.command, .option])
-    XCTAssertTrue(wait { bar.element(boundBy: 2).isSelected || bar.element(boundBy: 0).isSelected })
+    XCTAssertTrue(wait { self.inOrder(bar)[0].isSelected }, "and round to the first")
   }
 
   /// A waiting terminal scrolled off the end shows a button there that goes to it, and the
@@ -453,8 +455,19 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertTrue(edge.waitForExistence(timeout: 5), "the waiting tab is off the leading end")
     element(app, "sidebar.open.groupBy").click()
     app.menuItems["None"].firstMatch.click()
-    // The list animates from one grouping to the other.
-    Thread.sleep(forTimeInterval: 1)
+    let rows = app.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier BEGINSWITH 'sidebar.open.tab.'"))
+    /// Each tab's title and workroom, which both lists say first.
+    func said(_ elements: [XCUIElement]) -> [String] {
+      elements.map { $0.label.components(separatedBy: ", ").prefix(2).joined(separator: ", ") }
+    }
+    XCTAssertTrue(
+      wait {
+        let listed = rows.allElementsBoundByIndex.map { ($0, $0.frame.minY) }
+          .sorted { $0.1 < $1.1 }.map(\.0)
+        return listed.count == 8 && said(listed) == said(self.inOrder(bar))
+      },
+      "\(said(rows.allElementsBoundByIndex)) against \(names(bar))")
     shoot(app, "flat-waiting-and-sidebar")
     edge.click()
     XCTAssertTrue(wait { bar.element(boundBy: 1).isSelected }, names(bar))
@@ -462,7 +475,7 @@ final class FlatTabsUITests: XCTestCase {
 
   /// A terminal group's name folds its tabs away and shows them again, says which one has the
   /// keyboard while it is folded over it, and drags the group; going to a tab folded away unfolds it.
-  func testATerminalGroupFoldsByItsNameAndMovesWhole() {
+  func testATerminalGroupFoldsByItsNameAndMovesWhole() throws {
     let app = launch(
       frame: "{{0, 40}, {1500, 800}}",
       [
@@ -541,9 +554,16 @@ final class FlatTabsUITests: XCTestCase {
       "both first in the bar: \(names(bar))")
     shoot(app, "groups-moved")
     // Away from the group, whose tabs still show: nothing about it looks selected.
-    choose(first)
+    func isAway(_ tab: XCUIElement) -> Bool {
+      !tab.label.contains(", Ops") && !tab.label.contains(", Dev")
+    }
+    choose(try XCTUnwrap(inOrder(bar).first(where: isAway)))
     leaveBar(app)
-    XCTAssertTrue(wait { first.isSelected }, names(bar))
+    XCTAssertTrue(
+      wait {
+        self.inOrder(bar).filter(\.isSelected).map(isAway) == [true]
+      },
+      names(bar))
     shoot(app, "groups-idle")
   }
 
@@ -683,6 +703,55 @@ final class FlatTabsUITests: XCTestCase {
     remove.element(boundBy: 0).click()
     XCTAssertTrue(wait { remove.count == 0 && split.count == 1 }, "shown on its own")
     XCTAssertEqual(bar.count, count + 1, "and nothing closed: \(names(bar))")
+  }
+
+  /// A group's name, and a standalone terminal's tab, dragged from the bar into the Open Tabs view
+  /// lift their row there: let go at the last row's lower edge they go after it, in both lists, and
+  /// join nothing.
+  func testANameAndAStandaloneTabReorderTheirRowsInTheSidebar() throws {
+    let app = launch(
+      frame: "{{0, 40}, {1500, 800}}",
+      [
+        "-WorkroomUITestStandaloneTerminals", "1", "-WorkroomUITestTerminalGroup", "1",
+        "-WorkroomUITestSecondTerminalGroup", "1",
+      ])
+    let alone = "sidebar.open.workroom.standalone:00000000-0000-0000-0000-000000000651"
+    let ops = "sidebar.open.workroom.group:00000000-0000-0000-0000-000000000658"
+    let bar = tabs(app)
+    XCTAssertTrue(element(app, alone).waitForExistence(timeout: 10))
+    XCTAssertTrue(element(app, "flatTab.group.Dev").waitForExistence(timeout: 5))
+    /// The rows of the Open Tabs view, top to bottom.
+    func rows() -> [String] {
+      var seen = Set<String>()
+      return app.descendants(matching: .any).matching(
+        NSPredicate(format: "identifier BEGINSWITH 'sidebar.open.workroom.'")
+      ).allElementsBoundByIndex.map { ($0.identifier, $0.frame) }.filter { $0.1.height > 0 }
+        .sorted { $0.1.minY < $1.1.minY }.map(\.0).filter { seen.insert($0).inserted }
+    }
+    func drop(_ dragged: XCUIElement, afterLastOf order: [String]) throws {
+      let last = element(app, try XCTUnwrap(order.last))
+      dragged.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click(
+        forDuration: 0.4,
+        thenDragTo: last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)),
+        withVelocity: .slow, thenHoldForDuration: 0.5)
+      leaveBar(app)
+    }
+
+    var before = rows()
+    XCTAssertNotEqual(before.last, ops)
+    try drop(element(app, "flatTab.group.Ops"), afterLastOf: before)
+    XCTAssertTrue(wait { rows() == before.filter { $0 != ops } + [ops] }, "\(rows())")
+
+    let own = try XCTUnwrap(
+      inOrder(bar).first {
+        !$0.label.contains(", Ops") && !$0.label.contains(", Dev")
+          && !$0.label.contains("UITestProject")
+      }, names(bar))
+    before = rows()
+    try drop(own, afterLastOf: before)
+    XCTAssertTrue(wait { rows() == before.filter { $0 != alone } + [alone] }, "\(rows())")
+    let tail = inOrder(bar).suffix(3).map { $0.label.contains(", Ops") }
+    XCTAssertEqual(tail, [true, true, false], "and the bar follows: \(names(bar))")
   }
 
   /// In the sidebar's None, a tab let go on the middle of another workroom's row moves there.
