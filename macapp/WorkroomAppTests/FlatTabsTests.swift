@@ -1439,7 +1439,7 @@ final class FlatTabsTests: XCTestCase {
       return first
     }
     XCTAssertFalse(try decide(), "new")
-    XCTAssertTrue(try decide { $0.set(true, forKey: Defaults.Keys.hasCompletedOnboarding.name) })
+    XCTAssertTrue(try decide { $0.set(true, forKey: "onboarding.hasCompleted") }, "old wizard")
     XCTAssertTrue(try decide { $0.set("1.2.3", forKey: Defaults.Keys.lastSeenVersion.name) })
     XCTAssertTrue(
       try decide { $0.set("{{0, 0}, {900, 560}}", forKey: Defaults.Keys.mainWindowFrame.name) })
