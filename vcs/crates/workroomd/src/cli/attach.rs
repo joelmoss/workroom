@@ -749,9 +749,10 @@ pub fn run_attach(args: &[String]) -> ExitCode {
 ///
 /// An error saying why when nothing listens on the socket (the daemon died), the session is gone
 /// (it ended in the hand-off's gap), or no program answers within 10s. Only a connection that
-/// closes before an answer, the old program on its way out, is tried again. `writer` is held
-/// meanwhile, so input typed during the attach waits for the new connection rather than going to
-/// the old one.
+/// closes before an answer, the old program on its way out, is tried again, whether or not it
+/// greeted first: a daemon that dies can close this pane's connection before its listener, which
+/// takes one more. `writer` is held meanwhile, so input typed during the attach waits for the new
+/// connection rather than going to the old one.
 fn reattach_local(
     socket: &std::path::Path,
     request: &AttachRequest,
@@ -785,13 +786,13 @@ fn reattach_local(
         })?;
         let mut link = Link::socket(stream)
             .map_err(|error| format!("could not use its connection: {error}"))?;
-        handshake(&mut link)
-            .map_err(|_| "could not agree a protocol with the session daemon".to_string())?;
         let mut decoder = EnvelopeDecoder::new();
-        let answer = if link.send(&attach) {
-            await_attached(&mut link.reader, &mut decoder, buffer)
-        } else {
-            Answer::Closed
+        let answer = match handshake(&mut link) {
+            Ok(_) if link.send(&attach) => await_attached(&mut link.reader, &mut decoder, buffer),
+            Ok(_) | Err(HandshakeError::Closed) => Answer::Closed,
+            Err(HandshakeError::NotADaemon) => {
+                return Err("could not agree a protocol with the session daemon".to_string());
+            }
         };
         match answer {
             Answer::Attached => {

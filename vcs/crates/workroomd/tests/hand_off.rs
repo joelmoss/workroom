@@ -6,7 +6,7 @@
 
 use std::io::{Read, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -79,6 +79,43 @@ fn greet_an_attach(stream: &mut UnixStream) {
     let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
     let mut request = [0u8; 4096];
     while matches!(stream.read(&mut request), Ok(n) if n > 0) {}
+}
+
+/// A fake daemon's answer to an attach it greeted: attached, then `frames`.
+fn answer_an_attach(stream: &mut UnixStream, frames: &[Frame]) {
+    let attached = Envelope::new(
+        Service::Control,
+        1,
+        Frame::control(FrameKind::Attached).encode(),
+    );
+    stream.write_all(&attached.encode()).expect("answer");
+    for frame in frames {
+        let envelope = Envelope::new(Service::Terminal, 1, frame.encode());
+        stream.write_all(&envelope.encode()).expect("answer");
+    }
+}
+
+/// Takes the next attach on a fake daemon's `listener`, attaches it and drops its connection, so
+/// that the pane attaches again.
+fn attach_then_drop(listener: &UnixListener) {
+    let (mut stream, _) = listener.accept().expect("the first attach");
+    greet_an_attach(&mut stream);
+    answer_an_attach(&mut stream, &[]);
+}
+
+/// What an attach that ends by itself says on stderr.
+fn said_at_the_end(client: &mut Child) -> String {
+    assert!(
+        wait_for(Duration::from_secs(20), || matches!(
+            client.try_wait(),
+            Ok(Some(_))
+        )),
+        "the attach never ended"
+    );
+    let mut said = String::new();
+    let mut stderr = client.stderr.take().expect("stderr");
+    stderr.read_to_string(&mut said).expect("read stderr");
+    said
 }
 
 /// Starts a session, prints a marker in it, and returns the shell's pid with the client detached.
@@ -816,20 +853,13 @@ fn an_attach_the_daemon_drops_unanswered_is_sent_again() {
         drop(first);
         let (mut second, _) = listener.accept().expect("second");
         greet_an_attach(&mut second);
-        for frame in [
-            Frame::control(FrameKind::Attached),
-            Frame::new(FrameKind::Output, b"ANSWERED-SECOND\r\n".to_vec()),
-            Frame::new(FrameKind::Exited, 0i32.to_be_bytes().to_vec()),
-        ] {
-            let service = if frame.kind == FrameKind::Attached {
-                Service::Control
-            } else {
-                Service::Terminal
-            };
-            second
-                .write_all(&Envelope::new(service, 1, frame.encode()).encode())
-                .expect("answer");
-        }
+        answer_an_attach(
+            &mut second,
+            &[
+                Frame::new(FrameKind::Output, b"ANSWERED-SECOND\r\n".to_vec()),
+                Frame::new(FrameKind::Exited, 0i32.to_be_bytes().to_vec()),
+            ],
+        );
         std::thread::sleep(Duration::from_millis(500));
     });
 
@@ -951,6 +981,90 @@ fn a_restored_remote_attach_the_daemon_never_answers_exits_255() {
     assert!(
         !seen.contains("FALLBACK-1"),
         "a shell was started: {seen:?}"
+    );
+}
+
+/// A pane attaching again is tried again when its connection closes before the greeting, as when it
+/// closes after. A daemon that dies closes its connections one by one, its listener among them, so
+/// a pane can connect to one already on its way out.
+#[test]
+fn a_pane_attaching_again_outlasts_a_connection_closed_before_the_greeting() {
+    let workspace = Workspace::new("again-ungreeted");
+    let socket = workspace.socket();
+    let listener = UnixListener::bind(&socket).expect("bind");
+    let fake = std::thread::spawn(move || {
+        attach_then_drop(&listener);
+        drop(listener.accept().expect("the second attach"));
+        let (mut third, _) = listener.accept().expect("the third attach");
+        greet_an_attach(&mut third);
+        answer_an_attach(
+            &mut third,
+            &[Frame::new(FrameKind::Exited, 7i32.to_be_bytes().to_vec())],
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    });
+
+    let mut client = attach(&socket, "4a4a4a4a-0000-4000-8000-000000000023");
+    let said = said_at_the_end(&mut client);
+    let code = client.wait().expect("wait").code();
+    assert_eq!(code, Some(7), "the pane was not attached again: {said}");
+    fake.join().expect("fake daemon");
+}
+
+/// Something other than a daemon answering a pane that attaches again is not waited out: the pane
+/// ends at once and says so. A second try would hang here, as nothing accepts it.
+#[test]
+fn a_pane_attaching_again_to_no_daemon_ends_at_once() {
+    let workspace = Workspace::new("again-banner");
+    let socket = workspace.socket();
+    let listener = UnixListener::bind(&socket).expect("bind");
+    let fake = std::thread::spawn(move || {
+        attach_then_drop(&listener);
+        let (mut second, _) = listener.accept().expect("the second attach");
+        second.write_all(b"Welcome\r\n").expect("write the banner");
+        (listener, second)
+    });
+
+    let mut client = attach(&socket, "4a4a4a4a-0000-4000-8000-000000000024");
+    let said = said_at_the_end(&mut client);
+    assert!(
+        said.contains("attaching again failed: could not agree a protocol"),
+        "{said}"
+    );
+    drop(fake.join().expect("fake daemon"));
+}
+
+/// Connections that keep closing before the greeting are not retried forever: the pane ends once
+/// the resend deadline is over.
+#[test]
+fn a_pane_attaching_again_that_is_never_greeted_gives_up() {
+    let workspace = Workspace::new("again-never");
+    let socket = workspace.socket();
+    let listener = UnixListener::bind(&socket).expect("bind");
+    std::thread::spawn(move || {
+        attach_then_drop(&listener);
+        for stream in listener.incoming() {
+            drop(stream);
+        }
+    });
+
+    let started = Instant::now();
+    let resend = RESEND_DEADLINE.as_millis().to_string();
+    let mut client = attach_with_env(
+        &socket,
+        "4a4a4a4a-0000-4000-8000-000000000025",
+        &[],
+        &[("WORKROOMD_TEST_ATTACH_RESEND_MS", &resend)],
+    );
+    let said = said_at_the_end(&mut client);
+    assert!(
+        said.contains("attaching again failed: the session daemon did not answer within"),
+        "{said}"
+    );
+    assert!(
+        started.elapsed() >= RESEND_DEADLINE,
+        "gave up after {:?}, before the retry deadline",
+        started.elapsed()
     );
 }
 
