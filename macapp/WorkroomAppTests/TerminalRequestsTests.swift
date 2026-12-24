@@ -282,11 +282,11 @@ final class TerminalRequestsTests: XCTestCase {
     XCTAssertEqual(store.terminals.focusedTab(for: workroom)?.id, callerTab.id)
   }
 
-  /// Value: protects=a `new` in a standalone terminal makes an unnamed group of it and the new
-  /// terminal, as a split does, and tags the new session with the group (story 55); fails_when=
-  /// a second standalone terminal appears, or the new session keeps the standalone tag;
-  /// why_new=#693; seam=AppStore over a shared section; no_claim=the row's drawing
-  func testANewInAStandaloneTerminalMakesAGroupAndTagsTheNewSessionWithIt() async throws {
+  /// Value: protects=a `new --split` in a standalone terminal opens another beside it, as a split
+  /// does, tagged as its own, and leaves the user where they were (#1005); fails_when=a group is
+  /// made, the new session keeps the caller's tag, or the selection moves to it; why_new=#1005;
+  /// seam=AppStore over a shared section; no_claim=the panes' drawing
+  func testANewSplitInAStandaloneTerminalOpensAnotherBesideIt() async throws {
     let store = makeStore()
     let standalone = try XCTUnwrap(section.addStandalone(after: nil).sidebarID)
     let target = try XCTUnwrap(store.target(for: standalone))
@@ -296,24 +296,49 @@ final class TerminalRequestsTests: XCTestCase {
       created, label: nil, caller: callerTab.id, in: target, split: .bottom,
       unplaced: { XCTFail("unplaced") })
     await section.regroupsSettled()
-    let group = try XCTUnwrap(store.selectedTargetID)
-    guard case .terminalGroup = group else { return XCTFail("\(group) is no group") }
-    let grouped = try XCTUnwrap(store.target(for: group))
-    XCTAssertEqual(
-      store.terminals.tabs(for: grouped).map(\.terminal?.sessionID), [caller, created])
-    XCTAssertNotNil(store.terminals.split(for: grouped), "split below the caller")
-    let tag = try XCTUnwrap(group.targetID).encoded
-    XCTAssertEqual(retags.map(\.0), [caller, created], "the caller's moved, then the new one")
-    XCTAssertEqual(retags.map(\.1), [tag, tag])
-    XCTAssertFalse(
-      section.entries.map(\.sidebarID).contains(standalone), "the group took its place")
+    XCTAssertEqual(store.selectedTargetID, standalone, "the user stays on the caller")
+    let new = try XCTUnwrap(standaloneTarget(showing: created, in: store))
+    XCTAssertEqual(store.terminals.tabs(for: target).map(\.id), [callerTab.id])
+    let split = try XCTUnwrap(store.workroomSplits.first { $0.contains(standalone) })
+    XCTAssertTrue(split.contains(try XCTUnwrap(new.id.sidebarID)), "shown beside the caller")
+    XCTAssertEqual(retags.map(\.0), [created], "the caller's own tag stays")
+    XCTAssertEqual(retags.map(\.1), [new.id.encoded])
+    XCTAssertEqual(madeGroups, [])
   }
 
-  /// Value: protects=two `new`s from one standalone terminal, the second asked before the first's
-  /// regroup has run, both open, in the one group the first made; fails_when=the second is
-  /// dropped because its standalone terminal is a group by its turn, or a second group is made;
-  /// why_new=the review of #693; seam=AppStore over a shared section; no_claim=the rows' drawing
-  func testTwoNewsFromAStandaloneTerminalBackToBackBothOpenInOneGroup() async throws {
+  /// With no room for another pane, `new --split` still opens its terminal, as a tab.
+  func testANewSplitWithNoRoomBesideAStandaloneTerminalIsATab() async throws {
+    let store = makeStore()
+    store.workroomPaneSpace = CGRect(x: 0, y: 0, width: 320, height: 800)
+    let standalone = try XCTUnwrap(section.addStandalone(after: nil).sidebarID)
+    let target = try XCTUnwrap(store.target(for: standalone))
+    let callerTab = store.terminals.addTab(for: target, sessionID: caller)
+    store.selectedTargetID = standalone
+    store.showRequestedSession(
+      created, label: nil, caller: callerTab.id, in: target, split: .right,
+      unplaced: { XCTFail("unplaced") })
+    await section.regroupsSettled()
+    XCTAssertNotNil(standaloneTarget(showing: created, in: store))
+    XCTAssertTrue(store.workroomSplits.isEmpty)
+    XCTAssertEqual(store.selectedTargetID, standalone)
+  }
+
+  /// The standalone terminal whose tab shows `session`.
+  private func standaloneTarget(showing session: UUID, in store: AppStore) -> TerminalTarget? {
+    section.entries.map(\.targetID).filter(\.isStandaloneTerminal)
+      .compactMap { store.terminalTarget(forID: $0) }
+      .first { store.terminals.tabs(for: $0).map(\.terminal?.sessionID) == [session] }
+  }
+
+  private var madeGroups: [TargetID] {
+    section.entries.map(\.targetID).filter { $0.isTerminalGroup && $0 != .quickTerminal }
+  }
+
+  /// Value: protects=two `new`s from one standalone terminal, the second asked before the first
+  /// has opened, both open, each a standalone terminal; fails_when=either is dropped, or a group is
+  /// made; why_new=the review of #693; seam=AppStore over a shared section; no_claim=the rows'
+  /// drawing
+  func testTwoNewsFromAStandaloneTerminalBackToBackBothOpen() async throws {
     let store = makeStore()
     let standalone = try XCTUnwrap(section.addStandalone(after: nil).sidebarID)
     let target = try XCTUnwrap(store.target(for: standalone))
@@ -328,20 +353,15 @@ final class TerminalRequestsTests: XCTestCase {
     }
     await section.regroupsSettled()
     XCTAssertEqual(unplaced, 0, "neither was dropped")
-    let group = try XCTUnwrap(store.selectedTargetID)
-    guard case .terminalGroup = group else { return XCTFail("\(group) is no group") }
-    let grouped = try XCTUnwrap(store.target(for: group))
-    XCTAssertEqual(
-      Set(store.terminals.allTabs(for: grouped).compactMap(\.terminal?.sessionID)),
-      [caller, created, second])
-    let tag = try XCTUnwrap(group.targetID).encoded
-    XCTAssertEqual(
-      Set(retags.filter { $0.1 == tag }.map(\.0)), [caller, created, second],
-      "each tagged with the group")
-    let groups = section.entries.map(\.targetID).filter {
-      $0.isTerminalGroup && $0 != .quickTerminal
-    }
-    XCTAssertEqual(groups, [try XCTUnwrap(group.targetID)], "one group made")
+    XCTAssertEqual(store.selectedTargetID, standalone)
+    let first = try XCTUnwrap(standaloneTarget(showing: created, in: store))
+    let beside = try XCTUnwrap(standaloneTarget(showing: second, in: store))
+    XCTAssertEqual(retags.map(\.0), [created, second])
+    XCTAssertEqual(retags.map(\.1), [first.id.encoded, beside.id.encoded], "each its own")
+    let split = try XCTUnwrap(store.workroomSplits.first { $0.contains(standalone) })
+    XCTAssertTrue(split.contains(try XCTUnwrap(beside.id.sidebarID)))
+    XCTAssertFalse(split.contains(try XCTUnwrap(first.id.sidebarID)), "asked for as a tab")
+    XCTAssertEqual(madeGroups, [])
   }
 
   /// A request whose caller's tab has gone by its turn is never dropped: it is listed as

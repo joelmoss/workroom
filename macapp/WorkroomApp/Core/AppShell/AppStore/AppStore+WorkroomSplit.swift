@@ -145,14 +145,16 @@ extension AppStore {
   /// from the two of them (leaving any other group untouched — a window holds many groups);
   /// **removes `sid` from its current group first** so dragging an existing pane to a new edge is a
   /// *move*, not a duplicate (`PaneSplitGroups.inserting`, as `TerminalPanes.moveTabIntoSplit`).
-  /// Focuses the inserted member. No-op for a self-drop or non-resolving leaf.
+  /// Focuses the inserted member, unless `focus` is false: a new terminal the user didn't open
+  /// (`workroom new`) leaves the selection alone. No-op for a self-drop or non-resolving leaf.
   ///
   /// Returns whether a split was actually made. The three drag call sites ignore it (hence
   /// `@discardableResult`); the keyboard/menu callers use it as their single guard, so they never
   /// re-derive this function's reject conditions and can't drift from them.
   @discardableResult
   func insertWorkroomSplit(
-    _ sid: SidebarID, beside: SidebarID, edge: PaneEdge, destinationRect: CGRect? = nil
+    _ sid: SidebarID, beside: SidebarID, edge: PaneEdge, destinationRect: CGRect? = nil,
+    focus: Bool = true
   ) -> Bool {
     // Reject a self-drop, a non-resolving leaf (`.project` / deleted workroom), and a workroom whose
     // directory is gone (`isMissing`) — a missing leaf would render a "Directory not found" pane that
@@ -181,7 +183,7 @@ extension AppStore {
     // `canInsertWorkroomSplit` admitted.
     workroomSplitGroups = workroomSplitGroups.inserting(
       sid, beside: beside, edge: edge, policy: workroomSplitPolicy)
-    focusWorkroomMember(sid)
+    if focus { focusWorkroomMember(sid) }
     return true
   }
 
