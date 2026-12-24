@@ -33,8 +33,8 @@ extension AppStore {
   }
 
   /// Deletes group `sid`: every window's terminals in it become standalone terminals in its place,
-  /// in order, keeping their shells. The group goes once none is left in it; a terminal that
-  /// couldn't be moved keeps it, so no shell is ever left in a group that isn't listed.
+  /// in order, keeping their shells. The group goes once nothing is left in it; a tab that couldn't
+  /// be moved keeps it, so none is ever left in a group that isn't listed.
   /// Runs in turn with the groups forming and dissolving (`enqueueRegroup`), so an unnamed group
   /// losing its terminals here isn't dissolved underneath it.
   func deleteTerminalGroup(_ sid: SidebarID) async {
@@ -49,7 +49,7 @@ extension AppStore {
       for holder in section.allHolders {
         anchor = await holder.releaseTerminals(of: id, after: anchor)
       }
-      guard section.terminalNames(of: id).isEmpty else { return }
+      guard !section.isHeld(id) else { return }
       section.remove(id)
     }.value
   }

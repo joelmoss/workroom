@@ -171,8 +171,9 @@ extension TerminalsSection {
 
 /// Groups coming and going (#659, ADR 0077): unnamed ones come together when a standalone terminal
 /// is split or dropped on another, and dissolve back into a standalone terminal once they are down
-/// to one terminal across every holder; every group, named or not, goes with its last terminal. Each change moves terminals between targets in place, keeping their shells, in
-/// every holder that has them, and runs in turn with the others (`enqueueRegroup`).
+/// to one terminal across every holder; every group, named or not, goes with its last tab. Each
+/// change moves terminals between targets in place, keeping their shells, in every holder that has
+/// them, and runs in turn with the others (`enqueueRegroup`).
 extension TerminalsSection {
   /// Runs `work` once every regroup queued before it has finished, and returns its task.
   @discardableResult
@@ -267,8 +268,9 @@ extension TerminalsSection {
     return moved ? groupID : nil
   }
 
-  /// Queues the group rules for group `id`: with no terminal left in any holder it goes, named or
-  /// not, and an unnamed one with one left makes that terminal standalone in its place. A group
+  /// Queues the group rules for group `id`: with no tab left in any holder it goes, named or not, and
+  /// an unnamed one with one terminal left makes that terminal standalone in its place, any file or
+  /// diff beside it going along. One with only a file or diff left stays till that goes too. A group
   /// with more stays as it is, and so does the Quick Terminal's, which is built in. Counted when its
   /// turn comes, not when asked, so a terminal on its way between holders is counted where it
   /// lands; and never during a quit, whose teardown empties every holder but must bring each group
@@ -281,21 +283,19 @@ extension TerminalsSection {
     guard let group = group(id), !group.isBuiltIn, !WindowRegistry.shared.isTerminating else {
       return
     }
-    switch terminalNames(of: id).count {
-    case 0:
+    guard isHeld(id) else {
       remove(id)
-    case 1 where group.name == nil:
-      let standalone = UUID()
-      _ = await rehome([(id, .standalone(standalone))]) {
-        guard let current = self.group(id), current.name == nil, terminalNames(of: id).count == 1
-        else {
-          return false
-        }
-        replace(id, with: .standalone(standalone))
-        return true
+      return
+    }
+    guard group.name == nil, terminalNames(of: id).count == 1 else { return }
+    let standalone = UUID()
+    _ = await rehome([(id, .standalone(standalone))]) {
+      guard let current = self.group(id), current.name == nil, terminalNames(of: id).count == 1
+      else {
+        return false
       }
-    default:
-      break
+      replace(id, with: .standalone(standalone))
+      return true
     }
   }
 }

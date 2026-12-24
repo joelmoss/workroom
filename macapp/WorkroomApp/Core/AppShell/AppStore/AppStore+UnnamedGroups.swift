@@ -2,7 +2,7 @@ import Foundation
 import WorkroomDomain
 
 /// Unnamed terminal groups in a window (#659, ADR 0077): one that is down to one terminal across
-/// every holder dissolves back into a standalone terminal; any group goes with its last terminal.
+/// every holder dissolves back into a standalone terminal; any group goes with its last tab.
 /// Dropping one standalone terminal's row on another's makes a named one in its place. Each is a
 /// move of terminals between targets in place (`TerminalsSection.rehome`), which every holder
 /// applies to its own terminals here.
@@ -24,7 +24,7 @@ extension AppStore {
   }
 
   /// A terminal left group `targetID` in this window, closed or moved: the group is settled
-  /// (`settleGroup`), so it goes once no holder has a terminal in it, and an unnamed one that is
+  /// (`settleGroup`), so it goes once no holder has a tab in it, and an unnamed one that is
   /// down to one becomes a standalone terminal. Not during a quit, which must bring it back as it
   /// was.
   func groupTabsRemoved(_ targetID: TargetID) {
