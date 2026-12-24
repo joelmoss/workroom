@@ -14,7 +14,8 @@ do not need reports as skipped, under the same name, so these always register.
 
 `app / …` jobs are always skipped on this repository's own PRs to `master`: a skipped `app / app`
 is not a macOS pass. `make pre-push` runs those checks locally, and `make pre-push-status` reports
-its pass for the exact commit as `local / macos`. Every push needs a new pass and a new status.
+its pass for the exact commit as `local / macos`. It refuses if the checkout has uncommitted changes
+or `master` has moved on since the pass. Every push needs a new pass and a new status.
 PRs from forks and Dependabot, and PRs to `release/**`, run the hosted macOS jobs instead: expect
 `app / app` there. The `full-ci` label adds the hosted jobs to any PR, as `full / …`.
 
