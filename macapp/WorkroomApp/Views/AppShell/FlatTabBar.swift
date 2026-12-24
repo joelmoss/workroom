@@ -3,6 +3,7 @@ import Defaults
 import DesignSystem
 import SwiftUI
 import WorkroomDomain
+import WorkroomVCS
 
 /// The title bar's tabs with Group tabs by workroom off (#1005): every tab open in the window in
 /// one row, whichever target it belongs to. `WorkroomTabBar` is its grouped counterpart, and the
@@ -755,7 +756,8 @@ private struct FlatTabChip: View {
 
 /// The name of a workroom, a project root or a terminal group before its flat tabs. A click folds
 /// them away behind it, and shows them again; its glyph turns into the chevron that says so under
-/// the pointer, as its sidebar row's does. Folded, it speaks for them: how many there are, whether
+/// the pointer, as its sidebar row's does. The glyph's colour says whether a workroom or root has
+/// uncommitted changes, as on a grouped tab. Folded, it speaks for them: how many there are, whether
 /// its run command runs, whether one waits on you, works or has something unread, and, in the group
 /// on screen, which one has the keyboard.
 ///
@@ -788,7 +790,7 @@ private struct FlatGroupChip: View {
       ZStack {
         Image(systemName: store.workroomTabPresentation(sid: sid, target: target).glyph)
           .font(.system(size: 10, weight: .medium))
-          .foregroundStyle(tokens.fgMuted)
+          .foregroundStyle(VCSStatusPresentation.iconTint(status, tokens))
           .opacity(isHovered ? 0 : 1)
         SidebarDisclosureChevron(expanded: !isFolded, visible: isHovered)
       }
@@ -849,7 +851,7 @@ private struct FlatGroupChip: View {
     }
     .contentShape(Rectangle())
     .opacity(isDragging ? 0.8 : 1)
-    .help("\(name)\n\(isFolded ? "Show" : "Hide") its tabs")
+    .help(tooltip)
     .contextMenu {
       Button(isFolded ? "Expand" : "Collapse", action: toggle)
       Divider()
@@ -891,6 +893,23 @@ private struct FlatGroupChip: View {
 
   private func showWaiting() { store.showWaiting(inFlatGroup: target.id) }
 
+  private var status: WorkroomStatus { store.vcsStatus.workroomStatuses[sid] ?? .unresolved }
+
+  /// A root's branch, which its name doesn't say.
+  private var branch: String? {
+    guard case .root(let project) = sid else { return nil }
+    return store.vcsStatus.rootPresentation(for: project).label
+  }
+
+  private var tooltip: String {
+    var lines = [name]
+    if let branch { lines.append("On \(branch)") }
+    // A terminal group has no folder that is its own to show.
+    if case .terminalGroup = target.id {} else { lines.append(target.path) }
+    lines.append("\(isFolded ? "Show" : "Hide") its tabs")
+    return lines.joined(separator: "\n")
+  }
+
   private var kind: String {
     switch target.id {
     case .terminalGroup: "terminal group"
@@ -901,6 +920,9 @@ private struct FlatGroupChip: View {
 
   private func spoken(_ marks: WorkroomTabMarks) -> String {
     var parts = [name, "\(kind), \(items.count) \(items.count == 1 ? "tab" : "tabs")"]
+    if let branch { parts.append("on \(branch)") }
+    let vcs = VCSStatusPresentation.accessibilityLabel(status)
+    if !vcs.isEmpty { parts.append(vcs) }
     if isInWorkroomSplit { parts.append("in a workroom split") }
     // Unfolded, each tab says its own.
     guard isFolded else { return parts.joined(separator: ", ") }

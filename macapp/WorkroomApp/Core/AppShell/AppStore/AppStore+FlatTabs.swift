@@ -35,9 +35,10 @@ extension AppStore {
     return lifecycle.isCreationBlocking(target.id) ? .creating(target.id) : nil
   }
 
-  /// What each of `items`' targets is called before its tabs: the workroom's name, a root's branch
-  /// or a group's name, with the project's before it where two of them would read alike. A standalone
-  /// terminal's tab says nothing more than its title.
+  /// What each of `items`' targets is called before its tabs: the workroom's name, a root's project
+  /// or a group's name. Where two of them would read alike, a workroom's project goes before it, and
+  /// before a project the folder it is in. A standalone terminal's tab says nothing more than its
+  /// title.
   func flatTabContexts(_ items: [FlatTabItem]) -> [SidebarID: OpenTabsTabContext] {
     flatTabContexts(of: items.map { ($0.sid, $0.target) })
   }
@@ -52,9 +53,8 @@ extension AppStore {
       case .standalone, .project, .creation: continue
       case .terminalGroup: names[sid] = (nil, target.title)
       case .root(let path):
-        names[sid] = (
-          (path as NSString).lastPathComponent, vcsStatus.rootPresentation(for: path).label
-        )
+        let folder = (path as NSString).deletingLastPathComponent
+        names[sid] = ((folder as NSString).lastPathComponent, (path as NSString).lastPathComponent)
       case .workroom(let path, let name):
         names[sid] = (
           (path as NSString).lastPathComponent, displayName(forWorkroom: name, inProject: path)
@@ -105,13 +105,31 @@ extension AppStore {
     foldedFlatGroups.insert(id)
   }
 
-  /// Folds every group but the one selected, for Collapse workrooms and groups you're not in as it
-  /// is turned on. From then on each folds as the window leaves it (`selectedTargetID`), so one
+  /// Folds every group with no panes on screen, for Collapse workrooms and groups you're not in as
+  /// it is turned on. From then on each folds as its panes leave (`followFlatGroupsOnScreen`), so one
   /// opened by hand to look inside stays open until then.
   func foldIdleFlatGroups() {
-    for id in terminals.activeTargetIDs where id != selectedTargetID?.targetID {
-      foldFlatGroup(id)
-    }
+    let shown = targetsOnScreen
+    for id in terminals.activeTargetIDs where !shown.contains(id) { foldFlatGroup(id) }
+  }
+
+  /// The targets whose panes the window shows: the one selected, and any side by side with it.
+  private var targetsOnScreen: Set<TargetID> {
+    guard let selected = selectedTargetID else { return [] }
+    return Set((visibleWorkroomSplit?.tabIDs ?? [selected]).compactMap(\.targetID))
+  }
+
+  /// With Collapse workrooms and groups you're not in on, folds the groups whose panes have left the
+  /// screen and unfolds those whose panes came onto it. Run after each change to the selection or to
+  /// the workroom splits, so one ending folds the workroom it takes away.
+  func followFlatGroupsOnScreen() {
+    let shown = targetsOnScreen
+    let before = lastTargetsOnScreen
+    guard shown != before else { return }
+    lastTargetsOnScreen = shown
+    guard tabGrouping.collapsesIdleGroups else { return }
+    for id in before.subtracting(shown) { foldFlatGroup(id) }
+    foldedFlatGroups.subtract(shown.subtracting(before))
   }
 
   /// Goes to the terminal of target `id` that has waited longest in this window. Those are the ones

@@ -236,7 +236,7 @@ final class AppStore: ObservableObject {
       if let path = Self.projectPath(of: selectedTargetID) { foldedOpenProjects.remove(path) }
       // And its flat tabs (#1005).
       if let id = selectedTargetID?.targetID { foldedFlatGroups.remove(id) }
-      if tabGrouping.collapsesIdleGroups, let left = oldValue?.targetID { foldFlatGroup(left) }
+      followFlatGroupsOnScreen()
       // Opening a container workroom starts its container if it was stopped (#309).
       let selected = selectedWorkroom?.reachableHost.map(HostID.remote)
       RemoteHosts.shared.reachability.select(selected, in: ObjectIdentifier(self))
@@ -335,6 +335,8 @@ final class AppStore: ObservableObject {
   var foldedFlatGroups: Set<TerminalTarget.ID> = [] {
     didSet { if foldedFlatGroups != oldValue { markSessionDirty() } }
   }
+  /// The targets on screen when `followFlatGroupsOnScreen` last ran.
+  @ObservationIgnored var lastTargetsOnScreen: Set<TerminalTarget.ID> = []
   /// Whether `commitFlatTabOrder` waits: a restore puts its tabs in their places itself.
   @ObservationIgnored var holdsFlatTabOrder = false
   /// Whether tabs are grouped by workroom or flat. The app's setting; a test gives its own.
@@ -434,7 +436,10 @@ final class AppStore: ObservableObject {
   /// away in `resolvedSplitLeaves(of:)`, so it's self-healing. See that file for the transforms.
   var workroomSplitGroups = PaneSplitGroups<SidebarID>() {
     willSet { commitFlatTabOrder() }
-    didSet { markSessionDirty() }
+    didSet {
+      markSessionDirty()
+      followFlatGroupsOnScreen()
+    }
   }
   /// `workroomSplitGroups`' trees, for the readers (and the restore and fixture writers) that want
   /// the list itself.

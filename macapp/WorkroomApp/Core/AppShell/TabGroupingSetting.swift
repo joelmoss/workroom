@@ -16,8 +16,8 @@ final class TabGroupingSetting {
     }
   }
 
-  /// Collapse workrooms and groups you're not in: with flat tabs, a target's fold as the window
-  /// leaves it.
+  /// Collapse workrooms and groups you're not in: with flat tabs, a target's fold as its panes leave
+  /// the screen.
   var collapsesIdleGroups: Bool {
     didSet {
       if collapsesIdleGroups != oldValue {
