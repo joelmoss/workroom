@@ -60,6 +60,26 @@ final class StandaloneTerminalTests: XCTestCase {
     sid.targetID.map(store.terminals.tabCount(forTargetID:)) ?? 0
   }
 
+  /// Value: protects=the ✕ of a standalone terminal's title-bar tab or sidebar row closes that
+  /// terminal as any terminal's does, by "Confirm before closing a terminal" (off here), while a
+  /// workroom's still asks about all of its tabs; fails_when=it asks to close "the workroom's"
+  /// terminals; seam=AppStore.requestCloseWorkroom
+  func testClosingItsTitleBarTabClosesATerminalNotAWorkroom() throws {
+    let store = makeStore()
+    store.newStandaloneTerminal()
+    let sid = try standalone(store)
+    store.requestCloseWorkroom(try XCTUnwrap(store.target(for: sid)), name: "zsh ~")
+    XCTAssertNil(store.modals.pendingWorkroomClose)
+    XCTAssertEqual(tabCount(store, sid), 0)
+    XCTAssertEqual(rows, [], "its row goes with it")
+
+    store.selectedTargetID = workroom
+    store.newTerminalInSelectedTarget()
+    store.requestCloseWorkroom(try XCTUnwrap(store.target(for: workroom)), name: "a")
+    XCTAssertNotNil(store.modals.pendingWorkroomClose)
+    XCTAssertEqual(tabCount(store, workroom), 1, "not until it is confirmed")
+  }
+
   // MARK: Opening one
 
   /// Value: protects=⌘T always gives a shell (story 1); fails_when=⌘T with nothing selected does

@@ -321,9 +321,7 @@ struct RootView: View {
         }
         Button("Cancel", role: .cancel) { modals.pendingWorkroomClose = nil }
       } message: {
-        Text(
-          "This closes all of the workroom's terminal tabs and stops anything running in them. The workroom itself is kept."
-        )
+        Text(modals.pendingWorkroomClose?.explanation ?? "")
       }
       // Project deletion uses a type-to-confirm sheet (not a one-tap dialog): it's a bigger,
       // optionally-cascading action, so it demands typing the project name. `.sheet(item:)`

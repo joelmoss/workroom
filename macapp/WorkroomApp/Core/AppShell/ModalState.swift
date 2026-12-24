@@ -24,6 +24,18 @@ struct PendingWorkroomClose {
   let target: TerminalTarget
   /// The chip's display name (workroom name, or the project name for a root) — used in the prompt.
   let name: String
+
+  /// What closing it does, said of what it is.
+  var explanation: String {
+    switch target.id {
+    case .terminalGroup:
+      "This closes all of the group's terminal tabs and stops anything running in them."
+    case .root:
+      "This closes all of the project's terminal tabs and stops anything running in them. The project itself is kept."
+    default:
+      "This closes all of the workroom's terminal tabs and stops anything running in them. The workroom itself is kept."
+    }
+  }
 }
 
 /// A create waiting on where it starts: the main checkout has work the remote's copy lacks.
