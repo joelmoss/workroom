@@ -216,37 +216,56 @@ extension AppStore {
     for (target, tabs) in tabs { terminals.arrangeTabs(tabs, forTargetID: target) }
   }
 
-  /// Whether flat tab `item`'s terminal can go to `landing`, by the rules of every terminal drag
-  /// (`terminalDrop`): a file's tab or a run command's stays in its workroom.
-  func canLandFlatTab(_ item: FlatTabItem, _ landing: FlatTabReorder.Landing) -> Bool {
-    guard let tab = item.tabID, let zone = dropZone(of: landing) else { return false }
-    return terminalDrop(.terminal(tab, of: item.sid), on: zone) != nil
+  /// Whether `cell`, flat tab `item` or the group it leads, can go to `landing`, by the rules of
+  /// every terminal drag (`terminalDrop`): a file's tab or a run command's stays in its workroom, and
+  /// a workroom joins nothing.
+  func canLandFlatTab(
+    _ cell: FlatTabCell, of item: FlatTabItem, _ landing: FlatTabReorder.Landing
+  ) -> Bool {
+    guard let source = dragSource(cell, of: item), let zone = dropZone(of: landing) else {
+      return false
+    }
+    return terminalDrop(source, on: zone) != nil
   }
 
-  /// Moves flat tab `item`'s terminal to `landing`: into another group, or out on its own. Whether
-  /// it went.
+  /// Moves the terminals of `cell`, flat tab `item` or the group it leads, to `landing`: into a
+  /// group, out on their own, or, on a standalone terminal's tab, into a group the user names.
+  /// Whether they went.
   @discardableResult
-  func landFlatTab(_ item: FlatTabItem, _ landing: FlatTabReorder.Landing) async -> Bool {
-    guard canLandFlatTab(item, landing), let tab = item.tabID, let zone = dropZone(of: landing)
+  func landFlatTab(
+    _ cell: FlatTabCell, of item: FlatTabItem, _ landing: FlatTabReorder.Landing
+  ) async -> Bool {
+    guard canLandFlatTab(cell, of: item, landing), let source = dragSource(cell, of: item),
+      let zone = dropZone(of: landing)
     else { return false }
-    guard case .alone(_, let after, let before) = landing else {
-      return await dropTerminals(.terminal(tab, of: item.sid), on: zone)
+    guard case .between(_, let after, let before) = landing, let tab = item.tabID else {
+      return await dropTerminals(source, on: zone)
     }
-    let shown = flatTabs()
-    func owner(_ slot: FlatTabSlot?) -> SidebarID? { shown.first { $0.slot == slot }?.sid }
     return await movePaneToStandalone(
       tab, of: item.target, source: terminals, notifications: notifications,
-      titleBarBefore: .some(owner(before)), titleBarAfter: .some(owner(after)))
+      titleBarBefore: .some(before.flatMap(flatTabOwner)),
+      titleBarAfter: .some(after.flatMap(flatTabOwner)))
+  }
+
+  private func dragSource(_ cell: FlatTabCell, of item: FlatTabItem) -> TerminalDragSource? {
+    if case .group = cell { return .entry(item.sid) }
+    return item.tabID.map { .terminal($0, of: item.sid) }
   }
 
   private func dropZone(of landing: FlatTabReorder.Landing) -> PaneDropZone? {
     switch landing {
-    case .alone: return .standalone
+    case .between: return .standalone
+    case .onto(.tab(let slot)): return flatTabOwner(slot).map(PaneDropZone.target)
+    case .onto(.group(let id)): return id.sidebarID.map(PaneDropZone.target)
     case .join(let id, let before):
       guard let sid = id.sidebarID else { return nil }
       if case .tab(let tab) = before { return .tab(tab, in: sid, after: false) }
       return .target(sid)
     }
+  }
+
+  private func flatTabOwner(_ slot: FlatTabSlot) -> SidebarID? {
+    flatTabs().first { $0.slot == slot }?.sid
   }
 
   /// Flat tab `item` let go on the panes of workroom `sid`, another than its own: the two show side
