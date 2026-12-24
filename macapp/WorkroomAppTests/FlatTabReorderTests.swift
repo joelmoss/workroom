@@ -86,8 +86,109 @@ final class FlatTabReorderTests: XCTestCase {
     XCTAssertEqual(row("ABC").map { preview.offsets[.tab($0)] }, [104, 104, -208])
   }
 
-  /// A group's tab moves among its own and stops at the edges of the group, however far it is
-  /// dragged; nothing else lands inside.
+  private func reorder(_ letter: Character, in bar: String, _ splits: FlatTabSplits) throws
+    -> FlatTabReorder
+  {
+    try XCTUnwrap(
+      FlatTabReorder(.tab(try XCTUnwrap(slots[letter])), in: row(bar), splits: splits))
+  }
+
+  /// The pointer, not the distance, says where a tab leaves for: among a group's tabs, before or
+  /// after each by its halves, or beside the group near its ends.
+  func testWhereATabLandsOutsideItsOwnGroup() throws {
+    // A 0–100 | name 100–200, B –300, C –400, D –500 | E –600.
+    let split = splits(group: "BCD")
+    func landing(_ letter: Character, _ x: CGFloat) throws -> FlatTabReorder.Landing? {
+      try reorder(letter, in: "ABCDE", split).landing(at: x, width: { _ in 100 }, spacing: 0)
+    }
+    XCTAssertEqual(try landing("A", 150), .join(group, before: slots["B"]))
+    XCTAssertEqual(try landing("A", 240), .join(group, before: slots["B"]))
+    XCTAssertEqual(try landing("A", 260), .join(group, before: slots["C"]))
+    XCTAssertEqual(try landing("A", 480), .join(group, before: nil))
+    for x: CGFloat in [50, 105, 495, 550, 900] {
+      XCTAssertNil(try landing("A", x), "with no group, it only passes others: \(x)")
+    }
+    for x: CGFloat in [105, 350, 495] { XCTAssertNil(try landing("D", x), "its own: \(x)") }
+    XCTAssertEqual(try landing("D", -40), .alone(index: 0, after: nil, before: slots["A"]))
+    XCTAssertEqual(
+      try landing("D", 520), .alone(index: 2, after: slots["C"], before: slots["E"]))
+    XCTAssertEqual(try landing("D", 900), .alone(index: 3, after: slots["E"], before: nil))
+  }
+
+  /// Between two groups with nothing between them, and beside a run of workrooms side by side but
+  /// never inside it. A group's only tab lands beside what is left once its group has gone.
+  func testLandingBetweenGroupsAndBesideAWorkroomSplit() throws {
+    let other = TargetID.terminalGroup(UUID())
+    // [name A] [name B] | C, each name and tab 100 wide.
+    var split = splits(group: "A")
+    split.group[try XCTUnwrap(slots["B"])] = other
+    let out = try reorder("A", in: "ABC", split)
+    XCTAssertEqual(
+      out.landing(at: 205, width: { _ in 100 }, spacing: 0),
+      .alone(index: 1, after: nil, before: slots["B"]))
+    XCTAssertEqual(
+      out.landing(at: 330, width: { _ in 100 }, spacing: 0), .join(other, before: slots["B"]))
+    // The same two side by side: C, from a group of its own, goes to the nearer end of the run.
+    let third = TargetID.terminalGroup(UUID())
+    split.group[try XCTUnwrap(slots["C"])] = third
+    for slot in row("AB") { split.workroom[slot] = 0 }
+    let beside = try reorder("C", in: "ABC", split)
+    XCTAssertEqual(
+      beside.landing(at: 195, width: { _ in 100 }, spacing: 0),
+      .alone(index: 0, after: nil, before: slots["A"]))
+    XCTAssertEqual(
+      beside.landing(at: 205, width: { _ in 100 }, spacing: 0),
+      .alone(index: 1, after: slots["B"], before: nil))
+  }
+
+  /// The others open a gap where it would land and close the one it left, and it goes into it when
+  /// it is let go.
+  func testThePreviewOfATabChangingGroups() throws {
+    let split = splits(group: "BCD")
+    let into = try reorder("A", in: "ABCDE", split)
+    func offsets(_ preview: FlatTabReorder.Preview?, _ letters: String) -> [CGFloat?] {
+      row(letters).map { preview?.offsets[.tab($0)] }
+    }
+    let join = FlatTabReorder.Landing.join(group, before: slots["C"])
+    var preview = into.preview(
+      of: join, landed: false, translation: 260, width: { _ in 100 }, spacing: 0)
+    XCTAssertEqual(preview.map { letters($0.order) }, "BACDE")
+    XCTAssertEqual(offsets(preview, "ABCDE"), [260, -100, 0, 0, 0])
+    XCTAssertEqual(preview?.offsets[.group(group)], -100)
+    XCTAssertEqual(preview?.resized, [group: 100])
+    XCTAssertEqual(preview?.joining, group)
+    preview = into.preview(
+      of: join, landed: true, translation: 260, width: { _ in 100 }, spacing: 0)
+    XCTAssertEqual(offsets(preview, "A"), [200], "in its gap")
+
+    let out = try reorder("B", in: "ABCDE", split)
+    preview = out.preview(
+      of: .alone(index: 3, after: slots["E"], before: nil), landed: true, translation: 900,
+      width: { _ in 100 }, spacing: 0)
+    XCTAssertEqual(preview.map { letters($0.order) }, "ACDEB")
+    XCTAssertEqual(offsets(preview, "ABCDE"), [0, 300, -100, -100, -100])
+    XCTAssertEqual(preview?.resized, [group: -100])
+    XCTAssertNil(preview?.joining)
+  }
+
+  /// A folded group takes a tab by the middle of its name, which stays put till it is let go.
+  func testLandingOnAFoldedGroup() throws {
+    // A 0–100 | name 100–200 | D –300.
+    let reorder = try reorder("A", in: "ABCD", splits(group: "BC", folded: true))
+    let join = FlatTabReorder.Landing.join(group, before: nil)
+    XCTAssertEqual(reorder.landing(at: 150, width: { _ in 100 }, spacing: 0), join)
+    XCTAssertNil(reorder.landing(at: 110, width: { _ in 100 }, spacing: 0))
+    let d = FlatTabCell.tab(try XCTUnwrap(slots["D"]))
+    for (landed, offset) in [(false, CGFloat(0)), (true, -100)] {
+      let preview = reorder.preview(
+        of: join, landed: landed, translation: 100, width: { _ in 100 }, spacing: 0)
+      XCTAssertEqual(preview?.offsets[d], offset)
+      XCTAssertEqual(preview?.offsets[.group(group)], offset)
+    }
+  }
+
+  /// A group's tab moved among its own, as VoiceOver and the sidebar move it, stops at the edges of
+  /// the group; nothing else lands inside.
   func testAGroupsTabStaysInItsGroup() throws {
     // A | name B C D | E, the name 100 wide too.
     let split = splits(group: "BCD")

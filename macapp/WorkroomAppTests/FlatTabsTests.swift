@@ -693,6 +693,44 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertEqual(try shown(relaunch(store)).count, 5)
   }
 
+  /// A tab dragged along the bar into another group goes in where it was let go; out of its group it
+  /// is a standalone terminal there. The terminal is the same one, and a relaunch keeps its place.
+  func testATabDraggedAlongTheBarChangesGroupOrGoesAlone() async throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    let ops = try XCTUnwrap(store.newTerminalGroup(named: "Ops"))
+    let g1 = try XCTUnwrap(shown(store).last)
+    let g2 = try open(ops, in: store)
+    let b1 = try open(two, in: store)
+    let opsID = try target(ops, in: store).id
+    func item(_ tab: TerminalTab.ID) throws -> FlatTabItem {
+      try XCTUnwrap(store.flatTabs().first { $0.tabID == tab })
+    }
+
+    var moved = await store.landFlatTab(try item(a1), .join(opsID, before: .tab(g2)))
+    XCTAssertTrue(moved)
+    XCTAssertEqual(shown(store), [a2, g1, a1, g2, b1])
+    XCTAssertEqual(try item(a1).target.id, opsID)
+
+    moved = await store.landFlatTab(try item(a1), .alone(index: 0, after: nil, before: .tab(a2)))
+    XCTAssertTrue(moved)
+    XCTAssertEqual(shown(store), [a1, a2, g1, g2, b1])
+    XCTAssertTrue(try item(a1).target.id.isStandaloneTerminal)
+
+    // Its workroom's only tab: the workroom leaves the bar, and the tab takes the place it was in.
+    moved = await store.landFlatTab(
+      try item(a2), .alone(index: 2, after: .tab(a1), before: .tab(g1)))
+    XCTAssertTrue(moved)
+    XCTAssertEqual(shown(store), [a1, a2, g1, g2, b1])
+
+    let own = store.canLandFlatTab(try item(g1), .join(opsID, before: nil))
+    XCTAssertFalse(own, "it is there already")
+    XCTAssertFalse(
+      store.canLandFlatTab(try item(a1), .alone(index: 0, after: nil, before: nil)),
+      "it is alone already")
+  }
+
   /// Folding is by hand; going to a group unfolds it, and one folded while it is on screen stays so
   /// as you move among its terminals, until the window next goes to it.
   func testGoingToAFoldedGroupUnfoldsIt() throws {
