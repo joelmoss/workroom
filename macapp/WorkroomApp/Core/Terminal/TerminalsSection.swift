@@ -215,7 +215,8 @@ final class TerminalsSection {
   }
 
   /// Adds a standalone terminal's row, just below `anchor` when that is a row of this section,
-  /// else at the end, and returns its target. `id` is fixed only by the UI-test fixture.
+  /// else at the end, and returns its target. `id` is given when its session is tagged with it first
+  /// (`workroom new`), and by the UI-test fixture.
   @discardableResult
   func addStandalone(after anchor: TargetID? = nil, id: UUID = UUID()) -> TargetID {
     insert(.standalone(id), after: anchor)

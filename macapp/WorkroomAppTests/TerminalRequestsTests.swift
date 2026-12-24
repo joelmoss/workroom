@@ -223,6 +223,7 @@ final class TerminalRequestsTests: XCTestCase {
   private let projects = ProjectStore()
   private let section = TerminalsSection()
   private var retags: [(UUID, String)] = []
+  private var retagAnswer = true
 
   private func makeStore() -> AppStore {
     projects.projects = [
@@ -241,7 +242,7 @@ final class TerminalRequestsTests: XCTestCase {
       probe: { .unhealthy(reason: "isolated") },
       retag: { [weak self] session, tag in
         self?.retags.append((session, tag))
-        return true
+        return self?.retagAnswer ?? true
       },
       endLocal: { _ in true })
     store.workroomPaneSpace = CGRect(x: 0, y: 0, width: 1400, height: 800)
@@ -321,6 +322,26 @@ final class TerminalRequestsTests: XCTestCase {
     XCTAssertNotNil(standaloneTarget(showing: created, in: store))
     XCTAssertTrue(store.workroomSplits.isEmpty)
     XCTAssertEqual(store.selectedTargetID, standalone)
+  }
+
+  /// A session the daemon won't retag is still the caller's, so it is listed as detached rather
+  /// than shown as a terminal that would end with the caller.
+  func testANewTheDaemonWontRetagInAStandaloneTerminalIsListedAsDetached() async throws {
+    let store = makeStore()
+    let standalone = try XCTUnwrap(section.addStandalone(after: nil).sidebarID)
+    let target = try XCTUnwrap(store.target(for: standalone))
+    let callerTab = store.terminals.addTab(for: target, sessionID: caller)
+    store.selectedTargetID = standalone
+    let rows = section.entries.map(\.targetID)
+    retagAnswer = false
+    var unplaced = 0
+    store.showRequestedSession(
+      created, label: nil, caller: callerTab.id, in: target, split: .right,
+      unplaced: { unplaced += 1 })
+    await section.regroupsSettled()
+    XCTAssertEqual(unplaced, 1)
+    XCTAssertEqual(section.entries.map(\.targetID), rows, "no row left behind")
+    XCTAssertTrue(store.workroomSplits.isEmpty)
   }
 
   /// The standalone terminal whose tab shows `session`.

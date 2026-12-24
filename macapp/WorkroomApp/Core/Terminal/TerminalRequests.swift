@@ -18,8 +18,8 @@ protocol TerminalRequestHolder: AnyObject {
   /// Shows session `session` beside the caller's tab `caller`, in `target`, the caller's target
   /// when it was asked: as a split on `edge` when one is given, else as a tab; named `label` when
   /// given. Beside a standalone terminal it is a standalone one of its own (ADR 0077). Focus stays
-  /// where it is. `unplaced` when it can't be shown after all (the caller's tab has gone), so it is
-  /// never dropped.
+  /// where it is. `unplaced` when it can't be shown after all (the caller's tab has gone, or the
+  /// daemon won't tag the session as a standalone terminal's own), so it is never dropped.
   func showRequestedSession(
     _ session: UUID, label: String?, caller: TerminalTab.ID, in target: TerminalTarget,
     split edge: PaneEdge?, unplaced: @escaping () -> Void)
