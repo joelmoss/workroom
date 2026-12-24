@@ -77,7 +77,7 @@ final class ThemeListFavourites {
     rebuild()
     observation = Defaults.observe(
       keys: .favouriteThemes, .favouriteFamilies, .themeFavouritesOnly, options: []
-    ) { [weak self] in
+    ) { @Sendable [weak self] in
       // Written on the main actor by everything in the app, so mirrored at once, before the write
       // returns (and so inside its transaction); a write from elsewhere hops.
       if Thread.isMainThread {

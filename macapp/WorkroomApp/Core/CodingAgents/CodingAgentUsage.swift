@@ -709,7 +709,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
       self.dashboardSource = dashboardSource
       if startAutomatically {
         dashboardLinksObservation = Defaults.observe(.dashboardPaneLinks, options: []) {
-          [weak self] _ in
+          @Sendable [weak self] _ in
           Task { @MainActor in await self?.checkDashboardDirectories() }
         }
         Task { [weak self] in await self?.checkDashboardDirectories() }
@@ -719,7 +719,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
         }
         settingsObservation = Defaults.observe(
           keys: .usageInWindowFooter, .usageInPaneFooter, options: []
-        ) { [weak self] in
+        ) { @Sendable [weak self] in
           Task { @MainActor in self?.refreshDashboardIfDue() }
         }
       }
@@ -750,7 +750,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
       // Turning a footer setting on reads at once rather than at the next tick.
       settingsObservation = Defaults.observe(
         keys: .usageInWindowFooter, .usageInPaneFooter, options: []
-      ) { [weak self] in
+      ) { @Sendable [weak self] in
         Task { @MainActor in self?.poll() }
       }
     }
