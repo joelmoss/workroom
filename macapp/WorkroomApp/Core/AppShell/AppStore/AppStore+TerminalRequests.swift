@@ -53,13 +53,21 @@ extension AppStore: TerminalRequestHolder {
 
   /// Shows `session` as a standalone terminal of its own, listed after `caller`; with `edge`, on
   /// that side of it in a split of the window, when there is room. The selection stays where it is,
-  /// so the agent that asked keeps the user's keyboard. Its session was made with the caller's tag,
-  /// so it is tagged with its own, which a quit brings it back by.
+  /// so the agent that asked keeps the user's keyboard.
+  ///
+  /// Its session was made with the caller's tag, so it is tagged with its own first, which a quit
+  /// brings it back by. One the daemon won't retag is `unplaced`: shown, it would still count as the
+  /// caller's, and could be ended as an orphan once the caller closed.
   private func openRequestedStandalone(
     _ session: UUID, label: String?, beside caller: TargetID, on edge: PaneEdge?,
     unplaced: () -> Void
   ) async {
-    let id = terminalsSection.addStandalone(after: caller)
+    let new = UUID()
+    guard
+      await terminals.sessionService.retag(
+        sessionID: session, workroom: TargetID.standalone(new).encoded)
+    else { return unplaced() }
+    let id = terminalsSection.addStandalone(after: caller, id: new)
     guard let sid = id.sidebarID, let anchor = caller.sidebarID, let target = target(for: sid)
     else {
       terminalsSection.remove(id)
@@ -72,7 +80,6 @@ extension AppStore: TerminalRequestHolder {
         focus: false)
     }
     markSessionDirty()
-    _ = await terminals.sessionService.retag(sessionID: session, workroom: id.encoded)
   }
 
   func closeRequestedTab(_ tabID: TerminalTab.ID, in target: TerminalTarget) {
