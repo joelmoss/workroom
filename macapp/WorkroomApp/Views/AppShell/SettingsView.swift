@@ -961,11 +961,11 @@ private struct AppearanceSettingsPane: View {
           .accessibilityIdentifier("settings.control.showTitleBarTabs")
 
         // Grouped or flat tabs (#1005), in every window at once.
-        Toggle("Group tabs by workroom", isOn: $tabGrouping.groupsByWorkroom)
+        Toggle("Show a workroom's tabs in a second row", isOn: $tabGrouping.groupsByWorkroom)
           .help(
             "Give each workroom, terminal and terminal group one tab in the title bar, with its own "
               + "tabs in a second row above its panes. Off puts every tab in the title bar, in one "
-              + "row."
+              + "row, each workroom's together after its name."
           )
           .accessibilityIdentifier("settings.control.groupTabsByWorkroom")
 
@@ -979,13 +979,13 @@ private struct AppearanceSettingsPane: View {
         ) {
           Text("Collapse workrooms and groups you're not in")
             .foregroundStyle(grouped ? .secondary : .primary)
-          if grouped { Text("Only when Group tabs by workroom is off.") }
+          if grouped { Text("Only when a workroom's tabs aren't in a second row.") }
         }
         .disabled(grouped)
         .help(
           "With every tab in one row, fold a workroom's or terminal group's tabs behind its name while "
-            + "none of its panes are on screen. Going back shows them again. Needs Group tabs by "
-            + "workroom off."
+            + "none of its panes are on screen. Going back shows them again. Needs Show a "
+            + "workroom's tabs in a second row off."
         )
         .accessibilityIdentifier("settings.control.collapseIdleTerminalGroups")
       }
