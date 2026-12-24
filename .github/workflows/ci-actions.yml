@@ -99,6 +99,9 @@ jobs:
       - name: Test the local tools check
         run: python3 scripts/ci/test_tools_check.py
 
+      - name: Test the build cache prune
+        run: python3 scripts/ci/test_prune_build_caches.py
+
       # The notices check's own rules; the rust job runs the check itself.
       - name: Test the third-party notices check
         run: python3 scripts/ci/test_third_party_notices.py

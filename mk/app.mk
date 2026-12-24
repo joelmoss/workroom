@@ -156,6 +156,7 @@ test_summary = status=$$?; sh Scripts/test-summary.sh DerivedData/Logs/Test $(1)
 # testing the easy case.
 app-test: ## Run the app's unit tests (other workrooms' unit runs can overlap)
 	sh macapp/Scripts/sweep-dev-orphans.sh --quiet
+	python3 scripts/ci/prune_build_caches.py --daily
 	cd macapp && xcodegen generate && \
 	  if [ "$${CI_SINGLE_PASS:-}" = 1 ]; then \
 	    mkdir -p DerivedData && set -- test $(APP_SIGN_FLAGS) $(APP_ID_FLAGS); \
@@ -255,6 +256,7 @@ app-uitest: ## Run the app's UI tests (XCUITest — needs the GUI session; queue
 VM_SHARDS ?= 1
 VM_SLOTS ?= 2
 app-uitest-vm: ## Run the UI tests in Tart macOS guests, off this Mac's screen, two at a time [VM_SHARDS=2]
+	python3 scripts/ci/prune_build_caches.py --daily
 	cd macapp && xcodegen generate && \
 	  $(APP_UITEST_XCODEBUILD) -destination 'platform=macOS' build-for-testing $(APP_SIGN_FLAGS) $(APP_ID_FLAGS) && \
 	  VM_SHARDS="$(VM_SHARDS)" VM_SLOTS="$(VM_SLOTS)" \

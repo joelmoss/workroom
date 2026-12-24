@@ -27,6 +27,10 @@ endif
 tools-check: ## Compare this machine's tools with the versions the repo pins (read-only)
 	@python3 scripts/ci/tools_check.py
 
+# app-test and app-uitest-vm run it too, at most once a day.
+prune-caches: ## Delete old UI-test results and stale Cargo output, in every checkout [PRUNE_FLAGS=--dry-run]
+	@python3 scripts/ci/prune_build_caches.py $(PRUNE_FLAGS)
+
 # CI's gates, selected by scripts/ci/pre_push.py, the macOS ones included: CI runs no macOS job for
 # this repository's own PRs to master (ci.yml). A pass on a clean checkout that isn't behind is
 # recorded for its commit, which pre-push-status reports. CI tests the PR merged with master, so a

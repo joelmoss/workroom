@@ -236,6 +236,7 @@ make docs-cli
 | `app-release` | Build → sign → notarize → staple → DMG (full release) |
 | `app-icon` | Regenerate the AppIcon PNGs |
 | `app-clean` | Remove `DerivedData` + the `.xcodeproj` |
+| `prune-caches` | Delete old UI-test results, and Cargo output not written for a week, in every checkout and the Linux lint cache (`PRUNE_FLAGS=--dry-run` only lists it). `app-test` and `app-uitest-vm` run it once a day |
 | `contract-test` | Run the CLI's black-box contract suite against this checkout's `workroom`, or `WORKROOM_BIN=<binary>` |
 | `vcs-test` | The Rust workspace's tests, then the daemon's with `terminal-state`, on CI's Rust 1.100.1, with cargo-nextest when it is installed |
 | `docs-cli` / `docs-check` | Regenerate the CLI reference pages / check `site/docs/` |
