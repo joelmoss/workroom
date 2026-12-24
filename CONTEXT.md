@@ -397,7 +397,7 @@ The title bar showing one **workroom tab** per target, with each target's own ta
 _Avoid_: Project mode, project tabs (the grouping is by target, not project)
 
 **Flat tabs**:
-The title bar showing every tab open in the window in one row, whichever target each belongs to, with no strip above any target's panes. Tabs of different targets may sit in any order, and each still belongs to its own target; only a **terminal group**'s stand together, after its name, which folds them away and shows them again.
+The title bar showing every tab open in the window in one row, whichever target each belongs to, with no strip above any target's panes. Each target's tabs stand together after its name, which folds them away and shows them again; only a **standalone terminal**, which is one tab, has no name before it.
 _Avoid_: Ungrouped tabs, unified tab bar, non-project mode
 
 **Workroom tab**:

@@ -16,7 +16,8 @@ final class TabGroupingSetting {
     }
   }
 
-  /// Collapse terminal groups you're not in: with flat tabs, a group folds as the window leaves it.
+  /// Collapse workrooms and groups you're not in: with flat tabs, a target's fold as the window
+  /// leaves it.
   var collapsesIdleGroups: Bool {
     didSet {
       if collapsesIdleGroups != oldValue {

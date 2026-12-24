@@ -5,15 +5,16 @@ import SwiftUI
 import WorkroomDomain
 
 /// The title bar's tabs with Group tabs by workroom off (#1005): every tab open in the window in
-/// one row, each naming its workroom, whichever target it belongs to. `WorkroomTabBar` is its
-/// grouped counterpart, and the strips above the panes go while this is shown.
+/// one row, whichever target it belongs to. `WorkroomTabBar` is its grouped counterpart, and the
+/// strips above the panes go while this is shown.
 ///
 /// It reads the tabs' order, splits and focus, never a tab's own title or status, which each tab
 /// reads for itself (`FlatTabChip`), so a busy terminal re-runs its own tab and not the bar.
 ///
-/// A terminal group's tabs stand together after the group's name (`FlatGroupChip`), which folds them
-/// away and shows them again. The group on screen lies on a tray; any other is only set apart by the
-/// hairlines at its ends, since a tray in the bar reads as a selection.
+/// The tabs of a workroom, a project root or a terminal group stand together after its name
+/// (`FlatGroupChip`), which folds them away and shows them again: a group, here. The group on screen
+/// lies on a tray; any other is only set apart by the hairlines at its ends, since a tray in the bar
+/// reads as a selection.
 ///
 /// A drag along it only reorders (`FlatTabReorder`): whose tab it is never changes. Let go on the
 /// panes the tab splits them; out of the window it gets a window of its own; on a sidebar row it
@@ -75,7 +76,7 @@ struct FlatTabBar: View {
     var leftBar = false
   }
 
-  /// A tab beside the others, or a terminal group with all of its tabs.
+  /// A tab beside the others, or a group with all of its tabs.
   private enum Stretch {
     case tab(FlatTabItem)
     case group(TargetID, [FlatTabItem])
@@ -108,7 +109,7 @@ struct FlatTabBar: View {
   private struct Row {
     let splits: FlatTabSplits
     let contexts: [SidebarID: OpenTabsTabContext]
-    let caps: (title: CGFloat, context: CGFloat)
+    let maxTitle: CGFloat
     let selected: FlatTabSlot?
     let preview: FlatTabReorder.Preview?
 
@@ -183,7 +184,8 @@ struct FlatTabBar: View {
     let ids = cells(of: stretches, splits)
     let row = Row(
       splits: splits, contexts: contexts,
-      caps: TabStripMetrics.flatChipCaps(available: width, count: ids.count), selected: selected,
+      maxTitle: TabStripMetrics.flatChipTitleCap(available: width, count: ids.count),
+      selected: selected,
       preview: drag.flatMap {
         $0.leftBar ? nil : self.preview(of: $0, in: tabs.map(\.slot), splits: splits)
       })
@@ -265,7 +267,7 @@ struct FlatTabBar: View {
         isHovered: hovered == cell && drag == nil, isDragging: drag?.cell == cell,
         showLeadingSeparator: separated,
         splitNote: row.splits.spoken(item.slot), context: row.contexts[item.sid],
-        showsContext: group == nil, caps: row.caps, choose: { click(item) }
+        maxTitle: row.maxTitle, choose: { click(item) }
       )
       .modifier(
         FlatCellInput(
@@ -274,18 +276,19 @@ struct FlatTabBar: View {
       at: cell, in: row, group: group)
   }
 
-  /// A terminal group: its name, and, unfolded, its tabs, on one tray while it holds the selection
-  /// or something of it is dragged, when the hairlines around it are hidden.
+  /// A group: its name, and, unfolded, its tabs, on one tray while it holds the selection or
+  /// something of it is dragged, when the hairlines around it are hidden.
   private func group(_ id: TargetID, _ items: [FlatTabItem], in row: Row, separated: Bool)
     -> some View
   {
     let cell = FlatTabCell.group(id)
     let isFolded = row.splits.folded.contains(id)
     let holdsDrag = items.contains { drag?.cell == .tab($0.slot) }
+    let name = row.contexts[items[0].sid]?.spoken ?? items[0].target.title
     return placed(
       HStack(spacing: tabSpacing) {
         FlatGroupChip(
-          items: items, isFolded: isFolded,
+          items: items, name: name, isFolded: isFolded,
           selected: isFolded && row.active == cell ? row.selected : nil,
           isHovered: hovered == cell && drag == nil, isDragging: drag?.cell == cell,
           showLeadingSeparator: separated,
@@ -316,7 +319,7 @@ struct FlatTabBar: View {
           .opacity(isTray(id, row) || (!isFolded && (holdsDrag || drag?.cell == cell)) ? 1 : 0)
       }
       .accessibilityElement(children: .contain)
-      .accessibilityLabel(items[0].target.title),
+      .accessibilityLabel(name),
       at: cell, in: row, raised: holdsDrag)
   }
 
@@ -548,7 +551,7 @@ struct FlatTabBar: View {
   }
 }
 
-/// What the bar scrolls to for a tab of a terminal group. The first's takes in the group's name
+/// What the bar scrolls to for a tab of a group. The first's takes in the group's name
 /// before it, so that going there from further along the bar shows whose tab it is.
 private struct FlatGroupTabTarget: View {
   let cell: FlatTabCell
@@ -666,9 +669,8 @@ private struct FlatWaitingTab: View {
   }
 }
 
-/// One flat tab: the strip's own chip (`TerminalTabChip`) with its workroom's name after the title,
-/// or a placeholder while its workroom is being created. It reads its tab's record here, so a
-/// change to one tab redraws that tab.
+/// One flat tab: the strip's own chip (`TerminalTabChip`), or a placeholder while its workroom is
+/// being created. It reads its tab's record here, so a change to one tab redraws that tab.
 private struct FlatTabChip: View {
   let item: FlatTabItem
   let isActive: Bool
@@ -677,8 +679,7 @@ private struct FlatTabChip: View {
   let showLeadingSeparator: Bool
   let splitNote: String?
   let context: OpenTabsTabContext?
-  let showsContext: Bool
-  let caps: (title: CGFloat, context: CGFloat)
+  let maxTitle: CGFloat
   let choose: () -> Void
 
   @EnvironmentObject private var store: AppStore
@@ -698,7 +699,7 @@ private struct FlatTabChip: View {
       } else {
         CreatingFlatTab(
           item: item, isActive: isActive, isHovered: isHovered, isDragging: isDragging,
-          showLeadingSeparator: showLeadingSeparator, caps: caps)
+          showLeadingSeparator: showLeadingSeparator, maxTitle: maxTitle)
       }
     }
     // The tab is one element (`TerminalTabChip`), so what the mouse does on it is an action here.
@@ -728,8 +729,7 @@ private struct FlatTabChip: View {
       isPoppedOut: panes.detachedTabIDs.contains(tab.id),
       hasUnsavedChanges: file(tab).map(FileDocuments.shared.isDirty) ?? false,
       disk: file(tab).flatMap { FileDocuments.shared.diskStates[$0] }, context: context,
-      showsContext: showsContext, splitNote: splitNote, maxTitle: caps.title,
-      maxContext: caps.context
+      splitNote: splitNote, maxTitle: maxTitle
     ) {
       store.requestCloseTerminalTab(tab.id, for: item.target)
     }
@@ -740,7 +740,7 @@ private struct FlatTabChip: View {
     }
     .tabChipContextMenu(tab: tab, target: item.target, host: store, panes: panes) {
       Divider()
-      // Its workroom's own items, in a submenu named as the tab names it.
+      // Its workroom's own items, in a submenu named as the bar names it.
       Menu(context?.spoken ?? "Standalone Terminal") { FlatTabWorkroomItems(item: item) }
       Divider()
       ShowTitleBarTabsItem()
@@ -753,14 +753,16 @@ private struct FlatTabChip: View {
   }
 }
 
-/// A terminal group's name before its flat tabs. A click folds them away behind it, and shows them
-/// again; its glyph turns into the chevron that says so under the pointer, as its sidebar row's
-/// does. Folded, it speaks for them: how many there are, whether one waits on you, works or has
-/// something unread, and, in the group on screen, which one has the keyboard.
+/// The name of a workroom, a project root or a terminal group before its flat tabs. A click folds
+/// them away behind it, and shows them again; its glyph turns into the chevron that says so under
+/// the pointer, as its sidebar row's does. Folded, it speaks for them: how many there are, whether
+/// its run command runs, whether one waits on you, works or has something unread, and, in the group
+/// on screen, which one has the keyboard.
 ///
 /// A leaf that reads the group's status, so a busy terminal re-runs this and not the bar.
 private struct FlatGroupChip: View {
   let items: [FlatTabItem]
+  let name: String
   let isFolded: Bool
   /// The tab with the keyboard, while the group is folded over it.
   let selected: FlatTabSlot?
@@ -792,7 +794,7 @@ private struct FlatGroupChip: View {
       }
       .frame(width: 12)
       // Smaller and heavier than a tab's title, so that it reads as a label for the tabs after it.
-      Text(target.title)
+      Text(name)
         .font(.caption.weight(.semibold))
         .foregroundStyle(nameColor(unread: marks.hasUnread))
         .lineLimit(1)
@@ -817,6 +819,7 @@ private struct FlatGroupChip: View {
           .background(tokens.surface, in: Capsule())
           .fixedSize()
         if marks.unsavedFiles > 0 { UnsavedDot(files: marks.unsavedFiles) }
+        if let run = marks.run { WorkroomRunMark(run: run) }
         if marks.isWaiting {
           NeedsYouButton(count: marks.waitingCount, stale: marks.waitingStale, action: showWaiting)
             .fixedSize()
@@ -846,7 +849,7 @@ private struct FlatGroupChip: View {
     }
     .contentShape(Rectangle())
     .opacity(isDragging ? 0.8 : 1)
-    .help("\(target.title)\n\(isFolded ? "Show" : "Hide") its tabs")
+    .help("\(name)\n\(isFolded ? "Show" : "Hide") its tabs")
     .contextMenu {
       Button(isFolded ? "Expand" : "Collapse", action: toggle)
       Divider()
@@ -857,7 +860,7 @@ private struct FlatGroupChip: View {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(spoken(marks))
     .accessibilityValue(isFolded ? "collapsed" : "expanded")
-    .accessibilityIdentifier("flatTab.group.\(target.title)")
+    .accessibilityIdentifier("flatTab.group.\(name)")
     .accessibilityAddTraits(selected == nil ? .isButton : [.isButton, .isSelected])
     .accessibilityAction { toggle() }
     .accessibilityActions {
@@ -888,10 +891,16 @@ private struct FlatGroupChip: View {
 
   private func showWaiting() { store.showWaiting(inFlatGroup: target.id) }
 
+  private var kind: String {
+    switch target.id {
+    case .terminalGroup: "terminal group"
+    case .root: "project root"
+    case .workroom, .creation, .standalone: "workroom"
+    }
+  }
+
   private func spoken(_ marks: WorkroomTabMarks) -> String {
-    var parts = [
-      target.title, "terminal group, \(items.count) \(items.count == 1 ? "tab" : "tabs")",
-    ]
+    var parts = [name, "\(kind), \(items.count) \(items.count == 1 ? "tab" : "tabs")"]
     if isInWorkroomSplit { parts.append("in a workroom split") }
     // Unfolded, each tab says its own.
     guard isFolded else { return parts.joined(separator: ", ") }
@@ -902,6 +911,11 @@ private struct FlatGroupChip: View {
       parts.append(
         ProgramStatusPresentation.waitingLabel(
           count: marks.waitingCount, stale: marks.waitingStale))
+    }
+    switch marks.run {
+    case .running: parts.append("run command running")
+    case .failed: parts.append("run command failed")
+    case nil: break
     }
     if case .running = marks.busy { parts.append("busy") }
     if marks.reportedError { parts.append("a command reported an error") }
@@ -942,7 +956,7 @@ private struct CreatingFlatTab: View {
   let isHovered: Bool
   let isDragging: Bool
   let showLeadingSeparator: Bool
-  let caps: (title: CGFloat, context: CGFloat)
+  let maxTitle: CGFloat
   @EnvironmentObject private var store: AppStore
   @Environment(\.themeTokens) private var tokens
 
@@ -961,12 +975,12 @@ private struct CreatingFlatTab: View {
         .font(.callout)
         .foregroundStyle(isActive ? Color.primary : tokens.fgMuted)
         .lineLimit(1)
-        .hugging(upTo: caps.title)
+        .hugging(upTo: maxTitle)
       Text(presentation.primaryLabel)
         .font(.caption)
         .foregroundStyle(tokens.fgMuted)
         .lineLimit(1)
-        .hugging(upTo: caps.context)
+        .hugging(upTo: min(maxTitle, 110))
     }
     .padding(.horizontal, 10)
     .frame(height: TabStripMetrics.chipHeight)

@@ -234,7 +234,7 @@ final class AppStore: ObservableObject {
       // Selecting a target unfolds its Open Tabs view row (#819), and its project's group.
       foldedSelectedOpenTarget = nil
       if let path = Self.projectPath(of: selectedTargetID) { foldedOpenProjects.remove(path) }
-      // And its flat tabs, when it is a terminal group (#1005).
+      // And its flat tabs (#1005).
       if let id = selectedTargetID?.targetID { foldedFlatGroups.remove(id) }
       if tabGrouping.collapsesIdleGroups, let left = oldValue?.targetID { foldFlatGroup(left) }
       // Opening a container workroom starts its container if it was stopped (#309).
@@ -329,8 +329,8 @@ final class AppStore: ObservableObject {
   /// The order of this window's flat tabs (#1005, `AppStore+FlatTabs`), saved with its layout. Nil
   /// until flat tabs are first on here: they then start from the grouped order.
   var flatTabOrder: FlatTabOrder?
-  /// The terminal groups whose flat tabs are folded behind the group's name (#1005). Every other
-  /// group's show, and selecting a group unfolds it. Persisted with the session, like
+  /// The targets whose flat tabs are folded behind the target's name (#1005). Every other one's
+  /// show, and selecting a target unfolds it. Persisted with the session, like
   /// `unfoldedOpenTargets`.
   var foldedFlatGroups: Set<TerminalTarget.ID> = [] {
     didSet { if foldedFlatGroups != oldValue { markSessionDirty() } }

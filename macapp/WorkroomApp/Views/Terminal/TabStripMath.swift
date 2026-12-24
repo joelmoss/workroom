@@ -206,26 +206,22 @@ enum TabStripMetrics {
   /// precisely so a pane's identity is readable when the chip's cap has cut it, so capping it here too
   /// would be capping the fix. It takes whatever width its toolbar leaves instead.
   static let maxChipTitle: CGFloat = 180
-  /// Widest a flat tab's workroom name renders, after its title.
-  static let maxChipContext: CGFloat = 110
 
-  /// The caps on each flat tab's title and workroom name in a bar `available` wide holding `count`
-  /// tabs (#1005): the names give way together as tabs crowd, down to what still tells one from
-  /// another, and then the row scrolls. The marks beside them never give way.
+  /// The cap on each flat tab's title in a bar `available` wide holding `count` tabs and names
+  /// (#1005): titles give way together as tabs crowd, down to what still tells one from another, and
+  /// then the row scrolls. The marks beside them never give way.
   ///
-  /// Worked out from the room and the count, never from how wide the row came out: narrower names
+  /// Worked out from the room and the count, never from how wide the row came out: narrower titles
   /// make a narrower row, and a rule that read it would flip back and forth.
-  static func flatChipCaps(available: CGFloat, count: Int) -> (title: CGFloat, context: CGFloat) {
-    let full = maxChipTitle + maxChipContext
-    guard available > 0, count > 0 else { return (maxChipTitle, maxChipContext) }
-    // A tab's own padding, glyph, spacing and one mark, which the names don't get.
-    let names = available / CGFloat(count) - 60
-    let scale = min(1, max(minFlatNames / full, names / full))
-    return ((maxChipTitle * scale).rounded(), (maxChipContext * scale).rounded())
+  static func flatChipTitleCap(available: CGFloat, count: Int) -> CGFloat {
+    guard available > 0, count > 0 else { return maxChipTitle }
+    // A tab's own padding, glyph, spacing and one mark, which the title doesn't get.
+    return min(maxChipTitle, max(minFlatTitle, (available / CGFloat(count) - 60).rounded()))
   }
 
-  /// The least room a flat tab's two names share.
-  private static let minFlatNames: CGFloat = 150
+  /// The least room a flat tab's title takes.
+  private static let minFlatTitle: CGFloat = 93
+
   /// A pane tab's height. Fixed, so the row is centred by construction whatever its tallest glyph:
   /// it used to come from the row plus 6pt above and below, about 27pt with the ✕ in the row.
   static let chipHeight: CGFloat = 24

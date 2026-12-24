@@ -494,17 +494,13 @@ struct TerminalTabChip: View {
   /// A file tab whose file changed or went on disk (#897): changed puts a warning glyph in the
   /// dot's place; both say so in the tooltip.
   var disk: FileDocument.Disk? = nil
-  /// Where it lives, after its title: among other workrooms' tabs in the title bar (#1005), never
-  /// in a target's own strip.
+  /// Where it lives, for the tooltip and VoiceOver, where the row holds other workrooms' tabs too
+  /// (#1005): what is drawn is the workroom's name before its tabs.
   var context: OpenTabsTabContext? = nil
-  /// Off where the row already says it: a terminal group's tabs follow its name (#1005). The tooltip
-  /// and VoiceOver still do.
-  var showsContext = true
   /// The splits it is in, for VoiceOver, where a row draws more than one kind (#1005).
   var splitNote: String? = nil
-  /// The most room the title and `context` take, less where tabs crowd the title bar.
+  /// The most room the title takes, less where tabs crowd the title bar.
   var maxTitle = TabStripMetrics.maxChipTitle
-  var maxContext = TabStripMetrics.maxChipContext
   let onClose: () -> Void
 
   /// What the tooltip and VoiceOver add for `disk`.
@@ -707,17 +703,6 @@ struct TerminalTabChip: View {
           // arbitrarily wide; the full title rides in the chip's `.help` tooltip below. A short
           // title stays tight (leading alignment, Text sizes to its ideal width up to the cap).
           .hugging(upTo: maxTitle)
-      }
-      // Smaller and fainter than the title, and capped apart from it, so neither name takes the
-      // other's room and the marks before them always show.
-      if let context, showsContext {
-        Text(context.spoken)
-          .font(.caption)
-          .foregroundStyle(tokens.fgMuted)
-          .lineLimit(1)
-          .truncationMode(.middle)
-          .hugging(upTo: maxContext)
-          .accessibilityHidden(true)
       }
       // The Agents tab counts the coding agents waiting on the user (#754), read in its own leaf.
       if tab.content.agentsState != nil {
