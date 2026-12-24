@@ -871,6 +871,32 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertEqual(shown(store), [tabs[0], tabs[2], ops.tabID, tabs[1]])
   }
 
+  /// The same dragged the other way: the group is where the later one was, not where the drag began.
+  func testAGroupStaysWhereItIsDroppedFromBeforeIt() async throws {
+    let store = makeStore()
+    let tabs = try (0..<3).map { _ in
+      store.newStandaloneTerminal()
+      return try XCTUnwrap(focused(store))
+    }
+    func item(_ tab: TerminalTab.ID) throws -> FlatTabItem {
+      try XCTUnwrap(store.flatTabs().first { $0.tabID == tab })
+    }
+    store.askGroupName = { _ in "Pair" }
+    _ = await store.landFlatTab(
+      .tab(.tab(tabs[0])), of: try item(tabs[0]), .onto(.tab(.tab(tabs[2]))))
+    await store.terminalsSection.regroupsSettled()
+    XCTAssertEqual(shown(store), [tabs[1], tabs[2], tabs[0]])
+
+    _ = try XCTUnwrap(store.newTerminalGroup(named: "Ops"))
+    let ops = try XCTUnwrap(focused(store))
+    let pair = try item(tabs[2])
+    store.arrangeFlatTabs([tabs[2], tabs[0], tabs[1], ops].map { .tab($0) })
+    let merged = await store.landFlatTab(
+      .group(pair.target.id), of: pair, .onto(.group(try item(ops).target.id)))
+    XCTAssertTrue(merged)
+    XCTAssertEqual(shown(store), [tabs[1], ops, tabs[2], tabs[0]])
+  }
+
   /// A tab let go before a split made to the left goes before it: the split's tabs lie the other way
   /// round in the layout from how they show.
   func testATabGoesBeforeASplitMadeToTheLeft() async throws {
