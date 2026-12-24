@@ -8,12 +8,11 @@ import XCTest
 final class TitleBarTabsVisibilityUITests: XCTestCase {
   override func setUpWithError() throws { continueAfterFailure = false }
 
-  /// The title-bar tabs: `workroom.tab.<id>`, not their split brackets.
+  /// The title-bar tabs: `workroom.tab.<id>`.
   private func tabs(_ app: XCUIApplication) -> XCUIElementQuery {
     app.descendants(matching: .any).matching(
       NSPredicate(
-        format: "identifier BEGINSWITH %@ AND NOT (identifier BEGINSWITH %@)", "workroom.tab.",
-        "workroom.tab.splitBracket"))
+        format: "identifier BEGINSWITH %@", "workroom.tab."))
   }
 
   private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {

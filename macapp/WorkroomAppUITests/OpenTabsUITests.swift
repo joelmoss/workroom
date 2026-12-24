@@ -47,12 +47,11 @@ final class OpenTabsUITests: XCTestCase {
     return condition()
   }
 
-  /// The strip chips (`terminal.tab.<title>`), not its split brackets or waiting edges.
+  /// The strip chips (`terminal.tab.<title>`), not its waiting edges.
   private func selectedChipIDs(_ app: XCUIApplication) -> Set<String> {
     Set(
       elements(app, prefix: "terminal.tab.").allElementsBoundByIndex.filter {
-        $0.isSelected && !$0.identifier.hasPrefix("terminal.tab.splitBracket")
-          && !$0.identifier.hasPrefix("terminal.tab.waitingEdge")
+        $0.isSelected && !$0.identifier.hasPrefix("terminal.tab.waitingEdge")
       }.map(\.identifier))
   }
 

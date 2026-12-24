@@ -78,11 +78,6 @@ struct TerminalTabStrip: View {
     let dropIndex = drag.dropIndex(
       ids: tabs.map(\.id), spacing: tabSpacing, suspendedByPaneDrag: chipPaneDrag != nil)
     let draggedWidth = drag.draggedWidth
-    // `member → group index` for every grouped chip, built ONCE per layout and threaded down: a
-    // grouped chip's selected pill insets itself to sit *inside* its split bracket rather than
-    // overrunning it, and the separator rules need to tell one group from the next, not merely
-    // grouped from solo.
-    let groupOf = panes.splitGroupIndices(for: target)
 
     // `spacing` is the gutter between the scroller region and the per-tab toolbar, and it has to be a
     // real gutter rather than leftover slack. `OverflowingTabScroller`'s pinned "+" rides a
@@ -106,7 +101,7 @@ struct TerminalTabStrip: View {
       ) { overflowing in
         chipRun(
           tabs, draggedIndex: draggedIndex, dropIndex: dropIndex, draggedWidth: draggedWidth,
-          groupOf: groupOf, overflowing: overflowing)
+          overflowing: overflowing)
       } controls: {
         // A waiting terminal scrolled off the trailing end shows here, beside the pinned "+".
         HStack(spacing: tabSpacing) {
@@ -152,13 +147,11 @@ struct TerminalTabStrip: View {
 
   /// The chips themselves plus the hairline that sets the inline "+" apart — everything that scrolls
   /// and stays put across an overflow flip. Measured as one run for the overflow predicate (by
-  /// `OverflowingTabScroller`, which also lays the row out with the leading inset: in a split group the
-  /// leftmost tab lines up with the terminal panel below it). The split bracket is drawn behind it (leading-aligned, so x = 0
-  /// is the first chip's leading edge, which is what `TabStripSplitRun.rects` computes against).
+  /// `OverflowingTabScroller`, which also lays the row out with the leading inset).
   @ViewBuilder
   private func chipRun(
     _ tabs: [TerminalTab], draggedIndex: Int?, dropIndex: Int?, draggedWidth: CGFloat,
-    groupOf: [TerminalTab.ID: Int], overflowing: Bool
+    overflowing: Bool
   ) -> some View {
     HStack(spacing: tabSpacing) {
       ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
@@ -184,8 +177,7 @@ struct TerminalTabStrip: View {
         TerminalTabChip(
           tab: tab, isActive: tab.id == activeID, isHovered: isHovered,
           isDragging: isDragging, hasActivity: hasActivity, runState: runState,
-          showLeadingSeparator: showsLeadingSeparator(at: index, groupOf: groupOf),
-          isGrouped: groupOf[tab.id] != nil,
+          showLeadingSeparator: showsLeadingSeparator(at: index),
           codingAgentBadge: codingAgentBadge, onCodingAgentTap: { codingAgentPopoverTab = tab.id },
           statusLines: ProgramStatusPresentation.tooltipLines(
             for: tab, of: target, hosts: programStatus.hosts),
@@ -322,16 +314,7 @@ struct TerminalTabStrip: View {
           .frame(width: 1, height: 14)
           .padding(.leading, -2)
           .padding(.trailing, 4)
-          .opacity(showsTrailingDivider(groupOf: groupOf) && !overflowing ? 1 : 0)
-      }
-    }
-    .background(alignment: .leading) {
-      // Hidden during a drag (group-aware strip drag is Phase 2). With nothing grouped it would
-      // draw nothing, so it is skipped before it maps the tabs or reads their widths.
-      if !drag.isDragging, !groupOf.isEmpty {
-        TabStripSplitBrackets(
-          ids: tabs.map(\.id), width: { measuredWidths.values[$0] ?? 0 }, groupOf: groupOf,
-          spacing: tabSpacing, identifierPrefix: "terminal.tab.splitBracket")
+          .opacity(showsTrailingDivider && !overflowing ? 1 : 0)
       }
     }
     .onPreferenceChange(TabWidthKey.self) { widths in
@@ -404,21 +387,16 @@ struct TerminalTabStrip: View {
   /// neighbour (`TabStripSeparators.between`, the workroom bar's rule too). Never before the first
   /// tab — unlike the workroom bar, whose first chip gets one — and never while dragging (reorder /
   /// drop-into-pane).
-  private func showsLeadingSeparator(at index: Int, groupOf: [TerminalTab.ID: Int]) -> Bool {
+  private func showsLeadingSeparator(at index: Int) -> Bool {
     guard index > 0, !drag.isDragging, chipPaneDrag == nil else { return false }
     return TabStripSeparators.between(
-      tabs[index - 1].id, tabs[index].id, active: activeID, hovered: hoveredTab, groupOf: groupOf)
+      tabs[index - 1].id, tabs[index].id, active: activeID, hovered: hoveredTab)
   }
 
   /// Whether the divider between the last tab and the "+" button shows (`TabStripSeparators.atEdge`).
-  /// Dropped when the last tab is set apart on its own — focused or hovered — and when it is a
-  /// split-group member: the bracket's right side already separates the group from the "+", so a
-  /// divider there doubles up. Without the split-member case a group pinned to the far right kept
-  /// this divider whenever an *inner* member was focused (the last tab wasn't the active one), so it
-  /// showed alongside the bracket edge.
-  private func showsTrailingDivider(groupOf: [TerminalTab.ID: Int]) -> Bool {
-    TabStripSeparators.atEdge(
-      of: tabs.last?.id, active: activeID, hovered: hoveredTab, groupOf: groupOf)
+  /// Dropped when the last tab is set apart on its own: focused or hovered.
+  private var showsTrailingDivider: Bool {
+    TabStripSeparators.atEdge(of: tabs.last?.id, active: activeID, hovered: hoveredTab)
   }
 }
 
@@ -502,9 +480,6 @@ struct TerminalTabChip: View {
   let runState: RunState?
   /// Draw a hairline on the leading edge, separating two adjacent idle tabs (computed by the strip).
   let showLeadingSeparator: Bool
-  /// A member of a split group — its fill insets so it sits *inside* the group's bracket, never
-  /// overrunning it (the bracket hugs the chip run, so a full-bleed pill would cover the border).
-  let isGrouped: Bool
   /// A ✦ badge marking an available inline-agent diagnosis (issue #49); tapping opens its popover.
   var codingAgentBadge: Bool = false
   var onCodingAgentTap: () -> Void = {}
@@ -765,14 +740,12 @@ struct TerminalTabChip: View {
     // Every tab is a self-contained pill, rounded on all four corners — no tab bleeds into the panel
     // (the focused pane isn't necessarily the one directly below the strip, e.g. a split). The active
     // tab is filled with the terminal background (`bg`) so it stands distinct from the recessed strip;
-    // inactive tabs keep the faint hover wash, the `panel` bar showing through the clear idle fill. A
-    // grouped chip insets its pill so it nests inside the split bracket instead of overrunning it.
+    // inactive tabs keep the faint hover wash, the `panel` bar showing through the clear idle fill.
     // Under Glass the window base already is `bg`, so the active tab takes the selected-tab wash
     // (`ThemeFill.tab`, #725).
     .background {
       RoundedRectangle(cornerRadius: 6, style: .continuous)
         .fill(ThemeFill.tab(active: isActive, hovered: isHovered))
-        .padding(isGrouped ? EdgeInsets(top: 2, leading: 3, bottom: 2, trailing: 3) : EdgeInsets())
         // Fade the hover wash in/out instead of snapping it on.
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.12), value: isHovered)
     }
@@ -793,10 +766,9 @@ struct TerminalTabChip: View {
     }
     // Only the focused tab is outlined: unfocused tabs have a transparent border so they recede into
     // the strip, and the focused tab's outline is a stronger stroke (`fgDim`, not the old `border`
-    // hairline) so it reads as clearly selected rather than washed out. Grouped tabs are framed by the
-    // shared split bracket (`TabStripSplitBrackets`) instead, so they skip it.
+    // hairline) so it reads as clearly selected rather than washed out.
     .overlay {
-      if !isGrouped && isActive {
+      if isActive {
         RoundedRectangle(cornerRadius: 6, style: .continuous)
           .strokeBorder(tokens.fgDim, lineWidth: 1)
       }

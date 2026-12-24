@@ -99,7 +99,7 @@ final class GoToFileUITests: XCTestCase {
     let tabs = app.descendants(matching: .any).matching(
       NSPredicate(
         format: "identifier BEGINSWITH 'terminal.tab.' AND NOT (identifier BEGINSWITH "
-          + "'terminal.tab.splitBracket') AND NOT (identifier BEGINSWITH 'terminal.tab.waitingEdge')"
+          + "'terminal.tab.waitingEdge')"
       ))
     let field = openFromMenu(app)
     let before = tabs.count

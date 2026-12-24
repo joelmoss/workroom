@@ -210,65 +210,6 @@ final class TabStripOverflowTests: XCTestCase {
   }
 }
 
-/// Unit tests for the split-group bracket's geometry, lifted out of `TerminalTabStrip.splitRunRect`
-/// (issue #129 review). REGRESSION COVERAGE: this arithmetic had none, and the #129 restructure moves
-/// the bracket's `background` from the scroll-content row onto the chip run — a mis-alignment there is
-/// silent and no other test would catch it.
-final class TabStripSplitRunTests: XCTestCase {
-  private let widths: [CGFloat] = [100, 100, 100, 100]
-  private let spacing: CGFloat = 4
-
-  func testNoMembersDrawsNoBracket() {
-    XCTAssertNil(TabStripSplitRun.rect(widths: widths, memberIndices: [], spacing: spacing))
-  }
-
-  /// One member is not a split — the bracket would frame a lone chip and read as selection.
-  func testSingleMemberDrawsNoBracket() {
-    XCTAssertNil(TabStripSplitRun.rect(widths: widths, memberIndices: [1], spacing: spacing))
-  }
-
-  func testGroupAtRunStartHasZeroOffset() {
-    let rect = TabStripSplitRun.rect(widths: widths, memberIndices: [0, 1], spacing: spacing)
-    XCTAssertEqual(rect?.x, 0)
-    // Two chips, one gap between them.
-    XCTAssertEqual(rect?.width, 204)
-  }
-
-  func testGroupInRunMiddleOffsetsByPrecedingChipsAndGaps() {
-    let rect = TabStripSplitRun.rect(widths: widths, memberIndices: [1, 2], spacing: spacing)
-    // One preceding chip plus the gap that follows it.
-    XCTAssertEqual(rect?.x, 104)
-    XCTAssertEqual(rect?.width, 204)
-  }
-
-  func testGroupAtRunEnd() {
-    let rect = TabStripSplitRun.rect(widths: widths, memberIndices: [2, 3], spacing: spacing)
-    XCTAssertEqual(rect?.x, 208)
-    XCTAssertEqual(rect?.width, 204)
-  }
-
-  func testThreeMemberGroupSpansTwoGaps() {
-    let rect = TabStripSplitRun.rect(widths: widths, memberIndices: [1, 2, 3], spacing: spacing)
-    XCTAssertEqual(rect?.x, 104)
-    XCTAssertEqual(rect?.width, 308)
-  }
-
-  /// Members are contiguous by construction (the display order guarantees it), but a stale index set
-  /// mid-update must span rather than crash or return a negative width.
-  func testNonContiguousMembersSpanTheWholeRun() {
-    let rect = TabStripSplitRun.rect(widths: widths, memberIndices: [0, 3], spacing: spacing)
-    XCTAssertEqual(rect?.x, 0)
-    XCTAssertEqual(rect?.width, 412)
-  }
-
-  /// A member index past the end means the caller's widths haven't caught up with its model yet — draw
-  /// nothing rather than reading out of bounds.
-  func testOutOfRangeMemberDrawsNoBracket() {
-    XCTAssertNil(TabStripSplitRun.rect(widths: widths, memberIndices: [2, 9], spacing: spacing))
-    XCTAssertNil(TabStripSplitRun.rect(widths: [], memberIndices: [0, 1], spacing: spacing))
-  }
-}
-
 /// Unit tests for `TabReorderDrag<ID>` — the stateful choreography `TerminalTabStrip` and
 /// `WorkroomTabBar` used to each hand-roll (3 `@State` vars + near-duplicate gesture code) and had
 /// already independently discovered and fixed the same bug in. These pin that fix at the shared

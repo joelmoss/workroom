@@ -41,7 +41,7 @@ final class UnifiedTerminalDragUITests: XCTestCase {
     app.descendants(matching: .any).matching(
       NSPredicate(
         format:
-          "identifier BEGINSWITH 'terminal.tab.' AND NOT (identifier BEGINSWITH 'terminal.tab.splitBracket') AND NOT (identifier BEGINSWITH 'terminal.tab.waitingEdge')"
+          "identifier BEGINSWITH 'terminal.tab.' AND NOT (identifier BEGINSWITH 'terminal.tab.waitingEdge')"
       )
     ).allElementsBoundByIndex.filter { $0.frame.width > 0 }.sorted { $0.frame.minX < $1.frame.minX }
   }
@@ -275,7 +275,7 @@ final class UnifiedTerminalDragUITests: XCTestCase {
     return app.descendants(matching: .any).matching(
       NSPredicate(
         format:
-          "identifier BEGINSWITH 'workroom.tab.' AND NOT (identifier BEGINSWITH 'workroom.tab.splitBracket')"
+          "identifier BEGINSWITH 'workroom.tab.'"
       )
     ).allElementsBoundByIndex.filter { $0.frame.width > 0 }
       .sorted { $0.frame.minX < $1.frame.minX }
