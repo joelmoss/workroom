@@ -814,16 +814,14 @@ private struct FlatGroupChip: View {
         SidebarDisclosureChevron(expanded: !isFolded, visible: isHovered)
       }
       .frame(width: 12)
-      // The project, then the workroom, as `WorkroomTabTitle` has them. The size of a tab's title
-      // (`TerminalTabChip`), and heavier, so that it reads as a label for the tabs after it.
+      // The project, then the workroom, as `WorkroomTabTitle` has them, in the size and weight of a
+      // tab's title (`TerminalTabChip`).
       HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
         Text(presentation.primaryLabel)
-          .fontWeight(.semibold)
           .foregroundStyle(nameColor(unread: marks.hasUnread))
         if let workroom = presentation.workroomName {
           Text("/").foregroundStyle(.tertiary)
           Text(workroom)
-            .fontWeight(.medium)
             .foregroundStyle(selected == nil ? tokens.fgMuted : .primary)
         }
       }
@@ -1025,7 +1023,7 @@ private struct CreatingFlatTab: View {
         .lineLimit(1)
         .hugging(upTo: maxTitle)
       Text(presentation.primaryLabel)
-        .font(.caption)
+        .font(.callout)
         .foregroundStyle(tokens.fgMuted)
         .lineLimit(1)
         .hugging(upTo: min(maxTitle, 110))

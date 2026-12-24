@@ -663,8 +663,8 @@ private struct WorkroomTabChip: View {
           .font(.system(size: 10))
           .help(reason.title)
       }
-      // The project name and (for a workroom) its own name, separated by a slash — one shared, smaller
-      // size for all the chip text (`.subheadline`). On the focused tab the workroom name is full
+      // The project name and (for a workroom) its own name, separated by a slash, in the size of the
+      // terminal strips' tabs (`TerminalTabChip`). On the focused tab the workroom name is full
       // strength (matches the project name) rather than the dimmer secondary it uses when unfocused.
       // Unread activity is marked by the accent colour on the project name alone (no dot here).
       // A terminal waiting on the user (#358) leads the title.
@@ -677,10 +677,10 @@ private struct WorkroomTabChip: View {
             count: terminals.blockedTerminalCount(forTargetID: target.id)))
       }
       WorkroomTabTitle(
-        presentation: presentation, hasUnread: hasActivity, folderFont: .caption,
+        presentation: presentation, hasUnread: hasActivity, folderFont: .subheadline,
         emphasizesWorkroom: isActive, isTab: true
       )
-      .font(.subheadline)
+      .font(.callout)
       // Cap the title group as a whole rather than each `Text`, so the pair shares one budget
       // instead of each name getting its own. Note this does NOT make them truncate as a single
       // unit: an `HStack` satisfies its least-flexible children first, so the longer of the two

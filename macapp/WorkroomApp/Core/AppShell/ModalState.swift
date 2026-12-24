@@ -31,7 +31,7 @@ struct PendingWorkroomClose {
     case .terminalGroup:
       "This closes all of the group's terminal tabs and stops anything running in them."
     case .root:
-      "This closes all of the project's terminal tabs and stops anything running in them. The project itself is kept."
+      "This closes the tabs open at the project's root and stops anything running in them. Its workrooms' tabs and the project itself are kept."
     default:
       "This closes all of the workroom's terminal tabs and stops anything running in them. The workroom itself is kept."
     }
