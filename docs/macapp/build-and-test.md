@@ -93,8 +93,9 @@ you touch the Makefile or the test launch paths:
   failing closed; `python3 macapp/Scripts/gui-lock.py vm-status` shows the holders). `VM_SHARDS=2`
   splits one run across both: its `-only-testing:` classes round-robin, or, with none, the whole
   suite by class. Results land in `macapp/DerivedData/Logs/TestVM/<run>/`, summarised with the usual
-  `Tests:` line. Setup (tart, the base image) and measurements are in
-  `docs/designs/parallel-workroom-testing.md`.
+  `Tests:` line. The newest 10 runs are kept, and older ones are deleted once a day old
+  (`make prune-caches`): rename a run, or add any file to it, to keep it. Setup (tart, the base
+  image) and measurements are in `docs/designs/parallel-workroom-testing.md`.
 
 Within one workroom the build and test targets take turns, since they share its DerivedData: a second
 one waits on the checkout lock and says who holds it. And

@@ -280,6 +280,8 @@ class AppBuildTests(unittest.TestCase):
             scripts = root / "macapp/Scripts"
             scripts.mkdir(parents=True)
             (scripts / "sweep-dev-orphans.sh").touch()
+            (root / "scripts/ci").mkdir(parents=True)
+            (root / "scripts/ci/prune_build_caches.py").touch()
             (scripts / "test-summary.sh").write_text('test -f "$3" && echo summary\n')
             (root / "xcodegen").write_text("#!/bin/sh\nexit 0\n")
             (root / "xcodebuild").write_text("""#!/bin/sh
