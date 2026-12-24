@@ -19,16 +19,9 @@ extension Transaction {
 /// over its title (`tabHoverClose`), and asks first, as the right-click menu's Close does; at rest the
 /// tabs carry no close control, so a row of them reads as places to monitor rather than to close.
 ///
-/// The bar is mounted whether or not there are any tabs: its trailing controls are how a fresh window
-/// opens its first workroom, so an empty run still shows them (over the otherwise bare, draggable
-/// title bar).
-///
-/// The trailing controls (open-workroom + "+") are **adaptive** (issue #129), mirroring
-/// `TerminalTabStrip`: they sit inline hugging the last chip while everything fits, and pin at the
-/// bar's trailing edge once the chips overflow, so the "+" is never scrolled out of reach. They move as
-/// one block — they share a size/style and ⌘O/⌘N, and a chevron left behind in the scroller would be
-/// the first thing to scroll away. The decision is the shared `TabStripOverflow.pinsControls`, and the
-/// scaffolding around it is the shared `OverflowingTabScroller` (so the two strips can't drift).
+/// The bar is mounted whether or not there are any tabs: its buttons (`TitleBarButtons`) are how a
+/// fresh window opens its first workroom, so an empty run still shows them. They stay at the bar's
+/// trailing edge, over the otherwise bare, draggable title bar.
 struct WorkroomTabBar: View {
   /// Everything open in the window, in order; `tabs` is what the bar shows of it.
   let openTabs: [(sid: SidebarID, target: TerminalTarget)]
@@ -50,10 +43,8 @@ struct WorkroomTabBar: View {
   let dropTarget: (CGPoint) -> (sid: SidebarID, edge: PaneEdge, rect: CGRect)?
 
   @EnvironmentObject var store: AppStore
-  @EnvironmentObject var projectStore: ProjectStore
   @EnvironmentObject var notifications: NotificationCenterStore
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.themeTokens) private var tokens
 
   /// `Defaults[.showTitleBarTabs]`, changed only inside the fade below (`followsShowTitleBarTabs`).
   /// Held here, not passed in: this bar is its own SwiftUI root in the title bar
@@ -62,11 +53,11 @@ struct WorkroomTabBar: View {
   /// live, so whatever re-renders the bar first after a change (a right-click menu closing) would
   /// show it unanimated.
   @State private var showsTabs = Defaults[.showTitleBarTabs]
-  /// The fade's animation, for a moment after the tabs show or hide: hiding an overflowing bar's tabs
-  /// (or showing them again) moves the controls between pinned and inline, and they slide with it.
-  @State private var controlsFlipAnimation: Animation?
-  /// Which show or hide set `controlsFlipAnimation`, so only the latest one clears it.
-  @State private var controlsFlipGeneration = 0
+  /// The fade's animation, for a moment after the tabs show or hide, so that the selected one is
+  /// scrolled to once they have come back (`OverflowingTabScroller.flipAnimation`).
+  @State private var tabsFadeAnimation: Animation?
+  /// Which show or hide set `tabsFadeAnimation`, so only the latest one clears it.
+  @State private var tabsFadeGeneration = 0
   @State private var hoveredID: SidebarID?
 
   // Drag-to-reorder: the order is frozen during a drag (the dragged chip follows the cursor, the rest
@@ -99,17 +90,6 @@ struct WorkroomTabBar: View {
   /// The tab row's coordinate space, which the tabs' frames are measured in.
   static let runSpace = "workroomTabRun"
 
-  /// Whether the hairline before the trailing controls shows (`TabStripSeparators.atEdge`, the
-  /// terminal strip's rule too). Hidden when the last tab stands apart on its own (selected or
-  /// hovered — its filled pill already separates it), and once the controls have pinned (issue #129):
-  /// the fade and gutter already separate the regions. Hidden too when the run is empty — the bar is
-  /// mounted with no tabs at all (a fresh window), and a hairline with nothing to its left is a
-  /// divider between nothing and the buttons.
-  private func showsTrailingDivider(overflowing: Bool) -> Bool {
-    guard !overflowing else { return false }
-    return TabStripSeparators.atEdge(of: tabs.last?.sid, active: selectedID, hovered: hoveredID)
-  }
-
   var body: some View {
     let draggedIndex = drag.id.flatMap { id in tabs.firstIndex { $0.sid == id } }
     // While dragging a chip down into the content (forming a split), the strip stops opening a reorder
@@ -139,13 +119,11 @@ struct WorkroomTabBar: View {
       // No target while the tabs are hidden, so showing them again is a new one: the scroller then
       // reveals the selected tab once the returning tabs are laid out, as it does a new tab's.
       scrollTarget: showsTabs ? selectedID : nil, scrollSuspended: drag.isDragging,
-      flipAnimation: controlsFlipAnimation
-    ) { overflowing in
-      chipRun(
-        draggedIndex: draggedIndex, dropIndex: dropIndex, draggedWidth: draggedWidth,
-        overflowing: overflowing)
+      alwaysPins: true, flipAnimation: tabsFadeAnimation
+    ) { _ in
+      chipRun(draggedIndex: draggedIndex, dropIndex: dropIndex, draggedWidth: draggedWidth)
     } controls: {
-      trailingControls
+      TitleBarButtons()
     }
     // Disable AppKit's title-bar window drag only while the cursor is over (or dragging) a chip, so a
     // chip drag reorders instead of moving the window — the empty bar still drags it. See
@@ -162,55 +140,32 @@ struct WorkroomTabBar: View {
   }
 
   /// Shows or hides the tabs as "Show tabs in the title bar" changes, from Settings or a right-click
-  /// menu: they fade as they go or come and the buttons slide with them, at once under Reduce Motion.
+  /// menu: they fade as they go or come, at once under Reduce Motion.
   private func followsShowTitleBarTabs() async {
     for await shown in Defaults.updates(.showTitleBarTabs) where shown != showsTabs {
       let animation: Animation? =
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         ? nil : .easeInOut(duration: 0.2)
-      controlsFlipAnimation = animation
-      controlsFlipGeneration += 1
-      let generation = controlsFlipGeneration
+      tabsFadeAnimation = animation
+      tabsFadeGeneration += 1
+      let generation = tabsFadeGeneration
       var transaction = Transaction(animation: animation)
       transaction.togglesTitleBarTabs = true
       withTransaction(transaction) { showsTabs = shown }
       // Long enough for the overflow flip, which lands a layout pass after this change.
       Task { @MainActor in
         try? await Task.sleep(for: .milliseconds(400))
-        if controlsFlipGeneration == generation { controlsFlipAnimation = nil }
+        if tabsFadeGeneration == generation { tabsFadeAnimation = nil }
       }
     }
   }
 
-  /// The open-workroom + new-workroom buttons as ONE block, rendered inline as the last element of the
-  /// scrolling row while everything fits, or pinned at the bar's trailing edge once the chips overflow
-  /// (issue #129). Both move together: they share a size/style (see `openWorkroomButton`) and ⌘O/⌘N, and
-  /// a chevron left behind in the scroller would sit under the fade as the first thing to scroll away.
-  ///
-  /// `fixedSize` so the block keeps its intrinsic width and the scrolling chip area yields first in a
-  /// cramped window — the same reason `PaneTitleBar`'s trailing controls are fixed-size (that bar
-  /// inherited the role when issue #150 emptied the terminal strip's toolbar). `OverflowingTabScroller`
-  /// measures this width and feeds it to the overflow predicate; the internal spacing is identical in
-  /// both positions, so that one number is valid either way, which is what keeps the predicate
-  /// branch-independent.
-  private var trailingControls: some View {
-    HStack(spacing: tabSpacing) {
-      // No projects: nothing to create a workroom in (⌘N is off too); nothing at all: nothing to open.
-      // A terminal with no project is still something to open (#662), so the open button stays.
-      if store.sidebarHasContent { openWorkroomButton }
-      if !projectStore.projects.isEmpty { addWorkroomButton }
-    }
-    .fixedSize()
-  }
-
-  /// The chips themselves, the provisional "Creating…" chip, and the hairline that sets the trailing
-  /// controls apart — everything that scrolls, and everything that stays put across an overflow flip.
-  /// Measured as one run for the overflow predicate — which covers the provisional chip and the trailing
-  /// hairline too, since both live in this measured row (so neither needs its own bookkeeping; notably
-  /// the provisional chip is deliberately absent from `WorkroomTabWidthKey`).
+  /// The chips themselves and the provisional "Creating…" chip: everything that scrolls. Measured as
+  /// one run for the overflow predicate, which so covers the provisional chip too (it is deliberately
+  /// absent from `WorkroomTabWidthKey`).
   @ViewBuilder
   private func chipRun(
-    draggedIndex: Int?, dropIndex: Int?, draggedWidth: CGFloat, overflowing: Bool
+    draggedIndex: Int?, dropIndex: Int?, draggedWidth: CGFloat
   ) -> some View {
     HStack(spacing: tabSpacing) {
       ForEach(Array(tabs.enumerated()), id: \.element.sid) { index, tab in
@@ -341,17 +296,6 @@ struct WorkroomTabBar: View {
       }
       // The HStack's own spacing before it makes up the rest of the gap.
       if let incomingRoom { Color.clear.frame(width: incomingRoom, height: 1) }
-      // A divider sets the trailing controls apart from the last tab — see `showsTrailingDivider` for
-      // when it hides. Toggled via OPACITY (not removed) so the controls never shift as hover and
-      // selection come and go, which also keeps the measured run width stable across those
-      // transitions. Negative leading trims the gap to the last tab to ~2pt (HStack `tabSpacing` 4 − 2),
-      // matching the inter-chip dividers.
-      Rectangle()
-        .fill(tokens.border)
-        .frame(width: 1, height: 16)
-        .padding(.leading, -2)
-        .padding(.trailing, 4)
-        .opacity(showsTrailingDivider(overflowing: overflowing) ? 1 : 0)
     }
     // The row's own space and its view, so a drop from another window maps a screen point onto
     // these tabs (#444).
@@ -415,11 +359,10 @@ struct WorkroomTabBar: View {
     store.incomingWorkroomDrop.map(\.width)
   }
 
-  /// Whether to draw a hairline on the leading edge of tab `index`. Every tab gets a leading divider
-  /// (including the first — so all tabs are divided left and right, the right one being the next
-  /// tab's leading hairline or the trailing "+" divider); the terminal strip draws none before its
-  /// first tab, and that difference is this bar's own. The rules are `TabStripSeparators`': none
-  /// beside the selected or hovered pill. Never mid-drag.
+  /// Whether to draw a hairline on the leading edge of tab `index`. Every tab gets one, the first
+  /// included; the terminal strip draws none before its first tab, and that difference is this bar's
+  /// own. The rules are `TabStripSeparators`': none beside the selected or hovered pill. Never
+  /// mid-drag.
   private func showsLeadingSeparator(at index: Int) -> Bool {
     guard !drag.isDragging else { return false }
     guard index > 0 else {
@@ -500,33 +443,48 @@ struct WorkroomTabBar: View {
     let row = spans.map(\.rect).reduce(spans[0].rect) { $0.union($1) }
     return PointerReorder(index: target, inRow: (row.minY...row.maxY).contains(point.y))
   }
+}
 
-  /// The "new workroom" (+) button — raises the New Workroom picker (`requestNewWorkroomPicker`, the
-  /// same flag File ▸ New Workroom / ⌘N sets). Styled like the terminal strip's `addTerminalButton`:
-  /// a hover-washed rounded glyph. Icon-only, and present even with no tabs open — it and ⌘O are the
-  /// mouse route to a first workroom in a fresh window.
-  private var addWorkroomButton: some View {
-    TitleBarButton("plus", label: "New workroom", shortcut: .newWorkroom, identifier: "NewWorkroom")
-    { store.raiseWorkroomPicker(.new) }
-  }
+/// The title bar's buttons, at its trailing edge whichever bar it shows (`WorkroomTabBar` or
+/// `FlatTabBar`): a new terminal, then opening a workroom and making one, under the workroom's own
+/// glyph.
+///
+/// `fixedSize` so the tabs give way before them in a cramped window.
+struct TitleBarButtons: View {
+  @EnvironmentObject private var store: AppStore
+  @EnvironmentObject private var projectStore: ProjectStore
 
-  /// The "open workroom" button — raises the Open Workroom picker (`requestOpenWorkroomPicker`, the
-  /// same flag File ▸ Open workroom… / ⌘O sets). Sits just left of the "+" and shares its exact
-  /// size/style (a hover-washed rounded glyph).
-  private var openWorkroomButton: some View {
-    TitleBarButton(
-      "chevron.down", label: "Open workroom", shortcut: .openWorkroom, identifier: "OpenWorkroom"
-    ) { store.raiseWorkroomPicker(.open) }
+  var body: some View {
+    HStack(spacing: 4) {
+      // Not "NewTerminal", which the "+" of the tab strips above the panes has.
+      TitleBarButton(
+        "plus", label: "New terminal", shortcut: .newTerminal, identifier: "TitleBar.NewTerminal"
+      ) { store.newTerminalAnywhere() }
+      // No projects: nothing to create a workroom in (⌘N is off too); nothing at all: nothing to open.
+      // A terminal with no project is still something to open (#662), so the open button stays.
+      if store.sidebarHasContent {
+        TitleBarButton(
+          "cube", badge: "chevron.down", label: "Open workroom", shortcut: .openWorkroom,
+          identifier: "OpenWorkroom"
+        ) { store.raiseWorkroomPicker(.open) }
+      }
+      if !projectStore.projects.isEmpty {
+        TitleBarButton(
+          "cube", badge: "plus", label: "New workroom", shortcut: .newWorkroom,
+          identifier: "NewWorkroom"
+        ) { store.raiseWorkroomPicker(.new) }
+      }
+    }
+    .fixedSize()
   }
 }
 
-/// A button after the title bar's tabs, grouped or flat: its glyph in a hover well. One view for
-/// them all, so their wells and hit areas are identical **by construction** rather than by modifier
-/// chains that agree today.
+/// One of the title bar's buttons: its glyph in a hover well. One view for them all, so their wells
+/// and hit areas are identical **by construction** rather than by modifier chains that agree today.
 struct TitleBarButton: View {
   let systemName: String
-  /// Marks the glyph with a small plus, for making one of what it shows.
-  let adds: Bool
+  /// A small symbol on the glyph's corner, for what the button does with what the glyph shows.
+  let badge: String?
   let label: String
   let shortcut: ShortcutAction
   let identifier: String
@@ -536,21 +494,20 @@ struct TitleBarButton: View {
   @Environment(\.themeTokens) private var tokens
 
   init(
-    _ systemName: String, adds: Bool = false, label: String, shortcut: ShortcutAction,
+    _ systemName: String, badge: String? = nil, label: String, shortcut: ShortcutAction,
     identifier: String, action: @escaping () -> Void
   ) {
     self.systemName = systemName
-    self.adds = adds
+    self.badge = badge
     self.label = label
     self.shortcut = shortcut
     self.identifier = identifier
     self.action = action
   }
 
-  /// The glyph box inside each trailing button's hover well. **Fixed**, not the symbol's intrinsic
-  /// size: "chevron.down" is wide and short where "plus" is square, so sizing each well off its own
-  /// glyph gave the two side-by-side buttons visibly different wells and different hit areas (the
-  /// chevron's was several points shorter). Both glyphs fit inside 13pt at `.system(size: 11)`.
+  /// The glyph box inside each button's hover well. **Fixed**, not the symbol's intrinsic size, which
+  /// would give side-by-side buttons different wells and hit areas. Each glyph fits inside 13pt at
+  /// `.system(size: 11)`.
   private static let glyphBox: CGFloat = 13
 
   var body: some View {
@@ -567,9 +524,9 @@ struct TitleBarButton: View {
     Image(systemName: systemName)
       .font(.system(size: 11))
       .overlay(alignment: .bottomTrailing) {
-        if adds {
-          // The plus sits in a gap cut from the glyph, as the system's own badged symbols have.
-          Image(systemName: "plus")
+        if let badge {
+          // It sits in a gap cut from the glyph, as the system's own badged symbols have.
+          Image(systemName: badge)
             .font(.system(size: 6, weight: .heavy))
             .background { Circle().frame(width: 9, height: 9).blendMode(.destinationOut) }
             .offset(x: 2, y: 1)

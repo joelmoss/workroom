@@ -33,7 +33,6 @@ struct FlatTabBar: View {
   let dropTarget: (CGPoint) -> (sid: SidebarID, edge: PaneEdge, rect: CGRect)?
 
   @EnvironmentObject private var store: AppStore
-  @EnvironmentObject private var projectStore: ProjectStore
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.themeTokens) private var tokens
 
@@ -135,19 +134,19 @@ struct FlatTabBar: View {
     return OverflowingTabScroller(
       leadingInset: 8, spacing: tabSpacing, inlineLead: 0,
       scrollTarget: showsTabs ? selected.map(splits.cell) : nil, scrollSuspended: drag != nil,
-      // A fold can end an overflow, or start one: the buttons then slide between their two places.
+      alwaysPins: true,
+      // A fold can end an overflow, or start one, and moves what was scrolled to.
       flipAnimation: settledFolds == nil || settledFolds == splits.folded ? nil : fold
-    ) { overflowing in
-      run(tabs, splits: splits, contexts: contexts, selected: selected, overflowing: overflowing)
+    ) { _ in
+      run(tabs, splits: splits, contexts: contexts, selected: selected)
     } controls: {
       HStack(spacing: tabSpacing) {
         FlatWaitingTab(
           tabs: tabs, splits: splits, contexts: contexts, layout: layout, trailing: true)
-        trailingControls
+        TitleBarButtons()
       }
       .fixedSize()
     }
-    // Around the buttons after the tabs too, which would otherwise jump ahead of them.
     .animation(fold, value: splits.folded)
     .task(id: splits.folded) {
       // Long enough for the overflow's own change, which lands a layout pass after the fold.
@@ -194,7 +193,7 @@ struct FlatTabBar: View {
   @ViewBuilder
   private func run(
     _ tabs: [FlatTabItem], splits: FlatTabSplits, contexts: [SidebarID: OpenTabsTabContext],
-    selected: FlatTabSlot?, overflowing: Bool
+    selected: FlatTabSlot?
   ) -> some View {
     let stretches = Stretch.of(tabs, splits)
     let ids = cells(of: stretches, splits)
@@ -214,22 +213,9 @@ struct FlatTabBar: View {
           group(id, items, in: row, separated: separated).id(stretch.cell)
         }
       }
-      // As the strips' divider: hidden by opacity, so nothing moves as it comes and goes.
-      if !tabs.isEmpty {
-        Rectangle()
-          .fill(tokens.border)
-          .frame(width: 1, height: 14)
-          .padding(.leading, -2)
-          .padding(.trailing, 4)
-          .opacity(
-            !overflowing && showsTrailingDivider(after: stretches.last, row) ? 1 : 0
-          )
-          // A workroom dragged in from another window lands here, after every tab.
-          .overlay {
-            if store.incomingWorkroomDrop != nil {
-              DropInsertionMark(vertical: true).frame(height: TabStripMetrics.chipHeight)
-            }
-          }
+      // A workroom dragged in from another window lands here, after every tab.
+      if !tabs.isEmpty, store.incomingWorkroomDrop != nil {
+        DropInsertionMark(vertical: true).frame(height: TabStripMetrics.chipHeight)
       }
     }
     .coordinateSpace(.named(Self.runSpace))
@@ -383,12 +369,6 @@ struct FlatTabBar: View {
     return TabStripSeparators.between(
       lastCell(of: stretches[index - 1], row), stretches[index].cell, active: row.active,
       hovered: hovered)
-  }
-
-  private func showsTrailingDivider(after last: Stretch?, _ row: Row) -> Bool {
-    guard let last, !isTray(last, row) else { return false }
-    return TabStripSeparators.atEdge(
-      of: lastCell(of: last, row), active: row.active, hovered: hovered)
   }
 
   private func isTray(_ stretch: Stretch, _ row: Row) -> Bool {
@@ -560,29 +540,6 @@ struct FlatTabBar: View {
     store.insertWorkroomSplit(
       first.sid, beside: drop.sid, edge: drop.edge, destinationRect: drop.rect)
     return true
-  }
-
-  // MARK: The buttons
-
-  /// "+" is a new terminal, as ⌘T, now that the tabs here are terminals. The workroom pickers keep
-  /// the grouped bar's buttons, New workroom under the workroom's own glyph as "+" is taken.
-  @ViewBuilder
-  private var trailingControls: some View {
-    TitleBarButton(
-      "plus", label: "New terminal", shortcut: .newTerminal, identifier: "NewTerminal"
-    ) { store.newTerminalInSelectedTarget() }
-    if store.sidebarHasContent {
-      TitleBarButton(
-        "chevron.down", label: "Open workroom", shortcut: .openWorkroom,
-        identifier: "OpenWorkroom"
-      ) { store.raiseWorkroomPicker(.open) }
-    }
-    if !projectStore.projects.isEmpty {
-      TitleBarButton(
-        "cube", adds: true, label: "New workroom", shortcut: .newWorkroom,
-        identifier: "NewWorkroom"
-      ) { store.raiseWorkroomPicker(.new) }
-    }
   }
 }
 

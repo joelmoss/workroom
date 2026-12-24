@@ -83,13 +83,15 @@ extension AppStore {
     if foldedFlatGroups.remove(id) == nil { foldedFlatGroups.insert(id) }
   }
 
-  /// A click on target `id`'s name in the bar: folds its tabs away, or, folded, goes to the first of
-  /// them, which shows them. The one the user is in already keeps the tab it has.
+  /// A click on target `id`'s name in the bar: folds its tabs away, or, folded, shows them and goes to
+  /// the first.
   func clickFlatGroup(_ id: TargetID) {
-    guard foldedFlatGroups.contains(id), selectedTargetID?.targetID != id,
-      let first = flatTabs().first(where: { $0.target.id == id })
-    else { return toggleFlatGroup(id) }
-    selectFlatTab(first)
+    let wasFolded = foldedFlatGroups.contains(id)
+    // Going to a tab unfolds only a group that wasn't on screen.
+    toggleFlatGroup(id)
+    if wasFolded, let first = flatTabs().first(where: { $0.target.id == id }) {
+      selectFlatTab(first)
+    }
   }
 
   /// Folds target `id`'s flat tabs, if it has any here to fold.

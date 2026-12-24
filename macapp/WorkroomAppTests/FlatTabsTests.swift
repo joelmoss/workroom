@@ -729,7 +729,7 @@ final class FlatTabsTests: XCTestCase {
   }
 
   /// A click on a folded name goes to its first tab, whichever it last had in front, and shows them
-  /// all; a click on the one the user is in, or on an unfolded one, only folds or unfolds.
+  /// all, in the group the user is in already too; a click on an unfolded one only folds it.
   func testClickingAFoldedNameGoesToItsFirstTab() throws {
     let store = makeStore()
     let a1 = try open(one, in: store)
@@ -747,7 +747,7 @@ final class FlatTabsTests: XCTestCase {
     store.clickFlatGroup(id)
     store.clickFlatGroup(id)
     XCTAssertEqual(store.foldedFlatGroups, [])
-    XCTAssertEqual(focused(store), a2, "already in it, so it stays")
+    XCTAssertEqual(focused(store), a1, "in it already, too")
   }
 
   /// A workroom folds by its name as a terminal group does, and going to it unfolds it.

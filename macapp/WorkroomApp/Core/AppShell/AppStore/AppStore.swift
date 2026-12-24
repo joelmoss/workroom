@@ -2879,6 +2879,17 @@ final class AppStore: ObservableObject {
     newTerminalIfAllowed(in: target)
   }
 
+  /// The title bar's "+": ⌘T's new terminal, or a standalone one where the selection can't take it
+  /// (a workroom still being set up, or on a host out of reach), so that the button always opens one.
+  func newTerminalAnywhere() {
+    if let target = selectedTarget, target.opensTerminals, !lifecycle.isCreationBlocking(target.id)
+    {
+      newTerminal(in: target)
+    } else {
+      newStandaloneTerminal()
+    }
+  }
+
   /// A new terminal tab in `target`, unless it can't open terminals now: ⌘T's, and a pane's
   /// right-click New Terminal's.
   private func newTerminalIfAllowed(in target: TerminalTarget) {

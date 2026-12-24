@@ -663,6 +663,13 @@ final class AppStoreCreateWorkroomTests: XCTestCase {
 
     let owner = try XCTUnwrap(store.terminalTarget(forID: wrID))
     XCTAssertFalse(store.openLocalTerminal(in: owner.path, executable: nil, owner: owner))
+    // The title bar's "+" opens a terminal all the same, of its own.
+    store.newTerminalAnywhere()
+    let opened = try XCTUnwrap(store.selectedTarget)
+    XCTAssertNotEqual(opened.id, wrID)
+    XCTAssertEqual(store.terminals.tabCount(forTargetID: opened.id), 1)
+    XCTAssertEqual(store.terminals.tabCount(forTargetID: wrID), 0, "still withheld")
+    store.selectedTargetID = .workroom(project: projectPath, name: "lost-cat")
     // Open Anyway: the terminal mounts.
     store.lifecycle.openCreatedWorkroomAnyway(run)
     XCTAssertFalse(store.lifecycle.isCreationBlocking(wrID))

@@ -37,9 +37,11 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
   /// True while a chip drag is in flight, so the container skips the scroll — the drag already moves
   /// the run, and scrolling under the user's cursor would fight it.
   let scrollSuspended: Bool
-  /// While set, the controls' move between inline and pinned animates with it, sliding from one
-  /// place to the other: the workroom bar sets it while its tabs fade in or out together, which can
-  /// end or start an overflow. Nil (the default) flips them at once, as a resize or a new tab does.
+  /// Whether the controls sit at the trailing edge even while everything fits, as the title bar's do:
+  /// an overflow then only turns the fade on. False (the default) is the terminal strip's "+".
+  let alwaysPins: Bool
+  /// While set, a change in the run's width animates with it, and the target is revealed again once
+  /// that settles: the title bar sets it while its tabs fade in or out together, or fold.
   let flipAnimation: Animation?
   /// The scrolling chip run, built against the current overflow state: both strips drop the hairline
   /// that sets the trailing controls apart once those controls pin — the fade and the gutter already
@@ -53,7 +55,8 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
 
   init(
     leadingInset: CGFloat, spacing: CGFloat, inlineLead: CGFloat,
-    scrollTarget: ScrollID?, scrollSuspended: Bool, flipAnimation: Animation? = nil,
+    scrollTarget: ScrollID?, scrollSuspended: Bool, alwaysPins: Bool = false,
+    flipAnimation: Animation? = nil,
     @ViewBuilder content: @escaping (Bool) -> Content,
     @ViewBuilder controls: @escaping () -> Controls
   ) {
@@ -62,6 +65,7 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
     self.inlineLead = inlineLead
     self.scrollTarget = scrollTarget
     self.scrollSuspended = scrollSuspended
+    self.alwaysPins = alwaysPins
     self.flipAnimation = flipAnimation
     self.content = content
     self.controls = controls
@@ -92,19 +96,19 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
   /// A selection whose reveal may not have landed: the chip wasn't in the run yet, or a drag was in
   /// flight. Retried once — see the `chipRunWidth` and `scrollSuspended` handlers in `body`.
   @State private var pendingTarget: ScrollID?
-  /// Ties the inline and pinned controls together, so an animated flip slides them between the two.
-  @Namespace private var controlsSpace
   /// Counts width changes made under `flipAnimation` once their animation settles: the cue to reveal
   /// the target, which the animated layout would otherwise have scrolled away from.
   @State private var animatedFlipsSettled = 0
 
   /// Whether the chips no longer fit with the controls inline, so they pin at the trailing edge and the
   /// scroller takes its fade (issue #129). See `TabStripOverflow.pinsControls` for why this can't
-  /// oscillate. The inline gap is the row's spacing plus the controls' own pad.
+  /// oscillate. The inline gap is the row's spacing plus the controls' own pad. Always pinned, it is
+  /// the scroll content's trailing margin, so the fade comes on just as the run stops fitting.
   private var overflowing: Bool {
     TabStripOverflow.pinsControls(
       runWidth: chipRunWidth, add: controlsWidth, available: availableWidth,
-      leadingInset: leadingInset, inlineAddLead: spacing + inlineLead)
+      leadingInset: leadingInset,
+      inlineAddLead: alwaysPins ? TabStripMetrics.fade : spacing + inlineLead)
   }
 
   var body: some View {
@@ -129,7 +133,7 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
               }
             }
           // Fits: the controls stay inline, hugging the last chip — today's look, unchanged.
-          if !overflowing { measuredControls.padding(.leading, inlineLead) }
+          if !overflowing, !alwaysPins { measuredControls.padding(.leading, inlineLead) }
         }
         .padding(.leading, leadingInset)
       }
@@ -155,7 +159,7 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
       // footer), and `spacing:` is the gutter, so there's no second constant to keep in sync with
       // their width.
       .safeAreaInset(edge: .trailing, spacing: TabStripMetrics.gutter) {
-        if overflowing { measuredControls }
+        if overflowing || alwaysPins { measuredControls }
       }
       // Take the whole allocation the parent offers, chips left-aligned, so the width read below is
       // that allocation. The workroom bar has always had this (it fills the gap between the title
@@ -213,7 +217,7 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
           proxy.scrollTo(target)
         }
       }
-      // An animated flip (`flipAnimation`, the workroom bar's tabs coming back over an overflow)
+      // An animated change (`flipAnimation`, the workroom bar's tabs coming back over an overflow)
       // undoes any reveal made while it runs, the width retry above included, so the target is
       // revealed again once it has settled.
       .onChange(of: animatedFlipsSettled) { _, _ in
@@ -252,7 +256,8 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
 
   /// Width the row takes while everything fits.
   private var inlineContentWidth: CGFloat {
-    TabStripOverflow.inlineWidth(
+    if alwaysPins { return leadingInset + chipRunWidth }
+    return TabStripOverflow.inlineWidth(
       runWidth: chipRunWidth, add: controlsWidth, leadingInset: leadingInset,
       inlineAddLead: spacing + inlineLead)
   }
@@ -267,9 +272,7 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
   private var measuredControls: some View {
     controls()
       .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { controlsWidth = $0 })
-      // One block in two places: an animated flip moves it from one to the other rather than
-      // fading one out and the other in. Unanimated, as most flips are, this changes nothing.
-      .matchedGeometryEffect(id: "controls", in: controlsSpace)
+      // Never a fade between its two places.
       .transition(.identity)
   }
 
