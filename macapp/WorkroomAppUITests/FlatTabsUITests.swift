@@ -234,8 +234,9 @@ final class FlatTabsUITests: XCTestCase {
     ).firstMatch
     XCTAssertTrue(appearance.waitForExistence(timeout: 10))
     appearance.click()
-    let toggle = element(app, "settings.control.groupTabsByWorkroom")
+    let toggle = element(app, "settings.control.showGroupedTabs")
     XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+    XCTAssertEqual("\(toggle.value ?? "")", "1", "on is one row")
     toggle.click()
     let workroomTabs = app.descendants(matching: .any).matching(
       NSPredicate(format: "identifier BEGINSWITH 'workroom.tab.'"))
@@ -467,9 +468,9 @@ final class FlatTabsUITests: XCTestCase {
     settings.lifetime = .keepAlways
     add(settings)
 
-    // With grouped tabs it does nothing, so it shows off and disabled, and keeps the choice.
+    // With a tab per workroom it does nothing, so it shows off and disabled, and keeps the choice.
     func isOn(_ toggle: XCUIElement) -> Bool { "\(toggle.value ?? "")" == "1" }
-    let grouping = element(app, "settings.control.groupTabsByWorkroom")
+    let grouping = element(app, "settings.control.showGroupedTabs")
     XCTAssertTrue(isOn(toggle))
     grouping.click()
     XCTAssertTrue(wait { !toggle.isEnabled && !isOn(toggle) })

@@ -960,18 +960,24 @@ private struct AppearanceSettingsPane: View {
           )
           .accessibilityIdentifier("settings.control.showTitleBarTabs")
 
-        // Grouped or flat tabs (#1005), in every window at once.
-        Toggle("Show a workroom's tabs in a second row", isOn: $tabGrouping.groupsByWorkroom)
-          .help(
-            "Give each workroom, terminal and terminal group one tab in the title bar, with its own "
-              + "tabs in a second row above its panes. Off puts every tab in the title bar, in one "
-              + "row, each workroom's together after its name."
-          )
-          .accessibilityIdentifier("settings.control.groupTabsByWorkroom")
+        // Flat tabs (on) or a tab per workroom (off), in every window at once (#1005). The saved
+        // choice is the other way round (`Defaults[.groupTabsByWorkroom]`).
+        let grouped = tabGrouping.groupsByWorkroom
+        Toggle(
+          "Show grouped tabs in title bar",
+          isOn: Binding(
+            get: { !tabGrouping.groupsByWorkroom },
+            set: { tabGrouping.groupsByWorkroom = !$0 })
+        )
+        .help(
+          "Show every tab in the title bar, in one row, each workroom's and terminal group's "
+            + "together after its name. Off gives each one tab in the title bar, with its own tabs "
+            + "in a second row above its panes."
+        )
+        .accessibilityIdentifier("settings.control.showGroupedTabs")
 
         // Only flat tabs fold: with grouped tabs each target is one tab already. A disabled switch
         // that is on looks much like one in use, so it shows off then, says why, and keeps the choice.
-        let grouped = tabGrouping.groupsByWorkroom
         Toggle(
           isOn: Binding(
             get: { !grouped && tabGrouping.collapsesIdleGroups },
@@ -979,13 +985,13 @@ private struct AppearanceSettingsPane: View {
         ) {
           Text("Collapse workrooms and groups you're not in")
             .foregroundStyle(grouped ? .secondary : .primary)
-          if grouped { Text("Only when a workroom's tabs aren't in a second row.") }
+          if grouped { Text("Only when Show grouped tabs in title bar is on.") }
         }
         .disabled(grouped)
         .help(
           "With every tab in one row, fold a workroom's or terminal group's tabs behind its name while "
-            + "none of its panes are on screen. Going back shows them again. Needs Show a "
-            + "workroom's tabs in a second row off."
+            + "none of its panes are on screen. Going back shows them again. Needs Show grouped "
+            + "tabs in title bar on."
         )
         .accessibilityIdentifier("settings.control.collapseIdleTerminalGroups")
       }
