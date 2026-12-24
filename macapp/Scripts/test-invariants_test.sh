@@ -373,6 +373,13 @@ if [ -f "$CI_APP_YML" ]; then
     fails=$((fails + 1))
   fi
 fi
+# The local gate stands in for that job on this repository's own pull requests. Outside CI the
+# test falls back to this build's own daemon without failing, so nothing else would notice.
+if ! recipe app-test-gate | grep -q "build-pre-swap-daemon.sh \"\\\$\\\$daemon\"" \
+  || ! recipe app-test-gate | grep -q "TEST_RUNNER_WR_FORMER_DAEMON=\"\\\$\\\$daemon\" .* app-test\$"; then
+  echo "FAIL: app-test-gate no longer builds the pre-swap daemon and names it to app-test."
+  fails=$((fails + 1))
+fi
 pre_swap="$(bash "$DIR/build-pre-swap-daemon.sh" --commit)"
 if git -C "$ROOT" rev-parse -q --verify "$pre_swap^{commit}" >/dev/null 2>&1; then
   if ! git -C "$ROOT" merge-base --is-ancestor "$pre_swap" HEAD \

@@ -30,6 +30,12 @@ concurrency:
 # job. So each call below always runs, and passes its jobs their filter as inputs: the checks keep
 # their names, as "<call> / <job>" (`app / app`), whatever a change touches.
 #
+# The macOS jobs (ci-app.yml) are off for this repository's own pull requests to master: hosted
+# macOS runners were the wait, often never assigned at all. `make pre-push` runs the same checks on
+# the author's Mac and `make pre-push-status` reports them as `local / macos`. They still run here
+# for forks, Dependabot and `release/**` (which the local gate doesn't compare against), on every
+# branch push, and through ci-full.yml for a pull request labelled `full-ci`.
+#
 # The filter fails open. Each input is "not false", so if `changes` fails or reports nothing,
 # every job runs; each call's `!cancelled()` lets it run past a failed `changes`.
 jobs:
@@ -70,6 +76,11 @@ jobs:
       - name: Classify the changed paths
         id: areas
         shell: bash
+        env:
+          MACOS_LOCAL: >-
+            ${{ github.event_name == 'pull_request' && github.base_ref == 'master'
+            && github.event.pull_request.head.repo.full_name == github.repository
+            && github.event.pull_request.user.login != 'dependabot[bot]' }}
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             echo "Branch push: run the complete suites."

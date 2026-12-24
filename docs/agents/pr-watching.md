@@ -1,14 +1,22 @@
 # Watching pull request checks and reviews
 
-Start one background watcher from the repository root:
+Report the local macOS checks for the pushed commit, then start one background watcher, both from
+the repository root:
 
 ```sh
+make pre-push-status
 python3 scripts/ci/watch_pr_checks.py --expect 'rust / rust' \
-  --expect 'rust / daemon-terminal-state' --expect 'app / app'
+  --expect 'rust / daemon-terminal-state' --expect 'local / macos'
 ```
 
 CI's jobs are called from `ci.yml`, so each check is named `<call> / <job>`. A job a PR's changes
 do not need reports as skipped, under the same name, so these always register.
+
+`app / …` jobs are always skipped on this repository's own PRs to `master`: a skipped `app / app`
+is not a macOS pass. `make pre-push` runs those checks locally, and `make pre-push-status` reports
+its pass for the exact commit as `local / macos`. Every push needs a new pass and a new status.
+PRs from forks and Dependabot, and PRs to `release/**`, run the hosted macOS jobs instead: expect
+`app / app` there. The `full-ci` label adds the hosted jobs to any PR, as `full / …`.
 
 It discovers and pins this branch's PR through `gh`, so a later checkout does not switch the watch.
 Pass a PR number or URL and `--repo OWNER/REPO` to
@@ -46,7 +54,7 @@ prints CI, Codex findings, inline comment and unresolved-thread counts, non-bot 
 CHANGES_REQUESTED/COMMENTED state, and pending review requests.
 
 ```sh
-python3 scripts/ci/watch_pr_checks.py <PR> --codex --expect 'app / app'
+python3 scripts/ci/watch_pr_checks.py <PR> --codex --expect 'local / macos'
 ```
 
 Exit 0 means clean. Other exits: 6 Codex has unresolved findings, 7 Codex never reviewed the head

@@ -1,0 +1,36 @@
+name: Full CI
+
+# The hosted macOS jobs, unfiltered, on a pull request labelled `full-ci`. ci.yml skips them on
+# this repository's own pull requests to master, whose macOS checks `make pre-push` runs locally.
+# Its own workflow, not a ci.yml trigger: a label change must not re-run the whole of CI.
+on:
+  pull_request:
+    branches: [master, "release/**"]
+    types: [opened, synchronize, reopened, labeled]
+
+permissions: {}
+
+# A new push replaces the run. Adding some other label must not, so that event, which runs nothing,
+# gets a group of its own.
+concurrency:
+  group: >-
+    ci-full-${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci'
+    && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  full:
+    if: >-
+      ${{ contains(github.event.pull_request.labels.*.name, 'full-ci')
+      && (github.event.action != 'labeled' || github.event.label.name == 'full-ci') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-app.yml
+    with:
+      packages: true
+      package_paths: ""
+      app: true
+      app_tests: ""
+      mac_daemon: true
+      scripts: true
+      builds: true

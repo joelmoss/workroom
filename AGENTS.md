@@ -31,8 +31,12 @@ commits in a separate worktree from an ordinary shell.
   `vcs/crates/workroomd/src/commands/envelope.rs`. `WORKROOM_CONTRACT_UPDATE=1` rewrites goldens.
 - After a `Cargo.lock`, Swift package or vendored dependency change, run `make notices` and
   `make notices-check` ([release tooling](docs/contributing/releasing.md)).
-- Before pushing, rebase onto `origin/master` if behind and run `make pre-push` even for
-  guidance-only changes. It selects the relevant checks. Keep history linear.
+- Before pushing, commit everything, rebase onto `origin/master` if behind and run `make pre-push`
+  even for guidance-only changes. It selects the relevant checks. Keep history linear. CI runs no
+  macOS jobs on our own PRs to `master`, so this is their only macOS check before the merge.
+- After pushing, run `make pre-push-status`. It reports the pass as the `local / macos` status and
+  refuses a commit `make pre-push` didn't pass. Never merge one of these PRs without that status on
+  its head. Add the `full-ci` label to run the hosted macOS jobs too.
 
 ## Sessions, routing and remote hosts
 

@@ -10,7 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from changed_areas import JOBS, app_tests, areas, main, package_paths, rust_tests
+from changed_areas import JOBS, MACOS_JOBS, app_tests, areas, main, package_paths, rust_tests
 
 ROOT = Path(__file__).resolve().parents[2]
 GITHUB = ROOT / ".github"
@@ -89,6 +89,7 @@ class ChangedAreasTests(unittest.TestCase):
             ".github/workflows/release.yml": {"scripts"},
             ".github/workflows/nightly.yml": {"scripts"},
             ".github/workflows/ci-actions.yml": set(),
+            ".github/workflows/ci-full.yml": set(),
             ".github/workflows/download-stats.yml": set(),
             # The site's deploy: it builds and tests the site itself, so no filtered job reads it.
             ".github/workflows/ci-docs.yml": set(),
@@ -170,6 +171,15 @@ class ChangedAreasTests(unittest.TestCase):
                 self.assertEqual(outputs(path, event="push"), full)
         self.assertEqual(outputs(""), full)
         self.assertEqual(outputs("scripts/ci/changed_areas.py"), full)
+
+    def test_local_macos_checks_turn_off_only_the_macos_jobs_and_only_on_pull_requests(self):
+        with patch.dict(os.environ, MACOS_LOCAL="true"):
+            self.assertEqual(outputs("Makefile"), {
+                "rust": "true", "linux": "true", "site": "true", "packages": "false",
+                "app": "false", "scripts": "false", "builds": "false"})
+            self.assertEqual(outputs("Makefile", event="push"), {job: "true" for job in JOBS})
+        with patch.dict(os.environ, MACOS_LOCAL="false"):
+            self.assertEqual(outputs("Makefile"), {job: "true" for job in JOBS})
 
     def test_the_bootstrap_scripts_also_run_rust(self):
         self.assertEqual(needed("macapp/Resources/daemon-bootstrap/probe.sh"),
@@ -392,6 +402,16 @@ class WorkflowReadersTests(unittest.TestCase):
                 self.assertIn(f"{key}: ${{{{ needs.changes.outputs.{key} }}}}", jobs[call])
                 self.assertIn(f"{key}: ${{{{ steps.areas.outputs.{key} }}}}", jobs["changes"])
                 self.assertIn(f"inputs.{key}", workflow)
+
+    def test_the_macos_jobs_are_exactly_the_app_workflows(self):
+        found = {job for workflow, job, _ in filtered_jobs() if workflow == "ci-app.yml"}
+        self.assertEqual(found, set(MACOS_JOBS))
+
+    def test_the_full_run_selects_every_macos_job_and_test(self):
+        call = jobs_of((GITHUB / "workflows/ci-full.yml").read_text())["full"]
+        workflow = (GITHUB / "workflows/ci-app.yml").read_text()
+        for key, kind in re.findall(r"^      (\w+):\n.*\n        type: (\w+)", workflow, re.M):
+            self.assertIn(f"      {key}: " + ("true" if kind == "boolean" else '""') + "\n", call)
 
     def test_mac_and_ssh_integration_tests_keep_their_jobs(self):
         app = jobs_of((GITHUB / "workflows/ci-app.yml").read_text())["app"]

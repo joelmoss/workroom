@@ -1,7 +1,8 @@
 name: CI (app)
 
-# Called by ci.yml, never on its own. Each input is one job's path filter
-# (scripts/ci/changed_areas.py); a job it skips reports as skipped.
+# Called by ci.yml and ci-full.yml, never on its own. Each input is one job's path filter
+# (scripts/ci/changed_areas.py); a job it skips reports as skipped. This repository's own pull
+# requests to master skip every job here: `make pre-push` runs them on the author's Mac.
 on:
   workflow_call:
     inputs:
@@ -447,7 +448,7 @@ jobs:
       - name: Test infrastructure preflight
         run: make app-test-preflight
 
-      # The script tests run xcrun, lipo and codesign; the image's default Xcode is 27.1, not 27.2.
+      # The script tests run xcrun, lipo and codesign; the image's default Xcode is 27.1, not 27.3.
       # No Homebrew tools.
       - name: Set up the app build
         uses: ./.github/actions/setup-app-build
@@ -496,7 +497,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # The test runs lipo and codesign; the image's default Xcode is 27.1, not 27.2. No Homebrew
+      # The test runs lipo and codesign; the image's default Xcode is 27.1, not 27.3. No Homebrew
       # tools.
       - name: Set up the app build
         uses: ./.github/actions/setup-app-build
