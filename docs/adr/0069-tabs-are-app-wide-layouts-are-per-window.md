@@ -2,7 +2,7 @@
 
 Decided 2026-11-05 (owner, architecture cleanup plan, decision D2 as revised by eng review D4). Built in step 3.9.
 
-Amended 2026-12-22 (owner, #1005, [ADR 0095](0095-a-window-shows-every-tab-in-one-title-bar-row.md)): a window also keeps one order across all its targets' tabs, for the title bar's flat tabs. It is an order of tab ids over the layouts below, saved with the window's, and owns no tab.
+Amended 2026-12-22 (owner, #1005, [ADR 0095](0095-a-window-shows-every-tab-in-one-title-bar-row.md)): a window also keeps and saves the order of its targets (`workroomTabOrder`). The title bar's flat tabs are those targets in that order, each as the tabs of its layout below, so they have no order of their own.
 
 Two windows can show one workroom, each with tabs, splits and focus of its own, and moving a workroom into a window that already shows it appends the moved tabs after that window's own and keeps its layout (#444 Q12). So a tab is not a workroom's, and not a window's for good: it is the app's, and a window shows some of them.
 
