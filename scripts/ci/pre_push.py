@@ -33,10 +33,22 @@ def record_file(root="."):
 def post_status():
     record = record_file()
     passed = record.read_text().strip() if record.exists() else None
-    head = git("rev-parse", "HEAD")
+    head = clean_head()
+    if head is None:
+        print("pre-push-status: the checkout has uncommitted changes. Commit them and run make "
+              "pre-push, or set them aside.")
+        return 1
     if passed != head:
-        print(f"pre-push-status: no recorded pass for HEAD {head}. Commit everything, rebase onto "
-              "origin/master and run make pre-push.")
+        print(f"pre-push-status: no recorded pass for HEAD {head}. Rebase onto origin/master and "
+              "run make pre-push.")
+        return 1
+    # The gates take minutes, long enough for another branch to land.
+    if subprocess.run(["git", "fetch", "--quiet", "origin", "master"]).returncode:
+        print("pre-push-status: couldn't fetch origin/master to check the branch isn't behind.")
+        return 1
+    if subprocess.run(["git", "merge-base", "--is-ancestor", "origin/master", head]).returncode:
+        print("pre-push-status: origin/master moved on since the pass. Rebase onto it and run make "
+              "pre-push.")
         return 1
     macos = subprocess.check_output(["sw_vers", "-productVersion"], text=True).strip()
     xcode = " ".join(subprocess.check_output(["xcodebuild", "-version"], text=True).split())
@@ -115,10 +127,13 @@ def main(make, merges):
             paths = changed_paths()
         except subprocess.CalledProcessError:
             print("pre-push: cannot read the diff, running all gates")
+    # A Workroom terminal's own variables reach the daemons and shells the tests start, and CI has
+    # none: an agent's WORKROOM_AGENT_* failed a test of what a session's shell sees.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("WORKROOM_")}
     failed = ["merge-commits"] if int(merges) else []
     for args in gates(paths):
         print("== make", *args, flush=True)
-        if subprocess.run([make, "--no-print-directory", *args]).returncode:
+        if subprocess.run([make, "--no-print-directory", *args], env=env).returncode:
             failed.append(args[0])
     if failed:
         print("pre-push: FAILED:", *failed)

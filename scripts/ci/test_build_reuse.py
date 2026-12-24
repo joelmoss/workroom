@@ -123,9 +123,12 @@ class RecordedPassTests(unittest.TestCase):
             tool = self.bin / name
             tool.write_text(f"#!/bin/sh\n{body}\n")
             tool.chmod(0o755)
-        git(self.root, "init", "-q")
+        git(self.root, "init", "-q", "-b", "work")
         self.commit("base")
-        git(self.root, "update-ref", "refs/remotes/origin/master", "HEAD")
+        self.origin = Path(tmp.name, "origin")
+        git(self.root, "init", "-q", "--bare", str(self.origin))
+        git(self.root, "remote", "add", "origin", str(self.origin))
+        git(self.root, "push", "-q", "origin", "HEAD:master")
         self.commit("change.md")
 
     def commit(self, name):
@@ -174,6 +177,29 @@ class RecordedPassTests(unittest.TestCase):
                 self.assertEqual(self.push().returncode, 0)
                 self.assertEqual(self.push(*args, **env).returncode, 1)
                 self.assertEqual(self.script("--status").returncode, 1)
+
+    def test_a_pass_is_not_reported_once_the_checkout_or_master_has_moved_on(self):
+        self.push()
+        edit = self.root / "edit"
+        edit.touch()
+        self.assertIn("uncommitted", self.script("--status").stdout)
+        edit.unlink()
+        git(self.root, "checkout", "-q", "-b", "other", "HEAD~1")
+        self.commit("landed.md")
+        git(self.root, "push", "-q", "origin", "HEAD:master")
+        git(self.root, "checkout", "-q", "work")
+        result = self.script("--status")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("moved on", result.stdout)
+        self.origin.rename(self.origin.with_name("gone"))
+        result = self.script("--status")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("couldn't fetch", result.stdout)
+        self.assertFalse(self.calls.exists())
+
+    def test_the_gates_do_not_see_the_terminal_they_run_in(self):
+        result = self.push(ON_MAKE='test -z "${WORKROOM_AGENT_PID+set}"', WORKROOM_AGENT_PID="1")
+        self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_a_status_github_refuses_fails(self):
         self.push()
