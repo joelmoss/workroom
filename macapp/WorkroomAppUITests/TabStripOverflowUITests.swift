@@ -261,7 +261,7 @@ final class TabStripOverflowUITests: XCTestCase {
   /// triangle and no run-tab icon, so the title group is the glyph's only sibling) + the cube glyph's
   /// own rendered width at font size 10 (~14pt, rounded up to 20 for slack) = 180 + 20 + 4 + 6 + 20 =
   /// 230. The 260 bound below adds ~30pt of margin for font-metric/rounding variance while staying far
-  /// below what an uncapped 130-character `.subheadline` title would render (several hundred points),
+  /// below what an uncapped 130-character `.callout` title would render (several hundred points),
   /// so the assertion still fails if the cap regresses.
   func testWorkroomChipTitleCapsALongName() {
     let app = launchedApp(longWorkroomName: true)
@@ -273,7 +273,7 @@ final class TabStripOverflowUITests: XCTestCase {
     // The load-bearing half: without it this test passes vacuously whenever the fixture flag fails to
     // apply, since a SHORT name also satisfies the bound above. The oversized name must actually have
     // reached the cap, so the chip has to be wider than a short-named one — those render ~150pt
-    // (`UITestProject/uitest-room-1` at `.subheadline` plus the chrome above), so 200 separates the two
+    // (`UITestProject/uitest-room-1` at `.callout` plus the chrome above), so 200 separates the two
     // without pinning an exact font metric.
     XCTAssertGreaterThan(
       chip.frame.width, 200,
