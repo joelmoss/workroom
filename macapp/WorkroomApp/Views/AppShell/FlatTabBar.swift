@@ -40,6 +40,8 @@ struct FlatTabBar: View {
 
   /// `Defaults[.showTitleBarTabs]`, held here for the reason `WorkroomTabBar.showsTabs` is.
   @State private var showsTabs = Defaults[.showTitleBarTabs]
+  /// `showsTabs` once the tabs' last coming or going had settled.
+  @State private var settledShowsTabs = Defaults[.showTitleBarTabs]
   @State private var hovered: FlatTabCell?
   @State private var drag: Drag?
   /// Where the bar and its tabs are, for telling a right-click on a tab from one beside it.
@@ -185,8 +187,9 @@ struct FlatTabBar: View {
       leadingInset: 8, spacing: tabSpacing, inlineLead: 0,
       scrollTarget: showsTabs ? selected.map(splits.cell) : nil, scrollSuspended: drag != nil,
       alwaysPins: true,
-      // A fold can end an overflow, or start one, and moves what was scrolled to.
-      flipAnimation: settledFolds == nil || settledFolds == splits.folded ? nil : fold,
+      // A fold, or the tabs coming back, can end an overflow or start one, and moves what was
+      // scrolled to.
+      flipAnimation: isSettled(splits) ? nil : fold,
       keepsTargetInView: { [layout] in layout.keepsSelection }
     ) { _ in
       run(tabs, splits: splits, contexts: contexts, selected: selected)
@@ -214,6 +217,11 @@ struct FlatTabBar: View {
       if settledFolds != nil { try? await Task.sleep(for: .milliseconds(450)) }
       if !Task.isCancelled, settledFolds != splits.folded { settledFolds = splits.folded }
     }
+    .task(id: showsTabs) {
+      guard settledShowsTabs != showsTabs else { return }
+      try? await Task.sleep(for: .milliseconds(450))
+      if !Task.isCancelled { settledShowsTabs = showsTabs }
+    }
     .overlay(alignment: .leading) {
       FlatWaitingTab(
         tabs: tabs, splits: splits, contexts: contexts, layout: layout, trailing: false)
@@ -234,6 +242,11 @@ struct FlatTabBar: View {
     }
     .paneHost(store)
     .environmentObject(store.terminals.codingAgentManager)
+  }
+
+  /// Whether nothing that animates the row's width is under way: a fold, or the tabs coming or going.
+  private func isSettled(_ splits: FlatTabSplits) -> Bool {
+    settledShowsTabs == showsTabs && (settledFolds == nil || settledFolds == splits.folded)
   }
 
   /// Shows or hides the tabs as "Show tabs in the title bar" changes, faded, at once under Reduce
