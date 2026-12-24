@@ -135,7 +135,7 @@ A terminal that belongs to no project and no terminal group, with a sidebar row 
 _Avoid_: Loose terminal, free terminal
 
 **Terminal group**:
-A set of terminals belonging to no project, with its own starting folder. A window selects and uses one as it does a workroom, but no branch or worktree backs it, so it has no version control, run commands or host of its own. Its inspector follows the focused terminal's folder, and the git repository that folder is in, as a standalone terminal's does. The user makes one by dropping one standalone terminal on another, or asking for a new one; splitting a standalone terminal opens another beside it instead. Until it is named it is numbered ("Group 1", the lowest number free when it was made, kept while it lasts; never its terminals' titles, which change) and goes when one terminal is left, which becomes standalone again. Named or not, a group goes with its last terminal across every window, but never at a quit. The Quick Terminal's group is never deleted. Deleting one makes its terminals standalone.
+A set of terminals belonging to no project, with its own starting folder. A window selects and uses one as it does a workroom, but no branch or worktree backs it, so it has no version control, run commands or host of its own. Its inspector follows the focused terminal's folder, and the git repository that folder is in, as a standalone terminal's does. The user makes one by dropping one standalone terminal on another, or asking for a new one; splitting a standalone terminal opens another beside it instead. It is named when it is made. Clearing its name numbers it ("Group 1", the lowest number free then, kept until it is named again; never its terminals' titles, which change), and a numbered one goes when one terminal is left, which becomes standalone again. Named or not, a group goes with its last terminal across every window, but never at a quit. The Quick Terminal's group is never deleted. Deleting one makes its terminals standalone.
 _Avoid_: Group (alone), workroom (for a terminal group)
 
 **Split**:
@@ -397,7 +397,7 @@ The title bar showing one **workroom tab** per target, with each target's own ta
 _Avoid_: Project mode, project tabs (the grouping is by target, not project)
 
 **Flat tabs**:
-The title bar showing every tab open in the window in one row, whichever target each belongs to, with no strip above any target's panes. Each target's tabs stand together after its name, which folds them away and shows them again; only a **standalone terminal**, which is one tab, has no name before it.
+The title bar showing every tab open in the window in one row, whichever target each belongs to, with no strip above any target's panes. Each target's tabs stand together after its name, which folds them away and shows them again; only a **standalone terminal**, with any file opened beside it, and a workroom still being created have none.
 _Avoid_: Ungrouped tabs, unified tab bar, non-project mode
 
 **Workroom tab**:
