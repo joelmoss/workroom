@@ -92,11 +92,8 @@ extension AppStore {
     let order = Self.orderedActiveTargets(
       persisted: workroomTabOrder, active: terminals.activeTargetIDs)
     let joins = order.contains(newID)
-    var replaced: [TargetID] = []
-    for id in order where !replaced.contains(id == oldID ? newID : id) {
-      replaced.append(id == oldID ? newID : id)
-    }
-    arrangeWorkroomTabs(replaced)
+    arrangeWorkroomTabs(
+      joins ? order.filter { $0 != oldID } : order.map { $0 == oldID ? newID : $0 })
     if workroomSplits.contains(where: { $0.contains(new) }) {
       removeWorkroomSplitMember(old)
       if selectedTargetID == old { withHistorySuppressed { selectedTargetID = new } }
