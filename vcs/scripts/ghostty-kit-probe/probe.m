@@ -169,7 +169,21 @@ static id<MTLTexture> capture(NSString *name, BOOL cyan) {
   return image;
 }
 
-static void resize(int width, int height) {
+// Ghostty resizes the terminal's grid some 25 ms after the frame, telling the PTY under the lock it
+// resizes the grid with. Until then output is laid out on the old grid, and a frame shows it. The
+// read takes that lock, so the grid has the new size when this returns.
+static void gridResized(void) {
+  until(^BOOL{
+    ghostty_surface_size_s size = ghostty_surface_size(surface);
+    struct winsize tty;
+    require(ioctl(stream, TIOCGWINSZ, &tty) == 0);
+    return tty.ws_col == size.columns && tty.ws_row == size.rows;
+  });
+  parsedMarker();
+}
+
+// `edge` is the last pixel of the image in the frame published before the resize.
+static void resize(int width, int height, double edge) {
   double oldWidth = pane.bounds.size.width * scale;
   [pane setFrameSize:NSMakeSize(width/scale, height/scale)];
   pane.layer.bounds = pane.bounds;
@@ -181,7 +195,7 @@ static void resize(int width, int height) {
   } else if (oldWidth == 420 && width > oldWidth) {
     // The placement extends beyond the old IOSurface, but those pixels have not been published.
     require(IOSurfaceGetWidth((__bridge IOSurfaceRef)pane.layer.contents) == 420);
-    require(hit(419.5, 150) && !hit(420, 150));
+    require(hit(edge, 150) && !hit(420, 150));
     fprintf(stderr, "Pending growth: rejected the first pixel beyond the published frame\n");
   }
   ghostty_surface_refresh(surface);
@@ -189,6 +203,7 @@ static void resize(int width, int height) {
     IOSurfaceRef io = (__bridge IOSurfaceRef)pane.layer.contents;
     return io && IOSurfaceGetWidth(io) == width && IOSurfaceGetHeight(io) == height;
   });
+  gridResized();
 }
 
 int main(int argc, char **argv) { @autoreleasepool {
@@ -253,7 +268,10 @@ int main(int argc, char **argv) { @autoreleasepool {
   require(hit(CGRectGetMidX(first), CGRectGetMidY(first)).width == 1);
   fprintf(stderr, "First PTY grid matched; caption and all 16 image rows visible before resize\n");
   blank();
-  resize(800, 600);
+  // Without wraparound a resize cuts rows at the new width rather than wrapping them, so the images
+  // keep their rows.
+  sendOutput(@"\033[?7l");
+  resize(800, 600, 0);
   backgroundOcclusion(ghostty_surface_size(surface));
   for (NSString *key in @[@"fixed", @"bands", @"file", @"virtual"]) {
     blank();
@@ -276,10 +294,12 @@ int main(int argc, char **argv) { @autoreleasepool {
   require(saved != after && [pixels(saved) isEqual:savedBytes]);
   stage = @"narrow";
   require(hit(420, 150) == after);
-  resize(420, 600);
-  ghostty_surface_draw(surface);
+  resize(420, 600, 0);
+  // Placeholders are text, so the image ends with the narrow grid's last column.
+  double gridEdge = 10 + ghostty_surface_size(surface).columns * size.cell_width_px;
+  until(^BOOL{ return CGRectGetMaxX(visible(YES)) == gridEdge; });
   capture(@"narrow", YES);
-  resize(800, 600);
+  resize(800, 600, gridEdge - .5);
   blank();
   sendFixture(inputs[@"virtual"]);
   capture(@"restored", NO);
@@ -313,9 +333,9 @@ int main(int argc, char **argv) { @autoreleasepool {
   // Unlike a virtual placement, the fixed rectangle extends past the narrow frame. Its hidden
   // portion must not become clickable until the wider frame has actually been presented.
   stage = @"clip fixed placement";
-  resize(420, 600);
+  resize(420, 600, 0);
   require(capture(@"fixed clipped to narrow frame", NO) == lower);
-  resize(800, 600);
+  resize(800, 600, 419.5);
   require(hit(420, 150) == lower);
   close(stream);
   ghostty_surface_free(surface);
