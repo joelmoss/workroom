@@ -965,36 +965,34 @@ private struct AppearanceSettingsPane: View {
         // choice is the other way round (`Defaults[.groupTabsByWorkroom]`).
         let grouped = tabGrouping.groupsByWorkroom
         Toggle(
-          "Show grouped tabs in title bar",
+          "Show every tab in one row",
           isOn: Binding(
             get: { !tabGrouping.groupsByWorkroom },
             set: { tabGrouping.groupsByWorkroom = !$0 })
         )
         .help(
-          "Show every tab in the title bar, in one row, each workroom's and terminal group's "
-            + "together after its name. Off gives each one tab in the title bar, with its own tabs "
-            + "in a second row above its panes."
+          "Show every tab in the title bar, in one row, each with its workroom's or terminal "
+            + "group's name above its title. Off gives each workroom and group one tab in the title "
+            + "bar, with its own tabs in a second row above its panes."
         )
-        .accessibilityIdentifier("settings.control.showGroupedTabs")
+        .accessibilityIdentifier("settings.control.showEveryTab")
 
-        // Only flat tabs fold: with grouped tabs each target is one tab already. A disabled switch
-        // that is on looks much like one in use, so it shows off then, says why, and keeps the choice.
-        Toggle(
-          isOn: Binding(
-            get: { !grouped && tabGrouping.collapsesIdleGroups },
-            set: { tabGrouping.collapsesIdleGroups = $0 })
+        // Only tabs in the one row have an icon this size.
+        Picker(
+          selection: Binding(
+            get: { tabGrouping.flatTabStyle }, set: { tabGrouping.flatTabStyle = $0 })
         ) {
-          Text("Collapse workrooms and groups you're not in")
-            .foregroundStyle(grouped ? .secondary : .primary)
-          if grouped { Text("Only when Show grouped tabs in title bar is on.") }
+          ForEach(FlatTabStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+        } label: {
+          Text("Tab style").foregroundStyle(grouped ? .secondary : .primary)
+          if grouped { Text("Only when Show every tab in one row is on.") }
         }
         .disabled(grouped)
         .help(
-          "With every tab in one row, fold a workroom's or terminal group's tabs behind its name while "
-            + "none of its panes are on screen. Going back shows them again. Needs Show grouped "
-            + "tabs in title bar on."
+          "How a tab in the title bar shows its program's icon: filling the tab's whole height, or "
+            + "smaller, with a margin round it."
         )
-        .accessibilityIdentifier("settings.control.collapseIdleTerminalGroups")
+        .accessibilityIdentifier("settings.control.flatTabStyle")
 
         Toggle("Show current working directory on tabs", isOn: $showTabFolders)
           .help(

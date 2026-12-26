@@ -31,8 +31,7 @@ extension AppStore {
       foldedSelectedTarget: foldedSelectedOpenTarget?.encoded,
       foldedOpenProjects: foldedOpenProjects.isEmpty ? nil : foldedOpenProjects.sorted(),
       sidebarView: sidebarView == .open ? nil : sidebarView.rawValue,
-      workroomTabOrder: captureWorkroomTabOrder(of: targets),
-      foldedFlatGroups: foldedFlatGroups.isEmpty ? nil : foldedFlatGroups.sorted().map(\.encoded))
+      workroomTabOrder: captureWorkroomTabOrder(of: targets))
   }
 
   /// The order of the workroom tabs of `targets`, which is what is being saved. Nil with none.
@@ -232,12 +231,6 @@ extension AppStore {
     // `reconcileWindow` has restored by now.
     foldedSelectedOpenTarget = session.foldedSelectedTarget.flatMap(TargetID.init(encoded:))
       .flatMap { $0 == selectedTargetID?.targetID ? $0 : nil }
-    // Workrooms and groups folded in the title bar (#1005), the selected one too if it was. A held
-    // target's is kept for when it comes back.
-    foldedFlatGroups = Set(
-      (session.foldedFlatGroups ?? []).compactMap(TargetID.init(encoded:))
-    )
-    .intersection(restoredTargetIDs.union(deferredTargetSessions.keys))
     // Project groups folded in the Open Tabs view. A project no longer listed folds nothing.
     foldedOpenProjects = Set(session.foldedOpenProjects ?? [])
 

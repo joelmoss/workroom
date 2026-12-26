@@ -69,7 +69,6 @@ extension AppStore {
       let new = newID.sidebarID
     else { return }
     let tabs = terminals.tabs(for: from).map(\.id)
-    let isNew = terminals.tabCount(forTargetID: newID) == 0
     isMovingTerminalsInPlace = true
     replaceTarget(old, with: new)
     for tab in tabs {
@@ -78,7 +77,6 @@ extension AppStore {
       terminals.adopt(handOff) { reopenDetachedPane($0, frame: $1, in: into) }
     }
     isMovingTerminalsInPlace = false
-    if isNew { foldNewFlatGroup(newID) }
     // The inspector held still through the move (#806); it follows the moved terminals from here.
     refreshSelectionHasTabs()
     focusHistoryIfShown()
@@ -103,7 +101,6 @@ extension AppStore {
       replacePane(old, with: new, takingItsPlace: !joins)
     }
     if expandedTerminalTargets.remove(oldID) != nil { expandedTerminalTargets.insert(newID) }
-    foldedFlatGroups.remove(oldID)
     history.retarget(old, to: new)
   }
 }

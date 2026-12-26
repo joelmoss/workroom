@@ -1,11 +1,10 @@
 import CoreGraphics
 import WorkroomDomain
 
-/// Something drawn in the title bar's row of flat tabs (#1005).
+/// Something that moves along the title bar's row of flat tabs (#1005).
 enum FlatTabCell: Hashable {
   case tab(FlatTabSlot)
-  /// A workroom's, project root's or terminal group's name, which leads its tabs, or stands for them
-  /// while it is folded.
+  /// All the tabs of a workroom, project root or terminal group.
   case group(TargetID)
 }
 
@@ -16,12 +15,10 @@ struct FlatTabSplits: Equatable {
   var terminal: [FlatTabSlot: Int] = [:]
   /// Tabs of the workrooms shown side by side: every tab of each, whether or not it is on screen.
   var workroom: [FlatTabSlot: Int] = [:]
-  /// Tabs that follow their target's name, by that target.
+  /// Tabs that stand with the others of their target, by that target.
   var group: [FlatTabSlot: TargetID] = [:]
   /// Standalone terminals' tabs, by whose they are: the terminal, and any file opened beside it.
   var standalone: [FlatTabSlot: TargetID] = [:]
-  /// The groups whose tabs are folded away behind their name.
-  var folded: Set<TargetID> = []
 
   /// What VoiceOver adds to `slot`'s name, since only the panes show a split.
   func spoken(_ slot: FlatTabSlot) -> String? {
@@ -33,20 +30,25 @@ struct FlatTabSplits: Equatable {
     return parts.isEmpty ? nil : parts.joined(separator: ", ")
   }
 
-  /// Where `slot` is drawn: itself, or its group's name while that is folded.
-  func cell(of slot: FlatTabSlot) -> FlatTabCell {
-    if let group = group[slot], folded.contains(group) { .group(group) } else { .tab(slot) }
+  /// What a move of `slot` along the bar takes: the tab, or its whole target where it is the only
+  /// one, so that putting workrooms in another order never moves a terminal between them.
+  func moved(by slot: FlatTabSlot) -> FlatTabCell {
+    guard let id = group[slot], group.values.filter({ $0 == id }).count == 1 else {
+      return .tab(slot)
+    }
+    return .group(id)
   }
 }
 
-/// How one flat tab, or a target's group of them by its name, moves along the title bar (#1005). The
+/// How one flat tab, or a target's group of them, moves along the title bar (#1005). The
 /// bar's drag, its preview, VoiceOver's moves and the sidebar's drag all ask this, so none of them
 /// can break a split or a group:
 ///
 /// - A tab in a terminal split takes the split with it, in pane order. So does a standalone
 ///   terminal's the files opened beside it.
-/// - A group's tab moves within the group. Its name takes them all. Only a drag takes a terminal out
-///   of its group or into another, or a whole group into another (`landing(at:)`).
+/// - A group's tab moves within the group, and its only tab takes the group (`moved(by:)`). Only a
+///   drag takes a terminal out of its group or into another, or a whole group into another
+///   (`landing(at:)`).
 /// - A workroom split's tabs and groups move as one, in pane order, but for a group's own tabs, which
 ///   still move within it.
 /// - Nothing else lands inside a split or a group.
@@ -88,7 +90,6 @@ struct FlatTabReorder {
   private let own: Level
   /// What those are inside, from the whole bar down. None for the bar's own.
   private let outer: [Level]
-  private let folded: Set<TargetID>
   private let cell: FlatTabCell
 
   init?(_ cell: FlatTabCell, in slots: [FlatTabSlot], splits: FlatTabSplits) {
@@ -99,7 +100,6 @@ struct FlatTabReorder {
     guard let levels = Self.path(to: cell, in: pieces), let own = levels.last else { return nil }
     self.own = own
     outer = levels.dropLast()
-    folded = splits.folded
     self.cell = cell
   }
 
@@ -213,9 +213,9 @@ struct FlatTabReorder {
   /// The tab or group dragged `translation` along the bar. What moves with it follows the pointer,
   /// kept within the tabs, or within its group; the others stand where the order it makes puts them.
   func preview(
-    translation: CGFloat, width: @escaping (FlatTabCell) -> CGFloat, spacing: CGFloat
+    translation: CGFloat, width: @escaping (FlatTabSlot) -> CGFloat, spacing: CGFloat
   ) -> Preview {
-    let ruler = Ruler(width: width, spacing: spacing, folded: folded)
+    let ruler = Ruler(width: width, spacing: spacing)
     let lead = ruler.start(of: own.index, in: own.pieces)
     let moved = min(
       max(translation, -lead),
@@ -238,24 +238,16 @@ struct FlatTabReorder {
     }
   }
 
-  /// How pieces measure in the row, every cell `spacing` from the next.
+  /// How pieces measure in the row, every tab `spacing` from the next.
   private struct Ruler {
-    let width: (FlatTabCell) -> CGFloat
+    let width: (FlatTabSlot) -> CGFloat
     let spacing: CGFloat
-    let folded: Set<TargetID>
-
-    /// What a piece draws before the pieces inside it: a group's name.
-    func lead(_ piece: Piece) -> CGFloat {
-      if case .group(let id, _) = piece { width(.group(id)) + spacing } else { 0 }
-    }
 
     func size(_ piece: Piece) -> CGFloat {
       switch piece {
-      case .tab(let slot): width(.tab(slot))
-      case .split(let slots):
-        TabStripOverflow.runWidth(slots.map { width(.tab($0)) }, spacing: spacing)
-      case .group(let id, _) where folded.contains(id): width(.group(id))
-      case .group(_, let pieces), .workrooms(let pieces): lead(piece) + size(pieces)
+      case .tab(let slot): width(slot)
+      case .split(let slots): TabStripOverflow.runWidth(slots.map(width), spacing: spacing)
+      case .group(_, let pieces), .workrooms(let pieces): size(pieces)
       }
     }
 
@@ -282,7 +274,7 @@ struct FlatTabReorder {
         case .split(let slots): add(slots.map(Piece.tab), at: x, to: &places)
         case .group(let id, let inner):
           places[.group(id)] = x
-          if !folded.contains(id) { add(inner, at: x + lead(piece), to: &places) }
+          add(inner, at: x, to: &places)
         case .workrooms(let inner): add(inner, at: x, to: &places)
         }
         x += size(piece) + spacing
@@ -315,7 +307,7 @@ extension FlatTabReorder {
     return min(max(x, from), max(from, to))
   }
 
-  /// How far inside an unfolded group its ends still count as beside it, so that a tab can be let go
+  /// How far inside a group its ends still count as beside it, so that a tab can be let go
   /// between two groups, which have next to no room between them.
   private static let groupEdge: CGFloat = 12
 
@@ -324,10 +316,10 @@ extension FlatTabReorder {
   /// distance dragged (`preview(translation:)`): among its own group's tabs, or with the rest of a
   /// workroom split.
   func landing(
-    at x: CGFloat, width: @escaping (FlatTabCell) -> CGFloat, spacing: CGFloat,
+    at x: CGFloat, width: @escaping (FlatTabSlot) -> CGFloat, spacing: CGFloat,
     takes: (Landing) -> Bool
   ) -> Landing? {
-    let ruler = Ruler(width: width, spacing: spacing, folded: folded)
+    let ruler = Ruler(width: width, spacing: spacing)
     var start: CGFloat = 0
     for (index, piece) in whole.enumerated() {
       let end = start + ruler.size(piece)
@@ -365,11 +357,9 @@ extension FlatTabReorder {
     switch (unit, cell) {
     case (.tab(let other), _): return isMiddle ? .onto(.tab(other)) : nil
     case (.group(let id, _), .group): return isMiddle ? .onto(.group(id)) : nil
-    case (.group(let id, _), .tab) where folded.contains(id):
-      return isMiddle ? .join(id, before: nil) : nil
     case (.group(let id, let inner), .tab):
       guard x >= left + Self.groupEdge, x <= right - Self.groupEdge else { return nil }
-      var tab = left + ruler.lead(unit)
+      var tab = left
       for piece in inner {
         let size = ruler.size(piece)
         if x < tab + size / 2 { return .join(id, before: piece.slots.first) }
@@ -380,7 +370,7 @@ extension FlatTabReorder {
       // A standalone terminal's, a group's being inside the group: on the middle of any of its tabs.
       var tab = left
       for slot in slots {
-        let size = ruler.width(.tab(slot))
+        let size = ruler.width(slot)
         if x >= tab + size / 4, x <= tab + size * 3 / 4 { return .onto(.tab(slot)) }
         tab += size + ruler.spacing
       }
@@ -426,7 +416,7 @@ extension FlatTabReorder {
     return nil
   }
 
-  /// `pieces` without what is dragged. A group its last tab leaves keeps its name's place.
+  /// `pieces` without what is dragged.
   private func lifting(from pieces: [Piece]) -> [Piece] {
     pieces.compactMap { piece in
       if isDragged(piece) { return nil }
@@ -457,15 +447,15 @@ extension FlatTabReorder {
   }
 
   /// The drag at `translation` along the bar over `landing`, or, `landed`, let go there: what is
-  /// dragged follows the pointer, then goes to its place. A folded group, and anything it lands on
-  /// whole, makes no room till it is let go, so nothing moves under the pointer. Nil for a landing
-  /// the bar no longer has, a tab having closed since.
+  /// dragged follows the pointer, then goes to its place. Anything it lands on whole makes no room
+  /// till it is let go, so nothing moves under the pointer. Nil for a landing the bar no longer has, a
+  /// tab having closed since.
   func preview(
     of landing: Landing, landed: Bool, translation: CGFloat,
-    width: @escaping (FlatTabCell) -> CGFloat, spacing: CGFloat
+    width: @escaping (FlatTabSlot) -> CGFloat, spacing: CGFloat
   ) -> Preview? {
     guard let dragged else { return nil }
-    let ruler = Ruler(width: width, spacing: spacing, folded: folded)
+    let ruler = Ruler(width: width, spacing: spacing)
     var bar = lifting(from: whole)
     var resized: [TargetID: CGFloat] = [:]
     if let home { resized[home] = -(ruler.size(dragged) + spacing) }
@@ -476,20 +466,15 @@ extension FlatTabReorder {
     switch landing {
     case .join(let id, let before):
       target = .group(id)
-      if folded.contains(id) {
-        place = .group(id)
-        makesRoom = false
-      } else {
-        bar = Self.inserting([dragged], into: id, before: before, in: bar)
-        resized[id] = ruler.size(dragged) + spacing
-      }
+      bar = Self.inserting([dragged], into: id, before: before, in: bar)
+      resized[id] = ruler.size(dragged) + spacing
     case .onto(let other):
       target = other
       place = other
       makesRoom = false
       // Its tabs go after the other group's.
-      if landed, case .group(let id) = other, case .group(let own, let tabs) = dragged,
-        !folded.contains(id), !folded.contains(own), let first = tabs.first?.slots.first
+      if landed, case .group(let id) = other, case .group(_, let tabs) = dragged,
+        let first = tabs.first?.slots.first
       {
         bar = Self.inserting(tabs, into: id, before: nil, in: bar)
         resized[id] = ruler.size(tabs) + spacing

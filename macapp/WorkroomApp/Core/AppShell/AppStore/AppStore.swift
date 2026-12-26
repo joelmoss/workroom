@@ -126,8 +126,8 @@ final class AppStore: ObservableObject {
   @ObservationIgnored weak var flatTabRun: NSView?
   /// The buttons after that row, which it runs under when it is scrolled (`flatTabsShown`).
   @ObservationIgnored weak var flatTabButtons: NSView?
-  /// Each flat tab's and group name's frame within that row, top-left origin (`flatTabTarget`).
-  @ObservationIgnored var flatTabFrames: [FlatTabCell: CGRect] = [:]
+  /// Each flat tab's frame within that row, top-left origin (`flatTabTarget`).
+  @ObservationIgnored var flatTabFrames: [FlatTabSlot: CGRect] = [:]
   private var didApplyInitialSize = false
   /// The saved frame `attachWindow` gave this window, until it shows: SwiftUI places a window over
   /// it afterwards, so `applyRestoredFrame` puts it back.
@@ -238,8 +238,6 @@ final class AppStore: ObservableObject {
       // Selecting a target unfolds its Open Tabs view row (#819), and its project's group.
       foldedSelectedOpenTarget = nil
       if let path = Self.projectPath(of: selectedTargetID) { foldedOpenProjects.remove(path) }
-      // And its flat tabs (#1005).
-      unfoldSelectedFlatGroup()
       // Opening a container workroom starts its container if it was stopped (#309).
       let selected = selectedWorkroom?.reachableHost.map(HostID.remote)
       RemoteHosts.shared.reachability.select(selected, in: ObjectIdentifier(self))
@@ -252,15 +250,6 @@ final class AppStore: ObservableObject {
       // the dialog up would ask about a workroom the user is no longer looking at.
       if modals.pendingRemoteConfirm != nil { modals.pendingRemoteConfirm = nil }
     }
-  }
-
-  /// Shows the selected target's flat tabs, and folds those it took off screen. Not for the target
-  /// selected only while a terminal is between two of this window's, which its arrival replaces
-  /// (`paneDidMove`).
-  func unfoldSelectedFlatGroup() {
-    guard !terminals.isHandingOffHere else { return }
-    if let id = selectedTargetID?.targetID { foldedFlatGroups.remove(id) }
-    followFlatGroupsOnScreen()
   }
 
   /// Going to a target uses the tab it shows. Its focus didn't move, so `setFocused` records
@@ -339,14 +328,6 @@ final class AppStore: ObservableObject {
       markSessionDirty()
     }
   }
-  /// The targets whose flat tabs are folded behind the target's name (#1005). Every other one's
-  /// show, and selecting a target unfolds it. Persisted with the session, like
-  /// `unfoldedOpenTargets`.
-  var foldedFlatGroups: Set<TerminalTarget.ID> = [] {
-    didSet { if foldedFlatGroups != oldValue { markSessionDirty() } }
-  }
-  /// The targets on screen when `followFlatGroupsOnScreen` last ran.
-  @ObservationIgnored var lastTargetsOnScreen: Set<TerminalTarget.ID> = []
   /// Whether tabs are grouped by workroom or flat. The app's setting; a test gives its own.
   @ObservationIgnored var tabGrouping = TabGroupingSetting.shared
   /// The flat tab a closing tab hands the keyboard to, from before it goes (`closeDestination`)
@@ -444,10 +425,7 @@ final class AppStore: ObservableObject {
   /// away in `resolvedSplitLeaves(of:)`, so it's self-healing. See that file for the transforms.
   var workroomSplitGroups = PaneSplitGroups<SidebarID>() {
     willSet { commitWorkroomTabOrder() }
-    didSet {
-      markSessionDirty()
-      followFlatGroupsOnScreen()
-    }
+    didSet { markSessionDirty() }
   }
   /// `workroomSplitGroups`' trees, for the readers (and the restore and fixture writers) that want
   /// the list itself.
@@ -1256,9 +1234,6 @@ final class AppStore: ObservableObject {
       }
       if self.terminals.tabCount(forTargetID: targetID) < 2 {
         self.expandedTerminalTargets.remove(targetID)
-      }
-      if self.terminals.tabCount(forTargetID: targetID) == 0 {
-        self.foldedFlatGroups.remove(targetID)
       }
       // If the target's run terminal was closed/reaped, drop its whole run state (issue #7, review
       // #1). A move to another window lifts the run first (`takeHandOff`), so this finds none. What

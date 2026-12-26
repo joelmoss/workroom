@@ -2,6 +2,15 @@
 
 Decided 2026-12-22 (owner, design grilling for [#1005](https://github.com/joelmoss/workroom/issues/1005)). Status: accepted. Reverses the decision to close #98 and #159. Amends ADR [0069](0069-tabs-are-app-wide-layouts-are-per-window.md), [0077](0077-terminals-need-no-project.md), [0079](0079-the-terminal-api-is-a-public-versioned-contract.md) and [0082](0082-the-sidebar-open-section-mirrors-the-workroom-tabs.md).
 
+**Amended 2026-12-26 (owner): the names before the tabs are gone, and folding with them.** Where the points below say otherwise, this holds:
+
+- **A flat tab has two lines**: its target's name, small, above its title, with its program's icon beside both. Off its tray a name was too like a tab, and restyling it as a label still left two kinds of thing in one row. Each target's tabs still stand together. A dot on the first line says the repository has uncommitted changes.
+- **The icon's look is a setting**, **Tab style**: the tab's full height, or inset with a margin. It is a list so that more can follow.
+- **Nothing folds**, so Collapse workrooms and groups you're not in is gone. The cost is width: every tab is always in the row, which scrolls sooner.
+- **A target's only tab moves the target.** With no name to drag, a workroom with one terminal would otherwise join its neighbour whenever the user only meant to change their order. A target with more tabs is reordered in the sidebar.
+- **The tab is 28pt high, because the title bar is 32pt.** Only a visible window toolbar makes the bar taller (40pt with a compact one), and SwiftUI puts its own item in the main window's, which caused hangs of 2 seconds and more (`WindowBackgroundThemer`).
+- **The setting is now Show every tab in one row**, since there are no groups to show.
+
 A window has shown two or more rows of tabs: a workroom tab per target in the title bar, and each target's own strip above its panes. With **flat tabs** the title bar shows every tab open in the window in one row and no target draws a strip. With **grouped tabs** each target keeps its workroom tab and its strip, as before; what else changed there is said below (the outline round a split's tabs, the title bar's buttons, the names of the shortcuts, and the title bar of a terminal group on its own). One app-wide setting, **Show grouped tabs in title bar**, chooses between them and applies to every window at once: on is flat tabs, whose groups are in the one row, and off is grouped tabs. (It was first Group tabs by workroom, the other way round, which stopped telling the two apart once flat tabs stood together by workroom too. The saved preference keeps that name and sense.)
 
 - **New installs are flat, existing ones stay grouped.** Decided once, at the first launch that finds no choice saved, and saved then, so no update flips it. An app has run before if it finished the old welcome wizard, recorded the version it last ran (as the What's New check does on its first run) or saved a window's frame.
