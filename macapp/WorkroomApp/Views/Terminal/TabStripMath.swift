@@ -2,9 +2,8 @@ import CoreGraphics
 
 // Pure geometry for the two horizontal tab strips — the terminal strip (`TerminalTabStrip`) and the
 // Workrooms tab bar (`WorkroomTabBar`). Everything here is view-free so it's unit-testable, and
-// shared so the two strips can't drift: drag-to-reorder (`TabReorder`, issue #23), the
-// overflow/pinning decision and its constants (`TabStripOverflow` / `TabStripMetrics`, issue #129),
-// and where the hairlines between chips go (`TabStripSeparators`).
+// shared so the two strips can't drift: drag-to-reorder (`TabReorder`, issue #23), and the
+// overflow/pinning decision and its constants (`TabStripOverflow` / `TabStripMetrics`, issue #129).
 
 /// Pure drag-to-reorder math, shared by the terminal tab strip (`TerminalTabStrip`) and the
 /// Workrooms tab bar (`WorkroomTabBar`, issue #23). Lifted out of `TerminalTabStrip` so the index
@@ -248,10 +247,7 @@ enum TabStripOverflow {
   /// then fits, then pins.
   ///
   /// - Parameters:
-  ///   - runWidth: measured width of the whole chip run **including the trailing divider and its
-  ///     pads** — the divider lives inside the measured run and is toggled by opacity, never removed,
-  ///     so it is always laid out. Passing a chips-only width would let the boundary tests pass while
-  ///     the rendered threshold sits a few points off.
+  ///   - runWidth: measured width of the whole chip run.
   ///   - add: the trailing controls' intrinsic width, without any positioning pad.
   ///   - available: width the strip has for the chips + controls (its own width minus any
   ///     fixed-size sibling such as the per-tab toolbar).
@@ -277,25 +273,5 @@ enum TabStripOverflow {
     runWidth: CGFloat, add: CGFloat, leadingInset: CGFloat, inlineAddLead: CGFloat
   ) -> CGFloat {
     leadingInset + runWidth + inlineAddLead + add
-  }
-}
-
-/// Where a strip draws the hairlines between its chips. A divider sits between adjacent chips, and
-/// is dropped around any chip that is set apart on its own: the **active** chip (its pill frames
-/// it) and the **hovered** chip (its wash frames it). A split's chips are as any others: the panes
-/// show the split (#1005). Each strip adds its own guards on top: neither draws one mid-drag, and
-/// only the workroom bar puts one before its first chip.
-enum TabStripSeparators {
-  /// Whether a hairline separates `prev` from the chip after it, `here`.
-  static func between<ID: Hashable>(_ prev: ID, _ here: ID, active: ID?, hovered: ID?) -> Bool {
-    atEdge(of: prev, active: active, hovered: hovered)
-      && atEdge(of: here, active: active, hovered: hovered)
-  }
-
-  /// Whether a hairline may sit on the outer side of the end chip `id` (nil: no chips), where its
-  /// neighbour is not a chip: the trailing controls, or the run's leading edge.
-  static func atEdge<ID: Hashable>(of id: ID?, active: ID?, hovered: ID?) -> Bool {
-    guard let id else { return false }
-    return id != active && id != hovered
   }
 }

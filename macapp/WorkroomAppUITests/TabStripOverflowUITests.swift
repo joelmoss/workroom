@@ -110,7 +110,7 @@ final class TabStripOverflowUITests: XCTestCase {
   ///
   /// The hug bound is measured from the chip's **title** (`terminalChips` matches the title StaticText,
   /// which is how chips are counted 1:1), so it has to clear the chip's own trailing furniture: the
-  /// close button, the chip's 4pt trailing pad, the hairline, and the row spacing — ~40pt in total. The
+  /// close button, the chip's 4pt trailing pad, and the row spacing — ~40pt in total. The
   /// load-bearing assertion is the second one: an inline "+" is hundreds of points from the strip's
   /// trailing edge, a pinned one is within ~28pt of it.
   func testAddButtonStaysInlineWhenTabsFit() {

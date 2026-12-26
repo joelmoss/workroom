@@ -43,8 +43,16 @@ public struct ThemeTokens: Sendable {
   public let surface: Color  // fg @ 0.08 — raised row / panel fill
   public let border: Color  // fg @ 0.12 — hairline dividers
   public let hover: Color  // fg @ 0.06 — hover wash
+  // A tab's body at rest, and under the pointer: every tab has one, so what has none is no tab.
+  public let tabIdle: Color  // fg @ 0.07
+  public let tabHover: Color  // fg @ 0.12
   // fg @ 0.16 — selected tab fill: distinctly stronger than hover/surface
   public let tabActive: Color
+  /// The name before a group's flat tabs, quieter than the tabs' titles yet readable on `panel`: the
+  /// faintest `fg` from 0.55 up that clears 4.5:1 there.
+  public let tabGroupName: Color
+  /// The same for the group on screen and for a folded one, whose name stands in for its tabs.
+  public let tabGroupNameStrong: Color
   // Opaque changed-file row fills (issue #93). Baked solid (panel blended toward fg / accent) rather
   // than a translucent wash, so a row's highlight and the hover toolbar painted over it are the exact
   // same colour — a wash double-composites over the toolbar's own backing and never matches.
@@ -158,7 +166,12 @@ public struct ThemeTokens: Sendable {
     surface = Color(nsColor: fgColor.withAlphaComponent(0.08))
     border = Color(nsColor: fgColor.withAlphaComponent(0.12))
     hover = Color(nsColor: fgColor.withAlphaComponent(0.06))
+    tabIdle = Color(nsColor: fgColor.withAlphaComponent(0.07))
+    tabHover = Color(nsColor: fgColor.withAlphaComponent(0.12))
     tabActive = Color(nsColor: fgColor.withAlphaComponent(0.16))
+    let nameAlpha = Self.readableAlpha(of: fgColor, over: panelColor, from: 0.55)
+    tabGroupName = Color(nsColor: fgColor.withAlphaComponent(nameAlpha))
+    tabGroupNameStrong = Color(nsColor: fgColor.withAlphaComponent(min(nameAlpha + 0.2, 1)))
     let fgSRGB = fgColor.usingColorSpace(.sRGB) ?? fgColor
     let accentSRGB = accentColor.usingColorSpace(.sRGB) ?? accentColor
     rowHover = Color(nsColor: panelColor.blended(withFraction: 0.06, of: fgSRGB) ?? panelColor)
@@ -319,6 +332,28 @@ public struct ThemeTokens: Sendable {
     return min(max(zip(n, d).map(*).reduce(0, +) / dd, 0), 1)
   }
 
+  /// The least alpha from `start` up, in steps of 0.05, at which `fg` over `ground` clears `target`
+  /// as the screen composites it. 1 where even solid `fg` doesn't.
+  public static func readableAlpha(
+    of fg: NSColor, over ground: NSColor, from start: CGFloat, target: CGFloat = 4.5
+  ) -> CGFloat {
+    guard let f = fg.usingColorSpace(.sRGB), let g = ground.usingColorSpace(.sRGB) else {
+      return start
+    }
+    func composited(_ alpha: CGFloat) -> NSColor {
+      func channel(_ f: CGFloat, _ g: CGFloat) -> CGFloat { alpha * f + (1 - alpha) * g }
+      return NSColor(
+        srgbRed: channel(f.redComponent, g.redComponent),
+        green: channel(f.greenComponent, g.greenComponent),
+        blue: channel(f.blueComponent, g.blueComponent), alpha: 1)
+    }
+    var alpha = start
+    while alpha < 1, contrastRatio(composited(alpha), ground) < target {
+      alpha = min(alpha + 0.05, 1)
+    }
+    return alpha
+  }
+
   /// The colour that, at `alpha` over `bg` (`alpha·c + (1−alpha)·bg` per sRGB channel), gives
   /// `target`: `bg + (target − bg) / alpha` in each channel, clamped to the gamut. Nil when `alpha` is
   /// too small to carry the difference.
@@ -333,8 +368,8 @@ public struct ThemeTokens: Sendable {
       blue: channel(b.blueComponent, t.blueComponent), alpha: alpha)
   }
 
-  /// The themed surfaces a status colour sits on: a sidebar row, the rail, an idle tab and the
-  /// footer (`panel`), a selected sidebar row (`surface` over `panel`), a selected Changes or
+  /// The themed surfaces a status colour sits on: a sidebar row, the rail and the footer (`panel`),
+  /// a selected sidebar row and an idle tab (`surface` over `panel`), a selected Changes or
   /// History row (`rowSelection`, where the change badges are read) and the active tab (`bg`).
   public static func statusGrounds(bg: NSColor, panel: NSColor, fg: NSColor, accent: NSColor)
     -> [NSColor]

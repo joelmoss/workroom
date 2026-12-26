@@ -98,10 +98,9 @@ struct TerminalTabStrip: View {
         // Scroll the focused tab into view on selection (issue #129 follow-up); suspended mid-drag,
         // like the reorder gap animation below.
         scrollTarget: activeID, scrollSuspended: drag.isDragging
-      ) { overflowing in
+      ) { _ in
         chipRun(
-          tabs, draggedIndex: draggedIndex, dropIndex: dropIndex, draggedWidth: draggedWidth,
-          overflowing: overflowing)
+          tabs, draggedIndex: draggedIndex, dropIndex: dropIndex, draggedWidth: draggedWidth)
       } controls: {
         // A waiting terminal scrolled off the trailing end shows here, beside the pinned "+".
         HStack(spacing: tabSpacing) {
@@ -145,13 +144,12 @@ struct TerminalTabStrip: View {
     return FileDocuments.shared.diskStates[.init(file: descriptor, in: target)]
   }
 
-  /// The chips themselves plus the hairline that sets the inline "+" apart — everything that scrolls
-  /// and stays put across an overflow flip. Measured as one run for the overflow predicate (by
-  /// `OverflowingTabScroller`, which also lays the row out with the leading inset).
+  /// The chips themselves: everything that scrolls and stays put across an overflow flip. Measured
+  /// as one run for the overflow predicate (by `OverflowingTabScroller`, which also lays the row out
+  /// with the leading inset).
   @ViewBuilder
   private func chipRun(
-    _ tabs: [TerminalTab], draggedIndex: Int?, dropIndex: Int?, draggedWidth: CGFloat,
-    overflowing: Bool
+    _ tabs: [TerminalTab], draggedIndex: Int?, dropIndex: Int?, draggedWidth: CGFloat
   ) -> some View {
     HStack(spacing: tabSpacing) {
       ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
@@ -177,7 +175,6 @@ struct TerminalTabStrip: View {
         TerminalTabChip(
           tab: tab, isActive: tab.id == activeID, isHovered: isHovered,
           isDragging: isDragging, hasActivity: hasActivity, runState: runState,
-          showLeadingSeparator: showsLeadingSeparator(at: index),
           codingAgentBadge: codingAgentBadge, onCodingAgentTap: { codingAgentPopoverTab = tab.id },
           statusLines: ProgramStatusPresentation.tooltipLines(
             for: tab, of: target, hosts: programStatus.hosts),
@@ -298,24 +295,6 @@ struct TerminalTabStrip: View {
         // same id `ForEach` already keys identity on.
         .id(tab.id)
       }
-      // A divider sets the new-terminal (+) button apart from the last tab (mirrors the workroom
-      // tab bar). Hidden when the last tab is set apart on its own — focused or hovered — to match
-      // the "no divider beside the focused/hovered tab" rule above, and when the "+" has pinned
-      // (issue #129): the fade and the gutter already separate the two regions, and a hairline beside
-      // a dissolving edge reads as a cut. Toggled via OPACITY (not removed) so it stays laid out and
-      // the "+" never shifts as the hover/focus comes and goes — which also keeps the measured run
-      // width stable across those transitions.
-      // Only present at all with ≥1 tab (a split member's empty strip is just the "+" and close ✕).
-      // Negative leading trims the gap to the last tab to ~2pt (HStack `tabSpacing` 4 − 2), matching
-      // the inter-tab dividers.
-      if !tabs.isEmpty {
-        Rectangle()
-          .fill(tokens.border)
-          .frame(width: 1, height: 14)
-          .padding(.leading, -2)
-          .padding(.trailing, 4)
-          .opacity(showsTrailingDivider && !overflowing ? 1 : 0)
-      }
     }
     .onPreferenceChange(TabWidthKey.self) { widths in
       measuredWidths.values = widths
@@ -381,22 +360,6 @@ struct TerminalTabStrip: View {
     -> CGFloat
   {
     TabReorder.gapShift(index: index, draggedIndex: draggedIndex, target: target, amount: amount)
-  }
-
-  /// Whether to draw a hairline on the leading edge of tab `index`, separating it from its left
-  /// neighbour (`TabStripSeparators.between`, the workroom bar's rule too). Never before the first
-  /// tab — unlike the workroom bar, whose first chip gets one — and never while dragging (reorder /
-  /// drop-into-pane).
-  private func showsLeadingSeparator(at index: Int) -> Bool {
-    guard index > 0, !drag.isDragging, chipPaneDrag == nil else { return false }
-    return TabStripSeparators.between(
-      tabs[index - 1].id, tabs[index].id, active: activeID, hovered: hoveredTab)
-  }
-
-  /// Whether the divider between the last tab and the "+" button shows (`TabStripSeparators.atEdge`).
-  /// Dropped when the last tab is set apart on its own: focused or hovered.
-  private var showsTrailingDivider: Bool {
-    TabStripSeparators.atEdge(of: tabs.last?.id, active: activeID, hovered: hoveredTab)
   }
 }
 
@@ -478,8 +441,6 @@ struct TerminalTabChip: View {
   let isDragging: Bool
   let hasActivity: Bool
   let runState: RunState?
-  /// Draw a hairline on the leading edge, separating two adjacent idle tabs (computed by the strip).
-  let showLeadingSeparator: Bool
   /// A ✦ badge marking an available inline-agent diagnosis (issue #49); tapping opens its popover.
   var codingAgentBadge: Bool = false
   var onCodingAgentTap: () -> Void = {}
@@ -518,16 +479,15 @@ struct TerminalTabChip: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.themeTokens) private var tokens
 
-  /// The title's program and folder colours. The focused tab's title is brighter (full primary) so
-  /// it reads as selected; unfocused titles dim to muted. Brightness only — NOT weight: a
-  /// bold↔regular swap on switch re-measures the title and nudges the chips sideways. Unread
-  /// activity (accent) overrides either, on any tab; a popped-out tab's is secondary, focused or
-  /// not. A default title's folder sits one step fainter than its program. Out of `body` for the
-  /// type-checker, as `chipAccessibilityLabel` is.
+  /// The title's program and folder colours: full strength on every tab, since the tabs matter most
+  /// in their row. Its fill and outline say which is focused, NOT weight: a bold↔regular swap on
+  /// switch re-measures the title and nudges the chips sideways. Unread activity is in the accent,
+  /// and a popped-out tab's title is secondary. A default title's folder sits one step fainter than
+  /// its program. Out of `body` for the type-checker, as `chipAccessibilityLabel` is.
   private var titleColors: (program: Color, folder: Color) {
     if hasActivity { return (tokens.accent, tokens.accent.opacity(0.7)) }
     if isPoppedOut { return (Color.secondary, tokens.fgDim) }
-    return isActive ? (Color.primary, tokens.fgMuted) : (tokens.fgMuted, tokens.fgDim)
+    return (Color.primary, tokens.fgMuted)
   }
 
   /// Pulled out of the `body` modifier chain, with an explicit return type: inlined, the
@@ -730,7 +690,7 @@ struct TerminalTabChip: View {
     // Every tab is a self-contained pill, rounded on all four corners — no tab bleeds into the panel
     // (the focused pane isn't necessarily the one directly below the strip, e.g. a split). The active
     // tab is filled with the terminal background (`bg`) so it stands distinct from the recessed strip;
-    // inactive tabs keep the faint hover wash, the `panel` bar showing through the clear idle fill.
+    // an idle tab has a faint wash over the `panel` bar, stronger under the pointer.
     // Under Glass the window base already is `bg`, so the active tab takes the selected-tab wash
     // (`ThemeFill.tab`, #725).
     .background {
@@ -754,26 +714,12 @@ struct TerminalTabChip: View {
         Color.clear.preference(key: TabWidthKey.self, value: [tab.id: geo.size.width])
       }
     }
-    // Only the focused tab is outlined: unfocused tabs have a transparent border so they recede into
-    // the strip, and the focused tab's outline is a stronger stroke (`fgDim`, not the old `border`
-    // hairline) so it reads as clearly selected rather than washed out.
+    // Only the focused tab is outlined, in a stronger stroke (`fgDim`, not the `border` hairline) so
+    // it reads as clearly selected rather than washed out.
     .overlay {
       if isActive {
         RoundedRectangle(cornerRadius: 6, style: .continuous)
           .strokeBorder(tokens.fgDim, lineWidth: 1)
-      }
-    }
-    // Hairline centred in the gap between this chip and its left neighbour, so it sits cleanly between
-    // the tabs and never overlaps either pill. The gap is the HStack's `tabSpacing` (4pt); the overlay
-    // is anchored to this chip's leading edge, so the 1pt rect's centre lands at −tabSpacing/2 = −2 →
-    // offset −2.5 (the leading-anchored rect's own centre is at +0.5). An overlay (not an HStack
-    // element) so it never enters the width the drag-gap math measures.
-    .overlay(alignment: .leading) {
-      if showLeadingSeparator {
-        Rectangle()
-          .fill(tokens.border)
-          .frame(width: 1, height: 14)
-          .offset(x: -2.5)
       }
     }
     // A flowing underline along the chip's base while a command runs in this tab (issue #28).
