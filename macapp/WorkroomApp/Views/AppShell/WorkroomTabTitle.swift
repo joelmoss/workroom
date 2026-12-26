@@ -9,9 +9,8 @@ struct WorkroomTabTitle: View {
   let hasUnread: Bool
   /// The standalone terminal's folder, a size smaller than its program.
   let folderFont: Font
-  /// The workroom's name at full strength, as on the focused chip, rather than secondary.
-  var emphasizesWorkroom = false
-  /// Drawn on a tab, where the user can hide a terminal's folder (`TabTerminalTitle`).
+  /// Drawn on a tab, where the user can hide a terminal's folder (`TabTerminalTitle`), and the
+  /// workroom's name is at full strength as every tab's title is, rather than secondary.
   var isTab = false
   @Environment(\.themeTokens) private var tokens
 
@@ -39,7 +38,7 @@ struct WorkroomTabTitle: View {
       }
       if let workroom = presentation.workroomName {
         Text("/").foregroundStyle(.tertiary)
-        Text(workroom).foregroundStyle(emphasizesWorkroom ? Color.primary : .secondary)
+        Text(workroom).foregroundStyle(isTab ? Color.primary : .secondary)
       }
     }
     .lineLimit(1)

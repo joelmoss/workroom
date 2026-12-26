@@ -179,8 +179,7 @@ struct WorkroomTabBar: View {
             amount: draggedWidth + tabSpacing) + incomingShift(at: index)
         WorkroomTabChip(
           sid: tab.sid, target: tab.target, isActive: tab.sid == selectedID,
-          isHovered: isHovered, isDragging: isDragging,
-          showLeadingSeparator: showsLeadingSeparator(at: index)
+          isHovered: isHovered, isDragging: isDragging
         )
         // Over a tab it would group with, the dragged tab lets the target's accent show through.
         .opacity(isDragging && landing == tab.sid ? 0 : isDragging && overTerminalDrop ? 0.55 : 1)
@@ -359,20 +358,6 @@ struct WorkroomTabBar: View {
   /// nothing hovers, when the run's layout is exactly as without this.
   private var incomingRoom: CGFloat? {
     store.incomingWorkroomDrop.map(\.width)
-  }
-
-  /// Whether to draw a hairline on the leading edge of tab `index`. Every tab gets one, the first
-  /// included; the terminal strip draws none before its first tab, and that difference is this bar's
-  /// own. The rules are `TabStripSeparators`': none beside the selected or hovered pill. Never
-  /// mid-drag.
-  private func showsLeadingSeparator(at index: Int) -> Bool {
-    guard !drag.isDragging else { return false }
-    guard index > 0 else {
-      return TabStripSeparators.atEdge(
-        of: tabs[index].sid, active: selectedID, hovered: hoveredID)
-    }
-    return TabStripSeparators.between(
-      tabs[index - 1].sid, tabs[index].sid, active: selectedID, hovered: hoveredID)
   }
 
   /// Which edge of tab `sid` (at `index`) the title bar's caret sits on while a pane hovers in the
@@ -568,8 +553,6 @@ private struct WorkroomTabChip: View {
   let isActive: Bool
   let isHovered: Bool
   let isDragging: Bool
-  /// Draw a hairline on the leading edge, separating two adjacent idle tabs (computed by the bar).
-  let showLeadingSeparator: Bool
 
   @EnvironmentObject var store: AppStore
   @EnvironmentObject var vcsStatus: VCSStatusService
@@ -669,8 +652,7 @@ private struct WorkroomTabChip: View {
           .help(reason.title)
       }
       // The project name and (for a workroom) its own name, separated by a slash, in the size of the
-      // terminal strips' tabs (`TerminalTabChip`). On the focused tab the workroom name is full
-      // strength (matches the project name) rather than the dimmer secondary it uses when unfocused.
+      // terminal strips' tabs (`TerminalTabChip`), both at full strength.
       // Unread activity is marked by the accent colour on the project name alone (no dot here).
       // A terminal waiting on the user (#358) leads the title.
       if terminals.needsAttention(forTargetID: target.id) {
@@ -682,8 +664,7 @@ private struct WorkroomTabChip: View {
             count: terminals.blockedTerminalCount(forTargetID: target.id)))
       }
       WorkroomTabTitle(
-        presentation: presentation, hasUnread: hasActivity, folderFont: .subheadline,
-        emphasizesWorkroom: isActive, isTab: true
+        presentation: presentation, hasUnread: hasActivity, folderFont: .subheadline, isTab: true
       )
       .font(.callout)
       // Cap the title group as a whole rather than each `Text`, so the pair shares one budget
@@ -724,10 +705,10 @@ private struct WorkroomTabChip: View {
           .accessibilityIdentifier("workroom.tabClose.\(target.id)")
       }
       // Selection & hover fill — the same treatment as the terminal tab chips: the selected tab is
-      // filled with the terminal background (`bg`) so it stands distinct from the strip; a hovered idle
-      // tab gets the faint hover wash. Front-most background so a dragged chip's material lift sits
-      // behind it. Under Glass the window base already is `bg`, so the selected chip takes the
-      // selected-tab wash instead (`ThemeFill.tab`, #725).
+      // filled with the terminal background (`bg`) so it stands distinct from the strip; an idle tab
+      // has a faint wash, stronger under the pointer. Front-most background so a dragged chip's
+      // material lift sits behind it. Under Glass the window base already is `bg`, so the selected
+      // chip takes the selected-tab wash instead (`ThemeFill.tab`, #725).
       .background {
         RoundedRectangle(cornerRadius: 6, style: .continuous)
           .fill(ThemeFill.tab(active: isActive, hovered: isHovered))
@@ -774,17 +755,6 @@ private struct WorkroomTabChip: View {
       // chip's total footprint (and thus the drag-reorder pitch) is unchanged.
       .padding(.horizontal, 2)
       .padding(.vertical, 3)
-      // Hairline between two idle neighbours, centred in the inter-chip gap. Anchored to the outer box
-      // (after the margin) so it centres in the inter-chip spacing. An overlay so it never enters the
-      // width the drag math measures.
-      .overlay(alignment: .leading) {
-        if showLeadingSeparator {
-          Rectangle()
-            .fill(tokens.border)
-            .frame(width: 1, height: 16)
-            .offset(x: -2)
-        }
-      }
       // Measure the chip's full footprint (pill + margin) for the drag gap math — pairs with the
       // inter-chip spacing to set the reorder pitch.
       .background {

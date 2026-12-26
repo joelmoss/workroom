@@ -83,8 +83,7 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
   //   availableWidth ┘
   //
   /// Natural width of the chip run — measured INSIDE the scroller, so it's the content's width and not
-  /// the viewport's. Includes the strips' trailing divider, which is toggled by opacity and so always
-  /// laid out.
+  /// the viewport's.
   @State private var chipRunWidth: CGFloat = 0
   /// The controls' own intrinsic width, measured before any positioning pad — identical inline or
   /// pinned.

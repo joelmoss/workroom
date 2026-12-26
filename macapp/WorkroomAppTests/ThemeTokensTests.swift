@@ -95,6 +95,31 @@ final class ThemeTokensTests: XCTestCase {
     XCTAssertNotEqual(rgb(t.warning).0, ns("#d2b67c").usingColorSpace(.sRGB)!.redComponent)
   }
 
+  /// Value: protects=a group's name among the flat tabs is readable on the title bar in every bundled
+  /// theme, though quieter than a tab's title; fails_when=a theme's faint fg leaves it under 4.5:1
+  /// where solid fg would clear it; seam=ThemeTokens.readableAlpha over the bundled themes.
+  @MainActor
+  func testAGroupsNameIsReadableInEveryTheme() throws {
+    for name in Set(
+      ThemeCatalog.families.flatMap { [$0.theme(for: .light), $0.theme(for: .dark)] })
+    {
+      let theme = try XCTUnwrap(
+        ThemeService.themePreview(named: ThemeCatalog.sanitizedThemeName(name)), name)
+      let t = ThemeTokens(preview: theme)
+      let alpha = ThemeTokens.readableAlpha(of: t.nsFg, over: t.nsPanel, from: 0.55)
+      let fg = try XCTUnwrap(t.nsFg.usingColorSpace(.sRGB))
+      let panel = try XCTUnwrap(t.nsPanel.usingColorSpace(.sRGB))
+      func mix(_ f: CGFloat, _ p: CGFloat) -> CGFloat { alpha * f + (1 - alpha) * p }
+      let drawn = NSColor(
+        srgbRed: mix(fg.redComponent, panel.redComponent),
+        green: mix(fg.greenComponent, panel.greenComponent),
+        blue: mix(fg.blueComponent, panel.blueComponent), alpha: 1)
+      let best = ThemeTokens.contrastRatio(t.nsFg, t.nsPanel)
+      XCTAssertGreaterThanOrEqual(
+        ThemeTokens.contrastRatio(drawn, t.nsPanel), min(4.5, best) - 0.01, name)
+    }
+  }
+
   // Value: protects=a warning slot is accepted only for orange..yellow hues (10-70 deg) with
   // saturation >= 0.25; fails_when=a bound moves (lime or red slips in as the warning, or a real
   // orange/yellow is rejected for the system fallback); why_new=the existing test pins three whole
