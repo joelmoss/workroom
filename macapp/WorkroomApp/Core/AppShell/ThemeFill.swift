@@ -49,8 +49,7 @@ enum ThemeFill: ShapeStyle {
   case selectedTab
   /// A hovered idle tab: a stronger wash than at rest (`tokens.tabHover`), Glass on or off.
   case hoveredTab
-  /// An idle tab: a faint wash (`tokens.tabIdle`), Glass on or off, so that every tab has a body and
-  /// what has none, such as a group's name among flat tabs, reads as no tab.
+  /// An idle tab: a faint wash (`tokens.tabIdle`), Glass on or off, so that every tab has a body.
   case idleTab
 
   /// A tab's fill, for the workroom tab bar and the terminal tab strip alike.

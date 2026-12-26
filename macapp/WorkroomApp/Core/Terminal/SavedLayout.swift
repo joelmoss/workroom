@@ -631,9 +631,6 @@ struct WindowSession: Codable, Hashable, Sendable {
   /// (#1005). Authoritative over `Defaults[.workroomTabOrder]`, which holds one window's. Additive:
   /// an older build ignores it.
   var workroomTabOrder: [String]?
-  /// `AppStore.foldedFlatGroups` — which targets' flat tabs are folded behind their name.
-  /// Additive too.
-  var foldedFlatGroups: [String]?
 
   init(
     windowKey: String, frame: String? = nil, isKey: Bool = false,
@@ -641,11 +638,10 @@ struct WindowSession: Codable, Hashable, Sendable {
     workroomSplits: [LayoutNode<String>] = [], expandedTargets: [String]? = nil,
     unfoldedOpenTargets: [String]? = nil, foldedSelectedTarget: String? = nil,
     foldedOpenProjects: [String]? = nil, sidebarView: String? = nil, agentsTab: Bool? = nil,
-    workroomTabOrder: [String]? = nil, foldedFlatGroups: [String]? = nil
+    workroomTabOrder: [String]? = nil
   ) {
     self.agentsTab = agentsTab
     self.workroomTabOrder = workroomTabOrder
-    self.foldedFlatGroups = foldedFlatGroups
     self.windowKey = windowKey
     self.frame = frame
     self.isKey = isKey
@@ -836,9 +832,6 @@ extension WindowSession {
       String($0.prefix(SessionLimits.maxStringLength))
     }
     window.foldedOpenProjects = foldedOpenProjects.map { folded in
-      Array(Set(folded)).sorted().map { String($0.prefix(SessionLimits.maxStringLength)) }
-    }
-    window.foldedFlatGroups = foldedFlatGroups.map { folded in
       Array(Set(folded)).sorted().map { String($0.prefix(SessionLimits.maxStringLength)) }
     }
     window.sidebarView = sidebarView.map { String($0.prefix(SessionLimits.maxStringLength)) }

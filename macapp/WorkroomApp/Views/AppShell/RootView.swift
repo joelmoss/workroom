@@ -122,11 +122,6 @@ struct RootView: View {
       }
     }
     .frame(maxWidth: .infinity)
-    // Turned on, or with the flat tabs taking over: groups already left fold now. Not as the window
-    // opens, which brings back the folds it was saved with.
-    .onChange(of: store.tabGrouping.foldsIdleGroups) { _, folds in
-      if folds { store.foldIdleFlatGroups() }
-    }
   }
 
   /// The two-column `NavigationSplitView` core (sidebar + detail/inspector). The window chrome, modal

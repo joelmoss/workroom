@@ -2885,9 +2885,6 @@ final class TerminalPanes {
   /// Runs a split asked in a standalone terminal instead of splitting it: the tab to split, the
   /// edge, and the standalone terminal's target. Its window opens another beside it (ADR 0077).
   @ObservationIgnored var splitStandalone: ((TerminalTab.ID, PaneEdge, TerminalTarget.ID) -> Void)?
-  /// While a tab leaves one target for another of this window (`handOffTab`), which is selected once
-  /// the tab is there.
-  @ObservationIgnored private(set) var isHandingOffHere = false
 
   /// Lift `target`'s tabs out of this window WITHOUT ending a session or freeing a surface: the one
   /// removal that leaves the tabs alive, for another window to `adopt`. Fires `.tabsRemoved`, so this
@@ -2921,21 +2918,15 @@ final class TerminalPanes {
   /// Lift one live tab out of `target`, for `destination` in another window to `adopt`: a Quick
   /// Terminal pane moving into a workroom. As `handOff`, nothing ends and nothing is freed; the
   /// tab leaves as a close would (its split, focus, `.tabsRemoved`), so its last tab leaving empties
-  /// the target. Its session's metadata names `destination` from now on, for a reattach. `isHere`:
-  /// `destination` is another target of this window (`isHandingOffHere`).
+  /// the target. Its session's metadata names `destination` from now on, for a reattach.
   func handOffTab(
-    _ tabID: TerminalTab.ID, from target: TerminalTarget, to destination: TerminalTarget,
-    isHere: Bool = false
+    _ tabID: TerminalTab.ID, from target: TerminalTarget, to destination: TerminalTarget
   ) -> TargetHandOff? {
     guard let tab = record(tabID, in: target.id), !detachedTabIDs.contains(tabID) else {
       return nil
     }
     handingOffTo = destination.id
-    isHandingOffHere = isHere
-    defer {
-      handingOffTo = nil
-      isHandingOffHere = false
-    }
+    defer { handingOffTo = nil }
     let wasFocused = targets[target.id]?.state.focused == tabID
     let successor = closeSuccessor(of: tabID, for: target)
     if tab.isPreview { persist(tabID, for: target) }

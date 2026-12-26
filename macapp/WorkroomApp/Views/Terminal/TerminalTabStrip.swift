@@ -455,9 +455,9 @@ struct TerminalTabChip: View {
   /// A file tab whose file changed or went on disk (#897): changed puts a warning glyph in the
   /// dot's place; both say so in the tooltip.
   var disk: FileDocument.Disk? = nil
-  /// Where it lives, for the tooltip and VoiceOver, where the row holds other workrooms' tabs too
-  /// (#1005): what is drawn is the workroom's name before its tabs.
-  var context: OpenTabsTabContext? = nil
+  /// Drawn in two lines, its workroom's name above its title, where the row holds other workrooms'
+  /// tabs too (#1005). Nil draws the one line of a strip.
+  var twoLine: TwoLineTab? = nil
   /// The splits it is in, for VoiceOver, where a row draws more than one kind (#1005).
   var splitNote: String? = nil
   /// The most room the title takes, less where tabs crowd the title bar.
@@ -509,8 +509,9 @@ struct TerminalTabChip: View {
   /// budget on a clean build.
   private func chipAccessibilityLabel(_ title: String) -> String {
     var parts = [title]
-    if let context { parts.append(context.spoken) }
+    if let place = twoLine?.place { parts.append(place.spoken) }
     if let splitNote { parts.append(splitNote) }
+    parts += twoLine?.notes ?? []
     if isPoppedOut { parts.append(PoppedOutMark.label) }
     if hasUnsavedChanges { parts.append("Unsaved changes") }
     if let diskNote { parts.append(diskNote) }
@@ -538,7 +539,7 @@ struct TerminalTabChip: View {
     // Hovering the chip anywhere says it, not only over the unsaved dot (#896).
     let unsaved = hasUnsavedChanges ? ["Unsaved changes"] : []
     let disk = diskNote.map { [$0] } ?? []
-    let place = context.map { [$0.spoken] } ?? []
+    let place = (twoLine?.place).map { [$0.spoken] + (twoLine?.notes ?? []) } ?? []
     return ([tab.filePath ?? tab.content.fullTitle(title)] + place + unsaved + disk + statusLines)
       .joined(separator: "\n")
   }
@@ -554,223 +555,265 @@ struct TerminalTabChip: View {
     }
   }
 
-  var body: some View {
-    HStack(spacing: 6) {
-      // Inline-agent diagnosis available (issue #49): a ✦ badge that opens the diagnosis popover.
-      if codingAgentBadge {
-        Button(action: onCodingAgentTap) {
-          Image(systemName: "sparkles")
-            .font(.system(size: 10))
-            .foregroundStyle(tokens.accent)
-        }
-        .buttonStyle(.plain)
-        .help("Show the diagnosis for this command")
-        .accessibilityIdentifier("terminal.codingAgentBadge")
-        .accessibilityLabel("Diagnosis available")
+  /// The ✦ badge and the run command's state.
+  @ViewBuilder private var leadingMarks: some View {
+    // Inline-agent diagnosis available (issue #49): a ✦ badge that opens the diagnosis popover.
+    if codingAgentBadge {
+      Button(action: onCodingAgentTap) {
+        Image(systemName: "sparkles")
+          .font(.system(size: 10))
+          .foregroundStyle(tokens.accent)
       }
-      // Run state: green play while running, a warning spinner while stopping, dim play once it
-      // exits, and a red octagon if it failed (#79). Keep the slot stable across state changes.
-      if let runState {
-        RunStateIcon(state: runState)
-          // Purely visual: the chip's own `.accessibilityValue` below (not this glyph) is the
-          // XCUITest query handle for run state (#79) — the chip's explicit `.accessibilityLabel`
-          // (issue #141) makes it a single accessibility element, so this nested image's own
-          // label/identifier are unreachable regardless of `.accessibilityElement(children:)`
-          // policy (measured: `.contain` in either modifier position still didn't expose it).
-          .accessibilityHidden(true)
-      }
-      // A content tab gets a leading glyph so it reads as not-a-terminal at a glance (#66 diff, #59
-      // changeset). The symbol comes from `TabContent.glyph`, shared with the pane's own title bar
-      // (issue #150) so the two can't drift. A terminal falls back to the `terminal` symbol (as its
-      // sidebar row does) unless something more specific already leads the chip: the run tab's
-      // run-state icon, or a recognized tool's favicon below.
-      if let glyph = tab.content.glyph
-        ?? (runState == nil && tab.recognizedTool == nil ? "terminal" : nil)
-      {
-        // A file with unsaved changes (#896) shows a dot in the glyph's place. The glyph stays,
-        // hidden, to keep the slot's width: the title doesn't move when the dot comes or goes.
-        Image(systemName: glyph)
-          .font(.system(size: 9, weight: .semibold))
-          .foregroundStyle(tokens.fgMuted)
-          .opacity(hasUnsavedChanges || isChangedOnDisk ? 0 : 1)
-          .overlay {
-            // Changed on disk (#897) outranks the dot: it is the one that needs a choice.
-            if isChangedOnDisk {
-              Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(tokens.warning)
-                .help("Changed on disk")
-                .accessibilityIdentifier("tab.changedOnDisk")
-            } else if hasUnsavedChanges {
-              UnsavedDot()
-            }
-          }
-          .accessibilityHidden(true)
-      }
-      // A recognized CLI/TUI's real brand favicon (issue #141). `tab.recognizedTool` is nil for a
-      // content tab, an unrecognized command, or a registry entry whose logo hasn't been fetched yet
-      // — `ToolLogoRegistry` only vends entries with a bundled image, so this never renders a
-      // missing/broken asset. Dynamic (unlike the diff/file/changeset glyphs, which are fixed for the
-      // tab's life), same category of mid-session width change as the ✦ agent badge above — no
-      // special-casing needed, `TabWidthKey` already re-measures after layout.
-      if let tool = tab.recognizedTool {
-        Image(ToolLogoRegistry.assetName(for: tool.id))
-          .resizable()
-          .aspectRatio(contentMode: .fit)
-          .frame(width: 12, height: 12)
-          .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-          .help(tool.displayName)
-          .accessibilityHidden(true)
-      }
-      // Unread activity is marked by a leading accent dot (+ accent title) — a different visual
-      // primitive from the selected tab's neutral fill, so the two never read alike. A waiting or
-      // program's finished mark already says it, so the dot gives way to it; a shell command's ✓
-      // carries no notification, so it does not.
-      let markSaysIt =
-        tab.indicator == .blocked
-        || (tab.indicator == .done && tab.programStatus?.done?.exitCode == nil)
-      if hasActivity, !markSaysIt {
-        Circle()
-          .fill(tokens.accent)
-          .frame(width: 6, height: 6)
-          .accessibilityHidden(true)
-      }
-      // A waiting or finished program (#358) leads the title; the chip's value says which.
-      if tab.indicator == .blocked || tab.indicator == .done {
-        ProgramStatusGlyph(
-          mark: tab.indicator == .blocked ? .blocked : .done,
-          stale: tab.programStatus?.stale == true, size: 9
-        )
+      .buttonStyle(.plain)
+      .help("Show the diagnosis for this command")
+      .accessibilityIdentifier("terminal.codingAgentBadge")
+      .accessibilityLabel("Diagnosis available")
+    }
+    // Run state: green play while running, a warning spinner while stopping, dim play once it
+    // exits, and a red octagon if it failed (#79). Keep the slot stable across state changes.
+    if let runState {
+      RunStateIcon(state: runState)
+        // Purely visual: the chip's own `.accessibilityValue` below (not this glyph) is the
+        // XCUITest query handle for run state (#79) — the chip's explicit `.accessibilityLabel`
+        // (issue #141) makes it a single accessibility element, so this nested image's own
+        // label/identifier are unreachable regardless of `.accessibilityElement(children:)`
+        // policy (measured: `.contain` in either modifier position still didn't expose it).
         .accessibilityHidden(true)
-      }
-      // Popped out into its own window (issue #172): the mark leads the title.
-      if isPoppedOut {
-        PoppedOutMark(size: 9)
-      }
-      // The title is read in a leaf (`TabTitleReader`): a terminal's changes many times a second,
-      // and only this text re-renders for it, not the chip.
-      TabTitleReader(content: tab.content) { _ in
-        // A default title's folder is one size smaller than its program, on the same baseline.
-        TabTerminalTitle(title: tab.content.titleParts, folderFont: .subheadline)
-          .font(.callout)
-          .foregroundStyle(titleColors.program, titleColors.folder)
-          // A preview tab's name is italic until it's persisted (VS-Code semantics, #66).
-          .italic(tab.isPreview)
-          .lineLimit(1)
-          .truncationMode(.middle)
-          // Cap the title (~25 chars at `.callout`) so a long name (a file path, a shell-set
-          // terminal title) tail-truncates with an ellipsis instead of stretching the chip
-          // arbitrarily wide; the full title rides in the chip's `.help` tooltip below. A short
-          // title stays tight (leading alignment, Text sizes to its ideal width up to the cap).
-          .hugging(upTo: maxTitle)
-          // Cut to its new width at once as the tabs around it fold: animated, the text would open up
-          // around its "…". The chip's own move is still animated (its `geometryGroup`).
-          .transaction { $0.animation = nil }
-      }
-      // The Agents tab counts the coding agents waiting on the user (#754), read in its own leaf.
-      if tab.content.agentsState != nil {
-        AgentsNeedsYouBadge()
-      }
     }
-    .padding(.horizontal, 10)
-    // A fixed height, so the row is centred by construction whatever its tallest glyph is.
-    .frame(height: TabStripMetrics.chipHeight)
-    // It moves as one thing, its unanimated title with it.
-    .geometryGroup()
-    // The ✕ shows on hover only, over the title's trailing end: the chip keeps no room for it.
-    .tabHoverClose(isHovered: isHovered) {
-      TabCloseButton(action: onClose)
-        .withTabTitle(tab.content) { button, title in
-          button
-            .help("Close \(title)")
-            .accessibilityLabel("Close \(title)")
-            .accessibilityIdentifier("terminal.tabClose")
+  }
+
+  /// What the tab holds: a symbol for its kind of content, or a recognized program's logo.
+  @ViewBuilder private func programIcon(symbolSize: CGFloat, logoSide: CGFloat) -> some View {
+    // A content tab gets a leading glyph so it reads as not-a-terminal at a glance (#66 diff, #59
+    // changeset). The symbol comes from `TabContent.glyph`, shared with the pane's own title bar
+    // (issue #150) so the two can't drift. A terminal falls back to the `terminal` symbol (as its
+    // sidebar row does) unless something more specific already leads the chip: the run tab's
+    // run-state icon, or a recognized tool's favicon below. A two-line tab's icon has a place of its
+    // own, never empty.
+    if let glyph = tab.content.glyph
+      ?? ((runState == nil || twoLine != nil) && tab.recognizedTool == nil ? "terminal" : nil)
+    {
+      // A file with unsaved changes (#896) shows a dot in the glyph's place. The glyph stays,
+      // hidden, to keep the slot's width: the title doesn't move when the dot comes or goes.
+      Image(systemName: glyph)
+        .font(.system(size: symbolSize, weight: .semibold))
+        .foregroundStyle(tokens.fgMuted)
+        .opacity(hasUnsavedChanges || isChangedOnDisk ? 0 : 1)
+        .overlay {
+          // Changed on disk (#897) outranks the dot: it is the one that needs a choice.
+          if isChangedOnDisk {
+            Image(systemName: "exclamationmark.triangle.fill")
+              .font(.system(size: 9, weight: .semibold))
+              .foregroundStyle(tokens.warning)
+              .help("Changed on disk")
+              .accessibilityIdentifier("tab.changedOnDisk")
+          } else if hasUnsavedChanges {
+            UnsavedDot()
+          }
         }
+        .accessibilityHidden(true)
     }
-    // Every tab is a self-contained pill, rounded on all four corners — no tab bleeds into the panel
-    // (the focused pane isn't necessarily the one directly below the strip, e.g. a split). The active
-    // tab is filled with the terminal background (`bg`) so it stands distinct from the recessed strip;
-    // an idle tab has a faint wash over the `panel` bar, stronger under the pointer.
-    // Under Glass the window base already is `bg`, so the active tab takes the selected-tab wash
-    // (`ThemeFill.tab`, #725).
-    .background {
-      RoundedRectangle(cornerRadius: 6, style: .continuous)
-        .fill(ThemeFill.tab(active: isActive, hovered: isHovered))
-        // Fade the hover wash in/out instead of snapping it on.
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.12), value: isHovered)
+    // A recognized CLI/TUI's real brand favicon (issue #141). `tab.recognizedTool` is nil for a
+    // content tab, an unrecognized command, or a registry entry whose logo hasn't been fetched yet
+    // — `ToolLogoRegistry` only vends entries with a bundled image, so this never renders a
+    // missing/broken asset. Dynamic (unlike the diff/file/changeset glyphs, which are fixed for the
+    // tab's life), same category of mid-session width change as the ✦ agent badge above — no
+    // special-casing needed, `TabWidthKey` already re-measures after layout.
+    if let tool = tab.recognizedTool {
+      Image(ToolLogoRegistry.assetName(for: tool.id))
+        .resizable()
+        .aspectRatio(contentMode: .fit)
+        .frame(width: logoSide, height: logoSide)
+        // A two-line tab cuts it to its icon's shape itself.
+        .clipShape(RoundedRectangle(cornerRadius: twoLine == nil ? 3 : 0, style: .continuous))
+        .help(tool.displayName)
+        .accessibilityHidden(true)
     }
-    .background {
-      RoundedRectangle(cornerRadius: 6)
-        .fill(.thickMaterial)
-        .overlay(
-          RoundedRectangle(cornerRadius: 6)
-            .strokeBorder(tokens.border, lineWidth: 1)
-        )
-        .opacity(isDragging ? 1 : 0)
+  }
+
+  /// Unread, waiting or finished, and popped out: what leads the title.
+  @ViewBuilder private var statusMarks: some View {
+    // Unread activity is marked by a leading accent dot (+ accent title) — a different visual
+    // primitive from the selected tab's neutral fill, so the two never read alike. A waiting or
+    // program's finished mark already says it, so the dot gives way to it; a shell command's ✓
+    // carries no notification, so it does not.
+    let markSaysIt =
+      tab.indicator == .blocked
+      || (tab.indicator == .done && tab.programStatus?.done?.exitCode == nil)
+    if hasActivity, !markSaysIt {
+      Circle()
+        .fill(tokens.accent)
+        .frame(width: 6, height: 6)
+        .accessibilityHidden(true)
     }
-    // Measure the chip's natural width for the drag gap math.
-    .background {
-      GeometryReader { geo in
-        Color.clear.preference(key: TabWidthKey.self, value: [tab.id: geo.size.width])
+    // A waiting or finished program (#358) leads the title; the chip's value says which.
+    if tab.indicator == .blocked || tab.indicator == .done {
+      ProgramStatusGlyph(
+        mark: tab.indicator == .blocked ? .blocked : .done,
+        stale: tab.programStatus?.stale == true, size: 9
+      )
+      .accessibilityHidden(true)
+    }
+    // Popped out into its own window (issue #172): the mark leads the title.
+    if isPoppedOut {
+      PoppedOutMark(size: 9)
+    }
+  }
+
+  /// The title, a size smaller where another line is above it, and the Agents tab's count.
+  @ViewBuilder private var title: some View {
+    // The title is read in a leaf (`TabTitleReader`): a terminal's changes many times a second,
+    // and only this text re-renders for it, not the chip.
+    TabTitleReader(content: tab.content) { _ in
+      // A default title's folder is one size smaller than its program, on the same baseline.
+      TabTerminalTitle(
+        title: tab.content.titleParts, folderFont: twoLine == nil ? .subheadline : .caption
+      )
+      .font(twoLine == nil ? .callout : .subheadline)
+      .foregroundStyle(titleColors.program, titleColors.folder)
+      // A preview tab's name is italic until it's persisted (VS-Code semantics, #66).
+      .italic(tab.isPreview)
+      .lineLimit(1)
+      .truncationMode(.middle)
+      // Cap the title (~25 chars at `.callout`) so a long name (a file path, a shell-set
+      // terminal title) tail-truncates with an ellipsis instead of stretching the chip
+      // arbitrarily wide; the full title rides in the chip's `.help` tooltip below. A short
+      // title stays tight (leading alignment, Text sizes to its ideal width up to the cap).
+      .hugging(upTo: maxTitle)
+      // Cut to its new width at once as the tabs around it come and go: animated, the text would
+      // open up around its "…". The chip's own move is still animated (its `geometryGroup`).
+      .transaction { $0.animation = nil }
+    }
+    // The Agents tab counts the coding agents waiting on the user (#754), read in its own leaf.
+    if tab.content.agentsState != nil {
+      AgentsNeedsYouBadge()
+    }
+  }
+
+  /// All of it, in one line or two, at a fixed height, so the row is centred by construction whatever
+  /// its tallest glyph is.
+  @ViewBuilder private var face: some View {
+    if let twoLine {
+      TwoLineTabLayout(tab: twoLine, maxTitle: maxTitle) {
+        programIcon(symbolSize: twoLine.symbolSize, logoSide: twoLine.iconSide)
+      } title: {
+        HStack(spacing: 5) {
+          leadingMarks
+          statusMarks
+          title
+        }
       }
+    } else {
+      HStack(spacing: 6) {
+        leadingMarks
+        programIcon(symbolSize: 9, logoSide: 12)
+        statusMarks
+        title
+      }
+      .padding(.horizontal, 10)
+      .frame(height: TabStripMetrics.chipHeight)
     }
-    // Only the focused tab is outlined, in a stronger stroke (`fgDim`, not the `border` hairline) so
-    // it reads as clearly selected rather than washed out.
-    .overlay {
-      if isActive {
+  }
+
+  var body: some View {
+    face
+      // It moves as one thing, its unanimated title with it.
+      .geometryGroup()
+      // The ✕ shows on hover only, over the title's trailing end: the chip keeps no room for it.
+      .tabHoverClose(isHovered: isHovered) {
+        TabCloseButton(action: onClose)
+          .withTabTitle(tab.content) { button, title in
+            button
+              .help("Close \(title)")
+              .accessibilityLabel("Close \(title)")
+              .accessibilityIdentifier("terminal.tabClose")
+          }
+      }
+      // Every tab is a self-contained pill, rounded on all four corners — no tab bleeds into the panel
+      // (the focused pane isn't necessarily the one directly below the strip, e.g. a split). The active
+      // tab is filled with the terminal background (`bg`) so it stands distinct from the recessed strip;
+      // an idle tab has a faint wash over the `panel` bar, stronger under the pointer.
+      // Under Glass the window base already is `bg`, so the active tab takes the selected-tab wash
+      // (`ThemeFill.tab`, #725).
+      .background {
         RoundedRectangle(cornerRadius: 6, style: .continuous)
-          .strokeBorder(tokens.fgDim, lineWidth: 1)
+          .fill(ThemeFill.tab(active: isActive, hovered: isHovered))
+          // Fade the hover wash in/out instead of snapping it on.
+          .animation(reduceMotion ? nil : .easeInOut(duration: 0.12), value: isHovered)
       }
-    }
-    // A flowing underline along the chip's base while a command runs in this tab (issue #28).
-    // An overlay so it never changes the chip's measured width (the drag gap math reads that).
-    .overlay(alignment: .bottom) {
-      underline
-        .padding(.horizontal, 6)
-        .padding(.bottom, 1)
-    }
-    .contentShape(Rectangle())
-    // The full, untruncated name as a tooltip — so a tail-truncated chip still reveals it on hover.
-    // For a content tab the full name is its PATH (issue #136): the chip shows only the basename, so
-    // two `user.rb` tabs from different directories are otherwise indistinguishable without opening
-    // each one. The close button's own `.help` (inner) wins when the cursor is over the ✕. Program
-    // status lines follow (#358).
-    // The recognized tool's favicon (issue #141) is otherwise conveyed ONLY by a plain `Image` — a
-    // leaf `.accessibilityIdentifier` on the icon itself is silently unreachable (measured: an
-    // XCUITest querying it never found the element, even though the model-layer detection and the
-    // image asset both resolved correctly). Folded into the chip's own label instead, and the title
-    // stays in the label so VoiceOver still reads the tab's name. The three read the title in a
-    // leaf (`TabTitleReader`), so the chip's body does not re-run for every title change.
-    .withTabTitle(tab.content) { chip, title in
-      chip
-        .help(tooltip(title))
-        .accessibilityIdentifier("terminal.tab.\(tab.content.accessibilityKey ?? title)")
-        .accessibilityLabel(chipAccessibilityLabel(title))
-    }
-    .accessibilityAddTraits(isActive ? .isSelected : [])
-    // The ✦ badge is a real control that assistive technology could not reach at all: it is a nested
-    // `Button`, and the chip's own label above collapses the chip into a single element. Announcing
-    // it in the label (see `chipAccessibilityLabel`) makes it perceivable; this makes it OPERABLE,
-    // so VoiceOver can open the diagnosis without a mouse. The nested ✕ is swallowed the same way,
-    // and is hidden besides until the pointer is over the tab, so Close is an action here too.
-    .accessibilityActions {
-      if codingAgentBadge {
-        Button("Show diagnosis") { onCodingAgentTap() }
+      .background {
+        RoundedRectangle(cornerRadius: 6)
+          .fill(.thickMaterial)
+          .overlay(
+            RoundedRectangle(cornerRadius: 6)
+              .strokeBorder(tokens.border, lineWidth: 1)
+          )
+          .opacity(isDragging ? 1 : 0)
       }
-      Button("Close") { onClose() }
-    }
-    // The running state is otherwise conveyed ONLY by the flowing underline above — invisible to
-    // VoiceOver, and unassertable in XCUITest. `GhosttyActionDispatchUITests` reads this to prove
-    // `GHOSTTY_ACTION_PROGRESS_REPORT` (OSC 9;4) still reaches the tab model after an engine change.
-    // On the dedicated run tab (#79) this instead reports the run's own state — `running` / `stopped`
-    // / `failed` — since the chip's explicit `.accessibilityLabel` above (issue #141) makes the whole
-    // chip ONE accessibility element: no `.accessibilityElement(children:)` policy kept the nested
-    // run-state icon or the ✦ badge separately queryable once the chip has its own label (measured;
-    // `.contain` didn't help in either modifier position), so run state has to live on the chip's own
-    // value instead of a descendant's.
-    .accessibilityValue(runOrBusyAccessibilityValue)
-    .scaleEffect(isDragging ? 1.04 : 1)
-    .shadow(color: .black.opacity(isDragging ? 0.2 : 0), radius: isDragging ? 2.5 : 0, y: 1)
+      // Measure the chip's natural width for the drag gap math.
+      .background {
+        GeometryReader { geo in
+          Color.clear.preference(key: TabWidthKey.self, value: [tab.id: geo.size.width])
+        }
+      }
+      // Only the focused tab is outlined, in a stronger stroke (`fgDim`, not the `border` hairline) so
+      // it reads as clearly selected rather than washed out.
+      .overlay {
+        if isActive {
+          RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .strokeBorder(tokens.fgDim, lineWidth: 1)
+        }
+      }
+      // A flowing underline along the chip's base while a command runs in this tab (issue #28).
+      // An overlay so it never changes the chip's measured width (the drag gap math reads that).
+      .overlay(alignment: .bottom) {
+        underline
+          .padding(.leading, twoLine?.underlineStart ?? 6)
+          .padding(.trailing, 6)
+          .padding(.bottom, 1)
+      }
+      .contentShape(Rectangle())
+      // The full, untruncated name as a tooltip — so a tail-truncated chip still reveals it on hover.
+      // For a content tab the full name is its PATH (issue #136): the chip shows only the basename, so
+      // two `user.rb` tabs from different directories are otherwise indistinguishable without opening
+      // each one. The close button's own `.help` (inner) wins when the cursor is over the ✕. Program
+      // status lines follow (#358).
+      // The recognized tool's favicon (issue #141) is otherwise conveyed ONLY by a plain `Image` — a
+      // leaf `.accessibilityIdentifier` on the icon itself is silently unreachable (measured: an
+      // XCUITest querying it never found the element, even though the model-layer detection and the
+      // image asset both resolved correctly). Folded into the chip's own label instead, and the title
+      // stays in the label so VoiceOver still reads the tab's name. The three read the title in a
+      // leaf (`TabTitleReader`), so the chip's body does not re-run for every title change.
+      .withTabTitle(tab.content) { chip, title in
+        chip
+          .help(tooltip(title))
+          .accessibilityIdentifier("terminal.tab.\(tab.content.accessibilityKey ?? title)")
+          .accessibilityLabel(chipAccessibilityLabel(title))
+      }
+      .accessibilityAddTraits(isActive ? .isSelected : [])
+      // The ✦ badge is a real control that assistive technology could not reach at all: it is a nested
+      // `Button`, and the chip's own label above collapses the chip into a single element. Announcing
+      // it in the label (see `chipAccessibilityLabel`) makes it perceivable; this makes it OPERABLE,
+      // so VoiceOver can open the diagnosis without a mouse. The nested ✕ is swallowed the same way,
+      // and is hidden besides until the pointer is over the tab, so Close is an action here too.
+      .accessibilityActions {
+        if codingAgentBadge {
+          Button("Show diagnosis") { onCodingAgentTap() }
+        }
+        Button("Close") { onClose() }
+      }
+      // The running state is otherwise conveyed ONLY by the flowing underline above — invisible to
+      // VoiceOver, and unassertable in XCUITest. `GhosttyActionDispatchUITests` reads this to prove
+      // `GHOSTTY_ACTION_PROGRESS_REPORT` (OSC 9;4) still reaches the tab model after an engine change.
+      // On the dedicated run tab (#79) this instead reports the run's own state — `running` / `stopped`
+      // / `failed` — since the chip's explicit `.accessibilityLabel` above (issue #141) makes the whole
+      // chip ONE accessibility element: no `.accessibilityElement(children:)` policy kept the nested
+      // run-state icon or the ✦ badge separately queryable once the chip has its own label (measured;
+      // `.contain` didn't help in either modifier position), so run state has to live on the chip's own
+      // value instead of a descendant's.
+      .accessibilityValue(runOrBusyAccessibilityValue)
+      .scaleEffect(isDragging ? 1.04 : 1)
+      .shadow(color: .black.opacity(isDragging ? 0.2 : 0), radius: isDragging ? 2.5 : 0, y: 1)
   }
 }
 

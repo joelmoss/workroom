@@ -8,7 +8,7 @@ enum FlatTabSlot: Hashable {
 }
 
 extension TargetID {
-  /// Whether this target's flat tabs stand together after its name, which folds them away: every
+  /// Whether this target's flat tabs stand together, each with its name above the title: every
   /// target's but a standalone terminal, which is one tab, and a workroom with no name yet (#1005).
   var groupsFlatTabs: Bool {
     switch self {

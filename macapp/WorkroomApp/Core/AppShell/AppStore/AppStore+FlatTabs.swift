@@ -31,9 +31,9 @@ extension AppStore {
     return lifecycle.isCreationBlocking(target.id) ? .creating(target.id) : nil
   }
 
-  /// What each of `items`' targets is called before its tabs, as its grouped tab is: a workroom's
-  /// project and name, a root's project or a group's name. A standalone terminal's tab says nothing
-  /// more than its title.
+  /// What each of `items`' targets is called on its tabs, above their titles, as its grouped tab is:
+  /// a workroom's project and name, a root's project or a group's name. A standalone terminal's tab
+  /// says nothing more than its title.
   func flatTabContexts(_ items: [FlatTabItem]) -> [SidebarID: OpenTabsTabContext] {
     flatTabContexts(of: items.map { ($0.sid, $0.target) })
   }
@@ -52,8 +52,8 @@ extension AppStore {
     return names
   }
 
-  /// Which of `items` are split together or grouped after one name, for how the bar draws them and
-  /// what a move may do. A workroom being created has its placeholder alone.
+  /// Which of `items` are split together or are one target's, for what a move may do. A workroom
+  /// being created has its placeholder alone.
   func flatTabSplits(_ items: [FlatTabItem]) -> FlatTabSplits {
     var splits = FlatTabSplits()
     let workroomSplitOf = workroomSplitGroupIndices()
@@ -71,7 +71,6 @@ extension AppStore {
       splits.terminal[item.slot] = item.tabID.flatMap { terminalSplitOf[$0] }
       if item.tabID != nil, item.target.id.groupsFlatTabs {
         splits.group[item.slot] = item.target.id
-        if foldedFlatGroups.contains(item.target.id) { splits.folded.insert(item.target.id) }
       } else if item.target.id.isStandaloneTerminal {
         splits.standalone[item.slot] = item.target.id
       }
@@ -79,80 +78,10 @@ extension AppStore {
     return splits
   }
 
-  /// Folds target `id`'s tabs behind its name in the bar, or shows them again. Folded while
-  /// the window shows it, it stays so until the window next goes to it (`selectedTargetID`), as its
-  /// sidebar row does.
-  func toggleFlatGroup(_ id: TargetID) {
-    if foldedFlatGroups.remove(id) == nil { foldedFlatGroups.insert(id) }
-  }
-
-  /// A click on target `id`'s name in the bar: folds its tabs away, or, folded, shows them and goes to
-  /// the first.
-  func clickFlatGroup(_ id: TargetID) {
-    let wasFolded = foldedFlatGroups.contains(id)
-    // Going to a tab unfolds only a group that wasn't on screen.
-    toggleFlatGroup(id)
-    if wasFolded, let first = flatTabs().first(where: { $0.target.id == id }) {
-      selectFlatTab(first)
-    }
-  }
-
-  /// Folds target `id`'s flat tabs, if it has any here to fold, or has some coming: a remote
-  /// workroom's wait for its host.
-  func foldFlatGroup(_ id: TargetID) {
-    guard id.groupsFlatTabs,
-      terminals.tabCount(forTargetID: id) > 0 || deferredTargetSessions[id] != nil
-        || hostLayouts.fetching.contains(id)
-    else { return }
-    foldedFlatGroups.insert(id)
-  }
-
-  /// Folds group `id`, just made of terminals that aren't on screen, as Collapse workrooms and
-  /// groups you're not in folds any other: its panes never leave the screen to fold it.
-  func foldNewFlatGroup(_ id: TargetID) {
-    guard tabGrouping.collapsesIdleGroups, !targetsOnScreen.contains(id) else { return }
-    foldFlatGroup(id)
-  }
-
-  /// Folds every group with no panes on screen, for Collapse workrooms and groups you're not in as
-  /// it is turned on. From then on each folds as its panes leave (`followFlatGroupsOnScreen`), so one
-  /// opened by hand to look inside stays open until then.
-  func foldIdleFlatGroups() {
-    let shown = targetsOnScreen
-    for id in terminals.activeTargetIDs where !shown.contains(id) { foldFlatGroup(id) }
-  }
-
-  /// The targets whose panes the window shows: the one selected, and any side by side with it.
-  private var targetsOnScreen: Set<TargetID> {
-    guard let selected = selectedTargetID else { return [] }
-    return Set((visibleWorkroomSplit?.tabIDs ?? [selected]).compactMap(\.targetID))
-  }
-
-  /// With Collapse workrooms and groups you're not in on, folds the groups whose panes have left the
-  /// screen and unfolds those whose panes came onto it. Run after each change to the selection or to
-  /// the workroom splits, so one ending folds the workroom it takes away.
-  func followFlatGroupsOnScreen() {
-    let shown = targetsOnScreen
-    let before = lastTargetsOnScreen
-    guard shown != before else { return }
-    lastTargetsOnScreen = shown
-    guard tabGrouping.collapsesIdleGroups else { return }
-    for id in before.subtracting(shown) { foldFlatGroup(id) }
-    foldedFlatGroups.subtract(shown.subtracting(before))
-  }
-
-  /// Goes to the terminal of target `id` that has waited longest in this window. Those are the ones
-  /// its name in the bar counts; the target's terminals in another window are not (`showWaiting(
-  /// inSectionTarget:)` takes in every window's).
-  func showWaiting(inFlatGroup id: TargetID) {
-    guard let tab = terminals.blockedTabs(forTargetID: id).first?.tab else { return }
-    revealTerminal(tab, inTarget: id)
-  }
-
-  /// What `target` is called where an action on its tabs has to say whose they are: the name before
-  /// its flat tabs. Nil with grouped tabs, whose strips hold one target's, and for a standalone
-  /// terminal, which has no name before it. Every tab's menu asks, each time the tab is drawn, so it
-  /// reads no other target.
+  /// What `target` is called where an action on its tabs has to say whose they are: the name on its
+  /// flat tabs. Nil with grouped tabs, whose strips hold one target's, and for a standalone
+  /// terminal, whose tab has none. Every tab's menu asks, each time the tab is drawn, so it reads no
+  /// other target.
   func tabScopeName(for target: TerminalTarget) -> String? {
     guard showsFlatTabs, let sid = target.id.sidebarID else { return nil }
     return flatTabContexts(of: [(sid, target)])[sid]?.spoken
@@ -170,24 +99,21 @@ extension AppStore {
     return shown
   }
 
-  /// Whose flat tab, or name, is under `screenPoint`; nil for one scrolled out of sight there.
+  /// Whose flat tab is under `screenPoint`; nil for one scrolled out of sight there.
   func flatTabTarget(at screenPoint: CGPoint) -> SidebarID? {
     guard showsFlatTabs, let run = flatTabRun, let window = run.window else { return nil }
     let row = window.convertToScreen(run.convert(run.bounds, to: nil))
     let point = CGPoint(x: screenPoint.x - row.minX, y: row.maxY - screenPoint.y)
     let shown = flatTabsShown
     guard (shown.minX...shown.maxX).contains(point.x),
-      let cell = flatTabFrames.first(where: { $0.value.contains(point) })?.key
+      let slot = flatTabFrames.first(where: { $0.value.contains(point) })?.key
     else { return nil }
-    switch cell {
-    case .group(let id): return sidebarID(for: id)
-    case .tab(let slot): return flatTabs().first { $0.slot == slot }?.sid
-    }
+    return flatTabOwner(slot)
   }
 
   /// Where a terminal dragged from anywhere but the flat tabs themselves can be let go among them, in
-  /// `window`: before or after a group's tab, on a group's name or a standalone terminal's tab, or in
-  /// the space round them. Only on what shows of the row: tabs scrolled out of sight take nothing.
+  /// `window`: before or after a group's tab, on a standalone terminal's, or in the space round them.
+  /// Only on what shows of the row: tabs scrolled out of sight take nothing.
   func flatTabDropZones(in window: NSWindow) -> [TerminalDragSession.Zone] {
     guard showsFlatTabs, let run = flatTabRun, run.window === window else { return [] }
     let row = window.convertToScreen(run.convert(run.bounds, to: nil))
@@ -203,27 +129,21 @@ extension AppStore {
     var zones: [TerminalDragSession.Zone] = []
     var targets: [(sid: SidebarID, rect: CGRect)] = []
     for item in flatTabs() {
-      let groups = item.target.id.groupsFlatTabs
-      let isFirst = targets.last?.sid != item.sid
-      let cells: [FlatTabCell] =
-        groups && isFirst ? [.group(item.target.id), .tab(item.slot)] : [.tab(item.slot)]
-      for cell in cells {
-        guard let frame = flatTabFrames[cell] else { continue }
-        if let last = targets.last, last.sid == item.sid {
-          targets[targets.count - 1].rect = last.rect.union(frame)
-        } else {
-          targets.append((item.sid, frame))
-        }
-        guard let rect = visible(frame) else { continue }
-        if groups, case .tab(.tab(let tab)) = cell {
-          zones.append(
-            .init(
-              zone: .tab(tab, in: item.sid, after: false), rect: rect, isPaneTab: true,
-              isFlatTab: true))
-        } else {
-          zones.append(
-            .init(zone: .target(item.sid), rect: rect, isTitleBarTab: true, isFlatTab: true))
-        }
+      guard let frame = flatTabFrames[item.slot] else { continue }
+      if let last = targets.last, last.sid == item.sid {
+        targets[targets.count - 1].rect = last.rect.union(frame)
+      } else {
+        targets.append((item.sid, frame))
+      }
+      guard let rect = visible(frame) else { continue }
+      if item.target.id.groupsFlatTabs, let tab = item.tabID {
+        zones.append(
+          .init(
+            zone: .tab(tab, in: item.sid, after: false), rect: rect, isPaneTab: true,
+            isFlatTab: true))
+      } else {
+        zones.append(
+          .init(zone: .target(item.sid), rect: rect, isTitleBarTab: true, isFlatTab: true))
       }
     }
     // Those out of sight past the end count as at the window's edge, so that one let go over the
@@ -285,8 +205,8 @@ extension AppStore {
     arrangeFlatTabs(reorder.order(toIndex: index, of: slot))
   }
 
-  /// Move a flat tab, or a target's group of them by its name, one place along the bar, as
-  /// VoiceOver's Move Left and Move Right do.
+  /// Move a flat tab, or all of a target's, one place along the bar, as VoiceOver's Move Left and
+  /// Move Right do.
   func stepFlatTab(_ cell: FlatTabCell, forward: Bool) {
     guard let order = reorder(cell, in: flatTabs())?.order(steppingForward: forward) else { return }
     arrangeFlatTabs(order)
@@ -316,7 +236,7 @@ extension AppStore {
     for (target, tabs) in tabs { terminals.arrangeTabs(tabs, forTargetID: target) }
   }
 
-  /// Whether `cell`, flat tab `item` or the group it leads, can go to `landing`, by the rules of
+  /// Whether `cell`, flat tab `item` or the group it is all of, can go to `landing`, by the rules of
   /// every terminal drag (`terminalDrop`): a file's tab or a run command's stays in its workroom, and
   /// a workroom joins nothing.
   func canLandFlatTab(
@@ -328,7 +248,7 @@ extension AppStore {
     return terminalDrop(source, on: zone) != nil
   }
 
-  /// Moves the terminals of `cell`, flat tab `item` or the group it leads, to `landing`: into a
+  /// Moves the terminals of `cell`, flat tab `item` or the group it is all of, to `landing`: into a
   /// group, out on their own, or, on a standalone terminal's tab, into a group the user names.
   /// Whether they went.
   @discardableResult

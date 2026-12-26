@@ -264,7 +264,6 @@ final class DetachedPaneEnvironmentTests: XCTestCase {
     "TitleBarButtons",
     // The same bar with flat tabs on (#1005), which only `RootView` shows.
     "FlatTabBar", "FlatTabChip", "CreatingFlatTab", "FlatWaitingTab", "FlatTabWorkroomItems",
-    "FlatGroupChip",
     // The workroom menu of the tab chip, split title bar, sidebar row and inspector header.
     "WorkroomMenuAdapter",
     // The sidebar and activity bar.

@@ -396,8 +396,8 @@ final class TerminalDragSession {
 extension AppStore: PaneDropZoneHost {}
 
 extension AppStore {
-  /// The target that `source`, dragged from the flat tabs, is all of, as a grouped tab is: a group's
-  /// by its name, or a standalone terminal's with nothing opened beside it.
+  /// The target that `source`, dragged from the flat tabs, is all of, as a grouped tab is: a
+  /// standalone terminal's with nothing opened beside it.
   func wholeFlatTab(_ source: TerminalDragSource) -> SidebarID? {
     switch source {
     case .entry(let sid): return sid
