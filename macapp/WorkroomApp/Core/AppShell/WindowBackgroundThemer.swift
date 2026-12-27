@@ -159,24 +159,24 @@ struct WindowBackgroundThemer: NSViewRepresentable {
       window.styleMask.insert(.fullSizeContentView)
     }
     if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
-    // No title text in the bar — the leading/trailing title-bar accessories (the unified toolbar) and
-    // the workroom tabs carry the chrome; an app-name title would just clutter the row. Set here (not
-    // via SwiftUI `.toolbar(removing: .title)`) because SwiftUI no longer manages this window's
-    // toolbar — see the empty AppKit toolbar below. `.navigationTitle` still re-asserts a visible title
-    // on some updates, so `AppStore.attachWindow`'s `didUpdate` re-hide lock backstops this.
+    // No title text in the bar: our own bar carries the chrome, and an app-name title would just
+    // clutter the row. Set here (not via SwiftUI `.toolbar(removing: .title)`) because the toolbar
+    // is hidden below. `.navigationTitle` still re-asserts a visible title on some updates, so
+    // `AppStore.attachWindow`'s `didUpdate` re-hide lock backstops this.
     if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
-    // Kill the window toolbar. The custom bar and its height are `TitlebarAccessoryHost`'s; the toolbar
-    // is NOT needed for either. We must remove it because `NavigationSplitView` (in RootView) auto-injects a
-    // sidebar-toggle toolbar item even with the sidebar column forced `.detailOnly`, and that single
-    // item is poison two ways: (a) it renders as a stray `»` "more toolbar items" overflow popup in
-    // the title bar, and (b) it keeps SwiftUI's `AppKitToolbarItem.updateMenuFormRepresentation` alive
-    // — recomputed on every layout pass, it bridges an NSAttributedString attributes dict into
+    // Kill the window toolbar. The custom bar and its height are `TitlebarAccessoryHost`'s; the
+    // toolbar is NOT needed for either. We must remove it because `NavigationSplitView` (in
+    // `RootView`) auto-injects a sidebar-toggle toolbar item even with the sidebar column forced
+    // `.detailOnly`, and that single item is poison two ways: (a) it renders as a stray `»` "more
+    // toolbar items" overflow popup in the title bar, and (b) it keeps SwiftUI's
+    // `AppKitToolbarItem.updateMenuFormRepresentation` alive — recomputed on every layout pass, it
+    // bridges an NSAttributedString attributes dict into
     // `swift_dynamicCast` → `_dyld_find_foreign_type_protocol_conformance` (a linear scan of every
     // loaded Mach-O image; this app links many: GhosttyKit, libgit2,
     // Sparkle), stacking up to the ≥2s macOS-26 AppHangs. SwiftUI OWNS this toolbar and
     // re-injects the toggle, so `.toolbar(removing: .sidebarToggle)` is a no-op — we strip it in AppKit
     // instead, on every apply, and hide the bar so the `»` never shows. Our own sidebar toggle lives in
-    // the `.left` accessory (`LeadingTitlebarBar`).
+    // our bar (`LeadingTitlebarBar`).
     if window.toolbar?.isVisible == true { window.toolbar?.isVisible = false }
     // `.none` separator so no hairline rule appears under the bar when the terminal scrolls.
     if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }

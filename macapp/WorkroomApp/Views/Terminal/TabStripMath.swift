@@ -223,6 +223,10 @@ enum TabStripMetrics {
   /// the pointer. The most keeps a few tabs from stretching across a wide window.
   static let flatTabWidths: ClosedRange<CGFloat> = 100...220
 
+  /// The corners of the title bar's tabs, a tab per workroom's and flat ones' alike: rounder than a
+  /// pane tab's.
+  static let titleBarTabRadius: CGFloat = 10
+
   /// A pane tab's height. Fixed, so the row is centred by construction whatever its tallest glyph:
   /// it used to come from the row plus 6pt above and below, about 27pt with the ✕ in the row.
   static let chipHeight: CGFloat = 24

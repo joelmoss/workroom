@@ -3,6 +3,7 @@ import Defaults
 import DesignSystem
 import SwiftUI
 import WorkroomDomain
+import WorkroomVCS
 
 extension Transaction {
   /// Set on the update that shows or hides the title-bar tabs (`showTitleBarTabs`), so the tab
@@ -197,7 +198,7 @@ struct WorkroomTabBar: View {
           if store.incomingQuickTerminalPane == tab.sid
             || store.incomingPaneDrop == .target(tab.sid)
           {
-            DropAccent(cornerRadius: Radius.s)
+            DropAccent(cornerRadius: TabStripMetrics.titleBarTabRadius)
           }
         }
         // A pane let go in the empty space beside this tab becomes a standalone terminal there:
@@ -598,6 +599,15 @@ private struct WorkroomTabChip: View {
   private var workroomName: String? { presentation.workroomName }
   /// The full, untruncated rendered title, for the tooltip (as `TerminalTabChip.help(tab.title)`).
   private var fullTitle: String { presentation.fullTitle }
+  private var status: WorkroomStatus { vcsStatus.workroomStatuses[sid] ?? .unresolved }
+  /// The title, the path, and the repository's status, which the glyph shows only in trouble.
+  private var tooltip: String {
+    var lines = [fullTitle, target.path]
+    if status != .unresolved, let said = VCSStatusPresentation.dot(status)?.accessibility {
+      lines.append(said.prefix(1).uppercased() + said.dropFirst())
+    }
+    return lines.joined(separator: "\n")
+  }
   /// The name Close asks about, for the right-click menu and the hover ✕.
   private var closeName: String? { presentation.closeName }
   private var hasActivity: Bool { marks.hasUnread }
@@ -617,7 +627,7 @@ private struct WorkroomTabChip: View {
       // The full, untruncated title (mirrors `TerminalTabChip.help(tab.title)`) plus the path on a
       // second line — genuinely useful on its own (two same-named workrooms across projects stay
       // distinct), and reads cleanly stacked under the title in a tooltip.
-      .help("\(fullTitle)\n\(target.path)")
+      .help(tooltip)
       // The workroom's right-click menu, shared with the split group title bar (issue #112). The tab
       // keeps "Close" (whole-workroom close), so `closeName` is non-nil: a root chip shows Close
       // only, a workroom chip shows the full set — same as before the extraction. A create's chip has
@@ -648,12 +658,10 @@ private struct WorkroomTabChip: View {
     // baseline, via the inner `.firstTextBaseline` group below.
     HStack(spacing: 6) {
       // Leading glyph: a house marks a project root, a cube an isolated workroom — set before the name.
-      // Its tint carries the VCS dirty signal (orange) in place of a separate status dot.
+      // Its tint says when the repository is in trouble.
       Image(systemName: glyph)
         .font(.system(size: 10))
-        .foregroundStyle(
-          VCSStatusPresentation.iconTint(vcsStatus.workroomStatuses[sid] ?? .unresolved, tokens)
-        )
+        .foregroundStyle(VCSStatusPresentation.tabIconTint(status, tokens))
         .help(isRoot ? "" : target.hostTooltip)
       if let reason = target.terminalUnavailability {
         WarningGlyph()
@@ -690,7 +698,6 @@ private struct WorkroomTabChip: View {
       .frame(maxWidth: TabStripMetrics.maxChipTitle, alignment: .leading)
       // A file in it has unsaved changes (#898): the file tabs' dot, after the name.
       if marks.unsavedFiles > 0 { UnsavedDot(files: marks.unsavedFiles) }
-      // VCS dirty status is carried by the leading house/cube tint above (no separate dot here).
       // Run-command dot (issue #7), trailing-most: green play while running; a red octagon if the
       // last run FAILED (#79 — distinct glyph, not just a red tint, for colourblind safety); hidden
       // once it has a run tab but is cleanly stopped.
@@ -719,16 +726,16 @@ private struct WorkroomTabChip: View {
       // material lift sits behind it. Under Glass the window base already is `bg`, so the selected
       // chip takes the selected-tab wash instead (`ThemeFill.tab`, #725).
       .background {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
+        RoundedRectangle(cornerRadius: TabStripMetrics.titleBarTabRadius, style: .continuous)
           .fill(ThemeFill.tab(active: isActive, hovered: isHovered))
           .animation(reduceMotion ? nil : .easeInOut(duration: 0.12), value: isHovered)
       }
       // A solid lifted chip while dragging.
       .background {
-        RoundedRectangle(cornerRadius: 6)
+        RoundedRectangle(cornerRadius: TabStripMetrics.titleBarTabRadius, style: .continuous)
           .fill(.thickMaterial)
           .overlay(
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: TabStripMetrics.titleBarTabRadius, style: .continuous)
               .strokeBorder(tokens.border, lineWidth: 1)
           )
           .opacity(isDragging ? 1 : 0)
@@ -737,7 +744,7 @@ private struct WorkroomTabChip: View {
       // reads as clearly selected. Mirrors the terminal tab chips.
       .overlay {
         if isActive {
-          RoundedRectangle(cornerRadius: 6, style: .continuous)
+          RoundedRectangle(cornerRadius: TabStripMetrics.titleBarTabRadius, style: .continuous)
             .strokeBorder(tokens.fgDim, lineWidth: 1)
         }
       }
@@ -754,7 +761,8 @@ private struct WorkroomTabChip: View {
           case .done, .none: EmptyView()
           }
         }
-        .padding(.horizontal, 6)
+        // Clear of the rounded corners.
+        .padding(.horizontal, TabStripMetrics.titleBarTabRadius)
         .padding(.bottom, 1)
       }
       // The pill (fill + border) is the interactive shape; the margin added below stays dead gap space.

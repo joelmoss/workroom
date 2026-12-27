@@ -1085,8 +1085,6 @@ final class FlatTabsTests: XCTestCase {
     store.newStandaloneTerminal()
     let alone = try XCTUnwrap(store.selectedTargetID)
     let tab = try XCTUnwrap(focused(store))
-    XCTAssertEqual(store.wholeFlatTab(.entry(one)), one)
-    XCTAssertEqual(OpenRowLift.item(for: .entry(one), from: .flatTabs), .workroom(one))
     XCTAssertEqual(store.wholeFlatTab(.terminal(tab, of: alone)), alone)
     XCTAssertNil(store.wholeFlatTab(.terminal(a1, of: one)))
     _ = store.terminals.addTab(for: try target(alone, in: store))

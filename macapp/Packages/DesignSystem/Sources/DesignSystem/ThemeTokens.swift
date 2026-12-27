@@ -44,8 +44,12 @@ public struct ThemeTokens: Sendable {
   public let border: Color  // fg @ 0.12 — hairline dividers
   public let hover: Color  // fg @ 0.06 — hover wash
   public let tabHover: Color  // fg @ 0.10 — a tab under the pointer
-  // fg @ 0.16 — selected tab fill: distinctly stronger than hover/surface
+  // fg @ `tabActiveAlpha` — selected tab fill: distinctly stronger than hover/surface
   public let tabActive: Color
+  private static let tabActiveAlpha: CGFloat = 0.16
+  /// The line after an idle tab: stronger than `border`, which is too faint to say on its own where
+  /// a tab ends.
+  public let tabDivider: Color  // fg @ 0.25
   /// The workroom's name above a tab's title, quieter than the title yet readable on a tab at rest or
   /// selected: the faintest `fg` from 0.65 up that clears 4.5:1 on both `tabGrounds`.
   public let tabPlace: Color
@@ -165,7 +169,8 @@ public struct ThemeTokens: Sendable {
     border = Color(nsColor: fgColor.withAlphaComponent(0.12))
     hover = Color(nsColor: fgColor.withAlphaComponent(0.06))
     tabHover = Color(nsColor: fgColor.withAlphaComponent(0.10))
-    tabActive = Color(nsColor: fgColor.withAlphaComponent(0.16))
+    tabActive = Color(nsColor: fgColor.withAlphaComponent(Self.tabActiveAlpha))
+    tabDivider = Color(nsColor: fgColor.withAlphaComponent(0.25))
     let placeAlpha = Self.tabPlaceAlpha(bg: bgColor, panel: panelColor, fg: fgColor)
     tabPlace = Color(nsColor: fgColor.withAlphaComponent(placeAlpha))
     let washedAlpha = Self.tabPlaceAlpha(
@@ -338,7 +343,7 @@ public struct ThemeTokens: Sendable {
   {
     guard washed else { return [bg, panel] }
     let fg = fg.usingColorSpace(.sRGB) ?? fg
-    return [panel.usingColorSpace(.sRGB)?.blended(withFraction: 0.16, of: fg) ?? panel]
+    return [panel.usingColorSpace(.sRGB)?.blended(withFraction: tabActiveAlpha, of: fg) ?? panel]
   }
 
   /// The alpha of `tabPlace`, or of `tabPlaceWashed`.

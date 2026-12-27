@@ -20,11 +20,17 @@ extension VCSStatusPresentation.Semantic {
 }
 
 extension VCSStatusPresentation {
-  /// Tint for a leading identity glyph (the sidebar/tab house or workroom cube) that now carries the
+  /// Tint for a leading identity glyph (the sidebar's house or workroom cube) that now carries the
   /// dirty/conflict signal in place of a separate status dot: orange when dirty, red on conflict,
   /// otherwise the default `.secondary` (clean/unknown read as no change).
   @MainActor static func iconTint(_ s: WorkroomStatus, _ tokens: ThemeTokens) -> Color {
     dot(s)?.semantic.color(tokens) ?? tokens.fgMuted
+  }
+
+  /// `iconTint` for a title-bar tab, which shows a repository in trouble but not one with
+  /// uncommitted changes: those are ordinary, and on most tabs.
+  @MainActor static func tabIconTint(_ s: WorkroomStatus, _ tokens: ThemeTokens) -> Color {
+    dot(s)?.semantic == .dirty ? tokens.fgMuted : iconTint(s, tokens)
   }
 }
 

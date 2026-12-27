@@ -37,17 +37,13 @@ struct WindowMovableController: NSViewRepresentable {
   }
 }
 
-/// The single unified title-bar toolbar, split into a leading and a trailing half hosted as
-/// `NSTitlebarAccessoryViewController`s (see `TitlebarAccessory`). They sit in the window's *one*
-/// title-bar row — the leading half right after the traffic lights, the trailing half at the
-/// window's true trailing edge — so together they span the full width with the draggable title-bar
-/// gap between them.
-///
-/// Why accessories rather than `.toolbar`: SwiftUI's `.toolbar` placement is column-scoped in a
-/// `NavigationSplitView` (`.primaryAction` docks to a column, not the window edge), and `.toolbar`
-/// items render with the framework's own chrome. Hosting plain SwiftUI `HStack`s in title-bar
-/// accessories instead gives every control one shared `.borderless` style and exact placement,
-/// independent of the split's columns.
+// The title bar's leading and trailing controls, either side of its tabs in one bar
+// (`RootView.accessoryBarContent`), which `TitlebarAccessoryHost` puts in the window's title bar.
+//
+// Why not `.toolbar`: SwiftUI's placement is column-scoped in a `NavigationSplitView`
+// (`.primaryAction` docks to a column, not the window edge), and its items render with the
+// framework's own chrome. Plain SwiftUI views give every control one shared style and exact
+// placement, independent of the split's columns.
 
 /// A hairline group separator shared by the title-bar bars.
 struct TitlebarDivider: View {

@@ -81,17 +81,16 @@ extension OpenRowLift {
     }
   }
 
-  /// The Open row `source`'s drag from `surface` stands for: a pane's tab (a strip's tab or a
-  /// pane's title bar) is its tab row, a title-bar tab or a name among the flat tabs its workroom's
-  /// row. Nil for any other.
+  /// The Open row `source`'s drag from `surface` stands for: a pane's tab (a strip's tab, a pane's
+  /// title bar or a flat tab) is its tab row, a grouped title-bar tab its workroom's row. Nil for
+  /// any other.
   nonisolated static func item(
     for source: TerminalDragSource, from surface: TerminalDragSession.Surface
   ) -> OpenTabsItem? {
     switch (source, surface) {
     case (.terminal(let tab, let owner), .paneTabs), (.terminal(let tab, let owner), .flatTabs):
       return .tab(tab, in: owner)
-    case (.entry(let sid), .titleBar), (.entry(let sid), .groupTitleBar),
-      (.entry(let sid), .flatTabs):
+    case (.entry(let sid), .titleBar), (.entry(let sid), .groupTitleBar):
       return .workroom(sid)
     default: return nil
     }

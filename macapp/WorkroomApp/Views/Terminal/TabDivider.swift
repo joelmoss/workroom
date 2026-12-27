@@ -18,8 +18,7 @@ private struct TabDividerLine: View {
 
   var body: some View {
     Rectangle()
-      // Stronger than `tokens.border`, which is too faint to say on its own where a tab ends.
-      .fill(tokens.fg.opacity(0.25))
+      .fill(tokens.tabDivider)
       .frame(width: 1, height: 20)
       .allowsHitTesting(false)
       .accessibilityHidden(true)

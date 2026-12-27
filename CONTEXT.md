@@ -81,7 +81,7 @@ An image a terminal program displays inside a **pane**, with or without a file p
 The text of one file open in one workroom, shared by every file tab, split and window showing that file. Typing changes the buffer; saving writes it to the file.
 
 **Dirty**:
-A buffer whose text differs from what it last loaded or saved. Its file tabs show a dot in place of the file icon.
+A buffer whose text differs from what it last loaded or saved. Its file tabs show a dot in place of the file icon, or at the right of a flat tab.
 _Avoid_: Modified, unsaved file (the file on disk is unchanged; the buffer is what differs)
 
 **Backup**:
