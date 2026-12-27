@@ -180,11 +180,10 @@ struct WindowBackgroundThemer: NSViewRepresentable {
     if window.toolbar?.isVisible == true { window.toolbar?.isVisible = false }
     // `.none` separator so no hairline rule appears under the bar when the terminal scrolls.
     if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
-    // We no longer hand-position the traffic lights. Manually moving the standard window
-    // buttons into our 38pt bar fought AppKit (it re-lays them to the standard row on every layout
-    // change — opening the first terminal, resize, fullscreen — so they shifted, and re-centering on
-    // every update jittered). The lights now sit at AppKit's natural position, stable. `RootView`'s
-    // bar content is inset to clear them (`WorkroomTitlebar.trafficLightInset`).
+    // The traffic lights are `TitlebarAccessoryHost`'s to place. AppKit puts them back in its own
+    // row on every layout change (opening the first terminal, resize, full screen), so moving them
+    // from here, on an update after it, made them jitter. `RootView`'s bar content is inset to
+    // clear them (`WorkroomTitlebar.trafficLightInset`).
   }
 }
 
@@ -210,4 +209,8 @@ extension NSWindow {
   /// The title bar's own view (`NSTitlebarView`), the row the traffic lights sit in: the close
   /// button's parent.
   @MainActor var titlebarView: NSView? { standardWindowButton(.closeButton)?.superview }
+
+  @MainActor var trafficLights: [NSButton] {
+    [.closeButton, .miniaturizeButton, .zoomButton].compactMap { standardWindowButton($0) }
+  }
 }

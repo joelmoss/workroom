@@ -325,6 +325,41 @@ final class FlatTabsUITests: XCTestCase {
     shoot(app, "groups-named")
   }
 
+  /// The traffic lights, the bar's buttons and the tabs are centred on one line, in both layouts.
+  /// AppKit puts the lights back in its own row as it lays the window out, so also after a resize.
+  func testEverythingInTheTitleBarIsOnOneLine() {
+    for flat in [true, false] {
+      let app = launch(flat: flat, frame: "{{100, 80}, {1200, 700}}")
+      let window = app.windows.firstMatch
+      let tab =
+        flat
+        ? tabs(app).firstMatch
+        : app.descendants(matching: .any).matching(
+          NSPredicate(format: "identifier BEGINSWITH 'workroom.tab.'")
+        ).firstMatch
+      XCTAssertTrue(tab.waitForExistence(timeout: 10))
+      func check(_ when: String) {
+        for part in [
+          window.buttons[XCUIIdentifierCloseWindow].firstMatch,
+          window.buttons[XCUIIdentifierMinimizeWindow].firstMatch,
+          window.buttons[XCUIIdentifierFullScreenWindow].firstMatch,
+          element(app, "toolbar.toggleSidebar"), element(app, "TitleBar.NewTerminal"),
+        ] {
+          XCTAssertEqual(
+            part.frame.midY, tab.frame.midY, accuracy: 0.6, "flat \(flat), \(when): \(part)")
+        }
+      }
+      check("at launch")
+      let before = window.frame.size
+      let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+        .withOffset(CGVector(dx: -1, dy: -1))
+      corner.click(forDuration: 0.3, thenDragTo: corner.withOffset(CGVector(dx: -150, dy: -80)))
+      XCTAssertNotEqual(window.frame.size, before, "resized")
+      check("resized")
+      app.terminate()
+    }
+  }
+
   /// The bar is taller than the system's title bar, which answers a double-click only in its own
   /// height: one just above the bar's bottom edge zooms the window too.
   func testADoubleClickLowInTheTitleBarZoomsTheWindow() {

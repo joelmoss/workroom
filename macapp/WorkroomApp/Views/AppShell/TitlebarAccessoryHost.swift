@@ -9,8 +9,8 @@ import SwiftUI
 /// The bar may be taller than the system's title bar (`height`). AppKit clamps a `.left` accessory to
 /// the traffic lights' own row, and a toolbar, which would make that row taller, is ruled out
 /// (`WindowBackgroundThemer`). So an empty `.bottom` accessory grows the title bar under that row, and
-/// the bar is a subview of the title bar's view, over both. The traffic lights stay where AppKit puts
-/// them, in the top row.
+/// the bar is a subview of the title bar's view, over both. AppKit keeps the traffic lights in its
+/// own row, so they are moved to the line the bar's content is on (`alignTrafficLights`).
 ///
 /// We keep a single `NSHostingController` and refresh its `rootView` each SwiftUI update so
 /// environment/bindings stay live; it is installed once per window. The hosted tree is a SwiftUI root
@@ -18,16 +18,20 @@ import SwiftUI
 struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
   /// The bar's height. The system's own is the least it can be.
   private let height: CGFloat
+  /// The room at the bar's top that its content isn't centred in.
+  private let topInset: CGFloat
   private let content: Content
 
-  init(height: CGFloat, @ViewBuilder content: () -> Content) {
+  init(height: CGFloat, topInset: CGFloat, @ViewBuilder content: () -> Content) {
     self.height = height
+    self.topInset = topInset
     self.content = content()
   }
 
   func makeNSView(context: Context) -> NSView {
     let probe = NSView(frame: .zero)
     context.coordinator.height = height
+    context.coordinator.topInset = topInset
     context.coordinator.hosting.rootView = content.hostedRoot(
       glass: context.environment.glassAppearance)
     DispatchQueue.main.async { [weak probe] in context.coordinator.install(on: probe?.window) }
@@ -38,7 +42,7 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
     context.coordinator.hosting.rootView = content.hostedRoot(
       glass: context.environment.glassAppearance)
     context.coordinator.install(on: nsView.window)
-    context.coordinator.setHeight(height)
+    context.coordinator.setHeight(height, topInset: topInset)
     // Re-assert transparency: NSHostingController resets its view's backing to opaque when the content
     // re-renders (e.g. adding a workroom tab), which brought back the solid block. Reapply each update.
     context.coordinator.applyTransparency()
@@ -49,6 +53,7 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
   @MainActor final class Coordinator {
     let hosting = NSHostingController(rootView: AnyView(EmptyView()))
     var height = WorkroomTitlebar.systemHeight
+    var topInset: CGFloat = 0
     private let bar = TitlebarBarView()
     /// The empty accessory that makes the title bar taller than the system's.
     private let spacer = NSTitlebarAccessoryViewController()
@@ -87,13 +92,31 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
             [weak self] _ in MainActor.assumeIsolated { self?.updateFrame() }
           })
       }
+      // AppKit puts the traffic lights back whenever it lays the title bar out. With no queue this
+      // runs inside that layout, so they are never drawn there.
+      for button in window.trafficLights {
+        observers.append(
+          NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: button, queue: nil
+          ) { [weak self] _ in MainActor.assumeIsolated { self?.alignTrafficLights() } })
+      }
       updateFrame()
     }
 
-    func setHeight(_ height: CGFloat) {
-      guard height != self.height else { return }
+    func setHeight(_ height: CGFloat, topInset: CGFloat) {
+      guard height != self.height || topInset != self.topInset else { return }
       self.height = height
+      self.topInset = topInset
       updateFrame()
+    }
+
+    /// Centre the traffic lights on the line the bar's content is on, measured from the bar's
+    /// bottom edge, which is the title bar's however much of it full screen shows.
+    private func alignTrafficLights() {
+      for button in window?.trafficLights ?? [] {
+        let y = (height - topInset - button.frame.height) / 2
+        if button.frame.minY != y { button.setFrameOrigin(NSPoint(x: button.frame.minX, y: y)) }
+      }
     }
 
     /// Make the hosting view transparent so the window's panel bg shows through (matches the strip
@@ -122,6 +145,7 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
         // that would let the tabs hang over its bottom edge, onto the screen.
         height: max(titlebar.frame.height, height))
       if bar.frame != frame { bar.frame = frame }
+      alignTrafficLights()
     }
   }
 }

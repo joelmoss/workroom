@@ -72,6 +72,7 @@ struct RootView: View {
       TrailingTitlebarBar()
     }
     .padding(.horizontal, WorkroomTitlebar.outerInset)
+    .padding(.top, store.titleBarTopInset)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     // No own background — the accessory is transparent so the window's panel bg shows through it AND
     // behind the traffic lights uniformly (an opaque fill here didn't match the titlebar strip behind
@@ -117,8 +118,6 @@ struct RootView: View {
           localize: { workroomChipLocal($0) },
           dropTarget: { workroomChipDropTarget(at: $0) }
         )
-        // The bar centres it, so the room it has more of above than below is its own.
-        .padding(.top, TwoLineTab.topMargin - TwoLineTab.bottomMargin)
       }
     }
     .frame(maxWidth: .infinity)
