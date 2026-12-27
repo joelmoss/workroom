@@ -19,12 +19,10 @@ struct TwoLineTab: Equatable {
   /// The size of a symbol that stands for a program with no logo: the title's own.
   static let symbolSize: CGFloat = 11
   fileprivate static let horizontalPadding: CGFloat = 7
-  /// The tab's corners, rounder than a strip's, as it is taller.
-  static let cornerRadius: CGFloat = 10
   /// The two lines, with 4pt above and below them.
   static let height: CGFloat = 26 + 2 * 4
   /// The room above it, to the window's edge, and below it.
-  static let topMargin: CGFloat = 6
+  static let topMargin = Spacing.s
   static let bottomMargin: CGFloat = 3
   /// The height the title bar needs for it, which `TitlebarAccessoryHost` gives it.
   static let barHeight = topMargin + height + bottomMargin
@@ -46,7 +44,7 @@ struct TwoLineTabLayout<Icon: View, Title: View, Marks: View>: View {
   private var isWashed: Bool { isActive ? glass.isGlass : isHovered }
 
   var body: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: Spacing.m) {
       icon()
       TabLines {
         title()
@@ -61,7 +59,7 @@ struct TwoLineTabLayout<Icon: View, Title: View, Marks: View>: View {
   /// The title, its marks at the far end and, above them, the place's name if there is one, in all the
   /// width there is. The marks take what they need and the title is cut to the rest.
   private struct TabLines: Layout {
-    private let gap: CGFloat = 6
+    private let gap = Spacing.s
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
       let heights = subviews.map { $0.sizeThatFits(.unspecified).height }

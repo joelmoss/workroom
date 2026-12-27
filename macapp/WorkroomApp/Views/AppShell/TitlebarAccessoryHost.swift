@@ -49,6 +49,7 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
   @MainActor final class Coordinator {
     let hosting = NSHostingController(rootView: AnyView(EmptyView()))
     var height = WorkroomTitlebar.systemHeight
+    private let bar = TitlebarBarView()
     /// The empty accessory that makes the title bar taller than the system's.
     private let spacer = NSTitlebarAccessoryViewController()
     private var installed = false
@@ -68,6 +69,9 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
       applyTransparency()
       // It is in the title bar, so the title bar is no inset to it.
       hosting.safeAreaRegions = []
+      hosting.view.autoresizingMask = [.width, .height]
+      hosting.view.frame = bar.bounds
+      bar.addSubview(hosting.view)
       spacer.layoutAttribute = .bottom
       spacer.automaticallyAdjustsSize = false
       spacer.view = NSView(frame: NSRect(x: 0, y: 0, width: window.frame.width, height: 0))
@@ -109,12 +113,32 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
       if extra > 0, spacer.view.frame.height != extra {
         spacer.view.setFrameSize(NSSize(width: spacer.view.frame.width, height: extra))
       }
-      if hosting.view.superview !== titlebar { titlebar.addSubview(hosting.view) }
+      if bar.superview !== titlebar { titlebar.addSubview(bar) }
+      bar.extra = extra
       let frame = NSRect(
         x: WorkroomTitlebar.trafficLightInset - 2, y: 0,
         width: max(window.frame.width - WorkroomTitlebar.trafficLightInset, 120),
-        height: titlebar.frame.height)
-      if hosting.view.frame != frame { hosting.view.frame = frame }
+        // In full screen AppKit folds the spacer away as it hides the title bar. A bar as short as
+        // that would let the tabs hang over its bottom edge, onto the screen.
+        height: max(titlebar.frame.height, height))
+      if bar.frame != frame { bar.frame = frame }
+    }
+  }
+}
+
+/// The bar itself, in the title bar. AppKit answers a double-click there only in the system's own
+/// row, so this answers one in the `extra` height below it, as System Settings says to.
+private final class TitlebarBarView: NSView {
+  var extra: CGFloat = 0
+
+  override func mouseUp(with event: NSEvent) {
+    guard event.clickCount == 2, let window,
+      (0..<extra).contains(convert(event.locationInWindow, from: nil).y)
+    else { return super.mouseUp(with: event) }
+    switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+    case "None": break
+    case "Minimize": window.performMiniaturize(nil)
+    default: window.performZoom(nil)
     }
   }
 }

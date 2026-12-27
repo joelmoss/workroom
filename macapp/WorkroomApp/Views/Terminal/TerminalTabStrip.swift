@@ -644,7 +644,7 @@ struct TerminalTabChip: View {
 
   /// Unread, waiting or finished, and popped out: before a strip's title, at a two-line tab's right.
   @ViewBuilder private var statusMarks: some View {
-    // Unread activity is marked by a leading accent dot (+ accent title) — a different visual
+    // Unread activity is marked by an accent dot (+ accent title) — a different visual
     // primitive from the selected tab's neutral fill, so the two never read alike. A waiting or
     // program's finished mark already says it, so the dot gives way to it; a shell command's ✓
     // carries no notification, so it does not.
@@ -657,7 +657,7 @@ struct TerminalTabChip: View {
         .frame(width: 6, height: 6)
         .accessibilityHidden(true)
     }
-    // A waiting or finished program (#358) leads the title; the chip's value says which.
+    // A waiting or finished program (#358); the chip's value says which.
     if tab.indicator == .blocked || tab.indicator == .done {
       ProgramStatusGlyph(
         mark: tab.indicator == .blocked ? .blocked : .done,
@@ -665,7 +665,7 @@ struct TerminalTabChip: View {
       )
       .accessibilityHidden(true)
     }
-    // Popped out into its own window (issue #172): the mark leads the title.
+    // Popped out into its own window (issue #172).
     if isPoppedOut {
       PoppedOutMark(size: 9)
     }
@@ -702,7 +702,9 @@ struct TerminalTabChip: View {
     }
   }
 
-  private var cornerRadius: CGFloat { twoLine == nil ? Radius.s : TwoLineTab.cornerRadius }
+  private var cornerRadius: CGFloat {
+    twoLine == nil ? Radius.s : TabStripMetrics.titleBarTabRadius
+  }
 
   /// All of it, in one line or two, at a fixed height, so the row is centred by construction whatever
   /// its tallest glyph is.
@@ -721,7 +723,7 @@ struct TerminalTabChip: View {
         statusMarks
       }
     } else {
-      HStack(spacing: 6) {
+      HStack(spacing: Spacing.s) {
         diagnosisBadge
         runMark
         programIcon(symbolSize: 9, logoSide: 12)

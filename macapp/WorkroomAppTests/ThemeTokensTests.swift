@@ -1,6 +1,7 @@
 import AppKit
 import DesignSystem
 import SwiftUI
+import WorkroomVCS
 import XCTest
 
 @testable import Workroom
@@ -93,6 +94,17 @@ final class ThemeTokensTests: XCTestCase {
       }
     }
     XCTAssertNotEqual(rgb(t.warning).0, ns("#d2b67c").usingColorSpace(.sRGB)!.redComponent)
+  }
+
+  /// A title-bar tab's icon marks a repository in trouble, but not one with uncommitted changes.
+  @MainActor
+  func testATitleBarTabsIconIsTintedOnlyForARepositoryInTrouble() {
+    let tokens = ThemeService.shared.tokens
+    func tint(_ status: WorkroomStatus) -> Color {
+      VCSStatusPresentation.tabIconTint(status, tokens)
+    }
+    XCTAssertEqual(tint(WorkroomStatus(dirty: true)), tokens.fgMuted)
+    XCTAssertEqual(tint(WorkroomStatus(dirty: true, conflicted: true)), tokens.failure)
   }
 
   /// Value: protects=the workroom's name above a flat tab's title is readable on every tab fill in

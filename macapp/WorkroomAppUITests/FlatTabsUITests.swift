@@ -325,6 +325,20 @@ final class FlatTabsUITests: XCTestCase {
     shoot(app, "groups-named")
   }
 
+  /// The bar is taller than the system's title bar, which answers a double-click only in its own
+  /// height: one just above the bar's bottom edge zooms the window too.
+  func testADoubleClickLowInTheTitleBarZoomsTheWindow() {
+    let app = launch(frame: "{{100, 80}, {1200, 700}}", [])
+    XCTAssertTrue(wait { self.tabs(app).count == 1 })
+    let window = app.windows.firstMatch
+    let before = window.frame
+    let button = app.buttons["TitleBar.NewTerminal"].firstMatch
+    XCTAssertTrue(button.waitForExistence(timeout: 5))
+    window.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: button.frame.minX - before.minX - 80, dy: 38)).doubleClick()
+    XCTAssertTrue(wait { window.frame.size != before.size }, "\(window.frame)")
+  }
+
   /// Each tab says its workroom and that it has uncommitted changes, and a workroom's only tab dragged
   /// past another workroom's takes the workroom along: its terminal stays its own.
   func testAWorkroomsOnlyTabMovesTheWorkroom() throws {

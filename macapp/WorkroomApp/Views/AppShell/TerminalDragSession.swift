@@ -18,8 +18,8 @@ import WorkroomDomain
 final class TerminalDragSession {
   /// Where a drag started, which decides what an item's edges mean: on the sidebar a row's edges
   /// are the List's gaps (a reorder), on the title bar a tab's are its reorder. `flatTabs`: a
-  /// terminal's own tab in the title bar (#1005), or a group's name there. Its own row is no drop
-  /// zone for it: where it goes there is `FlatTabReorder.landing`'s.
+  /// terminal's own tab in the title bar (#1005). Its own row is no drop zone for it: where it goes
+  /// there is `FlatTabReorder.landing`'s.
   enum Surface: Equatable {
     case sidebar, titleBar, flatTabs, paneTabs, groupTitleBar
   }
@@ -303,7 +303,7 @@ final class TerminalDragSession {
   {
     var point = screenPoint
     // A title-bar tab over the Open list it has lifted its row in: rows' edges are its gaps.
-    // So is a group dragged by its name among the flat tabs, or a standalone terminal's (#1005).
+    // So is a standalone terminal's flat tab (#1005).
     let isWholeTab: Bool
     switch surface {
     case .titleBar, .groupTitleBar: isWholeTab = true
@@ -399,12 +399,10 @@ extension AppStore {
   /// The target that `source`, dragged from the flat tabs, is all of, as a grouped tab is: a
   /// standalone terminal's with nothing opened beside it.
   func wholeFlatTab(_ source: TerminalDragSource) -> SidebarID? {
-    switch source {
-    case .entry(let sid): return sid
-    case .terminal(_, let owner):
-      guard owner.isStandaloneTerminal, let id = owner.targetID else { return nil }
-      return terminals.tabCount(forTargetID: id) == 1 ? owner : nil
-    }
+    guard case .terminal(_, let owner) = source, owner.isStandaloneTerminal,
+      let id = owner.targetID
+    else { return nil }
+    return terminals.tabCount(forTargetID: id) == 1 ? owner : nil
   }
 
   /// Every drop zone this window shows, where it is on screen now: its title-bar tabs, and the
