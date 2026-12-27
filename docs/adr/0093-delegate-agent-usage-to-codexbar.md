@@ -50,4 +50,8 @@ workaround.
 **Amended 2026-12-27 (owner).** A non-interactive guarantee is no longer required before the Stable
 cutover. CodexBar's command can fall back to running Claude Code, so a background read may cause a
 sign-in or keychain prompt. We accept and document that risk. Workroom itself still never starts a
-sign-in. The other requirements stand.
+sign-in.
+
+A cache-only read is no longer required either. Until CodexBar offers one, Workroom collects live
+while the CodexBar app is running, so accounts are polled twice. We document that limitation. The
+other requirements stand.

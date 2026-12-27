@@ -160,9 +160,6 @@ codexbar dashboard --provider claude --all-accounts --non-interactive --no-cost
   Support default and multiple custom Claude profiles without cswap, and alongside it. Keep
   failures local to the affected entries. Non-interactive collection is an improvement to request,
   not a requirement.
-- **Shared readings.** Extend CodexBar's opt-in `shareUsageWithCLI` mechanism. A cache-only
-  request returns original measurement times, missing readings and sharing status. It must never
-  contact providers, start a provider CLI, prompt, or fall back to live collection.
 - **Identity and completeness.** Supply stable, provider-scoped entry IDs and indicate whether
   each provider's inventory is complete. Distinguish a successful empty list from an incomplete
   list or a failed source. Report the original usage timestamp for each reading, including a
@@ -172,6 +169,10 @@ codexbar dashboard --provider claude --all-accounts --non-interactive --no-cost
   dashboard behaviour unless the caller opts in to the new features.
 
 ### Improvements to request
+
+Ask for shared readings through an opt-in, cache-only request. It returns original measurement
+times, missing readings and sharing status. It must never contact providers, start a provider CLI,
+prompt, or fall back to live collection. ADR 0093 accepts double polling until this exists.
 
 Ask for an opaque subscription ID where the allowance is known, plus optional profile references
 with a documented way to match a known local profile without exporting all paths. Neither depends
@@ -210,8 +211,9 @@ installations, profiles or accounts.
 
 | Situation | Action |
 | --- | --- |
-| CodexBar app running, sharing enabled | Read cached snapshots every 60 seconds. |
-| App running, sharing disabled | Explain how to enable sharing. Offer independent live collection only by explicit choice. |
+| CodexBar without a cache-only read | Collect live every three minutes, even while its app is running. |
+| Cache-only read supported, app running, sharing enabled | Read cached snapshots every 60 seconds. |
+| Cache-only read supported, app running, sharing disabled | Explain how to enable sharing. Offer independent live collection only by explicit choice. |
 | Standalone CLI or installed app not running | Collect live every three minutes without launching the app. |
 | Both footers off or no Workroom window visible | Suspend scheduled collection. |
 | First display, wake, foreground or opening details | Show available readings immediately. Refresh if due or stale. |
@@ -358,7 +360,7 @@ provider collection tests upstream. Verify the integration with both real instal
 | Shared allowance, renamed entry, reused slot, changed login, incomplete inventory | No duplicate verified allowance, lost link or borrowed reading. |
 | OpenCode alone, another quota provider | Demonstrate a supported configuration without provider CLIs before advertising it. Document limits. |
 | Concurrent panes, restore, Quick Terminal and remote panes | Correct local attribution, no misleading remote or ambiguous meter. |
-| Several windows, hidden windows, sleep, wake, sharing disabled | One schedule, no unnecessary duplicate polling or silent live fallback. |
+| Several windows, hidden windows, sleep, wake, CodexBar app open and closed | One schedule across windows. Record problems from double polling with the app as a limitation. |
 | Timeout, all-error snapshot, expired login, reset and offline recovery | Healthy siblings survive. No fabricated percentage. Record any prompt as a limitation. |
 | Stable and Nightly side by side, skipped upgrade, damaged metadata, custom status line, rollback | Preserve settings, honour prior dismissal and keep manual recovery reachable. |
 
