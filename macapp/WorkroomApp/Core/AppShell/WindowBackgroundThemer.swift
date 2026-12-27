@@ -161,8 +161,8 @@ struct WindowBackgroundThemer: NSViewRepresentable {
     if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
     // No title text in the bar: our own bar carries the chrome, and an app-name title would just
     // clutter the row. Set here (not via SwiftUI `.toolbar(removing: .title)`) because the toolbar
-    // is hidden below. `.navigationTitle` still re-asserts a visible title on some updates, so
-    // `AppStore.attachWindow`'s `didUpdate` re-hide lock backstops this.
+    // is hidden below. `.navigationTitle` still re-asserts a visible title when the name changes,
+    // which `AppStore.attachWindow` hides as it happens.
     if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
     // Kill the window toolbar. The custom bar and its height are `TitlebarAccessoryHost`'s; the
     // toolbar is NOT needed for either. We must remove it because `NavigationSplitView` (in
@@ -180,10 +180,10 @@ struct WindowBackgroundThemer: NSViewRepresentable {
     if window.toolbar?.isVisible == true { window.toolbar?.isVisible = false }
     // `.none` separator so no hairline rule appears under the bar when the terminal scrolls.
     if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
-    // The traffic lights are `TitlebarAccessoryHost`'s to place. AppKit puts them back in its own
-    // row on every layout change (opening the first terminal, resize, full screen), so moving them
-    // from here, on an update after it, made them jitter. `RootView`'s bar content is inset to
-    // clear them (`WorkroomTitlebar.trafficLightInset`).
+    // The traffic lights are `TitlebarAccessoryHost`'s to place, in its bar's layout. AppKit puts
+    // them back in its own row on every layout change (opening the first terminal, resize, full
+    // screen), so moving them from here, on an update after it, made them jitter. `RootView`'s bar
+    // content is inset to clear them (`WorkroomTitlebar.trafficLightInset`).
   }
 }
 

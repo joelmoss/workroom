@@ -139,8 +139,10 @@ final class AppStore: ObservableObject {
   /// Retained `NSWindow` frame-change observers that persist this window's size for the next launch.
   // `nonisolated(unsafe)`: appended on the main actor, read again only in `deinit`.
   @ObservationIgnored nonisolated(unsafe) private var frameObservers: [NSObjectProtocol] = []
-  /// Retains the `NSWindow.didUpdate` observer that keeps the title out of the title bar (issue #70).
-  @ObservationIgnored private var titleVisibilityObserver: NSObjectProtocol?
+  /// Keeps the title out of the title bar (issue #70).
+  @ObservationIgnored private var titleVisibilityObserver: NSKeyValueObservation?
+  /// Retains the `NSWindow.didUpdate` observer that keeps the window's toolbar hidden.
+  @ObservationIgnored private var toolbarObserver: NSObjectProtocol?
 
   /// Retains the observer that closes a buffer's Compare tabs (#897).
   // `nonisolated(unsafe)`: set in `init`, read again only in `deinit`.
@@ -1408,12 +1410,18 @@ final class AppStore: ObservableObject {
     // Keep the title out of the title bar (issue #70). The title we give the window (selected
     // project/workroom, via `navigationTitle` → `windowTitle`) exists only to name it in the Window
     // menu + Mission Control — never to show in the bar. But a non-empty `navigationTitle` re-asserts
-    // `titleVisibility = .visible` on every SwiftUI update, and WindowBackgroundThemer's in-update
-    // re-hide can lose that race. So set it hidden here (pre-display, killing the open-time flash) and
-    // re-hide after every window update cycle: `didUpdate` fires *after* SwiftUI's changes, so this
-    // lock always wins. The guard makes the re-hide a no-op once hidden, so it can't loop.
+    // `titleVisibility = .visible` whenever the name changes. So set it hidden here (pre-display,
+    // killing the open-time flash) and again as it is shown, inside the change itself. Waiting for
+    // the window's `didUpdate` drew the title for a frame, over the bar's buttons.
     window.titleVisibility = .hidden
-    // Same race, same lock for the window toolbar: `NavigationSplitView` (RootView) auto-injects a
+    if titleVisibilityObserver == nil {
+      titleVisibilityObserver = window.observe(\.titleVisibility) { window, _ in
+        MainActor.assumeIsolated {
+          if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
+        }
+      }
+    }
+    // The window toolbar is put back too: `NavigationSplitView` (RootView) auto-injects a
     // sidebar-toggle toolbar item even with the sidebar column forced `.detailOnly`, and SwiftUI owns
     // + re-shows the toolbar on its update cycles (so `.toolbar(removing: .sidebarToggle)` is a no-op).
     // That lone item renders as a stray `»` "more toolbar items" overflow in the title bar AND keeps
@@ -1422,12 +1430,11 @@ final class AppStore: ObservableObject {
     // detaches those item views so neither happens; the taller title bar comes from the `.left`
     // accessory, not the toolbar. Re-hide after every update cycle, guarded so it can't loop.
     window.toolbar?.isVisible = false
-    if titleVisibilityObserver == nil {
-      titleVisibilityObserver = NotificationCenter.default.addObserver(
+    if toolbarObserver == nil {
+      toolbarObserver = NotificationCenter.default.addObserver(
         forName: NSWindow.didUpdateNotification, object: window, queue: .main
       ) { [weak window] _ in
         MainActor.assumeIsolated {
-          if window?.titleVisibility != .hidden { window?.titleVisibility = .hidden }
           if window?.toolbar?.isVisible == true { window?.toolbar?.isVisible = false }
         }
       }

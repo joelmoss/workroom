@@ -10,7 +10,7 @@ import SwiftUI
 /// the traffic lights' own row, and a toolbar, which would make that row taller, is ruled out
 /// (`WindowBackgroundThemer`). So an empty `.bottom` accessory grows the title bar under that row, and
 /// the bar is a subview of the title bar's view, over both. AppKit keeps the traffic lights in its
-/// own row, so they are moved to the line the bar's content is on (`alignTrafficLights`).
+/// own row, so the bar moves them to the line its content is on (`TitlebarBarView.layout`).
 ///
 /// We keep a single `NSHostingController` and refresh its `rootView` each SwiftUI update so
 /// environment/bindings stay live; it is installed once per window. The hosted tree is a SwiftUI root
@@ -71,6 +71,7 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
       guard let window, !installed else { return }
       installed = true
       self.window = window
+      bar.host = window
       applyTransparency()
       // It is in the title bar, so the title bar is no inset to it.
       hosting.safeAreaRegions = []
@@ -92,13 +93,14 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
             [weak self] _ in MainActor.assumeIsolated { self?.updateFrame() }
           })
       }
-      // AppKit puts the traffic lights back whenever it lays the title bar out. With no queue this
-      // runs inside that layout, so they are never drawn there.
+      // AppKit puts the traffic lights back whenever it lays the title bar out, and again if one is
+      // moved from here. So this only asks for the bar's layout, which moves them once AppKit is
+      // done and before anything is drawn.
       for button in window.trafficLights {
         observers.append(
           NotificationCenter.default.addObserver(
             forName: NSView.frameDidChangeNotification, object: button, queue: nil
-          ) { [weak self] _ in MainActor.assumeIsolated { self?.alignTrafficLights() } })
+          ) { [weak self] _ in MainActor.assumeIsolated { self?.bar.needsLayout = true } })
       }
       updateFrame()
     }
@@ -108,15 +110,6 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
       self.height = height
       self.topInset = topInset
       updateFrame()
-    }
-
-    /// Centre the traffic lights on the line the bar's content is on, measured from the bar's
-    /// bottom edge, which is the title bar's however much of it full screen shows.
-    private func alignTrafficLights() {
-      for button in window?.trafficLights ?? [] {
-        let y = (height - topInset - button.frame.height) / 2
-        if button.frame.minY != y { button.setFrameOrigin(NSPoint(x: button.frame.minX, y: y)) }
-      }
     }
 
     /// Make the hosting view transparent so the window's panel bg shows through (matches the strip
@@ -138,6 +131,7 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
       }
       if bar.superview !== titlebar { titlebar.addSubview(bar) }
       bar.extra = extra
+      bar.contentLine = (height - topInset) / 2
       let frame = NSRect(
         x: WorkroomTitlebar.trafficLightInset - 2, y: 0,
         width: max(window.frame.width - WorkroomTitlebar.trafficLightInset, 120),
@@ -145,15 +139,30 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
         // that would let the tabs hang over its bottom edge, onto the screen.
         height: max(titlebar.frame.height, height))
       if bar.frame != frame { bar.frame = frame }
-      alignTrafficLights()
     }
   }
 }
 
-/// The bar itself, in the title bar. AppKit answers a double-click there only in the system's own
-/// row, so this answers one in the `extra` height below it, as System Settings says to.
+/// The bar itself, in the title bar. It keeps the traffic lights on its content's line. AppKit
+/// answers a double-click there only in the system's own row, so this answers one in the `extra`
+/// height below it, as System Settings says to.
 private final class TitlebarBarView: NSView {
+  /// The window whose lights they are: in full screen the title bar is in a window of its own.
+  weak var host: NSWindow?
   var extra: CGFloat = 0
+  /// The line the content is centred on, from the bar's bottom edge, which is the title bar's
+  /// however much of it full screen shows.
+  var contentLine: CGFloat = 0 {
+    didSet { if contentLine != oldValue { needsLayout = true } }
+  }
+
+  override func layout() {
+    super.layout()
+    for button in host?.trafficLights ?? [] {
+      let y = contentLine - button.frame.height / 2
+      if button.frame.minY != y { button.setFrameOrigin(NSPoint(x: button.frame.minX, y: y)) }
+    }
+  }
 
   override func mouseUp(with event: NSEvent) {
     guard event.clickCount == 2, let window,
