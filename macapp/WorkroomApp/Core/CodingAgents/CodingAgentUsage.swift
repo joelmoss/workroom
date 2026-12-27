@@ -826,12 +826,10 @@ final class CodingAgentUsageMonitor: ObservableObject {
   /// The login a linked local Codex folder holds now. Never read a folder the user hasn't linked.
   func codexLogin(in directory: String) async -> CodexLogin? {
     guard schedulesDashboard, dashboardHome != nil || !AppEnvironment.current.isTestProcess,
-      let profile = DashboardProfile(local: .codex, directory: directory),
-      Defaults[.dashboardPaneLinks].hasManualLink(profile)
+      let profile = DashboardProfile(local: .codex, directory: directory)
     else { return nil }
     let home = dashboardHome ?? FileManager.default.homeDirectoryForCurrentUser
-    let folder = directory.isEmpty ? home.appendingPathComponent(".codex").path : directory
-    return try? await runBlocking(qos: .utility) { CodexLogin.read(folder: folder) }
+    return try? await Defaults[.dashboardPaneLinks].codexLogin(for: profile, home: home)
   }
 
   /// Check on each foreground confirmation, even when the reported path hasn't changed. A

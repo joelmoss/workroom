@@ -205,6 +205,38 @@ final class CodexLoginTests: XCTestCase {
   }
 
   @MainActor
+  func testAFolderThatReplacedTheLinkedOneIsNotReadUntilItIsLinked() async throws {
+    let monitor = makeMonitor()
+    let work = folder.appendingPathComponent("work")
+    let file = work.appendingPathComponent("auth.json")
+    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+    try auth(user: "user-a", signIn: "1").write(to: file)
+    let profile = try XCTUnwrap(DashboardProfile(local: .codex, directory: work.path))
+    try link(profile, to: Self.accountA)
+    await monitor.checkDashboardDirectories()
+    let first = await start(monitor, profile)
+    XCTAssertEqual(try shown(profile, first), 11)
+
+    try FileManager.default.moveItem(at: work, to: folder.appendingPathComponent("moved"))
+    try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+    try auth(user: "user-b", signIn: "2").write(to: file)
+    let unread = await monitor.codexLogin(in: work.path)
+    XCTAssertNil(unread, "even before the next folder check")
+    await monitor.checkDashboardDirectories()
+    let replaced = Defaults[.dashboardPaneLinks]
+    XCTAssertTrue(replaced.directoryReplaced(profile))
+    XCTAssertEqual(replaced.status(for: profile, in: try footer()), .conflict)
+    Defaults[.dashboardPaneLinks].link(
+      profile, to: .init(provider: "codex", account: Self.accountB), in: try footer(),
+      moving: profile)
+    XCTAssertNil(try shown(profile, first), "it ran in the folder that was here before")
+    await monitor.checkDashboardDirectories()
+    XCTAssertNil(try shown(profile, first))
+    let second = await start(monitor, profile)
+    XCTAssertEqual(try shown(profile, second), 88)
+  }
+
+  @MainActor
   func testEachReadingRechecksTheLoginWithoutANewCommand() async throws {
     let reading = try snapshot()
     let monitor = makeMonitor { _ in reading }

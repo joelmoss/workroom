@@ -202,22 +202,43 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
     try await runBlocking(qos: .utility) {
       var checked = self
       for profile in accounts.keys {
-        // Resolve an unset variable only for stat. Neither the saved key nor the pane changes.
-        var path = profile.directory
-        if path.isEmpty {
-          path = home.appendingPathComponent(".\(profile.backend.rawValue)", isDirectory: true).path
-        }
-        guard profile.host == .local, path.hasPrefix("/"), !path.utf8.contains(0),
-          let current = Directory.inspect(path)
-        else { continue }
-        checked.directories[profile] = directories[profile]?.observing(current) ?? current
-        if profile.backend == .codex, !current.isMissing, let login = CodexLogin.read(folder: path)
-        {
+        guard let (path, directory) = inspect(profile, home: home) else { continue }
+        checked.directories[profile] = directory
+        if let login = login(for: profile, at: path, directory) {
           checked.logins[profile, default: Login(current: login)].observe(login)
         }
       }
       return checked
     }
+  }
+
+  /// The login a linked Codex folder holds now, or nil if the folder isn't the one linked.
+  func codexLogin(for profile: DashboardProfile, home: URL) async throws -> CodexLogin? {
+    guard hasManualLink(profile) else { return nil }
+    return try await runBlocking(qos: .utility) {
+      guard let (path, directory) = inspect(profile, home: home) else { return nil }
+      return login(for: profile, at: path, directory)
+    }
+  }
+
+  private func inspect(_ profile: DashboardProfile, home: URL) -> (String, Directory)? {
+    // Resolve an unset variable only for this check. Neither the saved key nor the pane changes.
+    var path = profile.directory
+    if path.isEmpty {
+      path = home.appendingPathComponent(".\(profile.backend.rawValue)", isDirectory: true).path
+    }
+    guard profile.host == .local, path.hasPrefix("/"), !path.utf8.contains(0),
+      let current = Directory.inspect(path)
+    else { return nil }
+    return (path, directories[profile]?.observing(current) ?? current)
+  }
+
+  /// A folder that replaced the linked one was never linked itself, so don't read its login.
+  private func login(
+    for profile: DashboardProfile, at path: String, _ directory: Directory
+  ) -> CodexLogin? {
+    guard profile.backend == .codex, case .present = directory else { return nil }
+    return CodexLogin.read(folder: path)
   }
 
   func directoryReplaced(_ profile: DashboardProfile) -> Bool {
@@ -272,7 +293,11 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
     accounts[profile] = account
     logins[profile]?.linked = nil
     linkedFrom[profile] = pane
-    if directoryReplaced(profile) { directories[profile] = nil }
+    if directoryReplaced(profile) {
+      directories[profile] = nil
+      // Sessions of the folder that was here before must not match while this one is unread.
+      if profile.backend == .codex { logins[profile] = Login(current: .noFile) }
+    }
     requiresVerification.remove(profile)
     undoIgnore(profile)
     if let moving, moving != profile { remove(moving) }
