@@ -25,11 +25,9 @@ A workroom or a project's root with two or more terminals can list them under it
 
 ### Every tab in one row {nightly}
 
-A new install of Workroom shows every tab open in the window in one row in the title bar, whichever workroom it belongs to. Each tab has its program's icon at its start and two lines beside it: its project's name and its workroom's, such as **codaset / fix-login**, above its own title. A project root's tab says its project, a [terminal group](#terminal-groups)'s says the group, and a standalone terminal's has its title alone. A dot before the project's name means there are uncommitted changes. A workroom's tabs stand together. There is no second row of tabs above the panes.
+A new install of Workroom shows every tab open in the window in one row in the title bar, whichever workroom it belongs to. Each tab has its program's icon at its start and two lines beside it: its project's name and its workroom's, such as **codaset / fix-login**, above its own title. A project root's tab says its project, a [terminal group](#terminal-groups)'s says the group, and a standalone terminal's has its title alone. What the tab's program is doing, such as waiting for you, shows at the right of the second line. A workroom's tabs stand together. There is no second row of tabs above the panes.
 
-Choose how large the icon is with **Settings ▸ Appearance ▸ Tab style**: **Full-height icon** or **Inset icon**.
-
-An app you already had keeps a tab for each workroom in the title bar, with that workroom's own tabs below. Switch between the two with **Settings ▸ Appearance ▸ Show every tab in one row**. Every window follows at once, nothing restarts, and your tabs keep their order.
+An app you already had keeps a tab for each workroom in the title bar, with that workroom's own tabs below. Switch between the two with **Settings ▸ Appearance ▸ Group tabs by workroom**: **Never** is one row, and **In the title bar** is a tab for each workroom. Every window follows at once, nothing restarts, and your tabs keep their order.
 
 With every tab in one row:
 
@@ -40,7 +38,7 @@ With every tab in one row:
 - **Shortcuts.** <kbd>⌘1</kbd> to <kbd>⌘9</kbd>, <kbd>⌥⌘→</kbd>, <kbd>⌥⌘←</kbd> and <kbd>⌃Tab</kbd> go through every tab in the window. <kbd>⌥⌘1</kbd> to <kbd>⌥⌘9</kbd> go to a workroom, counted by where its first tab is.
 - **Closing a tab** takes you to the tab you used last in the window. If its workroom or group shows it in a split with other tabs, you stay in that split. If it is a standalone terminal side by side with something else, you go to what is beside it.
 - **Close Others** and **Close All** in a tab's menu close only its own workroom's tabs, and name it, such as **Close Others in codaset / fix-login**. A submenu with the same name has its own actions, such as **Run** and **Delete Workroom…**.
-- **When space is short,** names shorten first, and then the row scrolls. A terminal that needs you and is scrolled out of view shows a hand at that end of the row. Click it to go there.
+- **Width.** Every tab is the same width. They narrow together as you open more or make the window smaller, and once they are at their narrowest the row scrolls. A terminal that needs you and is scrolled out of view shows a hand at that end of the row. Click it to go there.
 
 The Quick Terminal keeps a row of tabs of its own.
 

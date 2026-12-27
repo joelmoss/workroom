@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Hosts the window's title-bar bar (`RootView`'s leading controls, workroom tabs and trailing
-/// controls) in the `.left` titlebar accessory, and re-injects the environment objects it reads:
-/// the accessory is a separate AppKit hosting tree, so nothing crosses into it on its own.
+/// controls) in the window's title bar, and re-injects the environment objects it reads: the bar is
+/// a separate AppKit hosting tree, so nothing crosses into it on its own.
 ///
 /// Its own view so the objects only the bar needs are observed here, not by `RootView`: the
 /// updater (the "Update" pill) and the notification list would otherwise re-run the whole window
@@ -26,7 +26,7 @@ struct AccessoryBarInjector: ViewModifier {
       Self.bodyPasses += 1
     #endif
     return content.background(
-      TitlebarAccessoryHost {
+      TitlebarAccessoryHost(height: store.titleBarHeight) {
         bar
           .environmentObject(store)
           .environmentObject(store.modals)

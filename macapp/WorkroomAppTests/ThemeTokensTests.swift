@@ -106,18 +106,23 @@ final class ThemeTokensTests: XCTestCase {
       let theme = try XCTUnwrap(
         ThemeService.themePreview(named: ThemeCatalog.sanitizedThemeName(name)), name)
       let t = ThemeTokens(preview: theme)
-      let alpha = ThemeTokens.tabPlaceAlpha(bg: t.nsBg, panel: t.nsPanel, fg: t.nsFg)
       let fg = try XCTUnwrap(t.nsFg.usingColorSpace(.sRGB))
-      func mix(_ f: CGFloat, _ g: CGFloat) -> CGFloat { alpha * f + (1 - alpha) * g }
-      for ground in ThemeTokens.tabGrounds(bg: t.nsBg, panel: t.nsPanel, fg: t.nsFg) {
-        let on = try XCTUnwrap(ground.usingColorSpace(.sRGB))
-        let drawn = NSColor(
-          srgbRed: mix(fg.redComponent, on.redComponent),
-          green: mix(fg.greenComponent, on.greenComponent),
-          blue: mix(fg.blueComponent, on.blueComponent), alpha: 1)
-        let best = ThemeTokens.contrastRatio(t.nsFg, ground)
-        XCTAssertGreaterThanOrEqual(
-          ThemeTokens.contrastRatio(drawn, ground), min(4.5, best) - 0.01, name)
+      for washed in [false, true] {
+        let alpha = ThemeTokens.tabPlaceAlpha(
+          bg: t.nsBg, panel: t.nsPanel, fg: t.nsFg, washed: washed)
+        func mix(_ f: CGFloat, _ g: CGFloat) -> CGFloat { alpha * f + (1 - alpha) * g }
+        for ground in ThemeTokens.tabGrounds(
+          bg: t.nsBg, panel: t.nsPanel, fg: t.nsFg, washed: washed)
+        {
+          let on = try XCTUnwrap(ground.usingColorSpace(.sRGB))
+          let drawn = NSColor(
+            srgbRed: mix(fg.redComponent, on.redComponent),
+            green: mix(fg.greenComponent, on.greenComponent),
+            blue: mix(fg.blueComponent, on.blueComponent), alpha: 1)
+          let best = ThemeTokens.contrastRatio(t.nsFg, ground)
+          XCTAssertGreaterThanOrEqual(
+            ThemeTokens.contrastRatio(drawn, ground), min(4.5, best) - 0.01, name)
+        }
       }
     }
   }

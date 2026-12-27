@@ -309,13 +309,10 @@ extension Defaults.Keys {
   static let showTitleBarTabs = Key<Bool>("showTitleBarTabs", default: true, suite: .app)
 
   /// Whether the title bar has a tab per workroom, with its own tabs in a strip above its panes, or
-  /// every tab in one row (#1005). Settings shows the opposite, as "Show every tab in one row":
-  /// on there is false here. App-wide, read through `TabGroupingSetting`. Nil only until the first
+  /// every tab in one row (#1005). In Settings, "Group tabs by workroom": false is Never, true is In
+  /// the title bar. App-wide, read through `TabGroupingSetting`. Nil only until the first
   /// launch decides (`decideAtLaunch`): false for a new install, true for one that has run before.
   static let groupTabsByWorkroom = Key<Bool?>("groupTabsByWorkroom", suite: .app)
-  /// How a tab in that one row looks: "Tab style" in Settings ▸ Appearance, held by
-  /// `TabGroupingSetting`. A stored value matching no case falls back to the default.
-  static let flatTabStyle = Key<FlatTabStyle>("flatTabStyle", default: .fullIcon, suite: .app)
 
   /// Whether a terminal's tab shows the folder it is in after its program (`TabTerminalTitle`), in
   /// the title bar and the tab strips. Shown as "Show current working directory on tabs". A pane's

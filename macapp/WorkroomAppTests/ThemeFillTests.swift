@@ -45,7 +45,7 @@ final class ThemeFillTests: XCTestCase {
     let cases: [(ThemeFill, Color)] = [
       (.panel, tokens.panel), (.background, tokens.bg), (.raised, tokens.surface),
       (.nestedRaised, tokens.surface), (.textBackground, Color(nsColor: .textBackgroundColor)),
-      (.selectedTab, tokens.bg), (.hoveredTab, tokens.tabHover), (.idleTab, tokens.tabIdle),
+      (.selectedTab, tokens.bg), (.hoveredTab, tokens.tabHover), (.idleTab, .clear),
     ]
     for (fill, token) in cases {
       let drawn = try renderedCentre(
@@ -82,7 +82,7 @@ final class ThemeFillTests: XCTestCase {
     let cases: [(ThemeFill, Color)] = [
       (.panel, tokens.panelWash), (.background, .clear), (.ground, .clear),
       (.raised, tokens.surface), (.nestedRaised, .clear), (.textBackground, .clear),
-      (.selectedTab, tokens.tabActive), (.hoveredTab, tokens.tabHover), (.idleTab, tokens.tabIdle),
+      (.selectedTab, tokens.tabActive), (.hoveredTab, tokens.tabHover), (.idleTab, .clear),
     ]
     for (fill, expectedFill) in cases {
       let drawn = try renderedCentre(

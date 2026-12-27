@@ -47,9 +47,9 @@ enum ThemeFill: ShapeStyle {
   /// around it. Under glass the base already is `bg`, so it is the selected-tab wash
   /// (`tokens.tabActive`), which reads as selected over the strip.
   case selectedTab
-  /// A hovered idle tab: a stronger wash than at rest (`tokens.tabHover`), Glass on or off.
+  /// A hovered idle tab: a faint wash (`tokens.tabHover`), Glass on or off.
   case hoveredTab
-  /// An idle tab: a faint wash (`tokens.tabIdle`), Glass on or off, so that every tab has a body.
+  /// An idle tab: nothing, so the row shows through. Dividers mark where it ends (`tabDivider`).
   case idleTab
 
   /// A tab's fill, for the workroom tab bar and the terminal tab strip alike.
@@ -81,8 +81,8 @@ enum ThemeFill: ShapeStyle {
     case (.textBackground, false): .textBackgroundColor
     case (.selectedTab, true): NSColor(tokens.tabActive)
     case (.hoveredTab, _): NSColor(tokens.tabHover)
-    case (.idleTab, _): NSColor(tokens.tabIdle)
-    case (.ground, true), (.background, true), (.nestedRaised, true), (.textBackground, true):
+    case (.ground, true), (.background, true), (.nestedRaised, true), (.textBackground, true),
+      (.idleTab, _):
       nil
     }
   }

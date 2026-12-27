@@ -1,26 +1,33 @@
 import AppKit
 import SwiftUI
 
-/// Hosts a SwiftUI view as a full-width `.left` titlebar accessory — the custom title-bar bar to the
-/// RIGHT of the traffic lights, in the same row (Chrome-style). Unlike SwiftUI's `.toolbar` items,
-/// a titlebar accessory is a raw view we fully control: it never collapses into an overflow `»`, so
-/// the workroom tab strip (a horizontal `ScrollView`) simply scrolls when space is tight and the
-/// controls stay put. A `.left` accessory takes the height of the title-bar row it sits in — which is
-/// the taller `.unified`-toolbar row (see `WorkroomApp`/`rootWindowChrome`) — so AppKit centers the
-/// traffic lights in that taller bar and the accessory content centers alongside them (no manual
-/// button positioning).
+/// Hosts a SwiftUI view as the window's custom title-bar bar, to the RIGHT of the traffic lights
+/// (Chrome-style). Unlike SwiftUI's `.toolbar` items, it is a raw view we fully control: it never
+/// collapses into an overflow `»`, so the tabs (a horizontal `ScrollView`) simply scroll when space is
+/// tight and the controls stay put.
 ///
-/// Pattern per `github/CopilotForXcode` (`NSHostingView` as the accessory view). We keep a single
-/// `NSHostingController` and refresh its `rootView` each SwiftUI update so environment/bindings stay
-/// live; the accessory is installed once per window. The hosted tree is a SwiftUI root of its own, so
-/// the theme is injected here, and the window's Glass appearance forwarded.
+/// The bar may be taller than the system's title bar (`height`). AppKit clamps a `.left` accessory to
+/// the traffic lights' own row, and a toolbar, which would make that row taller, is ruled out
+/// (`WindowBackgroundThemer`). So an empty `.bottom` accessory grows the title bar under that row, and
+/// the bar is a subview of the title bar's view, over both. The traffic lights stay where AppKit puts
+/// them, in the top row.
+///
+/// We keep a single `NSHostingController` and refresh its `rootView` each SwiftUI update so
+/// environment/bindings stay live; it is installed once per window. The hosted tree is a SwiftUI root
+/// of its own, so the theme is injected here, and the window's Glass appearance forwarded.
 struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
+  /// The bar's height. The system's own is the least it can be.
+  private let height: CGFloat
   private let content: Content
 
-  init(@ViewBuilder content: () -> Content) { self.content = content() }
+  init(height: CGFloat, @ViewBuilder content: () -> Content) {
+    self.height = height
+    self.content = content()
+  }
 
   func makeNSView(context: Context) -> NSView {
     let probe = NSView(frame: .zero)
+    context.coordinator.height = height
     context.coordinator.hosting.rootView = content.hostedRoot(
       glass: context.environment.glassAppearance)
     DispatchQueue.main.async { [weak probe] in context.coordinator.install(on: probe?.window) }
@@ -31,6 +38,7 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
     context.coordinator.hosting.rootView = content.hostedRoot(
       glass: context.environment.glassAppearance)
     context.coordinator.install(on: nsView.window)
+    context.coordinator.setHeight(height)
     // Re-assert transparency: NSHostingController resets its view's backing to opaque when the content
     // re-renders (e.g. adding a workroom tab), which brought back the solid block. Reapply each update.
     context.coordinator.applyTransparency()
@@ -40,6 +48,9 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
 
   @MainActor final class Coordinator {
     let hosting = NSHostingController(rootView: AnyView(EmptyView()))
+    var height = WorkroomTitlebar.systemHeight
+    /// The empty accessory that makes the title bar taller than the system's.
+    private let spacer = NSTitlebarAccessoryViewController()
     private var installed = false
     private weak var window: NSWindow?
     // `nonisolated(unsafe)`: appended on the main actor, and read again only in `deinit`, which
@@ -55,23 +66,29 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
       installed = true
       self.window = window
       applyTransparency()
-      let vc = NSTitlebarAccessoryViewController()
-      vc.layoutAttribute = .left
-      vc.view = hosting.view
-      window.addTitlebarAccessoryViewController(vc)
-      // A `.left` accessory does NOT auto-fill — its frame must be set explicitly and kept in sync:
-      // - width, so the tab strip can shrink/scroll as the window resizes (`didResize`);
-      // - height, to match the title-bar row — which grows AFTER install once SwiftUI applies the
-      //   `.unified` toolbar, so a one-shot measure would lag. `didUpdate` fires after every window
-      //   update cycle (incl. the toolbar taking effect), so re-measuring there self-corrects the
-      //   height to the taller bar. `updateFrame` is idempotent (only writes on a real change), so the
-      //   frequent `didUpdate` is cheap.
+      // It is in the title bar, so the title bar is no inset to it.
+      hosting.safeAreaRegions = []
+      spacer.layoutAttribute = .bottom
+      spacer.automaticallyAdjustsSize = false
+      spacer.view = NSView(frame: NSRect(x: 0, y: 0, width: window.frame.width, height: 0))
+      spacer.isHidden = true
+      window.addTitlebarAccessoryViewController(spacer)
+      // The frames are ours to keep in step with the window: with its width, so the tabs scroll as it
+      // narrows (`didResize`), and with whatever AppKit lays out again (`didUpdate`, after every window
+      // update cycle: it gives a new spacer a height of its own). `updateFrame` writes only on a real
+      // change, so the frequent `didUpdate` is cheap.
       for name in [NSWindow.didResizeNotification, NSWindow.didUpdateNotification] {
         observers.append(
           NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) {
             [weak self] _ in MainActor.assumeIsolated { self?.updateFrame() }
           })
       }
+      updateFrame()
+    }
+
+    func setHeight(_ height: CGFloat) {
+      guard height != self.height else { return }
+      self.height = height
       updateFrame()
     }
 
@@ -84,16 +101,19 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
       hosting.view.layer?.backgroundColor = NSColor.clear.cgColor
     }
 
-    /// Fill the title-bar width to the right of the traffic-light cluster, and match the height to the
-    /// title-bar row (the traffic lights' own container) so the bar content vertically centers in line
-    /// with the lights. Idempotent: only rewrites the frame on a real change, so the frequent
-    /// `didUpdate` re-measure (which catches the unified toolbar growing the bar after install) is
-    /// cheap and doesn't churn layout.
+    /// Give the title bar its height, and fill it to the right of the traffic lights. Idempotent.
     private func updateFrame() {
-      guard let window else { return }
-      let width = max(window.frame.width - WorkroomTitlebar.trafficLightInset, 120)
-      let titlebar = window.titlebarView?.frame.height
-      let frame = NSRect(x: 0, y: 0, width: width, height: titlebar ?? WorkroomTitlebar.height)
+      guard installed, let window, let titlebar = window.titlebarView else { return }
+      let extra = max(0, height - WorkroomTitlebar.systemHeight)
+      if spacer.isHidden != (extra == 0) { spacer.isHidden = extra == 0 }
+      if extra > 0, spacer.view.frame.height != extra {
+        spacer.view.setFrameSize(NSSize(width: spacer.view.frame.width, height: extra))
+      }
+      if hosting.view.superview !== titlebar { titlebar.addSubview(hosting.view) }
+      let frame = NSRect(
+        x: WorkroomTitlebar.trafficLightInset - 2, y: 0,
+        width: max(window.frame.width - WorkroomTitlebar.trafficLightInset, 120),
+        height: titlebar.frame.height)
       if hosting.view.frame != frame { hosting.view.frame = frame }
     }
   }

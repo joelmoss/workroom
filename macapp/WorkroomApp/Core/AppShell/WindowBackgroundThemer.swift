@@ -165,10 +165,8 @@ struct WindowBackgroundThemer: NSViewRepresentable {
     // toolbar — see the empty AppKit toolbar below. `.navigationTitle` still re-asserts a visible title
     // on some updates, so `AppStore.attachWindow`'s `didUpdate` re-hide lock backstops this.
     if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
-    // Kill the window toolbar. The taller single-row title bar (with the traffic lights centered in
-    // it — the breathing room, issue #23) comes from the full-width `.left` titlebar accessory
-    // (`TitlebarAccessoryHost`), which grows the titlebar to its own height; the toolbar is NOT needed
-    // for that. We must remove it because `NavigationSplitView` (in RootView) auto-injects a
+    // Kill the window toolbar. The custom bar and its height are `TitlebarAccessoryHost`'s; the toolbar
+    // is NOT needed for either. We must remove it because `NavigationSplitView` (in RootView) auto-injects a
     // sidebar-toggle toolbar item even with the sidebar column forced `.detailOnly`, and that single
     // item is poison two ways: (a) it renders as a stray `»` "more toolbar items" overflow popup in
     // the title bar, and (b) it keeps SwiftUI's `AppKitToolbarItem.updateMenuFormRepresentation` alive

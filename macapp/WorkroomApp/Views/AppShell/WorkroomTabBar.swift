@@ -167,6 +167,9 @@ struct WorkroomTabBar: View {
   private func chipRun(
     draggedIndex: Int?, dropIndex: Int?, draggedWidth: CGFloat
   ) -> some View {
+    // One reading of them for the whole run, which the dividers look up by index.
+    let tabs = tabs
+    let ids = tabs.map(\.sid)
     HStack(spacing: tabSpacing) {
       ForEach(Array(tabs.enumerated()), id: \.element.sid) { index, tab in
         let isDragging = drag.id == tab.sid
@@ -180,6 +183,12 @@ struct WorkroomTabBar: View {
         WorkroomTabChip(
           sid: tab.sid, target: tab.target, isActive: tab.sid == selectedID,
           isHovered: isHovered, isDragging: isDragging
+        )
+        .tabDivider(
+          !drag.isDragging
+            && TabStripDividers.isShown(
+              after: index, of: ids, active: selectedID, hovered: hoveredID),
+          spacing: tabSpacing
         )
         // Over a tab it would group with, the dragged tab lets the target's accent show through.
         .opacity(isDragging && landing == tab.sid ? 0 : isDragging && overTerminalDrop ? 0.55 : 1)
@@ -706,7 +715,7 @@ private struct WorkroomTabChip: View {
       }
       // Selection & hover fill — the same treatment as the terminal tab chips: the selected tab is
       // filled with the terminal background (`bg`) so it stands distinct from the strip; an idle tab
-      // has a faint wash, stronger under the pointer. Front-most background so a dragged chip's
+      // has a faint wash under the pointer only. Front-most background so a dragged chip's
       // material lift sits behind it. Under Glass the window base already is `bg`, so the selected
       // chip takes the selected-tab wash instead (`ThemeFill.tab`, #725).
       .background {

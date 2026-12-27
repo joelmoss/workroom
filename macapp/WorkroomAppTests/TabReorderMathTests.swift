@@ -356,6 +356,18 @@ final class TabReorderDragTests: XCTestCase {
     XCTAssertEqual(index(at: 20, from: 2), 0)
   }
 
+  /// No divider touches the selected tab or the one under the pointer; every other tab has one.
+  func testDividersKeepClearOfTheSelectedAndHoveredTabs() {
+    func divided(active: Int?, hovered: Int?) -> [Int] {
+      (0..<5).filter {
+        TabStripDividers.isShown(after: $0, of: Array(0..<5), active: active, hovered: hovered)
+      }
+    }
+    XCTAssertEqual(divided(active: nil, hovered: nil), [0, 1, 2, 3, 4])
+    XCTAssertEqual(divided(active: 0, hovered: nil), [1, 2, 3, 4])
+    XCTAssertEqual(divided(active: 1, hovered: 4), [2])
+  }
+
   func testANeighbourThatRefusesTheDropIsCrossedAtItsMiddle() {
     XCTAssertEqual(index(at: 153, from: 0, joinable: [false, false, true]), 0)
     XCTAssertEqual(index(at: 155, from: 0, joinable: [false, false, true]), 1)

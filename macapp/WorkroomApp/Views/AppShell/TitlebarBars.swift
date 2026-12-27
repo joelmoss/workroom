@@ -1,16 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Layout constants for the custom title bar. The bar is drawn as the top strip of the window's
-/// (full-size) content rather than in an `NSTitlebarAccessoryViewController` — a leading accessory
-/// is clamped to the native ~32pt title-bar height and can't be made taller (verified), so the
-/// Chrome/Arc approach is used instead: `.fullSizeContentView` + draw the bar in content at any
-/// height. Tune `height` to taste.
+/// Layout constants for the custom title bar, which `TitlebarAccessoryHost` puts in the window's own.
 enum WorkroomTitlebar {
-  /// Standard title-bar height. The custom bar is now a `.left` titlebar accessory, which AppKit
-  /// clamps to the standard title-bar height; this constant is used as the reorder-vs-drop threshold
-  /// in `RootView.workroomChipLocal` (a chip drag staying within the bar strip is a reorder). ~28pt.
-  static let height: CGFloat = 28
+  /// The height of the system's title bar with no toolbar: the row the traffic lights are in, which
+  /// the bar's leading controls line up with, and the least height the bar can have.
+  @MainActor static let systemHeight = NSWindow.frameRect(
+    forContentRect: .zero, styleMask: [.titled]
+  ).height
   /// Leading inset so the bar's first control clears the traffic-light cluster.
   static let trafficLightInset: CGFloat = 80
   /// The accessory row's own outer inset (`RootView.accessoryBarContent`), charged against the window
@@ -125,10 +122,9 @@ struct LeadingTitlebarBar: View {
     }
     .buttonStyle(ToolbarIconButtonStyle())
     .padding(.horizontal, 10)
-    // The titlebar accessory host is the full title-bar height (52pt — NOT 28), and NSHostingView
-    // top-aligns a fixed-height root inside it, so the icons sat high. Fill the host and let the HStack
-    // centre its buttons on the traffic-light line (the close button centres at y=26 of the 52pt host).
-    .frame(maxHeight: .infinity)
+    // In the traffic lights' own row, centred on their line, however tall the bar under it is.
+    .frame(height: WorkroomTitlebar.systemHeight)
+    .frame(maxHeight: .infinity, alignment: .top)
   }
 }
 
@@ -153,8 +149,7 @@ struct TrailingTitlebarBar: View {
         UpdateAvailableButton()
       }
     }
-    // Fill the full-height (52pt) accessory host so the HStack centres its pill — see
-    // LeadingTitlebarBar.
+    // Centred in the bar, as the tabs and their buttons are.
     .frame(maxHeight: .infinity)
   }
 }

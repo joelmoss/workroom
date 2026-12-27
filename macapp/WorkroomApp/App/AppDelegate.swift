@@ -212,6 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     #if DEBUG
       // The Agents fixture's coding agents (`-WorkroomUITestAgents 1`), with no daemon.
       UITestFixture.seedAgents()
+      // Every state of a tab, in a window of its own (`-WorkroomUITestTabGallery 1`).
+      TabGallery.showIfAsked()
     #endif
     // The sidebar's Agents view, the Agents tab and their shortcuts follow the same switch, in
     // every window at once.

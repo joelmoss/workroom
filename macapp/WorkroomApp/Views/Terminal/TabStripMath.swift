@@ -2,8 +2,9 @@ import CoreGraphics
 
 // Pure geometry for the two horizontal tab strips — the terminal strip (`TerminalTabStrip`) and the
 // Workrooms tab bar (`WorkroomTabBar`). Everything here is view-free so it's unit-testable, and
-// shared so the two strips can't drift: drag-to-reorder (`TabReorder`, issue #23), and the
-// overflow/pinning decision and its constants (`TabStripOverflow` / `TabStripMetrics`, issue #129).
+// shared so the two strips can't drift: drag-to-reorder (`TabReorder`, issue #23), the
+// overflow/pinning decision and its constants (`TabStripOverflow` / `TabStripMetrics`, issue #129),
+// and which tabs have a divider after them (`TabStripDividers`).
 
 /// Pure drag-to-reorder math, shared by the terminal tab strip (`TerminalTabStrip`) and the
 /// Workrooms tab bar (`WorkroomTabBar`, issue #23). Lifted out of `TerminalTabStrip` so the index
@@ -206,24 +207,35 @@ enum TabStripMetrics {
   /// would be capping the fix. It takes whatever width its toolbar leaves instead.
   static let maxChipTitle: CGFloat = 180
 
-  /// The cap on each flat tab's title in a bar `available` wide holding `count` tabs and names
-  /// (#1005): titles give way together as tabs crowd, down to what still tells one from another, and
-  /// then the row scrolls. The marks beside them never give way.
+  /// Every flat tab's width in a row with `room` for `count` of them, `spacing` apart (#1005): an
+  /// equal share, so they narrow together as tabs open or the window shrinks, down to
+  /// `flatTabWidths`' least, and then the row scrolls.
   ///
-  /// Worked out from the room and the count, never from how wide the row came out: narrower titles
-  /// make a narrower row, and a rule that read it would flip back and forth.
-  static func flatChipTitleCap(available: CGFloat, count: Int) -> CGFloat {
-    guard available > 0, count > 0 else { return maxChipTitle }
-    // A tab's own padding, glyph, spacing and one mark, which the title doesn't get.
-    return min(maxChipTitle, max(minFlatTitle, (available / CGFloat(count) - 60).rounded()))
+  /// Worked out from the room and the count, never from how wide the row came out, which it decides.
+  static func flatTabWidth(room: CGFloat, count: Int, spacing: CGFloat) -> CGFloat {
+    guard room > 0, count > 0 else { return flatTabWidths.lowerBound }
+    let share = (room + spacing) / CGFloat(count) - spacing
+    // Whole points, rounded down: a share rounded up would overflow the row.
+    return min(max(share.rounded(.down), flatTabWidths.lowerBound), flatTabWidths.upperBound)
   }
 
-  /// The least room a flat tab's title takes.
-  private static let minFlatTitle: CGFloat = 93
+  /// The least is an easy target, whose shortest titles stay clear of the ✕ that covers its end under
+  /// the pointer. The most keeps a few tabs from stretching across a wide window.
+  static let flatTabWidths: ClosedRange<CGFloat> = 100...220
 
   /// A pane tab's height. Fixed, so the row is centred by construction whatever its tallest glyph:
   /// it used to come from the row plus 6pt above and below, about 27pt with the ✕ in the row.
   static let chipHeight: CGFloat = 24
+}
+
+/// Which tabs of a row have a divider after them: every one, the last included, but for those beside
+/// the selected tab or the one under the pointer, whose own fill marks its ends.
+enum TabStripDividers {
+  static func isShown<ID: Equatable>(
+    after index: Int, of ids: [ID], active: ID?, hovered: ID?
+  ) -> Bool {
+    ids[index...].prefix(2).allSatisfy { $0 != active && $0 != hovered }
+  }
 }
 
 /// The overflow decision for a horizontal tab strip (issue #129): does the *inline* layout — the chip
@@ -265,6 +277,19 @@ enum TabStripOverflow {
       inlineWidth(
         runWidth: runWidth, add: add, leadingInset: leadingInset, inlineAddLead: inlineAddLead)
     return width + gutter > available + epsilon
+  }
+
+  /// The widest chip run that `pinsControls` still says fits, from the same quantities; 0 until they
+  /// are measured.
+  static func room(
+    add: CGFloat, available: CGFloat, leadingInset: CGFloat, inlineAddLead: CGFloat,
+    gutter: CGFloat = TabStripMetrics.gutter
+  ) -> CGFloat {
+    guard available > 0, add > 0 else { return 0 }
+    return max(
+      available - gutter
+        - inlineWidth(
+          runWidth: 0, add: add, leadingInset: leadingInset, inlineAddLead: inlineAddLead), 0)
   }
 
   /// Width of the row laid out inline: inset, chip run, the gap, then the controls. Shared by the pin

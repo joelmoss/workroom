@@ -124,6 +124,14 @@ app-sidebar-gallery: app-build ## Launch the dev app on a throwaway fixture whos
 	    -WorkroomUITestIsolatePreferences 1 -ApplePersistenceIgnoreState YES' app-sidebar-gallery \
 	  "$(APP_BUNDLE)"
 
+app-tab-gallery: app-build ## Launch the dev app on a throwaway fixture with a window showing a tab in every state
+	cd macapp && $(call gui_lock,shared,app-run) \
+	  sh -c 'sh Scripts/stop-dev-app.sh "$$1" && echo "Launching $$1 (tab gallery)" && open "$$1" --args \
+	    -WorkroomUITestFixture 1 -WorkroomUITestTabGallery 1 -WorkroomUITestSidebarGallery 1 \
+	    -WorkroomUITestFlatTabs 1 -WorkroomUITestAgents 1 -WorkroomUITestAgentsLab 1 \
+	    -WorkroomUITestIsolatePreferences 1 -ApplePersistenceIgnoreState YES' app-tab-gallery \
+	  "$(APP_BUNDLE)"
+
 app-run-exedev-fresh: app-build ## Launch the dev app as a user exe.dev has never seen (rm -rf ~/.workroom-exedev-fresh to start over)
 	cd macapp && $(call gui_lock,shared,app-run) \
 	  sh Scripts/exedev-fresh-user.sh "$(APP_BUNDLE)"

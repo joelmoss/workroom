@@ -87,6 +87,12 @@ extension AppStore {
     return flatTabContexts(of: [(sid, target)])[sid]?.spoken
   }
 
+  /// The window's title bar's height: what two-line tabs need, or the system's own with grouped ones.
+  var titleBarHeight: CGFloat {
+    let system = WorkroomTitlebar.systemHeight
+    return tabGrouping.groupsByWorkroom ? system : max(TwoLineTab.barHeight, system)
+  }
+
   /// What shows of the row of flat tabs, in the row's own space: with more tabs than fit, the rest
   /// is clipped, or lies under the buttons.
   var flatTabsShown: CGRect {

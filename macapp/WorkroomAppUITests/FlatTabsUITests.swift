@@ -333,7 +333,6 @@ final class FlatTabsUITests: XCTestCase {
       [
         "-WorkroomUITestWorkroomCount", "3", "-WorkroomUITestTerminalTabs", "3",
         "-WorkroomUITestStandaloneTerminals", "1", "-WorkroomUITestAppearance", "dark",
-        "-WorkroomUITestInsetTabIcons", "1",
       ])
     let bar = tabs(app)
     XCTAssertTrue(wait { bar.count == 6 }, names(bar))
@@ -385,46 +384,33 @@ final class FlatTabsUITests: XCTestCase {
     ).firstMatch
     XCTAssertTrue(appearance.waitForExistence(timeout: 10))
     appearance.click()
-    let toggle = element(app, "settings.control.showEveryTab")
-    XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-    XCTAssertEqual("\(toggle.value ?? "")", "1", "on is one row")
+    let grouping = element(app, "settings.control.groupTabsByWorkroom")
+    XCTAssertTrue(grouping.waitForExistence(timeout: 10))
+    XCTAssertEqual("\(grouping.value ?? "")", "Never", "one row")
 
-    // The tabs follow Tab style at once, which needs the one row.
-    let style = element(app, "settings.control.flatTabStyle")
-    let full = bar.element(boundBy: 0).frame.width
-    style.click()
-    app.menuItems["Inset icon"].firstMatch.click()
-    XCTAssertTrue(wait { bar.element(boundBy: 0).frame.width < full }, "less room round the icon")
-    let settings = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-    settings.name = "tab-style"
-    settings.lifetime = .keepAlways
-    add(settings)
-    style.click()
-    app.menuItems["Full-height icon"].firstMatch.click()
-    XCTAssertTrue(wait { bar.element(boundBy: 0).frame.width == full })
-
-    toggle.click()
-    XCTAssertTrue(wait { !style.isEnabled })
+    grouping.click()
+    app.menuItems["In the title bar"].firstMatch.click()
     let workroomTabs = app.descendants(matching: .any).matching(
       NSPredicate(format: "identifier BEGINSWITH 'workroom.tab.'"))
     XCTAssertTrue(wait { workroomTabs.count > 0 }, "grouped tabs are back")
     XCTAssertTrue(wait { bar.count > 0 && !isFlat() }, "and the strips: \(names(bar))")
-    toggle.click()
+    grouping.click()
+    app.menuItems["Never"].firstMatch.click()
     XCTAssertTrue(wait { workroomTabs.count == 0 && isFlat() }, "and flat ones again")
 
-    // Without its folder a tab is only as wide as its program, and is still called the same.
+    // Without its folder a tab is as wide as before, and is still called the same.
     let first = bar.element(boundBy: 0)
     let (width, label) = (first.frame.width, first.label)
     let folders = element(app, "settings.control.showTabFolders")
     folders.click()
-    XCTAssertTrue(wait { first.frame.width < width - 20 }, "\(first.frame.width) of \(width)")
+    XCTAssertTrue(wait { "\(folders.value ?? "")" == "0" })
+    XCTAssertEqual(first.frame.width, width)
     XCTAssertEqual(first.label, label)
     let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
     shot.name = "flat-no-folders"
     shot.lifetime = .keepAlways
     add(shot)
     folders.click()
-    XCTAssertTrue(wait { first.frame.width == width })
   }
 
   /// A tab let go on its own workroom's panes splits them, and on another's splits the two
