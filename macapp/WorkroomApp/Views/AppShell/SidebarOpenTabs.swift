@@ -66,6 +66,8 @@ struct SidebarOpenList: View, Equatable {
   @EnvironmentObject private var vcsStatus: VCSStatusService
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.themeTokens) private var tokens
+  /// The selected target once the list has shown it: another one means the selection just moved.
+  @State private var settledTarget: SidebarID?
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.store === rhs.store && lhs.drag == rhs.drag
@@ -270,7 +272,10 @@ struct SidebarOpenList: View, Equatable {
       }
       .sidebarListStyle()
       .background(SidebarOverlayScrollers())
-      .animation(rowAnimation, value: shownIDs)
+      // Going to another target folds the last one's tabs and unfolds its own. That isn't what the
+      // user is moving, and slid on every switch, so it happens at once.
+      .animation(store.selectedTargetID == settledTarget ? rowAnimation : nil, value: shownIDs)
+      .onChange(of: store.selectedTargetID, initial: true) { _, target in settledTarget = target }
       .onChange(of: scrollTarget) { _, target in
         guard let target else { return }
         withAnimation(rowAnimation) { proxy.scrollTo(target) }
