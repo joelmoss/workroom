@@ -444,18 +444,13 @@ struct RootView: View {
   private func rootWindowChrome<V: View>(_ content: V) -> some View {
     content
       // Title the window with the selected project/workroom for the Window menu + Mission Control. A
-      // non-empty `navigationTitle` re-asserts `titleVisibility = .visible` every render — which used to
-      // flash the name across the bar on each selection/focus/close change. On macOS 15+ we remove the
-      // *visible* title declaratively with `.toolbar(removing: .title)` (S1 spike): the window keeps its
-      // `title` for the Window menu, but SwiftUI no longer re-asserts a visible title → no flash. The
-      // `AppStore.attachWindow` `didUpdate` re-hide lock stays as the pre-15 fallback (issue #70).
-      // Sets `window.title` for the Window menu / Mission Control only; the VISIBLE title is hidden in
-      // AppKit (`WindowBackgroundThemer` sets `titleVisibility = .hidden`, backed by the `attachWindow`
-      // re-hide lock). We deliberately declare NO SwiftUI `.toolbar*` modifiers here: any
-      // SwiftUI-managed toolbar item drags in the overflow `menuFormRepresentation` recompute that
-      // caused the macOS-26 AppHangs (see WindowBackgroundThemer for the full mechanism). The chrome
-      // (leading controls · workroom tabs · trailing controls), and the title bar's height, are
-      // `TitlebarAccessoryHost`'s.
+      // non-empty `navigationTitle` re-asserts `titleVisibility = .visible` whenever the name
+      // changes, which would flash it across the bar, so `AppStore.attachWindow` hides it again
+      // inside that change (issue #70). We deliberately declare NO SwiftUI `.toolbar*` modifiers
+      // here: any SwiftUI-managed toolbar item drags in the overflow `menuFormRepresentation`
+      // recompute that caused the macOS-26 AppHangs (see WindowBackgroundThemer for the full
+      // mechanism). The chrome (leading controls · workroom tabs · trailing controls), and the title
+      // bar's height, are `TitlebarAccessoryHost`'s.
       .navigationTitle(store.windowTitle)
       .modifier(AccessoryBarInjector(store: store, bar: AnyView(accessoryBarContent)))
       // Keep the root branch labels reasonably current: refresh when the app regains
