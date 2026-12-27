@@ -27,7 +27,7 @@ The remaining sections describe the target behaviour unless explicitly marked ot
 | Workroom can build now | What still needs CodexBar support |
 | --- | --- |
 | Find the app or CLI, run version checks and decode `codexbar dashboard --no-cost` JSON. | Establish the minimum release for cutover once the required behaviours ship. |
-| Display reported quota windows, saved managed Codex readings and available cswap rows. Handle partial errors, missing times and expired windows. | Collect fresh readings with stable IDs across all accounts and expose complete inventories, including mixed and custom Claude profiles. |
+| Display reported quota windows, saved managed Codex readings and available cswap rows. Handle partial errors, missing times and expired windows. | Collect fresh readings with stable IDs across all accounts and expose complete inventories. Several custom Claude profiles are not required for Stable. |
 | Build settings, grouped meters, overflow, visibility and ordering. Detect local profiles and support manual links to reliable entries. | Automatic matching and deduplication need trustworthy evidence. Optional upstream references can extend coverage later. |
 | Implement scheduling, timeout handling and recovery against fixtures. Test upgrade and rollback with isolated homes. | Reusing app readings needs an opt-in, cache-only interface. |
 
@@ -157,9 +157,8 @@ codexbar dashboard --provider claude --all-accounts --non-interactive --no-cost
 ### Required before replacing native monitoring
 
 - **Live collection.** Enumerate all enabled accounts, including default and custom Codex homes.
-  Support default and multiple custom Claude profiles without cswap, and alongside it. Keep
-  failures local to the affected entries. Non-interactive collection is an improvement to request,
-  not a requirement.
+  Support one Claude profile without cswap and several accounts through it. Keep failures local to
+  the affected entries. Non-interactive collection is an improvement to request, not a requirement.
 - **Identity and completeness.** Supply stable, provider-scoped entry IDs and indicate whether
   each provider's inventory is complete. Distinguish a successful empty list from an incomplete
   list or a failed source. Report the original usage timestamp for each reading, including a
@@ -173,6 +172,9 @@ codexbar dashboard --provider claude --all-accounts --non-interactive --no-cost
 Ask for shared readings through an opt-in, cache-only request. It returns original measurement
 times, missing readings and sharing status. It must never contact providers, start a provider CLI,
 prompt, or fall back to live collection. ADR 0093 accepts double polling until this exists.
+
+Ask for several Claude profile directories, with stable entry IDs, both without cswap and alongside
+it. ADR 0093 accepts shipping Stable without them, and without Claude usage in the terminal footer.
 
 Ask for an opaque subscription ID where the allowance is known, plus optional profile references
 with a documented way to match a known local profile without exporting all paths. Neither depends
@@ -356,7 +358,7 @@ provider collection tests upstream. Verify the integration with both real instal
 | Scenario | Required result |
 | --- | --- |
 | Missing, old, moved, both installed, later installed or removed | Prompt, recovery and compatible selection work without relaunch. |
-| One and several Claude profiles, cswap alone and mixed, several ChatGPT subscriptions | Independent readings with no cswap requirement for custom Claude profiles. |
+| One Claude profile without cswap, several accounts through cswap, several ChatGPT subscriptions | Independent readings and failures. The upgrade notice says Claude usage leaves the terminal footer. |
 | Shared allowance, renamed entry, reused slot, changed login, incomplete inventory | No duplicate verified allowance, lost link or borrowed reading. |
 | OpenCode alone, another quota provider | Demonstrate a supported configuration without provider CLIs before advertising it. Document limits. |
 | Concurrent panes, restore, Quick Terminal and remote panes | Correct local attribution, no misleading remote or ambiguous meter. |

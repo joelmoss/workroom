@@ -53,5 +53,9 @@ sign-in or keychain prompt. We accept and document that risk. Workroom itself st
 sign-in.
 
 A cache-only read is no longer required either. Until CodexBar offers one, Workroom collects live
-while the CodexBar app is running, so accounts are polled twice. We document that limitation. The
-other requirements stand.
+while the CodexBar app is running, so accounts are polled twice. We document that limitation.
+
+Stable can also ship without several custom Claude profiles, which CodexBar can't list yet. Several
+Claude accounts still work through cswap, as they do today. Claude usage leaves the terminal footer,
+because a cswap slot can't identify an account. The upgrade notice must say so. The other
+requirements stand.
