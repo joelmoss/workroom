@@ -29,7 +29,7 @@ The remaining sections describe the target behaviour unless explicitly marked ot
 | Find the app or CLI, run version checks and decode `codexbar dashboard --no-cost` JSON. | Establish the minimum release for cutover once the required behaviours ship. |
 | Display reported quota windows, saved managed Codex readings and available cswap rows. Handle partial errors, missing times and expired windows. | Collect fresh readings with stable IDs across all accounts and expose complete inventories, including mixed and custom Claude profiles. |
 | Build settings, grouped meters, overflow, visibility and ordering. Detect local profiles and support manual links to reliable entries. | Automatic matching and deduplication need trustworthy evidence. Optional upstream references can extend coverage later. |
-| Implement scheduling, timeout handling and recovery against fixtures. Test upgrade and rollback with isolated homes. | Enable scheduled live reads only with a non-interactive guarantee. Reusing app readings needs an opt-in, cache-only interface. |
+| Implement scheduling, timeout handling and recovery against fixtures. Test upgrade and rollback with isolated homes. | Reusing app readings needs an opt-in, cache-only interface. |
 
 Test the new path separately using fixtures and deliberate integration runs. `--no-cost` skips
 cost collection. It doesn't prevent live requests or prompts. Don't poll the current command in
@@ -133,7 +133,9 @@ explain where to configure accounts. Offer **Open CodexBar** only when the app i
 Show connection state, version, installation source, collection mode, last check and available
 and unavailable account counts in Diagnostics. **Copy diagnostics** excludes personal paths,
 emails, credentials and raw provider responses. Keep failures in Settings and the footers.
-Background work must never open an app, request sign-in or trigger a permission prompt.
+Workroom's own background work must never open an app, request sign-in or trigger a permission
+prompt. CodexBar or a provider CLI may still prompt during a read. ADR 0093 accepts that risk for
+Stable too, so document it for users.
 
 ## Public CodexBar contract
 
@@ -156,7 +158,8 @@ codexbar dashboard --provider claude --all-accounts --non-interactive --no-cost
 
 - **Live collection.** Enumerate all enabled accounts, including default and custom Codex homes.
   Support default and multiple custom Claude profiles without cswap, and alongside it. Keep
-  failures local to the affected entries. Background collection must be non-interactive.
+  failures local to the affected entries. Non-interactive collection is an improvement to request,
+  not a requirement.
 - **Shared readings.** Extend CodexBar's opt-in `shareUsageWithCLI` mechanism. A cache-only
   request returns original measurement times, missing readings and sharing status. It must never
   contact providers, start a provider CLI, prompt, or fall back to live collection.
@@ -356,9 +359,9 @@ provider collection tests upstream. Verify the integration with both real instal
 | OpenCode alone, another quota provider | Demonstrate a supported configuration without provider CLIs before advertising it. Document limits. |
 | Concurrent panes, restore, Quick Terminal and remote panes | Correct local attribution, no misleading remote or ambiguous meter. |
 | Several windows, hidden windows, sleep, wake, sharing disabled | One schedule, no unnecessary duplicate polling or silent live fallback. |
-| Timeout, all-error snapshot, expired login, reset and offline recovery | Healthy siblings survive. No fabricated percentage or unexpected interaction. |
+| Timeout, all-error snapshot, expired login, reset and offline recovery | Healthy siblings survive. No fabricated percentage. Record any prompt as a limitation. |
 | Stable and Nightly side by side, skipped upgrade, damaged metadata, custom status line, rollback | Preserve settings, honour prior dismissal and keep manual recovery reachable. |
 
 Run Nightly for at least seven days and observe a weekly reset. Block release on wrong account
-attribution, unexpected prompts, lost configuration or unsafe restoration. Record the tested
-CodexBar versions and demonstrated provider combinations at sign-off.
+attribution, lost configuration or unsafe restoration. Record the tested CodexBar versions,
+demonstrated provider combinations and any prompts seen at sign-off.

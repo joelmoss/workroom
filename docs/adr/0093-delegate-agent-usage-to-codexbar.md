@@ -46,3 +46,8 @@ The [design and release criteria](../designs/agent-usage.md) distinguish the req
 behaviour from proposed flag names. Keep native monitoring until the replacement passes those
 checks. If upstream declines an essential capability, revisit this decision before shipping a
 workaround.
+
+**Amended 2026-12-27 (owner).** A non-interactive guarantee is no longer required before the Stable
+cutover. CodexBar's command can fall back to running Claude Code, so a background read may cause a
+sign-in or keychain prompt. We accept and document that risk. Workroom itself still never starts a
+sign-in. The other requirements stand.
