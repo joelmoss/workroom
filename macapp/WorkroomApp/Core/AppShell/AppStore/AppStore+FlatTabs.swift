@@ -93,6 +93,12 @@ extension AppStore {
     return tabGrouping.groupsByWorkroom ? system : max(TwoLineTab.barHeight, system)
   }
 
+  /// How much more room two-line tabs have above than below. Everything in the bar, traffic lights
+  /// included, is centred in what is below it, so all of it is on one line.
+  var titleBarTopInset: CGFloat {
+    tabGrouping.groupsByWorkroom ? 0 : TwoLineTab.topMargin - TwoLineTab.bottomMargin
+  }
+
   /// What shows of the row of flat tabs, in the row's own space: with more tabs than fit, the rest
   /// is clipped, or lies under the buttons.
   var flatTabsShown: CGRect {

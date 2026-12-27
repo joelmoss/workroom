@@ -3,8 +3,7 @@ import SwiftUI
 
 /// Layout constants for the custom title bar, which `TitlebarAccessoryHost` puts in the window's own.
 enum WorkroomTitlebar {
-  /// The height of the system's title bar with no toolbar: the row the traffic lights are in, which
-  /// the bar's leading controls line up with, and the least height the bar can have.
+  /// The height of the system's title bar with no toolbar, and the least height the bar can have.
   @MainActor static let systemHeight = NSWindow.frameRect(
     forContentRect: .zero, styleMask: [.titled]
   ).height
@@ -118,9 +117,8 @@ struct LeadingTitlebarBar: View {
     }
     .buttonStyle(ToolbarIconButtonStyle())
     .padding(.horizontal, 10)
-    // In the traffic lights' own row, centred on their line, however tall the bar under it is.
-    .frame(height: WorkroomTitlebar.systemHeight)
-    .frame(maxHeight: .infinity, alignment: .top)
+    // Centred in the bar, as the tabs and the traffic lights are.
+    .frame(maxHeight: .infinity)
   }
 }
 
