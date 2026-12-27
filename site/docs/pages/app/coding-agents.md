@@ -74,6 +74,8 @@ Click a meter to see when the account was last checked. **Refresh** can return t
 
 CodexBar may not report every account, and readings may be missing or mixed when you use several accounts or custom Claude profiles. An account with no reading isn't shown.
 
+When you remove an account in CodexBar 0.88 or newer, its meter disappears the next time Workroom reads a complete account list. If the list is incomplete, or you removed the last account, Workroom keeps the old reading with a warning until you restart it. Your label, order and terminal link are kept in case the account comes back.
+
 ### The window footer
 
 The footer along the bottom of the window shows each coding agent's usage on the left, once Workroom has a reading, whether or not an agent is running. Each agent has its logo and one bar per usage window. Hover a bar for the numbers, or click it to open the details: **Session** and **Weekly** percentages used, when each resets, and a note on your pace. The refresh button at the bottom reads the usage again.

@@ -71,6 +71,18 @@ struct CodexBarDashboard: Decodable, Sendable {
     return snapshot
   }
 
+  /// Whether an account missing from this provider's list has been removed from CodexBar. Only
+  /// `--all-accounts` output qualifies: it reports missing accounts in `accountsError` and lists
+  /// failed ones. It omits the list when no account is left, which looks the same as a failure.
+  /// https://github.com/steipete/CodexBar/blob/v0.88.3/docs/dashboard-api.md
+  func listsEveryAccount(_ provider: Provider) -> Bool {
+    guard expandedAccounts, provider.enabled, case .reported(let rows) = provider.inventory,
+      !rows.isEmpty
+    else { return false }
+    let ids = Set(rows.map(\.id))
+    return ids.count == rows.count && !ids.contains("")
+  }
+
   /// Decode each element in its own decoder so a failure consumes exactly that row. Keep the
   /// distinction between a rejected row and an empty array, especially for account inventories.
   private struct Row<Value: Decodable>: Decodable {
@@ -110,8 +122,8 @@ struct CodexBarDashboard: Decodable, Sendable {
     let updatedAt: Date?
     let error: ProviderError?
     let warnings: [String]?
-    /// Dashboard v1 has no authoritative inventory. Even `.reported([])` cannot establish
-    /// removal. Keep the readable rows of a partial list without treating it as a replacement.
+    /// A list alone cannot establish removal, not even `.reported([])`: see `listsEveryAccount`.
+    /// Keep the readable rows of a partial list without treating it as a replacement.
     enum Inventory: Sendable {
       case unavailable
       case partial([Account])

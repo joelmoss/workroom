@@ -209,6 +209,150 @@ final class CodexBarDashboardTests: XCTestCase {
     XCTAssertTrue(accounts.allSatisfy { $0.identity?.accountEmail == nil })
   }
 
+  private static let accountA = "codex-managed:90dfe7a1-9019-4b07-aab0-4b2fa2810eaa"
+  private static let accountB = "codex-managed:556bdf68-3c5f-43b2-941d-71ed2a5ee0ec"
+  private static let accountC = "codex-managed:0f0c3c5e-4a0e-4c57-9a53-1f0a5d9f7a11"
+
+  private func row(_ id: String, used: Int? = 40) -> String {
+    guard let used else {
+      return #"{"id":"\#(id)","active":false,"windows":[],"error":"Account usage unavailable"}"#
+    }
+    return """
+      {"id":"\(id)","active":false,"updatedAt":"2026-07-16T11:59:00Z",
+       "windows":[{"kind":"weekly","usedPercent":\(used)}]}
+      """
+  }
+
+  private func codex(_ rows: [String]?, _ extra: String = "") -> String {
+    let accounts = rows.map { #","accounts":[\#($0.joined(separator: ","))]"# } ?? ""
+    return """
+      {"id":"codex","name":"Codex","enabled":true,"windows":[]\(accounts)\(extra)}
+      """
+  }
+
+  /// Collect as the app does, so only `--all-accounts` output counts as expanded.
+  private func collected(_ providers: [String], expanded: Bool = true) async throws
+    -> CodexBarDashboard
+  {
+    let json = """
+      {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","staleAfterSeconds":180,
+       "host":{"codexBarVersion":"0.88.0"},"providers":[\(providers.joined(separator: ","))]}
+      """
+    let runner = DashboardRunner(
+      help: expanded ? "[--all-accounts]" : "[--pretty]",
+      dashboard: CommandResult(stdout: json, stderr: "", exitCode: 0, timedOut: false))
+    let snapshot = await CodexBarDashboard.collect(
+      installation: try installation("0.88.0"), runner: runner,
+      capabilities: CodexBarDashboard.Capabilities(), home: "/tmp")
+    return try XCTUnwrap(snapshot)
+  }
+
+  private func accounts(_ footer: DashboardFooter) -> [String: Bool] {
+    let rows = footer.groups.first { $0.id == "codex" }?.entries ?? []
+    return Dictionary(uniqueKeysWithValues: rows.map { ($0.id.account ?? "default", $0.failed) })
+  }
+
+  func testAccountMissingFromACompleteListIsRemovedEvenBesideOtherFailures() async throws {
+    let (a, b, c) = (Self.accountA, Self.accountB, Self.accountC)
+    let previous = DashboardFooter(try await collected([codex([row(a), row(b)])]))
+    let offline = #"{"id":"other","name":"Other","enabled":true,"error":{"kind":"network"}}"#
+    let cases: [([String], [String: Bool], Bool)] = [
+      ([codex([row(a)])], [a: false], false),
+      ([codex([row(a, used: nil)])], [a: true], true),
+      ([codex([row(a)]), offline], [a: false], true),
+      ([codex([row(c), row(a)])], [a: false, c: false], false),
+    ]
+    for (providers, expected, partial) in cases {
+      var next = DashboardFooter(try await collected(providers))
+      next.retainReadings(from: previous, scope: .all, failed: false, stableIDs: [])
+      XCTAssertEqual(accounts(next), expected)
+      XCTAssertEqual(next.partial, partial)
+      XCTAssertFalse(next.linkableIDs.contains(.init(provider: "codex", account: b)))
+    }
+  }
+
+  func testAccountIsKeptAndMarkedFailedUnlessItsListIsComplete() async throws {
+    let (a, b) = (Self.accountA, Self.accountB)
+    let previous = DashboardFooter(try await collected([codex([row(a), row(b)])]))
+    let incomplete = #","accountsError":"Account list incomplete""#
+    let timeout = #","error":{"kind":"provider"}"#
+    let cases: [(String, [String], Bool, DashboardSource.Scope)] = [
+      ("incomplete list", [codex([row(a)], incomplete)], true, .all),
+      ("malformed row", [codex([row(a), "null"])], true, .all),
+      ("duplicate row", [codex([row(a), row(a)])], true, .all),
+      ("unnamed row", [codex([row(a), row("")])], true, .all),
+      ("repeated provider", [codex([row(a)]), codex([row(b)])], true, .all),
+      ("empty list", [codex([])], true, .all),
+      ("omitted list", [codex(nil, timeout)], true, .all),
+      ("omitted provider", [], true, .all),
+      ("no --all-accounts", [codex([row(a)])], false, .all),
+      ("filtered read", [codex([row(a)])], true, .provider("codex")),
+    ]
+    for (name, providers, expanded, scope) in cases {
+      var next = DashboardFooter(try await collected(providers, expanded: expanded))
+      next.retainReadings(from: previous, scope: scope, failed: false, stableIDs: [])
+      XCTAssertEqual(accounts(next)[b], true, name)
+      XCTAssertTrue(next.partial, name)
+    }
+    // A failed read reuses the last footer, whose own list was complete.
+    var failed = previous
+    failed.retainReadings(from: previous, scope: .all, failed: true, stableIDs: [])
+    XCTAssertEqual(accounts(failed), [a: true, b: true])
+  }
+
+  func testRemovedAccountKeepsItsLinkAndWindowChoicesForItsReturn() async throws {
+    let (a, b) = (Self.accountA, Self.accountB)
+    let id = DashboardFooter.Entry.ID(provider: "codex", account: b)
+    let profile = try XCTUnwrap(DashboardProfile(local: .codex, directory: "/work"))
+    let both = try await collected([codex([row(a), row(b, used: 17)])])
+    let previous = DashboardFooter(both)
+    var links = DashboardPaneLinks()
+    links.link(profile, to: id, in: previous)
+    var preferences = DashboardWindowPreferences()
+    let entries = try XCTUnwrap(previous.groups.first?.entries)
+    preferences.setLabel("Work", for: entries[1])
+    preferences.setVisible(false, for: entries[1])
+    preferences.orderAccounts(entries.reversed())
+
+    var removed = DashboardFooter(try await collected([codex([row(a)])]))
+    removed.retainReadings(from: previous, scope: .all, failed: false, stableIDs: [])
+    links = try JSONDecoder().decode(DashboardPaneLinks.self, from: JSONEncoder().encode(links))
+    XCTAssertEqual(links.status(for: profile, in: removed), .unavailable)
+    XCTAssertEqual(preferences.settingsGroups(removed).first?.entries.map(\.id.account), [a])
+
+    var returned = DashboardFooter(both)
+    returned.retainReadings(from: removed, scope: .all, failed: false, stableIDs: [])
+    let meter = try XCTUnwrap(links.meter(for: profile, in: returned))
+    XCTAssertEqual(meter.entry.windows.first?.percentage(at: .distantPast), 17)
+    XCTAssertEqual(preferences.label(for: meter.entry), "Work")
+    XCTAssertFalse(preferences.isVisible(meter.entry))
+    XCTAssertEqual(preferences.settingsGroups(returned).first?.entries.map(\.id.account), [b, a])
+  }
+
+  func testRemovedAccountLeavesNoRetryOrWarning() async throws {
+    let (a, b) = (Self.accountA, Self.accountB)
+    let source = DashboardSource(mode: .live) { _ in nil }
+    let request = DashboardSource.Request(mode: .live, manual: false, entry: nil, scope: .all)
+    let start = Date(timeIntervalSince1970: 1_784_203_200)
+    var schedule = DashboardSchedule()
+    var footer: DashboardFooter?
+    let reads = [codex([row(a), row(b, used: nil)]), codex([row(a)])]
+    for (index, provider) in reads.enumerated() {
+      let snapshot = try await collected([provider])
+      let now = start.addingTimeInterval(Double(index) * 180)
+      var next = DashboardFooter(snapshot)
+      next.retainReadings(from: footer, scope: .all, failed: false, stableIDs: [])
+      schedule.record(request, result: snapshot, footer: next, source: source, at: now)
+      next.apply(schedule, filtering: source.filtering)
+      footer = next
+      XCTAssertEqual(schedule.recovery == nil, index == 1)
+      XCTAssertEqual(next.partial, index == 0)
+    }
+    XCTAssertEqual(
+      schedule.next(filtering: .entry, now: start.addingTimeInterval(180)).date,
+      start.addingTimeInterval(360))
+  }
+
   func testManagedOnlyExpansionDoesNotRepeatSelectedAccountAsDefault() async throws {
     let payload = Self.expandedFixture.replacingOccurrences(of: "codex:", with: "codex-managed:")
     for expanded in [true, false] {

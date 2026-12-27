@@ -16,9 +16,9 @@ run this way for 7 days and the owner signs off. There is no interim setting to 
 the two in either channel. Nightly requires CodexBar 0.87.0 or newer and passes `--all-accounts`
 where the installed release supports it. Live reads can trigger authentication or keychain
 prompts, and a running CodexBar app polls the same accounts, so users may see duplicate polling.
-Nothing guarantees a complete inventory or correct handling of mixed and custom accounts; missing
-entries are hidden and still can't invalidate saved links. The guidance below about separate
-testing and not polling the current command applies to Stable and to the pre-rollout work.
+Nothing guarantees correct handling of mixed and custom accounts. An account missing from a
+complete `--all-accounts` list is removed, but its saved link is kept. The guidance below about
+separate testing and not polling the current command applies to Stable and to the pre-rollout work.
 
 Keep native monitoring as the default in Stable. Build and review the following
 increments against CodexBar 0.87.0's public dashboard v1 without waiting for upstream acceptance.
@@ -202,7 +202,9 @@ state. Workroom doesn't need a second on-disk usage cache.
    sum percentages. Keep ambiguous entries separate. A conflicting identity suspends the link.
 4. Treat absence as removal only after a complete inventory for that provider. A filter, timeout,
    unavailable cache or failed enumeration can't establish removal. Hide confirmed removals from
-   the window and keep broken associations available to relink.
+   the window and keep broken associations available to relink. An `--all-accounts` list is complete
+   when it has rows and no `accountsError`. CodexBar omits the list when no account is left, so
+   removing the last one can't be confirmed.
 
 ## Refresh and failure handling
 

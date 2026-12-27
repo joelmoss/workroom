@@ -231,6 +231,8 @@ struct DashboardFooter: Sendable {
   var profileEvidence: [DashboardProfile: DashboardProfile.Evidence] = [:]
   private(set) var linkableIDs: Set<Entry.ID>
   private(set) var partial: Bool
+  /// Providers whose list in this snapshot names every account CodexBar has.
+  private let completeProviders: Set<String>
   private(set) var recovery: String?
 
   init(_ dashboard: CodexBarDashboard) {
@@ -240,14 +242,17 @@ struct DashboardFooter: Sendable {
     var incomplete = dashboard.hasMalformedProviders
     var groups: [Group] = []
     var seen: Set<String> = []
+    var complete: Set<String> = []
     let providers = dashboard.providers.filter(\.enabled).sorted {
       ($0.display?.sortKey ?? .max) < ($1.display?.sortKey ?? .max)
     }
     for provider in providers {
       guard !provider.id.isEmpty, seen.insert(provider.id).inserted else {
         incomplete = true
+        complete.remove(provider.id)
         continue
       }
+      if dashboard.listsEveryAccount(provider) { complete.insert(provider.id) }
       if case .partial = provider.inventory { incomplete = true }
       if case .unavailable = provider.inventory, provider.windows.isEmpty { incomplete = true }
       if provider.error != nil || provider.accountsError != nil {
@@ -291,24 +296,33 @@ struct DashboardFooter: Sendable {
     }
     self.groups = groups
     partial = incomplete
+    completeProviders = complete
   }
 
-  /// Dashboard v1 cannot confirm removal. Keep the previous order and measurement for an
-  /// absent or failed row, even when every provider failed. Never copy an adjacent login.
+  /// Drop an account only when a full read lists every account its provider has. Otherwise keep
+  /// the previous order and measurement for an absent or failed row, even when every provider
+  /// failed. Never copy an adjacent login.
   mutating func retainReadings(
     from previous: Self?, scope: DashboardSource.Scope, failed: Bool, stableIDs: Set<Entry.ID>
   ) {
     let priorLinks = previous?.linkableIDs ?? []
     let reported = Set(groups.flatMap(\.entries).map(\.id))
+    let complete = scope == .all && !failed ? completeProviders : []
+    func removed(_ id: Entry.ID) -> Bool {
+      id.account != nil && complete.contains(id.provider) && !reported.contains(id)
+    }
     linkableIDs = linkableIDs.filter { scope.contains(.entry($0)) }
-      .union(priorLinks.filter { !scope.contains(.entry($0)) || !reported.contains($0) })
+      .union(
+        priorLinks.filter {
+          !scope.contains(.entry($0)) || (!reported.contains($0) && !removed($0))
+        })
     var merged = previous?.groups ?? []
     for group in merged.indices {
       // A reused slot may already belong to a different login. Neither a missing row nor an
       // identical display name establishes continuity. Keep unrelated filtered rows untouched.
       merged[group].entries.removeAll { entry in
         guard scope.contains(.entry(entry.id)) else { return false }
-        if entry.id.account?.hasPrefix("claude-swap:") == true { return true }
+        if removed(entry.id) || entry.id.account?.hasPrefix("claude-swap:") == true { return true }
         return entry.preferenceKey == nil && !linkableIDs.contains(entry.id)
           && !stableIDs.contains(entry.id)
       }
