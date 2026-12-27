@@ -3,9 +3,9 @@ import Foundation
 import Observation
 
 /// Whether the title bar has one tab per workroom (grouped tabs) or shows every tab in one row (flat
-/// tabs, #1005), Settings ▸ Appearance's Show every tab in one row, and how a flat tab looks. One
-/// choice for every window. Kept in `Defaults`, read once: an observed object, so a change re-renders
-/// each window at once, which a `@Default` read does not reliably do (`OpenTabsGroupingSetting`).
+/// tabs, #1005), Settings ▸ Appearance's Group tabs by workroom. One choice for every window. Kept
+/// in `Defaults`, read once: an observed object, so a change re-renders each window at once, which a
+/// `@Default` read does not reliably do (`OpenTabsGroupingSetting`).
 @MainActor @Observable
 final class TabGroupingSetting {
   static let shared = TabGroupingSetting()
@@ -16,18 +16,9 @@ final class TabGroupingSetting {
     }
   }
 
-  /// Settings ▸ Appearance's Tab style.
-  var flatTabStyle: FlatTabStyle {
-    didSet { if flatTabStyle != oldValue { Defaults[.flatTabStyle] = flatTabStyle } }
-  }
-
   /// Undecided reads as grouped: only a test process gets this far without `decideAtLaunch`.
-  init(
-    groupsByWorkroom: Bool = Defaults[.groupTabsByWorkroom] ?? true,
-    flatTabStyle: FlatTabStyle = Defaults[.flatTabStyle]
-  ) {
+  init(groupsByWorkroom: Bool = Defaults[.groupTabsByWorkroom] ?? true) {
     self.groupsByWorkroom = groupsByWorkroom
-    self.flatTabStyle = flatTabStyle
   }
 
   /// Chooses for an install that never has, once, before the first window: flat tabs for a new

@@ -43,14 +43,14 @@ public struct ThemeTokens: Sendable {
   public let surface: Color  // fg @ 0.08 — raised row / panel fill
   public let border: Color  // fg @ 0.12 — hairline dividers
   public let hover: Color  // fg @ 0.06 — hover wash
-  // A tab's body at rest, and under the pointer.
-  public let tabIdle: Color  // fg @ 0.07
-  public let tabHover: Color  // fg @ 0.12
+  public let tabHover: Color  // fg @ 0.10 — a tab under the pointer
   // fg @ 0.16 — selected tab fill: distinctly stronger than hover/surface
   public let tabActive: Color
-  /// The workroom's name above a tab's title, quieter than the title yet readable on every tab fill:
-  /// the faintest `fg` from 0.6 up that clears 4.5:1 on all of `tabGrounds`.
+  /// The workroom's name above a tab's title, quieter than the title yet readable on a tab at rest or
+  /// selected: the faintest `fg` from 0.65 up that clears 4.5:1 on both `tabGrounds`.
   public let tabPlace: Color
+  /// The same on a tab with a wash over the row (`tabHover`, `tabActive`), which takes contrast away.
+  public let tabPlaceWashed: Color
   // Opaque changed-file row fills (issue #93). Baked solid (panel blended toward fg / accent) rather
   // than a translucent wash, so a row's highlight and the hover toolbar painted over it are the exact
   // same colour — a wash double-composites over the toolbar's own backing and never matches.
@@ -164,11 +164,13 @@ public struct ThemeTokens: Sendable {
     surface = Color(nsColor: fgColor.withAlphaComponent(0.08))
     border = Color(nsColor: fgColor.withAlphaComponent(0.12))
     hover = Color(nsColor: fgColor.withAlphaComponent(0.06))
-    tabIdle = Color(nsColor: fgColor.withAlphaComponent(0.07))
-    tabHover = Color(nsColor: fgColor.withAlphaComponent(0.12))
+    tabHover = Color(nsColor: fgColor.withAlphaComponent(0.10))
     tabActive = Color(nsColor: fgColor.withAlphaComponent(0.16))
     let placeAlpha = Self.tabPlaceAlpha(bg: bgColor, panel: panelColor, fg: fgColor)
     tabPlace = Color(nsColor: fgColor.withAlphaComponent(placeAlpha))
+    let washedAlpha = Self.tabPlaceAlpha(
+      bg: bgColor, panel: panelColor, fg: fgColor, washed: true)
+    tabPlaceWashed = Color(nsColor: fgColor.withAlphaComponent(washedAlpha))
     let fgSRGB = fgColor.usingColorSpace(.sRGB) ?? fgColor
     let accentSRGB = accentColor.usingColorSpace(.sRGB) ?? accentColor
     rowHover = Color(nsColor: panelColor.blended(withFraction: 0.06, of: fgSRGB) ?? panelColor)
@@ -329,16 +331,22 @@ public struct ThemeTokens: Sendable {
     return min(max(zip(n, d).map(*).reduce(0, +) / dd, 0), 1)
   }
 
-  /// What a tab's text is on: the selected tab's `bg`, and `panel` under the strongest tab wash,
-  /// `tabActive`, which the lighter ones come between.
-  public static func tabGrounds(bg: NSColor, panel: NSColor, fg: NSColor) -> [NSColor] {
+  /// What a tab's text is on: the selected tab's `bg`, and the row's `panel`, which shows through one
+  /// at rest. `washed`: `panel` under the stronger of the two tab washes, `tabActive`.
+  public static func tabGrounds(bg: NSColor, panel: NSColor, fg: NSColor, washed: Bool)
+    -> [NSColor]
+  {
+    guard washed else { return [bg, panel] }
     let fg = fg.usingColorSpace(.sRGB) ?? fg
-    return [bg, panel.usingColorSpace(.sRGB)?.blended(withFraction: 0.16, of: fg) ?? panel]
+    return [panel.usingColorSpace(.sRGB)?.blended(withFraction: 0.16, of: fg) ?? panel]
   }
 
-  /// `tabPlace`'s alpha.
-  public static func tabPlaceAlpha(bg: NSColor, panel: NSColor, fg: NSColor) -> CGFloat {
-    tabGrounds(bg: bg, panel: panel, fg: fg).map { readableAlpha(of: fg, over: $0, from: 0.6) }
+  /// The alpha of `tabPlace`, or of `tabPlaceWashed`.
+  public static func tabPlaceAlpha(
+    bg: NSColor, panel: NSColor, fg: NSColor, washed: Bool = false
+  ) -> CGFloat {
+    tabGrounds(bg: bg, panel: panel, fg: fg, washed: washed)
+      .map { readableAlpha(of: fg, over: $0, from: 0.65) }
       .max() ?? 1
   }
 
@@ -378,8 +386,8 @@ public struct ThemeTokens: Sendable {
       blue: channel(b.blueComponent, t.blueComponent), alpha: alpha)
   }
 
-  /// The themed surfaces a status colour sits on: a sidebar row, the rail and the footer (`panel`),
-  /// a selected sidebar row and an idle tab (`surface` over `panel`), a selected Changes or
+  /// The themed surfaces a status colour sits on: a sidebar row, the rail, an idle tab and the
+  /// footer (`panel`), a selected sidebar row (`surface` over `panel`), a selected Changes or
   /// History row (`rowSelection`, where the change badges are read) and the active tab (`bg`).
   public static func statusGrounds(bg: NSColor, panel: NSColor, fg: NSColor, accent: NSColor)
     -> [NSColor]

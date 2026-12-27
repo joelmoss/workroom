@@ -151,6 +151,7 @@ struct TerminalTabStrip: View {
   private func chipRun(
     _ tabs: [TerminalTab], draggedIndex: Int?, dropIndex: Int?, draggedWidth: CGFloat
   ) -> some View {
+    let ids = tabs.map(\.id)
     HStack(spacing: tabSpacing) {
       ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
         let isDragging = drag.id == tab.id
@@ -183,6 +184,12 @@ struct TerminalTabStrip: View {
         ) {
           host.requestCloseTerminalTab(tab.id, for: target)
         }
+        .tabDivider(
+          !drag.isDragging
+            && TabStripDividers.isShown(
+              after: index, of: ids, active: activeID, hovered: hoveredTab),
+          spacing: tabSpacing
+        )
         // Which chips the strip shows, for the edge button that reveals a waiting one (#358).
         .onScrollVisibilityChange { visible in
           if visible { visibleTabs.insert(tab.id) } else { visibleTabs.remove(tab.id) }
@@ -460,8 +467,6 @@ struct TerminalTabChip: View {
   var twoLine: TwoLineTab? = nil
   /// The splits it is in, for VoiceOver, where a row draws more than one kind (#1005).
   var splitNote: String? = nil
-  /// The most room the title takes, less where tabs crowd the title bar.
-  var maxTitle = TabStripMetrics.maxChipTitle
   let onClose: () -> Void
 
   /// What the tooltip and VoiceOver add for `disk`.
@@ -555,8 +560,8 @@ struct TerminalTabChip: View {
     }
   }
 
-  /// The ✦ badge and the run command's state.
-  @ViewBuilder private var leadingMarks: some View {
+  /// The ✦ badge: a button, so a two-line tab keeps it clear of the ✕ at its right end.
+  @ViewBuilder private var diagnosisBadge: some View {
     // Inline-agent diagnosis available (issue #49): a ✦ badge that opens the diagnosis popover.
     if codingAgentBadge {
       Button(action: onCodingAgentTap) {
@@ -569,6 +574,9 @@ struct TerminalTabChip: View {
       .accessibilityIdentifier("terminal.codingAgentBadge")
       .accessibilityLabel("Diagnosis available")
     }
+  }
+
+  @ViewBuilder private var runMark: some View {
     // Run state: green play while running, a warning spinner while stopping, dim play once it
     // exits, and a red octagon if it failed (#79). Keep the slot stable across state changes.
     if let runState {
@@ -593,24 +601,14 @@ struct TerminalTabChip: View {
     if let glyph = tab.content.glyph
       ?? ((runState == nil || twoLine != nil) && tab.recognizedTool == nil ? "terminal" : nil)
     {
-      // A file with unsaved changes (#896) shows a dot in the glyph's place. The glyph stays,
-      // hidden, to keep the slot's width: the title doesn't move when the dot comes or goes.
+      // On a strip, a file with unsaved changes (#896) shows a dot in the glyph's place. The glyph
+      // stays, hidden, to keep the slot's width: the title doesn't move when the dot comes or goes.
+      // A two-line tab keeps its glyph, and has the dot at its right.
       Image(systemName: glyph)
         .font(.system(size: symbolSize, weight: .semibold))
         .foregroundStyle(tokens.fgMuted)
-        .opacity(hasUnsavedChanges || isChangedOnDisk ? 0 : 1)
-        .overlay {
-          // Changed on disk (#897) outranks the dot: it is the one that needs a choice.
-          if isChangedOnDisk {
-            Image(systemName: "exclamationmark.triangle.fill")
-              .font(.system(size: 9, weight: .semibold))
-              .foregroundStyle(tokens.warning)
-              .help("Changed on disk")
-              .accessibilityIdentifier("tab.changedOnDisk")
-          } else if hasUnsavedChanges {
-            UnsavedDot()
-          }
-        }
+        .opacity(twoLine == nil && (hasUnsavedChanges || isChangedOnDisk) ? 0 : 1)
+        .overlay { if twoLine == nil { fileMark } }
         .accessibilityHidden(true)
     }
     // A recognized CLI/TUI's real brand favicon (issue #141). `tab.recognizedTool` is nil for a
@@ -624,14 +622,27 @@ struct TerminalTabChip: View {
         .resizable()
         .aspectRatio(contentMode: .fit)
         .frame(width: logoSide, height: logoSide)
-        // A two-line tab cuts it to its icon's shape itself.
-        .clipShape(RoundedRectangle(cornerRadius: twoLine == nil ? 3 : 0, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         .help(tool.displayName)
         .accessibilityHidden(true)
     }
   }
 
-  /// Unread, waiting or finished, and popped out: what leads the title.
+  /// A file's unsaved changes, or its change on disk (#897), which outranks them: it is the one that
+  /// needs a choice.
+  @ViewBuilder private var fileMark: some View {
+    if isChangedOnDisk {
+      Image(systemName: "exclamationmark.triangle.fill")
+        .font(.system(size: 9, weight: .semibold))
+        .foregroundStyle(tokens.warning)
+        .help("Changed on disk")
+        .accessibilityIdentifier("tab.changedOnDisk")
+    } else if hasUnsavedChanges {
+      UnsavedDot()
+    }
+  }
+
+  /// Unread, waiting or finished, and popped out: before a strip's title, at a two-line tab's right.
   @ViewBuilder private var statusMarks: some View {
     // Unread activity is marked by a leading accent dot (+ accent title) — a different visual
     // primitive from the selected tab's neutral fill, so the two never read alike. A waiting or
@@ -678,8 +689,9 @@ struct TerminalTabChip: View {
       // Cap the title (~25 chars at `.callout`) so a long name (a file path, a shell-set
       // terminal title) tail-truncates with an ellipsis instead of stretching the chip
       // arbitrarily wide; the full title rides in the chip's `.help` tooltip below. A short
-      // title stays tight (leading alignment, Text sizes to its ideal width up to the cap).
-      .hugging(upTo: maxTitle)
+      // title stays tight (leading alignment, Text sizes to its ideal width up to the cap). A
+      // two-line tab's own width cuts it instead.
+      .hugging(upTo: twoLine == nil ? TabStripMetrics.maxChipTitle : .infinity)
       // Cut to its new width at once as the tabs around it come and go: animated, the text would
       // open up around its "…". The chip's own move is still animated (its `geometryGroup`).
       .transaction { $0.animation = nil }
@@ -690,22 +702,28 @@ struct TerminalTabChip: View {
     }
   }
 
+  private var cornerRadius: CGFloat { twoLine == nil ? Radius.s : TwoLineTab.cornerRadius }
+
   /// All of it, in one line or two, at a fixed height, so the row is centred by construction whatever
   /// its tallest glyph is.
   @ViewBuilder private var face: some View {
     if let twoLine {
-      TwoLineTabLayout(tab: twoLine, maxTitle: maxTitle) {
-        programIcon(symbolSize: twoLine.symbolSize, logoSide: twoLine.iconSide)
+      TwoLineTabLayout(tab: twoLine, isActive: isActive, isHovered: isHovered) {
+        programIcon(symbolSize: TwoLineTab.symbolSize, logoSide: TwoLineTab.logoSide)
       } title: {
         HStack(spacing: 5) {
-          leadingMarks
-          statusMarks
+          diagnosisBadge
           title
         }
+      } marks: {
+        fileMark
+        runMark
+        statusMarks
       }
     } else {
       HStack(spacing: 6) {
-        leadingMarks
+        diagnosisBadge
+        runMark
         programIcon(symbolSize: 9, logoSide: 12)
         statusMarks
         title
@@ -732,20 +750,20 @@ struct TerminalTabChip: View {
       // Every tab is a self-contained pill, rounded on all four corners — no tab bleeds into the panel
       // (the focused pane isn't necessarily the one directly below the strip, e.g. a split). The active
       // tab is filled with the terminal background (`bg`) so it stands distinct from the recessed strip;
-      // an idle tab has a faint wash over the `panel` bar, stronger under the pointer.
+      // an idle tab has a faint wash under the pointer and nothing otherwise (`tabDivider`).
       // Under Glass the window base already is `bg`, so the active tab takes the selected-tab wash
       // (`ThemeFill.tab`, #725).
       .background {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
           .fill(ThemeFill.tab(active: isActive, hovered: isHovered))
           // Fade the hover wash in/out instead of snapping it on.
           .animation(reduceMotion ? nil : .easeInOut(duration: 0.12), value: isHovered)
       }
       .background {
-        RoundedRectangle(cornerRadius: 6)
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
           .fill(.thickMaterial)
           .overlay(
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
               .strokeBorder(tokens.border, lineWidth: 1)
           )
           .opacity(isDragging ? 1 : 0)
@@ -760,16 +778,16 @@ struct TerminalTabChip: View {
       // it reads as clearly selected rather than washed out.
       .overlay {
         if isActive {
-          RoundedRectangle(cornerRadius: 6, style: .continuous)
+          RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .strokeBorder(tokens.fgDim, lineWidth: 1)
         }
       }
       // A flowing underline along the chip's base while a command runs in this tab (issue #28).
       // An overlay so it never changes the chip's measured width (the drag gap math reads that).
       .overlay(alignment: .bottom) {
+        // Clear of the rounded corners.
         underline
-          .padding(.leading, twoLine?.underlineStart ?? 6)
-          .padding(.trailing, 6)
+          .padding(.horizontal, cornerRadius)
           .padding(.bottom, 1)
       }
       .contentShape(Rectangle())
@@ -817,16 +835,16 @@ struct TerminalTabChip: View {
   }
 }
 
-/// Its content's own width, up to a cap past which it truncates. Not `.frame(maxWidth:)`, which takes
-/// all it is offered up to the cap: with two capped names in a row, the shorter took room it left
-/// empty, and the longer was cut to pay for it.
+/// Its content's own width, up to a cap or the width it is offered, past which it truncates. Not
+/// `.frame(maxWidth:)`, which takes all it is offered up to the cap: with two capped names in a row,
+/// the shorter took room it left empty, and the longer was cut to pay for it.
 private struct HuggingWidth: Layout {
   let cap: CGFloat
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     guard let content = subviews.first else { return .zero }
     let size = content.sizeThatFits(.unspecified)
-    return CGSize(width: min(size.width, cap), height: size.height)
+    return CGSize(width: min(size.width, cap, proposal.width ?? .infinity), height: size.height)
   }
 
   func placeSubviews(

@@ -45,10 +45,9 @@ struct RootView: View {
     #if DEBUG
       Self.bodyPasses += 1
     #endif
-    // The custom chrome lives in a full-width `.left` titlebar accessory (`accessoryBarContent`, hosted
-    // via `TitlebarAccessoryHost` in `rootWindowChrome`), not a content top-strip and not SwiftUI
-    // `.toolbar` items — so AppKit owns the bar height (an empty NSToolbar; see WindowBackgroundThemer)
-    // and centers the traffic lights alongside the controls.
+    // The custom chrome lives in the window's own title bar (`accessoryBarContent`, hosted via
+    // `TitlebarAccessoryHost` in `rootWindowChrome`), not a content top-strip and not SwiftUI
+    // `.toolbar` items (see `WindowBackgroundThemer`).
     // `rootModals` sits OUTSIDE `rootReveals` so the command-palette dialogs — which are `.overlay`s,
     // not sheets — render above the toast stack and above an edge-revealed sidebar. Inside, an
     // arriving toast drew on top of the dialog. Only the overlay presenters care about this ordering;
@@ -63,10 +62,9 @@ struct RootView: View {
     }
   }
 
-  /// The full title-bar bar hosted in the `.left` titlebar accessory: leading controls, the workroom
-  /// tab strip (fills + scrolls), trailing controls. `AccessoryBarInjector` hosts it and re-injects
-  /// the environment objects, because the accessory is a separate hosting tree from the main window
-  /// content.
+  /// The full title-bar bar: leading controls, the workroom tab strip (fills + scrolls), trailing
+  /// controls. `AccessoryBarInjector` hosts it and re-injects the environment objects, because the
+  /// title bar is a separate hosting tree from the main window content.
   private var accessoryBarContent: some View {
     HStack(spacing: 6) {
       LeadingTitlebarBar()
@@ -119,6 +117,8 @@ struct RootView: View {
           localize: { workroomChipLocal($0) },
           dropTarget: { workroomChipDropTarget(at: $0) }
         )
+        // The bar centres it, so the room it has more of above than below is its own.
+        .padding(.top, TwoLineTab.topMargin - TwoLineTab.bottomMargin)
       }
     }
     .frame(maxWidth: .infinity)
@@ -452,13 +452,11 @@ struct RootView: View {
       // `AppStore.attachWindow` `didUpdate` re-hide lock stays as the pre-15 fallback (issue #70).
       // Sets `window.title` for the Window menu / Mission Control only; the VISIBLE title is hidden in
       // AppKit (`WindowBackgroundThemer` sets `titleVisibility = .hidden`, backed by the `attachWindow`
-      // re-hide lock). We deliberately declare NO SwiftUI `.toolbar*` modifiers here: the taller
-      // unified title bar + centered traffic lights are now owned by an empty AppKit `NSToolbar` set in
-      // `WindowBackgroundThemer`. Any SwiftUI-managed toolbar item drags in the overflow
-      // `menuFormRepresentation` recompute that caused the macOS-26 AppHangs (see WindowBackgroundThemer
-      // for the full mechanism). The chrome (leading controls · workroom tabs · trailing controls) lives
-      // in a full-width `.left` titlebar accessory to the RIGHT of the lights (Chrome-style), which
-      // never collapses into an overflow `»` (the tab strip is a ScrollView that just scrolls).
+      // re-hide lock). We deliberately declare NO SwiftUI `.toolbar*` modifiers here: any
+      // SwiftUI-managed toolbar item drags in the overflow `menuFormRepresentation` recompute that
+      // caused the macOS-26 AppHangs (see WindowBackgroundThemer for the full mechanism). The chrome
+      // (leading controls · workroom tabs · trailing controls), and the title bar's height, are
+      // `TitlebarAccessoryHost`'s.
       .navigationTitle(store.windowTitle)
       .modifier(AccessoryBarInjector(store: store, bar: AnyView(accessoryBarContent)))
       // Keep the root branch labels reasonably current: refresh when the app regains
@@ -556,7 +554,7 @@ struct RootView: View {
   /// a drop-into-pane (without this guard every horizontal reorder drag, staying at chip height, would
   /// be mistaken for a split — the chips could never be reordered).
   private func workroomChipLocal(_ global: CGPoint) -> CGPoint? {
-    guard global.y >= WorkroomTitlebar.height else { return nil }
+    guard global.y >= store.titleBarHeight else { return nil }
     let space = workroomPaneSpace
     guard space.contains(global) else { return nil }
     return CGPoint(x: global.x - space.minX, y: global.y - space.minY)

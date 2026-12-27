@@ -645,20 +645,32 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertEqual(command.withoutFolder, command)
   }
 
-  /// The names narrow together as tabs crowd, to a floor, and never past their usual size.
-  func testNamesGiveWayAsTabsCrowdButNeverToNothing() {
-    let roomy = TabStripMetrics.flatChipTitleCap(available: 1200, count: 2)
-    XCTAssertEqual(roomy, TabStripMetrics.maxChipTitle)
-    let some = TabStripMetrics.flatChipTitleCap(available: 1200, count: 6)
-    let crowded = TabStripMetrics.flatChipTitleCap(available: 600, count: 15)
-    XCTAssertLessThan(some, roomy)
-    XCTAssertLessThan(crowded, some)
-    XCTAssertGreaterThan(crowded, 60)
-    XCTAssertEqual(
-      crowded, TabStripMetrics.flatChipTitleCap(available: 600, count: 40), "a floor")
-    XCTAssertEqual(
-      TabStripMetrics.flatChipTitleCap(available: 0, count: 3), TabStripMetrics.maxChipTitle,
-      "not measured yet")
+  /// The tabs share the row's room equally, between a least and a most width, and overflow it only
+  /// once they are at their least.
+  func testTabsShareTheRoomAndOverflowOnlyAtTheirLeast() {
+    let widths = TabStripMetrics.flatTabWidths
+    func width(_ room: CGFloat, _ count: Int) -> CGFloat {
+      TabStripMetrics.flatTabWidth(room: room, count: count, spacing: 4)
+    }
+    XCTAssertEqual(width(1200, 2), widths.upperBound)
+    XCTAssertEqual(width(1200, 40), widths.lowerBound)
+    XCTAssertEqual(width(0, 3), widths.lowerBound, "not measured yet")
+    for available in stride(from: CGFloat(400), through: 2000, by: 7) {
+      let room = TabStripOverflow.room(
+        add: 80, available: available, leadingInset: 8, inlineAddLead: 8)
+      for count in 1...20 {
+        let tab = width(room, count)
+        let run = CGFloat(count) * tab + 4 * CGFloat(count - 1)
+        let overflows = TabStripOverflow.pinsControls(
+          runWidth: run, add: 80, available: available, leadingInset: 8, inlineAddLead: 8)
+        XCTAssertTrue(
+          !overflows || tab == widths.lowerBound, "\(count) tabs of \(tab) in \(available)")
+        // What is left over is less than a point for each tab.
+        if tab > widths.lowerBound, tab < widths.upperBound {
+          XCTAssertLessThan(room - run, CGFloat(count))
+        }
+      }
+    }
   }
 
   // MARK: Splits

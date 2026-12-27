@@ -43,10 +43,9 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
   /// While set, a change in the run's width animates with it, and a target chosen meanwhile is
   /// revealed again once that settles: the title bar sets it while its tabs fade in or out together.
   let flipAnimation: Animation?
-  /// The scrolling chip run, built against the current overflow state: both strips drop the hairline
-  /// that sets the trailing controls apart once those controls pin — the fade and the gutter already
-  /// separate the two regions, and a hairline beside a dissolving edge reads as a cut.
-  private let content: (Bool) -> Content
+  /// The scrolling chip run, given the most room it has before it overflows
+  /// (`TabStripOverflow.room`): 0 until that is measured.
+  private let content: (CGFloat) -> Content
   /// The trailing controls — ONE view, rendered inline or pinned, never a pair. The same view in both
   /// positions is what makes a single measured width valid either way, which in turn is what keeps the
   /// predicate branch-independent.
@@ -57,7 +56,7 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
     leadingInset: CGFloat, spacing: CGFloat, inlineLead: CGFloat,
     scrollTarget: ScrollID?, scrollSuspended: Bool, alwaysPins: Bool = false,
     flipAnimation: Animation? = nil,
-    @ViewBuilder content: @escaping (Bool) -> Content,
+    @ViewBuilder content: @escaping (CGFloat) -> Content,
     @ViewBuilder controls: @escaping () -> Controls
   ) {
     self.leadingInset = leadingInset
@@ -108,8 +107,18 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
   private var overflowing: Bool {
     TabStripOverflow.pinsControls(
       runWidth: chipRunWidth, add: controlsWidth, available: availableWidth,
-      leadingInset: leadingInset,
-      inlineAddLead: alwaysPins ? TabStripMetrics.fade : spacing + inlineLead)
+      leadingInset: leadingInset, inlineAddLead: controlsGap)
+  }
+
+  private var controlsGap: CGFloat {
+    alwaysPins ? TabStripMetrics.fade : spacing + inlineLead
+  }
+
+  /// Like `overflowing`, from nothing that the run's own width changes.
+  private var room: CGFloat {
+    TabStripOverflow.room(
+      add: controlsWidth, available: availableWidth, leadingInset: leadingInset,
+      inlineAddLead: controlsGap)
   }
 
   var body: some View {
@@ -119,7 +128,7 @@ struct OverflowingTabScroller<Content: View, Controls: View, ScrollID: Hashable>
     ScrollViewReader { proxy in
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: spacing) {
-          content(overflowing)
+          content(room)
             // The width is what flips `overflowing`, and it lands a pass after the change that made
             // it, outside that change's transaction, hence `flipAnimation` applied here.
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in

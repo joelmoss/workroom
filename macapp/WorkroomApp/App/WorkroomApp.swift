@@ -131,12 +131,9 @@ struct WorkroomApp: App {
         .environmentObject(codingAgentUsage)
         .environmentObject(claudeUsageBridge)
     }
-    // The taller single-row title bar (with AppKit centering the traffic lights in it — the
-    // "breathing room" above/below the chrome, issue #23) comes from an EMPTY, AppKit-owned
-    // `.unifiedCompact` toolbar set in `WindowBackgroundThemer`, NOT a SwiftUI `.windowToolbarStyle` +
-    // `.toolbar` item. A SwiftUI-managed toolbar item forces the overflow `menuFormRepresentation`
-    // recompute that caused the macOS-26 AppHangs (see WindowBackgroundThemer). The chrome lives in a
-    // full-width `.left` titlebar accessory (never overflows).
+    // No `.windowToolbarStyle` or `.toolbar` item: a SwiftUI-managed toolbar item forces the overflow
+    // `menuFormRepresentation` recompute that caused the macOS-26 AppHangs (see
+    // `WindowBackgroundThemer`). The chrome, and the title bar's height, are `TitlebarAccessoryHost`'s.
     .commands { WorkroomCommands(updater: updater) }
     // `.defaultLaunchBehavior` only governs automatic launch behavior; explicit
     // `openWindow(value:)` calls are unaffected.

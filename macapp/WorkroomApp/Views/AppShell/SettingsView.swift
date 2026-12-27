@@ -961,38 +961,27 @@ private struct AppearanceSettingsPane: View {
           )
           .accessibilityIdentifier("settings.control.showTitleBarTabs")
 
-        // Flat tabs (on) or a tab per workroom (off), in every window at once (#1005). The saved
-        // choice is the other way round (`Defaults[.groupTabsByWorkroom]`).
-        let grouped = tabGrouping.groupsByWorkroom
-        Toggle(
-          "Show every tab in one row",
-          isOn: Binding(
-            get: { !tabGrouping.groupsByWorkroom },
-            set: { tabGrouping.groupsByWorkroom = !$0 })
-        )
-        .help(
-          "Show every tab in the title bar, in one row, each with its workroom's or terminal "
-            + "group's name above its title. Off gives each workroom and group one tab in the title "
-            + "bar, with its own tabs in a second row above its panes."
-        )
-        .accessibilityIdentifier("settings.control.showEveryTab")
-
-        // Only tabs in the one row have an icon this size.
+        // Flat tabs (Never) or a tab per workroom, in every window at once (#1005).
         Picker(
           selection: Binding(
-            get: { tabGrouping.flatTabStyle }, set: { tabGrouping.flatTabStyle = $0 })
+            get: { tabGrouping.groupsByWorkroom }, set: { tabGrouping.groupsByWorkroom = $0 })
         ) {
-          ForEach(FlatTabStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+          Text("Never").tag(false)
+          Text("In the title bar").tag(true)
         } label: {
-          Text("Tab style").foregroundStyle(grouped ? .secondary : .primary)
-          if grouped { Text("Only when Show every tab in one row is on.") }
+          Text("Group tabs by workroom")
+          if tabGrouping.groupsByWorkroom {
+            Text("Each workroom has one tab in the title bar, and its own tabs above its panes.")
+          } else {
+            Text("Every tab is in the title bar, in one row.")
+          }
         }
-        .disabled(grouped)
         .help(
-          "How a tab in the title bar shows its program's icon: filling the tab's whole height, or "
-            + "smaller, with a margin round it."
+          "“Never” puts every tab in the title bar, in one row, each with its workroom's or terminal "
+            + "group's name above its title. “In the title bar” gives each workroom and group one "
+            + "tab there, with its own tabs in a second row above its panes."
         )
-        .accessibilityIdentifier("settings.control.flatTabStyle")
+        .accessibilityIdentifier("settings.control.groupTabsByWorkroom")
 
         Toggle("Show current working directory on tabs", isOn: $showTabFolders)
           .help(

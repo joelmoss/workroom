@@ -5,7 +5,7 @@ import SwiftUI
 import WorkroomDomain
 import WorkroomVCS
 
-/// The title bar's tabs with Show every tab in one row on (#1005): every tab open in the
+/// The title bar's tabs with Group tabs by workroom at Never (#1005): every tab open in the
 /// window in one row, whichever target it belongs to. `WorkroomTabBar` is its grouped
 /// counterpart, and the strips above the panes go while this is shown.
 ///
@@ -47,8 +47,6 @@ struct FlatTabBar: View {
   @State private var places = Places()
   /// Which tabs are scrolled into view.
   @State private var layout = FlatTabLayout()
-  /// The room the bar has, in steps, so a window resize re-runs it only as the names' room changes.
-  @State private var width: CGFloat = 0
   /// The last tab clicked, so a second click soon after keeps a preview tab open, as on a strip.
   @State private var lastClick: (slot: FlatTabSlot, at: Date)?
 
@@ -156,8 +154,10 @@ struct FlatTabBar: View {
   private struct Row {
     let splits: FlatTabSplits
     let contexts: [SidebarID: OpenTabsTabContext]
-    let maxTitle: CGFloat
+    let tabWidth: CGFloat
     let selected: FlatTabSlot?
+    /// The tabs with a divider after them.
+    let divided: Set<FlatTabSlot>
     let preview: FlatTabReorder.Preview?
     /// The tab let go has just moved to where the preview drew it, so nothing slides.
     let landed: Bool
@@ -185,8 +185,8 @@ struct FlatTabBar: View {
       scrollTarget: showsTabs ? selected : nil, scrollSuspended: drag != nil, alwaysPins: true,
       // The tabs coming back can start an overflow, and moves what was scrolled to.
       flipAnimation: settledShowsTabs == showsTabs || reduceMotion ? nil : .smooth(duration: 0.25)
-    ) { _ in
-      run(tabs, splits: splits, contexts: contexts, selected: selected)
+    ) { room in
+      run(tabs, splits: splits, contexts: contexts, selected: selected, room: room)
     } controls: {
       HStack(spacing: tabSpacing) {
         FlatWaitingTab(tabs: tabs, contexts: contexts, layout: layout, trailing: true)
@@ -202,11 +202,6 @@ struct FlatTabBar: View {
     }
     .overlay(alignment: .leading) {
       FlatWaitingTab(tabs: tabs, contexts: contexts, layout: layout, trailing: false)
-    }
-    .onGeometryChange(for: CGFloat.self) {
-      ($0.size.width / 20).rounded(.down) * 20
-    } action: {
-      width = $0
     }
     // As `WorkroomTabBar`: the window moves by the empty bar, never by a tab.
     .background(WindowMovableController(movable: drag == nil && hovered == nil))
@@ -235,15 +230,16 @@ struct FlatTabBar: View {
   @ViewBuilder
   private func run(
     _ tabs: [FlatTabItem], splits: FlatTabSplits, contexts: [SidebarID: OpenTabsTabContext],
-    selected: FlatTabSlot?
+    selected: FlatTabSlot?, room: CGFloat
   ) -> some View {
     let stretches = Stretch.of(tabs, splits)
     let ids = tabs.map(\.slot)
     let landed = drag?.hasLanded(splits) ?? false
     let row = Row(
       splits: splits, contexts: contexts,
-      maxTitle: TabStripMetrics.flatChipTitleCap(available: width, count: tabs.count),
+      tabWidth: TabStripMetrics.flatTabWidth(room: room, count: tabs.count, spacing: tabSpacing),
       selected: selected,
+      divided: divided(ids, selected: selected),
       preview: drag.flatMap {
         $0.leftBar || landed ? nil : self.preview(of: $0, in: ids, splits: splits)
       },
@@ -273,8 +269,7 @@ struct FlatTabBar: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Tabs")
-    // Kept out of the drag's own state until one starts: a tab changes width with its program's
-    // glyph, which must not re-run the bar.
+    // Kept out of the drag's own state until one starts: a tab moving must not re-run the bar.
     .onPreferenceChange(FlatTabFrameKey.self) { [places, store] frames in
       MainActor.assumeIsolated {
         places.frames = frames
@@ -293,6 +288,15 @@ struct FlatTabBar: View {
     }
   }
 
+  /// The tabs with a divider after them: none during a drag.
+  private func divided(_ ids: [FlatTabSlot], selected: FlatTabSlot?) -> Set<FlatTabSlot> {
+    guard drag == nil else { return [] }
+    let shown = ids.indices.filter {
+      TabStripDividers.isShown(after: $0, of: ids, active: selected, hovered: hovered)
+    }
+    return Set(shown.map { ids[$0] })
+  }
+
   /// `caret`: where the line for a terminal dragged from elsewhere goes, as `DropCaret.after`.
   private func chip(
     _ item: FlatTabItem, in row: Row, group: TargetID? = nil, caret: Bool?
@@ -304,21 +308,23 @@ struct FlatTabBar: View {
         item: item, isActive: item.slot == row.selected,
         isHovered: hovered == item.slot && drag == nil, isDragging: drag?.cell == moves,
         splitNote: row.splits.spoken(item.slot), context: row.contexts[item.sid],
-        maxTitle: row.maxTitle, moves: moves, choose: { click(item) }
+        width: row.tabWidth, moves: moves, choose: { click(item) }
       )
       .modifier(
         FlatTabInput(
           slot: item.slot, hovered: $hovered, layout: layout, click: { click(item) },
           dragged: { dragged(moves, item, by: $0) }, letGo: { letGo(moves, item, by: $0) })
       )
+      .tabDivider(row.divided.contains(item.slot), spacing: tabSpacing)
       .background {
         if row.preview?.target == cell {
-          RoundedRectangle(cornerRadius: Radius.s).fill(tokens.panel)
+          RoundedRectangle(cornerRadius: TwoLineTab.cornerRadius, style: .continuous)
+            .fill(tokens.panel)
         }
       }
       .overlay {
         if row.preview?.target == cell || (group == nil && row.takesDrop(item.sid)) {
-          DropAccent(cornerRadius: Radius.s, isSoft: true)
+          DropAccent(cornerRadius: TwoLineTab.cornerRadius, isSoft: true)
         }
       }
       .modifier(DropCaret(after: caret, spacing: tabSpacing)),
@@ -353,7 +359,7 @@ struct FlatTabBar: View {
     // The room tabs dragged in or out make or leave, which the row has yet to give them.
     let growth = row.preview?.resized[id] ?? 0
     let isTarget = row.preview?.target == cell
-    let tray = RoundedRectangle(cornerRadius: 7, style: .continuous)
+    let tray = RoundedRectangle(cornerRadius: TwoLineTab.cornerRadius, style: .continuous)
     return placed(
       HStack(spacing: tabSpacing) {
         ForEach(items) { item in
@@ -371,7 +377,8 @@ struct FlatTabBar: View {
       }
       .overlay {
         if isTarget || row.takesDrop(items[0].sid) {
-          DropAccent(cornerRadius: 7, isSoft: true).padding(.trailing, -growth)
+          DropAccent(cornerRadius: TwoLineTab.cornerRadius, isSoft: true)
+            .padding(.trailing, -growth)
         }
       }
       .modifier(DropCaret(after: caret, spacing: tabSpacing)),
@@ -686,7 +693,7 @@ private struct FlatTabChip: View {
   let isDragging: Bool
   let splitNote: String?
   let context: OpenTabsTabContext?
-  let maxTitle: CGFloat
+  let width: CGFloat
   /// What a move along the bar takes: this tab, or its group, which it is all of.
   let moves: FlatTabCell
   let choose: () -> Void
@@ -703,8 +710,7 @@ private struct FlatTabChip: View {
 
   /// Whose it is and how that repository is, as its grouped tab says.
   private var twoLine: TwoLineTab {
-    let style = store.tabGrouping.flatTabStyle
-    guard let context else { return TwoLineTab(style: style) }
+    guard let context else { return TwoLineTab(width: width) }
     // Nothing before its first read, and nothing ever for a terminal group, which has no repository.
     let status = store.vcsStatus.workroomStatuses[item.sid].flatMap {
       $0 == .unresolved ? nil : VCSStatusPresentation.dot($0)
@@ -716,7 +722,7 @@ private struct FlatTabChip: View {
     if let said = status?.accessibility {
       notes.append(said.prefix(1).uppercased() + said.dropFirst())
     }
-    return TwoLineTab(style: style, place: context, status: status, notes: notes)
+    return TwoLineTab(width: width, place: context, status: status, notes: notes)
   }
 
   var body: some View {
@@ -727,7 +733,7 @@ private struct FlatTabChip: View {
       } else {
         CreatingFlatTab(
           item: item, isActive: isActive, isHovered: isHovered, isDragging: isDragging,
-          maxTitle: maxTitle)
+          width: width)
       }
     }
     // The tab is one element (`TerminalTabChip`), so what the mouse does on it is an action here.
@@ -756,7 +762,7 @@ private struct FlatTabChip: View {
       isPoppedOut: panes.detachedTabIDs.contains(tab.id),
       hasUnsavedChanges: file(tab).map(FileDocuments.shared.isDirty) ?? false,
       disk: file(tab).flatMap { FileDocuments.shared.diskStates[$0] }, twoLine: twoLine,
-      splitNote: splitNote, maxTitle: maxTitle
+      splitNote: splitNote
     ) {
       store.requestCloseTerminalTab(tab.id, for: item.target)
     }
@@ -808,40 +814,39 @@ private struct CreatingFlatTab: View {
   let isActive: Bool
   let isHovered: Bool
   let isDragging: Bool
-  let maxTitle: CGFloat
+  let width: CGFloat
   @EnvironmentObject private var store: AppStore
   @Environment(\.themeTokens) private var tokens
 
   var body: some View {
     let presentation = store.workroomTabPresentation(sid: item.sid, target: item.target)
     let twoLine = TwoLineTab(
-      style: store.tabGrouping.flatTabStyle,
+      width: width,
       place: OpenTabsTabContext(project: nil, name: .text(presentation.primaryLabel)))
-    TwoLineTabLayout(tab: twoLine, maxTitle: maxTitle) {
+    TwoLineTabLayout(tab: twoLine, isActive: isActive, isHovered: isHovered) {
       Image(systemName: presentation.glyph)
-        .font(.system(size: twoLine.symbolSize, weight: .semibold))
+        .font(.system(size: TwoLineTab.symbolSize, weight: .semibold))
         .foregroundStyle(tokens.fgMuted)
     } title: {
-      HStack(spacing: 5) {
-        if let reason = item.target.terminalUnavailability {
-          WarningGlyph()
-            .font(.system(size: 9))
-            .help(reason.title)
-        }
-        Text(presentation.workroomName ?? "New workroom")
-          .font(.subheadline)
-          .foregroundStyle(.primary)
-          .lineLimit(1)
-          .hugging(upTo: maxTitle)
+      Text(presentation.workroomName ?? "New workroom")
+        .font(.subheadline)
+        .foregroundStyle(.primary)
+        .lineLimit(1)
+        .truncationMode(.middle)
+    } marks: {
+      if let reason = item.target.terminalUnavailability {
+        WarningGlyph()
+          .font(.system(size: 9))
+          .help(reason.title)
       }
     }
     .background {
-      RoundedRectangle(cornerRadius: Radius.s, style: .continuous)
+      RoundedRectangle(cornerRadius: TwoLineTab.cornerRadius, style: .continuous)
         .fill(ThemeFill.tab(active: isActive, hovered: isHovered))
     }
     .overlay {
       if isActive {
-        RoundedRectangle(cornerRadius: Radius.s, style: .continuous)
+        RoundedRectangle(cornerRadius: TwoLineTab.cornerRadius, style: .continuous)
           .strokeBorder(tokens.fgDim, lineWidth: 1)
       }
     }
