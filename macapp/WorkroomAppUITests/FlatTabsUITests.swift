@@ -331,12 +331,9 @@ final class FlatTabsUITests: XCTestCase {
     for flat in [true, false] {
       let app = launch(flat: flat, frame: "{{100, 80}, {1200, 700}}")
       let window = app.windows.firstMatch
-      let tab =
-        flat
-        ? tabs(app).firstMatch
-        : app.descendants(matching: .any).matching(
-          NSPredicate(format: "identifier BEGINSWITH 'workroom.tab.'")
-        ).firstMatch
+      let workroomTabs = app.descendants(matching: .any).matching(
+        NSPredicate(format: "identifier BEGINSWITH 'workroom.tab.'"))
+      let tab = (flat ? tabs(app) : workroomTabs).firstMatch
       XCTAssertTrue(tab.waitForExistence(timeout: 10))
       func check(_ when: String) {
         for part in [
@@ -363,7 +360,9 @@ final class FlatTabsUITests: XCTestCase {
   /// The bar is taller than the system's title bar, which answers a double-click only in its own
   /// height: one just above the bar's bottom edge zooms the window too.
   func testADoubleClickLowInTheTitleBarZoomsTheWindow() {
-    let app = launch(frame: "{{100, 80}, {1200, 700}}", [])
+    // Whatever this Mac's own setting for a title bar double-click is.
+    let app = launch(
+      frame: "{{100, 80}, {1200, 700}}", ["-AppleActionOnDoubleClick", "Maximize"])
     XCTAssertTrue(wait { self.tabs(app).count == 1 })
     let window = app.windows.firstMatch
     let before = window.frame
@@ -372,6 +371,33 @@ final class FlatTabsUITests: XCTestCase {
     window.coordinate(withNormalizedOffset: .zero)
       .withOffset(CGVector(dx: button.frame.minX - before.minX - 80, dy: 38)).doubleClick()
     XCTAssertTrue(wait { window.frame.size != before.size }, "\(window.frame)")
+  }
+
+  /// Tabs closed one after another with the pointer held still: each time the next tab's ✕ is where
+  /// the last one's was, and the rest widen only once the pointer leaves the bar.
+  func testTabsCloseInARowUnderAStillPointer() {
+    let app = launch(
+      frame: "{{100, 80}, {1500, 700}}",
+      ["-WorkroomUITestTerminalTabs", "9", "-confirmOnCloseTerminal", "0"])
+    let bar = tabs(app)
+    XCTAssertTrue(wait { bar.count == 9 }, names(bar))
+    let window = app.windows.firstMatch
+    let third = inOrder(bar)[2].frame
+    XCTAssertGreaterThan(third.width, 100, "with room to widen")
+    XCTAssertLessThan(third.width, 200)
+    // The middle of its ✕ (`TabHoverCloseMetrics`), as a place in the window: one in the tab would
+    // follow it.
+    let close = window.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(
+        dx: third.maxX - 11.5 - window.frame.minX, dy: third.midY - window.frame.minY))
+    for _ in 0..<3 {
+      close.click()
+      Thread.sleep(forTimeInterval: 0.6)
+    }
+    leaveBar(app)
+    XCTAssertTrue(wait { bar.count == 6 }, "each click closed one: \(names(bar))")
+    XCTAssertTrue(
+      wait { self.inOrder(bar)[0].frame.width > third.width + 20 }, "and the rest widen after")
   }
 
   /// Each tab says its workroom and that it has uncommitted changes, and a workroom's only tab dragged
@@ -443,6 +469,14 @@ final class FlatTabsUITests: XCTestCase {
       NSPredicate(format: "identifier BEGINSWITH 'workroom.tab.'"))
     XCTAssertTrue(wait { workroomTabs.count > 0 }, "grouped tabs are back")
     XCTAssertTrue(wait { bar.count > 0 && !isFlat() }, "and the strips: \(names(bar))")
+
+    // A strip's tab is as wide as its title, so without the folder it is narrower.
+    let folders = element(app, "settings.control.showTabFolders")
+    let wide = bar.element(boundBy: 0).frame.width
+    folders.click()
+    XCTAssertTrue(wait { bar.element(boundBy: 0).frame.width < wide - 20 }, "no folder")
+    folders.click()
+    XCTAssertTrue(wait { bar.element(boundBy: 0).frame.width == wide }, "and back again")
     grouping.click()
     app.menuItems["Never"].firstMatch.click()
     XCTAssertTrue(wait { workroomTabs.count == 0 && isFlat() }, "and flat ones again")
@@ -450,7 +484,6 @@ final class FlatTabsUITests: XCTestCase {
     // Without its folder a tab is as wide as before, and is still called the same.
     let first = bar.element(boundBy: 0)
     let (width, label) = (first.frame.width, first.label)
-    let folders = element(app, "settings.control.showTabFolders")
     folders.click()
     XCTAssertTrue(wait { "\(folders.value ?? "")" == "0" })
     XCTAssertEqual(first.frame.width, width)

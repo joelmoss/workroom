@@ -1427,8 +1427,9 @@ final class AppStore: ObservableObject {
     // That lone item renders as a stray `»` "more toolbar items" overflow in the title bar AND keeps
     // SwiftUI's `AppKitToolbarItem.updateMenuFormRepresentation` alive — the layout-driven recompute
     // that stacks into the ≥2s macOS-26 AppHangs (see WindowBackgroundThemer). Hiding the toolbar
-    // detaches those item views so neither happens; the taller title bar comes from the `.left`
-    // accessory, not the toolbar. Re-hide after every update cycle, guarded so it can't loop.
+    // detaches those item views so neither happens; the taller title bar comes from an accessory
+    // (`TitlebarAccessoryHost`), not the toolbar. Re-hide after every update cycle, guarded so it
+    // can't loop.
     window.toolbar?.isVisible = false
     if toolbarObserver == nil {
       toolbarObserver = NotificationCenter.default.addObserver(

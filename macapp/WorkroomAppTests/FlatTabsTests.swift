@@ -666,7 +666,7 @@ final class FlatTabsTests: XCTestCase {
         XCTAssertTrue(
           !overflows || tab == widths.lowerBound, "\(count) tabs of \(tab) in \(available)")
         // What is left over is less than a point for each tab.
-        if tab > widths.lowerBound, tab < widths.upperBound {
+        if tab < widths.upperBound {
           XCTAssertLessThan(room - run, CGFloat(count))
         }
       }
@@ -1051,6 +1051,12 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertEqual(at(166), .titleBarGap(before: alone))
     XCTAssertEqual(at(260), .titleBarGap(before: other), "before the first out of sight")
     XCTAssertTrue(store.canDropTerminals(.terminal(a1, of: one), on: try XCTUnwrap(at(90))))
+
+    session.begin(.entry(alone), from: .sidebar, zones: zones)
+    XCTAssertEqual(at(90), .tab(b1, in: two, after: false), "a standalone terminal's row")
+    session.begin(.terminal(a1, of: one), from: .sidebar, zones: zones)
+    XCTAssertEqual(at(160), .tab(b1, in: two, after: true), "a terminal's row")
+    XCTAssertEqual(at(198), .target(alone), "a terminal's row, on a standalone terminal")
 
     // A diff stays in its workroom: refused on a tab, not passed through to undo its split.
     let diff = store.terminals.openDiffPreview(
