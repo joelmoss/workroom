@@ -74,7 +74,7 @@ Click a meter to see when the account was last checked. **Refresh** can return t
 
 CodexBar may not report every account, and readings may be missing or mixed when you use several accounts or custom Claude profiles. An account with no reading isn't shown.
 
-When you remove an account in CodexBar 0.88 or newer, its meter disappears the next time Workroom reads a complete account list. If the list is incomplete, or you removed the last account, Workroom keeps the old reading with a warning until you restart it. Your label, order and terminal link are kept in case the account comes back.
+When you remove a Codex account that CodexBar 0.88 or newer manages, its meter disappears the next time Workroom reads a complete list of your Codex accounts. Until then, Workroom keeps the old reading with a warning. If you remove your last Codex account, its meter can stay until you restart Workroom. Your label, order and terminal link are kept in case the account comes back.
 
 ### The window footer
 
