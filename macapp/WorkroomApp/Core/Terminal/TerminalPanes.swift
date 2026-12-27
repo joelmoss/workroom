@@ -3545,6 +3545,8 @@ final class TerminalPanes {
     // A restored tab's record, which its session's daemon replaces once it says what it holds,
     // and which outlives a session that has gone (#824).
     state.resume = sessionID == nil ? nil : resume
+    // Its title can arrive before anything else says that its command may be an older one.
+    state.reattached = sessionID != nil
     let metadata = target.sessionMetadata(title: state.sessionLabel)
     if let host = target.remoteHost, let assignedSessionID {
       // `cwd` is a path on the host here: the target's, or a split's anchor pane's.
@@ -3953,6 +3955,10 @@ final class TerminalPanes {
         let resumes =
           state.resume != nil && !state.launch.isRunSession && sessionService.programResumeIsOn()
         guard descriptor != nil || resumes else { continue }
+        // At its prompt when listed, so any command since then is one the app saw start.
+        if PaneLiveState.program(from: descriptor) == TerminalState.shellName, state.reattached {
+          mutateTerminalState(tab.id, target: target) { $0.reattached = false }
+        }
         // The local PTY belongs to the attach helper, so foreground-process recognition cannot
         // see the agent after a restart. Recover it from the helper's live command metadata;
         // screen repaint alone need not replay the shell's original command title.

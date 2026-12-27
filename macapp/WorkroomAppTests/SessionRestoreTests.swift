@@ -94,6 +94,45 @@ final class SessionRestoreTests: XCTestCase {
     XCTAssertEqual(sessions.tab(tab.id, for: target)?.terminal?.sessionID, id)
   }
 
+  /// The daemon replays the running program's title on attach, which can beat launch recovery.
+  func testRestoredCodexKeepsItsSavedLoginWhenItsTitleArrivesBeforeRecovery() async throws {
+    let original = Defaults[.codexSessionLogins]
+    defer { Defaults[.codexSessionLogins] = original }
+    let auth = Data(#"{"tokens":{"account_id":"a","login_owner_id":"1"}}"#.utf8)
+    let started = try XCTUnwrap(CodexLogin(auth))
+    let noted = UUID()
+    let unseen = UUID()
+    Defaults[.codexSessionLogins][noted] = started
+    for (id, expected) in [(noted, started), (unseen, nil)] {
+      var saved = terminal("a", title: "Terminal 1")
+      saved.terminal?.sessionID = id.uuidString
+      let sessions = makeIsolatedPanes()
+      sessions.restore(TargetSession(targetID: target.id.encoded, tabs: [saved]), for: target)
+      let tab = try XCTUnwrap(sessions.tabs(for: target).first)
+      let view = try XCTUnwrap(sessions.surface(tab))
+      view.foregroundForTesting = ("codex", "/work")
+      view.handleTitleChange("codex: thinking")
+      await sessions.liveProgramRead(forTab: tab.id)
+      let descriptor = SessionDescriptor(
+        identifier: SessionIdentifier(id), shellProcessID: 1, ttyDevice: 0,
+        workingDirectory: "/", isAttached: false,
+        metadata: [
+          .init(key: "command", value: "codex"), .init(key: "codex_profile", value: "/work"),
+        ])
+      await sessions.materializeLivePersistentSessions(reattaches: Self.every) { [descriptor] }
+      let state = try XCTUnwrap(sessions.tab(tab.id, for: target)?.terminal)
+      XCTAssertEqual(state.sessionID, id)
+      XCTAssertEqual(state.codexHome, "/work")
+      XCTAssertTrue(state.reattached)
+      XCTAssertEqual(state.codexLogin, expected)
+      XCTAssertEqual(Defaults[.codexSessionLogins][id], expected)
+
+      // At the prompt no older command is left, so the next one counts as new.
+      view.handleCommandFinished(rawExitCode: 0)
+      XCTAssertEqual(sessions.tab(tab.id, for: target)?.terminal?.reattached, false)
+    }
+  }
+
   func testRestoredCodexPanesKeepIndependentHomesUntilTheirCommandsEnd() async throws {
     let sessions = makeSessions()
     sessions.makeView = { _, cwd, _ in

@@ -47,7 +47,7 @@ struct CodexLogin: Codable, Equatable, Sendable {
     guard let file: File = Self.decode(data) else { return nil }
     let mode = file.authMode?.lowercased() ?? (file.tokens == nil ? "apikey" : "chatgpt")
     guard mode.hasPrefix("chatgpt") else {
-      // An API key or another sign-in method draws on no ChatGPT subscription.
+      // An API key, or a sign-in method that names no account here. Only the method is compared.
       account = Self.hash(["mode", mode])
       signIn = account
       return
