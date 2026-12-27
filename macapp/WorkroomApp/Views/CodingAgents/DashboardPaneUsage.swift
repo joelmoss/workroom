@@ -23,15 +23,16 @@ struct DashboardWindowUsage: View {
     guard let footer, let target = store.selectedTarget,
       let tab = store.terminals.focusedTab(for: target),
       !store.terminals.detachedTabIDs.contains(tab.id),
-      let profile = TerminalStatusBarModel.Usage.running(in: tab.terminal, target: target)?
-        .dashboardProfile
+      let usage = TerminalStatusBarModel.Usage.running(in: tab.terminal, target: target),
+      let profile = usage.dashboardProfile
     else { return nil }
-    return links.meter(for: profile, in: footer)?.entry.id
+    return links.meter(for: profile, running: usage.codexRun, in: footer)?.entry.id
   }
 }
 
 struct DashboardPaneUsage: View {
   let profile: DashboardProfile
+  let run: CodexRun
   /// Keep the full provider group for label counts, including accounts hidden in the window.
   let footer: DashboardFooter
   @EnvironmentObject private var usage: CodingAgentUsageMonitor
@@ -39,7 +40,7 @@ struct DashboardPaneUsage: View {
   @State private var choosing = false
 
   var body: some View {
-    if let meter = links.meter(for: profile, in: footer) {
+    if let meter = links.meter(for: profile, running: run, in: footer) {
       TimelineView(.periodic(from: .now, by: 60)) { context in
         let presentation = DashboardMeterPresentation(
           now: context.date, showUsed: footer.showUsed, loading: usage.isPolling)
@@ -55,7 +56,7 @@ struct DashboardPaneUsage: View {
           Color.clear.frame(width: 0, height: 0)
         }
       }
-    } else if links.status(for: profile, in: footer) == .unlinked {
+    } else if links.canLink(profile, running: run, in: footer) {
       let choices = footer.choices(for: profile)
       if !choices.isEmpty {
         Button("Link Account…") {
@@ -68,7 +69,7 @@ struct DashboardPaneUsage: View {
             Text("Link this \(profile.backend.name) profile").font(.headline)
             ForEach(choices) { entry in
               Button(entry.label) {
-                links.link(profile, to: entry.id, in: footer)
+                links.link(profile, to: entry.id, in: footer, from: run.pane)
                 choosing = false
               }
               .accessibilityIdentifier("dashboard.choice")

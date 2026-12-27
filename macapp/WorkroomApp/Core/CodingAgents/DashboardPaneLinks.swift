@@ -156,6 +156,26 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
     }
   }
 
+  /// The login a Codex folder held when it was linked, and the one it held at the last check.
+  private struct Login: Codable, Equatable, Sendable {
+    var linked: CodexLogin?
+    var current: CodexLogin
+
+    var changed: Bool {
+      guard let linked, linked != .noFile else { return false }
+      return linked.account != current.account
+    }
+
+    /// The first known login after linking is the one the user chose the account for.
+    mutating func observe(_ login: CodexLogin) {
+      current = login
+      if linked == nil || linked == .noFile { linked = login }
+    }
+  }
+
+  private var logins: [DashboardProfile: Login] = [:]
+  /// The pane a link was made from. Its Codex can predate the link, so its login wasn't read.
+  private var linkedFrom: [DashboardProfile: UUID] = [:]
   private var directories: [DashboardProfile: Directory] = [:]
   private var accounts: [DashboardProfile: String] = [:]
   private var ignored: Set<DashboardProfile> = []
@@ -168,6 +188,9 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
     accounts = try fields.decode([DashboardProfile: String].self, forKey: .accounts)
     directories =
       try fields.decodeIfPresent([DashboardProfile: Directory].self, forKey: .directories) ?? [:]
+    logins = try fields.decodeIfPresent([DashboardProfile: Login].self, forKey: .logins) ?? [:]
+    linkedFrom =
+      try fields.decodeIfPresent([DashboardProfile: UUID].self, forKey: .linkedFrom) ?? [:]
     ignored = try fields.decodeIfPresent(Set<DashboardProfile>.self, forKey: .ignored) ?? []
     requiresVerification =
       try fields.decodeIfPresent(Set<DashboardProfile>.self, forKey: .requiresVerification) ?? []
@@ -188,6 +211,10 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
           let current = Directory.inspect(path)
         else { continue }
         checked.directories[profile] = directories[profile]?.observing(current) ?? current
+        if profile.backend == .codex, !current.isMissing, let login = CodexLogin.read(folder: path)
+        {
+          checked.logins[profile, default: Login(current: login)].observe(login)
+        }
       }
       return checked
     }
@@ -214,6 +241,8 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
   mutating func remove(_ profile: DashboardProfile) {
     accounts[profile] = nil
     directories[profile] = nil
+    logins[profile] = nil
+    linkedFrom[profile] = nil
     requiresVerification.remove(profile)
     undoIgnore(profile)
   }
@@ -234,13 +263,15 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
 
   mutating func link(
     _ profile: DashboardProfile, to id: DashboardFooter.Entry.ID, in footer: DashboardFooter,
-    moving: DashboardProfile? = nil
+    moving: DashboardProfile? = nil, from pane: UUID? = nil
   ) {
     if let moving, !canAdd(profile, moving: moving, in: footer) { return }
     guard directories[profile]?.isMissing != true,
       footer.choices(for: profile).contains(where: { $0.id == id }), let account = id.account
     else { return }
     accounts[profile] = account
+    logins[profile]?.linked = nil
+    linkedFrom[profile] = pane
     if directoryReplaced(profile) { directories[profile] = nil }
     requiresVerification.remove(profile)
     undoIgnore(profile)
@@ -248,7 +279,7 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
   }
 
   enum Status: Equatable {
-    case ignored, missing, conflict, unavailable, unlinked
+    case ignored, missing, conflict, loginChanged, unavailable, unlinked
     case manual(String)
     case automatic(String)
   }
@@ -261,6 +292,33 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
     resolve(profile, in: footer).meter
   }
 
+  /// The meter for one running command. Two sessions can share a folder and use different
+  /// logins, so a sign-in hides the meters of sessions that started before it.
+  func meter(
+    for profile: DashboardProfile, running run: CodexRun, in footer: DashboardFooter
+  ) -> Meter? {
+    matches(profile, run) ? meter(for: profile, in: footer) : nil
+  }
+
+  /// Whether a pane can choose the account for its folder. After a new sign-in, only a session
+  /// using it can.
+  func canLink(_ profile: DashboardProfile, running run: CodexRun, in footer: DashboardFooter)
+    -> Bool
+  {
+    switch status(for: profile, in: footer) {
+    case .unlinked: true
+    case .loginChanged: run.login != nil && matches(profile, run)
+    default: false
+    }
+  }
+
+  private func matches(_ profile: DashboardProfile, _ run: CodexRun) -> Bool {
+    // Nothing read for this folder: another agent, or a login file that can't be read.
+    guard let login = logins[profile] else { return true }
+    if let started = run.login { return started == login.current }
+    return linkedFrom[profile] == run.pane && (login.linked ?? login.current) == login.current
+  }
+
   private func resolve(_ profile: DashboardProfile, in footer: DashboardFooter?)
     -> (status: Status, meter: Meter?)
   {
@@ -270,6 +328,7 @@ struct DashboardPaneLinks: Codable, Equatable, Sendable, Defaults.Serializable {
     if directoryReplaced(profile) { return (.conflict, nil) }
     let account: String
     if let manual = accounts[profile] {
+      if logins[profile]?.changed == true { return (.loginChanged, nil) }
       if case .verified(let id) = evidence, id != manual { return (.conflict, nil) }
       if requiresVerification.contains(profile), evidence != .verified(manual) {
         return (.conflict, nil)

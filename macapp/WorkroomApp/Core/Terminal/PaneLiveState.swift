@@ -1,3 +1,4 @@
+import Defaults
 import Foundation
 import WorkroomDomain
 import WorkroomSystem
@@ -77,6 +78,10 @@ final class PaneLiveState {
   /// A restore read can finish while the relay is still trying to attach. It doesn't count as
   /// the shell's first title, which may be our first chance to see a fallback login shell.
   private var receivedTitle: Set<TerminalTab.ID> = []
+  /// How a linked Codex folder's current login is read. Settable for tests.
+  var codexLogin: @MainActor (String) async -> CodexLogin? = {
+    await CodingAgentUsageMonitor.shared.codexLogin(in: $0)
+  }
   /// How long after a command starts its program is read: the shell titles the command before it
   /// forks it, so a read at once would still find the shell. Settable for tests.
   var programReadDelay: Duration = .milliseconds(300)
@@ -149,6 +154,8 @@ final class PaneLiveState {
       $0.activeCodingAgentBackend = nil
       $0.claudeProfile = nil
       $0.codexHome = nil
+      $0.clearCodexLogin()
+      $0.reattached = false
       $0.activeTool = nil
       $0.progressActive = nil
       $0.progressFailed = false
@@ -315,7 +322,10 @@ final class PaneLiveState {
   /// the daemon recreated a shell under the same session ID.
   func reattaching(tab tabID: TerminalTab.ID, target: TerminalTarget.ID) {
     receivedTitle.remove(tabID)
-    access.mutate(tabID, target) { $0.clearForeground() }
+    access.mutate(tabID, target) {
+      $0.clearForeground()
+      $0.reattached = true
+    }
     refreshForegroundProgram(
       forTab: tabID, target: target, after: programReadDelay, restoring: true)
   }
@@ -382,10 +392,15 @@ final class PaneLiveState {
       fallback?.relayFellBackToShell()
       access.mutate(tabID, target) {
         $0.clearForeground()
+        $0.reattached = false
         $0.foregroundProgram = program
       }
     } else if current.foregroundProgram != program {
       access.mutate(tabID, target) { $0.foregroundProgram = program }
+    }
+    // At its prompt, a joined session has no older command left. The next one starts here.
+    if program == TerminalState.shellName, current.reattached {
+      access.mutate(tabID, target) { $0.reattached = false }
     }
     recogniseProgram(
       program, profile: profile, tab: tabID, target: target, restoring: restoring || fallback != nil
@@ -467,7 +482,35 @@ final class PaneLiveState {
       if $0.activeTool == nil { $0.activeTool = newTool }
     }
     if let agent, s.sessionID.map(sessionService.isRemote) != true {
+      readCodexLogin(forTab: tabID, target: target)
       CodingAgentUsageMonitor.confirmedLocalProfile(agent, directory: profile)
+    }
+  }
+
+  /// Note which login a local Codex command started with, once per command. Its folder can sign in
+  /// to another account while it runs. For a command that was already running, only what was noted
+  /// when it started counts: the folder's login now proves nothing about it.
+  func readCodexLogin(forTab tabID: TerminalTab.ID, target: TerminalTarget.ID) {
+    guard let s = access.state(tabID, target), let home = s.codexHome, s.codexLoginHome != home
+    else { return }
+    let session = s.sessionID
+    let noted = s.reattached ? session.flatMap { Defaults[.codexSessionLogins][$0] } : nil
+    access.mutate(tabID, target) {
+      $0.codexLoginHome = home
+      $0.codexLogin = noted
+    }
+    guard !s.reattached else { return }
+    if let session, Defaults[.codexSessionLogins][session] != nil {
+      Defaults[.codexSessionLogins][session] = nil
+    }
+    let generation = s.commandFinishGeneration
+    Task { [weak self] in
+      guard let login = await self?.codexLogin(home), let self,
+        let current = access.state(tabID, target), current.sessionID == session,
+        current.commandFinishGeneration == generation, current.codexLoginHome == home
+      else { return }
+      access.mutate(tabID, target) { $0.codexLogin = login }
+      if let session { Defaults[.codexSessionLogins][session] = login }
     }
   }
 

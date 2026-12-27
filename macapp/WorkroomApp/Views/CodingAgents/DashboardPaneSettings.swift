@@ -113,7 +113,7 @@ struct DashboardPaneSettings: View {
             Button("Locate Profile…") { beginAdding(moving: profile) }
               .disabled(adding)
           }
-          if status == .unlinked, let footer, !choices.isEmpty {
+          if status == .unlinked || status == .loginChanged, let footer, !choices.isEmpty {
             Menu("Link Account…") {
               ForEach(choices) { entry in
                 Button(entry.label) { links.link(profile, to: entry.id, in: footer) }
@@ -273,6 +273,11 @@ extension DashboardPaneLinks.Status {
     case .ignored: (nil, nil, "Ignored")
     case .missing: (nil, nil, "Profile directory unavailable")
     case .conflict: (nil, nil, "Link paused. Check the login or remove the link.")
+    case .loginChanged:
+      (
+        nil, nil,
+        "Link paused. This folder’s Codex login has changed. Sign in to the linked account again, or link another account."
+      )
     case .unavailable: (nil, nil, "Account unavailable")
     case .unlinked: (nil, nil, "No account linked")
     case .manual(let label): (label, "Linked manually", "Manual: \(label)")

@@ -574,7 +574,7 @@ struct PaneUsageSlot: View {
   var body: some View {
     if showsUsage && codingAgentUsage.usesDashboard {
       if let profile = usage.dashboardProfile, let footer = codingAgentUsage.dashboardFooter {
-        DashboardPaneUsage(profile: profile, footer: footer)
+        DashboardPaneUsage(profile: profile, run: usage.codexRun, footer: footer)
           .id(profile)
       }
     } else if showsUsage {

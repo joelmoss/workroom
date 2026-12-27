@@ -296,6 +296,12 @@ distinction between an unset variable, an explicit default path and an unreporte
   label, path pattern, slot number or global selection alone is insufficient. For a known unmatched
   profile, offer **Link Account…** with accounts from that provider and **Ignore Profile**. For an
   unknown profile, show nothing.
+- A Codex folder can sign in to another account while it is linked, and two terminals can run in it
+  with different logins. Pause the link when the account in `auth.json` changes. Show a terminal's
+  meter only while the folder still holds the sign-in that its command started with. The terminal
+  used to make a link vouches for a Codex that was already running there. Any other terminal shows
+  nothing until Codex starts again. With the login in the keychain there is no file to compare, so
+  a change goes unnoticed.
 - In Settings, show automatic and manual associations, allow adding, changing and removing manual
   links without a running terminal, and let users undo Ignore. Preserve manual links across restarts
   and upgrades. Several profiles can share an account. Manual choices take precedence until evidence

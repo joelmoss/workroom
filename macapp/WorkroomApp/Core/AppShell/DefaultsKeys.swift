@@ -357,6 +357,8 @@ extension Defaults.Keys {
     "dashboardWindowPreferences", default: .init(), suite: .app)
   static let dashboardPaneLinks = Key<DashboardPaneLinks>(
     "dashboardPaneLinks", default: DashboardPaneLinks(), suite: .app)
+  static let codexSessionLogins = Key<CodexSessionLogins>(
+    "codexSessionLogins", default: CodexSessionLogins(), suite: .app)
   /// A native meter was displayed. Never store its value, provider or account for migration.
   static let nativeUsageDisplayed = Key<Bool>("nativeUsageDisplayed", default: false, suite: .app)
   static let nativeUsageMigrationChecked = Key<Bool>(

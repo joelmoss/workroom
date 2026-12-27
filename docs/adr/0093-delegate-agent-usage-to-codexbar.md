@@ -59,3 +59,9 @@ Stable can also ship without several custom Claude profiles, which CodexBar can'
 Claude accounts still work through cswap, as they do today. Claude usage leaves the terminal footer,
 because a cswap slot can't identify an account. The upgrade notice must say so. The other
 requirements stand.
+
+**Amended 2026-12-27 (owner, WORK-518).** CodexBar can't tell us that a folder has signed in to
+another account, so a link could show the previous account's usage. For Codex folders the user has
+linked, and no others, Workroom reads the account, user and sign-in IDs from `auth.json`. It keeps
+only one-way hashes of them, to compare. It never keeps or logs tokens, writes to the file or reads
+the keychain. CodexBar still owns sign-in and collection.

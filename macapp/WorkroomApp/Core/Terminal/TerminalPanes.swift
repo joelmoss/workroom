@@ -742,12 +742,27 @@ struct TerminalState {
   /// A local foreground agent's profile. An empty value means unset, nil means unknown.
   var claudeProfile: PaneClaudeProfile?
   var codexHome: String?
+  /// The login `codexLoginHome` held when this command started (`PaneLiveState.readCodexLogin`).
+  var codexLogin: CodexLogin?
+  /// The folder that login was asked of, so it is asked once per command.
+  var codexLoginHome: String?
+  /// The pane joined a session whose current command may have started before the app saw it.
+  var reattached = false
+  private let paneID = UUID()
+
+  var codexRun: CodexRun { CodexRun(pane: sessionID ?? paneID, login: codexLogin) }
+
+  mutating func clearCodexLogin() {
+    codexLogin = nil
+    codexLoginHome = nil
+  }
 
   mutating func clearForeground() {
     commandFinishGeneration += 1
     activeCodingAgentBackend = nil
     claudeProfile = nil
     codexHome = nil
+    clearCodexLogin()
     activeTool = nil
     liveTitle = nil
     foregroundProgram = nil
@@ -3952,9 +3967,11 @@ final class TerminalPanes {
           let profile = PaneLiveState.profile(from: descriptor, command: command)
           mutateTerminalState(tab.id, target: target) {
             $0.confirmAgent(backend, profile: profile)
+            $0.reattached = true
             if $0.liveTitle == nil { $0.liveTitle = command }
           }
           if !sessionService.isRemote(sessionID) {
+            liveState.readCodexLogin(forTab: tabID, target: target)
             CodingAgentUsageMonitor.confirmedLocalProfile(backend, directory: profile)
           }
         }

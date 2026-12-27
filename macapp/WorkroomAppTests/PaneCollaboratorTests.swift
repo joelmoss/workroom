@@ -1,4 +1,5 @@
 import DaemonConnection
+import Defaults
 import TerminalModel
 import WorkroomDomain
 import WorkroomVCS
@@ -256,6 +257,75 @@ final class PaneLiveStateTests: XCTestCase {
     XCTAssertNil(tabs.state(tab)?.liveTitle)
     XCTAssertNil(tabs.state(tab)?.activeCodingAgentBackend)
     XCTAssertNil(tabs.state(tab)?.codexHome)
+  }
+
+  func testRestoredCodexKeepsTheLoginItStartedWithUntilANewCommand() async throws {
+    let saved = Defaults[.codexSessionLogins]
+    defer { Defaults[.codexSessionLogins] = saved }
+    let session = UUID()
+    let unseen = UUID()
+    let started = try login("a")
+    Defaults[.codexSessionLogins][session] = started
+    Defaults[.codexSessionLogins][unseen] = nil
+
+    for (id, expected) in [(session, started), (unseen, nil)] {
+      let tabs = FakePaneTabs()
+      let live = makeLiveState(tabs)
+      live.programReadDelay = .zero
+      live.readsPaneBranches = false
+      live.localForeground = { _, _ in nil }
+      let tab = tabs.add(to: target, sessionID: id)
+      let now = try login("b")
+      var asked = 0
+      live.codexLogin = { _ in
+        asked += 1
+        return now
+      }
+      var command = "codex"
+      live.localSessions = {
+        [
+          SessionDescriptor(
+            identifier: SessionIdentifier(id), shellProcessID: 1, ttyDevice: 0,
+            workingDirectory: "/start", isAttached: true,
+            metadata: [
+              .init(key: "command", value: command), .init(key: "codex_profile", value: "/work"),
+            ])
+        ]
+      }
+      live.reattaching(tab: tab, target: target)
+      await live.programRead(forTab: tab)
+      // A running Codex repaints its own title, which looks like a new command.
+      live.titleChanged("codex: thinking", tab: tab, target: target)
+      await live.programRead(forTab: tab)
+      XCTAssertEqual(tabs.state(tab)?.codexHome, "/work")
+      XCTAssertEqual(tabs.state(tab)?.codexLogin, expected)
+      XCTAssertEqual(asked, 0, "the folder's login now says nothing about an older command")
+
+      // The next command belongs to the current login, and only once.
+      live.commandFinished(tab: tab, target: target, exitCode: 0)
+      XCTAssertNil(tabs.state(tab)?.codexLogin)
+      live.titleChanged("codex", tab: tab, target: target)
+      await live.programRead(forTab: tab)
+      try await waitFor { tabs.state(tab)?.codexLogin == now }
+      XCTAssertEqual(Defaults[.codexSessionLogins][id], now)
+      XCTAssertEqual(asked, 1)
+
+      // A pane joined at its prompt has no older command.
+      live.commandFinished(tab: tab, target: target, exitCode: 0)
+      command = TerminalState.shellName
+      live.reattaching(tab: tab, target: target)
+      await live.programRead(forTab: tab)
+      command = "codex"
+      live.titleChanged("codex", tab: tab, target: target)
+      await live.programRead(forTab: tab)
+      try await waitFor { tabs.state(tab)?.codexLogin == now }
+      XCTAssertEqual(asked, 2)
+    }
+  }
+
+  private func login(_ user: String) throws -> CodexLogin {
+    let json = #"{"tokens":{"account_id":"\#(user)","login_owner_id":"\#(user)"}}"#
+    return try XCTUnwrap(CodexLogin(Data(json.utf8)))
   }
 
   func testRestoredCodexGivesWayToTheRelayShellAtItsFirstPrompt() async throws {
