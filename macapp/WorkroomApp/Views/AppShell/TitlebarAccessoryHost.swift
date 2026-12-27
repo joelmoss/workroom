@@ -171,6 +171,8 @@ private final class TitlebarBarView: NSView {
     switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
     case "None": break
     case "Minimize": window.performMiniaturize(nil)
+    // Unlike a zoom, a second one doesn't undo the first.
+    case "Fill" where window.isZoomed: break
     default: window.performZoom(nil)
     }
   }

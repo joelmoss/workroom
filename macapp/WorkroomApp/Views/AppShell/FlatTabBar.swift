@@ -49,6 +49,9 @@ struct FlatTabBar: View {
   @State private var layout = FlatTabLayout()
   /// The last tab clicked, so a second click soon after keeps a preview tab open, as on a strip.
   @State private var lastClick: (slot: FlatTabSlot, at: Date)?
+  /// The tabs' width when one was closed with its ✕, which the rest don't grow from till the pointer
+  /// leaves the bar, so that the next tab's ✕ comes under it.
+  @State private var closingWidth: CGFloat?
 
   private let tabSpacing = Spacing.xs
   fileprivate static let runSpace = "flatTabRun"
@@ -88,8 +91,9 @@ struct FlatTabBar: View {
     /// What it takes along the bar, as it was when the drag started: a tab that opens or closes
     /// beside it meanwhile doesn't turn a move of its workroom into one of its terminal.
     let cell: FlatTabCell
-    /// Each tab's width as the drag started.
-    let widths: [FlatTabSlot: CGFloat]
+    /// The tabs' width as the drag started, which they don't grow from till it ends, so that one
+    /// closing meanwhile moves no other out from under the pointer.
+    let width: CGFloat
     var translation: CGFloat
     /// It is over something other than the bar that takes it, so the bar opens no gap.
     var leftBar = false
@@ -198,6 +202,10 @@ struct FlatTabBar: View {
       .fixedSize()
       .background { ViewAnchor { [store] in store.flatTabButtons = $0 } }
     }
+    .onHover { inside in
+      guard !inside, closingWidth != nil else { return }
+      withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { closingWidth = nil }
+    }
     .task(id: showsTabs) {
       guard settledShowsTabs != showsTabs else { return }
       try? await Task.sleep(for: .milliseconds(450))
@@ -238,13 +246,14 @@ struct FlatTabBar: View {
     let stretches = Stretch.of(tabs, splits)
     let ids = tabs.map(\.slot)
     let landed = drag?.hasLanded(splits) ?? false
+    let share = TabStripMetrics.flatTabWidth(room: room, count: tabs.count, spacing: tabSpacing)
+    let tabWidth = min(share, drag?.width ?? share, closingWidth ?? share)
     let row = Row(
-      splits: splits, contexts: contexts,
-      tabWidth: TabStripMetrics.flatTabWidth(room: room, count: tabs.count, spacing: tabSpacing),
-      selected: selected,
+      splits: splits, contexts: contexts, tabWidth: tabWidth, selected: selected,
       divided: divided(ids, selected: selected),
       preview: drag.flatMap {
-        $0.leftBar || landed ? nil : self.preview(of: $0, in: ids, splits: splits)
+        guard !$0.leftBar, !landed else { return nil }
+        return self.preview(of: $0, in: ids, splits: splits, tabWidth: tabWidth)
       },
       landed: landed, incoming: store.incomingPaneDrop,
       incomingPane: store.incomingQuickTerminalPane)
@@ -289,6 +298,8 @@ struct FlatTabBar: View {
         self.drag = nil
         paneDrag = nil
       }
+      // Closed from the question about it, with the pointer there and not on the bar.
+      if closingWidth != nil, pointerAlongBar == nil { closingWidth = nil }
       layout.keep(ids)
     }
   }
@@ -313,13 +324,14 @@ struct FlatTabBar: View {
         item: item, isActive: item.slot == row.selected,
         isHovered: hovered == item.slot && drag == nil, isDragging: drag?.slot == item.slot,
         splitNote: row.splits.spoken(item.slot), context: row.contexts[item.sid],
-        width: row.tabWidth, movedCell: movedCell, group: group, choose: { click(item) }
+        width: row.tabWidth, movedCell: movedCell, group: group, choose: { click(item) },
+        closing: { holdWidth(row.tabWidth, closing: item) }
       )
       .modifier(
         FlatTabInput(
           slot: item.slot, hovered: $hovered, layout: layout, click: { click(item) },
-          dragged: { dragged(movedCell, item, by: $0) },
-          letGo: { letGo(movedCell, item, by: $0) })
+          dragged: { dragged(movedCell, item, by: $0, tabWidth: row.tabWidth) },
+          letGo: { letGo(movedCell, item, by: $0, tabWidth: row.tabWidth) })
       )
       .tabDivider(row.divided.contains(item.slot), spacing: tabSpacing)
       .background {
@@ -429,13 +441,20 @@ struct FlatTabBar: View {
     }
   }
 
+  /// Keeps the tabs at `width` once `item` has closed under the pointer. Not for the last tab: none
+  /// comes after it, and growing brings the new last one's ✕ to the same end.
+  private func holdWidth(_ width: CGFloat, closing item: FlatTabItem) {
+    let isLast = store.flatTabs().last?.slot == item.slot
+    closingWidth = isLast || pointerAlongBar == nil ? nil : width
+  }
+
   // MARK: Dragging
 
-  private func preview(of drag: Drag, in ids: [FlatTabSlot], splits: FlatTabSplits)
-    -> FlatTabReorder.Preview?
-  {
+  private func preview(
+    of drag: Drag, in ids: [FlatTabSlot], splits: FlatTabSplits, tabWidth: CGFloat
+  ) -> FlatTabReorder.Preview? {
     let reorder = FlatTabReorder(drag.cell, in: ids, splits: splits)
-    let width: (FlatTabSlot) -> CGFloat = { drag.widths[$0] ?? 0 }
+    let width: (FlatTabSlot) -> CGFloat = { _ in tabWidth }
     guard let landing = drag.landing else {
       return reorder?.preview(translation: drag.translation, width: width, spacing: tabSpacing)
     }
@@ -451,30 +470,27 @@ struct FlatTabBar: View {
 
   /// Where in the bar `cell`, `item` or the group it is all of, would go, let go where the pointer is.
   private func landing(
-    of cell: FlatTabCell, _ item: FlatTabItem, widths: [FlatTabSlot: CGFloat]
+    of cell: FlatTabCell, _ item: FlatTabItem, tabWidth: CGFloat
   ) -> FlatTabReorder.Landing? {
     guard let x = pointerAlongBar else { return nil }
     let shown = store.flatTabs()
     return FlatTabReorder(cell, in: shown.map(\.slot), splits: store.flatTabSplits(shown))?
       .landing(
-        at: x, width: { widths[$0] ?? 0 }, spacing: tabSpacing,
+        at: x, width: { _ in tabWidth }, spacing: tabSpacing,
         takes: { store.canLandFlatTab(cell, of: item, $0) })
   }
 
-  /// `item`'s drag as it starts, which along the bar moves `cell`.
-  private func started(_ cell: FlatTabCell, _ item: FlatTabItem) -> Drag {
-    Drag(
-      slot: item.slot, cell: cell, widths: places.frames.mapValues(\.width), translation: 0)
-  }
-
   /// `item` dragged, which along the bar moves `cell`, or what it moved when the drag started.
-  private func dragged(_ cell: FlatTabCell, _ item: FlatTabItem, by value: DragGesture.Value) {
-    var next = drag ?? started(cell, item)
+  /// `tabWidth` is the tabs' as they are drawn now.
+  private func dragged(
+    _ cell: FlatTabCell, _ item: FlatTabItem, by value: DragGesture.Value, tabWidth: CGFloat
+  ) {
+    var next = drag ?? Drag(slot: item.slot, cell: cell, width: tabWidth, translation: 0)
     guard next.slot == item.slot, next.leaving == nil else { return }
     next.translation = value.translation.width
     // Off the bar's own row it is somewhere else, whether or not that takes it.
     next.leftBar = previewsDrop(of: item, at: value.location) || pointerAlongBar == nil
-    next.landing = next.leftBar ? nil : landing(of: next.cell, item, widths: next.widths)
+    next.landing = next.leftBar ? nil : landing(of: next.cell, item, tabWidth: tabWidth)
     drag = next
   }
 
@@ -507,10 +523,12 @@ struct FlatTabBar: View {
     return paneDrag != nil
   }
 
-  private func letGo(_ movedCell: FlatTabCell, _ item: FlatTabItem, by value: DragGesture.Value) {
+  private func letGo(
+    _ movedCell: FlatTabCell, _ item: FlatTabItem, by value: DragGesture.Value, tabWidth: CGFloat
+  ) {
     // One let go before is still on its way.
     guard drag?.leaving == nil else { return }
-    var last = drag ?? started(movedCell, item)
+    var last = drag ?? Drag(slot: item.slot, cell: movedCell, width: tabWidth, translation: 0)
     let cell = last.cell
     paneDrag = nil
     let back = reduceMotion ? nil : Animation.easeInOut(duration: 0.2)
@@ -526,7 +544,7 @@ struct FlatTabBar: View {
     // change can fall short of.
     last.leftBar = false
     last.translation = value.translation.width
-    last.landing = landing(of: cell, item, widths: last.widths)
+    last.landing = landing(of: cell, item, tabWidth: tabWidth)
     let shown = store.flatTabs()
     let splits = store.flatTabSplits(shown)
     switch last.landing {
@@ -547,7 +565,8 @@ struct FlatTabBar: View {
       }
     default:
       // The reorder and the drag's end in one animation, or the tab flicks back first.
-      let order = preview(of: last, in: shown.map(\.slot), splits: splits)?.order
+      let order =
+        preview(of: last, in: shown.map(\.slot), splits: splits, tabWidth: tabWidth)?.order
       withAnimation(back) {
         drag = nil
         if let order, order != shown.map(\.slot) { store.arrangeFlatTabs(order) }
@@ -713,6 +732,8 @@ private struct FlatTabChip: View {
   /// The group it is in, if any.
   let group: TargetID?
   let choose: () -> Void
+  /// Called as it is about to close, or to ask whether to.
+  let closing: () -> Void
 
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var runCommand: RunCommandController
@@ -794,6 +815,7 @@ private struct FlatTabChip: View {
       disk: file(tab).flatMap { FileDocuments.shared.diskStates[$0] }, twoLine: twoLine,
       splitNote: splitNote
     ) {
+      closing()
       store.requestCloseTerminalTab(tab.id, for: item.target)
     }
     .popover(isPresented: $showsDiagnosis) {
@@ -895,7 +917,7 @@ private struct CreatingFlatTab: View {
   }
 }
 
-/// The frame in the row of each flat tab: its width for the reorder math, and where a right-click is.
+/// The frame in the row of each flat tab, for where a right-click is and what is let go on them.
 private struct FlatTabFrameKey: PreferenceKey {
   static let defaultValue: [FlatTabSlot: CGRect] = [:]
   static func reduce(

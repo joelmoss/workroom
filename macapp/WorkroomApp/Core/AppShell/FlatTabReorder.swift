@@ -311,7 +311,7 @@ extension FlatTabReorder {
   /// between two groups, which have next to no room between them.
   private static let groupEdge: CGFloat = 12
 
-  /// Where the drag lands with the pointer at `x` along the bar as it was when the drag began, by
+  /// Where the drag lands with the pointer at `x` along the bar as it is without the preview, by
   /// what `takes` allows: whatever refuses it is passed at its middle. Nil where it goes by the
   /// distance dragged (`preview(translation:)`): among its own group's tabs, or with the rest of a
   /// workroom split.

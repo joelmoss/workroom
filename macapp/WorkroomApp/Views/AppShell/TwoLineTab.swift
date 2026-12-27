@@ -20,7 +20,7 @@ struct TwoLineTab: Equatable {
   static let symbolSize: CGFloat = 11
   fileprivate static let horizontalPadding: CGFloat = 7
   /// The two lines, with 4pt above and below them.
-  static let height: CGFloat = 26 + 2 * 4
+  static let height: CGFloat = 26 + 2 * Spacing.xs
   /// The room above it, to the window's edge, and below it.
   static let topMargin = Spacing.s
   static let bottomMargin: CGFloat = 3
