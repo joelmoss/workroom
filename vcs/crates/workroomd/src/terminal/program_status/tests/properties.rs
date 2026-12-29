@@ -353,6 +353,11 @@ struct Request {
     /// up, a blocked record leaving ends it. Left so (WORK-521): it takes a nested run that
     /// outlives its parent with a request held, and costs that one request its answer from the
     /// app. The program then asks in the terminal, or refuses it where it can't (`codex exec`).
+    ///
+    /// For the followed conversation's own: once the pane follows another, its blocked record no
+    /// longer speaks for the request, which ends as if answered. Left so too: it takes a nested
+    /// run first reporting during the wait while the daemon's word on who owns the pane is out of
+    /// date (^Z then `fg`, or a crash and resume), and the terminal's prompt still works.
     moved: bool,
     /// Its hook's connection closed, which ended it with no decision though the store holds it.
     closed: bool,
@@ -396,7 +401,7 @@ fn wire(store: &Store) -> String {
 }
 
 /// `store`'s event, less what may change without being published: the clock, a record's progress
-/// and place, and when the agent last reported.
+/// and place, and when the coding agent last reported.
 fn visible(store: &Store) -> Value {
     let mut event: Value = serde_json::from_str(&wire(store)).unwrap();
     event.as_object_mut().unwrap().remove("now");
@@ -848,6 +853,9 @@ impl<'a> World<'a> {
         let mut blocked = false;
         // A probe in this read counts from the next.
         let mut probing = false;
+        // The last clear took every record and there were some: a reset starts with one.
+        let mut cleared = false;
+        let mut reported = BTreeSet::new();
         for event in events {
             let had: Vec<Record> = store.records.clone();
             store.apply(event.clone(), owner);
@@ -866,6 +874,7 @@ impl<'a> World<'a> {
                         .collect();
                     expected.push(&report.id);
                     prop_assert_eq!(ids(), expected, "a report changed another record");
+                    reported.insert(report.id.clone());
                     blocked |= self.after_report(&report, owner, probing);
                     let made = store.records.last().expect("the record just reported");
                     prop_assert_eq!(
@@ -884,7 +893,8 @@ impl<'a> World<'a> {
                         id == "a" && had.iter().any(|r| r.id == "a/b") && has("ab"),
                         "a clear took a subtree and left its neighbour",
                     );
-                    for record in had.iter().filter(|r| goes(r)) {
+                    // A clear of everything ends the stop too, so shows nothing of its work.
+                    for record in had.iter().filter(|r| !id.is_empty() && goes(r)) {
                         match &self.turn {
                             Turn::Stopping(work) if work.names(&record.id) => {
                                 self.reach("background work ended before the stop was confirmed");
@@ -895,6 +905,7 @@ impl<'a> World<'a> {
                             _ => {}
                         }
                     }
+                    cleared = id.is_empty() && !had.is_empty();
                     if id.is_empty() {
                         self.turn = Turn::Running;
                     }
@@ -903,11 +914,8 @@ impl<'a> World<'a> {
                     for record in &had {
                         let kept = is_finish(record.state);
                         prop_assert_eq!(has(&record.id), kept, "a prompt and {:?}", record);
-                        self.reach(if kept {
-                            "a prompt kept a finish"
-                        } else {
-                            "a prompt dropped a live record"
-                        });
+                        self.reach_if(kept, "a prompt kept a finish");
+                        self.reach_if(record.state.is_live(), "a prompt dropped a live record");
                     }
                     self.reach_if(
                         self.probed.is_some() || probing,
@@ -919,7 +927,7 @@ impl<'a> World<'a> {
                     self.release_conversation();
                 }
                 Event::Reset => {
-                    self.reach_if(!before.records.is_empty(), "a reset with records");
+                    self.reach_if(cleared, "a reset with records");
                     self.reach_if(
                         self.probed.is_some() || probing,
                         "a probe a prompt or reset ended",
@@ -959,7 +967,10 @@ impl<'a> World<'a> {
             "a dead owner lost a record",
         );
         self.reach_if(
-            store.records.iter().any(|r| r.owner == owner && gone(r)),
+            store
+                .records
+                .iter()
+                .any(|r| reported.contains(&r.id) && gone(r)),
             "a sender gone before its report was read",
         );
         let ids: Vec<&str> = self.store.records.iter().map(|r| r.id.as_str()).collect();
@@ -1367,13 +1378,15 @@ impl<'a> World<'a> {
         };
         for record in &self.store.records {
             let shown = published.iter().find(|r| r.id == record.id);
+            // The root finished when the turn stopped. Any other is as its program reports it.
             let expected = match record.state {
-                State::Working if record.id.is_empty() && *seen => Some(State::Idle),
-                State::Working if record.id.is_empty() => Some(State::Done),
+                State::Working if record.id.is_empty() && *seen => Some((State::Idle, work.at)),
+                State::Working if record.id.is_empty() => Some((State::Done, work.at)),
                 State::Working if work.names(&record.id) => None,
-                state => Some(state),
+                state => Some((state, record.changed_at)),
             };
-            prop_assert_eq!(shown.map(|r| r.state), expected, "stopped, {:?}", record);
+            let shown = shown.map(|r| (r.state, r.changed_at));
+            prop_assert_eq!(shown, expected, "stopped, {:?}", record);
         }
         let listed: Vec<(String, bool, u64)> = self
             .store

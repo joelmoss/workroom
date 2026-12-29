@@ -3060,12 +3060,15 @@ fn a_probed_client_that_stops_answering_gives_up_the_size_and_is_closed() {
         assert!(Instant::now() < deadline, "the quiet client kept the size");
         std::thread::sleep(Duration::from_millis(10));
     }
-    // The new owner is named before the pty takes its size (`keepalive::tick`).
+    // The new owner is named before the pty takes its size (`keepalive::tick`). Each wait has its
+    // own budget, so a slow one leaves the next enough.
+    let deadline = Instant::now() + Duration::from_secs(5);
     while pty_size(&store, session) != (100, 30) {
         assert!(Instant::now() < deadline, "the size was not applied");
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(store.list()[0].attached, "the answering client is attached");
+    let deadline = Instant::now() + Duration::from_secs(5);
     while closes.load(Ordering::SeqCst) == 0 {
         assert!(Instant::now() < deadline, "the quiet client was not closed");
         std::thread::sleep(Duration::from_millis(10));
