@@ -15,7 +15,8 @@ name: Nightly UI tests
 # about 108, so every run from 2026-11-30 was cancelled with its last classes unrun.
 #
 # GitHub sometimes has no macOS runner free and cancels a job unstarted, so a scheduled run ends by
-# starting those shards again in a run of their own (`retry`). The first run stays red.
+# starting those shards again in a run of their own (`retry`), up to three runs in a row. The first
+# run stays red.
 #
 # A failed test's evidence (message, screenshots, the recording's last seconds as PNGs):
 # `scripts/ci/uitest_evidence.py <run-id>`.
@@ -40,6 +41,11 @@ on:
         description: "Commit to test; empty for the branch's head"
         type: string
         default: ""
+      retries:
+        description: "How many more runs may be started for shards that get no runner"
+        type: choice
+        options: ["0", "1", "2", "3"]
+        default: "0"
 
 permissions: {}
 
@@ -48,6 +54,8 @@ permissions: {}
 concurrency:
   group: nightly-uitests-${{ github.ref }}
   cancel-in-progress: false
+  # Every waiting run is kept: by default a new one, such as `retry`'s, cancels the one waiting.
+  queue: max
 
 jobs:
   uitests:
@@ -183,7 +191,7 @@ jobs:
           FLAGS: ${{ steps.shard.outputs.flags }}
           WR_GUI_LOCK: "off"
         run: |
-          make app-uitest \
+          python3 scripts/ci/uitest_stop_on_stall.py make app-uitest \
             APP_SIGN_FLAGS="CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM=" \
             APP_UITEST_FLAGS="$FLAGS -test-timeouts-enabled YES -default-test-execution-time-allowance 600"
 
@@ -205,12 +213,12 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  # Scheduled runs only: the run this starts is a dispatch, so it never starts another. It waits in
-  # this run's concurrency group until this run ends.
+  # A scheduled run allows three more runs, and each run started here allows one fewer. The new run
+  # waits in this run's concurrency group until this run ends.
   retry:
     name: retry
     needs: uitests
-    if: always() && github.event_name == 'schedule'
+    if: always() && (github.event_name == 'schedule' || inputs.retries > 0)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -227,8 +235,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           REF: ${{ github.ref_name }}
+          RETRIES: ${{ inputs.retries || '3' }}
+          SELECTION: ${{ inputs.selection }}
+          SHA: ${{ inputs.sha || github.sha }}
         run: |
           shards="$(python3 scripts/ci/uitest_unstarted_shards.py "$RUN_ID")"
           if [ "$shards" = "[]" ]; then echo "Every shard got a runner."; exit 0; fi
-          gh workflow run nightly-uitests.yml --ref "$REF" -f shards="$shards" -f sha="$GITHUB_SHA"
+          gh workflow run nightly-uitests.yml --ref "$REF" -f shards="$shards" -f sha="$SHA" \
+            -f selection="$SELECTION" -f retries="$((RETRIES - 1))"
           echo "::warning::No runner came free for shards $shards; started them again in a new run."
