@@ -35,6 +35,11 @@ on:
         description: "Which of the four shards to run, as a JSON list"
         type: string
         default: "[1, 2, 3, 4]"
+      # Set by `retry`: master may have moved on, which can also deal the classes out differently.
+      sha:
+        description: "Commit to test; empty for the branch's head"
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -62,6 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.sha || github.sha }}
           persist-credentials: false
 
       # The default selection (or the dispatch's), cut down to this shard's classes. A dispatch
@@ -224,5 +230,5 @@ jobs:
         run: |
           shards="$(python3 scripts/ci/uitest_unstarted_shards.py "$RUN_ID")"
           if [ "$shards" = "[]" ]; then echo "Every shard got a runner."; exit 0; fi
-          gh workflow run nightly-uitests.yml --ref "$REF" -f shards="$shards"
+          gh workflow run nightly-uitests.yml --ref "$REF" -f shards="$shards" -f sha="$GITHUB_SHA"
           echo "::warning::No runner came free for shards $shards; started them again in a new run."
