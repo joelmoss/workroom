@@ -65,3 +65,12 @@ another account, so a link could show the previous account's usage. For Codex fo
 linked, and no others, Workroom reads the account, user and sign-in IDs from `auth.json`. It keeps
 only one-way hashes of them, to compare. It never keeps or logs tokens, writes to the file or reads
 the keychain. CodexBar still owns sign-in and collection.
+
+**Amended 2026-12-29 (owner, WORK-520).** Workroom now asks CodexBar for full identities instead of
+redacted ones. Redacted output numbers every account. It hid claude-swap aliases, and Workroom
+couldn't tell when a slot had changed hands, so it dropped a Claude account's label at every
+reading. Emails and raw errors stay in memory only while a snapshot is read. Workroom shows an
+account's name and its email's domain, and saves only a one-way hash of the email with the user's
+label, order and visibility choices. CodexBar's command doesn't return the names users give Codex
+accounts in the app. We will ask for that upstream rather than read CodexBar's private
+configuration.

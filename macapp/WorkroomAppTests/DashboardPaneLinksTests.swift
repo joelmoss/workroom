@@ -337,7 +337,7 @@ final class DashboardPaneLinksTests: XCTestCase {
   private func dashboard(_ ids: [String]) throws -> DashboardFooter {
     let accounts = ids.enumerated().map { index, id in
       """
-      {"id":"\(id)","active":\(index == 0),"label":"Same",
+      {"id":"\(id)","active":\(index == 0),"label":"same@example.org",
        "windows":[{"kind":"session","usedPercent":\(index == 0 ? 17 : 58)}]}
       """
     }.joined(separator: ",")

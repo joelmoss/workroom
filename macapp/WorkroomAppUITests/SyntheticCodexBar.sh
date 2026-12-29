@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 if [ "$*" = "--version" ]; then echo 'CodexBar 0.87.0'; exit; fi
-[ "$*" = "dashboard --no-cost --identity redacted" ] || exit 64
+[ "$*" = "dashboard --no-cost --identity full" ] || exit 64
 now=$(/bin/date -u +%FT%TZ)
 soon=$(/bin/date -u -v+20S +%FT%TZ)
 session=$(/bin/date -u -v+3H +%FT%TZ)
@@ -25,7 +25,7 @@ case "${WR_DASHBOARD_FIXTURE:-reset}" in
       for n in 1 2 3 4 5 6 7 8 9 10; do
         if [ "$n" != 1 ]; then echo ','; fi
         /bin/cat <<EOF
-        {"id":"slot-$n","active":false,"label":"Private","updatedAt":"$now",
+        {"id":"slot-$n","active":false,"label":"private@example.org","updatedAt":"$now",
          "windows":[{"kind":"session","usedPercent":$n,"resetAt":"$session"},
                     {"kind":"weekly","usedPercent":40,"resetAt":"$later"}]}
 EOF
@@ -40,13 +40,13 @@ EOF
 {"schemaVersion":1,"generatedAt":"$now","host":{"usageBarsShowUsed":true},"providers":[
   {"id":"codex","name":"Codex","enabled":true,"display":{"sortKey":0},"accounts":[
     {"id":"codex-managed:00000000-0000-4000-8000-000000000001","active":true,
-     "label":"Private","updatedAt":"$now",
+     "label":"private@example.org","updatedAt":"$now",
      "windows":[{"kind":"session","usedPercent":17,"resetAt":"$session"}]},
     {"id":"codex-managed:00000000-0000-4000-8000-000000000002","active":false,
-     "label":"Private","updatedAt":"$now",
+     "label":"private@example.org","updatedAt":"$now",
      "windows":[{"kind":"session","usedPercent":42,"resetAt":"$session"}]},
     {"id":"codex-managed:00000000-0000-4000-8000-000000000003","active":false,
-     "label":"Private","updatedAt":"$now",
+     "label":"private@example.org","updatedAt":"$now",
      "windows":[{"kind":"session","usedPercent":63,"resetAt":"$session"}]}]},
   {"id":"claude","name":"Claude","enabled":true,"display":{"sortKey":1},
    "windows":[{"kind":"weekly","usedPercent":31,"resetAt":"$later"}]}]}
@@ -60,8 +60,8 @@ EOF
 {"schemaVersion":1,"generatedAt":"$now","host":{},"providers":[
   {"id":"codex","name":"Codex","enabled":true,"warnings":["model-breakdown-unavailable"],
    "accounts":[
-     {"id":"codex-managed:1","active":true,"updatedAt":"$stale","label":"Private",
-      "identity":{"accountEmail":"redacted@example.org","plan":"Pro"},
+     {"id":"codex-managed:1","active":true,"updatedAt":"$stale","label":"private@example.org",
+      "identity":{"accountEmail":"private@example.org","plan":"Pro"},
       "pace":{"secondary":{"summary":"On pace"}},
       "windows":[{"kind":"session","usedPercent":0,"resetAt":"$session"},
                  {"kind":"weekly","usedPercent":33,"resetAt":"$later"},
@@ -84,11 +84,11 @@ EOF
     /bin/cat <<EOF
 {"schemaVersion":1,"generatedAt":"$now","host":{},"providers":[
   {"id":"$provider","name":"$name","enabled":true,"accounts":[
-    {"id":"fixture:blue","active":false,"label":"Same","updatedAt":"$now",
+    {"id":"fixture:blue","active":false,"label":"same@example.org","updatedAt":"$now",
      "windows":[{"kind":"session","usedPercent":17,"resetAt":"$session"}]},
-    {"id":"fixture:green","active":false,"label":"Same","updatedAt":"$now",
+    {"id":"fixture:green","active":false,"label":"same@example.org","updatedAt":"$now",
      "windows":[{"kind":"session","usedPercent":58,"resetAt":"$session"}]},
-    {"id":"$selected","active":true,"label":"Same",
+    {"id":"$selected","active":true,"label":"same@example.org",
      "windows":[{"kind":"session","usedPercent":99,"resetAt":"$session"}]}]}]}
 EOF
     exit
@@ -103,17 +103,17 @@ EOF
 {"schemaVersion":1,"generatedAt":"$now","staleAfterSeconds":180,"host":{"usageBarsShowUsed":false},"providers":[
   {"id":"claude","name":"Claude","enabled":true,"display":{"sortKey":1},
    "accountsError":"private@example.com","accounts":[
-     {"id":"claude-swap:1","active":true,"label":"Private","updatedAt":"$now",
+     {"id":"claude-swap:1","active":true,"label":"private@example.org","updatedAt":"$now",
       "windows":[{"kind":"session","usedPercent":14,"resetAt":"$session"}]},
-     {"id":"claude-swap:2","active":false,"label":"Private","windows":[],
+     {"id":"claude-swap:2","active":false,"label":"private@example.org","windows":[],
       "error":"private@example.com"},
      {"id":"claude-swap:3","active":false,"updatedAt":"$saved",
       "windows":[{"kind":"weekly","usedPercent":42,"resetAt":"$later"}]}]},
   {"id":"codex","name":"Codex","enabled":true,"display":{"sortKey":0},
    "windows":[{"kind":"weekly","usedPercent":31,"resetAt":"$later"}],"accounts":[
-     {"id":"codex-managed:1","active":true,"label":"Private","updatedAt":"$saved",
+     {"id":"codex-managed:1","active":true,"label":"private@example.org","updatedAt":"$saved",
       "windows":[{"kind":"session","usedPercent":27,"resetAt":"$session"}]},
-     {"id":"codex-managed:2","active":false,"label":"Private",
+     {"id":"codex-managed:2","active":false,"label":"private@example.org",
       "windows":[{"kind":"weekly","usedPercent":63,"resetAt":"$later"}]}]},
   {"id":"other","name":"Other","enabled":true,
    "windows":[{"kind":"model-a","idle":true},{"kind":"model-b","idle":true},

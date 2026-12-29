@@ -1,7 +1,8 @@
+import CryptoKit
 import Foundation
 
 /// A display-only projection of dashboard readings. An incomplete inventory never changes
-/// saved associations. Never use opaque IDs as labels or show raw diagnostics.
+/// saved associations. Never use opaque IDs as labels, show raw diagnostics or keep an email.
 struct DashboardFooter: Sendable {
   private static let maximumAge: TimeInterval = 24 * 3600
 
@@ -53,7 +54,9 @@ struct DashboardFooter: Sendable {
     var number: Int?
     var windowLabel: String?
     var compactLabel: String?
-    var label: String { windowLabel ?? number.map { "Account \($0)" } ?? "Default" }
+    /// The account's name in CodexBar, such as its claude-swap alias.
+    let sourceName: String?
+    var label: String { windowLabel ?? sourceName ?? number.map { "Account \($0)" } ?? "Default" }
     var shortLabel: String { compactLabel ?? number.map { "Acct \($0)" } ?? "Default" }
     let measuredAt: Date?
     private let staleAfter: TimeInterval
@@ -61,6 +64,9 @@ struct DashboardFooter: Sendable {
     var failed: Bool
     var failureReason = DashboardSource.Failure.Reason.unknown
     var retryAfter: Date?
+    /// A one-way hash of the login's email, to notice when a slot changes hands.
+    let login: String?
+    /// Only the domain is real.
     let email: String?
     let plan: String?
     let source: String?
@@ -83,13 +89,20 @@ struct DashboardFooter: Sendable {
 
       // The selected provider's identity and source can belong to a different login.
       let identity = account == nil ? provider.identity : account?.identity
-      email = identity?.accountEmail.flatMap { address in
-        guard address.hasPrefix("redacted@"), address.filter({ $0 == "@" }).count == 1,
-          address.count > "redacted@".count,
-          address.allSatisfy({ $0.isLetter || $0.isNumber || "@.-".contains($0) })
-        else { return nil }
-        return address
+      let address = identity?.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      let at = address.lastIndex(of: "@")
+      login = at.map { _ in
+        SHA256.hash(data: Data(address.lowercased().utf8)).map { String(format: "%02x", $0) }
+          .joined()
       }
+      email = at.flatMap { at in
+        let domain = address[address.index(after: at)...]
+        guard !domain.isEmpty,
+          domain.allSatisfy({ $0.isLetter || $0.isNumber || ".-".contains($0) })
+        else { return nil }
+        return "redacted@\(domain)"
+      }
+      sourceName = Self.sourceName(account?.label)
       plan = DashboardFooter.displayText(identity?.plan)
       // staleAfterSeconds describes the dashboard's generatedAt, not an account's updatedAt.
       // Saved sources poll independently. Allow a ten-minute idle cswap cycle, jitter and
@@ -113,6 +126,13 @@ struct DashboardFooter: Sendable {
       } else {
         providerWarning = nil
       }
+    }
+
+    /// CodexBar calls an account without a name its email or "Account 2". Our own numbers stay
+    /// with the account when the list is reordered, so prefer them to its placeholders.
+    private static func sourceName(_ label: String?) -> String? {
+      let name = DashboardFooter.displayText(label?.trimmingCharacters(in: .whitespacesAndNewlines))
+      return name?.wholeMatch(of: /Account( \d.*)?/) == nil ? name : nil
     }
 
     private static let savedReadingLifetime: TimeInterval = 15 * 60
@@ -323,7 +343,7 @@ struct DashboardFooter: Sendable {
       merged[group].entries.removeAll { entry in
         guard scope.contains(.entry(entry.id)) else { return false }
         if removed(entry.id) || entry.id.account?.hasPrefix("claude-swap:") == true { return true }
-        return entry.preferenceKey == nil && !linkableIDs.contains(entry.id)
+        return !entry.id.isManagedCodex && !linkableIDs.contains(entry.id)
           && !stableIDs.contains(entry.id)
       }
       for row in merged[group].entries.indices {

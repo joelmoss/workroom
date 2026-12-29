@@ -862,7 +862,7 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     let script = """
       #!/bin/sh
       if [ "$*" = "--version" ]; then echo 'CodexBar 0.87.0'; exit; fi
-      [ "$*" = "dashboard --no-cost --identity redacted" ] || exit 64
+      [ "$*" = "dashboard --no-cost --identity full" ] || exit 64
       echo read >> "$0.calls"
       \(body)
       """

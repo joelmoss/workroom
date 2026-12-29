@@ -168,25 +168,27 @@ final class CodexBarDashboardTests: XCTestCase {
       version: try XCTUnwrap(SemanticVersion(version)))
   }
 
-  /// Redacted `--all-accounts` output as the pinned upstream builder shapes it: numbered labels,
-  /// generic account errors, and an expired and a missing login beside a healthy sibling.
+  /// Full `--all-accounts` output as the pinned upstream builder shapes it: emails as labels, raw
+  /// account errors, and an expired and a missing login beside a healthy sibling.
   static let expandedFixture = """
     {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","staleAfterSeconds":180,
      "host":{"codexBarVersion":"0.88.0","refreshIntervalSeconds":0,"usageBarsShowUsed":false},
      "providers":[{"id":"codex","name":"Codex","enabled":true,"source":"oauth",
-      "display":{"sortKey":0},"identity":null,"windows":[{"kind":"session","usedPercent":12}],
+      "display":{"sortKey":0},"identity":{"accountEmail":"owner@example.org"},
+      "windows":[{"kind":"session","usedPercent":12}],
       "error":null,"updatedAt":"2026-07-16T11:59:00Z","accountsError":"Account list incomplete",
       "accounts":[
-       {"id":"codex:a","label":"Account 1","active":true,"identity":null,
+       {"id":"codex:a","label":"owner@example.org","active":true,
+        "identity":{"accountEmail":"owner@example.org"},
         "windows":[{"kind":"session","usedPercent":12},{"kind":"weekly","usedPercent":40}],
         "updatedAt":"2026-07-16T11:59:00Z"},
-       {"id":"codex:b","label":"Account 2","active":false,"identity":null,"windows":[],
-        "error":"Account usage unavailable"},
-       {"id":"codex:c","label":"Account 3","active":false,"windows":[],
-        "error":"Account usage unavailable"}]}]}
+       {"id":"codex:b","label":"owner@example.net — Work","active":false,"identity":null,
+        "windows":[],"error":"Token expired for owner@example.net"},
+       {"id":"codex:c","label":"owner@example.com","active":false,"windows":[],
+        "error":"No login for owner@example.com"}]}]}
     """
 
-  func testCapableBuildCollectsEveryAccountPrivatelyAndKeepsFailedSiblingsAsRowErrors()
+  func testCapableBuildCollectsEveryAccountAndKeepsEmailsAndErrorsOutOfTheFooter()
     async throws
   {
     let runner = DashboardRunner(help: "codexbar dashboard [--no-cost] [--all-accounts]")
@@ -195,7 +197,7 @@ final class CodexBarDashboardTests: XCTestCase {
       capabilities: CodexBarDashboard.Capabilities(), home: "/tmp")
     let snapshot = try XCTUnwrap(collected)
     XCTAssertEqual(
-      runner.calls.last, ["dashboard", "--no-cost", "--identity", "redacted", "--all-accounts"])
+      runner.calls.last, ["dashboard", "--no-cost", "--identity", "full", "--all-accounts"])
     let codex = try XCTUnwrap(snapshot.providers.first)
     guard case .partial(let accounts) = codex.inventory else {
       return XCTFail("An incomplete expanded list must not establish removal")
@@ -203,10 +205,14 @@ final class CodexBarDashboardTests: XCTestCase {
     XCTAssertEqual(accounts.map(\.id), ["codex:a", "codex:b", "codex:c"])
     XCTAssertEqual(accounts.first?.windows.compactMap(\.usedPercent), [12, 40])
     XCTAssertNil(accounts.first?.error)
-    XCTAssertEqual(
-      accounts.dropFirst().map(\.error), ["Account usage unavailable", "Account usage unavailable"])
-    XCTAssertTrue(accounts.dropFirst().allSatisfy(\.windows.isEmpty))
-    XCTAssertTrue(accounts.allSatisfy { $0.identity?.accountEmail == nil })
+    XCTAssertTrue(accounts.dropFirst().allSatisfy { $0.error != nil && $0.windows.isEmpty })
+    let footer = DashboardFooter(snapshot)
+    XCTAssertEqual(footer.groups.first?.entries.map(\.failed), [false, true, true])
+    // Reflection reaches private and nested values too.
+    var dumped = ""
+    dump(footer, to: &dumped)
+    XCTAssertTrue(dumped.contains("redacted@example.org"))
+    XCTAssertFalse(dumped.contains("owner@"))
   }
 
   private static let accountA = "codex-managed:90dfe7a1-9019-4b07-aab0-4b2fa2810eaa"
@@ -381,8 +387,8 @@ final class CodexBarDashboardTests: XCTestCase {
     XCTAssertEqual(
       runner.calls,
       [
-        ["dashboard", "--help"], ["dashboard", "--no-cost", "--identity", "redacted"],
-        ["dashboard", "--no-cost", "--identity", "redacted"],
+        ["dashboard", "--help"], ["dashboard", "--no-cost", "--identity", "full"],
+        ["dashboard", "--no-cost", "--identity", "full"],
       ])
   }
 

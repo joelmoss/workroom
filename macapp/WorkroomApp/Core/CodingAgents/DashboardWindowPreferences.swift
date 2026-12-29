@@ -42,8 +42,8 @@ struct DashboardWindowPreferences: Codable, Equatable {
             < (snapshot.firstIndex(of: $1.snapshotID) ?? .max)
         }
       } else if let order = orders[group.id] {
-        // Leave ambient and unknown rows in CodexBar's positions. New accounts follow the
-        // customised ones in their original order (Swift's sort is stable).
+        // Leave rows without a key in CodexBar's positions. New accounts follow the customised
+        // ones in their original order (Swift's sort is stable).
         func rank(_ entry: DashboardFooter.Entry) -> Int {
           entry.preferenceKey.flatMap { order.firstIndex(of: $0) } ?? .max
         }
@@ -102,7 +102,7 @@ struct DashboardWindowPreferences: Codable, Equatable {
       let entries = group.entries.filter(isVisible).map { entry in
         var copy = entry
         let label = self[entry].label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let base = label.isEmpty ? entry.shortLabel : label
+        let base = label.isEmpty ? entry.sourceName ?? entry.shortLabel : label
         var compact = base.count > 8 ? String(base.prefix(7)) + "…" : base
         var suffix = 1
         while !used.insert(compact.lowercased()).inserted {
@@ -157,8 +157,11 @@ extension DashboardFooter.Entry {
     preferenceKey == nil ? .reading(snapshotID) : .account(id)
   }
 
+  /// Where the user's choices for this account are saved, or nil when nothing says whose login it
+  /// is. A cswap slot or the default login can change hands, so its key includes the login. The
+  /// slot stays in the key too: cswap can hold one email in two organisations.
   var preferenceKey: String? {
-    guard id.isManagedCodex, let account = id.account else { return nil }
-    return "\(id.provider):\(account)"
+    if id.isManagedCodex, let account = id.account { return "\(id.provider):\(account)" }
+    return login.map { "\(id.provider):\(id.account ?? "default"):\($0)" }
   }
 }

@@ -21,37 +21,102 @@ final class DashboardWindowPreferencesTests: XCTestCase {
 
     let relaunched = DashboardWindowStore()
     let window = relaunched.preferences.window(try inventory([first, second], label: "New"))
-    XCTAssertEqual(window.groups[0].entries.map(\.label), ["Office", "Account 1"])
+    XCTAssertEqual(window.groups[0].entries.map(\.label), ["Office", "New"])
     XCTAssertEqual(window.groups.map(\.id), ["codex", "claude"])
     XCTAssertEqual(raw.groups[0].entries.map(\.id.account), [first, second])
   }
 
-  private func inventory(_ ids: [String], label: String = "Work") throws -> DashboardFooter {
+  /// CodexBar labels a Codex account with its email unless it has a name.
+  private func inventory(
+    _ ids: [String], label: String = "private@example.org",
+    slot: String = #""label":"Account 2""#
+  ) throws -> DashboardFooter {
     let accounts = ids.map {
-      """
-      {"id":"\($0)","label":"\(label)","active":false,
-       "identity":{"accountEmail":"private@example.org"},
-       "windows":[{"kind":"weekly","usedPercent":31}]}
-      """
+      let email = $0.hasPrefix("codex-managed:") ? "\"private@example.org\"" : "null"
+      return """
+        {"id":"\($0)","label":"\(label)","active":false,
+         "identity":{"accountEmail":\(email)},
+         "windows":[{"kind":"weekly","usedPercent":31}]}
+        """
     }.joined(separator: ",")
     let json = """
       {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","host":{},"providers":[
         {"id":"codex","name":"Codex","enabled":true,"accounts":[\(accounts)]},
         {"id":"claude","name":"Claude","enabled":true,
-         "accounts":[{"id":"claude-swap:2","active":true,"label":"Private"}]}
+         "accounts":[{"id":"claude-swap:2","active":true,\(slot)}]}
       ]}
       """
     return DashboardFooter(try CodexBarDashboard.decode(Data(json.utf8)))
   }
 
+  private func slot(_ email: String, label: String? = nil) -> String {
+    #""label":"\#(label ?? email)","identity":{"accountEmail":"\#(email)"}"#
+  }
+
+  func testSlotChoicesSurviveReadingsAndRelaunchButStayWithTheirLogin() throws {
+    let raw = try inventory([first], slot: slot("owner@example.org"))
+    let entry = raw.groups[1].entries[0]
+    var choices = DashboardWindowPreferences()
+    choices.setLabel("Personal", for: entry)
+    let saved = try JSONEncoder().encode(choices)
+    XCTAssertFalse(String(decoding: saved, as: UTF8.self).contains("owner"))
+    let restored = try JSONDecoder().decode(DashboardWindowPreferences.self, from: saved)
+
+    func label(_ email: String) throws -> String? {
+      restored.window(try inventory([first], slot: slot(email))).groups[1].entries[0].label
+    }
+    XCTAssertEqual(try label("Owner@Example.org"), "Personal")
+    XCTAssertEqual(try label("other@example.org"), "Account 1")
+    XCTAssertEqual(try label("owner@example.org"), "Personal")
+  }
+
+  /// A saved label must not make a row's reading outlive its login.
+  func testANewLoginsFailedReadingNeverShowsThePreviousLoginsUsage() throws {
+    var defaults: [DashboardFooter] = []
+    for (email, reading) in [
+      ("owner@example.org", #""windows":[{"kind":"weekly","usedPercent":40}]"#),
+      ("other@example.org", #""windows":[],"error":"offline""#),
+    ] {
+      let json = """
+        {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","host":{},"providers":[
+          {"id":"claude","name":"Claude","enabled":true,"accounts":[
+            {"id":"live","active":true,"label":"\(email)","identity":{"accountEmail":"\(email)"},
+             \(reading)}]}]}
+        """
+      defaults.append(DashboardFooter(try CodexBarDashboard.decode(Data(json.utf8))))
+    }
+    var next = defaults[1]
+    next.retainReadings(from: defaults[0], scope: .all, failed: false, stableIDs: [])
+    let entry = try XCTUnwrap(next.groups.first?.entries.first)
+    XCTAssertTrue(entry.failed)
+    XCTAssertTrue(entry.windows.isEmpty)
+  }
+
+  func testCodexBarNamesReplaceNumbersUnlessTheyArePlaceholdersOrPrivate() throws {
+    func shown(_ label: String, choosing chosen: String = "") throws -> DashboardFooter.Entry {
+      let raw = try inventory([first], slot: slot("owner@example.org", label: label))
+      var choices = DashboardWindowPreferences()
+      choices.setLabel(chosen, for: raw.groups[1].entries[0])
+      return choices.window(raw).groups[1].entries[0]
+    }
+    XCTAssertEqual(try shown("Client work").label, "Client work")
+    XCTAssertEqual(try shown("Client work").shortLabel, "Client …")
+    XCTAssertEqual(try shown("Client work", choosing: "Mine").label, "Mine")
+    let unnamed = [
+      "owner@example.org", "owner@example.org · Acme", "Account 2", "Account 2 (disabled)",
+      "Account", "/Users/me/.claude", " ",
+    ]
+    for label in unnamed { XCTAssertEqual(try shown(label).label, "Account 1", label) }
+  }
+
   func testIdenticalNamesAcrossRelaunchAndUpstreamRename() throws {
-    let raw = try inventory([first, second])
+    let raw = try inventory([first, second], label: "Work")
     let entries = raw.groups[0].entries
     var choices = DashboardWindowPreferences()
     choices.setVisible(false, for: entries[0])
     choices.setLabel("Team", for: entries[1])
     XCTAssertEqual(choices.window(raw).groups[0].entries.map(\.label), ["Team"])
-    XCTAssertEqual(raw.groups[0].entries.map(\.label), ["Account 1", "Account 2"])
+    XCTAssertEqual(raw.groups[0].entries.map(\.label), ["Work", "Work"])
 
     let saved = try JSONEncoder().encode(choices)
     let text = String(decoding: saved, as: UTF8.self)
@@ -65,7 +130,7 @@ final class DashboardWindowPreferencesTests: XCTestCase {
     XCTAssertEqual(restored.settingsGroups(renamed)[0].entries.count, 2)
   }
 
-  func testReusedSlotNeverInheritsLocalChoices() throws {
+  func testSlotWithoutAKnownLoginNeverInheritsLocalChoices() throws {
     let raw = try inventory([first])
     let slot = raw.groups[1].entries[0]
     var choices = DashboardWindowPreferences()

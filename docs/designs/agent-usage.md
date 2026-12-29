@@ -39,16 +39,20 @@ Keep user-facing migration, setup prompts and bridge restoration out of these in
 
 For a one-shot check, add `-WorkroomDashboardOnce /absolute/path/to/fixture-cli` to an isolated
 Debug launch with `-WorkroomUITestFixture 1`. The executable must answer `--version` with
-`CodexBar 0.87.0` or newer and `dashboard --no-cost --identity redacted` with dashboard v1 JSON.
+`CodexBar 0.87.0` or newer and `dashboard --no-cost --identity full` with dashboard v1 JSON.
 Use future reset times for active windows. The footer groups default readings, saved managed
-Codex accounts and claude-swap accounts by provider. Numbered labels keep identities private.
+Codex accounts and claude-swap accounts by provider. An account shows its name from CodexBar, such
+as a claude-swap alias, or a number if CodexBar has only its email. Workroom reads full identities
+to do this, but shows no more than an email's domain and never shows raw error text.
 In **Settings ▸ AI Agents ▸ Usage**, select an account to change its visibility or window
 label. Settings from a usage meter selects that account directly. Click **Diagnostics** or its
 arrow to see the last check time and connection details.
 Drag account rows or provider handles, or use the arrow buttons
-to reorder providers and accounts. Clear a local label to restore the numbered name. **Restore
-CodexBar Order** keeps labels and visibility choices. Only managed Codex UUIDs support persistent
-account choices in this fixture. Other rows have temporary choices for this snapshot alone.
+to reorder providers and accounts. Clear a local label to restore CodexBar's name or the number.
+**Restore CodexBar Order** keeps labels and visibility choices. Choices for a managed Codex account
+are saved against its UUID. A claude-swap slot or default login can change hands, so its choices
+are saved against the entry ID and a one-way hash of the email. Without an email, choices are
+temporary and last for this snapshot alone.
 
 The run skips native collection and automatic refreshes. For the pane-link fixture, use
 `macapp/WorkroomAppUITests/SyntheticCodexBar.sh` with `WR_DASHBOARD_FIXTURE=profiles` and

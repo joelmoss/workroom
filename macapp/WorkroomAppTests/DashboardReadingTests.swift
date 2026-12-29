@@ -239,7 +239,7 @@ final class DashboardReadingTests: XCTestCase {
         {"id":"codex","name":"Codex","enabled":true,"source":"oauth",
          "warnings":["model-breakdown-unavailable"],"accounts":[
           {"id":"codex-managed:1","active":true,"label":"Private",
-           "identity":{"accountEmail":"redacted@example.org","plan":"Business"},
+           "identity":{"accountEmail":"owner@example.org","plan":"Business"},
            "windows":[{"kind":"weekly","usedPercent":21}],
            "pace":{"secondary":{"summary":"On pace"}}},
           {"id":"codex-managed:2","active":false,"identity":{"accountEmail":"private@example.org"},
@@ -253,6 +253,6 @@ final class DashboardReadingTests: XCTestCase {
     XCTAssertEqual(first.source, "Saved Codex account")
     XCTAssertEqual(first.providerWarning, "Usage by model is unavailable.")
     XCTAssertEqual(first.windows.first?.paceSummary, "On pace")
-    XCTAssertEqual(entries.last?.email, nil)
+    XCTAssertEqual(entries.last?.email, "redacted@example.org")
   }
 }

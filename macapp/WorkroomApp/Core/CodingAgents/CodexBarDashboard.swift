@@ -11,6 +11,11 @@ struct CodexBarDashboard: Decodable, Sendable {
   let providers: [Provider]
   let hasMalformedProviders: Bool
 
+  /// Redacted output numbers every account, which hides claude-swap aliases and leaves a reused
+  /// slot looking like the login it replaced. The snapshot therefore holds emails and raw error
+  /// text. `DashboardFooter` is the boundary: neither may pass it.
+  private static let arguments = ["dashboard", "--no-cost", "--identity", "full"]
+
   /// Explicit development read only. Even with costs disabled this can prompt for credentials.
   static func readOnce(executable: URL) async -> (snapshot: Self?, version: SemanticVersion)? {
     guard let minimum = SemanticVersion("0.87.0"),
@@ -19,7 +24,7 @@ struct CodexBarDashboard: Decodable, Sendable {
       !Task.isCancelled
     else { return nil }
     let result = await StatusCommandRunner().run(
-      installation.executable.path, ["dashboard", "--no-cost", "--identity", "redacted"],
+      installation.executable.path, arguments,
       in: FileManager.default.homeDirectoryForCurrentUser.path, timeout: 30)
     guard !Task.isCancelled, result.ok, !result.stdoutTruncated else {
       return (nil, installation.version)
@@ -49,9 +54,7 @@ struct CodexBarDashboard: Decodable, Sendable {
 
   static let sharedCapabilities = Capabilities()
 
-  /// One background snapshot from a selected installation. Identity is always redacted: with
-  /// `--all-accounts` upstream then numbers the labels and replaces account errors with generic
-  /// text, so no email or provider message leaves CodexBar. Returns nil on any failure of the
+  /// One background snapshot from a selected installation. Returns nil on any failure of the
   /// whole run; per-account failures (expired or missing auth) stay as row errors.
   static func collect(
     installation: CodexBarInstallation,
@@ -60,7 +63,7 @@ struct CodexBarDashboard: Decodable, Sendable {
     home: String = FileManager.default.homeDirectoryForCurrentUser.path
   ) async -> Self? {
     guard !Task.isCancelled else { return nil }
-    var args = ["dashboard", "--no-cost", "--identity", "redacted"]
+    var args = arguments
     let expanded = await capabilities.allAccounts(installation, runner: runner, home: home)
     if expanded { args.append("--all-accounts") }
     guard !Task.isCancelled else { return nil }

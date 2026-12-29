@@ -74,6 +74,10 @@ Click a meter to see when the account was last checked. **Refresh** can return t
 
 CodexBar may not report every account, and readings may be missing or mixed when you use several accounts or custom Claude profiles. An account with no reading isn't shown.
 
+Each meter shows the account's `cswap` alias, or a number such as **Account 1**. To use your own name, select the account in **Settings ▸ AI Agents ▸ Usage** and type a **Label**. Names you give Codex accounts in CodexBar don't appear, because CodexBar doesn't share them with Workroom yet.
+
+Workroom keeps your label, order and visibility choices for each account. If you sign in to a different Claude account in the same `cswap` slot, that account starts without your label. If CodexBar can't tell Workroom an account's email, your changes last only until the next reading, and Settings says so. Workroom shows only the domain of your email, and saves a one-way hash of it to recognise the account.
+
 When you remove a Codex account that CodexBar 0.88 or newer manages, its meter disappears the next time Workroom reads a complete list of your Codex accounts. Until then, Workroom keeps the old reading with a warning. If you remove your last Codex account, its meter can stay until you restart Workroom. Your label, order and terminal link are kept in case the account comes back.
 
 ### The window footer
