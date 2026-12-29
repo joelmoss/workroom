@@ -93,6 +93,9 @@ workroom = { path = ".", features = ["test-support"] }
 # The regex wait's split-invariance test searches the whole stream with it, once, as the answer
 # its matcher must give however the stream was read. Already in the lockfile.
 regex = "1"
+# Generated event orders for the program status store (`program_status/tests/properties.rs`), with
+# shrinking. Without its default features, which add forking and timeouts the tests don't use.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
 [features]
 # The test-only API (`workroom::testing` and the methods only tests call). Not for production

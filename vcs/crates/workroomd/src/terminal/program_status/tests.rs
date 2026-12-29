@@ -1,5 +1,7 @@
 use super::*;
 
+mod properties;
+
 fn report(id: &str, state: State) -> Report {
     Report {
         id: id.into(),
