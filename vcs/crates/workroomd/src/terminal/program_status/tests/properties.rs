@@ -349,9 +349,8 @@ struct Request {
     /// Since it was held, the pane has followed another conversation than its own, or taken up
     /// its own where it had been a nested run's. The pane's records may then end it or not.
     ///
-    /// For the nested run's this is looser than `Store::hold` says ("even if the outer
-    /// conversation later ends"): once the outer has gone and the nested one is taken up, a
-    /// blocked record leaving does end it. Left so (WORK-521): it takes a nested run that
+    /// For the nested run's (`Store::hold`): once the outer has gone and the nested one is taken
+    /// up, a blocked record leaving ends it. Left so (WORK-521): it takes a nested run that
     /// outlives its parent with a request held, and costs that one request its answer from the
     /// app. The program then asks in the terminal, or refuses it where it can't (`codex exec`).
     moved: bool,

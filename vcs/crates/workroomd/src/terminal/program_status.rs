@@ -1057,8 +1057,10 @@ impl Store {
     /// program's own again.
     pub fn hold(&mut self, mut held: hold::Held) {
         self.end_hold(None, None);
-        // A nested run doesn't own the pane's prompt. Neither focus nor the outer program's
-        // blocked record can answer it, even if the outer conversation later ends.
+        // A nested run doesn't own the pane's prompt, so neither focus nor the outer program's
+        // blocked record can answer it. Focus never can, even if the outer conversation later
+        // ends. A record can then: once the pane follows the nested conversation, one leaving
+        // blocked ends this request with no decision (`commit_at`).
         let outer = self.speaks_for(&held);
         held.saw_blocked = outer && self.records.iter().any(|r| r.state == State::Blocked);
         held.release_on_focus &= outer;
