@@ -460,10 +460,11 @@ fn resumes_past_an_early_prompt_mark(shell: &str) {
     std::fs::write(home.join(".zshrc"), early).unwrap();
     std::fs::write(home.join(".bashrc"), early).unwrap();
     let session = "ce5a1e0f-0d6c-4c9f-9c3e-2b7f1d0a8e18";
+    // It stays running: the daemon refuses the start report of a program that has already gone.
     let file = app_launch_file(
         &workspace,
         session,
-        &["/bin/echo", "RESUMED-PAST-THE-MARK"],
+        &["/bin/sh", "-c", "echo RESUMED-PAST-THE-MARK; exec sleep 60"],
         &workspace,
     );
     let (_client, mut reader) = restore(&socket, session, shell, &home, &file);
