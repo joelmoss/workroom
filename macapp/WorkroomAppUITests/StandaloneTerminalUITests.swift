@@ -106,11 +106,9 @@ final class StandaloneTerminalUITests: XCTestCase {
       close.frame.midX, element(app, "sidebar.add").frame.midX, accuracy: 0.5,
       "in the switcher's \"+\" column")
 
+    // As any terminal closes, not as a workroom does: with no question in a fixture launch
+    // (`TabCloseFlow.closeNeedsConfirm`), where a workroom's Close always asks.
     close.click()
-    // An Open row's ✕ asks first, as the title bar's Close does.
-    let confirm = app.sheets.buttons["Close"].firstMatch
-    XCTAssertTrue(confirm.waitForExistence(timeout: 5), "closing asks first")
-    confirm.click()
 
     XCTAssertTrue(
       waitForCount(elements(app, prefix: "sidebar.open.workroom.standalone:"), 1), "its row goes")

@@ -59,7 +59,9 @@ final class FilesFromOtherAppsUITests: XCTestCase {
     return url
   }
 
-  /// Hands `url` to the app as Finder does, launching it when it isn't running.
+  /// Hands `url` to the app as Finder does, launching it when it isn't running. macOS ignores
+  /// `arguments` from a sandboxed caller, which this runner is, so an app launched here is not in
+  /// fixture mode: it has this Mac's own settings, and on a new install those are flat tabs.
   private func open(_ url: URL, with appURL: URL) {
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.arguments = launchArguments
@@ -78,9 +80,11 @@ final class FilesFromOtherAppsUITests: XCTestCase {
     app.textViews.matching(NSPredicate(format: "value CONTAINS %@", marker)).firstMatch
   }
 
-  private func standaloneTabs(_ app: XCUIApplication) -> XCUIElementQuery {
+  /// The standalone terminals, by their sidebar rows: a title-bar tab's identifier says it is one
+  /// only in grouped tabs, and a cold open may show flat ones.
+  private func standaloneTerminals(_ app: XCUIApplication) -> XCUIElementQuery {
     app.descendants(matching: .any).matching(
-      NSPredicate(format: "identifier BEGINSWITH %@", "workroom.tab.standalone:"))
+      NSPredicate(format: "identifier BEGINSWITH %@", "sidebar.open.workroom.standalone:"))
   }
 
   private func poll(timeout: TimeInterval = 20, _ condition: () -> Bool) -> Bool {
@@ -132,8 +136,9 @@ final class FilesFromOtherAppsUITests: XCTestCase {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
       open(directory, with: appURL)
       XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
-      let tabs = standaloneTabs(app)
-      XCTAssertTrue(poll { tabs.count == index + 1 }, "a fresh standalone terminal for \(name)")
+      let terminals = standaloneTerminals(app)
+      XCTAssertTrue(
+        poll { terminals.count == index + 1 }, "a fresh standalone terminal for \(name)")
       // A Launch Services cold launch doesn't expose the fixture-only terminal.surface.
       // Check the actual focused shell's output as well as the folder shown in the status bar.
       let cwd = app.buttons["terminal.statusBar.cwd"].firstMatch
@@ -212,7 +217,7 @@ final class FilesFromOtherAppsUITests: XCTestCase {
         prompt.buttons["Cancel"].click()
       }
       XCTAssertTrue(prompt.waitForNonExistence(timeout: 5), "Cancel and Return both dismiss")
-      XCTAssertFalse(standaloneTabs(app).firstMatch.exists)
+      XCTAssertFalse(standaloneTerminals(app).firstMatch.exists)
       XCTAssertFalse(shows(app, marker).exists)
       XCTAssertFalse(FileManager.default.fileExists(atPath: result.path))
     }
@@ -221,14 +226,15 @@ final class FilesFromOtherAppsUITests: XCTestCase {
     runPrompt(app, for: script).buttons["Edit"].click()
     XCTAssertTrue(shows(app, marker).waitForExistence(timeout: 20), "Edit opens the script")
     XCTAssertFalse(FileManager.default.fileExists(atPath: result.path))
-    let beforeRun = standaloneTabs(app).count
+    let beforeRun = standaloneTerminals(app).count
 
     open(script, with: appURL)
     let run = runPrompt(app, for: script)
     XCTAssertFalse(FileManager.default.fileExists(atPath: result.path))
     run.buttons["Run"].click()
     XCTAssertTrue(terminalShows(app, marker), "the script's output stays in the terminal")
-    XCTAssertEqual(standaloneTabs(app).count, beforeRun + 1, "Run opened a standalone terminal")
+    XCTAssertEqual(
+      standaloneTerminals(app).count, beforeRun + 1, "Run opened a standalone terminal")
     let once = folder.resolvingSymlinksInPath().path + "\n"
     XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), once)
 
@@ -239,7 +245,8 @@ final class FilesFromOtherAppsUITests: XCTestCase {
     XCTAssertTrue(
       shows(app, marker).waitForExistence(timeout: 30),
       "the editor tab should come back, proving the saved session was restored")
-    XCTAssertEqual(standaloneTabs(app).count, beforeRun, "the program tab must not come back")
+    XCTAssertEqual(
+      standaloneTerminals(app).count, beforeRun, "the program's terminal must not come back")
     XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), once, "no replay on relaunch")
   }
 
@@ -279,6 +286,6 @@ final class FilesFromOtherAppsUITests: XCTestCase {
     XCTAssertFalse(prompt.buttons["Edit"].exists)
     app.typeKey(.escape, modifierFlags: [])
     XCTAssertTrue(prompt.waitForNonExistence(timeout: 5), "Escape should cancel")
-    XCTAssertFalse(standaloneTabs(app).firstMatch.exists)
+    XCTAssertFalse(standaloneTerminals(app).firstMatch.exists)
   }
 }
