@@ -96,6 +96,9 @@ jobs:
       - name: Test the nightly UI tests' unstarted shard finder
         run: python3 scripts/ci/test_uitest_unstarted_shards.py
 
+      - name: Test the nightly UI tests' stall stop
+        run: python3 scripts/ci/test_uitest_stop_on_stall.py
+
       - name: Test the toolchain pins agree
         run: python3 scripts/ci/test_tool_pins.py
 
