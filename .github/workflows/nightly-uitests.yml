@@ -14,6 +14,9 @@ name: Nightly UI tests
 # Run as one job, it outgrew the two-hour limit: a cold build takes about 12 minutes and the tests
 # about 108, so every run from 2026-11-30 was cancelled with its last classes unrun.
 #
+# GitHub sometimes has no macOS runner free and cancels a job unstarted, so a scheduled run ends by
+# starting those shards again in a run of their own (`retry`). The first run stays red.
+#
 # A failed test's evidence (message, screenshots, the recording's last seconds as PNGs):
 # `scripts/ci/uitest_evidence.py <run-id>`.
 on:
@@ -28,6 +31,10 @@ on:
         description: "Test selection (xcodebuild -only-testing: or -skip-testing: flags); empty for the default"
         type: string
         default: ""
+      shards:
+        description: "Which of the four shards to run, as a JSON list"
+        type: string
+        default: "[1, 2, 3, 4]"
 
 permissions: {}
 
@@ -51,7 +58,7 @@ jobs:
       # Each shard's failures are its own: one red shard must not cancel the others' results.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(inputs.shards || '[1, 2, 3, 4]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -191,3 +198,31 @@ jobs:
           path: macapp/DerivedData/Logs/Test/*.xcresult
           retention-days: 14
           if-no-files-found: warn
+
+  # Scheduled runs only: the run this starts is a dispatch, so it never starts another. It waits in
+  # this run's concurrency group until this run ends.
+  retry:
+    name: retry
+    needs: uitests
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read # a job's annotations, which say it got no runner
+      actions: write # start the new run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the shards that got no runner again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          REF: ${{ github.ref_name }}
+        run: |
+          shards="$(python3 scripts/ci/uitest_unstarted_shards.py "$RUN_ID")"
+          if [ "$shards" = "[]" ]; then echo "Every shard got a runner."; exit 0; fi
+          gh workflow run nightly-uitests.yml --ref "$REF" -f shards="$shards"
+          echo "::warning::No runner came free for shards $shards; started them again in a new run."
