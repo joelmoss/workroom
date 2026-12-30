@@ -167,9 +167,13 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     monitor.setDashboardWindow(main, visible: false)
     Defaults[.usageInPaneFooter] = true
     monitor.setDashboardWindow(main, visible: true)
+    XCTAssertFalse(monitor.isPolling, "the native terminal meter's setting reads no dashboard")
+    monitor.setDashboardWindow(main, visible: false)
+    Defaults[.usageInWindowFooter] = true
+    monitor.setDashboardWindow(main, visible: true)
     await waitForPoll(monitor)
     XCTAssertNotNil(monitor.dashboardFooter)
-    XCTAssertFalse(monitor.showsWindowUsage(Defaults[.usageInWindowFooter]))
+    XCTAssertTrue(monitor.showsWindowUsage(Defaults[.usageInWindowFooter]))
   }
 
   func testDashboardWindowsShareOneScheduleAndPauseWhenHiddenOrDisabled() async throws {
@@ -219,53 +223,6 @@ final class CodingAgentUsagePollingTests: XCTestCase {
       {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","host":{},"providers":[\(providers)]}
       """
     return try CodexBarDashboard.decode(Data(json.utf8))
-  }
-
-  func testProfileChangeWaitsForItsOwnSuccessfulRefreshAcrossRetainedReadings() async throws {
-    let saved = Defaults[.dashboardPaneLinks]
-    defer { Defaults[.dashboardPaneLinks] = saved }
-    Defaults[.dashboardPaneLinks] = DashboardPaneLinks()
-    let clock = DashboardClock()
-    let profile = try XCTUnwrap(DashboardProfile(local: .claude, directory: "/fixture/work"))
-    let blue = DashboardFooter.Entry.ID(provider: "claude", account: "fixture:blue")
-    let green = DashboardFooter.Entry.ID(provider: "claude", account: "fixture:green")
-    func accounts(_ used: Int) throws -> CodexBarDashboard {
-      try snapshot(
-        """
-        {"id":"claude","name":"Claude","enabled":true,"accounts":[
-          {"id":"fixture:blue","active":true,"windows":[{"kind":"weekly","usedPercent":17}]},
-          {"id":"fixture:green","active":false,"windows":[{"kind":"weekly","usedPercent":\(used)}]}]}
-        """)
-    }
-    let original = try accounts(58)
-    let updated = try accounts(72)
-    var replies: [CodexBarDashboard?] = [original, nil, updated, updated]
-    let monitor = CodingAgentUsageMonitor(
-      now: { clock.now }, startAutomatically: false,
-      dashboardSource: .init(mode: .cached, filtering: .entry, schedule: clock.schedule) { _ in
-        replies.removeFirst()
-      }, pollingEnabled: { true })
-    monitor.observeDashboardProfile(profile, evidence: .verified("fixture:blue"))
-    monitor.setDashboardWindow(UUID(), visible: true)
-    await waitForPoll(monitor)
-    func pane() throws -> DashboardFooter.Entry? {
-      let footer = try XCTUnwrap(monitor.dashboardFooter)
-      return Defaults[.dashboardPaneLinks].meter(for: profile, in: footer)?.entry
-    }
-    XCTAssertEqual(try pane()?.id, blue)
-    monitor.observeDashboardProfile(profile, evidence: .verified("fixture:green"))
-    XCTAssertNil(try pane())
-    await waitForPoll(monitor, count: 2)
-    XCTAssertEqual(monitor.dashboardLastCheck?.request.scope, .entry(green))
-    XCTAssertNil(try pane())
-    monitor.refreshDashboard(for: blue)
-    await waitForPoll(monitor, count: 3)
-    XCTAssertNil(try pane())
-    let retained = monitor.dashboardFooter?.groups.first?.entries.last
-    XCTAssertEqual(retained?.windows.first?.percentage(at: clock.now), 58)
-    monitor.refreshDashboard(for: green)
-    await waitForPoll(monitor, count: 4)
-    XCTAssertEqual(try pane()?.windows.first?.percentage(at: clock.now), 72)
   }
 
   func testDashboardRetainsOnlyFailedReadingsAcrossPartialAndAllErrorSnapshots() async throws {

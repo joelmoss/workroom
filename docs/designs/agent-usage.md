@@ -4,21 +4,22 @@ Agreed 2026-12-16. [ADR 0093](../adr/0093-delegate-agent-usage-to-codexbar.md) r
 decision. Start Workroom integration now. Nightly already replaces native monitoring (see
 **Current rollout** below); Stable's replacement waits on the Nightly trial and owner sign-off.
 
-The window footer answers "How much have I used on each subscription?" The pane footer answers
-"Which allowance is this terminal using?" Workroom can answer the first question even when it
-can't answer the second. A missing pane meter is preferable to the wrong account's reading.
+The window footer answers "How much have I used on each subscription?" Terminal footers don't show
+usage from CodexBar, because Workroom can't reliably tell which account a terminal is using (see
+[No terminal meters](#no-terminal-meters)).
 
 ## What we can build now
 
 **Current rollout.** Dev and Nightly replace native monitoring with live CodexBar reads by default,
-without waiting for the upstream changes below. Stable keeps native monitoring until Nightly has
-run this way for 7 days and the owner signs off. There is no interim setting to choose between
+without waiting for the upstream changes below. Stable keeps native monitoring until the owner
+signs off on Nightly's readings with real accounts. There is no interim setting to choose between
 the two in either channel. Nightly requires CodexBar 0.87.0 or newer and passes `--all-accounts`
 where the installed release supports it. Live reads can trigger authentication or keychain
 prompts, and a running CodexBar app polls the same accounts, so users may see duplicate polling.
 Nothing guarantees correct handling of mixed and custom accounts. An account missing from a
-complete `--all-accounts` list is removed, but its saved link is kept. The guidance below about
-separate testing and not polling the current command applies to Stable and to the pre-rollout work.
+complete `--all-accounts` list is removed, but its label, order and visibility choices are kept.
+The guidance below about separate testing and not polling the current command applies to Stable and
+to the pre-rollout work.
 
 Keep native monitoring as the default in Stable. Build and review the following
 increments against CodexBar 0.87.0's public dashboard v1 without waiting for upstream acceptance.
@@ -28,13 +29,13 @@ The remaining sections describe the target behaviour unless explicitly marked ot
 | --- | --- |
 | Find the app or CLI, run version checks and decode `codexbar dashboard --no-cost` JSON. | Establish the minimum release for cutover once the required behaviours ship. |
 | Display reported quota windows, saved managed Codex readings and available cswap rows. Handle partial errors, missing times and expired windows. | Collect fresh readings with stable IDs across all accounts and expose complete inventories. Several custom Claude profiles are not required for Stable. |
-| Build settings, grouped meters, overflow, visibility and ordering. Detect local profiles and support manual links to reliable entries. | Automatic matching and deduplication need trustworthy evidence. Optional upstream references can extend coverage later. |
+| Build settings, grouped meters, overflow, visibility and ordering. | Automatic deduplication needs trustworthy evidence that two entries share an allowance. |
 | Implement scheduling, timeout handling and recovery against fixtures. Test upgrade and rollback with isolated homes. | Reusing app readings needs an opt-in, cache-only interface. |
 
 Test the new path separately using fixtures and deliberate integration runs. `--no-cost` skips
 cost collection. It doesn't prevent live requests or prompts. Don't poll the current command in
 the background, run both collectors for the same refresh or substitute native data for missing
-CodexBar rows. Until completeness is known, missing entries can't invalidate saved links.
+CodexBar rows. Until completeness is known, a missing entry doesn't mean the account was removed.
 Keep user-facing migration, setup prompts and bridge restoration out of these increments.
 
 For a one-shot check, add `-WorkroomDashboardOnce /absolute/path/to/fixture-cli` to an isolated
@@ -54,20 +55,8 @@ are saved against its UUID. A claude-swap slot or default login can change hands
 are saved against the entry ID and a one-way hash of the email. Without an email, choices are
 temporary and last for this snapshot alone.
 
-The run skips native collection and automatic refreshes. For the pane-link fixture, use
-`macapp/WorkroomAppUITests/SyntheticCodexBar.sh` with `WR_DASHBOARD_FIXTURE=profiles` and
-`-usageInPaneFooter YES`. This seeds two local Claude profiles and repeats the first in Quick
-Terminal. Use `WR_DASHBOARD_FIXTURE=codex-profiles` for Codex with an unset `CODEX_HOME` in
-the first pane and an explicit `/fixture/.codex` in the second. This fixture's `fixture:blue`
-and `fixture:green` entries simulate reliable IDs. You can also manually link a Codex profile to
-a saved `codex-managed:` entry with a unique UUID. The UUID identifies the saved entry. It cannot
-establish which subscription a pane uses. A selected `claude-swap:` slot remains ineligible.
-To test Settings without a running agent, use `WR_DASHBOARD_FIXTURE=associations` with the same
-synthetic executable. In **AI Agents ▸ Usage**, click **Link Account…**, choose Claude Code
-and **Account 1**, then select **Default** and click **Link Account**.
-Relaunch with `changed` to simulate a conflicting login or `missing` to simulate
-an unavailable profile. `/fixture/work` keeps its verified automatic link throughout. Use
-`-WorkroomUITestResetDashboardLinks 1` only on the first launch to clear earlier fixture choices.
+The run skips native collection and automatic refreshes. `macapp/WorkroomAppUITests/SyntheticCodexBar.sh`
+is the synthetic executable, and `WR_DASHBOARD_FIXTURE` chooses its accounts.
 Fixture mode isolates Workroom, not a real CLI's accounts. Use a synthetic executable for tests.
 
 For setup alone, launch Debug with `-WorkroomUITestFixture 1 -WorkroomCodexBarSetup /absolute/fixture-directory`.
@@ -79,7 +68,7 @@ Use the same directory across launches to retain the selection and prompt dismis
 flag takes precedence. Neither the setup fixture nor ordinary launches start real automatic discovery.
 
 To preview the transition to installed accounts, put the synthetic `codexbar` in the directory
-before launch. Both switches default to off and keep saved choices across launches.
+before launch. The window footer switch defaults to off and keeps its saved choice across launches.
 Omit `-usageInWindowFooter YES` because it overrides
 changes made in Settings. Set `WR_DASHBOARD_FIXTURE=preferences` and
 `WR_CODEXBAR_SETUP_CLI=$PWD/macapp/WorkroomAppUITests/SyntheticCodexBar.sh` from the repo root.
@@ -95,23 +84,14 @@ trigger discovery. `check(retry: true)` is the explicit retry that clears reject
 
 Users configure their accounts, providers, custom collection profiles and optional claude-swap
 integration in CodexBar. Workroom reads the public dashboard output from an external installation.
-It doesn't install CodexBar, sign users in, switch accounts or edit CodexBar's storage.
-
-Workroom owns display preferences and [pane associations](../../CONTEXT.md#coding-agents).
-Choosing a profile in Workroom links a running configuration to an account that CodexBar already
-knows. It doesn't register another source of usage. Launching a coding agent with a chosen
-profile is outside this release.
-
-For example, two Codex terminals can run with different homes. Each pane should show its own
-account, even when the user switches windows. If both homes share a subscription, the window
-footer needs just one meter. Running an OpenCode terminal alone tells us neither the provider
-nor the account in use.
+It doesn't install CodexBar, sign users in, switch accounts or edit CodexBar's storage. Workroom
+owns only its display preferences.
 
 ## Installation and setup
 
-Under **Settings ▸ AI Agents ▸ Usage**, Nightly keeps native monitoring's defaults when CodexBar is
-installed: the window footer on and the terminal footer off. An explicit choice to turn the
-window footer off is respected. Preserve explicit choices across upgrades.
+Under **Settings ▸ AI Agents ▸ Usage**, Nightly keeps native monitoring's default when CodexBar is
+installed: the window footer is on. An explicit choice to turn it off is respected. Preserve
+explicit choices across upgrades.
 
 1. Respect a user-selected executable until the user returns to automatic discovery. Otherwise
    try the running CodexBar app's bundled CLI, an installed app found through macOS, then
@@ -178,11 +158,10 @@ times, missing readings and sharing status. It must never contact providers, sta
 prompt, or fall back to live collection. ADR 0093 accepts double polling until this exists.
 
 Ask for several Claude profile directories, with stable entry IDs, both without cswap and alongside
-it. ADR 0093 accepts shipping Stable without them, and without Claude usage in the terminal footer.
+it. ADR 0093 accepts shipping Stable without them.
 
-Ask for an opaque subscription ID where the allowance is known, plus optional profile references
-with a documented way to match a known local profile without exporting all paths. Neither depends
-on exposing emails. Allow a missing identity without treating the reading as a failure.
+Ask for an opaque subscription ID where the allowance is known. It doesn't depend on exposing
+emails. Allow a missing identity without treating the reading as a failure.
 
 Ask for provider filtering, structured account errors and a retry deadline. Categories should
 cover authentication, interaction required, rate limiting, network failure, timeout, missing
@@ -192,21 +171,21 @@ using CodexBar's existing conventions. Exact names and syntax are open to upstre
 
 ## Reading a snapshot
 
-Keep the last successful readings in memory. Persist only preferences, associations and migration
-state. Workroom doesn't need a second on-disk usage cache.
+Keep the last successful readings in memory. Persist only preferences and migration state. Workroom
+doesn't need a second on-disk usage cache.
 
 1. Validate the document and each provider's inventory independently. Preserve healthy accounts
    on partial errors, even when the process exits successfully with other rows in error. A failed
    cost or status lookup doesn't invalidate usable quota windows.
 2. Match by provider and opaque entry ID. In expanded snapshots the selected provider summary
    can repeat an account. Don't render it twice. Respect the contract for any separate default
-   account. A selection flag says what CodexBar selected, not what a pane uses.
-3. Combine readings only for the same verified allowance or an explicit user link. Keep the
-   underlying entries in Settings. Use the newest valid measurement for the same window, never
-   sum percentages. Keep ambiguous entries separate. A conflicting identity suspends the link.
+   account. A selection flag says what CodexBar selected, not what a terminal uses.
+3. Combine readings only for the same verified allowance. Keep the underlying entries in Settings.
+   Use the newest valid measurement for the same window, never sum percentages. Keep ambiguous
+   entries separate.
 4. Treat absence as removal only after a complete inventory for that provider. A filter, timeout,
    unavailable cache or failed enumeration can't establish removal. Hide confirmed removals from
-   the window and keep broken associations available to relink. An `--all-accounts` list is complete
+   the window and keep the account's choices for its return. An `--all-accounts` list is complete
    when it has rows and no `accountsError`. CodexBar omits the list when no account is left, so
    removing the last one can't be confirmed.
 
@@ -215,7 +194,7 @@ state. Workroom doesn't need a second on-disk usage cache.
 Share one monitor across all windows and Quick Terminal. Combine overlapping equivalent requests.
 Bound each invocation, stop a hung subprocess and allow the next attempt. Preserve completed
 sibling results when CodexBar reports a partial timeout. Discard late results for superseded
-installations, profiles or accounts.
+installations or accounts.
 
 | Situation | Action |
 | --- | --- |
@@ -223,7 +202,7 @@ installations, profiles or accounts.
 | Cache-only read supported, app running, sharing enabled | Read cached snapshots every 60 seconds. |
 | Cache-only read supported, app running, sharing disabled | Explain how to enable sharing. Offer independent live collection only by explicit choice. |
 | Standalone CLI or installed app not running | Collect live every three minutes without launching the app. |
-| Both footers off or no Workroom window visible | Suspend scheduled collection. |
+| Window footer usage off or no Workroom window visible | Suspend scheduled collection. |
 | First display, wake, foreground or opening details | Show available readings immediately. Refresh if due or stale. |
 | Explicit Refresh | Show progress and request fresh data at the narrowest supported scope, subject to cooldowns and the user's collection choice. |
 
@@ -250,7 +229,7 @@ Treat unknown measurement times as unverified rather than current.
 | No reading or 24 hours since measurement | Show an unavailable meter with a warning and the last successful timestamp if known. |
 | Authentication or interaction required | Explain the required action in details. Leave other accounts working. |
 
-## Window and pane presentation
+## Window presentation
 
 Show every enabled provider with meaningful quota windows, including newly added accounts.
 Group accounts under one provider logo. Start in CodexBar's order. Allow users to hide accounts,
@@ -261,16 +240,12 @@ Show a window label only when several accounts for that provider are visible. Li
 characters, truncate at the end and disambiguate collisions. Provide the full permitted label on
 hover and to assistive technology. Show up to two primary windows per account. Follow CodexBar's
 used or remaining preference, falling back to used. Respect idle windows and unknown values.
-Group overflow by provider under **+N**, counting hidden accounts. Subtly highlight the focused
-pane's account without moving it. Clear the highlight when attribution becomes uncertain.
+Group overflow by provider under **+N**, counting hidden accounts.
 
 Clicking a meter opens that account's details with the permitted identity and plan, every
 applicable window, reset times, pace and source where available, age, errors, Refresh and Settings.
 Respect redaction in labels, tooltips, accessibility text and details. Check keyboard navigation,
 VoiceOver, contrast, increased text size, reduced motion and narrow and wide windows.
-
-Window visibility doesn't control the pane footer. Show a pane label when the provider has several
-configured accounts, even if the user hid all but one in the window.
 
 ### Checking the compact footer in a VM
 
@@ -285,38 +260,15 @@ Escape to dismiss them. With VoiceOver, check that each meter announces the prov
 label and quota states. The fixture's private label should never appear or be spoken. With Reduce
 Motion on, check that hovering no longer animates the meter background.
 
-## Establishing and maintaining pane associations
+## No terminal meters
 
-Detect the actual foreground Claude Code or Codex profile on the local Mac. Extend the daemon's
-existing `claude_profile` reporting to cover `CODEX_HOME`. For sessionless panes, including
-Quick Terminal and fallback panes, use the foreground process after it settles. Preserve the
-distinction between an unset variable, an explicit default path and an unreported profile.
-`CLAUDE_CONFIG_DIR` set to `~/.claude` can differ from leaving it unset.
+Terminal footers show no CodexBar usage, and Workroom doesn't match terminals to accounts. Nightly
+could once link a Codex folder to an account. Claude, Pi, Oh My Pi and OpenCode terminals never had
+a meter, because nothing reliable says which account they use. ADR 0093 records why the Codex meter
+was removed too.
 
-- Apply an association across local projects, windows and workrooms. Keep host identity in the
-  model. Suppress remote meters even if the paths match. Defer OpenCode pane attribution until
-  the provider and account can be identified as the running conversation changes.
-- Match automatically only with reliable profile evidence. A sole configured account, email,
-  label, path pattern, slot number or global selection alone is insufficient. For a known unmatched
-  profile, offer **Link Account…** with accounts from that provider and **Ignore Profile**. For an
-  unknown profile, show nothing.
-- A Codex folder can sign in to another account while it is linked, and two terminals can run in it
-  with different logins. Pause the link when the account in `auth.json` changes. Show a terminal's
-  meter only while the folder still holds the sign-in that its command started with. The terminal
-  used to make a link vouches for a Codex that was already running there. Any other terminal shows
-  nothing until Codex starts again. With the login in the keychain there is no file to compare, so
-  a change goes unnoticed.
-- In Settings, show automatic and manual associations, allow adding, changing and removing manual
-  links without a running terminal, and let users undo Ignore. Preserve manual links across restarts
-  and upgrades. Several profiles can share an account. Manual choices take precedence until evidence
-  contradicts them.
-- Reassess on launch, foreground confirmation, restore, reattachment and relevant identity changes.
-  Clear pane state on command completion or session replacement. Ignore late results from earlier
-  commands. A global account switch doesn't prove a running terminal changed accounts.
-- Keep links through refresh failures. Mark a missing directory or removed account in Settings.
-  Recover automatically only when the same stable identity returns. On a changed login or reused
-  slot, discard the previous reading for that profile and suspend a conflicting manual link.
-   Use **Remove Link** before choosing another account. Automatic links may follow a verified change.
+Stable's native terminal meter still uses the daemon's `claude_profile` until the cutover removes
+native monitoring.
 
 ## Migration and rollback
 
@@ -370,14 +322,16 @@ provider collection tests upstream. Verify the integration with both real instal
 | Scenario | Required result |
 | --- | --- |
 | Missing, old, moved, both installed, later installed or removed | Prompt, recovery and compatible selection work without relaunch. |
-| One Claude profile without cswap, several accounts through cswap, several ChatGPT subscriptions | Independent readings and failures. The upgrade notice says Claude usage leaves the terminal footer. |
-| Shared allowance, renamed entry, reused slot, changed login, incomplete inventory | No duplicate verified allowance, lost link or borrowed reading. |
+| One Claude profile without cswap, several accounts through cswap, several ChatGPT subscriptions | Independent readings and failures. The upgrade notice says usage leaves the terminal footer. |
+| Shared allowance, renamed entry, reused slot, changed login, incomplete inventory | No duplicate verified allowance, lost label or borrowed reading. |
 | OpenCode alone, another quota provider | Demonstrate a supported configuration without provider CLIs before advertising it. Document limits. |
-| Concurrent panes, restore, Quick Terminal and remote panes | Correct local attribution, no misleading remote or ambiguous meter. |
+| Terminals, including restored, Quick Terminal and remote ones | No CodexBar usage in any terminal footer. |
 | Several windows, hidden windows, sleep, wake, CodexBar app open and closed | One schedule across windows. Record problems from double polling with the app as a limitation. |
 | Timeout, all-error snapshot, expired login, reset and offline recovery | Healthy siblings survive. No fabricated percentage. Record any prompt as a limitation. |
 | Stable and Nightly side by side, skipped upgrade, damaged metadata, custom status line, rollback | Preserve settings, honour prior dismissal and keep manual recovery reachable. |
 
-Run Nightly for at least seven days and observe a weekly reset. Block release on wrong account
-attribution, lost configuration or unsafe restoration. Record the tested CodexBar versions,
+Before the cutover, the owner confirms from everyday Nightly use with real accounts that readings
+are right and that a weekly reset shows correctly. This replaces the seven-day validation (decided
+2026-12-29, owner, WORK-510). Block release on a reading under the wrong
+account, lost configuration or unsafe restoration. Record the tested CodexBar versions,
 demonstrated provider combinations and any prompts seen at sign-off.

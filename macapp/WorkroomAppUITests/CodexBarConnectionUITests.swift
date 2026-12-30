@@ -80,7 +80,7 @@ final class CodexBarConnectionUITests: XCTestCase {
     try checkTerminalUpgrade(showWindow: false)
   }
 
-  func testTerminalOnlyUpgradeCanEnableWindowWithoutDisablingTerminal() throws {
+  func testTerminalOnlyUpgradeCanEnableTheWindowFooter() throws {
     try checkTerminalUpgrade(showWindow: true)
   }
 
@@ -121,20 +121,24 @@ final class CodexBarConnectionUITests: XCTestCase {
     XCTAssertTrue(settings.staticTexts["usage.compatible"].waitForExistence(timeout: 10))
     XCTAssertFalse(dismiss.exists)
     XCTAssertFalse(app.buttons["usage.setup"].exists)
-    for (key, expected) in [("usageInWindowFooter", showWindow), ("usageInPaneFooter", true)] {
-      let toggle = settings.descendants(matching: .any).matching(
-        identifier: "settings.control.\(key)"
-      ).firstMatch
-      XCTAssertTrue(toggle.exists)
-      XCTAssertEqual(["1", "true"].contains("\(toggle.value ?? "")"), expected)
-    }
+    let toggle = settings.descendants(matching: .any).matching(
+      identifier: "settings.control.usageInWindowFooter"
+    ).firstMatch
+    XCTAssertTrue(toggle.exists)
+    XCTAssertEqual(["1", "true"].contains("\(toggle.value ?? "")"), showWindow)
+    XCTAssertFalse(
+      settings.descendants(matching: .any)["settings.control.usageInPaneFooter"].exists)
+    let usage = XCTAttachment(screenshot: settings.screenshot())
+    usage.name = "Usage settings connected"
+    usage.lifetime = .keepAlways
+    add(usage)
     app.terminate()
     app.launch()
     XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 15))
     XCTAssertFalse(dismiss.exists)
   }
 
-  func testDetectionShowsAccountsWithoutEnablingEitherFooter() throws {
+  func testDetectionShowsAccountsWithoutEnablingTheFooter() throws {
     continueAfterFailure = false
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -170,18 +174,16 @@ final class CodexBarConnectionUITests: XCTestCase {
       settings.buttons["dashboard.account.Codex Account 1"].waitForExistence(timeout: 10),
       "Codex Account 1 after detecting CodexBar")
     XCTAssertFalse(retry.exists)
-    // The fresh setup root starts both opt-ins unset, so detection alone must leave them off.
-    for key in ["usageInWindowFooter", "usageInPaneFooter"] {
-      let toggle = settings.descendants(matching: .any).matching(
-        identifier: "settings.control.\(key)"
-      ).firstMatch
-      XCTAssertTrue(toggle.isEnabled)
-      XCTAssertTrue(["0", "false"].contains("\(toggle.value ?? "")"), key)
-      toggle.click()
-      XCTAssertTrue(["1", "true"].contains("\(toggle.value ?? "")"), key)
-      toggle.click()
-      XCTAssertTrue(["0", "false"].contains("\(toggle.value ?? "")"), key)
-    }
+    // The fresh setup root starts the opt-in unset, so detection alone must leave it off.
+    let toggle = settings.descendants(matching: .any).matching(
+      identifier: "settings.control.usageInWindowFooter"
+    ).firstMatch
+    XCTAssertTrue(toggle.isEnabled)
+    XCTAssertTrue(["0", "false"].contains("\(toggle.value ?? "")"))
+    toggle.click()
+    XCTAssertTrue(["1", "true"].contains("\(toggle.value ?? "")"))
+    toggle.click()
+    XCTAssertTrue(["0", "false"].contains("\(toggle.value ?? "")"))
   }
 
   func testSetupFindsAnInstallationAndAllowsDismissingThePromptAfterRemoval() throws {
@@ -205,16 +207,12 @@ final class CodexBarConnectionUITests: XCTestCase {
     prompt.click()
     let settings = app.windows["Settings"]
     XCTAssertTrue(settings.waitForExistence(timeout: 5), "Usage settings")
-    let terminal = settings.descendants(matching: .any).matching(
-      identifier: "settings.control.usageInPaneFooter"
-    ).firstMatch
     let retry = settings.buttons["usage.check"]
     XCTAssertTrue(retry.waitForExistence(timeout: 5), "Check Again button")
     let toggle = settings.descendants(matching: .any).matching(
       identifier: "settings.control.usageInWindowFooter"
     ).firstMatch
     XCTAssertFalse(toggle.exists)
-    XCTAssertFalse(terminal.exists)
     XCTAssertTrue(
       settings.staticTexts["Workroom now uses CodexBar for agent usage"].exists)
     XCTAssertTrue(settings.descendants(matching: .any)["Get CodexBar for free"].exists)
@@ -249,13 +247,11 @@ final class CodexBarConnectionUITests: XCTestCase {
       settings.staticTexts["usage.compatible"].waitForExistence(timeout: 5), "Compatible CLI")
     XCTAssertTrue(prompt.waitForNonExistence(timeout: 5), "Setup prompt hidden after discovery")
     XCTAssertTrue(toggle.isEnabled)
-    XCTAssertTrue(terminal.isEnabled)
     XCTAssertTrue(["1", "true"].contains("\(toggle.value ?? "")"), "Saved preference restored")
     try FileManager.default.removeItem(at: marker)
     retry.click()
     XCTAssertTrue(prompt.waitForExistence(timeout: 5), "Setup prompt after removal")
     XCTAssertFalse(toggle.exists)
-    XCTAssertFalse(terminal.exists)
     settings.buttons[XCUIIdentifierCloseWindow].click()
     app.buttons["usage.dismiss"].click()
     XCTAssertTrue(prompt.waitForNonExistence(timeout: 5), "Dismissal of setup prompt")

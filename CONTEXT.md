@@ -349,11 +349,6 @@ can also refer to a different account after a change of login.
 The default or custom configuration a **coding agent** runs with on a **host**. Several profiles can use the same **coding agent account**, and a profile can change accounts when the user signs in again.
 _Avoid_: Config dir, session (the daemon's term)
 
-**Pane association**:
-The link between a coding agent profile on a host and the account whose usage belongs in panes
-running that profile. Several profiles can share an account. Each profile has at most one active
-association, established automatically or by the user.
-
 **Coding agent hooks**:
 The plugin for Claude Code and Codex and the extension for Pi and Oh My Pi that the user can install together from Agents in Labs (ADR 0084). They report what the **coding agent** is doing and let Workroom answer requests from Claude Code, Codex and Oh My Pi.
 _Avoid_: Hooks (alone), Workroom hooks, project hooks

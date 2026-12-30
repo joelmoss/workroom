@@ -83,6 +83,12 @@ struct WorkroomApp: App {
     // there must not upgrade over the injected themes.
     ThemeService.upgradeThemeSettings()
 
+    // Nightly's links from Codex folders to accounts, and its hashes of their logins, which nothing
+    // reads since terminal meters went (ADR 0093).
+    for key in ["dashboardPaneLinks", "codexSessionLogins"] {
+      UserDefaults.app.removeObject(forKey: key)
+    }
+
     // UI-test fixture mode only: park the pref-driven UI state (inspector open on the requested
     // section, diff viewer in the requested layout) in a known state before the first `AppStore`
     // seeds `activeInspectorSection` from `Defaults`. Inert in production — a real user never passes

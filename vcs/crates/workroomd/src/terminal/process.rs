@@ -83,18 +83,10 @@ pub fn executable_name(pid: i32) -> Option<String> {
 }
 
 /// The Claude profile (`CLAUDE_CONFIG_DIR`) a process runs with (#480).
-pub fn claude_profile(pid: i32) -> Option<String> {
-    agent_profile(pid, b"CLAUDE_CONFIG_DIR=")
-}
-
-/// The Codex home a process runs with (#976).
-pub fn codex_profile(pid: i32) -> Option<String> {
-    agent_profile(pid, b"CODEX_HOME=")
-}
-
+///
 /// Only a readable environment can establish the default profile. Never turn a failed read
 /// (including a process exiting during enumeration) or a lossy path into a usable account key.
-fn agent_profile(pid: i32, prefix: &[u8]) -> Option<String> {
+pub fn claude_profile(pid: i32) -> Option<String> {
     // executable_name can name a script. A wrapper may wait for a child with a different
     // profile, so trust direct launches and the npm launcher, never the shell's environment.
     let executable = executable_path(pid)?;
@@ -107,20 +99,10 @@ fn agent_profile(pid: i32, prefix: &[u8]) -> Option<String> {
         if !raw.contains(&b'=') {
             return None;
         }
-        let lookup = |key: &[u8]| {
-            raw.split(|b| *b == 0)
-                .find_map(|entry| entry.strip_prefix(key))
-        };
-        let value = lookup(prefix).unwrap_or_default();
-        // With no override Codex uses $HOME/.codex. An alternate HOME must not claim
-        // the dashboard link for the local user's default login.
-        if prefix == b"CODEX_HOME="
-            && value.is_empty()
-            && let Some(home) = lookup(b"HOME=")
-            && home != std::env::var("HOME").ok()?.as_bytes()
-        {
-            return None;
-        }
+        let value = raw
+            .split(|b| *b == 0)
+            .find_map(|entry| entry.strip_prefix(b"CLAUDE_CONFIG_DIR="))
+            .unwrap_or_default();
         std::str::from_utf8(value).ok().map(str::to_owned)
     })
 }

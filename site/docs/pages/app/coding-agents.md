@@ -78,7 +78,7 @@ Each meter shows the account's `cswap` alias, or a number such as **Account 1**.
 
 Workroom keeps your label, order and visibility choices for each account. If you sign in to a different Claude account in the same `cswap` slot, that account starts without your label. If CodexBar can't tell Workroom an account's email, your changes last only until the next reading, and Settings says so. Workroom shows only the domain of your email, and saves a one-way hash of it to recognise the account.
 
-When you remove a Codex account that CodexBar 0.88 or newer manages, its meter disappears the next time Workroom reads a complete list of your Codex accounts. Until then, Workroom keeps the old reading with a warning. If you remove your last Codex account, its meter can stay until you restart Workroom. Your label, order and terminal link are kept in case the account comes back.
+When you remove a Codex account that CodexBar 0.88 or newer manages, its meter disappears the next time Workroom reads a complete list of your Codex accounts. Until then, Workroom keeps the old reading with a warning. If you remove your last Codex account, its meter can stay until you restart Workroom. Your label, order and visibility choice are kept in case the account comes back.
 
 ### The window footer
 
@@ -93,11 +93,9 @@ Hide the footer usage with **Settings ▸ AI Agents ▸ Usage ▸ Show in the wi
 <!-- stable -->
 ### The terminal footer
 
-**Show in the terminal footer** (**Show in the pane footer** in Stable) adds the agent’s usage to the bottom of the terminal while the agent is running. It is off by default. Workroom hides it in remote workrooms, whose agents may use a different login.
+In Stable, **Show in the pane footer** adds the agent’s usage to the bottom of the terminal while the agent is running. It is off by default. Workroom hides it in remote workrooms, whose agents may use a different login.
 
-Nightly only. Terminal meters require a linked Codex account. In a linked Codex folder, Workroom reads which account `auth.json` is signed in to, and keeps only one-way hashes to compare. If you sign in to another account there, the link pauses until you sign in to the first account again or link another. If you switch accounts inside a running Codex, the old meter can stay until the next usage check, up to about three minutes. Signing in again, even to the same account, also hides the meter in terminals already running Codex. A meter returns when you next start Codex in that terminal. Terminals already running Codex when you link its folder in Settings, or when you first update to a version with this check, also show no meter until then. If Codex keeps its login in the keychain, Workroom can’t notice the change, so change the link yourself.
-
-Nightly only. Workroom can’t reliably match Claude accounts to terminals. If you previously used only terminal meters, choose **Show in Window Footer** in the upgrade notice when CodexBar is connected, or turn on the window footer under **Settings ▸ AI Agents ▸ Usage**. This shows all visible accounts and leaves terminal meters enabled.
+Nightly only. Terminal footers don’t show usage, because Workroom can’t reliably tell which account a terminal uses. If you previously used only terminal meters, choose **Show in Window Footer** in the upgrade notice when CodexBar is connected, or turn on **Show usage in the window footer** under **Settings ▸ AI Agents ▸ Usage**. This shows all visible accounts.
 
 ### Several Claude accounts
 

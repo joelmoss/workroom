@@ -779,41 +779,38 @@ fn stand_in_claude() {
     let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
 }
 
-/// Value: protects=the resumed agent's own profile; fails_when=the helper's environment or the
-/// other agent's profile wins; why_new=#976; seam=the same inert test binary as `stand_in_claude`
+/// Value: protects=the resumed `claude`'s own profile; fails_when=the helper's environment or a
+/// shell wrapper's wins; why_new=#976; seam=the same inert test binary as `stand_in_claude`
 #[test]
-fn a_resumed_agent_reports_only_its_own_profile_through_the_helper() {
+fn a_resumed_claude_reports_only_its_own_profile_through_the_helper() {
     if is_root() {
         return;
     }
     for shell in hooked_shells() {
-        for agent in ["codex", "claude"] {
-            for executable in [agent, "node", "bash"] {
-                agent_profile_through_helper(shell, agent, executable);
-            }
+        for executable in ["claude", "node", "bash"] {
+            claude_profile_through_helper(shell, executable);
         }
     }
 }
 
 // macOS hides platform shells' environments. Use a readable stand-in for each runtime too:
 // the script path doubles as a second libtest filter, matching no test.
-fn agent_profile_through_helper(shell: &str, agent: &str, executable: &str) {
+fn claude_profile_through_helper(shell: &str, executable: &str) {
     let workspace = Workspace::new("resume-agent");
     let socket = workspace.socket();
     let _daemon = start_daemon(&socket);
-    let home = home(&workspace, agent);
+    let home = home(&workspace, "claude");
     let binary = workspace.join(executable);
     std::fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
     let session = "be5a1e0f-0d6c-4c9f-9c3e-2b7f1d0a8e17";
     let mut words = vec![
         "env",
-        "CODEX_HOME=/fixture/work profile",
-        "CLAUDE_CONFIG_DIR=/fixture/personal",
+        "CLAUDE_CONFIG_DIR=/fixture/work profile",
         "WORKROOM_STAND_IN_CLAUDE=PROFILE",
         binary.to_str().unwrap(),
     ];
-    let script = home.join(agent);
-    if executable != agent {
+    let script = home.join("claude");
+    if executable != "claude" {
         std::fs::write(&script, "").unwrap();
         words.push(script.to_str().unwrap());
     }
@@ -821,45 +818,40 @@ fn agent_profile_through_helper(shell: &str, agent: &str, executable: &str) {
     let file = app_launch_file(&workspace, session, &words, &workspace);
     let (_client, mut reader) = restore(&socket, session, shell, &home, &file);
     reader.read_until("AGENT-PROFILE", Duration::from_secs(30));
-    assert!(list_sessions_line(&socket, session).ends_with(&format!(" {agent}")));
+    assert!(list_sessions_line(&socket, session).ends_with(" claude"));
     let descriptors = common::control(
         &socket,
         wr_protocol::frame::Frame::control(wr_protocol::frame::FrameKind::List),
     );
     let payload = String::from_utf8_lossy(&descriptors.payload);
-    for (name, profile) in [
-        ("codex", "/fixture/work profile"),
-        ("claude", "/fixture/personal"),
-    ] {
-        let expected = name == agent && executable != "bash";
+    for text in ["claude_profile", "/fixture/work profile"] {
         assert_eq!(
-            payload.contains(&format!("{name}_profile")),
-            expected,
-            "{payload:?}"
+            payload.contains(text),
+            executable != "bash",
+            "{executable}: {payload:?}"
         );
-        assert_eq!(payload.contains(profile), expected, "{payload:?}");
     }
 }
 
-/// A shell script named codex can stay in front while its child uses a different account.
+/// A shell script named claude can stay in front while its child uses a different account.
 #[test]
-fn a_codex_wrapper_keeps_its_command_but_never_lends_its_home_to_the_child() {
+fn a_claude_wrapper_keeps_its_command_but_never_lends_its_profile_to_the_child() {
     if is_root() {
         return;
     }
     for shell in hooked_shells() {
-        let workspace = Workspace::new("codex-wrapper");
+        let workspace = Workspace::new("claude-wrapper");
         let socket = workspace.socket();
         let _daemon = start_daemon(&socket);
-        let home = home(&workspace, "codex");
-        let wrapper = workspace.join("codex");
-        std::fs::write(&wrapper, "CODEX_HOME=/child \"$@\"\nexit $?\n").unwrap();
-        let binary = home.join("codex");
+        let home = home(&workspace, "claude");
+        let wrapper = workspace.join("claude");
+        std::fs::write(&wrapper, "CLAUDE_CONFIG_DIR=/child \"$@\"\nexit $?\n").unwrap();
+        let binary = home.join("claude");
         std::fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
         let session = "be5a1e0f-0d6c-4c9f-9c3e-2b7f1d0a8e17";
         let words = [
             "env",
-            "CODEX_HOME=/wrapper",
+            "CLAUDE_CONFIG_DIR=/wrapper",
             "WORKROOM_STAND_IN_CLAUDE=CHILD",
             shell,
             wrapper.to_str().unwrap(),
@@ -872,13 +864,13 @@ fn a_codex_wrapper_keeps_its_command_but_never_lends_its_home_to_the_child() {
         let file = app_launch_file(&workspace, session, &words, &workspace);
         let (_client, mut reader) = restore(&socket, session, shell, &home, &file);
         reader.read_until("AGENT-CHILD", Duration::from_secs(30));
-        assert!(list_sessions_line(&socket, session).ends_with(" codex"));
+        assert!(list_sessions_line(&socket, session).ends_with(" claude"));
         let descriptors = common::control(
             &socket,
             wr_protocol::frame::Frame::control(wr_protocol::frame::FrameKind::List),
         );
         let payload = String::from_utf8_lossy(&descriptors.payload);
-        assert!(!payload.contains("codex_profile"), "{payload:?}");
+        assert!(!payload.contains("claude_profile"), "{payload:?}");
     }
 }
 
@@ -938,7 +930,6 @@ fn named_profiled_and_prompted_as_claude(shell: &str) {
         wr_protocol::frame::Frame::control(wr_protocol::frame::FrameKind::List),
     );
     let payload = String::from_utf8_lossy(&descriptors.payload).into_owned();
-    assert!(!payload.contains("codex_profile"));
     assert!(
         payload.contains("claude_profile") && payload.contains(profile.to_str().unwrap()),
         "{shell}: its Claude profile is read: {payload:?}"

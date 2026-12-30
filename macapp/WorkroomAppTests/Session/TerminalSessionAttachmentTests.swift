@@ -21,24 +21,25 @@ final class TerminalSessionAttachmentTests: XCTestCase {
     let sessions = makeSessions()
     let tab = sessions.addTab(for: target)
     let view = try XCTUnwrap(sessions.surface(tab))
-    view.foregroundForTesting = ("codex", "/personal")
-    view.handleTitleChange("codex")
+    var terminal: TerminalState? { sessions.tab(tab.id, for: target)?.terminal }
+    view.foregroundForTesting = ("claude", "/personal")
+    view.handleTitleChange("claude")
     await sessions.liveProgramRead(forTab: tab.id)
-    XCTAssertEqual(sessions.tab(tab.id, for: target)?.terminal?.codexHome, "/personal")
+    XCTAssertEqual(terminal?.claudeProfile, .reported("/personal"))
 
-    view.foregroundForTesting = ("codex", "/work")
+    view.foregroundForTesting = ("claude", "/work")
     XCTAssertTrue(
       TerminalSessionAttachment.attachToActivePane(
         sessionID: UUID(), target: target, sessions: sessions))
-    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.codexHome)
+    XCTAssertNil(terminal?.claudeProfile)
     await sessions.liveProgramRead(forTab: tab.id)
-    XCTAssertEqual(sessions.tab(tab.id, for: target)?.terminal?.codexHome, "/work")
+    XCTAssertEqual(terminal?.claudeProfile, .reported("/work"))
 
     view.foregroundForTesting = ("zsh", nil)
     view.attachment.reattach()
     await sessions.liveProgramRead(forTab: tab.id)
-    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.activeCodingAgentBackend)
-    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.codexHome)
+    XCTAssertNil(terminal?.activeCodingAgentBackend)
+    XCTAssertNil(terminal?.claudeProfile)
   }
 
   func testTheFocusedPaneTakesTheSessionOnItsTabAndItsSurface() throws {

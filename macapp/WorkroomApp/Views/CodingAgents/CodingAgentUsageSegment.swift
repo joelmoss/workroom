@@ -572,12 +572,8 @@ struct PaneUsageSlot: View {
   @Default(.usageInPaneFooter) private var showsUsage
 
   var body: some View {
-    if showsUsage && codingAgentUsage.usesDashboard {
-      if let profile = usage.dashboardProfile, let footer = codingAgentUsage.dashboardFooter {
-        DashboardPaneUsage(profile: profile, run: usage.codexRun, footer: footer)
-          .id(profile)
-      }
-    } else if showsUsage {
+    // CodexBar can't say which account a terminal uses (ADR 0093), so only native readings show.
+    if showsUsage && !codingAgentUsage.usesDashboard {
       TimelineView(.periodic(from: .now, by: 60)) { context in
         if let item = Self.item(
           backend: usage.backend, claudeProfile: usage.claudeProfile, monitor: codingAgentUsage,

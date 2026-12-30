@@ -78,7 +78,6 @@ struct DashboardSource {
     let id = UUID()
     let request: Request
     let started: Date
-    let generation: UUID
     var deadline: Date { started.addingTimeInterval(Self.timeout) }
   }
 
@@ -220,18 +219,6 @@ struct DashboardSchedule {
         }
       }
     }
-  }
-
-  /// Request the new login promptly without clearing a provider deadline or sibling backoff.
-  mutating func invalidate(_ profile: DashboardProfile, evidence: DashboardProfile.Evidence) {
-    let provider = profile.backend.rawValue
-    let target: Scope
-    if case .verified(let account) = evidence {
-      target = .entry(.init(provider: provider, account: account))
-    } else {
-      target = .provider(provider)
-    }
-    checks[target, default: Check(due: .distantPast)].due = .distantPast
   }
 
   /// A broad request must respect every cooldown it would touch, even on explicit refresh.

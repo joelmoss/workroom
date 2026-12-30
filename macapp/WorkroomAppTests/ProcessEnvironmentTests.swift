@@ -39,42 +39,27 @@ final class ProcessEnvironmentTests: XCTestCase {
 
   func testOnlyTheForegroundAgentsOwnEnvironmentNamesItsProfile() {
     let environment = ["CODEX_HOME=/work", "CLAUDE_CONFIG_DIR=/personal"]
-    let wrapped = procargs(["node", "/bin/codex", "CODEX_HOME=/wrong"], environment: environment)
-    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: wrapped)?.profile, "/work")
     let claude = procargs(["/bin/claude"], environment: environment)
     XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: claude)?.profile, "/personal")
-    let npm = procargs(["node", "/bin/claude"], environment: environment)
+    let npm = procargs(
+      ["node", "/bin/claude", "CLAUDE_CONFIG_DIR=/wrong"], environment: environment)
     XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: npm)?.profile, "/personal")
-    let unset = procargs(["codex"], environment: ["PATH=/bin"])
+    let unset = procargs(["claude"], environment: ["PATH=/bin"])
     XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: unset)?.profile, "")
-    let shell = procargs(["zsh", "-lc", "codex"], environment: environment)
+    let shell = procargs(["zsh", "-lc", "claude"], environment: environment)
     XCTAssertNil(ProcessEnvironment.foreground(inProcargs: shell)?.profile)
+    let codex = procargs(["codex"], environment: environment)
+    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: codex)?.command, "codex")
+    XCTAssertNil(ProcessEnvironment.foreground(inProcargs: codex)?.profile)
     XCTAssertNil(ProcessEnvironment.foreground(inProcargs: [1, 0]))
   }
 
-  func testAlternateHomeCannotClaimTheDefaultCodexLogin() {
-    let local = FileManager.default.homeDirectoryForCurrentUser.path
-    let alternate = ["HOME=\(local)/other"]
-    for settings in [[], ["CODEX_HOME="]] {
-      let buffer = procargs(["codex"], environment: alternate + settings)
-      let foreground = ProcessEnvironment.foreground(inProcargs: buffer)
-      XCTAssertEqual(foreground?.command, "codex")
-      XCTAssertNil(foreground?.profile)
-      let standard = procargs(["codex"], environment: ["HOME=\(local)"] + settings)
-      XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: standard)?.profile, "")
-    }
-    let explicit = procargs(["codex"], environment: alternate + ["CODEX_HOME=/work"])
-    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: explicit)?.profile, "/work")
-    let claude = procargs(["claude"], environment: alternate)
-    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: claude)?.profile, "")
-  }
-
   func testFallbackMarkerCannotOverrideAnAttachedSessionID() {
-    let env = ["CODEX_HOME=/local"]
+    let env = ["CLAUDE_CONFIG_DIR=/local"]
     let inherited = env + ["WORKROOM_SESSION_FALLBACK=1", "WORKROOM_SESSION_ID=id"]
     let attached = procargs(["workroom", "attach"], environment: inherited)
     XCTAssertNil(ProcessEnvironment.foreground(inProcargs: attached, requiringFallback: true))
-    let local = procargs(["codex"], environment: env + ["WORKROOM_SESSION_FALLBACK=1"])
+    let local = procargs(["claude"], environment: env + ["WORKROOM_SESSION_FALLBACK=1"])
     XCTAssertEqual(
       ProcessEnvironment.foreground(inProcargs: local, requiringFallback: true)?.profile, "/local")
   }
@@ -115,11 +100,9 @@ final class ProcessEnvironmentTests: XCTestCase {
   func testMissingProcessAndWithheldEnvironmentNeverReportTheDefaultLogin() {
     XCTAssertNil(ProcessEnvironment.foreground(pid: 0))
     XCTAssertNil(ProcessEnvironment.foreground(pid: .max), "sysctl cannot inspect this PID")
-    for agent in ["claude", "codex"] {
-      let withheld = procargs([agent], environment: [])
-      XCTAssertNil(ProcessEnvironment.foreground(inProcargs: withheld)?.profile)
-      let readable = procargs([agent], environment: ["PATH=/bin"])
-      XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: readable)?.profile, "")
-    }
+    let withheld = procargs(["claude"], environment: [])
+    XCTAssertNil(ProcessEnvironment.foreground(inProcargs: withheld)?.profile)
+    let readable = procargs(["claude"], environment: ["PATH=/bin"])
+    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: readable)?.profile, "")
   }
 }

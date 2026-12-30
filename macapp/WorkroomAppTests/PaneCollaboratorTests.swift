@@ -1,5 +1,4 @@
 import DaemonConnection
-import Defaults
 import TerminalModel
 import WorkroomDomain
 import WorkroomVCS
@@ -91,7 +90,7 @@ final class PaneLiveStateTests: XCTestCase {
     return live
   }
 
-  func testFallbackReadsItsOwnPTYWhileAnOlderAttachedDaemonLeavesTheHomeUnknown() async {
+  func testFallbackReadsItsOwnPTYWhileAnOlderAttachedDaemonLeavesTheProfileUnknown() async {
     let tabs = FakePaneTabs()
     let live = makeLiveState(tabs)
     live.programReadDelay = .zero
@@ -103,13 +102,13 @@ final class PaneLiveStateTests: XCTestCase {
     var relayFellBack = false
     live.localForeground = { _, requiringFallback in
       if requiringFallback && !relayFellBack { return nil }
-      return ("codex", "/local")
+      return ("claude", "/local")
     }
     var reads = 0
     live.localSessions = {
       reads += 1
-      var metadata = [SessionEnvironmentEntry(key: "command", value: "codex")]
-      if view.usesLocalPTY { metadata.append(.init(key: "codex_profile", value: "/orphan")) }
+      var metadata = [SessionEnvironmentEntry(key: "command", value: "claude")]
+      if view.usesLocalPTY { metadata.append(.init(key: "claude_profile", value: "/orphan")) }
       return [
         SessionDescriptor(
           identifier: SessionIdentifier(session), shellProcessID: 1, ttyDevice: 0,
@@ -119,15 +118,15 @@ final class PaneLiveStateTests: XCTestCase {
     live.reattaching(tab: tab, target: target)
     await live.programRead(forTab: tab)
     XCTAssertEqual(tabs.state(tab)?.sessionID, session)
-    XCTAssertEqual(tabs.state(tab)?.codexHome, "/local")
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .reported("/local"))
     XCTAssertEqual(reads, 0)
 
     view.recordLaunch(startedPersistent: true)
     live.reattaching(tab: tab, target: target)
     await live.programRead(forTab: tab)
     XCTAssertEqual(reads, 1)
-    XCTAssertEqual(tabs.state(tab)?.activeCodingAgentBackend, .codex)
-    XCTAssertNil(tabs.state(tab)?.codexHome)
+    XCTAssertEqual(tabs.state(tab)?.activeCodingAgentBackend, .claude)
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .notReported)
 
     // A directory title alone cannot displace an attached daemon that predates profiles.
     live.readsPaneBranches = false
@@ -135,15 +134,15 @@ final class PaneLiveStateTests: XCTestCase {
     live.titleChanged("/start", tab: tab, target: target)
     await live.programRead(forTab: tab)
     XCTAssertFalse(view.usesLocalPTY)
-    XCTAssertEqual(tabs.state(tab)?.activeCodingAgentBackend, .codex)
-    XCTAssertNil(tabs.state(tab)?.codexHome)
+    XCTAssertEqual(tabs.state(tab)?.activeCodingAgentBackend, .claude)
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .notReported)
     XCTAssertEqual(reads, 2)
 
     relayFellBack = true
     live.refreshForegroundProgram(forTab: tab, target: target)
     await live.programRead(forTab: tab)
     XCTAssertEqual(reads, 2)
-    XCTAssertEqual(tabs.state(tab)?.codexHome, "/local")
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .reported("/local"))
     XCTAssertTrue(view.usesLocalPTY)
   }
 
@@ -160,7 +159,7 @@ final class PaneLiveStateTests: XCTestCase {
           identifier: SessionIdentifier(session), shellProcessID: 1, ttyDevice: 0,
           workingDirectory: "/start", isAttached: true,
           metadata: [
-            .init(key: "command", value: "codex"), .init(key: "codex_profile", value: "/work"),
+            .init(key: "command", value: "claude"), .init(key: "claude_profile", value: "/work"),
           ])
       ]
     }
@@ -168,21 +167,21 @@ final class PaneLiveStateTests: XCTestCase {
     live.titleChanged("/start", tab: tab, target: target)
     await live.programRead(forTab: tab)
     XCTAssertNil(tabs.state(tab)?.activeCodingAgentBackend)
-    XCTAssertNil(tabs.state(tab)?.codexHome)
+    XCTAssertNil(tabs.state(tab)?.claudeProfile)
 
     // No suspension between these events: the first title cancels the pending restore.
     live.reattaching(tab: tab, target: target)
     live.titleChanged("/start", tab: tab, target: target)
     await live.programRead(forTab: tab)
-    XCTAssertEqual(tabs.state(tab)?.liveTitle, "codex")
-    XCTAssertEqual(tabs.state(tab)?.codexHome, "/work")
+    XCTAssertEqual(tabs.state(tab)?.liveTitle, "claude")
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .reported("/work"))
 
     live.reattaching(tab: tab, target: target)
     live.commandFinished(tab: tab, target: target, exitCode: 0)
     live.titleChanged("/start", tab: tab, target: target)
     await live.programRead(forTab: tab)
     XCTAssertNil(tabs.state(tab)?.liveTitle)
-    XCTAssertNil(tabs.state(tab)?.codexHome)
+    XCTAssertNil(tabs.state(tab)?.claudeProfile)
   }
 
   func testForegroundMissDropsTheOldProfileAndRetriesOnlyOnceWithoutAnotherTitle() async {
@@ -195,31 +194,31 @@ final class PaneLiveStateTests: XCTestCase {
     live.localSessions = {
       reads += 1
       guard reads == 1 || reads == 3 else { return [] }
-      if reads == 3 { XCTAssertNil(tabs.state(tab)?.codexHome) }
+      if reads == 3 { XCTAssertEqual(tabs.state(tab)?.claudeProfile, .notReported) }
       let home = reads == 1 ? "/old" : "/new"
       return [
         SessionDescriptor(
           identifier: SessionIdentifier(session), shellProcessID: 1, ttyDevice: 0,
           workingDirectory: "/", isAttached: true,
           metadata: [
-            .init(key: "command", value: "codex"), .init(key: "codex_profile", value: home),
+            .init(key: "command", value: "claude"), .init(key: "claude_profile", value: home),
           ])
       ]
     }
-    live.titleChanged("codex", tab: tab, target: target)
+    live.titleChanged("claude", tab: tab, target: target)
     await live.programRead(forTab: tab)
-    XCTAssertEqual(tabs.state(tab)?.codexHome, "/old")
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .reported("/old"))
     live.refreshForegroundProgram(forTab: tab, target: target)
     await live.programRead(forTab: tab)
     XCTAssertEqual(reads, 3)
-    XCTAssertEqual(tabs.state(tab)?.codexHome, "/new")
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .reported("/new"))
     live.refreshForegroundProgram(forTab: tab, target: target)
     await live.programRead(forTab: tab)
     XCTAssertEqual(reads, 5)
-    XCTAssertNil(tabs.state(tab)?.codexHome)
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .notReported)
   }
 
-  func testRestoredCodexGivesWayToTheAttachedShellAtItsFirstPrompt() async {
+  func testRestoredClaudeGivesWayToTheAttachedShellAtItsFirstPrompt() async {
     let tabs = FakePaneTabs()
     let live = makeLiveState(tabs)
     live.programReadDelay = .zero
@@ -235,7 +234,7 @@ final class PaneLiveStateTests: XCTestCase {
       var metadata = [SessionEnvironmentEntry(key: "command", value: TerminalState.shellName)]
       if !attached {
         metadata = [
-          .init(key: "command", value: "codex"), .init(key: "codex_profile", value: "/old"),
+          .init(key: "command", value: "claude"), .init(key: "claude_profile", value: "/old"),
         ]
       }
       return [
@@ -246,7 +245,7 @@ final class PaneLiveStateTests: XCTestCase {
     }
     live.reattaching(tab: tab, target: target)
     await live.programRead(forTab: tab)
-    XCTAssertEqual(tabs.state(tab)?.codexHome, "/old")
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .reported("/old"))
 
     attached = true
     live.cwdChanged("/start", tab: tab, target: target)
@@ -256,79 +255,10 @@ final class PaneLiveStateTests: XCTestCase {
     XCTAssertEqual(tabs.state(tab)?.foregroundProgram, TerminalState.shellName)
     XCTAssertNil(tabs.state(tab)?.liveTitle)
     XCTAssertNil(tabs.state(tab)?.activeCodingAgentBackend)
-    XCTAssertNil(tabs.state(tab)?.codexHome)
+    XCTAssertNil(tabs.state(tab)?.claudeProfile)
   }
 
-  func testRestoredCodexKeepsTheLoginItStartedWithUntilANewCommand() async throws {
-    let saved = Defaults[.codexSessionLogins]
-    defer { Defaults[.codexSessionLogins] = saved }
-    let session = UUID()
-    let unseen = UUID()
-    let started = try login("a")
-    Defaults[.codexSessionLogins][session] = started
-    Defaults[.codexSessionLogins][unseen] = nil
-
-    for (id, expected) in [(session, started), (unseen, nil)] {
-      let tabs = FakePaneTabs()
-      let live = makeLiveState(tabs)
-      live.programReadDelay = .zero
-      live.readsPaneBranches = false
-      live.localForeground = { _, _ in nil }
-      let tab = tabs.add(to: target, sessionID: id)
-      let now = try login("b")
-      var asked = 0
-      live.codexLogin = { _ in
-        asked += 1
-        return now
-      }
-      var command = "codex"
-      live.localSessions = {
-        [
-          SessionDescriptor(
-            identifier: SessionIdentifier(id), shellProcessID: 1, ttyDevice: 0,
-            workingDirectory: "/start", isAttached: true,
-            metadata: [
-              .init(key: "command", value: command), .init(key: "codex_profile", value: "/work"),
-            ])
-        ]
-      }
-      live.reattaching(tab: tab, target: target)
-      await live.programRead(forTab: tab)
-      // A running Codex repaints its own title, which looks like a new command.
-      live.titleChanged("codex: thinking", tab: tab, target: target)
-      await live.programRead(forTab: tab)
-      XCTAssertEqual(tabs.state(tab)?.codexHome, "/work")
-      XCTAssertEqual(tabs.state(tab)?.codexLogin, expected)
-      XCTAssertEqual(asked, 0, "the folder's login now says nothing about an older command")
-
-      // The next command belongs to the current login, and only once.
-      live.commandFinished(tab: tab, target: target, exitCode: 0)
-      XCTAssertNil(tabs.state(tab)?.codexLogin)
-      live.titleChanged("codex", tab: tab, target: target)
-      await live.programRead(forTab: tab)
-      try await waitFor { tabs.state(tab)?.codexLogin == now }
-      XCTAssertEqual(Defaults[.codexSessionLogins][id], now)
-      XCTAssertEqual(asked, 1)
-
-      // A pane joined at its prompt has no older command.
-      live.commandFinished(tab: tab, target: target, exitCode: 0)
-      command = TerminalState.shellName
-      live.reattaching(tab: tab, target: target)
-      await live.programRead(forTab: tab)
-      command = "codex"
-      live.titleChanged("codex", tab: tab, target: target)
-      await live.programRead(forTab: tab)
-      try await waitFor { tabs.state(tab)?.codexLogin == now }
-      XCTAssertEqual(asked, 2)
-    }
-  }
-
-  private func login(_ user: String) throws -> CodexLogin {
-    let json = #"{"tokens":{"account_id":"\#(user)","login_owner_id":"\#(user)"}}"#
-    return try XCTUnwrap(CodexLogin(Data(json.utf8)))
-  }
-
-  func testRestoredCodexGivesWayToTheRelayShellAtItsFirstPrompt() async throws {
+  func testRestoredClaudeGivesWayToTheRelayShellAtItsFirstPrompt() async throws {
     let tabs = FakePaneTabs()
     let live = makeLiveState(tabs)
     live.programReadDelay = .zero
@@ -346,20 +276,20 @@ final class PaneLiveStateTests: XCTestCase {
           identifier: SessionIdentifier(session), shellProcessID: 1, ttyDevice: 0,
           workingDirectory: "/start", isAttached: false,
           metadata: [
-            .init(key: "command", value: "codex"), .init(key: "codex_profile", value: "/old"),
+            .init(key: "command", value: "claude"), .init(key: "claude_profile", value: "/old"),
           ])
       ]
     }
     var foregroundPID: pid_t?
     live.localForeground = { _, requiringFallback in
-      guard requiringFallback else { return ("codex", "/new") }
+      guard requiringFallback else { return ("claude", "/new") }
       guard let foregroundPID else { return nil }
       return ProcessEnvironment.foreground(pid: foregroundPID, requiringFallback: true)
     }
     live.reattaching(tab: tab, target: target)
     await live.programRead(forTab: tab)
-    XCTAssertEqual(tabs.state(tab)?.codexHome, "/old")
-    XCTAssertEqual(tabs.state(tab)?.liveTitle, "codex")
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .reported("/old"))
+    XCTAssertEqual(tabs.state(tab)?.liveTitle, "claude")
 
     // Match shell.rs's argv exactly. macOS can hide a platform binary's environment, so leave
     // the marker out even on a host that would expose it. Hold the shell on stdin until teardown.
@@ -390,17 +320,17 @@ final class PaneLiveStateTests: XCTestCase {
     XCTAssertNil(tabs.state(tab)?.liveTitle)
     XCTAssertNil(tabs.state(tab)?.activeCodingAgentBackend)
     XCTAssertNil(tabs.state(tab)?.activeTool)
-    XCTAssertNil(tabs.state(tab)?.codexHome)
+    XCTAssertNil(tabs.state(tab)?.claudeProfile)
 
-    live.titleChanged("codex", tab: tab, target: target)
+    live.titleChanged("claude", tab: tab, target: target)
     await live.programRead(forTab: tab)
-    XCTAssertEqual(tabs.state(tab)?.activeCodingAgentBackend, .codex)
-    XCTAssertEqual(tabs.state(tab)?.codexHome, "/new")
+    XCTAssertEqual(tabs.state(tab)?.activeCodingAgentBackend, .claude)
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .reported("/new"))
     XCTAssertEqual(tabs.state(tab)?.sessionID, session)
     XCTAssertEqual(reads, 1)
   }
 
-  func testLateCodexRetryCannotReplaceTheNextCommandsHome() async throws {
+  func testLateClaudeRetryCannotReplaceTheNextCommandsProfile() async throws {
     let tabs = FakePaneTabs()
     let live = makeLiveState(tabs)
     live.readsPaneBranches = false
@@ -423,20 +353,20 @@ final class PaneLiveStateTests: XCTestCase {
           identifier: SessionIdentifier(session), shellProcessID: 1, ttyDevice: 0,
           workingDirectory: "/", isAttached: true,
           metadata: [
-            .init(key: "command", value: "codex"), .init(key: "codex_profile", value: home),
+            .init(key: "command", value: "claude"), .init(key: "claude_profile", value: home),
           ])
       ]
     }
-    live.titleChanged("codex", tab: tab, target: target)
+    live.titleChanged("claude", tab: tab, target: target)
     await fulfillment(of: [started], timeout: 5)
     let old = try XCTUnwrap(live.programQuery(forTab: tab))
     live.commandFinished(tab: tab, target: target, exitCode: 0)
     live.titleChanged("work-wrapper", tab: tab, target: target)
     await live.programRead(forTab: tab)
-    XCTAssertEqual(tabs.state(tab)?.codexHome, "/new")
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .reported("/new"))
     await release.open()
     await waitForLateAnswer(old, keeping: live)
-    XCTAssertEqual(tabs.state(tab)?.codexHome, "/new")
+    XCTAssertEqual(tabs.state(tab)?.claudeProfile, .reported("/new"))
   }
 
   /// Value: protects=a branch read in flight for a tab that left the window (close, reap, hand-off)

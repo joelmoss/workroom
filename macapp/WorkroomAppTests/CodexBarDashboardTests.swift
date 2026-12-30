@@ -273,7 +273,6 @@ final class CodexBarDashboardTests: XCTestCase {
       next.retainReadings(from: previous, scope: .all, failed: false, stableIDs: [])
       XCTAssertEqual(accounts(next), expected)
       XCTAssertEqual(next.partial, partial)
-      XCTAssertFalse(next.linkableIDs.contains(.init(provider: "codex", account: b)))
     }
   }
 
@@ -306,14 +305,10 @@ final class CodexBarDashboardTests: XCTestCase {
     XCTAssertEqual(accounts(failed), [a: true, b: true])
   }
 
-  func testRemovedAccountKeepsItsLinkAndWindowChoicesForItsReturn() async throws {
+  func testRemovedAccountKeepsItsWindowChoicesForItsReturn() async throws {
     let (a, b) = (Self.accountA, Self.accountB)
-    let id = DashboardFooter.Entry.ID(provider: "codex", account: b)
-    let profile = try XCTUnwrap(DashboardProfile(local: .codex, directory: "/work"))
     let both = try await collected([codex([row(a), row(b, used: 17)])])
     let previous = DashboardFooter(both)
-    var links = DashboardPaneLinks()
-    links.link(profile, to: id, in: previous)
     var preferences = DashboardWindowPreferences()
     let entries = try XCTUnwrap(previous.groups.first?.entries)
     preferences.setLabel("Work", for: entries[1])
@@ -322,16 +317,15 @@ final class CodexBarDashboardTests: XCTestCase {
 
     var removed = DashboardFooter(try await collected([codex([row(a)])]))
     removed.retainReadings(from: previous, scope: .all, failed: false, stableIDs: [])
-    links = try JSONDecoder().decode(DashboardPaneLinks.self, from: JSONEncoder().encode(links))
-    XCTAssertEqual(links.status(for: profile, in: removed), .unavailable)
     XCTAssertEqual(preferences.settingsGroups(removed).first?.entries.map(\.id.account), [a])
 
     var returned = DashboardFooter(both)
     returned.retainReadings(from: removed, scope: .all, failed: false, stableIDs: [])
-    let meter = try XCTUnwrap(links.meter(for: profile, in: returned))
-    XCTAssertEqual(meter.entry.windows.first?.percentage(at: .distantPast), 17)
-    XCTAssertEqual(preferences.label(for: meter.entry), "Work")
-    XCTAssertFalse(preferences.isVisible(meter.entry))
+    let entry = try XCTUnwrap(
+      returned.groups.first?.entries.first { $0.id == entries[1].id })
+    XCTAssertEqual(entry.windows.first?.percentage(at: .distantPast), 17)
+    XCTAssertEqual(preferences.label(for: entry), "Work")
+    XCTAssertFalse(preferences.isVisible(entry))
     XCTAssertEqual(preferences.settingsGroups(returned).first?.entries.map(\.id.account), [b, a])
   }
 

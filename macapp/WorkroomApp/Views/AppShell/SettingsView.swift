@@ -1372,19 +1372,9 @@ private struct CodingAgentSettingsPane: View {
                 title: "Show usage in the window footer",
                 detail: windowHint,
                 isOn: windowUsage, id: "settings.control.usageInWindowFooter")
-              usageToggle(
-                SettingsPaneIcon(symbol: "rectangle.split.2x1", tint: .teal),
-                title: "Show usage in the terminal footer",
-                detail:
-                  "Show linked Codex accounts in terminals. For Claude, use the window footer.",
-                isOn: $usageInPaneFooter, id: "settings.control.usageInPaneFooter")
             }
             if let inventory = codingAgentUsage.dashboardFooter, !inventory.groups.isEmpty {
               DashboardWindowSettings(inventory: inventory, selection: $account)
-            }
-            if codingAgentUsage.usesDashboard {
-              DashboardPaneSettings(
-                footer: codingAgentUsage.dashboardFooter, loading: codingAgentUsage.isPolling)
             }
           }
           Section {
@@ -1405,9 +1395,6 @@ private struct CodingAgentSettingsPane: View {
       }
     }
     .id(page)
-    .task {
-      if codingAgentUsage.usesDashboard { await codingAgentUsage.checkDashboardDirectories() }
-    }
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)
     .onAppear {

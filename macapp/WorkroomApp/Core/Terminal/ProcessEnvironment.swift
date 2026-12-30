@@ -62,21 +62,8 @@ enum ProcessEnvironment {
     if isInterpreter(first), interpreterFamily(first) != "node" || argv[1...].first != command {
       return (command, nil)
     }
-    let key: String
-    switch (command as NSString).lastPathComponent {
-    case "codex": key = "CODEX_HOME"
-    case "claude": key = "CLAUDE_CONFIG_DIR"
-    default: return (command, nil)
-    }
-    let profile = value(key, inProcargs: buffer, whenUnset: "")
-    // Codex falls back to $HOME/.codex. Only the local default can use the empty profile key.
-    if key == "CODEX_HOME", profile == "" {
-      let local = FileManager.default.homeDirectoryForCurrentUser.path
-      guard value("HOME", inProcargs: buffer, whenUnset: local) == local else {
-        return (command, nil)
-      }
-    }
-    return (command, profile)
+    guard (command as NSString).lastPathComponent == "claude" else { return (command, nil) }
+    return (command, value("CLAUDE_CONFIG_DIR", inProcargs: buffer, whenUnset: ""))
   }
 
   /// `shell.rs` execs the interactive shell with just `-<name>` on macOS for system shells.

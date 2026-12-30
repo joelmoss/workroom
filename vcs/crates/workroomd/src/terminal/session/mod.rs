@@ -373,8 +373,6 @@ pub struct SessionInfo {
     /// for the same reason as `foreground`; the app uses it to tell which Claude account a pane
     /// runs (#480).
     pub claude_profile: Option<String>,
-    /// `CODEX_HOME` for a confirmed foreground Codex. Empty means unset, absent means unknown.
-    pub codex_profile: Option<String>,
     /// What the client said about the session when it created it (`Session::metadata`).
     pub metadata: Vec<(String, String)>,
 }
@@ -480,13 +478,10 @@ impl Session {
                 .iter()
                 .any(|client| !client.is_stale()),
             cwd: foreground.and_then(crate::terminal::process::working_directory),
-            // Only ask for the confirmed program's own profile, never the shell's or helper's.
+            // Only a confirmed `claude`'s own profile is read, never the shell's or helper's.
             claude_profile: foreground
                 .filter(|_| name.as_deref() == Some("claude"))
                 .and_then(crate::terminal::process::claude_profile),
-            codex_profile: foreground
-                .filter(|_| name.as_deref() == Some("codex"))
-                .and_then(crate::terminal::process::codex_profile),
             foreground: name,
             metadata: self.metadata.clone(),
         }
