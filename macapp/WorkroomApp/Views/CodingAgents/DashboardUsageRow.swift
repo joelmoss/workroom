@@ -24,7 +24,8 @@ struct DashboardUsageRow: View {
     if let footer, !footer.groups.isEmpty {
       TimelineView(.periodic(from: .now, by: 60)) { context in
         let count = footer.groups.reduce(0) { $0 + $1.entries.count }
-        let widths = CodingAgentUsageSegment.barWidths
+        // Widest first. Which bar is which window isn't drawn: the tooltip and popover name them.
+        let widths: [CGFloat] = [44, 32, 24]
         ViewThatFits(in: .horizontal) {
           ForEach(widths, id: \.self) { width in
             groups(footer, showing: count, now: context.date, width: width)
@@ -57,8 +58,8 @@ struct DashboardUsageRow: View {
         let group = section.group
         HStack(spacing: Spacing.s) {
           switch group.id {
-          case "claude": CodingAgentUsageSegment.logo(.claude)
-          case "codex": CodingAgentUsageSegment.logo(.codex)
+          case "claude": CodingAgentLogo(backend: .claude)
+          case "codex": CodingAgentLogo(backend: .codex)
           default: Text(group.name).lineLimit(1).frame(maxWidth: 100)
           }
           ForEach(section.entries) { entry in

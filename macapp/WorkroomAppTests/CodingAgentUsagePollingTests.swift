@@ -1,14 +1,10 @@
-import AppKit
 import Combine
 import Defaults
-import SwiftUI
 import XCTest
 
 @testable import Workroom
 
-/// When the usage monitor starts cswap and the Codex app server, and what it does with what they
-/// return (#480). The file-based sources (bridge file, Codex rollouts) refresh on their own
-/// schedule and must never start either process.
+/// When the usage monitor reads CodexBar's dashboard, and what it does with each result.
 @MainActor
 final class CodingAgentUsagePollingTests: XCTestCase {
   private let now = Date(timeIntervalSince1970: 1_792_180_000)
@@ -22,35 +18,6 @@ final class CodingAgentUsagePollingTests: XCTestCase {
 
   override func tearDown() async throws {
     try? FileManager.default.removeItem(at: root)
-  }
-
-  private func window(_ used: Double, resetsIn seconds: TimeInterval = 3600)
-    -> CodingAgentQuotaWindow
-  {
-    CodingAgentQuotaWindow(
-      kind: .fiveHour, usedPercentage: used, duration: 5 * 3600,
-      resetsAt: now.addingTimeInterval(seconds))
-  }
-
-  private func account(_ slot: Int, used: Double) -> ClaudeAccountUsage {
-    ClaudeAccountUsage(
-      account: ClaudeAccount(
-        slot: slot, alias: nil, email: "\(slot)@example.com", organizationName: nil),
-      snapshot: CodingAgentQuotaSnapshot(
-        backend: .claude, windows: [window(used)], capturedAt: now),
-      unavailableReason: nil)
-  }
-
-  private func monitor(
-    _ pollers: CodingAgentUsagePollers, enabled: Bool = true, interval: TimeInterval = 180,
-    start: Bool = false, initialDelay: TimeInterval = 1
-  ) -> CodingAgentUsageMonitor {
-    CodingAgentUsageMonitor(
-      codexSessionsURL: root.appendingPathComponent("sessions", isDirectory: true),
-      claudeCacheURL: root.appendingPathComponent("claude-rate-limits.json"),
-      now: { self.now }, startAutomatically: start, pollers: pollers, pollInterval: interval,
-      initialPollDelay: initialDelay,
-      pollingEnabled: { enabled })
   }
 
   private func waitFor(_ description: String, until condition: () -> Bool) async {
@@ -144,7 +111,7 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     XCTAssertEqual(reads, [cli])
   }
 
-  func testDashboardWaitsForOptInWithoutChangingNativeDefaults() async throws {
+  func testDashboardWaitsForTheWindowFooterToBeTurnedOn() async throws {
     let window = Defaults[.usageInWindowFooter]
     let terminal = Defaults[.usageInPaneFooter]
     defer {
@@ -152,9 +119,6 @@ final class CodingAgentUsagePollingTests: XCTestCase {
       Defaults[.usageInPaneFooter] = terminal
     }
     Defaults.reset(.usageInWindowFooter, .usageInPaneFooter)
-    let native = CodingAgentUsageMonitor(startAutomatically: false)
-    XCTAssertTrue(native.showsWindowUsage(Defaults[.usageInWindowFooter]))
-    XCTAssertFalse(native.showsWindowUsage(false))
     let clock = DashboardClock()
     let snapshot = try dashboard(38)
     let monitor = CodingAgentUsageMonitor(
@@ -167,7 +131,8 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     monitor.setDashboardWindow(main, visible: false)
     Defaults[.usageInPaneFooter] = true
     monitor.setDashboardWindow(main, visible: true)
-    XCTAssertFalse(monitor.isPolling, "the native terminal meter's setting reads no dashboard")
+    XCTAssertFalse(
+      monitor.isPolling, "an older release's terminal footer setting reads no dashboard")
     monitor.setDashboardWindow(main, visible: false)
     Defaults[.usageInWindowFooter] = true
     monitor.setDashboardWindow(main, visible: true)
@@ -835,30 +800,14 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     try FileManager.default.copyItem(at: fixture, to: cli.appendingPathExtension("json"))
     let clock = try XCTUnwrap(CodingAgentUsageDecoding.parseISO8601("2026-07-16T12:00:00Z"))
     let monitor = CodingAgentUsageMonitor(
-      codexSessionsURL: root, claudeCacheURL: root.appendingPathComponent("cache"),
-      now: { clock },
-      pollers: .init(
-        cswap: { _ in
-          XCTFail("Unexpected cswap")
-          return .notInstalled
-        },
-        codexServer: { _ in
-          XCTFail("Unexpected Codex server")
-          return .notInstalled
-        }),
-      dashboardExecutable: cli, pollingEnabled: { true })
+      now: { clock }, dashboardExecutable: cli, pollingEnabled: { true })
     XCTAssertNil(monitor.dashboardDetailActions.opened)
     XCTAssertNil(monitor.dashboardDetailActions.refresh)
-    monitor.startPollingAfterDisplay()
     await waitForPoll(monitor)
-    monitor.refresh()
-    monitor.poll()
     monitor.setDashboardWindow(UUID(), visible: true)
     monitor.refreshDashboardIfDue()
     monitor.refreshDashboard()
     XCTAssertFalse(monitor.isPolling)
-    XCTAssertEqual(monitor.completedReadCount, 0)
-    XCTAssertTrue(monitor.watchedDirectoryPaths.isEmpty)
     let footer = try XCTUnwrap(monitor.dashboardFooter)
     XCTAssertEqual(footer.groups.map(\.id), ["codex", "claude"])
     XCTAssertFalse(footer.showUsed)
@@ -874,10 +823,6 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     XCTAssertTrue(codex[1].windows.isEmpty)
     XCTAssertTrue(footer.partial)
     XCTAssertEqual(footer.groups.last?.entries.first?.windows.first?.percentage(at: clock), 100)
-    XCTAssertTrue(monitor.snapshots.isEmpty)
-    XCTAssertNil(
-      PaneUsageSlot.item(
-        backend: .codex, claudeProfile: nil, monitor: monitor, bridgeState: .enabled))
     XCTAssertEqual(
       try String(contentsOf: cli.appendingPathExtension("calls"), encoding: .utf8), "read\n")
   }
@@ -965,319 +910,5 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     XCTAssertFalse(monitor.isPolling)
     XCTAssertEqual(monitor.completedPollCount, 0)
     XCTAssertNil(monitor.dashboardFooter)
-    XCTAssertTrue(monitor.snapshots.isEmpty)
   }
-
-  func testFileRefreshesNeverStartCswapOrTheCodexServer() async {
-    let calls = PollCounter()
-    let monitor = monitor(
-      CodingAgentUsagePollers(
-        cswap: { _ in
-          await calls.bump()
-          return .notInstalled
-        },
-        codexServer: { _ in
-          await calls.bump()
-          return .notInstalled
-        }))
-    for _ in 0..<3 { monitor.refresh() }
-    for _ in 0..<200 where monitor.completedReadCount == 0 {
-      try? await Task.sleep(nanoseconds: 10_000_000)
-    }
-    XCTAssertGreaterThan(monitor.completedReadCount, 0)
-    let count = await calls.value
-    XCTAssertEqual(count, 0)
-  }
-
-  func testAPollAlreadyRunningIsJoinedNotRepeated() async {
-    let calls = PollCounter()
-    let gate = PollGate()
-    let monitor = monitor(
-      CodingAgentUsagePollers(
-        cswap: { _ in
-          await calls.bump()
-          await gate.wait()
-          return .notInstalled
-        },
-        codexServer: { _ in
-          await calls.bump()
-          await gate.wait()
-          return .notInstalled
-        }))
-    monitor.poll()
-    monitor.poll()
-    try? await Task.sleep(nanoseconds: 50_000_000)
-    await gate.open()
-    await waitForPoll(monitor)
-    let count = await calls.value
-    XCTAssertEqual(count, 2, "one cswap and one Codex read, not two of each")
-  }
-
-  func testNothingPollsWhileNoFooterShowsUsage() async {
-    let calls = PollCounter()
-    let monitor = monitor(
-      CodingAgentUsagePollers(
-        cswap: { _ in
-          await calls.bump()
-          return .notInstalled
-        },
-        codexServer: { _ in
-          await calls.bump()
-          return .notInstalled
-        }),
-      enabled: false, interval: 0.05, start: true, initialDelay: 0.01)
-    monitor.startPollingAfterDisplay()
-    monitor.poll()
-    try? await Task.sleep(nanoseconds: 300_000_000)
-    let count = await calls.value
-    XCTAssertEqual(count, 0)
-  }
-
-  func testADisplayedWindowStartsOneAutomaticPollingCadence() async throws {
-    let monitor = monitor(
-      CodingAgentUsagePollers(cswap: { _ in .notInstalled }, codexServer: { _ in .notInstalled }),
-      interval: 0.05, start: true, initialDelay: 0.01)
-    let hosting = NSHostingView(
-      rootView: Text("Usage polling fixture").frame(width: 300, height: 100)
-        .background(WindowDisplayObserver { monitor.startPollingAfterDisplay() }))
-    let window = NSWindow(
-      contentRect: NSRect(x: 100, y: 100, width: 300, height: 100),
-      styleMask: [.titled], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.contentView = hosting
-    defer { window.close() }
-    hosting.layoutSubtreeIfNeeded()
-    hosting.displayIfNeeded()
-    NSApp.updateWindows()
-    try await Task.sleep(for: .milliseconds(100))
-    XCTAssertEqual(monitor.completedPollCount, 0, "a hidden window cannot release the pollers")
-    showTestWindow(window, makeKey: true)
-    window.displayIfNeeded()
-    NSApp.updateWindows()
-    await waitForPoll(monitor, count: 2)
-    XCTAssertGreaterThanOrEqual(monitor.completedPollCount, 2)
-  }
-
-  func testAManualReadSupersedesTheDelayedFirstPoll() async {
-    for displayFirst in [false, true] {
-      let monitor = monitor(
-        CodingAgentUsagePollers(cswap: { _ in .notInstalled }, codexServer: { _ in .notInstalled }),
-        start: true, initialDelay: 0.05)
-      if displayFirst { monitor.startPollingAfterDisplay() }
-      monitor.poll()
-      await waitForPoll(monitor)
-      if !displayFirst { monitor.startPollingAfterDisplay() }
-      // Another restored window must not start a second timer or reset the first deadline.
-      monitor.startPollingAfterDisplay()
-      try? await Task.sleep(for: .milliseconds(150))
-      XCTAssertEqual(monitor.completedPollCount, 1)
-    }
-  }
-
-  func testDroppingTheMonitorCancelsThePendingFirstPoll() async {
-    let calls = PollCounter()
-    var usage: CodingAgentUsageMonitor? = monitor(
-      CodingAgentUsagePollers(
-        cswap: { _ in
-          await calls.bump()
-          return .notInstalled
-        },
-        codexServer: { _ in
-          await calls.bump()
-          return .notInstalled
-        }),
-      start: true, initialDelay: 0.05)
-    weak var released = usage
-    usage?.startPollingAfterDisplay()
-    usage = nil
-    try? await Task.sleep(for: .milliseconds(150))
-    XCTAssertNil(released)
-    let count = await calls.value
-    XCTAssertEqual(count, 0)
-  }
-
-  func testCswapAccountsStandInForTheBridgeAndAFailureKeepsThem() async {
-    let replies = PollReplies<CswapUsage.Read>([
-      .accounts([account(1, used: 9), account(2, used: 92)], activeSlot: 2),
-      .failed("cswap took longer than 30 seconds."),
-      .notInstalled,
-    ])
-    let monitor = monitor(
-      CodingAgentUsagePollers(
-        cswap: { _ in await replies.next() }, codexServer: { _ in .notInstalled }))
-
-    monitor.poll()
-    await waitForPoll(monitor, count: 1)
-    XCTAssertEqual(monitor.claudeAccounts?.map(\.account.slot), [1, 2])
-    XCTAssertEqual(monitor.claudeActiveSlot, 2)
-
-    monitor.poll()
-    await waitForPoll(monitor, count: 2)
-    XCTAssertEqual(
-      monitor.claudeAccounts?.map(\.account.slot), [1, 2], "a failed poll keeps the last accounts")
-
-    monitor.poll()
-    await waitForPoll(monitor, count: 3)
-    XCTAssertNil(monitor.claudeAccounts, "without cswap, Claude usage comes from the bridge")
-    XCTAssertTrue(monitor.claudeUsesBridge)
-  }
-
-  /// Until cswap has answered once, Claude shows nothing: neither the bridge's reading nor its
-  /// "Enable usage…" may flash up for a cswap user at launch. A first poll that fails falls back.
-  func testClaudeWaitsForCswapThenFallsBackIfItNeverAnswered() async {
-    let replies = PollReplies<CswapUsage.Read>([
-      .accounts([account(1, used: 9)], activeSlot: 1), .failed("cswap exited with status 1."),
-    ])
-    let withCswap = monitor(
-      CodingAgentUsagePollers(
-        cswap: { _ in await replies.next() }, codexServer: { _ in .notInstalled }))
-    XCTAssertFalse(withCswap.claudeUsesBridge, "nothing is known before the first poll")
-    withCswap.poll()
-    await waitForPoll(withCswap)
-    XCTAssertFalse(withCswap.claudeUsesBridge)
-    withCswap.poll()
-    await waitForPoll(withCswap, count: 2)
-    XCTAssertFalse(withCswap.claudeUsesBridge, "a later failure keeps the accounts")
-
-    let failing = monitor(
-      CodingAgentUsagePollers(
-        cswap: { _ in .failed("cswap exited with status 1.") }, codexServer: { _ in .notInstalled })
-    )
-    failing.poll()
-    await waitForPoll(failing)
-    XCTAssertNil(failing.claudeAccounts)
-    XCTAssertTrue(failing.claudeUsesBridge, "a cswap that never answered falls back to the bridge")
-  }
-
-  func testCodexShowsTheNewerOfTheServerAndTheRollouts() async throws {
-    let older = CodingAgentQuotaSnapshot(
-      backend: .codex, windows: [window(20)], capturedAt: now.addingTimeInterval(-600))
-    let monitor = monitor(
-      CodingAgentUsagePollers(
-        cswap: { _ in .notInstalled }, codexServer: { _ in .snapshot(older) }))
-    monitor.poll()
-    await waitForPoll(monitor)
-    XCTAssertEqual(monitor.snapshot(for: .codex)?.windows.map(\.usedPercentage), [20])
-  }
-
-  func testAWindowPastItsResetIsKeptNotDropped() async {
-    let expired = CodingAgentQuotaSnapshot(
-      backend: .codex, windows: [window(70, resetsIn: -60)],
-      capturedAt: now.addingTimeInterval(-7200))
-    let monitor = monitor(
-      CodingAgentUsagePollers(
-        cswap: { _ in .notInstalled }, codexServer: { _ in .snapshot(expired) }))
-    monitor.poll()
-    await waitForPoll(monitor)
-    XCTAssertEqual(monitor.snapshot(for: .codex)?.windows.count, 1)
-    XCTAssertTrue(monitor.snapshot(for: .codex)?.isStale(at: now) ?? false)
-  }
-
-  /// Without cswap and with the bridge off, the footer offers "Enable usage…" once Claude has run,
-  /// until the user enables it or chooses "Don't Ask Again" (#480).
-  func testTheEnableOfferStopsAfterDontAskAgain() async {
-    let monitor = monitor(
-      CodingAgentUsagePollers(cswap: { _ in .notInstalled }, codexServer: { _ in .notInstalled }))
-    monitor.poll()
-    await waitForPoll(monitor)
-    XCTAssertEqual(
-      CodingAgentUsageSegment.items(
-        monitor: monitor, bridgeState: .disabled, claudeSeen: true, enableDeclined: false),
-      [.enableClaude])
-    XCTAssertEqual(
-      CodingAgentUsageSegment.items(
-        monitor: monitor, bridgeState: .disabled, claudeSeen: true, enableDeclined: true),
-      [])
-    XCTAssertEqual(
-      CodingAgentUsageSegment.items(
-        monitor: monitor, bridgeState: .disabled, claudeSeen: false, enableDeclined: false),
-      [], "nothing is offered before Claude has run")
-  }
-
-  func testRemovingBridgeHidesRetainedReadingInClaudePane() async throws {
-    let bridge = ClaudeUsageBridge(
-      settingsURL: root.appendingPathComponent("settings.json"), directoryURL: root)
-    try bridge.enable()
-    try Data(#"{"five_hour":{"used_percentage":10,"resets_at":2000003600}}"#.utf8).write(
-      to: bridge.cacheURL)
-    let monitor = monitor(
-      CodingAgentUsagePollers(cswap: { _ in .notInstalled }, codexServer: { _ in .notInstalled }))
-    monitor.refresh()
-    await waitFor("Claude cache") { monitor.completedReadCount == 1 }
-    monitor.poll()
-    await waitForPoll(monitor)
-    func reading() -> CodingAgentUsageItem? {
-      PaneUsageSlot.item(
-        backend: .claude, claudeProfile: .reported(""), monitor: monitor, bridgeState: bridge.state)
-    }
-    XCTAssertNotNil(reading())
-    try bridge.disable()
-    XCTAssertNotNil(monitor.snapshot(for: .claude))
-    XCTAssertNil(reading())
-  }
-
-  /// Value: protects=a pane footer showing the right account (or nothing) for the running Claude and
-  /// the poll failure reason reaching the popover; fails_when=a pane without a read profile shows
-  /// some account, the default login stops mapping to cswap's active slot, an unmatched profile
-  /// guesses, a failed Codex poll leaves no reason or keeps it after recovery;
-  /// why_new=ClaudeProfileResolution is tested alone, nothing exercises PaneUsageSlot.item or
-  /// applyPoll's failure bookkeeping; seam=none; no_claim=drawing or fitting.
-  func testAPaneShowsItsProfilesAccountAndAFailedPollSaysWhy() async {
-    let replies = PollReplies<CodexAppServerUsage.Read>([
-      .failed("The Codex app server didn't answer in time."),
-      .notInstalled,
-    ])
-    let accounts = [account(1, used: 9), account(2, used: 92)]
-    let monitor = monitor(
-      CodingAgentUsagePollers(
-        cswap: { _ in .accounts(accounts, activeSlot: 2) },
-        codexServer: { _ in await replies.next() }))
-    monitor.poll()
-    await waitForPoll(monitor)
-
-    func used(_ profile: PaneClaudeProfile?) -> [Double]? {
-      guard
-        case .reading(let snapshot, _, _, _)? = PaneUsageSlot.item(
-          backend: .claude, claudeProfile: profile, monitor: monitor, bridgeState: .disabled)
-      else { return nil }
-      return snapshot.windows.map(\.usedPercentage)
-    }
-    XCTAssertNil(used(nil), "a profile not read yet shows nothing")
-    XCTAssertEqual(used(.reported("")), [92], "unset is the active account")
-    XCTAssertEqual(used(.reported("/b/sessions/1-a_example.com")), [9])
-    XCTAssertNil(used(.reported("/elsewhere/.claude-work")), "an unknown profile is not guessed")
-    XCTAssertNil(used(.notReported))
-
-    XCTAssertEqual(monitor.pollFailures[.codex], "The Codex app server didn't answer in time.")
-    monitor.poll()
-    await waitForPoll(monitor, count: 2)
-    XCTAssertNil(monitor.pollFailures[.codex], "a later poll that does not fail clears the reason")
-  }
-}
-
-private actor PollCounter {
-  private(set) var value = 0
-  func bump() { value += 1 }
-}
-
-/// Holds every waiter until `open`.
-private actor PollGate {
-  private var isOpen = false
-  private var waiters: [CheckedContinuation<Void, Never>] = []
-  func wait() async {
-    if isOpen { return }
-    await withCheckedContinuation { waiters.append($0) }
-  }
-  func open() {
-    isOpen = true
-    for waiter in waiters { waiter.resume() }
-    waiters.removeAll()
-  }
-}
-
-/// Hands out a fixed sequence of replies, repeating the last.
-private actor PollReplies<Value: Sendable> {
-  private var values: [Value]
-  init(_ values: [Value]) { self.values = values }
-  func next() -> Value { values.count > 1 ? values.removeFirst() : values[0] }
 }

@@ -125,10 +125,8 @@ final class SessionRestoreTests: XCTestCase {
     for tab in sessions.tabs(for: target) {
       let index = try XCTUnwrap(
         descriptors.firstIndex { $0.identifier.uuid == tab.terminal?.sessionID })
-      let usage = try XCTUnwrap(
-        TerminalStatusBarModel.Usage.running(in: tab.terminal, target: target))
       XCTAssertEqual(
-        usage.claudeProfile, profiles[index].map(PaneClaudeProfile.reported) ?? .notReported)
+        tab.terminal?.claudeProfile, profiles[index].map { .reported($0) } ?? .notReported)
       sessions.surface(tab)?.handleCommandFinished(rawExitCode: 0)
       XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.claudeProfile)
     }
@@ -157,22 +155,22 @@ final class SessionRestoreTests: XCTestCase {
 
       await sessions.materializeLivePersistentSessions(reattaches: Self.every) { [] }
       XCTAssertTrue(
-        sessions.activeCodingAgentBackends.isEmpty, "lost sessions must not restore usage")
+        sessions.activeAgents(for: target).isEmpty, "lost sessions must not restore usage")
       await sessions.materializeLivePersistentSessions(reattaches: Self.every) { [descriptor] }
       let expected: Set<CodingAgent> =
         command == "claude" ? [.claude] : command == "codex" ? [.codex] : []
-      XCTAssertEqual(sessions.activeCodingAgentBackends, expected, command)
+      XCTAssertEqual(sessions.activeAgents(for: target), expected, command)
       XCTAssertFalse(sessions.isRunning(forTargetID: target.id), "recovery must not imply activity")
       sessions.surface(tab)?.handleCommandFinished(rawExitCode: 0)
       XCTAssertTrue(
-        sessions.activeCodingAgentBackends.isEmpty, "agent exit must clear recovered usage")
+        sessions.activeAgents(for: target).isEmpty, "agent exit must clear recovered usage")
 
       // A provider title may arrive before discovery completes; keep it and recover recognition.
       await sessions.materializeLivePersistentSessions(reattaches: Self.every) {
         sessions.surface(tab)?.handleTitleChange("✻ Planning…")
         return [descriptor]
       }
-      XCTAssertEqual(sessions.activeCodingAgentBackends, expected)
+      XCTAssertEqual(sessions.activeAgents(for: target), expected)
       XCTAssertEqual(sessions.tabs(for: target).first?.title, "✻ Planning…")
       sessions.surface(tab)?.handleCommandFinished(rawExitCode: 0)
 
@@ -182,7 +180,7 @@ final class SessionRestoreTests: XCTestCase {
         return [descriptor]
       }
       XCTAssertTrue(
-        sessions.activeCodingAgentBackends.isEmpty, "must not resurrect an exited agent")
+        sessions.activeAgents(for: target).isEmpty, "must not resurrect an exited agent")
 
       // Reassigning this same pane during discovery must not apply another session's metadata.
       var reassigned = sessions.tabs(for: target).first!
@@ -197,7 +195,7 @@ final class SessionRestoreTests: XCTestCase {
         return [descriptor]
       }
       XCTAssertTrue(
-        sessions.activeCodingAgentBackends.isEmpty, "must not hydrate a reassigned pane")
+        sessions.activeAgents(for: target).isEmpty, "must not hydrate a reassigned pane")
     }
   }
 
@@ -275,7 +273,7 @@ final class SessionRestoreTests: XCTestCase {
     }
     await sessions.materializeLivePersistentSessions(reattaches: Self.every) { descriptors }
     await finish.value
-    XCTAssertTrue(sessions.activeCodingAgentBackends.isEmpty, "must not resurrect a finished agent")
+    XCTAssertTrue(sessions.activeAgents(for: target).isEmpty, "must not resurrect a finished agent")
   }
 
   /// A pane whose remembered directory is gone opens in the target's own path instead, through
@@ -1440,12 +1438,12 @@ final class SessionRestoreTests: XCTestCase {
     let none: (TerminalTarget.ID) -> Bool = { _ in false }
     let this: (TerminalTarget.ID) -> Bool = { [target] in $0 == target.id }
     await sessions.materializeLivePersistentSessions(reattaches: none) { [descriptor] }
-    XCTAssertTrue(sessions.activeCodingAgentBackends.isEmpty, "a gated pane was reattached")
+    XCTAssertTrue(sessions.activeAgents(for: target).isEmpty, "a gated pane was reattached")
 
     await sessions.materializeLivePersistentSessions(reattaches: this) {
       [descriptor]
     }
-    XCTAssertEqual(sessions.activeCodingAgentBackends, [.claude])
+    XCTAssertEqual(sessions.activeAgents(for: target), [.claude])
   }
 
   /// The app lets a target's panes reattach only while it is local and opens here: not a missing

@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import XCTest
 
@@ -9,6 +10,9 @@ final class ClaudeUsageBridgeTests: XCTestCase {
   private var root: URL!
   private var settings: URL!
   private var support: URL!
+  private let prior: [String: Any] = [
+    "type": "command", "command": "printf 'hello'", "padding": 7, "future": ["x": true],
+  ]
 
   override func setUp() async throws {
     try await super.setUp()
@@ -22,162 +26,81 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     try await super.tearDown()
   }
 
-  func testNightlyNeverOffersOrInstallsEvenWithNoPreviousBridge() throws {
-    let nightly = ClaudeUsageBridge(settingsURL: settings, directoryURL: support, nightly: true)
-    XCTAssertEqual(nightly.state, .disabled)
-    XCTAssertFalse(nightly.canEnable)
-    XCTAssertThrowsError(try nightly.enable()) { error in
-      XCTAssertEqual(error as? ClaudeUsageBridge.BridgeError, .sharedBridge)
-    }
-    XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
-    XCTAssertTrue(makeBridge().canEnable)
-  }
-
-  func testNightlyRefreshesSharedInstallationOnActivationAfterStableChanges() throws {
-    let stable = makeBridge()
-    try stable.enable()
-    let old = Date().addingTimeInterval(-60)
-    try FileManager.default.setAttributes(
-      [.modificationDate: old], ofItemAtPath: stable.metadataURL.path)
+  func testNightlyFollowsStablesChangesOnActivationAndMakesNone() throws {
     let notifications = NotificationCenter()
     let nightly = ClaudeUsageBridge(
       settingsURL: settings, directoryURL: support, nightly: true,
       notificationCenter: notifications)
-    let firstInstallation = try XCTUnwrap(nightly.installedAt)
-    XCTAssertEqual(nightly.state, .enabled)
-
-    // Stable can complete both steps while Nightly is inactive. Only the cache cutoff changes.
-    try stable.disable()
-    try stable.enable()
-    notifications.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-    XCTAssertEqual(nightly.installedAt, stable.installedAt)
-    XCTAssertGreaterThan(try XCTUnwrap(nightly.installedAt), firstInstallation)
-
-    try stable.disable()
-    notifications.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-    XCTAssertEqual(nightly.state, .disabled)
     XCTAssertEqual(nightly.recovery, .none)
-    XCTAssertNil(nightly.installedAt)
-    XCTAssertFalse(nightly.canEnable)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
 
-    try stable.enable()
+    let stable = try connect()
+    let connected = try Data(contentsOf: settings)
     notifications.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-    XCTAssertEqual(nightly.state, .enabled)
     XCTAssertEqual(nightly.recovery, .shared)
-    XCTAssertEqual(nightly.installedAt, stable.installedAt)
-  }
-
-  func testReenableHidesRetainedCacheUntilANewerReadingEvenAfterRelaunch() throws {
-    let bridge = makeBridge()
-    try bridge.enable()
-    let data = Data(#"{"five_hour":{"used_percentage":10,"resets_at":2000003600}}"#.utf8)
-    try data.write(to: bridge.cacheURL)
-    let old = Date().addingTimeInterval(-60)
-    try FileManager.default.setAttributes(
-      [.modificationDate: old], ofItemAtPath: bridge.cacheURL.path)
-    try bridge.disable()
-    try bridge.enable()
-    let installedAt = try XCTUnwrap(bridge.installedAt)
-    XCTAssertEqual(makeBridge().installedAt, installedAt)
-    XCTAssertEqual(try Data(contentsOf: bridge.cacheURL), data)
-    func reading() throws -> CodingAgentQuotaSnapshot? {
-      let read = CodingAgentUsageDecoding.readClaudeSnapshot(cacheURL: bridge.cacheURL, now: Date())
-      return ClaudeUsageBridge.currentSnapshot(
-        try XCTUnwrap(read.snapshot), installedAt: installedAt)
+    for change in [nightly.disable, nightly.repair] {
+      XCTAssertThrowsError(try change()) { error in
+        XCTAssertEqual(error as? ClaudeUsageBridge.BridgeError, .sharedBridge)
+      }
     }
-    XCTAssertNil(try reading())
-    try FileManager.default.setAttributes(
-      [.modificationDate: installedAt.addingTimeInterval(1)], ofItemAtPath: bridge.cacheURL.path)
-    XCTAssertNotNil(try reading())
-    try bridge.repair()
-    XCTAssertEqual(bridge.installedAt, installedAt)
+    try nightly.restoreForStableCutover()
+    XCTAssertEqual(try Data(contentsOf: settings), connected)
+
+    try stable.disable()
+    notifications.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+    XCTAssertEqual(nightly.recovery, .none)
   }
 
-  func testEnableWithNoPriorStatusLineAndDisableRestoresAbsence() throws {
-    try writeSettings(["theme": "dark"])
-    let bridge = makeBridge()
-    try bridge.enable()
-    XCTAssertEqual(bridge.state, .enabled)
-    XCTAssertEqual(try statusLine()["type"] as? String, "command")
-    XCTAssertTrue(FileManager.default.isExecutableFile(atPath: bridge.wrapperURL.path))
-    XCTAssertEqual(permissions(bridge.wrapperURL), 0o700)
-    XCTAssertEqual(permissions(bridge.metadataURL), 0o600)
-
-    try bridge.disable()
-    XCTAssertEqual(bridge.state, .disabled)
-    XCTAssertNil(try readSettings()["statusLine"])
+  /// Restoring depends on recognising the script earlier releases wrote, so its text can't change.
+  /// This is the hash of the one in 2.1.0 to 3.3.0, with its folder written as `SUPPORT`.
+  func testRepairWritesTheScriptEarlierReleasesInstalled() throws {
+    let bridge = try connect()
+    let script = try String(contentsOf: bridge.wrapperURL, encoding: .utf8)
+      .replacingOccurrences(of: support.path, with: "SUPPORT")
+    let hash = SHA256.hash(data: Data(script.utf8)).map { String(format: "%02x", $0) }.joined()
+    XCTAssertEqual(hash, "eb04e867d4803ce2e15dda7f0ed41818b59756455b570c112cff1649fd37ffc3")
+    let mode = try FileManager.default.attributesOfItem(atPath: bridge.wrapperURL.path)
+    XCTAssertEqual(mode[.posixPermissions] as? Int, 0o700)
   }
 
-  func testArbitraryPriorObjectIsRestoredExactlyAndRepeatedEnableDoesNotReplaceIt() throws {
-    let prior: [String: Any] = [
-      "type": "command", "command": "printf 'hello'", "padding": 7, "future": ["x": true],
-    ]
-    try writeSettings(["statusLine": prior, "other": 3])
-    let bridge = makeBridge()
-    try bridge.enable()
-    try bridge.enable()
+  func testRemoveRestoresTheExactPriorStatusLineAndKeepsOtherSettings() throws {
+    try writeSettings(["other": 3])
+    let bridge = try connect()
+    XCTAssertEqual(bridge.recovery, .removable)
     try bridge.disable()
-    XCTAssertEqual(try canonical(readSettings()["statusLine"]!), try canonical(prior))
+    XCTAssertEqual(bridge.recovery, .none)
+    XCTAssertEqual(try canonical(statusLine()), try canonical(prior))
     XCTAssertEqual(try readSettings()["other"] as? Int, 3)
   }
 
-  func testWrapperCachesOnlyRateLimitsAndForwardsOriginalJSONToPriorCommand() throws {
-    try writeSettings(["statusLine": ["type": "command", "command": "/bin/cat"]])
-    let bridge = makeBridge()
-    try bridge.enable()
-    let input =
-      #"{"model":{"display_name":"Opus"},"rate_limits":{"five_hour":{"used_percentage":42,"resets_at":2000003600}},"secret":"not cached"}"#
-    let result = try run(bridge.wrapperURL, stdin: input)
-    XCTAssertEqual(result.code, 0)
-    XCTAssertEqual(result.stdout, input)
-    let cache = try String(contentsOf: bridge.cacheURL, encoding: .utf8)
-    XCTAssertTrue(cache.contains("five_hour"))
-    XCTAssertFalse(cache.contains("model"))
-    XCTAssertFalse(cache.contains("secret"))
-    XCTAssertEqual(permissions(bridge.cacheURL), 0o600)
-  }
-
   func testUserEditedSettingsAreNeverOverwrittenAndWrapperStaysInPlace() throws {
-    try writeSettings(["statusLine": ["type": "command", "command": "echo prior"]])
-    let bridge = makeBridge()
-    try bridge.enable()
-    let edited: [String: Any] = ["type": "command", "command": "echo mine"]
-    var object = try readSettings()
-    object["statusLine"] = edited
-    try writeSettings(object)
-
+    let bridge = try connect()
+    try writeSettings(["statusLine": ["type": "command", "command": "echo mine"]])
+    let edited = try Data(contentsOf: settings)
     XCTAssertThrowsError(try bridge.disable()) { error in
       XCTAssertEqual(error as? ClaudeUsageBridge.BridgeError, .settingChanged)
     }
-    XCTAssertEqual(try canonical(readSettings()["statusLine"]!), try canonical(edited))
+    try makeBridge().restoreForStableCutover()
+    XCTAssertEqual(try Data(contentsOf: settings), edited)
     XCTAssertTrue(FileManager.default.fileExists(atPath: bridge.wrapperURL.path))
   }
 
   func testMissingWrapperReportsRepairAndRepairRecreatesIt() throws {
-    try writeSettings([:])
-    let bridge = makeBridge()
-    try bridge.enable()
+    let bridge = try connect()
     try FileManager.default.removeItem(at: bridge.wrapperURL)
     bridge.refreshState()
-    XCTAssertEqual(bridge.state, .needsRepair)
     XCTAssertEqual(bridge.recovery, .repairable)
     try bridge.repair()
-    XCTAssertEqual(bridge.state, .enabled)
     XCTAssertEqual(bridge.recovery, .removable)
     XCTAssertTrue(FileManager.default.isExecutableFile(atPath: bridge.wrapperURL.path))
   }
 
   func testEditedStatusLineEvenWithMatchingSavedRecordRequiresManualRecovery() throws {
-    let bridge = makeBridge()
-    try bridge.enable()
+    let bridge = try connect()
     var edited = try statusLine()
     edited["padding"] = 8
     try writeSettings(["statusLine": edited])
-    let legacy: [String: Any] = [
-      "version": 1, "installedStatusLine": edited,
-      "priorStatusLine": ["type": "command", "command": "echo previous"],
-    ]
-    try canonical(legacy).write(to: bridge.metadataURL)
+    try writeRecord(prior: prior, installed: edited)
     let original = try Data(contentsOf: settings)
     XCTAssertEqual(makeBridge().recovery, .manual)
     XCTAssertThrowsError(try bridge.restoreForStableCutover())
@@ -185,32 +108,26 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: settings), original)
   }
 
-  func testLegacyRepairRecordCannotProvePriorAbsence() throws {
-    let bridge = makeBridge()
-    try bridge.enable()
-    let installed = try statusLine()
-    let legacy: [String: Any] = [
-      "version": 1, "priorStatusLine": NSNull(), "installedStatusLine": installed,
-    ]
-    try canonical(legacy).write(to: bridge.metadataURL)
+  func testEmptyRecordCannotProvePriorAbsence() throws {
+    try connect()
+    try writeRecord(prior: NSNull(), installed: statusLine())
+    let original = try Data(contentsOf: settings)
     let reopened = makeBridge()
-    XCTAssertEqual(reopened.state, .needsRepair)
     XCTAssertEqual(reopened.recovery, .manual)
     XCTAssertThrowsError(try reopened.disable())
-    XCTAssertEqual(try canonical(statusLine()), try canonical(installed))
+    XCTAssertEqual(try Data(contentsOf: settings), original)
   }
 
-  func testStableCutoverRemovesAnUneditedBridgeWithAnEmptyLegacyRecord() throws {
-    let bridge = makeBridge()
-    try bridge.enable()
+  func testStableCutoverRemovesAnUneditedBridgeWithAnEmptyRecord() throws {
+    let bridge = try connect()
     let line = try statusLine()
-    let legacy: [String: Any] = [
+    let empty: [String: Any] = [
       "version": 1, "priorStatusLine": NSNull(), "installedStatusLine": line,
     ]
-    let record = try canonical(legacy)
+    let record = try canonical(empty)
     let wrapper = try Data(contentsOf: bridge.wrapperURL)
     let installed = try canonical(["statusLine": line, "theme": "dark"])
-    var extended = legacy
+    var extended = empty
     extended["note"] = "mine"
     let edited = Data("mine".utf8)
     for (name, savedRecord, script) in [
@@ -235,39 +152,12 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: bridge.wrapperURL), wrapper)
   }
 
-  func testExplicitEnableAfterManualDisconnectPreservesUncertainHistory() throws {
-    let bridge = makeBridge()
-    try bridge.enable()
-    let legacy: [String: Any] = [
-      "version": 1, "priorStatusLine": NSNull(), "installedStatusLine": try statusLine(),
-    ]
-    let record = bridge.metadataURL
-    let wrapper = bridge.wrapperURL
-    let script = try Data(contentsOf: wrapper)
-    let prior = ["type": "command", "command": "/bin/cat"]
-    for damaged in [try canonical(legacy), Data("broken".utf8)] {
-      try damaged.write(to: record)
-      try writeSettings(["statusLine": prior])
-      let disconnected = makeBridge()
-      XCTAssertThrowsError(try disconnected.repair())
-      XCTAssertThrowsError(
-        try ClaudeUsageBridge(settingsURL: settings, directoryURL: support, nightly: true).enable())
-      try disconnected.enable()
-      XCTAssertEqual(try Data(contentsOf: record), damaged)
-      XCTAssertEqual(try Data(contentsOf: wrapper), script)
-      let reopened = makeBridge()
-      XCTAssertEqual(reopened.recovery, .removable)
-      XCTAssertEqual(try run(reopened.wrapperURL, stdin: "{}").stdout, "{}")
-      try reopened.disable()
-      XCTAssertEqual(try statusLine() as? [String: String], prior)
-    }
-  }
-
   func testRecoveryLeavesOtherFilesAndModifiedWrapperAlone() throws {
-    let bridge = makeBridge()
-    try bridge.enable()
+    let bridge = try connect()
     let scratch = support.appendingPathComponent("tmp/unrelated")
     let custom = Data("mine".utf8)
+    try FileManager.default.createDirectory(
+      at: scratch.deletingLastPathComponent(), withIntermediateDirectories: true)
     try custom.write(to: scratch)
     try custom.write(to: bridge.cacheURL)
     try custom.write(to: bridge.wrapperURL)
@@ -278,93 +168,46 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: settings), connected)
     XCTAssertEqual(bridge.recovery, .modifiedWrapper)
     try bridge.disable()
+    XCTAssertEqual(try canonical(statusLine()), try canonical(prior))
     XCTAssertEqual(try Data(contentsOf: bridge.wrapperURL), custom)
     XCTAssertEqual(try Data(contentsOf: bridge.cacheURL), custom)
     XCTAssertEqual(try Data(contentsOf: scratch), custom)
   }
 
-  func testOnlyExplicitEnableAfterRemovingModifiedWrapperInstallsSeparatePair() throws {
-    let bridge = makeBridge()
-    try bridge.enable()
-    let wrapper = bridge.wrapperURL
-    let record = bridge.metadataURL
-    let original = try Data(contentsOf: record)
-    let edited = Data("my changes".utf8)
-    try edited.write(to: wrapper)
-    bridge.refreshState()
-    XCTAssertEqual(bridge.recovery, .modifiedWrapper)
-    XCTAssertThrowsError(try bridge.enable())
-    try bridge.disable()
-    XCTAssertThrowsError(try bridge.repair())
-    let prior = ["type": "command", "command": "/bin/cat"]
-    try writeSettings(["statusLine": prior])
-    try bridge.enable()
-    let reopened = makeBridge()
-    XCTAssertEqual(reopened.recovery, .removable)
-    XCTAssertNotEqual(reopened.wrapperURL, wrapper)
-    XCTAssertNotEqual(reopened.metadataURL, record)
-    XCTAssertEqual(try run(reopened.wrapperURL, stdin: "{}").stdout, "{}")
-    try reopened.disable()
-    XCTAssertEqual(try statusLine() as? [String: String], prior)
-    XCTAssertEqual(try Data(contentsOf: wrapper), edited)
-    XCTAssertEqual(try Data(contentsOf: record), original)
-  }
-
-  func testStableCutoverAcrossSkippedUpgradeAndRollbackLeavesNightlyReadOnly() throws {
-    let original = ["type": "command", "command": "echo before"]
-    try writeSettings(["statusLine": original])
-    let bridge = makeBridge()
-    try bridge.enable()
-    let legacy: [String: Any] = [
-      "version": 1, "priorStatusLine": original, "installedStatusLine": try statusLine(),
-    ]
-    try canonical(legacy).write(to: bridge.metadataURL)
-    try writeSettings(["statusLine": try statusLine(), "theme": "new"])
-    let before = try Data(contentsOf: settings)
-    let nightly = ClaudeUsageBridge(settingsURL: settings, directoryURL: support, nightly: true)
-    XCTAssertEqual(nightly.recovery, .shared)
-    XCTAssertThrowsError(try nightly.disable())
-    XCTAssertThrowsError(try nightly.repair())
-    try nightly.restoreForStableCutover()
-    XCTAssertEqual(try Data(contentsOf: settings), before)
+  func testStableCutoverRestoresOnEveryUpgradeAndRollback() throws {
+    try writeSettings(["theme": "new"])
+    try connect()
     let stable = makeBridge()
     try stable.restoreForStableCutover()
     XCTAssertEqual(stable.recovery, .none)
-    XCTAssertEqual(try statusLine() as? [String: String], original)
+    XCTAssertEqual(try canonical(statusLine()), try canonical(prior))
     XCTAssertEqual(try readSettings()["theme"] as? String, "new")
     try makeBridge().restoreForStableCutover()
-    XCTAssertEqual(try statusLine() as? [String: String], original)
-    try bridge.enable()
-    try bridge.disable()
-    XCTAssertEqual(try statusLine() as? [String: String], original)
-    // A missing wrapper holds nobody's edits, and leaves Claude with no status line until restored.
-    try bridge.enable()
-    try FileManager.default.removeItem(at: bridge.wrapperURL)
+    XCTAssertEqual(try canonical(statusLine()), try canonical(prior))
+    // Someone rolls back and turns usage on again. A missing wrapper holds nobody's edits, and
+    // leaves Claude with no status line until restored.
+    let again = try connect()
+    try FileManager.default.removeItem(at: again.wrapperURL)
     try makeBridge().restoreForStableCutover()
-    XCTAssertEqual(try statusLine() as? [String: String], original)
+    XCTAssertEqual(try canonical(statusLine()), try canonical(prior))
   }
 
   func testRestorationFailureKeepsWrapperAndMetadata() throws {
-    try writeSettings(["statusLine": ["type": "command", "command": "echo prior"]])
-    let bridge = ClaudeUsageBridge(
-      settingsURL: settings, directoryURL: support, nightly: false,
-      beforeRestore: { throw CocoaError(.fileWriteUnknown) })
-    try bridge.enable()
+    try connect()
+    let bridge = makeBridge { throw CocoaError(.fileWriteUnknown) }
     let before = try Data(contentsOf: settings)
     XCTAssertThrowsError(try bridge.disable())
     XCTAssertEqual(try Data(contentsOf: settings), before)
     XCTAssertTrue(FileManager.default.isExecutableFile(atPath: bridge.wrapperURL.path))
     XCTAssertTrue(FileManager.default.fileExists(atPath: bridge.metadataURL.path))
     try makeBridge().disable()
-    XCTAssertEqual(try statusLine()["command"] as? String, "echo prior")
+    XCTAssertEqual(try canonical(statusLine()), try canonical(prior))
   }
 
   func testConcurrentEditWhileStagingRestorationWins() throws {
+    try connect()
     let edited = Data(#"{"theme":"blue","statusLine":{"command":"mine"}}"#.utf8)
-    let bridge = ClaudeUsageBridge(
-      settingsURL: settings, directoryURL: support, nightly: false,
-      beforeRestore: { [settings] in try edited.write(to: settings!, options: .atomic) })
-    try bridge.enable()
+    let bridge = makeBridge { [settings] in try edited.write(to: settings!, options: .atomic) }
     XCTAssertThrowsError(try bridge.restoreForStableCutover())
     XCTAssertEqual(try Data(contentsOf: settings), edited)
   }
@@ -377,14 +220,13 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     XCTAssertEqual(bridge.recovery, .none)
     XCTAssertEqual(bridge.settingsIssue, .invalidSettings)
     try writeSettings([:])
-    try bridge.enable()
+    try connect()
     try damaged.write(to: settings)
     bridge.refreshState()
     XCTAssertEqual(bridge.recovery, .manual)
     XCTAssertEqual(bridge.settingsIssue, .invalidSettings)
     XCTAssertThrowsError(try bridge.repair())
-    XCTAssertThrowsError(try bridge.disable())
-    XCTAssertThrowsError(try bridge.enable()) { error in
+    XCTAssertThrowsError(try bridge.disable()) { error in
       XCTAssertEqual(error as? ClaudeUsageBridge.BridgeError, .invalidSettings)
       XCTAssertTrue(error.localizedDescription.contains("~/.claude/settings.json"))
       XCTAssertTrue(error.localizedDescription.contains("JSON"))
@@ -397,8 +239,7 @@ final class ClaudeUsageBridgeTests: XCTestCase {
   }
 
   func testMalformedMetadataDoesNotBlameClaudeSettings() throws {
-    let bridge = makeBridge()
-    try bridge.enable()
+    let bridge = try connect()
     let original = try Data(contentsOf: settings)
     try Data("{".utf8).write(to: bridge.metadataURL)
     XCTAssertThrowsError(try bridge.disable()) { error in
@@ -410,8 +251,7 @@ final class ClaudeUsageBridgeTests: XCTestCase {
   }
 
   func testLinkedSettingsAndMetadataPipeCannotBeRestored() throws {
-    let bridge = makeBridge()
-    try bridge.enable()
+    let bridge = try connect()
     let target = root.appendingPathComponent("original")
     try FileManager.default.moveItem(at: settings, to: target)
     try FileManager.default.createSymbolicLink(at: settings, withDestinationURL: target)
@@ -427,29 +267,23 @@ final class ClaudeUsageBridgeTests: XCTestCase {
       try FileManager.default.destinationOfSymbolicLink(atPath: settings.path), target.path)
     try FileManager.default.removeItem(at: settings)
     try FileManager.default.moveItem(at: target, to: settings)
+    let original = try Data(contentsOf: settings)
     try FileManager.default.removeItem(at: bridge.metadataURL)
     XCTAssertEqual(mkfifo(bridge.metadataURL.path, 0o600), 0)
     XCTAssertEqual(makeBridge().recovery, .manual)
     XCTAssertThrowsError(try bridge.repair())
     XCTAssertThrowsError(try bridge.disable())
-    try writeSettings([:])
-    XCTAssertThrowsError(try bridge.enable())
-    XCTAssertNil(try readSettings()["statusLine"])
+    XCTAssertEqual(try Data(contentsOf: settings), original)
   }
 
   func testRepairNeverInstallsOrRebuildsMissingOrCorruptHistory() throws {
-    let bridge = makeBridge()
-    XCTAssertThrowsError(try bridge.repair())
+    XCTAssertThrowsError(try makeBridge().repair())
     XCTAssertFalse(FileManager.default.fileExists(atPath: settings.path))
-    try writeSettings(["statusLine": ["type": "command", "command": "echo prior"]])
-    try bridge.enable()
+    let bridge = try connect()
     let original = try Data(contentsOf: settings)
     let wrapper = try Data(contentsOf: bridge.wrapperURL)
-    var record = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: Data(contentsOf: bridge.metadataURL)) as? [String: Any])
-    record["priorStatusLine"] = NSNull()
-    let damaged = try canonical(record)
-    try damaged.write(to: bridge.metadataURL)
+    try writeRecord(prior: NSNull(), installed: statusLine())
+    let damaged = try Data(contentsOf: bridge.metadataURL)
     XCTAssertThrowsError(try bridge.repair())
     XCTAssertThrowsError(try bridge.disable())
     XCTAssertEqual(try Data(contentsOf: bridge.metadataURL), damaged)
@@ -459,10 +293,6 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: bridge.metadataURL.path))
     XCTAssertEqual(try Data(contentsOf: settings), original)
     XCTAssertEqual(try Data(contentsOf: bridge.wrapperURL), wrapper)
-  }
-
-  private func makeBridge() -> ClaudeUsageBridge {
-    ClaudeUsageBridge(settingsURL: settings, directoryURL: support, nightly: false)
   }
 
   func testEveryUpgradeIsToldOnceUnlessBothFootersWereOff() throws {
@@ -493,6 +323,33 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     XCTAssertFalse(try notice(upgrade: false), "New install")
   }
 
+  private func makeBridge(beforeRestore: @escaping () throws -> Void = {}) -> ClaudeUsageBridge {
+    ClaudeUsageBridge(
+      settingsURL: settings, directoryURL: support, nightly: false, beforeRestore: beforeRestore)
+  }
+
+  /// Leaves what Stable 3.3.0 did when someone who had `prior` turned Claude usage on. `repair()`
+  /// writes the script, and `testRepairWritesTheScriptEarlierReleasesInstalled` checks its text.
+  @discardableResult
+  private func connect() throws -> ClaudeUsageBridge {
+    let bridge = makeBridge()
+    let installed = ["type": "command", "command": "'\(bridge.wrapperURL.path)'"]
+    try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+    try writeRecord(prior: prior, installed: installed)
+    var object = FileManager.default.fileExists(atPath: settings.path) ? try readSettings() : [:]
+    object["statusLine"] = installed
+    try writeSettings(object)
+    try bridge.repair()
+    return bridge
+  }
+
+  private func writeRecord(prior: Any, installed: [String: Any]) throws {
+    let record: [String: Any] = [
+      "version": 1, "priorStatusLine": prior, "installedStatusLine": installed,
+    ]
+    try canonical(record).write(to: makeBridge().metadataURL)
+  }
+
   private func writeSettings(_ object: [String: Any]) throws {
     try FileManager.default.createDirectory(
       at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -510,25 +367,5 @@ final class ClaudeUsageBridgeTests: XCTestCase {
 
   private func canonical(_ value: Any) throws -> Data {
     try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
-  }
-
-  private func permissions(_ url: URL) -> Int {
-    let value = try? FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions]
-    return (value as? NSNumber)?.intValue ?? -1
-  }
-
-  private func run(_ executable: URL, stdin: String) throws -> (stdout: String, code: Int32) {
-    let process = Process()
-    process.executableURL = executable
-    let input = Pipe()
-    let output = Pipe()
-    process.standardInput = input
-    process.standardOutput = output
-    try process.run()
-    input.fileHandleForWriting.write(Data(stdin.utf8))
-    try input.fileHandleForWriting.close()
-    process.waitUntilExit()
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    return (String(decoding: data, as: UTF8.self), process.terminationStatus)
   }
 }

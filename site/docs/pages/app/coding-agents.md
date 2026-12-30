@@ -125,8 +125,6 @@ In **Settings ▸ AI Agents ▸ Claude status line**, you can check the bridge e
 
 If `~/.claude` or its settings file is a symbolic link, or if the file has multiple hard links or contains invalid JSON, Workroom leaves it alone. After you restore a regular settings file and your own status line, click **Check Again**.
 
-After **Remove**, the pane and window footers stop showing the bridge’s cached reading. When you enable usage again, Workroom waits for a new reading. Accounts from cswap still appear.
-
 ### Codex usage
 
 Codex usage comes from the Codex app server, or from its local session files.

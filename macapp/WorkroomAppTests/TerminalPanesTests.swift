@@ -610,33 +610,6 @@ final class TerminalPanesTests: XCTestCase {
     watching.cancel()
   }
 
-  func testActiveAgentsIncludeBackgroundTargetsAndDeduplicateProviders() {
-    let sessions = makeSessions()
-    let other = TerminalTarget(
-      id: .workroom(project: "/p", name: "other"), title: "other", path: "/tmp", isMissing: false)
-    sessions.addTab(for: target)
-    let first = sessions.surface(sessions.tabs(for: target)[0])!
-    first.foregroundProcessNameForTesting = "codex"
-    first.handleTitleChange("Codex")
-    sessions.addTab(for: target)
-    let second = sessions.surface(sessions.tabs(for: target)[1])!
-    second.foregroundProcessNameForTesting = "codex"
-    second.handleTitleChange("Codex")
-    sessions.addTab(for: other)
-    let claude = sessions.surface(sessions.tabs(for: other)[0])!
-    claude.foregroundProcessNameForTesting = "claude"
-    claude.handleTitleChange("Claude")
-    sessions.addTab(for: other)  // The focused tab is an ordinary shell.
-    XCTAssertEqual(sessions.activeCodingAgentBackends, [.codex, .claude])
-
-    first.handleCommandFinished(rawExitCode: 0)
-    XCTAssertEqual(sessions.activeCodingAgentBackends, [.codex, .claude])
-    second.handleCommandFinished(rawExitCode: 0)
-    XCTAssertEqual(sessions.activeCodingAgentBackends, [.claude])
-    claude.handleCommandFinished(rawExitCode: 0)
-    XCTAssertTrue(sessions.activeCodingAgentBackends.isEmpty)
-  }
-
   func testCodexAgentSurvivesProviderTitleRepaint() {
     let s = makeSessions()
     s.addTab(for: target)

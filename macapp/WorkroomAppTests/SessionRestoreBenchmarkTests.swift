@@ -42,6 +42,7 @@ final class SessionRestoreBenchmarkTests: XCTestCase {
           workingDirectory: cwd, command: "/bin/sh -c " + CommandLineInstaller.shellQuoted(script))
       }
       var views: [GhosttySurfaceView] = []
+      var targets: [TerminalTarget] = []
       var descriptors: [SessionDescriptor] = []
       defer { for view in views { view.tearDown() } }
       let restoreStart = DispatchTime.now().uptimeNanoseconds
@@ -49,6 +50,7 @@ final class SessionRestoreBenchmarkTests: XCTestCase {
         let target = TerminalTarget(
           id: .root(project: "\(directory.path)/\(index)"), title: "Fixture \(index)",
           path: directory.path, isMissing: false)
+        targets.append(target)
         let id = UUID()
         sessions.restore(
           TargetSession(
@@ -85,7 +87,8 @@ final class SessionRestoreBenchmarkTests: XCTestCase {
       heartbeat.tick()
       timer.invalidate()
       let hidden = views.filter { $0.surface != nil }.count
-      XCTAssertEqual(sessions.activeCodingAgentBackends, [.claude], "metadata stays eager")
+      XCTAssertTrue(
+        targets.allSatisfy { sessions.activeAgents(for: $0) == [.claude] }, "metadata stays eager")
       try await Task.sleep(for: .milliseconds(250))
       let childrenBeforeMount = Self.children(launches).count
       let view = try XCTUnwrap(views.first)

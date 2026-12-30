@@ -46,10 +46,6 @@ app-bench-feedback: ## Benchmark sound and initial backend probe caller time (pl
 	TEST_RUNNER_WORKROOM_BENCH=1 TEST_RUNNER_WORKROOM_BENCH_OUT="$(BENCH_OUT)" \
 	  $(MAKE) app-test APP_TEST_GUI_MODE=exclusive APP_TEST_FLAGS="-only-testing:WorkroomAppTests/FeedbackBenchmarkTests"
 
-app-bench-usage: ## Benchmark usage poll placement around a window display [BENCH_OUT=file.json]
-	TEST_RUNNER_WORKROOM_BENCH=1 TEST_RUNNER_WORKROOM_BENCH_OUT="$(BENCH_OUT)" \
-	  $(MAKE) app-test APP_TEST_GUI_MODE=exclusive APP_TEST_FLAGS="-only-testing:WorkroomAppTests/UsagePollingBenchmarkTests"
-
 app-bench-restore: ## Benchmark restored hidden panes and first mount [BENCH_OUT=file.json]
 	TEST_RUNNER_WORKROOM_BENCH=1 TEST_RUNNER_WORKROOM_BENCH_OUT="$(BENCH_OUT)" \
 	  $(MAKE) app-test APP_TEST_GUI_MODE=exclusive APP_TEST_FLAGS="-only-testing:WorkroomAppTests/SessionRestoreBenchmarkTests"

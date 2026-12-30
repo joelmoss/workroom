@@ -12,7 +12,7 @@ import XCTest
 @MainActor
 final class OffMainPreferenceChangeTests: XCTestCase {
   private static let keys: [Defaults._AnyKey] = [
-    .agentsLab, .glassOpacity, .themeFavouritesOnly, .usageInPaneFooter, .usageInWindowFooter,
+    .agentsLab, .glassOpacity, .themeFavouritesOnly, .usageInWindowFooter,
   ]
   private var saved: [String: Any] = [:]
 
@@ -59,20 +59,6 @@ final class OffMainPreferenceChangeTests: XCTestCase {
     let favourites = ThemeListFavourites()
     await offMain { Defaults[.themeFavouritesOnly] = true }
     try await waitFor { favourites.favouritesOnly }
-  }
-
-  func testUsagePollsWhenAFooterIsTurnedOn() async throws {
-    Defaults[.usageInPaneFooter] = false
-    let root = FileManager.default.temporaryDirectory
-      .appendingPathComponent("off-main-usage-\(UUID().uuidString)", isDirectory: true)
-    let monitor = CodingAgentUsageMonitor(
-      codexSessionsURL: root.appendingPathComponent("sessions", isDirectory: true),
-      claudeCacheURL: root.appendingPathComponent("claude-rate-limits.json"),
-      pollers: CodingAgentUsagePollers(
-        cswap: { _ in .notInstalled }, codexServer: { _ in .notInstalled }),
-      initialPollDelay: 1000, pollingEnabled: { true })
-    await offMain { Defaults[.usageInPaneFooter] = true }
-    try await waitFor { monitor.completedPollCount == 1 }
   }
 
   func testTheDashboardIsReadWhenAFooterIsTurnedOn() async throws {

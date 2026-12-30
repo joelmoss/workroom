@@ -142,10 +142,7 @@ struct WorkroomApp: App {
       RootWindow(seed: seed ?? .launch)
         .dashboardVisibility(codingAgentUsage)
         .background(
-          WindowDisplayObserver {
-            didDisplayWindow()
-            codingAgentUsage.startPollingAfterDisplay()
-          }
+          WindowDisplayObserver { didDisplayWindow() }
         )
         .environmentObject(updater)
         .environmentObject(whatsNew)

@@ -2222,12 +2222,9 @@ final class AppStore: ObservableObject {
           let target = workroom.target(inProject: project.path)
           terminals.ensureTab(for: target)
           let firstSurface = terminals.surface(terminals.tabs(for: target).first)
-          if let title = UITestFixture.usageCodingAgentTitle {
-            firstSurface?.handleTitleChange(title)
-          }
-          // Oversized tab title for the pane title bar's truncation tests (issue #150). Same route as
-          // the agent title above — a shell-set title latches as `liveTitle`, which is what
-          // `TerminalTab.title` (and so the chip and the pane bar) reads first.
+          // Oversized tab title for the pane title bar's truncation tests (issue #150). A shell-set
+          // title latches as `liveTitle`, which is what `TerminalTab.title` (and so the chip and the
+          // pane bar) reads first.
           if UITestFixture.longTabTitle {
             firstSurface?.handleTitleChange(UITestFixture.longTabTitleValue)
           }

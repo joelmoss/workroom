@@ -13,14 +13,22 @@ final class StartupReadBenchmarkTests: XCTestCase {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let settings = directory.appendingPathComponent("settings.json")
+    let bridgeDirectory = directory.appendingPathComponent("bridge")
+    try FileManager.default.createDirectory(at: bridgeDirectory, withIntermediateDirectories: true)
+    let bridge = ClaudeUsageBridge(
+      settingsURL: settings, directoryURL: bridgeDirectory, nightly: false)
+    let installed = ["type": "command", "command": "'\(bridge.wrapperURL.path)'"]
     try JSONSerialization.data(withJSONObject: [
-      "fixturePadding": String(repeating: "x", count: 65_536)
+      "fixturePadding": String(repeating: "x", count: 65_536), "statusLine": installed,
     ])
     .write(to: settings)
-    let bridgeDirectory = directory.appendingPathComponent("bridge")
-    let bridge = ClaudeUsageBridge(settingsURL: settings, directoryURL: bridgeDirectory)
-    try bridge.enable()
-    XCTAssertEqual(bridge.state, .enabled)
+    try JSONSerialization.data(withJSONObject: [
+      "version": 1, "installedStatusLine": installed,
+      "priorStatusLine": ["type": "command", "command": "true"],
+    ])
+    .write(to: bridge.metadataURL)
+    try bridge.repair()
+    XCTAssertEqual(bridge.recovery, .removable)
     let targets = (0..<16).map { index in
       TargetSession(
         targetID: "root|\(directory.path)/\(index)",
@@ -43,9 +51,10 @@ final class StartupReadBenchmarkTests: XCTestCase {
     var sessionMS: [Double] = []
     for _ in 0..<10 {
       var start = DispatchTime.now().uptimeNanoseconds
-      let reader = ClaudeUsageBridge(settingsURL: settings, directoryURL: bridgeDirectory)
+      let reader = ClaudeUsageBridge(
+        settingsURL: settings, directoryURL: bridgeDirectory, nightly: false)
       settingsMS.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
-      XCTAssertEqual(reader.state, .enabled)
+      XCTAssertEqual(reader.recovery, .removable)
       start = DispatchTime.now().uptimeNanoseconds
       let result = SavedLayoutStore(url: sessionURL).read()
       sessionMS.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)

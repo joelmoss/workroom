@@ -12,14 +12,13 @@ usage from CodexBar, because Workroom can't reliably tell which account a termin
 
 **Current rollout.** Every channel replaces native monitoring with live CodexBar reads, without
 waiting for the upstream changes below. The owner signed off on Nightly's readings with real
-accounts on 2026-12-30. The native readers are no longer used and will be deleted next (WORK-511).
-There is no setting to choose between the two. Workroom requires CodexBar 0.88.0 or newer, the
-first release with `dashboard --all-accounts`, and always passes that flag. Live reads can trigger
-authentication or keychain prompts, and a running CodexBar app polls the same accounts, so users
-may see duplicate polling. Nothing guarantees correct handling of mixed and custom accounts. An
-account missing from a complete `--all-accounts` list is removed, but its label, order and
-visibility choices are kept. The guidance below about separate testing and not polling the current
-command applied before the rollout.
+accounts on 2026-12-30. The native readers have been deleted (WORK-511). Workroom requires
+CodexBar 0.88.0 or newer, the first release with `dashboard --all-accounts`, and always passes that
+flag. Live reads can trigger authentication or keychain prompts, and a running CodexBar app polls
+the same accounts, so users may see duplicate polling. Nothing guarantees correct handling of mixed
+and custom accounts. An account missing from a complete `--all-accounts` list is removed, but its
+label, order and visibility choices are kept. The guidance below about separate testing and not
+polling the current command applied before the rollout.
 
 Before the rollout, the plan was to build and review the following increments against CodexBar's
 public dashboard v1 without waiting for upstream acceptance. The remaining sections describe the
@@ -55,7 +54,7 @@ are saved against its UUID. A claude-swap slot or default login can change hands
 are saved against the entry ID and a one-way hash of the email. Without an email, choices are
 temporary and last for this snapshot alone.
 
-The run skips native collection and automatic refreshes. `macapp/WorkroomAppUITests/SyntheticCodexBar.sh`
+The run reads once and never refreshes. `macapp/WorkroomAppUITests/SyntheticCodexBar.sh`
 is the synthetic executable, and `WR_DASHBOARD_FIXTURE` chooses its accounts.
 Fixture mode isolates Workroom, not a real CLI's accounts. Use a synthetic executable for tests.
 
@@ -268,14 +267,16 @@ could once link a Codex folder to an account. Claude, Pi, Oh My Pi and OpenCode 
 a meter, because nothing reliable says which account they use. ADR 0093 records why the Codex meter
 was removed too.
 
-The daemon still sends `claude_profile`, which only the native terminal meter read. It goes once
-that meter is deleted.
+The daemon still sends `claude_profile`, which only the deleted terminal meter showed. It goes next
+(WORK-511).
 
 ## Migration and rollback
 
-The collectors are replaced together in one release. Now that nothing uses them, remove direct
-cswap polling, Codex app-server and session-file usage collection, and the Claude status-line
-collection and installation paths. Retain removal and recovery for skipped upgrades.
+The collectors are replaced together in one release. Direct cswap polling, Codex app-server and
+session-file usage collection, and the Claude status-line collection and installation paths are
+gone. Removal and recovery stay for skipped upgrades. They recognise only the version 1 record and
+the script that releases 2.1.0 to 3.3.0 wrote. The script's text must never change, because
+restoring depends on recognising it.
 
 Everyone who upgrades sees a one-time, non-modal notice, unless both footers were off (decided
 2026-12-30, owner). Stable 3.3.0 never recorded that a meter was shown, so there is no better
@@ -294,14 +295,13 @@ again:
    metadata. Require an exact match to Workroom's own installed command and setting. Preserve
    unrelated edits and leave changed or uncertain settings alone. Leave an edited wrapper connected
    too, whatever the record says: only **Remove** in Settings disconnects it.
-2. Restore the previous value, or remove the setting when the record says there was none. Version 1
-   wrote the same empty record when Repair lost the previous value. Remove the setting for that
-   record too, but only if the wrapper is exactly Workroom's own: it prints nothing either way
-   (decided 2026-12-30, owner). Write atomically, and keep the wrapper and record. Repeating
-   migration must be harmless.
+2. Restore the previous value. An empty record means either that there was none or that Repair lost
+   it. Remove the setting then, but only if the wrapper is exactly Workroom's own: it prints nothing
+   either way (decided 2026-12-30, owner). Write atomically, and keep the wrapper and record.
+   Repeating migration must be harmless.
 3. Keep **Remove** and **Repair** accessible directly in Settings without a reading or CodexBar.
    Missing metadata cannot reconstruct a previous status line. In Settings, never treat an empty
-   version 1 record as proof of prior absence. Explain the uncertainty and leave manual recovery to
+   record as proof of prior absence. Explain the uncertainty and leave manual recovery to
    the user. Recovery must never install a new bridge.
 
 Keep preferences additive. Verify that rolling back preserves user configuration and doesn't

@@ -8,22 +8,14 @@ final class CodingAgentUsageUITests: XCTestCase {
   }
 
   private func launchedApp(
-    agent: String? = nil, terminalTabs: Int? = nil, usageUnavailable: Bool = false,
     dashboard: URL? = nil, scenario: String = "reset", extraArguments: [String] = []
   ) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments += extraArguments
     app.launchArguments += ["-WorkroomUITestFixture", "1", "-ApplePersistenceIgnoreState", "YES"]
-    if let agent { app.launchArguments += ["-WorkroomUITestUsageCodingAgent", agent] }
     if let dashboard {
       app.launchArguments += ["-WorkroomDashboardOnce", dashboard.path]
       app.launchEnvironment["WR_DASHBOARD_FIXTURE"] = scenario
-    }
-    if let terminalTabs {
-      app.launchArguments += ["-WorkroomUITestTerminalTabs", String(terminalTabs)]
-    }
-    if usageUnavailable {
-      app.launchArguments += ["-WorkroomUITestUsageUnavailable", "1"]
     }
     app.launch()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "Workroom to launch")
@@ -376,9 +368,9 @@ final class CodingAgentUsageUITests: XCTestCase {
     capture(app, "Dashboard after reset")
   }
 
-  /// An ordinary terminal (no usage agent) must not show quota usage, and the sidebar's settings
-  /// button must open Settings. The read-only footer checks run first; opening Settings is last.
-  func testOrdinaryTerminalHidesQuotaUsageAndSettingsButtonOpensSettings() {
+  /// Without CodexBar nothing shows quota usage, and the sidebar's settings button must open
+  /// Settings. The read-only footer checks run first; opening Settings is last.
+  func testNoCodexBarHidesQuotaUsageAndSettingsButtonOpensSettings() {
     let app = launchedApp()
     XCTAssertTrue(
       app.descendants(matching: .any)["terminal.statusBar"].waitForExistence(timeout: 15),
@@ -393,131 +385,6 @@ final class CodingAgentUsageUITests: XCTestCase {
     settingsButton.click()
     let settings = app.windows.matching(NSPredicate(format: "title CONTAINS %@", "Settings"))
     XCTAssertTrue(settings.firstMatch.waitForExistence(timeout: 8), "Settings window")
-  }
-
-  /// One launch with `-WorkroomUITestUsageCodingAgent codex`, as an ordered chain: the footer's label and
-  /// accessibility detail, the detail popover (opened, then closed), a split (which must neither
-  /// duplicate nor resize the window's provider quota controls), and last a second window, which
-  /// shows the running agent from the first. New Window is last because it makes
-  /// `app.windows.firstMatch` ambiguous.
-  func testCodexQuotaLabelPopoverSplitAndSecondWindow() {
-    let app = launchedApp(agent: "codex")
-    let usage = app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"]
-    let usageSegments = app.descendants(matching: .any).matching(
-      identifier: "terminal.statusBar.codingAgentUsage")
-    XCTAssertTrue(usage.waitForExistence(timeout: 15), "Codex usage")
-
-    // Step 1: both quota windows and the accessibility detail.
-    XCTAssertTrue(usage.label.contains("Codex quota"))
-    XCTAssertTrue(usage.label.contains("5h quota 42% used"), usage.label)
-    XCTAssertTrue(usage.label.contains("wk quota 61% used"), usage.label)
-    XCTAssertTrue(usage.label.contains("resets in"))
-    XCTAssertFalse(usage.label.contains("second"))
-    let screenshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
-    screenshot.name = "Window footer"
-    screenshot.lifetime = .keepAlways
-    add(screenshot)
-
-    // Step 2: the detail popover, which had no coverage at all before issue #168 — its identifier
-    // had zero references outside its own definition. It matters more now: the shared `QuotaBar`
-    // renders in both places, and with the footer showing bars alone this popover is where the
-    // numbers live.
-    usage.click()
-
-    let detail = app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage.detail"]
-    XCTAssertTrue(detail.waitForExistence(timeout: 5), "Codex details")
-
-    // Assert on the ROWS, and on their `value` rather than their `label` — two separate XCUITest
-    // quirks stack here. The container is `.accessibilityElement(children: .contain)`, which keeps
-    // its children queryable but does NOT fold them into its own label, so `detail.label` is empty
-    // (unlike the footer segment, which is `.ignore` + an explicit label). And each `windowRow` is
-    // `.combine`d, which surfaces as a `StaticText` carrying the row's whole sentence in `value`,
-    // with an empty `label` — the same shape `PlainFileViewer`'s content assertions hit.
-    for expected in ["Session 42% used", "Weekly 61% used"] {
-      let row = detail.descendants(matching: .staticText).matching(
-        NSPredicate(format: "value CONTAINS %@", expected)
-      ).firstMatch
-      XCTAssertTrue(row.waitForExistence(timeout: 5), "no popover row for '\(expected)'")
-    }
-
-    // A second click unpins it, which is the documented dismissal alongside clicking away. The
-    // popover must be gone before the split, so it cannot affect the measured width.
-    usage.click()
-    XCTAssertTrue(detail.waitForNonExistence(timeout: 5), "Codex details dismissed")
-
-    // Step 3: splitting a pane must neither duplicate nor resize the window's provider quota
-    // controls.
-    XCTAssertEqual(usageSegments.count, 1)
-    let wideWidth = usage.frame.width
-
-    app.menuBars.menuBarItems["View"].menuItems["Split Right"].click()
-    // Wait for the split to render: the segment already existed before it, so without this the
-    // width and count checks below could read the unsplit window and pass for nothing.
-    let panes = app.descendants(matching: .any).matching(identifier: "terminal.pane")
-    XCTAssertTrue(poll(timeout: 10) { panes.count == 2 }, "Two panes after splitting")
-    let split = usageSegments.firstMatch
-    XCTAssertTrue(split.waitForExistence(timeout: 10), "Usage after splitting")
-    XCTAssertTrue(split.label.contains("42%"), split.label)
-    XCTAssertTrue(split.label.contains("61%"), split.label)
-
-    XCTAssertEqual(split.frame.width, wideWidth, accuracy: 1)
-    XCTAssertEqual(usageSegments.count, 1)
-    XCTAssertTrue(
-      app.windows.firstMatch.frame.contains(split.frame),
-      "the usage segment overflowed its window instead of stepping down a rung")
-
-    // Step 4 (last): an empty second window shows the running agent from the first window.
-    app.menuBars.menuBarItems["Window"].menuItems["New Window"].click()
-    XCTAssertTrue(poll(timeout: 10) { usageSegments.count == 2 }, "Usage in both windows")
-    XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "window.footer").count, 2)
-  }
-
-  func testClaudeOffersOptInWithoutChangingDeveloperSettings() {
-    let app = launchedApp(agent: "claude")
-    let enable = app.descendants(matching: .any)[
-      "terminal.statusBar.codingAgentUsage.enableClaude"]
-    XCTAssertTrue(enable.waitForExistence(timeout: 15), "Claude usage opt-in")
-    enable.click()
-    XCTAssertTrue(app.sheets.buttons["Enable"].waitForExistence(timeout: 5), "Enable confirmation")
-    XCTAssertTrue(app.sheets.buttons["Cancel"].exists)
-  }
-
-  /// A running agent with no reading yet shows nothing in the footer until its first one (#480):
-  /// no spinner, no "unavailable" text, so a refresh never moves the row.
-  func testDetectedAgentWithoutSnapshotShowsNothingUntilItsFirstReading() {
-    let app = launchedApp(agent: "codex", usageUnavailable: true)
-    XCTAssertTrue(
-      app.descendants(matching: .any)["window.footer"].waitForExistence(timeout: 15),
-      "Window footer")
-    XCTAssertFalse(app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"].exists)
-    XCTAssertFalse(
-      app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage.unavailable"].exists)
-  }
-
-  func testNonAgentTabKeepsRunningAgentQuotaSegment() {
-    let app = launchedApp(agent: "codex", terminalTabs: 2)
-    // A chip's identifier is its terminal's default title (b5e44d4d); the seeded agent title is
-    // in its label, which is how this is known to be the agent's tab.
-    let agentTab = app.descendants(matching: .any).matching(identifier: "terminal.tab.Terminal 1")
-      .firstMatch
-    XCTAssertTrue(agentTab.waitForExistence(timeout: 15), "Agent tab")
-    XCTAssertTrue(agentTab.label.contains("Codex"), "the agent's tab: \(agentTab.label)")
-    agentTab.click()
-    XCTAssertTrue(
-      app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"].waitForExistence(
-        timeout: 15), "Agent tab usage"
-    )
-    let otherTab = app.descendants(matching: .any).matching(identifier: "terminal.tab.Terminal 2")
-      .firstMatch
-    otherTab.click()
-    // The segment is already up from the agent's tab, so a bare wait for it returns before the
-    // footer redraws for this tab and passes whatever this tab shows. Wait for the switch, then
-    // for the footer to have had time to redraw, and only then look.
-    XCTAssertTrue(poll(timeout: 5) { otherTab.isSelected }, "the second tab never took focus")
-    RunLoop.current.run(until: Date().addingTimeInterval(1))
-    let usage = app.descendants(matching: .any)["terminal.statusBar.codingAgentUsage"]
-    XCTAssertTrue(usage.exists, "a non-agent tab dropped the running agent's quota")
-    XCTAssertTrue(usage.label.contains("Codex quota"), usage.label)
   }
 
   private func poll(timeout: TimeInterval, until condition: () -> Bool) -> Bool {
