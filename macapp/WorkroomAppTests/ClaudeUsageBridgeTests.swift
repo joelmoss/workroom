@@ -273,6 +273,10 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     try custom.write(to: bridge.wrapperURL)
     XCTAssertThrowsError(try bridge.repair())
     XCTAssertEqual(try Data(contentsOf: bridge.wrapperURL), custom)
+    let connected = try Data(contentsOf: settings)
+    XCTAssertThrowsError(try bridge.restoreForStableCutover())
+    XCTAssertEqual(try Data(contentsOf: settings), connected)
+    XCTAssertEqual(bridge.recovery, .modifiedWrapper)
     try bridge.disable()
     XCTAssertEqual(try Data(contentsOf: bridge.wrapperURL), custom)
     XCTAssertEqual(try Data(contentsOf: bridge.cacheURL), custom)
@@ -332,6 +336,11 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     XCTAssertEqual(try statusLine() as? [String: String], original)
     try bridge.enable()
     try bridge.disable()
+    XCTAssertEqual(try statusLine() as? [String: String], original)
+    // A missing wrapper holds nobody's edits, and leaves Claude with no status line until restored.
+    try bridge.enable()
+    try FileManager.default.removeItem(at: bridge.wrapperURL)
+    try makeBridge().restoreForStableCutover()
     XCTAssertEqual(try statusLine() as? [String: String], original)
   }
 
