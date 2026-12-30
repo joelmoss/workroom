@@ -6,7 +6,7 @@ import XCTest
 
 /// Detached sessions > Active tab (`TerminalSessionAttachment`): the one place besides a tab's
 /// making that points a terminal at a session. The tab's session id is what every reader reads
-/// (saved layout, program status, host cwd, Claude profile), the surface's attach included, which
+/// (saved layout, program status, host cwd), the surface's attach included, which
 /// reads it from the tab; a refused attach moves nothing.
 @MainActor
 final class TerminalSessionAttachmentTests: XCTestCase {
@@ -17,29 +17,28 @@ final class TerminalSessionAttachmentTests: XCTestCase {
   /// spawns nothing).
   private func makeSessions() -> TerminalPanes { makeIsolatedPanes() }
 
-  func testReattachmentReplacesTheOldProfileEvenWithoutATitle() async throws {
+  func testReattachmentReplacesTheOldAgentEvenWithoutATitle() async throws {
     let sessions = makeSessions()
     let tab = sessions.addTab(for: target)
     let view = try XCTUnwrap(sessions.surface(tab))
     var terminal: TerminalState? { sessions.tab(tab.id, for: target)?.terminal }
-    view.foregroundForTesting = ("claude", "/personal")
+    view.foregroundProgramForTesting = "claude"
     view.handleTitleChange("claude")
     await sessions.liveProgramRead(forTab: tab.id)
-    XCTAssertEqual(terminal?.claudeProfile, .reported("/personal"))
+    XCTAssertEqual(terminal?.activeCodingAgentBackend, .claude)
 
-    view.foregroundForTesting = ("claude", "/work")
+    view.foregroundProgramForTesting = "codex"
     XCTAssertTrue(
       TerminalSessionAttachment.attachToActivePane(
         sessionID: UUID(), target: target, sessions: sessions))
-    XCTAssertNil(terminal?.claudeProfile)
+    XCTAssertNil(terminal?.activeCodingAgentBackend)
     await sessions.liveProgramRead(forTab: tab.id)
-    XCTAssertEqual(terminal?.claudeProfile, .reported("/work"))
+    XCTAssertEqual(terminal?.activeCodingAgentBackend, .codex)
 
-    view.foregroundForTesting = ("zsh", nil)
+    view.foregroundProgramForTesting = "zsh"
     view.attachment.reattach()
     await sessions.liveProgramRead(forTab: tab.id)
     XCTAssertNil(terminal?.activeCodingAgentBackend)
-    XCTAssertNil(terminal?.claudeProfile)
   }
 
   func testTheFocusedPaneTakesTheSessionOnItsTabAndItsSurface() throws {

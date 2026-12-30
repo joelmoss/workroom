@@ -82,31 +82,6 @@ pub fn executable_name(pid: i32) -> Option<String> {
     platform::executable_name(pid)
 }
 
-/// The Claude profile (`CLAUDE_CONFIG_DIR`) a process runs with (#480).
-///
-/// Only a readable environment can establish the default profile. Never turn a failed read
-/// (including a process exiting during enumeration) or a lossy path into a usable account key.
-pub fn claude_profile(pid: i32) -> Option<String> {
-    // executable_name can name a script. A wrapper may wait for a child with a different
-    // profile, so trust direct launches and the npm launcher, never the shell's environment.
-    let executable = executable_path(pid)?;
-    let name = basename(&executable)?;
-    if is_interpreter(name) && interpreter_family(name) != "node" {
-        return None;
-    }
-    platform::with_environment(pid, |raw| {
-        // macOS can return argv but withhold the environment. Require at least one KEY=value.
-        if !raw.contains(&b'=') {
-            return None;
-        }
-        let value = raw
-            .split(|b| *b == 0)
-            .find_map(|entry| entry.strip_prefix(b"CLAUDE_CONFIG_DIR="))
-            .unwrap_or_default();
-        std::str::from_utf8(value).ok().map(str::to_owned)
-    })
-}
-
 /// The value of `key` in a process's environment as it was started. `Some("")` when it is set
 /// empty, `None` when it is unset or the environment cannot be read (another user's process).
 pub fn environment_variable(pid: i32, key: &str) -> Option<String> {

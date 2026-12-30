@@ -3,18 +3,11 @@ import Foundation
 
 /// A sessionless pane reads its own foreground process as workroomd does for a daemon-backed pane.
 enum ProcessEnvironment {
-  /// `key`'s value in `pid`'s exec-time environment; nil when unset or unreadable (another user's
-  /// process, or one that has exited).
-  static func value(_ key: String, pid: pid_t) -> String? {
-    guard pid > 0, let buffer = procargs2(pid) else { return nil }
-    return value(key, inProcargs: buffer)
-  }
-
-  /// `key`'s value in a `KERN_PROCARGS2` buffer. Layout: `argc` (Int32), the exec path, NUL
-  /// padding, `argc` NUL-terminated argv strings, then the environment as NUL-terminated
-  /// `KEY=value` strings with no count of its own; padding after the last one never matches.
-  static func value(_ key: String, inProcargs buffer: [UInt8], whenUnset: String? = nil) -> String?
-  {
+  /// `key`'s value in a `KERN_PROCARGS2` buffer; nil when unset, or when macOS withheld the
+  /// environment. Layout: `argc` (Int32), the exec path, NUL padding, `argc` NUL-terminated argv
+  /// strings, then the environment as NUL-terminated `KEY=value` strings with no count of its own;
+  /// padding after the last one never matches.
+  static func value(_ key: String, inProcargs buffer: [UInt8]) -> String? {
     guard buffer.count > 4 else { return nil }
     let argc = buffer.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
     guard argc > 0 else { return nil }
@@ -26,29 +19,19 @@ enum ProcessEnvironment {
       while offset < buffer.count, buffer[offset] != 0 { offset += 1 }
       offset += 1
     }
-    // macOS can withhold the environment while still returning argv and trailing padding.
-    guard offset < buffer.count, buffer[offset...].contains(UInt8(ascii: "=")) else { return nil }
+    guard offset < buffer.count else { return nil }
     let prefix = Array(key.utf8) + [UInt8(ascii: "=")]
     for entry in buffer[offset...].split(separator: 0, omittingEmptySubsequences: true)
     where entry.starts(with: prefix) {
       return String(bytes: entry.dropFirst(prefix.count), encoding: .utf8)
     }
-    return whenUnset
+    return nil
   }
 
-  typealias Foreground = (command: String, profile: String?)
-
-  static func foreground(pid: pid_t, requiringFallback: Bool = false) -> Foreground? {
-    guard pid > 0, let buffer = procargs2(pid) else { return nil }
-    return foreground(inProcargs: buffer, requiringFallback: requiringFallback)
-  }
-
-  /// Read argv and the profile from one snapshot. An interpreter's first argument can be a
-  /// script (the npm launcher), but after flags it could just be inline code or a flag's value.
-  static func foreground(inProcargs buffer: [UInt8], requiringFallback: Bool = false) -> Foreground?
-  {
+  /// The command in a `KERN_PROCARGS2` buffer. `requiringFallback` takes only the shell the relay
+  /// execs when its attach fails, or a program run from it, proven by the same snapshot.
+  static func command(inProcargs buffer: [UInt8], requiringFallback: Bool = false) -> String? {
     let argv = argv(inProcargs: buffer)
-    guard let first = argv.first, let command = command(fromArgv: argv) else { return nil }
     // attach.rs removes the session variables and marks the shell and its descendants. macOS
     // withholds platform binaries' environments, so also accept the login shell itself.
     if requiringFallback {
@@ -57,13 +40,7 @@ enum ProcessEnvironment {
           || isPlatformLoginShell(argv, inProcargs: buffer)
       else { return nil }
     }
-    // A wrapper can wait for a child with a different profile. Only trust direct launches
-    // and the npm launcher with the script in argv[1].
-    if isInterpreter(first), interpreterFamily(first) != "node" || argv[1...].first != command {
-      return (command, nil)
-    }
-    guard (command as NSString).lastPathComponent == "claude" else { return (command, nil) }
-    return (command, value("CLAUDE_CONFIG_DIR", inProcargs: buffer, whenUnset: ""))
+    return command(fromArgv: argv)
   }
 
   /// `shell.rs` execs the interactive shell with just `-<name>` on macOS for system shells.
@@ -85,9 +62,9 @@ enum ProcessEnvironment {
   /// renaming itself later cannot change; `proc_name` can read Claude Code as its version string):
   /// `argv[0]`, or for an interpreter running a script ("node …/claude") the script, as workroomd
   /// reads it (`terminal/process.rs`). Nil when unreadable.
-  static func command(pid: pid_t) -> String? {
+  static func command(pid: pid_t, requiringFallback: Bool = false) -> String? {
     guard pid > 0, let buffer = procargs2(pid) else { return nil }
-    return command(fromArgv: argv(inProcargs: buffer))
+    return command(inProcargs: buffer, requiringFallback: requiringFallback)
   }
 
   /// Interpreters whose `argv[0]` names the runtime rather than the command (workroomd's list).
@@ -101,12 +78,9 @@ enum ProcessEnvironment {
   /// runs as `…/Python.app/Contents/MacOS/Python`, its `argv[0]` and `proc_name` both "Python".
   /// workroomd's `process::is_interpreter` matches the same way.
   static func isInterpreter(_ program: String) -> Bool {
-    interpreters.contains(interpreterFamily(program))
-  }
-
-  private static func interpreterFamily(_ program: String) -> String {
     let name = (program as NSString).lastPathComponent.lowercased()
-    return String(name.reversed().drop { $0.isNumber || $0 == "." }.reversed())
+    return interpreters.contains(
+      String(name.reversed().drop { $0.isNumber || $0 == "." }.reversed()))
   }
 
   static func command(fromArgv argv: [String]) -> String? {

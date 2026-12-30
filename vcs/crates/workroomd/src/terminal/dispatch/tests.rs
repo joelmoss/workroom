@@ -13,7 +13,6 @@ fn descriptor_list_round_trips_through_our_own_decoder() {
             attached: true,
             foreground: Some("nvim".into()),
             cwd: Some("/work/room".into()),
-            claude_profile: None,
             metadata: Vec::new(),
         },
         SessionInfo {
@@ -22,7 +21,6 @@ fn descriptor_list_round_trips_through_our_own_decoder() {
             attached: false,
             foreground: None,
             cwd: None,
-            claude_profile: None,
             metadata: Vec::new(),
         },
     ];
@@ -33,50 +31,6 @@ fn descriptor_list_round_trips_through_our_own_decoder() {
     assert_eq!(decoded[0].2, "nvim");
     assert!(!decoded[1].1);
     assert_eq!(decoded[1].2, "-");
-}
-
-/// The Claude profile entry is sent for a confirmed `claude`, empty when it has none, and not at
-/// all otherwise, so the app shows no account rather than guessing one (#480).
-#[test]
-fn descriptor_list_carries_the_claude_profile_of_a_claude_only() {
-    use crate::terminal::session::SessionInfo;
-    let entry = |key: &str, value: &str| {
-        let mut out = Vec::new();
-        out.extend_from_slice(&(key.len() as u32).to_be_bytes());
-        out.extend_from_slice(key.as_bytes());
-        out.extend_from_slice(&(value.len() as u32).to_be_bytes());
-        out.extend_from_slice(value.as_bytes());
-        out
-    };
-    let contains = |haystack: &[u8], needle: &[u8]| {
-        haystack
-            .windows(needle.len())
-            .any(|window| window == needle)
-    };
-    let session = |claude_profile: Option<&str>| SessionInfo {
-        id: SessionId([5u8; 16]),
-        pid: 9,
-        attached: false,
-        foreground: Some("claude".into()),
-        cwd: None,
-        claude_profile: claude_profile.map(str::to_string),
-        metadata: Vec::new(),
-    };
-
-    let set = encode_descriptor_list(&[session(Some("/p/sessions/2-u_example.com"))]);
-    assert!(contains(
-        &set,
-        &entry("claude_profile", "/p/sessions/2-u_example.com")
-    ));
-    let unset = encode_descriptor_list(&[session(Some(""))]);
-    assert!(contains(&unset, &entry("claude_profile", "")));
-    // And the entry count covers it, so the app's decoder reads past it to the end.
-    let decoded = decode_descriptor_list(&unset);
-    assert_eq!(decoded.len(), 1);
-    assert_eq!(decoded[0].2, "claude");
-    let unknown = encode_descriptor_list(&[session(None)]);
-    assert!(!contains(&unknown, b"claude_profile"));
-    assert_eq!(decode_descriptor_list(&unknown)[0].2, "claude");
 }
 
 /// The header the Swift decoder reads first, pinned explicitly: a count, then a 16-byte id.
@@ -92,7 +46,6 @@ fn descriptor_list_layout_matches_the_swift_decoder() {
         attached: true,
         foreground: None,
         cwd: None,
-        claude_profile: None,
         metadata: Vec::new(),
     }]);
     assert_eq!(&bytes[..4], &[0, 0, 0, 1], "count is a big-endian u32");
@@ -253,7 +206,6 @@ fn a_run_sessions_command_does_not_take_its_foreground_programs_place() {
         attached: false,
         foreground: Some("node".into()),
         cwd: None,
-        claude_profile: None,
         metadata: session_metadata(&env(&[
             ("WORKROOM_SESSION_RUN", "1"),
             ("WORKROOM_SESSION_COMMAND", "npm run dev"),
@@ -292,7 +244,6 @@ fn many_sessions_at_the_metadata_bounds_still_list() {
             attached: false,
             foreground: Some("nvim".into()),
             cwd: Some("c".repeat(1024)),
-            claude_profile: None,
             metadata: metadata.clone(),
         })
         .collect();
@@ -311,7 +262,6 @@ fn a_truncated_descriptor_list_decodes_to_what_survived() {
         attached: true,
         foreground: None,
         cwd: None,
-        claude_profile: None,
         metadata: Vec::new(),
     }]);
     // Cut mid-descriptor: no panic, no phantom entry.

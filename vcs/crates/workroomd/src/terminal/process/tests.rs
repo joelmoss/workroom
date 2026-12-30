@@ -87,96 +87,79 @@ fn prefers_the_real_binary_over_a_rewritten_argv0() {
     );
 }
 
-/// Set on the child `reads_a_childs_claude_profile` spawns, which makes this test sleep so the
+/// Set on the child `reads_a_childs_environment` spawns, which makes this test sleep so the
 /// parent can read its environment. Without it (an ordinary test run) it returns at once.
-const PROFILE_PROBE: &str = "WORKROOMD_CLAUDE_PROFILE_PROBE";
+const ENVIRONMENT_PROBE: &str = "WORKROOMD_ENVIRONMENT_PROBE";
 
 #[test]
-fn claude_profile_probe() {
-    if std::env::var_os(PROFILE_PROBE).is_some() {
+fn environment_probe() {
+    if std::env::var_os(ENVIRONMENT_PROBE).is_some() {
         std::thread::sleep(std::time::Duration::from_secs(30));
     }
 }
 
-/// The Claude profile a running `claude` uses is read from its environment (#480). A spawned
+/// A running agent's `CODEX_HOME` is read from its environment, set, empty or unset. A spawned
 /// child stands in for it, so the read crosses a real process boundary rather than reading our
 /// own environment back. The child is this test binary, not `/bin/sleep`: macOS withholds the
 /// environment of Apple platform binaries from `KERN_PROCARGS2` (measured: `ps eww` shows none
-/// for `/bin/sleep`, `/bin/sh` or a copy of either), while `claude` is not one.
+/// for `/bin/sleep`, `/bin/sh` or a copy of either), while an agent is not one.
 #[test]
-fn reads_a_childs_claude_profile() {
+fn reads_a_childs_environment() {
     use std::process::{Command, Stdio};
 
     // The probe's libtest name, from this module's own path, so moving the module cannot leave
     // `--exact` naming a test that no longer exists: the child would then run nothing and exit at
     // once, and its environment would read as gone whenever it exited before the read.
     let probe = format!(
-        "{}::claude_profile_probe",
+        "{}::environment_probe",
         module_path!()
             .split_once("::")
             .expect("a crate-qualified path")
             .1
     );
-    let profile_of = |configure: &dyn Fn(&mut Command)| {
+    let codex_home = |set: Option<&str>| {
         let mut command = Command::new(std::env::current_exe().expect("test binary"));
         command
             .args(["--exact", probe.as_str()])
-            .env(PROFILE_PROBE, "1")
+            .env(ENVIRONMENT_PROBE, "1")
+            .env_remove("CODEX_HOME")
+            .envs(set.map(|value| ("CODEX_HOME", value)))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        configure(&mut command);
-        let mut child = command.spawn().expect("spawn the profile probe");
+        let mut child = command.spawn().expect("spawn the environment probe");
         let pid = child.id() as i32;
         // On Linux `spawn` can return before `execve` has laid out the new environment, which
         // then reads as empty: wait until the probe's own variable is readable.
         let ready = (0..250).any(|_| {
-            if environment_variable(pid, PROFILE_PROBE).is_some() {
+            if environment_variable(pid, ENVIRONMENT_PROBE).is_some() {
                 return true;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
             false
         });
-        let profile = claude_profile(pid);
+        let value = environment_variable(pid, "CODEX_HOME");
         assert!(
-            child.try_wait().expect("poll the profile probe").is_none(),
-            "the profile probe exited before its environment was read: `--exact {probe}` ran no test"
+            child
+                .try_wait()
+                .expect("poll the environment probe")
+                .is_none(),
+            "the probe exited before its environment was read: `--exact {probe}` ran no test"
         );
         let _ = child.kill();
         let _ = child.wait();
-        assert!(
-            ready,
-            "profile probe environment unavailable after five seconds"
-        );
-        profile
+        assert!(ready, "probe environment unavailable after five seconds");
+        value
     };
 
     assert_eq!(
-        profile_of(&|c| {
-            c.env(
-                "CLAUDE_CONFIG_DIR",
-                "/Users/u/.claude-swap-backup/sessions/2-u_example.com",
-            );
-        })
-        .as_deref(),
-        Some("/Users/u/.claude-swap-backup/sessions/2-u_example.com")
+        codex_home(Some("/Users/u/codex work")).as_deref(),
+        Some("/Users/u/codex work")
     );
-    assert_eq!(
-        profile_of(&|c| {
-            c.env("CLAUDE_CONFIG_DIR", "");
-        })
-        .as_deref(),
-        Some("")
-    );
-    assert_eq!(
-        profile_of(&|c| {
-            c.env_remove("CLAUDE_CONFIG_DIR");
-        })
-        .as_deref(),
-        Some("")
-    );
+    assert_eq!(codex_home(Some("")).as_deref(), Some(""));
+    assert_eq!(codex_home(None), None);
 }
 
-// Value: protects=the profile lookup returning exactly CLAUDE_CONFIG_DIR's value;
+// Value: protects=the environment lookup returning exactly the key's value;
 // fails_when=matching is by prefix or substring (CLAUDE_CONFIG_DIR_OLD, or a value that
 // mentions the key) or padding is read as an entry; why_new=the spawned-child test only sets
 // the one variable; seam=none; no_claim=reading a live process.
@@ -208,7 +191,7 @@ fn environment_lookup_matches_the_whole_key_only() {
 
 #[test]
 fn rejects_invalid_pids() {
-    assert_eq!(claude_profile(0), None);
+    assert_eq!(environment_variable(0, "HOME"), None);
     assert_eq!(executable_name(0), None);
     assert_eq!(executable_name(-1), None);
     assert_eq!(working_directory(0), None);
