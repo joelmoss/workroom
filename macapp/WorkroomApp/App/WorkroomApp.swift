@@ -102,7 +102,22 @@ struct WorkroomApp: App {
     // Flat or grouped tabs, for an install that hasn't chosen (#1005). Before any window reads it,
     // and before this launch writes what tells a new install from an old one. A test process says
     // which it wants instead.
-    if !AppEnvironment.current.isTestProcess { TabGroupingSetting.decideAtLaunch() }
+    // The same goes for telling an upgrade that usage now comes from CodexBar (ADR 0093).
+    if !AppEnvironment.current.isTestProcess {
+      TabGroupingSetting.decideAtLaunch()
+      NativeUsageMigration.decideAtLaunch()
+    }
+
+    // Dev shares ~/.claude/settings.json with the installed app, whose status line it must leave
+    // alone. Settings ▸ AI Agents shows what a failure leaves behind.
+    #if !DEBUG
+      do {
+        try ClaudeUsageBridge.shared.restoreForStableCutover()
+      } catch {
+        Logger(subsystem: Bundle.main.bundleIdentifier ?? "Workroom", category: "usage")
+          .error("Claude status line not restored: \(error.localizedDescription, privacy: .public)")
+      }
+    #endif
 
     // The app's services, chosen once (ADR 0022): every window's `AppStore`, and the views under
     // it, use these. Before any store is built.

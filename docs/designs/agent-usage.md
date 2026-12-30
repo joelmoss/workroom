@@ -1,8 +1,8 @@
 # Subscription usage in Workroom
 
 Agreed 2026-12-16. [ADR 0093](../adr/0093-delegate-agent-usage-to-codexbar.md) records the
-decision. Start Workroom integration now. Nightly already replaces native monitoring (see
-**Current rollout** below); Stable's replacement waits on the Nightly trial and owner sign-off.
+decision. Every channel now reads usage from CodexBar (see **Current rollout** below). Stable gets
+it in the first release after 3.3.0.
 
 The window footer answers "How much have I used on each subscription?" Terminal footers don't show
 usage from CodexBar, because Workroom can't reliably tell which account a terminal is using (see
@@ -10,20 +10,20 @@ usage from CodexBar, because Workroom can't reliably tell which account a termin
 
 ## What we can build now
 
-**Current rollout.** Dev and Nightly replace native monitoring with live CodexBar reads by default,
-without waiting for the upstream changes below. Stable keeps native monitoring until the owner
-signs off on Nightly's readings with real accounts. There is no interim setting to choose between
-the two in either channel. Nightly requires CodexBar 0.88.0 or newer, the first release with
-`dashboard --all-accounts`, and always passes that flag. Live reads can trigger authentication or
-keychain prompts, and a running CodexBar app polls the same accounts, so users may see duplicate
-polling. Nothing guarantees correct handling of mixed and custom accounts. An account missing from a
-complete `--all-accounts` list is removed, but its label, order and visibility choices are kept.
-The guidance below about separate testing and not polling the current command applies to Stable and
-to the pre-rollout work.
+**Current rollout.** Every channel replaces native monitoring with live CodexBar reads, without
+waiting for the upstream changes below. The owner signed off on Nightly's readings with real
+accounts on 2026-12-30. The native readers are no longer used and will be deleted next (WORK-511).
+There is no setting to choose between the two. Workroom requires CodexBar 0.88.0 or newer, the
+first release with `dashboard --all-accounts`, and always passes that flag. Live reads can trigger
+authentication or keychain prompts, and a running CodexBar app polls the same accounts, so users
+may see duplicate polling. Nothing guarantees correct handling of mixed and custom accounts. An
+account missing from a complete `--all-accounts` list is removed, but its label, order and
+visibility choices are kept. The guidance below about separate testing and not polling the current
+command applied before the rollout.
 
-Keep native monitoring as the default in Stable. Build and review the following
-increments against CodexBar 0.88.0's public dashboard v1 without waiting for upstream acceptance.
-The remaining sections describe the target behaviour unless explicitly marked otherwise.
+Before the rollout, the plan was to build and review the following increments against CodexBar's
+public dashboard v1 without waiting for upstream acceptance. The remaining sections describe the
+target behaviour unless explicitly marked otherwise.
 
 | Workroom can build now | What still needs CodexBar support |
 | --- | --- |
@@ -60,6 +60,7 @@ is the synthetic executable, and `WR_DASHBOARD_FIXTURE` chooses its accounts.
 Fixture mode isolates Workroom, not a real CLI's accounts. Use a synthetic executable for tests.
 
 For setup alone, launch Debug with `-WorkroomUITestFixture 1 -WorkroomCodexBarSetup /absolute/fixture-directory`.
+Add `-WorkroomUsageUpgrade 1` to see the upgrade notice instead of the new-install prompt.
 Use a fresh, private directory without a colon in its path. Automatic discovery searches only that
 directory for `codexbar`. Start with it empty, then copy the executable `SyntheticCodexBar.sh`
 there as `codexbar` and click **Check Again** in Usage. Move or replace the file to test recovery.
@@ -267,36 +268,40 @@ could once link a Codex folder to an account. Claude, Pi, Oh My Pi and OpenCode 
 a meter, because nothing reliable says which account they use. ADR 0093 records why the Codex meter
 was removed too.
 
-Stable's native terminal meter still uses the daemon's `claude_profile` until the cutover removes
-native monitoring.
+The daemon still sends `claude_profile`, which only the native terminal meter read. It goes once
+that meter is deleted.
 
 ## Migration and rollback
 
-Keep the current collectors working through acceptance testing. Replace them together in one
-release only after the [release checks](#delivery-and-release-checks) pass.
-Remove direct cswap polling, Codex app-server and session-file usage collection, and the Claude
-status-line collection and installation paths. Retain removal and recovery for skipped upgrades.
+The collectors are replaced together in one release. Now that nothing uses them, remove direct
+cswap polling, Codex app-server and session-file usage collection, and the Claude status-line
+collection and installation paths. Retain removal and recovery for skipped upgrades.
 
-The existing `usageInWindowFooter` defaults to true. `claudeSessionSeen` only records a running
-program. Neither proves a meter was used. A bridge installation, recorded reading or explicit pane
-opt-in is evidence of collection or configuration, not proof someone saw it. Use positive evidence
-for a one-time, non-modal migration notice. Explain the CodexBar dependency and how existing cswap
-users enable it there. Honour `claudeUsageDeclined` for the new prompt. Avoid duplicate prompts.
+Everyone who upgrades sees a one-time, non-modal notice, unless both footers were off (decided
+2026-12-30, owner). Stable 3.3.0 never recorded that a meter was shown, so there is no better
+evidence than having run before. That includes people with `claudeUsageDeclined`, which turned down
+Claude's status line and not Codex usage. A new install sees only the setup prompt, which still
+honours `claudeUsageDeclined`. `NativeUsageMigration.decideAtLaunch` tells the two apart before the
+first window, which writes the preferences that show an install has run.
 
 Stable and Nightly have separate preferences but share `~/.claude/settings.json` and the bridge
-under `Workroom/Agent Usage` in Application Support. Nightly must leave the user's bridge intact.
-Exercise automatic migration with isolated settings and homes. At the Stable cutover:
+under `Workroom/Agent Usage` in Application Support. Nightly and Dev must leave the user's bridge
+intact. Exercise automatic migration with isolated settings and homes. Stable and pre-release
+builds restore the status line at every launch, because someone can roll back and enable the bridge
+again:
 
 1. Re-read the current status line and validate Workroom's saved installation and restoration
    metadata. Require an exact match to Workroom's own installed command and setting. Preserve
    unrelated edits and leave changed or uncertain settings alone.
-2. Restore the previous value, or remove the setting only when the original record proves there
-   was none. Write atomically before cleaning up any proven Workroom files. On failure keep the
-   wrapper runnable and the recovery information intact. Repeating migration must be harmless.
+2. Restore the previous value, or remove the setting when the record says there was none. Version 1
+   wrote the same empty record when Repair lost the previous value. Remove the setting for that
+   record too, but only if the wrapper is exactly Workroom's own: it prints nothing either way
+   (decided 2026-12-30, owner). Write atomically, and keep the wrapper and record. Repeating
+   migration must be harmless.
 3. Keep **Remove** and **Repair** accessible directly in Settings without a reading or CodexBar.
-   Missing metadata cannot reconstruct a previous status line. Never treat a rebuilt empty record
-   as proof of prior absence. Explain the uncertainty and leave manual recovery to the user.
-   Recovery must never install a new bridge.
+   Missing metadata cannot reconstruct a previous status line. In Settings, never treat an empty
+   version 1 record as proof of prior absence. Explain the uncertainty and leave manual recovery to
+   the user. Recovery must never install a new bridge.
 
 Keep preferences additive. Verify that rolling back preserves user configuration and doesn't
 require recreating CodexBar accounts. An older release may need its bridge enabled again.

@@ -88,3 +88,9 @@ Codex as well as Claude usage leaves the terminal footer. The upgrade notice mus
 `dashboard --all-accounts`, and always passes that flag. Before, it checked for the flag and
 accepted 0.87.0, whose saved Codex readings needed separate handling. People on 0.87.0 see
 **Update CodexBar** and no meters until they update.
+
+Stable now uses CodexBar too. Everyone who upgrades is told once, unless both usage footers were
+off, including people who chose **Don't Ask Again** for Claude's status line. Stable then restores
+the status line it had replaced. Where the saved record is empty and Workroom's setting and script
+are unedited, it removes the setting. That record can also mean a repair lost the previous value,
+but the script prints nothing in either case. Nightly and Dev never change the status line.

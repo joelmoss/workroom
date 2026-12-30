@@ -47,8 +47,7 @@ extension CodexBarConnection {
         Defaults[.codexBarFixtureRoot] = root
         Defaults[.codexBarExecutable] = nil
         Defaults[.usageSetupDismissed] = nil
-        Defaults[.nativeUsageDisplayed] = false
-        Defaults[.nativeUsageMigrationChecked] = false
+        Defaults[.nativeUsageMigrationChecked] = !arguments.contains("-WorkroomUsageUpgrade")
         Defaults[.claudeUsageDeclined] = false
         // A fresh preview root is a first-time setup, so neither footer has been opted into yet.
         // Other fixture launches persist the opt-ins they seed (`applyFixtureDefaults`), and the

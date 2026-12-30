@@ -36,7 +36,7 @@ final class TabGroupingSetting {
 
   /// Whether this app has run on this Mac before: it left a preference that every run that got as
   /// far as a window, or the end of the old welcome wizard, wrote.
-  private nonisolated static func hasRunBefore(_ defaults: UserDefaults) -> Bool {
+  nonisolated static func hasRunBefore(_ defaults: UserDefaults) -> Bool {
     defaults.bool(forKey: finishedWizardKey)
       || defaults.string(forKey: Defaults.Keys.lastSeenVersion.name) != nil
       || defaults.string(forKey: Defaults.Keys.mainWindowFrame.name)?.isEmpty == false
