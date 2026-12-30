@@ -12,7 +12,7 @@ import XCTest
 @MainActor
 final class OffMainPreferenceChangeTests: XCTestCase {
   private static let keys: [Defaults._AnyKey] = [
-    .agentsLab, .glassOpacity, .themeFavouritesOnly, .usageInPaneFooter, .dashboardPaneLinks,
+    .agentsLab, .glassOpacity, .themeFavouritesOnly, .usageInPaneFooter, .usageInWindowFooter,
   ]
   private var saved: [String: Any] = [:]
 
@@ -76,7 +76,7 @@ final class OffMainPreferenceChangeTests: XCTestCase {
   }
 
   func testTheDashboardIsReadWhenAFooterIsTurnedOn() async throws {
-    Defaults[.usageInPaneFooter] = false
+    Defaults[.usageInWindowFooter] = false
     var enabled = false
     var reads = 0
     let monitor = CodingAgentUsageMonitor(
@@ -87,11 +87,7 @@ final class OffMainPreferenceChangeTests: XCTestCase {
       pollingEnabled: { enabled })
     monitor.setDashboardWindow(UUID(), visible: true)
     enabled = true
-    // Any change of the links reaches their observer, which only re-checks directories.
-    await offMain { UserDefaults.app.set("changed", forKey: "dashboardPaneLinks") }
-    XCTAssertEqual(reads, 0)
-
-    await offMain { Defaults[.usageInPaneFooter] = true }
+    await offMain { Defaults[.usageInWindowFooter] = true }
     try await waitFor { reads == 1 }
   }
 }

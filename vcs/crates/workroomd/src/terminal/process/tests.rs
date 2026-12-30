@@ -136,7 +136,7 @@ fn reads_a_childs_claude_profile() {
             std::thread::sleep(std::time::Duration::from_millis(20));
             false
         });
-        let profile = (claude_profile(pid), codex_profile(pid));
+        let profile = claude_profile(pid);
         assert!(
             child.try_wait().expect("poll the profile probe").is_none(),
             "the profile probe exited before its environment was read: `--exact {probe}` ran no test"
@@ -150,53 +150,29 @@ fn reads_a_childs_claude_profile() {
         profile
     };
 
-    let alternate = std::env::var("HOME").expect("HOME") + "/other";
-    assert_eq!(
-        profile_of(&|c| {
-            c.env_remove("HOME").env("CODEX_HOME", "");
-        })
-        .1,
-        Some("".into())
-    );
-    for codex_home in [None, Some("")] {
-        assert_eq!(
-            profile_of(&|c| {
-                c.env("HOME", &alternate)
-                    .env_remove("CLAUDE_CONFIG_DIR")
-                    .env_remove("CODEX_HOME");
-                if let Some(home) = codex_home {
-                    c.env("CODEX_HOME", home);
-                }
-            }),
-            (Some("".into()), None)
-        );
-    }
     assert_eq!(
         profile_of(&|c| {
             c.env(
                 "CLAUDE_CONFIG_DIR",
                 "/Users/u/.claude-swap-backup/sessions/2-u_example.com",
-            )
-            .env("CODEX_HOME", "/Users/u/.codex");
-        }),
-        (
-            Some("/Users/u/.claude-swap-backup/sessions/2-u_example.com".into()),
-            Some("/Users/u/.codex".into())
-        )
+            );
+        })
+        .as_deref(),
+        Some("/Users/u/.claude-swap-backup/sessions/2-u_example.com")
     );
     assert_eq!(
         profile_of(&|c| {
-            c.env("CLAUDE_CONFIG_DIR", "").env_remove("CODEX_HOME");
-        }),
-        (Some("".into()), Some("".into()))
+            c.env("CLAUDE_CONFIG_DIR", "");
+        })
+        .as_deref(),
+        Some("")
     );
     assert_eq!(
         profile_of(&|c| {
-            c.env("HOME", &alternate)
-                .env_remove("CLAUDE_CONFIG_DIR")
-                .env("CODEX_HOME", "/work");
-        }),
-        (Some("".into()), Some("/work".into()))
+            c.env_remove("CLAUDE_CONFIG_DIR");
+        })
+        .as_deref(),
+        Some("")
     );
 }
 
@@ -233,7 +209,6 @@ fn environment_lookup_matches_the_whole_key_only() {
 #[test]
 fn rejects_invalid_pids() {
     assert_eq!(claude_profile(0), None);
-    assert_eq!(codex_profile(0), None);
     assert_eq!(executable_name(0), None);
     assert_eq!(executable_name(-1), None);
     assert_eq!(working_directory(0), None);

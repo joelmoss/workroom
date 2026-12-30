@@ -211,19 +211,11 @@ struct TerminalStatusBarModel: Equatable {
   struct Usage: Equatable {
     let backend: CodingAgent
     let claudeProfile: PaneClaudeProfile?
-    var dashboardProfile: DashboardProfile?
-    let codexRun: CodexRun
 
     static func running(in state: TerminalState?, target: TerminalTarget) -> Self? {
-      guard let state, let backend = state.activeCodingAgentBackend else { return nil }
-      let remote = target.isRemoteWorkroom
-      let profile = DashboardProfile(
-        backend: backend, claudeProfile: state.claudeProfile, codexHome: state.codexHome,
-        remote: remote)
-      guard !remote else { return nil }
-      return .init(
-        backend: backend, claudeProfile: state.claudeProfile, dashboardProfile: profile,
-        codexRun: state.codexRun)
+      guard !target.isRemoteWorkroom, let state, let backend = state.activeCodingAgentBackend
+      else { return nil }
+      return .init(backend: backend, claudeProfile: state.claudeProfile)
     }
   }
 

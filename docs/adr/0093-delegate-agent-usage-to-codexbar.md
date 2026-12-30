@@ -74,3 +74,12 @@ account's name and its email's domain, and saves only a one-way hash of the emai
 label, order and visibility choices. CodexBar's command doesn't return the names users give Codex
 accounts in the app. We will ask for that upstream rather than read CodexBar's private
 configuration.
+
+**Amended 2026-12-29 (owner, WORK-493).** With CodexBar, usage shows only in the window footer.
+Workroom no longer links profiles to accounts, shows usage in terminal footers or reads
+`auth.json`. This replaces the WORK-518 amendment, and the parts above about associating a pane
+with an account. Only a linked Codex folder could ever have a terminal meter. Claude, Pi, Oh My Pi
+and OpenCode terminals had none, because nothing reliable says which account they use. Even for
+Codex, keeping the match correct through sign-ins, restarts and reattached terminals took more
+code than one agent's meter was worth. Stable's native terminal meter stays until the cutover, when
+Codex as well as Claude usage leaves the terminal footer. The upgrade notice must say so.

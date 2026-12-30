@@ -1,5 +1,4 @@
 import AppKit
-import Defaults
 import WorkroomDomain
 import WorkroomVCS
 import WorkroomWire
@@ -84,63 +83,27 @@ final class SessionRestoreTests: XCTestCase {
     let descriptor = SessionDescriptor(
       identifier: SessionIdentifier(id), shellProcessID: 1, ttyDevice: 0,
       workingDirectory: "/", isAttached: false,
-      metadata: [.init(key: "command", value: "codex"), .init(key: "codex_profile", value: "/old")])
+      metadata: [
+        .init(key: "command", value: "claude"), .init(key: "claude_profile", value: "/old"),
+      ])
     await sessions.materializeLivePersistentSessions(reattaches: Self.every) { [descriptor] }
-    XCTAssertEqual(sessions.tab(tab.id, for: target)?.terminal?.codexHome, "/old")
+    XCTAssertEqual(
+      sessions.tab(tab.id, for: target)?.terminal?.claudeProfile, .reported("/old"))
     view.recordLaunch(startedPersistent: false)
-    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.codexHome)
+    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.claudeProfile)
     await sessions.materializeLivePersistentSessions(reattaches: Self.every) { [descriptor] }
-    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.codexHome)
+    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.claudeProfile)
     XCTAssertEqual(sessions.tab(tab.id, for: target)?.terminal?.sessionID, id)
   }
 
-  /// The daemon replays the running program's title on attach, which can beat launch recovery.
-  func testRestoredCodexKeepsItsSavedLoginWhenItsTitleArrivesBeforeRecovery() async throws {
-    let original = Defaults[.codexSessionLogins]
-    defer { Defaults[.codexSessionLogins] = original }
-    let auth = Data(#"{"tokens":{"account_id":"a","login_owner_id":"1"}}"#.utf8)
-    let started = try XCTUnwrap(CodexLogin(auth))
-    let noted = UUID()
-    let unseen = UUID()
-    Defaults[.codexSessionLogins][noted] = started
-    for (id, expected) in [(noted, started), (unseen, nil)] {
-      var saved = terminal("a", title: "Terminal 1")
-      saved.terminal?.sessionID = id.uuidString
-      let sessions = makeIsolatedPanes()
-      sessions.restore(TargetSession(targetID: target.id.encoded, tabs: [saved]), for: target)
-      let tab = try XCTUnwrap(sessions.tabs(for: target).first)
-      let view = try XCTUnwrap(sessions.surface(tab))
-      view.foregroundForTesting = ("codex", "/work")
-      view.handleTitleChange("codex: thinking")
-      await sessions.liveProgramRead(forTab: tab.id)
-      let descriptor = SessionDescriptor(
-        identifier: SessionIdentifier(id), shellProcessID: 1, ttyDevice: 0,
-        workingDirectory: "/", isAttached: false,
-        metadata: [
-          .init(key: "command", value: "codex"), .init(key: "codex_profile", value: "/work"),
-        ])
-      await sessions.materializeLivePersistentSessions(reattaches: Self.every) { [descriptor] }
-      let state = try XCTUnwrap(sessions.tab(tab.id, for: target)?.terminal)
-      XCTAssertEqual(state.sessionID, id)
-      XCTAssertEqual(state.codexHome, "/work")
-      XCTAssertTrue(state.reattached)
-      XCTAssertEqual(state.codexLogin, expected)
-      XCTAssertEqual(Defaults[.codexSessionLogins][id], expected)
-
-      // At the prompt no older command is left, so the next one counts as new.
-      view.handleCommandFinished(rawExitCode: 0)
-      XCTAssertEqual(sessions.tab(tab.id, for: target)?.terminal?.reattached, false)
-    }
-  }
-
-  func testRestoredCodexPanesKeepIndependentHomesUntilTheirCommandsEnd() async throws {
+  func testRestoredClaudePanesKeepIndependentProfilesUntilTheirCommandsEnd() async throws {
     let sessions = makeSessions()
     sessions.makeView = { _, cwd, _ in
       GhosttySurfaceView(workingDirectory: cwd, spawnsSurface: false)
     }
-    let homes: [String?] = ["", "/Users/me/.codex", "/work", nil]
+    let profiles: [String?] = ["", "/Users/me/.claude", "/work", nil]
     var descriptors: [SessionDescriptor] = []
-    for home in homes {
+    for profile in profiles {
       let id = UUID()
       let tab = sessions.addTab(for: target)
       var state = try XCTUnwrap(tab.terminal)
@@ -149,10 +112,10 @@ final class SessionRestoreTests: XCTestCase {
       changed.content = .terminal(state)
       sessions.replace(changed, for: target)
       var metadata = [
-        SessionEnvironmentEntry(key: "command", value: "codex"),
-        SessionEnvironmentEntry(key: "claude_profile", value: "/wrong"),
+        SessionEnvironmentEntry(key: "command", value: "claude"),
+        SessionEnvironmentEntry(key: "codex_profile", value: "/wrong"),
       ]
-      if let home { metadata.append(.init(key: "codex_profile", value: home)) }
+      if let profile { metadata.append(.init(key: "claude_profile", value: profile)) }
       descriptors.append(
         SessionDescriptor(
           identifier: SessionIdentifier(id), shellProcessID: 1, ttyDevice: 0,
@@ -164,10 +127,10 @@ final class SessionRestoreTests: XCTestCase {
         descriptors.firstIndex { $0.identifier.uuid == tab.terminal?.sessionID })
       let usage = try XCTUnwrap(
         TerminalStatusBarModel.Usage.running(in: tab.terminal, target: target))
-      XCTAssertEqual(usage.dashboardProfile?.directory, homes[index])
-      XCTAssertNil(usage.claudeProfile)
+      XCTAssertEqual(
+        usage.claudeProfile, profiles[index].map(PaneClaudeProfile.reported) ?? .notReported)
       sessions.surface(tab)?.handleCommandFinished(rawExitCode: 0)
-      XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.codexHome)
+      XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.claudeProfile)
     }
   }
 

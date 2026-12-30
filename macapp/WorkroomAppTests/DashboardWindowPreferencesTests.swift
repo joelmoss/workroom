@@ -190,7 +190,7 @@ final class DashboardWindowPreferencesTests: XCTestCase {
     func spoken(_ section: DashboardFooter.Section) throws -> String {
       let entry = try XCTUnwrap(section.entries.first)
       return section.group.spoken(
-        entry, now: .now, showUsed: true, loading: false, highlighted: false)
+        entry, now: .now, showUsed: true, loading: false)
     }
     let layout = choices.window(raw).layout(showing: 1)
     let inline = try spoken(XCTUnwrap(layout.inline.first))

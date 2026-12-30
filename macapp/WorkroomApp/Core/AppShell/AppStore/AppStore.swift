@@ -2221,7 +2221,6 @@ final class AppStore: ObservableObject {
           // workroom has a terminal (and thus a tab), don't race the pane's first appearance.
           let target = workroom.target(inProject: project.path)
           terminals.ensureTab(for: target)
-          UITestFixture.seedDashboardProfiles(in: terminals, target: target)
           let firstSurface = terminals.surface(terminals.tabs(for: target).first)
           if let title = UITestFixture.usageCodingAgentTitle {
             firstSurface?.handleTitleChange(title)

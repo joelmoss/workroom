@@ -9,18 +9,15 @@ struct DashboardMeterPresentation {
   let now: Date
   let showUsed: Bool
   let loading: Bool
-  var focusedID: DashboardFooter.Entry.ID?
 
   func spoken(_ entry: DashboardFooter.Entry, in group: DashboardFooter.Group) -> String {
-    group.spoken(
-      entry, now: now, showUsed: showUsed, loading: loading, highlighted: entry.id == focusedID)
+    group.spoken(entry, now: now, showUsed: showUsed, loading: loading)
   }
 }
 
 struct DashboardUsageRow: View {
   let footer: DashboardFooter?
   let loading: Bool
-  var focusedID: DashboardFooter.Entry.ID?
   @EnvironmentObject private var usage: CodingAgentUsageMonitor
 
   var body: some View {
@@ -54,7 +51,7 @@ struct DashboardUsageRow: View {
   ) -> some View {
     let layout = footer.layout(showing: count)
     let presentation = DashboardMeterPresentation(
-      now: now, showUsed: footer.showUsed, loading: loading, focusedID: focusedID)
+      now: now, showUsed: footer.showUsed, loading: loading)
     return HStack(spacing: Spacing.xxl) {
       ForEach(layout.inline) { section in
         let group = section.group
@@ -134,7 +131,6 @@ private struct DashboardOverflow: View {
 
   private func title(for entry: DashboardFooter.Entry, in group: DashboardFooter.Group) -> String {
     var parts = [group.name(for: entry)]
-    if entry.id == presentation.focusedID { parts.append("Focused pane") }
     if entry.meterWarning(at: presentation.now) != nil { parts.append("⚠︎") }
     for window in entry.windows.prefix(2) {
       let value = window.valueText(at: presentation.now, showUsed: presentation.showUsed)
@@ -149,7 +145,6 @@ struct DashboardMeter: View {
   let entry: DashboardFooter.Entry
   let presentation: DashboardMeterPresentation
   let width: CGFloat
-  var inPane = false
   @EnvironmentObject private var usage: CodingAgentUsageMonitor
   @State private var open = false
   @FocusState private var focused: Bool
@@ -178,13 +173,6 @@ struct DashboardMeter: View {
       }
     }
     .buttonStyle(StatusBarSegmentButtonStyle())
-    .background {
-      if entry.id == presentation.focusedID {
-        RoundedRectangle(cornerRadius: 4)
-          .strokeBorder(tokens.accent, lineWidth: 1)
-          .padding(-3)
-      }
-    }
     .focused($focused)
     .focusEffectDisabled()
     .overlay {
@@ -198,7 +186,7 @@ struct DashboardMeter: View {
     .help(spoken)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(spoken)
-    .accessibilityIdentifier(inPane ? "dashboard.paneMeter" : "terminal.statusBar.codingAgentUsage")
+    .accessibilityIdentifier("terminal.statusBar.codingAgentUsage")
     .popover(isPresented: $open, arrowEdge: .bottom) {
       DashboardAccountDetails(
         name: group.name(for: entry), entry: entry, showUsed: showUsed,

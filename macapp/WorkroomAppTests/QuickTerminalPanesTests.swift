@@ -76,16 +76,11 @@ final class QuickTerminalPanesTests: XCTestCase {
   func testMissingQuickTerminalPIDNeverOffersADefaultProfile() async throws {
     let sessions = makeSessions()
     let tab = sessions.addTab(for: target)
-    let view = try XCTUnwrap(sessions.surface(tab))
-    for agent in ["claude", "codex"] {
-      view.handleTitleChange(agent)
-      await sessions.liveProgramRead(forTab: tab.id)
-      let usage = try XCTUnwrap(
-        TerminalStatusBarModel.Usage.running(in: state(tab.id, in: sessions), target: target))
-      XCTAssertNil(usage.dashboardProfile)
-      if agent == "claude" { XCTAssertEqual(usage.claudeProfile, .notReported) }
-      view.handleCommandFinished(rawExitCode: 0)
-    }
+    try XCTUnwrap(sessions.surface(tab)).handleTitleChange("claude")
+    await sessions.liveProgramRead(forTab: tab.id)
+    let usage = try XCTUnwrap(
+      TerminalStatusBarModel.Usage.running(in: state(tab.id, in: sessions), target: target))
+    XCTAssertEqual(usage.claudeProfile, .notReported)
   }
 
   func testSessionlessQuickTerminalUsesTheProcessAfterTheShellForks() async throws {
@@ -94,19 +89,19 @@ final class QuickTerminalPanesTests: XCTestCase {
     let view = try XCTUnwrap(sessions.surface(tab))
     XCTAssertNil(state(tab.id, in: sessions)?.sessionID)
     view.foregroundProcessNameForTesting = "zsh"
-    view.handleTitleChange("codex")
-    XCTAssertNil(state(tab.id, in: sessions)?.codexHome, "a title alone names no account")
-    view.foregroundForTesting = ("codex", "/work")
+    view.handleTitleChange("claude")
+    XCTAssertNil(state(tab.id, in: sessions)?.claudeProfile, "a title alone names no account")
+    view.foregroundForTesting = ("claude", "/work")
     await sessions.liveProgramRead(forTab: tab.id)
     let usage = TerminalStatusBarModel.Usage.running(
       in: state(tab.id, in: sessions), target: target)
-    XCTAssertEqual(usage?.dashboardProfile?.directory, "/work")
+    XCTAssertEqual(usage?.claudeProfile, .reported("/work"))
     view.handleCommandFinished(rawExitCode: 0)
-    XCTAssertNil(state(tab.id, in: sessions)?.codexHome)
-    view.handleTitleChange("claude")
-    view.foregroundForTesting = ("claude", "")
+    XCTAssertNil(state(tab.id, in: sessions)?.claudeProfile)
+    view.handleTitleChange("codex")
+    view.foregroundForTesting = ("codex", nil)
     await sessions.liveProgramRead(forTab: tab.id)
-    XCTAssertEqual(state(tab.id, in: sessions)?.claudeProfile, .reported(""))
-    XCTAssertNil(state(tab.id, in: sessions)?.codexHome)
+    XCTAssertEqual(state(tab.id, in: sessions)?.activeCodingAgentBackend, .codex)
+    XCTAssertNil(state(tab.id, in: sessions)?.claudeProfile)
   }
 }

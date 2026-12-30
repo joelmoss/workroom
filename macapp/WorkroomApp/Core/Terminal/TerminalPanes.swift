@@ -739,30 +739,13 @@ struct TerminalState {
   /// fallback for multiplexed sessions). Providers repaint OSC titles while they run, so this is
   /// deliberately latched until `command_finished` instead of being derived from `liveTitle`.
   var activeCodingAgentBackend: CodingAgent?
-  /// A local foreground agent's profile. An empty value means unset, nil means unknown.
+  /// A local foreground Claude's profile. An empty value means unset, nil means unknown.
   var claudeProfile: PaneClaudeProfile?
-  var codexHome: String?
-  /// The login `codexLoginHome` held when this command started (`PaneLiveState.readCodexLogin`).
-  var codexLogin: CodexLogin?
-  /// The folder that login was asked of, so it is asked once per command.
-  var codexLoginHome: String?
-  /// The pane joined a session whose current command may have started before the app saw it.
-  var reattached = false
-  private let paneID = UUID()
-
-  var codexRun: CodexRun { CodexRun(pane: sessionID ?? paneID, login: codexLogin) }
-
-  mutating func clearCodexLogin() {
-    codexLogin = nil
-    codexLoginHome = nil
-  }
 
   mutating func clearForeground() {
     commandFinishGeneration += 1
     activeCodingAgentBackend = nil
     claudeProfile = nil
-    codexHome = nil
-    clearCodexLogin()
     activeTool = nil
     liveTitle = nil
     foregroundProgram = nil
@@ -770,13 +753,8 @@ struct TerminalState {
 
   mutating func confirmAgent(_ backend: CodingAgent, profile: String?) {
     activeCodingAgentBackend = backend
-    claudeProfile = nil
-    codexHome = nil
-    switch backend {
-    case .codex: codexHome = profile
-    case .claude: claudeProfile = profile.map(PaneClaudeProfile.reported) ?? .notReported
-    case .pi, .omp: break
-    }
+    claudeProfile =
+      backend == .claude ? profile.map(PaneClaudeProfile.reported) ?? .notReported : nil
   }
   /// Reject recovery metadata if the command ended while the helper query was in flight.
   var commandFinishGeneration = 0
@@ -3545,8 +3523,6 @@ final class TerminalPanes {
     // A restored tab's record, which its session's daemon replaces once it says what it holds,
     // and which outlives a session that has gone (#824).
     state.resume = sessionID == nil ? nil : resume
-    // Its title can arrive before anything else says that its command may be an older one.
-    state.reattached = sessionID != nil
     let metadata = target.sessionMetadata(title: state.sessionLabel)
     if let host = target.remoteHost, let assignedSessionID {
       // `cwd` is a path on the host here: the target's, or a split's anchor pane's.
@@ -3955,10 +3931,6 @@ final class TerminalPanes {
         let resumes =
           state.resume != nil && !state.launch.isRunSession && sessionService.programResumeIsOn()
         guard descriptor != nil || resumes else { continue }
-        // At its prompt when listed, so any command since then is one the app saw start.
-        if PaneLiveState.program(from: descriptor) == TerminalState.shellName, state.reattached {
-          mutateTerminalState(tab.id, target: target) { $0.reattached = false }
-        }
         // The local PTY belongs to the attach helper, so foreground-process recognition cannot
         // see the agent after a restart. Recover it from the helper's live command metadata;
         // screen repaint alone need not replay the shell's original command title.
@@ -3973,12 +3945,7 @@ final class TerminalPanes {
           let profile = PaneLiveState.profile(from: descriptor, command: command)
           mutateTerminalState(tab.id, target: target) {
             $0.confirmAgent(backend, profile: profile)
-            $0.reattached = true
             if $0.liveTitle == nil { $0.liveTitle = command }
-          }
-          if !sessionService.isRemote(sessionID) {
-            liveState.readCodexLogin(forTab: tabID, target: target)
-            CodingAgentUsageMonitor.confirmedLocalProfile(backend, directory: profile)
           }
         }
         guard let view = surface(of: tab.id), view.surface == nil else { continue }

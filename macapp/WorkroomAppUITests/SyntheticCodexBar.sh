@@ -72,27 +72,6 @@ EOF
 EOF
     exit
     ;;
-  profiles|codex-profiles|associations|changed|missing)
-    provider=claude
-    name=Claude
-    selected=claude-swap:1
-    if [ "$WR_DASHBOARD_FIXTURE" = codex-profiles ]; then
-      provider=codex
-      name=Codex
-      selected=codex-managed:1
-    fi
-    /bin/cat <<EOF
-{"schemaVersion":1,"generatedAt":"$now","host":{},"providers":[
-  {"id":"$provider","name":"$name","enabled":true,"accounts":[
-    {"id":"fixture:blue","active":false,"label":"same@example.org","updatedAt":"$now",
-     "windows":[{"kind":"session","usedPercent":17,"resetAt":"$session"}]},
-    {"id":"fixture:green","active":false,"label":"same@example.org","updatedAt":"$now",
-     "windows":[{"kind":"session","usedPercent":58,"resetAt":"$session"}]},
-    {"id":"$selected","active":true,"label":"same@example.org",
-     "windows":[{"kind":"session","usedPercent":99,"resetAt":"$session"}]}]}]}
-EOF
-    exit
-    ;;
   empty)
     echo "{\"schemaVersion\":1,\"generatedAt\":\"$now\",\"host\":{},\"providers\":[]}"
     exit

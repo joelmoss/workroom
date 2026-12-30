@@ -29,6 +29,15 @@ struct WindowFooter: View {
     }
   }
 
+  @ViewBuilder private var dashboardUsage: some View {
+    let inventory = usage.dashboardFooter
+    let visible = inventory.map(DashboardWindowStore.shared.preferences.window)
+    // Hiding every account is a valid choice, not an empty CodexBar inventory.
+    if visible?.groups.isEmpty != true || inventory?.groups.isEmpty == true {
+      DashboardUsageRow(footer: visible, loading: usage.isPolling)
+    }
+  }
+
   private func bar(_ connection: CodexBarConnection?) -> some View {
     let showsUsage = usage.showsWindowUsage(savedVisibility)
     return HStack(spacing: 20) {
@@ -39,7 +48,7 @@ struct WindowFooter: View {
         }
       } else if showsUsage {
         if usage.usesDashboard {
-          DashboardWindowUsage(footer: usage.dashboardFooter, loading: usage.isPolling)
+          dashboardUsage
             .layoutPriority(1)
         } else {
           CodingAgentUsageRow()

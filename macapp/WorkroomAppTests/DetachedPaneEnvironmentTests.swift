@@ -268,7 +268,7 @@ final class DetachedPaneEnvironmentTests: XCTestCase {
     "WorkroomMenuAdapter",
     // The sidebar and activity bar.
     "ProjectSidebar", "SidebarProjectsList", "RowRunButton", "RowRunToggle", "ActivityBar",
-    "ActivityBarAppearanceControls", "NotificationsBarButton", "DashboardWindowUsage",
+    "ActivityBarAppearanceControls", "NotificationsBarButton",
     // The sidebar's row adapters, terminal subtrees and row menus.
     "SidebarProjectRowAdapter", "SidebarRootRowAdapter", "SidebarWorkroomRowAdapter",
     "SidebarTerminalRowAdapter", "SidebarTerminalSubtree", "SidebarProjectMenu", "SidebarRunMenu",

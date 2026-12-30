@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// A display-only projection of dashboard readings. An incomplete inventory never changes
-/// saved associations. Never use opaque IDs as labels, show raw diagnostics or keep an email.
+/// A display-only projection of dashboard readings. Never use opaque IDs as labels, show raw
+/// diagnostics or keep an email.
 struct DashboardFooter: Sendable {
   private static let maximumAge: TimeInterval = 24 * 3600
 
@@ -25,11 +25,10 @@ struct DashboardFooter: Sendable {
     }
 
     func spoken(
-      _ entry: Entry, now: Date, showUsed: Bool, loading: Bool, highlighted: Bool
+      _ entry: Entry, now: Date, showUsed: Bool, loading: Bool
     ) -> String {
       var parts =
         entries.count == 1 ? ["\(name) quota", entry.label] : ["\(name(for: entry)) quota"]
-      if highlighted { parts.append("Focused pane") }
       if loading { parts.append("Checking usage…") }
       if let warning = entry.warning(at: now) { parts.append(warning) }
       if let warning = entry.providerWarning { parts.append(warning) }
@@ -49,8 +48,6 @@ struct DashboardFooter: Sendable {
 
     let id: ID
     let snapshotID = UUID()
-    /// Retained rows stay visible in the window but cannot follow a profile across login changes.
-    var invalidatedProfiles: Set<DashboardProfile> = []
     var number: Int?
     var windowLabel: String?
     var compactLabel: String?
@@ -248,15 +245,12 @@ struct DashboardFooter: Sendable {
 
   let showUsed: Bool
   var groups: [Group]
-  var profileEvidence: [DashboardProfile: DashboardProfile.Evidence] = [:]
-  private(set) var linkableIDs: Set<Entry.ID>
   private(set) var partial: Bool
   /// Providers whose list in this snapshot names every account CodexBar has.
   private let completeProviders: Set<String>
   private(set) var recovery: String?
 
   init(_ dashboard: CodexBarDashboard) {
-    linkableIDs = dashboard.linkableIDs
     let used = dashboard.host.usageBarsShowUsed ?? true
     showUsed = used
     var incomplete = dashboard.hasMalformedProviders
@@ -325,17 +319,11 @@ struct DashboardFooter: Sendable {
   mutating func retainReadings(
     from previous: Self?, scope: DashboardSource.Scope, failed: Bool, stableIDs: Set<Entry.ID>
   ) {
-    let priorLinks = previous?.linkableIDs ?? []
     let reported = Set(groups.flatMap(\.entries).map(\.id))
     let complete = scope == .all && !failed ? completeProviders : []
     func removed(_ id: Entry.ID) -> Bool {
       id.account != nil && complete.contains(id.provider) && !reported.contains(id)
     }
-    linkableIDs = linkableIDs.filter { scope.contains(.entry($0)) }
-      .union(
-        priorLinks.filter {
-          !scope.contains(.entry($0)) || (!reported.contains($0) && !removed($0))
-        })
     var merged = previous?.groups ?? []
     for group in merged.indices {
       // A reused slot may already belong to a different login. Neither a missing row nor an
@@ -343,8 +331,7 @@ struct DashboardFooter: Sendable {
       merged[group].entries.removeAll { entry in
         guard scope.contains(.entry(entry.id)) else { return false }
         if removed(entry.id) || entry.id.account?.hasPrefix("claude-swap:") == true { return true }
-        return !entry.id.isManagedCodex && !linkableIDs.contains(entry.id)
-          && !stableIDs.contains(entry.id)
+        return !entry.id.isManagedCodex && !stableIDs.contains(entry.id)
       }
       for row in merged[group].entries.indices {
         var old = merged[group].entries[row]
@@ -371,7 +358,6 @@ struct DashboardFooter: Sendable {
           if entry.failed {
             entries[row].failed = true
             guard entries[row].windows.isEmpty else { continue }
-            entry.invalidatedProfiles = entries[row].invalidatedProfiles
           } else if let measured = entries[row].measuredAt, !entries[row].windows.isEmpty,
             (entry.measuredAt ?? .distantPast) < measured
           {

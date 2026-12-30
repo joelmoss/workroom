@@ -104,23 +104,28 @@ struct CodexBarMigrationNotice: View {
     if terminalOnly {
       if connection.installation != nil {
         return
-          "Claude usage is only available in the window footer. Turn it on to see usage for all visible accounts."
+          "Terminal footers no longer show usage. Turn on the window footer to see all your visible accounts."
       }
       return
-        "Claude usage needs CodexBar and the window footer. Turn on the window footer after setup."
+        "Terminal footers no longer show usage. Set up CodexBar, then turn on the window footer."
     }
-    return switch connection.discovery {
-    case .found:
-      "CodexBar is connected. Your footer settings haven’t changed."
-    case .missing:
-      "Install the CodexBar app or CLI to see your meters again. Your footer settings haven’t changed."
-    case .outdated:
-      "Update CodexBar to see your meters again. Your footer settings haven’t changed."
-    case .untrusted, .probeFailed:
-      "Check your CodexBar installation to see your meters again. Your footer settings haven’t changed."
-    case nil, .cancelled:
-      "Checking for CodexBar… Your footer settings haven’t changed."
-    }
+    let change =
+      paneUsage
+      ? "Usage now shows only in the window footer." : "Your footer settings haven’t changed."
+    let status =
+      switch connection.discovery {
+      case .found:
+        "CodexBar is connected."
+      case .missing:
+        "Install the CodexBar app or CLI to see your meters again."
+      case .outdated:
+        "Update CodexBar to see your meters again."
+      case .untrusted, .probeFailed:
+        "Check your CodexBar installation to see your meters again."
+      case nil, .cancelled:
+        "Checking for CodexBar…"
+      }
+    return "\(status) \(change)"
   }
 
   var body: some View {

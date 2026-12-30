@@ -206,7 +206,7 @@ See [Coding agents](coding-agents.md#diagnose-a-failed-command).
 | Setting | What it does |
 | --- | --- |
 | **Show in the window footer** | Shows every coding agent's usage in the footer of the window. On by default. |
-| **Show in the pane footer** | Shows usage at the bottom of the terminal while a coding agent runs there. Off by default. In Nightly, this is called **Show in the terminal footer**. |
+| **Show in the pane footer** | In Stable, shows usage at the bottom of the terminal while a coding agent runs there. Off by default. Nightly shows usage only in the window footer. |
 | **CodexBar** | Nightly only. Finds CodexBar 0.87.0 or newer, which Nightly uses for all usage readings, with **Get CodexBar for free**, **Locate CodexBar…** and **Check Again**. Stable reads usage itself. |
 | **Claude usage ▸ Enable…** | In Stable, turns on Claude status-line readings after you chose **Don’t Ask Again** on the footer’s **Enable usage…** prompt. Nightly leaves your Claude status line alone and reads usage from CodexBar. |
 

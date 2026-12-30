@@ -558,8 +558,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   }
 
   @Published private(set) var usesDashboard: Bool
-  @Published private var dashboardReadings = DashboardPaneReadings()
-  var dashboardFooter: DashboardFooter? { dashboardReadings.footer }
+  @Published private(set) var dashboardFooter: DashboardFooter?
   @Published private(set) var dashboardLastCheck: DashboardSource.Check?
   private var dashboardSource: DashboardSource?
   private var dashboardConnection: CodexBarConnection?
@@ -567,10 +566,6 @@ final class CodingAgentUsageMonitor: ObservableObject {
   private var dashboardSchedule = DashboardSchedule()
   private var dashboardAlarm: AnyCancellable?
   private var dashboardResume: AnyCancellable?
-  private var dashboardLinksObservation: Defaults.Observation?
-  private let dashboardHome: URL?
-  private var checkingDirectories = false
-  private var recheckDirectories = false
   private var pendingDashboard: DashboardSource.Pending?
   @Published private var dashboardReads = 0
   private var waitingForDashboardCapacity = false
@@ -652,7 +647,8 @@ final class CodingAgentUsageMonitor: ObservableObject {
 
   private func pollingEnabled() -> Bool {
     if let pollingOverride { return pollingOverride() }
-    return showsWindowUsage(Defaults[.usageInWindowFooter]) || Defaults[.usageInPaneFooter]
+    return showsWindowUsage(Defaults[.usageInWindowFooter])
+      || (!usesDashboard && Defaults[.usageInPaneFooter])
   }
   private var pollTask: Task<Void, Never>?
   // `nonisolated(unsafe)` for the same reason as `debounce`: invalidated only in `deinit`.
@@ -690,10 +686,8 @@ final class CodingAgentUsageMonitor: ObservableObject {
     initialPollDelay: TimeInterval = 1,
     dashboardExecutable: URL? = nil,
     dashboardSource: DashboardSource? = nil,
-    dashboardHome: URL? = nil,
     pollingEnabled: (@MainActor () -> Bool)? = nil
   ) {
-    self.dashboardHome = dashboardHome
     self.bridge = bridge
     self.codexSessionsURL = codexSessionsURL
     self.claudeCacheURL = claudeCacheURL
@@ -708,18 +702,11 @@ final class CodingAgentUsageMonitor: ObservableObject {
       precondition(dashboardExecutable == nil)
       self.dashboardSource = dashboardSource
       if startAutomatically {
-        dashboardLinksObservation = Defaults.observe(.dashboardPaneLinks, options: []) {
-          @Sendable [weak self] _ in
-          Task { @MainActor in await self?.checkDashboardDirectories() }
-        }
-        Task { [weak self] in await self?.checkDashboardDirectories() }
         dashboardResume = DashboardSource.observeResume { [weak self] in
           self?.refreshDashboardIfDue()
-          Task { [weak self] in await self?.checkDashboardDirectories() }
         }
-        settingsObservation = Defaults.observe(
-          keys: .usageInWindowFooter, .usageInPaneFooter, options: []
-        ) { @Sendable [weak self] in
+        settingsObservation = Defaults.observe(.usageInWindowFooter, options: []) {
+          @Sendable [weak self] _ in
           Task { @MainActor in self?.refreshDashboardIfDue() }
         }
       }
@@ -757,19 +744,13 @@ final class CodingAgentUsageMonitor: ObservableObject {
   }
 
   private func readDashboardOnce(_ executable: URL) {
-    #if DEBUG
-      dashboardReadings = UITestFixture.dashboardAssociations()
-    #endif
     isPolling = true
-    let generation = dashboardReadings.generation
     pollTask = Task { [weak self] in
       let dashboard = await CodexBarDashboard.readOnce(executable: executable)
       guard let self, !Task.isCancelled else { return }
       self.dashboardVersion = dashboard?.version
       self.oneShotDate = self.now()
-      if let snapshot = dashboard?.snapshot {
-        self.dashboardReadings.accept(DashboardFooter(snapshot), startedAt: generation)
-      }
+      if let snapshot = dashboard?.snapshot { self.dashboardFooter = DashboardFooter(snapshot) }
       self.completedPollCount += 1
       self.pollTask = nil
       self.isPolling = false
@@ -784,7 +765,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
         readDashboardOnce(fixture)
       } else {
         cancelDashboardRead()
-        dashboardReadings = DashboardPaneReadings()
+        dashboardFooter = nil
         dashboardVersion = nil
         oneShotDate = nil
         usesDashboard = false
@@ -809,69 +790,11 @@ final class CodingAgentUsageMonitor: ObservableObject {
     guard schedulesDashboard else { return }
     cancelDashboardRead()
     dashboardSource = source
-    dashboardReadings = DashboardPaneReadings()
+    dashboardFooter = nil
     dashboardSchedule = DashboardSchedule()
     dashboardVersion = nil
     dashboardLastCheck = nil
     refreshDashboardIfDue()
-  }
-
-  static func confirmedLocalProfile(_ backend: CodingAgent, directory: String?) {
-    guard let directory, let profile = DashboardProfile(local: backend, directory: directory),
-      shared.schedulesDashboard
-    else { return }
-    Task { await shared.checkDashboardDirectories(for: profile) }
-  }
-
-  /// The login a linked local Codex folder holds now. Never read a folder the user hasn't linked.
-  func codexLogin(in directory: String) async -> CodexLogin? {
-    guard schedulesDashboard, dashboardHome != nil || !AppEnvironment.current.isTestProcess,
-      let profile = DashboardProfile(local: .codex, directory: directory)
-    else { return nil }
-    let home = dashboardHome ?? FileManager.default.homeDirectoryForCurrentUser
-    return try? await Defaults[.dashboardPaneLinks].codexLogin(for: profile, home: home)
-  }
-
-  /// Check on each foreground confirmation, even when the reported path hasn't changed. A
-  /// foreground report identifies a directory, so it must not overwrite login evidence.
-  func checkDashboardDirectories(for confirmedProfile: DashboardProfile? = nil) async {
-    // Fixtures, including scheduled dashboards, must opt in with a disposable home.
-    guard schedulesDashboard, dashboardHome != nil || !AppEnvironment.current.isTestProcess else {
-      return
-    }
-    if let confirmedProfile, !Defaults[.dashboardPaneLinks].hasManualLink(confirmedProfile) {
-      return
-    }
-    let home = dashboardHome ?? FileManager.default.homeDirectoryForCurrentUser
-    if checkingDirectories {
-      recheckDirectories = true
-      return
-    }
-    checkingDirectories = true
-    defer { checkingDirectories = false }
-    repeat {
-      recheckDirectories = false
-      let saved = Defaults[.dashboardPaneLinks]
-      guard let checked = try? await saved.checkingDirectories(home: home), checked != saved,
-        Defaults[.dashboardPaneLinks] == saved
-      else { continue }
-      Defaults[.dashboardPaneLinks] = checked
-    } while recheckDirectories
-  }
-
-  /// A verified login change invalidates this pane immediately, even while collection is paused.
-  /// Keep independent accounts in the window and let the normal scheduler request fresh data.
-  func observeDashboardProfile(_ profile: DashboardProfile, evidence: DashboardProfile.Evidence) {
-    guard schedulesDashboard else { return }
-    let generation = dashboardReadings.generation
-    let saved = Defaults[.dashboardPaneLinks]
-    var links = saved
-    dashboardReadings.observe(evidence, for: profile, links: &links)
-    guard dashboardReadings.generation != generation else { return }
-    if links != saved { Defaults[.dashboardPaneLinks] = links }
-    cancelDashboardRead()
-    dashboardSchedule.invalidate(profile, evidence: evidence)
-    requestDashboard(manual: false)
   }
 
   func setDashboardWindow(_ id: UUID, visible: Bool) {
@@ -924,8 +847,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
     }
     let request = DashboardSource.Request(
       mode: source.mode, manual: manual, entry: entry, scope: scope)
-    let pending = DashboardSource.Pending(
-      request: request, started: current, generation: dashboardReadings.generation)
+    let pending = DashboardSource.Pending(request: request, started: current)
     pendingDashboard = pending
     // A task group would wait for an uncooperative poller even after cancelling it. Release the
     // monitor's slot independently; the cancelled task can never publish a late snapshot.
@@ -959,9 +881,7 @@ final class CodingAgentUsageMonitor: ObservableObject {
   private func finishDashboard(
     _ pending: DashboardSource.Pending, result: CodexBarDashboard?, timedOut: Bool
   ) {
-    guard let source = dashboardSource, pendingDashboard?.id == pending.id,
-      pending.generation == dashboardReadings.generation
-    else { return }
+    guard let source = dashboardSource, pendingDashboard?.id == pending.id else { return }
     let request = pending.request
     pendingDashboard = nil
     let outcome: DashboardSource.Check.Outcome
@@ -981,14 +901,12 @@ final class CodingAgentUsageMonitor: ObservableObject {
     let date = now()
     dashboardSchedule.record(request, result: snapshot, footer: footer, source: source, at: date)
     footer?.apply(dashboardSchedule, filtering: source.filtering)
-    if let footer { dashboardReadings.accept(footer, startedAt: pending.generation) }
+    if let footer { dashboardFooter = footer }
     dashboardLastCheck = .init(request: request, date: date, outcome: outcome)
     completedPollCount += 1
     pollTask = nil
     isPolling = false
     requestDashboard(manual: false)
-    // Codex can sign in to another account without starting a new command.
-    Task { [weak self] in await self?.checkDashboardDirectories() }
   }
 
   /// A displayed workroom window starts the app-wide cadence once. Local file readings can load sooner;
