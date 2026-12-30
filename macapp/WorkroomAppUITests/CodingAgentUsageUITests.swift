@@ -172,7 +172,7 @@ final class CodingAgentUsageUITests: XCTestCase {
 
     let report = try copyDiagnostics(in: app)
     for line in [
-      "Connection: Connected", "Source: Synthetic dashboard", "Version: 0.87.0",
+      "Connection: Connected", "Source: Synthetic dashboard", "Version: 0.88.0",
       "Mode: Cached", "Accounts: 1 available, 0 unavailable",
     ] {
       XCTAssertTrue(report.contains(line), report)
@@ -195,8 +195,8 @@ final class CodingAgentUsageUITests: XCTestCase {
     first.click()
     XCTAssertTrue(text("Session 0% used").waitForExistence(timeout: 5), "Zero usage reading")
     for value in [
-      "Daily unknown", "Weekly 33% used", "On pace", "Resets", "redacted@example.org", "Pro",
-      "Saved Codex account", "Usage by model is unavailable", "reading is stale",
+      "Daily unknown", "Weekly 33% used", "On pace", "Resets", "redacted@example.org",
+      "Pro · oauth", "Usage by model is unavailable", "reading is stale",
     ] {
       XCTAssertTrue(text(value).exists, value)
     }
@@ -213,7 +213,7 @@ final class CodingAgentUsageUITests: XCTestCase {
     XCTAssertFalse(text("92%").exists)
     XCTAssertFalse(text("private@example.org").exists)
     let report = try copyDiagnostics(in: app)
-    XCTAssertTrue(report.contains("Version: 0.87.0"))
+    XCTAssertTrue(report.contains("Version: 0.88.0"))
     XCTAssertTrue(report.contains("Mode: One shot"))
     XCTAssertTrue(report.contains("Accounts: 1 available, 1 unavailable"))
     XCTAssertFalse(report.contains("@"))
@@ -247,10 +247,9 @@ final class CodingAgentUsageUITests: XCTestCase {
       identifier: "terminal.statusBar.codingAgentUsage")
     XCTAssertTrue(meters.firstMatch.waitForExistence(timeout: 15), "Missing dashboard meters")
     let expected = [
-      ("Codex Default", "69% remaining"), ("Codex Account 1", "73% remaining"),
-      ("Codex Account 2", "37% remaining"), ("Claude Account 1", "86% remaining"),
-      ("Claude Account 2", "unavailable"), ("Claude Account 3", "58% remaining"),
-      ("Other", "39% remaining"),
+      ("Codex Account 1", "73% remaining"), ("Codex Account 2", "37% remaining"),
+      ("Claude Account 1", "86% remaining"), ("Claude Account 2", "unavailable"),
+      ("Claude Account 3", "58% remaining"), ("Other", "39% remaining"),
     ]
     XCTAssertEqual(meters.count, expected.count)
     var previous: CGFloat = 0
@@ -262,7 +261,7 @@ final class CodingAgentUsageUITests: XCTestCase {
       XCTAssertGreaterThan(meter.frame.minX, previous)
       previous = meter.frame.minX
     }
-    meters.element(boundBy: 1).click()
+    meters.firstMatch.click()
     XCTAssertTrue(
       app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'Session 73% remaining'"))
         .firstMatch.waitForExistence(timeout: 5), "Missing managed Codex session details")
@@ -271,13 +270,13 @@ final class CodingAgentUsageUITests: XCTestCase {
     shot.name = "Grouped dashboard accounts"
     shot.lifetime = .keepAlways
     add(shot)
-    meters.element(boundBy: 1).click()
+    meters.firstMatch.click()
     let window = app.windows.firstMatch
     let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
     edge.click(forDuration: 0.3, thenDragTo: edge.withOffset(CGVector(dx: -900, dy: 0)))
     XCTAssertEqual(meters.count, expected.count)
     XCTAssertTrue(
-      meters.element(boundBy: 6).isHittable, "Last provider is clipped beside free space")
+      meters.element(boundBy: 5).isHittable, "Last provider is clipped beside free space")
     let narrow = XCTAttachment(screenshot: window.screenshot())
     narrow.name = "Narrow dashboard"
     narrow.lifetime = .keepAlways

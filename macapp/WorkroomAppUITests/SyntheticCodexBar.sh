@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
-if [ "$*" = "--version" ]; then echo 'CodexBar 0.87.0'; exit; fi
-[ "$*" = "dashboard --no-cost --identity full" ] || exit 64
+if [ "$*" = "--version" ]; then echo 'CodexBar 0.88.0'; exit; fi
+[ "$*" = "dashboard --no-cost --identity full --all-accounts" ] || exit 64
 now=$(/bin/date -u +%FT%TZ)
 soon=$(/bin/date -u -v+20S +%FT%TZ)
 session=$(/bin/date -u -v+3H +%FT%TZ)
@@ -58,7 +58,8 @@ EOF
     expired=$(/bin/date -u -v-25H +%FT%TZ)
     /bin/cat <<EOF
 {"schemaVersion":1,"generatedAt":"$now","host":{},"providers":[
-  {"id":"codex","name":"Codex","enabled":true,"warnings":["model-breakdown-unavailable"],
+  {"id":"codex","name":"Codex","enabled":true,"source":"oauth",
+   "warnings":["model-breakdown-unavailable"],
    "accounts":[
      {"id":"codex-managed:1","active":true,"updatedAt":"$stale","label":"private@example.org",
       "identity":{"accountEmail":"private@example.org","plan":"Pro"},
@@ -89,8 +90,8 @@ EOF
      {"id":"claude-swap:3","active":false,"updatedAt":"$saved",
       "windows":[{"kind":"weekly","usedPercent":42,"resetAt":"$later"}]}]},
   {"id":"codex","name":"Codex","enabled":true,"display":{"sortKey":0},
-   "windows":[{"kind":"weekly","usedPercent":31,"resetAt":"$later"}],"accounts":[
-     {"id":"codex-managed:1","active":true,"label":"private@example.org","updatedAt":"$saved",
+   "windows":[{"kind":"session","usedPercent":27,"resetAt":"$session"}],"accounts":[
+     {"id":"codex-managed:1","active":true,"label":"private@example.org","updatedAt":"$now",
       "windows":[{"kind":"session","usedPercent":27,"resetAt":"$session"}]},
      {"id":"codex-managed:2","active":false,"label":"private@example.org",
       "windows":[{"kind":"weekly","usedPercent":63,"resetAt":"$later"}]}]},

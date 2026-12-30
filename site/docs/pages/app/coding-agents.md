@@ -62,15 +62,15 @@ Workroom reads how much of each coding agent's usage allowance you have used and
 
 ### Usage from CodexBar {nightly}
 
-Nightly and local Dev builds read usage from [CodexBar](https://github.com/steipete/CodexBar) 0.87.0 or newer. Stable keeps its own readings, described in the rest of this section, and there is no setting to choose between the two. If Workroom can't find CodexBar, **Settings ▸ AI Agents ▸ Usage** offers **Get CodexBar for free**, **Locate CodexBar…** and **Check Again**. Set up your accounts in CodexBar; Workroom doesn't sign you in or switch accounts.
+Nightly and local Dev builds read usage from [CodexBar](https://github.com/steipete/CodexBar) 0.88.0 or newer. Stable keeps its own readings, described in the rest of this section, and there is no setting to choose between the two. If Workroom can't find CodexBar, **Settings ▸ AI Agents ▸ Usage** offers **Get CodexBar for free**, **Locate CodexBar…** and **Check Again**. If your CodexBar is too old, you see **Update CodexBar** in place of **Get CodexBar for free**, and no meters until you update. Set up your accounts in CodexBar; Workroom doesn't sign you in or switch accounts.
 
 When you update, Nightly keeps your footer settings and leaves your Claude status line alone. If you already had usage meters, you may see a one-time notice above the footer. Choose **Set Up Usage…** to install or locate CodexBar, or **Usage Settings…** if it's already connected. You can dismiss the notice and keep working without meters.
 
 If you use `cswap`, open **CodexBar ▸ Settings ▸ Providers ▸ Claude**, turn on **Read accounts from claude-swap** and choose your `cswap` executable.
 
-Workroom asks CodexBar for fresh readings, using `--all-accounts` where your CodexBar supports it. These reads can make CodexBar or a coding agent ask you to sign in or allow access to the keychain. If the CodexBar app is also running, both it and Workroom check usage, so your accounts are polled twice.
+Workroom asks CodexBar for fresh readings of all your accounts. These reads can make CodexBar or a coding agent ask you to sign in or allow access to the keychain. If the CodexBar app is also running, both it and Workroom check usage, so your accounts are polled twice.
 
-Click a meter to see when the account was last checked. **Refresh** can return the same reading because CodexBar and `cswap` check accounts on their own schedules. Workroom marks saved Codex and `cswap` readings as stale after 15 minutes, and other readings after six minutes. If a check fails, Workroom warns you right away.
+Click a meter to see when the account was last checked. **Refresh** can return the same reading because CodexBar and `cswap` check accounts on their own schedules. Workroom marks `cswap` readings as stale after 15 minutes, and other readings after six minutes. If a check fails, Workroom warns you right away.
 
 CodexBar may not report every account, and readings may be missing or mixed when you use several accounts or custom Claude profiles. An account with no reading isn't shown.
 
@@ -78,7 +78,7 @@ Each meter shows the account's `cswap` alias, or a number such as **Account 1**.
 
 Workroom keeps your label, order and visibility choices for each account. If you sign in to a different Claude account in the same `cswap` slot, that account starts without your label. If CodexBar can't tell Workroom an account's email, your changes last only until the next reading, and Settings says so. Workroom shows only the domain of your email, and saves a one-way hash of it to recognise the account.
 
-When you remove a Codex account that CodexBar 0.88 or newer manages, its meter disappears the next time Workroom reads a complete list of your Codex accounts. Until then, Workroom keeps the old reading with a warning. If you remove your last Codex account, its meter can stay until you restart Workroom. Your label, order and visibility choice are kept in case the account comes back.
+When you remove a Codex account from CodexBar, its meter disappears the next time Workroom reads a complete list of your Codex accounts. Until then, Workroom keeps the old reading with a warning. If you remove your last Codex account, its meter can stay until you restart Workroom. Your label, order and visibility choice are kept in case the account comes back.
 
 ### The window footer
 

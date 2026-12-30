@@ -818,8 +818,8 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     let cli = root.appendingPathComponent("fixture cli")
     let script = """
       #!/bin/sh
-      if [ "$*" = "--version" ]; then echo 'CodexBar 0.87.0'; exit; fi
-      [ "$*" = "dashboard --no-cost --identity full" ] || exit 64
+      if [ "$*" = "--version" ]; then echo 'CodexBar 0.88.0'; exit; fi
+      [ "$*" = "dashboard --no-cost --identity full --all-accounts" ] || exit 64
       echo read >> "$0.calls"
       \(body)
       """
@@ -828,7 +828,7 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     return cli
   }
 
-  func testDashboardReadsAmbientAndSavedAccountsOnceForTheWindow() async throws {
+  func testDashboardReadsEveryAccountOnceForTheWindow() async throws {
     let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
       .appendingPathComponent("CodexBarDashboardV1.json")
     let cli = try dashboardCLI("cat \"$0.json\"")
@@ -863,14 +863,15 @@ final class CodingAgentUsagePollingTests: XCTestCase {
     XCTAssertEqual(footer.groups.map(\.id), ["codex", "claude"])
     XCTAssertFalse(footer.showUsed)
     let codex = try XCTUnwrap(footer.groups.first).entries
-    XCTAssertEqual(codex.count, 3)
-    XCTAssertEqual(Set(codex.map(\.id)).count, 3)
-    XCTAssertNil(codex[0].id.account)
-    XCTAssertNil(codex[0].measuredAt)
-    XCTAssertEqual(codex[0].windows.first?.percentage(at: clock), 72)
-    XCTAssertEqual(codex[1].windows.first?.percentage(at: clock), 60.5)
-    XCTAssertEqual(codex[1].measuredAt, clock.addingTimeInterval(-299.5))
-    XCTAssertTrue(codex[2].windows.isEmpty)
+    XCTAssertEqual(
+      codex.map(\.id.account),
+      [
+        "codex-managed:90dfe7a1-9019-4b07-aab0-4b2fa2810eaa",
+        "codex-managed:b44fef4a-c3ee-4f6a-9eef-53157db7213a",
+      ])
+    XCTAssertEqual(codex[0].windows.first?.percentage(at: clock), 60.5)
+    XCTAssertEqual(codex[0].measuredAt, clock.addingTimeInterval(-299.5))
+    XCTAssertTrue(codex[1].windows.isEmpty)
     XCTAssertTrue(footer.partial)
     XCTAssertEqual(footer.groups.last?.entries.first?.windows.first?.percentage(at: clock), 100)
     XCTAssertTrue(monitor.snapshots.isEmpty)

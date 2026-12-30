@@ -83,3 +83,8 @@ and OpenCode terminals had none, because nothing reliable says which account the
 Codex, keeping the match correct through sign-ins, restarts and reattached terminals took more
 code than one agent's meter was worth. Stable's native terminal meter stays until the cutover, when
 Codex as well as Claude usage leaves the terminal footer. The upgrade notice must say so.
+
+**Amended 2026-12-30 (owner, WORK-511).** Workroom requires CodexBar 0.88.0, the first release with
+`dashboard --all-accounts`, and always passes that flag. Before, it checked for the flag and
+accepted 0.87.0, whose saved Codex readings needed separate handling. People on 0.87.0 see
+**Update CodexBar** and no meters until they update.

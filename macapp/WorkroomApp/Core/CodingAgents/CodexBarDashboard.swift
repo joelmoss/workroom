@@ -1,12 +1,11 @@
 import Foundation
 import WorkroomSystem
 
-/// The quota fields of a full `codexbar dashboard --no-cost` snapshot. Keep provider summaries
-/// separate from account rows: the default login can be distinct from every managed account.
-/// Contract: https://github.com/steipete/CodexBar/blob/v0.87.0/docs/dashboard-api.md
+/// The quota fields of a full `codexbar dashboard --all-accounts --no-cost` snapshot. Keep provider
+/// summaries separate from account rows: a Claude login can be distinct from every cswap account.
+/// Contract: https://github.com/steipete/CodexBar/blob/v0.88.0/docs/dashboard-api.md
 struct CodexBarDashboard: Decodable, Sendable {
   let generatedAt: Date
-  private(set) var expandedAccounts = false
   let host: Host
   let providers: [Provider]
   let hasMalformedProviders: Bool
@@ -14,13 +13,15 @@ struct CodexBarDashboard: Decodable, Sendable {
   /// Redacted output numbers every account, which hides claude-swap aliases and leaves a reused
   /// slot looking like the login it replaced. The snapshot therefore holds emails and raw error
   /// text. `DashboardFooter` is the boundary: neither may pass it.
-  private static let arguments = ["dashboard", "--no-cost", "--identity", "full"]
+  private static let arguments = [
+    "dashboard", "--no-cost", "--identity", "full", "--all-accounts",
+  ]
 
   /// Explicit development read only. Even with costs disabled this can prompt for credentials.
   static func readOnce(executable: URL) async -> (snapshot: Self?, version: SemanticVersion)? {
-    guard let minimum = SemanticVersion("0.87.0"),
+    guard
       case .found(let installation) = await CodexBarInstallation.discover(
-        minimum: minimum, selected: executable, running: [], installed: []),
+        minimum: CodexBarConnection.minimum, selected: executable, running: [], installed: []),
       !Task.isCancelled
     else { return nil }
     let result = await StatusCommandRunner().run(
@@ -32,55 +33,25 @@ struct CodexBarDashboard: Decodable, Sendable {
     return (try? decode(Data(result.stdout.utf8)), installation.version)
   }
 
-  /// Remembers per executable build whether `dashboard` accepts `--all-accounts`. Released
-  /// 0.87.0 does not; later builds list it in `dashboard --help`. Never caches a failed probe.
-  actor Capabilities {
-    private var probed: [String: Bool] = [:]
-
-    func allAccounts(
-      _ installation: CodexBarInstallation, runner: some StatusCommandRunning, home: String
-    ) async -> Bool {
-      let key = installation.executable.path + "\0" + installation.version.dashboardDisplayVersion
-      if let known = probed[key] { return known }
-      let result = await runner.run(
-        installation.executable.path, ["dashboard", "--help"], in: home, timeout: 5)
-      guard result.ok, !result.stdoutTruncated else { return false }
-      let supported = result.stdout.split(whereSeparator: \.isWhitespace)
-        .contains { $0.hasPrefix("[--all-accounts") || $0 == "--all-accounts" }
-      probed[key] = supported
-      return supported
-    }
-  }
-
-  static let sharedCapabilities = Capabilities()
-
   /// One background snapshot from a selected installation. Returns nil on any failure of the
   /// whole run; per-account failures (expired or missing auth) stay as row errors.
   static func collect(
     installation: CodexBarInstallation,
     runner: some StatusCommandRunning = StatusCommandRunner(maxBytes: 4 * 1024 * 1024),
-    capabilities: Capabilities = sharedCapabilities,
     home: String = FileManager.default.homeDirectoryForCurrentUser.path
   ) async -> Self? {
     guard !Task.isCancelled else { return nil }
-    var args = arguments
-    let expanded = await capabilities.allAccounts(installation, runner: runner, home: home)
-    if expanded { args.append("--all-accounts") }
-    guard !Task.isCancelled else { return nil }
-    let result = await runner.run(installation.executable.path, args, in: home, timeout: 30)
+    let result = await runner.run(installation.executable.path, arguments, in: home, timeout: 30)
     guard !Task.isCancelled, result.ok, !result.stdoutTruncated else { return nil }
-    guard var snapshot = try? decode(Data(result.stdout.utf8)) else { return nil }
-    snapshot.expandedAccounts = expanded
-    return snapshot
+    return try? decode(Data(result.stdout.utf8))
   }
 
-  /// Whether an account missing from this provider's list has been removed from CodexBar. Only
-  /// `--all-accounts` output qualifies: it reports missing accounts in `accountsError` and lists
-  /// failed ones. It omits the list when no account is left, which looks the same as a failure.
+  /// Whether an account missing from this provider's list has been removed from CodexBar.
+  /// `--all-accounts` reports missing accounts in `accountsError` and lists failed ones. It omits
+  /// the list when no account is left, which looks the same as a failure.
   /// https://github.com/steipete/CodexBar/blob/v0.88.3/docs/dashboard-api.md
   func listsEveryAccount(_ provider: Provider) -> Bool {
-    guard expandedAccounts, provider.enabled, case .reported(let rows) = provider.inventory,
-      !rows.isEmpty
+    guard provider.enabled, case .reported(let rows) = provider.inventory, !rows.isEmpty
     else { return false }
     let ids = Set(rows.map(\.id))
     return ids.count == rows.count && !ids.contains("")

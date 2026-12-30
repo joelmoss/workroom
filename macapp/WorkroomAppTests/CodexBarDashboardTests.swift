@@ -105,8 +105,8 @@ final class CodexBarDashboardTests: XCTestCase {
     XCTAssertEqual(accounts.last?.windows.count, 0)
   }
 
-  /// Synthetic dashboard-v1 output with saved Codex and claude-swap rows. The default Codex
-  /// reading differs from both managed accounts, which have the same display label.
+  /// Synthetic dashboard-v1 output with managed Codex and claude-swap rows. The provider's own
+  /// Codex reading differs from both managed accounts, which have the same display label.
   func testMixedSnapshotKeepsEachReadingAndFailureWithItsOwnIdentity() throws {
     let file = try XCTUnwrap(
       Bundle(for: Self.self).url(forResource: "CodexBarDashboardV1", withExtension: "json"))
@@ -188,16 +188,13 @@ final class CodexBarDashboardTests: XCTestCase {
         "error":"No login for owner@example.com"}]}]}
     """
 
-  func testCapableBuildCollectsEveryAccountAndKeepsEmailsAndErrorsOutOfTheFooter()
-    async throws
-  {
-    let runner = DashboardRunner(help: "codexbar dashboard [--no-cost] [--all-accounts]")
+  func testCollectsEveryAccountAndKeepsEmailsAndErrorsOutOfTheFooter() async throws {
+    let runner = DashboardRunner()
     let collected = await CodexBarDashboard.collect(
-      installation: try installation("0.88.0"), runner: runner,
-      capabilities: CodexBarDashboard.Capabilities(), home: "/tmp")
+      installation: try installation("0.88.0"), runner: runner, home: "/tmp")
     let snapshot = try XCTUnwrap(collected)
     XCTAssertEqual(
-      runner.calls.last, ["dashboard", "--no-cost", "--identity", "full", "--all-accounts"])
+      runner.calls, [["dashboard", "--no-cost", "--identity", "full", "--all-accounts"]])
     let codex = try XCTUnwrap(snapshot.providers.first)
     guard case .partial(let accounts) = codex.inventory else {
       return XCTFail("An incomplete expanded list must not establish removal")
@@ -236,20 +233,15 @@ final class CodexBarDashboardTests: XCTestCase {
       """
   }
 
-  /// Collect as the app does, so only `--all-accounts` output counts as expanded.
-  private func collected(_ providers: [String], expanded: Bool = true) async throws
-    -> CodexBarDashboard
-  {
+  private func collected(_ providers: [String]) async throws -> CodexBarDashboard {
     let json = """
       {"schemaVersion":1,"generatedAt":"2026-07-16T12:00:00Z","staleAfterSeconds":180,
        "host":{"codexBarVersion":"0.88.0"},"providers":[\(providers.joined(separator: ","))]}
       """
     let runner = DashboardRunner(
-      help: expanded ? "[--all-accounts]" : "[--pretty]",
       dashboard: CommandResult(stdout: json, stderr: "", exitCode: 0, timedOut: false))
     let snapshot = await CodexBarDashboard.collect(
-      installation: try installation("0.88.0"), runner: runner,
-      capabilities: CodexBarDashboard.Capabilities(), home: "/tmp")
+      installation: try installation("0.88.0"), runner: runner, home: "/tmp")
     return try XCTUnwrap(snapshot)
   }
 
@@ -281,20 +273,19 @@ final class CodexBarDashboardTests: XCTestCase {
     let previous = DashboardFooter(try await collected([codex([row(a), row(b)])]))
     let incomplete = #","accountsError":"Account list incomplete""#
     let timeout = #","error":{"kind":"provider"}"#
-    let cases: [(String, [String], Bool, DashboardSource.Scope)] = [
-      ("incomplete list", [codex([row(a)], incomplete)], true, .all),
-      ("malformed row", [codex([row(a), "null"])], true, .all),
-      ("duplicate row", [codex([row(a), row(a)])], true, .all),
-      ("unnamed row", [codex([row(a), row("")])], true, .all),
-      ("repeated provider", [codex([row(a)]), codex([row(b)])], true, .all),
-      ("empty list", [codex([])], true, .all),
-      ("omitted list", [codex(nil, timeout)], true, .all),
-      ("omitted provider", [], true, .all),
-      ("no --all-accounts", [codex([row(a)])], false, .all),
-      ("filtered read", [codex([row(a)])], true, .provider("codex")),
+    let cases: [(String, [String], DashboardSource.Scope)] = [
+      ("incomplete list", [codex([row(a)], incomplete)], .all),
+      ("malformed row", [codex([row(a), "null"])], .all),
+      ("duplicate row", [codex([row(a), row(a)])], .all),
+      ("unnamed row", [codex([row(a), row("")])], .all),
+      ("repeated provider", [codex([row(a)]), codex([row(b)])], .all),
+      ("empty list", [codex([])], .all),
+      ("omitted list", [codex(nil, timeout)], .all),
+      ("omitted provider", [], .all),
+      ("filtered read", [codex([row(a)])], .provider("codex")),
     ]
-    for (name, providers, expanded, scope) in cases {
-      var next = DashboardFooter(try await collected(providers, expanded: expanded))
+    for (name, providers, scope) in cases {
+      var next = DashboardFooter(try await collected(providers))
       next.retainReadings(from: previous, scope: scope, failed: false, stableIDs: [])
       XCTAssertEqual(accounts(next)[b], true, name)
       XCTAssertTrue(next.partial, name)
@@ -353,37 +344,12 @@ final class CodexBarDashboardTests: XCTestCase {
       start.addingTimeInterval(360))
   }
 
-  func testManagedOnlyExpansionDoesNotRepeatSelectedAccountAsDefault() async throws {
+  func testManagedAccountsDoNotRepeatTheSelectedOneAsDefault() throws {
     let payload = Self.expandedFixture.replacingOccurrences(of: "codex:", with: "codex-managed:")
-    for expanded in [true, false] {
-      let runner = DashboardRunner(
-        help: expanded ? "[--all-accounts]" : "[--pretty]",
-        dashboard: CommandResult(stdout: payload, stderr: "", exitCode: 0, timedOut: false))
-      let result = await CodexBarDashboard.collect(
-        installation: try installation("0.88.0"), runner: runner,
-        capabilities: CodexBarDashboard.Capabilities(), home: "/tmp")
-      let snapshot = try XCTUnwrap(result)
-      let entries = try XCTUnwrap(DashboardFooter(snapshot).groups.first?.entries)
-      XCTAssertEqual(entries.count, expanded ? 3 : 4)
-      XCTAssertEqual(entries.first?.id.account, expanded ? "codex-managed:a" : nil)
-    }
-  }
-
-  func testReleasedBuildWithoutTheFlagUsesThePlainDashboardAndProbesOnce() async throws {
-    let runner = DashboardRunner(help: "codexbar dashboard [--pretty] [--no-cost]")
-    let capabilities = CodexBarDashboard.Capabilities()
-    let released = try installation("0.87.0")
-    for _ in 0..<2 {
-      let snapshot = await CodexBarDashboard.collect(
-        installation: released, runner: runner, capabilities: capabilities, home: "/tmp")
-      XCTAssertNotNil(snapshot)
-    }
+    let footer = DashboardFooter(try CodexBarDashboard.decode(Data(payload.utf8)))
     XCTAssertEqual(
-      runner.calls,
-      [
-        ["dashboard", "--help"], ["dashboard", "--no-cost", "--identity", "full"],
-        ["dashboard", "--no-cost", "--identity", "full"],
-      ])
+      footer.groups.first?.entries.map(\.id.account),
+      ["codex-managed:a", "codex-managed:b", "codex-managed:c"])
   }
 
   func testFailedOrTruncatedRunReportsNoSnapshot() async throws {
@@ -394,10 +360,9 @@ final class CodexBarDashboardTests: XCTestCase {
         stdoutTruncated: true),
       CommandResult(stdout: Self.expandedFixture, stderr: "", exitCode: 0, timedOut: true),
     ] {
-      let runner = DashboardRunner(help: "", dashboard: result)
+      let runner = DashboardRunner(dashboard: result)
       let snapshot = await CodexBarDashboard.collect(
-        installation: try installation("0.87.0"), runner: runner,
-        capabilities: CodexBarDashboard.Capabilities(), home: "/tmp")
+        installation: try installation("0.88.0"), runner: runner, home: "/tmp")
       XCTAssertNil(snapshot)
     }
   }
@@ -412,19 +377,16 @@ final class CodexBarDashboardTests: XCTestCase {
   }
 }
 
-/// Answers `dashboard --help` with `help` and any other call with `dashboard`.
+/// Answers every call with `dashboard`.
 private final class DashboardRunner: StatusCommandRunning, Sendable {
-  private let help: String
   private let dashboard: CommandResult
   private let recorded = Mutex<[[String]]>([])
   var calls: [[String]] { recorded.withLock { $0 } }
 
   init(
-    help: String,
     dashboard: CommandResult = CommandResult(
       stdout: CodexBarDashboardTests.expandedFixture, stderr: "", exitCode: 0, timedOut: false)
   ) {
-    self.help = help
     self.dashboard = dashboard
   }
 
@@ -432,9 +394,6 @@ private final class DashboardRunner: StatusCommandRunning, Sendable {
     async -> CommandResult
   {
     recorded.withLock { $0.append(args) }
-    guard args != ["dashboard", "--help"] else {
-      return CommandResult(stdout: help, stderr: "", exitCode: 0, timedOut: false)
-    }
     return dashboard
   }
 

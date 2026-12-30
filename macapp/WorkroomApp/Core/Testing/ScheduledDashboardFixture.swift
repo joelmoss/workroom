@@ -63,7 +63,7 @@
       }
       let date = now.ISO8601Format()
       let json = """
-        {"schemaVersion":1,"generatedAt":"\(date)","host":{"codexBarVersion":"0.87.0"},
+        {"schemaVersion":1,"generatedAt":"\(date)","host":{"codexBarVersion":"0.88.0"},
          "providers":[{"id":"codex","name":"Codex","enabled":true,"accounts":[
            {"id":"fixture:blue","active":true,"updatedAt":"\(date)",
             "windows":[{"kind":"session","usedPercent":\(requests == 1 ? 27 : 64)}]}]}]}
