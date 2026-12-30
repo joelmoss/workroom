@@ -263,11 +263,13 @@ final class ClaudeUsageBridge: ObservableObject {
   }
 
   /// Puts back the status line Stable replaced, now that CodexBar supplies usage (ADR 0093). Every
-  /// launch calls it, since someone can roll back and enable the bridge again.
+  /// launch calls it, since someone can roll back and enable the bridge again. An edited wrapper
+  /// may be the status line someone wants, so only an explicit Remove disconnects that.
   func restoreForStableCutover() throws {
     guard !nightly else { return }
     let current = try readSettingsAllowingMissing()["statusLine"] as? [String: Any]
     guard selectInstallation(current?["command"] as? String) else { return }
+    try verifyWrapper()
     try disconnect(acceptingEmptyRecord: true)
   }
 

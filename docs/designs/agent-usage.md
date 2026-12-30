@@ -292,7 +292,8 @@ again:
 
 1. Re-read the current status line and validate Workroom's saved installation and restoration
    metadata. Require an exact match to Workroom's own installed command and setting. Preserve
-   unrelated edits and leave changed or uncertain settings alone.
+   unrelated edits and leave changed or uncertain settings alone. Leave an edited wrapper connected
+   too, whatever the record says: only **Remove** in Settings disconnects it.
 2. Restore the previous value, or remove the setting when the record says there was none. Version 1
    wrote the same empty record when Repair lost the previous value. Remove the setting for that
    record too, but only if the wrapper is exactly Workroom's own: it prints nothing either way
