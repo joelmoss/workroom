@@ -24,7 +24,7 @@ struct WindowFooter: View {
     }
     .onAppear {
       if connection != nil {
-        showMigration = NativeUsageMigration.takeNotice(preferences: .app, bridge: .shared)
+        showMigration = NativeUsageMigration.takeNotice(preferences: .app)
       }
     }
   }

@@ -39,13 +39,9 @@ final class CodexBarConnection {
     return copy
   }
 
-  /// Dev follows Nightly. Even tests exercising real bootstrap must not contact providers.
+  /// Even tests exercising real bootstrap must not contact providers.
   static func usesLiveDashboard(in environment: AppEnvironment) -> Bool {
-    #if DEBUG
-      !environment.isTestProcess
-    #else
-      ReleaseChannel.isNightlyBuild
-    #endif
+    !environment.isTestProcess
   }
 
   static let live: CodexBarConnection? = {

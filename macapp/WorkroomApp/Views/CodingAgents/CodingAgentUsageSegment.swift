@@ -142,9 +142,6 @@ struct CodingAgentUsageSegment: View {
       .accessibilityLabel(spoken)
       .accessibilityIdentifier("terminal.statusBar.codingAgentUsage")
       .popover(isPresented: usageDetailPresented, arrowEdge: .bottom) { detail }
-      .onAppear {
-        if !Defaults[.nativeUsageDisplayed] { Defaults[.nativeUsageDisplayed] = true }
-      }
 
     case .unavailable(let label, _, let reason):
       Button {

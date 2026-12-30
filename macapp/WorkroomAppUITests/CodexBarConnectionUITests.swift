@@ -30,7 +30,7 @@ final class CodexBarConnectionUITests: XCTestCase {
     app.launchEnvironment["WORKROOM_UI_CLAUDE_BRIDGE_ID"] = id
     app.launchArguments += [
       "-WorkroomUITestFixture", "1", "-ApplePersistenceIgnoreState", "YES",
-      "-WorkroomCodexBarSetup", root.path,
+      "-WorkroomCodexBarSetup", root.path, "-WorkroomUsageUpgrade", "1",
     ]
     app.launch()
     defer { app.terminate() }
@@ -97,7 +97,8 @@ final class CodexBarConnectionUITests: XCTestCase {
     ).path
     app.launchArguments += [
       "-WorkroomUITestFixture", "1", "-ApplePersistenceIgnoreState", "YES",
-      "-WorkroomCodexBarSetup", root.path, "-WorkroomUITestPaneUsage", "1",
+      "-WorkroomCodexBarSetup", root.path, "-WorkroomUsageUpgrade", "1",
+      "-WorkroomUITestPaneUsage", "1",
       "-WorkroomUITestHideWindowUsage", "1", "-appearance", "dark",
     ]
     app.launch()

@@ -180,7 +180,7 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     try canonical(legacy).write(to: bridge.metadataURL)
     let original = try Data(contentsOf: settings)
     XCTAssertEqual(makeBridge().recovery, .manual)
-    XCTAssertThrowsError(try bridge.restoreForStableCutover(channel: .stable))
+    XCTAssertThrowsError(try bridge.restoreForStableCutover())
     XCTAssertThrowsError(try bridge.repair())
     XCTAssertEqual(try Data(contentsOf: settings), original)
   }
@@ -198,6 +198,41 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     XCTAssertEqual(reopened.recovery, .manual)
     XCTAssertThrowsError(try reopened.disable())
     XCTAssertEqual(try canonical(statusLine()), try canonical(installed))
+  }
+
+  func testStableCutoverRemovesAnUneditedBridgeWithAnEmptyLegacyRecord() throws {
+    let bridge = makeBridge()
+    try bridge.enable()
+    let line = try statusLine()
+    let legacy: [String: Any] = [
+      "version": 1, "priorStatusLine": NSNull(), "installedStatusLine": line,
+    ]
+    let record = try canonical(legacy)
+    let wrapper = try Data(contentsOf: bridge.wrapperURL)
+    let installed = try canonical(["statusLine": line, "theme": "dark"])
+    var extended = legacy
+    extended["note"] = "mine"
+    let edited = Data("mine".utf8)
+    for (name, savedRecord, script) in [
+      ("edited wrapper", record, edited), ("missing wrapper", record, nil),
+      ("edited record", try canonical(extended), wrapper), ("damaged record", edited, wrapper),
+    ] as [(String, Data, Data?)] {
+      try installed.write(to: settings)
+      try savedRecord.write(to: bridge.metadataURL)
+      try? FileManager.default.removeItem(at: bridge.wrapperURL)
+      try script?.write(to: bridge.wrapperURL)
+      XCTAssertThrowsError(try makeBridge().restoreForStableCutover(), name)
+      XCTAssertEqual(try Data(contentsOf: settings), installed, name)
+    }
+
+    try record.write(to: bridge.metadataURL)
+    try wrapper.write(to: bridge.wrapperURL)
+    let stable = makeBridge()
+    try stable.restoreForStableCutover()
+    XCTAssertEqual(stable.recovery, .none)
+    XCTAssertEqual(try readSettings() as? [String: String], ["theme": "dark"])
+    XCTAssertEqual(try Data(contentsOf: bridge.metadataURL), record)
+    XCTAssertEqual(try Data(contentsOf: bridge.wrapperURL), wrapper)
   }
 
   func testExplicitEnableAfterManualDisconnectPreservesUncertainHistory() throws {
@@ -286,16 +321,14 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     XCTAssertEqual(nightly.recovery, .shared)
     XCTAssertThrowsError(try nightly.disable())
     XCTAssertThrowsError(try nightly.repair())
-    try nightly.restoreForStableCutover(channel: .stable)
-    let stable = makeBridge()
-    try stable.restoreForStableCutover(channel: .nightly)
-    try stable.restoreForStableCutover(channel: .pre)
+    try nightly.restoreForStableCutover()
     XCTAssertEqual(try Data(contentsOf: settings), before)
-    try stable.restoreForStableCutover(channel: .stable)
+    let stable = makeBridge()
+    try stable.restoreForStableCutover()
     XCTAssertEqual(stable.recovery, .none)
     XCTAssertEqual(try statusLine() as? [String: String], original)
     XCTAssertEqual(try readSettings()["theme"] as? String, "new")
-    try makeBridge().restoreForStableCutover(channel: .stable)
+    try makeBridge().restoreForStableCutover()
     XCTAssertEqual(try statusLine() as? [String: String], original)
     try bridge.enable()
     try bridge.disable()
@@ -323,7 +356,7 @@ final class ClaudeUsageBridgeTests: XCTestCase {
       settingsURL: settings, directoryURL: support, nightly: false,
       beforeRestore: { [settings] in try edited.write(to: settings!, options: .atomic) })
     try bridge.enable()
-    XCTAssertThrowsError(try bridge.restoreForStableCutover(channel: .stable))
+    XCTAssertThrowsError(try bridge.restoreForStableCutover())
     XCTAssertEqual(try Data(contentsOf: settings), edited)
   }
 
@@ -423,49 +456,32 @@ final class ClaudeUsageBridgeTests: XCTestCase {
     ClaudeUsageBridge(settingsURL: settings, directoryURL: support, nightly: false)
   }
 
-  func testMigrationNoticeNeedsEvidenceAndPreservesChoicesAcrossLaunches() throws {
-    let suite = "workroom.tests.\(UUID())"
-    let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { preferences.removePersistentDomain(forName: suite) }
-    let nightly = ClaudeUsageBridge(settingsURL: settings, directoryURL: support, nightly: true)
-    func notice() -> Bool {
-      NativeUsageMigration.takeNotice(preferences: preferences, bridge: nightly)
-    }
-
-    preferences.set(true, forKey: "usageInWindowFooter")
-    preferences.set(true, forKey: "claudeSessionSeen")
-    XCTAssertFalse(notice())
-    preferences.set(true, forKey: "usageInPaneFooter")
-    XCTAssertFalse(notice(), "Enabling usage after the switch isn't an upgrade")
-
-    for key in ["claudeUsageDeclined", "usageSetupDismissed"] {
-      preferences.removePersistentDomain(forName: suite)
+  func testEveryUpgradeIsToldOnceUnlessBothFootersWereOff() throws {
+    /// Whether the first launch with CodexBar usage shows the notice. A second one never does,
+    /// whatever changed in between.
+    func notice(upgrade: Bool = true, _ saved: [String: Bool] = [:]) throws -> Bool {
+      let suite = "workroom.tests.\(UUID())"
+      let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+      defer { preferences.removePersistentDomain(forName: suite) }
+      if upgrade { preferences.set("3.3.0", forKey: "app.lastSeenVersion") }
+      for (key, value) in saved { preferences.set(value, forKey: key) }
+      NativeUsageMigration.decideAtLaunch(in: preferences)
+      // The first window writes this before its footer appears.
+      preferences.set("3.4.0", forKey: "app.lastSeenVersion")
+      let shown = NativeUsageMigration.takeNotice(preferences: preferences)
+      for (key, value) in saved { XCTAssertEqual(preferences.bool(forKey: key), value, key) }
       preferences.set(true, forKey: "usageInPaneFooter")
-      preferences.set(true, forKey: key)
-      XCTAssertFalse(notice())
-      XCTAssertTrue(preferences.bool(forKey: key))
+      NativeUsageMigration.decideAtLaunch(in: preferences)
+      XCTAssertFalse(NativeUsageMigration.takeNotice(preferences: preferences))
+      return shown
     }
 
-    preferences.removePersistentDomain(forName: suite)
-    preferences.set(false, forKey: "usageInWindowFooter")
-    preferences.set(true, forKey: "usageInPaneFooter")
-    XCTAssertTrue(notice())
-    XCTAssertFalse(notice())
-    XCTAssertTrue(preferences.bool(forKey: "usageInPaneFooter"))
-    XCTAssertFalse(preferences.bool(forKey: "usageInWindowFooter"))
-
-    preferences.removePersistentDomain(forName: suite)
-    preferences.set(true, forKey: "nativeUsageDisplayed")
-    XCTAssertTrue(notice())
-    preferences.removePersistentDomain(forName: suite)
-    try makeBridge().enable()
-    nightly.refreshState()
-    preferences.set(false, forKey: "usageInWindowFooter")
-    XCTAssertFalse(notice(), "Both footers are off")
-    preferences.removePersistentDomain(forName: suite)
-    XCTAssertTrue(notice())
-    XCTAssertFalse(notice())
-    XCTAssertEqual(makeBridge().state, .enabled)
+    XCTAssertTrue(try notice())
+    XCTAssertTrue(try notice(["claudeUsageDeclined": true]))
+    XCTAssertTrue(try notice(["usageInWindowFooter": false, "usageInPaneFooter": true]))
+    XCTAssertFalse(try notice(["usageInWindowFooter": false]), "Both footers are off")
+    XCTAssertFalse(try notice(["usageSetupDismissed": true]))
+    XCTAssertFalse(try notice(upgrade: false), "New install")
   }
 
   private func writeSettings(_ object: [String: Any]) throws {

@@ -355,8 +355,7 @@ extension Defaults.Keys {
   static let usageInWindowFooter = Key<Bool?>("usageInWindowFooter", suite: .app)
   static let dashboardWindowPreferences = Key<DashboardWindowPreferences>(
     "dashboardWindowPreferences", default: .init(), suite: .app)
-  /// A native meter was displayed. Never store its value, provider or account for migration.
-  static let nativeUsageDisplayed = Key<Bool>("nativeUsageDisplayed", default: false, suite: .app)
+  /// The notice about usage moving to CodexBar was shown, or this install didn't need it.
   static let nativeUsageMigrationChecked = Key<Bool>(
     "nativeUsageMigrationChecked", default: false, suite: .app)
   /// Coding-agent usage in a pane's footer while an agent runs in it (#480). Off by default.

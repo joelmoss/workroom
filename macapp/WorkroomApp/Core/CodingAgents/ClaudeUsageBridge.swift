@@ -262,21 +262,39 @@ final class ClaudeUsageBridge: ObservableObject {
     return settings
   }
 
-  /// Intentionally has no launch caller until the replacement passes ADR 0093's release checks.
-  func restoreForStableCutover(channel: ReleaseChannel) throws {
-    guard !nightly, channel == .stable else { return }
+  /// Puts back the status line Stable replaced, now that CodexBar supplies usage (ADR 0093). Every
+  /// launch calls it, since someone can roll back and enable the bridge again.
+  func restoreForStableCutover() throws {
+    guard !nightly else { return }
     let current = try readSettingsAllowingMissing()["statusLine"] as? [String: Any]
     guard selectInstallation(current?["command"] as? String) else { return }
-    try disable()
+    try disconnect(acceptingEmptyRecord: true)
   }
 
   func disable() throws {
     guard !nightly else { throw BridgeError.sharedBridge }
+    try disconnect(acceptingEmptyRecord: false)
+  }
+
+  /// Version 1 wrote the same empty record when there was no status line and when Repair lost it.
+  /// Either way an unedited wrapper prints nothing, so removing it changes nothing on screen.
+  private func isEmptyRecordWithOriginalWrapper(_ record: [String: Any]) throws -> Bool {
+    let empty: [String: Any] = [
+      "version": 1, "priorStatusLine": NSNull(), "installedStatusLine": installed,
+    ]
+    return try equalJSON(record, empty) && readFile(wrapperURL) == wrapperData
+  }
+
+  private func disconnect(acceptingEmptyRecord: Bool) throws {
     defer { refreshState() }
     let original = try installedSettings()
     let record = try readMetadataRecord()
     var settings = original
-    settings["statusLine"] = try restoration(record).prior
+    if try acceptingEmptyRecord && isEmptyRecordWithOriginalWrapper(record) {
+      settings["statusLine"] = nil
+    } else {
+      settings["statusLine"] = try restoration(record).prior
+    }
     // Disconnect only. Running Claude processes may still use these files, and neither the cache
     // nor scratch contents have an ownership marker. Retain the record for rollback too.
     try writeJSON(settings, to: settingsURL, permissions: settingsPermissions()) {

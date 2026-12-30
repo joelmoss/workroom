@@ -62,9 +62,13 @@ Workroom reads how much of each coding agent's usage allowance you have used and
 
 ### Usage from CodexBar {nightly}
 
-Nightly and local Dev builds read usage from [CodexBar](https://github.com/steipete/CodexBar) 0.88.0 or newer. Stable keeps its own readings, described in the rest of this section, and there is no setting to choose between the two. If Workroom can't find CodexBar, **Settings ▸ AI Agents ▸ Usage** offers **Get CodexBar for free**, **Locate CodexBar…** and **Check Again**. If your CodexBar is too old, you see **Update CodexBar** in place of **Get CodexBar for free**, and no meters until you update. Set up your accounts in CodexBar; Workroom doesn't sign you in or switch accounts.
+Nightly and local Dev builds read usage from [CodexBar](https://github.com/steipete/CodexBar) 0.88.0 or newer. The current Stable release keeps its own readings, described in the rest of this section, and there is no setting to choose between the two. If Workroom can't find CodexBar, **Settings ▸ AI Agents ▸ Usage** offers **Get CodexBar for free**, **Locate CodexBar…** and **Check Again**. If your CodexBar is too old, you see **Update CodexBar** in place of **Get CodexBar for free**, and no meters until you update. Set up your accounts in CodexBar; Workroom doesn't sign you in or switch accounts.
 
-When you update, Nightly keeps your footer settings and leaves your Claude status line alone. If you already had usage meters, you may see a one-time notice above the footer. Choose **Set Up Usage…** to install or locate CodexBar, or **Usage Settings…** if it's already connected. You can dismiss the notice and keep working without meters.
+When you update to a version that uses CodexBar, Workroom keeps your footer settings and shows a one-time notice above the footer, unless you had turned off usage in both footers. Choose **Set Up Usage…** to install or locate CodexBar, or **Usage Settings…** if it's already connected. You can dismiss the notice and keep working without meters.
+
+The next Stable release uses CodexBar too. When you first open it, Workroom puts back the Claude status line you had before you enabled Claude usage, or removes its own if you had none. If you or another program changed `statusLine` or Workroom's script, or Workroom can't read the settings safely, it leaves them alone. See [Recover your Claude status line](#recover-your-claude-status-line). Nightly never changes your status line.
+
+If you go back to an older Stable version, your footer settings still apply. Turn on Claude usage again there if you want it.
 
 If you use `cswap`, open **CodexBar ▸ Settings ▸ Providers ▸ Claude**, turn on **Read accounts from claude-swap** and choose your `cswap` executable.
 
