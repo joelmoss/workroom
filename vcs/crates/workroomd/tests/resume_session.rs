@@ -761,11 +761,9 @@ fn claude_record(profile: &str, mark: &str) -> Vec<String> {
 /// What makes `stand_in_claude` act as the stand-in, its mark the value.
 const STAND_IN: &str = "WORKROOM_STAND_IN_CLAUDE";
 
-/// Not a test: the stand-in `claude` that `a_resumed_claude_is_named_profiled_and_prompted_as_claude`
-/// resumes, a copy of this test binary named `claude` running only this. A script would do but
-/// for macOS, which keeps a platform binary's environment (`/bin/sh`'s) from the profile's read,
-/// as it never does a real `claude`'s. With bracketed paste on, as Claude Code's prompt has it, it
-/// says `AGENT-<mark>` and reads its input until it closes.
+/// Not a test: the stand-in `claude` that `a_resumed_claude_is_named_and_prompted_as_claude`
+/// resumes, a copy of this test binary named `claude` running only this. With bracketed paste on,
+/// as Claude Code's prompt has it, it says `AGENT-<mark>` and reads its input until it closes.
 #[test]
 #[ignore = "a stand-in program the resume tests run, not a test"]
 fn stand_in_claude() {
@@ -779,63 +777,10 @@ fn stand_in_claude() {
     let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
 }
 
-/// Value: protects=the resumed `claude`'s own profile; fails_when=the helper's environment or a
-/// shell wrapper's wins; why_new=#976; seam=the same inert test binary as `stand_in_claude`
+/// A shell script named claude stays in front while the agent it wraps runs as its child, which
+/// has another name so the list can't pass by naming the child.
 #[test]
-fn a_resumed_claude_reports_only_its_own_profile_through_the_helper() {
-    if is_root() {
-        return;
-    }
-    for shell in hooked_shells() {
-        for executable in ["claude", "node", "bash"] {
-            claude_profile_through_helper(shell, executable);
-        }
-    }
-}
-
-// macOS hides platform shells' environments. Use a readable stand-in for each runtime too:
-// the script path doubles as a second libtest filter, matching no test.
-fn claude_profile_through_helper(shell: &str, executable: &str) {
-    let workspace = Workspace::new("resume-agent");
-    let socket = workspace.socket();
-    let _daemon = start_daemon(&socket);
-    let home = home(&workspace, "claude");
-    let binary = workspace.join(executable);
-    std::fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
-    let session = "be5a1e0f-0d6c-4c9f-9c3e-2b7f1d0a8e17";
-    let mut words = vec![
-        "env",
-        "CLAUDE_CONFIG_DIR=/fixture/work profile",
-        "WORKROOM_STAND_IN_CLAUDE=PROFILE",
-        binary.to_str().unwrap(),
-    ];
-    let script = home.join("claude");
-    if executable != "claude" {
-        std::fs::write(&script, "").unwrap();
-        words.push(script.to_str().unwrap());
-    }
-    words.extend(["stand_in_claude", "--exact", "--ignored", "--nocapture"]);
-    let file = app_launch_file(&workspace, session, &words, &workspace);
-    let (_client, mut reader) = restore(&socket, session, shell, &home, &file);
-    reader.read_until("AGENT-PROFILE", Duration::from_secs(30));
-    assert!(list_sessions_line(&socket, session).ends_with(" claude"));
-    let descriptors = common::control(
-        &socket,
-        wr_protocol::frame::Frame::control(wr_protocol::frame::FrameKind::List),
-    );
-    let payload = String::from_utf8_lossy(&descriptors.payload);
-    for text in ["claude_profile", "/fixture/work profile"] {
-        assert_eq!(
-            payload.contains(text),
-            executable != "bash",
-            "{executable}: {payload:?}"
-        );
-    }
-}
-
-/// A shell script named claude can stay in front while its child uses a different account.
-#[test]
-fn a_claude_wrapper_keeps_its_command_but_never_lends_its_profile_to_the_child() {
+fn a_resumed_claude_wrapper_is_listed_as_claude() {
     if is_root() {
         return;
     }
@@ -845,13 +790,12 @@ fn a_claude_wrapper_keeps_its_command_but_never_lends_its_profile_to_the_child()
         let _daemon = start_daemon(&socket);
         let home = home(&workspace, "claude");
         let wrapper = workspace.join("claude");
-        std::fs::write(&wrapper, "CLAUDE_CONFIG_DIR=/child \"$@\"\nexit $?\n").unwrap();
-        let binary = home.join("claude");
+        std::fs::write(&wrapper, "\"$@\"\nexit $?\n").unwrap();
+        let binary = home.join("agent");
         std::fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
         let session = "be5a1e0f-0d6c-4c9f-9c3e-2b7f1d0a8e17";
         let words = [
             "env",
-            "CLAUDE_CONFIG_DIR=/wrapper",
             "WORKROOM_STAND_IN_CLAUDE=CHILD",
             shell,
             wrapper.to_str().unwrap(),
@@ -864,35 +808,29 @@ fn a_claude_wrapper_keeps_its_command_but_never_lends_its_profile_to_the_child()
         let file = app_launch_file(&workspace, session, &words, &workspace);
         let (_client, mut reader) = restore(&socket, session, shell, &home, &file);
         reader.read_until("AGENT-CHILD", Duration::from_secs(30));
-        assert!(list_sessions_line(&socket, session).ends_with(" claude"));
-        let descriptors = common::control(
-            &socket,
-            wr_protocol::frame::Frame::control(wr_protocol::frame::FrameKind::List),
-        );
-        let payload = String::from_utf8_lossy(&descriptors.payload);
-        assert!(!payload.contains("claude_profile"), "{payload:?}");
+        let listed = list_sessions_line(&socket, session);
+        assert!(listed.ends_with(" claude"), "{shell}: {listed}");
     }
 }
 
 /// Value: protects=a resumed program reading as itself wherever its session's foreground is
 /// named, though its helper leads the shell's job (#825): `claude` as the session list's command
-/// (the pane's title and Claude detection after a restart), its profile (only ever read for a
-/// confirmed `claude`), and `terminal.prompt` taking it as a coding agent; fails_when=the helper's
-/// name (`workroom`) is shown, the profile is not read, or a prompt is `NotAnAgent`;
+/// (the pane's title and Claude detection after a restart), and `terminal.prompt` taking it as a
+/// coding agent; fails_when=the helper's name (`workroom`) is shown, or a prompt is `NotAnAgent`;
 /// why_new=#825's second review (the foreground was the helper's); seam=a stand-in `claude` on
 /// PATH (`stand_in_claude`)
 #[test]
-fn a_resumed_claude_is_named_profiled_and_prompted_as_claude() {
+fn a_resumed_claude_is_named_and_prompted_as_claude() {
     if is_root() {
         eprintln!("skipped: a daemon running as root accepts no resume reports (ADR 0082)");
         return;
     }
     for shell in hooked_shells() {
-        named_profiled_and_prompted_as_claude(shell);
+        named_and_prompted_as_claude(shell);
     }
 }
 
-fn named_profiled_and_prompted_as_claude(shell: &str) {
+fn named_and_prompted_as_claude(shell: &str) {
     let name = shell.rsplit('/').next().unwrap();
     let workspace = Workspace::new(&format!("resume-claude-{name}"));
     let socket = workspace.socket();
@@ -924,15 +862,6 @@ fn named_profiled_and_prompted_as_claude(shell: &str) {
         wait_for(Duration::from_secs(10), || listed().ends_with(" claude")),
         "{shell}: the program, not its helper: {}",
         listed()
-    );
-    let descriptors = common::control(
-        &socket,
-        wr_protocol::frame::Frame::control(wr_protocol::frame::FrameKind::List),
-    );
-    let payload = String::from_utf8_lossy(&descriptors.payload).into_owned();
-    assert!(
-        payload.contains("claude_profile") && payload.contains(profile.to_str().unwrap()),
-        "{shell}: its Claude profile is read: {payload:?}"
     );
     if common::has_terminal_state() {
         let run = Command::new(common::daemon_binary())

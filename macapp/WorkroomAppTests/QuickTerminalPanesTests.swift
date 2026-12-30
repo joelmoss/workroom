@@ -73,14 +73,6 @@ final class QuickTerminalPanesTests: XCTestCase {
     XCTAssertNil(state(tab.id, in: sessions)?.liveBranch)
   }
 
-  func testMissingQuickTerminalPIDNeverOffersADefaultProfile() async throws {
-    let sessions = makeSessions()
-    let tab = sessions.addTab(for: target)
-    try XCTUnwrap(sessions.surface(tab)).handleTitleChange("claude")
-    await sessions.liveProgramRead(forTab: tab.id)
-    XCTAssertEqual(state(tab.id, in: sessions)?.claudeProfile, .notReported)
-  }
-
   func testSessionlessQuickTerminalUsesTheProcessAfterTheShellForks() async throws {
     let sessions = makeSessions()
     let tab = sessions.addTab(for: target)
@@ -88,16 +80,15 @@ final class QuickTerminalPanesTests: XCTestCase {
     XCTAssertNil(state(tab.id, in: sessions)?.sessionID)
     view.foregroundProcessNameForTesting = "zsh"
     view.handleTitleChange("claude")
-    XCTAssertNil(state(tab.id, in: sessions)?.claudeProfile, "a title alone names no account")
-    view.foregroundForTesting = ("claude", "/work")
+    view.foregroundProgramForTesting = "claude"
     await sessions.liveProgramRead(forTab: tab.id)
-    XCTAssertEqual(state(tab.id, in: sessions)?.claudeProfile, .reported("/work"))
+    XCTAssertEqual(state(tab.id, in: sessions)?.foregroundProgram, "claude")
+    XCTAssertEqual(state(tab.id, in: sessions)?.activeCodingAgentBackend, .claude)
     view.handleCommandFinished(rawExitCode: 0)
-    XCTAssertNil(state(tab.id, in: sessions)?.claudeProfile)
-    view.handleTitleChange("codex")
-    view.foregroundForTesting = ("codex", nil)
+    XCTAssertNil(state(tab.id, in: sessions)?.activeCodingAgentBackend)
+    view.handleTitleChange("work-wrapper")
+    view.foregroundProgramForTesting = "codex"
     await sessions.liveProgramRead(forTab: tab.id)
     XCTAssertEqual(state(tab.id, in: sessions)?.activeCodingAgentBackend, .codex)
-    XCTAssertNil(state(tab.id, in: sessions)?.claudeProfile)
   }
 }

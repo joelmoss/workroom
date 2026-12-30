@@ -75,7 +75,7 @@ final class SessionRestoreTests: XCTestCase {
     XCTAssertEqual(view.initialViewport?.points, view.bounds.size)
   }
 
-  func testFallbackDiscardsRestoredDaemonProfileAndIgnoresLaterLists() async throws {
+  func testFallbackDiscardsTheRestoredAgentAndIgnoresLaterLists() async throws {
     let sessions = makeIsolatedPanes()
     let id = UUID()
     let tab = sessions.addTab(for: target, sessionID: id)
@@ -83,27 +83,25 @@ final class SessionRestoreTests: XCTestCase {
     let descriptor = SessionDescriptor(
       identifier: SessionIdentifier(id), shellProcessID: 1, ttyDevice: 0,
       workingDirectory: "/", isAttached: false,
-      metadata: [
-        .init(key: "command", value: "claude"), .init(key: "claude_profile", value: "/old"),
-      ])
+      metadata: [.init(key: "command", value: "claude")])
+    var terminal: TerminalState? { sessions.tab(tab.id, for: target)?.terminal }
     await sessions.materializeLivePersistentSessions(reattaches: Self.every) { [descriptor] }
-    XCTAssertEqual(
-      sessions.tab(tab.id, for: target)?.terminal?.claudeProfile, .reported("/old"))
+    XCTAssertEqual(terminal?.activeCodingAgentBackend, .claude)
     view.recordLaunch(startedPersistent: false)
-    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.claudeProfile)
+    XCTAssertNil(terminal?.activeCodingAgentBackend)
     await sessions.materializeLivePersistentSessions(reattaches: Self.every) { [descriptor] }
-    XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.claudeProfile)
-    XCTAssertEqual(sessions.tab(tab.id, for: target)?.terminal?.sessionID, id)
+    XCTAssertNil(terminal?.activeCodingAgentBackend)
+    XCTAssertEqual(terminal?.sessionID, id)
   }
 
-  func testRestoredClaudePanesKeepIndependentProfilesUntilTheirCommandsEnd() async throws {
+  func testRestoredPanesKeepTheirOwnAgentsUntilTheirCommandsEnd() async throws {
     let sessions = makeSessions()
     sessions.makeView = { _, cwd, _ in
       GhosttySurfaceView(workingDirectory: cwd, spawnsSurface: false)
     }
-    let profiles: [String?] = ["", "/Users/me/.claude", "/work", nil]
+    let agents: [CodingAgent?] = [.claude, .codex, nil]
     var descriptors: [SessionDescriptor] = []
-    for profile in profiles {
+    for command in ["claude", "codex", "zsh"] {
       let id = UUID()
       let tab = sessions.addTab(for: target)
       var state = try XCTUnwrap(tab.terminal)
@@ -111,24 +109,19 @@ final class SessionRestoreTests: XCTestCase {
       var changed = tab
       changed.content = .terminal(state)
       sessions.replace(changed, for: target)
-      var metadata = [
-        SessionEnvironmentEntry(key: "command", value: "claude"),
-        SessionEnvironmentEntry(key: "codex_profile", value: "/wrong"),
-      ]
-      if let profile { metadata.append(.init(key: "claude_profile", value: profile)) }
       descriptors.append(
         SessionDescriptor(
           identifier: SessionIdentifier(id), shellProcessID: 1, ttyDevice: 0,
-          workingDirectory: "/", isAttached: false, metadata: metadata))
+          workingDirectory: "/", isAttached: false,
+          metadata: [.init(key: "command", value: command)]))
     }
     await sessions.materializeLivePersistentSessions(reattaches: Self.every) { descriptors }
     for tab in sessions.tabs(for: target) {
       let index = try XCTUnwrap(
         descriptors.firstIndex { $0.identifier.uuid == tab.terminal?.sessionID })
-      XCTAssertEqual(
-        tab.terminal?.claudeProfile, profiles[index].map { .reported($0) } ?? .notReported)
+      XCTAssertEqual(tab.terminal?.activeCodingAgentBackend, agents[index])
       sessions.surface(tab)?.handleCommandFinished(rawExitCode: 0)
-      XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.claudeProfile)
+      XCTAssertNil(sessions.tab(tab.id, for: target)?.terminal?.activeCodingAgentBackend)
     }
   }
 

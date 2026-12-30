@@ -265,10 +265,9 @@ Motion on, check that hovering no longer animates the meter background.
 Terminal footers show no CodexBar usage, and Workroom doesn't match terminals to accounts. Nightly
 could once link a Codex folder to an account. Claude, Pi, Oh My Pi and OpenCode terminals never had
 a meter, because nothing reliable says which account they use. ADR 0093 records why the Codex meter
-was removed too.
-
-The daemon still sends `claude_profile`, which only the deleted terminal meter showed. It goes next
-(WORK-511).
+was removed too. The daemon no longer reads or sends a terminal's Claude profile. If 3.3.0
+runs against a newer daemon, such as after a rollback, someone with claude-swap accounts sees no
+Claude meter in that terminal. Without claude-swap its meter is unchanged.
 
 ## Migration and rollback
 

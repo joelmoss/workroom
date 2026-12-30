@@ -2,8 +2,8 @@ import XCTest
 
 @testable import Workroom
 
-/// Reading one variable from another process's exec-time environment (`KERN_PROCARGS2`), as
-/// workroomd does for a pane's Claude profile.
+/// Reading a process's command and environment as it was started (`KERN_PROCARGS2`), and telling
+/// from them that a pane's relay fell back to a plain shell.
 final class ProcessEnvironmentTests: XCTestCase {
   /// argc, exec path + padding, the argv strings, then the environment and trailing padding.
   private func procargs(_ argv: [String], environment: [String], path: String = "/bin/exec")
@@ -32,42 +32,26 @@ final class ProcessEnvironmentTests: XCTestCase {
   }
 
   func testReadsALiveProcess() {
-    XCTAssertEqual(
-      ProcessEnvironment.value("HOME", pid: getpid()), ProcessInfo.processInfo.environment["HOME"])
-    XCTAssertNil(ProcessEnvironment.value("HOME", pid: 0))
-  }
-
-  func testOnlyTheForegroundAgentsOwnEnvironmentNamesItsProfile() {
-    let environment = ["CODEX_HOME=/work", "CLAUDE_CONFIG_DIR=/personal"]
-    let claude = procargs(["/bin/claude"], environment: environment)
-    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: claude)?.profile, "/personal")
-    let npm = procargs(
-      ["node", "/bin/claude", "CLAUDE_CONFIG_DIR=/wrong"], environment: environment)
-    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: npm)?.profile, "/personal")
-    let unset = procargs(["claude"], environment: ["PATH=/bin"])
-    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: unset)?.profile, "")
-    let shell = procargs(["zsh", "-lc", "claude"], environment: environment)
-    XCTAssertNil(ProcessEnvironment.foreground(inProcargs: shell)?.profile)
-    let codex = procargs(["codex"], environment: environment)
-    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: codex)?.command, "codex")
-    XCTAssertNil(ProcessEnvironment.foreground(inProcargs: codex)?.profile)
-    XCTAssertNil(ProcessEnvironment.foreground(inProcargs: [1, 0]))
+    XCTAssertEqual(ProcessEnvironment.command(pid: getpid()), CommandLine.arguments[0])
+    XCTAssertNil(ProcessEnvironment.command(pid: 0))
+    XCTAssertNil(ProcessEnvironment.command(pid: .max), "sysctl cannot inspect this PID")
+    XCTAssertNil(ProcessEnvironment.command(inProcargs: [1, 0]), "a short buffer")
   }
 
   func testFallbackMarkerCannotOverrideAnAttachedSessionID() {
-    let env = ["CLAUDE_CONFIG_DIR=/local"]
-    let inherited = env + ["WORKROOM_SESSION_FALLBACK=1", "WORKROOM_SESSION_ID=id"]
-    let attached = procargs(["workroom", "attach"], environment: inherited)
-    XCTAssertNil(ProcessEnvironment.foreground(inProcargs: attached, requiringFallback: true))
-    let local = procargs(["claude"], environment: env + ["WORKROOM_SESSION_FALLBACK=1"])
+    let marked = ["PATH=/bin", "WORKROOM_SESSION_FALLBACK=1"]
+    let attached = procargs(
+      ["workroom", "attach"], environment: marked + ["WORKROOM_SESSION_ID=id"])
+    XCTAssertNil(ProcessEnvironment.command(inProcargs: attached, requiringFallback: true))
+    let local = procargs(["claude"], environment: marked)
     XCTAssertEqual(
-      ProcessEnvironment.foreground(inProcargs: local, requiringFallback: true)?.profile, "/local")
+      ProcessEnvironment.command(inProcargs: local, requiringFallback: true), "claude")
   }
 
   func testOnlyThePlatformLoginShellCanProveFallbackWithoutAMarker() {
     let shell = procargs(["-zsh"], environment: [], path: "/bin/zsh")
     XCTAssertEqual(
-      ProcessEnvironment.foreground(inProcargs: shell, requiringFallback: true)?.command, "-zsh")
+      ProcessEnvironment.command(inProcargs: shell, requiringFallback: true), "-zsh")
     let relay = "/Applications/Workroom.app/Contents/Resources/workroom"
     for buffer in [
       procargs(["-\(relay)", "attach", "--no-create"], environment: [], path: relay),
@@ -79,30 +63,14 @@ final class ProcessEnvironmentTests: XCTestCase {
       procargs(["-zsh"], environment: ["WORKROOM_SESSION_ID=id"], path: "/bin/zsh"),
       procargs(["codex"], environment: []),
     ] {
-      XCTAssertNil(ProcessEnvironment.foreground(inProcargs: buffer, requiringFallback: true))
+      XCTAssertNil(ProcessEnvironment.command(inProcargs: buffer, requiringFallback: true))
     }
   }
 
-  func testShellWrapperKeepsItsCommandWithoutClaimingItsChildsProfile() {
-    let configured = ["CODEX_HOME=/wrapper", "CLAUDE_CONFIG_DIR=/wrapper"]
+  func testAShellRunningAScriptIsNamedByTheScript() {
     for interpreter in ["/bin/sh", "bash", "/usr/local/bin/Zsh5.9", "fish", "dash"] {
-      for environment in [configured, ["PATH=/bin"]] {
-        for script in ["/bin/codex", "/bin/claude"] {
-          let buffer = procargs([interpreter, script], environment: environment)
-          let foreground = ProcessEnvironment.foreground(inProcargs: buffer)
-          XCTAssertEqual(foreground?.command, script)
-          XCTAssertNil(foreground?.profile)
-        }
-      }
+      let buffer = procargs([interpreter, "/bin/claude"], environment: ["PATH=/bin"])
+      XCTAssertEqual(ProcessEnvironment.command(inProcargs: buffer), "/bin/claude", interpreter)
     }
-  }
-
-  func testMissingProcessAndWithheldEnvironmentNeverReportTheDefaultLogin() {
-    XCTAssertNil(ProcessEnvironment.foreground(pid: 0))
-    XCTAssertNil(ProcessEnvironment.foreground(pid: .max), "sysctl cannot inspect this PID")
-    let withheld = procargs(["claude"], environment: [])
-    XCTAssertNil(ProcessEnvironment.foreground(inProcargs: withheld)?.profile)
-    let readable = procargs(["claude"], environment: ["PATH=/bin"])
-    XCTAssertEqual(ProcessEnvironment.foreground(inProcargs: readable)?.profile, "")
   }
 }

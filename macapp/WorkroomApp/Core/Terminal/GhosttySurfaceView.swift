@@ -85,7 +85,6 @@ final class GhosttySurfaceView: NSView {
   /// refreshForegroundProgram`): its daemon's session command for a daemon-backed pane, whose own
   /// pty runs only the attach helper. Nil reads `foregroundProcessNameForTesting` instead.
   var foregroundProgramForTesting: String?
-  var foregroundForTesting: ProcessEnvironment.Foreground?
 
   /// A failed attach can leave the tab's session ID intact while this surface runs a plain shell.
   /// Until a surface launches, a restored tab can still recover its foreground from the daemon.

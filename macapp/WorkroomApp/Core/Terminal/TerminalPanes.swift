@@ -739,32 +739,15 @@ struct TerminalState {
   /// fallback for multiplexed sessions). Providers repaint OSC titles while they run, so this is
   /// deliberately latched until `command_finished` instead of being derived from `liveTitle`.
   var activeCodingAgentBackend: CodingAgent?
-  /// What workroomd said about a pane's Claude profile (#480).
-  enum PaneClaudeProfile: Equatable, Sendable {
-    /// The foreground's `CLAUDE_CONFIG_DIR`, empty when unset.
-    case reported(String)
-    /// The daemon sent no entry: it predates reporting one, or could not confirm the foreground is
-    /// `claude`, so the account is unknown.
-    case notReported
-  }
-  /// A local foreground Claude's profile. Nothing shows it since terminal usage meters went
-  /// (ADR 0093); it goes with the daemon's `claude_profile` (WORK-511).
-  var claudeProfile: PaneClaudeProfile?
 
   mutating func clearForeground() {
     commandFinishGeneration += 1
     activeCodingAgentBackend = nil
-    claudeProfile = nil
     activeTool = nil
     liveTitle = nil
     foregroundProgram = nil
   }
 
-  mutating func confirmAgent(_ backend: CodingAgent, profile: String?) {
-    activeCodingAgentBackend = backend
-    claudeProfile =
-      backend == .claude ? profile.map(PaneClaudeProfile.reported) ?? .notReported : nil
-  }
   /// Reject recovery metadata if the command ended while the helper query was in flight.
   var commandFinishGeneration = 0
   /// The curated CLI/TUI tool recognized as currently running in this terminal's foreground (issue
@@ -3946,9 +3929,8 @@ final class TerminalPanes {
           let backend = CodingAgentProcessRecognition.backend(forProcessName: command),
           state.activeCodingAgentBackend == nil || state.activeCodingAgentBackend == backend
         {
-          let profile = PaneLiveState.profile(from: descriptor, command: command)
           mutateTerminalState(tab.id, target: target) {
-            $0.confirmAgent(backend, profile: profile)
+            $0.activeCodingAgentBackend = backend
             if $0.liveTitle == nil { $0.liveTitle = command }
           }
         }
