@@ -986,10 +986,13 @@ fn resumes_on_its_first_remote_attach(shell: &str) {
     std::fs::create_dir(&folder).unwrap();
     let runs = workspace.join("runs");
     let program = workspace.join("fixture-remote");
+    // Its line again each second: a client that attaches after the first is sent no screen by a
+    // daemon built without the terminal state, and a repaint wraps a long folder's line.
     common::write_executable(
         &program,
         format!(
-            "#!/bin/sh\necho run >> '{}'\necho \"RESUMED-$1 IN=$(pwd)\"\nexec sleep 60\n",
+            "#!/bin/sh\necho run >> '{}'\n\
+             for _ in $(seq 60); do echo \"RESUMED-$1 IN=$(pwd)\"; sleep 1; done\n",
             runs.display()
         ),
     );
@@ -1263,10 +1266,13 @@ fn the_losing_create_of_two_resumes_attaches_and_discards_its_file() {
     std::fs::create_dir(&folder).unwrap();
     let runs = workspace.join("runs");
     let program = workspace.join("fixture-race");
+    // Its line again each second, for a client that attaches after the first
+    // (`resumes_on_its_first_remote_attach`).
     common::write_executable(
         &program,
         format!(
-            "#!/bin/sh\necho run >> '{}'\necho \"RACED IN=$(pwd)\"\nexec sleep 60\n",
+            "#!/bin/sh\necho run >> '{}'\n\
+             for _ in $(seq 60); do echo \"RACED IN=$(pwd)\"; sleep 1; done\n",
             runs.display()
         ),
     );
