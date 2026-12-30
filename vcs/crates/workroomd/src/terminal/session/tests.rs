@@ -2181,7 +2181,12 @@ fn input_survives_a_detach() {
 #[test]
 fn a_zero_size_resolves_to_one_default_for_everything() {
     let store = SessionStore::new();
-    let args = [OsString::from("-c"), OsString::from("stty size; sleep 2")];
+    // Printed again and again: a client that attaches after the first line is sent no screen by a
+    // daemon built without the terminal state.
+    let args = [
+        OsString::from("-c"),
+        OsString::from("while :; do stty size; sleep 0.1; done"),
+    ];
     let e = env();
     store
         .create(SessionSpec {
@@ -2198,7 +2203,12 @@ fn a_zero_size_resolves_to_one_default_for_everything() {
         })
         .expect("create");
 
-    let (capture, _) = attach_capture(&store, id(6));
+    // With no size either: a client's own would replace the default before the shell reads it.
+    let capture = Capture::default();
+    let writer: SharedWriter = Arc::new(Mutex::new(Box::new(capture.clone())));
+    store
+        .attach(id(6), writer, 1, Size::cells(0, 0))
+        .expect("attach");
     let seen = wait_for(&capture, "24 80", Duration::from_secs(5));
     assert!(
         seen.contains("24 80"),
