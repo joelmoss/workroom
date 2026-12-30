@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "generatedAt": "2026-07-16T12:00:00Z",
   "staleAfterSeconds": 180,
-  "host": {"codexBarVersion": "0.87.0", "refreshIntervalSeconds": 0, "usageBarsShowUsed": false},
+  "host": {"codexBarVersion": "0.88.0", "refreshIntervalSeconds": 0, "usageBarsShowUsed": false},
   "providers": [
     {
       "id": "codex", "name": "Codex", "enabled": true, "source": "oauth",

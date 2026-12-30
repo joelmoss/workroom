@@ -64,8 +64,8 @@ final class CodexBarInstallationTests: XCTestCase {
   func testSkipsOldRunningCopyUntilRetryOrUpgradeEvenWhenAnotherCopyWorks() async throws {
     let app = root.appendingPathComponent("Running.app")
     let helper = "Running.app/Contents/Helpers/CodexBarCLI"
-    let old = try executable(helper, output: "CodexBar 0.86.0")
-    let cli = try executable("bin/codexbar", output: "CodexBar 0.87.0")
+    let old = try executable(helper, output: "CodexBar 0.87.0")
+    let cli = try executable("bin/codexbar", output: "CodexBar 0.88.0")
     let connection = CodexBarConnection { selected, rejections, _ in
       await CodexBarInstallation.discover(
         minimum: CodexBarConnection.minimum, selected: selected, running: [app], installed: [],
@@ -99,7 +99,7 @@ final class CodexBarInstallationTests: XCTestCase {
     }
     await connection.check().value
     XCTAssertEqual(connection.discovery, .missing)
-    let cli = try executable("bin/codexbar", output: "CodexBar 0.87.0")
+    let cli = try executable("bin/codexbar", output: "CodexBar 0.88.0")
     await connection.check().value
     XCTAssertEqual(connection.installation?.source, .path)
     let custom = try executable("custom", output: "CodexBar 0.88.0")

@@ -71,7 +71,7 @@ struct DashboardFooter: Sendable {
 
     init(
       provider: CodexBarDashboard.Provider, account: CodexBarDashboard.Account?, number: Int?,
-      showUsed: Bool, expandedAccounts: Bool = false
+      showUsed: Bool
     ) {
       id = ID(provider: provider.id, account: account?.id)
       self.number = number
@@ -102,15 +102,11 @@ struct DashboardFooter: Sendable {
       sourceName = Self.sourceName(account?.label)
       plan = DashboardFooter.displayText(identity?.plan)
       // staleAfterSeconds describes the dashboard's generatedAt, not an account's updatedAt.
-      // Saved sources poll independently. Allow a ten-minute idle cswap cycle, jitter and
-      // the next Workroom poll before asking the user to investigate.
-      if !expandedAccounts, provider.id == "codex", account?.id.hasPrefix("codex-managed:") == true
-      {
-        source = "Saved Codex account"
-        staleAfter = Self.savedReadingLifetime
-      } else if provider.id == "claude", account?.id.hasPrefix("claude-swap:") == true {
+      // cswap polls independently. Allow its ten-minute idle cycle, jitter and the next Workroom
+      // poll before asking the user to investigate.
+      if provider.id == "claude", account?.id.hasPrefix("claude-swap:") == true {
         source = "claude-swap"
-        staleAfter = Self.savedReadingLifetime
+        staleAfter = 15 * 60
       } else {
         let selected = account == nil || account?.active == true
         source = selected ? DashboardFooter.displayText(provider.source) : nil
@@ -131,8 +127,6 @@ struct DashboardFooter: Sendable {
       let name = DashboardFooter.displayText(label?.trimmingCharacters(in: .whitespacesAndNewlines))
       return name?.wholeMatch(of: /Account( \d.*)?/) == nil ? name : nil
     }
-
-    private static let savedReadingLifetime: TimeInterval = 15 * 60
 
     enum Freshness: Sendable {
       case unverified, current, stale, expired
@@ -276,12 +270,10 @@ struct DashboardFooter: Sendable {
 
       var entries: [Entry] = []
       let accounts = provider.accounts ?? []
-      // Dashboard v1's saved Codex and claude-swap adapters augment an independent ambient
-      // reading, even with an active row. Expanded inventories project the selection instead.
-      let ambient = accounts.allSatisfy { account in
-        (!dashboard.expandedAccounts && provider.id == "codex"
-          && account.id.hasPrefix("codex-managed:"))
-          || (provider.id == "claude" && account.id.hasPrefix("claude-swap:"))
+      // claude-swap rows augment an independent ambient reading, even with an active row. Every
+      // other list includes the selected account, which the provider's own reading repeats.
+      let ambient = accounts.allSatisfy {
+        provider.id == "claude" && $0.id.hasPrefix("claude-swap:")
       }
       if ambient, provider.error == nil {
         let entry = Entry(
@@ -295,8 +287,7 @@ struct DashboardFooter: Sendable {
           continue
         }
         let entry = Entry(
-          provider: provider, account: account, number: index + 1, showUsed: used,
-          expandedAccounts: dashboard.expandedAccounts)
+          provider: provider, account: account, number: index + 1, showUsed: used)
         if entry.failed {
           incomplete = true
           if recovery == nil { recovery = entry.failureReason.guidance }

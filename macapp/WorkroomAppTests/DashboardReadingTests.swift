@@ -49,13 +49,14 @@ final class DashboardReadingTests: XCTestCase {
   }
 
   private func inventory(
-    _ accounts: [String], otherFirst: Bool = false, showUsed: Bool = true
+    _ accounts: [String], provider: String = "codex", otherFirst: Bool = false,
+    showUsed: Bool = true, accountsError: String = "null"
   ) throws -> DashboardFooter {
     let json = """
       {"schemaVersion":1,"generatedAt":"2026-07-16T12:30:00Z",
        "host":{"usageBarsShowUsed":\(showUsed)},"providers":[
-        {"id":"codex","name":"Codex","enabled":true,"display":{"sortKey":1},
-         "windows":[{"kind":"session","usedPercent":17}],
+        {"id":"\(provider)","name":"Agent","enabled":true,"display":{"sortKey":1},
+         "windows":[{"kind":"session","usedPercent":17}],"accountsError":\(accountsError),
          "accounts":[\(accounts.joined(separator: ","))]},
         {"id":"other","name":"Other","enabled":true,"display":{"sortKey":\(otherFirst ? 0 : 2)},
          "windows":[{"kind":"daily","usedPercent":7}]}]}
@@ -84,12 +85,12 @@ final class DashboardReadingTests: XCTestCase {
     XCTAssertEqual(entries.map(\.number), [3, 2, 1])
   }
 
-  func testRestoreOrderKeepsAmbientAccountFirstAfterRefreshingManagedAccounts() throws {
-    let id = "codex-managed:90dfe7a1-9019-4b07-aab0-4b2fa2810eaa"
-    let previous = try inventory([account(id, used: 22)])
+  func testRestoreOrderKeepsAmbientAccountFirstAfterRefreshingClaudeSwapAccounts() throws {
+    let id = "claude-swap:1"
+    let previous = try inventory([account(id, used: 22)], provider: "claude")
     var preferences = DashboardWindowPreferences()
     preferences.orderAccounts(previous.groups[0].entries.reversed())
-    var next = try inventory([account(id, used: 35, minute: "10")])
+    var next = try inventory([account(id, used: 35, minute: "10")], provider: "claude")
     next.retainReadings(from: previous, scope: .all, failed: false, stableIDs: [])
     preferences.restoreOrder()
     XCTAssertEqual(preferences.window(next).groups[0].entries.map(\.id.account), [nil, id])
@@ -108,7 +109,8 @@ final class DashboardReadingTests: XCTestCase {
       (.provider("other"), [b, a], false),
     ]
     for (scope, rows, missing) in cases {
-      var next = try inventory(rows, otherFirst: true)
+      var next = try inventory(
+        rows, otherFirst: true, accountsError: missing ? "\"Timed out\"" : "null")
       next.retainReadings(from: previous, scope: scope, failed: false, stableIDs: stable)
       XCTAssertEqual(next.groups.map(\.id), ["codex", "other"])
       let entries = try XCTUnwrap(next.groups.first?.entries)
@@ -174,7 +176,7 @@ final class DashboardReadingTests: XCTestCase {
     XCTAssertEqual(windows.map { $0.percentage(at: reset) }, [nil, 44, nil])
   }
 
-  func testSuccessfulSavedReadingsCanBeOlderThanTheDashboardRefreshInterval() throws {
+  func testOnlyClaudeSwapReadingsCanBeOlderThanTheDashboardRefreshInterval() throws {
     let json = """
       {"schemaVersion":1,"generatedAt":"2026-07-16T12:07:20Z","staleAfterSeconds":180,
        "host":{"refreshIntervalSeconds":0},"providers":[
@@ -193,13 +195,13 @@ final class DashboardReadingTests: XCTestCase {
     XCTAssertEqual(entries.count, 3)
     for reading in entries {
       XCTAssertEqual(reading.measuredAt, now.addingTimeInterval(-440))
-      if reading.id.account == "claude-swap:2" {
-        XCTAssertNotNil(reading.warning(at: now))
-        XCTAssertTrue(reading.dimmed(at: now))
-      } else {
+      if reading.id.account == "claude-swap:1" {
         XCTAssertNil(reading.warning(at: now))
         XCTAssertFalse(reading.dimmed(at: now.addingTimeInterval(5 * 60)))
         XCTAssertNotNil(reading.warning(at: now.addingTimeInterval(10 * 60)))
+      } else {
+        XCTAssertNotNil(reading.warning(at: now))
+        XCTAssertTrue(reading.dimmed(at: now))
       }
     }
   }
@@ -250,7 +252,8 @@ final class DashboardReadingTests: XCTestCase {
     let first = try XCTUnwrap(entries.first)
     XCTAssertEqual(first.email, "redacted@example.org")
     XCTAssertEqual(first.plan, "Business")
-    XCTAssertEqual(first.source, "Saved Codex account")
+    XCTAssertEqual(first.source, "oauth")
+    XCTAssertNil(entries.last?.source)
     XCTAssertEqual(first.providerWarning, "Usage by model is unavailable.")
     XCTAssertEqual(first.windows.first?.paceSummary, "On pace")
     XCTAssertEqual(entries.last?.email, "redacted@example.org")

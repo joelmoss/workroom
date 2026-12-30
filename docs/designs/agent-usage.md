@@ -13,22 +13,22 @@ usage from CodexBar, because Workroom can't reliably tell which account a termin
 **Current rollout.** Dev and Nightly replace native monitoring with live CodexBar reads by default,
 without waiting for the upstream changes below. Stable keeps native monitoring until the owner
 signs off on Nightly's readings with real accounts. There is no interim setting to choose between
-the two in either channel. Nightly requires CodexBar 0.87.0 or newer and passes `--all-accounts`
-where the installed release supports it. Live reads can trigger authentication or keychain
-prompts, and a running CodexBar app polls the same accounts, so users may see duplicate polling.
-Nothing guarantees correct handling of mixed and custom accounts. An account missing from a
+the two in either channel. Nightly requires CodexBar 0.88.0 or newer, the first release with
+`dashboard --all-accounts`, and always passes that flag. Live reads can trigger authentication or
+keychain prompts, and a running CodexBar app polls the same accounts, so users may see duplicate
+polling. Nothing guarantees correct handling of mixed and custom accounts. An account missing from a
 complete `--all-accounts` list is removed, but its label, order and visibility choices are kept.
 The guidance below about separate testing and not polling the current command applies to Stable and
 to the pre-rollout work.
 
 Keep native monitoring as the default in Stable. Build and review the following
-increments against CodexBar 0.87.0's public dashboard v1 without waiting for upstream acceptance.
+increments against CodexBar 0.88.0's public dashboard v1 without waiting for upstream acceptance.
 The remaining sections describe the target behaviour unless explicitly marked otherwise.
 
 | Workroom can build now | What still needs CodexBar support |
 | --- | --- |
 | Find the app or CLI, run version checks and decode `codexbar dashboard --no-cost` JSON. | Establish the minimum release for cutover once the required behaviours ship. |
-| Display reported quota windows, saved managed Codex readings and available cswap rows. Handle partial errors, missing times and expired windows. | Collect fresh readings with stable IDs across all accounts and expose complete inventories. Several custom Claude profiles are not required for Stable. |
+| Display reported quota windows, managed Codex accounts and available cswap rows. Handle partial errors, missing times and expired windows. | Collect fresh readings with stable IDs across all accounts and expose complete inventories. Several custom Claude profiles are not required for Stable. |
 | Build settings, grouped meters, overflow, visibility and ordering. | Automatic deduplication needs trustworthy evidence that two entries share an allowance. |
 | Implement scheduling, timeout handling and recovery against fixtures. Test upgrade and rollback with isolated homes. | Reusing app readings needs an opt-in, cache-only interface. |
 
@@ -40,11 +40,11 @@ Keep user-facing migration, setup prompts and bridge restoration out of these in
 
 For a one-shot check, add `-WorkroomDashboardOnce /absolute/path/to/fixture-cli` to an isolated
 Debug launch with `-WorkroomUITestFixture 1`. The executable must answer `--version` with
-`CodexBar 0.87.0` or newer and `dashboard --no-cost --identity full` with dashboard v1 JSON.
-Use future reset times for active windows. The footer groups default readings, saved managed
-Codex accounts and claude-swap accounts by provider. An account shows its name from CodexBar, such
-as a claude-swap alias, or a number if CodexBar has only its email. Workroom reads full identities
-to do this, but shows no more than an email's domain and never shows raw error text.
+`CodexBar 0.88.0` or newer and `dashboard --no-cost --identity full --all-accounts` with
+dashboard v1 JSON. Use future reset times for active windows. The footer groups default readings,
+managed Codex accounts and claude-swap accounts by provider. An account shows its name from
+CodexBar, such as a claude-swap alias, or a number if CodexBar has only its email. Workroom reads
+full identities to do this, but shows no more than an email's domain and never shows raw error text.
 In **Settings ▸ AI Agents ▸ Usage**, select an account to change its visibility or window
 label. Settings from a usage meter selects that account directly. Click **Diagnostics** or its
 arrow to see the last check time and connection details.
@@ -123,9 +123,9 @@ Stable too, so document it for users.
 
 ## Public CodexBar contract
 
-[Dashboard v1](https://github.com/steipete/CodexBar/blob/v0.87.0/docs/dashboard-api.md) already
-has account rows, usage windows and partial failures. In 0.87.0 the one-shot command projects
-saved managed Codex readings. The server supports broader live enumeration. The separate
+[Dashboard v1](https://github.com/steipete/CodexBar/blob/v0.88.0/docs/dashboard-api.md) already
+has account rows, usage windows and partial failures. Since 0.88.0 the one-shot command reads
+every account live with `--all-accounts`. The separate
 `usage --all-accounts` JSON lacks the dashboard's stable entry IDs. Joining those two outputs by
 display label or position would risk assigning one person's usage to another.
 
@@ -215,9 +215,9 @@ provider cooldown.
 Use the account's usage `updatedAt`, not `generatedAt`, receipt time or a provider timestamp
 that may describe credits or service status. A repeated measurement doesn't become newer.
 `staleAfterSeconds` applies to the dashboard's `generatedAt`, not an account's `updatedAt`.
-Allow two live intervals (six minutes) for account readings. Allow 15 minutes for saved Codex
-and claude-swap readings. Their sources poll independently, and an idle claude-swap account
-can wait ten minutes plus jitter before the next check. Workroom then needs to poll again.
+Allow two live intervals (six minutes) for account readings. Allow 15 minutes for claude-swap
+readings. claude-swap polls independently, and an idle account can wait ten minutes plus jitter
+before the next check. Workroom then needs to poll again.
 Treat unknown measurement times as unverified rather than current.
 
 | State | What the user sees |

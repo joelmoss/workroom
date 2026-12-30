@@ -7,7 +7,8 @@ import Observation
 @MainActor
 @Observable
 final class CodexBarConnection {
-  nonisolated static let minimum = SemanticVersion("0.87.0")!
+  /// The first release whose `dashboard` accepts `--all-accounts`.
+  nonisolated static let minimum = SemanticVersion("0.88.0")!
   typealias Search =
     @MainActor (URL?, CodexBarInstallation.Rejections, Bool) async -> CodexBarInstallation.Discovery
 
