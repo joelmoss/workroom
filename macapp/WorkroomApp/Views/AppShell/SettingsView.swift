@@ -1303,12 +1303,8 @@ private struct CodingAgentSettingsPane: View {
   @Default(.terminalCodingAgentAutoDiagnose) private var codingAgentAutoDiagnose
   @Default(.terminalCodingAgentRedactSecrets) private var codingAgentRedactSecrets
   @Default(.usageInWindowFooter) private var savedWindowUsage
-  @Default(.usageInPaneFooter) private var usageInPaneFooter
-  @Default(.claudeUsageDeclined) private var claudeUsageDeclined
   @EnvironmentObject private var claudeUsageBridge: ClaudeUsageBridge
   @EnvironmentObject private var codingAgentUsage: CodingAgentUsageMonitor
-  @State private var confirmingClaudeUsage = false
-  @State private var bridgeError: String?
 
   private var windowUsage: Binding<Bool> {
     Binding(
@@ -1354,44 +1350,40 @@ private struct CodingAgentSettingsPane: View {
 
   var body: some View {
     Form {
-      if codingAgentUsage.usesDashboard || CodexBarConnection.setup != nil {
-        switch page {
-        case nil:
-          Section {
-            row(.usage)
-            row(.commands)
-            row(.integrations)
-          }
-        case .usage:
-          if (codingAgentUsage.usesDashboard && !CodexBarConnection.awaitingInstallation)
-            || CodexBarConnection.setup?.installation != nil
-          {
-            Section {
-              usageToggle(
-                SettingsPaneIcon(symbol: "macwindow", tint: .blue),
-                title: "Show usage in the window footer",
-                detail: windowHint,
-                isOn: windowUsage, id: "settings.control.usageInWindowFooter")
-            }
-            if let inventory = codingAgentUsage.dashboardFooter, !inventory.groups.isEmpty {
-              DashboardWindowSettings(inventory: inventory, selection: $account)
-            }
-          }
-          Section {
-            if let connection = CodexBarConnection.setup {
-              CodexBarConnectionSettings(connection: connection)
-            } else {
-              DashboardDiagnosticsDisclosure { codingAgentUsage.dashboardDiagnostics }
-            }
-          }
-        case .commands:
-          failedCommands
-        case .integrations:
-          ClaudeBridgeRecoverySection()
-          WorkroomSkillSection()
+      switch page {
+      case nil:
+        Section {
+          row(.usage)
+          row(.commands)
+          row(.integrations)
         }
-      } else {
-        standardSettings
+      case .usage:
+        if (codingAgentUsage.usesDashboard && !CodexBarConnection.awaitingInstallation)
+          || CodexBarConnection.setup?.installation != nil
+        {
+          Section {
+            usageToggle(
+              SettingsPaneIcon(symbol: "macwindow", tint: .blue),
+              title: "Show usage in the window footer",
+              detail: windowHint,
+              isOn: windowUsage, id: "settings.control.usageInWindowFooter")
+          }
+          if let inventory = codingAgentUsage.dashboardFooter, !inventory.groups.isEmpty {
+            DashboardWindowSettings(inventory: inventory, selection: $account)
+          }
+        }
+        Section {
+          if let connection = CodexBarConnection.setup {
+            CodexBarConnectionSettings(connection: connection)
+          } else {
+            DashboardDiagnosticsDisclosure { codingAgentUsage.dashboardDiagnostics }
+          }
+        }
+      case .commands:
+        failedCommands
+      case .integrations:
+        ClaudeBridgeRecoverySection()
+        WorkroomSkillSection()
       }
     }
     .id(page)
@@ -1400,31 +1392,6 @@ private struct CodingAgentSettingsPane: View {
     .onAppear {
       claudeUsageBridge.refreshState()
       CodexBarConnection.setup?.check()
-    }
-    .alert("Enable Claude usage?", isPresented: $confirmingClaudeUsage) {
-      Button("Cancel", role: .cancel) {}
-      Button("Enable") {
-        do {
-          try claudeUsageBridge.enable()
-          claudeUsageDeclined = false
-          codingAgentUsage.refresh()
-        } catch {
-          bridgeError = error.localizedDescription
-        }
-      }
-    } message: {
-      Text(
-        "Workroom will update ~/.claude/settings.json to run its status-line wrapper. It stores "
-          + "only rate_limits and forwards the original input unchanged to your current command."
-      )
-    }
-    .alert(
-      "Claude usage wasn’t enabled",
-      isPresented: Binding(get: { bridgeError != nil }, set: { if !$0 { bridgeError = nil } })
-    ) {
-      Button("OK", role: .cancel) {}
-    } message: {
-      Text(bridgeError ?? "")
     }
   }
 
@@ -1451,42 +1418,4 @@ private struct CodingAgentSettingsPane: View {
     }
   }
 
-  @ViewBuilder private var standardSettings: some View {
-    failedCommands
-    Section {
-      footerPreferences
-      // Only after "Don't Ask Again" in the footer: the one place left to change one's mind. Never
-      // while cswap supplies Claude usage, which would ignore the bridge.
-      if claudeUsageDeclined, claudeUsageBridge.canEnable, codingAgentUsage.claudeUsesBridge {
-        LabeledContent("Claude usage") {
-          Button("Enable…") { confirmingClaudeUsage = true }
-        }
-      }
-    } header: {
-      VStack(alignment: .leading, spacing: Spacing.xs) {
-        Text("Usage")
-        Text(usageHint)
-          .font(.caption)
-          .fontWeight(.regular)
-          .foregroundStyle(.secondary)
-      }
-    }
-    ClaudeBridgeRecoverySection()
-    WorkroomSkillSection()
-  }
-
-  private var usageHint: String {
-    let source = claudeUsageBridge.nightly ? "Workroom Stable" : "the footer"
-    return "Claude usage comes from cswap when it is installed, one reading per account; otherwise "
-      + "from Claude’s status line, once you enable it in \(source). Codex usage comes "
-      + "from the Codex app server or its local session files."
-  }
-
-  @ViewBuilder private var footerPreferences: some View {
-    Toggle("Show in the window footer", isOn: windowUsage)
-      .accessibilityIdentifier("settings.control.usageInWindowFooter")
-    Toggle("Show in the terminal footer", isOn: $usageInPaneFooter)
-      .help("Only while a coding agent runs in that terminal.")
-      .accessibilityIdentifier("settings.control.usageInPaneFooter")
-  }
 }

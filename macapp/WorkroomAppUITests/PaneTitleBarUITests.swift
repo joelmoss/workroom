@@ -173,10 +173,9 @@ final class PaneTitleBarUITests: XCTestCase {
   /// stops fitting and `ViewThatFits` falls to the collapsed candidate, folding the mode switch and
   /// Edit File into `pane.toolbar.overflow`.
   ///
-  /// This codebase has already shipped a DEAD `ViewThatFits` ladder with the whole suite green —
-  /// `CodingAgentUsageUITests.testNarrowSplitKeepsBothWindowsAndShrinksTheBars` documents it (issue #168:
-  /// a `.fixedSize` made the first variant always "fit", so every later rung was unreachable). The
-  /// same trap applies here, so assert the collapse by OBSERVING it, not by trusting the ladder.
+  /// This codebase has already shipped a DEAD `ViewThatFits` ladder with the whole suite green (issue
+  /// #168: a `.fixedSize` made the first variant always "fit", so every later rung was unreachable).
+  /// The same trap applies here, so assert the collapse by OBSERVING it, not by trusting the ladder.
   func testNarrowPaneCollapsesTheOptionalControlsIntoTheOverflowMenu() {
     let app = launchedApp(windowFrame: CGRect(x: 80, y: 80, width: 1650, height: 780))
     openWorkroom(app)

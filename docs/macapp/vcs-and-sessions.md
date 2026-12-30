@@ -84,9 +84,9 @@ drain stdout and stderr concurrently while the child runs, observe termination a
 wait. If the parent waits for exit before reading, the child can block forever on a full pipe.
 
 When moving blocking work to a GCD queue, pass cancellation explicitly. `Task.isCancelled`
-inside that closure cannot see the calling task. `CodingAgentUsage.swift` shows how to signal
-a read from a cancellation handler, check between files and discard late results. For a
-subprocess, cancelling the waiter alone doesn't stop the child.
+inside that closure cannot see the calling task. Signal the read from a cancellation handler,
+check between files and discard late results. For a subprocess, cancelling the waiter alone
+doesn't stop the child.
 
 When diagnosing leftover processes on macOS, put all BSD `pgrep`/`pkill` options before the
 pattern. Preview matches with `pgrep` and verify ownership separately. For the dev app use

@@ -94,3 +94,7 @@ off, including people who chose **Don't Ask Again** for Claude's status line. St
 the status line it had replaced. Where the saved record is empty and Workroom's setting and script
 are unedited, it removes the setting. That record can also mean a repair lost the previous value,
 but the script prints nothing in either case. Nightly and Dev never change the status line.
+
+The native readers, the terminal meter and the code that installed Claude's status line are
+deleted. Workroom keeps only what restores, repairs or removes the status line that 3.3.0 and
+earlier installed.

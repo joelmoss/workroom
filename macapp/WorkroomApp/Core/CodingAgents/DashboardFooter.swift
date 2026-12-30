@@ -211,8 +211,8 @@ struct DashboardFooter: Sendable {
       value = showUsed ? used : 100 - used
       if let reset, knownAgent, ["session", "weekly"].contains(kind) {
         quota = CodingAgentQuotaWindow(
-          kind: kind == "session" ? .fiveHour : .weekly, usedPercentage: used,
-          duration: kind == "session" ? 5 * 3600 : 7 * 86400, resetsAt: reset)
+          usedPercentage: used, duration: kind == "session" ? 5 * 3600 : 7 * 86400,
+          resetsAt: reset)
       } else {
         quota = nil
       }

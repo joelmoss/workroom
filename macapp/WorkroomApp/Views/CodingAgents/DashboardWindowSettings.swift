@@ -70,8 +70,8 @@ struct DashboardWindowSettings: View {
           ForEach(groups) { group in
             VStack(spacing: Spacing.xxs) {
               HStack(spacing: Spacing.xs) {
-                if group.id == "codex" { CodingAgentUsageSegment.logo(.codex) }
-                if group.id == "claude" { CodingAgentUsageSegment.logo(.claude) }
+                if group.id == "codex" { CodingAgentLogo(backend: .codex) }
+                if group.id == "claude" { CodingAgentLogo(backend: .claude) }
                 Text(group.name).fontWeight(.semibold).lineLimit(1)
                 Spacer(minLength: 0)
                 reorder(group, named: group.name, among: groups, token: \.snapshotID) {

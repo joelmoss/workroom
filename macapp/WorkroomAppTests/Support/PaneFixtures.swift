@@ -1,4 +1,5 @@
 import Foundation
+import WorkroomDomain
 
 @testable import Workroom
 
@@ -23,6 +24,10 @@ extension TerminalPanes {
 
   func adopt(_ handOff: TargetHandOff) {
     adopt(handOff) { _, _ in true }
+  }
+
+  func activeAgents(for target: TerminalTarget) -> Set<CodingAgent> {
+    Set(tabs(for: target).compactMap(\.terminal?.activeCodingAgentBackend))
   }
 }
 

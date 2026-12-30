@@ -47,8 +47,7 @@ struct ClaudeBridgeRecoverySection: View {
       return "Workroom can’t verify the original setting. Restore statusLine from a backup in "
         + "~/.claude/settings.json, or remove that key yourself if you don’t want a status line."
     case .modifiedWrapper:
-      return "The wrapper changed. Remove restores your previous setting and keeps the files. "
-        + "If you enable usage again, Workroom creates a separate wrapper."
+      return "The wrapper changed. Remove restores your previous setting and keeps the files."
     case .repairable:
       return "Repair restores Workroom’s wrapper. Remove restores your previous Claude setting."
     case .removable:

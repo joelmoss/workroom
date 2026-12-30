@@ -7,8 +7,7 @@
     @MainActor static let scheduledDashboard: ScheduledDashboardFixture? = {
       let arguments = CommandLine.arguments
       guard fixtureFlag, let index = arguments.firstIndex(of: "-WorkroomUITestScheduledDashboard"),
-        arguments.dropFirst(index + 1).first == "1",
-        usageCodingAgentTitle == nil, usageSnapshot == nil
+        arguments.dropFirst(index + 1).first == "1"
       else { return nil }
       return ScheduledDashboardFixture()
     }()

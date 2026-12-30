@@ -58,17 +58,8 @@ struct TerminalStatusBar<DetachedSessions: View>: View {
           .frame(maxHeight: .infinity)
           .overlay { QuickTerminalDragHandle() }
           .accessibilityHidden(true)
-          // Let the optional usage slot take its width before the drag handle fills the rest.
-          .layoutPriority(-2)
       } else {
         Spacer(minLength: 8)
-      }
-      // The running agent's usage (#480). Before the detached-sessions button, so nothing trailing
-      // moves when it comes and goes, and lowest priority, so it gives way before cwd or branch. Not
-      // in a remote pane: its agent bills the host's login, which this Mac's readings may not be.
-      if let usage = model.usage {
-        PaneUsageSlot(usage: usage)
-          .layoutPriority(-1)
       }
       detachedSessions()
       if hasDetached, hasRun { StatusBarDivider() }
@@ -207,27 +198,12 @@ struct TerminalStatusBar<DetachedSessions: View>: View {
 /// What a pane's status bar shows. Every segment is optional: a content pane has no cwd, run state
 /// or diagnosis, only the branch.
 struct TerminalStatusBarModel: Equatable {
-  /// The running coding agent whose usage the bar shows.
-  struct Usage: Equatable {
-    let backend: CodingAgent
-    let claudeProfile: PaneClaudeProfile?
-
-    static func running(in state: TerminalState?, target: TerminalTarget) -> Self? {
-      guard !target.isRemoteWorkroom, let state, let backend = state.activeCodingAgentBackend
-      else { return nil }
-      return .init(backend: backend, claudeProfile: state.claudeProfile)
-    }
-  }
-
   /// The pane's live cwd (a remote pane's host path, else the shell's last report).
   var cwd: String? = nil
   /// Whether `cwd` is a path on a remote pane's host (#239), which names nothing on this Mac.
   var cwdIsOnHost = false
   var branch: String? = nil
   var diagnosis: CodingAgentBannerState? = nil
-  /// Nil without a running agent, and always in a remote pane: its agent bills the host's login,
-  /// which this Mac's readings may not be.
-  var usage: Usage? = nil
   /// Whether the detached-sessions slot is showing anything, so the divider beside it can know.
   var hasDetachedSessions = false
   /// The run command's state, on the run tab only.
@@ -313,7 +289,6 @@ struct TerminalStatusBarAdapter: View {
       cwdIsOnHost: state?.hostCwd != nil,
       branch: host.branchLabel(for: target) ?? state?.liveBranch,
       diagnosis: state == nil ? nil : codingAgentManager.banners[tabID],
-      usage: .running(in: state, target: target),
       hasDetachedSessions: !sessionsStore.detached(for: target).isEmpty,
       run: run,
       runOutcome: runOutcome

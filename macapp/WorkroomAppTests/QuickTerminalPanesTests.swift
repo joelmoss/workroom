@@ -78,9 +78,7 @@ final class QuickTerminalPanesTests: XCTestCase {
     let tab = sessions.addTab(for: target)
     try XCTUnwrap(sessions.surface(tab)).handleTitleChange("claude")
     await sessions.liveProgramRead(forTab: tab.id)
-    let usage = try XCTUnwrap(
-      TerminalStatusBarModel.Usage.running(in: state(tab.id, in: sessions), target: target))
-    XCTAssertEqual(usage.claudeProfile, .notReported)
+    XCTAssertEqual(state(tab.id, in: sessions)?.claudeProfile, .notReported)
   }
 
   func testSessionlessQuickTerminalUsesTheProcessAfterTheShellForks() async throws {
@@ -93,9 +91,7 @@ final class QuickTerminalPanesTests: XCTestCase {
     XCTAssertNil(state(tab.id, in: sessions)?.claudeProfile, "a title alone names no account")
     view.foregroundForTesting = ("claude", "/work")
     await sessions.liveProgramRead(forTab: tab.id)
-    let usage = TerminalStatusBarModel.Usage.running(
-      in: state(tab.id, in: sessions), target: target)
-    XCTAssertEqual(usage?.claudeProfile, .reported("/work"))
+    XCTAssertEqual(state(tab.id, in: sessions)?.claudeProfile, .reported("/work"))
     view.handleCommandFinished(rawExitCode: 0)
     XCTAssertNil(state(tab.id, in: sessions)?.claudeProfile)
     view.handleTitleChange("codex")

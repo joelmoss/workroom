@@ -358,13 +358,11 @@ extension Defaults.Keys {
   /// The notice about usage moving to CodexBar was shown, or this install didn't need it.
   static let nativeUsageMigrationChecked = Key<Bool>(
     "nativeUsageMigrationChecked", default: false, suite: .app)
-  /// Coding-agent usage in a pane's footer while an agent runs in it (#480). Off by default.
+  /// Whether Stable 3.3.0 or earlier showed usage in terminal footers. Only the notice about usage
+  /// moving to CodexBar reads it.
   static let usageInPaneFooter = Key<Bool>("usageInPaneFooter", default: false, suite: .app)
-  /// Set the first time Claude is seen running in a pane, so the footer's one-time "Enable usage…" for
-  /// the status-line bridge survives a relaunch until the bridge is enabled (#480).
-  static let claudeSessionSeen = Key<Bool>("claudeSessionSeen", default: false, suite: .app)
-  /// The user chose "Don't Ask Again" on the footer's "Enable usage…" (#480): the footer stops
-  /// offering the status-line bridge, and Settings ▸ AI Agents ▸ Usage offers it instead.
+  /// Stable 3.3.0 or earlier was told "Don't Ask Again" about Claude usage. The CodexBar setup
+  /// prompt honours it.
   static let claudeUsageDeclined = Key<Bool>("claudeUsageDeclined", default: false, suite: .app)
   static let codexBarExecutable = Key<String?>("codexBarExecutable", suite: .app)
   static let usageSetupDismissed = Key<Bool?>("usageSetupDismissed", suite: .app)

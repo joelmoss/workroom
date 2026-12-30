@@ -11,7 +11,7 @@ extension CodexBarConnection {
     return setupConnection
   }
 
-  /// Dev and Nightly have no accounts to show until CodexBar is found.
+  /// There are no accounts to show until CodexBar is found.
   static var awaitingInstallation: Bool {
     guard let live else { return false }
     return live.installation == nil

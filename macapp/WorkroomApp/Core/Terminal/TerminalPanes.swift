@@ -739,7 +739,16 @@ struct TerminalState {
   /// fallback for multiplexed sessions). Providers repaint OSC titles while they run, so this is
   /// deliberately latched until `command_finished` instead of being derived from `liveTitle`.
   var activeCodingAgentBackend: CodingAgent?
-  /// A local foreground Claude's profile. An empty value means unset, nil means unknown.
+  /// What workroomd said about a pane's Claude profile (#480).
+  enum PaneClaudeProfile: Equatable, Sendable {
+    /// The foreground's `CLAUDE_CONFIG_DIR`, empty when unset.
+    case reported(String)
+    /// The daemon sent no entry: it predates reporting one, or could not confirm the foreground is
+    /// `claude`, so the account is unknown.
+    case notReported
+  }
+  /// A local foreground Claude's profile. Nothing shows it since terminal usage meters went
+  /// (ADR 0093); it goes with the daemon's `claude_profile` (WORK-511).
   var claudeProfile: PaneClaudeProfile?
 
   mutating func clearForeground() {
@@ -1474,11 +1483,6 @@ final class TerminalPanes {
   /// Every tab this window holds, target by target.
   private var heldTabs: [TerminalTab] {
     targets.values.flatMap { tabRegistry.records($0.state.order) }
-  }
-
-  /// Includes hidden targets, background tabs, and panes popped into their own windows.
-  var activeCodingAgentBackends: Set<CodingAgent> {
-    Set(heldTabs.compactMap(\.terminal?.activeCodingAgentBackend))
   }
 
   /// The set of target ids that currently own at least one terminal — the "active" targets backing

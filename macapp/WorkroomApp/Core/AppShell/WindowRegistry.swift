@@ -28,7 +28,6 @@ final class WindowRegistry: ObservableObject {
   private final class Entry {
     weak var window: NSWindow?
     weak var store: AppStore?
-    var sessionObservation: AnyCancellable?
     init(window: NSWindow, store: AppStore) {
       self.window = window
       self.store = store
@@ -127,7 +126,6 @@ final class WindowRegistry: ObservableObject {
   /// The unread count every surface shows: the bell, the menu bar and the Dock badge (ADR 0064).
   /// `@Published` so they re-render as it changes.
   @Published private(set) var aggregateUnread = 0
-  @Published private(set) var activeCodingAgentBackends: Set<CodingAgent> = []
 
   init() {
     // Driven from the model, not a view: a hidden window's view misses background changes (#32).
@@ -211,11 +209,7 @@ final class WindowRegistry: ObservableObject {
       }
       existing.store = store
     } else {
-      let entry = Entry(window: window, store: store)
-      entry.sessionObservation = store.terminals.paneWillChange.sink { [weak self] _ in
-        self?.scheduleActiveCodingAgentsRecompute()
-      }
-      entries.append(entry)
+      entries.append(Entry(window: window, store: store))
     }
     // The app's run commands count this window in what spans windows (#70) while it is here.
     store.runCommands.register(store.runCommand)
@@ -244,7 +238,6 @@ final class WindowRegistry: ObservableObject {
     Task { @MainActor in
       assignWindowNumberIfNeeded(store)
       recomputeBadge()
-      recomputeActiveCodingAgents()
       windowsChanged += 1
     }
   }
@@ -278,7 +271,6 @@ final class WindowRegistry: ObservableObject {
     removeEntries { $0.window === window || $0.window == nil }
     windowsChanged += 1
     recomputeBadge()
-    recomputeActiveCodingAgents()
     // Without this a closed window is never noticed, and comes back on the next launch. The quit
     // freeze is what stops the same signal erasing the session as windows close during termination.
     SavedLayoutCoordinator.shared.markDirty()
@@ -503,28 +495,6 @@ final class WindowRegistry: ObservableObject {
   }
 
   // MARK: Aggregation
-
-  /// Whether a recompute is queued for the next turn of the main actor.
-  private var activeCodingAgentsRecomputeQueued = false
-
-  /// Recompute once the panes' change has landed: `paneWillChange` runs while they still hold the
-  /// old value. One close, restore or hand-off sends it many times in one turn, and one recompute
-  /// after them all reads what each would have.
-  private func scheduleActiveCodingAgentsRecompute() {
-    guard !activeCodingAgentsRecomputeQueued else { return }
-    activeCodingAgentsRecomputeQueued = true
-    Task { @MainActor [weak self] in
-      self?.activeCodingAgentsRecomputeQueued = false
-      self?.recomputeActiveCodingAgents()
-    }
-  }
-
-  private func recomputeActiveCodingAgents() {
-    let agents = allStores.reduce(into: Set<CodingAgent>()) {
-      $0.formUnion($1.terminals.activeCodingAgentBackends)
-    }
-    if agents != activeCodingAgentBackends { activeCodingAgentBackends = agents }
-  }
 
   /// Mirror the unread count onto the menu-bar label, the bell and the Dock badge. Called when the
   /// list changes and on register/unregister.

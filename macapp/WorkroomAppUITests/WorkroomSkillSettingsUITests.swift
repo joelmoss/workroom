@@ -38,6 +38,7 @@ final class WorkroomSkillSettingsUITests: XCTestCase {
       .firstMatch
     XCTAssertTrue(pane.waitForExistence(timeout: 10), "the AI Agents row should exist")
     pane.click()
+    app.buttons["agent.integrations"].click()
     // A grouped Form draws its Toggle as a switch.
     let toggle = app.switches["settings.control.workroomSkill"]
     XCTAssertTrue(toggle.waitForExistence(timeout: 5), "AI Agents shows the skill's toggle")

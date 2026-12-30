@@ -46,13 +46,9 @@ struct WindowFooter: View {
         if !showMigration, savedVisibility != false {
           CodexBarSetupPrompt(connection: connection)
         }
-      } else if showsUsage {
-        if usage.usesDashboard {
-          dashboardUsage
-            .layoutPriority(1)
-        } else {
-          CodingAgentUsageRow()
-        }
+      } else if showsUsage, usage.usesDashboard {
+        dashboardUsage
+          .layoutPriority(1)
       }
       Color.clear
         .frame(minWidth: 8, maxWidth: .infinity, maxHeight: 0)

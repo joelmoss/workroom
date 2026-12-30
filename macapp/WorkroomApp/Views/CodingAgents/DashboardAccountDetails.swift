@@ -30,7 +30,7 @@ struct DashboardAccountDetails: View {
   @State private var openedAt = Date()
   @State private var application: URL?
   @State private var openFailed = false
-  private let width = CodingAgentUsageDetailView.popoverWidth
+  private let width: CGFloat = 320
 
   var body: some View {
     VStack(alignment: .leading, spacing: Spacing.l) {

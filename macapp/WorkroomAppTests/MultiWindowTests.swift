@@ -142,39 +142,6 @@ final class MultiWindowTests: XCTestCase {
       registry.allStores.count, 1, "re-resolving the same window doesn't double-register")
   }
 
-  func testRegistryTracksAgentsAcrossWindowsAndRemovesClosedWindows() async {
-    let registry = WindowRegistry()
-    let first = AppStore(projectStore: ProjectStore())
-    let second = AppStore(projectStore: ProjectStore())
-    let firstWindow = NSWindow()
-    let secondWindow = NSWindow()
-    let target = TerminalTarget(
-      id: .root(project: "/tmp"), title: "test", path: "/tmp", isMissing: false)
-    for store in [first, second] {
-      store.terminals.makeView = { _, cwd, _ in GhosttySurfaceView(workingDirectory: cwd) }
-      store.terminals.addTab(for: target)
-    }
-    registry.register(window: firstWindow, store: first)
-    registry.register(window: secondWindow, store: second)
-    let codex = first.terminals.surface(first.terminals.tabs(for: target)[0])!
-    let claude = second.terminals.surface(second.terminals.tabs(for: target)[0])!
-    codex.foregroundProcessNameForTesting = "codex"
-    codex.handleTitleChange("Codex")
-    claude.foregroundProcessNameForTesting = "claude"
-    claude.handleTitleChange("Claude")
-    for _ in 0..<20 where registry.activeCodingAgentBackends != [.codex, .claude] {
-      await Task.yield()
-    }
-    XCTAssertEqual(registry.activeCodingAgentBackends, [.codex, .claude])
-
-    codex.handleCommandFinished(rawExitCode: 0)
-    for _ in 0..<20 where registry.activeCodingAgentBackends != [.claude] { await Task.yield() }
-    XCTAssertEqual(registry.activeCodingAgentBackends, [.claude])
-    registry.unregister(window: secondWindow)
-    XCTAssertTrue(registry.activeCodingAgentBackends.isEmpty)
-    registry.unregister(window: firstWindow)
-  }
-
   /// Value: protects=every window showing the app's one notification list and one count (ADR 0064);
   /// fails_when=a window gets a list of its own again or the count stops following the list;
   /// why_new=the old test summed per-window lists; seam=none; no_claim=SwiftUI rendering.

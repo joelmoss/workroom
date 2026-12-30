@@ -1,18 +1,13 @@
 import AppKit
 import Combine
-import CryptoKit
 import Foundation
 
+/// The Claude status line that Stable 3.3.0 and earlier installed to read usage. Workroom no longer
+/// installs it (ADR 0093): this only puts back the user's own, or repairs what is still connected.
 @MainActor
 final class ClaudeUsageBridge: ObservableObject {
   /// The app's one bridge — see `CodingAgentUsageMonitor.shared` for why a named instance exists.
   static let shared = ClaudeUsageBridge()
-
-  enum State: Equatable {
-    case disabled
-    case enabled
-    case needsRepair
-  }
 
   enum Recovery {
     case none, shared, manual, removable, repairable, modifiedWrapper
@@ -51,49 +46,19 @@ final class ClaudeUsageBridge: ObservableObject {
 
   @Published private var installation: Recovery = .none
   private(set) var settingsIssue: BridgeError?
-  private(set) var installedAt: Date?
-
-  var canEnable: Bool { !nightly && state == .disabled }
-
-  /// Both dates come from file modification times. A new Enable writes a new record, while
-  /// Repair keeps it. A retained cache must be newer than the record, even after relaunch.
-  static func currentSnapshot(
-    _ snapshot: CodingAgentQuotaSnapshot?, installedAt: Date?
-  ) -> CodingAgentQuotaSnapshot? {
-    guard let installedAt else { return snapshot }
-    guard let capturedAt = snapshot?.capturedAt, capturedAt > installedAt else { return nil }
-    return snapshot
-  }
 
   var recovery: Recovery {
     if nightly, installation != .none { return .shared }
     return installation
   }
 
-  var state: State {
-    switch installation {
-    case .none: return .disabled
-    case .removable: return .enabled
-    default: return .needsRepair
-    }
-  }
-
   let settingsURL: URL
   let directoryURL: URL
   let nightly: Bool
-  private var suffix = ""
-  var wrapperURL: URL {
-    directoryURL.appendingPathComponent("claude-status-line-bridge\(suffix).sh")
-  }
-  var metadataURL: URL {
-    directoryURL.appendingPathComponent("claude-status-line-metadata\(suffix).json")
-  }
+  var wrapperURL: URL { directoryURL.appendingPathComponent("claude-status-line-bridge.sh") }
+  var metadataURL: URL { directoryURL.appendingPathComponent("claude-status-line-metadata.json") }
   var cacheURL: URL { directoryURL.appendingPathComponent("claude-rate-limits.json") }
-  /// Scratch space for the wrapper's per-invocation temp files, kept OUT of `directoryURL` itself.
-  /// `CodingAgentUsageMonitor` watches `directoryURL` for `cacheURL` updates; every create/delete in a
-  /// watched directory fires that watch, so if the wrapper's transient files lived there too, every
-  /// status-line invocation (not just ones that change the cached rate limits) would trigger a
-  /// refresh for as long as an agent session runs.
+  /// The wrapper's per-invocation temp files. Part of its text, so it can't move.
   private var scratchDirectoryURL: URL {
     directoryURL.appendingPathComponent("tmp", isDirectory: true)
   }
@@ -145,7 +110,7 @@ final class ClaudeUsageBridge: ObservableObject {
     self.beforeRestore = beforeRestore
     refreshState()
     if nightly {
-      // Stable can disconnect or reinstall the bridge without changing the shared cache.
+      // Stable can disconnect the bridge, or an older one install it, while Nightly is inactive.
       activationObserver =
         notificationCenter
         .publisher(for: NSApplication.didBecomeActiveNotification)
@@ -164,7 +129,6 @@ final class ClaudeUsageBridge: ObservableObject {
   #endif
 
   func refreshState() {
-    installedAt = nil
     settingsIssue = nil
     let settings: [String: Any]
     do {
@@ -175,17 +139,15 @@ final class ClaudeUsageBridge: ObservableObject {
       return
     }
     guard let current = settings["statusLine"] as? [String: Any],
-      selectInstallation(current["command"] as? String)
+      current["command"] as? String == installedCommand
     else {
       installation = .none
       return
     }
-    guard equalJSON(current, installed), (try? readMetadata()) != nil else {
+    guard equalJSON(current, installed), (try? priorStatusLine(readMetadata())) != nil else {
       installation = .manual
       return
     }
-    let attributes = try? fileManager.attributesOfItem(atPath: metadataURL.path)
-    installedAt = attributes?[.modificationDate] as? Date
     do {
       try verifyWrapper()
       installation =
@@ -201,57 +163,15 @@ final class ClaudeUsageBridge: ObservableObject {
     return lstat(wrapperURL.path, &info) == 0 || lstat(metadataURL.path, &info) == 0
   }
 
-  func enable() throws {
-    guard !nightly else { throw BridgeError.sharedBridge }
-    var settings = try readSettingsAllowingMissing()
-
-    let current = settings["statusLine"] as? [String: Any]
-    let command = current?["command"] as? String
-    if selectInstallation(command) { return try repair() }
-    guard command?.contains("claude-status-line-bridge") != true else {
-      throw BridgeError.settingChanged
-    }
-
-    let previous = try readFile(metadataURL)
-    let modified = (try? verifyWrapper()) == nil
-    let uncertain = previous.map { (try? restoration(decodeObject($0))) == nil } ?? false
-    if modified || uncertain {
-      // Only explicit Enable after disconnection can start a separate pair. Leave both the
-      // original wrapper and its record in place for any running Claude processes.
-      suffix = "-\(UUID().uuidString)"
-    }
-    let expected = suffix.isEmpty ? previous : nil
-    try prepareDirectory()
-    let original = settings
-    let prior = settings["statusLine"]
-    var metadata: [String: Any] = [
-      "version": 2,
-      "hadStatusLine": prior != nil,
-      "priorStatusLine": prior ?? NSNull(),
-      "installedStatusLine": installed,
-    ]
-    metadata["checksum"] = try checksum(metadata)
-    try writeJSON(metadata, to: metadataURL, permissions: 0o600) {
-      guard try readFile(metadataURL) == expected,
-        equalJSON(try readSettingsAllowingMissing(), original)
-      else { throw BridgeError.settingChanged }
-    }
-    try writeWrapper()
-    settings["statusLine"] = installed
-    try writeJSON(settings, to: settingsURL, permissions: settingsPermissions()) {
-      guard equalJSON(try readSettingsAllowingMissing(), original) else {
-        throw BridgeError.settingChanged
-      }
-    }
-    refreshState()
-  }
-
   func repair() throws {
     guard !nightly else { throw BridgeError.sharedBridge }
     defer { refreshState() }
     _ = try installedSettings()
-    _ = try readMetadata()
-    try writeWrapper()
+    _ = try priorStatusLine(readMetadata())
+    try verifyWrapper()
+    if !fileManager.isExecutableFile(atPath: wrapperURL.path) {
+      try writeFile(wrapperData, to: wrapperURL, permissions: 0o700) { try verifyWrapper() }
+    }
   }
 
   private func installedSettings() throws -> [String: Any] {
@@ -268,7 +188,7 @@ final class ClaudeUsageBridge: ObservableObject {
   func restoreForStableCutover() throws {
     guard !nightly else { return }
     let current = try readSettingsAllowingMissing()["statusLine"] as? [String: Any]
-    guard selectInstallation(current?["command"] as? String) else { return }
+    guard current?["command"] as? String == installedCommand else { return }
     try verifyWrapper()
     try disconnect(acceptingEmptyRecord: true)
   }
@@ -278,8 +198,9 @@ final class ClaudeUsageBridge: ObservableObject {
     try disconnect(acceptingEmptyRecord: false)
   }
 
-  /// Version 1 wrote the same empty record when there was no status line and when Repair lost it.
-  /// Either way an unedited wrapper prints nothing, so removing it changes nothing on screen.
+  /// Enable wrote an empty record when there was no status line, and Repair wrote the same one when
+  /// it lost it. Either way an unedited wrapper prints nothing, so removing it changes nothing on
+  /// screen.
   private func isEmptyRecordWithOriginalWrapper(_ record: [String: Any]) throws -> Bool {
     let empty: [String: Any] = [
       "version": 1, "priorStatusLine": NSNull(), "installedStatusLine": installed,
@@ -290,18 +211,18 @@ final class ClaudeUsageBridge: ObservableObject {
   private func disconnect(acceptingEmptyRecord: Bool) throws {
     defer { refreshState() }
     let original = try installedSettings()
-    let record = try readMetadataRecord()
+    let record = try readMetadata()
     var settings = original
     if try acceptingEmptyRecord && isEmptyRecordWithOriginalWrapper(record) {
       settings["statusLine"] = nil
     } else {
-      settings["statusLine"] = try restoration(record).prior
+      settings["statusLine"] = try priorStatusLine(record)
     }
     // Disconnect only. Running Claude processes may still use these files, and neither the cache
     // nor scratch contents have an ownership marker. Retain the record for rollback too.
     try writeJSON(settings, to: settingsURL, permissions: settingsPermissions()) {
       try beforeRestore()
-      guard equalJSON(try readMetadataRecord(), record),
+      guard equalJSON(try readMetadata(), record),
         equalJSON(try installedSettings(), original)
       else { throw BridgeError.settingChanged }
     }
@@ -310,28 +231,8 @@ final class ClaudeUsageBridge: ObservableObject {
   private var installedCommand: String { shellQuote(wrapperURL.path) }
   private var installed: [String: String] { ["type": "command", "command": installedCommand] }
 
-  /// Reconstruct only Workroom's own paths. Never use a path supplied by settings for file I/O.
-  private func selectInstallation(_ command: String?) -> Bool {
-    suffix = ""
-    guard let command else { return false }
-    if command == installedCommand { return true }
-    let candidate = String(command.dropLast(".sh'".count).suffix(36))
-    guard let id = UUID(uuidString: candidate) else { return false }
-    suffix = "-\(id.uuidString)"
-    if command == installedCommand { return true }
-    suffix = ""
-    return false
-  }
-
   private func verifyWrapper() throws {
     if let data = try readFile(wrapperURL), data != wrapperData { throw BridgeError.unsafeFile }
-  }
-
-  private func writeWrapper() throws {
-    try verifyWrapper()
-    if !fileManager.isExecutableFile(atPath: wrapperURL.path) {
-      try writeFile(wrapperData, to: wrapperURL, permissions: 0o700) { try verifyWrapper() }
-    }
   }
 
   private var wrapperData: Data {
@@ -360,16 +261,6 @@ final class ClaudeUsageBridge: ObservableObject {
       exit $?
       """
     return Data(script.utf8)
-  }
-
-  private func prepareDirectory() throws {
-    for directory in [directoryURL, scratchDirectoryURL] {
-      try checkDirectory(directory)
-      try fileManager.createDirectory(
-        at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    }
-    let settingsDirectory = settingsURL.deletingLastPathComponent()
-    try fileManager.createDirectory(at: settingsDirectory, withIntermediateDirectories: true)
   }
 
   private func checkDirectory(_ url: URL) throws {
@@ -410,7 +301,7 @@ final class ClaudeUsageBridge: ObservableObject {
     return try handle.readToEnd() ?? Data()
   }
 
-  private func readMetadataRecord() throws -> [String: Any] {
+  private func readMetadata() throws -> [String: Any] {
     guard let data = try readFile(metadataURL), let record = try? decodeObject(data) else {
       throw BridgeError.missingMetadata
     }
@@ -424,40 +315,16 @@ final class ClaudeUsageBridge: ObservableObject {
     return object
   }
 
-  private func checksum(_ record: [String: Any]) throws -> String {
-    let data = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
-    return Data(SHA256.hash(data: data)).base64EncodedString()
-  }
-
-  private struct Restoration {
-    let prior: Any?
-  }
-
-  private func readMetadata() throws -> Restoration {
-    guard let record = try? readMetadataRecord() else { throw BridgeError.missingMetadata }
-    return try restoration(record)
-  }
-
-  private func restoration(_ record: [String: Any]) throws -> Restoration {
-    var object = record
-    guard let version = object["version"], let prior = object["priorStatusLine"],
-      let saved = object["installedStatusLine"], equalJSON(saved, installed)
+  /// The status line a record says Workroom replaced. Enable and Repair both wrote null, so only a
+  /// saved command is certain.
+  private func priorStatusLine(_ record: [String: Any]) throws -> [String: Any] {
+    guard record.count == 3, let version = record["version"], equalJSON(version, 1),
+      let saved = record["installedStatusLine"], equalJSON(saved, installed),
+      let prior = record["priorStatusLine"] as? [String: Any],
+      prior["type"] as? String == "command", let command = prior["command"] as? String,
+      !command.isEmpty, command != installedCommand
     else { throw BridgeError.missingMetadata }
-    if equalJSON(version, 1) {
-      // Original installations and old Repair both wrote null. Only a saved command survives
-      // that ambiguity. Never upgrade a reconstructed record to proof of absence.
-      guard object.count == 3, let line = prior as? [String: Any],
-        line["type"] as? String == "command", let command = line["command"] as? String,
-        !command.isEmpty, command != installedCommand
-      else { throw BridgeError.missingMetadata }
-    } else {
-      guard equalJSON(version, 2), let digest = object.removeValue(forKey: "checksum") as? String,
-        object.count == 4, try checksum(object) == digest, let had = object["hadStatusLine"]
-      else { throw BridgeError.missingMetadata }
-      if equalJSON(had, false), prior is NSNull { return Restoration(prior: nil) }
-      guard equalJSON(had, true) else { throw BridgeError.missingMetadata }
-    }
-    return Restoration(prior: prior)
+    return prior
   }
 
   private func writeJSON(
