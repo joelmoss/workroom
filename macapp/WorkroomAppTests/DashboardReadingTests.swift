@@ -4,6 +4,58 @@ import XCTest
 @testable import Workroom
 
 final class DashboardReadingTests: XCTestCase {
+  /// The creation checklist takes focus as it is inserted into the window's `NavigationSplitView`,
+  /// and SwiftUI then reads the footer meters' focus bindings as true: every meter drew a ring.
+  @MainActor
+  func testAMeterDrawsNoFocusRingWhileAPaneInTheSplitViewHasFocus() throws {
+    let footer = try inventory([account("a", used: 10), account("b", used: 20)])
+    let group = try XCTUnwrap(footer.groups.first)
+    let monitor = CodingAgentUsageMonitor(startAutomatically: false)
+    let model = LatePaneModel()
+    let meters = HStack(spacing: 20) {
+      ForEach(group.entries) { entry in
+        DashboardMeter(
+          group: group, entry: entry,
+          presentation: DashboardMeterPresentation(now: .now, showUsed: true, loading: false),
+          width: 44)
+      }
+    }
+    let content = VStack(spacing: 0) {
+      NavigationSplitView(columnVisibility: .constant(.detailOnly)) {
+        EmptyView()
+      } detail: {
+        LatePane(model: model)
+      }
+      meters.frame(maxWidth: .infinity).frame(height: 40)
+    }
+    let hosting = NSHostingView(rootView: content.environmentObject(monitor).themeTokensRoot())
+    hosting.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
+    let window = NSWindow(
+      contentRect: hosting.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = hosting
+    showTestWindow(window, makeKey: true)
+    defer { window.close() }
+
+    func meterPixels() throws -> Data {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+      hosting.layoutSubtreeIfNeeded()
+      let strip = NSRect(
+        x: 0, y: hosting.isFlipped ? hosting.bounds.height - 40 : 0,
+        width: hosting.bounds.width, height: 40)
+      let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: strip))
+      hosting.cacheDisplay(in: strip, to: rep)
+      return try XCTUnwrap(rep.tiffRepresentation)
+    }
+    _ = try meterPixels()
+    model.shown = true
+    let paneFocused = try meterPixels()
+    XCTAssertFalse(window.firstResponder === window, "the pane didn't take focus")
+    window.makeFirstResponder(nil)
+    XCTAssertEqual(
+      paneFocused, try meterPixels(), "a meter draws a focus ring the keyboard isn't on")
+  }
+
   @MainActor
   func testPopoverFitsTheReadingBeforePresentation() throws {
     func height(_ entry: DashboardFooter.Entry) -> CGFloat {
@@ -257,5 +309,26 @@ final class DashboardReadingTests: XCTestCase {
     XCTAssertEqual(first.providerWarning, "Usage by model is unavailable.")
     XCTAssertEqual(first.windows.first?.paceSummary, "On pace")
     XCTAssertEqual(entries.last?.email, "redacted@example.org")
+  }
+}
+
+@Observable private final class LatePaneModel {
+  var shown = false
+}
+
+private struct LatePane: View {
+  let model: LatePaneModel
+
+  var body: some View {
+    if model.shown { FocusTakingPane() } else { Text("Empty") }
+  }
+}
+
+/// Takes focus as it appears, as the creation checklist does.
+private struct FocusTakingPane: View {
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    Text("Pane").focusable().focusEffectDisabled().focused($focused).onAppear { focused = true }
   }
 }

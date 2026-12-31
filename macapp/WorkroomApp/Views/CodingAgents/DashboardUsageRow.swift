@@ -149,6 +149,11 @@ struct DashboardMeter: View {
   @EnvironmentObject private var usage: CodingAgentUsageMonitor
   @State private var open = false
   @FocusState private var focused: Bool
+  /// Bound to a view that never takes focus. When a pane takes focus as it is inserted into the
+  /// window's `NavigationSplitView` (the creation checklist), SwiftUI reads the meters' Bool focus
+  /// bindings as true, this one and `focused` alike. Only `focused` is true when the keyboard is on
+  /// this meter.
+  @FocusState private var focusedElsewhere: Bool
   @Environment(\.themeTokens) private var tokens
   @Environment(\.colorSchemeContrast) private var contrast
 
@@ -176,8 +181,9 @@ struct DashboardMeter: View {
     .buttonStyle(StatusBarSegmentButtonStyle())
     .focused($focused)
     .focusEffectDisabled()
+    .background { Color.clear.focused($focusedElsewhere) }
     .overlay {
-      if focused {
+      if focused, !focusedElsewhere {
         RoundedRectangle(cornerRadius: Radius.xs)
           .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
           .padding(-3)
