@@ -10342,9 +10342,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-DOMPurify (Markdown preview) 3.5.1
+DOMPurify (Markdown preview) 3.5.2
 Licence: Apache-2.0 (offered under MPL-2.0 OR Apache-2.0)
-Source: https://github.com/cure53/DOMPurify/tree/3.5.1
+Source: https://github.com/cure53/DOMPurify/tree/3.5.2
 DOMPurify has no NOTICE file.
 ------------------------------------------------------------------------------
 
@@ -10553,9 +10553,9 @@ Copyright (c) Cure53 and other contributors
    limitations under the License.
 
 ==============================================================================
-marked (Markdown preview) 18.4.1
+marked (Markdown preview) 18.4.4
 Licence: MIT AND BSD-3-Clause
-Source: https://github.com/markedjs/marked/tree/v18.4.1
+Source: https://github.com/markedjs/marked/tree/v18.4.4
 ------------------------------------------------------------------------------
 
 # License information
