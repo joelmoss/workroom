@@ -10,6 +10,6 @@ on demand, the first time a document actually contains a \`\`\`mermaid fence.
 
 | File | Package | Version | SHA-256 | Source |
 |------|---------|---------|---------|--------|
-| `dompurify.min.js` | dompurify | 3.5.1 | `a13be6d8a4a810f42894a3112b219d642e403146100afee22d923a0ae9476d64` | https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js |
-| `marked.min.js` | marked | 18.4.1 | `321b576ac674bf65e15027bc0e9cf1a5496ff5606502861bc350f21bb2c8f2cb` | https://cdn.jsdelivr.net/npm/marked@18.4.1/lib/marked.umd.min.js |
+| `dompurify.min.js` | dompurify | 3.5.2 | `4393b00a2550753ce7ea2b54034f88d9a0759242af9d28c4315823ee52aaf4f9` | https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js |
+| `marked.min.js` | marked | 18.4.4 | `1081222e529d10e471d184a6b50fda81097e158aeb5fbcfc47b52f0c20b518ad` | https://cdn.jsdelivr.net/npm/marked@18.4.4/lib/marked.umd.min.js |
 | `pele.global.js` | pele | 1.13.0 | `0b0a46c57a5a6971670c09f5ec4066705bd78505f90fd11adf6260325efa0910` | https://cdn.jsdelivr.net/npm/pele@1.13.0/dist/pele.global.js |
