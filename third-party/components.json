@@ -446,12 +446,12 @@
     {
       "id": "tree-sitter",
       "name": "tree-sitter",
-      "version": "v0.27.2",
+      "version": "v0.27.3",
       "license": "MIT",
-      "source": "https://github.com/tree-sitter/tree-sitter/tree/v0.27.2",
+      "source": "https://github.com/tree-sitter/tree-sitter/tree/v0.27.3",
       "ships": "app",
       "files": ["macapp/Packages/TreeSitter/lib/LICENSE"],
-      "pin": {"file": "macapp/Packages/TreeSitter/VENDOR.md", "pattern": "Version: `([^`]+)`", "value": "v0.27.2"}
+      "pin": {"file": "macapp/Packages/TreeSitter/VENDOR.md", "pattern": "Version: `([^`]+)`", "value": "v0.27.3"}
     },
     {
       "id": "tree-sitter-gitignore",
