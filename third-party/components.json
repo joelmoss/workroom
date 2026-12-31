@@ -381,14 +381,14 @@
     {
       "id": "libgit2",
       "name": "libgit2",
-      "version": "v1.9.7",
+      "version": "v1.9.8",
       "license": "GPL-2.0-only WITH LicenseRef-libgit2-linking-exception AND LGPL-2.1-or-later",
-      "source": "https://github.com/libgit2/libgit2/tree/v1.9.7",
+      "source": "https://github.com/libgit2/libgit2/tree/v1.9.8",
       "ships": "app",
-      "note": "COPYING is libgit2's whole licence file: GPL-2.0 with the linking exception, the terms of the code it bundles, and the LGPL-2.1 text at its end. Its bundled xdiff (LibXDiff, Copyright (C) 2003 Davide Libenzi) is LGPL-2.1-or-later and statically linked into the app. Its source, as built, is deps/xdiff of libgit2 v1.9.7, commit 49e408b3208bc3093757a1c2db938d3590f3f412: https://github.com/libgit2/libgit2/tree/49e408b3208bc3093757a1c2db938d3590f3f412/deps/xdiff, vendored unmodified in Workroom's source at macapp/Packages/LibGit2/libgit2/deps/xdiff. To relink the app with a modified xdiff, take Workroom's own source for the release at https://github.com/joelmoss/workroom at that release's tag (vX.Y.Z; a Nightly names its commit in its release notes), change the files in that directory, and build the app with `make app-build` (or `make app-release` for a signed build), as CONTRIBUTING.md describes.",
+      "note": "COPYING is libgit2's whole licence file: GPL-2.0 with the linking exception, the terms of the code it bundles, and the LGPL-2.1 text at its end. Its bundled xdiff (LibXDiff, Copyright (C) 2003 Davide Libenzi) is LGPL-2.1-or-later and statically linked into the app. Its source, as built, is deps/xdiff of libgit2 v1.9.8, commit 22ebbe6b04048de51b74d4735de48503f9f3a7b6: https://github.com/libgit2/libgit2/tree/22ebbe6b04048de51b74d4735de48503f9f3a7b6/deps/xdiff, vendored unmodified in Workroom's source at macapp/Packages/LibGit2/libgit2/deps/xdiff. To relink the app with a modified xdiff, take Workroom's own source for the release at https://github.com/joelmoss/workroom at that release's tag (vX.Y.Z; a Nightly names its commit in its release notes), change the files in that directory, and build the app with `make app-build` (or `make app-release` for a signed build), as CONTRIBUTING.md describes.",
       "review": "libgit2 is GPL-2.0 with its linking exception, and its bundled xdiff (deps/xdiff, statically linked) is LGPL-2.1-or-later. Owner, 2026-11-21: ship the LGPL-2.1 text and name xdiff's source.",
       "files": ["macapp/Packages/LibGit2/libgit2/COPYING"],
-      "pin": {"file": "macapp/Packages/LibGit2/VENDOR.md", "pattern": "Version: `([^`]+)`", "value": "v1.9.7"}
+      "pin": {"file": "macapp/Packages/LibGit2/VENDOR.md", "pattern": "Version: `([^`]+)`", "value": "v1.9.8"}
     },
     {
       "id": "llhttp",
@@ -399,7 +399,7 @@
       "ships": "app",
       "note": "libgit2 bundles it as deps/llhttp, for its http:// transport, which is compiled in although the app never uses it; libgit2's COPYING does not cover it.",
       "files": ["macapp/Packages/LibGit2/libgit2/deps/llhttp/LICENSE-MIT"],
-      "pin": {"file": "macapp/Packages/LibGit2/VENDOR.md", "pattern": "Version: `([^`]+)`", "value": "v1.9.7"}
+      "pin": {"file": "macapp/Packages/LibGit2/VENDOR.md", "pattern": "Version: `([^`]+)`", "value": "v1.9.8"}
     },
     {
       "id": "sparkle",
