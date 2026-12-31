@@ -40,8 +40,8 @@ def parse_pins():
         "cargo-nextest": make_value("VCS_NEXTEST_VERSION"),
         "shellcheck": first(r"^\s*SHELLCHECK_VERSION:\s*(\S+)", ci_actions,
                             "SHELLCHECK_VERSION in ci-actions.yml"),
-        "jactionlint": first(r"^\s*JACTIONLINT_VERSION:\s*(\S+)", ci_actions,
-                             "JACTIONLINT_VERSION in ci-actions.yml"),
+        "arbitre": first(r"^\s*ARBITRE_VERSION:\s*(\S+)", ci_actions,
+                         "ARBITRE_VERSION in ci-actions.yml"),
         "xcode": first(r"^\s*xcode-version:\s*[\"']?([\d.]+)", xcode,
                        "xcode-version in setup-app-build"),
     }
@@ -138,7 +138,7 @@ def main():
     rows += check_cargo_about(pins["cargo-about"])
     rows += check_cargo_nextest(pins["cargo-nextest"])
     rows += check_simple("shellcheck", pins["shellcheck"], ["shellcheck", "--version"])
-    rows += check_simple("jactionlint", pins["jactionlint"], ["jactionlint", "--version"])
+    rows += check_simple("arbitre", pins["arbitre"], ["arbitre", "--version"])
     rows += check_xcode(pins["xcode"])
     rows += [(OK, "xcodegen") if shutil.which("xcodegen")
              else (MISSING, "xcodegen: not found; install xcodegen (brew install xcodegen)")]
