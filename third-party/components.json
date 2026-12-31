@@ -415,11 +415,11 @@
     {
       "id": "sentry-cocoa",
       "name": "Sentry Cocoa SDK",
-      "version": "9.37.0",
+      "version": "9.38.0",
       "license": "MIT",
-      "source": "https://github.com/getsentry/sentry-cocoa/tree/9.37.0",
+      "source": "https://github.com/getsentry/sentry-cocoa/tree/9.38.0",
       "ships": "app",
-      "swiftpm": {"identity": "sentry-cocoa", "revision": "4053467f0f37ed29ca8ba8c8e7e00775d10a2966"},
+      "swiftpm": {"identity": "sentry-cocoa", "revision": "1864341857f35cf8fafa38fb9426bfa021323c8c"},
       "files": ["third-party/licenses/sentry-cocoa/LICENSE.md", "third-party/licenses/sentry-cocoa/THIRD_PARTY_NOTICES.md"]
     },
     {
