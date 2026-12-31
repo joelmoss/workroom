@@ -33,7 +33,7 @@ VCS_TEST_FLAGS ?=
 
 # The cargo-nextest vcs-test was measured with, and the one ci-rust.yml installs (the
 # install-cargo-nextest composite; scripts/ci/test_tool_pins.py). Any 0.9 runs it.
-VCS_NEXTEST_VERSION := 0.9.152
+VCS_NEXTEST_VERSION := 0.9.154
 
 # ci-rust.yml's two Rust test steps, on its pinned toolchain: the whole workspace (`rust`), then workroomd
 # with terminal-state (`daemon-terminal-state`). WORKROOMD_HAS_TERMINAL_STATE makes the repaint and
