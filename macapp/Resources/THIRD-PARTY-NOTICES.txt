@@ -7857,15 +7857,15 @@ This license covers the iTerm-Color-Schemes repository collection of themes.
 The copyright/license for each individual theme belongs to the author of that theme.
 
 ==============================================================================
-libgit2 v1.9.7
+libgit2 v1.9.8
 Licence: GPL-2.0-only WITH LicenseRef-libgit2-linking-exception AND LGPL-2.1-or-later
-Source: https://github.com/libgit2/libgit2/tree/v1.9.7
+Source: https://github.com/libgit2/libgit2/tree/v1.9.8
 COPYING is libgit2's whole licence file: GPL-2.0 with the linking exception,
 the terms of the code it bundles, and the LGPL-2.1 text at its end. Its
 bundled xdiff (LibXDiff, Copyright (C) 2003 Davide Libenzi) is
 LGPL-2.1-or-later and statically linked into the app. Its source, as built, is
-deps/xdiff of libgit2 v1.9.7, commit 49e408b3208bc3093757a1c2db938d3590f3f412:
-https://github.com/libgit2/libgit2/tree/49e408b3208bc3093757a1c2db938d3590f3f412/deps/xdiff,
+deps/xdiff of libgit2 v1.9.8, commit 22ebbe6b04048de51b74d4735de48503f9f3a7b6:
+https://github.com/libgit2/libgit2/tree/22ebbe6b04048de51b74d4735de48503f9f3a7b6/deps/xdiff,
 vendored unmodified in Workroom's source at
 macapp/Packages/LibGit2/libgit2/deps/xdiff. To relink the app with a modified
 xdiff, take Workroom's own source for the release at

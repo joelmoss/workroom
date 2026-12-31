@@ -28,7 +28,7 @@ PKG="$(cd "$(dirname "${BASH_SOURCE[0]}")/../Packages/LibGit2" && pwd)"
 LIB="$PKG/libgit2"
 MANIFEST="$PKG/VENDOR.md"
 REPO="${LIBGIT2_REPO:-https://github.com/libgit2/libgit2}"
-LIBGIT2_DEFAULT="v1.9.7"
+LIBGIT2_DEFAULT="v1.9.8"
 
 # The configuration: upstream CMake's macOS defaults, except that every network transport and
 # authenticator is off. libgit2 only ever reads local repositories here; fetch, push and pull run

@@ -7,7 +7,7 @@ headers CMake would generate, which that script renders from upstream's template
 (replacing the copy upstream's tree carries).
 **Do not edit these files by hand.** Refresh with `macapp/Scripts/vendor-libgit2.sh`.
 
-- Version: `v1.9.7`
-- Commit: `49e408b3208bc3093757a1c2db938d3590f3f412`
-- Source: https://github.com/libgit2/libgit2/tree/v1.9.7
-- Tree SHA-256: `0feb5c0b582792d8d68d8ee749cd0c44061fa23a97037b069050de2cd51ff122`
+- Version: `v1.9.8`
+- Commit: `22ebbe6b04048de51b74d4735de48503f9f3a7b6`
+- Source: https://github.com/libgit2/libgit2/tree/v1.9.8
+- Tree SHA-256: `cf5999b62f533778caf25d01e0862064b6335dda5d999f0dcb029cd11b10dc79`
