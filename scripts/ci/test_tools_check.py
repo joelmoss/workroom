@@ -12,7 +12,7 @@ class PinParsingTests(unittest.TestCase):
         self.assertEqual(pins["rust"], make_value("VCS_RUST"))
         self.assertEqual(pins["cargo-about"], make_value("CARGO_ABOUT_VERSION"))
         self.assertEqual(pins["cargo-nextest"], make_value("VCS_NEXTEST_VERSION"))
-        for name in ("shellcheck", "jactionlint", "cargo-about", "cargo-nextest"):
+        for name in ("shellcheck", "arbitre", "cargo-about", "cargo-nextest"):
             with self.subTest(name=name):
                 self.assertRegex(pins[name], r"^\d+\.\d+\.\d+$")
         self.assertRegex(pins["xcode"], r"^\d+(\.\d+)*$")

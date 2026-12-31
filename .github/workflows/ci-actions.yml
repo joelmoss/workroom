@@ -17,8 +17,8 @@ jobs:
     permissions:
       contents: read
     env:
-      JACTIONLINT_VERSION: 2.7.1
-      JACTIONLINT_SHA256: 4aea8bb6a67b0a08820d6990a9abcede410ceff0b357d51ae6c854840a53fdbb
+      ARBITRE_VERSION: 3.2.0
+      ARBITRE_SHA256: 6773f6aa86ec80d1a613f2b5e27e93ba54100581e36499bdffa4df9325d055f3
       SHELLCHECK_VERSION: 0.12.0
       SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
     steps:
@@ -27,8 +27,8 @@ jobs:
           persist-credentials: false
 
       # The runner's own shellcheck (0.9.0 on ubuntu-24.04) is older than the one developers run, so
-      # the same script could lint clean locally and fail here. Pinned by checksum like jactionlint;
-      # /usr/local/bin comes before /usr/bin, so both jactionlint and `make app-scripts-lint` use it.
+      # the same script could lint clean locally and fail here. Pinned by checksum like arbitre;
+      # /usr/local/bin comes before /usr/bin, so both arbitre and `make app-scripts-lint` use it.
       - name: Download shellcheck
         uses: ./.github/actions/download-file
         with:
@@ -42,17 +42,17 @@ jobs:
           sudo install "$RUNNER_TEMP/shellcheck" /usr/local/bin/shellcheck
           shellcheck --version
 
-      - name: Download jactionlint
+      - name: Download arbitre
         uses: ./.github/actions/download-file
         with:
-          url: https://github.com/jdx/jactionlint/releases/download/v${{ env.JACTIONLINT_VERSION }}/jactionlint_${{ env.JACTIONLINT_VERSION }}_linux_amd64.tar.gz
-          sha256: ${{ env.JACTIONLINT_SHA256 }}
-          path: ${{ runner.temp }}/jactionlint.tar.gz
+          url: https://github.com/jdx/arbitre/releases/download/v${{ env.ARBITRE_VERSION }}/arbitre_${{ env.ARBITRE_VERSION }}_linux_amd64.tar.gz
+          sha256: ${{ env.ARBITRE_SHA256 }}
+          path: ${{ runner.temp }}/arbitre.tar.gz
 
       - name: Lint the workflows
         run: |
-          tar -xzf "$RUNNER_TEMP/jactionlint.tar.gz" -C "$RUNNER_TEMP" jactionlint
-          sudo install "$RUNNER_TEMP/jactionlint" /usr/local/bin/jactionlint
+          tar -xzf "$RUNNER_TEMP/arbitre.tar.gz" -C "$RUNNER_TEMP" arbitre
+          sudo install "$RUNNER_TEMP/arbitre" /usr/local/bin/arbitre
           make actions-lint
 
       # Here, not in the macOS `app` job: this job already installs the pinned shellcheck.

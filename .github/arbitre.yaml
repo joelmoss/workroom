@@ -1,4 +1,4 @@
-# Read by jactionlint (`make actions-lint`), which otherwise rejects a runner label it doesn't know.
+# Read by arbitre (`make actions-lint`), which otherwise rejects a runner label it doesn't know.
 self-hosted-runner:
   labels:
     # The Namespace runner profile CI's macOS jobs run on.

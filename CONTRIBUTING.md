@@ -82,9 +82,9 @@ On Linux it runs the canonical gate natively, with its normal Rust/Zig prerequis
 that version; no mise needed). Run `make notices` after the change and commit the two notices files
 it rewrites; CI's `rust` job fails while they are stale.
 
-**To change a GitHub workflow:** **`jactionlint` 2.7.1** for `make actions-lint`
-(`mise use -g github:jdx/jactionlint@2.7.1`, or the release archive from
-[jdx/jactionlint](https://github.com/jdx/jactionlint/releases/tag/v2.7.1)), with `shellcheck` on `PATH` so `run:` blocks are
+**To change a GitHub workflow:** **`arbitre` 3.2.0** (formerly jactionlint) for `make actions-lint`
+(`mise use -g arbitre@3.2.0`, or the release archive from
+[jdx/arbitre](https://github.com/jdx/arbitre/releases/tag/v3.2.0)), with `shellcheck` on `PATH` so `run:` blocks are
 checked too. It runs every actionlint check plus security rules: pinned action SHAs, job-level
 `permissions`, `timeout-minutes` on every job, no restored caches in publishing jobs. CI's
 `workflows` job (`ci-actions.yml`) runs the same version, checked by the release archive's sha256: bump the version
