@@ -259,6 +259,66 @@ final class SentryAppHangFingerprintTests: XCTestCase {
     XCTAssertNotNil(beforeSend(crash))
   }
 
+  /// A hang is tagged through the real `beforeSend`, off the main thread as the SDK calls it, and
+  /// keeps the tags it had.
+  func testBeforeSendTagsAppHangs() async {
+    let tags = await Task.detached {
+      let event = Event(level: .error)
+      let exception = Exception(value: "App hanging", type: "App Hanging")
+      exception.mechanism = Mechanism(type: "AppHang")
+      event.exceptions = [exception]
+      event.tags = ["existing": "kept"]
+      let options = Options()
+      SentryConfig.configure(options)
+      return options.beforeSend?(event)?.tags ?? [:]
+    }.value
+    XCTAssertEqual(
+      Set(tags.keys),
+      ["existing", "hang.app_active", "hang.window_visible", "hang.screen_locked"])
+    XCTAssertEqual(tags["existing"], "kept")
+  }
+
+  /// Negative control: a crash is sent on the next launch, when this process's state says nothing
+  /// about the one that crashed.
+  func testBeforeSendLeavesOtherEventsUntagged() {
+    let crash = Event(level: .fatal)
+    let exception = Exception(value: "boom", type: "NSInvalidArgumentException")
+    exception.mechanism = Mechanism(type: "NSException")
+    crash.exceptions = [exception]
+    XCTAssertNil(beforeSend(crash)?.tags?["hang.app_active"])
+  }
+
+  /// An AppKit notification reaches the tags of the next hang.
+  @MainActor func testObservedStateReachesTheHangTags() {
+    SentryConfig.observeAppVisibility()
+    NotificationCenter.default.post(
+      name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+    let event = Event(level: .error)
+    let exception = Exception(value: "App hanging", type: "App Hanging")
+    exception.mechanism = Mechanism(type: "AppHang")
+    event.exceptions = [exception]
+    let tags = beforeSend(event)?.tags
+    XCTAssertEqual(tags?["hang.app_active"], NSApplication.shared.isActive ? "true" : "false")
+    XCTAssertEqual(
+      tags?["hang.window_visible"],
+      SentryConfig.hasVisibleWindow(in: NSApplication.shared.windows) ? "true" : "false")
+  }
+
+  func testHangTagsTellUnknownFromFalse() {
+    XCTAssertEqual(
+      SentryConfig.appHangTags(.init(), screenLocked: false),
+      [
+        "hang.app_active": "unknown", "hang.window_visible": "unknown",
+        "hang.screen_locked": "false",
+      ])
+    XCTAssertEqual(
+      SentryConfig.appHangTags(
+        .init(isActive: false, hasVisibleWindow: true), screenLocked: true),
+      [
+        "hang.app_active": "false", "hang.window_visible": "true", "hang.screen_locked": "true",
+      ])
+  }
+
   func testNoiseClassification() {
     XCTAssertTrue(SentryConfig.isNoiseBinary("libsystem_kernel.dylib"))
     XCTAssertTrue(SentryConfig.isNoiseBinary("libobjc.A.dylib"))

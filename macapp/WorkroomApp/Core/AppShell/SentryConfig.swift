@@ -1,5 +1,6 @@
-import Foundation
+import AppKit
 import Sentry
+import Synchronization
 
 /// Sentry SDK setup, kept out of `WorkroomApp.init()` so the app entry point stays readable.
 ///
@@ -18,8 +19,9 @@ enum SentryConfig {
   private static let dsn =
     "https://01c27f42380699d6072a6e30abe6e175@o272130.ingest.us.sentry.io/4511524517249024"
 
-  static func start() {
+  @MainActor static func start() {
     guard shouldStart() else { return }
+    observeAppVisibility()
     let interval = LaunchSignposts.begin("Sentry initialization")
     defer { LaunchSignposts.end("Sentry initialization", interval) }
 
@@ -60,11 +62,15 @@ enum SentryConfig {
     // Metrics are on by default in SDK 9.12+; explicit for intent.
     options.enableMetrics = true
 
-    // Drop update-feed outages, and regroup app hangs before they're sent. See
-    // `isAppcastFailedRequest` and `appHangFingerprint`.
+    // Drop update-feed outages, and regroup and tag app hangs before they're sent. See
+    // `isAppcastFailedRequest`, `appHangFingerprint` and `appHangTags`.
     options.beforeSend = { event in
       if isAppcastFailedRequest(event) { return nil }
-      if let fingerprint = appHangFingerprint(for: event) { event.fingerprint = fingerprint }
+      if let fingerprint = appHangFingerprint(for: event) {
+        event.fingerprint = fingerprint
+        let tags = appHangTags(visibility.withLock { $0 }, screenLocked: isScreenLocked())
+        event.tags = (event.tags ?? [:]).merging(tags) { _, new in new }
+      }
       return event
     }
   }
@@ -83,6 +89,61 @@ enum SentryConfig {
   static func isAppcastFailedRequest(_ event: Event) -> Bool {
     guard event.exceptions?.first?.mechanism?.type == "HTTPClientError" else { return false }
     return event.request?.url?.hasPrefix(appcastURLPrefix) == true
+  }
+
+  // MARK: App-hang tags
+
+  /// What the user could see of the app, as last known on the main thread. Nil until AppKit first
+  /// reports it, which a hang during launch can come before.
+  struct AppVisibility: Equatable {
+    var isActive: Bool?
+    var hasVisibleWindow: Bool?
+  }
+
+  /// Written on the main thread by `observeAppVisibility`. A hang is reported from the SDK's own
+  /// thread while the main thread is stuck, so `beforeSend` can only read a copy made beforehand.
+  private static let visibility = Mutex(AppVisibility())
+
+  /// Tags that tell a hang someone was looking at from one in the background. The SDK can't: on
+  /// macOS it counts every app as in the foreground.
+  static func appHangTags(_ visibility: AppVisibility, screenLocked: Bool) -> [String: String] {
+    func value(_ flag: Bool?) -> String { flag.map { $0 ? "true" : "false" } ?? "unknown" }
+    return [
+      "hang.app_active": value(visibility.isActive),
+      "hang.window_visible": value(visibility.hasVisibleWindow),
+      "hang.screen_locked": value(screenLocked),
+    ]
+  }
+
+  /// Asked of the window server when the hang is reported, so it needs neither the main thread nor
+  /// a notification that an inactive app may get late. The key is present only while locked.
+  private static func isScreenLocked() -> Bool {
+    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+    return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+  }
+
+  /// Keeps `visibility` current for the life of the process.
+  @MainActor static func observeAppVisibility() {
+    for name in [
+      NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
+      NSWindow.didChangeOcclusionStateNotification,
+    ] {
+      // AppKit posts these on the main thread, and a nil queue runs the block in the post itself.
+      _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
+        MainActor.assumeIsolated {
+          let now = AppVisibility(
+            isActive: NSApplication.shared.isActive,
+            hasVisibleWindow: hasVisibleWindow(in: NSApplication.shared.windows))
+          visibility.withLock { $0 = now }
+        }
+      }
+    }
+  }
+
+  /// Whether any part of a real window shows. Only titled windows count: the menu bar item's own
+  /// window is always visible, and the borderless panels are overlays.
+  @MainActor static func hasVisibleWindow(in windows: [NSWindow]) -> Bool {
+    windows.contains { $0.styleMask.contains(.titled) && $0.occlusionState.contains(.visible) }
   }
 
   // MARK: App-hang fingerprinting

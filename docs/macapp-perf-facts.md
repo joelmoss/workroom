@@ -110,6 +110,10 @@ The hang tracker samples the main thread once, roughly two seconds into a stall.
 frame tells you where the sample landed, not where the time went. `SentryConfig` groups hangs
 by framework, so one cause can span groups and one group can contain several causes.
 
+Each hang carries `hang.app_active`, `hang.window_visible` and `hang.screen_locked`, because the
+SDK reports hangs in the background too. The first two are the last state the main thread recorded
+before it stalled, and read `unknown` for a hang early in launch.
+
 Compare nearby events from the same app run across groups. Match the timing, user action and
 repeated stack frames before combining reports. A shared trace ID alone doesn't establish a
 common cause. For suspected memory pressure, check `usable_memory` alongside `free_memory`:
