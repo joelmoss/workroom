@@ -49,6 +49,16 @@
       page: app/workrooms
     - title: Terminals and tabs
       page: app/terminals-and-tabs
+    - title: Standalone terminals and groups
+      page: app/standalone-terminals
+    - title: Quick Terminal
+      page: app/quick-terminal
+    - title: Run command
+      page: app/run-command
+    - title: Sessions
+      page: app/sessions
+    - title: Files and other apps
+      page: app/files-and-other-apps
     - title: Splits and windows
       page: app/splits-and-windows
     - title: Inspector

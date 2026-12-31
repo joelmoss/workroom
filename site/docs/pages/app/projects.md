@@ -21,7 +21,7 @@ The sidebar shows one of two views at a time (three with [the Agents view](agent
 
 A dot in the accent colour after the other view's tab means something there needs you: a workroom with unread notifications, or a terminal waiting for you.
 
-The **+** at the end of the bar works on the view you're on. In **Open Tabs** it opens a menu: **New Terminal** (<kbd>⌥⌘T</kbd>) and **New Terminal Group…**, and below them **Quick Terminal**, with its shortcut, which slides the [Quick Terminal](terminals-and-tabs.md#quick-terminal) in; to open a workroom, press <kbd>⌘O</kbd> (**File ▸ Open Workroom…**). In **Projects** it adds a project.
+The **+** at the end of the bar works on the view you're on. In **Open Tabs** it opens a menu: **New Terminal** (<kbd>⌥⌘T</kbd>) and **New Terminal Group…**, and below them **Quick Terminal**, with its shortcut, which slides the [Quick Terminal](quick-terminal.md) in; to open a workroom, press <kbd>⌘O</kbd> (**File ▸ Open Workroom…**). In **Projects** it adds a project.
 
 While you drag a terminal or a tab, rest it on the other view's tab for a moment to switch to that view, then drop it on a row there. Let a terminal go on the **Open Tabs** view's tab to make it a standalone terminal.
 
@@ -35,8 +35,8 @@ The **Open Tabs** view lists this window's workroom tabs, in the title bar's ord
 - **What's highlighted.** Only the row that has the keyboard: the focused tab's row, or the selected workroom's own row while it shows no tab rows.
 - **Close.** Hover a row for its **✕**, or right-click it and choose **Close**. It asks when the title bar's tab would. A workroom's, project root's or terminal group's row also shows a **+** on hover, for a new terminal in it.
 - **Menus.** A row's right-click menu is the one its title-bar tab has.
-- **Reorder, split, move.** Drag a row as you drag its title-bar tab: up or down to reorder the tabs, onto a pane to split, out of the window to move the workroom to another window or a new one. Drag a tab row to reorder it among its workroom's tabs, between the rows outside its workroom to make it a standalone terminal there (see [Move a terminal](terminals-and-tabs.md#move-a-terminal)), onto another row or tab to move it there, into the panes to split, or out of the window to tear it off. The row lifts off the list and follows the pointer, and the other rows slide apart to show where it will land; let go and it settles there. Over the middle of a row that takes it, that row lights up instead. Press <kbd>Esc</kbd>, or let go where nothing takes it, and it goes back to its place. A workroom's tab rows leave with it while you drag and come back under it when it lands.
-- **Terminals with no project.** A standalone terminal or a terminal group is listed only while it has tabs in this window, as its title-bar tab is, and leaves when its last tab closes. A group you closed is not lost: open it again with **Open Workroom…** (<kbd>⌘O</kbd>). See [Terminals with no project](terminals-and-tabs.md#terminals-with-no-project).
+- **Reorder, split, move.** Drag a row as you drag its title-bar tab: up or down to reorder the tabs, onto a pane to split, out of the window to move the workroom to another window or a new one. Drag a tab row to reorder it among its workroom's tabs, between the rows outside its workroom to make it a standalone terminal there (see [Move a terminal](standalone-terminals.md#move-a-terminal)), onto another row or tab to move it there, into the panes to split, or out of the window to tear it off. The row lifts off the list and follows the pointer, and the other rows slide apart to show where it will land; let go and it settles there. Over the middle of a row that takes it, that row lights up instead. Press <kbd>Esc</kbd>, or let go where nothing takes it, and it goes back to its place. A workroom's tab rows leave with it while you drag and come back under it when it lands.
+- **Terminals with no project.** A standalone terminal or a terminal group is listed only while it has tabs in this window, as its title-bar tab is, and leaves when its last tab closes. A group you closed is not lost: open it again with **Open Workroom…** (<kbd>⌘O</kbd>). See [Terminals with no project](standalone-terminals.md#terminals-with-no-project).
 - **Nothing open.** The view offers a **New Terminal +** link, which opens a new standalone terminal.
 - **Group by.** The **Group by** button at the top of the view, beside the **+**, picks how the tabs are listed. Every window uses the same choice, and Workroom keeps it after a quit.
   - **Project**: a heading for each project, with every tab of its workrooms under it. Each tab names its workroom after its title, and a project root's tabs come first, named by the branch the root is on.
@@ -98,7 +98,7 @@ The pane also holds the project's boxd and exe.dev options. See [Choose a host's
 
 ### Run command
 
-**Run command** is the command Workroom starts for the project, for example `npm run dev`. It runs in a dedicated terminal at the workroom's directory, in your login shell. Start it from the Run button in a workroom's title bar or with <kbd>⌘R</kbd>. See [Run a command](terminals-and-tabs.md#run-a-command).
+**Run command** is the command Workroom starts for the project, for example `npm run dev`. It runs in a dedicated terminal at the workroom's directory, in your login shell. Start it from the Run button in a workroom's title bar or with <kbd>⌘R</kbd>. See [Run a command](run-command.md).
 
 Turn on **Run automatically when a workroom is created** to start the command in every new workroom. The switch is off, and stays off, while the command is empty.
 

@@ -20,7 +20,7 @@ Every Workroom action has a row in **Settings ▸ Shortcuts**, including the one
 - **Search** by name, by what an action does, or by its keys ("⌘T", "cmd t"). The record button beside the search field finds the shortcut that holds the keys you press.
 - **Restore Defaults** puts every shortcut back.
 
-The **Global** shortcuts work from any app; every other shortcut works while Workroom is in front. While the Quick Terminal is in front, New Terminal, Close Tab, Split Right, Split Down, Focus Terminal Tab 1–9 and Focus Pane Left, Right, Up and Down act on its own tabs and panes. See [Terminals and tabs](../app/terminals-and-tabs.md#quick-terminal).
+The **Global** shortcuts work from any app; every other shortcut works while Workroom is in front. While the Quick Terminal is in front, New Terminal, Close Tab, Split Right, Split Down, Focus Terminal Tab 1–9 and Focus Pane Left, Right, Up and Down act on its own tabs and panes. See [Quick Terminal](../app/quick-terminal.md).
 
 <!-- stable -->
 ## Global
@@ -89,7 +89,7 @@ In the stable release, these are called **Switch to Workroom Tab 1** to **9**, *
 | Next Terminal Tab | <kbd>⌥⌘→</kbd> |
 | Previous Terminal Tab | <kbd>⌥⌘←</kbd> |
 
-**New Standalone Terminal** opens a terminal that belongs to no project, from anywhere. <kbd>⌘T</kbd> does the same when a project's row or nothing is selected, or when a standalone terminal is. See [Terminals with no project](../app/terminals-and-tabs.md#terminals-with-no-project).
+**New Standalone Terminal** opens a terminal that belongs to no project, from anywhere. <kbd>⌘T</kbd> does the same when a project's row or nothing is selected, or when a standalone terminal is. See [Terminals with no project](../app/standalone-terminals.md#terminals-with-no-project).
 
 <!-- anchor: splits--panes -->
 <!-- stable -->
@@ -106,7 +106,7 @@ In the stable release, these are called **Switch to Workroom Tab 1** to **9**, *
 | Last-Used Pane | <kbd>⌃⇥</kbd> |
 | Move Pane into New Window / Back | <kbd>⌃⌘O</kbd> |
 
-<kbd>⌘D</kbd> and <kbd>⇧⌘D</kbd> on a standalone terminal turn it and the new terminal into an unnamed terminal group. In Nightly they open another standalone terminal beside it instead. See [Terminal groups](../app/terminals-and-tabs.md#terminal-groups).
+<kbd>⌘D</kbd> and <kbd>⇧⌘D</kbd> on a standalone terminal turn it and the new terminal into an unnamed terminal group. In Nightly they open another standalone terminal beside it instead. See [Terminal groups](../app/standalone-terminals.md#terminal-groups).
 
 <!-- anchor: find -->
 <!-- stable -->

@@ -5,7 +5,7 @@ description: Have a program or script you run in a Workroom terminal come back w
 
 When your Mac restarts, or Workroom's daemon stops unexpectedly, a terminal whose program said how to start itself again gets that program back, in its folder, instead of an empty shell. Claude Code does this through a hook Workroom installs. Any program of yours can do it too, by sending the terminal a short report over the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume) (OSC 7577).
 
-This page shows how to send that report from a shell script, what it contains, and what Workroom does with it. To see which terminals resume and when, see [Programs that resume after a restart](../app/terminals-and-tabs.md#programs-that-resume-after-a-restart).
+This page shows how to send that report from a shell script, what it contains, and what Workroom does with it. To see which terminals resume and when, see [Programs that resume after a restart](../app/sessions.md#programs-that-resume-after-a-restart).
 
 ## How it works
 

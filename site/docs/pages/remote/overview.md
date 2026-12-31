@@ -35,7 +35,7 @@ If the base branch isn't on `origin`, the create stops and tells you to push the
 
 Your terminals and the workroom's files are on the host. See [What runs where](../learn/workrooms-on-other-hosts.md#what-runs-where). Workroom's daemon there (`workroom serve`) keeps your sessions running, and answers what the inspector asks about the repository: history, changes and files. See [Reconnecting](reconnecting.md).
 
-The project's run command runs on the host too, in its own tab. See [Run on a remote workroom](../app/terminals-and-tabs.md#run-on-a-remote-workroom).
+The project's run command runs on the host too, in its own tab. See [Run on a remote workroom](../app/run-command.md#on-a-remote-workroom).
 
 ### `workroom` in a host's terminals
 

@@ -25,14 +25,14 @@ Hold <kbd>⌥</kbd> to grow the card into the **peek**: the agent's whole screen
 
 ## Where the Agents tab goes
 
-The Agents tab is a tab like any other, and a window has at most one. When the window has none, <kbd>⇧⌘A</kbd> opens one as a tab of its own in the title bar, like a [standalone terminal](terminals-and-tabs.md#terminals-with-no-project), listed in the sidebar's **Open Tabs** view. When it has one, <kbd>⇧⌘A</kbd> goes to it wherever it is, and brings its window forward when it is in a window of its own.
+The Agents tab is a tab like any other, and a window has at most one. When the window has none, <kbd>⇧⌘A</kbd> opens one as a tab of its own in the title bar, like a [standalone terminal](standalone-terminals.md#terminals-with-no-project), listed in the sidebar's **Open Tabs** view. When it has one, <kbd>⇧⌘A</kbd> goes to it wherever it is, and brings its window forward when it is in a window of its own.
 
 You can put it anywhere a terminal goes:
 
 - Drag it along a tab strip, or beside another pane to show the two side by side.
 - Drag it onto another workroom on this Mac, a terminal group, or the title bar, or use **Move to…** in its tab's menu. A [remote workroom](../remote/overview.md) keeps its tabs on its host, so the Agents tab can't move into one, as a terminal on this Mac can't.
 - Drag it out of the window, or use **Move to New Window**, to give it a window of its own.
-- Move it into the [Quick Terminal](terminals-and-tabs.md#quick-terminal), to see your agents from any app.
+- Move it into the [Quick Terminal](quick-terminal.md), to see your agents from any app.
 
 Moving it into a window that already has an Agents tab closes that window's own, since both show the same list. On its own in the title bar, it groups as a standalone terminal does: <kbd>⌘D</kbd> puts a new terminal beside it in a new group, and dropping a terminal onto it asks for the group's name. It runs nothing, so closing it, or a window that holds it, never asks first. With **Show tabs in the title bar** off in [Settings](settings.md), reach it from its row in **Open Tabs**, from **Overview**, or with <kbd>⇧⌘A</kbd>.
 
@@ -118,7 +118,7 @@ When a conversation ends, or its terminal closes, it moves to **Ended**, folded 
 
 Nightly only. **Ended** also lists past Pi and Oh My Pi conversations. **Resume** runs `pi --session <id>` or `omp --session <id>` with the original agent folder (`PI_CODING_AGENT_DIR` for a custom folder). If both programs use the same folder, Workroom uses the saved session and its folder name to tell them apart. If neither identifies the program, Workroom uses Pi unless only Oh My Pi has that profile. An unsaved conversation has no resume command.
 
-A conversation on this Mac from a folder that no open project or workroom covers resumes in a new [standalone terminal](terminals-and-tabs.md#terminals-with-no-project) in that folder, selected in the current window, and it comes back after a quit as any standalone terminal does. For a conversation on a host, the terminal and the command are on that host; if the host can't be reached yet (offline, or still waking), the terminal resumes it once it connects. A host's conversation needs a workroom open for its folder, since standalone terminals are this Mac's only: without one, Resume is off and its tooltip says so. Resume is off too, saying why, when the conversation's folder on this Mac is gone; **Copy Resume Command** still copies the command.
+A conversation on this Mac from a folder that no open project or workroom covers resumes in a new [standalone terminal](standalone-terminals.md#terminals-with-no-project) in that folder, selected in the current window, and it comes back after a quit as any standalone terminal does. For a conversation on a host, the terminal and the command are on that host; if the host can't be reached yet (offline, or still waking), the terminal resumes it once it connects. A host's conversation needs a workroom open for its folder, since standalone terminals are this Mac's only: without one, Resume is off and its tooltip says so. Resume is off too, saying why, when the conversation's folder on this Mac is gone; **Copy Resume Command** still copies the command.
 
 While a conversation is resuming, its Resume is off in every window, so it runs once. When Workroom hears nothing of the resumed conversation within 30 seconds (as without the agent hooks), Resume stays off until the Agents tab next looks and finds whether it is running. Resume works whatever **Resume programs after a restart** says, and needs zsh or bash as the terminal's shell, as that setting does.
 

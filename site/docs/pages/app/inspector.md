@@ -19,7 +19,7 @@ While Agents is on in Settings ▸ Labs, the activity bar starts with the **Agen
 
 **View** also has an item for each section of the Changes pane: **Changes**, **History** (<kbd>⌥⌘Y</kbd>) and **Pull Request** (<kbd>⌥⌘P</kbd>). Each opens the inspector at that section. The **Room** menu repeats these pane and section items, without the shortcuts. The sections stack in the Changes pane, and you can collapse them or drag the dividers to resize them.
 
-At the foot of the activity bar is the gear, which opens Settings. Above it are the appearance button, which switches between System, Light and Dark, and the theme button, which opens the theme picker (<kbd>⇧⌘K</kbd>). See [Themes](settings.md#themes). Above those, past a divider, is the **Quick Terminal** button, which slides the Quick Terminal in, or away while it shows (see [Quick Terminal](terminals-and-tabs.md#quick-terminal)).
+At the foot of the activity bar is the gear, which opens Settings. Above it are the appearance button, which switches between System, Light and Dark, and the theme button, which opens the theme picker (<kbd>⇧⌘K</kbd>). See [Themes](settings.md#themes). Above those, past a divider, is the **Quick Terminal** button, which slides the Quick Terminal in, or away while it shows (see [Quick Terminal](quick-terminal.md)).
 
 The inspector follows the workroom you are in. In a terminal with no project it follows the terminal's folder instead. See [Terminals and the inspector](#terminals-and-the-inspector).
 
@@ -146,7 +146,7 @@ A very large tree is cut off, with a line that says how many more there are.
 
 ### Reading a file {nightly}
 
-In Nightly, click an image in **Files** to [view it in a read-only image tab](terminals-and-tabs.md#view-an-image). This works on this Mac and on a host.
+In Nightly, click an image in **Files** to [view it in a read-only image tab](files-and-other-apps.md#view-an-image). This works on this Mac and on a host.
 
 A file tab shows the whole file, with line numbers, for any text file up to 8 MB. Syntax highlighting covers the whole file too: it fills in as the lines come into view, so a large file opens at once. A larger file says **Workroom can't show files over 8 MB.**, and an unsupported binary file says **Workroom can't show binary files.** On this Mac the tab offers **Open with Default App**, which opens the file in the app macOS opens it with, and **Reveal in Finder**. **Open with Default App** is off for a program, an app, an installer or a script, since opening it would run it. For a file on a remote host the tab says that no app on this Mac can open it.
 

@@ -24,11 +24,11 @@ Some terminals belong to no project, such as one for a quick look at your home f
 <!-- aside: Standalone terminals, terminal groups and the Quick Terminal -->
 
 - A **standalone terminal** has a tab of its own and no project. Press <kbd>⌥⌘T</kbd>. See
-  [Terminals with no project](../app/terminals-and-tabs.md#terminals-with-no-project).
+  [Terminals with no project](../app/standalone-terminals.md#terminals-with-no-project).
 - A **terminal group** keeps several of them together under one name. See
-  [Terminal groups](../app/terminals-and-tabs.md#terminal-groups).
+  [Terminal groups](../app/standalone-terminals.md#terminal-groups).
 - The **Quick Terminal** slides in over any app with one shortcut. See
-  [Quick Terminal](../app/terminals-and-tabs.md#quick-terminal).
+  [Quick Terminal](../app/quick-terminal.md).
 
 They keep running as a workroom's terminals do.
 
@@ -69,11 +69,11 @@ is running. A session can also lose its tab and go on running, and then it is **
 
 A button with a count appears in the pane footer when the workroom has detached sessions. It lists them,
 so you can open or stop each one. See
-[Detached sessions](../app/terminals-and-tabs.md#detached-sessions).
+[Detached sessions](../app/sessions.md#detached-sessions).
 
 Two Macs can show one session on a [remote workroom](workrooms-on-other-hosts.md#remote-workroom). Each
 place that shows it is a **client**. See
-[Who is attached to a terminal](../app/terminals-and-tabs.md#who-is-attached-to-a-terminal).
+[Who is attached to a terminal](../app/sessions.md#who-is-attached-to-a-terminal).
 
 <!-- /aside -->
 
@@ -96,7 +96,7 @@ an empty shell.
 
 Programs resume in zsh and in bash, but macOS's own `/bin/bash` can't do it. A program you had already
 quit doesn't come back either. See
-[Programs that resume after a restart](../app/terminals-and-tabs.md#programs-that-resume-after-a-restart)
+[Programs that resume after a restart](../app/sessions.md#programs-that-resume-after-a-restart)
 for every case, and [Make your own program resume](../guides/make-your-program-resume.md) to add it to a
 script.
 

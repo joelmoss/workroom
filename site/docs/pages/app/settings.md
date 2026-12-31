@@ -26,7 +26,7 @@ In Nightly, even with this switch off, Workroom warns you before quitting if a p
 | --- | --- |
 | **When quitting with dev servers running** | What quitting does to run commands that are still going. **Ask** (the default) asks the first time and keeps your answer. **Keep running** leaves them going, and their tabs reattach when you reopen Workroom. **Stop** stops each one as Stop does, and its tab does not come back. An update always keeps them running. |
 
-The question appears whether or not **Confirm before quitting** is on. See [Quitting with a run going](terminals-and-tabs.md#quitting-with-a-run-going).
+The question appears whether or not **Confirm before quitting** is on. See [Quit with a run going](run-command.md#quit-with-a-run-going).
 
 ### New Workrooms
 
@@ -103,7 +103,7 @@ A favourite whose theme file goes missing keeps its star, and is listed again wh
 | --- | --- |
 | **Copy on select** | Copies whatever you select in a terminal to the clipboard. On by default. |
 | **Confirm before closing a terminal** | Asks before closing a terminal, because that ends its shell and anything running in it, with no undo. |
-| **Open file paths in** | In the stable release, choose **Default App** or an installed editor for <kbd>⌘</kbd>-clicked files. Nightly removes this setting. Files open in [file tabs](terminals-and-tabs.md#open-file-paths-in-a-file-tab). |
+| **Open file paths in** | In the stable release, choose **Default App** or an installed editor for <kbd>⌘</kbd>-clicked files. Nightly removes this setting. Files open in [file tabs](files-and-other-apps.md#open-file-paths-in-a-file-tab). |
 
 ### Font and cursor
 
@@ -132,7 +132,7 @@ The setting applies to terminals you open after changing it. Remote workrooms do
 
 ### Resume programs after a restart
 
-On by default. When your Mac restarts or Workroom's daemon stops unexpectedly, programs that support it, such as Claude Code, come back where they were. A terminal you end yourself, by closing its tab or typing `exit`, doesn't come back. See [Programs that resume after a restart](terminals-and-tabs.md#programs-that-resume-after-a-restart).
+On by default. When your Mac restarts or Workroom's daemon stops unexpectedly, programs that support it, such as Claude Code, come back where they were. A terminal you end yourself, by closing its tab or typing `exit`, doesn't come back. See [Programs that resume after a restart](sessions.md#programs-that-resume-after-a-restart).
 
 While it's on, Workroom keeps a hook in Claude Code's settings that lets a Claude Code conversation come back, and takes it out when you turn it off. See [Carry on a Claude Code conversation after a restart](coding-agents.md#carry-on-a-claude-code-conversation-after-a-restart).
 
@@ -142,7 +142,7 @@ The setting applies to terminals you open after changing it, and to a terminal w
 
 ### Stop Detached Terminals…
 
-The **Stop Detached Terminals…** button counts the background terminals that no open tab is attached to and asks before it stops them. The note under it explains that terminals keep running after you quit and reattach when you relaunch, and that run commands do too unless you choose to stop them. See [Terminals and tabs](terminals-and-tabs.md#detached-sessions).
+The **Stop Detached Terminals…** button counts the background terminals that no open tab is attached to and asks before it stops them. The note under it explains that terminals keep running after you quit and reattach when you relaunch, and that run commands do too unless you choose to stop them. See [Sessions](sessions.md#detached-sessions).
 
 ### Quick Terminal
 
@@ -152,7 +152,7 @@ The **Stop Detached Terminals…** button counts the background terminals that n
 | **Slide away when it loses focus** | Hides the Quick Terminal when you click another window or switch to another app. On by default. Off leaves it up until you press its shortcut. With it off, the shortcut brings a Quick Terminal that shows behind another app or window forward, and slides it away only once it has focus. |
 | **Starting folder** | The folder the Quick Terminal's new shells start in. **Choose…** picks one, and **Use “New terminals open in”**, shown only then, goes back. Without one it follows [**New terminals open in**](#terminals-with-no-project). |
 
-A Quick Terminal that is only hidden keeps its shells, so a new folder applies from the next new tab. Its global shortcut is <kbd>⌥§</kbd> by default. Change it in [Shortcuts](#shortcuts). See [Terminals and tabs](terminals-and-tabs.md#quick-terminal).
+A Quick Terminal that is only hidden keeps its shells, so a new folder applies from the next new tab. Its global shortcut is <kbd>⌥§</kbd> by default. Change it in [Shortcuts](#shortcuts). See [Quick Terminal](quick-terminal.md).
 
 ### Terminals with no project
 
@@ -166,7 +166,7 @@ How file tabs show text. These are the editor's own: the Terminal pane's font, s
 
 | Setting | What it does |
 | --- | --- |
-| **Open text files in Workroom** | Makes Workroom the app macOS opens text and source code files with, so Finder and the `open` command open them in a file tab. Off by default. See [Open text files from Finder](terminals-and-tabs.md#open-text-files-from-finder). |
+| **Open text files in Workroom** | Makes Workroom the app macOS opens text and source code files with, so Finder and the `open` command open them in a file tab. Off by default. See [Open text files from Finder](files-and-other-apps.md#open-text-files-from-finder). |
 | **Font** | The font file tabs show text in: **JetBrains Mono (Built-in)**, or any monospaced font installed on your Mac. |
 | **Size** | The font size in points, from 6 to 72. 13 by default. |
 | **Line height** | The space each line takes, from 0.8 to 2 times the font's own. |
