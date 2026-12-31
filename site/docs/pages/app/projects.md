@@ -3,11 +3,11 @@ title: Projects
 description: Add, create, configure and delete the projects that Workroom lists in its sidebar.
 ---
 
-A project is a Git repository you have registered with Workroom. This page shows how to add one, set its run command and base branch, and remove it.
+This page shows how to add a [project](../learn/projects-and-workrooms.md#project), set its run command and base branch, and remove it.
 
 ## The sidebar
 
-The sidebar on the left lists every project. Each project expands into its root, then its workrooms. The root is the project's own checkout. Click the project name to expand or collapse it. Workroom remembers which projects are open, and which one you had selected, when you relaunch.
+The sidebar on the left lists every project. Each project expands into its [root](../learn/projects-and-workrooms.md#root), then its workrooms. Click the project name to expand or collapse it. Workroom remembers which projects are open, and which one you had selected, when you relaunch.
 
 Hover a project row to reveal its **+** button, which creates a workroom (see [Workrooms](workrooms.md#create-a-workroom)), and beside it a gear button, which opens the project's [settings](#project-settings). The arrow after the project's name shows only while you hover the row too. Click anywhere else on the row to fold its workrooms away or show them again.
 

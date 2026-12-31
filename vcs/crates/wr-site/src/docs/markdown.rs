@@ -15,7 +15,7 @@ use regex::Regex;
 
 use super::highlight::Highlighter;
 use super::{BASE_PATH, Docs, NIGHTLY_TIP, NIGHTLY_URL, Page};
-use crate::contract::{OLD_ANCHOR, clean};
+use crate::contract::{ASIDE, ASIDE_END, OLD_ANCHOR, clean};
 
 /// A heading's ` {nightly}` marker.
 const NIGHTLY: &str = " {nightly}";
@@ -163,11 +163,23 @@ pub fn render(docs: &Docs, page: &Page) -> Rendered {
                 }
             }
             NodeValue::HtmlBlock(block) => {
-                // An anchor the page used to have: an element with its id, where the comment was.
-                if let Some(old) = OLD_ANCHOR.captures(block.literal.trim_end())
+                let comment = block.literal.trim_end();
+                let html = if let Some(old) = OLD_ANCHOR.captures(comment) {
+                    // An anchor the page used to have: an element with its id, where it was.
+                    Some(format!("<span id=\"{}\"></span>\n", &old[1]))
+                } else if let Some(aside) = ASIDE.captures(comment) {
+                    let mut title = String::new();
+                    comrak::html::escape(&mut title, &aside[1]).expect("into a String");
+                    Some(format!(
+                        "<details class=\"aside\">\n<summary>{title}</summary>\n"
+                    ))
+                } else {
+                    (comment == ASIDE_END).then(|| "</details>\n".to_string())
+                };
+                if let Some(html) = html
                     && let NodeValue::HtmlBlock(block) = &mut node.data_mut().value
                 {
-                    block.literal = format!("<span id=\"{}\"></span>\n", &old[1]);
+                    block.literal = html;
                 }
             }
             NodeValue::Link(link) => {
@@ -292,11 +304,17 @@ fn plain_text<'a>(node: &'a AstNode<'a>, out: &mut String) {
 }
 
 /// The page as Markdown, for its `.md` twin: its title as a heading, its description, then its
-/// body with Nightly markers written out. A relative link becomes the site path of what it points
-/// at, another page's Markdown twin or an image, since the served URLs don't mirror the folders
-/// (`pages/index.md` is `/docs.md`). Code blocks are left as they are.
+/// body with Nightly markers and asides' titles written out. A relative link becomes the site path
+/// of what it points at, another page's Markdown twin or an image, since the served URLs don't
+/// mirror the folders (`pages/index.md` is `/docs.md`). Code blocks are left as they are.
 pub fn twin(page: &Page) -> String {
     let body = map_prose_lines(&page.body, |line| {
+        if let Some(aside) = ASIDE.captures(line.trim_end()) {
+            return format!("**{}**\n", &aside[1]);
+        }
+        if line.trim_end() == ASIDE_END {
+            return String::new();
+        }
         let line = match line
             .strip_suffix('\n')
             .unwrap_or(line)
@@ -507,6 +525,38 @@ mod tests {
         assert_eq!(out.headings, plain.headings);
         assert_eq!(out.sections[0], plain.sections[0]);
         assert_eq!(out.sections[1].anchor.as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn an_aside_opens_on_its_title_and_reads_in_place_as_markdown() {
+        let body = "## A\n\nText.\n\n<!-- aside: Tom & <co> -->\n\nMore, **bold**.\n\n\
+                    <!-- /aside -->\n\nAfter.\n";
+        // `<` is refused by the contract, so the marker is left as a comment.
+        assert!(!rendered(body).html.contains("<details"));
+        let body = body.replace("<co>", "co");
+        let out = rendered(&body);
+        assert!(
+            out.html.contains(
+                "<details class=\"aside\">\n<summary>Tom &amp; co</summary>\n<p>More, \
+                 <strong>bold</strong>.</p>\n</details>\n<p>After.</p>"
+            ),
+            "{}",
+            out.html
+        );
+        assert_eq!(out.sections[0].text, "Text. More, bold. After.");
+        let page = Page {
+            name: "index".to_string(),
+            title: "T".to_string(),
+            description: "D".to_string(),
+            nightly: false,
+            body,
+            last_updated: None,
+        };
+        let twin = twin(&page);
+        assert!(
+            twin.contains("Text.\n\n**Tom & co**\n\nMore, **bold**.\n\n\nAfter."),
+            "{twin}"
+        );
     }
 
     #[test]

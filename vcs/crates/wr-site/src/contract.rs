@@ -45,6 +45,13 @@ pub(crate) static OLD_ANCHOR: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^<!-- anchor: ([\p{Ll}\p{Lo}\p{M}\p{N}\p{Pc}-]+) -->$"));
 static OLD_ANCHOR_LIKE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)<!--\s*anchor\b"));
 
+/// The lines around an aside, a block the reader opens: `<!-- aside: Its title -->` and
+/// `<!-- /aside -->`. The renderer puts a `<details>` there.
+pub(crate) static ASIDE: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"^<!-- aside: ([^\s<>](?:[^<>]*[^\s<>])?) -->$"));
+pub(crate) const ASIDE_END: &str = "<!-- /aside -->";
+static ASIDE_LIKE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)<!--\s*/?\s*aside\b"));
+
 /// The image types the docs may use: never one, such as `.svg`, that can run script on the site.
 pub(crate) const IMAGE_TYPES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 
@@ -391,6 +398,7 @@ fn parse_page(src: &str, report: &mut dyn FnMut(String)) -> Page {
     };
 
     let mut old_anchors: Vec<(usize, &str)> = Vec::new();
+    let mut aside: Option<usize> = None;
     let mut fence: Option<&str> = None;
     let mut previous_blank = true;
     for (index, line) in body.split('\n').enumerate() {
@@ -433,6 +441,20 @@ fn parse_page(src: &str, report: &mut dyn FnMut(String)) -> Page {
                  its own"
             ));
         }
+        if ASIDE.is_match(line) {
+            if aside.replace(number).is_some() {
+                report(format!("line {number}: an aside can't hold another"));
+            }
+        } else if line == ASIDE_END {
+            if aside.take().is_none() {
+                report(format!("line {number}: no aside is open here"));
+            }
+        } else if ASIDE_LIKE.is_match(&outside) {
+            report(format!(
+                "line {number}: write an aside as <!-- aside: Its title --> and <!-- /aside -->, \
+                 each on a line of its own"
+            ));
+        }
         if REF_LINK.is_match(&outside) {
             report(format!(
                 "line {number}: use inline links, not reference-style [text][ref] links"
@@ -473,6 +495,12 @@ fn parse_page(src: &str, report: &mut dyn FnMut(String)) -> Page {
         let (Some(heading), Some(heading_text)) = (heading.as_ref(), heading_text) else {
             continue;
         };
+        if aside.is_some() {
+            report(format!(
+                "line {number}: a heading can't go in an aside, where its links would land on \
+                 hidden text; put it above"
+            ));
+        }
         let level = heading[1].len();
         if !(2..=4).contains(&level) {
             report(format!(
@@ -495,6 +523,9 @@ fn parse_page(src: &str, report: &mut dyn FnMut(String)) -> Page {
     }
     if fence.is_some() {
         report("a code block is never closed".to_string());
+    }
+    if let Some(number) = aside {
+        report(format!("line {number}: this aside is never closed"));
     }
     // Apart from the page's anchors: a link within the docs uses the heading's own.
     for (number, old) in old_anchors {
@@ -764,6 +795,40 @@ fn an_old_anchor_is_checked_and_is_no_target_for_the_docs_own_links() {
         ("Text <!-- anchor: old -->\n", "line 5: write an old anchor"),
     ] {
         let (got, _) = problems(body);
+        assert_eq!(got.len(), 1, "{body}: {got:?}");
+        assert!(got[0].starts_with(want), "{body}: {got:?}");
+    }
+}
+
+#[test]
+fn an_aside_is_closed_and_holds_no_heading_or_aside() {
+    let problems = |body: &str| {
+        let mut problems = Vec::new();
+        let src = format!("---\ntitle: T\ndescription: D.\n---\n{body}");
+        parse_page(&src, &mut |problem| problems.push(problem));
+        problems
+    };
+    let fine = "## A\n\n<!-- aside: Why `git` & co -->\n\nText.\n\n<!-- /aside -->\n\n## B\n\n\
+                `<!-- aside -->`\n\n```md\n<!-- aside: x -->\n```\n";
+    assert_eq!(problems(fine), [""; 0]);
+    for (body, want) in [
+        (
+            "<!-- aside: A -->\nText.\n",
+            "line 5: this aside is never closed",
+        ),
+        ("<!-- /aside -->\n", "line 5: no aside is open"),
+        (
+            "<!-- aside: A -->\n<!-- aside: B -->\n<!-- /aside -->\n",
+            "line 6: an aside can't hold another",
+        ),
+        (
+            "<!-- aside: A -->\n## H\n<!-- /aside -->\n",
+            "line 6: a heading can't go in an aside",
+        ),
+        ("<!-- aside -->\n", "line 5: write an aside as"),
+        ("Text <!-- aside: A -->\n", "line 5: write an aside as"),
+    ] {
+        let got = problems(body);
         assert_eq!(got.len(), 1, "{body}: {got:?}");
         assert!(got[0].starts_with(want), "{body}: {got:?}");
     }

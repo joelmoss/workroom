@@ -100,8 +100,8 @@ without `.md`.
 ```yaml
 - title: Get started
   pages:
-    - title: Introduction
-      page: get-started/introduction
+    - title: Install
+      page: get-started/install
 ```
 
 The sidebar, the page order, and Previous/Next all follow `nav.yml`. Every page except `index.md` appears in
@@ -132,6 +132,9 @@ Pages use GitHub-flavoured Markdown (tables, task lists, strikethrough, autolink
   `<!-- stable -->` on its own line before the heading (or before a page's first heading, for the whole
   page), or inside the table row. Prose isn't checked: write `Nightly only.` in it yourself.
 - Alerts are written as `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]` or `> [!CAUTION]`.
+- An aside, a block the reader opens, goes between two lines of their own: `<!-- aside: Its title -->`
+  and `<!-- /aside -->`. Use one for depth a first-time reader can skip. It holds no heading and no
+  other aside, so a link never lands on hidden text: put the section's heading above it.
 - `<kbd>` is the only raw HTML allowed, used for keys. A combination is one `<kbd>`: `<kbd>⌘D</kbd>`, `<kbd>⌃Tab</kbd>`. HTML comments are allowed
   and never shown.
 - Code blocks are fenced with three backticks and name their language, for example `sh`, `json` or `text`.

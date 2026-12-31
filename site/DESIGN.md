@@ -102,6 +102,9 @@ These are what make the docs read as the same product as the landing page.
   - It's off below 48rem, where the margins are too narrow.
   - It appears behind the docs home's introduction (off to the right), in the footer's right half,
     and behind the landing page's hero (masked off its centred text).
+- **Asides** (`.aside`): a `<details>` in the text, closed until the reader opens it, for depth a
+  first-time reader can skip. Its title is never a heading: some screen readers drop a heading inside
+  `<summary>`, so the section's heading stays above it.
 - **The current place is a lit room.** The sidebar's current page and On this page's current
   section carry a yellow bar.
 

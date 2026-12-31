@@ -415,6 +415,35 @@
     }
   }
 
+  /* Depth a first-time reader can skip: an outlined block that opens on its title. elements.css
+     draws the box, and the browser its marker. */
+  .aside {
+    margin: calc(var(--space) * 1.25) 0;
+    padding: 0 1rem;
+
+    > summary {
+      padding: 0.6rem 0;
+      color: var(--text-2);
+
+      &:hover {
+        color: var(--text-1);
+      }
+
+      /* Finger-sized on touch screens. */
+      @media (pointer: coarse) {
+        padding-block: 0.85rem;
+      }
+    }
+
+    &[open] > summary {
+      color: var(--text-1);
+    }
+
+    > :last-child:not(summary) {
+      margin-bottom: 1rem;
+    }
+  }
+
   .markdown-alert-title {
     margin: 0 0 0.25rem;
     font-weight: 650;

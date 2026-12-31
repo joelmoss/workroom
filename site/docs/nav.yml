@@ -1,11 +1,16 @@
 - title: Get started
   pages:
-    - title: Introduction
-      page: get-started/introduction
     - title: Install
       page: get-started/install
     - title: Your first workroom
       page: get-started/your-first-workroom
+
+- title: Learn
+  pages:
+    - title: Why Workroom
+      page: learn/why-workroom
+    - title: Projects and workrooms
+      page: learn/projects-and-workrooms
 
 - title: Guides
   pages:

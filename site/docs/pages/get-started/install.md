@@ -45,6 +45,9 @@ The CLI runs without the app, on macOS and Linux, on Apple silicon, Intel, ARM64
 [Git](https://git-scm.com/) on your `PATH`. Windows builds of the CLI have ended; installed copies keep
 working but get no updates.
 
+On Linux, the commands that make and manage workrooms, such as
+[`workroom create`](../cli/workroom-create.md), refuse to run and fail with `MacOnly`. They need a Mac.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/joelmoss/workroom/master/install.sh | sh
 ```

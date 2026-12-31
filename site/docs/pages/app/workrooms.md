@@ -3,7 +3,7 @@ title: Workrooms
 description: Create, open, switch between, label, move and delete workrooms in the Workroom app.
 ---
 
-A workroom is a branch of your project with its own working copy and its own terminals. On your Mac it is a Git worktree. This page covers everything you do with workrooms in the app, from creating one to deleting it.
+This page covers everything you do with [workrooms](../learn/projects-and-workrooms.md#workroom) in the app, from creating one to deleting it.
 
 ## Create a workroom
 
