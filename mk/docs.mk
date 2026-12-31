@@ -27,8 +27,10 @@ docs-site-check: ## Fail when the branch changes a user-facing settings/defaults
 	printf '%s\n%s\n' "$$paths" "$$untracked" | sort -u \
 	  | PR_LABELS='$(if $(NO_DOCS),["no-docs"],[])' python3 scripts/ci/docs_site_check.py
 
+# Only the two tests that write the pages: the others read them, and would find one missing while it
+# is being rewritten. docs-check runs them all.
 docs-cli: ## Regenerate site/docs/pages/cli and the generated Reference pages from the workroom binary
-	@export WORKROOM_DOCS_UPDATE=1; $(DOCS_CARGO) --lib commands::docs::
+	@export WORKROOM_DOCS_UPDATE=1; $(DOCS_CARGO) --lib -- the_cli_reference_pages_are_current the_reference_pages_are_current
 	@$(MAKE) --no-print-directory docs-urls
 
 docs-urls: ## Add new docs pages and headings to site/docs/urls.txt, the list of every published URL
