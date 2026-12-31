@@ -11,12 +11,12 @@ as you would a local one. This guide takes you from a project on your Mac to a r
 
 | If you want                                              | Choose                                   |
 | -------------------------------------------------------- | ---------------------------------------- |
-| Work that keeps running with your Mac asleep or closed   | [boxd](../remote/boxd.md) or [exe.dev](../remote/exe-dev.md) |
+| Work that keeps running with your Mac asleep or closed   | [boxd](../remote/boxd.md), [exe.dev](../remote/exe-dev.md) or [Railway](../remote/railway.md) |
 | An isolated Linux environment on this Mac, with no cloud account | [Docker or Apple Container](../remote/containers.md) |
 | Folders on a Linux server you already reach with ssh | [SSH](../remote/ssh.md) |
 
-boxd and exe.dev are cloud services that need an account and a paid plan; Workroom walks you through
-signing up the first time you use one. A container runs on your Mac. An SSH host is your own server,
+boxd, exe.dev and Railway are cloud services that need an account and a paid plan; Workroom walks you
+through setting one up the first time you use it. A container runs on your Mac. An SSH host is your own server,
 which can hold several workrooms. See
 [Remote workrooms](../remote/overview.md) for how they differ.
 
@@ -40,9 +40,9 @@ A remote workroom clones your project from GitHub, so:
 ## Create the workroom
 
 1. Click the **+** on the project in the sidebar.
-2. Choose the host: Docker or Apple Container under **Local containers**, or boxd, exe.dev or SSH under
-   **Remote**.
-3. The first time you use boxd or exe.dev, a setup sheet opens. Follow it, then click **Create
+2. Choose the host: Docker or Apple Container under **Local containers**, or boxd, exe.dev, Railway or
+   SSH under **Remote**.
+3. The first time you use boxd, exe.dev or Railway, a setup sheet opens. Follow it, then click **Create
    Workroom**. For SSH, enter your host and the parent folder, and trust its host key if asked.
 4. Watch the checklist in the workroom's pane. When it finishes, click **Done**.
 
@@ -59,7 +59,7 @@ review, commit and push as you would locally: see [Review and ship](review-and-s
 
 ## Delete it
 
-Push anything you want to keep first. Deleting a boxd, exe.dev or container workroom destroys its
+Push anything you want to keep first. Deleting a boxd, exe.dev, Railway or container workroom destroys its
 host and everything on it. Deleting an SSH workroom removes only its own folder and ends its
 sessions; the server and the other workrooms stay. Hover over the workroom in the sidebar, click
 its trash button and confirm. Its teardown script, if

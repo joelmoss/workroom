@@ -39,6 +39,12 @@ static TABLE_ROW: LazyLock<Regex> = LazyLock::new(|| regex(r"^\s{0,3}\|"));
 static TABLE_SEPARATOR: LazyLock<Regex> = LazyLock::new(|| regex(r"^\s{0,3}\|[\s:|-]+$"));
 static NIGHTLY_NOTE: LazyLock<Regex> = LazyLock::new(|| regex(r"\(?Nightly only\.?\)?"));
 
+/// A line keeping an anchor whose heading was renamed or removed: `<!-- anchor: old-anchor -->`.
+/// The renderer puts an element with that id in its place.
+pub(crate) static OLD_ANCHOR: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"^<!-- anchor: ([\p{Ll}\p{Lo}\p{M}\p{N}\p{Pc}-]+) -->$"));
+static OLD_ANCHOR_LIKE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)<!--\s*anchor\b"));
+
 /// The image types the docs may use: never one, such as `.svg`, that can run script on the site.
 pub(crate) const IMAGE_TYPES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 
@@ -380,6 +386,7 @@ fn parse_page(src: &str, report: &mut dyn FnMut(String)) -> Page {
         }
     };
 
+    let mut old_anchors: Vec<(usize, &str)> = Vec::new();
     let mut fence: Option<&str> = None;
     let mut previous_blank = true;
     for (index, line) in body.split('\n').enumerate() {
@@ -414,6 +421,14 @@ fn parse_page(src: &str, report: &mut dyn FnMut(String)) -> Page {
         previous_blank = line.trim().is_empty();
 
         let outside = CODE_SPAN.replace_all(line, "");
+        if let Some(old) = OLD_ANCHOR.captures(line) {
+            old_anchors.push((number, old.get(1).expect("an anchor").as_str()));
+        } else if OLD_ANCHOR_LIKE.is_match(&outside) {
+            report(format!(
+                "line {number}: write an old anchor as <!-- anchor: old-anchor --> on a line of \
+                 its own"
+            ));
+        }
         if REF_LINK.is_match(&outside) {
             report(format!(
                 "line {number}: use inline links, not reference-style [text][ref] links"
@@ -476,6 +491,15 @@ fn parse_page(src: &str, report: &mut dyn FnMut(String)) -> Page {
     }
     if fence.is_some() {
         report("a code block is never closed".to_string());
+    }
+    // Not added to the page's anchors: a link within the docs uses the heading's own.
+    let mut kept = BTreeSet::new();
+    for (number, old) in old_anchors {
+        if page.anchors.contains(old) || !kept.insert(old) {
+            report(format!(
+                "line {number}: the old anchor #{old} is already an anchor on this page"
+            ));
+        }
     }
     page
 }
@@ -699,6 +723,39 @@ pub fn check(dir: &Path) -> Vec<String> {
         }
     }
     problems
+}
+
+#[test]
+fn an_old_anchor_is_checked_and_is_no_target_for_the_docs_own_links() {
+    let problems = |body: &str| {
+        let mut problems = Vec::new();
+        let src = format!("---\ntitle: T\ndescription: D.\n---\n{body}");
+        let page = parse_page(&src, &mut |problem| problems.push(problem));
+        (problems, page.anchors)
+    };
+    let (none, anchors) = problems(
+        "<!-- anchor: old -->\n<!-- anchor: older -->\n## New\n\n`<!-- anchor: X -->`\n\n```md\n\
+         <!-- anchor: new -->\n```\n",
+    );
+    assert!(none.is_empty(), "{none:?}");
+    assert_eq!(anchors, BTreeSet::from(["new".to_string()]));
+    for (body, want) in [
+        (
+            "<!-- anchor: new -->\n## New\n",
+            "line 5: the old anchor #new",
+        ),
+        (
+            "<!-- anchor: a -->\n<!-- anchor: a -->\n## New\n",
+            "line 6: the old anchor #a",
+        ),
+        ("<!-- anchor: Old One -->\n", "line 5: write an old anchor"),
+        ("<!--anchor: old-->\n", "line 5: write an old anchor"),
+        ("Text <!-- anchor: old -->\n", "line 5: write an old anchor"),
+    ] {
+        let (got, _) = problems(body);
+        assert_eq!(got.len(), 1, "{body}: {got:?}");
+        assert!(got[0].starts_with(want), "{body}: {got:?}");
+    }
 }
 
 #[test]

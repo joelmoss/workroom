@@ -15,7 +15,7 @@ use regex::Regex;
 
 use super::highlight::Highlighter;
 use super::{BASE_PATH, Docs, NIGHTLY_TIP, NIGHTLY_URL, Page};
-use crate::contract::clean;
+use crate::contract::{OLD_ANCHOR, clean};
 
 /// A heading's ` {nightly}` marker.
 const NIGHTLY: &str = " {nightly}";
@@ -160,6 +160,14 @@ pub fn render(docs: &Docs, page: &Page) -> Rendered {
                 if nightly {
                     let badge = arena.alloc(AstNode::from(NodeValue::HtmlInline(badge())));
                     node.append(badge);
+                }
+            }
+            NodeValue::HtmlBlock(block) => {
+                // An anchor the page used to have: an element with its id, where the comment was.
+                if let Some(old) = OLD_ANCHOR.captures(block.literal.trim_end())
+                    && let NodeValue::HtmlBlock(block) = &mut node.data_mut().value
+                {
+                    block.literal = format!("<span id=\"{}\"></span>\n", &old[1]);
                 }
             }
             NodeValue::Link(link) => {
@@ -478,6 +486,27 @@ mod tests {
         assert_eq!(out.html.matches("nightly-badge").count(), 2, "{}", out.html);
         assert!(!out.html.contains("{nightly}"), "{}", out.html);
         assert!(out.html.contains("id=\"after\""), "{}", out.html);
+    }
+
+    #[test]
+    fn an_old_anchor_lands_at_the_heading_below_it_and_changes_nothing_else() {
+        let plain = rendered("Text.\n\n<!-- stable -->\n## New {nightly}\n\nMore.\n");
+        let out = rendered(
+            "Text.\n\n<!-- anchor: old -->\n<!-- anchor: older -->\n<!-- stable -->\n## New \
+             {nightly}\n\nMore.\n\n```md\n<!-- anchor: code -->\n```\n",
+        );
+        let at = |needle: &str| {
+            out.html
+                .find(needle)
+                .unwrap_or_else(|| panic!("no {needle} in {}", out.html))
+        };
+        assert!(at("Text.") < at("<span id=\"old\"></span>"));
+        assert!(at("<span id=\"old\"></span>") < at("<span id=\"older\"></span>"));
+        assert!(at("<span id=\"older\"></span>") < at("<h2 id=\"new\">"));
+        assert!(!out.html.contains("<span id=\"code\">"), "{}", out.html);
+        assert_eq!(out.headings, plain.headings);
+        assert_eq!(out.sections[0], plain.sections[0]);
+        assert_eq!(out.sections[1].anchor.as_deref(), Some("new"));
     }
 
     #[test]

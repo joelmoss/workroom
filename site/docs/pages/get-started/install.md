@@ -23,11 +23,9 @@ The first time you open it, the window offers to add your first project or open 
 ## Use the workroom command in Workroom's terminals
 
 Every terminal pane in the app has `workroom` on its `PATH`, so you can run it there without installing
-anything. It is the app's own copy. If you have also installed `workroom` yourself, with the menu item
-below or the installer, your shell runs that one instead.
-
-A pane's `workroom` comes first on its `PATH`, ahead of one you installed yourself: it
-is the build of the Workroom daemon that runs the pane, so its commands always match it. See
+anything. It comes ahead of any `workroom` you installed yourself, because it is the build of the
+Workroom daemon that runs the pane, so its commands always match that daemon. Your shell's startup files
+can change the order. See
 [Environment variables](../reference/environment-variables.md#variables-your-terminals-receive).
 
 ## Use the workroom command in your shell

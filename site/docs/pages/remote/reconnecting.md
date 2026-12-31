@@ -12,7 +12,7 @@ A remote workroom's terminals run on its host, so they keep running when your Ma
 
 ## When your Mac wakes or changes network
 
-When your Mac wakes from sleep, or moves to another network (Wi-Fi to a hotspot, a VPN turning on or off, a network coming back after dropping), Workroom checks each boxd, exe.dev and SSH host. It waits up to 2 seconds for the host's Workroom daemon to answer.
+When your Mac wakes from sleep, or moves to another network (Wi-Fi to a hotspot, a VPN turning on or off, a network coming back after dropping), Workroom checks each boxd, exe.dev, Railway and SSH host. It waits up to 2 seconds for the host's Workroom daemon to answer.
 
 - A host that answers keeps its connections. Its panes do not blink.
 - A host that does not answer has its connection dropped, and its panes attach again at once. Without this check, a pane would wait up to a minute for ssh to notice that its connection died.
@@ -71,6 +71,6 @@ A terminal whose program said how to start itself again, such as Claude Code thr
 ## Other things you might see
 
 - A tab's status, such as a coding agent waiting for you, shows `May be out of date: reconnecting…` while its host's connection is down. It updates once the host answers.
-- In the **Ports** list of a container or SSH workroom, `Not connected. A forward reconnects when it is used.` or `No daemon is connected.` shows while the connection is down. See [Port forwarding](port-forwarding.md).
+- In the **Ports** list of a container, Railway or SSH workroom, `Not connected. A forward reconnects when it is used.` or `No daemon is connected.` shows while the connection is down. See [Port forwarding](port-forwarding.md).
 
 See [Troubleshooting](../help/troubleshooting.md) if a pane does not come back.

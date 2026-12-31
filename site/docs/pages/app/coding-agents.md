@@ -94,6 +94,7 @@ Nightly only. If you leave the details open, the countdown updates every minute.
 
 Hide the footer usage with **Settings ▸ AI Agents ▸ Usage ▸ Show in the window footer**.
 
+<!-- anchor: the-pane-footer -->
 <!-- stable -->
 ### The terminal footer
 

@@ -7,11 +7,19 @@ Add `--json` to a `workroom` command to get output a program can read. The macOS
 
 ## What you get
 
-With `--json`, a command prints exactly one JSON object on stdout, then exits with a [stable exit code](#exit-codes). Progress from setup and teardown scripts, and from a clone, streams on stderr as one JSON object per line (NDJSON), so stdout stays a single object. Errors are an object too.
+With `--json`, most commands print exactly one JSON object on stdout, then exit with a [stable exit code](#exit-codes). Progress from setup and teardown scripts, and from a clone, streams on stderr as one JSON object per line (NDJSON), so stdout stays a single object. Errors are an object too.
+
+Some commands stream instead. They print one JSON object per line on stdout, each a [result envelope](#the-result-envelope) of its own, so read them line by line:
+
+- `workroom events` prints an envelope for each event, and runs until you stop it.
+- `workroom capture --all` prints an envelope for each chunk of the scrollback.
+- `workroom api call` prints an envelope for each reply, until one whose `more` is `false`. Most methods reply once.
+
+If a stream fails, its last line is an error envelope.
 
 In `--json` mode a command never prompts. `workroom delete` needs `--confirm NAME`, and anything that would ask a question fails instead.
 
-Commands that run in `--json` mode: `create`, `list` (with `--warnings none|fast|full`), `delete`, `version`. `base set`, `base clear`, `trust`, `trust status` and `untrust` run in `--json` mode too. The app also uses hidden commands, such as `add-project` and `delete-project`, which [Internal APIs](internal-apis.md#hidden-commands) describes.
+Every command that does something or reports something takes `--json`, except `workroom update`. `update`, `completion` and `help agents` print text with or without it. `list` also takes `--warnings none|fast|full`. The [terminal API](terminal-api.md) describes what the commands that drive terminals return. The app also uses hidden commands, such as `add-project` and `delete-project`, which [Internal APIs](internal-apis.md#hidden-commands) describes.
 
 ## The result envelope
 

@@ -45,6 +45,7 @@ The **Global** shortcuts work from any app; every other shortcut works while Wor
 
 In the stable release, <kbd>⇧⌘O</kbd> opens the workroom in your editor. Nightly leaves it unassigned.
 
+<!-- anchor: workroom-tabs -->
 <!-- stable -->
 ## Switching Workrooms
 

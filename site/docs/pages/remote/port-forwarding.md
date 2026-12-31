@@ -1,16 +1,17 @@
 ---
 title: Port forwarding
-description: Reach a dev server in a container or SSH workroom from your Mac's browser, and publish a port on boxd or exe.dev.
+description: Reach a dev server in a container, Railway or SSH workroom from your Mac's browser, and publish a port on boxd or exe.dev.
 ---
 
-A dev server running in a remote workroom listens on its host, where your Mac's browser can't reach it. For a Docker, Apple container or SSH workroom, Workroom forwards ports to `localhost` on your Mac and lists them in the **Ports** list. For boxd and exe.dev, you publish the port with the provider.
+A dev server running in a remote workroom listens on its host, where your Mac's browser can't reach it. For a Docker, Apple container, Railway or SSH workroom, Workroom forwards ports to `localhost` on your Mac and lists them in the **Ports** list. For boxd and exe.dev, you publish the port with the provider.
 
 ## Ports in containers and on SSH hosts
 
-Container and SSH workrooms use the same port controls. Workroom forwards the host's loopback
+Container, Railway and SSH workrooms use the same port controls. Workroom forwards the host's loopback
 ports to your Mac, and shows each one in the **Ports** list in the inspector's **Details** pane.
 Open the pane with <kbd>⌥⌘I</kbd>. A container row reads like `localhost:5173 → container 5173`,
-with a copy button and a button to stop forwarding.
+with a copy button and a button to stop forwarding. A Railway row says `sandbox` in place of
+`container`, and an SSH row says `host`.
 
 A forward answers on `localhost`, on both `127.0.0.1` and `::1`. Only your Mac can reach it.
 

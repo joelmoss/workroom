@@ -5,7 +5,7 @@ description: Run workrooms on cloud machines, local containers or an existing SS
 
 A remote workroom is a workroom whose files, terminals and coding agents live on a host instead of on your Mac. You still use it from Workroom's window, with the same tabs, splits, inspector and notifications.
 
-boxd, exe.dev and container workrooms each get a fresh host of their own. SSH workrooms use a
+boxd, exe.dev, Railway and container workrooms each get a fresh host of their own. SSH workrooms use a
 Linux server you already have, with a separate folder for each workroom and several workrooms
 on one server.
 
@@ -49,7 +49,7 @@ What stays on your Mac:
 
 - The app itself, your windows and your settings.
 - The `gh` sign-in that Workroom uses for pull requests and CI.
-- A container's GitHub access. A Docker or Apple container gets its GitHub credentials from your Mac's `gh`, while you have Workroom open. boxd and exe.dev hosts use GitHub access you set up with the provider, so they keep working with your Mac closed.
+- A container's GitHub access. A Docker or Apple container gets its GitHub credentials from your Mac's `gh`, while you have Workroom open. boxd and exe.dev hosts use GitHub access you set up with the provider, so they keep working with your Mac closed. A Railway sandbox holds a copy of your Mac's `gh` token: see [GitHub on the sandbox](railway.md#github-on-the-sandbox).
 
 An SSH host uses the GitHub credentials you set up on that server. The app's Git commands on every
 kind of remote host use that host user's login-shell environment, so they can find tools and
@@ -64,12 +64,13 @@ When you pick a host, the workroom's pane opens at once with a checklist. It sho
 - A container: **Check repository**, **Read devcontainer.json**, **Run initializeCommand**, **Pull image**, **Build image**, **Start container**, **Connect**, **Clone repository**, **Check out branch**, then your `devcontainer.json`'s lifecycle commands after **Copy local files**. See [Docker and Apple containers](containers.md#create-a-container-workroom).
 - boxd: **Check repository**, **Check boxd account**, **Create machine**, **Set up machine**, **Connect**, **Clone repository**, **Check out branch**. A machine made from a snapshot also shows **Restarting host from snapshot** after **Set up machine**.
 - exe.dev: **Check repository**, **Check exe.dev account**, **Create VM**, **Wait for boot**, **Set up machine**, **Connect**, **Clone repository**, **Check out branch**.
+- Railway: **Check repository**, **Check Railway account**, **Create sandbox**, **Wait for sandbox**, **Set up sandbox**, **Connect**, **Clone repository**, **Check out branch**.
 - SSH: enter the host and parent folder, check the host and its key, then make the workroom's
   folder, connect, clone the repository and check out the branch. See [SSH hosts](ssh.md).
 
 After these, **Copy local files** runs if your project has a `.worktreeinclude`, and **Run setup script** runs if it has a `scripts/workroom_setup`. If a step fails, the pane tells you why and offers **Try Again** or **Close**. If the failed create could not take its machine down, the pane says the machine is still running and offers **Delete Workroom…** or **Close** instead.
 
-The first time you use boxd or exe.dev, the **Check ... account** step waits for you while a setup sheet walks you through signing up. See [boxd](boxd.md) and [exe.dev](exe-dev.md).
+The first time you use boxd, exe.dev or Railway, the **Check ... account** step waits for you while a setup sheet walks you through setting it up. See [boxd](boxd.md), [exe.dev](exe-dev.md) and [Railway](railway.md).
 
 ## Choose a host's image and size
 
@@ -93,7 +94,7 @@ When a create with your own image or size fails while making, restarting or sett
 
 Your project's `scripts/workroom_setup` and `scripts/workroom_teardown` run on the host, inside the clone. They behave as they do on your Mac, apart from these differences:
 
-- `WORKROOM_HOST` tells the script where it runs: `boxd`, `exedev`, `docker`, `apple` or `ssh`. On your Mac it is `local`.
+- `WORKROOM_HOST` tells the script where it runs: `boxd`, `exedev`, `railway`, `docker`, `apple` or `ssh`. On your Mac it is `local`.
 - `WORKROOM_ROOT_PATH` is not set. There is no root project on a host. A script that copies a file from the root has to check first:
 
   ```sh
@@ -116,7 +117,7 @@ If Workroom quits, or you close the create's pane, while the script waits, the w
 
 ## Delete a remote workroom
 
-Deleting a boxd, exe.dev or container workroom destroys its host and everything on it, including
+Deleting a boxd, exe.dev, Railway or container workroom destroys its host and everything on it, including
 changes and commits that were not pushed. The confirmation says so.
 
 1. Run the project's teardown script on the host, if there is one.

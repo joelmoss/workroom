@@ -154,6 +154,12 @@ Every `##` to `####` heading gets an `id`, which is its anchor. The id is derive
 
 This is the algorithm commonmarker's `header_ids` option uses, so the site can rely on it.
 
+Links to an anchor outlive its heading, so keep the old anchor when you rename, move or merge one. Put
+`<!-- anchor: old-anchor -->` on its own line above the heading that took its place, and above that
+heading's `<!-- stable -->` line if it has one. The page then answers to both. `make docs-check` fails on
+one that is written any other way, or that repeats an anchor the page already has. Links within the docs
+use the heading's own anchor, never an old one.
+
 ## Keyboard shortcuts
 
 `pages/reference/keyboard-shortcuts.md` has a `##` heading per group Settings ▸ Keyboard Shortcuts

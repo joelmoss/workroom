@@ -136,4 +136,4 @@ A coding agent can't delete a project for you: run by one, `workroom delete-proj
 Deleting a project also closes its terminals. If a coding agent started with **Investigate** is still running there, the sheet warns you that deleting stops it. Workroom will not delete a project while a workroom in it is still being created.
 
 > [!WARNING]
-> Whichever option you choose, deleting a project also deletes its remote workrooms. For boxd, exe.dev and containers, this destroys their hosts and everything on them that is not pushed. For SSH, it removes each workroom's marked folder and sessions; the server stays. See [Delete a remote workroom](../remote/overview.md#delete-a-remote-workroom).
+> Whichever option you choose, deleting a project also deletes its remote workrooms. For boxd, exe.dev, Railway and containers, this destroys their hosts and everything on them that is not pushed. For SSH, it removes each workroom's marked folder and sessions; the server stays. See [Delete a remote workroom](../remote/overview.md#delete-a-remote-workroom).

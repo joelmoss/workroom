@@ -74,10 +74,10 @@ Every Mac showing that terminal renames its tab at once, and a cleared label sho
 
 - `workroom send TARGET 'text' --key Enter` types text and keys into a terminal, as if you typed them. Several lines go as one paste when the program supports bracketed paste.
 - `workroom prompt TARGET 'Fix the failing test' --wait` gives the coding agent in a terminal a prompt and, with `--wait`, returns when the turn it started has ended. It refuses an agent that is working or waiting on a question, rather than interrupt it. Text you left typed in the agent's input box is submitted with the prompt, ahead of it.
-
-`workroom help agents` tells agents never to answer another agent's question or permission prompt on your behalf: an agent that finds one blocked reports what it asks and waits for you to answer it.
 - `workroom new` opens a terminal beside yours, as a tab or with `--split right` or `--split down` as a split, and prints its id. Run in a standalone terminal, it makes a terminal group of the two; in Nightly it opens another standalone terminal instead. `--run CMD` makes it a run tab, which `workroom run-control TARGET restart` and `stop` control.
 - `workroom close TARGET` closes a terminal and its tab.
+
+`workroom help agents` tells agents never to answer another agent's question or permission prompt on your behalf: an agent that finds one blocked reports what it asks and waits for you to answer it.
 
 `send`, `command`, `prompt` and `close` refuse the terminal they run in, with `RefusedSelf`, so an agent can't type into its own input by mistake. Pass `--allow-self` when you mean it.
 
@@ -89,7 +89,7 @@ The app marks a pane while another terminal types into it, naming who is typing.
 
 ## JSON and exit codes
 
-Add `--json` to any of these commands for one JSON object on stdout, as every `workroom` command gives (see [JSON output](../reference/json-output.md)). Streams print one object per line. A failure's `error.kind` says what went wrong, and the exit code says what kind of failure it was:
+Add `--json` to any of these commands for one JSON object on stdout. `workroom events`, `workroom capture --all` and a streaming `workroom api call` print one object per line instead. See [JSON output](../reference/json-output.md#what-you-get). A failure's `error.kind` says what went wrong, and the exit code says what kind of failure it was:
 
 | Code | Meaning |
 | ---- | ------- |

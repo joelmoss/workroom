@@ -145,4 +145,4 @@ If the teardown script fails or can't start, the delete stops. The workroom come
 The sheet has a **Delete Anyway** button that deletes the workroom without running the teardown script. If the script has not been approved on this Mac, the sheet shows it with an **Approve** button, which runs it and deletes the workroom. See [Prepare a project](../guides/prepare-a-project.md).
 
 > [!NOTE]
-> Deleting a boxd, exe.dev or container workroom destroys its host and everything on it, including changes and commits that are not pushed. Deleting an SSH workroom removes only its marked folder and sessions; the server stays. See [Delete an SSH workroom](../remote/ssh.md#delete-a-workroom).
+> Deleting a boxd, exe.dev, Railway or container workroom destroys its host and everything on it, including changes and commits that are not pushed. Deleting an SSH workroom removes only its marked folder and sessions; the server stays. See [Delete an SSH workroom](../remote/ssh.md#delete-a-workroom).

@@ -1,10 +1,10 @@
 ---
 title: Details and ports
-description: See where a workroom runs, copy its path, and forward ports from a container or SSH workroom to your Mac.
+description: See where a workroom runs, copy its path, and forward ports from a container, Railway or SSH workroom to your Mac.
 ---
 
 The Details pane tells you where the selected workroom runs. For a workroom in a Docker or Apple
-container, or on an SSH host, it also lists the ports forwarded to your Mac and lets you add more.
+container, in a Railway sandbox or on an SSH host, it also lists the ports forwarded to your Mac and lets you add more.
 
 ## Open the Details pane
 
@@ -29,7 +29,7 @@ confirmation appears when you copy a port address, an error report, or a path or
 
 ## Ports
 
-The **Ports** list appears for a Docker, Apple container or SSH workroom. A dev server there
+The **Ports** list appears for a Docker, Apple container, Railway or SSH workroom. A dev server there
 listens on the host, where your Mac's browser cannot reach it. Workroom forwards its loopback
 ports to your Mac. A container row shows:
 

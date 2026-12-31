@@ -280,6 +280,7 @@ A host where the hooks couldn't be installed or removed says so under the switch
 
 See [Updates and release channels](updates-and-channels.md).
 
+<!-- anchor: session-daemon -->
 ### Daemon {nightly}
 
 Workroom's daemon runs your terminals and the app's repository reads in the background. Its row says whether it is running, with **Restart…** beside it. When none is, Workroom starts one as you open a terminal.
