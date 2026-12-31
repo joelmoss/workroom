@@ -180,7 +180,8 @@ leads nowhere:
   Or give `to` an anchor (`app/new-page#a-heading`), and every link to the old page lands on it.
 - **A heading you renamed, moved or removed** needs an old-anchor line on its page (see "Heading
   anchors"). A server never sees an anchor, so it can't redirect one. One with nothing in its place goes
-  at the top of the page.
+  at the top of the page. On a page `make docs-cli` writes, have its generator write the line
+  (`vcs/crates/workroomd/src/commands/docs.rs` and `docs/`), never the text `workroom help agents` prints.
 
 A redirect's `to` is always a page that exists: when that page moves too, point both at the new one. Take
 a line out of `urls.txt` by hand only when it never reached `master`, such as a heading you renamed again

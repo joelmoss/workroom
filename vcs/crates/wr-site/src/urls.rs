@@ -170,7 +170,8 @@ pub(crate) fn check(dir: &Path, pages: &BTreeMap<String, contract::Page>) -> Vec
             };
             problems.push(format!(
                 "{old} is published but no longer a heading: put <!-- anchor: {anchor} --> above \
-                 the heading that took its place, on {place}"
+                 the heading that took its place, on {place} (a page `make docs-cli` writes gets it \
+                 from its generator, vcs/crates/workroomd/src/commands/docs.rs)"
             ));
         }
     }
