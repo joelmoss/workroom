@@ -82,7 +82,7 @@ The whole sequence must be under 8 KiB. Newer reports from the same process repl
 
 ## Check it worked
 
-Run `workroom sessions --json` in any terminal. A terminal with a record lists it as `resume`, with the program's name, its folder and when it reported. The command's arguments never appear there, since they can hold secrets. See [workroom sessions](../cli/workroom-sessions.md).
+Run [`workroom sessions --json`](../cli/workroom-sessions.md) in any terminal. A terminal with a record lists it as `resume`, with the program's name, its folder and when it reported. The command's arguments never appear there, since they can hold secrets. See [workroom sessions](../cli/workroom-sessions.md).
 
 A report that Workroom doesn't accept changes nothing. The daemon's log says why, naming the program but never its arguments.
 

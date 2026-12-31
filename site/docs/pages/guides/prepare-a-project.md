@@ -72,7 +72,7 @@ Workroom looks for it as it looks for the setup script: the workroom's own copy 
 
 If the teardown script fails, the delete stops and nothing is removed, so you can fix the script and try
 again. The app shows the script's output and offers **Delete Anyway**, which deletes the workroom without
-running it. From the CLI, run `workroom delete <name> --skip-teardown`.
+running it. From the CLI, run [`workroom delete <name> --skip-teardown`](../cli/workroom-delete.md).
 
 ### When the folder isn't the workroom's
 
@@ -96,8 +96,8 @@ that changed since you approved it, stops first and shows it to you:
   **Cancel Creation**. Deleting one offers **Approve**, **Delete Anyway** and **Cancel**. Return
   never approves; click it. The sheet opens as tall as the script needs, and you can
   drag its edges to make it bigger.
-- In a terminal, `workroom create` and `workroom delete` print the script and ask.
-  `workroom create --skip-setup` creates without running the setup script.
+- In a terminal, [`workroom create`](../cli/workroom-create.md) and [`workroom delete`](../cli/workroom-delete.md) print the script and ask.
+  [`workroom create --skip-setup`](../cli/workroom-create.md) creates without running the setup script.
 
 Skipping a script approves nothing, so the next create asks again. When you include your
 uncommitted changes in a new workroom and you've edited the setup script, it's your edited copy that
@@ -124,7 +124,7 @@ workroom untrust        # forget this project's approvals
 See [`workroom trust`](../cli/workroom-trust.md).
 
 Only you can approve a script. Run by a coding agent such as Claude Code or Codex,
-`workroom trust` approves nothing, and `workroom create` never asks about an unapproved setup
+[`workroom trust`](../cli/workroom-trust.md) approves nothing, and [`workroom create`](../cli/workroom-create.md) never asks about an unapproved setup
 script, even in a terminal the agent holds: each tells the agent to ask you to approve it in the app
 or in your own terminal. This stops a confused agent, not a determined one. See
 [What a coding agent leaves to you](drive-terminals-from-agents-and-scripts.md#what-a-coding-agent-leaves-to-you).

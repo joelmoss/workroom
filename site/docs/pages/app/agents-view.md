@@ -106,7 +106,7 @@ In the Agents tab, clicking a row, or pressing <kbd>↩</kbd> on the selected on
 
 ## Reply in your own words
 
-In the Agents tab, press <kbd>Tab</kbd> on the selected row, or click the reply button that shows at the end of a row's first line as you point at it (or **Reply…** when you right-click it), and a reply field opens under the row. The panel has one under the chosen agent's screen. Type, then press <kbd>↩</kbd>: Workroom types your words into the agent's terminal and presses Return, as `workroom send --enter` does. It works with no tab open, and for an agent on a connected host. Replying doesn't bring the terminal forward or clear its mark; the row updates as the agent picks up your reply.
+In the Agents tab, press <kbd>Tab</kbd> on the selected row, or click the reply button that shows at the end of a row's first line as you point at it (or **Reply…** when you right-click it), and a reply field opens under the row. The panel has one under the chosen agent's screen. Type, then press <kbd>↩</kbd>: Workroom types your words into the agent's terminal and presses Return, as [`workroom send --enter`](../cli/workroom-send.md) does. It works with no tab open, and for an agent on a connected host. Replying doesn't bring the terminal forward or clear its mark; the row updates as the agent picks up your reply.
 
 While the agent waits on a request, its buttons are how to answer it: the tab's row offers no reply, and the panel's field is off and says **Answer the request first**. Keys you type in a reply stay in it, so a digit never answers a request. <kbd>Esc</kbd> closes the tab's reply field and hands the keys back to the list, or in the panel, to its filter.
 

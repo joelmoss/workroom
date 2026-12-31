@@ -7,7 +7,7 @@ Find the symptom you see, then follow the fix under it.
 
 ## The command says "no supported VCS detected in this directory"
 
-`workroom create` and `workroom delete` must run from the root of a Git repository, a folder that contains `.git`. Change into the project, or point at it with `--project DIR`.
+[`workroom create`](../cli/workroom-create.md) and [`workroom delete`](../cli/workroom-delete.md) must run from the root of a Git repository, a folder that contains `.git`. Change into the project, or point at it with `--project DIR`.
 
 ## The command says "looks like you are already in a workroom"
 
@@ -18,7 +18,7 @@ You are inside a workroom folder, which has a `.Workroom` marker. Run the comman
 Creating a workroom is not all or nothing, so the workroom exists even though the setup script failed. The CLI exits with code 5.
 
 1. Fix `scripts/workroom_setup`.
-2. Delete the workroom with `workroom delete NAME`.
+2. Delete the workroom with [`workroom delete NAME`](../cli/workroom-delete.md).
 3. Create it again.
 
 The app shows the failure with **Open Anyway** and **Delete Workroom…**. On a remote workroom the host keeps running until you choose.
@@ -27,14 +27,14 @@ The app shows the failure with **Open Anyway** and **Delete Workroom…**. On a 
 
 The message is "script is not trusted on this Mac". The setup or teardown script is new, or it changed since you approved it. Read it, then approve it:
 
-1. Answer yes when `workroom create` or `workroom delete` asks in a terminal.
-2. Or run `workroom trust` in the project.
+1. Answer yes when [`workroom create`](../cli/workroom-create.md) or [`workroom delete`](../cli/workroom-delete.md) asks in a terminal.
+2. Or run [`workroom trust`](../cli/workroom-trust.md) in the project.
 
-In the app, a sheet shows the script. Creating a workroom offers **Approve**, **Continue Without Script…** and **Cancel Creation**; **Review Script…** in the creation pane opens it again. A delete's sheet offers **Approve**, **Delete Anyway** and **Cancel**. To create without the setup script from a terminal, run `workroom create --skip-setup`.
+In the app, a sheet shows the script. Creating a workroom offers **Approve**, **Continue Without Script…** and **Cancel Creation**; **Review Script…** in the creation pane opens it again. A delete's sheet offers **Approve**, **Delete Anyway** and **Cancel**. To create without the setup script from a terminal, run [`workroom create --skip-setup`](../cli/workroom-create.md).
 
 A remote create asks once its host is ready, and its sheet offers **Not Now** in place of **Cancel Creation**. A remote workroom left waiting shows **Setup script not run** in its Details pane. See [Setup and teardown scripts](../remote/overview.md#setup-and-teardown-scripts).
 
-A `--json` or scripted call can't ask, so it exits with code 3. `workroom trust status` exits 2 when it can't tell, for example when the base branch can't be resolved. Fix that first. See [workroom trust](../cli/workroom-trust.md).
+A `--json` or scripted call can't ask, so it exits with code 3. [`workroom trust status`](../cli/workroom-trust-status.md) exits 2 when it can't tell, for example when the base branch can't be resolved. Fix that first. See [workroom trust](../cli/workroom-trust.md).
 
 ## A delete stopped and nothing was removed
 
@@ -43,7 +43,7 @@ When the teardown script fails, can't start, runs out of time, or isn't approved
 1. Fix the script, then delete again.
 2. Or choose **Delete Anyway** in the app, which deletes without running the script.
 
-The CLI's version of **Delete Anyway** is `workroom delete NAME --skip-teardown`. On a project delete the button is **Delete Without Teardowns**, which skips the teardown of every remaining workroom.
+The CLI's version of **Delete Anyway** is [`workroom delete NAME --skip-teardown`](../cli/workroom-delete.md). On a project delete the button is **Delete Without Teardowns**, which skips the teardown of every remaining workroom.
 
 ## The Git branch is still there after I deleted a workroom
 
@@ -52,7 +52,7 @@ This is on purpose. Workroom never deletes the `workroom/NAME` branch. Remove it
 <!-- anchor: the-list-shows-directory-not-found-or-workspace-not-found -->
 ## The list shows "directory not found" or "git workroom not found"
 
-The workroom's folder, or its Git worktree, was removed outside Workroom. Run `workroom delete NAME` to clean up the entry.
+The workroom's folder, or its Git worktree, was removed outside Workroom. Run [`workroom delete NAME`](../cli/workroom-delete.md) to clean up the entry.
 
 ## A project shows a warning triangle in the sidebar
 
@@ -130,7 +130,7 @@ Each pane shows a terminal session that the session daemon runs. When the pane l
 - `workroomd: killed by signal 15 (SIGTERM) from pid 83981 (pkill)`: another program sent the signal. Here a `pkill` matched the pane's processes.
 - `workroomd: the session daemon closed this terminal's connection, and attaching again failed: …`: the daemon dropped the pane, or it is gone.
 
-The daemon also writes a line for every client that leaves a session, with the session id, the client's process id and the reason. Look in `workroomd.log`, beside the daemon's socket. In a Workroom terminal, that is `$WORKROOM_DAEMON.log`. The socket is usually in `~/Library/Application Support/com.developwithstyle.workroom/sessions/` (`com.developwithstyle.workroom.nightly` for Nightly). When that path is too long for a socket, it is in `/tmp/workroom-<uid>-<bundle>` instead. Run `workroom sessions --all` to see the sessions that are still running.
+The daemon also writes a line for every client that leaves a session, with the session id, the client's process id and the reason. Look in `workroomd.log`, beside the daemon's socket. In a Workroom terminal, that is `$WORKROOM_DAEMON.log`. The socket is usually in `~/Library/Application Support/com.developwithstyle.workroom/sessions/` (`com.developwithstyle.workroom.nightly` for Nightly). When that path is too long for a socket, it is in `/tmp/workroom-<uid>-<bundle>` instead. Run [`workroom sessions --all`](../cli/workroom-sessions.md) to see the sessions that are still running.
 
 ## Terminals or repositories are stuck {nightly}
 
@@ -138,11 +138,11 @@ Every repository on this Mac says "Host service unavailable", for example `Host 
 
 Choose **Workroom ▸ Restart Daemon…**, or **Restart…** in [Settings ▸ About](../app/settings.md#daemon). Workroom asks first, then shows the restart's progress and how it went. Repositories and the Agents view come back without quitting Workroom. Your terminals are kept when the daemon can hand them over. When it can't, Workroom asks again before ending them, and says which coding agents will resume and which terminals will start a new shell.
 
-From a shell, `workroom daemon restart` does the same. It leaves a daemon that can't keep its terminals running, unless you add `--end-sessions`.
+From a shell, [`workroom daemon restart`](../cli/workroom-daemon-restart.md) does the same. It leaves a daemon that can't keep its terminals running, unless you add `--end-sessions`.
 
 ## A remote workroom's host can't be reached
 
-Opening a workroom starts its container again if your Mac stopped it. If Workroom still can't connect, the host may have been removed by its provider. `workroom list` marks such a workroom with the `HostDestroyed` warning.
+Opening a workroom starts its container again if your Mac stopped it. If Workroom still can't connect, the host may have been removed by its provider. [`workroom list`](../cli/workroom-list.md) marks such a workroom with the `HostDestroyed` warning.
 
 After your Mac wakes or its network changes, the app checks each boxd, exe.dev, Railway and SSH host and reattaches the panes of any that stopped answering. You don't need to do anything.
 

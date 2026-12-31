@@ -163,6 +163,20 @@ heading's `<!-- stable -->` line if it has one. The page then answers to both. `
 one that is written any other way, or that repeats an anchor the page already has. Links within the docs
 use the heading's own anchor, never an old one.
 
+## Checked against the code
+
+Tests in `vcs/crates/workroomd/src/commands/docs/written.rs`, which `make docs-check` runs, hold the
+pages written by hand to the code:
+
+- **A command in code links to its page**, every time: ``[`workroom send`](../cli/workroom-send.md)``.
+  Not in a heading, on a Reference page, or for `workroom` alone. Keep the command on one line.
+- **A command line is one the CLI reads:** the command exists and takes the flags it is given.
+- **An example is valid in its language.** An `sh` block parses and a `json` block is JSON. Mark output,
+  a layout or anything else that is no code as `text`.
+- **`reference/config-json.md` lists every key** Workroom keeps in `config.json`, and
+  **`reference/environment-variables.md` every variable** it or `install.sh` reads. One nobody is meant
+  to set goes in the test's own list, with the reason.
+
 ## Published URLs
 
 Every URL the docs have published keeps working. `urls.txt` lists them, each page and each heading's

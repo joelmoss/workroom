@@ -152,7 +152,7 @@ A file tab shows the whole file, with line numbers, for any text file up to 8 MB
 
 #### Files outside the workroom
 
-`workroom open` and <kbd>⌘</kbd>-clicking a path can open any file on the terminal's machine, not only the workroom's. Such a file's tab is named after the file, and its tooltip gives the full path. Its title bar shows an **Outside workroom** tag. It is read and saved like any other file. A file inside a `.git` folder opened this way can be edited too, where one opened from **Files** is read-only.
+[`workroom open`](../cli/workroom-open.md) and <kbd>⌘</kbd>-clicking a path can open any file on the terminal's machine, not only the workroom's. Such a file's tab is named after the file, and its tooltip gives the full path. Its title bar shows an **Outside workroom** tag. It is read and saved like any other file. A file inside a `.git` folder opened this way can be edited too, where one opened from **Files** is read-only.
 
 The text is in the font set in [Settings ▸ Editor](settings.md#editor), JetBrains Mono until you choose another. You can select and copy any part of it, and <kbd>⌘F</kbd> finds text in it. Click a line number to select that line, <kbd>Shift</kbd>-click another to select the lines between, or drag over the numbers.
 
@@ -173,7 +173,7 @@ Syntax colours update as you type. If you type faster than Workroom can highligh
 
 When you save a large file on a remote host, Workroom can send just the changes. The host checks the original file and the complete result before replacing it. For larger edits, or if the host doesn't support this, Workroom sends the whole file. It compresses large transfers when that saves space.
 
-A file you open to work on takes the keyboard, so you can start typing at once. That is a file opened with [Go to File](#go-to-file), a result in [Find in Workroom](#find-in-workroom), a click on a file in **Files** that keeps its tab open, <kbd>Return</kbd> in **Files**, **Open File** in **Changes**, **Edit File** in a diff, or `workroom open` from a terminal that has the keyboard. A file that takes a while to load takes the keyboard once its text shows. A single click that only previews a file in **Files** leaves the keyboard in the list, so the arrow keys keep moving through it.
+A file you open to work on takes the keyboard, so you can start typing at once. That is a file opened with [Go to File](#go-to-file), a result in [Find in Workroom](#find-in-workroom), a click on a file in **Files** that keeps its tab open, <kbd>Return</kbd> in **Files**, **Open File** in **Changes**, **Edit File** in a diff, or [`workroom open`](../cli/workroom-open.md) from a terminal that has the keyboard. A file that takes a while to load takes the keyboard once its text shows. A single click that only previews a file in **Files** leaves the keyboard in the list, so the arrow keys keep moving through it.
 
 - A tab with unsaved changes shows a dot in place of its file icon. Nightly only. With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row), the dot is at the right of the tab instead.
 - The same file open in two tabs, splits or windows is one set of changes: an edit shows in each, and **Edit ▸ Undo** undoes the last edit whichever tab made it. Each view has its own cursor and scroll position. When you switch back to a recently used tab, Workroom can restore your selection and scroll position if the text hasn't changed.
@@ -259,7 +259,7 @@ Workroom asks before anything drops changes you haven't saved: closing a tab, ot
 - Deleting a workroom and **Delete Everything to Bin** offer only **Discard** and **Cancel**, since the files go with them. **Cancel** is the default. **Delete Project & N Workrooms** keeps the project's main checkout, so its sheet also has **Save All**, which saves the main checkout's files; the workrooms' files go. A **Delete Project** that keeps the files closes their tabs, so it asks as a close does, with **Save All**. Every delete removes a project's remote workrooms, so their files are only ever discarded.
 - If a delete fails, for example when a teardown script fails, the changes you chose to discard are kept. Open the file again to get them back.
 - A single click in the Files or Changes list never replaces a preview tab with unsaved changes. The preview becomes a normal tab, and the new preview opens next to it.
-- A workroom deleted outside Workroom, with `workroom delete` or when its host goes away, can't ask first. Its file tabs with unsaved changes stay open with your changes.
+- A workroom deleted outside Workroom, with [`workroom delete`](../cli/workroom-delete.md) or when its host goes away, can't ask first. Its file tabs with unsaved changes stay open with your changes.
 
 While a file has unsaved changes, a dot in the accent colour marks it: on its tabs, after the workroom's name on its title-bar tab, and on the workroom's row in the sidebar's **Open** view. A folded project row there shows the dot while any of its workrooms has one. The dot's tooltip says how many files have unsaved changes.
 

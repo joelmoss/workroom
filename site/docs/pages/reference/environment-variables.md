@@ -97,6 +97,30 @@ The app ignores a `WORKROOM_CONFIG` it was started with, for example by `open` i
 
 When `workroom create` finishes in a terminal and `EDITOR` is set, it offers to open the new workroom in that editor. `--no-editor` and `--json` turn the offer off.
 
+<!-- stable -->
+### `NO_COLOR`
+
+Set this to any value that isn't empty to have `workroom` print without colour. It also prints without colour when `TERM` is `dumb`, or when its output isn't a terminal.
+
+<!-- stable -->
+### `WORKROOM_COMPLETION_DESCRIPTIONS`
+
+Set this to `false` or `0` to have [shell completion](../cli/workroom-completion.md) offer names without their descriptions.
+
+<!-- stable -->
+### `CLAUDE_CONFIG_DIR`
+
+The config folder Claude Code uses in place of `~/.claude`. Workroom reads it from your login shell, or the host user's on a remote host, to find the settings and skills folders it adds its hook and skill to. See [Teach your coding agents](../guides/drive-terminals-from-agents-and-scripts.md#teach-your-coding-agents). A conversation you resume from [Agents](../app/agents-view.md) runs with the folder it was recorded in.
+
+<!-- stable -->
+### `CODEX_HOME`
+
+The folder Codex uses in place of `~/.codex`. Workroom reads it as it reads `CLAUDE_CONFIG_DIR`, to tell whether Codex is set up and to find where its hooks go.
+
+### `PI_CODING_AGENT_DIR` {nightly}
+
+The folder Pi or Oh My Pi uses in place of `~/.pi/agent` or `~/.omp/agent`. Workroom reads it as it reads `CLAUDE_CONFIG_DIR`, to find where its extension goes.
+
 ## Variables for the installer
 
 `install.sh` reads these.

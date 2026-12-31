@@ -491,12 +491,17 @@
 /docs/reference/config-json#sharing-between-the-cli-and-the-app
 /docs/reference/config-json#where-the-file-is
 /docs/reference/environment-variables
+/docs/reference/environment-variables#claude_config_dir
+/docs/reference/environment-variables#codex_home
 /docs/reference/environment-variables#editor
+/docs/reference/environment-variables#no_color
 /docs/reference/environment-variables#on-a-remote-host
+/docs/reference/environment-variables#pi_coding_agent_dir
 /docs/reference/environment-variables#variables-for-the-installer
 /docs/reference/environment-variables#variables-you-can-set
 /docs/reference/environment-variables#variables-your-scripts-receive
 /docs/reference/environment-variables#variables-your-terminals-receive
+/docs/reference/environment-variables#workroom_completion_descriptions
 /docs/reference/environment-variables#workroom_config
 /docs/reference/environment-variables#workroom_shell_probe
 /docs/reference/internal-apis

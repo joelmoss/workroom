@@ -50,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/joelmoss/workroom/master/install.sh
 
 ## Update the command-line tool
 
-The `workroom` command-line tool has its own `workroom update`:
+The `workroom` command-line tool has its own [`workroom update`](../cli/workroom-update.md):
 
 ```sh
 workroom update                # install the latest build on your channel
@@ -60,6 +60,6 @@ workroom update --channel pre  # switch to the pre channel and install its lates
 
 `--channel` accepts `stable` or `pre` and remembers your choice for later runs. Switching to a lower channel installs that channel's current build, even when that is an older version. It tells you when it does. Downloads are checked against the release's `checksums.txt` before the old binary is replaced. See [`workroom update`](../cli/workroom-update.md).
 
-`workroom update --channel nightly` is refused. Install `workroom-nightly` as above instead.
+[`workroom update --channel nightly`](../cli/workroom-update.md) is refused. Install `workroom-nightly` as above instead.
 
-A `workroom` that is bundled inside the macOS app is managed by the app. Use **Check for Updates…** there. So is the `workroom` a Workroom terminal runs from `WORKROOM_BIN_DIR`, and `workroom update` typed there says so, with the kind `ManagedInstall`. A build made from source cannot update itself. To put the command on your `PATH` from the app, choose **Workroom ▸ Install ‘workroom’ Command in PATH…**.
+A `workroom` that is bundled inside the macOS app is managed by the app. Use **Check for Updates…** there. So is the `workroom` a Workroom terminal runs from `WORKROOM_BIN_DIR`, and [`workroom update`](../cli/workroom-update.md) typed there says so, with the kind `ManagedInstall`. A build made from source cannot update itself. To put the command on your `PATH` from the app, choose **Workroom ▸ Install ‘workroom’ Command in PATH…**.

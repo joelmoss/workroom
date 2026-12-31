@@ -270,7 +270,9 @@ pub(super) fn kinds_in(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// A command line split as a POSIX shell splits it: quotes and backslashes.
+/// The first command of a line, split as a POSIX shell splits it: quotes, backslashes, and its end
+/// at a comment or an operator (`; …`, `| jq`, `&& …`). A `|` inside a word is a usage line's
+/// (`restart|stop`), and an `&` a redirection's (`2>&1`).
 pub(super) fn shell_words(line: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
@@ -278,6 +280,8 @@ pub(super) fn shell_words(line: &str) -> Vec<String> {
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
         match c {
+            ';' => break,
+            '#' | '|' | '&' if !in_word => break,
             '\'' => {
                 in_word = true;
                 for c in chars.by_ref() {
@@ -359,15 +363,26 @@ mod tests {
             ["NotARun", "TooLarge"]
         );
         assert_eq!(
-            shell_words(r#"workroom wait "dev server" --regex 'ready in \d+ ms' a\ b"#),
+            shell_words(r#"workroom wait "dev server" --regex 'ready in \d+ ms' a\ b#c # "why"#),
             [
                 "workroom",
                 "wait",
                 "dev server",
                 "--regex",
                 r"ready in \d+ ms",
-                "a b"
+                "a b#c"
             ]
         );
+        for (line, want) in [
+            ("workroom list --json | jq -r '.x'", 3),
+            ("workroom list && rm -r x", 2),
+            ("workroom list; grep -r x", 2),
+            ("workroom list --json |jq -r .x", 3),
+            ("workroom send t 'a; b' 2>&1", 5),
+            ("workroom wait t --regex 'a | b' '|' \\|", 7),
+            ("workroom run-control t restart|stop", 4),
+        ] {
+            assert_eq!(shell_words(line).len(), want, "{line}");
+        }
     }
 }

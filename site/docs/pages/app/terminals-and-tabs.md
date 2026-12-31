@@ -79,7 +79,7 @@ When you close the terminal you're in and its row goes with it, because it was a
 
 Any terminal can have a name of its own, in a workroom, a group or on its own. Right-click its tab or its row in the sidebar and choose **Rename…**. On a row, the name is edited in place, as a terminal group's is: press <kbd>Return</kbd> or click away to keep it, or <kbd>Esc</kbd> to leave it as it was. From a tab, a sheet asks for it. The name shows on the tab, the pane's title bar and the row, and it comes back after a quit. Leave the name empty to show the title the program sets again.
 
-A terminal's name is also its session's label, so it is one name everywhere. Every Mac showing the same terminal shows the name you give it, and scripts and coding agents see it too: `workroom sessions` lists it, and `workroom send`, `workroom close` and the other terminal commands accept it as the terminal to act on. A name set by a script, with `workroom new --title` or the terminal API's `session.label`, shows on the tab, and clearing it there shows the default name again. A run tab's label is its command, such as `npm run dev`, until you rename it. A terminal group's name is the app's own and isn't shared.
+A terminal's name is also its session's label, so it is one name everywhere. Every Mac showing the same terminal shows the name you give it, and scripts and coding agents see it too: [`workroom sessions`](../cli/workroom-sessions.md) lists it, and [`workroom send`](../cli/workroom-send.md), [`workroom close`](../cli/workroom-close.md) and the other terminal commands accept it as the terminal to act on. A name set by a script, with [`workroom new --title`](../cli/workroom-new.md) or the terminal API's `session.label`, shows on the tab, and clearing it there shows the default name again. A run tab's label is its command, such as `npm run dev`, until you rename it. A terminal group's name is the app's own and isn't shared.
 
 #### Terminal groups
 
@@ -145,7 +145,7 @@ With **Copy on select** on, anything you select in a terminal is copied to the c
 
 ## When something else types into a terminal
 
-A coding agent or a script can type into a terminal with `workroom send`, for example a Claude in one tab typing a command into the tab beside it. Whenever that happens, the terminal shows who is typing in a small marker at the top, such as **Claude · tab 2**. The marker shows the agent's logo, or a terminal symbol for any other program, and the tab it is typing from: its place in its row of tabs, the one <kbd>⌘2</kbd> selects, with the workroom's name when it is another workroom's. It reads **Outside Workroom** for a script run outside any Workroom terminal.
+A coding agent or a script can type into a terminal with [`workroom send`](../cli/workroom-send.md), for example a Claude in one tab typing a command into the tab beside it. Whenever that happens, the terminal shows who is typing in a small marker at the top, such as **Claude · tab 2**. The marker shows the agent's logo, or a terminal symbol for any other program, and the tab it is typing from: its place in its row of tabs, the one <kbd>⌘2</kbd> selects, with the workroom's name when it is another workroom's. It reads **Outside Workroom** for a script run outside any Workroom terminal.
 
 The marker fades out 3 seconds after the last keystroke. Hover over it to read who is typing, from which tab, into this terminal. When several are typing at once, it names the first and counts the others (**Claude · tab 2 +1**), and its tooltip names them all. It never takes a click or the keyboard from the terminal, and it can't be turned off, so typing you didn't do is never invisible.
 
@@ -161,7 +161,7 @@ A <kbd>⌘</kbd>-click on anything else goes to the terminal as an ordinary clic
 
 Hold <kbd>⌘</kbd> over an image in a terminal. The pointer turns into a hand. Click while holding <kbd>⌘</kbd> to open the full image in a read-only tab, even if you can see only part of it. The tab keeps that image if the terminal scrolls, replaces the image or closes. You don't need a file on disk.
 
-For an image file such as a PNG, JPEG or WebP, click it in **Files**, <kbd>⌘</kbd>-click its path in a terminal or run `workroom open screenshot.png`. This works for files up to 8 MB on this Mac or on a host.
+For an image file such as a PNG, JPEG or WebP, click it in **Files**, <kbd>⌘</kbd>-click its path in a terminal or run [`workroom open screenshot.png`](../cli/workroom-open.md). This works for files up to 8 MB on this Mac or on a host.
 
 The image fits the pane without enlarging small images. A checkerboard shows where the image is transparent. When you switch tabs and come back, the image keeps its zoom and position.
 
@@ -183,7 +183,7 @@ In a terminal on a remote host, the path is read on that host. Any file there op
 
 ## Open a file from the command line {nightly}
 
-`workroom open` opens an [image](#view-an-image) in an image tab or another file in a file tab, from a Workroom terminal or anywhere else on your Mac:
+[`workroom open`](../cli/workroom-open.md) opens an [image](#view-an-image) in an image tab or another file in a file tab, from a Workroom terminal or anywhere else on your Mac:
 
 ```sh
 workroom open app/models/user.rb:42
@@ -291,7 +291,7 @@ A program says how to resume over the Program Resume Protocol (OSC 7577). Claude
 
 Each tab or split showing a terminal is one of its clients, on this Mac or, for a remote workroom, on another Mac showing the same terminal. A terminal takes the size of the client you last typed or clicked in.
 
-To see who is attached, run `workroom sessions --clients` in any terminal. Under each terminal it lists its clients: the Mac each is on, how long ago it attached, its size, which one the terminal's size follows, and whether it still answers. Scripts can follow clients coming and going with `workroom events --type client.attached,client.detached`. See [workroom sessions](../cli/workroom-sessions.md) and the [terminal API reference](../reference/terminal-api.md#the-client-object).
+To see who is attached, run [`workroom sessions --clients`](../cli/workroom-sessions.md) in any terminal. Under each terminal it lists its clients: the Mac each is on, how long ago it attached, its size, which one the terminal's size follows, and whether it still answers. Scripts can follow clients coming and going with [`workroom events --type client.attached,client.detached`](../cli/workroom-events.md). See [workroom sessions](../cli/workroom-sessions.md) and the [terminal API reference](../reference/terminal-api.md#the-client-object).
 
 ### Detached sessions
 

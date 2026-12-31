@@ -17,6 +17,7 @@ mod internal;
 mod kinds;
 mod source;
 mod terminal_api;
+mod written;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -462,7 +463,7 @@ mod tests {
         );
     }
 
-    /// Every `workroom …` command line a generated page quotes, in a code block or a code span,
+    /// Every `workroom …` command line a page quotes, in a code block or a code span,
     /// is one the CLI reads: its command and subcommand exist and it gives no flag they don't
     /// take. The daemon's own subcommands and shell completion's `__complete` are the binary's
     /// too. So a page can't document a command or a flag there is none of.
@@ -473,43 +474,57 @@ mod tests {
         let mut pages: Vec<(String, String)> = pages().into_iter().collect();
         pages.push((terminal_api::PAGE.to_string(), terminal_api::page()));
         pages.push((internal::PAGE.to_string(), internal::page()));
+        pages.extend(written::by_hand());
         let daemon = internal::daemon_subcommands();
         let span = regex::Regex::new(r"`(workroom [^`]*)`").unwrap();
         let mut checked = 0;
         for (name, text) in &pages {
-            let mut lines: Vec<String> = Vec::new();
+            // Each with whether prose quotes it, which may name a flag without its value
+            // (`workroom new --title`).
+            let mut lines: Vec<(String, bool)> = Vec::new();
             let mut fenced = false;
-            for line in text.lines() {
-                if line.starts_with("```") {
+            // A `\` at a line's end carries the command on.
+            for line in text.replace("\\\n", " ").lines() {
+                if line.trim_start().starts_with("```") {
                     fenced = !fenced;
                 } else if fenced {
                     if let Some(command) = line.trim_start().strip_prefix("workroom ") {
-                        lines.push(format!("workroom {command}"));
+                        lines.push((format!("workroom {command}"), false));
                     }
                 } else {
-                    lines.extend(span.captures_iter(line).map(|found| found[1].to_string()));
+                    lines.extend(
+                        span.captures_iter(line)
+                            .map(|found| (found[1].to_string(), true)),
+                    );
                 }
             }
-            for line in lines {
+            for (line, in_prose) in lines {
                 let words = shell_words(&line);
-                let Some(first) = words.get(1) else { continue };
+                // The CLI's own flags may come before the command, or alone (`workroom --help`).
+                let own = words
+                    .iter()
+                    .skip(1)
+                    .take_while(|word| word.starts_with('-'))
+                    .count();
+                let words = &words[words.len().min(1)..];
+                let (_, error) = parse(&words[..own], &[]);
+                assert_eq!(error, None, "{name} quotes `{line}`, which the CLI refuses");
+                let words = &words[own..];
+                let Some(first) = words.first() else { continue };
                 // A usage line's placeholder (`workroom [command]`).
                 if first.starts_with('[') {
                     continue;
                 }
                 checked += 1;
-                if daemon.contains(first) || first.starts_with("__complete") {
-                    continue;
-                }
-                // The CLI's own flags, with no command (`workroom --help`).
-                if first.starts_with('-') {
-                    let (_, error) = parse(&words[1..], &[]);
-                    assert_eq!(error, None, "{name} quotes `{line}`, which the CLI refuses");
+                // `list` is the daemon's only with its socket (`cli::route`).
+                let daemons = daemon.contains(first)
+                    && (first != "list" || words.iter().any(|word| word.starts_with("--socket")));
+                if daemons || first.starts_with("__complete") {
                     continue;
                 }
                 let mut command = find_in(COMMANDS, first)
                     .unwrap_or_else(|| panic!("{name} quotes `{line}`: there is no `{first}`"));
-                let mut rest = &words[2..];
+                let mut rest = &words[1..];
                 if let Some(sub) = rest
                     .first()
                     .and_then(|word| find_in(command.subcommands, word))
@@ -518,6 +533,8 @@ mod tests {
                     rest = &rest[1..];
                 }
                 let (_, error) = parse(rest, command.flags);
+                let error = error
+                    .filter(|error| !(in_prose && error.starts_with("flag needs an argument")));
                 assert_eq!(error, None, "{name} quotes `{line}`, which the CLI refuses");
             }
         }
