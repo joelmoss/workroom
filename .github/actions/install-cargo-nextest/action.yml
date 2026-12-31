@@ -7,7 +7,7 @@ description: >-
 inputs:
   version:
     description: cargo-nextest release
-    default: "0.9.152"
+    default: "0.9.154"
 
 runs:
   using: composite

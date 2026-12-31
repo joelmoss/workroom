@@ -271,7 +271,7 @@ checks each command's `--json` envelope, `kind`, exit code and config writes aga
 `testdata/contracts`. Its Mac-only groups run only on a Mac.
 
 `make vcs-test` runs them with [cargo-nextest](https://nexte.st), which runs every test binary at
-once and takes about a third of the time (`cargo install --locked cargo-nextest@0.9.152`; `make
+once and takes about a third of the time (`cargo install --locked cargo-nextest@0.9.154`; `make
 tools-check` reports it). Without it, the target says so and runs `cargo test`.
 
 ```bash
