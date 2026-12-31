@@ -30,6 +30,7 @@ workroom completion [command]
 
 ## See also
 
+* [The app and the workroom command](../learn/why-workroom.md#the-app-and-the-workroom-command)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms
 * [workroom completion bash](workroom-completion-bash.md)	 - Generate the autocompletion script for bash
 * [workroom completion fish](workroom-completion-fish.md)	 - Generate the autocompletion script for fish

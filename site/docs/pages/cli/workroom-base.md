@@ -31,6 +31,7 @@ workroom base
 
 ## See also
 
+* [Base branch](../learn/where-a-workroom-starts.md#base-branch)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms
 * [workroom base clear](workroom-base-clear.md)	 - Start new workrooms from the global base, else origin's default branch
 * [workroom base set](workroom-base-set.md)	 - Start new workrooms from BRANCH

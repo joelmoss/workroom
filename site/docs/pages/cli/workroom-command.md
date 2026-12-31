@@ -39,6 +39,7 @@ Runs one shell command in a session's shell and exits with its exit code, printi
 
 ## See also
 
+* [Target](../learn/coding-agents.md#target)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms
 * [workroom help agents](workroom-help-agents.md)	 - The terminal API, for coding agents
 * [Terminal API reference](../reference/terminal-api.md)	 - Every method, event and error of the terminal API

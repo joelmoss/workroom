@@ -7,7 +7,7 @@ description: Sign in to Railway once from the app, then create workrooms that ru
 
 ## Before you start
 
-- Your project's `origin` must be on github.com, and its base branch must be on `origin`. See [Remote workrooms](overview.md#what-a-project-needs).
+- Your project's `origin` must be on github.com, and its base branch must be on `origin`. See [Remote workrooms](../learn/workrooms-on-other-hosts.md#remote-workroom).
 - You need a Railway workspace on the Hobby or Pro plan. On Trial and Free, Railway destroys a sandbox after 5 minutes without use and that can't be turned off, so Workroom refuses those workspaces.
 - `gh` must be signed in to github.com on this Mac (`gh auth login`). The sandbox clones and pushes with your `gh` token, so your commits and pushes are yours. See [GitHub on the sandbox](#github-on-the-sandbox).
 

@@ -31,4 +31,5 @@ workroom daemon restart
 
 ## See also
 
+* [Session](../learn/terminals-that-keep-running.md#session)	 - The idea behind it, in Learn
 * [workroom daemon](workroom-daemon.md)	 - Manage the session daemon, the process that runs every terminal

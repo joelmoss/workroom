@@ -9,7 +9,7 @@ You run coding agents in a workroom's terminal like any other program. Workroom 
 
 Start `claude` or `codex` in a workroom's terminal. Give each agent its own workroom, and they work on separate branches without getting in each other's way. Switch away and the agent keeps running. See [Run agents in parallel](../guides/run-agents-in-parallel.md).
 
-Nightly only. Start Pi with `pi` or Oh My Pi with `omp`. [Agents](agents-view.md) can show their tools and subagents, resume saved conversations and let you answer Oh My Pi approvals. You can also send both programs a prompt with [workroom prompt](../cli/workroom-prompt.md). As with Claude Code and Codex, only you can [approve setup scripts or delete workrooms and projects](../guides/drive-terminals-from-agents-and-scripts.md#what-a-coding-agent-leaves-to-you).
+Nightly only. Start Pi with `pi` or Oh My Pi with `omp`. [Agents](agents-view.md) can show their tools and subagents, resume saved conversations and let you answer Oh My Pi approvals. You can also send both programs a prompt with [workroom prompt](../cli/workroom-prompt.md). As with Claude Code and Codex, only you can [approve setup scripts or delete workrooms and projects](../learn/coding-agents.md#what-a-coding-agent-leaves-to-you).
 
 Workroom shows when an agent needs you. See [Notifications](notifications.md#when-a-terminal-needs-you). [Agents](agents-view.md) lists every coding agent in one place, answers their requests and resumes their past conversations.
 
@@ -44,7 +44,7 @@ The diagnosis has these buttons:
 
 The diagnosis always uses the Claude Code command-line tool installed on your Mac, with its tools turned off, so nothing in the failed command's output can make it run anything. Codex has no such mode, so it never runs the diagnosis. If Claude Code is not found, the footer says so, and when Codex is installed and is your pick for **Investigate with**, it still offers **Investigate**. If neither is installed, it tells you to install one. If Claude Code is not signed in, the footer tells you to run `claude login`. In a remote workroom it warns that a local diagnosis may be inaccurate.
 
-Failed-command detection needs shell integration. See [Terminals and tabs](terminals-and-tabs.md#shell-integration).
+Failed-command detection needs [shell integration](../learn/know-what-needs-you.md#shell-integration).
 
 ### Settings for diagnosis
 

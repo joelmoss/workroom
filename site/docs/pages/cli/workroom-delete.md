@@ -36,4 +36,5 @@ workroom delete [NAME]
 
 ## See also
 
+* [When the task is done](../learn/projects-and-workrooms.md#when-the-task-is-done)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms

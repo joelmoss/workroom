@@ -86,8 +86,8 @@ script runs, changes nothing, and reports `WorkspaceNotFound`.
 
 ## Approve your scripts
 
-Setup and teardown scripts are code from the repository, so Workroom runs one only after you have
-approved its exact contents on this Mac. The first create or delete that would run a new script, or one
+Workroom runs only a [trusted script](../learn/workrooms-ready-to-work-in.md#trusted-script), one whose
+exact contents you have approved on this Mac. The first create or delete that would run a new script, or one
 that changed since you approved it, stops first and shows it to you:
 
 - In the app, a sheet says why it stopped and shows the script with line numbers and colours. The
@@ -109,10 +109,6 @@ run there. See [Setup and teardown scripts](../remote/overview.md#setup-and-tear
 A container workroom's `devcontainer.json` is approved the same way, in the app, before a create uses
 it. See [Approve it first](../remote/containers.md#approve-it-first).
 
-An approval covers the script's own contents only, not what it runs in turn, such as `npm install` and
-the `package.json` it reads. A script that git ignores in your root never needs approving, because a
-`git pull` can't change it.
-
 To approve your scripts ahead of time, or check them, run these from the project:
 
 ```sh
@@ -126,8 +122,8 @@ See [`workroom trust`](../cli/workroom-trust.md).
 Only you can approve a script. Run by a coding agent such as Claude Code or Codex,
 [`workroom trust`](../cli/workroom-trust.md) approves nothing, and [`workroom create`](../cli/workroom-create.md) never asks about an unapproved setup
 script, even in a terminal the agent holds: each tells the agent to ask you to approve it in the app
-or in your own terminal. This stops a confused agent, not a determined one. See
-[What a coding agent leaves to you](drive-terminals-from-agents-and-scripts.md#what-a-coding-agent-leaves-to-you).
+or in your own terminal. See
+[What a coding agent leaves to you](../learn/coding-agents.md#what-a-coding-agent-leaves-to-you).
 
 ## Copy gitignored files into new workrooms
 
@@ -169,8 +165,8 @@ set, <kbd>⌘R</kbd> starts it in any of the project's workrooms, in a tab of it
 
 ## Choose the branch new workrooms start from
 
-New workrooms start from the default branch on `origin`, freshly fetched. To start them from another
-branch, such as `develop`, set the project's base branch in **Settings ▸ Projects**, under **New
+New workrooms start from the project's [base branch](../learn/where-a-workroom-starts.md#base-branch). To
+change it to another branch, such as `develop`, set it in **Settings ▸ Projects**, under **New
 Workrooms**. To set a default for every project, use **Settings ▸ General**, under **New Workrooms**.
 
 From the CLI:
@@ -181,10 +177,5 @@ workroom base set upstream/main --global  # every project that sets none
 workroom base clear                       # back to origin's default branch
 ```
 
-A plain name such as `develop` is a branch on `origin`. Write `upstream/main` to use another remote,
-for example to start from the real project's `main` when you work from a fork. See
+Use `upstream/main` to start from the real project's `main` when you work from a fork. See
 [`workroom base`](../cli/workroom-base.md).
-
-When you have commits on that branch you haven't pushed, or changes you haven't committed, Workroom
-asks whether the new workroom should include them. See
-[Include work you haven't pushed](../app/workrooms.md#include-work-you-havent-pushed).

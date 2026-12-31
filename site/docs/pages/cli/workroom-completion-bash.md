@@ -49,4 +49,5 @@ workroom completion bash
 
 ## See also
 
+* [The app and the workroom command](../learn/why-workroom.md#the-app-and-the-workroom-command)	 - The idea behind it, in Learn
 * [workroom completion](workroom-completion.md)	 - Generate the autocompletion script for the specified shell

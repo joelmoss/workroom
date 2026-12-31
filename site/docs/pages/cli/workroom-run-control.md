@@ -30,6 +30,7 @@ Restarts or stops the command of a run tab, as its Run tab's buttons do. Follow 
 
 ## See also
 
+* [Run command](../learn/workrooms-ready-to-work-in.md#run-command)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms
 * [workroom help agents](workroom-help-agents.md)	 - The terminal API, for coding agents
 * [Terminal API reference](../reference/terminal-api.md)	 - Every method, event and error of the terminal API

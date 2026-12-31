@@ -34,6 +34,7 @@ A session's `label` is its tab's name, one name on every Mac: the name the user 
 
 ## See also
 
+* [Terminal API](../learn/coding-agents.md#terminal-api)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms
 * [workroom help agents](workroom-help-agents.md)	 - The terminal API, for coding agents
 * [Terminal API reference](../reference/terminal-api.md)	 - Every method, event and error of the terminal API

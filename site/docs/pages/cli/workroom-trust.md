@@ -34,5 +34,6 @@ workroom trust
 
 ## See also
 
+* [Trusted script](../learn/workrooms-ready-to-work-in.md#trusted-script)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms
 * [workroom trust status](workroom-trust-status.md)	 - Say whether a project's setup and teardown scripts are approved

@@ -39,4 +39,5 @@ workroom update
 
 ## See also
 
+* [Features that aren't in every build](../learn/why-workroom.md#features-that-arent-in-every-build)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms

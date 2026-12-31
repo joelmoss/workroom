@@ -42,14 +42,7 @@ workroom sessions
 workroom sessions --all --json
 ```
 
-A command names a terminal by a TARGET:
-
-1. its full id,
-2. else the end of its id, 4 characters or more,
-3. else its label,
-4. else its live title, which the program in it sets.
-
-The first of those that matches anything decides. If more than one terminal matches there, the command does nothing and fails with `TargetAmbiguous`, listing the matches. [`workroom sessions TARGET`](../cli/workroom-sessions.md) shows the one terminal a target names, so you can check it first. [`workroom close`](../cli/workroom-close.md) never matches a live title, because a program can change its title at any time and a close can't be undone.
+A command names a terminal by a TARGET: its id, its label or its live title. See [Target](../learn/coding-agents.md#target) for how Workroom picks the match. When more than one terminal matches, the command fails with `TargetAmbiguous`. [`workroom close`](../cli/workroom-close.md) never matches a live title, because a program can change its title at any time and a close can't be undone.
 
 Each daemon has its own terminals: a pane on a remote host sees that host's terminals, not your Mac's.
 
@@ -67,7 +60,7 @@ Every Mac showing that terminal renames its tab at once, and a cleared label sho
 ## Read, run and wait
 
 - [`workroom capture TARGET`](../cli/workroom-capture.md) prints a terminal's screen as text. `--lines N` adds history above it, and `--all` streams the whole scrollback.
-- [`workroom command TARGET -- npm test`](../cli/workroom-command.md) runs one shell command in the terminal's shell, waits for it to end, prints what it printed and exits with its exit code. It needs [shell integration](../app/terminals-and-tabs.md#shell-integration) to see the command end. It refuses, and types nothing, when the shell is busy with another command or already has text at its prompt.
+- [`workroom command TARGET -- npm test`](../cli/workroom-command.md) runs one shell command in the terminal's shell, waits for it to end, prints what it printed and exits with its exit code. It needs [shell integration](../learn/know-what-needs-you.md#shell-integration) to see the command end. It refuses, and types nothing, when the shell is busy with another command or already has text at its prompt.
 - [`workroom wait TARGET`](../cli/workroom-wait.md) waits for one thing: output matching a regex (`--regex`), a coding agent's status (`--status`) or the end of its turn (`--turn`), a run tab's state (`--run`), the next command to finish (`--command-finished`) or the terminal ending (`--ended`). The daemon does the waiting, so nothing polls. Give every wait a `--timeout`.
 
 ## Type, prompt and open
@@ -121,13 +114,13 @@ In fish, use `set -e WORKROOM_BIN_DIR` in `config.fish`. You can always run the 
 
 ## What a coding agent leaves to you
 
-Two things in Workroom are yours to do, not a coding agent's: approving a project's setup and teardown scripts, and deleting a workroom or a project. So [`workroom trust`](../cli/workroom-trust.md), [`workroom delete`](../cli/workroom-delete.md) and `workroom delete-project` refuse to run under a coding agent such as Claude Code or Codex, whatever their flags, and so does a [`workroom create`](../cli/workroom-create.md) that would run a setup script you haven't approved. They approve and delete nothing, exit `3` with `NeedsTheUser`, and say what to ask you: to approve or delete it in the Workroom app, or to run the command yourself in your own terminal. That holds even when the agent gives the command a terminal of its own, where you'd otherwise be asked. [`workroom help agents`](../cli/workroom-help-agents.md) and the skill tell agents to ask you instead.
+Approving scripts and deleting are [yours to do](../learn/coding-agents.md#what-a-coding-agent-leaves-to-you). So [`workroom trust`](../cli/workroom-trust.md), [`workroom delete`](../cli/workroom-delete.md) and `workroom delete-project` refuse to run under a coding agent such as Claude Code or Codex, whatever their flags, and so does a [`workroom create`](../cli/workroom-create.md) that would run a setup script you haven't approved. They approve and delete nothing, exit `3` with `NeedsTheUser`, and say what to ask you: to approve or delete it in the Workroom app, or to run the command yourself in your own terminal. That holds even when the agent gives the command a terminal of its own, where you'd otherwise be asked. [`workroom help agents`](../cli/workroom-help-agents.md) and the skill tell agents to ask you instead.
 
-A command counts as run under a coding agent when one of the processes it was started from is one: the agent itself, or a shell the agent started. That includes a command you type into Claude Code with `!`: run it in your own terminal instead. The app, your own terminals, your scripts and cron jobs aren't under an agent, so they run these commands as before. Commands that only read, such as [`workroom trust status`](../cli/workroom-trust-status.md) and [`workroom list`](../cli/workroom-list.md), [`workroom create --skip-setup`](../cli/workroom-create.md), and [`workroom delete --pretend`](../cli/workroom-delete.md) and `workroom delete-project --pretend`, which show what a delete would remove without removing anything, run under a coding agent as anywhere.
+The app, your own terminals, your scripts and cron jobs aren't under an agent, so they run these commands as before. Commands that only read, such as [`workroom trust status`](../cli/workroom-trust-status.md) and [`workroom list`](../cli/workroom-list.md), [`workroom create --skip-setup`](../cli/workroom-create.md), and [`workroom delete --pretend`](../cli/workroom-delete.md) and `workroom delete-project --pretend`, which show what a delete would remove without removing anything, run under a coding agent as anywhere.
 
-Workroom recognises Claude Code (its native install, its npm package and the Agent SDK), Codex, and the Claude app's tools. It can't recognise an agent built into an editor, such as Cursor's or GitHub Copilot's, which runs commands in the editor's own terminal: those commands look like yours.
+Workroom recognises Claude Code (its native install, its npm package and the Agent SDK), Codex, and the Claude app's tools.
 
-This stops a confused coding agent, not a determined one. An agent that sets out to get around it can: by typing the command into another terminal with [`workroom send`](../cli/workroom-send.md), by running it in a tmux session started outside the agent, or by running it over `ssh localhost`. None of those starts the command from the agent's own processes.
+An agent that sets out to get around the rule can: by typing the command into another terminal with [`workroom send`](../cli/workroom-send.md), by running it in a tmux session started outside the agent, or by running it over `ssh localhost`. None of those starts the command from the agent's own processes.
 
 ## Who can use it
 

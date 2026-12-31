@@ -27,5 +27,6 @@ workroom daemon restart
 
 ## See also
 
+* [Session](../learn/terminals-that-keep-running.md#session)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms
 * [workroom daemon restart](workroom-daemon-restart.md)	 - Restart the session daemon, keeping its terminal sessions when it can

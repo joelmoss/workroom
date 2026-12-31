@@ -34,6 +34,7 @@ Streams what happens to the sessions, one JSON object per line, until stopped: f
 
 ## See also
 
+* [Terminal API](../learn/coding-agents.md#terminal-api)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms
 * [workroom help agents](workroom-help-agents.md)	 - The terminal API, for coding agents
 * [Terminal API reference](../reference/terminal-api.md)	 - Every method, event and error of the terminal API

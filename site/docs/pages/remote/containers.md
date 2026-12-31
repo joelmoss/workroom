@@ -16,7 +16,7 @@ account. To use a Linux server you already have, choose an [SSH host](ssh.md).
 
 For either runtime:
 
-- Your project's `origin` must be on github.com, and its base branch must be on `origin`. See [Remote workrooms](overview.md#what-a-project-needs).
+- Your project's `origin` must be on github.com, and its base branch must be on `origin`. See [Remote workrooms](../learn/workrooms-on-other-hosts.md#remote-workroom).
 - The GitHub CLI, `gh`, must be signed in on your Mac. Run `gh auth login` if it is not. A container gets its GitHub access from your Mac's `gh`, so the choice says `run gh auth login` while you are signed out.
 
 For **Docker**:

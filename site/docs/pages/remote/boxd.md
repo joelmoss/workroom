@@ -9,7 +9,7 @@ To use a server you already have, choose an [SSH host](ssh.md) instead.
 
 ## Before you start
 
-- Your project's `origin` must be on github.com, and its base branch must be on `origin`. See [Remote workrooms](overview.md#what-a-project-needs).
+- Your project's `origin` must be on github.com, and its base branch must be on `origin`. See [Remote workrooms](../learn/workrooms-on-other-hosts.md#remote-workroom).
 - You need a boxd account. After signing up, payment is required, as the setup sheet says.
 
 You do not need to install anything first. Workroom installs boxd for you.

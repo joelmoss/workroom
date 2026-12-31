@@ -125,6 +125,7 @@ fn root() -> String {
     text += "\n\n```text\nworkroom [command]\n```\n\n## Options\n\n```text\n";
     text += &table(std::iter::once(help_row("workroom")).chain(global_flags(true).map(row)));
     text += "```\n\n## See also\n\n";
+    text += &learn("workroom");
     let mut commands: Vec<&Command> = public(COMMANDS).collect();
     commands.sort_by_key(|command| command.name);
     for command in commands {
@@ -187,6 +188,7 @@ fn page(command: &Command, parents: &[&Command]) -> String {
         text += "\n\n";
     }
     text += "## See also\n\n";
+    text += &learn(top.name);
     match parents.split_last() {
         Some((parent, above)) => {
             let parent_path = command_path(above, parent);
@@ -217,6 +219,49 @@ fn page(command: &Command, parents: &[&Command]) -> String {
         text += &see_reference();
     }
     text
+}
+
+/// The link to where Learn teaches the concept behind the top-level command `name`. A new command
+/// needs an arm.
+fn learn(name: &str) -> String {
+    let (title, place) = match name {
+        "workroom" | "completion" => (
+            "The app and the workroom command",
+            "why-workroom.md#the-app-and-the-workroom-command",
+        ),
+        "update" | "version" => (
+            "Features that aren't in every build",
+            "why-workroom.md#features-that-arent-in-every-build",
+        ),
+        "list" => ("Workroom", "projects-and-workrooms.md#workroom"),
+        "delete" => (
+            "When the task is done",
+            "projects-and-workrooms.md#when-the-task-is-done",
+        ),
+        "create" => ("Start point", "where-a-workroom-starts.md#start-point"),
+        "base" => ("Base branch", "where-a-workroom-starts.md#base-branch"),
+        "trust" | "untrust" => (
+            "Trusted script",
+            "workrooms-ready-to-work-in.md#trusted-script",
+        ),
+        "run-control" => ("Run command", "workrooms-ready-to-work-in.md#run-command"),
+        "daemon" => ("Session", "terminals-that-keep-running.md#session"),
+        "prompt" => ("Turn", "coding-agents.md#turn"),
+        "send" | "command" | "capture" | "close" => ("Target", "coding-agents.md#target"),
+        "open" => (
+            "Tabs and panes",
+            "terminals-that-keep-running.md#tabs-and-panes",
+        ),
+        "sessions" | "wait" | "events" | "new" | "api" | "help" => {
+            ("Terminal API", "coding-agents.md#terminal-api")
+        }
+        _ => panic!("say which concept in site/docs/pages/learn is behind `workroom {name}`"),
+    };
+    see(
+        title,
+        &format!("../learn/{place}"),
+        "The idea behind it, in Learn",
+    )
 }
 
 /// The link from a terminal API page to the API's reference.
@@ -253,6 +298,7 @@ fn help_agents() -> String {
     }
     page += &body;
     page += "\n## See also\n\n";
+    page += &learn("help");
     page += &see("workroom", "workroom.md", SHORT);
     page += &see_reference();
     page

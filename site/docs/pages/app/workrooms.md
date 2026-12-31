@@ -7,7 +7,7 @@ This page covers everything you do with [workrooms](../learn/projects-and-workro
 
 ## Create a workroom
 
-Each workroom gets a generated name such as `swift-meadow`, and a branch called `workroom/swift-meadow`. New workrooms start from `origin`'s default branch unless you set a [base branch](projects.md#base-branch). Workrooms live under `~/workrooms` by default.
+Each workroom gets a generated name such as `swift-meadow`, and a branch called `workroom/swift-meadow`. New workrooms start from your [base branch](../learn/where-a-workroom-starts.md#base-branch). Workrooms live under `~/workrooms` by default.
 
 You can start a create in three ways:
 
@@ -58,16 +58,14 @@ A remote workroom asks later, once its host is ready and the script is about to 
 
 ### Include work you haven't pushed
 
-New workrooms start from what you've pushed, so they don't have commits you haven't pushed yet, or changes you haven't committed. When you have either on the base branch, Workroom asks before it creates anything, and offers only what applies:
+When your base branch has [work you haven't pushed](../learn/where-a-workroom-starts.md#work-you-havent-pushed), Workroom asks before it creates anything, and offers only what applies:
 
 - **Include My Commits and Changes** starts from your commits and copies your changes in, new files included. Your changes stay in your project too.
 - **Include My Commits** (or **Include My Commits Only**) starts from your commits, without the changes.
 - **Include My Changes** copies your changes in, when you have changes but no unpushed commits.
 - **Leave It Out** starts from what you've pushed, as before.
 
-If you haven't pulled the latest changes, including your work starts from your older copy, without what others have pushed since, and Workroom says so in the question. Pull first if you want both.
-
-**Cancel Creation** stops the create. **Choose…** in the pane asks again. Files your `.gitignore` lists are never copied this way; list them in `.worktreeinclude` instead (see [Prepare a project](../guides/prepare-a-project.md)). A new folder that is a git repository of its own isn't copied either; the **Copy your changes** step says which. Changes on a different branch don't count. When Workroom can't reach `origin`, it doesn't ask.
+If you haven't pulled the latest changes, the question says so. **Cancel Creation** stops the create. **Choose…** in the pane asks again. A new folder that is a git repository of its own isn't copied; the **Copy your changes** step says which. Changes on a different branch don't count. When Workroom can't reach `origin`, it doesn't ask.
 
 A remote workroom can only start from what you've pushed. It is created without your other work, and a notice says what it left out.
 
@@ -134,7 +132,7 @@ Deleting removes the workroom's directory. For a workroom on your Mac, Workroom 
 
 The row leaves the sidebar at once. Workroom runs your project's `scripts/workroom_teardown` script in the background, then removes the directory. You cannot delete a workroom while its setup is still running.
 
-Only you can delete a workroom or a project. Run by a coding agent such as Claude Code or Codex, [`workroom delete`](../cli/workroom-delete.md) and `workroom delete-project` delete nothing and tell the agent to ask you to delete it here or in your own terminal. [`workroom delete --pretend`](../cli/workroom-delete.md) and `workroom delete-project --pretend`, which only show what a delete would remove, still run. This stops a confused agent, not a determined one. See [What a coding agent leaves to you](../guides/drive-terminals-from-agents-and-scripts.md#what-a-coding-agent-leaves-to-you).
+Only you can delete a workroom or a project. See [What a coding agent leaves to you](../learn/coding-agents.md#what-a-coding-agent-leaves-to-you).
 
 ### When the teardown fails
 

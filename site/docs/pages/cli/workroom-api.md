@@ -32,6 +32,7 @@ Raw access to every terminal API method on the daemon, for what no command above
 
 ## See also
 
+* [Terminal API](../learn/coding-agents.md#terminal-api)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms
 * [workroom api call](workroom-api-call.md)	 - Call METHOD with JSON parameters: inline, @FILE, or - for stdin
 * [workroom api describe](workroom-api-describe.md)	 - Show METHOD's parameter and result schemas, with examples

@@ -231,21 +231,13 @@ A file that a tab can't show, because it isn't text or is over 8 MB, offers **Op
 
 ## Shell integration
 
-Workroom turns on Ghostty's shell integration for zsh, bash, fish, elvish and Nushell. It lets Workroom know when a command starts and ends and where your shell is. Failed-command diagnosis, the tab title reset after a command and working-directory tracking depend on it, and so does the [command result mark](notifications.md#command-results).
+Workroom turns on Ghostty's [shell integration](../learn/know-what-needs-you.md#shell-integration) for zsh, bash, fish, elvish and Nushell. Failed-command diagnosis, the tab title reset after a command and working-directory tracking depend on it, and so does the [command result mark](notifications.md#command-results).
 
-macOS's own `/bin/bash` is version 3.2, and it ignores the startup hook the integration uses. If that is your login shell, you get none of these. Homebrew bash 4.4 or newer works:
-
-```sh
-brew install bash
-echo "$(brew --prefix)/bin/bash" | sudo tee -a /etc/shells
-chsh -s "$(brew --prefix)/bin/bash"
-```
-
-Log out and back in so apps you open from the Dock see the new shell, then open a new terminal in Workroom. `echo $BASH_VERSION` should print 5.x.
+macOS's own `/bin/bash` doesn't support it. See [Terminals have no shell integration under bash](../help/troubleshooting.md#terminals-have-no-shell-integration-under-bash).
 
 ## Terminals that outlive their tabs
 
-A terminal's shell is held by Workroom's daemon, a program that runs in the background, not by its tab. That is why terminals keep running when you quit Workroom, and reattach when you open it again. Closing a terminal ends it. Run commands are kept too, unless you choose to stop them when you quit (see [Quitting with a run going](#quitting-with-a-run-going)). Standalone terminals, terminal groups and the Quick Terminal's terminals are kept in the same way, and reattach when you open Workroom again.
+Workroom's daemon holds each terminal's [session](../learn/terminals-that-keep-running.md#session), so terminals keep running when you quit Workroom. Closing a terminal ends it. Run commands are kept too, unless you choose to stop them when you quit (see [Quitting with a run going](#quitting-with-a-run-going)). Standalone terminals, terminal groups and the Quick Terminal's terminals are kept in the same way, and reattach when you open Workroom again.
 
 > [!NOTE]
 > Before Workroom 3.0 this was a setting named **Persist sessions**. It is gone, and terminals always survive a quit.
@@ -269,7 +261,7 @@ When you reopen Workroom, visible panes reconnect immediately. Hidden terminal t
 
 ### Programs that resume after a restart
 
-A restart of your Mac, or a crash of the daemon, ends every terminal's shell. When you open Workroom again, a terminal whose program said how to start itself again gets that program back, in the folder it was in, instead of an empty shell, so a coding agent that reports itself carries on its conversation. Once the program has started, the terminal says **Resumed Claude Code**, or **Resumed** and the program's name for any other.
+After a restart of your Mac, or a crash of the daemon, a terminal can [resume](../learn/terminals-that-keep-running.md#resume) its program. Once the program has started, the terminal says **Resumed Claude Code**, or **Resumed** and the program's name for any other.
 
 - Only a restart or a crash brings a program back. A terminal that was stopped, or whose shell exited, while the daemon kept running opens a new shell, and Workroom forgets the program.
 - When you quit the resumed program, the terminal stays open at a shell prompt in that folder.

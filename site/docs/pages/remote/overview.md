@@ -27,17 +27,13 @@ In the menu, Docker and Apple Container sit under **Local containers**, and boxd
 
 ## What a project needs
 
-A remote workroom is always a workroom of a project that is on your Mac. You cannot add a project that exists only on a host.
+[Remote workroom](../learn/workrooms-on-other-hosts.md#remote-workroom) says what a project needs before it can have one. A remote workroom is always a workroom of a project that is on your Mac: you cannot add a project that exists only on a host.
 
-- The project's `origin` must be on github.com. Workroom clones the repository on the host from `origin`, and reads pull request status through your Mac's `gh`.
-- The workroom's base branch must be on `origin`. A remote workroom cannot start from a branch that only exists on your Mac, or on a remote other than `origin`. If it cannot, the create stops and tells you to push the branch or change the project's base branch in **Settings ▸ Projects**.
-- Only pushed work reaches the host. Changes and commits that are only on your Mac do not appear in a remote workroom until you push them.
+If the base branch isn't on `origin`, the create stops and tells you to push the branch or change the project's base branch in **Settings ▸ Projects**.
 
 ## What runs where
 
-Workroom starts a small program on every host, the Workroom daemon (`workroom serve`). It keeps your terminal sessions running, and answers the questions the inspector asks about the repository: history, changes and files.
-
-Your terminals are sessions on the host, not processes on your Mac. A dev server or a coding agent keeps running when you quit Workroom, close the window or lose your network. When you come back, your tabs attach to the same sessions. See [Reconnecting](reconnecting.md).
+Your terminals and the workroom's files are on the host. See [What runs where](../learn/workrooms-on-other-hosts.md#what-runs-where). Workroom's daemon there (`workroom serve`) keeps your sessions running, and answers what the inspector asks about the repository: history, changes and files. See [Reconnecting](reconnecting.md).
 
 The project's run command runs on the host too, in its own tab. See [Run on a remote workroom](../app/terminals-and-tabs.md#run-on-a-remote-workroom).
 

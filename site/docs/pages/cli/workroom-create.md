@@ -33,4 +33,5 @@ workroom create
 
 ## See also
 
+* [Start point](../learn/where-a-workroom-starts.md#start-point)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms

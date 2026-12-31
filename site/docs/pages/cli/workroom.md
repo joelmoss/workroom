@@ -24,6 +24,7 @@ workroom [command]
 
 ## See also
 
+* [The app and the workroom command](../learn/why-workroom.md#the-app-and-the-workroom-command)	 - The idea behind it, in Learn
 * [workroom api](workroom-api.md)	 - List, describe and call the terminal API's methods
 * [workroom base](workroom-base.md)	 - Set or clear the branch new workrooms start from
 * [workroom capture](workroom-capture.md)	 - Print a terminal session's screen, or its history, as text

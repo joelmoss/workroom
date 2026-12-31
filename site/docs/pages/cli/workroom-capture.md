@@ -34,6 +34,7 @@ Reads a session's screen as plain text, as it shows now: what to look at before 
 
 ## See also
 
+* [Target](../learn/coding-agents.md#target)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms
 * [workroom help agents](workroom-help-agents.md)	 - The terminal API, for coding agents
 * [Terminal API reference](../reference/terminal-api.md)	 - Every method, event and error of the terminal API

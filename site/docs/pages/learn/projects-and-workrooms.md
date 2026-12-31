@@ -15,34 +15,34 @@ cp ../myapp/.env .
 npm install
 ```
 
-You choose the folder and the branch each time. Weeks later, you find the folder again and wonder whether it
-is safe to remove. Workroom keeps track of both for you, starting from the repository.
+You choose the folder and the branch each time. Weeks later, you find the folder again and wonder whether
+it is safe to remove. Workroom keeps track of both for you, starting from the repository.
 
 ## Project
 
-A **project** is a git repository you have added to Workroom. You add it once, and the sidebar lists it from
-then on. See [Add a project](../app/projects.md#add-a-project).
+A **project** is a git repository you have added to Workroom. You add it once, and the sidebar lists it
+from then on. See [Add a project](../app/projects.md#add-a-project).
 
 ### Root
 
-The **root** is your own checkout of the project, the folder you added. Making a workroom leaves the root's
-files and branch as they are, so you can start one in the middle of anything.
+The **root** is your own checkout of the project, the folder you added. Making a workroom leaves the
+root's files and branch as they are, so you can start one in the middle of anything.
 
 You can open the root in Workroom too, and work in it as you always have.
 
 ## Workroom
 
-A **workroom** is a branch of a project, checked out in a folder of its own, with its own terminals. You make
-one for each task. In the app, press <kbd>⌘N</kbd>, pick the project and press <kbd>Return</kbd>. In a
-terminal, run the command from the root:
+A **workroom** is a branch of a project, checked out in a folder of its own, with its own terminals. You
+make one for each task. In the app, press <kbd>⌘N</kbd>, pick the project and press <kbd>Return</kbd>. In
+a terminal, run the command from the root:
 
 ```sh
 cd ~/dev/myapp
 workroom create
 ```
 
-Workroom makes up a name, such as `swift-meadow`, and uses it for the folder and the branch. A workroom on
-your Mac is a git worktree, so git lists it beside the root:
+Workroom makes up a name, such as `swift-meadow`, and uses it for the folder and the branch. A workroom
+on your Mac is a git worktree, so git lists it beside the root:
 
 ```text
 $ git worktree list
@@ -50,13 +50,15 @@ $ git worktree list
 /Users/you/workrooms/swift-meadow   9b2f490 [workroom/swift-meadow]
 ```
 
-Your editor and every git command work in the folder as they do in any checkout.
+Your editor and every git command work in the folder as they do in any checkout. The folder keeps tasks
+apart but locks nothing: a program given the root's full path can still change files there.
 
 <!-- aside: Use a workroom's branch somewhere else -->
 
-Git checks a branch out in one worktree at a time. While the workroom has `workroom/swift-meadow`, switching
-the root to the branch fails with `already used by worktree`. To look at the branch's commit from the root,
-run `git switch --detach workroom/swift-meadow`. To move the branch there, delete the workroom first.
+Git checks a branch out in one worktree at a time. While the workroom has `workroom/swift-meadow`,
+switching the root to the branch fails with `already used by worktree`. To look at the branch's commit
+from the root, run `git switch --detach workroom/swift-meadow`. To move the branch there, delete the
+workroom first.
 
 <!-- /aside -->
 
@@ -69,8 +71,8 @@ run `git switch --detach workroom/swift-meadow`. To move the branch there, delet
 | Dependencies installed in its folder, such as `node_modules` | Ports on your Mac |
 | Terminals | Databases, and anything else outside its folder |
 
-Ports catch people out. Two dev servers that both want port 3000 clash, even in different workrooms, so give
-each one a port of its own:
+Ports catch people out. Two dev servers that both want port 3000 clash, even in different workrooms, so
+give each one a port of its own:
 
 ```sh
 PORT=3001 npm run dev
@@ -88,6 +90,6 @@ git branch -D workroom/swift-meadow
 
 ## What builds on workrooms
 
-- A workroom's branch starts from your [base branch](../app/projects.md#base-branch).
-- Workroom can [prepare each workroom](../guides/prepare-a-project.md) as it makes it.
-- A workroom can also run [on another host](../remote/overview.md), as a clone in place of a worktree.
+- [Where a workroom starts](where-a-workroom-starts.md) covers the branch and commit it is made from.
+- [Terminals that keep running](terminals-that-keep-running.md) covers what you run in it.
+- [Workrooms ready to work in](workrooms-ready-to-work-in.md) covers its dependencies and other files.

@@ -31,4 +31,5 @@ workroom list
 
 ## See also
 
+* [Workroom](../learn/projects-and-workrooms.md#workroom)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms

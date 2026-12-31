@@ -11,6 +11,18 @@
       page: learn/why-workroom
     - title: Projects and workrooms
       page: learn/projects-and-workrooms
+    - title: Where a workroom starts
+      page: learn/where-a-workroom-starts
+    - title: Terminals that keep running
+      page: learn/terminals-that-keep-running
+    - title: Workrooms ready to work in
+      page: learn/workrooms-ready-to-work-in
+    - title: Know what needs you
+      page: learn/know-what-needs-you
+    - title: Coding agents
+      page: learn/coding-agents
+    - title: Workrooms on other hosts
+      page: learn/workrooms-on-other-hosts
 
 - title: Guides
   pages:

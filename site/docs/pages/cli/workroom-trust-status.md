@@ -32,4 +32,5 @@ workroom trust status
 
 ## See also
 
+* [Trusted script](../learn/workrooms-ready-to-work-in.md#trusted-script)	 - The idea behind it, in Learn
 * [workroom trust](workroom-trust.md)	 - Approve a project's setup and teardown scripts so Workroom runs them

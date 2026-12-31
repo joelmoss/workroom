@@ -31,4 +31,5 @@ workroom base set BRANCH
 
 ## See also
 
+* [Base branch](../learn/where-a-workroom-starts.md#base-branch)	 - The idea behind it, in Learn
 * [workroom base](workroom-base.md)	 - Set or clear the branch new workrooms start from

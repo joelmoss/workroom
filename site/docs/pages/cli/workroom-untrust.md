@@ -30,4 +30,5 @@ workroom untrust
 
 ## See also
 
+* [Trusted script](../learn/workrooms-ready-to-work-in.md#trusted-script)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms

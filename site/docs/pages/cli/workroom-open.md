@@ -40,6 +40,7 @@ Opens a file in a file tab in the Workroom app, for the user to read or edit: as
 
 ## See also
 
+* [Tabs and panes](../learn/terminals-that-keep-running.md#tabs-and-panes)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms
 * [workroom help agents](workroom-help-agents.md)	 - The terminal API, for coding agents
 * [Terminal API reference](../reference/terminal-api.md)	 - Every method, event and error of the terminal API

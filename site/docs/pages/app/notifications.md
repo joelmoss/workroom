@@ -36,20 +36,11 @@ A program in a terminal can tell Workroom what it is doing: working, waiting on 
 
 ### The marks
 
-| Mark | Meaning |
-| --- | --- |
-| A raised hand | The program is waiting on you: a permission, a question or a sign-in |
-| A red line under the tab, a red exclamation mark in the sidebar row | The program failed |
-| A moving line under the tab, a busy mark in the sidebar row | The program is working | <!-- stable -->
-| A check mark | The program finished its turn |
-
-The marks show on the terminal's tab and its row in the sidebar. The hand also shows on a workroom's row, on a collapsed project, and on the switcher. It shows no count; hover it to read how many terminals are waiting. Only one mark shows in each place. The order is waiting, then failed, then working, then finished.
+[Program status](../learn/know-what-needs-you.md#program-status) lists each mark and what it means. The marks show on the terminal's tab and its row in the sidebar. The hand also shows on a workroom's row, on a collapsed project, and on the switcher. It shows no count; hover it to read how many terminals are waiting. Only one mark shows in each place. The order is waiting, then failed, then working, then finished.
 
 The sidebar's busy mark is three dots that light up in turn. A row whose terminals are listed under it shows no marks of its own, as each terminal's row shows its own. A standalone terminal's row shows the check mark too.
 
 Hover a mark to read what the program said. A finished or failed mark clears when you move focus into that terminal.
-
-A terminal with no mark is not reporting. A program that doesn't report its status can still be waiting for you.
 
 ### Go to the terminal that needs you
 
@@ -94,13 +85,8 @@ The protocol is OSC 7501. Its specification is the [program status protocol](htt
 
 ## Command results
 
-A shell command that runs for 10 seconds or longer leaves a result on its pane. A build or test run that ends in a background tab, or on a remote host while your laptop is closed, then tells you how it went without you opening the terminal.
-
-- A check mark means the command exited 0.
-- The failed mark means any other exit.
-- Nothing shows when you stop the command with <kbd>⌃C</kbd>.
-- Quicker commands leave nothing.
+A longer shell command leaves a [command result](../learn/know-what-needs-you.md#command-result) on its pane: a check mark when it exited 0, and the failed mark for any other exit. A build or test run that ends in a background tab, or on a remote host while your laptop is closed, then tells you how it went without you opening the terminal.
 
 Hover the mark to read **Command finished** or **Command failed (exit 1)**, then the command line. Focusing the terminal clears the mark. It never alerts you and never counts on the Dock badge. If you start a program such as `claude` after a failed run, the pane shows that the program is working, not the failure.
 
-It needs Ghostty's shell integration, which Workroom turns on for zsh, bash, fish, elvish and Nushell. macOS's own `/bin/bash` never shows it. See [Terminals and tabs](terminals-and-tabs.md#shell-integration).
+It needs [shell integration](../learn/know-what-needs-you.md#shell-integration).

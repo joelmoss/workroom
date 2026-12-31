@@ -7,7 +7,7 @@ description: Set up exe.dev once from the app, then create workrooms that run on
 
 ## Before you start
 
-- Your project's `origin` must be on github.com, and its base branch must be on `origin`. See [Remote workrooms](overview.md#what-a-project-needs).
+- Your project's `origin` must be on github.com, and its base branch must be on `origin`. See [Remote workrooms](../learn/workrooms-on-other-hosts.md#remote-workroom).
 - You need an exe.dev account, a paid plan, and a GitHub account connected to exe.dev. After signing up, payment is required, as the setup sheet says.
 
 You do not need to prepare any of it first. Workroom checks each one and asks only for what is missing.

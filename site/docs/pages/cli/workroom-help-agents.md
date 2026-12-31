@@ -275,5 +275,6 @@ workroom send TARGET --key Ctrl+C
 
 ## See also
 
+* [Terminal API](../learn/coding-agents.md#terminal-api)	 - The idea behind it, in Learn
 * [workroom](workroom.md)	 - Manage development workrooms
 * [Terminal API reference](../reference/terminal-api.md)	 - Every method, event and error of the terminal API
