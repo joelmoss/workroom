@@ -1,6 +1,7 @@
 // The docs' full-text search: a MiniSearch index over every heading section of every page (the
 // entries of /docs/search.json, built by the site generator), so a hit opens the page at the
 // heading that matched. No DOM here, so it runs under `node --test` (`make site-js-test`).
+// vendor/minisearch is dist/es of the npm package minisearch 7.3.0, unmodified.
 import MiniSearch from './vendor/minisearch/index.js'
 
 export function buildIndex(sections) {
