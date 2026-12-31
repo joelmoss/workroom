@@ -97,6 +97,7 @@ A change to `devcontainer.json`, or to the Dockerfile it builds, applies to work
 - Your setup and teardown scripts run in the container, with `WORKROOM_HOST` set to `docker` or `apple`. See [Remote workrooms](overview.md#setup-and-teardown-scripts).
 - The image's own entrypoint and command don't run: the container runs Workroom's daemon in their place.
 
+<!-- anchor: when-your-mac-sleeps -->
 ## Starting and stopping
 
 Workroom creates the container, starts it when you open its workroom and it isn't running, and stops and removes it when you delete the workroom.

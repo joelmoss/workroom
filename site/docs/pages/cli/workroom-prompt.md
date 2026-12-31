@@ -5,6 +5,8 @@ description: "Give the coding agent in a terminal session a prompt."
 
 <!-- Generated from the workroom binary's commands by `make docs-cli`. Don't edit by hand. -->
 
+<!-- anchor: synopsis -->
+
 ```text
 workroom prompt TARGET [TEXT] [flags]
 ```

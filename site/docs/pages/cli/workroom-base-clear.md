@@ -5,6 +5,8 @@ description: "Start new workrooms from the global base, else origin's default br
 
 <!-- Generated from the workroom binary's commands by `make docs-cli`. Don't edit by hand. -->
 
+<!-- anchor: synopsis -->
+
 Runs on a Mac only, and fails with `MacOnly` elsewhere.
 
 ```text

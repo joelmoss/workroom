@@ -66,12 +66,15 @@ The docs are `site/docs/`, served at `/docs`.
   see the edit. `SITE_PORT=` picks another port. It needs only Rust.
 - `make docs-check` runs the checks below. CI runs them too.
 - `make docs-cli` regenerates the CLI reference after you change a command or flag.
+- `make docs-urls` adds new pages and headings to `docs/urls.txt`. Run it after you add or rename one.
 
 ## Docs layout
 
 ```
 site/docs/
   nav.yml          the sidebar: groups, page order, sidebar titles
+  urls.txt         every URL the docs have published (see "Published URLs")
+  redirects.yml    where each page that is gone went; absent while there are none
   pages/           one Markdown file per page
     index.md       the docs home, at /docs
   images/          images the pages use
@@ -159,6 +162,29 @@ Links to an anchor outlive its heading, so keep the old anchor when you rename, 
 heading's `<!-- stable -->` line if it has one. The page then answers to both. `make docs-check` fails on
 one that is written any other way, or that repeats an anchor the page already has. Links within the docs
 use the heading's own anchor, never an old one.
+
+## Published URLs
+
+Every URL the docs have published keeps working. `urls.txt` lists them, each page and each heading's
+anchor, and only grows. `make docs-check` fails when a page or heading isn't on it, and when a URL on it
+leads nowhere:
+
+- **A page you moved or removed** needs a redirect in `redirects.yml`, by page name:
+
+  ```yaml
+  - from: app/old-page
+    to: app/new-page
+  ```
+
+  A link's anchor carries over to the new page, so the old page's headings need old-anchor lines there.
+  Or give `to` an anchor (`app/new-page#a-heading`), and every link to the old page lands on it.
+- **A heading you renamed, moved or removed** needs an old-anchor line on its page (see "Heading
+  anchors"). A server never sees an anchor, so it can't redirect one. One with nothing in its place goes
+  at the top of the page.
+
+A redirect's `to` is always a page that exists: when that page moves too, point both at the new one. Take
+a line out of `urls.txt` by hand only when it never reached `master`, such as a heading you renamed again
+in the same branch.
 
 ## Keyboard shortcuts
 

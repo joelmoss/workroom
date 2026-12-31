@@ -49,9 +49,11 @@ The CLI's version of **Delete Anyway** is `workroom delete NAME --skip-teardown`
 
 This is on purpose. Workroom never deletes the `workroom/NAME` branch. Remove it yourself with `git branch -D workroom/NAME`.
 
+<!-- anchor: the-list-shows-directory-not-found-or-workspace-not-found -->
 ## The list shows "directory not found" or "git workroom not found"
 
 The workroom's folder, or its Git worktree, was removed outside Workroom. Run `workroom delete NAME` to clean up the entry.
+
 ## A project shows a warning triangle in the sidebar
 
 The tooltip says "Project folder not found". Workroom tracks a project by its path, so the folder was moved or deleted. Put it back at the same path, or choose **Delete Project…** from the project's menu and pick **Remove from Workroom only — keep all files**.

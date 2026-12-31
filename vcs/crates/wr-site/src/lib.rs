@@ -15,6 +15,8 @@
 //! - [`templates`] holds the HTML templates (`templates/*.html`, compiled in by askama).
 //! - [`contract`] is the docs' format contract (`site/README.md`) and its Nightly check,
 //!   which `make docs-check` runs.
+//! - [`urls`] keeps every URL the docs have published working: the list of them, and the redirects
+//!   of pages that are gone.
 //! - [`preview`] serves a build locally and rebuilds it on save (`make site-preview`).
 
 pub mod build;
@@ -26,6 +28,7 @@ pub mod landing;
 pub mod output;
 pub mod preview;
 pub mod templates;
+pub mod urls;
 
 pub use build::build;
 pub use download::Appcast;

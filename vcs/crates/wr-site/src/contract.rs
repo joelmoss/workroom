@@ -308,7 +308,7 @@ fn string_problem(map: &yaml::Map, key: &str) -> Option<String> {
 }
 
 /// Every key of `map` that isn't one of `known`.
-fn unknown_keys(map: &yaml::Map, known: &[&str]) -> Vec<String> {
+pub(crate) fn unknown_keys(map: &yaml::Map, known: &[&str]) -> Vec<String> {
     map.keys()
         .filter(|key| !known.contains(&key.as_str()))
         .cloned()
@@ -321,8 +321,11 @@ struct Link {
     target: String,
 }
 
-struct Page {
-    anchors: BTreeSet<String>,
+pub(crate) struct Page {
+    /// Its headings' anchors.
+    pub(crate) anchors: BTreeSet<String>,
+    /// The anchors it keeps for headings it used to have ([`OLD_ANCHOR`]).
+    pub(crate) old_anchors: BTreeSet<String>,
     links: Vec<Link>,
 }
 
@@ -348,6 +351,7 @@ fn anchor(heading: &str) -> String {
 fn parse_page(src: &str, report: &mut dyn FnMut(String)) -> Page {
     let mut page = Page {
         anchors: BTreeSet::new(),
+        old_anchors: BTreeSet::new(),
         links: Vec::new(),
     };
     let source = src.replace("\r\n", "\n");
@@ -492,10 +496,9 @@ fn parse_page(src: &str, report: &mut dyn FnMut(String)) -> Page {
     if fence.is_some() {
         report("a code block is never closed".to_string());
     }
-    // Not added to the page's anchors: a link within the docs uses the heading's own.
-    let mut kept = BTreeSet::new();
+    // Apart from the page's anchors: a link within the docs uses the heading's own.
     for (number, old) in old_anchors {
-        if page.anchors.contains(old) || !kept.insert(old) {
+        if page.anchors.contains(old) || !page.old_anchors.insert(old.to_string()) {
             report(format!(
                 "line {number}: the old anchor #{old} is already an anchor on this page"
             ));
@@ -523,10 +526,9 @@ pub(crate) fn clean(path: &str) -> String {
     parts.join("/")
 }
 
-/// Every way the docs under `dir` (a `site/docs` folder) break the contract, reported in full
-/// rather than stopping at the first.
-pub fn check(dir: &Path) -> Vec<String> {
-    let mut problems = Vec::new();
+/// Every page of the docs under `dir` by name, adding to `problems` how each breaks the contract on
+/// its own.
+pub(crate) fn pages(dir: &Path, problems: &mut Vec<String>) -> BTreeMap<String, Page> {
     let pages_dir = dir.join("pages");
     let mut pages: BTreeMap<String, Page> = BTreeMap::new();
     let mut walk = vec![pages_dir.clone()];
@@ -583,6 +585,14 @@ pub fn check(dir: &Path) -> Vec<String> {
             pages.insert(page_name.to_string(), page);
         }
     }
+    pages
+}
+
+/// Every way the docs under `dir` (a `site/docs` folder) break the contract, reported in full
+/// rather than stopping at the first.
+pub fn check(dir: &Path) -> Vec<String> {
+    let mut problems = Vec::new();
+    let pages = pages(dir, &mut problems);
     if !pages.contains_key("index") {
         problems.push("pages/index.md is missing; it is the docs home".to_string());
     }
@@ -722,6 +732,7 @@ pub fn check(dir: &Path) -> Vec<String> {
             }
         }
     }
+    problems.extend(crate::urls::check(dir, &pages));
     problems
 }
 

@@ -33,6 +33,7 @@ The **Global** shortcuts work from any app; every other shortcut works while Wor
 
 **Agents Panel** brings up [the Agents panel](../app/agents-view.md#the-agents-panel) over whatever app you're in. It is a third global shortcut, and exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs).
 
+<!-- anchor: app -->
 <!-- stable -->
 ## Projects & Workrooms
 
@@ -46,6 +47,7 @@ The **Global** shortcuts work from any app; every other shortcut works while Wor
 In the stable release, <kbd>⇧⌘O</kbd> opens the workroom in your editor. Nightly leaves it unassigned.
 
 <!-- anchor: workroom-tabs -->
+<!-- anchor: tabs--workrooms -->
 <!-- stable -->
 ## Switching Workrooms
 
@@ -66,6 +68,7 @@ In the stable release, <kbd>⇧⌘O</kbd> opens the workroom in your editor. Nig
 
 In the stable release, these are called **Switch to Workroom Tab 1** to **9**, **Next Workroom Tab** and **Previous Workroom Tab**, under **Workroom Tabs**.
 
+<!-- anchor: terminals -->
 <!-- stable -->
 ## Terminal Tabs
 
@@ -88,6 +91,7 @@ In the stable release, these are called **Switch to Workroom Tab 1** to **9**, *
 
 **New Standalone Terminal** opens a terminal that belongs to no project, from anywhere. <kbd>⌘T</kbd> does the same when a project's row or nothing is selected, or when a standalone terminal is. See [Terminals with no project](../app/terminals-and-tabs.md#terminals-with-no-project).
 
+<!-- anchor: splits--panes -->
 <!-- stable -->
 ## Panes & Splits
 
@@ -104,6 +108,7 @@ In the stable release, these are called **Switch to Workroom Tab 1** to **9**, *
 
 <kbd>⌘D</kbd> and <kbd>⇧⌘D</kbd> on a standalone terminal turn it and the new terminal into an unnamed terminal group. In Nightly they open another standalone terminal beside it instead. See [Terminal groups](../app/terminals-and-tabs.md#terminal-groups).
 
+<!-- anchor: find -->
 <!-- stable -->
 ## In the Terminal
 
@@ -131,6 +136,8 @@ Zoom In also answers <kbd>⌘=</kbd>, without Shift. In a terminal these keys st
 
 The text keys work as in any Mac text view: <kbd>⌘←</kbd> and <kbd>⌘→</kbd> go to the start and end of the line, and <kbd>⌘↑</kbd> and <kbd>⌘↓</kbd> to the start and end of the file. In a terminal, <kbd>⌘↑</kbd> and <kbd>⌘↓</kbd> scroll instead.
 
+<!-- anchor: run -->
+<!-- anchor: room -->
 <!-- stable -->
 ## Run Command
 
@@ -150,6 +157,8 @@ The text keys work as in any Mac text view: <kbd>⌘←</kbd> and <kbd>⌘→</k
 | Push | <kbd>⇧⌘P</kbd> |
 | Pull with Rebase | <kbd>⌥⇧⌘P</kbd> |
 
+<!-- anchor: view -->
+<!-- anchor: more -->
 ## Sidebar & Inspector
 
 | Action | Keys |
@@ -167,6 +176,7 @@ The text keys work as in any Mac text view: <kbd>⌘←</kbd> and <kbd>⌘→</k
 
 **Sidebar: Open Tabs** and **Sidebar: Projects** show the sidebar's two views, from **View ▸ Sidebar**. See [Open Tabs and Projects](../app/projects.md#open-tabs-and-projects). **Sidebar: Agents** shows its third view, the Agents view, and exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs).
 
+<!-- anchor: navigation -->
 <!-- stable -->
 ## Navigation & Attention
 

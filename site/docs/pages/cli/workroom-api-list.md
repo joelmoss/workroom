@@ -5,6 +5,8 @@ description: "List every method the daemon has."
 
 <!-- Generated from the workroom binary's commands by `make docs-cli`. Don't edit by hand. -->
 
+<!-- anchor: synopsis -->
+
 ```text
 workroom api list
 ```

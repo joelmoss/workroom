@@ -252,15 +252,32 @@ fn the_sitemap_lists_every_page_but_the_404_and_robots_points_at_it() {
     assert!(robots.contains(&format!("Sitemap: {SITE}/sitemap.xml")));
 }
 
-/// Codaset redirects the old URLs straight to their new address, so the site itself serves no
-/// `/workroom/...` rule: `/download` is its only redirect.
+/// The fixture's `redirects.yml` sends a page that is gone to a heading of one that is not.
 #[test]
-fn the_site_redirects_only_download() {
+fn a_moved_docs_page_redirects_with_its_markdown_twin() {
+    let rules = redirects(&build(&fixture()));
+    for (from, to) in [
+        ("/docs/guides/old", "/docs/guides/headings#same"),
+        ("/docs/guides/old.md", "/docs/guides/headings.md"),
+    ] {
+        let rule = (from.to_string(), to.to_string(), 301);
+        assert!(rules.contains(&rule), "{rule:?} not in {rules:?}");
+    }
+}
+
+/// Codaset redirects the old URLs straight to their new address, so the site itself serves no
+/// `/workroom/...` rule: `/download` and the docs' own moved pages are its only redirects.
+#[test]
+fn the_site_redirects_only_download_and_moved_docs_pages() {
     let mut sites = vec![fixture()];
     sites.extend(real_site());
     for site in sites {
         let rules = redirects(&build(&site));
-        let froms: Vec<&str> = rules.iter().map(|(from, _, _)| from.as_str()).collect();
+        let froms: Vec<&str> = rules
+            .iter()
+            .map(|(from, _, _)| from.as_str())
+            .filter(|from| !from.starts_with("/docs/"))
+            .collect();
         assert_eq!(froms, ["/download"], "{}", site.display());
     }
 }

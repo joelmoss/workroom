@@ -1,8 +1,9 @@
-//! `wr-site`: build, check or preview the site.
+//! `wr-site`: build, check or preview the site, or list its URLs.
 //!
 //! ```text
 //! wr-site build <site> <out> [--appcast <url|file>]       build <site> (the repo's site/) into <out>, a new folder
 //! wr-site check <site>                                    check <site>/docs against its format contract
+//! wr-site urls <site>                                     add <site>/docs' new URLs to its urls.txt
 //! wr-site preview <site> [port] [--appcast <url|file>]    serve <site> and rebuild it on save (default port 4000)
 //! ```
 //!
@@ -16,7 +17,7 @@ use std::process::ExitCode;
 use wr_site::{Appcast, Settings};
 
 const USAGE: &str = "usage: wr-site build <site> <out> [--appcast <url|file>] | check <site> | \
-                     preview <site> [port] [--appcast <url|file>]";
+                     urls <site> | preview <site> [port] [--appcast <url|file>]";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -31,6 +32,8 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         ["build", site, out] => build(Path::new(site), Path::new(out), &settings),
         ["check", site] => check(Path::new(site)),
+        ["urls", site] => wr_site::urls::update(&Path::new(site).join("docs"))
+            .map(|added| println!("Added {added} URLs to {site}/docs/urls.txt")),
         ["preview", site] => {
             wr_site::preview::serve(Path::new(site), 4000, &settings).map_err(|e| e.0)
         }

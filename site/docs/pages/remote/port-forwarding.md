@@ -5,6 +5,7 @@ description: Reach a dev server in a container, Railway or SSH workroom from you
 
 A dev server running in a remote workroom listens on its host, where your Mac's browser can't reach it. For a Docker, Apple container, Railway or SSH workroom, Workroom forwards ports to `localhost` on your Mac and lists them in the **Ports** list. For boxd and exe.dev, you publish the port with the provider.
 
+<!-- anchor: ports-in-container-workrooms -->
 ## Ports in containers and on SSH hosts
 
 Container, Railway and SSH workrooms use the same port controls. Workroom forwards the host's loopback

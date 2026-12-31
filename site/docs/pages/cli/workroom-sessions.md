@@ -5,6 +5,8 @@ description: "List the daemon's terminal sessions, or the one TARGET names."
 
 <!-- Generated from the workroom binary's commands by `make docs-cli`. Don't edit by hand. -->
 
+<!-- anchor: synopsis -->
+
 ```text
 workroom sessions [TARGET]
 ```

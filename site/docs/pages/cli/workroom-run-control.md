@@ -5,6 +5,8 @@ description: "Restart or stop the command of a run session."
 
 <!-- Generated from the workroom binary's commands by `make docs-cli`. Don't edit by hand. -->
 
+<!-- anchor: synopsis -->
+
 ```text
 workroom run-control TARGET restart|stop
 ```

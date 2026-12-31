@@ -9,7 +9,7 @@ use crate::docs::{self, Docs};
 use crate::download;
 use crate::landing;
 use crate::output::Output;
-use crate::{Error, Settings};
+use crate::{Error, Settings, urls};
 
 /// Builds the site whose source is `site` (the repo's `site/` folder): its docs from `site/docs`
 /// and its static files from `site/assets`. `settings` says where the build reads what is not in
@@ -20,6 +20,7 @@ pub fn build(site: &Path, settings: &Settings) -> Result<Output, Error> {
     docs::pages::add(&docs, &mut output)?;
     docs::search::add(&docs, &mut output)?;
     docs::llms::add(&docs, &mut output)?;
+    urls::add_redirects(&docs.root, &mut output)?;
     output.add_folder(&site.join("assets"), "assets")?;
     let release = download::latest(&settings.appcast.read()?)?;
     download::add(&release, &mut output)?;

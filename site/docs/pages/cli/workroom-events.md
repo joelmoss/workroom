@@ -5,6 +5,8 @@ description: "Stream terminal sessions' events as JSON lines: a snapshot, then l
 
 <!-- Generated from the workroom binary's commands by `make docs-cli`. Don't edit by hand. -->
 
+<!-- anchor: synopsis -->
+
 ```text
 workroom events
 ```

@@ -5,6 +5,8 @@ description: "Call METHOD with JSON parameters: inline, @FILE, or - for stdin."
 
 <!-- Generated from the workroom binary's commands by `make docs-cli`. Don't edit by hand. -->
 
+<!-- anchor: synopsis -->
+
 ```text
 workroom api call METHOD [PARAMS]
 ```

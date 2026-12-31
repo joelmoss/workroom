@@ -50,6 +50,7 @@ The **Open Tabs** view lists this window's workroom tabs, in the title bar's ord
 
 None of these groupings changes the tabs in the title bar.
 
+<!-- anchor: the-projects-section -->
 ### The Projects view
 
 The **Projects** view is the project tree described above. With no projects yet, while the **Open Tabs** view lists standalone terminals, it says **No projects yet** and offers **Add Project…**.

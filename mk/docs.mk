@@ -29,6 +29,10 @@ docs-site-check: ## Fail when the branch changes a user-facing settings/defaults
 
 docs-cli: ## Regenerate site/docs/pages/cli and the generated Reference pages from the workroom binary
 	@export WORKROOM_DOCS_UPDATE=1; $(DOCS_CARGO) --lib commands::docs::
+	@$(MAKE) --no-print-directory docs-urls
+
+docs-urls: ## Add new docs pages and headings to site/docs/urls.txt, the list of every published URL
+	@$(SITE_CARGO) run --quiet --manifest-path vcs/Cargo.toml -p wr-site -- urls "$(CURDIR)/site"
 
 site-js-test: ## Run the site's browser-script tests (site/js-tests/, needs node)
 	@node --test site/js-tests/*.test.js

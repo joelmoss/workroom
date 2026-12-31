@@ -5,6 +5,8 @@ description: "Wait for something to happen in a terminal session."
 
 <!-- Generated from the workroom binary's commands by `make docs-cli`. Don't edit by hand. -->
 
+<!-- anchor: synopsis -->
+
 ```text
 workroom wait TARGET [flags]
 ```

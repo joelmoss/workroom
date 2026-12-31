@@ -157,6 +157,9 @@ fn page(command: &Command, parents: &[&Command]) -> String {
         text += "## Synopsis\n\n";
         text += &escaped(long);
         text += "\n\n";
+    } else {
+        // Pages had the heading before, whatever they said, and links to it are out there.
+        text += "<!-- anchor: synopsis -->\n\n";
     }
     if command.mac_only {
         text += "Runs on a Mac only, and fails with `MacOnly` elsewhere.\n\n";

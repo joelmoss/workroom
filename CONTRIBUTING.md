@@ -240,6 +240,7 @@ make docs-cli
 | `contract-test` | Run the CLI's black-box contract suite against this checkout's `workroom`, or `WORKROOM_BIN=<binary>` |
 | `vcs-test` | The Rust workspace's tests, then the daemon's with `terminal-state`, on CI's Rust 1.100.1, with cargo-nextest when it is installed |
 | `docs-cli` / `docs-check` | Regenerate the CLI reference pages / check `site/docs/` |
+| `docs-urls` | Add new docs pages and headings to `site/docs/urls.txt`, the list of every published URL |
 | `site-preview` | Build `site/`, serve it at `http://127.0.0.1:4000` and rebuild on save |
 | `vcs-lint` | rustfmt, clippy and `cargo doc -D warnings` over `vcs/`, with and without `terminal-state`, on CI's Rust 1.100.1 |
 | `vcs-lint-linux` | The same pinned lint gate on Linux, including Linux-only code; uses the first working Docker, Podman or Apple `container` runtime on macOS (`WR_LINT_RUNTIME` names one) |

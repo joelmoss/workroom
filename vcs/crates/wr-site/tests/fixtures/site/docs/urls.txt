@@ -1,0 +1,18 @@
+# Every page and heading anchor the docs have published. `make docs-urls` adds the new ones.
+# Never remove one that has reached master: links to it are out there (site/README.md).
+/docs
+/docs/guides/code
+/docs/guides/code#per-host
+/docs/guides/code#run-a-command
+/docs/guides/code#set-a-key
+/docs/guides/headings
+/docs/guides/headings#café-über
+/docs/guides/headings#choose-a-hosts-image-and-size
+/docs/guides/headings#deep-one-two----three
+/docs/guides/headings#ports--forwarding-3000tcp
+/docs/guides/headings#run-r
+/docs/guides/headings#same
+/docs/guides/headings#same-1
+/docs/guides/headings#see-the-cli
+/docs/guides/headings#start-from-a-snapshot
+/docs/guides/headings#the-workrooms_dir-key

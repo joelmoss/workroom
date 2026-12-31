@@ -14,7 +14,7 @@ fn fixtures() -> PathBuf {
 }
 
 /// Builds the fixture site against `appcast` into a folder of the test's own and returns the
-/// `_redirects` file's text, or the build's error.
+/// `/download` rules of its `_redirects` file, or the build's error.
 fn build_with(appcast: Appcast) -> Result<String, String> {
     let output = wr_site::build(&fixtures().join("site"), &Settings { appcast })
         .map_err(|error| error.to_string())?;
@@ -24,7 +24,11 @@ fn build_with(appcast: Appcast) -> Result<String, String> {
         .map_err(|error| error.to_string())?;
     let dir = work.path().join("out");
     output.write_to(&dir).map_err(|error| error.to_string())?;
-    std::fs::read_to_string(dir.join("_redirects")).map_err(|e| e.to_string())
+    let rules = std::fs::read_to_string(dir.join("_redirects")).map_err(|e| e.to_string())?;
+    Ok(rules
+        .split_inclusive('\n')
+        .filter(|rule| rule.starts_with("/download"))
+        .collect())
 }
 
 fn fixture_feed(name: &str) -> Appcast {
