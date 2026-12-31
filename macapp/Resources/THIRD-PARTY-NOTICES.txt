@@ -9839,9 +9839,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-tree-sitter v0.27.2
+tree-sitter v0.27.3
 Licence: MIT
-Source: https://github.com/tree-sitter/tree-sitter/tree/v0.27.2
+Source: https://github.com/tree-sitter/tree-sitter/tree/v0.27.3
 ------------------------------------------------------------------------------
 
 The MIT License (MIT)
