@@ -91,15 +91,7 @@ When a create with your own image or size fails while making, restarting or sett
 Your project's `scripts/workroom_setup` and `scripts/workroom_teardown` run on the host, inside the clone. They behave as they do on your Mac, apart from these differences:
 
 - `WORKROOM_HOST` tells the script where it runs: `boxd`, `exedev`, `railway`, `docker`, `apple` or `ssh`. On your Mac it is `local`.
-- `WORKROOM_ROOT_PATH` is not set. There is no root project on a host. A script that copies a file from the root has to check first:
-
-  ```sh
-  if [ -n "${WORKROOM_ROOT_PATH:-}" ]; then
-    cp "$WORKROOM_ROOT_PATH/.env" .env
-  fi
-  ```
-
-  With `set -u`, an unguarded `$WORKROOM_ROOT_PATH` fails the script, and so the create. To bring gitignored files such as `.env` to the host, list them in `.worktreeinclude` instead.
+- `WORKROOM_ROOT_PATH` is not set, because there is no root on a host. [Guard any use of it](../reference/environment-variables.md#on-a-remote-host), or the script can fail. To bring gitignored files such as `.env` to the host, list them in `.worktreeinclude` instead.
 - The script gets the host user's login environment, never your Mac's. Your Mac's secrets stay on your Mac.
 - You approve the script on your Mac before it runs, as for any workroom. See [Prepare a project](../guides/prepare-a-project.md).
 

@@ -132,7 +132,7 @@ In the stable release, these are called **Switch to Workroom Tab 1** to **9**, *
 | Go to Line… | <kbd>⌘L</kbd> |
 | Toggle Comment | <kbd>⌘/</kbd> |
 
-Zoom In also answers <kbd>⌘=</kbd>, without Shift. In a terminal these keys still change the terminal's own text size, and <kbd>⌘L</kbd> and <kbd>⌘/</kbd> go to the terminal. **View ▸ Soft Wrap**, **Editor ▸ Indent** and **Editor ▸ Outdent** have no shortcut until you give them one. See [Editing tools](../app/inspector.md#editing-tools).
+Zoom In also answers <kbd>⌘=</kbd>, without Shift. In a terminal these keys still change the terminal's own text size, and <kbd>⌘L</kbd> and <kbd>⌘/</kbd> go to the terminal. **View ▸ Soft Wrap**, **Editor ▸ Indent** and **Editor ▸ Outdent** have no shortcut until you give them one. See [Editing tools](../app/file-tabs.md#editing-tools).
 
 The text keys work as in any Mac text view: <kbd>⌘←</kbd> and <kbd>⌘→</kbd> go to the start and end of the line, and <kbd>⌘↑</kbd> and <kbd>⌘↓</kbd> to the start and end of the file. In a terminal, <kbd>⌘↑</kbd> and <kbd>⌘↓</kbd> scroll instead.
 
@@ -192,9 +192,9 @@ The text keys work as in any Mac text view: <kbd>⌘←</kbd> and <kbd>⌘→</k
 | Go to Terminal That Needs You | <kbd>⇧⌘M</kbd> |
 | Agents Tab | <kbd>⇧⌘A</kbd> |
 
-**Go to File…** opens [Go to File](../app/inspector.md#go-to-file), which finds a file in the workroom by name and opens it.
+**Go to File…** opens [Go to File](../app/find-files-and-text.md#go-to-file), which finds a file in the workroom by name and opens it.
 
-[Find in Workroom](../app/inspector.md#find-in-workroom) searches file contents. Use the next and previous result shortcuts to open matches in file tabs.
+[Find in Workroom](../app/find-files-and-text.md#find-in-workroom) searches file contents. Use the next and previous result shortcuts to open matches in file tabs.
 
 **Agents Tab** is **Go ▸ Agents**, which goes to the window's Agents tab wherever it is, or opens one in the title bar when the window has none. It exists only while **Agents** is on in [Settings ▸ Labs](../app/settings.md#labs); with it off, the keys reach the terminal.
 
@@ -214,6 +214,6 @@ The text keys work as in any Mac text view: <kbd>⌘←</kbd> and <kbd>⌘→</k
 | Theme… | <kbd>⇧⌘K</kbd> |
 | Toggle Light/Dark Mode | <kbd>⇧⌘L</kbd> |
 
-In a theme list, the <kbd>⇧⌘K</kbd> picker or Settings ▸ Themes, <kbd>⌘D</kbd> stars or unstars the theme you're on and <kbd>⌘F</kbd> lists only your favourites. Everywhere else they keep their usual commands, Split Right and Find. See [Favourite themes](../app/settings.md#favourite-themes).
+In a theme list, the <kbd>⇧⌘K</kbd> picker or Settings ▸ Themes, <kbd>⌘D</kbd> stars or unstars the theme you're on and <kbd>⌘F</kbd> lists only your favourites. Everywhere else they keep their usual commands, Split Right and Find. See [Favourite themes](../app/themes.md#favourite-themes).
 
 The last-used switchers switch to where you were last, not to the next one in position. See [Details and ports](../app/details-and-ports.md) for the inspector's Details.

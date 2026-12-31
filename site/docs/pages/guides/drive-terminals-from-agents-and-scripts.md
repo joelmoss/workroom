@@ -98,19 +98,9 @@ Because [`workroom command`](../cli/workroom-command.md) exits with the command'
 
 ## When `workroom` isn't the one you expect
 
-Every pane's shell has `WORKROOM_BIN_DIR`, the folder of the `workroom` that matches the daemon running the pane, first on its `PATH`. If your dotfiles reset `PATH`, or put another `workroom` ahead of it, a command can fail with `DaemonTooOld` or not be found. Add the folder back at the end of your profile:
+Every pane puts the matching `workroom` first on its `PATH`. If your dotfiles reset `PATH`, or put another `workroom` ahead of it, a command can fail with `DaemonTooOld` or not be found. [Variables your terminals receive](../reference/environment-variables.md#variables-your-terminals-receive) has the line that puts it back, and the one that keeps your own order.
 
-```sh
-[ -n "$WORKROOM_BIN_DIR" ] && export PATH="$WORKROOM_BIN_DIR:$PATH"
-```
-
-To keep your own `PATH` order instead, for example so that a `workroom` you build yourself comes first, unset the variable in a startup file:
-
-```sh
-unset WORKROOM_BIN_DIR
-```
-
-In fish, use `set -e WORKROOM_BIN_DIR` in `config.fish`. You can always run the matching one directly, whether or not the variable is set, as `"$WORKROOM_DAEMON.bin/path/workroom"`: the bin folder sits beside the daemon's socket. See [Environment variables](../reference/environment-variables.md#variables-your-terminals-receive) for `WORKROOM_PANE`, `WORKROOM_DAEMON` and how Workroom keeps the folder first.
+You can always run the matching one directly, as `"$WORKROOM_DAEMON.bin/path/workroom"`: the bin folder sits beside the daemon's socket.
 
 ## What a coding agent leaves to you
 

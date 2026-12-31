@@ -70,6 +70,8 @@ Set them in front of `sh`, so the installer sees them:
 curl -fsSL https://raw.githubusercontent.com/joelmoss/workroom/master/install.sh | WORKROOM_CHANNEL=pre sh
 ```
 
+To make your first workroom with it, see [Use the CLI on its own](use-the-cli-on-its-own.md).
+
 A CLI installed this way updates itself with [`workroom update`](../cli/workroom-update.md). See
 [Updates and channels](../app/updates-and-channels.md).
 

@@ -20,7 +20,7 @@ You can edit and save the file in its tab. A path such as `main.swift:42:7` take
 | The path is | What opens |
 | --- | --- |
 | A file in a workroom's folder | A file tab in that workroom, or the tab it is already open in |
-| Any other file on the same machine | A file tab in the terminal's own workroom. See [Files outside the workroom](inspector.md#files-outside-the-workroom) |
+| Any other file on the same machine | A file tab in the terminal's own workroom. See [Files outside the workroom](file-tabs.md#files-outside-the-workroom) |
 | A supported image | An [image tab](#view-an-image) |
 | An image, audio, video, PDF or font that Workroom can't show, such as one over 8 MB | Its default app |
 | Any other file Workroom can't show | Finder, so a click never runs a program, an installer or a script |

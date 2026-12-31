@@ -4,6 +4,8 @@
       page: get-started/install
     - title: Your first workroom
       page: get-started/your-first-workroom
+    - title: Use the CLI on its own
+      page: get-started/use-the-cli-on-its-own
 
 - title: Learn
   pages:
@@ -63,6 +65,10 @@
       page: app/splits-and-windows
     - title: Inspector
       page: app/inspector
+    - title: File tabs
+      page: app/file-tabs
+    - title: Find files and text
+      page: app/find-files-and-text
     - title: Details and ports
       page: app/details-and-ports
     - title: Notifications
@@ -73,6 +79,8 @@
       page: app/agents-view
     - title: Settings
       page: app/settings
+    - title: Themes
+      page: app/themes
     - title: Updates and channels
       page: app/updates-and-channels
 

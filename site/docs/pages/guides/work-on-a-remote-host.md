@@ -26,13 +26,8 @@ A remote workroom clones your project from GitHub, so:
 
 1. Make sure the project's `origin` is on github.com.
 2. Push the branch new workrooms start from. Only what is on `origin` reaches the host.
-3. If your setup script reads `WORKROOM_ROOT_PATH`, guard it. There is no root checkout on a host:
-
-   ```sh
-   if [ -n "${WORKROOM_ROOT_PATH:-}" ]; then
-     cp "$WORKROOM_ROOT_PATH/.env" .env
-   fi
-   ```
+3. If your setup script reads `WORKROOM_ROOT_PATH`,
+   [guard it](../reference/environment-variables.md#on-a-remote-host). There is no root checkout on a host.
 
 4. List gitignored files the workroom needs, such as `.env`, in `.worktreeinclude`. Workroom copies them
    to the host for you. See [Prepare a project](prepare-a-project.md#copy-gitignored-files-into-new-workrooms).
