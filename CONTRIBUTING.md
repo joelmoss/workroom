@@ -260,8 +260,10 @@ it records the commit. Push, then run `make pre-push-status` to report it as the
 status. Add the `full-ci` label to run the hosted macOS jobs on a PR as well. PRs from forks always
 get the hosted jobs and need no status.
 
+If the branch is behind `origin/master`, it stops before running anything: rebase, then run it again.
+
 `make pre-push PRE_PUSH_FULL=1` runs all local gates, including Release packaging. You also get
-the full run if the diff is empty, the branch is behind, the fetch fails or a path is unknown.
+the full run if the diff is empty, the fetch fails or a path is unknown.
 For a daemon change the default checks Debug packaging. Changes to the packaging scripts themselves
 run both Debug and Release checks.
 

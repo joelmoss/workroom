@@ -141,7 +141,7 @@ def main(make, merges):
     print("pre-push: every gate passed")
     # Agents and editors keep working while the gates run, so look again.
     if os.environ.get("PRE_PUSH_RECORD") == "0":
-        print("pre-push: pass not recorded: the branch is behind origin/master or the fetch failed")
+        print("pre-push: pass not recorded: couldn't fetch origin/master")
     elif head is None or clean_head() != head:
         print("pre-push: pass not recorded: the checkout had uncommitted changes or HEAD moved")
     else:

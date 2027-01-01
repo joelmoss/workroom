@@ -106,6 +106,47 @@ class PrePushTests(unittest.TestCase):
                              {"old.swift", "new.swift", "note with spaces"})
 
 
+class BehindMasterTests(unittest.TestCase):
+    """The Makefile's own checks, with a git that says how far behind the branch is and a python3
+    that records the run it would start."""
+
+    def pre_push(self, behind="0", fetch="0", **env):
+        with tempfile.TemporaryDirectory() as tmp:
+            started = Path(tmp, "started")
+            for name, body in (
+                ("git", f'case "$*" in "fetch "*) exit {fetch} ;; *HEAD..origin/master*) '
+                        f'echo {behind} ;; *) echo 0 ;; esac'),
+                ("python3", f'echo "$PRE_PUSH_FULL $PRE_PUSH_RECORD $*" >> "{started}"'),
+            ):
+                tool = Path(tmp, name)
+                tool.write_text(f"#!/bin/sh\n{body}\n")
+                tool.chmod(0o755)
+            inherited = {key: value for key, value in os.environ.items()
+                         if key not in INHERITED and not key.startswith("PRE_PUSH_")}
+            result = subprocess.run(
+                ["make", "--no-print-directory", "-C", str(ROOT), "pre-push"], text=True,
+                capture_output=True,
+                env={**inherited, "PATH": f"{tmp}:{os.environ['PATH']}", **env})
+            return result, started.read_text() if started.exists() else ""
+
+    def test_a_branch_behind_master_stops_before_any_gate(self):
+        for env in ({}, {"PRE_PUSH_FULL": "1"}):
+            with self.subTest(env=env):
+                result, started = self.pre_push(behind="3", **env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("3 commit(s) behind origin/master", result.stdout)
+                self.assertIn("git rebase origin/master", result.stdout)
+                self.assertEqual(started, "")
+
+    def test_an_up_to_date_branch_runs_and_offline_runs_everything_unrecorded(self):
+        for fetch, flags in (("0", "0 1 "), ("1", "1 0 ")):
+            with self.subTest(fetch=fetch):
+                result, started = self.pre_push(fetch=fetch)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue(started.startswith(flags), started)
+                self.assertIn("scripts/ci/pre_push.py", started)
+
+
 class RecordedPassTests(unittest.TestCase):
     """Runs the script itself in a throwaway repository, with recording make and gh tools."""
 
@@ -159,7 +200,7 @@ class RecordedPassTests(unittest.TestCase):
         self.assertFalse(self.calls.exists())
 
     def test_a_pass_that_does_not_describe_the_commit_is_not_recorded(self):
-        for name, env in (("behind or fetch failed", {"PRE_PUSH_RECORD": "0"}),
+        for name, env in (("fetch failed", {"PRE_PUSH_RECORD": "0"}),
                           ("HEAD moved", {"ON_MAKE": "git -c user.name=t -c user.email=t@example.org "
                                           "-c commit.gpgsign=false commit -q --allow-empty -m moved"}),
                           ("edited during the run", {"ON_MAKE": "touch untracked"})):
