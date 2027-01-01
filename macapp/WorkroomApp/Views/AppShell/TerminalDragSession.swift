@@ -296,11 +296,17 @@ final class TerminalDragSession {
     return store.terminalDrop(source, on: hit.zone) == nil
   }
 
-  /// Whether `screenPoint` is over the title bar's flat tabs, which take any terminal of this
-  /// window's: one that does nothing there has its tab in that place already, and isn't refused.
-  func isOverFlatTabs(at screenPoint: CGPoint) -> Bool {
-    guard case .flatTabGap = zone(at: screenPoint) else { return false }
-    return true
+  /// Whether a drag that does nothing at `screenPoint` is over where its terminal already is, rather
+  /// than refused: the flat tabs, which take any terminal of this window's; its own container's tab
+  /// or row; or, for a standalone terminal, the space beside its own title-bar tab.
+  func isOverOwnPlace(at screenPoint: CGPoint) -> Bool {
+    guard case .terminal(_, let owner) = source else { return false }
+    return switch zone(at: screenPoint) {
+    case .flatTabGap: true
+    case .target(let sid): sid == owner
+    case .titleBarGap: owner.isStandaloneTerminal
+    default: false
+    }
   }
 
   private func hitZone(at screenPoint: CGPoint)

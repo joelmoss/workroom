@@ -419,11 +419,19 @@ extension AppStore {
     return await FolderPresence.existing(paths, timeout: reattachStatTimeout, stat: reattachStat)
   }
 
+  /// `id`'s held-back session, about to be restored. The flat tabs' order is written down first, with
+  /// the places its tabs then take (`FlatTabOrder.resolveSaved`).
+  func takeDeferredSession(for id: TerminalTarget.ID) -> TargetSession? {
+    guard deferredTargetSessions[id] != nil else { return nil }
+    commitFlatTabOrder()
+    return deferredTargetSessions.removeValue(forKey: id)
+  }
+
   /// Restores `target`'s held-back session (`deferredTargetSessions`) once its workroom is
   /// reachable, before its first pane would open fresh.
   func restoreDeferredSession(for target: TerminalTarget) {
     guard target.remoteHost != nil, terminals.tabCount(forTargetID: target.id) == 0,
-      let saved = deferredTargetSessions.removeValue(forKey: target.id)
+      let saved = takeDeferredSession(for: target.id)
     else { return }
     restoreTabs(saved, for: target)
     // `restore` focuses without notifying, so nothing else tells the inspector there are tabs.

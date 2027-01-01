@@ -1177,9 +1177,8 @@ final class AppStore: ObservableObject {
   /// `.remoteCloseFailed` arrives later, from the remote close's own task.
   private func handleTerminalEvent(_ event: TerminalPanes.Event) {
     switch event {
-    case .tabSplit(let new, let old, let edge):
-      self.placeFlatTab(
-        .tab(new), beside: .tab(old), after: edge == .right || edge == .bottom)
+    case .tabOpened(let new, let old, let after):
+      self.placeFlatTab(.tab(new), beside: .tab(old), after: after)
     case .tabReplaced(let old, let new):
       self.flatTabOrder.replace(.tab(old), with: .tab(new))
     // A window holds one Agents tab (#754): the one that just moved in is kept.

@@ -162,7 +162,7 @@ extension AppStore {
     hostLayouts.hosts[targetID] = (host, workroom)
     // The pane can ask the host before the saved session is restored, which then holds this Mac's
     // copy here rather than ask again: without it, a host that keeps no layouts opens a fresh pane.
-    let held = deferredTargetSessions.removeValue(forKey: targetID) ?? captured
+    let held = takeDeferredSession(for: targetID) ?? captured
     var session = held
     // What is restored is what the host holds: once it is on screen, that is what `written` is,
     // since a restore mints new tab keys and an earlier encoding would never match a capture.

@@ -128,6 +128,8 @@ extension AppStore {
         ? .standalone(tab, of: owner) : nil
     }
     if case .flatTabGap(let before) = zone {
+      // With the title bar's tabs hidden there is no place to show, so a drop there does nothing.
+      guard !flatTabFrames.isEmpty else { return nil }
       let order = flatTabs().map(\.slot)
       guard let index = order.firstIndex(of: .tab(tab)) else { return nil }
       let next = index + 1 < order.count ? order[index + 1] : nil
@@ -246,7 +248,7 @@ extension AppStore {
       placeTitleBarTab(id, before: before)
       return true
     case .flatTab(let tab, let before):
-      moveFlatTab(.tab(tab), before: before)
+      placeFlatTab(.tab(tab), beside: before)
       return true
     case .takeIn(let standalone, let group):
       return await dropRow(.standalone(standalone), onto: group)

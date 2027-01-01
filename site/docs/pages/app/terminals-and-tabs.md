@@ -45,7 +45,7 @@ In one row, each tab has its program's icon and two lines: its project and workr
 
 - **Order.** Drag a tab anywhere in the row, between another workroom's tabs too. Only its place changes: it stays in its own workroom or group, and dropping one tab on another never groups them. Each window keeps its order after a quit.
 - **New tabs.** A new terminal opens after the last of its workroom's tabs, as the sidebar lists them, and a workroom's first at the end of the row. A split's new pane, or a file you open from a terminal, opens beside that terminal.
-- **The sidebar.** Moving a tab also reorders the sidebar's **Open Tabs** view, where a workroom's terminals stay together. Reordering the sidebar leaves the title bar as it is, unless the sidebar is grouped by **None**, which lists the tabs in the title bar's order.
+- **The sidebar.** The sidebar's **Open Tabs** view keeps an order of its own, where a workroom's terminals stay together. Reordering either one leaves the other as it is, unless the sidebar is grouped by **None**, which lists the tabs in the title bar's order.
 - **Move to another workroom.** Use **Move to…** or the sidebar. See [Move a terminal in one row](standalone-terminals.md#move-a-terminal-in-one-row).
 - **Split.** Drag a tab into the panes to split them, or out of the window to give it a window of its own. See [Splits with every tab in one row](splits-and-windows.md#splits-with-every-tab-in-one-row).
 - **Shortcuts.** <kbd>⌘1</kbd> to <kbd>⌘9</kbd>, <kbd>⌥⌘→</kbd>, <kbd>⌥⌘←</kbd> and <kbd>⌃Tab</kbd> go through every tab in the window. <kbd>⌥⌘1</kbd> to <kbd>⌥⌘9</kbd> go to a workroom, counted in the order the sidebar lists workrooms when grouped by **Workroom**.

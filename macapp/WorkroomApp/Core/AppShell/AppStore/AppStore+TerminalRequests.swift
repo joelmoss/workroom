@@ -38,7 +38,7 @@ extension AppStore: TerminalRequestHolder {
       else { return unplaced() }
       if now.id.isStandaloneTerminal {
         return await self.openRequestedStandalone(
-          session, label: label, beside: now.id, on: edge, unplaced: unplaced)
+          session, label: label, from: caller, beside: now.id, on: edge, unplaced: unplaced)
       }
       // Tagged with the caller's target as it was asked; with where it opens, if that moved.
       if now.sessionWorkroomKey != target.sessionWorkroomKey {
@@ -51,16 +51,16 @@ extension AppStore: TerminalRequestHolder {
     }
   }
 
-  /// Shows `session` as a standalone terminal of its own, listed after `caller`; with `edge`, on
-  /// that side of it in a split of the window, when there is room. The selection stays where it is,
-  /// so the agent that asked keeps the user's keyboard.
+  /// Shows `session` as a standalone terminal of its own, listed after `caller`, whose tab is
+  /// `callerTab`; with `edge`, on that side of it in a split of the window, when there is room. The
+  /// selection stays where it is, so the agent that asked keeps the user's keyboard.
   ///
   /// Its session was made with the caller's tag, so it is tagged with its own first, which a quit
   /// brings it back by. One the daemon won't retag is `unplaced`: shown, it would still count as the
   /// caller's, and could be ended as an orphan once the caller closed.
   private func openRequestedStandalone(
-    _ session: UUID, label: String?, beside caller: TargetID, on edge: PaneEdge?,
-    unplaced: () -> Void
+    _ session: UUID, label: String?, from callerTab: TerminalTab.ID, beside caller: TargetID,
+    on edge: PaneEdge?, unplaced: () -> Void
   ) async {
     let new = UUID()
     guard
@@ -74,10 +74,13 @@ extension AppStore: TerminalRequestHolder {
       return unplaced()
     }
     openRequestedPane(session, label: label, in: target, beside: nil, on: nil)
-    if let edge {
+    if let edge,
       insertWorkroomSplit(
         sid, beside: anchor, edge: edge, destinationRect: workroomPaneRect(for: anchor),
-        focus: false)
+        focus: false),
+      let tab = terminals.tabs(for: target).first
+    {
+      placeFlatTab(.tab(tab.id), beside: .tab(callerTab), after: !edge.placesDroppedFirst)
     }
     markSessionDirty()
   }

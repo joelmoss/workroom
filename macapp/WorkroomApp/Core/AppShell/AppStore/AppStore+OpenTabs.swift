@@ -186,6 +186,34 @@ extension AppStore {
     return true
   }
 
+  /// Move `sid`'s row in the Open Tabs view past the one above or below it, as a drag of it would:
+  /// VoiceOver's Move Up and Move Down. A workroom under its project's heading stays there, its root
+  /// first; any other row passes a whole project.
+  func stepOpenRow(_ sid: SidebarID, forward: Bool, grouping: OpenTabsGrouping? = nil) {
+    let layout = openTabsLayout(grouping: grouping)
+    if layout.isFlat {
+      if let slot = flatTabSlot(of: .workroom(sid)) { stepFlatTab(slot, forward: forward) }
+      return
+    }
+    guard let at = layout.groups.firstIndex(where: { $0.rows.contains { $0.sid == sid } })
+    else { return }
+    let step = forward ? 1 : -1
+    if case .project(_, let rows) = layout.groups[at] {
+      let siblings = rows.map(\.sid).filter { if case .root = $0 { false } else { true } }
+      guard let index = siblings.firstIndex(of: sid), siblings.indices.contains(index + step)
+      else { return }
+      let other = siblings[index + step]
+      moveWorkroomTabs(forward ? [other, sid] : [sid, other], to: .inTheirSlots)
+      return
+    }
+    guard layout.groups.indices.contains(at + step) else { return }
+    // A project is listed where the first of its workrooms is in the title bar.
+    let passed = Set(layout.groups[at + step].rows.map(\.sid))
+    guard let first = displayedWorkroomTargets().map(\.sid).first(where: passed.contains)
+    else { return }
+    moveWorkroomTabs([sid], to: forward ? .after(first) : .before(first))
+  }
+
   /// Move workroom tabs `sids` together, in their title-bar order, to `place` in the title bar, as
   /// a grouped Open list's reorder does (`OpenRowReflow.titleBarMove`); `.inTheirSlots` puts them,
   /// in `sids`' order, in the slots they hold. Returns whether the order changed.
