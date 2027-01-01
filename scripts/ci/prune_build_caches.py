@@ -170,11 +170,13 @@ def cargo_profiles(target):
 
 
 def own_packages(workspace):
-    """The names of the packages in a Cargo workspace's `crates`."""
+    """The names of the packages in a Cargo workspace's `crates`. One whose manifest isn't a regular
+    file there is left out, so its units keep the longer limit."""
     names = set()
-    for manifest in workspace.glob("crates/*/Cargo.toml"):
+    for crate in folders(workspace / "crates"):
         with contextlib.suppress(OSError):
-            names.update(PACKAGE.findall(manifest.read_text(encoding="utf-8", errors="replace")))
+            with open(open_regular(crate / "Cargo.toml"), encoding="utf-8", errors="replace") as file:
+                names.update(PACKAGE.findall(file.read()))
     return names
 
 
