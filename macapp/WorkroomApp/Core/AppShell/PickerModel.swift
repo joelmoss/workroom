@@ -5,23 +5,15 @@ import Foundation
 /// SwiftUI — so every branch runs headless. The view owns the `query` / `highlight` `@State`; this
 /// just computes. Mirrors `EdgeRevealReducer` / `TabStripMath.swift`.
 ///
-///   type ──► filtered(items, query, key:)  → the visible rows
-///   ↑/↓  ──► move(highlight, by:, count:)   → clamped index, NO side effects
-///   ⏎    ──► selection(filtered, highlight) → the row to act on, or nil (empty / out-of-range guard)
+///   type ──► fuzzyFiltered(items, query, key:) → the visible rows
+///   ↑/↓  ──► move(highlight, by:, count:)      → clamped index, NO side effects
+///   ⏎    ──► selection(filtered, highlight)    → the row to act on, or nil (empty / out of range)
 ///
 /// `key` projects each item to the string the query matches against, so the same logic serves a
 /// list of `Project` (match on `displayName`) or `OpenTarget` (match on title + project name).
 enum PickerModel {
-  /// Items whose `key` contains `query` (case-insensitive, whitespace-trimmed). An empty query
-  /// returns every item in the original order.
-  static func filtered<T>(_ items: [T], query: String, key: (T) -> String) -> [T] {
-    let q = query.trimmingCharacters(in: .whitespaces)
-    guard !q.isEmpty else { return items }
-    return items.filter { key($0).localizedCaseInsensitiveContains(q) }
-  }
-
-  /// Fuzzy, multi-token variant of `filtered`. `query` is split on whitespace into tokens; an item
-  /// matches only when **every** token is a case-insensitive *subsequence* of its `key` (tokens are
+  /// Fuzzy, multi-token filter. `query` is split on whitespace into tokens; an item matches
+  /// only when **every** token is a case-insensitive *subsequence* of its `key` (tokens are
   /// AND-ed; their order relative to each other doesn't matter, but a token's own characters must
   /// appear in order). An empty / whitespace-only query returns everything, in original order.
   ///
@@ -57,7 +49,7 @@ enum PickerModel {
 
   /// Clamp `index` into a list of `count` items. Returns 0 for an empty list so callers always have a
   /// safe value; the `selection` guard still prevents acting on an empty list.
-  static func clamped(_ index: Int, count: Int) -> Int {
+  private static func clamped(_ index: Int, count: Int) -> Int {
     guard count > 0 else { return 0 }
     return min(max(index, 0), count - 1)
   }

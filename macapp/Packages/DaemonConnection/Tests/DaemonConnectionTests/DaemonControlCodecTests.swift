@@ -18,23 +18,6 @@ final class DaemonControlCodecTests: XCTestCase {
     0x5A, 0x1E, 0x0F, 0x7E, 0x0D, 0x6C, 0x4C, 0x9F, 0x9C, 0x3E, 0x2B, 0x7F, 0x1D, 0x0A, 0x8E, 0x11,
   ]
 
-  // MARK: - What both clients sent before the shared codec
-
-  func testTheLocalClientsListRequestIsTheseBytes() {
-    let frame = SessionFrame(kind: .list).encoded()
-    XCTAssertEqual(frame, [0x21, 0, 0, 0, 0])
-    XCTAssertEqual(
-      Legacy.localEnvelope(service: 0, stream: 0, payload: frame),
-      [0x00, 0, 0, 0, 0, 0, 0, 0, 5, 0x21, 0, 0, 0, 0])
-  }
-
-  func testTheRemoteClientsListRequestIsTheseBytes() {
-    let frame = Data(SessionFrame(kind: .list).encoded())
-    XCTAssertEqual(
-      [UInt8](Legacy.remoteEnvelope(service: 0, stream: 7, payload: frame)),
-      [0x00, 0, 0, 0, 7, 0, 0, 0, 5, 0x21, 0, 0, 0, 0])
-  }
-
   func testAKillIsTheKindTheLengthAndTheSession() throws {
     let identifier = try XCTUnwrap(SessionIdentifier(uuidString: session.uuidString))
     XCTAssertEqual(
@@ -42,18 +25,7 @@ final class DaemonControlCodecTests: XCTestCase {
       [0x23, 0, 0, 0, 16] + sessionBytes)
   }
 
-  func testBothEncodersAgreeOnEveryServiceAndStream() {
-    let payload: [UInt8] = Array("{\"version\":1}".utf8)
-    for service in UInt8(0)...7 {
-      for stream: UInt32 in [0, 1, 0xFF, 0x0102_0304, 0xDEAD_BEEF, .max] {
-        XCTAssertEqual(
-          Legacy.localEnvelope(service: service, stream: stream, payload: payload),
-          [UInt8](Legacy.remoteEnvelope(service: service, stream: stream, payload: Data(payload))))
-      }
-    }
-  }
-
-  // MARK: - The shared codec sends exactly that
+  // MARK: - The shared codec sends what both clients sent before it
 
   func testTheCodecsEnvelopeIsByteIdenticalToBothFormerEncoders() throws {
     let payloads: [[UInt8]] = [

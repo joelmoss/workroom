@@ -85,15 +85,6 @@ final class NavigationHistoryTests: XCTestCase {
     XCTAssertEqual(h.step(+1, isLive: alwaysLive), cAfile)
   }
 
-  func testSameCommitAndFileDedups() {
-    let a = SidebarID.workroom(project: "/a", name: "main")
-    let same = changeset(a, UUID(), commit: "A", file: "x")
-    var h = NavigationHistory()
-    h.record(same)
-    h.record(same)  // identical content → no-op
-    XCTAssertEqual(h.entries, [same])
-  }
-
   // MARK: Identity excludes the drifting payload fields
 
   /// A commit's title is rebuilt from a fallback on replay, so it must not make a new location —

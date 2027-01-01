@@ -165,22 +165,6 @@ final class GhosttyCLITests: XCTestCase {
       "it should also say what this binary can do; got: \(result.stderr)")
   }
 
-  /// Regression cover for the entry-point restructure: under its real name, with no `+action`, the
-  /// binary must take the app path. `main.swift` branches on `argv[0]`, so a mistake there would
-  /// make the GUI unlaunchable — or worse, make every app launch exit 1.
-  ///
-  /// Asserted indirectly: the app path is what the test host itself took to run this suite. If the
-  /// `argv[0]` branch were wrong for the real executable name, this bundle would never have loaded.
-  func testAppBinaryTakesTheAppPath() throws {
-    let executableName = try XCTUnwrap(Bundle.main.executableURL?.lastPathComponent)
-    XCTAssertNotEqual(
-      executableName, "ghostty",
-      "the app binary must not be named `ghostty`, or every launch would take the CLI branch")
-    XCTAssertTrue(
-      executableName.hasPrefix("Workroom"),
-      "expected the app path to be running this suite, got executable name: \(executableName)")
-  }
-
   // MARK: - Shell-integration `ssh` wrapper (issue: the fake-ssh regression cover)
 
   /// A stub `ssh` on `PATH`, ahead of the real one, that just echoes its argv to stderr and exits

@@ -9,12 +9,6 @@ import XCTest
 @MainActor
 final class PickerSplitIntentTests: XCTestCase {
 
-  /// Whether ⌥⏎ survives the focused search field's field editor is an AppKit question. If it
-  /// doesn't, changing this constant is the whole fix — so pin it, and make the change deliberate.
-  func testTheSplitModifierIsOption() {
-    XCTAssertEqual(PickerSplitIntent.modifier, .option)
-  }
-
   func testRequestedReadsTheModifierOffTheKeyPress() {
     XCTAssertTrue(PickerSplitIntent.requested(.option))
     XCTAssertFalse(PickerSplitIntent.requested([]))

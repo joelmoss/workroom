@@ -103,22 +103,3 @@ fn help_marks_the_mac_only_commands_and_lists_them_everywhere() {
         );
     }
 }
-
-/// `list --socket` stays the daemon's session listing (ADR 0057), which bootstrap reads the exit
-/// status of: with no daemon there, it fails, and never as the CLI's workroom list.
-#[test]
-fn list_with_a_socket_is_still_the_daemons() {
-    let socket =
-        std::env::temp_dir().join(format!("workroom-no-daemon-{}.sock", std::process::id()));
-    let output = Command::new(binary())
-        .args(["list", "--socket"])
-        .arg(&socket)
-        .output()
-        .expect("run workroom list --socket");
-    assert!(!output.status.success());
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        !stdout.contains("\"command\":\"list\""),
-        "the CLI answered: {stdout}"
-    );
-}

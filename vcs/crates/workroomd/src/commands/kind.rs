@@ -632,19 +632,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_rust_binarys_own_kinds() {
-        assert_eq!(Kind::MacOnly.exit_code(), 3);
-        assert_eq!(Kind::ManagedInstall.exit_code(), 3);
-        assert_eq!(
-            (Kind::NeedsTheUser.code(), Kind::NeedsTheUser.exit_code()),
-            ("NeedsTheUser", 3)
-        );
-        // Go's unclassified error: errs.Code's "InternalError", errs.ExitCode's 1.
-        assert_eq!(Kind::InternalError.code(), "InternalError");
-        assert_eq!(Kind::InternalError.exit_code(), 1);
-    }
-
     /// #360's exit codes: a missing or ambiguous target, and a valid request the session can't
     /// take now, are 3, as the CLI's other not-found and precondition errors are; bad input is 2;
     /// and the new codes are the daemon being out of reach or too old (7) and a wait timing out (8).

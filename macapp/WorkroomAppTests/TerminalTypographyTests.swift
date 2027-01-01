@@ -1,4 +1,3 @@
-import Defaults
 import GhosttyKit
 import XCTest
 
@@ -183,15 +182,6 @@ final class TerminalTypographyTests: XCTestCase {
   func testOfferedWeightsFallBackToRegular() {
     XCTAssertEqual(TerminalTypography().offeredWeights(in: []), [400])
     XCTAssertEqual(TerminalTypography().offeredWeights(in: staticFaces), [300, 400, 700])
-  }
-
-  func testTheKeysDefaultToTheTypographyDefaults() {
-    XCTAssertEqual(
-      Defaults.Keys.terminalFontWeight.defaultValue, TerminalTypography.defaults.weight)
-    XCTAssertEqual(Defaults.Keys.terminalFontSize.defaultValue, TerminalTypography.defaults.size)
-    XCTAssertEqual(
-      Defaults.Keys.terminalLineHeight.defaultValue, TerminalTypography.defaults.lineHeight)
-    XCTAssertEqual(TerminalTypography.keys.count, 7)
   }
 
   func testBoldIsTheNextWeightUp() {

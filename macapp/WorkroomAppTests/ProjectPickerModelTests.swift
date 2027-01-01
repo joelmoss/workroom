@@ -28,60 +28,17 @@ final class ProjectPickerModelTests: XCTestCase {
     XCTAssertEqual(ProjectPickerModel.filtered(projects, query: "   ").count, 3)
   }
 
-  func testPartialMatch() {
-    let result = ProjectPickerModel.filtered(projects, query: " char")
-    XCTAssertEqual(result.map(\.displayName), ["charlie"])
-  }
-
-  func testCaseInsensitiveMatch() {
-    // "bravo" lower-cases the project's "Bravo" displayName.
-    XCTAssertEqual(
-      ProjectPickerModel.filtered(projects, query: "bravo").map(\.displayName), ["Bravo"])
-  }
-
-  func testQueryIsTrimmed() {
-    XCTAssertEqual(
-      ProjectPickerModel.filtered(projects, query: "  alpha  ").map(\.displayName), ["alpha"])
-  }
-
   func testMatchesDisplayNameNotFullPath() {
     // "code" is a parent-dir segment, not part of any displayName ("alpha"/"Bravo") — so no match.
     XCTAssertTrue(ProjectPickerModel.filtered(projects, query: "code").isEmpty)
   }
 
-  func testNoMatchReturnsEmpty() {
-    XCTAssertTrue(ProjectPickerModel.filtered(projects, query: "zzz").isEmpty)
-  }
-
-  // MARK: fuzzy + multi-token (issue #94 follow-up)
-
+  /// The one check that this picker matches fuzzily (issue #94 follow-up): the matcher's own cases
+  /// are in `OpenPickerModelTests`.
   func testFuzzySubsequenceMatch() {
     // "aph" is a subsequence of "alpha" (a·l·p·h·a) but of neither "Bravo" nor "charlie".
     XCTAssertEqual(
       ProjectPickerModel.filtered(projects, query: "aph").map(\.displayName), ["alpha"])
-  }
-
-  func testFuzzyMultiTokenAllMustMatch() {
-    XCTAssertTrue(ProjectPickerModel.filtered(projects, query: "alpha zzz").isEmpty)
-  }
-
-  // MARK: clamped
-
-  func testClampedWithinRange() {
-    XCTAssertEqual(ProjectPickerModel.clamped(1, count: 3), 1)
-  }
-
-  func testClampedBelowZero() {
-    XCTAssertEqual(ProjectPickerModel.clamped(-5, count: 3), 0)
-  }
-
-  func testClampedAboveMax() {
-    XCTAssertEqual(ProjectPickerModel.clamped(99, count: 3), 2)
-  }
-
-  func testClampedEmptyListIsZero() {
-    XCTAssertEqual(ProjectPickerModel.clamped(0, count: 0), 0)
-    XCTAssertEqual(ProjectPickerModel.clamped(5, count: 0), 0)
   }
 
   // MARK: move

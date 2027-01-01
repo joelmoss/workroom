@@ -18,11 +18,6 @@ enum ProjectPickerModel {
     PickerModel.fuzzyFiltered(projects, query: query) { $0.displayName }
   }
 
-  /// Clamp `index` into a list of `count` items. Returns 0 for an empty list.
-  static func clamped(_ index: Int, count: Int) -> Int {
-    PickerModel.clamped(index, count: count)
-  }
-
   /// Move `highlight` by `delta`, clamped to `[0, count-1]`. No side effects.
   static func move(highlight: Int, by delta: Int, count: Int) -> Int {
     PickerModel.move(highlight: highlight, by: delta, count: count)

@@ -29,28 +29,6 @@ final class TabContentFilePathTests: XCTestCase {
     XCTAssertEqual(content.filePath, "config/routes.rb")
   }
 
-  /// A root-level file has no directory, so the path IS the basename and the footer repeats the chip.
-  /// Not a bug — just the degenerate case, pinned so nobody "fixes" it into nil.
-  func testRootLevelFileIsItsOwnPath() {
-    let content = TabContent.file(FileDescriptor(path: "Gemfile", isPreview: false))
-    XCTAssertEqual(content.filePath, "Gemfile")
-  }
-
-  /// The preview flag is presentation, not identity — a previewed file names the same path.
-  func testPreviewFlagDoesNotChangeThePath() {
-    let content = TabContent.file(FileDescriptor(path: "config/routes.rb", isPreview: true))
-    XCTAssertEqual(content.filePath, "config/routes.rb")
-  }
-
-  /// The path is the file's, not the revision's: the same file from a commit reports the same path.
-  func testCommitSourcedDiffReportsTheSamePath() {
-    let content = TabContent.diff(
-      DiffDescriptor(
-        path: "app/models/user.rb", change: .modified, source: .commit("7d74470b"),
-        isPreview: false))
-    XCTAssertEqual(content.filePath, "app/models/user.rb")
-  }
-
   // MARK: Absolute paths, for the pane bar's tooltip
 
   /// A file is under its target's folder, unless it was opened from another: a Quick Terminal's

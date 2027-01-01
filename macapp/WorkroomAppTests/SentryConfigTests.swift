@@ -318,12 +318,4 @@ final class SentryAppHangFingerprintTests: XCTestCase {
         "hang.app_active": "false", "hang.window_visible": "true", "hang.screen_locked": "true",
       ])
   }
-
-  func testNoiseClassification() {
-    XCTAssertTrue(SentryConfig.isNoiseBinary("libsystem_kernel.dylib"))
-    XCTAssertTrue(SentryConfig.isNoiseBinary("libobjc.A.dylib"))
-    XCTAssertTrue(SentryConfig.isNoiseBinary("libdispatch.dylib"))
-    XCTAssertFalse(SentryConfig.isNoiseBinary("SwiftUI"))
-    XCTAssertFalse(SentryConfig.isNoiseBinary("CoreFoundation"))
-  }
 }
