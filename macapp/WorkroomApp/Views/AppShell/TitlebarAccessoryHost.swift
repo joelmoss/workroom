@@ -6,32 +6,25 @@ import SwiftUI
 /// collapses into an overflow `»`, so the tabs (a horizontal `ScrollView`) simply scroll when space is
 /// tight and the controls stay put.
 ///
-/// The bar may be taller than the system's title bar (`height`). AppKit clamps a `.left` accessory to
-/// the traffic lights' own row, and a toolbar, which would make that row taller, is ruled out
-/// (`WindowBackgroundThemer`). So an empty `.bottom` accessory grows the title bar under that row, and
-/// the bar is a subview of the title bar's view, over both. AppKit keeps the traffic lights in its
-/// own row, so the bar moves them to the line its content is on (`TitlebarBarView.layout`).
+/// The bar may be taller than the system's title bar (`WorkroomTitlebar.height`). AppKit clamps a
+/// `.left` accessory to the traffic lights' own row, and a toolbar, which would make that row taller,
+/// is ruled out (`WindowBackgroundThemer`). So an empty `.bottom` accessory grows the title bar under
+/// that row, and the bar is a subview of the title bar's view, over both. AppKit keeps the traffic
+/// lights in its own row, so the bar moves them to the line its content is on
+/// (`TitlebarBarView.layout`).
 ///
 /// We keep a single `NSHostingController` and refresh its `rootView` each SwiftUI update so
 /// environment/bindings stay live; it is installed once per window. The hosted tree is a SwiftUI root
 /// of its own, so the theme is injected here, and the window's Glass appearance forwarded.
 struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
-  /// The bar's height. The system's own is the least it can be.
-  private let height: CGFloat
-  /// The room at the bar's top that its content isn't centred in.
-  private let topInset: CGFloat
   private let content: Content
 
-  init(height: CGFloat, topInset: CGFloat, @ViewBuilder content: () -> Content) {
-    self.height = height
-    self.topInset = topInset
+  init(@ViewBuilder content: () -> Content) {
     self.content = content()
   }
 
   func makeNSView(context: Context) -> NSView {
     let probe = NSView(frame: .zero)
-    context.coordinator.height = height
-    context.coordinator.topInset = topInset
     context.coordinator.hosting.rootView = content.hostedRoot(
       glass: context.environment.glassAppearance)
     DispatchQueue.main.async { [weak probe] in context.coordinator.install(on: probe?.window) }
@@ -42,7 +35,6 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
     context.coordinator.hosting.rootView = content.hostedRoot(
       glass: context.environment.glassAppearance)
     context.coordinator.install(on: nsView.window)
-    context.coordinator.setHeight(height, topInset: topInset)
     // Re-assert transparency: NSHostingController resets its view's backing to opaque when the content
     // re-renders (e.g. adding a workroom tab), which brought back the solid block. Reapply each update.
     context.coordinator.applyTransparency()
@@ -52,8 +44,6 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
 
   @MainActor final class Coordinator {
     let hosting = NSHostingController(rootView: AnyView(EmptyView()))
-    var height = WorkroomTitlebar.systemHeight
-    var topInset: CGFloat = 0
     private let bar = TitlebarBarView()
     /// The empty accessory that makes the title bar taller than the system's.
     private let spacer = NSTitlebarAccessoryViewController()
@@ -105,13 +95,6 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
       updateFrame()
     }
 
-    func setHeight(_ height: CGFloat, topInset: CGFloat) {
-      guard height != self.height || topInset != self.topInset else { return }
-      self.height = height
-      self.topInset = topInset
-      updateFrame()
-    }
-
     /// Make the hosting view transparent so the window's panel bg shows through (matches the strip
     /// behind the traffic lights); an opaque hosting view otherwise paints a solid block that
     /// mismatches the titlebar. NSHostingController re-asserts an opaque backing whenever its content
@@ -124,14 +107,15 @@ struct TitlebarAccessoryHost<Content: View>: NSViewRepresentable {
     /// Give the title bar its height, and fill it to the right of the traffic lights. Idempotent.
     private func updateFrame() {
       guard installed, let window, let titlebar = window.titlebarView else { return }
-      let extra = max(0, height - WorkroomTitlebar.systemHeight)
+      let height = WorkroomTitlebar.height
+      let extra = height - WorkroomTitlebar.systemHeight
       if spacer.isHidden != (extra == 0) { spacer.isHidden = extra == 0 }
       if extra > 0, spacer.view.frame.height != extra {
         spacer.view.setFrameSize(NSSize(width: spacer.view.frame.width, height: extra))
       }
       if bar.superview !== titlebar { titlebar.addSubview(bar) }
       bar.extra = extra
-      bar.contentLine = (height - topInset) / 2
+      bar.contentLine = (height - WorkroomTitlebar.topInset) / 2
       let frame = NSRect(
         x: WorkroomTitlebar.trafficLightInset - 2, y: 0,
         width: max(window.frame.width - WorkroomTitlebar.trafficLightInset, 120),

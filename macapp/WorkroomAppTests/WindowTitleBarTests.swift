@@ -28,7 +28,7 @@ final class WindowTitleBarTests: XCTestCase {
     window.titleVisibility = .hidden
     window.contentView = NSHostingView(
       rootView: Color.clear.background(
-        TitlebarAccessoryHost(height: 43, topInset: 3) { Color.clear }))
+        TitlebarAccessoryHost { Color.clear }))
     showTestWindow(window)
     defer { window.close() }
 

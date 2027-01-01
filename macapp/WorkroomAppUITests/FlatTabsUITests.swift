@@ -243,9 +243,9 @@ final class FlatTabsUITests: XCTestCase {
     shoot(app, "pane-alone")
   }
 
-  /// A tab dragged along the bar onto another group's tabs joins it, and clear of every group goes
-  /// alone. A group's only tab, let go on the middle of another group, takes the group into it.
-  func testATabDraggedIntoAndOutOfAGroup() {
+  /// A tab dragged along the bar onto another, a group's or a standalone terminal's, never joins it: a
+  /// group's only tab takes its group past, and one of several goes alone.
+  func testATabDraggedOntoAnotherNeverJoinsIt() {
     let app = launch(
       frame: "{{0, 40}, {1500, 800}}",
       ["-WorkroomUITestTerminalGroup", "1", "-WorkroomUITestSecondTerminalGroup", "1"])
@@ -264,65 +264,36 @@ final class FlatTabsUITests: XCTestCase {
     }
 
     drag(
-      members("Ops")[0],
-      to: members("Dev")[0].coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)))
-    XCTAssertTrue(
-      wait { members("Dev").count == 2 && members("Ops").count == 1 }, "into Dev: \(names(bar))")
-    shoot(app, "groups-joined")
-
-    // The empty bar before the buttons.
-    let plus = element(app, "TitleBar.NewTerminal")
-    drag(
       members("Dev")[0],
-      to: plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        .withOffset(CGVector(dx: -120, dy: 0)))
-    XCTAssertTrue(wait { members("Dev").count == 1 }, "out of Dev: \(names(bar))")
-    XCTAssertEqual(bar.count, count, names(bar))
-    let last = inOrder(bar)[count - 1]
-    XCTAssertFalse(last.label.contains(", Dev") || last.label.contains(", Ops"), names(bar))
-    shoot(app, "groups-left")
-
-    drag(
-      last, to: members("Ops")[0].coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)))
-    XCTAssertTrue(wait { members("Ops").count == 2 }, "into Ops: \(names(bar))")
-
-    // Dev's only tab, on the middle of Ops' two: one group.
+      to: members("Ops")[0].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
     settle(members("Dev")[0])
-    drag(
-      members("Dev")[0],
-      to: members("Ops")[0].coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)))
-    XCTAssertTrue(
-      wait { members("Dev").isEmpty && members("Ops").count == 3 }, "merged: \(names(bar))")
-    XCTAssertEqual(bar.count, count, names(bar))
-    shoot(app, "groups-merged")
-  }
+    XCTAssertEqual(members("Dev").count, 1, "Dev keeps its tab: \(names(bar))")
+    XCTAssertEqual(members("Ops").count, 2, "and Ops its own: \(names(bar))")
+    shoot(app, "groups-passed")
 
-  /// A tab let go on the middle of a standalone terminal's asks for a name, and makes a group.
-  func testATabDroppedOnAStandaloneTerminalMakesAGroup() {
-    let app = launch(
-      frame: "{{0, 40}, {1500, 800}}",
-      [
-        "-WorkroomUITestTerminalTabs", "2", "-WorkroomUITestStandaloneTerminals", "1",
-      ])
-    let bar = tabs(app)
-    XCTAssertTrue(wait { bar.count == 3 }, names(bar))
+    drag(
+      members("Ops")[0],
+      to: members("Dev")[0].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+    XCTAssertTrue(wait { members("Ops").count == 1 }, "out of Ops: \(names(bar))")
+    XCTAssertEqual(members("Dev").count, 1, "and not into Dev: \(names(bar))")
     func alone() -> [XCUIElement] {
-      inOrder(bar).filter { !$0.label.contains("UITestProject") }
+      inOrder(bar).filter {
+        let label = $0.label
+        return !["UITestProject", ", Ops", ", Dev"].contains { label.contains($0) }
+      }
     }
     XCTAssertEqual(alone().count, 1, names(bar))
-    let dragged = inOrder(bar).first { $0.label.contains("UITestProject") } ?? bar.firstMatch
-    dragged.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click(
-      forDuration: 0.3,
-      thenDragTo: alone()[0].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
-      withVelocity: .slow, thenHoldForDuration: 0.5)
-    let field = app.sheets.textFields.firstMatch
-    XCTAssertTrue(field.waitForExistence(timeout: 5), "it asks for a name")
-    field.typeKey("a", modifierFlags: .command)
-    field.typeText("Pair\n")
-    leaveBar(app)
-    XCTAssertTrue(
-      wait { self.inOrder(bar).filter { $0.label.contains(", Pair") }.count == 2 }, names(bar))
-    shoot(app, "groups-named")
+
+    settle(alone()[0])
+    drag(
+      members("Ops")[0],
+      to: alone()[0].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+    XCTAssertFalse(
+      app.sheets.textFields.firstMatch.waitForExistence(timeout: 2), "no group to name")
+    XCTAssertEqual(alone().count, 1, names(bar))
+    XCTAssertEqual(members("Ops").count, 1, names(bar))
+    XCTAssertEqual(bar.count, count, names(bar))
+    shoot(app, "groups-left")
   }
 
   /// The traffic lights, the bar's buttons and the tabs are centred on one line, in both layouts.
@@ -452,6 +423,8 @@ final class FlatTabsUITests: XCTestCase {
     }
     XCTAssertTrue(wait { isFlat() }, names(bar))
     shoot(app, "flat-split")
+    let sidebarToggle = element(app, "toolbar.toggleSidebar")
+    let line = sidebarToggle.frame.midY
 
     app.typeKey(",", modifierFlags: .command)
     let appearance = app.descendants(matching: .any).matching(
@@ -469,6 +442,7 @@ final class FlatTabsUITests: XCTestCase {
       NSPredicate(format: "identifier BEGINSWITH 'workroom.tab.'"))
     XCTAssertTrue(wait { workroomTabs.count > 0 }, "grouped tabs are back")
     XCTAssertTrue(wait { bar.count > 0 && !isFlat() }, "and the strips: \(names(bar))")
+    XCTAssertEqual(sidebarToggle.frame.midY, line, accuracy: 0.6, "the title bar stays as tall")
 
     // A strip's tab is as wide as its title, so without the folder it is narrower.
     let folders = element(app, "settings.control.showTabFolders")

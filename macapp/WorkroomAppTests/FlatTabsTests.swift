@@ -851,9 +851,8 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertEqual(try shown(relaunch(store)).count, 5)
   }
 
-  /// A tab dragged along the bar into another group goes in where it was let go; out of its group it
-  /// is a standalone terminal there. The terminal is the same one, and a relaunch keeps its place.
-  func testATabDraggedAlongTheBarChangesGroupOrGoesAlone() async throws {
+  /// A tab dragged along the bar out of its group is a standalone terminal where it was let go.
+  func testATabDraggedOutOfItsGroupGoesAlone() async throws {
     let store = makeStore()
     let a1 = try open(one, in: store)
     let a2 = try open(one, in: store)
@@ -861,62 +860,27 @@ final class FlatTabsTests: XCTestCase {
     let g1 = try XCTUnwrap(shown(store).last)
     let g2 = try open(ops, in: store)
     let b1 = try open(two, in: store)
-    let opsID = try target(ops, in: store).id
     func item(_ tab: TerminalTab.ID) throws -> FlatTabItem {
       try XCTUnwrap(store.flatTabs().first { $0.tabID == tab })
     }
 
-    func land(_ tab: TerminalTab.ID, _ landing: FlatTabReorder.Landing) async throws -> Bool {
-      await store.landFlatTab(.tab(.tab(tab)), of: try item(tab), landing)
-    }
-
-    var moved = try await land(a1, .join(opsID, before: .tab(g2)))
-    XCTAssertTrue(moved)
-    XCTAssertEqual(shown(store), [a2, g1, a1, g2, b1])
-    XCTAssertEqual(try item(a1).target.id, opsID)
-
-    moved = try await land(a1, .between(index: 0, after: nil, before: .tab(a2)))
+    var moved = await store.landFlatTab(
+      try item(a1), .init(index: 0, after: nil, before: .tab(a2)))
     XCTAssertTrue(moved)
     XCTAssertEqual(shown(store), [a1, a2, g1, g2, b1])
     XCTAssertTrue(try item(a1).target.id.isStandaloneTerminal)
 
     // Its workroom's only tab: the workroom leaves the bar, and the tab takes the place it was in.
-    moved = try await land(a2, .between(index: 2, after: .tab(a1), before: .tab(g1)))
+    moved = await store.landFlatTab(
+      try item(a2), .init(index: 2, after: .tab(a1), before: .tab(g1)))
     XCTAssertTrue(moved)
     XCTAssertEqual(shown(store), [a1, a2, g1, g2, b1])
-
-    XCTAssertFalse(
-      store.canLandFlatTab(.tab(.tab(g1)), of: try item(g1), .join(opsID, before: nil)),
-      "it is there already")
-
-    // On a standalone terminal's tab, a group of the two, once it is named; not named, nothing.
-    store.askGroupName = { _ in nil }
-    moved = try await land(a1, .onto(.tab(.tab(a2))))
-    XCTAssertFalse(moved)
-    XCTAssertTrue(try item(a1).target.id.isStandaloneTerminal)
-    store.askGroupName = { _ in "Pair" }
-    moved = try await land(a1, .onto(.tab(.tab(a2))))
-    XCTAssertTrue(moved)
-    // Queued once it is named.
-    await store.terminalsSection.regroupsSettled()
-    XCTAssertEqual(shown(store), [a2, a1, g1, g2, b1], "the one let go joins second")
-    let pair = try item(a1).target
-    XCTAssertEqual(pair.title, "Pair")
-    XCTAssertEqual(try item(a2).target.id, pair.id)
-
-    // A group on a group: one, with the name of the one it was let go on. A workroom joins nothing.
-    let workroom = try item(b1)
-    XCTAssertFalse(
-      store.canLandFlatTab(.group(workroom.target.id), of: workroom, .onto(.group(opsID))))
-    moved = await store.landFlatTab(.group(pair.id), of: try item(a2), .onto(.group(opsID)))
-    XCTAssertTrue(moved)
-    XCTAssertEqual(shown(store), [g1, g2, a2, a1, b1])
-    XCTAssertEqual(try item(a1).target.title, "Ops")
+    XCTAssertTrue(try item(a2).target.id.isStandaloneTerminal)
   }
 
   /// Value: protects=a group made or added to by a drop stays where it was dropped, whatever tabs lie
   /// between the two; fails_when=it goes to the place of the one dragged;
-  /// seam=AppStore.landFlatTab to replaceTarget.
+  /// seam=AppStore.dropTerminals to replaceTarget.
   func testAGroupStaysWhereItIsDroppedWithTabsBetween() async throws {
     let store = makeStore()
     let tabs = try (0..<3).map { _ in
@@ -928,16 +892,16 @@ final class FlatTabsTests: XCTestCase {
       try XCTUnwrap(store.flatTabs().first { $0.tabID == tab })
     }
     store.askGroupName = { _ in "Pair" }
-    _ = await store.landFlatTab(
-      .tab(.tab(tabs[2])), of: try item(tabs[2]), .onto(.tab(.tab(tabs[0]))))
+    _ = await store.dropTerminals(
+      .terminal(tabs[2], of: try item(tabs[2]).sid), on: .target(try item(tabs[0]).sid))
     await store.terminalsSection.regroupsSettled()
     XCTAssertEqual(shown(store), [tabs[0], tabs[2], tabs[1]])
 
     _ = try XCTUnwrap(store.newTerminalGroup(named: "Ops"))
     let ops = try item(try XCTUnwrap(focused(store)))
-    let pair = try item(tabs[0]).target.id
+    let pair = try item(tabs[0]).sid
     store.arrangeFlatTabs([tabs[0], tabs[2], tabs[1], try XCTUnwrap(ops.tabID)].map { .tab($0) })
-    let merged = await store.landFlatTab(.group(ops.target.id), of: ops, .onto(.group(pair)))
+    let merged = await store.dropTerminals(.entry(ops.sid), on: .target(pair))
     XCTAssertTrue(merged)
     XCTAssertEqual(shown(store), [tabs[0], tabs[2], ops.tabID, tabs[1]])
   }
@@ -953,8 +917,8 @@ final class FlatTabsTests: XCTestCase {
       try XCTUnwrap(store.flatTabs().first { $0.tabID == tab })
     }
     store.askGroupName = { _ in "Pair" }
-    _ = await store.landFlatTab(
-      .tab(.tab(tabs[0])), of: try item(tabs[0]), .onto(.tab(.tab(tabs[2]))))
+    _ = await store.dropTerminals(
+      .terminal(tabs[0], of: try item(tabs[0]).sid), on: .target(try item(tabs[2]).sid))
     await store.terminalsSection.regroupsSettled()
     XCTAssertEqual(shown(store), [tabs[1], tabs[2], tabs[0]])
 
@@ -962,8 +926,7 @@ final class FlatTabsTests: XCTestCase {
     let ops = try XCTUnwrap(focused(store))
     let pair = try item(tabs[2])
     store.arrangeFlatTabs([tabs[2], tabs[0], tabs[1], ops].map { .tab($0) })
-    let merged = await store.landFlatTab(
-      .group(pair.target.id), of: pair, .onto(.group(try item(ops).target.id)))
+    let merged = await store.dropTerminals(.entry(pair.sid), on: .target(try item(ops).sid))
     XCTAssertTrue(merged)
     XCTAssertEqual(shown(store), [tabs[1], ops, tabs[2], tabs[0]])
   }
@@ -979,9 +942,8 @@ final class FlatTabsTests: XCTestCase {
     let left = try XCTUnwrap(focused(store))
     let b1 = try open(two, in: store)
     XCTAssertEqual(shown(store), [left, a1, a2, b1])
-    let item = try XCTUnwrap(store.flatTabs().last)
-    let moved = await store.landFlatTab(
-      .tab(.tab(b1)), of: item, .join(a.id, before: .tab(left)))
+    let moved = await store.dropTerminals(
+      .terminal(b1, of: two), on: .tab(left, in: one, after: false))
     XCTAssertTrue(moved)
     XCTAssertEqual(shown(store), [b1, left, a1, a2])
   }

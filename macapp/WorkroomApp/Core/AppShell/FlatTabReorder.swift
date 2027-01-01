@@ -47,8 +47,7 @@ struct FlatTabSplits: Equatable {
 /// - A tab in a terminal split takes the split with it, in pane order. So does a standalone
 ///   terminal's the files opened beside it.
 /// - A group's tab moves within the group, and its only tab takes the group (`moved(by:)`). Only a
-///   drag takes a terminal out of its group or into another, or a whole group into another
-///   (`landing(at:)`).
+///   drag takes a terminal out of its group (`landing(at:)`), and nothing in the bar joins another.
 /// - A workroom split's tabs and groups move as one, in pane order, but for a group's own tabs, which
 ///   still move within it.
 /// - Nothing else lands inside a split or a group.
@@ -202,12 +201,6 @@ struct FlatTabReorder {
   struct Preview {
     let order: [FlatTabSlot]
     let offsets: [FlatTabCell: CGFloat]
-    /// How much longer each group gets as tabs join or leave it.
-    var resized: [TargetID: CGFloat] = [:]
-    /// What the dragged tab or group would join.
-    var target: FlatTabCell? = nil
-    /// Nothing makes room for it there, so the target is drawn in front of it.
-    var isBehindTarget = false
   }
 
   /// The tab or group dragged `translation` along the bar. What moves with it follows the pointer,
@@ -286,17 +279,13 @@ struct FlatTabReorder {
 // MARK: Where a drag lets go
 
 extension FlatTabReorder {
-  /// Where what is dragged would go, by where the pointer is.
-  enum Landing: Equatable {
-    /// A tab among the tabs of this group, not its own, just before `before` (nil: after its last).
-    /// Its terminal moves there alone, out of any split it is in.
-    case join(TargetID, before: FlatTabSlot?)
-    /// On the middle of a standalone terminal's tab, or, for a group, of another group.
-    case onto(FlatTabCell)
-    /// Between others: at `index` among what the bar moves whole, without what is dragged, just
-    /// after `after` and before `before`. A group's tab becomes a standalone terminal there; anything
-    /// else has only moved along the bar.
-    case between(index: Int, after: FlatTabSlot?, before: FlatTabSlot?)
+  /// Where what is dragged would go, by where the pointer is: always between others, at `index` among
+  /// what the bar moves whole, without what is dragged, just after `after` and before `before`. A
+  /// group's tab becomes a standalone terminal there; anything else has only moved along the bar.
+  struct Landing: Equatable {
+    let index: Int
+    let after: FlatTabSlot?
+    let before: FlatTabSlot?
   }
 
   /// `x` along the bar's row, which is `row`, held at the edge of what shows of it (`visible`) on a
@@ -307,18 +296,14 @@ extension FlatTabReorder {
     return min(max(x, from), max(from, to))
   }
 
-  /// How far inside a group its ends still count as beside it, so that a tab can be let go
-  /// between two groups, which have next to no room between them.
-  private static let groupEdge: CGFloat = 12
-
-  /// Where the drag lands with the pointer at `x` along the bar as it is without the preview, by
-  /// what `takes` allows: whatever refuses it is passed at its middle. Nil where it goes by the
-  /// distance dragged (`preview(translation:)`): among its own group's tabs, or with the rest of a
-  /// workroom split.
+  /// Where the drag lands with the pointer at `x` along the bar as it is without the preview: each
+  /// of the others is passed at its middle. Nil where it goes by the distance dragged
+  /// (`preview(translation:)`): among its own group's tabs, which a tab never leaves unless
+  /// `leavesGroup`, or with the rest of a workroom split.
   func landing(
-    at x: CGFloat, width: @escaping (FlatTabSlot) -> CGFloat, spacing: CGFloat,
-    takes: (Landing) -> Bool
+    at x: CGFloat, width: @escaping (FlatTabSlot) -> CGFloat, spacing: CGFloat, leavesGroup: Bool
   ) -> Landing? {
+    if home != nil, !leavesGroup { return nil }
     let ruler = Ruler(width: width, spacing: spacing)
     var start: CGFloat = 0
     for (index, piece) in whole.enumerated() {
@@ -335,52 +320,19 @@ extension FlatTabReorder {
         // Nothing lands between the members of a workroom split: beside it, at the nearer end.
         func beside(after: Bool) -> Landing? {
           let after = units.count == 1 ? after : x > (start + end) / 2
-          return between(at: after ? index + 1 : index, takes: takes)
+          return between(at: after ? index + 1 : index)
         }
         guard x >= left else { return beside(after: false) }
-        if isDragged(unit) { return between(at: index, takes: takes) }
+        if isDragged(unit) { return between(at: index) }
         if case .group(let id, _) = unit, id == home { return nil }
-        if let on = landing(on: unit, from: left, to: right, at: x, ruler), takes(on) { return on }
         return beside(after: x > (left + right) / 2)
       }
     }
-    return between(at: whole.count, takes: takes)
-  }
-
-  /// Where it would land in `unit`, drawn from `left` to `right`. Nil near its ends, which are beside
-  /// it.
-  private func landing(
-    on unit: Piece, from left: CGFloat, to right: CGFloat, at x: CGFloat, _ ruler: Ruler
-  ) -> Landing? {
-    let quarter = (right - left) / 4
-    let isMiddle = x >= left + quarter && x <= right - quarter
-    switch (unit, cell) {
-    case (.tab(let other), _): return isMiddle ? .onto(.tab(other)) : nil
-    case (.group(let id, _), .group): return isMiddle ? .onto(.group(id)) : nil
-    case (.group(let id, let inner), .tab):
-      guard x >= left + Self.groupEdge, x <= right - Self.groupEdge else { return nil }
-      var tab = left
-      for piece in inner {
-        let size = ruler.size(piece)
-        if x < tab + size / 2 { return .join(id, before: piece.slots.first) }
-        tab += size + ruler.spacing
-      }
-      return .join(id, before: nil)
-    case (.split(let slots), _):
-      // A standalone terminal's, a group's being inside the group: on the middle of any of its tabs.
-      var tab = left
-      for slot in slots {
-        let size = ruler.width(slot)
-        if x >= tab + size / 4, x <= tab + size * 3 / 4 { return .onto(.tab(slot)) }
-        tab += size + ruler.spacing
-      }
-      return nil
-    case (.workrooms, _): return nil
-    }
+    return between(at: whole.count)
   }
 
   /// Between what is before `index` in the bar and what is from it on.
-  private func between(at index: Int, takes: (Landing) -> Bool) -> Landing? {
+  private func between(at index: Int) -> Landing? {
     let rest = lifting(from: whole)
     var index = index
     if home == nil {
@@ -388,10 +340,9 @@ extension FlatTabReorder {
       guard isDragged(own.piece) else { return nil }
       if index > own.index { index -= 1 }
     }
-    let landing = Landing.between(
+    return Landing(
       index: index, after: rest[..<index].last { !$0.slots.isEmpty }?.slots.last,
       before: rest[index...].first { !$0.slots.isEmpty }?.slots.first)
-    return home == nil || takes(landing) ? landing : nil
   }
 
   /// The group the dragged tab is in. Nil for a tab in none, and for a group.
@@ -428,27 +379,8 @@ extension FlatTabReorder {
     }
   }
 
-  /// `pieces` with `joining` among group `id`'s, before the piece `before` leads.
-  private static func inserting(
-    _ joining: [Piece], into id: TargetID, before: FlatTabSlot?, in pieces: [Piece]
-  ) -> [Piece] {
-    pieces.map { piece in
-      switch piece {
-      case .tab, .split: return piece
-      case .workrooms(let inner):
-        return piece.holding(inserting(joining, into: id, before: before, in: inner))
-      case .group(let own, var inner):
-        guard own == id else { return piece }
-        let index = before.flatMap { lead in inner.firstIndex { $0.slots.contains(lead) } }
-        inner.insert(contentsOf: joining, at: index ?? inner.count)
-        return piece.holding(inner)
-      }
-    }
-  }
-
   /// The drag at `translation` along the bar over `landing`, or, `landed`, let go there: what is
-  /// dragged follows the pointer, then goes to its place. Anything it lands on whole makes no room
-  /// till it is let go, so nothing moves under the pointer. Nil for a landing the bar no longer has, a
+  /// dragged follows the pointer, then goes to its place. Nil for a landing the bar no longer has, a
   /// tab having closed since.
   func preview(
     of landing: Landing, landed: Bool, translation: CGFloat,
@@ -457,47 +389,13 @@ extension FlatTabReorder {
     guard let dragged else { return nil }
     let ruler = Ruler(width: width, spacing: spacing)
     var bar = lifting(from: whole)
-    var resized: [TargetID: CGFloat] = [:]
-    if let home { resized[home] = -(ruler.size(dragged) + spacing) }
-    var target: FlatTabCell?
-    /// Whose place it takes, let go.
-    var place = cell
-    var makesRoom = true
-    switch landing {
-    case .join(let id, let before):
-      target = .group(id)
-      bar = Self.inserting([dragged], into: id, before: before, in: bar)
-      resized[id] = ruler.size(dragged) + spacing
-    case .onto(let other):
-      target = other
-      place = other
-      makesRoom = false
-      // Its tabs go after the other group's.
-      if landed, case .group(let id) = other, case .group(_, let tabs) = dragged,
-        let first = tabs.first?.slots.first
-      {
-        bar = Self.inserting(tabs, into: id, before: nil, in: bar)
-        resized[id] = ruler.size(tabs) + spacing
-        place = .tab(first)
-        makesRoom = true
-      }
-    case .between(let index, _, _):
-      guard index <= bar.count else { return nil }
-      bar.insert(dragged, at: index)
-    }
-    if !makesRoom, !landed {
-      bar = whole
-      resized = [:]
-    }
-    let start = ruler.places(whole)[cell] ?? 0
+    guard landing.index <= bar.count else { return nil }
+    bar.insert(dragged, at: landing.index)
     var offsets = offsets(to: bar, ruler)
-    if landed {
-      offsets[cell] = (ruler.places(bar)[place] ?? start) - start
-    } else {
+    if !landed {
+      let start = ruler.places(whole)[cell] ?? 0
       for cell in ruler.places([dragged]).keys { offsets[cell] = max(translation, -start) }
     }
-    return Preview(
-      order: bar.flatMap(\.slots), offsets: offsets, resized: resized, target: target,
-      isBehindTarget: !makesRoom)
+    return Preview(order: bar.flatMap(\.slots), offsets: offsets)
   }
 }
