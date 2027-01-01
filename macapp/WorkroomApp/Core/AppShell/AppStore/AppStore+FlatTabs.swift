@@ -22,18 +22,30 @@ extension AppStore {
       for slot in slots { items[slot] = FlatTabItem(slot: slot, sid: sid, target: target) }
       return held
     }
-    return flatTabOrder.naming(held).slots.compactMap { items[$0] }
+    return startedFlatTabOrder.naming(held).slots.compactMap { items[$0] }
   }
 
   private func heldFlatTabs(of id: TargetID) -> FlatTabOrder.Target {
     FlatTabOrder.Target(id: id, tabs: terminals.displayedTabIDs(forTargetID: id))
   }
 
+  /// `flatTabOrder`, or what a window showing its first flat tabs starts from: the grouped order,
+  /// with the places of targets still to be restored, such as a remote workroom its host holds up.
+  private var startedFlatTabOrder: FlatTabOrder {
+    guard showsFlatTabs, flatTabOrder.slots.isEmpty, !deferredTargetSessions.isEmpty
+    else { return flatTabOrder }
+    return FlatTabOrder(
+      slots: workroomTabOrder.flatMap { id in
+        deferredTargetSessions[id]?.tabs.map { .saved(id, key: $0.key) }
+          ?? heldFlatTabs(of: id).tabs.map(FlatTabSlot.tab)
+      })
+  }
+
   /// `flatTabOrder` with a place for every tab here now. As it is in a window that has shown no flat
   /// tabs, which start from the grouped order when it does.
   var currentFlatTabOrder: FlatTabOrder {
     guard showsFlatTabs || !flatTabOrder.slots.isEmpty else { return flatTabOrder }
-    return flatTabOrder.naming(
+    return startedFlatTabOrder.naming(
       displayedWorkroomTargets(observingTitles: false).map { heldFlatTabs(of: $0.target.id) })
   }
 
@@ -206,61 +218,28 @@ extension AppStore {
     arrangeFlatTabs(order)
   }
 
+  /// Puts the bar's tabs in `order`. Only the bar's: the sidebar and the strips keep an order of
+  /// their own, but for the sidebar's None, which lists the bar's.
+  private func arrangeFlatTabs(_ order: [FlatTabSlot]) {
+    commitFlatTabOrder()
+    flatTabOrder.arrange(order)
+  }
+
   /// Move flat tab `slot` one place along the bar, as VoiceOver's Move Left and Move Right do.
   func stepFlatTab(_ slot: FlatTabSlot, forward: Bool) {
     guard let from = flatTabs().firstIndex(where: { $0.slot == slot }) else { return }
     moveFlatTab(slot, toIndex: from + (forward ? 1 : -1))
   }
 
-  /// Move flat tab `slot` to just before `other`, or last for nil.
-  func moveFlatTab(_ slot: FlatTabSlot, before other: FlatTabSlot?) {
-    guard let order = flatTabOrder(placing: slot, beside: other, after: false) else { return }
-    arrangeFlatTabs(order)
-  }
-
-  /// Gives `slot`, new here, its place in the bar: just before `other`, or, `after`, just after it;
-  /// last for nil. The user moved no flat tab, so nothing else follows: the sidebar and the strips
-  /// keep an order of theirs that the bar doesn't have.
+  /// Puts flat tab `slot` just before `other`, or, `after`, just after it; last for nil.
   func placeFlatTab(_ slot: FlatTabSlot, beside other: FlatTabSlot?, after: Bool = false) {
-    guard showsFlatTabs || !flatTabOrder.slots.isEmpty,
-      let order = flatTabOrder(placing: slot, beside: other, after: after)
-    else { return }
-    commitFlatTabOrder()
-    flatTabOrder.arrange(order)
-  }
-
-  private func flatTabOrder(
-    placing slot: FlatTabSlot, beside other: FlatTabSlot?, after: Bool
-  ) -> [FlatTabSlot]? {
+    guard showsFlatTabs || !flatTabOrder.slots.isEmpty else { return }
     var order = flatTabs().map(\.slot)
-    guard slot != other, let from = order.firstIndex(of: slot) else { return nil }
+    guard slot != other, let from = order.firstIndex(of: slot) else { return }
     order.remove(at: from)
     let at = other.flatMap(order.firstIndex(of:)).map { after ? $0 + 1 : $0 } ?? order.endIndex
     order.insert(slot, at: at)
-    return order
-  }
-
-  /// Puts the bar's tabs in `order`. The lists that keep each target's tabs together (the sidebar,
-  /// the grouped tabs) follow as far as they can: the targets in the order of their first tabs, and
-  /// each one's own tabs as they come.
-  func arrangeFlatTabs(_ order: [FlatTabSlot]) {
-    commitFlatTabOrder()
-    flatTabOrder.arrange(order)
-    let owners = Dictionary(
-      flatTabs().map { ($0.slot, $0.target.id) }, uniquingKeysWith: { first, _ in first })
-    var targets: [TargetID] = []
-    var tabs: [TargetID: [TerminalTab.ID]] = [:]
-    for slot in order {
-      guard let owner = owners[slot] else { continue }
-      if tabs[owner] == nil { targets.append(owner) }
-      if case .tab(let id) = slot {
-        tabs[owner, default: []].append(id)
-      } else {
-        tabs[owner] = []
-      }
-    }
-    arrangeWorkroomTabs(targets)
-    for (target, tabs) in tabs { terminals.arrangeTabs(tabs, forTargetID: target) }
+    arrangeFlatTabs(order)
   }
 
   /// Flat tab `item` let go on the panes of workroom `sid`, another than its own: the two show side

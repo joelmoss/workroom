@@ -140,8 +140,7 @@ extension AppStore {
       holdsTerminals(forTargetID: id)
       ? self : terminalsSection.holder(of: id, other: self) as? AppStore
     guard let holder, let target = holder.target(for: sid) else { return nil }
-    let tabs = holder.terminals.allTabs(for: target)
-    guard let tab = tabs.first(where: \.content.moves) ?? tabs.first else { return nil }
+    guard let tab = holder.terminals.mainTab(of: target) else { return nil }
     return (holder, target, tab)
   }
 
@@ -292,7 +291,7 @@ extension AppStore {
     }
     let accepts = terminalDrag.moved(.terminal(tabID, of: owner), from: surface, to: screenPoint)
     let refusing = !accepts && refusesPaneDrag(at: screenPoint)
-    showPaneDragRefusing(refusing && !terminalDrag.isOverFlatTabs(at: screenPoint))
+    showPaneDragRefusing(refusing && !terminalDrag.isOverOwnPlace(at: screenPoint))
     return accepts || refusing
   }
 
@@ -331,6 +330,14 @@ extension AppStore {
       NSCursor.arrow.set()
     }
     paneDragRefusing = refusing
+  }
+}
+
+extension TerminalPanes {
+  /// A standalone terminal's own tab, whatever file or diff is open before it.
+  func mainTab(of target: TerminalTarget) -> TerminalTab? {
+    let tabs = allTabs(for: target)
+    return tabs.first(where: \.content.moves) ?? tabs.first
   }
 }
 

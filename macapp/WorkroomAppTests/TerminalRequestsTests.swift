@@ -307,6 +307,33 @@ final class TerminalRequestsTests: XCTestCase {
     XCTAssertEqual(madeGroups, [])
   }
 
+  /// Value: protects=with flat tabs, a `new --split` in a standalone terminal puts its tab beside the
+  /// caller's, on the side asked for; fails_when=it goes to the end of the title bar's row;
+  /// seam=AppStore.showRequestedSession to placeFlatTab.
+  func testANewSplitInAStandaloneTerminalPutsItsFlatTabBesideTheCaller() async throws {
+    let store = makeStore()
+    store.tabGrouping = TabGroupingSetting(groupsByWorkroom: false)
+    let standalone = try XCTUnwrap(section.addStandalone(after: nil).sidebarID)
+    let target = try XCTUnwrap(store.target(for: standalone))
+    let callerTab = store.terminals.addTab(for: target, sessionID: caller)
+    let workroom = try XCTUnwrap(store.terminalTarget(forID: workroomID))
+    let last = store.terminals.addTab(for: workroom, sessionID: UUID())
+    store.selectedTargetID = standalone
+    let left = UUID()
+    for (session, edge) in [(created, PaneEdge.right), (left, .left)] {
+      store.showRequestedSession(
+        session, label: nil, caller: callerTab.id, in: target, split: edge,
+        unplaced: { XCTFail("unplaced") })
+      await section.regroupsSettled()
+    }
+    let tabs = try [left, created].map { session in
+      let new = try XCTUnwrap(standaloneTarget(showing: session, in: store))
+      return try XCTUnwrap(store.terminals.tabs(for: new).first).id
+    }
+    XCTAssertEqual(
+      store.flatTabs().compactMap(\.tabID), [tabs[0], callerTab.id, tabs[1], last.id])
+  }
+
   /// With no room for another pane, `new --split` still opens its terminal, as a tab.
   func testANewSplitWithNoRoomBesideAStandaloneTerminalIsATab() async throws {
     let store = makeStore()

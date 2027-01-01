@@ -724,6 +724,8 @@ struct SidebarOpenWorkroomRow: View, Equatable {
       if row.canFold {
         Button(row.isFolded ? "Show tabs" : "Hide tabs") { store.toggleOpenRowFold(row.sid) }
       }
+      Button("Move Up") { store.stepOpenRow(row.sid, forward: false) }
+      Button("Move Down") { store.stepOpenRow(row.sid, forward: true) }
     }
     .accessibilityIdentifier("sidebar.open.workroom.\(id)")
     .overlay(alignment: .trailing) {

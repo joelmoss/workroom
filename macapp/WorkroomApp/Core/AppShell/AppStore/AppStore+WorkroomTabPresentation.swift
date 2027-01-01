@@ -33,8 +33,7 @@ extension AppStore {
       standaloneTitle = terminalsSection.terminalTitles(of: id).first
       // Its one terminal is in a window of its own (issue #172), from this window's panes.
       isPoppedOut =
-        terminals.allTabs(for: target).first.map { terminals.detachedTabIDs.contains($0.id) }
-        ?? false
+        terminals.mainTab(of: target).map { terminals.detachedTabIDs.contains($0.id) } ?? false
     }
     return WorkroomTabPresentation(
       glyph: glyph, primaryLabel: primaryLabel, workroomName: workroomName,

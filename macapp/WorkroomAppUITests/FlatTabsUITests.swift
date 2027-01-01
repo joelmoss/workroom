@@ -297,7 +297,7 @@ final class FlatTabsUITests: XCTestCase {
       to: inOrder(bar).last!.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
     XCTAssertTrue(wait { owners().last == "Ops" && !between("Dev", "Ops") }, names(bar))
     XCTAssertFalse(
-      app.sheets.textFields.firstMatch.waitForExistence(timeout: 2), "no group to name")
+      app.sheets.textFields.firstMatch.waitForExistence(timeout: 3), "no group to name")
     XCTAssertEqual(members("Dev").count, 1, names(bar))
     XCTAssertEqual(members("Ops").count, 2, names(bar))
     XCTAssertEqual(bar.count, count, names(bar))

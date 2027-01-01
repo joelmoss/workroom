@@ -1080,8 +1080,9 @@ final class TerminalPanes {
     /// The tabs just removed by a `closeTab` or `reap`, so navigation history
     /// can prune their now-dead entries (issue #26 — honest back/forward enablement).
     case tabsRemoved(TerminalTarget.ID, [TerminalTab.ID])
-    /// The first tab was opened by splitting the second, on that side of it.
-    case tabSplit(TerminalTab.ID, from: TerminalTab.ID, edge: PaneEdge)
+    /// The first tab was just opened beside the second: after it, or before it for a split to its
+    /// left or above it.
+    case tabOpened(TerminalTab.ID, beside: TerminalTab.ID, after: Bool)
     /// The second tab took the closed first one's place: a run tab restarted.
     case tabReplaced(TerminalTab.ID, with: TerminalTab.ID)
     /// An Agents tab moved in while these panes already held one (#754): the holder keeps the one
@@ -1936,6 +1937,7 @@ final class TerminalPanes {
         newTab.id, beside: anchor, edge: edge, policy: splitPolicy(for: target.id)),
       for: target.id)
     insertID(newTab.id, after: anchor, for: target)
+    onEvent?(.tabOpened(newTab.id, beside: anchor, after: !edge.placesDroppedFirst))
     if !target.isRemoteWorkroom { liveState.reattaching(tab: newTab.id, target: target.id) }
     reconcileOcclusion(for: target)
     return newTab
@@ -1972,10 +1974,12 @@ final class TerminalPanes {
             tab.id, beside: anchor, edge: edge, policy: splitPolicy(for: target.id)),
           for: target.id)
         insertID(tab.id, after: anchor, for: target)
+        onEvent?(.tabOpened(tab.id, beside: anchor, after: !edge.placesDroppedFirst))
       } else {
         insert(tab, for: target)
         if let anchor, record(anchor, in: target.id) != nil {
           insertID(tab.id, after: anchor, for: target)
+          onEvent?(.tabOpened(tab.id, beside: anchor, after: true))
         }
       }
       if focus { setFocused(tab.id, for: target.id) }
@@ -2046,6 +2050,7 @@ final class TerminalPanes {
         let preview = TerminalTab(content: desc.makeTabContent())
         insert(preview, for: target)
         insertID(preview.id, after: previewID, for: target)
+        onEvent?(.tabOpened(preview.id, beside: previewID, after: true))
         setFocused(preview.id, for: target.id)
         reconcileOcclusion(for: target)
         return preview.id
@@ -2618,7 +2623,7 @@ final class TerminalPanes {
       for: target.id)
     // Place the new tab right after the focused one in the loose order (display normalises anyway).
     insertID(newTab.id, after: focused.id, for: target)
-    onEvent?(.tabSplit(newTab.id, from: focused.id, edge: edge))
+    onEvent?(.tabOpened(newTab.id, beside: focused.id, after: !edge.placesDroppedFirst))
     setFocused(newTab.id, for: target.id)
     reconcileOcclusion(for: target)
   }
@@ -3084,15 +3089,6 @@ final class TerminalPanes {
   func moveTab(_ draggedID: TerminalTab.ID, toIndex index: Int, for target: TerminalTarget) {
     guard let panes = targets[target.id], panes.state.order.contains(draggedID) else { return }
     panes.updateState { $0.move(draggedID, toIndex: index) }
-  }
-
-  /// Reorder (the title bar's flat tabs, #1005): `targetID`'s tabs in `order`, which holds each of
-  /// them once, or nothing changes.
-  func arrangeTabs(_ order: [TerminalTab.ID], forTargetID targetID: TerminalTarget.ID) {
-    guard let panes = targets[targetID], panes.state.order != order,
-      panes.state.order.count == order.count, Set(panes.state.order) == Set(order)
-    else { return }
-    panes.updateState { $0.order = order }
   }
 
   /// Reorder (a terminal's row let go above another's in the sidebar, #652): move the tab just
