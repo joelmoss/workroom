@@ -219,6 +219,28 @@ class PruneTests(unittest.TestCase):
         self.assertFalse(any(p.exists() for p in gone))
         self.assertTrue(all(p.exists() for p in kept))
 
+    def test_a_crate_it_cannot_read_safely_keeps_the_longer_limit(self):
+        self.profile(self.debug)
+        unit = make(self.debug / "build/gix" / HASH, "out/a", days=3)
+        crate = self.checkout / "vcs/crates/gix"
+        manifest = crate / "Cargo.toml"
+        for path, kind in ((manifest, "link"), (manifest, "fifo"), (manifest, "folder"),
+                           (crate, "link"), (crate.parent, "link")):
+            with self.subTest(path=path.name, kind=kind):
+                crate.mkdir(parents=True)
+                manifest.write_text('[package]\nname = "gix"\n')
+                self.assertEqual(prune.own_packages(self.checkout / "vcs"), {"gix"})
+                spare = self.tmp / "spare"
+                replace(path, kind, spare)
+                self.assertEqual(prune.own_packages(self.checkout / "vcs"), set())
+                self.assertTrue(self.prune().complete)
+                self.assertTrue(unit.exists())
+                if crate.parent.is_symlink():
+                    crate.parent.unlink()
+                else:
+                    shutil.rmtree(crate.parent)
+                shutil.rmtree(spare) if spare.is_dir() else spare.unlink()
+
     def test_leaves_what_cargo_did_not_make(self):
         self.profile(self.debug)
         kept = [make(self.debug / path, *names) for path, *names in (
