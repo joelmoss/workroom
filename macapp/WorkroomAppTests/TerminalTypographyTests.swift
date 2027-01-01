@@ -184,6 +184,14 @@ final class TerminalTypographyTests: XCTestCase {
     XCTAssertEqual(TerminalTypography().offeredWeights(in: staticFaces), [300, 400, 700])
   }
 
+  /// Restore Defaults resets every setting, and a change to any rebuilds the config: a setting
+  /// added to the struct needs its key in `keys`.
+  func testTheKeysCoverEverySetting() {
+    let settings = Mirror(reflecting: TerminalTypography.defaults).children.compactMap(\.label)
+    let keys = Set(TerminalTypography.keys.map(\.name))
+    XCTAssertEqual(keys.count, settings.count, "settings \(settings), keys \(keys.sorted())")
+  }
+
   func testBoldIsTheNextWeightUp() {
     XCTAssertEqual(TerminalTypography.boldWeight(for: 100), 400)
     XCTAssertEqual(TerminalTypography.boldWeight(for: 300), 400)
