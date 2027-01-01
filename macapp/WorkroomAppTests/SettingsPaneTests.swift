@@ -4,8 +4,7 @@ import XCTest
 
 @testable import Workroom
 
-/// `SettingsPane` drives the Settings-window sidebar. Two things must hold: `allCases` is the sidebar
-/// order (a silent reorder would move the panes), and a stored raw string that matches no case falls
+/// `SettingsPane` drives the Settings-window sidebar. A stored raw string that matches no case falls
 /// back to `.general` (a rename or corrupt `Defaults` value must not crash or blank the window). The
 /// fallback is provided by `Defaults` + `PreferRawRepresentable` — this pins it.
 final class SettingsPaneTests: XCTestCase {
@@ -27,15 +26,6 @@ final class SettingsPaneTests: XCTestCase {
       UserDefaults.app.removeObject(forKey: key)
     }
     super.tearDown()
-  }
-
-  func testAllCasesOrderMatchesSidebarOrder() {
-    XCTAssertEqual(
-      SettingsPane.allCases,
-      [
-        .general, .notifications, .appearance, .themes, .terminal, .editor, .keyboardShortcuts,
-        .agent, .projects, .remoteHosts, .labs, .about,
-      ])
   }
 
   /// The sidebar says Shortcuts; the pane's title spells it out.

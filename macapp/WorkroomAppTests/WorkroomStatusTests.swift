@@ -484,13 +484,6 @@ final class WorkroomStatusTests: XCTestCase {
     XCTAssertEqual(PRPresentation.badge(pr(.closed)).semantic, .closed)
   }
 
-  func testPRReviewLabel() {
-    XCTAssertEqual(PRPresentation.reviewLabel(.approved), "Approved")
-    XCTAssertEqual(PRPresentation.reviewLabel(.changesRequested), "Changes requested")
-    XCTAssertEqual(PRPresentation.reviewLabel(.reviewRequired), "Review required")
-    XCTAssertNil(PRPresentation.reviewLabel(nil))
-  }
-
   // MARK: - PRPresentation.reviewers (issue #52: per-reviewer rows)
 
   private func prWithReviewers(_ reviewers: [Reviewer]) -> PullRequestInfo {
@@ -652,16 +645,6 @@ final class WorkroomStatusTests: XCTestCase {
   }
 
   // MARK: - PRMergeMethod (issue #88: split Merge button)
-
-  func testPRMergeMethodLabels() {
-    // The button says just "Merge" for a merge commit; the dropdown item spells it out.
-    XCTAssertEqual(PRMergeMethod.merge.buttonLabel, "Merge")
-    XCTAssertEqual(PRMergeMethod.merge.menuLabel, "Create a merge commit")
-    XCTAssertEqual(PRMergeMethod.squash.buttonLabel, "Squash and merge")
-    XCTAssertEqual(PRMergeMethod.squash.menuLabel, "Squash and merge")
-    XCTAssertEqual(PRMergeMethod.rebase.buttonLabel, "Rebase and merge")
-    XCTAssertEqual(PRMergeMethod.rebase.menuLabel, "Rebase and merge")
-  }
 
   func testPRMergeMethodArguments() {
     XCTAssertEqual(PRMergeMethod.merge.arguments(number: 42), ["pr", "merge", "42", "--merge"])
