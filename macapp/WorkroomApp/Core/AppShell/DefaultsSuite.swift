@@ -50,9 +50,10 @@ extension UserDefaults {
       let name = underTest ? "\(base).\(ProcessInfo.processInfo.processIdentifier)" : base
       guard let suite = UserDefaults(suiteName: name) else { return .standard }
       if underTest {
-        // A reused pid must not inherit its predecessor's values.
+        // A reused pid must not inherit its predecessor's values. Only this process's own domain:
+        // `make app-test` deletes the ones ended hosts left, once, before any host starts
+        // (Scripts/prune-test-preferences.py).
         suite.removePersistentDomain(forName: name)
-        pruneDeadSuites(base: base, keeping: name)
       }
       return suite
     #else
@@ -64,27 +65,4 @@ extension UserDefaults {
       return .standard
     #endif
   }()
-
-  /// Delete the per-process suites left by test runs whose process is gone, so per-pid naming does
-  /// not accumulate a plist per run. A pid that is still alive is skipped — that file belongs to a
-  /// worker running right now, and deleting it would be the very race the naming avoids.
-  private static func pruneDeadSuites(base: String, keeping current: String) {
-    let preferences = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)
-      .first?.appendingPathComponent("Preferences")
-    guard let preferences,
-      let files = try? FileManager.default.contentsOfDirectory(
-        at: preferences, includingPropertiesForKeys: nil)
-    else { return }
-    for file in files where file.pathExtension == "plist" {
-      let name = file.deletingPathExtension().lastPathComponent
-      guard name != current, name.hasPrefix("\(base)."),
-        let pid = Int32(name.dropFirst(base.count + 1)),
-        kill(pid, 0) != 0, errno == ESRCH
-      else { continue }
-      // Through `UserDefaults`, not `removeItem`: `cfprefsd` owns these files and caches their
-      // contents, so unlinking one behind its back is unreliable and hardcodes the
-      // `~/Library/Preferences/<name>.plist` layout this loop only uses to FIND them.
-      UserDefaults(suiteName: name)?.removePersistentDomain(forName: name)
-    }
-  }
 }

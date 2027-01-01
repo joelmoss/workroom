@@ -405,12 +405,10 @@ final class GhosttyApp {
     nonisolated private static let testConfigPrefix = "workroom-tests-ghostty-"
 
     /// Delete the per-process configs left by test runs whose process is gone, so per-pid naming does
-    /// not accumulate a file per run — the same sweep, and the same live-pid guard, as
-    /// `UserDefaults.app`'s `pruneDeadSuites`. A pid that is still alive is skipped: that file belongs
+    /// not accumulate a file per run. A pid that is still alive is skipped: that file belongs
     /// to a worker running right now, and deleting it would be the very race the naming avoids.
     ///
-    /// Called from the resolver that mints the name, where `DefaultsSuite` prunes too. `removeItem`
-    /// directly, unlike the suites: no `cfprefsd` owns these, they are plain files we wrote.
+    /// Called from the resolver that mints the name.
     nonisolated private static func pruneDeadTestConfigs(keeping current: URL) {
       let directory = current.deletingLastPathComponent()
       guard

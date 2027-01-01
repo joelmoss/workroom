@@ -28,7 +28,8 @@ Release channels and Sparkle feeds are documented in
   `Core/AppShell/DefaultsSuite.swift` defines `UserDefaults.app`: the real domain normally, a throwaway
   `com.developwithstyle.workroom.tests*` suite under XCTest or an XCUITest launch (per-pid and
   wiped for hosted unit runs, since `make app-test` shards across parallel workers; one stable
-  name, never wiped, for XCUITest so a quit-and-relaunch test still sees what it left). The whole
+  name, never wiped, for XCUITest so a quit-and-relaunch test still sees what it left). `make app-test`
+  deletes the files ended hosts left (`Scripts/prune-test-preferences.py`). The whole
   redirect is `#if DEBUG` — a shipped build must never redirect preferences. `UITestFixture` keeps
   reading `.standard` on purpose: launch *arguments* live in a different domain from preferences.
   `DefaultsIsolationTests.testEveryShippedKeyDeclaresTheAppSuite` parses `DefaultsKeys.swift` and
