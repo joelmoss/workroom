@@ -222,6 +222,70 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertEqual(store.terminals.split(containing: a1, for: a)?.tabIDs, [a1, a2])
   }
 
+  /// Value: protects=a split's new tab goes beside the one split, on the side asked for, though
+  /// another of the same split has been moved away; fails_when=it goes beside that one;
+  /// seam=TerminalPanes.Event.tabSplit.
+  func testASplitToTheLeftGoesBeforeTheTabItSplit() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a = try target(one, in: store)
+    store.terminals.splitTab(a1, on: .right, for: a)
+    let a2 = try XCTUnwrap(focused(store))
+    let b1 = try open(two, in: store)
+    move(a1, to: 2, in: store)
+    XCTAssertEqual(shown(store), [a2, b1, a1])
+    store.terminals.splitTab(a2, on: .left, for: a)
+    let left = try XCTUnwrap(store.terminals.focusedTabID(forTargetID: a.id))
+    XCTAssertEqual(shown(store), [left, a2, b1, a1])
+  }
+
+  /// Value: protects=the order the user gave the sidebar and the strips, which the bar doesn't have,
+  /// when a terminal is split or dropped in the sidebar; fails_when=placing that one tab in the bar
+  /// puts every list back in the bar's order; seam=AppStore.placeFlatTab.
+  func testPlacingANewTabLeavesTheSidebarsOrder() async throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    let b2 = try open(two, in: store)
+    store.newStandaloneTerminal()
+    let s = try XCTUnwrap(focused(store))
+    let alone = try XCTUnwrap(store.selectedTargetID)
+    let b = try target(two, in: store)
+    store.moveWorkroomTabs([two], to: .before(one))
+    store.terminals.moveTab(b2, toIndex: 0, for: b)
+    func workrooms() -> [SidebarID] { store.displayedWorkroomTargets().map(\.sid) }
+
+    store.terminals.splitTab(s, on: .right, for: try target(alone, in: store))
+    let split = try XCTUnwrap(focused(store))
+    XCTAssertEqual(shown(store), [a1, a2, b1, b2, s, split])
+    XCTAssertEqual(Array(workrooms().prefix(3)), [two, one, alone])
+    XCTAssertEqual(store.terminals.displayedTabIDs(for: b), [b2, b1])
+
+    let moved = await store.dropTerminals(
+      .terminal(a1, of: one), on: .terminalRow(b1, in: two))
+    XCTAssertTrue(moved)
+    XCTAssertEqual(store.terminals.displayedTabIDs(for: b), [b2, a1, b1], "where it was let go")
+    XCTAssertEqual(shown(store), [a2, a1, b1, b2, s, split])
+    XCTAssertEqual(Array(workrooms().prefix(3)), [two, one, alone])
+  }
+
+  /// A workroom that went to another window and is dragged back goes last, where the drop's mark is,
+  /// not where its tabs stood before.
+  func testAWorkroomBackFromAnotherWindowGoesLast() throws {
+    let store = makeStore()
+    let a1 = try open(one, in: store)
+    let a2 = try open(one, in: store)
+    let b1 = try open(two, in: store)
+    move(b1, to: 1, in: store)
+    let elsewhere = makeStore(terminalsSection: store.terminalsSection)
+    store.moveWorkroom(one, to: elsewhere)
+    XCTAssertEqual(shown(store), [b1])
+    XCTAssertEqual(shown(elsewhere), [a1, a2])
+    elsewhere.moveWorkroom(one, to: store)
+    XCTAssertEqual(shown(store), [b1, a1, a2])
+  }
+
   /// A standalone terminal split in two has the new one's tab beside it, not at the end.
   func testASplitStandaloneTerminalsTabIsBesideIt() throws {
     let store = makeStore()
@@ -579,19 +643,21 @@ final class FlatTabsTests: XCTestCase {
   }
 
   /// Value: protects=a remote workroom's tabs keep their places among the others while they wait to be
-  /// restored, through other tabs opening, and are saved in them, one whose key its host's copy
-  /// doesn't have included; fails_when=they go to the end; seam=deferredTargetSessions and
-  /// restoreTabs, as `applyHostLayout` calls them; no_claim=the host fetch itself
-  /// (`HostLayoutSyncTests`).
+  /// restored, through other tabs opening, and are saved in them, though another Mac gave its host's
+  /// copy other keys and another order, and closed one; fails_when=they go to the end, or take each
+  /// other's places; seam=deferredTargetSessions and restoreTabs, as `applyHostLayout` calls them;
+  /// no_claim=the host fetch itself (`HostLayoutSyncTests`).
   func testAWorkroomRestoredLateTakesItsPlace() throws {
     let store = makeStore()
     let a1 = try open(one, in: store)
     let a2 = try open(one, in: store)
+    let a3 = try open(one, in: store)
     let b1 = try open(two, in: store)
-    try name(a1, "a1", of: one, in: store)
-    try name(a2, "a2", of: one, in: store)
+    for (tab, name) in [(a1, "a1"), (a2, "a2"), (a3, "a3")] {
+      try self.name(tab, name, of: one, in: store)
+    }
     try name(b1, "b1", of: two, in: store)
-    move(b1, to: 1, in: store)
+    move(b1, to: 2, in: store)
     let id = try target(one, in: store).id
 
     let next = makeStore()
@@ -608,12 +674,15 @@ final class FlatTabsTests: XCTestCase {
     try name(try open(two, in: next), "b2", of: two, in: next)
     XCTAssertEqual(
       next.captureWindowSession().flatTabs?.map(\.target),
-      [one, two, two, one].compactMap(\.targetID?.encoded))
+      [one, one, two, two, one].compactMap(\.targetID?.encoded))
 
     var held = try XCTUnwrap(next.deferredTargetSessions.removeValue(forKey: id), "it waits")
-    held.tabs[1].key = "another Mac's"
-    next.restoreTabs(held, for: try target(one, in: next))
-    XCTAssertEqual(titles(next), ["a1", "b1", "b2", "a2"])
+    for index in held.tabs.indices { held.tabs[index].terminal?.sessionID = UUID().uuidString }
+    var theirs = held
+    theirs.tabs = [held.tabs[2], held.tabs[1]]
+    for index in theirs.tabs.indices { theirs.tabs[index].key = "theirs \(index)" }
+    next.restoreTabs(theirs, for: try target(one, in: next), replacing: held)
+    XCTAssertEqual(titles(next), ["a2", "b1", "b2", "a3"])
   }
 
   /// Value: protects=the tab on screen of a remote workroom, whose tabs come after its host answers,
@@ -955,15 +1024,26 @@ final class FlatTabsTests: XCTestCase {
     let zones = [try XCTUnwrap(store.flatTabDropZone(in: window))]
     let session = store.terminalDrag
     defer { session.cancel() }
-    func at(_ x: CGFloat) -> PaneDropZone? { session.zone(at: CGPoint(x: 100 + x, y: 180)) }
+    func at(_ x: CGFloat, y: CGFloat = 180) -> PaneDropZone? {
+      session.zone(at: CGPoint(x: 100 + x, y: y))
+    }
 
     session.begin(.terminal(a1, of: one), from: .paneTabs, zones: zones)
     XCTAssertEqual(at(90), .flatTabGap(before: .tab(b1)))
     XCTAssertEqual(at(160), .flatTabGap(before: .tab(s)), "past its middle")
     XCTAssertEqual(at(190), .flatTabGap(before: .tab(s)))
     XCTAssertEqual(at(260), .flatTabGap(before: .tab(c1)), "before the first out of sight")
+    // Just off the tabs, or a pane let go there would leave its split.
+    XCTAssertEqual(at(190, y: 199), .flatTabGap(before: .tab(s)), "above them")
+    XCTAssertEqual(
+      at(190, y: 201 - WorkroomTitlebar.height), .flatTabGap(before: .tab(s)), "below them")
+    XCTAssertNil(at(190, y: 199 - WorkroomTitlebar.height), "under the title bar")
+    XCTAssertEqual(at(1), .flatTabGap(before: .tab(b1)), "left of them")
     XCTAssertNil(
       store.terminalDrop(.terminal(a1, of: one), on: try XCTUnwrap(at(90))), "there already")
+    let own = CGPoint(x: 190, y: 180)
+    XCTAssertTrue(session.refuses(at: own), "so the pane does nothing else there")
+    XCTAssertTrue(session.isOverFlatTabs(at: own), "and the pointer says no refusal")
     var moved = await store.dropTerminals(
       .terminal(a1, of: one), on: try XCTUnwrap(at(190)))
     XCTAssertTrue(moved)
@@ -987,6 +1067,20 @@ final class FlatTabsTests: XCTestCase {
     session.begin(.terminal(b1, of: two), from: .flatTabs, zones: zones)
     XCTAssertNil(at(198), "a flat tab goes by the bar's own rules")
     XCTAssertNil(at(260))
+  }
+
+  /// A standalone terminal's row stands for its terminal, though a diff's tab was moved before it.
+  func testAStandaloneTerminalsRowIsItsTerminalWhateverComesFirst() throws {
+    let store = makeStore()
+    store.newStandaloneTerminal()
+    let terminal = try XCTUnwrap(focused(store))
+    let sid = try XCTUnwrap(store.selectedTargetID)
+    let diff = store.terminals.openDiffPreview(
+      DiffDescriptor(path: "A.md", change: .modified, source: .gitWorktree, isPreview: false),
+      for: try target(sid, in: store))
+    move(diff, to: 0, in: store)
+    XCTAssertEqual(shown(store), [diff, terminal])
+    XCTAssertEqual(store.standaloneTerminal(sid)?.tab.id, terminal)
   }
 
   /// A standalone terminal's tab is all of its target, as a grouped tab is, so the sidebar lifts its

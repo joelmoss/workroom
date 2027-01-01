@@ -99,6 +99,24 @@ enum HostLayout {
     }
   }
 
+  /// Which tab of `layout` is each of `held`'s, by key: the one with its key, else the first not
+  /// taken that shows the same. Without one that has closed on another Mac.
+  static func keys(of held: TargetSession, in layout: TargetSession) -> [String: String] {
+    let theirs = Set(layout.tabs.map(\.key))
+    var matches: [String: String] = [:]
+    for tab in held.tabs where theirs.contains(tab.key) { matches[tab.key] = tab.key }
+    var spare: [String: [String]] = [:]
+    for tab in layout.tabs where matches[tab.key] == nil {
+      if let identity = identity(of: tab) { spare[identity, default: []].append(tab.key) }
+    }
+    for tab in held.tabs where matches[tab.key] == nil {
+      guard let identity = identity(of: tab), let key = spare[identity]?.first else { continue }
+      matches[tab.key] = key
+      spare[identity]?.removeFirst()
+    }
+    return matches
+  }
+
   /// `layout` with this Mac's focus and popped-out frames from `local` put back, matched by what
   /// each tab shows; the first match wins.
   static func refilled(_ layout: TargetSession, from local: TargetSession?) -> TargetSession {

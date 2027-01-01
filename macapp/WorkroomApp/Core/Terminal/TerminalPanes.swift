@@ -1080,6 +1080,8 @@ final class TerminalPanes {
     /// The tabs just removed by a `closeTab` or `reap`, so navigation history
     /// can prune their now-dead entries (issue #26 — honest back/forward enablement).
     case tabsRemoved(TerminalTarget.ID, [TerminalTab.ID])
+    /// The first tab was opened by splitting the second, on that side of it.
+    case tabSplit(TerminalTab.ID, from: TerminalTab.ID, edge: PaneEdge)
     /// The second tab took the closed first one's place: a run tab restarted.
     case tabReplaced(TerminalTab.ID, with: TerminalTab.ID)
     /// An Agents tab moved in while these panes already held one (#754): the holder keeps the one
@@ -2616,6 +2618,7 @@ final class TerminalPanes {
       for: target.id)
     // Place the new tab right after the focused one in the loose order (display normalises anyway).
     insertID(newTab.id, after: focused.id, for: target)
+    onEvent?(.tabSplit(newTab.id, from: focused.id, edge: edge))
     setFocused(newTab.id, for: target.id)
     reconcileOcclusion(for: target)
   }

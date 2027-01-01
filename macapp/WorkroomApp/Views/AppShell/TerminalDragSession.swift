@@ -296,6 +296,13 @@ final class TerminalDragSession {
     return store.terminalDrop(source, on: hit.zone) == nil
   }
 
+  /// Whether `screenPoint` is over the title bar's flat tabs, which take any terminal of this
+  /// window's: one that does nothing there has its tab in that place already, and isn't refused.
+  func isOverFlatTabs(at screenPoint: CGPoint) -> Bool {
+    guard case .flatTabGap = zone(at: screenPoint) else { return false }
+    return true
+  }
+
   private func hitZone(at screenPoint: CGPoint)
     -> (zone: PaneDropZone, isPaneTab: Bool, host: (any PaneDropZoneHost)?)?
   {
@@ -473,10 +480,10 @@ extension AppStore {
     var zones = [flatTabDropZone(in: window)].compactMap { $0 }
     if let run = workroomTabRun, run.window === window {
       let row = window.convertToScreen(run.convert(run.bounds, to: nil))
+      // All of the bar's height: a pane let go just off the tabs would leave its split.
       for (sid, frame) in workroomTabFrames {
-        let rect = CGRect(
-          x: row.minX + frame.minX, y: row.maxY - frame.maxY, width: frame.width,
-          height: frame.height)
+        let rect = WorkroomTitlebar.rect(
+          in: window.frame, from: row.minX + frame.minX, to: row.minX + frame.maxX)
         zones.append(.init(zone: .target(sid), rect: rect, isTitleBarTab: true))
       }
       // The row itself, out to the window's edge: the space between and after its tabs.
@@ -484,8 +491,8 @@ extension AppStore {
         guard case .target(let sid) = zone.zone else { return nil }
         return (sid, zone.rect)
       }.sorted { $0.rect.minX < $1.rect.minX }
-      let rowRect = CGRect(
-        x: row.minX, y: row.minY, width: window.frame.maxX - row.minX, height: row.height)
+      let rowRect = WorkroomTitlebar.rect(
+        in: window.frame, from: row.minX, to: window.frame.maxX)
       zones.append(.init(zone: .titleBarGap(before: nil), rect: rowRect, titleBarTabs: tabs))
     }
     let marked = Self.markedZones(paneDropZoneViews, in: window) { self.isFoldedGroup($0) }

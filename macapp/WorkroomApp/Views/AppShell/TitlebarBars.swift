@@ -13,6 +13,10 @@ enum WorkroomTitlebar {
   /// How much more room two-line tabs have above than below. Everything in the bar, traffic lights
   /// included, is centred in what is below it, so all of it is on one line.
   static let topInset = TwoLineTab.topMargin - TwoLineTab.bottomMargin
+  /// The bar of a window at `frame`, all its height, from `minX` to `maxX`, on screen.
+  @MainActor static func rect(in frame: CGRect, from minX: CGFloat, to maxX: CGFloat) -> CGRect {
+    CGRect(x: minX, y: frame.maxY - height, width: max(maxX - minX, 0), height: height)
+  }
   /// Leading inset so the bar's first control clears the traffic-light cluster.
   static let trafficLightInset: CGFloat = 80
   /// The accessory row's own outer inset (`RootView.accessoryBarContent`), charged against the window

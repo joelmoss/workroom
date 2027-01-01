@@ -130,8 +130,8 @@ extension AppStore {
     return PaneMove.sourceRefusal(tabID, of: target, source: panes)
   }
 
-  /// Standalone terminal `sid`'s terminal and the window holding it: this one, or the one another
-  /// window's row menu acts on. Nil while no window holds it.
+  /// Standalone terminal `sid`'s terminal, whatever is open before it, and the window holding it:
+  /// this one, or the one another window's row menu acts on. Nil while no window holds it.
   func standaloneTerminal(_ sid: SidebarID) -> (
     holder: AppStore, target: TerminalTarget, tab: TerminalTab
   )? {
@@ -139,9 +139,9 @@ extension AppStore {
     let holder =
       holdsTerminals(forTargetID: id)
       ? self : terminalsSection.holder(of: id, other: self) as? AppStore
-    guard let holder, let target = holder.target(for: sid),
-      let tab = holder.terminals.allTabs(for: target).first
-    else { return nil }
+    guard let holder, let target = holder.target(for: sid) else { return nil }
+    let tabs = holder.terminals.allTabs(for: target)
+    guard let tab = tabs.first(where: \.content.moves) ?? tabs.first else { return nil }
     return (holder, target, tab)
   }
 
@@ -157,8 +157,10 @@ extension AppStore {
     switch zone {
     case .tab, .terminalRow:
       return canDropPane(tabID, of: target, on: zone.container, source: source)
-    case .titleBarGap, .flatTabGap:
+    case .titleBarGap:
       return canDropPane(tabID, of: target, on: .standalone, source: source)
+    // Its tab moves there, and the pane nowhere (`TerminalDrop.flatTab`).
+    case .flatTabGap: return false
     case .standalone:
       if case .standalone = target.id { return false }
       return true
@@ -200,7 +202,8 @@ extension AppStore {
     switch zone {
     case .tab, .terminalRow:
       return await dropPane(tabID, of: target, on: zone.container, source: source)
-    case .standalone, .flatTabGap:
+    case .flatTabGap: return false
+    case .standalone:
       return await movePaneToStandalone(
         tabID, of: target, source: from.terminals, notifications: from.notifications)
     case .titleBarGap(let before):
@@ -289,7 +292,7 @@ extension AppStore {
     }
     let accepts = terminalDrag.moved(.terminal(tabID, of: owner), from: surface, to: screenPoint)
     let refusing = !accepts && refusesPaneDrag(at: screenPoint)
-    showPaneDragRefusing(refusing)
+    showPaneDragRefusing(refusing && !terminalDrag.isOverFlatTabs(at: screenPoint))
     return accepts || refusing
   }
 

@@ -219,7 +219,7 @@ extension AppStore {
       // window must not write over it this launch.
       hostLayouts.readOnly.insert(targetID)
     } else if let session {
-      restoreTabs(session, for: target)
+      restoreTabs(session, for: target, replacing: held)
       refreshSelectionHasTabs()
       let encoded = targetID.encoded
       if hostHasIt,
