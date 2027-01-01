@@ -93,9 +93,13 @@ final class SettingsSidebarUITests: XCTestCase {
     XCTAssertFalse(
       control(app, "quickTerminalStartingFolderReset").exists, "no reset with no folder set")
 
-    // AI Agents → "Diagnose automatically".
+    // AI Agents → its Failed Commands page → "Diagnose automatically".
     pane(app, "agent").click()
-    XCTAssertTrue(waitExists(control(app, "autoDiagnose"), true), "AI Agents shows its controls")
+    let failedCommands = app.buttons["agent.commands"]
+    XCTAssertTrue(failedCommands.waitForExistence(timeout: 5), "AI Agents lists its pages")
+    failedCommands.click()
+    XCTAssertTrue(
+      waitExists(control(app, "autoDiagnose"), true), "Failed Commands shows its controls")
 
     // About → the "Check for Updates…" button; Agent's control is gone (detail swapped). Also
     // covers the rest of the About pane (issue #91) here rather than in a separate test/launch:
