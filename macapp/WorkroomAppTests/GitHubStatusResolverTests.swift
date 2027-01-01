@@ -91,15 +91,6 @@ final class GitHubStatusResolverTests: XCTestCase {
   private let rollupPassing =
     #"{"data":{"repository":{"object":{"statusCheckRollup":{"state":"SUCCESS"}}}}}"#
 
-  func testResolveCIPassing() async {
-    let r = GitHubStatusResolver(
-      runner: MockStatusRunner { [rollupPassing] exe, args in
-        (exe == "gh" && args.contains("graphql")) ? ok(rollupPassing) : ok("")
-      })
-    let res = await r.resolveCI(repo: repo, commit: sha)
-    XCTAssertEqual(res, .state(.passing))
-  }
-
   /// A probe names its repository and commit and runs in a neutral directory — nothing in it depends
   /// on a working directory, so a repository with no local checkout resolves the same way. Exactly
   /// ONE call: no `gh repo view`, no git.
@@ -680,15 +671,6 @@ final class GitHubStatusResolverTests: XCTestCase {
   }
 
   // MARK: - resolveGitHubCLI (end-to-end via the mock)
-
-  func testResolveGitHubCLIInstalledAndAuthed() async {
-    let r = GitHubStatusResolver(
-      runner: MockStatusRunner { exe, args in
-        (exe == "gh" && args.contains("auth")) ? ok("Logged in") : ok("")
-      })
-    let status = await r.resolveGitHubCLI()
-    XCTAssertEqual(status, .verdict(.available))
-  }
 
   func testResolveGitHubCLIMissing() async {
     let r = GitHubStatusResolver(

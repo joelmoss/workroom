@@ -12,18 +12,6 @@ final class VCSToolbarMetricsTests: XCTestCase {
   /// `RightInspector` before the card's padding, so the toolbar gets exactly this.
   private let inspectorMinWidth: CGFloat = 260
 
-  /// The floors plus both dividers must fit the narrowest inspector. If a future tweak pushes this over,
-  /// the toolbar clips at the minimum width — which is the default for anyone who has never dragged the
-  /// divider.
-  func testSegmentFloorsFitTheNarrowestInspector() {
-    let required =
-      VCSToolbarMetrics.segmentMinWidth * 2  // branch + sync, equal by construction
-      + VCSToolbarMetrics.fetchWidth + 2  // one 1pt divider between each pair
-    XCTAssertLessThanOrEqual(
-      required, inspectorMinWidth,
-      "the three segments need \(required)pt but the inspector can be \(inspectorMinWidth)pt wide")
-  }
-
   /// The section headers are 34pt, which two stacked lines don't fit — so this must be taller than them,
   /// not equal. Asserted as the derivation rather than as the literal 40: the padding is only real
   /// because the band is content + 2×padding, and a future tweak that edits `height` alone would silence
@@ -54,7 +42,8 @@ final class VCSToolbarMetricsTests: XCTestCase {
   /// constant is what makes that true by construction, and this asserts nothing reintroduces a second one.
   ///
   /// It also has to leave the fetch cell room: with equal halves the floor is bounded above by
-  /// `(inspectorMin − fetchWidth − dividers) / 2`, so this is the tight version of the sum test above.
+  /// `(inspectorMin − fetchWidth − dividers) / 2`. Over that, the toolbar clips at the minimum width,
+  /// which is the default for anyone who has never dragged the divider.
   func testBranchAndSyncShareOneFloorThatLeavesRoomForFetch() {
     let available = inspectorMinWidth - VCSToolbarMetrics.fetchWidth - 2
     XCTAssertLessThanOrEqual(

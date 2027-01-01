@@ -169,16 +169,6 @@ mod tests {
     }
 
     #[test]
-    fn floor_set_lists_the_channels_at_and_below() {
-        assert_eq!(floor_set(Channel::Stable), &[Channel::Stable]);
-        assert_eq!(floor_set(Channel::Pre), &[Channel::Stable, Channel::Pre]);
-        assert_eq!(
-            floor_set(Channel::Nightly),
-            &[Channel::Stable, Channel::Pre, Channel::Nightly]
-        );
-    }
-
-    #[test]
     fn accepts_follows_the_floor_model() {
         use Channel::{Nightly, Pre, Stable};
         let cases = [

@@ -135,14 +135,6 @@ final class InspectorSplitLayoutTests: XCTestCase {
     XCTAssertEqual(result.weights, [1, 1, 1])
   }
 
-  func testReconcileDiscardsStalePreFilesLayout() {
-    // A count-2 layout saved before the Files section existed is likewise discarded to the default.
-    let stale = InspectorPaneState(collapsed: [true, false], weights: [2, 1])
-    let result = AppStore.reconcileInspectorState(stale, sectionCount: 3)
-    XCTAssertEqual(result.collapsed, [false, false, false])
-    XCTAssertEqual(result.weights, [1, 1, 1])
-  }
-
   func testReconcileKeepsMatchingCountLayout() {
     let saved = InspectorPaneState(collapsed: [true, false, false], weights: [1, 2, 1])
     let result = AppStore.reconcileInspectorState(saved, sectionCount: 3)

@@ -240,13 +240,6 @@ final class TabReorderDragTests: XCTestCase {
       "unmeasured, unclamped")
   }
 
-  func testFreshDragIsNotDragging() {
-    let drag = makeDrag()
-    XCTAssertFalse(drag.isDragging)
-    XCTAssertNil(drag.id)
-    XCTAssertEqual(drag.draggedWidth, 0)
-  }
-
   func testUpdateLatchesTheFirstChipAndTracksTranslation() {
     var drag = makeDrag()
     drag.update("b", translation: 30)

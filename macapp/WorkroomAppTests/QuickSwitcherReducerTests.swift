@@ -277,19 +277,7 @@ final class QuickSwitcherReducerTests: XCTestCase {
     XCTAssertEqual(r.handle(.itemsChanged(count: 3, cursor: 0)), .none)
   }
 
-  // MARK: Reuse + constants
-
-  func testStepMathIsTheSameFunctionTheTapOnlyPathUses() {
-    // Stage 1 commits through `QuickSwitcher.destination`; a held-modifier step must not disagree.
-    for reverse in [false, true] {
-      var r = revealed(count: 4)
-      let before = r.cursor
-      _ = r.handle(.step(reverse: reverse))
-      XCTAssertEqual(
-        r.cursor, QuickSwitcher.destination(from: before, count: 4, reverse: reverse),
-        "reverse=\(reverse)")
-    }
-  }
+  // MARK: Constants
 
   func testRevealDelayIs250ms() {
     // Pinned: 180ms flashes the panel on a chorded tap, and the 180ms in EdgeRevealSidebar is a HIDE

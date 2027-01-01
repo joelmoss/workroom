@@ -11,13 +11,6 @@ final class PaneDimDecisionTests: XCTestCase {
 
   // MARK: PaneTreeView.shouldDim — enabled && (multiPane || !surfaceActive) && !focused && !flashing
 
-  /// ① A focused solo workroom (the active terminal) must never dim. Regression guard.
-  func testFocusedSoloActiveDoesNotDim() {
-    XCTAssertFalse(
-      PaneTreeView.shouldDim(
-        multiPane: false, surfaceActive: true, focused: true, flashing: false, enabled: true))
-  }
-
   /// ② A backgrounded solo workroom dims — the core fix. (surfaceActive: false, solo terminal.)
   func testBackgroundedSoloDims() {
     XCTAssertTrue(
@@ -59,7 +52,7 @@ final class PaneDimDecisionTests: XCTestCase {
     )
   }
 
-  /// A plain solo terminal (project root / single workroom) renders with the default
+  /// ① A plain solo terminal (project root / single workroom) renders with the default
   /// `surfaceActive: true` and is its own focused pane — it must never dim. This is the safety
   /// property that keeps non-split contexts byte-for-byte unchanged.
   func testPlainSoloNeverDims() {

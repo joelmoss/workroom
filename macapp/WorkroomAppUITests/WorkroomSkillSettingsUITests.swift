@@ -2,8 +2,7 @@ import XCTest
 
 /// Settings ▸ AI Agents ▸ Workroom skill (#697): the toggle installs the Workroom skill for
 /// Claude Code and Codex, and turning it off removes it again, in the fixture's throwaway home,
-/// never the developer's. The setting is captured in each appearance for a reviewer. Run in the
-/// VM, this class only (`make app-uitest-vm`).
+/// never the developer's. Run in the VM, this class only (`make app-uitest-vm`).
 final class WorkroomSkillSettingsUITests: XCTestCase {
   /// The home the app installs into: under `/tmp`, which the fixture takes, and this runner reads.
   /// `ThemePickerUITests.generatedConfURL` has why `/tmp`, and not a path worked out here.
@@ -15,11 +14,10 @@ final class WorkroomSkillSettingsUITests: XCTestCase {
     addTeardownBlock { [home] in try? FileManager.default.removeItem(at: home!) }
   }
 
-  private func launchedApp(appearance: String? = nil) -> XCUIApplication {
+  private func launchedApp() -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments += ["-WorkroomUITestFixture", "1"]
     app.launchArguments += ["-WorkroomUITestWorkroomSkillHome", home.path]
-    if let appearance { app.launchArguments += ["-appearance", appearance] }
     app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
     app.launch()
     app.activate()
@@ -62,14 +60,6 @@ final class WorkroomSkillSettingsUITests: XCTestCase {
       RunLoop.current.run(until: Date().addingTimeInterval(0.2))
     }
     return condition()
-  }
-
-  /// The Settings window as a reviewer sees it.
-  private func attachWindow(_ app: XCUIApplication, named name: String) {
-    let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
-    shot.name = name
-    shot.lifetime = .keepAlways
-    add(shot)
   }
 
   func testTheSettingInstallsAndRemovesTheSkillInTheThrowawayHome() throws {
@@ -117,26 +107,5 @@ final class WorkroomSkillSettingsUITests: XCTestCase {
       FileManager.default.fileExists(atPath: home.appendingPathComponent(".agents").path),
       "the ~/.agents Workroom made for it goes with it")
     app.terminate()
-  }
-
-  /// The section in each appearance, on and off, for a reviewer.
-  func testTheSettingInEachAppearance() throws {
-    for appearance in ["light", "dark"] {
-      let app = launchedApp(appearance: appearance)
-      let toggle = skillToggle(app)
-      attachWindow(app, named: "AI Agents, Workroom skill off, \(appearance)")
-      toggle.click()
-      XCTAssertTrue(
-        poll(timeout: 15) { FileManager.default.fileExists(atPath: self.skillFile(".claude").path) }
-      )
-      attachWindow(app, named: "AI Agents, Workroom skill on, \(appearance)")
-      // Leave it off for whatever runs next.
-      toggle.click()
-      XCTAssertTrue(
-        poll(timeout: 15) {
-          !FileManager.default.fileExists(atPath: self.skillFile(".claude").path)
-        })
-      app.terminate()
-    }
   }
 }

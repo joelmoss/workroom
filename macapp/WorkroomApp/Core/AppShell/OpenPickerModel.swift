@@ -165,10 +165,6 @@ enum OpenPickerModel {
     }
   }
 
-  static func clamped(_ index: Int, count: Int) -> Int {
-    PickerModel.clamped(index, count: count)
-  }
-
   static func move(highlight: Int, by delta: Int, count: Int) -> Int {
     PickerModel.move(highlight: highlight, by: delta, count: count)
   }

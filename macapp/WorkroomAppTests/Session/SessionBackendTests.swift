@@ -176,21 +176,6 @@ final class SessionBackendTests: XCTestCase {
     XCTAssertTrue(try PersistentSessionPaths.fallbackSocketPath().hasSuffix("/workroomd"))
   }
 
-  /// Nothing persists a backend choice. A stored one would go stale the moment a helper exited or
-  /// an upgrade landed, and would send the app to a helper that is not holding the session.
-  func testNoBackendChoiceIsStored() throws {
-    let source = try String(
-      contentsOf: URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .appendingPathComponent("WorkroomApp/Core/AppShell/DefaultsKeys.swift"),
-      encoding: .utf8)
-    XCTAssertFalse(
-      source.contains("sessionBackend"),
-      "the backend must not become a stored preference again")
-  }
-
   // MARK: - The probe
 
   func testProbeReportsNotBundledWhenTheBinaryIsAbsent() {

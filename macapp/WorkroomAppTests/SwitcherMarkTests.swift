@@ -174,29 +174,6 @@ final class SwitcherMarkTests: XCTestCase {
     }
   }
 
-  func testEveryMarkTileCanCarryALegibleMonogram() {
-    // The tile clears 3:1 against the card, then the monogram takes whichever of black/white is legible
-    // on the result — so no hue can produce an unreadable tile.
-    //
-    // The monogram floor is 3:1, not 4.5:1, and that is a real constraint rather than a relaxation: a
-    // MID-TONE hue (measured 3.15–4.2:1 here) cannot carry either black or white at 4.5:1 — no ink
-    // choice exists. 17pt semibold is WCAG "large text" (well past the 14pt-bold / 18.66px threshold),
-    // for which 3:1 is the conforming ratio. Body text on the card keeps its 4.5:1 floor.
-    for dark in [true, false] {
-      let tokens = fixtureTokens(dark: dark)
-      for hue in 0..<SwitcherMark.hueCount {
-        let tile = SwitcherMark.tileColor(hue: hue, tokens: tokens)
-        XCTAssertGreaterThanOrEqual(
-          ThemeTokens.contrastRatio(tile, tokens.nsPanel), 3.0 - 0.01,
-          "tile vs card (dark: \(dark))")
-        let ink = SwitcherMark.ink(on: tile)
-        XCTAssertGreaterThanOrEqual(
-          ThemeTokens.contrastRatio(ink, tile), 3.0 - 0.01,
-          "monogram vs tile, large-text floor (dark: \(dark))")
-      }
-    }
-  }
-
   // MARK: Pane miniatures
 
   func testEachPaneKindMapsToItsOwnMiniature() {

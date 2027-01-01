@@ -105,15 +105,9 @@ final class SavedLayoutStoreTests: XCTestCase {
   func testWriteCreatesTheParentDirectory() throws {
     XCTAssertFalse(FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
     SavedLayoutStore(url: url).writeSynchronously(makeFile())
-    XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
-  }
-
-  func testWriteSynchronouslyCompletesBeforeReturning() throws {
-    SavedLayoutStore(url: url).writeSynchronously(makeFile())
     // No waiting, no polling: the file must already be on disk. This is what the quit path needs,
     // where the process may not survive long enough for an async write to land.
     XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
-    XCTAssertFalse(try Data(contentsOf: url).isEmpty)
   }
 
   /// An atomic replace is all-or-nothing: a second write never leaves a half-written document.

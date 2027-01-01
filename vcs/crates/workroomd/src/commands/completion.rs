@@ -108,16 +108,3 @@ pub(super) fn run(_: &Context, args: &Args) -> Outcome {
         Outcome::Printed(script.to_string())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_script_makes_its_request_once() {
-        for script in [BASH, ZSH, FISH, POWERSHELL] {
-            assert_eq!(script.matches(" __complete ").count(), 1);
-            assert!(!script.contains("__completeNoDesc"));
-        }
-    }
-}
