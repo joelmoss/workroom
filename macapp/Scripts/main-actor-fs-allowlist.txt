@@ -23,7 +23,6 @@ VersionControl/VCSStatusService+Followed.swift | gitDirectoryIsOutsideTree | fil
 VersionControl/VCSStatusService.swift | watchHome | canonicalPath | known: the home folder, which is local, resolved once as the service is made
 VersionControl/VCSStatusService.swift | canonicalise | canonicalPath | off-main: the registered-path index runs this seam in blockingRead under registeredPathTimeout
 VersionControl/WorkingStatusResolver.swift | exists | fileExists | off-main: in runBlocking on GCD; unbounded
-AppShell/DefaultsSuite.swift | pruneDeadSuites | contentsOfDirectory | known: hosted unit-test runs only, over the local ~/Library/Preferences
 
 VersionControl/DiffLoader.swift | repositoryFileContent | RepositoryLocation.local | unbounded: DiffLoader is @MainActor
 VersionControl/DiffResolver.swift | resolve | RepositoryLocation.local | unbounded: DiffResolver is a nonisolated Sendable struct
