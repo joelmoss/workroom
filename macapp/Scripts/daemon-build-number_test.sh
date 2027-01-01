@@ -106,6 +106,13 @@ commit 1000001260
 expect "a daemon commit about to be reset" 1000001260
 git -C "$REPO" reset -q --hard HEAD~1
 expect "the reset goes back with HEAD" 1000001240
+# Leaving a second daemon change, built at a lower number, doesn't forget the first.
+edit vcs/daemon.rs second
+expect "a second edit, built lower" 1000001240
+git -C "$REPO" checkout -q -- vcs/daemon.rs
+edit macapp/App.swift pulled
+commit 1000001250
+expect "a commit still older than the reset daemon" 1000001250
 edit macapp/App.swift "past the reset"
 commit 1000001280
 expect "the next commit of any kind passes the daemon left running" 1000001280
