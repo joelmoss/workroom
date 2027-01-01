@@ -1080,6 +1080,8 @@ final class TerminalPanes {
     /// The tabs just removed by a `closeTab` or `reap`, so navigation history
     /// can prune their now-dead entries (issue #26 — honest back/forward enablement).
     case tabsRemoved(TerminalTarget.ID, [TerminalTab.ID])
+    /// The second tab took the closed first one's place: a run tab restarted.
+    case tabReplaced(TerminalTab.ID, with: TerminalTab.ID)
     /// An Agents tab moved in while these panes already held one (#754): the holder keeps the one
     /// that arrived and closes the other, so it holds one.
     case agentsTabArrived(TerminalTab.ID)
@@ -1679,9 +1681,11 @@ final class TerminalPanes {
 
   // MARK: Session restore (issue #46)
 
-  /// What a restore produced: how many tabs of any kind came back.
+  /// What a restore produced: how many tabs of any kind came back, and the new id of each by its key
+  /// in the saved layout.
   struct RestoreResult: Equatable {
     var count: Int
+    var tabIDs: [String: TerminalTab.ID] = [:]
 
     static let nothing = RestoreResult(count: 0)
   }
@@ -1805,7 +1809,7 @@ final class TerminalPanes {
     reopenDetachedWindows(restoredDetached, reopen: reopen)
     if let restoredRun { onEvent?(.runTabRestored(target.id, restoredRun)) }
     reconcileOcclusion(for: target)
-    return RestoreResult(count: order.count)
+    return RestoreResult(count: order.count, tabIDs: idsByKey)
   }
 
   /// The host's (`AppStore`, `QuickTerminalHost`) rebuild of a restored popped-out pane's window at
@@ -2543,6 +2547,7 @@ final class TerminalPanes {
           overGroupOf: priorSplit.tabIDs.first { $0 != oldID }),
         for: target.id)
     }
+    onEvent?(.tabReplaced(oldID, with: tab.id))
     if focus {
       setFocused(tab.id, for: target.id)
     } else {

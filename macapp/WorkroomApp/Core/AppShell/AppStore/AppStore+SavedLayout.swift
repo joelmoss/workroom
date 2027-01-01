@@ -31,7 +31,26 @@ extension AppStore {
       foldedSelectedTarget: foldedSelectedOpenTarget?.encoded,
       foldedOpenProjects: foldedOpenProjects.isEmpty ? nil : foldedOpenProjects.sorted(),
       sidebarView: sidebarView == .open ? nil : sidebarView.rawValue,
-      workroomTabOrder: captureWorkroomTabOrder(of: targets))
+      workroomTabOrder: captureWorkroomTabOrder(of: targets), flatTabs: captureFlatTabs(of: targets)
+    )
+  }
+
+  /// The order of the title bar's flat tabs, of those in `targets`, which is what is being saved. Nil
+  /// for a window that has shown none.
+  private func captureFlatTabs(of targets: [TargetSession]) -> [FlatTabReference]? {
+    let owners = Dictionary(
+      targets.flatMap { target in target.tabs.map { ($0.key, target.targetID) } },
+      uniquingKeysWith: { first, _ in first })
+    let places = currentFlatTabOrder.slots.compactMap { slot -> FlatTabReference? in
+      let key: String
+      switch slot {
+      case .tab(let id): key = id.uuidString
+      case .saved(_, let saved): key = saved
+      case .creating: return nil
+      }
+      return owners[key].map { FlatTabReference(target: $0, key: key) }
+    }
+    return places.isEmpty ? nil : places
   }
 
   /// The order of the workroom tabs of `targets`, which is what is being saved. Nil with none.
@@ -50,6 +69,8 @@ extension AppStore {
     let result = terminals.restore(saved, for: target) {
       reopenDetachedPane($0, frame: $1, in: target)
     }
+    flatTabOrder.resolveSaved(
+      target.id, as: terminals.displayedTabIDs(forTargetID: target.id), restored: result.tabIDs)
     if selectedTargetID?.targetID == target.id { recordShownTab() }
     return result
   }
@@ -180,6 +201,7 @@ extension AppStore {
     if let order = session.workroomTabOrder {
       arrangeWorkroomTabs(order.compactMap(TargetID.init(encoded:)))
     }
+    flatTabOrder = FlatTabOrder(slots: savedFlatTabs(in: session))
     var restoredTargetIDs: Set<TerminalTarget.ID> = []
     for saved in session.targets {
       // A target that no longer resolves — its workroom was deleted between launches — is dropped
@@ -251,6 +273,23 @@ extension AppStore {
     refreshSelectionHasTabs()
 
     scheduleSessionRecoveryAfterDisplay()
+  }
+
+  /// The places `session`'s tabs take in the title bar's row as they come back. One saved without them
+  /// starts from the workroom tabs' order, each with its own tabs; none while tabs are grouped.
+  private func savedFlatTabs(in session: WindowSession) -> [FlatTabSlot] {
+    if let places = session.flatTabs {
+      return places.compactMap { place in
+        TargetID(encoded: place.target).map { .saved($0, key: place.key) }
+      }
+    }
+    guard showsFlatTabs else { return [] }
+    let keys = Dictionary(
+      session.targets.compactMap { target in
+        TargetID(encoded: target.targetID).map { ($0, target.tabs.map(\.key)) }
+      }, uniquingKeysWith: { first, _ in first })
+    return Self.orderedActiveTargets(persisted: workroomTabOrder, active: Set(keys.keys))
+      .flatMap { id in (keys[id] ?? []).map { .saved(id, key: $0) } }
   }
 
   func scheduleSessionRecoveryAfterDisplay() {

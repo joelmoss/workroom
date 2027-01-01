@@ -141,10 +141,15 @@ extension AppStore {
   /// Writes the order down as the window shows it. Run before each change to a target's layout or
   /// to a workroom split, so the change is the only thing the next read has to place: a new target
   /// goes last, and a workroom stays where it is when its split ends.
-  func commitWorkroomTabOrder() { workroomTabOrder = currentWorkroomTabOrder }
+  /// The title bar's flat order with it.
+  func commitWorkroomTabOrder() {
+    commitFlatTabOrder()
+    workroomTabOrder = currentWorkroomTabOrder
+  }
 
-  /// Puts the workroom tabs on screen in `order`.
+  /// Puts the workroom tabs on screen in `order`. The title bar's flat tabs stay where they are.
   func arrangeWorkroomTabs(_ order: [TargetID]) {
+    commitFlatTabOrder()
     workroomTabOrder = workroomTabOrder(showing: order)
   }
 

@@ -19,7 +19,7 @@ final class TerminalDragSession {
   /// Where a drag started, which decides what an item's edges mean: on the sidebar a row's edges
   /// are the List's gaps (a reorder), on the title bar a tab's are its reorder. `flatTabs`: a
   /// terminal's own tab in the title bar (#1005). Its own row is no drop zone for it: where it goes
-  /// there is `FlatTabReorder.landing`'s.
+  /// there is `FlatTabReorder.index`'s.
   enum Surface: Equatable {
     case sidebar, titleBar, flatTabs, paneTabs, groupTitleBar
   }
@@ -32,13 +32,14 @@ final class TerminalDragSession {
     var isPaneTab = false
     /// The zone is a title-bar tab.
     var isTitleBarTab = false
-    /// The zone is in the title bar's row of flat tabs (#1005), which a drag of one of those ignores.
-    var isFlatTab = false
     /// The zone is a folded group's sidebar row.
     var isFoldedGroup = false
     /// The zone is the title bar's tab row, its empty space past the last tab included: these are
     /// its tabs, left to right, in whose gaps a terminal let go becomes standalone.
     var titleBarTabs: [(sid: SidebarID, rect: CGRect)]? = nil
+    /// The zone is the title bar's row of flat tabs (#1005), which a drag of one of those ignores:
+    /// these are its tabs, left to right, and where the middle of each is.
+    var flatTabs: [(slot: FlatTabSlot, middle: CGFloat)]? = nil
     /// Whose zone it is when not the dragging window's: the Quick Terminal's panel, whose tabs
     /// show the highlight.
     weak var host: (any PaneDropZoneHost)? = nil
@@ -163,10 +164,7 @@ final class TerminalDragSession {
     case .paneTabs:
       guard case .terminal(_, let owner) = source else { return [] }
       let strip = zones.filter {
-        // A pane's handle has no chip among the flat tabs to follow the pointer.
-        guard $0.isPaneTab, !$0.isFlatTab, case .tab(_, let container, _) = $0.zone else {
-          return false
-        }
+        guard $0.isPaneTab, case .tab(_, let container, _) = $0.zone else { return false }
         return container == owner
       }
       guard let first = strip.first else { return [] }
@@ -317,8 +315,7 @@ final class TerminalDragSession {
     }
     for zone in zones where !zone.covered.contains(point) {
       if let hit = hit(zone, at: point, bandsRows: bandsRows) {
-        // One refused by a flat tab stops there, as on a grouped one.
-        return (hit, zone.isPaneTab && !zone.isFlatTab, zone.host)
+        return (hit, zone.isPaneTab, zone.host)
       }
     }
     return nil
@@ -359,7 +356,10 @@ final class TerminalDragSession {
   }
 
   private func hit(_ zone: Zone, at point: CGPoint, bandsRows: Bool = false) -> PaneDropZone? {
-    if zone.isFlatTab, surface == .flatTabs { return nil }
+    if let tabs = zone.flatTabs {
+      guard surface != .flatTabs, zone.rect.contains(point) else { return nil }
+      return .flatTabGap(before: tabs.first { $0.middle > point.x }?.slot)
+    }
     if let tabs = zone.titleBarTabs {
       // A pane's, let go in the title bar's row but on no tab: a standalone terminal there.
       guard surface == .paneTabs, zone.rect.contains(point),
@@ -470,7 +470,7 @@ extension AppStore {
   /// This window's own zones.
   private func ownTerminalDropZones() -> [TerminalDragSession.Zone] {
     guard let window = hostWindow else { return [] }
-    var zones = flatTabDropZones(in: window)
+    var zones = [flatTabDropZone(in: window)].compactMap { $0 }
     if let run = workroomTabRun, run.window === window {
       let row = window.convertToScreen(run.convert(run.bounds, to: nil))
       for (sid, frame) in workroomTabFrames {

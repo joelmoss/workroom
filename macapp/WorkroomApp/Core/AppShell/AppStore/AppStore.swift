@@ -126,7 +126,7 @@ final class AppStore: ObservableObject {
   @ObservationIgnored weak var flatTabRun: NSView?
   /// The buttons after that row, which it runs under when it is scrolled (`flatTabsShown`).
   @ObservationIgnored weak var flatTabButtons: NSView?
-  /// Each flat tab's frame within that row, top-left origin (`flatTabTarget`).
+  /// Each flat tab's frame within that row, top-left origin (`flatTabDropZone`).
   @ObservationIgnored var flatTabFrames: [FlatTabSlot: CGRect] = [:]
   private var didApplyInitialSize = false
   /// The saved frame `attachWindow` gave this window, until it shows: SwiftUI places a window over
@@ -329,6 +329,11 @@ final class AppStore: ObservableObject {
       if persistsSidebarPrefs { Defaults[.workroomTabOrder] = workroomTabOrder.map(\.encoded) }
       markSessionDirty()
     }
+  }
+  /// The order of the title bar's flat tabs (#1005), which no other list of tabs sets. Empty until the
+  /// window shows them. Saved with the window.
+  var flatTabOrder = FlatTabOrder() {
+    didSet { if flatTabOrder != oldValue { markSessionDirty() } }
   }
   /// Whether tabs are grouped by workroom or flat. The app's setting; a test gives its own.
   @ObservationIgnored var tabGrouping = TabGroupingSetting.shared
@@ -1172,6 +1177,8 @@ final class AppStore: ObservableObject {
   /// `.remoteCloseFailed` arrives later, from the remote close's own task.
   private func handleTerminalEvent(_ event: TerminalPanes.Event) {
     switch event {
+    case .tabReplaced(let old, let new):
+      self.flatTabOrder.replace(.tab(old), with: .tab(new))
     // A window holds one Agents tab (#754): the one that just moved in is kept.
     case .agentsTabArrived(let tabID):
       closeAgentsTabs(keeping: tabID)
@@ -1218,6 +1225,7 @@ final class AppStore: ObservableObject {
     case .tabsRemoved(let targetID, let ids):
       // Handed to another target of this window in place: the tabs are still here.
       guard !self.isMovingTerminalsInPlace else { return }
+      self.pruneFlatTabs(closing: ids)
       // With flat tabs the window has already chosen the tab to go to, maybe in another workroom.
       // Before the split tidy-up below, which would otherwise move the selection for itself.
       if let landing = self.flatTabLanding {
@@ -2780,11 +2788,12 @@ final class AppStore: ObservableObject {
   func replacePane(_ old: SidebarID, with new: SidebarID, takingItsPlace: Bool = true) {
     if selectedTargetID == old { withHistorySuppressed { selectedTargetID = new } }
     workroomSplits = workroomSplits.map { $0.contains(old) ? $0.replacingLeaf(old, with: new) : $0 }
-    if takingItsPlace, let old = old.targetID, let new = new.targetID,
-      workroomTabOrder.contains(old)
-    {
-      // In its place, which `new` leaves any other for.
-      workroomTabOrder = workroomTabOrder.filter { $0 != new }.map { $0 == old ? new : $0 }
+    if takingItsPlace, let old = old.targetID, let new = new.targetID {
+      flatTabOrder.replace(.creating(old), with: .creating(new))
+      if workroomTabOrder.contains(old) {
+        // In its place, which `new` leaves any other for.
+        workroomTabOrder = workroomTabOrder.filter { $0 != new }.map { $0 == old ? new : $0 }
+      }
     }
   }
 

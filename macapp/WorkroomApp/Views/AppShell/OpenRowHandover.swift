@@ -29,7 +29,7 @@ extension OpenRowLift {
     switch reflow.dragged {
     case _ where reflow.isFlat:
       // A flat tab's place in the title bar.
-      guard let index = reflow.movedFlatIndex, let slot = store.flatTabSlot(of: reflow.dragged)
+      guard let index = reflow.movedIndex, let slot = store.flatTabSlot(of: reflow.dragged)
       else {
         cancel()
         return true

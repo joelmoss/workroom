@@ -142,7 +142,8 @@ extension AppStore: TerminalsSectionHolder {
       return
     }
     // Its tab first: selected with none, it would empty the inspector and make it load again.
-    terminals.addTab(for: target, cwd: folder)
+    let tab = terminals.addTab(for: target, cwd: folder)
+    placeFlatTab(.tab(tab.id), beside: .tab(tabID), after: edge == .right || edge == .bottom)
     insertWorkroomSplit(sid, beside: anchor, edge: edge, destinationRect: slot)
     refreshSelectionHasTabs()
     markSessionDirty()

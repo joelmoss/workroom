@@ -115,9 +115,8 @@ While its panel is showing, drag a terminal or a group from any window over one 
 
 With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row):
 
-- Drag one of a workroom's or group's tabs clear of the others to make it standalone.
-- Dropping a tab on another tab never groups them or moves its terminal to the other's workroom. The dragged tab goes past.
-- A workroom's or group's only tab stays its own, and takes the workroom or group along.
-- To move a terminal to another workroom or group, drag the terminal's pane by its title bar onto one of that workroom's or group's tabs, or drag the terminal's tab onto that workroom's or group's row in the sidebar.
+- Dragging a tab along the title bar changes only its place there. It never joins the tab you drop it on, and never leaves its workroom or group.
+- A pane dragged by its title bar into the row does the same with its tab.
+- To move a terminal to another workroom or group, or make it standalone, choose **Move to…**, or drag its tab onto a row in the sidebar.
 - A file's tab and a run command's tab stay in their workroom.
 - A group has a title bar to drag only while it is side by side with another.

@@ -15,6 +15,9 @@ enum PaneDropZone: Hashable {
   /// The title bar's tab row on no tab: a terminal let go there becomes standalone, its tab just
   /// before `before`'s (nil: last) (#652).
   case titleBarGap(before: SidebarID?)
+  /// The title bar's row of flat tabs (#1005): a terminal's tab let go there stands just before
+  /// `before` (nil: last), and stays whose it is.
+  case flatTabGap(before: FlatTabSlot?)
 
   /// The container a drop here joins, for the rules that judge only that.
   var container: Self {
@@ -154,7 +157,7 @@ extension AppStore {
     switch zone {
     case .tab, .terminalRow:
       return canDropPane(tabID, of: target, on: zone.container, source: source)
-    case .titleBarGap:
+    case .titleBarGap, .flatTabGap:
       return canDropPane(tabID, of: target, on: .standalone, source: source)
     case .standalone:
       if case .standalone = target.id { return false }
@@ -197,7 +200,7 @@ extension AppStore {
     switch zone {
     case .tab, .terminalRow:
       return await dropPane(tabID, of: target, on: zone.container, source: source)
-    case .standalone:
+    case .standalone, .flatTabGap:
       return await movePaneToStandalone(
         tabID, of: target, source: from.terminals, notifications: from.notifications)
     case .titleBarGap(let before):
