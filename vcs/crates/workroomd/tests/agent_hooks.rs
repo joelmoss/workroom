@@ -162,6 +162,9 @@ fn the_envelope_names_the_folder_and_each_profiles_state() {
 }
 
 /// fails_when=any real program on PATH doesn't install, list or remove its kit in a throwaway home
+///
+/// By hand, with cargo-nextest:
+/// `make vcs-test VCS_TEST_FLAGS="-p workroom --test agent_hooks --run-ignored only"`
 #[test]
 #[ignore = "runs the real claude, codex, pi and omp on PATH, in a throwaway home"]
 fn the_real_programs_install_and_remove_the_plugin() {

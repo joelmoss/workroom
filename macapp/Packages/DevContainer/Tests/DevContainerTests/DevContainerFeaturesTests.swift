@@ -441,8 +441,9 @@ final class DevContainerFeaturesTests: XCTestCase {
   }
 
   /// The real thing, by hand: a feature fetched from ghcr.io through `OCISource`, built by Apple's
-  /// runtime into the devcontainers base image, and run. Skipped unless
-  /// `WR_LIVE_FEATURE_TESTS=1` (network, and `container system start` run first).
+  /// runtime into the devcontainers base image, and run. Needs the network, and
+  /// `container system start` run first. About a minute:
+  /// `WR_LIVE_FEATURE_TESTS=1 swift test --package-path macapp/Packages/DevContainer --filter testALive`
   func testALiveFeatureBuildsOnApplesRuntime() async throws {
     guard ProcessInfo.processInfo.environment["WR_LIVE_FEATURE_TESTS"] == "1" else {
       throw XCTSkip("set WR_LIVE_FEATURE_TESTS=1 to fetch and build a real feature")
