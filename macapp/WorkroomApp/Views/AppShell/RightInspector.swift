@@ -422,7 +422,8 @@ private struct ChangedFileCountBadge: View {
     Text(verbatim: "\(count)")
       .font(.caption2).fontWeight(.semibold).monospacedDigit()
       .foregroundStyle(.secondary)
-      .padding(.horizontal, 5).padding(.vertical, 1)
+      .padding(.horizontal, VCSToolbarMetrics.pillHorizontalPadding)
+      .padding(.vertical, VCSToolbarMetrics.pillVerticalPadding)
       .background(.quaternary, in: Capsule())
       .help(Self.phrase(count: count))
   }
@@ -465,7 +466,8 @@ private struct PRNumberBadge: View {
       Text(verbatim: "#\(number)")
         .font(.caption2).fontWeight(.semibold).monospacedDigit()
         .foregroundStyle(text)
-        .padding(.horizontal, 5).padding(.vertical, 1)
+        .padding(.horizontal, VCSToolbarMetrics.pillHorizontalPadding)
+        .padding(.vertical, VCSToolbarMetrics.pillVerticalPadding)
         .background(Capsule().fill(tint.opacity(hovering ? Self.washes[1] : Self.washes[0])))
         .contentShape(Capsule())
     }

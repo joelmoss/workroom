@@ -105,12 +105,21 @@ final class RemoteStateModelTests: XCTestCase {
 
   /// A read that finishes after the model moved on must not overwrite the new target's state.
   func testLateReadForAStaleTargetIsDiscarded() async {
-    let writer = StubWriter(state: .state(state(branch: "first")))
-    let m = model(writer, debounce: 0.05)
+    let slow = StubWriter(state: .state(state(ahead: 1)), holdsReads: true)
+    let prompt = StubWriter(state: .state(state(ahead: 2)))
+    let m = RemoteStateModel(
+      makeWriter: { $0.lastPathComponent == "feat" ? slow : prompt }, debounce: 0)
     m.focus(target)
+    let staleLoad = Task { await m.awaitCurrentLoad() }
+    await slow.waitForHeldRead()
+
     m.focus(otherTarget)
     await m.awaitCurrentLoad()
-    XCTAssertEqual(m.target, otherTarget)
+    XCTAssertEqual(m.snapshot?.tracking?.ahead, 2)
+
+    await slow.releaseReads()
+    await staleLoad.value
+    XCTAssertEqual(m.snapshot?.tracking?.ahead, 2, "the first target's late read was published")
   }
 
   // MARK: activate / refresh / TTL
@@ -810,6 +819,9 @@ private actor StubWriter: LocalVCSWriting {
   private var stateResult: VCSRemoteResolution
   private let actionResult: VCSRemoteActionResult
   private let actionDelay: TimeInterval
+  private var holdsReads: Bool
+  private var heldRead: CheckedContinuation<Void, Never>?
+  private var heldReadWaiter: CheckedContinuation<Void, Never>?
 
   private(set) var stateReads = 0
   private(set) var fetches = 0
@@ -819,8 +831,9 @@ private actor StubWriter: LocalVCSWriting {
 
   init(
     state: VCSRemoteResolution, action: VCSRemoteActionResult = .ok(summary: "done"),
-    actionDelay: TimeInterval = 0
+    actionDelay: TimeInterval = 0, holdsReads: Bool = false
   ) {
+    self.holdsReads = holdsReads
     self.stateResult = state
     self.actionResult = action
     self.actionDelay = actionDelay
@@ -828,8 +841,27 @@ private actor StubWriter: LocalVCSWriting {
 
   func setState(_ state: VCSRemoteResolution) { stateResult = state }
 
+  /// Returns once a state read is under way and held (`holdsReads`).
+  func waitForHeldRead() async {
+    guard heldRead == nil else { return }
+    await withCheckedContinuation { heldReadWaiter = $0 }
+  }
+
+  func releaseReads() {
+    holdsReads = false
+    heldRead?.resume()
+    heldRead = nil
+  }
+
   func remoteState(path: String, projectRoot: String) async -> VCSRemoteResolution {
     stateReads += 1
+    if holdsReads {
+      await withCheckedContinuation {
+        heldRead = $0
+        heldReadWaiter?.resume()
+        heldReadWaiter = nil
+      }
+    }
     return stateResult
   }
 

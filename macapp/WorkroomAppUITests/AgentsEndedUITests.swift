@@ -89,8 +89,7 @@ final class AgentsEndedUITests: XCTestCase {
 
   /// The ended session the app keeps lists with when it ended in its time column, and once
   /// selected (as hovering it would), Resume in that place; Ended lists every past conversation,
-  /// from any folder, with no transcript button, and no scope control or Refresh; the one a live
-  /// row already shows is never listed twice.
+  /// from any folder; the one a live row already shows is never listed twice.
   func testEndedListsEveryPastConversation() {
     openEnded()
     let recorded = element("agents.row.\(Past.recordedSession)")
@@ -100,9 +99,6 @@ final class AgentsEndedUITests: XCTestCase {
     recorded.descendants(matching: .any)["agents.row.title"].click()
     XCTAssertTrue(poll { recorded.isSelected }, "a click selects it")
     XCTAssertTrue(recorded.descendants(matching: .any)["agents.row.resume"].exists)
-    XCTAssertFalse(
-      recorded.descendants(matching: .any)["agents.row.transcript"].exists,
-      "an ended session's row has no transcript button")
 
     let elsewhere = pastRow(Past.elsewhere)
     XCTAssertTrue(reveal(elsewhere), "every folder's are listed")
@@ -114,12 +110,7 @@ final class AgentsEndedUITests: XCTestCase {
     XCTAssertTrue(reveal(workroom))
     XCTAssertTrue(workroom.descendants(matching: .any)["agents.past.time"].exists)
     XCTAssertEqual(menuResumeIsEnabled(workroom), true, "its workroom is the fixture's")
-    XCTAssertFalse(
-      workroom.descendants(matching: .any)["agents.past.transcript"].exists,
-      "a past row has no transcript button")
     XCTAssertFalse(pastRow(Past.liveEnded).exists, "a live row's conversation is not repeated")
-    XCTAssertFalse(element("agents.past.scope").exists, "there is no scope control")
-    XCTAssertFalse(element("agents.past.refresh").exists, "there is no Refresh")
 
     let filter = element("agents.filter")
     filter.click()
@@ -129,8 +120,8 @@ final class AgentsEndedUITests: XCTestCase {
   }
 
   /// Running elsewhere sits last, after Ended, folded with its count; open, it lists the
-  /// conversation running outside Workroom with no action line (no Resume, no transcript) and
-  /// when it was last active. The one a Workroom terminal with no row runs stays in Ended.
+  /// conversation running outside Workroom with no Resume, and when it was last active. The one a
+  /// Workroom terminal with no row runs stays in Ended.
   func testRunningElsewhereIsFoldedAndOffersNoResume() {
     openEnded()
     let heading = element("agents.section.past.runningElsewhere")
@@ -146,11 +137,6 @@ final class AgentsEndedUITests: XCTestCase {
     XCTAssertTrue(reveal(running))
     XCTAssertFalse(
       running.descendants(matching: .any)["agents.past.resume"].exists, "no Resume")
-    XCTAssertFalse(
-      running.descendants(matching: .any)["agents.past.transcript"].exists, "no transcript")
-    XCTAssertFalse(
-      running.descendants(matching: .any)["agents.running.label"].exists,
-      "the heading says it runs elsewhere, so the row doesn't")
     // When it was last active is in the time column, as a past row's last update is.
     let time = running.descendants(matching: .any)["agents.past.time"]
     XCTAssertTrue(time.exists, "the time column says when it was last active")

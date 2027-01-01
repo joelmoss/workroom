@@ -103,7 +103,15 @@ final class PullRequestWarningUITests: XCTestCase {
   func testNoWarningWhenGHStatusIsNotSeeded() throws {
     let app = launchedApp(ghStatus: nil)
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
-    XCTAssertTrue(prSectionHeader(app).waitForExistence(timeout: 10))
+    let header = prSectionHeader(app)
+    XCTAssertTrue(header.waitForExistence(timeout: 10))
+    // A collapsed section shows no warning whatever the state, so open it first.
+    if header.label.contains("collapsed") { header.click() }
+    let expanded = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "label CONTAINS 'expanded'"), object: header)
+    XCTAssertEqual(
+      XCTWaiter().wait(for: [expanded], timeout: 5), .completed,
+      "the section should be open: \(header.label)")
 
     for state in ["notInstalled", "notAuthenticated", "tooOld"] {
       XCTAssertFalse(warning(app, state).exists, "warned about \(state) with nothing wrong")

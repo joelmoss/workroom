@@ -69,15 +69,12 @@ final class EditorTypographyTests: XCTestCase {
       EditorTypography(family: "").font(zoom: 0).familyName, TerminalFontCatalog.builtInFamily)
   }
 
-  /// Restore Defaults resets every one of the editor's settings.
+  /// Restore Defaults resets every one of the editor's settings: a setting added to the struct
+  /// needs its key in `keys`.
   func testRestoreDefaultsCoversEverySetting() {
+    let settings = Mirror(reflecting: EditorTypography.defaults).children.compactMap(\.label)
     let keys = Set(EditorTypography.keys.map(\.name))
-    XCTAssertEqual(
-      keys,
-      [
-        "editorFontFamily", "editorFontSize", "editorLineHeight", "editorCaretShape",
-        "editorCaretBlinks", "editorSoftWrap",
-      ])
+    XCTAssertEqual(keys.count, settings.count, "settings \(settings), keys \(keys.sorted())")
   }
 
   /// Each caret shape is drawn as the engine's shape of the same name.

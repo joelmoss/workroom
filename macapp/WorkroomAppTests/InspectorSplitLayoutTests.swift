@@ -112,11 +112,12 @@ final class InspectorSplitLayoutTests: XCTestCase {
     // doesn't persist), leaving the saved weights authoritative.
     let container = makeContainer(heights: [600, 148, 150])
     container.splitView.frame = CGRect(x: 0, y: 0, width: 300, height: 900)
-    container.update(workroomKey: "a", collapsed: [false, false, true], weights: [600, 148, 150])
+    container.update(workroomKey: "a", collapsed: [false, false, false], weights: [600, 148, 150])
+    container.viewDidLayout()
     var reported: [Double]?
     container.onWeightsChanged = { reported = $0 }
 
-    // Same collapse *shape* but a different workroom → redistribute, not toggle.
+    // Exactly one section differs, as in a collapse toggle: only the workroom says it isn't one.
     container.update(workroomKey: "b", collapsed: [false, false, true], weights: [1, 1, 1])
     container.viewDidLayout()
 

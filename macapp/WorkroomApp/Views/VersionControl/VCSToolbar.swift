@@ -4,10 +4,9 @@ import WorkroomVCS
 
 /// Every number the VCS toolbar uses, in one place.
 ///
-/// The horizontal ones are chosen so the toolbar aligns *by construction* with the section header
-/// beneath it rather than by eye: `outerInset` + `glyphSlot` + `glyphSpacing` puts the branch glyph's
-/// centre and the branch name's left edge exactly where `SectionHeader`'s chevron centre and title land
-/// (`InspectorSplitView.headerLabel` uses the same 12 / 12 / 7).
+/// The leading ones are the section header's own (`SectionHeaderMetrics`), so the toolbar aligns with
+/// the header beneath it *by construction*: `outerInset` + `glyphSlot` + `glyphSpacing` puts the branch
+/// glyph's centre and the branch name's left edge exactly where the chevron's centre and title land.
 enum VCSToolbarMetrics {
   /// The tallest thing a text cell stacks: an 11pt semibold title row over a 10pt caption (12pt line),
   /// 1pt apart. The title row is 13pt bare but as tall as a `.caption2` capsule — about 15 — whenever a
@@ -25,13 +24,11 @@ enum VCSToolbarMetrics {
   /// 40. Two lines genuinely don't fit the section headers' 34pt, so this must exceed them — being
   /// taller is also what makes the bar read as its own band rather than a fourth section header.
   static let height: CGFloat = contentHeight + contentVerticalPadding * 2
-  static let outerInset: CGFloat = 12
+  static let outerInset = SectionHeaderMetrics.horizontalPadding
   /// Inner edges of the segments — tighter than `outerInset` so the middle segment isn't starved.
   static let innerInset: CGFloat = 8
-  /// Matches `SectionHeader`'s chevron `.frame(width: 12)`.
-  static let glyphSlot: CGFloat = 12
-  /// Matches `SectionHeader`'s `HStack(spacing: 7)`.
-  static let glyphSpacing: CGFloat = 7
+  static let glyphSlot = SectionHeaderMetrics.chevronWidth
+  static let glyphSpacing = SectionHeaderMetrics.spacing
   /// Between the inspector's 11pt header glyphs and the pane bar's 13pt action icons: it has to hold
   /// against a bold 11pt title without reading as a pane-bar button.
   static let glyph: CGFloat = 12
@@ -54,7 +51,8 @@ enum VCSToolbarMetrics {
   /// existed to stop a short name hoarding width, which an even division already does.)
   static let segmentMinWidth: CGFloat = 114
 
-  /// Verbatim from `PRNumberBadge`, so the toolbar's pill matches the ref pill 40pt below it.
+  /// Shared with the section headers' badges (`PRNumberBadge`, `ChangedFileCountBadge`), so the
+  /// toolbar's pill matches the ones below it.
   static let pillHorizontalPadding: CGFloat = 5
   static let pillVerticalPadding: CGFloat = 1
   /// The pill's ↑/↓ glyph. Smaller than `glyph` on purpose — it sits inside a `.caption2` capsule and

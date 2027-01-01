@@ -1,4 +1,5 @@
 import AppKit
+import Defaults
 import DesignSystem
 import GhosttyKit
 import XCTest
@@ -161,11 +162,24 @@ final class GhosttyConfigGlassTests: XCTestCase {
     XCTAssertEqual(try diagnostics(), [])
   }
 
-  /// The live engine's own file follows the app-wide resolution.
+  /// The live engine's own file follows the app-wide resolution, with Glass on and off.
   func testTheAppConfigFollowsTheTerminalAppearance() throws {
-    GhosttyApp.shared.writeThemeConfig(dark: false)
-    let contents = try String(contentsOf: GhosttyApp.shared.themeConfigURL, encoding: .utf8)
-    XCTAssertEqual(
-      contents.contains("background-opacity"), GlassService.shared.terminalAppearance.isGlass)
+    try XCTSkipIf(
+      GlassService.shared.reduceTransparency,
+      "this host has Reduce transparency on, which always resolves opaque")
+    let saved = Defaults[.glassOpacity]
+    defer {
+      Defaults[.glassOpacity] = saved
+      GlassService.shared.refresh()
+    }
+    for (opacity, isGlass) in [(0.9, true), (1, false)] {
+      Defaults[.glassOpacity] = opacity
+      GlassService.shared.refresh()
+      GhosttyApp.shared.writeThemeConfig(dark: false)
+      let contents = try String(contentsOf: GhosttyApp.shared.themeConfigURL, encoding: .utf8)
+      XCTAssertEqual(
+        contents.split(separator: "\n").contains("background-opacity = 0"), isGlass,
+        "at \(opacity): \(contents)")
+    }
   }
 }

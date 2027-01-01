@@ -108,11 +108,17 @@ final class SwitcherPanelTests: XCTestCase {
   }
 
   func testPrepareIsIdempotentAndOrdersNothingIn() {
+    let before = NSApp.windows
     let controller = SwitcherPanelController()
     controller.prepare()
-    controller.prepare()  // must not build a second panel or throw
-    XCTAssertTrue(
-      NSApp.windows.filter { $0 is SwitcherPanel }.allSatisfy { !$0.isVisible },
+    let built = NSApp.windows.filter { $0 is SwitcherPanel && !before.contains($0) }
+    controller.prepare()
+    let after = NSApp.windows.filter { $0 is SwitcherPanel && !before.contains($0) }
+    XCTAssertEqual(built.count, 1)
+    XCTAssertEqual(after, built, "a second prepare() must not build another panel")
+    XCTAssertFalse(
+      after.contains(where: \.isVisible),
       "pre-created at launch, but never on screen until a reveal")
+    withExtendedLifetime(controller) {}
   }
 }

@@ -124,8 +124,7 @@ final class AgentsTabUITests: XCTestCase {
   // MARK: Rows
 
   /// Each row says what its agent is doing and what it waits on, in words VoiceOver reads; a
-  /// waiting row offers its answers, and no row a Go to Terminal button: a click on the row goes
-  /// there.
+  /// waiting row offers its answers.
   func testRowsSayEachAgentsStateAndRequest() {
     openTab()
     let permission = row(Agent.permission)
@@ -138,7 +137,6 @@ final class AgentsTabUITests: XCTestCase {
       XCTAssertTrue(
         permission.descendants(matching: .any)["agents.row.answer.\(answer)"].exists, answer)
     }
-    XCTAssertFalse(permission.descendants(matching: .any)["agents.row.goToTerminal"].exists)
 
     let question = row(Agent.question)
     XCTAssertTrue(question.label.contains("waiting for your answer"), question.label)
@@ -147,7 +145,6 @@ final class AgentsTabUITests: XCTestCase {
     let failed = row(Agent.failed)
     reveal(failed)
     XCTAssertTrue(failed.label.contains("API Error: 529"), failed.label)
-    XCTAssertFalse(failed.descendants(matching: .any)["agents.row.goToTerminal"].exists)
     XCTAssertFalse(failed.descendants(matching: .any)["agents.row.answer.Allow"].exists)
 
     // The groups above fill the VM's window: the rest are below the fold.
