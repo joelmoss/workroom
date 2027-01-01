@@ -49,6 +49,11 @@ fn daemon_build() {
 /// daemon to a host only when the host's is lower, and a daemon hands off only to one at least as
 /// high, so two Macs on different builds never swap daemons. `WORKROOMD_BUILD` in the environment
 /// wins; 0 when neither is available, which orders below every real build.
+///
+/// Cargo's `debug` profiles (`cargo test`, clippy) keep the number of the last build that had
+/// another reason to run this script: only tests run those binaries, and following every commit
+/// rebuilt the crate and its tests for each one. A Debug app build is not one of them: it builds
+/// `app-debug`, and `macapp/Scripts/build-daemon.sh` gives it the number.
 fn build_number() {
     use std::process::Command;
     println!("cargo:rerun-if-env-changed=WORKROOMD_BUILD");
@@ -69,7 +74,9 @@ fn build_number() {
             // Rebuilt when the checkout moves: HEAD for a branch switch, its log for a commit.
             // Only when git is the source: with the number given, every checkout stamping these
             // files anew (CI's does) reran this script, and so rebuilt the crate, for nothing.
-            if let Some(dir) = git(&["rev-parse", "--absolute-git-dir"]) {
+            // `PROFILE` is "release" for every profile that inherits it, `app-debug` included.
+            let follows_head = std::env::var("PROFILE").as_deref() != Ok("debug");
+            if let Some(dir) = git(&["rev-parse", "--absolute-git-dir"]).filter(|_| follows_head) {
                 println!("cargo:rerun-if-changed={dir}/HEAD");
                 println!("cargo:rerun-if-changed={dir}/logs/HEAD");
             }

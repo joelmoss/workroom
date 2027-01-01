@@ -174,6 +174,13 @@ DAEMON_FEATURES="terminal-state"
 # compile, since their keys hold the checkout's path.
 if [ "${CONFIGURATION:-Debug}" = "Debug" ]; then
   CARGO_PROFILE=app-debug
+  # The build number, unless the caller gives one (CI does). build.rs would take HEAD's time, and so
+  # rebuild all three targets after every commit, 31s against 1s (measured 2027-01-01).
+  if [ -z "${WORKROOMD_BUILD:-}" ]; then
+    WORKROOMD_BUILD="$("${SRCROOT}/Scripts/daemon-build-number.sh" "${SRCROOT}/.." \
+      "$OUT_ROOT/app-debug-build-number")"
+    if [ -n "$WORKROOMD_BUILD" ]; then export WORKROOMD_BUILD; else unset WORKROOMD_BUILD; fi
+  fi
   if [ -z "${RUSTC_WRAPPER:-}" ] && command -v sccache >/dev/null 2>&1; then
     export RUSTC_WRAPPER=sccache
   fi
@@ -294,12 +301,27 @@ if [ "$(PATH="$LINUX_PATH" zig version 2>/dev/null)" != "$ZIG_VERSION" ]; then
 fi
 
 mkdir -p "$RES_DIR"
-for arch in $LINUX_ARCHES; do
-  target="$arch-unknown-linux-musl"
-  echo "Building $HELPER_NAME ($target) -> $RES_DIR/${HELPER_NAME}-linux-$arch"
+build_linux() {
   ( cd "$CARGO_DIR" && PATH="$LINUX_PATH" cargo zigbuild --profile "$CARGO_PROFILE" -p workroom \
-    --features "$DAEMON_FEATURES" --target "$target" )
-  cp -f "$OUT_ROOT/$target/$CARGO_PROFILE/workroom" "$RES_DIR/${HELPER_NAME}-linux-$arch"
+    --features "$DAEMON_FEATURES" "$@" )
+}
+LINUX_TARGETS=()
+for arch in $LINUX_ARCHES; do
+  echo "Building $HELPER_NAME ($arch-unknown-linux-musl) -> $RES_DIR/${HELPER_NAME}-linux-$arch"
+  LINUX_TARGETS+=(--target "$arch-unknown-linux-musl")
+  # Shipped builds stay one target at a time: LTO on both at once is a lot for a CI runner. For a
+  # Debug build, only libghostty-vt is built here (nothing to do once cached), since two of those
+  # builds at once would share one Ghostty checkout.
+  if [ "$CARGO_PROFILE" = release ]; then
+    build_linux --target "$arch-unknown-linux-musl"
+  else
+    "$CARGO_DIR/scripts/build-ghostty-vt.sh" --target "$arch-linux-musl" >/dev/null
+  fi
+done
+# Both at once: 14 to 18s against 22 to 24s one after the other (measured 2027-01-01).
+if [ "$CARGO_PROFILE" != release ]; then build_linux "${LINUX_TARGETS[@]}"; fi
+for arch in $LINUX_ARCHES; do
+  cp -f "$OUT_ROOT/$arch-unknown-linux-musl/$CARGO_PROFILE/workroom" "$RES_DIR/${HELPER_NAME}-linux-$arch"
   # Their names until #681 (see "One binary" above).
   rm -f "$RES_DIR/workroomd-linux-$arch"
 done
