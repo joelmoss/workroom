@@ -65,6 +65,10 @@ for f in d.get("testFailures", []):
 # TEST_SUMMARY_CLASSES=1 also prints each class's counts, as `CLASS <bundle>/<class>: N passed, N
 # failed, N skipped`, for a run of several opt-in classes where one of them skipping whole hides in
 # the total (macapp/Scripts/remote-tests.sh). A class with no test that ran has no line.
+#
+# A unit test class whose tests add up to more than 25s prints as SLOW. Xcode gives a class to one
+# parallel worker, so the longest class bounds the whole run however many workers there are: split
+# it, as `FileDocumentsTestCase`'s classes are. UI tests run one at a time, so none is named.
 if tests="$(xcrun xcresulttool get test-results tests --compact --path "$bundle" 2>/dev/null)"; then
   printf '%s' "$tests" | TEST_SUMMARY_CLASSES="${TEST_SUMMARY_CLASSES:-}" python3 -c '
 import json, os, sys
@@ -72,8 +76,10 @@ try:
     d = json.load(sys.stdin)
 except ValueError:
     sys.exit(0)
+SLOW_CLASS_SECONDS = 25
 classes = {}
-def walk(node, path):
+seconds = {}
+def walk(node, path, unit=False):
     kind = node.get("nodeType")
     name = node.get("name", "?")
     children = node.get("children", [])
@@ -86,6 +92,9 @@ def walk(node, path):
             counts["skipped"] += 1
         else:
             counts["failed"] += 1
+        if unit:
+            name_of_class = "/".join(path)
+            seconds[name_of_class] = seconds.get(name_of_class, 0) + node.get("durationInSeconds", 0)
         runs = [c for c in children if c.get("nodeType") == "Repetition"]
         if node.get("result") == "Passed" and any(r.get("result") == "Failed" for r in runs):
             first = next((m.get("name", "") for r in runs if r.get("result") == "Failed"
@@ -96,9 +105,12 @@ def walk(node, path):
     if kind in ("Unit test bundle", "UI test bundle", "Test Suite"):
         path = path + [name]
     for child in children:
-        walk(child, path)
+        walk(child, path, unit or kind == "Unit test bundle")
 for node in d.get("testNodes", []):
     walk(node, [])
+for name, total in sorted(seconds.items(), key=lambda item: -item[1]):
+    if total > SLOW_CLASS_SECONDS:
+        print("  SLOW %s: %.0fs on one worker; split it" % (name, total))
 if os.environ.get("TEST_SUMMARY_CLASSES") == "1":
     for name, counts in sorted(classes.items()):
         print("  CLASS %s: %d passed, %d failed, %d skipped" % (
