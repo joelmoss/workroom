@@ -8,8 +8,10 @@ Covers every checkout `git worktree list` names, and the Linux lint cache they s
   all but the newest KEEP_RUNS, once a day old. These can't be made again. Renaming a run, or adding
   any file to it, keeps it.
 - Cargo's build units and incremental sessions in `vcs/target`, once nothing in one has been written
-  for MAX_AGE_DAYS. Cargo keeps every superseded one. One that is still wanted is rebuilt, with what
-  depends on it: macOS doesn't keep access times current, so "last written" is the only age there is.
+  for MAX_AGE_DAYS, or OWN_MAX_AGE_DAYS for the workspace's own crates. Cargo keeps every superseded
+  one, and the daily edits are to our own: one checkout held 543 of `workroom`'s (2027-01-01). One
+  that is still wanted is rebuilt, with what depends on it: macOS doesn't keep access times current,
+  so "last written" is the only age there is.
 - `target-<checkout>` in vcs/scripts/lint-linux.sh's cache, whole, after as long without a write.
   Every checkout gets one, and a deleted workroom leaves its behind.
 
@@ -50,10 +52,12 @@ ROOT = Path(__file__).resolve().parents[2]
 DAY = 86400
 KEEP_RUNS = 10
 MAX_AGE_DAYS = 7
+OWN_MAX_AGE_DAYS = 2
 
 RUN = re.compile(r"\d{4}\.\d\d\.\d\d_\d\d-\d\d-\d\d-(\d+)")
 RUN_ENTRY = re.compile(
     r"products\.tar|(UITests|merged|shard-\d+)\.xcresult|wr-uitest-\d+-\d+\.(tart\.log|tests\.json)")
+PACKAGE = re.compile(r'^\[package\][^\[]*?^name = "([^"]+)"', re.M)
 UNIT = re.compile(r"[0-9a-f]{16}")
 UNIT_ENTRY = re.compile(r"fingerprint|out|run")
 INCREMENTAL = re.compile(r"\w+-[0-9a-z]{13}")
@@ -165,13 +169,26 @@ def cargo_profiles(target):
                     pending.append(child)
 
 
-def stale_units(profile, cutoff):
-    """The build units and incremental sessions to delete in a profile. What a Cargo before 1.100
-    left (`deps`, `.fingerprint`, `build/<package>-<hash>`) stays: it can't be judged unit by unit."""
-    units = [(d, SESSION) for d in folders(profile / "incremental") if INCREMENTAL.fullmatch(d.name)]
-    units += [(d, UNIT_ENTRY) for package in folders(profile / "build") for d in folders(package)
+def own_packages(workspace):
+    """The names of the packages in a Cargo workspace's `crates`."""
+    names = set()
+    for manifest in workspace.glob("crates/*/Cargo.toml"):
+        with contextlib.suppress(OSError):
+            names.update(PACKAGE.findall(manifest.read_text(encoding="utf-8", errors="replace")))
+    return names
+
+
+def stale_units(profile, own, cutoff, own_cutoff):
+    """The build units and incremental sessions to delete in a profile: those of the packages `own`
+    last written before `own_cutoff`, and the rest before `cutoff`. Cargo compiles only a workspace's
+    own crates incrementally, so every session is one of those. What a Cargo before 1.100 left
+    (`deps`, `.fingerprint`, `build/<package>-<hash>`) stays: it can't be judged unit by unit."""
+    units = [(d, SESSION, own_cutoff) for d in folders(profile / "incremental")
+             if INCREMENTAL.fullmatch(d.name)]
+    units += [(d, UNIT_ENTRY, own_cutoff if package.name in own else cutoff)
+              for package in folders(profile / "build") for d in folders(package)
               if UNIT.fullmatch(d.name)]
-    for unit, entry in units:
+    for unit, entry, cutoff in units:
         if holds_only(unit, entry) and idle_since(unit, cutoff):
             yield unit
 
@@ -208,6 +225,7 @@ class Pruner:
         self.now = now or time.time()
         self.processes = processes
         self.cutoff = self.now - MAX_AGE_DAYS * DAY
+        self.own_cutoff = self.now - OWN_MAX_AGE_DAYS * DAY
         self.freed = 0
         self.complete = True
 
@@ -235,15 +253,17 @@ class Pruner:
             self.freed += size
             self.say(f"{size / 1e9:8.1f} GB  {count} {what}")
 
-    def cargo(self, target):
-        for profile in cargo_profiles(target):
+    def cargo(self, workspace):
+        own = own_packages(workspace)
+        for profile in cargo_profiles(workspace / "target"):
             try:
                 with cargo_locks(profile):
                     # Under the locks: a runner that got its binaries before them shows up here.
                     if any(os.path.basename(c.split(" ", 1)[0]) in CARGO_PROCESSES
                            for c in self.processes()):
                         raise BlockingIOError
-                    self.delete(stale_units(profile, self.cutoff), f"Cargo folders in {profile}")
+                    self.delete(stale_units(profile, own, self.cutoff, self.own_cutoff),
+                                f"Cargo folders in {profile}")
             except BlockingIOError:
                 self.complete = False
                 self.say(f"             left {profile}: a cargo is running")
@@ -264,7 +284,7 @@ class Pruner:
         for root in map(Path, map(os.path.realpath, roots)):
             logs = root / "macapp/DerivedData/Logs/TestVM"
             self.delete(old_runs(logs, self.now), f"UI-test runs in {logs}")
-            self.cargo(root / "vcs/target")
+            self.cargo(root / "vcs")
         lint = Path(os.path.realpath(caches)) / "linux-lint"
         self.delete(self.stale_lint_targets(lint), f"Linux lint targets in {lint}")
 
