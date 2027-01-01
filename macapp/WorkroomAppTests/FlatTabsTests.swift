@@ -889,6 +889,41 @@ final class FlatTabsTests: XCTestCase {
     XCTAssertEqual(shown(store), [b1, left, a1, a2])
   }
 
+  /// Value: protects=a Quick Terminal pane let go on a flat tab goes to its workroom, not the selected
+  /// one, is refused where that workroom can't take it, and a tab scrolled out of sight takes nothing;
+  /// fails_when=it falls through to the selected workroom; seam=quickTerminalPaneDestination over a
+  /// plain view for the bar's row.
+  func testAQuickTerminalPaneGoesToTheFlatTabItIsDroppedOn() throws {
+    let store = makeStore()
+    let b1 = try open(two, in: store)
+    store.newStandaloneTerminal()
+    let s = try XCTUnwrap(focused(store))
+    let a1 = try open(one, in: store)
+    let window = NSWindow(
+      contentRect: NSRect(x: 100, y: 100, width: 300, height: 100), styleMask: [.borderless],
+      backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let clip = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+    clip.clipsToBounds = true
+    window.contentView = clip
+    let row = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 100))
+    clip.addSubview(row)
+    store.flatTabRun = row
+    store.flatTabFrames = [
+      .tab(b1): CGRect(x: 0, y: 8, width: 80, height: 24),
+      .tab(s): CGRect(x: 84, y: 8, width: 80, height: 24),
+      .tab(a1): CGRect(x: 400, y: 8, width: 80, height: 24),
+    ]
+    XCTAssertEqual(store.selectedTargetID, one)
+    XCTAssertEqual(store.quickTerminalPaneDestination(at: CGPoint(x: 110, y: 180)), two)
+    XCTAssertNil(
+      store.quickTerminalPaneDestination(at: CGPoint(x: 200, y: 180)), "it holds one terminal")
+    XCTAssertEqual(
+      store.quickTerminalPaneDestination(at: CGPoint(x: 290, y: 180)), one, "on no tab")
+    XCTAssertNil(store.flatTabTarget(at: CGPoint(x: 520, y: 180)), "out of sight")
+    XCTAssertNil(store.flatTabTarget(at: CGPoint(x: 110, y: 120)), "below them")
+  }
+
   /// Value: protects=a terminal dragged from its pane or the sidebar can be let go anywhere among the
   /// flat tabs, where its tab goes, and stays whose it is; fails_when=it joins the tab it is let go
   /// on, a drag of the row's own tabs takes it for a drop zone, or a tab out of sight does;

@@ -102,6 +102,8 @@ struct FlatTabBar: View {
     let move: (from: Int, to: Int)?
     /// Where a terminal dragged from elsewhere would go.
     let incoming: PaneDropZone?
+    /// The workroom a Quick Terminal pane dragged here would join, whose tabs say so.
+    let incomingPane: SidebarID?
   }
 
   var body: some View {
@@ -181,7 +183,7 @@ struct FlatTabBar: View {
         // A tab may have closed since the pointer last moved.
         return (from, min(landing, ids.count - 1))
       },
-      incoming: store.incomingPaneDrop)
+      incoming: store.incomingPaneDrop, incomingPane: store.incomingQuickTerminalPane)
     HStack(spacing: tabSpacing) {
       ForEach(Array(tabs.enumerated()), id: \.element.slot) { index, item in
         chip(item, at: index, in: row, caret: caret(at: index, of: ids, row))
@@ -253,6 +255,11 @@ struct FlatTabBar: View {
         letGo: { letGo(item, by: $0, tabWidth: row.tabWidth) })
     )
     .tabDivider(row.divided.contains(item.slot), spacing: tabSpacing)
+    .overlay {
+      if row.incomingPane == item.sid {
+        DropAccent(cornerRadius: TabStripMetrics.titleBarTabRadius, isSoft: true)
+      }
+    }
     .modifier(DropCaret(after: caret, spacing: tabSpacing))
     // No further than the row's start.
     .offset(x: isDragging ? max(offset, -CGFloat(index) * pitch) : offset)
