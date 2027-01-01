@@ -117,6 +117,62 @@ fn a_signal_counted_while_polling_gets_its_own_grace() {
     );
 }
 
+/// A run signalled before the watcher's thread first runs, as one is when the app restarts it just
+/// as a hand-off's new program takes over, still has its new status published (WORK-522). With no
+/// signal the watcher starts asleep: a stopped run is not polled.
+#[cfg(feature = "terminal-state")]
+#[test]
+fn a_run_signalled_before_the_watcher_starts_is_still_published() {
+    use crate::terminal::session::{SessionSpec, SessionStore};
+    let scratch = Scratch::new("early");
+    let id = SessionId([3; 16]);
+    let sessions = SessionStore::new();
+    sessions.hooks().runs.keep(scratch.0.clone());
+    sessions
+        .create(SessionSpec {
+            id,
+            program: std::ffi::OsStr::new("/bin/sleep"),
+            argv0: None,
+            args: &["60".into()],
+            env: &[],
+            cwd: None,
+            columns: 80,
+            rows: 24,
+            metadata: &[(super::KIND_KEY.into(), super::RUN_KIND.into())],
+            interactive: false,
+        })
+        .unwrap();
+    let status = status_file(&scratch.0, id);
+    std::fs::write(&status, "stopped 1\n").unwrap();
+    let published = |run: &str| {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        loop {
+            let events = sessions.program_status_events();
+            let event: serde_json::Value = serde_json::from_slice(&events[0].1).unwrap();
+            if event["run"] == run {
+                return true;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+
+    let watcher = super::Watcher::new(sessions.clone()).unwrap();
+    assert!(
+        !watcher.grace.polling(Instant::now()),
+        "nothing was signalled, yet it polls"
+    );
+    sessions.hooks().runs.raise();
+    std::thread::spawn(move || watcher.run());
+    assert!(published("stopped 1"));
+    std::fs::write(&status, "running 7\n").unwrap();
+    let heard = published("running 7");
+    sessions.kill(id);
+    assert!(heard, "the watcher slept on the old status");
+}
+
 /// The watcher polls a run whose status can still change on its own and sleeps on one that
 /// only a signal moves; a run without a status yet is polled.
 #[test]

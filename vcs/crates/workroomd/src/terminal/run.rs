@@ -161,58 +161,85 @@ pub fn is_run(metadata: &[(String, String)]) -> bool {
 /// Publishes each run session's status as its supervisor writes it, and removes a status file once
 /// its session has gone. A store that keeps no run sessions starts nothing.
 pub fn spawn_watcher(sessions: SessionStore) {
-    let Some(dir) = sessions.hooks().runs.dir().map(Path::to_path_buf) else {
+    // Made here, before the daemon takes connections, and not on its thread: see `Watcher::new`.
+    let Some(watcher) = Watcher::new(sessions) else {
         return;
     };
-    // Before the first tick, after any hand-off adopted its sessions: a file whose session is not
-    // here was left by a daemon that died or a host that rebooted, and must never be read as a run's.
-    let adopted = sessions.run_session_ids();
-    remove_stale(&dir, &adopted);
-    // A run a hand-off adopted has logged what the old program heard already: this one hears what
-    // comes after, so a wait sent again to it, in the moment before it knows where the log stood,
-    // is never met by a transition from before the hand-off.
-    let mut watched: HashMap<SessionId, Watched> = adopted
-        .into_iter()
-        .map(|id| {
-            // Read once, so the events are told (#687) what the old program's never were up to
-            // exactly where this watcher starts.
-            let log = transitions(&status_file(&dir, id)).unwrap_or_default();
-            sessions.hooks().events.adopted_run(id, &log);
-            let heard = log.last().map(|(seq, _)| *seq);
-            (
-                id,
-                Watched {
-                    published: None,
-                    heard,
-                },
-            )
-        })
-        .collect();
     let spawned = std::thread::Builder::new()
         .name("runs".into())
-        .spawn(move || {
-            let mut grace = Grace {
-                counted: sessions.hooks().runs.wake(),
-                until: Instant::now(),
-            };
-            loop {
-                // Counted before the tick looks, so a run created or signalled between the look
-                // and the wait still wakes it.
-                let seen = sessions.hooks().runs.wake();
-                grace.count(seen, Instant::now());
-                let running = tick(&sessions, &dir, &mut watched);
-                if running || grace.polling(Instant::now()) {
-                    std::thread::sleep(POLL);
-                } else {
-                    // Every run has finished, or there is none: sleep until one is created or
-                    // signalled, rather than read finished runs' files seven times a second (an
-                    // idle daemon's whole cost with a stopped run tab open, 2026-10-23).
-                    sessions.hooks().runs.wait_for_wake(seen);
-                }
-            }
-        });
+        .spawn(move || watcher.run());
     if let Err(e) = spawned {
         eprintln!("workroomd: run sessions' state will not be published: no thread for it: {e}");
+    }
+}
+
+struct Watcher {
+    sessions: SessionStore,
+    dir: PathBuf,
+    watched: HashMap<SessionId, Watched>,
+    grace: Grace,
+}
+
+impl Watcher {
+    /// A watcher of `sessions`' runs as they stand, which counts every signal from now on as new,
+    /// however long its thread takes to start: a restart already counted when it first looked got
+    /// no grace, so the watcher slept on the old "stopped" and never published the run (WORK-522).
+    /// None when the store keeps no run sessions.
+    fn new(sessions: SessionStore) -> Option<Watcher> {
+        let dir = sessions.hooks().runs.dir().map(Path::to_path_buf)?;
+        let grace = Grace {
+            counted: sessions.hooks().runs.wake(),
+            until: Instant::now(),
+        };
+        // Before the first tick, after any hand-off adopted its sessions: a file whose session is
+        // not here was left by a daemon that died or a host that rebooted, and must never be read
+        // as a run's.
+        let adopted = sessions.run_session_ids();
+        remove_stale(&dir, &adopted);
+        // A run a hand-off adopted has logged what the old program heard already: this one hears
+        // what comes after, so a wait sent again to it, in the moment before it knows where the log
+        // stood, is never met by a transition from before the hand-off.
+        let watched = adopted
+            .into_iter()
+            .map(|id| {
+                // Read once, so the events are told (#687) what the old program's never were up to
+                // exactly where this watcher starts.
+                let log = transitions(&status_file(&dir, id)).unwrap_or_default();
+                sessions.hooks().events.adopted_run(id, &log);
+                let heard = log.last().map(|(seq, _)| *seq);
+                (
+                    id,
+                    Watched {
+                        published: None,
+                        heard,
+                    },
+                )
+            })
+            .collect();
+        Some(Watcher {
+            sessions,
+            dir,
+            watched,
+            grace,
+        })
+    }
+
+    fn run(mut self) {
+        loop {
+            // Counted before the tick looks, so a run created or signalled between the look and
+            // the wait still wakes it.
+            let seen = self.sessions.hooks().runs.wake();
+            self.grace.count(seen, Instant::now());
+            let running = tick(&self.sessions, &self.dir, &mut self.watched);
+            if running || self.grace.polling(Instant::now()) {
+                std::thread::sleep(POLL);
+            } else {
+                // Every run has finished, or there is none: sleep until one is created or
+                // signalled, rather than read finished runs' files seven times a second (an idle
+                // daemon's whole cost with a stopped run tab open, 2026-10-23).
+                self.sessions.hooks().runs.wait_for_wake(seen);
+            }
+        }
     }
 }
 
