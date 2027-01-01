@@ -26,8 +26,7 @@ extension AppStore {
   }
 
   private func heldFlatTabs(of id: TargetID) -> FlatTabOrder.Target {
-    FlatTabOrder.Target(
-      id: id, tabs: terminals.displayedTabIDs(forTargetID: id), splits: terminals.splitGroups(id))
+    FlatTabOrder.Target(id: id, tabs: terminals.displayedTabIDs(forTargetID: id))
   }
 
   /// `flatTabOrder` with a place for every tab here now. As it is in a window that has shown no flat
@@ -145,8 +144,9 @@ extension AppStore {
   }
 
   /// Where a terminal dragged from anywhere but the flat tabs themselves can be let go among them, in
-  /// `window`: between any two, for its tab to stand there. Only on what shows of the row: tabs
-  /// scrolled out of sight take nothing.
+  /// `window`: between any two, for its tab to stand there. All of the title bar takes it, above,
+  /// below and beside the tabs too, or a pane let go just off them would be one dragged out of its
+  /// split. Tabs scrolled out of sight take nothing.
   func flatTabDropZone(in window: NSWindow) -> TerminalDragSession.Zone? {
     guard showsFlatTabs, let run = flatTabRun, run.window === window else { return nil }
     let row = window.convertToScreen(run.convert(run.bounds, to: nil))
@@ -158,10 +158,9 @@ extension AppStore {
       guard let frame = flatTabFrames[item.slot], frame.maxX > shown.minX else { return nil }
       return (item.slot, frame.minX < shown.maxX ? row.minX + frame.midX : edge)
     }
-    let start = row.minX + shown.minX
     return .init(
       zone: .flatTabGap(before: nil),
-      rect: CGRect(x: start, y: row.minY, width: max(edge - start, 0), height: row.height),
+      rect: WorkroomTitlebar.rect(in: window.frame, from: window.frame.minX, to: edge),
       flatTabs: tabs)
   }
 
@@ -213,15 +212,32 @@ extension AppStore {
     moveFlatTab(slot, toIndex: from + (forward ? 1 : -1))
   }
 
-  /// Puts flat tab `slot` just before `other`, or, `after`, just after it; last for nil.
+  /// Move flat tab `slot` to just before `other`, or last for nil.
+  func moveFlatTab(_ slot: FlatTabSlot, before other: FlatTabSlot?) {
+    guard let order = flatTabOrder(placing: slot, beside: other, after: false) else { return }
+    arrangeFlatTabs(order)
+  }
+
+  /// Gives `slot`, new here, its place in the bar: just before `other`, or, `after`, just after it;
+  /// last for nil. The user moved no flat tab, so nothing else follows: the sidebar and the strips
+  /// keep an order of theirs that the bar doesn't have.
   func placeFlatTab(_ slot: FlatTabSlot, beside other: FlatTabSlot?, after: Bool = false) {
-    guard showsFlatTabs, slot != other else { return }
+    guard showsFlatTabs || !flatTabOrder.slots.isEmpty,
+      let order = flatTabOrder(placing: slot, beside: other, after: after)
+    else { return }
+    commitFlatTabOrder()
+    flatTabOrder.arrange(order)
+  }
+
+  private func flatTabOrder(
+    placing slot: FlatTabSlot, beside other: FlatTabSlot?, after: Bool
+  ) -> [FlatTabSlot]? {
     var order = flatTabs().map(\.slot)
-    guard let from = order.firstIndex(of: slot) else { return }
+    guard slot != other, let from = order.firstIndex(of: slot) else { return nil }
     order.remove(at: from)
     let at = other.flatMap(order.firstIndex(of:)).map { after ? $0 + 1 : $0 } ?? order.endIndex
     order.insert(slot, at: at)
-    arrangeFlatTabs(order)
+    return order
   }
 
   /// Puts the bar's tabs in `order`. The lists that keep each target's tabs together (the sidebar,

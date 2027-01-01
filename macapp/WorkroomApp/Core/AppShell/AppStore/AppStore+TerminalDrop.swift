@@ -27,10 +27,9 @@ enum TerminalDrop: Equatable {
   /// Standalone terminal `sid`'s title-bar tab moves just before `before`'s (nil: last): its pane
   /// let go in the title bar's empty space, where it already is one.
   case reorderTitleBar(SidebarID, before: SidebarID?)
-  /// Tab `tab` of `owner` goes just before `before` among the title bar's flat tabs (nil: last), and
-  /// stays `owner`'s. One of the Quick Terminal's, which has no tab there, becomes a standalone
-  /// terminal in that place.
-  case flatTab(TerminalTab.ID, of: SidebarID, before: FlatTabSlot?)
+  /// Tab `tab` goes just before `before` among the title bar's flat tabs (nil: last), and stays whose
+  /// it is.
+  case flatTab(TerminalTab.ID, before: FlatTabSlot?)
   /// Every terminal of group `group` moves into container `into`, in order, at its end or just
   /// before `before`, and the emptied group goes.
   case moveGroup(SidebarID, into: SidebarID, before: TerminalTab.ID?)
@@ -129,15 +128,11 @@ extension AppStore {
         ? .standalone(tab, of: owner) : nil
     }
     if case .flatTabGap(let before) = zone {
-      if source != nil {
-        return canDropPane(tab, of: target, on: zone, source: source)
-          ? .flatTab(tab, of: owner, before: before) : nil
-      }
       let order = flatTabs().map(\.slot)
       guard let index = order.firstIndex(of: .tab(tab)) else { return nil }
       let next = index + 1 < order.count ? order[index + 1] : nil
       // Nothing to do where it is already.
-      return before == .tab(tab) || before == next ? nil : .flatTab(tab, of: owner, before: before)
+      return before == .tab(tab) || before == next ? nil : .flatTab(tab, before: before)
     }
     if case .titleBarGap(let before) = zone {
       guard owner.isStandaloneTerminal else {
@@ -250,11 +245,8 @@ extension AppStore {
       guard let id = sid.targetID else { return false }
       placeTitleBarTab(id, before: before)
       return true
-    case .flatTab(let tab, let owner, let before):
-      if owner.targetID == .quickTerminal {
-        guard await dropPane(tab, of: owner, on: .standalone) else { return false }
-      }
-      placeFlatTab(.tab(tab), beside: before)
+    case .flatTab(let tab, let before):
+      moveFlatTab(.tab(tab), before: before)
       return true
     case .takeIn(let standalone, let group):
       return await dropRow(.standalone(standalone), onto: group)

@@ -34,7 +34,7 @@ You can put it anywhere a terminal goes:
 - Drag it out of the window, or use **Move to New Window**, to give it a window of its own.
 - Move it into the [Quick Terminal](quick-terminal.md), to see your agents from any app.
 
-Moving it into a window that already has an Agents tab closes that window's own, since both show the same list. On its own in the title bar, it groups as a standalone terminal does: <kbd>⌘D</kbd> puts a new terminal beside it in a new group, and dropping a terminal onto it asks for the group's name. It runs nothing, so closing it, or a window that holds it, never asks first. With **Show tabs in the title bar** off in [Settings](settings.md), reach it from its row in **Open Tabs**, from **Overview**, or with <kbd>⇧⌘A</kbd>.
+Moving it into a window that already has an Agents tab closes that window's own, since both show the same list. On its own in the title bar, it groups as a standalone terminal does: <kbd>⌘D</kbd> puts a new terminal beside it in a new group, and dropping a terminal onto it asks for the group's name. In Nightly, with [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row), <kbd>⌘D</kbd> makes no group, and only its row in **Open Tabs** takes a terminal. It runs nothing, so closing it, or a window that holds it, never asks first. With **Show tabs in the title bar** off in [Settings](settings.md), reach it from its row in **Open Tabs**, from **Overview**, or with <kbd>⇧⌘A</kbd>.
 
 Its tab shows how many coding agents need you, in the waiting colour, so you see it from another tab or workroom. It keeps its grouping, its folded groups and where it is scrolled wherever you move it, and comes back where it was when you relaunch. **Go ▸ Back** and **Forward** step to it as they step to any tab.
 

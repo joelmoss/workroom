@@ -90,6 +90,8 @@ Dragging a workroom's row or tab reorders workrooms, splits the window or moves 
 
 A group or a standalone terminal dropped in the title bar's empty space, or between rows, only changes its place.
 
+Nightly only. With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row), the title bar takes drops differently. See [Move a terminal in one row](#move-a-terminal-in-one-row).
+
 The place it will go is highlighted, with a line or a gap where it will land. Letting go anywhere without a highlight does nothing. Dragging a tab along its own strip still reorders it, and dragging it onto a pane's edge still splits the pane.
 
 To drop on a workroom's row in the project tree, rest the drag on the **Projects** tab for a moment and the sidebar switches. Rest it on **Open Tabs** to get back. A drag that starts on a terminal's row in the project tree doesn't switch.
@@ -116,7 +118,8 @@ While its panel is showing, drag a terminal or a group from any window over one 
 With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row):
 
 - Dragging a tab along the title bar changes only its place there. It never joins the tab you drop it on, and never leaves its workroom or group.
-- A pane dragged by its title bar into the row does the same with its tab.
-- To move a terminal to another workroom or group, or make it standalone, choose **Move to…**, or drag its tab onto a row in the sidebar.
+- A pane dragged by its title bar into the window's title bar does the same with its tab. So does a terminal's row in the sidebar.
+- To move a terminal to another workroom or group, choose **Move to…**, or drag its tab onto that workroom's or group's row in the sidebar.
+- To make a terminal standalone, choose **Move to…**, or drag its tab onto the **Open Tabs** tab at the top of the sidebar.
 - A file's tab and a run command's tab stay in their workroom.
-- A group has a title bar to drag only while it is side by side with another.
+- A group has a title bar to drag only while it is side by side with another. It can't be dropped in the window's title bar.

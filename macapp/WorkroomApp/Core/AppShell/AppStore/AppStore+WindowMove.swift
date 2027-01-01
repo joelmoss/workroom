@@ -357,6 +357,10 @@ extension AppStore {
     // Its run's exit and close reach this window through the panes that adopted its tabs.
     runCommand.adopt(run, for: id)
     if let closing { terminals.closeTab(closing, for: target) }
+    // Among flat tabs they go last, where the drop's mark is, not where any stood here before.
+    for tab in terminals.displayedTabIDs(forTargetID: id) where handOff.panes.tabIDs.contains(tab) {
+      placeFlatTab(.tab(tab), beside: nil)
+    }
     placeWorkroomTab(id, at: index, wasAt: wasAt)
     selectedTargetID = handOff.sid
     selectedProjectID = Self.projectPath(of: handOff.sid)

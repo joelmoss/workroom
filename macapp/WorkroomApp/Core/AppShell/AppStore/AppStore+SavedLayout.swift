@@ -62,15 +62,19 @@ extension AppStore {
 
   /// Restores `saved`'s tabs into `target`. The selected one's shown tab counts as the last used,
   /// though the selection came back before it.
+  /// `held`: this Mac's own copy, when `saved` is the host's, whose keys another Mac may have given.
   @discardableResult
-  func restoreTabs(_ saved: TargetSession, for target: TerminalTarget)
-    -> TerminalPanes.RestoreResult
-  {
+  func restoreTabs(
+    _ saved: TargetSession, for target: TerminalTarget, replacing held: TargetSession? = nil
+  ) -> TerminalPanes.RestoreResult {
     let result = terminals.restore(saved, for: target) {
       reopenDetachedPane($0, frame: $1, in: target)
     }
-    flatTabOrder.resolveSaved(
-      target.id, as: terminals.displayedTabIDs(forTargetID: target.id), restored: result.tabIDs)
+    var restored = result.tabIDs
+    for (key, theirs) in held.map({ HostLayout.keys(of: $0, in: saved) }) ?? [:] {
+      restored[key] = result.tabIDs[theirs]
+    }
+    flatTabOrder.resolveSaved(target.id, restored: restored)
     if selectedTargetID?.targetID == target.id { recordShownTab() }
     return result
   }

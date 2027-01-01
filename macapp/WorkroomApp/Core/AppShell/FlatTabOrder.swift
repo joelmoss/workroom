@@ -13,14 +13,12 @@ struct FlatTabOrder: Equatable {
     let id: TargetID
     /// Its tabs in strip order. None while its workroom is being created.
     let tabs: [TerminalTab.ID]
-    let splits: PaneSplitGroups<TerminalTab.ID>
   }
 
   var slots: [FlatTabSlot] = []
 
-  /// This order with a place for everything `targets` hold. A tab without one goes beside the tab it
-  /// was split from or follows in its strip, and a target's first goes last, or where its workroom's
-  /// placeholder was.
+  /// This order with a place for everything `targets` hold. A tab without one goes after the tab it
+  /// follows in its strip, and a target's first goes last, or where its workroom's placeholder was.
   func naming(_ targets: [Target]) -> FlatTabOrder {
     var slots = slots
     var named = Set(slots)
@@ -39,11 +37,8 @@ struct FlatTabOrder: Equatable {
         }
       }
       for tab in target.tabs where named.insert(.tab(tab)).inserted {
-        let split = target.splits.group(containing: tab)?.tabIDs ?? []
-        let at =
-          Self.place(for: tab, among: split, in: slots)
-          ?? Self.place(for: tab, among: target.tabs, in: slots) ?? slots.endIndex
-        slots.insert(.tab(tab), at: at)
+        slots.insert(
+          .tab(tab), at: Self.place(for: tab, among: target.tabs, in: slots) ?? slots.endIndex)
       }
     }
     return FlatTabOrder(slots: slots)
@@ -82,24 +77,15 @@ struct FlatTabOrder: Equatable {
     slots = slots.filter { $0 != new }.map { $0 == old ? new : $0 }
   }
 
-  /// `target`'s saved tabs are back as `tabs`, in strip order: each in its own place by its key
-  /// (`restored`), and any whose key isn't known here (a host's layout another Mac wrote) in those
-  /// left over.
-  mutating func resolveSaved(
-    _ target: TargetID, as tabs: [TerminalTab.ID], restored: [String: TerminalTab.ID]
-  ) {
-    let keys = slots.compactMap { slot -> String? in
-      guard case .saved(let id, let key) = slot, id == target else { return nil }
-      return key
-    }
-    let matched = Set(keys.compactMap { restored[$0] })
-    var spare = tabs.filter { !matched.contains($0) }.makeIterator()
+  /// `target`'s saved tabs are back, as `restored` by their keys: each takes its own place, and the
+  /// place of one that isn't there goes.
+  mutating func resolveSaved(_ target: TargetID, restored: [String: TerminalTab.ID]) {
     // Any given a place as they came back, before this.
-    let arrived = Set(tabs.map(FlatTabSlot.tab))
+    let arrived = Set(restored.values.map(FlatTabSlot.tab))
     slots = slots.compactMap { slot in
       if arrived.contains(slot) { return nil }
       guard case .saved(let id, let key) = slot, id == target else { return slot }
-      return (restored[key] ?? spare.next()).map(FlatTabSlot.tab)
+      return restored[key].map(FlatTabSlot.tab)
     }
   }
 }

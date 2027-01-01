@@ -239,10 +239,11 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertEqual(members().count, 2, "and not in it: \(names(bar))")
     shoot(app, "pane-between")
 
+    // Above the tabs, at the window's very top, is the bar too.
     dragPane(
       to: element(app, "TitleBar.NewTerminal").coordinate(
         withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)
-      ).withOffset(CGVector(dx: -120, dy: 0)))
+      ).withOffset(CGVector(dx: -120, dy: -20)))
     XCTAssertTrue(wait { self.inOrder(bar).last?.isSelected == true }, "last: \(names(bar))")
     XCTAssertEqual(inOrder(bar).last?.label, label, "still its own: \(names(bar))")
     XCTAssertEqual(bar.count, count, names(bar))
