@@ -1,9 +1,9 @@
 import AppKit
 import WorkroomDomain
 
-/// Flat tabs in a window (#1005): every tab in one title-bar row. Nothing of their own is kept: they
-/// are the window's workroom tabs in their order, each as its tabs in strip order, so the bar, the
-/// grouped bar and the sidebar always agree.
+/// Flat tabs in a window (#1005): every tab in one title-bar row, each free to stand anywhere in it,
+/// in an order of the window's own (`flatTabOrder`). The tabs, splits and focus stay each target's
+/// (`TerminalPanes`), so moving a tab along the bar never changes whose it is.
 extension AppStore {
   /// Whether this window shows flat tabs, rather than a tab per workroom.
   var showsFlatTabs: Bool { !tabGrouping.groupsByWorkroom }
@@ -14,12 +14,50 @@ extension AppStore {
   /// each target's layout and no tab's record, so a title or status change re-runs nothing that
   /// reads only this.
   func flatTabs() -> [FlatTabItem] {
-    displayedWorkroomTargets(observingTitles: false).flatMap { sid, target -> [FlatTabItem] in
-      let tabs = terminals.displayedTabIDs(forTargetID: target.id)
+    var items: [FlatTabSlot: FlatTabItem] = [:]
+    let held = displayedWorkroomTargets(observingTitles: false).map { sid, target in
+      let held = heldFlatTabs(of: target.id)
       // Only a workroom being created is shown with no tab.
-      let slots = tabs.isEmpty ? [.creating(target.id)] : tabs.map(FlatTabSlot.tab)
-      return slots.map { FlatTabItem(slot: $0, sid: sid, target: target) }
+      let slots = held.tabs.isEmpty ? [.creating(target.id)] : held.tabs.map(FlatTabSlot.tab)
+      for slot in slots { items[slot] = FlatTabItem(slot: slot, sid: sid, target: target) }
+      return held
     }
+    return flatTabOrder.naming(held).slots.compactMap { items[$0] }
+  }
+
+  private func heldFlatTabs(of id: TargetID) -> FlatTabOrder.Target {
+    FlatTabOrder.Target(
+      id: id, tabs: terminals.displayedTabIDs(forTargetID: id), splits: terminals.splitGroups(id))
+  }
+
+  /// `flatTabOrder` with a place for every tab here now. As it is in a window that has shown no flat
+  /// tabs, which start from the grouped order when it does.
+  var currentFlatTabOrder: FlatTabOrder {
+    guard showsFlatTabs || !flatTabOrder.slots.isEmpty else { return flatTabOrder }
+    return flatTabOrder.naming(
+      displayedWorkroomTargets(observingTitles: false).map { heldFlatTabs(of: $0.target.id) })
+  }
+
+  /// Writes the order down as it stands. Run before each change to what it is read with
+  /// (`commitWorkroomTabOrder`, `arrangeWorkroomTabs`), so that the change is the only thing the next
+  /// read has to place, and moves no other tab.
+  func commitFlatTabOrder() {
+    let current = currentFlatTabOrder
+    if flatTabOrder != current { flatTabOrder = current }
+  }
+
+  /// Forgets the places of closed tabs but `closing`, just closed, one of which a restarted run tab
+  /// may be about to take, and of workrooms whose creation came to nothing.
+  func pruneFlatTabs(closing: [TerminalTab.ID]) {
+    let kept = flatTabOrder.slots.filter { slot in
+      switch slot {
+      case .tab(let id):
+        closing.contains(id) || TerminalTabs.shared.untrackedRecord(id) != nil
+      case .creating(let id): terminalTarget(forID: id) != nil || lifecycle.isCreationBlocking(id)
+      case .saved: true
+      }
+    }
+    if kept.count != flatTabOrder.slots.count { flatTabOrder.slots = kept }
   }
 
   /// The flat tab on screen with the keyboard: the selected target's focused tab, or its
@@ -43,7 +81,7 @@ extension AppStore {
   {
     var names: [SidebarID: OpenTabsTabContext] = [:]
     // A standalone terminal's presentation reads its live title, so it isn't asked for one.
-    for (sid, target) in targets where names[sid] == nil && target.id.groupsFlatTabs {
+    for (sid, target) in targets where names[sid] == nil && target.id.namesFlatTabs {
       let tab = workroomTabPresentation(sid: sid, target: target)
       names[sid] = OpenTabsTabContext(
         project: tab.workroomName == nil ? nil : tab.primaryLabel,
@@ -52,8 +90,7 @@ extension AppStore {
     return names
   }
 
-  /// Which of `items` are split together or are one target's, for what a move may do. A workroom
-  /// being created has its placeholder alone.
+  /// Which of `items` are split together, for what VoiceOver says of them.
   func flatTabSplits(_ items: [FlatTabItem]) -> FlatTabSplits {
     var splits = FlatTabSplits()
     let workroomSplitOf = workroomSplitGroupIndices()
@@ -69,11 +106,6 @@ extension AppStore {
       }
       splits.workroom[item.slot] = workroomSplitOf[item.sid]
       splits.terminal[item.slot] = item.tabID.flatMap { terminalSplitOf[$0] }
-      if item.tabID != nil, item.target.id.groupsFlatTabs {
-        splits.group[item.slot] = item.target.id
-      } else if item.target.id.isStandaloneTerminal {
-        splits.standalone[item.slot] = item.target.id
-      }
     }
     return splits
   }
@@ -99,68 +131,25 @@ extension AppStore {
     return shown
   }
 
-  /// Whose flat tab is under `screenPoint`; nil for one scrolled out of sight there.
-  func flatTabTarget(at screenPoint: CGPoint) -> SidebarID? {
-    guard showsFlatTabs, let run = flatTabRun, let window = run.window else { return nil }
-    let row = window.convertToScreen(run.convert(run.bounds, to: nil))
-    let point = CGPoint(x: screenPoint.x - row.minX, y: row.maxY - screenPoint.y)
-    let shown = flatTabsShown
-    guard (shown.minX...shown.maxX).contains(point.x),
-      let slot = flatTabFrames.first(where: { $0.value.contains(point) })?.key
-    else { return nil }
-    return flatTabOwner(slot)
-  }
-
   /// Where a terminal dragged from anywhere but the flat tabs themselves can be let go among them, in
-  /// `window`: before or after a group's tab, on a standalone terminal's, or in the space round them.
-  /// Only on what shows of the row: tabs scrolled out of sight take nothing.
-  func flatTabDropZones(in window: NSWindow) -> [TerminalDragSession.Zone] {
-    guard showsFlatTabs, let run = flatTabRun, run.window === window else { return [] }
+  /// `window`: between any two, for its tab to stand there. Only on what shows of the row: tabs
+  /// scrolled out of sight take nothing.
+  func flatTabDropZone(in window: NSWindow) -> TerminalDragSession.Zone? {
+    guard showsFlatTabs, let run = flatTabRun, run.window === window else { return nil }
     let row = window.convertToScreen(run.convert(run.bounds, to: nil))
     let shown = flatTabsShown
-    // What shows of `rect`, on screen. Nil for nothing.
-    func visible(_ rect: CGRect) -> CGRect? {
-      let from = max(rect.minX, shown.minX)
-      let to = min(rect.maxX, shown.maxX)
-      guard from < to else { return nil }
-      return CGRect(
-        x: row.minX + from, y: row.maxY - rect.maxY, width: to - from, height: rect.height)
-    }
-    var zones: [TerminalDragSession.Zone] = []
-    var targets: [(sid: SidebarID, rect: CGRect)] = []
-    for item in flatTabs() {
-      guard let frame = flatTabFrames[item.slot] else { continue }
-      if let last = targets.last, last.sid == item.sid {
-        targets[targets.count - 1].rect = last.rect.union(frame)
-      } else {
-        targets.append((item.sid, frame))
-      }
-      guard let rect = visible(frame) else { continue }
-      if item.target.id.groupsFlatTabs, let tab = item.tabID {
-        zones.append(
-          .init(
-            zone: .tab(tab, in: item.sid, after: false), rect: rect, isPaneTab: true,
-            isFlatTab: true))
-      } else {
-        zones.append(
-          .init(zone: .target(item.sid), rect: rect, isTitleBarTab: true, isFlatTab: true))
-      }
-    }
     // Those out of sight past the end count as at the window's edge, so that one let go over the
     // buttons goes before them, where the row was cut off.
     let edge = window.frame.maxX
-    let places = targets.compactMap { target -> (sid: SidebarID, rect: CGRect)? in
-      if let rect = visible(target.rect) { return (target.sid, rect) }
-      guard target.rect.minX >= shown.maxX else { return nil }
-      return (target.sid, CGRect(x: edge, y: row.minY, width: 0, height: row.height))
+    let tabs = flatTabs().compactMap { item -> (slot: FlatTabSlot, middle: CGFloat)? in
+      guard let frame = flatTabFrames[item.slot], frame.maxX > shown.minX else { return nil }
+      return (item.slot, frame.minX < shown.maxX ? row.minX + frame.midX : edge)
     }
     let start = row.minX + shown.minX
-    zones.append(
-      .init(
-        zone: .titleBarGap(before: nil),
-        rect: CGRect(x: start, y: row.minY, width: max(edge - start, 0), height: row.height),
-        isFlatTab: true, titleBarTabs: places))
-    return zones
+    return .init(
+      zone: .flatTabGap(before: nil),
+      rect: CGRect(x: start, y: row.minY, width: max(edge - start, 0), height: row.height),
+      flatTabs: tabs)
   }
 
   // MARK: Choosing and moving
@@ -169,7 +158,7 @@ extension AppStore {
   func selectFlatTab(_ item: FlatTabItem) {
     switch item.slot {
     case .tab(let id): revealTerminal(id, at: item.sid)
-    case .creating: selectWorkroomTab(item.sid)
+    case .creating, .saved: selectWorkroomTab(item.sid)
     }
   }
 
@@ -195,30 +184,39 @@ extension AppStore {
     return flatTabs().firstIndex { $0.tabID == id }.map { $0 + 1 }
   }
 
-  /// Move flat tab `slot` to `index` in the bar, as near as its splits and group allow
-  /// (`FlatTabReorder`). Whose tab it is never changes.
+  /// Move flat tab `slot` to `index` in the bar, anywhere in it. Whose tab it is, and what it is split
+  /// with, never change.
   func moveFlatTab(_ slot: FlatTabSlot, toIndex index: Int) {
-    let shown = flatTabs()
-    guard shown.indices.contains(index), let reorder = reorder(.tab(slot), in: shown) else {
-      return
-    }
-    arrangeFlatTabs(reorder.order(toIndex: index, of: slot))
-  }
-
-  /// Move a flat tab, or all of a target's, one place along the bar, as VoiceOver's Move Left and
-  /// Move Right do.
-  func stepFlatTab(_ cell: FlatTabCell, forward: Bool) {
-    guard let order = reorder(cell, in: flatTabs())?.order(steppingForward: forward) else { return }
+    var order = flatTabs().map(\.slot)
+    guard let from = order.firstIndex(of: slot), order.indices.contains(index), index != from
+    else { return }
+    order.insert(order.remove(at: from), at: index)
     arrangeFlatTabs(order)
   }
 
-  private func reorder(_ cell: FlatTabCell, in shown: [FlatTabItem]) -> FlatTabReorder? {
-    FlatTabReorder(cell, in: shown.map(\.slot), splits: flatTabSplits(shown))
+  /// Move flat tab `slot` one place along the bar, as VoiceOver's Move Left and Move Right do.
+  func stepFlatTab(_ slot: FlatTabSlot, forward: Bool) {
+    guard let from = flatTabs().firstIndex(where: { $0.slot == slot }) else { return }
+    moveFlatTab(slot, toIndex: from + (forward ? 1 : -1))
   }
 
-  /// Puts the bar's tabs in `order`, which a `FlatTabReorder` made, each target's together: the
-  /// workroom tabs in the order of their first ones, and each one's own tabs as they come.
+  /// Puts flat tab `slot` just before `other`, or, `after`, just after it; last for nil.
+  func placeFlatTab(_ slot: FlatTabSlot, beside other: FlatTabSlot?, after: Bool = false) {
+    guard showsFlatTabs, slot != other else { return }
+    var order = flatTabs().map(\.slot)
+    guard let from = order.firstIndex(of: slot) else { return }
+    order.remove(at: from)
+    let at = other.flatMap(order.firstIndex(of:)).map { after ? $0 + 1 : $0 } ?? order.endIndex
+    order.insert(slot, at: at)
+    arrangeFlatTabs(order)
+  }
+
+  /// Puts the bar's tabs in `order`. The lists that keep each target's tabs together (the sidebar,
+  /// the grouped tabs) follow as far as they can: the targets in the order of their first tabs, and
+  /// each one's own tabs as they come.
   func arrangeFlatTabs(_ order: [FlatTabSlot]) {
+    commitFlatTabOrder()
+    flatTabOrder.arrange(order)
     let owners = Dictionary(
       flatTabs().map { ($0.slot, $0.target.id) }, uniquingKeysWith: { first, _ in first })
     var targets: [TargetID] = []
@@ -234,28 +232,6 @@ extension AppStore {
     }
     arrangeWorkroomTabs(targets)
     for (target, tabs) in tabs { terminals.arrangeTabs(tabs, forTargetID: target) }
-  }
-
-  /// Whether flat tab `item` can leave its workroom or group to be a standalone terminal, by the
-  /// rules of every terminal drag (`terminalDrop`): a file's tab or a run command's stays.
-  func canFlatTabGoAlone(_ item: FlatTabItem) -> Bool {
-    guard let tab = item.tabID else { return false }
-    return canDropTerminals(.terminal(tab, of: item.sid), on: .standalone)
-  }
-
-  /// Makes flat tab `item`, one of a workroom's or group's, a standalone terminal at `landing`.
-  /// Whether it went.
-  @discardableResult
-  func landFlatTab(_ item: FlatTabItem, _ landing: FlatTabReorder.Landing) async -> Bool {
-    guard let tab = item.tabID, canFlatTabGoAlone(item) else { return false }
-    return await movePaneToStandalone(
-      tab, of: item.target, source: terminals, notifications: notifications,
-      titleBarBefore: .some(landing.before.flatMap(flatTabOwner)),
-      titleBarAfter: .some(landing.after.flatMap(flatTabOwner)))
-  }
-
-  private func flatTabOwner(_ slot: FlatTabSlot) -> SidebarID? {
-    flatTabs().first { $0.slot == slot }?.sid
   }
 
   /// Flat tab `item` let go on the panes of workroom `sid`, another than its own: the two show side

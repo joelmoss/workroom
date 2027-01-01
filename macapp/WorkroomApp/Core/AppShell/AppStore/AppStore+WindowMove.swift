@@ -173,7 +173,7 @@ extension AppStore {
     let hit =
       workroomTabRowPoint(screenPoint).flatMap { point in
         workroomTabFrames.first { $0.value.contains(point) }?.key
-      } ?? flatTabTarget(at: screenPoint) ?? workroom(atScreenPoint: screenPoint)
+      } ?? workroom(atScreenPoint: screenPoint)
     return paneMoveTarget(hit ?? selectedTargetID)?.sid
   }
 

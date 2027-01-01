@@ -631,6 +631,9 @@ struct WindowSession: Codable, Hashable, Sendable {
   /// (#1005). Authoritative over `Defaults[.workroomTabOrder]`, which holds one window's. Additive:
   /// an older build ignores it.
   var workroomTabOrder: [String]?
+  /// `AppStore.flatTabOrder` — the order of the title bar's flat tabs (#1005), over the tabs in
+  /// `targets`. Written only by a window that has shown them. Additive too.
+  var flatTabs: [FlatTabReference]?
 
   init(
     windowKey: String, frame: String? = nil, isKey: Bool = false,
@@ -638,10 +641,11 @@ struct WindowSession: Codable, Hashable, Sendable {
     workroomSplits: [LayoutNode<String>] = [], expandedTargets: [String]? = nil,
     unfoldedOpenTargets: [String]? = nil, foldedSelectedTarget: String? = nil,
     foldedOpenProjects: [String]? = nil, sidebarView: String? = nil, agentsTab: Bool? = nil,
-    workroomTabOrder: [String]? = nil
+    workroomTabOrder: [String]? = nil, flatTabs: [FlatTabReference]? = nil
   ) {
     self.agentsTab = agentsTab
     self.workroomTabOrder = workroomTabOrder
+    self.flatTabs = flatTabs
     self.windowKey = windowKey
     self.frame = frame
     self.isKey = isKey
@@ -838,6 +842,12 @@ extension WindowSession {
     // Only places of targets that are here to restore, each once, which bounds it by the caps above.
     var places = Set(targets.map(\.targetID))
     window.workroomTabOrder = workroomTabOrder?.filter { places.remove($0) != nil }
+    // And of their tabs.
+    var tabPlaces = Set(
+      targets.flatMap { target in
+        target.tabs.map { FlatTabReference(target: target.targetID, key: $0.key) }
+      })
+    window.flatTabs = flatTabs?.filter { tabPlaces.remove($0) != nil }
     return window
   }
 }

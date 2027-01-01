@@ -46,12 +46,12 @@ To take a workroom out of the split, right-click its title bar and choose **Remo
 
 ## Splits with every tab in one row {nightly}
 
-With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row), the tabs of a split always sit next to each other in the title bar, and so do all the tabs of workrooms shown side by side.
+With [every tab in one row](terminals-and-tabs.md#every-tab-in-one-row), a split shows in the panes, not in the title bar. Its tabs can be anywhere in the row.
 
 - Drag a tab onto its own workroom's panes to split them. A band shows where it will land.
 - Drag a tab onto another workroom's panes to show the two workrooms side by side. The terminal stays in its own workroom.
-- Split tabs stay together. Dragging one tab of a terminal split among its own workroom's tabs moves the whole split. Dragged clear of its workroom's tabs, that terminal leaves the split and becomes standalone. Dragging the only tab of a workroom shown side by side with others moves them all. Their tabs are in the order of their panes, so to change it, move the panes.
-- When a split ends, its tabs stay where they are.
+- Dragging a split's tab along the title bar moves that tab alone, and the panes stay split.
+- Starting or ending a split moves no tab. A new pane's tab opens beside the one you split.
 
 ## Even out a split
 
