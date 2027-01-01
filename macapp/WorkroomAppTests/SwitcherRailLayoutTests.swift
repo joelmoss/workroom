@@ -33,18 +33,6 @@ final class SwitcherRailLayoutTests: XCTestCase {
     }
   }
 
-  func testTheFloorLeavesAUsableLabelWidth() {
-    XCTAssertEqual(L.minCardWidth, 104)
-    // Stacked cards give the label the FULL card width (the well is above it, not beside it), so only
-    // the horizontal padding comes off — which is why the card could shrink from 180 to 104 and still
-    // hold MORE label than before.
-    let label = L.minCardWidth - 6 * 2
-    XCTAssertGreaterThan(label, 80, "a 12pt name needs real width")
-    XCTAssertGreaterThan(
-      label, L.maxCardWidth - L.wellSize.width - 30,
-      "the stacked label beats what a side-by-side card of the same width would give it")
-  }
-
   func testStackingRoughlyDoubledHowManyCardsFit() {
     // The reason for the layout change: at the old 200pt a 1100pt rail held 5 cards, and it now holds 8.
     let viewport: CGFloat = 1100

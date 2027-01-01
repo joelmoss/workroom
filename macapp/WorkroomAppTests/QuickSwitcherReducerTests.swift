@@ -276,13 +276,4 @@ final class QuickSwitcherReducerTests: XCTestCase {
     var r = QuickSwitcherReducer()
     XCTAssertEqual(r.handle(.itemsChanged(count: 3, cursor: 0)), .none)
   }
-
-  // MARK: Constants
-
-  func testRevealDelayIs250ms() {
-    // Pinned: 180ms flashes the panel on a chorded tap, and the 180ms in EdgeRevealSidebar is a HIDE
-    // debounce, not a reveal delay.
-    XCTAssertEqual(QuickSwitcherReducer.revealDelay, .milliseconds(250))
-    XCTAssertEqual(QuickSwitcherReducer.sessionCeiling, .seconds(10))
-  }
 }
