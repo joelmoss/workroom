@@ -126,7 +126,7 @@ final class AppStore: ObservableObject {
   @ObservationIgnored weak var flatTabRun: NSView?
   /// The buttons after that row, which it runs under when it is scrolled (`flatTabsShown`).
   @ObservationIgnored weak var flatTabButtons: NSView?
-  /// Each flat tab's frame within that row, top-left origin (`flatTabDropZone`).
+  /// Each flat tab's frame within that row, top-left origin (`flatTabDropZone`, `flatTabTarget`).
   @ObservationIgnored var flatTabFrames: [FlatTabSlot: CGRect] = [:]
   private var didApplyInitialSize = false
   /// The saved frame `attachWindow` gave this window, until it shows: SwiftUI places a window over

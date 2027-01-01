@@ -131,6 +131,19 @@ extension AppStore {
     return shown
   }
 
+  /// Whose flat tab is under `screenPoint`; nil for one scrolled out of sight there. Only for a pane
+  /// from the Quick Terminal's panel, which has no tab here to place and joins a workroom.
+  func flatTabTarget(at screenPoint: CGPoint) -> SidebarID? {
+    guard showsFlatTabs, let run = flatTabRun, let window = run.window else { return nil }
+    let row = window.convertToScreen(run.convert(run.bounds, to: nil))
+    let point = CGPoint(x: screenPoint.x - row.minX, y: row.maxY - screenPoint.y)
+    let shown = flatTabsShown
+    guard (shown.minX...shown.maxX).contains(point.x),
+      let slot = flatTabFrames.first(where: { $0.value.contains(point) })?.key
+    else { return nil }
+    return flatTabs().first { $0.slot == slot }?.sid
+  }
+
   /// Where a terminal dragged from anywhere but the flat tabs themselves can be let go among them, in
   /// `window`: between any two, for its tab to stand there. Only on what shows of the row: tabs
   /// scrolled out of sight take nothing.
