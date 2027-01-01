@@ -261,7 +261,7 @@ struct PaneTreeView: View {
   ///
   /// `contentFrame` is `.global`, i.e. the window's coordinate space with its origin at the top-left
   /// of the window INCLUDING the title bar — the same reading `RootView.workroomChipLocal` already
-  /// relies on when it compares a global `y` against `AppStore.titleBarHeight`. Subtracting that
+  /// relies on when it compares a global `y` against `WorkroomTitlebar.height`. Subtracting that
   /// origin therefore puts the whole window into content coordinates, with negative `y` covering the
   /// strip and title bar above the panes. The window is resolved through `NSApp.keyWindow` because a
   /// mouse drag belongs to the window it started in, which AppKit keeps key for the gesture's

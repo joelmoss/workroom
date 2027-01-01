@@ -26,7 +26,7 @@ struct AccessoryBarInjector: ViewModifier {
       Self.bodyPasses += 1
     #endif
     return content.background(
-      TitlebarAccessoryHost(height: store.titleBarHeight, topInset: store.titleBarTopInset) {
+      TitlebarAccessoryHost {
         bar
           .environmentObject(store)
           .environmentObject(store.modals)

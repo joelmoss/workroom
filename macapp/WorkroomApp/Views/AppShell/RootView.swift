@@ -72,7 +72,7 @@ struct RootView: View {
       TrailingTitlebarBar()
     }
     .padding(.horizontal, WorkroomTitlebar.outerInset)
-    .padding(.top, store.titleBarTopInset)
+    .padding(.top, WorkroomTitlebar.topInset)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     // No own background — the accessory is transparent so the window's panel bg shows through it AND
     // behind the traffic lights uniformly (an opaque fill here didn't match the titlebar strip behind
@@ -548,7 +548,7 @@ struct RootView: View {
   /// a drop-into-pane (without this guard every horizontal reorder drag, staying at chip height, would
   /// be mistaken for a split — the chips could never be reordered).
   private func workroomChipLocal(_ global: CGPoint) -> CGPoint? {
-    guard global.y >= store.titleBarHeight else { return nil }
+    guard global.y >= WorkroomTitlebar.height else { return nil }
     let space = workroomPaneSpace
     guard space.contains(global) else { return nil }
     return CGPoint(x: global.x - space.minX, y: global.y - space.minY)

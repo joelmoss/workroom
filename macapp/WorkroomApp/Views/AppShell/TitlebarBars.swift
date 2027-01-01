@@ -7,6 +7,12 @@ enum WorkroomTitlebar {
   @MainActor static let systemHeight = NSWindow.frameRect(
     forContentRect: .zero, styleMask: [.titled]
   ).height
+  /// The bar's height: what two-line tabs need, whichever tabs it shows, so that switching between
+  /// flat and grouped tabs moves nothing below it.
+  @MainActor static let height = max(TwoLineTab.barHeight, systemHeight)
+  /// How much more room two-line tabs have above than below. Everything in the bar, traffic lights
+  /// included, is centred in what is below it, so all of it is on one line.
+  static let topInset = TwoLineTab.topMargin - TwoLineTab.bottomMargin
   /// Leading inset so the bar's first control clears the traffic-light cluster.
   static let trafficLightInset: CGFloat = 80
   /// The accessory row's own outer inset (`RootView.accessoryBarContent`), charged against the window

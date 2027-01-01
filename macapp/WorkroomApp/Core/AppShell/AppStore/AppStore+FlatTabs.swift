@@ -87,18 +87,6 @@ extension AppStore {
     return flatTabContexts(of: [(sid, target)])[sid]?.spoken
   }
 
-  /// The window's title bar's height: what two-line tabs need, or the system's own with grouped ones.
-  var titleBarHeight: CGFloat {
-    let system = WorkroomTitlebar.systemHeight
-    return tabGrouping.groupsByWorkroom ? system : max(TwoLineTab.barHeight, system)
-  }
-
-  /// How much more room two-line tabs have above than below. Everything in the bar, traffic lights
-  /// included, is centred in what is below it, so all of it is on one line.
-  var titleBarTopInset: CGFloat {
-    tabGrouping.groupsByWorkroom ? 0 : TwoLineTab.topMargin - TwoLineTab.bottomMargin
-  }
-
   /// What shows of the row of flat tabs, in the row's own space: with more tabs than fit, the rest
   /// is clipped, or lies under the buttons.
   var flatTabsShown: CGRect {
@@ -248,52 +236,22 @@ extension AppStore {
     for (target, tabs) in tabs { terminals.arrangeTabs(tabs, forTargetID: target) }
   }
 
-  /// Whether `cell`, flat tab `item` or the group it is all of, can go to `landing`, by the rules of
-  /// every terminal drag (`terminalDrop`): a file's tab or a run command's stays in its workroom, and
-  /// a workroom joins nothing.
-  func canLandFlatTab(
-    _ cell: FlatTabCell, of item: FlatTabItem, _ landing: FlatTabReorder.Landing
-  ) -> Bool {
-    guard let source = dragSource(cell, of: item), let zone = dropZone(of: landing) else {
-      return false
-    }
-    return terminalDrop(source, on: zone) != nil
+  /// Whether flat tab `item` can leave its workroom or group to be a standalone terminal, by the
+  /// rules of every terminal drag (`terminalDrop`): a file's tab or a run command's stays.
+  func canFlatTabGoAlone(_ item: FlatTabItem) -> Bool {
+    guard let tab = item.tabID else { return false }
+    return canDropTerminals(.terminal(tab, of: item.sid), on: .standalone)
   }
 
-  /// Moves the terminals of `cell`, flat tab `item` or the group it is all of, to `landing`: into a
-  /// group, out on their own, or, on a standalone terminal's tab, into a group the user names.
-  /// Whether they went.
+  /// Makes flat tab `item`, one of a workroom's or group's, a standalone terminal at `landing`.
+  /// Whether it went.
   @discardableResult
-  func landFlatTab(
-    _ cell: FlatTabCell, of item: FlatTabItem, _ landing: FlatTabReorder.Landing
-  ) async -> Bool {
-    guard canLandFlatTab(cell, of: item, landing), let source = dragSource(cell, of: item),
-      let zone = dropZone(of: landing)
-    else { return false }
-    guard case .between(_, let after, let before) = landing, let tab = item.tabID else {
-      return await dropTerminals(source, on: zone)
-    }
+  func landFlatTab(_ item: FlatTabItem, _ landing: FlatTabReorder.Landing) async -> Bool {
+    guard let tab = item.tabID, canFlatTabGoAlone(item) else { return false }
     return await movePaneToStandalone(
       tab, of: item.target, source: terminals, notifications: notifications,
-      titleBarBefore: .some(before.flatMap(flatTabOwner)),
-      titleBarAfter: .some(after.flatMap(flatTabOwner)))
-  }
-
-  private func dragSource(_ cell: FlatTabCell, of item: FlatTabItem) -> TerminalDragSource? {
-    if case .group = cell { return .entry(item.sid) }
-    return item.tabID.map { .terminal($0, of: item.sid) }
-  }
-
-  private func dropZone(of landing: FlatTabReorder.Landing) -> PaneDropZone? {
-    switch landing {
-    case .between: return .standalone
-    case .onto(.tab(let slot)): return flatTabOwner(slot).map(PaneDropZone.target)
-    case .onto(.group(let id)): return id.sidebarID.map(PaneDropZone.target)
-    case .join(let id, let before):
-      guard let sid = id.sidebarID else { return nil }
-      if case .tab(let tab) = before { return .tab(tab, in: sid, after: false) }
-      return .target(sid)
-    }
+      titleBarBefore: .some(landing.before.flatMap(flatTabOwner)),
+      titleBarAfter: .some(landing.after.flatMap(flatTabOwner)))
   }
 
   private func flatTabOwner(_ slot: FlatTabSlot) -> SidebarID? {
