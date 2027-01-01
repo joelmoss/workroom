@@ -195,13 +195,29 @@ class PruneTests(unittest.TestCase):
         stale = [make(self.debug / path, name, days=8) for path, name in (
             (f"build/unicode-normalization/{HASH}", "out/lib"), (f"build/libz/{HASH}", "run/output"))]
         fresh = [make(self.debug / "build/workroom" / HASH, "out/a", "fingerprint/b", days=6),
-                 make(self.debug / "incremental/workroom-1evzb3zlp0zar", "s-a/b", days=6)]
+                 make(self.debug / "incremental/workroom-1evzb3zlp0zar", "s-a/b", days=1)]
         # One recent file keeps its whole unit.
         mixed = make(self.debug / "build/wr/0000000000000000", "out/deep/a", "fingerprint/b")
         os.utime(mixed / "out/deep/a", (NOW, NOW))
         self.assertTrue(self.prune().complete)
         self.assertFalse(any(p.exists() for p in stale))
         self.assertTrue(all(p.exists() for p in [*fresh, mixed]))
+
+    def test_our_own_crates_go_sooner_than_the_rest(self):
+        self.profile(self.debug)
+        # The package's name, not its folder's or its binary's.
+        manifest = self.checkout / "vcs/crates/workroomd/Cargo.toml"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text('[package]\nname = "workroom"\nversion = "1.0.0"\n\n[[bin]]\nname = "gix"\n')
+        gone = [make(self.debug / "build/workroom" / HASH, "out/a", days=3),
+                make(self.debug / "incremental/a_test-1evzb3zlp0zar", "s-a/b", days=3)]
+        kept = [make(self.debug / "build/workroom/0000000000000000", "out/a", days=1),
+                make(self.debug / "incremental/workroom-1evzb3zlp0zar", "s-a/b", days=1),
+                make(self.debug / "build/gix/0000000000000000", "out/a", days=3),
+                make(self.debug / "build/workroomd" / HASH, "out/a", days=3)]
+        self.assertTrue(self.prune().complete)
+        self.assertFalse(any(p.exists() for p in gone))
+        self.assertTrue(all(p.exists() for p in kept))
 
     def test_leaves_what_cargo_did_not_make(self):
         self.profile(self.debug)
