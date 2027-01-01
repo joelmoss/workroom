@@ -11,6 +11,7 @@ project; direct Xcode builds need regeneration after adding, removing or renamin
 Builds share this checkout's `macapp/DerivedData/` and its resolved packages.
 
 `make app-test` prints the canonical result counts and failing tests using `Scripts/test-summary.sh`.
+It names a unit test class over 25 seconds as `SLOW`: one worker runs the whole class, so split it.
 For a downloaded CI bundle, run `sh macapp/Scripts/test-summary.sh <bundle.xcresult>` with the
 command sandbox disabled. A skipped test asserted nothing. A failing test is retried once
 (`APP_TEST_RETRY`); one that passes only on its retry passes the run, and is listed as a `FLAKY`

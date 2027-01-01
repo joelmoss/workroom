@@ -130,6 +130,31 @@ out="$(PATH="$TMP/bin:$PATH" STUB_JSON="$TMP/failed.json" STUB_TESTS="$TMP/class
 check "class that ran" "$out" "CLASS WorkroomAppTests/RanTests: 2 passed, 1 failed, 1 skipped"
 check "class that skipped" "$out" "CLASS WorkroomAppTests/SkippedTests: 0 passed, 0 failed, 2 skipped"
 
+# A unit test class over 25s in all is SLOW, since one worker runs the whole class. A shorter class
+# isn't, nor is a UI test class: those run one at a time whatever their length.
+cat >"$TMP/slow.json" <<'EOF'
+{"testNodes":[{"nodeType":"Test Plan","name":"WorkroomApp","children":[
+ {"nodeType":"Unit test bundle","name":"WorkroomAppTests","children":[
+  {"nodeType":"Test Suite","name":"LongTests","children":[
+   {"nodeType":"Test Case","name":"testA()","result":"Passed","durationInSeconds":14.5},
+   {"nodeType":"Test Case","name":"testB()","result":"Passed","durationInSeconds":15.5}]},
+  {"nodeType":"Test Suite","name":"ShortTests","children":[
+   {"nodeType":"Test Case","name":"testC()","result":"Passed","durationInSeconds":25}]}]},
+ {"nodeType":"UI test bundle","name":"WorkroomAppUITests","children":[
+  {"nodeType":"Test Suite","name":"ScreenUITests","children":[
+   {"nodeType":"Test Case","name":"testD()","result":"Passed","durationInSeconds":90}]}]}]}]}
+EOF
+out="$(PATH="$TMP/bin:$PATH" STUB_JSON="$TMP/failed.json" STUB_TESTS="$TMP/slow.json" \
+  sh "$DIR/test-summary.sh" "$TMP/ci.xcresult")"
+check "slow class" "$out" "SLOW WorkroomAppTests/LongTests: 30s on one worker; split it"
+case "$out" in
+*"SLOW"*"ShortTests"* | *"SLOW"*"ScreenUITests"*)
+  echo "FAIL: only a unit test class over 25s is SLOW. Got:"
+  echo "$out"
+  fails=$((fails + 1))
+  ;;
+esac
+
 if [ "$fails" -ne 0 ]; then
   echo "test-summary_test: $fails failure(s)" >&2
   exit 1
