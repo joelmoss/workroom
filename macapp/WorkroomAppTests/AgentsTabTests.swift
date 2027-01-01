@@ -523,9 +523,23 @@ final class AgentsTabTests: XCTestCase {
   /// The attention dot: a request waits in a coding agent the directory knows.
   func testTheAgentsViewNeedsAttentionOnlyWhileTheLabIsOn() {
     let store = store()
-    XCTAssertFalse(store.sidebarViewNeedsAttention(.agents))
+    let monitor = ProgramStatusMonitor()
+    let directory = store.agentsDirectory
+    directory.monitor = monitor
+    directory.listSessions = { _ in [] }
+    directory.setActive(true)
+    defer { directory.setActive(false) }
+    XCTAssertFalse(store.sidebarViewNeedsAttention(.agents), "nothing waits")
+
+    let waiting = UUID()
+    monitor.seed(waiting, records: [AgentFixtures.record(.blocked, kind: .permission)])
+    directory.apply(
+      ProgramStatusMonitor.Change(host: .local, sessions: [waiting], isLaunchSnapshot: false))
+    XCTAssertTrue(store.sidebarViewNeedsAttention(.agents), "a coding agent waits")
+
     lab.set(false)
-    XCTAssertFalse(store.sidebarViewNeedsAttention(.agents))
+    XCTAssertFalse(directory.sessions.isEmpty, "it still waits")
+    XCTAssertFalse(store.sidebarViewNeedsAttention(.agents), "but the lab is off")
   }
 
   // MARK: Shortcuts

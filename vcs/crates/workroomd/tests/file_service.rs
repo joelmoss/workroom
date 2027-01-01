@@ -1118,7 +1118,7 @@ fn file_operations_round_trip_over_the_wire() {
 fn ending_the_connection_stops_its_watchers() {
     let root = scratch("teardown");
     let mut client = Client::connect();
-    client.watch(1, &root);
+    assert_eq!(client.watch(1, &root)["result"]["subscription"], 1);
     // Dropping the client closes the socket and joins the server thread: if a subscription kept the
     // connection alive (or its thread blocked on the dead socket) this would hang the test.
     drop(client);

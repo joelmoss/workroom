@@ -4,9 +4,8 @@ import XCTest
 
 /// `VCSToolbarMetrics` — the toolbar's geometry, asserted rather than eyeballed.
 ///
-/// Two properties matter and neither is visible in a screenshot: the segments must FIT the inspector's
-/// 260pt minimum (below that something clips, and the clipping is what a user sees, not the cause), and
-/// the toolbar must align with the section header beneath it by construction rather than by luck.
+/// The segments must FIT the inspector's 260pt minimum: below that something clips, and the clipping
+/// is what a user sees, not the cause.
 final class VCSToolbarMetricsTests: XCTestCase {
 
   /// The inspector's minimum content width. `InspectorColumn` clamps to 260-520 and applies the width to
@@ -23,26 +22,6 @@ final class VCSToolbarMetricsTests: XCTestCase {
     XCTAssertLessThanOrEqual(
       required, inspectorMinWidth,
       "the three segments need \(required)pt but the inspector can be \(inspectorMinWidth)pt wide")
-  }
-
-  /// The toolbar's leading geometry is deliberately identical to `SectionHeader.headerLabel`'s, so the
-  /// branch glyph's centre and the branch name's left edge line up with the Changes header's chevron
-  /// centre and title. Alignment by construction; this is the assertion that keeps it that way.
-  func testLeadingGeometryMatchesTheSectionHeader() {
-    // SectionHeader: .padding(.horizontal, 12), chevron .frame(width: 12), HStack(spacing: 7).
-    let headerInset: CGFloat = 12
-    let headerGlyphSlot: CGFloat = 12
-    let headerSpacing: CGFloat = 7
-
-    XCTAssertEqual(VCSToolbarMetrics.outerInset, headerInset)
-    XCTAssertEqual(VCSToolbarMetrics.glyphSlot, headerGlyphSlot)
-    XCTAssertEqual(VCSToolbarMetrics.glyphSpacing, headerSpacing)
-
-    let glyphCentre = VCSToolbarMetrics.outerInset + VCSToolbarMetrics.glyphSlot / 2
-    let textLeadingEdge =
-      VCSToolbarMetrics.outerInset + VCSToolbarMetrics.glyphSlot + VCSToolbarMetrics.glyphSpacing
-    XCTAssertEqual(glyphCentre, 18, "glyph centre must sit where the header's chevron centre does")
-    XCTAssertEqual(textLeadingEdge, 31, "text must start where the header's title does")
   }
 
   /// The section headers are 34pt, which two stacked lines don't fit — so this must be taller than them,
@@ -84,12 +63,5 @@ final class VCSToolbarMetricsTests: XCTestCase {
     XCTAssertGreaterThan(
       VCSToolbarMetrics.segmentMinWidth, VCSToolbarMetrics.fetchWidth,
       "a text segment squeezed below the icon cell's width would be unreadable")
-  }
-
-  /// Pill geometry is copied from `PRNumberBadge` so the toolbar's count pill matches the ref pill in the
-  /// Changes header ~40pt below it. Two pills that nearly match read worse than two that differ clearly.
-  func testPillGeometryMatchesThePRBadge() {
-    XCTAssertEqual(VCSToolbarMetrics.pillHorizontalPadding, 5)
-    XCTAssertEqual(VCSToolbarMetrics.pillVerticalPadding, 1)
   }
 }

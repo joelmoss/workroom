@@ -1280,7 +1280,8 @@ fn listing_outside_a_repository_reports_the_tools_own_failure() {
     let root = scratch("not-a-repo");
     let request = json!({"version": 1, "method": "list", "backend": "git", "root": root});
     let reply = execute(&serde_json::to_vec(&request).unwrap());
-    assert_ne!(reply["result"]["exit_code"], 0, "{reply}");
+    let exit_code = reply["result"]["exit_code"].as_i64();
+    assert!(exit_code.is_some_and(|code| code != 0), "{reply}");
 }
 
 fn listed_names(reply: &Value) -> Vec<String> {
