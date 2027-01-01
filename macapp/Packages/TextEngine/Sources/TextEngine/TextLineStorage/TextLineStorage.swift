@@ -16,7 +16,7 @@ import Foundation
 // calls to each node/parent as we do a little walk up the tree.
 //
 // Using Unmanaged references resulted in a -15% decrease (0.667s -> 0.563s) in the
-// TextLayoutLineStorageTests.test_insertPerformance benchmark when first changed to use Unmanaged.
+// LineStoragePerformanceTests.testInsert benchmark when first changed to use Unmanaged.
 //
 // See:
 // - https://github.com/apple/swift/blob/main/docs/OptimizationTips.rst#unsafe-code

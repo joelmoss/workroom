@@ -267,6 +267,14 @@ the full run if the diff is empty, the fetch fails or a path is unknown.
 For a daemon change the default checks Debug packaging. Changes to the packaging scripts themselves
 run both Debug and Release checks.
 
+Two tests run only by hand, since they use the real programs on your Mac. The comment above each has
+its command:
+
+- `the_real_programs_install_and_remove_the_plugin` (`vcs/crates/workroomd/tests/agent_hooks.rs`)
+  after changing how `workroom agent-hooks` installs or removes anything.
+- `testALiveFeatureBuildsOnApplesRuntime` (`DevContainerFeaturesTests`) after changing how
+  devcontainer features are fetched or built.
+
 **CLI and daemon** — `cargo test`: unit tests beside the code, integration tests under
 `vcs/crates/workroomd/tests/`, and the black-box contract suite (`tests/commands_contract.rs`), which
 checks each command's `--json` envelope, `kind`, exit code and config writes against
