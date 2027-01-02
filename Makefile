@@ -31,6 +31,10 @@ tools-check: ## Compare this machine's tools with the versions the repo pins (re
 prune-caches: ## Delete old UI-test results and stale Cargo output, in every checkout [PRUNE_FLAGS=--dry-run]
 	@python3 scripts/ci/prune_build_caches.py $(PRUNE_FLAGS)
 
+SINCE ?= origin/master
+verify: ## Between edits: format, lint and run the tests this branch's changes affect, stopping at the first failure [SINCE=HEAD: only what isn't committed]
+	@python3 scripts/ci/verify.py "$(MAKE)" "$(SINCE)"
+
 # CI's gates, selected by scripts/ci/pre_push.py, the macOS ones included: CI runs no macOS job for
 # this repository's own PRs to master (ci.yml). A pass on a clean checkout is recorded for its
 # commit, which pre-push-status reports. CI tests the PR merged with master, so a branch behind

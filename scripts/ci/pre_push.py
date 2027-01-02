@@ -67,11 +67,18 @@ def post_status():
     return 0
 
 
-def changed_paths(root="."):
+def gate_env():
+    """The environment every gate runs in. A Workroom terminal's own variables reach the daemons and
+    shells the tests start, and CI has none: an agent's WORKROOM_AGENT_* failed a test of what a
+    session's shell sees."""
+    return {key: value for key, value in os.environ.items() if not key.startswith("WORKROOM_")}
+
+
+def changed_paths(root=".", since="origin/master"):
     # Compare each layer separately: even an unstaged revert must not hide an edit in the push.
     paths = set()
     for command in (
-        ["diff", "--name-only", "--no-renames", "origin/master", "HEAD"],
+        ["diff", "--name-only", "--no-renames", since, "HEAD"],
         ["diff", "--name-only", "--no-renames", "--cached"],
         ["diff", "--name-only", "--no-renames"],
         ["ls-files", "--others", "--exclude-standard"],
@@ -154,11 +161,8 @@ def main(make, merges):
             paths = changed_paths()
         except subprocess.CalledProcessError:
             print("pre-push: cannot read the diff, running all gates")
-    # A Workroom terminal's own variables reach the daemons and shells the tests start, and CI has
-    # none: an agent's WORKROOM_AGENT_* failed a test of what a session's shell sees.
-    env = {key: value for key, value in os.environ.items() if not key.startswith("WORKROOM_")}
     failed = ["merge-commits"] if int(merges) else []
-    failed += run_gates(make, list(gates(paths)), env)
+    failed += run_gates(make, list(gates(paths)), gate_env())
     if failed:
         print("pre-push: FAILED:", *failed)
         return 1

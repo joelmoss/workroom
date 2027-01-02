@@ -220,6 +220,7 @@ make docs-cli
 | Target | What it does |
 | --- | --- |
 | `make` | List all targets |
+| `verify` | Between edits: format, lint and run the tests your changes affect, stopping at the first failure (`SINCE=HEAD` covers only what isn't committed) |
 | `app-run` | Build (Debug) and relaunch the dev app |
 | `app-run-exedev-fresh` | Build (Debug) and launch the dev app as a user exe.dev has never seen, to try the exe.dev setup (`rm -rf ~/.workroom-exedev-fresh` to start over) |
 | `app-run-boxd-fresh` | Build (Debug) and launch the dev app as a user boxd has never seen, to try the boxd setup (install, sign in, GitHub) without signing your own boxd out (`rm -rf ~/.workroom-boxd-fresh` to start over) |
@@ -243,12 +244,18 @@ make docs-cli
 | `docs-cli` / `docs-check` | Regenerate the CLI reference pages / check `site/docs/` |
 | `docs-urls` | Add new docs pages and headings to `site/docs/urls.txt`, the list of every published URL |
 | `site-preview` | Build `site/`, serve it at `http://127.0.0.1:4000` and rebuild on save |
+| `vcs-format` | Format the Rust workspace via rustfmt |
 | `vcs-lint` | rustfmt, clippy and `cargo doc -D warnings` over `vcs/`, with and without `terminal-state`, on CI's Rust 1.100.1 |
 | `vcs-lint-linux` | The same pinned lint gate on Linux, including Linux-only code; uses the first working Docker, Podman or Apple `container` runtime on macOS (`WR_LINT_RUNTIME` names one) |
 
 ---
 
 ## Testing
+
+Run `make verify` while you work. It formats and lints what you changed, then runs the package, Rust
+and app tests that `make pre-push` would pick for it, and stops at the first failure. It prints one
+line per step with its time, and the relevant output when a step fails. Whole logs go to `verify/` in
+the worktree's git directory. It doesn't replace `make pre-push`, and lists what it left out.
 
 Run `make pre-push` before pushing. It checks the commits since `origin/master` and includes
 staged, unstaged and untracked files. It uses the [PR selectors](docs/contributing/releasing.md#continuous-integration)
