@@ -232,7 +232,7 @@ make docs-cli
 | `app-test-remote` | Run the remote-host and container suites for real; fails on one that ran no test or skipped them all (`REMOTE_SUITES=`, `WR_LINUX_DAEMON=`) |
 | `app-test-preflight` | Fast Makefile/workflow invariants and headless benchmark failure checks; run after changing test infrastructure |
 | `app-test-scripts` | Run the preflight, then packaging and helper script tests |
-| `app-test-packaging` | Run the two tests that build the packaged `workroom`, unless they have passed on the same sources and tools (`PRE_PUSH_FULL=1` runs them anyway) |
+| `app-test-packaging` | Run the two tests that build the packaged `workroom`, unless they have passed on the same sources, tools and settings (`PRE_PUSH_FULL=1` runs them anyway) |
 | `app-scripts-lint` | shellcheck over `macapp/Scripts/*.sh` (needs `shellcheck` on `PATH`) |
 | `app-release` | Build → sign → notarize → staple → DMG (full release) |
 | `app-icon` | Regenerate the AppIcon PNGs |
@@ -266,6 +266,8 @@ If the branch is behind `origin/master`, it stops before running anything: rebas
 The lint, docs and script checks run together first, and each one's output is printed when it ends.
 The test suites then run one at a time. The two packaging tests, which take minutes, are left out if
 they have already passed on the same sources, tools and settings in any worktree of this repository.
+They fail if a tool they build with is missing. They see only a few of your environment variables, so
+to test with one of your own, such as `WR_GHOSTTY_SRC`, run the script itself with `sh`.
 
 `make pre-push PRE_PUSH_FULL=1` runs all local gates, including Release packaging, whatever has passed
 before. You also get the full run if the fetch fails. An empty diff or an unknown path selects every

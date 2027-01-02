@@ -8,9 +8,11 @@ Makefile edit, a fix to another gate). A pass is remembered under a fingerprint 
 can change the result, and only an identical fingerprint leaves the test out:
 
 - the files in INPUTS as they are on disk, committed or not;
-- the versions of the tools that build and sign;
-- the whole environment the test runs in. That is not the caller's: `environment` makes a small one,
-  so a variable nobody thought of can't reach the test, rather than reaching it unfingerprinted.
+- Cargo's own configuration, which it also reads from every folder above the checkout;
+- the versions of the tools that build and sign, as the test would find them;
+- the whole environment the test runs in, but for its PATH and scratch folder. That is not the
+  caller's: `environment` makes a small one, so a variable nobody thought of can't reach the test,
+  rather than reaching it unfingerprinted.
 
 Anything that can't be read is no fingerprint, and the test runs. A pass counts only when the inputs
 were the same before and after the run. PRE_PUSH_FULL=1 runs the tests whatever is remembered.
@@ -38,7 +40,8 @@ SKIPPED = re.compile(r"_test: SKIP")
 
 
 def environment(base=os.environ):
-    """Everything the tests see. PATH is what the packaging scripts put first themselves."""
+    """Everything the tests see. PATH starts with what the packaging scripts put first themselves and
+    the system's folders, so the caller's adds only a tool that none of those has."""
     home = base["HOME"]
     env = {
         "HOME": home,
@@ -49,32 +52,61 @@ def environment(base=os.environ):
         "BUILD_DAEMON_TEST_DEBUG_ONLY": base.get("BUILD_DAEMON_TEST_DEBUG_ONLY", "0"),
     }
     env["PATH"] = ":".join(("/opt/homebrew/bin", "/usr/local/bin", f"{env['CARGO_HOME']}/bin",
-                            f"{home}/.local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"))
+                            f"{home}/.local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin",
+                            base["PATH"]))
     return env
 
 
+# The Zig both packaging scripts would build with, found as they find it: mise's copy of the pinned
+# version, else the one on PATH. They refuse any other version, or none, so a pass says nothing once
+# it changes.
+ZIG = """zig=$(mise where "zig@$1" 2>/dev/null) || zig=
+PATH="${zig:+$zig/bin:$zig:}$PATH" exec zig version"""
+
+
 def tools(root, env):
-    """What the tools say they are. Zig is pinned by a script in INPUTS, which checks it."""
+    """What the tools say they are. Raises when one the tests need is missing."""
     rust = re.search(r"^VCS_RUST\s*:=\s*(\S+)", (root / "mk/vcs.mk").read_text(), re.M)[1]
+    zig = re.search(r'^ZIG_VERSION="(.+)"', (root / "vcs/scripts/build-ghostty-vt.sh").read_text(),
+                    re.M)[1]
     return [subprocess.run(command, env=env, cwd=root, check=True, capture_output=True).stdout
             for command in (
                 ["sw_vers"], ["uname", "-m"], ["xcodebuild", "-version"],
                 ["rustup", "run", rust, "rustc", "-vV"],
                 ["rustup", "target", "list", "--installed", "--toolchain", rust],
-                ["cargo-zigbuild", "--version"], ["python3", "--version"])]
+                ["cargo-zigbuild", "--version"], ["python3", "--version"],
+                ["/bin/sh", "-c", ZIG, "zig", zig],
+                # Debug builds compile through it when it is installed.
+                ["/bin/sh", "-c", "! command -v sccache >/dev/null || sccache --version"])]
 
 
 def contents(path):
-    """A file's kind, mode and bytes. Cargo follows a link, and git tracks only its text."""
+    """A file's mode and bytes, and where it links to if it is a link."""
+    link = os.fsencode(os.readlink(path)) if path.is_symlink() else b""
     try:
-        mode = path.lstat().st_mode
+        mode = path.stat().st_mode
     except FileNotFoundError:
+        if link:
+            raise
         return b"gone"
-    if stat.S_ISLNK(mode):
-        return b"link " + os.fsencode(os.readlink(path))
     if not stat.S_ISREG(mode):
         raise OSError(f"{path} is not a file")
-    return (b"executable " if mode & 0o100 else b"file ") + path.read_bytes()
+    return b"%s%s " % (b"executable " if mode & 0o100 else b"file ", link) + path.read_bytes()
+
+
+def cargo_configs(root, env):
+    """Each configuration file Cargo merges when it runs in vcs/: its place in their order, which
+    decides what wins and what its relative paths mean, and its contents."""
+    vcs = root / "vcs"
+    folders = [Path(env["CARGO_HOME"]), *(folder / ".cargo" for folder in (vcs, *vcs.parents))]
+    files = (folder / name for folder in folders for name in ("config.toml", "config"))
+    for place, file in enumerate(files):
+        config = contents(file)
+        if config == b"gone":
+            continue
+        if re.search(rb"\binclude\b", config):
+            raise OSError(f"{file} includes other files")
+        yield b"%d " % place + config
 
 
 def fingerprint(root, test, env):
@@ -90,11 +122,14 @@ def fingerprint(root, test, env):
             cwd=root, check=True, capture_output=True).stdout
         add(os.fsencode(test))
         for name, value in sorted(env.items()):
-            # A terminal's own scratch folder, which no result depends on.
-            if name != "TMPDIR":
+            # These differ between terminals: what `tools` finds stands for the one, and no result
+            # depends on the other.
+            if name not in ("PATH", "TMPDIR"):
                 add(os.fsencode(f"{name}={value}"))
-        for name in ("config.toml", "config"):
-            add(contents(Path(env["CARGO_HOME"], name)))
+        add(b"cargo's configuration")
+        for config in cargo_configs(root, env):
+            add(config)
+        add(b"tools")
         for said in tools(root, env):
             add(said)
         for name in sorted(set(listed.split(b"\0")) - {b""}):

@@ -51,8 +51,9 @@ class PackagingTests(unittest.TestCase):
         """(whether the script ran, the exit code)"""
         before = self.ran()
         inherited = {key: value for key, value in os.environ.items()
-                     if key not in ("PRE_PUSH_FULL", "BUILD_DAEMON_TEST_DEBUG_ONLY", "CARGO_HOME")}
-        with patch.dict(os.environ, {**inherited, "HOME": str(self.home), **env}, clear=True), \
+                     if key not in ("PRE_PUSH_FULL", "BUILD_DAEMON_TEST_DEBUG_ONLY")}
+        env = {"HOME": str(self.home), "CARGO_HOME": str(self.home / "cargo-home"), **env}
+        with patch.dict(os.environ, {**inherited, **env}, clear=True), \
                 patch("packaging_tests.tools", side_effect=lambda *_: self.tools), \
                 redirect_stdout(StringIO()) as self.log:
             code = packaging_tests.main([TEST], root or self.root)
@@ -75,8 +76,12 @@ class PackagingTests(unittest.TestCase):
             ("a mode", lambda: main.chmod(0o755), lambda: main.chmod(0o644)),
             ("a script", lambda: self.write("macapp/Scripts/new.sh", ""),
              lambda: (self.root / "macapp/Scripts/new.sh").unlink()),
-            ("cargo's config", lambda: self.write("../.cargo/config.toml", "[build]"),
-             lambda: (self.home / ".cargo/config.toml").unlink()),
+            ("cargo's config", lambda: self.write("../cargo-home/config.toml", "[build]"),
+             lambda: (self.home / "cargo-home/config.toml").unlink()),
+            ("a config at the root", lambda: self.write(".cargo/config.toml", "[build]"),
+             lambda: (self.root / ".cargo/config.toml").unlink()),
+            ("a config above the checkout", lambda: self.write("../.cargo/config", "[build]"),
+             lambda: (self.home / ".cargo/config").unlink()),
             ("a tool", lambda: self.tools.append(b"new"), self.tools.pop),
         ):
             with self.subTest(name):
@@ -84,6 +89,52 @@ class PackagingTests(unittest.TestCase):
                 self.assertEqual(self.check(), (True, 0))
                 undo()
                 self.assertEqual(self.check(), (False, 0))
+
+    def test_an_edit_behind_a_linked_config_runs_the_test_again(self):
+        real = self.write("../dotfiles/cargo.toml", "[build]")
+        (self.home / "cargo-home").mkdir()
+        (self.home / "cargo-home/config.toml").symlink_to(real)
+        self.assertEqual(self.check(), (True, 0))
+        self.assertEqual(self.check(), (False, 0))
+        real.write_text("[profile.release]")
+        self.assertEqual(self.check(), (True, 0))
+
+    def test_a_config_that_includes_others_is_never_enough_to_leave_the_test_out(self):
+        self.write("../cargo-home/config.toml", 'include = ["other.toml"]\n')
+        self.assertEqual(self.check(), (True, 0))
+        self.assertEqual(self.check(), (True, 0))
+
+    def test_a_tool_only_on_the_callers_path_is_found_and_the_path_alone_changes_nothing(self):
+        tool = self.write("../extra/only-here", "#!/bin/sh\n")
+        tool.chmod(0o755)
+        self.do.write_text("only-here")
+        path = os.environ["PATH"]
+        self.assertEqual(self.check(PATH=f"{path}:{tool.parent}"), (True, 0))
+        self.assertEqual(self.check(PATH=path), (False, 0))
+
+    def test_zig_is_the_one_the_packaging_scripts_would_use(self):
+        bin = self.home / "bin"
+        self.write("vcs/scripts/build-ghostty-vt.sh", 'ZIG_VERSION="0.1"\n')
+
+        def tool(name, body):
+            file = self.write(f"../{name}", f"#!/bin/sh\n{body}\n")
+            file.chmod(0o755)
+            return file
+
+        for name in ("sw_vers", "xcodebuild", "rustup", "cargo-zigbuild", "python3", "sccache"):
+            tool(f"bin/{name}", f"echo {name}")
+        env = {"PATH": f"{bin}:/usr/bin:/bin"}
+        with self.assertRaises(subprocess.CalledProcessError):
+            packaging_tests.tools(self.root, env)
+        zig = tool("bin/zig", "echo 0.1")
+        on_path = packaging_tests.tools(self.root, env)
+        zig.write_text("#!/bin/sh\necho 0.2\n")
+        self.assertNotEqual(packaging_tests.tools(self.root, env), on_path)
+        tool("mise/bin/zig", "echo 0.1")
+        tool("bin/mise", f'[ "$*" = "where zig@0.1" ] && echo "{self.home}/mise"')
+        self.assertEqual(packaging_tests.tools(self.root, env), on_path)
+        (bin / "sccache").unlink()
+        self.assertNotEqual(packaging_tests.tools(self.root, env), on_path)
 
     def test_a_commit_or_a_change_to_something_else_keeps_the_pass(self):
         self.write("vcs/src/main.rs", "edited")

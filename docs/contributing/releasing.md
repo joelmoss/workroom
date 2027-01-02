@@ -22,7 +22,8 @@ and every PR against either. It calls one workflow per language, each holding th
 `app / app`.
 
 The `ci-app.yml` jobs, the only ones on macOS, are skipped on this repository's own PRs to `master`.
-`make pre-push` runs the same checks on the author's Mac, and `make pre-push-status` reports its pass
+`make pre-push` runs the same checks on the author's Mac (a packaging test may rest on an earlier pass
+with the same sources, tools and settings), and `make pre-push-status` reports its pass
 as the commit status `local / macos`. A failure that shows only on a clean runner therefore appears
 on `master`, after the merge. The hosted jobs still run on branch pushes and on PRs from forks,
 Dependabot or against `release/**`. The `full-ci` label runs them unfiltered on any PR, and on each

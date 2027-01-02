@@ -321,9 +321,9 @@ app-test-scripts: app-test-preflight ## Run every macapp/Scripts/*_test.sh, then
 
 # The two script tests that build the workroom crate, for pre-push: one that has already passed on
 # the same sources, tools and settings is left out (scripts/ci/packaging_tests.py). CI, the Nightly
-# and a release never leave one out: they run `sh` or app-test-scripts.
+# and a release don't use this target, so what they run never depends on an earlier pass.
 PACKAGING_TESTS ?= macapp/Scripts/build-daemon_test.sh macapp/Scripts/cli-archives_test.sh
-app-test-packaging: ## Run build-daemon_test.sh and cli-archives_test.sh, unless they passed on the same inputs (PRE_PUSH_FULL=1 runs them anyway) [PACKAGING_TESTS=]
+app-test-packaging: ## Run build-daemon_test.sh and cli-archives_test.sh, unless they passed on the same sources, tools and settings (PRE_PUSH_FULL=1 runs them anyway) [PACKAGING_TESTS=]
 	@python3 scripts/ci/packaging_tests.py $(PACKAGING_TESTS)
 
 app-scripts-lint: ## Lint macapp/Scripts/*.sh with shellcheck (needs shellcheck on PATH)
