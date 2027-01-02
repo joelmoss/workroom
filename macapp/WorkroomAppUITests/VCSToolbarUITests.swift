@@ -9,7 +9,7 @@ import XCTest
 /// what only this tier can see is whether the rendered control does what it says.
 ///
 /// **Out of reach here, deliberately:** hover wells and `.help` tooltips (`.onHover` is not driven by
-/// XCUITest's synthetic hover — see `ChangesPanelUITests`), and the width-degradation ladder (dropped text
+/// XCUITest's synthetic hover), and the width-degradation ladder (dropped text
 /// simply isn't in the accessibility tree). Those are covered by `VCSToolbarMetricsTests` (the geometry)
 /// and `VCSSyncPresentationTests` (the variant ordering).
 ///
@@ -165,23 +165,6 @@ final class VCSToolbarUITests: XCTestCase {
 
   // MARK: The button → engine seam
 
-  /// Clicking the sync segment must actually request the action it names. `-WorkroomUITestSyncFailure`
-  /// makes the requested action observable: the failure tier renders the failed action's own label.
-  func testClickingPushRequestsAPush() {
-    let app = launchedApp(syncState: "ahead", extraArguments: ["-WorkroomUITestSyncFailure", "1"])
-    XCTAssertTrue(waitExists(sync(app)))
-    XCTAssertTrue(waitLabel(sync(app), contains: "Push"))
-    XCTAssertTrue(button(app, id: "vcs.toolbar.sync").isHittable)
-    button(app, id: "vcs.toolbar.sync").click()
-    XCTAssertTrue(
-      waitLabel(sync(app), contains: "authenticate", 10),
-      "a failed push must surface inline on the segment; got \(sync(app).label)")
-    // A failed action tells you nothing new about the repo, so it must not blank the toolbar.
-    XCTAssertTrue(
-      branch(app).label.contains("feature/login"),
-      "a failed action must leave the branch visible; got " + branch(app).label)
-  }
-
   /// `-WorkroomUITestSlowVCS` holds each fixture action, so the in-flight state is observable — and
   /// while it's in flight the segment must be disabled, which is what stops a double-click firing
   /// twice.
@@ -281,6 +264,10 @@ final class VCSToolbarUITests: XCTestCase {
     XCTAssertTrue(
       waitLabel(sync(app), contains: "authenticate"),
       "the bar goes on reporting the failure; got \(sync(app).label)")
+    // A failed action tells you nothing new about the repo, so it must not blank the toolbar.
+    XCTAssertTrue(
+      branch(app).label.contains("feature/login"),
+      "a failed action must leave the branch visible; got \(branch(app).label)")
   }
 
   func testCopyReportShowsConfirmationBesideTheCopyButton() {
@@ -302,25 +289,8 @@ final class VCSToolbarUITests: XCTestCase {
 
   // MARK: A failed read
 
-  /// **The reported defect.** A read that fails nils the snapshot, and a nil snapshot renders
-  /// "No repository" — a wrong diagnosis of a healthy repo whose refs were momentarily locked, with no
-  /// cause named and nothing to click. Only this tier can see that the tier actually reaches the screen:
-  /// nothing rendered `model.state`, so the unit-level failure was invisible end to end.
-  func testAFailedReadNamesTheCauseAndOffersARetry() {
-    let app = launchedApp(extraArguments: ["-WorkroomUITestSyncReadFailure", "1"])
-    XCTAssertTrue(waitExists(sync(app)))
-    XCTAssertTrue(
-      waitLabel(sync(app), contains: "busy", 10),
-      "the read's own failure must be named; got \(sync(app).label)")
-    XCTAssertFalse(
-      sync(app).label.contains("No repository"),
-      "the repo is fine — diagnosing it as absent is the bug; got \(sync(app).label)")
-    XCTAssertTrue(
-      button(app, id: "vcs.toolbar.sync").isHittable,
-      "the retry has to be clickable, or the tier is just a nicer dead end")
-  }
-
-  /// The details dialog is reachable for a read failure too, through the segment's context menu — the
+  /// A failed read names its cause on the segment (it once read "No repository"), and the details
+  /// dialog is reachable for it too, through the segment's context menu — the
   /// one line in the bar can't carry the explanation any more than an action's can.
   func testAFailedReadCanShowItsDetails() {
     let app = launchedApp(extraArguments: ["-WorkroomUITestSyncReadFailure", "1"])

@@ -89,10 +89,9 @@ final class DiffHighlightMapperTests: XCTestCase {
     assertColor(r.last?.color, t.nsFg, "uncaptured text uses theme fg")
   }
 
-  /// End-to-end over the *exact* UI-test fixture Ruby path (the canned diff + new-side content the
-  /// `testRubyDiffIsHighlighted` XCUITest drives): detect → real parse/query → map. Proves the whole
-  /// data pipeline produces highlighted lines headlessly, isolating the UI test from async/render
-  /// timing. Mirrors `DiffViewer.applyHighlight` in fixture mode.
+  /// End-to-end over the UI-test fixture's Ruby file (its canned diff and new-side content): detect →
+  /// real parse/query → map. Proves the whole data pipeline produces highlighted lines, which no UI
+  /// test can see. Mirrors `DiffViewer.applyHighlight` in fixture mode.
   func testFixtureRubyDiffPipelineProducesHighlightedLines() {
     let desc = DiffDescriptor(
       path: "app/models/user.rb", change: .modified, source: .gitWorktree, isPreview: false)

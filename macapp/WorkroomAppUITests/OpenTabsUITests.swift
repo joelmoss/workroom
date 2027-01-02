@@ -1,18 +1,14 @@
 import XCTest
 
 /// The sidebar's Open Tabs view (#819, ADR 0082, ADR 0083), through the real window: a window opens on
-/// it, with no Terminals heading, its rows select the targets and tabs they stand for and reorder
-/// by drag, and the switcher's "+" makes a terminal or a group from it.
+/// it, with no Terminals heading, a tab's row selects that tab, rows reorder by drag, and the
+/// switcher's "+" makes a terminal or a group from it.
 /// Wiring only; the rows' content, order, fold and drag rules are `OpenTabsTests`' and the
 /// store's. Fixture only, never a real project or config. Run in the VM: `make app-uitest-vm`.
 final class OpenTabsUITests: XCTestCase {
   override func setUpWithError() throws { continueAfterFailure = false }
 
-  /// The fixture's fixed ids (`UITestFixture.standaloneTerminalIDs`, `.terminalGroupID`).
-  private let standalone = [
-    "standalone:00000000-0000-0000-0000-000000000651",
-    "standalone:00000000-0000-0000-0000-000000000652",
-  ]
+  /// The fixture's fixed group (`UITestFixture.terminalGroupID`).
   private let group = "group:00000000-0000-0000-0000-000000000658"
 
   private func launchedApp() -> XCUIApplication {
@@ -55,24 +51,8 @@ final class OpenTabsUITests: XCTestCase {
       }.map(\.identifier))
   }
 
-  // A window opening on the Open Tabs view, and its "+" menu, are SidebarViewSwitcherUITests'.
-
-  /// A workroom's row selects its target: its title-bar tab is the selected one.
-  func testClickingAWorkroomRowSelectsItsTarget() {
-    let app = launchedApp()
-    let first = element(app, "sidebar.open.workroom.\(standalone[0])")
-    let second = element(app, "sidebar.open.workroom.\(standalone[1])")
-    XCTAssertTrue(first.waitForExistence(timeout: 15), "an Open row for each target")
-    XCTAssertTrue(second.waitForExistence(timeout: 5))
-
-    first.click()
-    XCTAssertTrue(poll { self.element(app, "workroom.tab.\(self.standalone[0])").isSelected })
-    second.click()
-    XCTAssertTrue(
-      poll { self.element(app, "workroom.tab.\(self.standalone[1])").isSelected },
-      "the clicked row's title-bar tab is selected")
-    XCTAssertFalse(element(app, "workroom.tab.\(standalone[0])").isSelected)
-  }
+  // A window opening on the Open Tabs view, and its "+" menu, are SidebarViewSwitcherUITests'; a
+  // target's row selecting it is StandaloneTerminalUITests'.
 
   /// A tab's row selects that tab in the strip.
   func testClickingATabRowSelectsThatTabInTheStrip() {

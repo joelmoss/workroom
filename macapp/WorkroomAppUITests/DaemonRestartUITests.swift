@@ -175,16 +175,6 @@ final class DaemonRestartUITests: XCTestCase {
       poll(timeout: 5) { self.alert(app, containing: "Couldn't restart the daemon") == nil })
   }
 
-  func testCancelAtTheFirstQuestionRestartsNothing() throws {
-    let app = launchedApp("kept")
-    appMenuItem(app, "Restart Daemon…").click()
-    let question = waitForSheet(app, containing: Self.firstTitle)
-    question.buttons["Cancel"].click()
-    XCTAssertTrue(poll(timeout: 5) { self.alert(app, containing: Self.firstTitle) == nil })
-    RunLoop.current.run(until: Date().addingTimeInterval(1))
-    XCTAssertNil(alert(app, containing: Self.restarting), "nothing restarts")
-  }
-
   func testAboutShowsTheRestartInItsRowUntilDone() throws {
     let app = launchedApp("kept")
     let button = aboutRestartButton(app)

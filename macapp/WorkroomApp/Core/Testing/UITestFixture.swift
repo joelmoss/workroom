@@ -765,12 +765,6 @@ import os
       flag("WorkroomUITestCreatingSplitMember")
     }
 
-    /// `-WorkroomUITestCreatingSplitMemberNoSetup 1` — the same seed, but with the run still on its
-    /// `worktree` step rather than a setup script.
-    static var creatingSplitMemberNoSetup: Bool {
-      flag("WorkroomUITestCreatingSplitMemberNoSetup")
-    }
-
     /// `-WorkroomUITestScriptedCreate 1`: a local create runs against `ScriptedCreateCLI` (#483), a
     /// stand-in for the CLI that plays a create's steps, log and "created" event over a few seconds,
     /// so a UI test sees the creation pane run and give way to the terminal. The fixture's paths are
@@ -814,11 +808,8 @@ import os
     /// The canned claude `--output-format json` envelope the stub agent returns. Its inner JSON is the
     /// compact diagnosis the XCUITest asserts on (a recognisable `UITEST` summary + a safe fix). The fix
     /// prints `WRFIX42` only if it runs, so a test can tell inserted text from an executed command.
-    /// `-WorkroomUITestCodingAgentMultilineFix 1` gives it a line break (#550).
     static let codingAgentStubEnvelope: String = {
-      let fix =
-        flag("WorkroomUITestCodingAgentMultilineFix")
-        ? #"echo WRFIX$((40+2))\\necho two"# : #"echo WRFIX$((40+2))"#
+      let fix = #"echo WRFIX$((40+2))"#
       let inner = #"{\"summary\":\"UITEST diagnosis: port already in use\",\"fix\":\"\#(fix)\"}"#
       return #"{"type":"result","is_error":false,"result":"\#(inner)"}"#
     }()
@@ -1449,8 +1440,8 @@ import os
     /// These are all `Defaults` keys in the app's real (Dev) UserDefaults domain, so without this a
     /// test inherits whatever the developer last left behind. That is not hypothetical: a collapsed
     /// section renders only its header, a closed inspector has nothing at all, and a `Dev`
-    /// domain holding `diffViewMode = sideBySide` turned three `DiffViewerUITests` + two
-    /// `DiffHighlightUITests` red for weeks — they assert on `diff.line`, which only the *unified*
+    /// domain holding `diffViewMode = sideBySide` turned five diff UI tests, `DiffViewerUITests`
+    /// among them, red for weeks — they assert on `diff.line`, which only the *unified*
     /// renderer emits, and read "the global default" from a pref the developer can change in Settings.
     ///
     /// The cost of pinning is that a fixture launch **overwrites** these keys in the Dev domain (it
@@ -1630,7 +1621,7 @@ import os
       if findInWorkroom { seedFindInWorkroomRepository(findDir) }
       // Seed one real working-tree file matching a `changedFiles` entry (`Gemfile`), so the in-app
       // "Open File" (issue #117) renders actual content instead of `PlainFileViewer`'s "File
-      // unavailable" placeholder — `ChangesPanelUITests` asserts the marker below is on screen.
+      // unavailable" placeholder — `FileTabUITests` asserts the marker below is on screen.
       // Rewritten every launch, as the Markdown file below is: a copy an older build left, without
       // the tail `FileTabUITests` looks for, must not outlive a change to it.
       let seededGemfile = workroomDir.appendingPathComponent(seededFileName)

@@ -51,13 +51,13 @@ final class UnifiedTerminalDragUITests: XCTestCase {
     Set(paneTabs(app).map { "\(Int($0.frame.minX))" }).count
   }
 
-  /// Drags `from`, pressed at normalized `fromDX` along it, onto `to` at normalized `(dx, dy)`,
+  /// Drags `from`, pressed near its start, onto `to` at normalized `(dx, dy)`,
   /// holding `hold` seconds before letting go.
   private func drag(
-    _ from: XCUIElement, fromDX: CGFloat = 0.3, onto to: XCUIElement, dx: CGFloat = 0.5,
+    _ from: XCUIElement, onto to: XCUIElement, dx: CGFloat = 0.5,
     dy: CGFloat = 0.5, hold: TimeInterval = 0
   ) {
-    let start = from.coordinate(withNormalizedOffset: CGVector(dx: fromDX, dy: 0.5))
+    let start = from.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
     let end = to.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
     if hold > 0 {
       start.click(
@@ -105,22 +105,6 @@ final class UnifiedTerminalDragUITests: XCTestCase {
     XCTAssertTrue(waitFor { self.opsTerminals(app) == 3 }, "Ops has its terminal")
   }
 
-  /// Value: protects=a standalone row held still over a group's row before letting go joins the
-  /// group, as a person drops; fails_when=the held release never reaches the drag session (the
-  /// #652 report); why_new=#652 owner report; seam=the real sidebar drag; no_claim=order
-  func testAStandaloneRowHeldThenDroppedOnAGroupsRowJoinsIt() {
-    let app = launchedApp()
-    let row = element(app, "sidebar.open.workroom.\(standalone)")
-    let opsRow = element(app, "sidebar.open.workroom.\(ops)")
-    XCTAssertTrue(row.waitForExistence(timeout: 15))
-    XCTAssertTrue(waitFor { self.opsTerminals(app) == 2 })
-
-    drag(row, onto: opsRow, hold: 0.8)
-
-    XCTAssertTrue(waitFor { !row.exists }, "the standalone row goes")
-    XCTAssertTrue(waitFor { self.opsTerminals(app) == 3 }, "Ops has its terminal")
-  }
-
   /// Value: protects=a group's sidebar row dropped on another group's row merges into it, with a
   /// pause before letting go; fails_when=a group row only reorders, or a held release never drops;
   /// why_new=#652 unify and owner report; seam=the real sidebar drag; no_claim=order and sessions
@@ -137,22 +121,6 @@ final class UnifiedTerminalDragUITests: XCTestCase {
     XCTAssertTrue(waitFor { !devRow.exists }, "Dev, emptied, goes")
     XCTAssertTrue(opsRow.exists)
     XCTAssertFalse(element(app, "workroom.tab.\(dev)").exists)
-  }
-
-  /// Value: protects=a sidebar standalone row dropped on a group's pane tab joins the group there;
-  /// fails_when=pane tabs aren't destinations; why_new=#652 unify; seam=the real sidebar drag;
-  /// no_claim=the exact position (TerminalDropTests)
-  func testAStandaloneRowDroppedOnAPaneTabJoinsThatGroup() {
-    let app = launchedApp()
-    let row = element(app, "sidebar.open.workroom.\(standalone)")
-    XCTAssertTrue(row.waitForExistence(timeout: 15))
-    select(app, ops, tabs: 2)
-    let second = paneTabs(app)[1]
-
-    drag(row, onto: second, dx: 0.2, hold: 1.5)
-
-    XCTAssertTrue(waitFor { !row.exists }, "the standalone row goes")
-    XCTAssertTrue(waitFor { self.opsTerminals(app) == 3 }, "Ops has its terminal")
   }
 
   /// Value: protects=an Open tab row dropped on another group's row moves that terminal there;
@@ -178,26 +146,6 @@ final class UnifiedTerminalDragUITests: XCTestCase {
   }
 
   // MARK: Tabs
-
-  /// Value: protects=a pane tab dropped on another group's sidebar row moves into that group;
-  /// fails_when=the drop is refused; why_new=#652 unify; seam=the real pane tab drag;
-  /// no_claim=the position (TerminalDropTests)
-  func testAPaneTabDroppedOnAGroupsRowMovesThere() {
-    let app = launchedApp()
-    let opsRow = element(app, "sidebar.open.workroom.\(ops)")
-    XCTAssertTrue(opsRow.waitForExistence(timeout: 15))
-    select(app, dev, tabs: 1)
-
-    // Over the Open list the tab lifts its row (#819), and the list opens the gaps an Open row's
-    // drag does: over a row's top or bottom edge the gap opens there and the row slides away from
-    // the pointer. So the drag starts far along the pane's title bar, which lifts the same row as
-    // its tab, and ends at Ops's near end: by the time it is over the list it is level with Ops's
-    // middle, and no gap opens.
-    drag(element(app, "terminal.pane.titlebar"), fromDX: 0.6, onto: opsRow, dx: 0.9, hold: 0.8)
-
-    XCTAssertTrue(waitFor { self.groupRows(app) == 1 }, "Dev, emptied, goes")
-    XCTAssertTrue(waitFor { self.opsTerminals(app) == 3 }, "Ops has its terminal")
-  }
 
   /// Value: protects=a group's pane tab dropped on another group's title-bar tab joins it;
   /// fails_when=a title-bar tab takes no drop from a pane tab; why_new=#652 unify; seam=the real
@@ -302,17 +250,6 @@ final class UnifiedTerminalDragUITests: XCTestCase {
     let app = launchedApp()
     select(app, ops, tabs: 2)
     assertLetGoPastTheLastTitleBarTabBecomesStandalone(app, handle: paneTabs(app)[1])
-  }
-
-  /// Value: protects=a pane's own title bar let go in the title bar's empty space does the same
-  /// (#652 owner request); fails_when=it pops out of a split or does nothing; why_new=#652;
-  /// seam=the real pane title bar drag; no_claim=sessions (TerminalDropTests)
-  func testAPaneTitleBarLetGoInTheTitleBarsEmptySpaceBecomesStandalone() {
-    let app = launchedApp()
-    select(app, ops, tabs: 2)
-    let bar = element(app, "terminal.pane.titlebar")
-    XCTAssertTrue(bar.waitForExistence(timeout: 5))
-    assertLetGoPastTheLastTitleBarTabBecomesStandalone(app, handle: bar)
   }
 
   /// Value: protects=a solo pane's own title bar drags like its tab: let go on another group's

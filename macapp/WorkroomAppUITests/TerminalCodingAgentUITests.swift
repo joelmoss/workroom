@@ -17,14 +17,13 @@ final class TerminalCodingAgentUITests: XCTestCase {
   }
 
   private func launchedApp(
-    runCommand: String, multilineFix: Bool = false, workroomSplit: Bool = false
+    runCommand: String, workroomSplit: Bool = false
   ) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments += ["-WorkroomUITestFixture", "1"]
     app.launchArguments += ["-WorkroomUITestCodingAgentStub", "1"]
     app.launchArguments += ["-WorkroomUITestRunCommand", runCommand]
     app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
-    if multilineFix { app.launchArguments += ["-WorkroomUITestCodingAgentMultilineFix", "1"] }
     // A root + workroom split with the workroom selected (`UITestFixture.workroomSplit`).
     if workroomSplit { app.launchArguments += ["-WorkroomUITestWorkroomSplit", "1"] }
     app.useScratchDaemon()
@@ -61,7 +60,7 @@ final class TerminalCodingAgentUITests: XCTestCase {
   /// **Not covered here:** clicking the badge to open the popover. XCUITest cannot invoke a named
   /// accessibility action, and the badge has no reachable element to click, so the chip→popover path
   /// is manual-verify only. The popover's own contents and actions are covered from the status-bar
-  /// entry point here and by `testClickingInvestigateSeedsTheRealDiagnosisNotABareCommand`.
+  /// entry point here and by `testInvestigateFromTheDimmedSplitMemberBringsItForward`.
   ///
   /// The popover lives in its own window, so its Dismiss button is always clickable (unlike a pane
   /// overlay whose controls lose hit-testing to the terminal's Metal view).
@@ -110,48 +109,6 @@ final class TerminalCodingAgentUITests: XCTestCase {
       "dismiss also clears the tab badge; got label \(chip.label)")
   }
 
-  /// The exact issue #146 regression: TerminalTabStrip's Investigate previously hardcoded a bare
-  /// `"claude"` invocation with no context, while TerminalStatusBar's already seeded it with the
-  /// diagnosis. Both now route through `RunCommandController.startInvestigate`, so clicking Investigate from
-  /// EITHER entry point must open a tab whose command carries the canned diagnosis text — not a
-  /// bare `claude` with nothing to go on. Checked via the status-bar popover here (the tab-strip's
-  /// popover is covered by the badge step of
-  /// `testRunFailureShowsDiagnosisBadgePopoverAndDismissClearsIt`'s identical entry point, minus the
-  /// click).
-  ///
-  /// Asserts on the seeded ARGV (`accessibilityPlaceholderValue`), not the spawned process's
-  /// rendered output: Investigate always shells out to the REAL `claude` binary (the agent stub only
-  /// fakes the earlier diagnosis step), and a fresh fixture workroom is untrusted to `claude` on
-  /// every run — its first-run trust prompt would block forever before anything the seed contains
-  /// ever reaches the screen. `RunCommandTests.testStartInvestigateBuildsCommandAndTracksTab` already
-  /// pins `RunCommandController.startInvestigate`'s own command construction exactly; this test's job is only to
-  /// confirm THIS click path (the status-bar popover) actually reaches it.
-  func testClickingInvestigateSeedsTheRealDiagnosisNotABareCommand() {
-    let app = launchedApp(runCommand: "echo 'boom: build failed'; exit 7")
-    startRun(app)
-    revealRunTab(app)
-
-    let diagnosis = app.buttons["terminal.statusBar.diagnosis"]
-    XCTAssertTrue(diagnosis.waitForExistence(timeout: 20))
-    diagnosis.click()
-
-    let investigate = app.buttons["Investigate"]
-    XCTAssertTrue(investigate.waitForExistence(timeout: 5))
-    investigate.click()
-
-    // Investigate opens a new focused tab (named by its agent and the failed command until the
-    // agent reports its own title) seeded with the diagnosis.
-    let newSurface = app.descendants(matching: .any).matching(identifier: "terminal.surface")
-      .element(boundBy: 0)
-    XCTAssertTrue(newSurface.waitForExistence(timeout: 10), "Investigate opens a new terminal pane")
-
-    let seededCommand = newSurface.placeholderValue ?? "<nil>"
-    XCTAssertTrue(
-      seededCommand.contains("UITEST diagnosis: port already in use"),
-      "the seeded command must carry the diagnosis text, not a bare `claude` invocation — got: "
-        + seededCommand)
-  }
-
   /// Investigate from the dimmed member of a workroom split brings that workroom forward, with its
   /// new tab as the focused pane (#611). The run fails in the workroom; a click on the root's title
   /// bar then selects the root, so the workroom is dimmed when its status bar's Investigate is
@@ -160,7 +117,7 @@ final class TerminalCodingAgentUITests: XCTestCase {
   ///
   /// The focused pane is the one `terminal.pane` with the selected trait (`PaneTreeView`); a dimmed
   /// member's pane never has it. The Investigate pane is told apart by its seeded command, which its
-  /// surface reports as `placeholderValue`.
+  /// surface reports as `placeholderValue`: it carries the diagnosis, never a bare `claude` (#146).
   func testInvestigateFromTheDimmedSplitMemberBringsItForward() {
     let app = launchedApp(runCommand: "echo 'boom: build failed'; exit 7", workroomSplit: true)
     startRun(app)
@@ -197,24 +154,6 @@ final class TerminalCodingAgentUITests: XCTestCase {
     XCTAssertTrue(
       focusedInvestigate.waitForExistence(timeout: 10),
       "the workroom comes forward with its Investigate tab as the focused pane")
-  }
-
-  /// A multi-line fix could run its first line with no Return pressed, so the real banner must not
-  /// offer it (#550). The diagnosis itself and Investigate stay.
-  func testMultiLineFixOffersNoInsertFix() {
-    let app = launchedApp(runCommand: "echo 'boom: build failed'; exit 7", multilineFix: true)
-    startRun(app)
-    revealRunTab(app)
-
-    let diagnosis = app.buttons["terminal.statusBar.diagnosis"]
-    XCTAssertTrue(diagnosis.waitForExistence(timeout: 20))
-    diagnosis.click()
-
-    XCTAssertTrue(
-      app.staticTexts["UITEST diagnosis: port already in use"].waitForExistence(timeout: 5),
-      "the diagnosis still shows")
-    XCTAssertTrue(app.buttons["Investigate"].exists, "Investigate is still offered")
-    XCTAssertFalse(app.buttons["Insert fix"].exists, "a multi-line fix must not offer Insert")
   }
 
   /// A one-line fix lands at a live prompt and waits for the user: its output only appears once

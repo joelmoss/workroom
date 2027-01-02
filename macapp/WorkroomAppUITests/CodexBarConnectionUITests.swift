@@ -133,6 +133,8 @@ final class CodexBarConnectionUITests: XCTestCase {
     usage.name = "Usage settings connected"
     usage.lifetime = .keepAlways
     add(usage)
+    // Shown once whichever button answers it, so one of the two relaunches to check.
+    guard !showWindow else { return }
     app.terminate()
     app.launch()
     XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 15))

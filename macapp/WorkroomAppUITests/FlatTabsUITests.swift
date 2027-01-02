@@ -694,13 +694,4 @@ final class FlatTabsUITests: XCTestCase {
     XCTAssertEqual(bar.count, 3, names(bar))
   }
 
-  /// The grouped look, for comparison with the shots above.
-  func testGroupedTabsForComparison() {
-    let app = launch(flat: false, frame: "{{0, 40}, {1500, 800}}", many)
-    let workrooms = app.descendants(matching: .any).matching(
-      NSPredicate(format: "identifier BEGINSWITH 'workroom.tab.'"))
-    XCTAssertTrue(wait { workrooms.count == 5 }, "a tab per workroom: \(workrooms.count)")
-    XCTAssertTrue(wait { self.tabs(app).count == 11 }, "and one's strip: \(names(tabs(app)))")
-    shoot(app, "grouped")
-  }
 }

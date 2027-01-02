@@ -8,9 +8,6 @@ import XCTest
 final class OpenByPathUITests: XCTestCase {
   override func setUpWithError() throws { continueAfterFailure = false }
 
-  /// The token the fixture seeds into the `Gemfile` (`UITestFixture.seededFileContent`).
-  private let gemfileMarker = "UITEST_FILE_MARKER"
-
   private func launchedApp() -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments += ["-WorkroomUITestFixture", "1"]
@@ -41,16 +38,8 @@ final class OpenByPathUITests: XCTestCase {
     edit.click()
   }
 
-  /// Edit File opens the working file in a file tab, beside the diff, showing its text.
-  func testEditFileOpensTheFileItself() {
-    let app = launchedApp()
-    editFromDiff(app, path: "Gemfile")
-    let text = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", gemfileMarker))
-      .firstMatch
-    XCTAssertTrue(text.waitForExistence(timeout: 10), "Edit File showed the Gemfile's text")
-  }
-
-  /// A binary file's tab names why it shows nothing, and offers this Mac's apps.
+  /// Edit File opens the working file in a file tab: a binary file's names why it shows nothing,
+  /// which its diff doesn't say, and offers this Mac's apps.
   func testABinaryFilesTabOffersItsActions() {
     let app = launchedApp()
     editFromDiff(app, path: "binary.bin")

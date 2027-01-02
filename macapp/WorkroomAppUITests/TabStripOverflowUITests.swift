@@ -54,24 +54,6 @@ final class TabStripOverflowUITests: XCTestCase {
 
   // MARK: Terminal tab strip
 
-  /// Issue #129, symptom 2: the "+" must never scroll out of view. With the strip overflowing it is
-  /// pinned, so it stays on screen inside the window.
-  ///
-  /// Asserts geometry only — deliberately, to keep the failure specific. Hittability of this same
-  /// button is asserted by `testChromeGlyphButtonsAreHittableWhenPinned` and its clickability by
-  /// `testPinnedAddButtonStillAddsATab`. (An earlier version of this comment claimed `isHittable` was a
-  /// false negative for this button; it isn't — see the accessibility section below.)
-  func testAddTabButtonStaysVisibleWhenTabsOverflow() {
-    let app = launchedApp(terminalTabs: overflowTabs)
-    assertCount(terminalChips(app), reaches: overflowTabs)
-    let plus = element(app, id: "NewTerminal")
-    XCTAssertTrue(plus.waitForExistence(timeout: 10))
-    XCTAssertFalse(plus.frame.isEmpty, "the + must have a real on-screen frame")
-    XCTAssertTrue(
-      app.windows.firstMatch.frame.contains(plus.frame),
-      "the + scrolled out of the window — issue #129")
-  }
-
   /// Issue #129, symptom 1: the pinned "+" sits at the strip's trailing edge with a gutter — no
   /// abutting, no overlap, not clipped.
   ///
@@ -204,7 +186,8 @@ final class TabStripOverflowUITests: XCTestCase {
   }
 
   /// Pinned (both strips overflow): the controls now sit in a trailing `safeAreaInset` beside a masked
-  /// scroller — the arrangement #129 introduced and the one the finding suspected.
+  /// scroller — the arrangement #129 introduced and the one the finding suspected. Each is inside the
+  /// window, so none has scrolled out of view (#129, symptom 2).
   func testChromeGlyphButtonsAreHittableWhenPinned() {
     let app = launchedApp(terminalTabs: overflowTabs, workrooms: overflowWorkrooms)
     assertCount(terminalChips(app), reaches: overflowTabs)
@@ -227,7 +210,7 @@ final class TabStripOverflowUITests: XCTestCase {
   /// The `WorkroomTabBar` half: both trailing controls pin as one block, so neither the "+" nor the
   /// open-workroom chevron can be scrolled out of reach.
   ///
-  /// Geometry only, for the same reason as the terminal case — hittability is covered by
+  /// Geometry only, to keep the failure specific — hittability is covered by
   /// `testChromeGlyphButtonsAreHittableWhenPinned`. Clickability of a control inside the pinned
   /// `safeAreaInset` under the trailing mask is proven by `testPinnedAddButtonStillAddsATab`, which
   /// exercises the identical mechanism in the terminal strip.

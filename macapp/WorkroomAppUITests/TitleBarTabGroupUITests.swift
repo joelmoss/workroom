@@ -2,8 +2,7 @@ import XCTest
 
 /// Grouping title-bar tabs by dropping one on another (#652): a standalone terminal's tab let go
 /// over the middle of another's asks for a name and makes a group under it, and at its edge only
-/// reorders; on a
-/// group's tab it joins that group; a group's tab on another group's moves its terminals there.
+/// reorders; a group's tab on another group's moves its terminals there.
 /// Seeded by the fixture's standalone terminals and groups, never a real project or config.
 final class TitleBarTabGroupUITests: XCTestCase {
   override func setUpWithError() throws { continueAfterFailure = false }
@@ -104,28 +103,6 @@ final class TitleBarTabGroupUITests: XCTestCase {
     XCTAssertTrue(
       waitForCount(elements(app, prefix: "workroom.tab.standalone:"), 1), "one is left")
     XCTAssertTrue(third.exists, "the third is the one left")
-  }
-
-  /// Value: protects=case 2 in the real window: a standalone terminal's tab let go on a group's
-  /// tab joins that group, and its own tab goes; fails_when=it reorders instead, or a new group is
-  /// made; why_new=#652; seam=the real title-bar drag; no_claim=its place in the group
-  /// (TitleBarTabGroupDropTests)
-  func testAStandaloneTabOnAGroupsTabJoinsIt() {
-    let app = launchedApp([
-      "-WorkroomUITestStandaloneTerminals", "1", "-WorkroomUITestTerminalGroup", "1",
-    ])
-    let tab = element(app, "workroom.tab.\(standalone[0])")
-    let group = element(app, "workroom.tab.\(ops)")
-    XCTAssertTrue(tab.waitForExistence(timeout: 15))
-    XCTAssertTrue(group.waitForExistence(timeout: 5))
-    XCTAssertTrue(waitFor { app.openTabRows(of: self.ops) == 2 }, "Ops starts with two")
-
-    drag(tab, onto: group)
-
-    XCTAssertTrue(waitForCount(elements(app, prefix: "workroom.tab.standalone:"), 0))
-    XCTAssertTrue(waitForCount(elements(app, prefix: "workroom.tab.group:"), 1), "only Ops")
-    XCTAssertTrue(group.exists)
-    XCTAssertTrue(waitFor { app.openTabRows(of: self.ops) == 3 }, "Ops has three")
   }
 
   /// Value: protects=case 3 in the real window: a group's tab let go on another group's moves

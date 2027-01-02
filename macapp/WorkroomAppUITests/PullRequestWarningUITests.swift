@@ -71,18 +71,6 @@ final class PullRequestWarningUITests: XCTestCase {
       warning(app, "installLink").exists, "gh is installed — the install link misdirects")
   }
 
-  /// The state the reported bug produced falsely. Seeded here it SHOULD appear.
-  func testNotAuthenticatedRendersTheSignInWarning() throws {
-    let app = launchedApp(ghStatus: "notAuthenticated")
-    revealPullRequestSection(app, expecting: "notAuthenticated")
-
-    XCTAssertTrue(
-      warning(app, "notAuthenticated").waitForExistence(timeout: 10),
-      "a genuinely signed-out gh should still warn")
-    XCTAssertFalse(warning(app, "tooOld").exists)
-    XCTAssertFalse(warning(app, "installLink").exists)
-  }
-
   /// Missing gh is the one state where a download link is the fix.
   func testNotInstalledRendersTheInstallLink() throws {
     let app = launchedApp(ghStatus: "notInstalled")
@@ -95,11 +83,10 @@ final class PullRequestWarningUITests: XCTestCase {
       "the install link is the fix for a missing gh")
   }
 
-  /// The default fixture launch (no seam argument) must warn about NOTHING — the optimistic
-  /// `.available` default plus a fixture that never probes should leave the panel quiet. This is the
-  /// reported bug's shape at the UI layer: a warning appearing when nothing is actually wrong. It
-  /// renders the real panel, so it covers the seeding path and the panel's `!= .available` gate,
-  /// which `PullRequestPanelCopyTests.testTheDefaultStatusRaisesNoWarning` cannot reach.
+  /// The default fixture launch (no seam argument) must warn about NOTHING: the reported bug's
+  /// shape, a warning when nothing is wrong. It renders the real panel, so it covers the seeding
+  /// path and the panel's `!= .available` gate, which
+  /// `PullRequestPanelCopyTests.testTheDefaultStatusRaisesNoWarning` cannot reach.
   func testNoWarningWhenGHStatusIsNotSeeded() throws {
     let app = launchedApp(ghStatus: nil)
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
@@ -113,8 +100,10 @@ final class PullRequestWarningUITests: XCTestCase {
       XCTWaiter().wait(for: [expanded], timeout: 5), .completed,
       "the section should be open: \(header.label)")
 
-    for state in ["notInstalled", "notAuthenticated", "tooOld"] {
-      XCTAssertFalse(warning(app, state).exists, "warned about \(state) with nothing wrong")
-    }
+    let anyWarning = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "identifier BEGINSWITH 'pr.ghWarning.'")).firstMatch
+    XCTAssertFalse(anyWarning.waitForExistence(timeout: 2), "warned with nothing wrong")
   }
+
+  // The sign-in state's copy is PullRequestPanelCopyTests'.
 }
