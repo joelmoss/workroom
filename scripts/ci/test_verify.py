@@ -90,7 +90,21 @@ class VerifyTests(unittest.TestCase):
         ran, code, said = self.verify(ON_MAKE="echo 'no swift-format'; exit 1")
         self.assertEqual((ran, code), (["app-format"], 1))
         self.assertIn("no swift-format", said)
-        self.assertIn("FAILED: format", said)
+        self.assertIn("FAILED: app-format. Not run: app-lint, app-test-gate.", said)
+
+    def test_a_swift_and_rust_edit_times_and_logs_each_formatter(self):
+        self.write(SWIFT)
+        self.write(RUST)
+        ran, code, said = self.verify(ON_MAKE=f"""
+            echo "about $1"; [ "$1" != vcs-format ] || echo formatted > {RUST}""")
+        self.assertEqual((ran[:2], code), (["app-format", "vcs-format"], 0))
+        self.assertRegex(said, rf"app-format +\ds\n  vcs-format +\ds\n    reformatted {RUST}\n")
+        self.assertNotIn(f"reformatted {SWIFT}", said)
+        logs = self.root / ".git/verify"
+        timed = [line.split("\t")[2] for line in (logs / "times.tsv").read_text().splitlines()]
+        for name in ("app-format", "vcs-format"):
+            self.assertEqual((logs / f"{name}.log").read_text(), f"about {name}\n")
+            self.assertIn(name, timed)
 
     def test_since_narrows_to_what_is_uncommitted(self):
         self.write(RUST)
