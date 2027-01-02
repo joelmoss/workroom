@@ -29,9 +29,9 @@ RESULT = re.compile(r"^Tests: |^\s+Summary \[")
 # Worth seeing even when the step passes, and a wait as it happens: otherwise it looks like a hang.
 WARNING = re.compile(r"^  (FLAKY|SLOW) ")
 WAITING = re.compile(r"^gui-lock: ")
-ERROR = re.compile(r"(^|: )(fatal )?error(\[\w+\])?:")
-TAIL = 40
-KEPT_TIMES = 1000
+# A compiler's or a test's error, a Rust test's panic, and nextest's or test-summary.sh's failures.
+ERROR = re.compile(r"(^|: )(fatal )?error(\[\w+\])?:|^thread '.*panicked at|^ +FAIL ")
+KEPT_TIMES = 300
 
 
 class Times:
@@ -75,10 +75,18 @@ def run(make, args, log):
 
 
 def explain(lines, log):
-    """The errors a long log buries, then how it ended."""
-    earlier = dict.fromkeys(line for line in lines[:-TAIL] if ERROR.search(line))
-    for line in [*list(earlier)[:20], *lines[-TAIL:]]:
-        print(f"    {line}")
+    """The first errors, each with the lines after it that say where or why, and how the output ended.
+    A tool often repeats an error, which is shown once."""
+    errors = {line: at for at, line in reversed(list(enumerate(lines))) if ERROR.search(line)}
+    first = sorted(errors.values())[:20]
+    shown = {at + after for at in first for after in range(4)}
+    shown |= set(range(len(lines) - (8 if first else 40), len(lines)))
+    before = -1
+    for at in sorted(shown & set(range(len(lines)))):
+        if at > before + 1:
+            print("    ...")
+        print(f"    {lines[at]}")
+        before = at
     print(f"  The whole output: {log}")
 
 

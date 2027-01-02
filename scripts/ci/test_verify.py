@@ -64,14 +64,26 @@ class VerifyTests(unittest.TestCase):
     def test_the_first_failure_ends_the_run_and_shows_its_error(self):
         self.write(RUST)
         noise = "i=0; while [ $i -lt 99 ]; do i=$((i+1)); echo noise; done"
-        ran, code, said = self.verify(
-            ON_MAKE=f'[ "$1" != vcs-lint ] || {{ echo "a.rs:1: error: broken"; {noise}; exit 2; }}')
+        error = "echo 'error[E1]: broken'; echo ' --> a.rs:1'"
+        ran, code, said = self.verify(ON_MAKE=f"""
+            [ "$1" != vcs-lint ] || {{
+              {noise}; {error}; {noise}; {error}; {noise}; echo the end; exit 2; }}""")
         self.assertEqual((ran[-1], code), ("vcs-lint", 1))
-        self.assertIn("a.rs:1: error: broken", said)
-        self.assertLess(said.count("noise"), 50)
+        self.assertIn("    error[E1]: broken\n     --> a.rs:1\n", said)
+        self.assertIn("the end", said)
+        self.assertLess(said.count("noise"), 15)
         self.assertIn("FAILED: vcs-lint. Not run: vcs-test, app-test-gate.", said)
         log = self.root / ".git/verify/vcs-lint.log"
-        self.assertEqual(log.read_text().count("noise"), 99)
+        self.assertEqual(said.count("error[E1]"), 1)
+        self.assertEqual(log.read_text().count("noise"), 297)
+
+    def test_a_failure_without_an_error_line_shows_how_it_ended(self):
+        self.write(SWIFT)
+        _, code, said = self.verify(ON_MAKE='[ "$1" != app-lint ] || { seq 100 199; exit 1; }')
+        self.assertEqual(code, 1)
+        self.assertNotIn("159", said)
+        self.assertIn("    160\n", said)
+        self.assertIn("    199\n", said)
 
     def test_a_format_that_fails_ends_the_run(self):
         self.write(SWIFT)
