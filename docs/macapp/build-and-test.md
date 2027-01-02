@@ -83,6 +83,10 @@ you touch the Makefile or the test launch paths:
   session helpers' sockets (so its own daemon), the saved session, "already running" — is then
   the workroom's own. Every xcodebuild that builds the app must pass `$(APP_ID_FLAGS)`; Xcode-driven
   builds don't, and build the plain id.
+- **Packages copied from the main checkout.** A worktree's first build copies the main checkout's
+  package repositories and unpacked frameworks (`Scripts/seed-swift-packages.py`) instead of fetching
+  them. The copy depends on nothing there afterwards. If it can't copy, it says why and the build
+  downloads them.
 - **One GUI session per Mac.** `make app-test` runs its tests holding `Scripts/gui-lock.py` shared,
   `make app-uitest` exclusively, and only the test step is locked (`build-for-testing`, then
   `test-without-building`). A waiting run says who it is waiting for;

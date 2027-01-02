@@ -30,6 +30,22 @@ set -euo pipefail
 if [ "${1:-}" = --ahead ]; then
   # A shipped build is built once, by the phase that ships it.
   [ "${CONFIGURATION:-Debug}" = Debug ] || exit 0
+  # Most builds have nothing to compile, and starting cargo to hear so costs the app's phase about 2s
+  # of waiting its turn. Newer than every source is enough to leave it out: cargo decides for real in
+  # the app's phase, so a wrong guess here only loses the head start.
+  built="${CARGO_TARGET_DIR:-${SRCROOT}/../vcs/target}"
+  oldest=
+  for target in aarch64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do
+    binary="$built/$target/app-debug/workroom"
+    [ -f "$binary" ] || { oldest=; break; }
+    if [ -z "$oldest" ] || [ "$binary" -ot "$oldest" ]; then oldest="$binary"; fi
+  done
+  if [ -n "$oldest" ] && [ -z "$(find "${SRCROOT}/../vcs/crates" "${SRCROOT}/../vcs/scripts" \
+    "${SRCROOT}/../vcs/Cargo.toml" "${SRCROOT}/../vcs/Cargo.lock" "${SRCROOT}/../mk/vcs.mk" \
+    -newer "$oldest" -type f -print -quit)" ]; then
+    echo "workroom is newer than its sources: nothing to compile ahead"
+    exit 0
+  fi
   TARGET_BUILD_DIR="${DERIVED_FILE_DIR}/ahead"
   EXECUTABLE_FOLDER_PATH=MacOS
   UNLOCALIZED_RESOURCES_FOLDER_PATH=Resources

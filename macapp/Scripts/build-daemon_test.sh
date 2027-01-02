@@ -81,7 +81,7 @@ run_daemon() {
   ARCHS="$archs" \
   MARKETING_VERSION="$TEST_VERSION" \
   WORKROOM_RELEASE_CHANNEL=nightly \
-    sh "$HELPER" >"$dest/log" 2>&1
+    sh "$HELPER" ${HELPER_ARG:+"$HELPER_ARG"} >"$dest/log" 2>&1
   RC=$?
   # Surface Cargo's rebuilds and per-target times on green CI runs too. A cache hit alone
   # doesn't tell us whether Cargo actually reused the workspace.
@@ -90,8 +90,10 @@ run_daemon() {
   fi
 }
 
-# Every case builds with the same version and channel, so they share one build of each target.
+# Every case builds with the same version and channel, so they share one build of each target. The
+# `--ahead` cases are the exception: they need something to compile.
 TEST_VERSION="0.0.0-build-daemon-test"
+HELPER_ARG=""
 
 # expect_one_binary <case-name>: the bundle holds the one `workroom` and its two Linux builds, and
 # nothing of the daemon's former names (ADR 0078).
@@ -294,6 +296,47 @@ if [ "$RC" -ne 0 ] || ! "$OUT" protocol >/dev/null \
   echo "FAIL: the PR test host should bundle only a working Mac daemon (exit $RC)"
   fails=$((fails + 1))
 fi
+
+# `--ahead`, which the WorkroomDaemon target runs beside the app's Swift, compiles everything the
+# app's phase then bundles, and bundles nothing itself. A new version is what makes cargo compile,
+# and binaries older than the sources are what make `--ahead` ask it to.
+unset WORKROOM_PR_TEST_HOST
+saved_version="$TEST_VERSION"
+TEST_VERSION="$TEST_VERSION-ahead"
+for t in aarch64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do
+  touch -t 200001010000 "$CARGO_TARGET_DIR/$t/app-debug/workroom"
+done
+HELPER_ARG=--ahead
+run_daemon ahead "$HOST_ARCH"
+if [ "$RC" -ne 0 ] || ! grep -q 'Compiling workroom ' "$WORK/out-ahead/log" \
+  || [ -n "$(find "$WORK/out-ahead/MacOS" "$WORK/out-ahead/Resources" -mindepth 1)" ]; then
+  echo "FAIL: --ahead should compile the daemon and leave the bundle alone (exit $RC). Log:"
+  sed 's/^/    /' "$WORK/out-ahead/log"
+  fails=$((fails + 1))
+fi
+HELPER_ARG=""
+run_daemon ahead "$HOST_ARCH"
+if grep -q 'Compiling workroom ' "$WORK/out-ahead/log"; then
+  echo "FAIL: the app's phase compiled the daemon again after --ahead"
+  fails=$((fails + 1))
+fi
+expect_linux_daemons ahead
+# Nothing to compile: it stops before cargo. A shipped build: it does nothing at all.
+HELPER_ARG=--ahead
+run_daemon ahead "$HOST_ARCH"
+if [ "$RC" -ne 0 ] || ! grep -q 'nothing to compile ahead' "$WORK/out-ahead/log" \
+  || grep -q '^Building workroom' "$WORK/out-ahead/log"; then
+  echo "FAIL: --ahead should stop when the daemon is newer than its sources (exit $RC)"
+  fails=$((fails + 1))
+fi
+run_daemon ahead_release "$HOST_ARCH" Release
+if [ "$RC" -ne 0 ] || [ -s "$WORK/out-ahead_release/log" ]; then
+  echo "FAIL: --ahead should do nothing for Release (exit $RC)"
+  fails=$((fails + 1))
+fi
+HELPER_ARG=""
+TEST_VERSION="$saved_version"
+
 # The `release` profile: the Mac slice and both Linux builds compile again, under LTO.
 if [ "$DEBUG_ONLY" = 1 ]; then
   echo "build-daemon_test: Debug cases only (BUILD_DAEMON_TEST_DEBUG_ONLY=1): release_linux did not run"

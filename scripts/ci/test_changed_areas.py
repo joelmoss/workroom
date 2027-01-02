@@ -226,6 +226,18 @@ class ChangedAreasTests(unittest.TestCase):
         scheme = re.search(r"^schemes:\n  WorkroomApp:\n((?:    .*\n)+)", project, re.M)[1]
         self.assertIn("WorkroomAppTests", scheme)
         self.assertNotIn("UITests", scheme)
+        # A target's own `scheme:` replaces the one above.
+        self.assertNotRegex(project, r"(?m)^    scheme:")
+
+    def test_the_daemon_is_compiled_beside_the_swift_with_the_apps_version(self):
+        project = (ROOT / "macapp/project.yml").read_text()
+        for scheme in re.findall(r"^  WorkroomApp(?:UITests)?:\n    build:\n(?:      .*\n)+", project, re.M):
+            self.assertRegex(scheme, r"parallelizeBuild: true[\s\S]*WorkroomDaemon: \[run, test\]")
+        # Stamped into the daemon: one set on the app alone would compile it twice.
+        self.assertEqual(len(re.findall(r"^ +MARKETING_VERSION:", project, re.M)), 1)
+        self.assertRegex(project, r"(?m)^settings:\n  base:\n(?:    .*\n)*    MARKETING_VERSION:")
+        # A dependency would hold the Swift back until the daemon is done.
+        self.assertNotIn("target: WorkroomDaemon", project)
 
     def test_package_test_edits_select_only_their_own_packages(self):
         tests = ["macapp/Packages/TextEngine/Tests/TextEngineTests/MarkedClauseTests.swift",
