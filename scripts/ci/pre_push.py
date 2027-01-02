@@ -15,8 +15,9 @@ from changed_areas import (ALL, ARCHIVES_TEST, DAEMON_TEST, RELEASE_INPUTS, app_
                            jobs_for, needs_mac_daemon, package_paths, rust_tests)
 
 STATUS = "local / macos"
-# The test suites and the packaging builds, which each use every core and hold tests that time
-# things: they run one at a time. Every other gate is a light check, and those run together first.
+# The big suites and the packaging builds, which each use every core for a minute or so: they run one
+# at a time. Every other gate runs beside the rest first. That includes the linters and docs-check,
+# which compile, and mostly wait for each other on Cargo's lock.
 ALONE = {"app-test-packaging", "vcs-test", "app-package-test", "app-test-supervisor",
          "app-test-gate"}
 

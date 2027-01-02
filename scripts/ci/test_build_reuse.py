@@ -263,12 +263,14 @@ class RecordedPassTests(unittest.TestCase):
             count() {{ ls "$RUNNING" | grep -c "$1"; }}
             case "$2" in
               {alone})
-                [ "$(count now)" -eq 0 ] || exit 1
-                touch "$RUNNING/$2.now"; sleep 0.1; [ "$(count now)" -eq 1 ] || exit 1 ;;
+                [ "$(count now)" -eq 0 ] || {{ echo "$2 started beside another gate"; exit 1; }}
+                touch "$RUNNING/$2.now"; sleep 0.1
+                [ "$(count now)" -eq 1 ] || {{ echo "a gate joined $2"; exit 1; }} ;;
               *)
                 touch "$RUNNING/$2.now" "$RUNNING/$2.light"; tries=0
                 until [ "$(count light)" -gt 1 ]; do
-                  tries=$((tries + 1)); [ "$tries" -lt 200 ] || exit 1; sleep 0.05
+                  tries=$((tries + 1)); sleep 0.05
+                  [ "$tries" -lt 200 ] || {{ echo "$2: no second gate started in 10s"; exit 1; }}
                 done ;;
             esac
             rm "$RUNNING/$2.now" """)
