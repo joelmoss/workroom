@@ -23,6 +23,10 @@ def git(tmp, *args):
                     "-c", "commit.gpgsign=false", *args], cwd=tmp, check=True)
 
 
+BOTH_PACKAGING_TESTS = [
+    "PACKAGING_TESTS=macapp/Scripts/build-daemon_test.sh macapp/Scripts/cli-archives_test.sh"]
+
+
 def plan(*paths):
     return {name: args for name, *args in pre_push.gates(paths)}
 
@@ -36,6 +40,7 @@ class PrePushTests(unittest.TestCase):
         skips = " ".join(app["app-test-scripts"])
         self.assertIn("build-daemon_test.sh", skips)
         self.assertIn("cli-archives_test.sh", skips)
+        self.assertNotIn("app-test-packaging", app)
         self.assertEqual(set(plan("docs/design.md")), {"ci-scripts-test", "docs-site-check"})
 
     def test_app_changes_run_the_app_tests_ci_would_select(self):
@@ -65,27 +70,29 @@ class PrePushTests(unittest.TestCase):
         self.assertEqual(plan(test, "site/docs/nav.yml")["vcs-test"], ["VCS_TEST_FLAGS="])
         self.assertEqual(plan("site/docs/nav.yml")["docs-check"], ["SITE_TEST_FLAGS="])
         mixed = plan("vcs/crates/workroomd/src/main.rs", package, "site/docs/nav.yml")
-        self.assertIn("BUILD_DAEMON_TEST_DEBUG_ONLY=1", mixed["app-test-scripts"])
+        self.assertEqual(mixed["app-test-packaging"], [
+            "PACKAGING_TESTS=macapp/Scripts/build-daemon_test.sh", "BUILD_DAEMON_TEST_DEBUG_ONLY=1"])
 
     def test_archive_consistency_checks_run_for_notice_targets_and_features(self):
         for path in ("third-party/about.toml", "scripts/third_party_notices.py",
                      "macapp/Scripts/cli-archives_test.sh", "macapp/Scripts/build-daemon.sh"):
             with self.subTest(path=path):
-                self.assertEqual(plan(path)["app-test-scripts"], [])
+                self.assertEqual(plan(path)["app-test-packaging"], BOTH_PACKAGING_TESTS)
 
     def test_no_diff_unknown_path_and_full_override_keep_every_gate(self):
         full = plan()
         self.assertEqual(set(full), {
             "app-test-scripts", "ci-scripts-test", "docs-check", "docs-site-check", "site-js-test",
             "vcs-lint", "vcs-lint-linux", "vcs-test", "notices-check", "app-lint", "app-package-test",
-            "app-test-supervisor", "app-test-gate",
+            "app-test-packaging", "app-test-supervisor", "app-test-gate",
         })
-        self.assertEqual(full["app-test-scripts"], [])
+        self.assertEqual(full["app-test-packaging"], BOTH_PACKAGING_TESTS)
         self.assertEqual(full, plan("unclassified", "macapp/Packages/TextEngine/Tests/A.swift"))
         with patch.dict(os.environ, PRE_PUSH_FULL="1"), patch("pre_push.changed_paths") as diff, \
                 patch("pre_push.record_file"), patch("pre_push.clean_head"), \
                 patch("pre_push.subprocess.run") as run, redirect_stdout(StringIO()) as log:
             run.return_value.returncode = 1
+            run.return_value.stdout = ""
             self.assertEqual(pre_push.main("make", "0"), 1)
             diff.assert_not_called()
             self.assertEqual(run.call_count, len(full))
@@ -201,8 +208,10 @@ class RecordedPassTests(unittest.TestCase):
 
     def test_a_pass_that_does_not_describe_the_commit_is_not_recorded(self):
         for name, env in (("fetch failed", {"PRE_PUSH_RECORD": "0"}),
+                          # The light gates run together, so one's commit may find another's lock.
                           ("HEAD moved", {"ON_MAKE": "git -c user.name=t -c user.email=t@example.org "
-                                          "-c commit.gpgsign=false commit -q --allow-empty -m moved"}),
+                                          "-c commit.gpgsign=false commit -q --allow-empty -m moved "
+                                          "|| :"}),
                           ("edited during the run", {"ON_MAKE": "touch untracked"})):
             with self.subTest(name):
                 self.assertEqual(self.push(**env).returncode, 0)
@@ -241,6 +250,38 @@ class RecordedPassTests(unittest.TestCase):
     def test_the_gates_do_not_see_the_terminal_they_run_in(self):
         result = self.push(ON_MAKE='test -z "${WORKROOM_AGENT_PID+set}"', WORKROOM_AGENT_PID="1")
         self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_light_checks_run_together_and_each_suite_alone(self):
+        (self.root / "vcs/src").mkdir(parents=True)
+        self.commit("vcs/src/lib.rs")
+        running = self.root.parent / "running"
+        running.mkdir()
+        alone = " | ".join(sorted(pre_push.ALONE))
+        # A light check ends only once another has been seen beside it. A suite fails if anything is
+        # running when it starts, or joins it.
+        result = self.push(RUNNING=str(running), ON_MAKE=f"""
+            count() {{ ls "$RUNNING" | grep -c "$1"; }}
+            case "$2" in
+              {alone})
+                [ "$(count now)" -eq 0 ] || exit 1
+                touch "$RUNNING/$2.now"; sleep 0.1; [ "$(count now)" -eq 1 ] || exit 1 ;;
+              *)
+                touch "$RUNNING/$2.now" "$RUNNING/$2.light"; tries=0
+                until [ "$(count light)" -gt 1 ]; do
+                  tries=$((tries + 1)); [ "$tries" -lt 200 ] || exit 1; sleep 0.05
+                done ;;
+            esac
+            rm "$RUNNING/$2.now" """)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("== make vcs-test", result.stdout)
+        self.assertIn("== make app-test-packaging", result.stdout)
+
+    def test_every_gate_that_failed_is_named_with_its_output(self):
+        result = self.push(ON_MAKE='echo "about $2"; [ "$2" != docs-site-check ]')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("about docs-site-check", result.stdout)
+        self.assertIn("about ci-scripts-test", result.stdout)
+        self.assertIn("pre-push: FAILED: docs-site-check\n", result.stdout)
 
     def test_a_status_github_refuses_fails(self):
         self.push()
