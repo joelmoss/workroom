@@ -29,6 +29,9 @@ settings:
   base:
     # Apple silicon only (ADR 0061). build-daemon.sh follows ARCHS.
     ARCHS: arm64
+    # Here, not on the app: build-daemon.sh stamps it into the daemon, and the WorkroomDaemon target
+    # has to stamp the same one or the app's phase compiles the daemon again.
+    MARKETING_VERSION: "0.1.0"
 
 packages:
   # The app's own local packages (macapp/Packages), each in Swift 6 with tests that run under plain
@@ -100,6 +103,16 @@ packages:
     # and `Defaults[...]` everywhere else. Pure Swift, no transitive deps.
     url: https://github.com/sindresorhus/Defaults
     from: "9.0.9"
+
+# Compiles the daemon beside the app's Swift, for the app's own "Build & embed workroom" phase to
+# find done (Scripts/build-daemon.sh, `--ahead`). Deliberately no dependency of the app's: that would
+# make its Swift wait. Debug only; the script does nothing for the other configurations.
+aggregateTargets:
+  WorkroomDaemon:
+    buildScripts:
+      - name: Compile workroom ahead
+        basedOnDependencyAnalysis: false
+        script: '"${SRCROOT}/Scripts/build-daemon.sh" --ahead'
 
 targets:
   WorkroomApp:
@@ -368,7 +381,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.developwithstyle.workroom
         PRODUCT_NAME: Workroom
         PRODUCT_MODULE_NAME: Workroom
-        MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         ENABLE_HARDENED_RUNTIME: YES
         # Non-sandboxed (Developer ID): the app spawns git and the bundled
@@ -487,11 +499,6 @@ targets:
           set -eu
           ln -sfn "${EXECUTABLE_NAME}" \
             "${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/ghostty"
-    # Wire the unit tests into the app's scheme so `xcodebuild test -scheme WorkroomApp` runs
-    # them. Debug builds enable testability, so `@testable import WorkroomApp` sees internals.
-    scheme:
-      testTargets:
-        - WorkroomAppTests
 
   # Pure-logic unit tests (host-based so internal types are visible via @testable import).
   # XcodeGen wires TEST_HOST/BUNDLE_LOADER to WorkroomApp from the target dependency.
@@ -567,11 +574,14 @@ targets:
 # Explicit schemes so the unit-test gate (`make app-test` → WorkroomApp scheme) runs ONLY the unit
 # tests, while the UI tests run from their own scheme (`make app-uitest`). Without this, XcodeGen
 # would fold the UI test target into the app scheme's test action and `make app-test` would try to
-# launch a GUI session.
+# launch a GUI session. Give no target a `scheme:` of its own: XcodeGen names that one after the
+# target, and the app's replaced the WorkroomApp scheme below.
 schemes:
   WorkroomApp:
     build:
+      parallelizeBuild: true
       targets:
+        WorkroomDaemon: [run, test]
         WorkroomApp: all
     run:
       config: Debug
@@ -581,7 +591,9 @@ schemes:
         - WorkroomAppTests
   WorkroomAppUITests:
     build:
+      parallelizeBuild: true
       targets:
+        WorkroomDaemon: [run, test]
         WorkroomApp: all
         WorkroomAppUITests: [test]
     test:

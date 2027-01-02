@@ -369,6 +369,7 @@ class AppBuildTests(unittest.TestCase):
             scripts.mkdir(parents=True)
             (scripts / "sweep-dev-orphans.sh").touch()
             (scripts / "prune-test-preferences.py").touch()
+            (scripts / "seed-swift-packages.py").touch()
             (root / "scripts/ci").mkdir(parents=True)
             (root / "scripts/ci/prune_build_caches.py").touch()
             (scripts / "test-summary.sh").write_text('test -f "$3" && echo summary\n')

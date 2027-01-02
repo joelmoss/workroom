@@ -17,7 +17,23 @@
 # Env vars provided by Xcode: SRCROOT, TARGET_BUILD_DIR, EXECUTABLE_FOLDER_PATH,
 # UNLOCALIZED_RESOURCES_FOLDER_PATH, EXPANDED_CODE_SIGN_IDENTITY, ARCHS, DERIVED_FILE_DIR,
 # CONFIGURATION, MARKETING_VERSION, WORKROOM_RELEASE_CHANNEL.
+#
+#   build-daemon.sh --ahead     compile a Debug build's binaries before they are needed
+#
+# Xcode starts a target's script phases only after its Swift has compiled, so a new checkout waited
+# about 40s for cargo with the other cores idle. The WorkroomDaemon target (project.yml) runs
+# `--ahead` beside the app's Swift. It fills cargo's target directory and puts its copies in its own
+# intermediates, where nothing reads them. The app's phase then runs this again and finds cargo done.
+# The bundle only ever comes from that second run, so one without the other is still right.
 set -euo pipefail
+
+if [ "${1:-}" = --ahead ]; then
+  # A shipped build is built once, by the phase that ships it.
+  [ "${CONFIGURATION:-Debug}" = Debug ] || exit 0
+  TARGET_BUILD_DIR="${DERIVED_FILE_DIR}/ahead"
+  EXECUTABLE_FOLDER_PATH=MacOS
+  UNLOCALIZED_RESOURCES_FOLDER_PATH=Resources
+fi
 
 HELPER_NAME="workroom"
 CARGO_DIR="$(cd "${SRCROOT}/../vcs" && pwd)"
@@ -158,6 +174,15 @@ trap 'rm -f "$SLICE_DIR/${HELPER_NAME}-slice-"* "$STAGED"' EXIT
 # sets exactly that variable to keep its builds out of the working tree, so the bug it hid was
 # its own assertions passing against a binary this script never produced.
 OUT_ROOT="${CARGO_TARGET_DIR:-$CARGO_DIR/target}"
+
+# One Debug run at a time per target directory, since `--ahead` and the app's phase overlap. Cargo's
+# own lock doesn't cover the build number's record, which a half-written read would reset, nor the
+# Ghostty checkout the Linux libraries are built in. The kernel drops the lock with the process.
+if [ "${CONFIGURATION:-Debug}" = Debug ] && [ "${WORKROOM_DAEMON_BUILD_LOCKED:-}" != "$OUT_ROOT" ]; then
+  mkdir -p "$OUT_ROOT"
+  export WORKROOM_DAEMON_BUILD_LOCKED="$OUT_ROOT"
+  exec /usr/bin/lockf -k "$OUT_ROOT/.build-daemon.lock" /bin/bash "$0" "$@"
+fi
 
 # One feature list for the Mac and Linux builds alike. Only the Mac daemon can be run here, and the
 # build test asserts `terminal-state yes` on it; sharing the list is what extends that check to the

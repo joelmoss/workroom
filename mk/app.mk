@@ -148,6 +148,7 @@ app-orphans: ## Stop deleted workrooms' dev daemons and remove their unserved /t
 	sh macapp/Scripts/sweep-dev-orphans.sh
 
 app-build: ## Build the app (Debug)
+	python3 macapp/Scripts/seed-swift-packages.py
 	cd macapp && xcodegen generate && $(APP_XCODEBUILD) build $(APP_SIGN_FLAGS) $(APP_ID_FLAGS)
 
 # $(call test_summary,<scheme>) runs after a test step and prints that run's counts and failures from
@@ -166,6 +167,7 @@ app-test: ## Run the app's unit tests (other workrooms' unit runs can overlap)
 	sh macapp/Scripts/sweep-dev-orphans.sh --quiet
 	python3 macapp/Scripts/prune-test-preferences.py
 	python3 scripts/ci/prune_build_caches.py --daily
+	python3 macapp/Scripts/seed-swift-packages.py
 	cd macapp && xcodegen generate && \
 	  if [ "$${CI_SINGLE_PASS:-}" = 1 ]; then \
 	    mkdir -p DerivedData && set -- test $(APP_SIGN_FLAGS) $(APP_ID_FLAGS); \
@@ -248,6 +250,7 @@ app-package-test: ## Run the local Swift packages' tests (swift test, no app hos
 	done; exit $$rc
 
 app-uitest: ## Run the app's UI tests (XCUITest — needs the GUI session; queues behind other runs)
+	python3 macapp/Scripts/seed-swift-packages.py
 	cd macapp && xcodegen generate && \
 	  $(APP_UITEST_XCODEBUILD) -destination 'platform=macOS' build-for-testing $(APP_SIGN_FLAGS) $(APP_ID_FLAGS) && \
 	  touch DerivedData/.WorkroomAppUITests.test-stamp && { \
@@ -266,6 +269,7 @@ VM_SHARDS ?= 1
 VM_SLOTS ?= 2
 app-uitest-vm: ## Run the UI tests in Tart macOS guests, off this Mac's screen, two at a time [VM_SHARDS=2]
 	python3 scripts/ci/prune_build_caches.py --daily
+	python3 macapp/Scripts/seed-swift-packages.py
 	cd macapp && xcodegen generate && \
 	  $(APP_UITEST_XCODEBUILD) -destination 'platform=macOS' build-for-testing $(APP_SIGN_FLAGS) $(APP_ID_FLAGS) && \
 	  VM_SHARDS="$(VM_SHARDS)" VM_SLOTS="$(VM_SLOTS)" \
@@ -311,13 +315,14 @@ app-test-preflight: ## Check Makefile/workflow invariants and benchmark failure 
 APP_SCRIPT_TESTS_SKIP ?=
 APP_SCRIPT_TESTS := $(sort $(filter-out macapp/Scripts/test-invariants_test.sh $(APP_SCRIPT_TESTS_SKIP),$(wildcard macapp/Scripts/*_test.sh)))
 
-app-test-scripts: app-test-preflight ## Run every macapp/Scripts/*_test.sh, then gui-lock_test.py, vendor-ghostty-themes_test.py, check-main-actor-fs_test.py, check-test-windows_test.py and prune-test-preferences_test.py (after app-test-preflight)
+app-test-scripts: app-test-preflight ## Run every macapp/Scripts/*_test.sh, then gui-lock_test.py, vendor-ghostty-themes_test.py, check-main-actor-fs_test.py, check-test-windows_test.py, prune-test-preferences_test.py and seed-swift-packages_test.py (after app-test-preflight)
 	@for script in $(APP_SCRIPT_TESTS); do echo "sh $$script"; sh "$$script" || exit $$?; done
 	python3 macapp/Scripts/gui-lock_test.py
 	python3 macapp/Scripts/vendor-ghostty-themes_test.py
 	python3 macapp/Scripts/check-main-actor-fs_test.py
 	python3 macapp/Scripts/check-test-windows_test.py
 	python3 macapp/Scripts/prune-test-preferences_test.py
+	python3 macapp/Scripts/seed-swift-packages_test.py
 
 # The two script tests that build the workroom crate, for pre-push: one that has already passed on
 # the same sources, tools and settings is left out (scripts/ci/packaging_tests.py). CI, the Nightly
