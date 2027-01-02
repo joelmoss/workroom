@@ -53,7 +53,12 @@ final class OpenWorkroomDialogUITests: XCTestCase {
   func testPlainReturnStillReplaces() throws {
     let app = launchedApp()
     _ = try openPickerRow(app)
+    app.typeText("uitest-room-2")  // the picker starts on the project's own row
     app.typeKey(.return, modifierFlags: [])
+    // One title bar was there before the pick too, so first wait for it to name the other workroom.
+    let picked = titlebars(app).matching(NSPredicate(format: "label CONTAINS %@", "uitest-room-2"))
+    XCTAssertTrue(
+      picked.firstMatch.waitForExistence(timeout: 6), "the picked workroom takes the pane")
     assertCount(titlebars(app), reaches: 1)
   }
 
