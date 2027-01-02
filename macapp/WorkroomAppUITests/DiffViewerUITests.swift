@@ -200,7 +200,7 @@ final class DiffViewerUITests: XCTestCase {
   /// In side-by-side mode a modified file renders two columns: deletions in the left (old) column,
   /// additions in the right (new) column, each with its own accessibility id. We assert the
   /// two-column STRUCTURE — not the async-applied highlight a11y value, which XCUITest can't observe
-  /// reliably (a documented false-negative; see `DiffHighlightUITests`).
+  /// reliably; `DiffHighlightMapperTests` covers the highlighting.
   func testSideBySideRendersTwoColumns() throws {
     let app = launchedApp(diffViewMode: "sideBySide")
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))

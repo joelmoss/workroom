@@ -2322,18 +2322,13 @@ final class AppStore: ObservableObject {
             // real create; nothing here shells out to the CLI). `creatingWorkrooms` is what the pane's
             // Run gate and `startRunCommand` both read, so seeding it is what makes the absent Run
             // assertable.
-            //
-            // Two variants: a create on its setup script, and one still on its worktree (#483).
-            let hasSetup = !UITestFixture.creatingSplitMemberNoSetup
-            if UITestFixture.creatingSplitMember || UITestFixture.creatingSplitMemberNoSetup {
+            if UITestFixture.creatingSplitMember {
               let run = CreationRun(
                 project: project, kind: nil, splitAnchor: nil, previousSelection: nil)
               run.finish("fetch", as: .skipped(reason: "No remote to fetch from"))
               run.begin("worktree")
-              if hasSetup {
-                run.begin("script")
-                run.append("Running setup script…", to: "script")
-              }
+              run.begin("script")
+              run.append("Running setup script…", to: "script")
               run.setName(workroom.name)
               lifecycle.creationRuns[run.id] = run
               lifecycle.creationRunForTarget[target.id] = run.id

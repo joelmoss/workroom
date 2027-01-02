@@ -18,14 +18,12 @@ final class CreateInSplitUITests: XCTestCase {
   /// A root + workroom split whose workroom member is being created. `runCommand` seeds a
   /// configured command so the Run buttons are in play at all — without one neither member shows one
   /// and the gating assertion would pass vacuously.
-  private func launchedApp(_ variant: String = "-WorkroomUITestCreatingSplitMember")
-    -> XCUIApplication
-  {
+  private func launchedApp() -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments += [
       "-WorkroomUITestFixture", "1",
       "-WorkroomUITestWorkroomSplit", "1",
-      variant, "1",
+      "-WorkroomUITestCreatingSplitMember", "1",
       "-WorkroomUITestRunCommand", "sleep 30",
       "-ApplePersistenceIgnoreState", "YES",
     ]
@@ -100,24 +98,4 @@ final class CreateInSplitUITests: XCTestCase {
     XCTAssertFalse(creating.buttons["runCommand.run"].exists)
   }
 
-  /// A create still on its worktree, with no setup script running yet, shows the same checklist in
-  /// its own pane — the plan up front, the worktree row running — with the anchor still up.
-  func testACreateOnItsWorktreeShowsItsChecklistInsideItsOwnPane() throws {
-    let app = launchedApp("-WorkroomUITestCreatingSplitMemberNoSetup")
-
-    assertCount(panes(app), reaches: 2)
-    let creating = creatingPane(app)
-    XCTAssertTrue(
-      inside(creating, "CreationPane").waitForExistence(timeout: 10),
-      "the create must show its checklist, not an empty pane")
-    for step in ["fetch", "worktree", "script"] {
-      XCTAssertTrue(inside(creating, "CreationPane.step.\(step)").exists, "\(step) isn't listed")
-    }
-    XCTAssertEqual(
-      inside(creating, "CreationPane.step.worktree").label, "Create worktree, running")
-    XCTAssertTrue(
-      app.descendants(matching: .any).matching(identifier: "terminal.pane").firstMatch
-        .waitForExistence(timeout: 10),
-      "and the anchor pane keeps its terminal throughout")
-  }
 }

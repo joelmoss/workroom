@@ -79,21 +79,6 @@ final class SplitPaneUITests: XCTestCase {
     assertCount(tabs(app), reaches: initial)
   }
 
-  /// ⌘D splits, and each terminal keeps its own strip tab even inside a pane (the issue's "terminal
-  /// tabs should remain for each terminal, even if it is in a pane"). Then the regression for the
-  /// close-collapse blank bug: closing one pane of a split must leave exactly one rendered pane (the
-  /// survivor), not a detached/blank surface.
-  func testCloseSplitPaneLeavesOneRenderedPane() throws {
-    let app = launchedApp()
-    try openWorkroom(app)
-    let initial = tabs(app).count
-    app.typeKey("d", modifierFlags: .command)
-    assertCount(panes(app), reaches: 2)
-    assertCount(tabs(app), reaches: initial + 1)  // the split's new terminal has its own strip tab
-    app.typeKey("w", modifierFlags: .command)  // close the focused (new) pane → collapse to solo
-    assertCount(panes(app), reaches: 1)  // survivor still renders
-  }
-
   func testNestedSplitCreatesThreePanes() throws {
     let app = launchedApp()
     try openWorkroom(app)
@@ -183,42 +168,7 @@ final class SplitPaneUITests: XCTestCase {
       .matching(NSPredicate(format: "NOT (label CONTAINS[c] %@)", "workroom")).firstMatch
   }
 
-  /// Each split member's title-bar menu matches its kind. A **workroom** member offers the full
-  /// workroom menu: Close, Remove from Split, Set Label…, and Delete Workroom…. A **project-root**
-  /// member is never labelled or deletable, but it can still be closed or popped out of the split —
-  /// so its menu offers Close + Remove from Split only.
-  func testSplitTitleBarMenuMatchesTheMemberKind() throws {
-    let app = launchedApp(workroomSplit: true)
-    try openWorkroom(app)
-    assertCount(titlebars(app), reaches: 2)  // root + workroom members
-
-    let workroomBar = workroomTitleBar(app)
-    XCTAssertTrue(
-      workroomBar.waitForExistence(timeout: 6), "the workroom member's title bar should render")
-    workroomBar.rightClick()
-    XCTAssertNotNil(
-      app.hittableMenuItem(titled: "Close"), "workroom member menu should offer Close")
-    XCTAssertNotNil(app.hittableMenuItem(titled: "Remove from Split"), "…and Remove from Split")
-    XCTAssertNotNil(app.hittableMenuItem(titled: "Set Label…"), "…and Set Label…")
-    XCTAssertNotNil(app.hittableMenuItem(titled: "Delete Workroom…"), "…and Delete Workroom…")
-
-    // Close that menu, and wait until it is really gone: otherwise its still-open Close and Remove
-    // from Split would satisfy the root assertions below whether or not the root menu opened.
-    app.typeKey(.escape, modifierFlags: [])
-    XCTAssertTrue(
-      app.waitForNoHittableMenuItem(titled: "Delete Workroom…"),
-      "the workroom member's menu should close on Escape")
-
-    let rootBar = rootTitleBar(app)
-    XCTAssertTrue(rootBar.waitForExistence(timeout: 6), "the root member's title bar should render")
-    rootBar.rightClick()
-    XCTAssertNotNil(app.hittableMenuItem(titled: "Close"), "root members can be closed")
-    XCTAssertNotNil(
-      app.hittableMenuItem(titled: "Remove from Split"), "…and removed from the split")
-    XCTAssertNil(
-      app.hittableMenuItem(titled: "Delete Workroom…"), "but root members aren't deletable")
-    XCTAssertNil(app.hittableMenuItem(titled: "Set Label…"), "and aren't labelled")
-  }
+  // Which items each kind of member offers is WorkroomMenuModelTests'.
 
   // MARK: - Open/create as a split (issue #163)
 

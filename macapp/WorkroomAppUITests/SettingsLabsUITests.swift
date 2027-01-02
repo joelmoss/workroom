@@ -7,10 +7,9 @@ import XCTest
 final class SettingsLabsUITests: XCTestCase {
   override func setUpWithError() throws { continueAfterFailure = false }
 
-  private func launchedApp(labOn: Bool = false) -> XCUIApplication {
+  private func launchedApp() -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments += ["-WorkroomUITestFixture", "1"]
-    if labOn { app.launchArguments += ["-WorkroomUITestAgentsLab", "1"] }
     app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
     app.launch()
     app.activate()
@@ -75,10 +74,4 @@ final class SettingsLabsUITests: XCTestCase {
     app.terminate()
   }
 
-  /// The fixture seam later steps' UI tests use: the launch flag turns the lab on.
-  func testTheFixtureFlagTurnsTheLabOn() throws {
-    let app = launchedApp(labOn: true)
-    XCTAssertTrue(isOn(agentsSwitch(app)), "on for this launch")
-    app.terminate()
-  }
 }

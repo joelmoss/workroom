@@ -86,15 +86,6 @@ final class FileTabUITests: XCTestCase {
     XCTFail("\(message); the text view's frame is \(text.frame)")
   }
 
-  func testTheWholeFileShows() {
-    let app = launchedApp()
-    _ = openGemfile(app)
-    let tail = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", tailMarker))
-      .firstMatch
-    XCTAssertTrue(
-      tail.waitForExistence(timeout: 10), "the file's last line, past 5,000 lines, is shown")
-  }
-
   func testZoomStepsTheFocusedFileTabAndActualSizeReturnsIt() {
     let app = launchedApp()
     let text = openGemfile(app)
@@ -147,7 +138,8 @@ final class FileTabUITests: XCTestCase {
   /// ⌘↓ and ⌘↑ move a file tab's caret to the file's end and start. Go ▸ Scroll to Bottom and
   /// Scroll to Top, a terminal's, took those keys before and left the caret where it was. Where the
   /// caret went is read from what ⇧⌘↑ or ⇧⌘↓ then selects, copied: from the file's end or start,
-  /// that is the whole file, both markers; from anywhere else, one marker or nothing.
+  /// that is the whole file, both markers; from anywhere else, one marker or nothing. Both markers
+  /// also show the tab holds the whole file, past the 5,000 lines it used to cut at.
   ///
   /// Only keys after the first click: a click inside a selection can start a drag of it.
   func testCommandArrowsMoveTheCaretToTheFileEnds() {

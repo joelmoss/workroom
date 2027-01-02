@@ -47,7 +47,7 @@ final class MarkdownPreviewUITests: XCTestCase {
   }
 
   /// Open the seeded Markdown file in the in-app viewer, via the Changes row's "Open File" context
-  /// menu item — the same keyboard-reachable route `ChangesPanelUITests` uses for the `Gemfile`.
+  /// menu item — the same keyboard-reachable route `FileTabUITests` uses for the `Gemfile`.
   private func openSeededMarkdown(_ app: XCUIApplication) {
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
 

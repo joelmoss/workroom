@@ -73,7 +73,8 @@ struct VCSToolbar: View {
   /// `RemoteStateModel` is its own `ObservableObject`; `AppStore` merely holds it and does not forward
   /// its `objectWillChange`. Reading it through `store.remoteState` alone renders the first state and
   /// then never repaints — clicking Push set `inFlight`, ran the push and recorded the result, and the
-  /// toolbar showed none of it. Caught by `VCSToolbarUITests.testClickingPushRequestsAPush`.
+  /// toolbar showed none of it. Caught by
+  /// `VCSToolbarUITests.testDismissingTheDialogLeavesTheToolbarReporting`.
   @ObservedObject var model: RemoteStateModel
 
   @EnvironmentObject var store: AppStore

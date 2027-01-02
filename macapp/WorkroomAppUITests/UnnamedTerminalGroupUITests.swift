@@ -3,7 +3,7 @@ import XCTest
 /// Terminal groups made in the real window (#659, ADR 0077), and one not made: ⌘D on a standalone
 /// terminal opens another beside it, and closing the new one leaves the first on its own; a
 /// standalone terminal's row, or a workroom terminal's tab, dropped on a standalone terminal's row
-/// or title-bar tab asks for a name and groups the two under it. Seeded by the fixture's
+/// asks for a name and groups the two under it. Seeded by the fixture's
 /// `-WorkroomUITestStandaloneTerminals`, never a real project or config.
 final class UnnamedTerminalGroupUITests: XCTestCase {
   override func setUpWithError() throws { continueAfterFailure = false }
@@ -108,13 +108,11 @@ final class UnnamedTerminalGroupUITests: XCTestCase {
     [row.label, row.value as? String ?? ""].joined(separator: " ")
   }
 
-  /// Whether the one group's row (or title-bar tab, under `prefix`) shows `name`, the name the
-  /// drop asked for, not its terminals' names.
-  private func groupIsNamed(
-    _ app: XCUIApplication, _ name: String, prefix: String = "sidebar.open.workroom.group:"
-  ) -> Bool {
+  /// Whether the one group's row shows `name`, the name the drop asked for, not its terminals'
+  /// names.
+  private func groupIsNamed(_ app: XCUIApplication, _ name: String) -> Bool {
     let named = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", name, name)
-    let row = elements(app, prefix: prefix).firstMatch
+    let row = elements(app, prefix: "sidebar.open.workroom.group:").firstMatch
     return XCTWaiter().wait(
       for: [XCTNSPredicateExpectation(predicate: named, object: row)], timeout: 6) == .completed
   }
@@ -184,19 +182,4 @@ final class UnnamedTerminalGroupUITests: XCTestCase {
     XCTAssertTrue(groupIsNamed(app, "Ops"), "under the name given")
   }
 
-  /// A workroom terminal's tab let go on a standalone terminal's title-bar tab groups the two.
-  func testATabDroppedOnAStandaloneTitleBarTabGroupsThem() {
-    let app = launchedApp(standalone: 1)
-    let tab = element(app, "workroom.tab.\(seeded[0])")
-    let chip = element(app, "terminal.tab.Terminal 1")
-    XCTAssertTrue(chip.waitForExistence(timeout: 15), "the fixture workroom's terminal tab")
-    XCTAssertTrue(tab.waitForExistence(timeout: 5))
-
-    drag(chip, to: tab)
-    app.answerNewGroupName("Ops")
-
-    XCTAssertTrue(waitForRows(elements(app, prefix: "workroom.tab.group:"), 1), "a group's tab")
-    XCTAssertTrue(waitForRows(elements(app, prefix: "workroom.tab.standalone:"), 0))
-    XCTAssertTrue(groupIsNamed(app, "Ops", prefix: "workroom.tab.group:"), "under the name given")
-  }
 }

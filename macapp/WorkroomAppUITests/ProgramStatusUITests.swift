@@ -47,16 +47,8 @@ final class ProgramStatusUITests: XCTestCase {
     return condition()
   }
 
-  /// Two terminals wait in the workroom, one of them on a disconnected host: one glyph, counted,
-  /// and still the hand, since the other can be answered now.
-  func testTheWorkroomRowCountsItsWaitingTerminals() {
-    let app = launchedApp()
-    XCTAssertTrue(
-      workroomGlyph(app).waitForExistence(timeout: 15),
-      "the workroom row shows the waiting glyph with its count, not disconnected")
-  }
-
-  /// The glyph button focuses the terminal that has waited longest, Terminal 2, from Terminal 1.
+  /// Two terminals wait in the workroom, one of them on a disconnected host: its row has one glyph,
+  /// counting both, which focuses the one that has waited longest, Terminal 2, from Terminal 1.
   func testTheGlyphButtonFocusesTheTerminalWaitingLongest() {
     let app = launchedApp()
     let waiting = chip(app, "Terminal 2")

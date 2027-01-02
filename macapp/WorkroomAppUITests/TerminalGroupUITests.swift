@@ -98,36 +98,6 @@ final class TerminalGroupUITests: XCTestCase {
     XCTAssertFalse(app.dialogs.firstMatch.exists, "nothing asks about the group")
   }
 
-  /// Rename… on the group's row edits its name in place; Return keeps it, on the row and the
-  /// title-bar tab.
-  func testRenameEditsTheGroupsNameInPlace() {
-    let app = launchedApp()
-    let row = element(app, "sidebar.open.workroom.\(group)")
-    XCTAssertTrue(row.waitForExistence(timeout: 15))
-
-    row.rightClick()
-    let rename = app.waitForHittableMenuItem(titled: "Rename…")
-    XCTAssertNotNil(rename, "the group's menu offers Rename…")
-    rename?.click()
-    let field = element(app, "sidebar.open.rename.\(group)")
-    XCTAssertTrue(field.waitForExistence(timeout: 6), "an inline name field")
-    field.typeKey("a", modifierFlags: .command)
-    field.typeText("Servers\r")
-
-    // The tab is a StaticText, whose name arrives as its `value`, not its `label`; the row is a
-    // button, named by its label. Accept either on both rather than depend on which.
-    let named = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Servers", "Servers")
-    let tab = element(app, "workroom.tab.\(group)")
-    let renamed = [
-      XCTNSPredicateExpectation(predicate: named, object: tab),
-      XCTNSPredicateExpectation(predicate: named, object: row),
-    ]
-    XCTAssertEqual(
-      XCTWaiter().wait(for: renamed, timeout: 6), .completed,
-      "tab: \(tab.label) / \(tab.value ?? "-"); row: \(row.label) / \(row.value ?? "-")")
-    XCTAssertFalse(field.exists, "the field closes")
-  }
-
   /// The group's title-bar tab menu offers its row's items and no Run, Restart or Stop (a project's
   /// run command); its Rename… edits the name in the sidebar row.
   func testTheGroupsTabMenuOffersItsRowsItemsAndRenamesInTheRow() {

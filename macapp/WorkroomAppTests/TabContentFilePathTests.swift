@@ -9,7 +9,7 @@ import XCTest
 ///
 /// The rendering half can't be asserted here — a unit-test process has no accessibility tree for a
 /// hosted SwiftUI view, and a SwiftUI `Text` isn't an inspectable AppKit subview. That's
-/// `DiffViewerUITests` / `ChangesPanelUITests`.
+/// `DiffViewerUITests`.
 @MainActor
 final class TabContentFilePathTests: XCTestCase {
 
