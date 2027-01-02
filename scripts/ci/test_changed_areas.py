@@ -215,6 +215,18 @@ class ChangedAreasTests(unittest.TestCase):
     def test_app_tests_still_build_the_host_including_benchmarks(self):
         self.assertEqual(needed("macapp/WorkroomAppTests/FileEditorBenchmarkTests.swift"), {"app"})
 
+    def test_ui_tests_run_no_unit_tests_and_widen_nothing_beside_them(self):
+        ui = "macapp/WorkroomAppUITests/FlatTabsUITests.swift"
+        self.assertEqual(needed(ui), {"scripts"})
+        unit = "macapp/WorkroomAppTests/KeyboardShortcutsDocsTests.swift"
+        self.assertEqual(app_tests([unit, ui]), app_tests([unit]))
+        self.assertNotEqual(app_tests([unit]), "")
+        # The reason they can be left out: the scheme `make app-test` runs doesn't build them.
+        project = (ROOT / "macapp/project.yml").read_text()
+        scheme = re.search(r"^schemes:\n  WorkroomApp:\n((?:    .*\n)+)", project, re.M)[1]
+        self.assertIn("WorkroomAppTests", scheme)
+        self.assertNotIn("UITests", scheme)
+
     def test_package_test_edits_select_only_their_own_packages(self):
         tests = ["macapp/Packages/TextEngine/Tests/TextEngineTests/MarkedClauseTests.swift",
                  "macapp/Packages/EditorRules/Tests/EditorRulesTests/IndentTests.swift",

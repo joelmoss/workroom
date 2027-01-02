@@ -51,6 +51,9 @@ RULES = (
     (("vcs/crates/workroomd/tests/*", "vcs/crates/wr-site/tests/*",
       "vcs/crates/wr-vcs-git/tests/*"), {"rust"}),
     (("macapp/WorkroomAppTests/*", "macapp/Tests/run-supervisor/*", FILE_RELAY), {"app"}),
+    # The app job doesn't build the UI tests: they have a scheme of their own, which runs nightly and
+    # in `make app-uitest`. `scripts` lints them when no other job does.
+    (("macapp/WorkroomAppUITests/*",), {"scripts"}),
     # The two packaging tests live in builds, not app-scripts. The archives test runs only on
     # branch pushes; the always-on workflow job still runs shellcheck on every script.
     ((DAEMON_TEST,), {"builds"}),
@@ -327,8 +330,8 @@ def needs_mac_daemon(paths):
     """The supervisor and macOS cargo tests don't build or read Swift."""
     return not paths or any(
         "app" in jobs_for(path) and not path.startswith((
-            "macapp/WorkroomApp/", "macapp/WorkroomAppTests/", "macapp/WorkroomAppUITests/",
-            "macapp/Packages/", "site/", FILE_RELAY,
+            "macapp/WorkroomApp/", "macapp/WorkroomAppTests/", "macapp/Packages/", "site/",
+            FILE_RELAY,
         )) for path in paths)
 
 

@@ -53,6 +53,10 @@ class PrePushTests(unittest.TestCase):
         self.assertEqual(shared["app-test-gate"], ["CI_APP_TESTS="])
         self.assertIn("app-test-supervisor", shared)
 
+    def test_ui_test_changes_are_linted_without_running_the_unit_tests(self):
+        ui = plan("macapp/WorkroomAppUITests/FlatTabsUITests.swift")
+        self.assertEqual(set(ui), {"app-test-scripts", "ci-scripts-test", "docs-site-check", "app-lint"})
+
     def test_guidance_changes_run_instruction_checks_without_builds(self):
         for path in ("AGENTS.md", "macapp/AGENTS.md", ".claude/skills",
                      ".agents/skills/building-macapp/SKILL.md", "docs/agents/domain.md",
