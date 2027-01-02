@@ -5,6 +5,7 @@ only macOS check before the merge. A pass on a clean, up-to-date checkout is rec
 commit. `--status`, run after the push, reports it to GitHub as the commit status `local / macos`.
 """
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 from pathlib import Path
 import subprocess
@@ -14,6 +15,10 @@ from changed_areas import (ALL, ARCHIVES_TEST, DAEMON_TEST, RELEASE_INPUTS, app_
                            jobs_for, needs_mac_daemon, package_paths, rust_tests)
 
 STATUS = "local / macos"
+# The test suites and the packaging builds, which each use every core and hold tests that time
+# things: they run one at a time. Every other gate is a light check, and those run together first.
+ALONE = {"app-test-packaging", "vcs-test", "app-package-test", "app-test-supervisor",
+         "app-test-gate"}
 
 
 def git(*args, cwd="."):
@@ -82,15 +87,7 @@ def gates(paths):
     packaging = not paths or any(
         path in RELEASE_INPUTS or jobs_for(path) == ALL for path in paths)
     if packaging or jobs["scripts"] or jobs["builds"]:
-        options = []
-        if not packaging:
-            skip = [ARCHIVES_TEST]
-            if jobs["builds"]:
-                options.append("BUILD_DAEMON_TEST_DEBUG_ONLY=1")
-            else:
-                skip.append(DAEMON_TEST)
-            options.append("APP_SCRIPT_TESTS_SKIP=" + " ".join(skip))
-        yield ["app-test-scripts", *options]
+        yield ["app-test-scripts", f"APP_SCRIPT_TESTS_SKIP={DAEMON_TEST} {ARCHIVES_TEST}"]
     yield ["ci-scripts-test"]
     yield ["docs-site-check"]
     if jobs["site"] or jobs["rust"]:
@@ -109,12 +106,41 @@ def gates(paths):
         yield ["app-lint"]
     if jobs["packages"]:
         yield ["app-package-test", f"CI_PACKAGE_PATHS={package_paths(paths)}"]
+    if packaging:
+        yield ["app-test-packaging", f"PACKAGING_TESTS={DAEMON_TEST} {ARCHIVES_TEST}"]
+    elif jobs["builds"]:
+        yield ["app-test-packaging", f"PACKAGING_TESTS={DAEMON_TEST}",
+               "BUILD_DAEMON_TEST_DEBUG_ONLY=1"]
     if jobs["app"]:
         # The app job's macOS-only Rust tests need no gate of their own: vcs-test runs them on this
         # Mac whenever anything they read changes.
         if needs_mac_daemon(paths):
             yield ["app-test-supervisor"]
         yield ["app-test-gate", f"CI_APP_TESTS={app_tests(paths)}"]
+
+
+def run_gates(make, planned, env):
+    """The names of the gates that failed, in the order planned."""
+    codes = {}
+    light = [args for args in planned if args[0] not in ALONE]
+    print("pre-push: together:", *(args[0] for args in light), flush=True)
+    with ThreadPoolExecutor(len(light)) as pool:
+        runs = {pool.submit(subprocess.run, [make, "--no-print-directory", *args], env=env,
+                            text=True, errors="replace", stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT): args
+                for args in light}
+        # Each one's output whole, as it ends, so they don't interleave.
+        for run in as_completed(runs):
+            args, result = runs[run], run.result()
+            codes[args[0]] = result.returncode
+            print("== make", *args)
+            print(result.stdout, end="", flush=True)
+    for args in planned:
+        if args[0] in ALONE:
+            print("== make", *args, flush=True)
+            codes[args[0]] = subprocess.run([make, "--no-print-directory", *args],
+                                            env=env).returncode
+    return [args[0] for args in planned if codes[args[0]]]
 
 
 def main(make, merges):
@@ -131,10 +157,7 @@ def main(make, merges):
     # none: an agent's WORKROOM_AGENT_* failed a test of what a session's shell sees.
     env = {key: value for key, value in os.environ.items() if not key.startswith("WORKROOM_")}
     failed = ["merge-commits"] if int(merges) else []
-    for args in gates(paths):
-        print("== make", *args, flush=True)
-        if subprocess.run([make, "--no-print-directory", *args], env=env).returncode:
-            failed.append(args[0])
+    failed += run_gates(make, list(gates(paths)), env)
     if failed:
         print("pre-push: FAILED:", *failed)
         return 1
