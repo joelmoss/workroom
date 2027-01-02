@@ -15,6 +15,10 @@ vcs-lint-linux: ## Run the pinned Rust lint gate inside Linux (Docker, Podman or
 vcs-test-linux: ## Run vcs-test inside Linux as this user (VCS_TEST_FLAGS=; Docker, Podman or container on macOS)
 	VCS_TEST_FLAGS='$(VCS_TEST_FLAGS)' bash vcs/scripts/lint-linux.sh "$(VCS_RUST)" vcs-test
 
+vcs-format: ## Format the Rust workspace in place (rustfmt)
+	@cargo_bin="$$(rustup which --toolchain $(VCS_RUST) cargo)" && \
+	PATH="$$(dirname "$$cargo_bin"):$$PATH" cargo fmt --manifest-path vcs/Cargo.toml --all
+
 vcs-lint: ## Lint the Rust workspace: rustfmt, clippy and rustdoc, each with and without terminal-state
 	@cargo_bin="$$(rustup which --toolchain $(VCS_RUST) cargo)" && \
 	rustup which --toolchain $(VCS_RUST) cargo-fmt >/dev/null && \
