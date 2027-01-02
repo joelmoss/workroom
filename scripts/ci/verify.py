@@ -21,6 +21,8 @@ import time
 
 from pre_push import changed_paths, gate_env, gates, git
 
+# Each formatter, and the files that call for it.
+FORMATTERS = {"app-format": ("macapp/", ".swift"), "vcs-format": ("vcs/", ".rs")}
 STEPS = ("app-lint", "vcs-lint", "app-package-test", "vcs-test", "app-test-gate")
 # Ends the build half of app-test-gate. The halves are timed apart: one is the edit, the other the
 # tests it selects.
@@ -90,22 +92,6 @@ def explain(lines, log):
     print(f"  The whole output: {log}")
 
 
-def format_changed(make, paths, log):
-    """Formats, and returns the exit code and the changed files it rewrote: an editor or agent that
-    has one open holds the old text."""
-    steps = [step for step, suffix, tree in (("app-format", ".swift", "macapp/"),
-                                             ("vcs-format", ".rs", "vcs/"))
-             if any(path.startswith(tree) and path.endswith(suffix) for path in paths)]
-    files = [Path(path) for path in paths if path.endswith((".swift", ".rs")) and Path(path).is_file()]
-    before = {file: file.read_bytes() for file in files}
-    for step in steps:
-        code, lines, _ = run(make, [step], log)
-        if code:
-            explain(lines, log)
-            return code, []
-    return 0, [str(file) for file in files if file.read_bytes() != before[file]]
-
-
 def main(make, since):
     base = subprocess.run(["git", "merge-base", since, "HEAD"], text=True, capture_output=True)
     if base.returncode:
@@ -117,21 +103,24 @@ def main(make, since):
         return 0
     planned = {args[0]: args for args in gates(paths)}
     later = [name for name in planned if name not in STEPS]
+    sources = {name: [Path(path) for path in paths
+                      if path.startswith(tree) and path.endswith(suffix) and Path(path).is_file()]
+               for name, (tree, suffix) in FORMATTERS.items()}
+    steps = [name for name in FORMATTERS if sources[name]]
+    planned |= {name: [name] for name in steps}
+    steps += [name for name in STEPS if name in planned]
     logs = Path(git("rev-parse", "--git-path", "verify"))
     logs.mkdir(exist_ok=True)
     times = Times(logs / "times.tsv")
     start = time.monotonic()
     print(f"verify: {len(paths)} changed file{'s' * (len(paths) != 1)} since {since}", flush=True)
 
-    code, rewritten = format_changed(make, paths, logs / "format.log")
-    for file in rewritten:
-        print(f"  reformatted {file}")
-    failed = "format" if code else None
-    steps = [name for name in STEPS if name in planned]
+    failed = None
     while steps and not failed:
         name = steps.pop(0)
         print(f"  {name:17}", end="", flush=True)
         log = logs / f"{name}.log"
+        before = {file: file.read_bytes() for file in sources.get(name, ())}
         began = time.monotonic()
         code, lines, built = run(make, planned[name], log)
         took = time.monotonic() - began
@@ -147,6 +136,10 @@ def main(make, since):
         print("  ".join([spent, *(line.strip() for line in lines if RESULT.search(line))]))
         for line in filter(WARNING.search, lines):
             print(f"  {line}")
+        # An editor or agent that has one open holds the old text.
+        for file, text in before.items():
+            if file.read_bytes() != text:
+                print(f"    reformatted {file}")
     times.save()
 
     if failed:
