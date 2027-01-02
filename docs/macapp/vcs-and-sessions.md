@@ -138,7 +138,9 @@ each rebuild. `build-daemon_test.sh` guards both that loop — the same regressi
 arm64-only CLI inside 23 universal betas; with no two-arch build left, its unknown and blank
 `ARCHS` cases fail a single-token match, though the two-slice `lipo` join is no longer tested —
 and the rename (a hard link stands in for the
-running binary, and a rebuild must leave it unwritten). `terminal-state` is **not optional for
+running binary, and a rebuild must leave it unwritten). In a Debug build the `WorkroomDaemon` target
+compiles the same binaries beside the app's Swift (`--ahead`), so the phase, which Xcode only starts
+after the Swift, finds cargo done. Only the phase writes to the bundle. `terminal-state` is **not optional for
 the app**: without it a reattaching pane repaints blank, which only shows up after a
 quit-and-relaunch. `workroom protocol` reports `terminal-state yes|no`, and the build test asserts it
 against the shipped binary.
